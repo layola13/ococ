@@ -117,167 +117,66 @@ let duck_read (db : Sqlite_store.t) family label f default =
               label e.Duck_db.message;
             default)
 
-let exec_ok (db : Sqlite_store.t) sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> Ok ()
-  | Error _ as e -> e
-
 (* ---- account ---- *)
 
 let account_insert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db "account" (fun duck ->
-        Duck_db.account_insert_classified duck row)
-  else exec_ok db (account_insert_sql row ^ ";")
+  duck_write db "account" (fun duck ->
+      Duck_db.account_insert_classified duck row)
 
 let account_upsert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db "account" (fun duck ->
-        Duck_db.account_upsert_classified duck row)
-  else
-    exec_ok db
-      (account_insert_sql row
-      ^ " ON CONFLICT(id) DO UPDATE SET email = excluded.email, \
-         url = excluded.url, access_token = \
-         excluded.access_token, refresh_token = \
-         excluded.refresh_token, token_expiry = \
-         excluded.token_expiry, time_updated = \
-         excluded.time_updated;")
+  duck_write db "account" (fun duck ->
+      Duck_db.account_upsert_classified duck row)
 
 let account_get (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_read db "account" "get"
-      (fun duck -> Duck_db.account_get_classified duck id)
-      None
-  else
-    match
-      Sqlite_store.query_one db account_columns
-        ("FROM account WHERE id = " ^ Sqlite_store.sql_text id)
-    with
-    | Ok (Some cells) -> account_of_sql cells
-    | _ -> None
+  duck_read db "account" "get"
+    (fun duck -> Duck_db.account_get_classified duck id)
+    None
 
 let account_list (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    duck_read db "account" "list"
-      (fun duck -> Duck_db.account_list_classified duck)
-      []
-  else
-    match
-      Sqlite_store.query db account_columns
-        "FROM account ORDER BY time_created ASC, id ASC"
-    with
-    | Ok rows -> List.filter_map account_of_sql rows
-    | Error _ -> []
+  duck_read db "account" "list"
+    (fun duck -> Duck_db.account_list_classified duck)
+    []
 
 let account_delete (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_write db "account" (fun duck ->
-        (* FK ON DELETE SET NULL compensation (phase 20);
-           phase 133: preflight account_state and propagate
-           clear_active, never persist a delete whose
-           active-pointer clearing failed *)
-        let ( let* ) = Result.bind in
-        let* _ = Duck_db.account_state_get_classified duck in
-        let* matched = Duck_db.account_delete_classified duck id in
-        let* _ =
-          Duck_db.account_state_clear_active_classified duck id
-        in
-        Ok matched)
-  else
-    let matched = account_get db id <> None in
-    match
-      exec_ok db
-        ("DELETE FROM account WHERE id = "
-        ^ Sqlite_store.sql_text id ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write db "account" (fun duck ->
+      (* FK ON DELETE SET NULL compensation (phase 20);
+         phase 133: preflight account_state and propagate
+         clear_active, never persist a delete whose
+         active-pointer clearing failed *)
+      let ( let* ) = Result.bind in
+      let* _ = Duck_db.account_state_get_classified duck in
+      let* matched = Duck_db.account_delete_classified duck id in
+      let* _ =
+        Duck_db.account_state_clear_active_classified duck id
+      in
+      Ok matched)
 
 (* ---- control_account ---- *)
 
 let control_insert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_insert_classified duck row)
-  else exec_ok db (control_insert_sql row ^ ";")
+  duck_write db "control_account" (fun duck ->
+      Duck_db.control_account_insert_classified duck row)
 
 let control_upsert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_upsert_classified duck row)
-  else
-    exec_ok db
-      (control_insert_sql row
-      ^ " ON CONFLICT(email, url) DO UPDATE SET access_token = \
-         excluded.access_token, refresh_token = \
-         excluded.refresh_token, token_expiry = \
-         excluded.token_expiry, active = excluded.active, \
-         time_updated = excluded.time_updated;")
+  duck_write db "control_account" (fun duck ->
+      Duck_db.control_account_upsert_classified duck row)
 
 let control_get (db : Sqlite_store.t) email url =
-  if Duck_backend.enabled () then
-    duck_read db "control_account" "get"
-      (fun duck ->
-        Duck_db.control_account_get_classified duck email url)
-      None
-  else
-    match
-      Sqlite_store.query_one db control_columns
-        ("FROM control_account WHERE email = "
-        ^ Sqlite_store.sql_text email ^ " AND url = "
-        ^ Sqlite_store.sql_text url)
-    with
-    | Ok (Some cells) -> control_of_sql cells
-    | _ -> None
+  duck_read db "control_account" "get"
+    (fun duck ->
+      Duck_db.control_account_get_classified duck email url)
+    None
 
 let control_list (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    duck_read db "control_account" "list"
-      (fun duck -> Duck_db.control_account_list_classified duck)
-      []
-  else
-    match
-      Sqlite_store.query db control_columns
-        "FROM control_account ORDER BY email ASC, url ASC"
-    with
-    | Ok rows -> List.filter_map control_of_sql rows
-    | Error _ -> []
+  duck_read db "control_account" "list"
+    (fun duck -> Duck_db.control_account_list_classified duck)
+    []
 
 (* Exactly one active row on both paths. *)
 let control_set_active (db : Sqlite_store.t) email url =
-  if Duck_backend.enabled () then
-    duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_set_active_classified duck email url)
-  else
-    let matched = control_get db email url <> None in
-    if not matched then Ok false
-    else
-      match
-        exec_ok db "UPDATE control_account SET active = 0;"
-      with
-      | Error _ as e -> e
-      | Ok () -> (
-          match
-            exec_ok db
-              ("UPDATE control_account SET active = 1 WHERE email \
-                = " ^ Sqlite_store.sql_text email
-              ^ " AND url = " ^ Sqlite_store.sql_text url ^ ";")
-          with
-          | Ok () -> Ok true
-          | Error _ as e -> e)
+  duck_write db "control_account" (fun duck ->
+      Duck_db.control_account_set_active_classified duck email url)
 
 let control_delete (db : Sqlite_store.t) email url =
-  if Duck_backend.enabled () then
-    duck_write db "control_account" (fun duck ->
-        Duck_db.control_account_delete_classified duck email url)
-  else
-    let matched = control_get db email url <> None in
-    match
-      exec_ok db
-        ("DELETE FROM control_account WHERE email = "
-        ^ Sqlite_store.sql_text email ^ " AND url = "
-        ^ Sqlite_store.sql_text url ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write db "control_account" (fun duck ->
+      Duck_db.control_account_delete_classified duck email url)

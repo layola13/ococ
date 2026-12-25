@@ -66,7 +66,7 @@ let contains s needle =
   m = 0 || go 0
 
 let open_sqlite path =
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   match Sqlite_store.open_store ~schema:false path with
   | Ok db -> db
   | Error e -> failwith (Sqlite_store.error_to_string e)

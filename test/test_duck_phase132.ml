@@ -194,7 +194,7 @@ let () =
 
   (* ---- explicit sqlite backend: phase 170 prune is
      duck-only, sqlite kv untouched ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let path = at "sqlite.db" in
   ignore (seed_duck path);
   let store = open_store path in

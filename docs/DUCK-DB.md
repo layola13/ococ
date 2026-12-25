@@ -17038,3 +17038,58 @@ bogus sqlite3 开库失败、exec 非 removed、源码
   路径删除（后续刀）、test_persistver 等主测试
   集全量（本阶段只跑 phase19–175+子集+lib/bin）、
   Windows 真机；不声称 lion 合并门槛满足。
+
+## 第一百七十六阶段（2026-12-25，删 sqlite 回退第六刀：域 store 死 else SQL）
+
+phase175 后 Duck_backend.enabled () 恒真，本阶段
+删全部不可达 sqlite else 分支：26 个 lib 文件
+（20 域 store/kv/account_state/permission_saved/
+event_sequence/machine_link + migrations、
+session_search、v1_migration、sqlite_store、
+server_gap、cli_wire）共 250 处 enabled 提及
+（if-true 213、if-false 26、if-false-unit 2、
+bool 化简 5、guard-true 2、duck_enabled 别名
+2）经 compiler-libs AST transform 机械删除
+（取 duck 分支原文、注释保留、布尔化简
+A&&enabled→A、not enabled||A→A 等），行为
+不变。连带：machine_link persist SQL 回退与
+duck_persist bool、server_gap 未用 exec_db/
+exec_db_result/sql_*_opt、6 域文件 exec_ok 与
+blob_family SQL builder/query helper 删除；
+Duck_backend.backend 删 Sqlite 构造子（只剩
+Duck）、enabled() 本身删除，kv backend 别名
+同步；67 个 phase 测试的 set_backend
+(Some Sqlite) 改 (Some Duck)（phase175 起语义
+已同）、phase72/73/74 裸 Sqlite 传参改 Duck、
+phase26/175 的 enabled 断言改 env_error 等价
+断言，计数全不变。修前复现：新守卫对旧代码
+2/30（26 文件 dispatch 红、域 raw SQL 红、
+Sqlite 构造子红），改后 31/31。
+- 新增 test_duck_phase176 31/31 ok（26 文件无
+  Duck_backend.enabled/duck_enabled、20 域文件
+  无 Sqlite_store.exec/query、duck_backend 无
+  let enabled、无 Sqlite 构造子、extract sqlite
+  仍拒、合成 kv duck 往返）。
+- phase19–175 基线 4144 逐个亲跑全过、计数
+  不变，含 phase176 合计 4175/4175 ok/0 fail。
+  lib+bin 构建 rc=0（4.14.1 -j2）。
+  TMPDIR 钉 .tmp-build176 并清理，_build-sq
+  未提交。
+- 剩余死代码（后续刀）：session_search 的
+  sqlite FTS helper 图（exec/query_rows/
+  query_one、ensure/build_chunk/list_sessions/
+  search_sessions 等，dispatch 已删、helper
+  仍在且导出）；migrations/v1_migration 的
+  exec/query helper 与 migration body（apply
+  已 no-op）；Sqlite_store.exec/query removed
+  错误桩与 sql_text 族（导入/导出/测试仍用）；
+  set_backend/override 机制保留供 cli 与测试
+  （backend 只剩 Duck 值）；Worktree.Sqlite
+  变体是活代码（载 duck store 句柄）未改名；
+  未入 dune 的孤儿 test_duck_*.ml 仍提
+  Kv.Sqlite（不构建）。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、test_persistver 等
+  主测试集全量（本阶段只跑 phase19–176+
+  lib/bin）、Windows 真机；不声称 lion 合并
+  门槛满足。

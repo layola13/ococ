@@ -54,7 +54,7 @@ let temp_dir label =
   dir
 
 let open_sqlite ?(schema = true) path =
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   match Sqlite_store.open_store ~schema path with
   | Ok db ->
       (* phase 175: schema bootstrap is fixture-side now *)

@@ -345,7 +345,7 @@ let () =
      && Sqlite_store.exists store "session_v2" "ses00001" = Ok true);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   let location =
     { Sqlite_store.project_id = "prj114"; directory = dir;

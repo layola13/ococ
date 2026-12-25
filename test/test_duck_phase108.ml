@@ -391,7 +391,7 @@ let () =
      && read_file duck_path = corrupt);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   check "sqlite blob put/get"
     (Blob_family_store.blob_put store (blob_row 1) = Ok ()

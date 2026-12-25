@@ -387,7 +387,7 @@ let () =
               String.length msg > 0
           | Ok _ -> false);
        Sqlite_store.close store);
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   (* phase 175: the Sqlite switch no longer selects a
      sqlite path, so this open is a duck open and needs
      no sqlite3 binary either *)

@@ -60,157 +60,90 @@ let row_of_sql = function
   | _ -> None
 
 let list (db : Sqlite_store.t) project_id =
-  if Duck_backend.enabled () then
-    with_pd db (fun state ->
-        if state.broken <> None then []
-        else
-          match
-            Duck_db.project_directory_list_classified state.duck
-              project_id
-          with
-          | Ok rows -> rows
-          | Error e ->
-              Printf.eprintf
-                "project_directory duck backend: list failed: %s\n%!"
-                e.Duck_db.message;
-              [])
-  else
-    match
-      Sqlite_store.query db columns
-        ("FROM project_directory WHERE project_id = "
-        ^ Sqlite_store.sql_text project_id
-        ^ " ORDER BY time_created DESC, directory ASC")
-    with
-    | Ok rows -> List.filter_map row_of_sql rows
-    | Error _ -> []
+  with_pd db (fun state ->
+      if state.broken <> None then []
+      else
+        match
+          Duck_db.project_directory_list_classified state.duck
+            project_id
+        with
+        | Ok rows -> rows
+        | Error e ->
+            Printf.eprintf
+              "project_directory duck backend: list failed: %s\n%!"
+              e.Duck_db.message;
+            [])
 
 let get (db : Sqlite_store.t) project_id directory =
-  if Duck_backend.enabled () then
-    with_pd db (fun state ->
-        if state.broken <> None then None
-        else
-          match
-            Duck_db.project_directory_get_classified state.duck
-              project_id directory
-          with
-          | Ok row -> row
-          | Error e ->
-              Printf.eprintf
-                "project_directory duck backend: get failed: %s\n%!"
-                e.Duck_db.message;
-              None)
-  else
-    match
-      Sqlite_store.query_one db columns
-        ("FROM project_directory WHERE project_id = "
-        ^ Sqlite_store.sql_text project_id ^ " AND directory = "
-        ^ Sqlite_store.sql_text directory)
-    with
-    | Ok (Some row) -> row_of_sql row
-    | _ -> None
+  with_pd db (fun state ->
+      if state.broken <> None then None
+      else
+        match
+          Duck_db.project_directory_get_classified state.duck
+            project_id directory
+        with
+        | Ok row -> row
+        | Error e ->
+            Printf.eprintf
+              "project_directory duck backend: get failed: %s\n%!"
+              e.Duck_db.message;
+            None)
 
 let upsert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    with_pd db (fun state ->
-        if state.broken = None then
-          match
-            Result.bind
-              (fk_project_classified state.duck
-                 row.Duck_db.pd_project_id)
-              (fun () ->
-                Duck_db.project_directory_upsert_classified state.duck
-                  row)
-          with
-          | Ok () ->
-              Duck_backend.persist "project_directory" state
-          | Error e ->
-              Printf.eprintf
-                "project_directory duck backend: upsert dropped: \
-                 %s\n\
-                 %!"
-                e.Duck_db.message)
-  else
-    ignore
-      (Sqlite_store.exec db
-         (Printf.sprintf
-            "INSERT INTO project_directory (project_id, directory, \
-             type, strategy, time_created) VALUES (%s, %s, %s, %s, \
-             %Ld) ON CONFLICT(project_id, directory) DO UPDATE SET \
-             type = excluded.type, strategy = excluded.strategy;"
-            (Sqlite_store.sql_text row.Duck_db.pd_project_id)
-            (Sqlite_store.sql_text row.pd_directory)
-            (Sqlite_store.sql_text_opt row.pd_type)
-            (Sqlite_store.sql_text_opt row.pd_strategy)
-            row.pd_created))
+  with_pd db (fun state ->
+      if state.broken = None then
+        match
+          Result.bind
+            (fk_project_classified state.duck
+               row.Duck_db.pd_project_id)
+            (fun () ->
+              Duck_db.project_directory_upsert_classified state.duck
+                row)
+        with
+        | Ok () ->
+            Duck_backend.persist "project_directory" state
+        | Error e ->
+            Printf.eprintf
+              "project_directory duck backend: upsert dropped: \
+               %s\n\
+               %!"
+              e.Duck_db.message)
 
 let insert_ignore (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    with_pd db (fun state ->
-        if state.broken = None then
-          match
-            Result.bind
-              (fk_project_classified state.duck
-                 row.Duck_db.pd_project_id)
-              (fun () ->
-                Duck_db.project_directory_insert_ignore_classified
-                  state.duck row)
-          with
-          | Ok () ->
-              Duck_backend.persist "project_directory" state
-          | Error e ->
-              Printf.eprintf
-                "project_directory duck backend: insert dropped: \
-                 %s\n\
-                 %!"
-                e.Duck_db.message)
-  else
-    ignore
-      (Sqlite_store.exec db
-         (Printf.sprintf
-            "INSERT OR IGNORE INTO project_directory (project_id, \
-             directory, type, strategy, time_created) VALUES (%s, \
-             %s, %s, %s, %Ld);"
-            (Sqlite_store.sql_text row.Duck_db.pd_project_id)
-            (Sqlite_store.sql_text row.pd_directory)
-            (Sqlite_store.sql_text_opt row.pd_type)
-            (Sqlite_store.sql_text_opt row.pd_strategy)
-            row.pd_created))
+  with_pd db (fun state ->
+      if state.broken = None then
+        match
+          Result.bind
+            (fk_project_classified state.duck
+               row.Duck_db.pd_project_id)
+            (fun () ->
+              Duck_db.project_directory_insert_ignore_classified
+                state.duck row)
+        with
+        | Ok () ->
+            Duck_backend.persist "project_directory" state
+        | Error e ->
+            Printf.eprintf
+              "project_directory duck backend: insert dropped: \
+               %s\n\
+               %!"
+              e.Duck_db.message)
 
 let remove (db : Sqlite_store.t) project_id directory =
-  if Duck_backend.enabled () then
-    with_pd db (fun state ->
-        if state.broken <> None then false
-        else
-          match
-            Duck_db.project_directory_delete_classified state.duck
-              project_id directory
-          with
-          | Ok deleted ->
-              Duck_backend.persist "project_directory" state;
-              deleted
-          | Error e ->
-              Printf.eprintf
-                "project_directory duck backend: delete dropped: \
-                 %s\n\
-                 %!"
-                e.Duck_db.message;
-              false)
-  else
-    (* RETURNING encoded like worktree_remove: a returned row
-       means the delete landed. *)
-    match
-      Sqlite_store.exec db
-        ("DELETE FROM project_directory WHERE project_id = "
-        ^ Sqlite_store.sql_text project_id ^ " AND directory = "
-        ^ Sqlite_store.sql_text directory ^ " RETURNING "
-        ^ Sqlite_store.encoded_column "directory" ^ ";")
-    with
-    | Ok lines ->
-        List.exists
-          (fun line ->
-            Sqlite_store.is_encoded_row line
-            && match Sqlite_store.decode_row line with
-               | [ Some _ ] -> true
-               | _ -> false)
-          lines
-    | Error _ -> false
+  with_pd db (fun state ->
+      if state.broken <> None then false
+      else
+        match
+          Duck_db.project_directory_delete_classified state.duck
+            project_id directory
+        with
+        | Ok deleted ->
+            Duck_backend.persist "project_directory" state;
+            deleted
+        | Error e ->
+            Printf.eprintf
+              "project_directory duck backend: delete dropped: \
+               %s\n\
+               %!"
+              e.Duck_db.message;
+            false)

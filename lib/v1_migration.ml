@@ -1529,7 +1529,6 @@ let query_one db columns rest = Sqlite_store.query_one db columns rest
 
 (* --- duck target writes (phase 20) --- *)
 
-let duck_enabled () = Duck_backend.enabled ()
 
 (* Phase 121: classified twins throughout V1_migration.
    The plain forms swallow a corrupt segment as absent:
@@ -1819,31 +1818,16 @@ let snap_select_where_eq snapshot table columns filter_column value =
 (* Main-source select: native snapshot under duck, SQL
    under explicit sqlite (same store). *)
 let source_select db table columns =
-  if duck_enabled () then
-    let* snapshot = main_source_snapshot db in
-    snap_select snapshot table columns
-  else query db columns ("FROM " ^ table)
+  let* snapshot = main_source_snapshot db in
+  snap_select snapshot table columns
 
 let source_select_where_eq db table columns filter_column value =
-  if duck_enabled () then
-    let* snapshot = main_source_snapshot db in
-    snap_select_where_eq snapshot table columns filter_column value
-  else
-    query db columns
-      ("FROM " ^ table ^ " WHERE " ^ filter_column ^ " = "
-      ^ Sqlite_store.sql_text value)
+  let* snapshot = main_source_snapshot db in
+  snap_select_where_eq snapshot table columns filter_column value
 
 let table_exists db name =
-  if duck_enabled () then
-    let* snapshot = main_source_snapshot db in
-    Ok (snap_table_exists snapshot name)
-  else
-    let* row =
-      query_one db [ "name" ]
-        ("FROM sqlite_master WHERE type = 'table' AND name = "
-        ^ Sqlite_store.sql_text name)
-    in
-    Ok (Option.is_some row)
+  let* snapshot = main_source_snapshot db in
+  Ok (snap_table_exists snapshot name)
 
 let has_legacy_sessions db = table_exists db "session"
 
@@ -1861,34 +1845,19 @@ let parse_state value =
   | _ -> None
 
 let read_state db =
-  if duck_enabled () then
-    (* phase 20: state lives in duck kv; a state left in the
-       sqlite source by an earlier sqlite-path run was carried
-       over by the phase 19 stock import when it applied *)
-    let* text =
-      duck_read "read state" db (fun duck ->
-          Duck_db.kv_get_classified duck migration_state_key)
-    in
-    match text with
-    | Some text -> (
-        match Json.parse text with
-        | Ok value -> Ok (parse_state value)
-        | Error _ -> Ok None)
-    | None -> Ok None
-  else
-    let* has_kv = table_exists db "kv" in
-    if not has_kv then Ok None
-    else
-      let* row =
-        query_one db [ "value" ]
-          ("FROM kv WHERE key = " ^ Sqlite_store.sql_text migration_state_key)
-      in
-      match row with
-      | Some [ Some text ] -> (
-          match Json.parse text with
-          | Ok value -> Ok (parse_state value)
-          | Error _ -> Ok None)
-      | _ -> Ok None
+  (* phase 20: state lives in duck kv; a state left in the
+     sqlite source by an earlier sqlite-path run was carried
+     over by the phase 19 stock import when it applied *)
+  let* text =
+    duck_read "read state" db (fun duck ->
+        Duck_db.kv_get_classified duck migration_state_key)
+  in
+  match text with
+  | Some text -> (
+      match Json.parse text with
+      | Ok value -> Ok (parse_state value)
+      | Error _ -> Ok None)
+  | None -> Ok None
 
 let write_state db ~now state =
   let value =
@@ -1899,19 +1868,9 @@ let write_state db ~now state =
           ([ ("phase", Json.String "sessions") ]
            @ opt_field "cursor" (fun s -> Json.String s) cursor)
   in
-  if duck_enabled () then
-    with_duck "write state" db (fun duck ->
-        Duck_db.kv_set_classified duck ~now_ms:(Int64.of_int now)
-          migration_state_key (Json.to_string value))
-  else
-    exec db
-      (Printf.sprintf
-         "INSERT INTO kv (key, value, time_created, time_updated) VALUES (%s, \
-          %s, %d, %d) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-          time_updated = excluded.time_updated;"
-         (Sqlite_store.sql_text migration_state_key)
-         (Sqlite_store.sql_text (Json.to_string value))
-         now now)
+  with_duck "write state" db (fun duck ->
+      Duck_db.kv_set_classified duck ~now_ms:(Int64.of_int now)
+        migration_state_key (Json.to_string value))
 
 let status db =
   let* legacy = has_legacy_sessions db in
@@ -2036,18 +1995,8 @@ let next_session_columns =
   ]
 
 let table_columns db table =
-  if duck_enabled () then
-    let* snapshot = main_source_snapshot db in
-    Ok (snap_columns snapshot table)
-  else
-    let* rows =
-      query db [ "name" ]
-        ("FROM pragma_table_info(" ^ Sqlite_store.sql_text table ^ ")")
-    in
-    Ok
-      (List.filter_map
-         (function [ Some name ] -> Some name | _ -> None)
-         rows)
+  let* snapshot = main_source_snapshot db in
+  Ok (snap_columns snapshot table)
 
 (* Phase 173: next rows come from the native snapshot;
    missing nullable columns project as NULL, a Fallback
@@ -2222,20 +2171,18 @@ let import_next_database db options on_progress =
                              rows)
                       in
                       let* () =
-                        if duck_enabled () then Ok () else exec db "BEGIN;"
+                        Ok ()
                       in
                       let finish result =
                         match result with
                         | Ok () ->
                             let* () =
-                              if duck_enabled () then Ok ()
-                              else exec db "COMMIT;"
+                              Ok ()
                             in
                             on_progress (index + 1);
                             loop (index + 1) rest
                         | Error _ as error ->
-                            if not (duck_enabled ()) then
-                              ignore (exec db "ROLLBACK;");
+                            ();
                             error
                       in
                       finish
@@ -2267,15 +2214,10 @@ let import_next_database db options on_progress =
                                   ~commands:(pget "commands")
                          in
                          let* existing =
-                           if duck_enabled () then
-                             let* present =
-                               duck_session_exists db session_id
-                             in
-                             Ok (if present then Some [] else None)
-                           else
-                             query_one db [ "id" ]
-                               ("FROM session_v2 WHERE id = "
-                               ^ Sqlite_store.sql_text session_id)
+                           let* present =
+                             duck_session_exists db session_id
+                           in
+                           Ok (if present then Some [] else None)
                          in
                          if Option.is_some existing then Ok ()
                          else
@@ -2283,34 +2225,17 @@ let import_next_database db options on_progress =
                              List.map fst next_session_columns
                            in
                            let* () =
-                             if duck_enabled () then
-                               let values =
-                                 List.map
-                                   (fun column ->
-                                     ( column,
-                                       if column = "project_id" then
-                                         Some effective_project
-                                       else get column ))
-                                   columns
-                               in
-                               Result.map ignore
-                                 (duck_session_insert_ignore db values)
-                             else
-                               let values =
-                                 List.map
-                                   (fun column ->
+                             let values =
+                               List.map
+                                 (fun column ->
+                                   ( column,
                                      if column = "project_id" then
-                                       Sqlite_store.sql_text
-                                         effective_project
-                                     else sql_opt (get column))
-                                   columns
-                               in
-                               exec db
-                                 ("INSERT INTO session_v2 ("
-                                 ^ String.concat ", " columns
-                                 ^ ") VALUES ("
-                                 ^ String.concat ", " values
-                                 ^ ");")
+                                       Some effective_project
+                                     else get column ))
+                                 columns
+                             in
+                             Result.map ignore
+                               (duck_session_insert_ignore db values)
                            in
                            let* () =
                              List.fold_left
@@ -2326,39 +2251,25 @@ let import_next_database db options on_progress =
                                      Some updated;
                                      Some data;
                                    ] ->
-                                     if duck_enabled () then
-                                       duck_message_insert_ignore db
-                                         {
-                                           Duck_db.sm_id = id;
-                                           sm_session_id = sid;
-                                           sm_type = type_;
-                                           sm_seq =
-                                             Option.value
-                                               (int_of_string_opt seq)
-                                               ~default:0;
-                                           sm_created =
-                                             Option.value
-                                               (Int64.of_string_opt created)
-                                               ~default:0L;
-                                           sm_updated =
-                                             Option.value
-                                               (Int64.of_string_opt updated)
-                                               ~default:0L;
-                                           sm_data = data;
-                                         }
-                                     else
-                                       exec db
-                                         (Printf.sprintf
-                                            "INSERT INTO session_message \
-                                             (id, session_id, type, seq, \
-                                             time_created, time_updated, \
-                                             data) VALUES (%s, %s, %s, %s, \
-                                             %s, %s, %s);"
-                                            (Sqlite_store.sql_text id)
-                                            (Sqlite_store.sql_text sid)
-                                            (Sqlite_store.sql_text type_)
-                                            seq created updated
-                                            (Sqlite_store.sql_text data))
+                                     duck_message_insert_ignore db
+                                       {
+                                         Duck_db.sm_id = id;
+                                         sm_session_id = sid;
+                                         sm_type = type_;
+                                         sm_seq =
+                                           Option.value
+                                             (int_of_string_opt seq)
+                                             ~default:0;
+                                         sm_created =
+                                           Option.value
+                                             (Int64.of_string_opt created)
+                                             ~default:0L;
+                                         sm_updated =
+                                           Option.value
+                                             (Int64.of_string_opt updated)
+                                             ~default:0L;
+                                         sm_data = data;
+                                       }
                                  | _ -> Ok ())
                                (Ok ()) messages
                            in
@@ -2444,47 +2355,22 @@ let run db options =
       in
       let* () =
         if state <> None then Ok ()
-        else if duck_enabled () then
-          (* clear duck events, then record the cursor; a crash
-             between the two just clears again on rerun *)
-          let* _ =
-            with_duck "clear events" db (fun duck ->
-                Duck_db.event_delete_all_classified duck)
-          in
-          write_state db ~now (Sessions None)
-        else
-          let* () = exec db "BEGIN;" in
-          let rec clear () =
-            let* () =
-              exec db
-                (Printf.sprintf
-                   "DELETE FROM event WHERE rowid IN (SELECT rowid FROM \
-                    event LIMIT %d);"
-                   event_delete_batch_size)
-            in
-            let* row = query_one db [ "changes()" ] "" in
-            let deleted = Option.value (int_of_row row) ~default:0 in
-            if deleted < event_delete_batch_size then Ok () else clear ()
-          in
-          match
-            let* () = clear () in
-            write_state db ~now (Sessions None)
-          with
-          | Ok () -> exec db "COMMIT;"
-          | Error _ as error ->
-              ignore (exec db "ROLLBACK;");
-              error
+        else (* clear duck events, then record the cursor; a crash
+           between the two just clears again on rerun *)
+        let* _ =
+          with_duck "clear events" db (fun duck ->
+              Duck_db.event_delete_all_classified duck)
+        in
+        write_state db ~now (Sessions None)
       in
       let* () =
-        if duck_enabled () then import_source_projects db else Ok ()
+        import_source_projects db
       in
       let* api_messages = table_exists db "migration_v1_api_message" in
       let* source_total = count_next_sessions options in
       let* legacy_total =
-        if duck_enabled () then
-          let* rows = source_select db "session" [ "id" ] in
-          Ok (List.length rows)
-        else count db "FROM session"
+        let* rows = source_select db "session" [ "id" ] in
+        Ok (List.length rows)
       in
       let cursor =
         match state with Some (Sessions cursor) -> cursor | _ -> None
@@ -2493,18 +2379,13 @@ let run db options =
         match cursor with
         | None -> Ok 0
         | Some cursor ->
-            if duck_enabled () then
-              let* rows = source_select db "session" [ "id" ] in
-              Ok
-                (List.length
-                   (List.filter
-                      (function
-                        | [ Some id ] -> id >= cursor | _ -> false)
-                      rows))
-            else
-              count db
-                ("FROM session WHERE id >= "
-                ^ Sqlite_store.sql_text cursor)
+            let* rows = source_select db "session" [ "id" ] in
+            Ok
+              (List.length
+                 (List.filter
+                    (function
+                      | [ Some id ] -> id >= cursor | _ -> false)
+                    rows))
       in
       let denominator = source_total + legacy_total in
       update_progress
@@ -2547,48 +2428,34 @@ let run db options =
               "time_updated";
             ]
             @
-            if duck_enabled () then []
-            else
-              [
-                "EXISTS (SELECT 1 FROM session_v2 WHERE session_v2.id = \
-                 session.id)";
-              ]
+            ([])
           in
           let* row =
-            if duck_enabled () then
-              let* rows = source_select db "session" columns in
-              let rows =
-                match cursor with
-                | None -> rows
-                | Some cursor ->
-                    List.filter
-                      (function
-                        | Some id :: _ -> id < cursor | _ -> false)
-                      rows
-              in
-              Ok
-                (match
-                   List.sort
-                     (fun a b ->
-                       compare
-                         (Option.join (List.nth_opt b 0))
-                         (Option.join (List.nth_opt a 0)))
-                     rows
-                 with
-                 | row :: _ -> Some row
-                 | [] -> None)
-            else
-              query_one db columns
-                ("FROM session"
-                ^ (match cursor with
-                   | None -> ""
-                   | Some cursor ->
-                       " WHERE id < " ^ Sqlite_store.sql_text cursor)
-                ^ " ORDER BY id DESC LIMIT 1")
+            let* rows = source_select db "session" columns in
+            let rows =
+              match cursor with
+              | None -> rows
+              | Some cursor ->
+                  List.filter
+                    (function
+                      | Some id :: _ -> id < cursor | _ -> false)
+                    rows
+            in
+            Ok
+              (match
+                 List.sort
+                   (fun a b ->
+                     compare
+                       (Option.join (List.nth_opt b 0))
+                       (Option.join (List.nth_opt a 0)))
+                   rows
+               with
+               | row :: _ -> Some row
+               | [] -> None)
           in
           match row with
           | Some ([ Some id; _; _; _; _; _ ] as fields)
-            when duck_enabled () ->
+             ->
               let* present = duck_session_exists db id in
               Ok (Some (fields @ [ Some (if present then "1" else "0") ]))
           | _ -> Ok row
@@ -2648,16 +2515,13 @@ let run db options =
               else None
             in
             let* () =
-              if duck_enabled () then Ok () else exec db "BEGIN;"
+              Ok ()
             in
             let work =
               (* sqlite: cursor inside the transaction; duck:
                  cursor after the session lands (see header) *)
               let* () =
-                if duck_enabled () then Ok ()
-                else
-                  write_state db ~now:(options.now_ms ())
-                    (Sessions (Some id))
+                Ok ()
               in
               if effective_project <> project_id then
                 options.on_warning
@@ -2687,100 +2551,69 @@ let run db options =
                 match owner with Some owner -> Some owner.path | None -> path
               in
               let* () =
-                if duck_enabled () then
-                  let columns =
-                    [
-                      "id"; "workspace_id"; "parent_id"; "slug"; "title";
-                      "version"; "share_url"; "summary_additions";
-                      "summary_deletions"; "summary_files";
-                      "summary_diffs"; "metadata"; "cost";
-                      "tokens_input"; "tokens_output";
-                      "tokens_reasoning"; "tokens_cache_read";
-                      "tokens_cache_write"; "revert"; "agent"; "model";
-                      "time_created"; "time_updated"; "time_compacting";
-                      "time_archived";
-                    ]
-                  in
-                  let* rows =
-                    source_select_where_eq db "session" columns "id" id
-                  in
-                  let row =
-                    match rows with row :: _ -> Some row | [] -> None
-                  in
-                  match row with
-                  | None ->
-                      Error
-                        (Sqlite_store.Sqlite_error
-                           ("Failed to copy V1 session " ^ id))
-                  | Some row ->
-                      let values =
-                        List.combine columns row
-                        @ [
-                            ("project_id", Some owner_project);
-                            ("directory", Some directory');
-                            ("path", owner_path);
-                            ("permission", None);
-                          ]
-                      in
-                      Result.map ignore
-                        (duck_session_insert_ignore db values)
-                else
-                  exec db
-                    (Printf.sprintf
-                       "INSERT OR IGNORE INTO session_v2 (id, project_id, \
-                        workspace_id, parent_id, slug, directory, path, \
-                        title, version, share_url, summary_additions, \
-                        summary_deletions, summary_files, summary_diffs, \
-                        metadata, cost, tokens_input, tokens_output, \
-                        tokens_reasoning, tokens_cache_read, \
-                        tokens_cache_write, revert, permission, agent, \
-                        model, time_created, time_updated, \
-                        time_compacting, time_archived) SELECT id, %s, \
-                        workspace_id, parent_id, slug, %s, %s, title, \
-                        version, share_url, summary_additions, \
-                        summary_deletions, summary_files, summary_diffs, \
-                        metadata, cost, tokens_input, tokens_output, \
-                        tokens_reasoning, tokens_cache_read, \
-                        tokens_cache_write, revert, NULL, agent, model, \
-                        time_created, time_updated, time_compacting, \
-                        time_archived FROM session WHERE id = %s;"
-                       (Sqlite_store.sql_text owner_project)
-                       (Sqlite_store.sql_text directory')
-                       (sql_opt owner_path)
-                       (Sqlite_store.sql_text id))
+                let columns =
+                  [
+                    "id"; "workspace_id"; "parent_id"; "slug"; "title";
+                    "version"; "share_url"; "summary_additions";
+                    "summary_deletions"; "summary_files";
+                    "summary_diffs"; "metadata"; "cost";
+                    "tokens_input"; "tokens_output";
+                    "tokens_reasoning"; "tokens_cache_read";
+                    "tokens_cache_write"; "revert"; "agent"; "model";
+                    "time_created"; "time_updated"; "time_compacting";
+                    "time_archived";
+                  ]
+                in
+                let* rows =
+                  source_select_where_eq db "session" columns "id" id
+                in
+                let row =
+                  match rows with row :: _ -> Some row | [] -> None
+                in
+                match row with
+                | None ->
+                    Error
+                      (Sqlite_store.Sqlite_error
+                         ("Failed to copy V1 session " ^ id))
+                | Some row ->
+                    let values =
+                      List.combine columns row
+                      @ [
+                          ("project_id", Some owner_project);
+                          ("directory", Some directory');
+                          ("path", owner_path);
+                          ("permission", None);
+                        ]
+                    in
+                    Result.map ignore
+                      (duck_session_insert_ignore db values)
               in
               let* copied =
-                if duck_enabled () then
-                  duck_read "copied session" db (fun duck ->
-                      Result.map
-                        (function
-                          | None -> None
-                          | Some cells ->
-                          let cell name =
-                            let rec find i = function
-                              | [] -> None
-                              | column :: _ when column = name -> (
-                                  match List.nth_opt cells i with
-                                  | Some (Duck_db.Text text) -> Some text
-                                  | Some (Duck_db.Int n) ->
-                                      Some (Int64.to_string n)
-                                  | _ -> None)
-                              | _ :: tail -> find (i + 1) tail
-                            in
-                            find 0 Duck_db.session_v2_columns
+                duck_read "copied session" db (fun duck ->
+                    Result.map
+                      (function
+                        | None -> None
+                        | Some cells ->
+                        let cell name =
+                          let rec find i = function
+                            | [] -> None
+                            | column :: _ when column = name -> (
+                                match List.nth_opt cells i with
+                                | Some (Duck_db.Text text) -> Some text
+                                | Some (Duck_db.Int n) ->
+                                    Some (Int64.to_string n)
+                                | _ -> None)
+                            | _ :: tail -> find (i + 1) tail
                           in
-                              Some
-                                [
-                                  cell "agent";
-                                  cell "model";
-                                  cell "time_updated";
-                                ])
-                        (Duck_db.session_v2_get_classified duck id))
-                else
-                  query_one db
-                    [ "agent"; "model"; "time_updated" ]
-                    ("FROM session_v2 WHERE id = "
-                    ^ Sqlite_store.sql_text id)
+                          find 0 Duck_db.session_v2_columns
+                        in
+                            Some
+                              [
+                                cell "agent";
+                                cell "model";
+                                cell "time_updated";
+                              ])
+                      (Duck_db.session_v2_get_classified duck id))
               in
               match copied with
               | None ->
@@ -2792,95 +2625,76 @@ let run db options =
                     if not api_messages then Ok false
                     else
                       let* last =
-                        if duck_enabled () then
-                          let* rows =
-                            source_select_where_eq db
-                              "migration_v1_api_message" [ "seq" ]
-                              "session_id" id
-                          in
-                          Ok
-                            (match
-                               List.sort
-                                 (fun a b ->
-                                   let seq row =
-                                     Option.value
-                                       (Option.bind
-                                          (Option.join
-                                             (List.nth_opt row 0))
-                                          int_of_string_opt)
-                                       ~default:0
-                                   in
-                                   compare (seq b) (seq a))
-                                 rows
-                             with
-                             | row :: _ -> Some row
-                             | [] -> None)
-                        else
-                          query_one db [ "seq" ]
-                            ("FROM migration_v1_api_message WHERE \
-                              session_id = "
-                            ^ Sqlite_store.sql_text id
-                            ^ " ORDER BY seq DESC LIMIT 1")
+                        let* rows =
+                          source_select_where_eq db
+                            "migration_v1_api_message" [ "seq" ]
+                            "session_id" id
+                        in
+                        Ok
+                          (match
+                             List.sort
+                               (fun a b ->
+                                 let seq row =
+                                   Option.value
+                                     (Option.bind
+                                        (Option.join
+                                           (List.nth_opt row 0))
+                                        int_of_string_opt)
+                                     ~default:0
+                                 in
+                                 compare (seq b) (seq a))
+                               rows
+                           with
+                           | row :: _ -> Some row
+                           | [] -> None)
                       in
                       match int_of_row last with
                       | None -> Ok false
                       | Some last_seq ->
                           let* () =
-                            if duck_enabled () then
-                              let* rows =
-                                source_select_where_eq db
-                                  "migration_v1_api_message"
-                                  [
-                                    "id"; "session_id"; "type"; "seq";
-                                    "time_created"; "time_updated"; "data";
-                                  ]
-                                  "session_id" id
-                              in
-                              List.fold_left
-                                (fun acc row ->
-                                  let* () = acc in
-                                  match row with
-                                  | [
-                                      Some mid;
-                                      Some sid;
-                                      Some type_;
-                                      Some seq;
-                                      Some created;
-                                      Some updated;
-                                      Some data;
-                                    ] ->
-                                      duck_message_insert_ignore db
-                                        {
-                                          Duck_db.sm_id = mid;
-                                          sm_session_id = sid;
-                                          sm_type = type_;
-                                          sm_seq =
-                                            Option.value
-                                              (int_of_string_opt seq)
-                                              ~default:0;
-                                          sm_created =
-                                            Option.value
-                                              (Int64.of_string_opt created)
-                                              ~default:0L;
-                                          sm_updated =
-                                            Option.value
-                                              (Int64.of_string_opt updated)
-                                              ~default:0L;
-                                          sm_data = data;
-                                        }
-                                  | _ -> Ok ())
-                                (Ok ()) rows
-                            else
-                              exec db
-                                (Printf.sprintf
-                                   "INSERT INTO session_message (id, \
-                                    session_id, type, seq, time_created, \
-                                    time_updated, data) SELECT id, \
-                                    session_id, type, seq, time_created, \
-                                    time_updated, data FROM \
-                                    migration_v1_api_message WHERE \
-                                    session_id = %s ON CONFLICT DO NOTHING;"
-                                   (Sqlite_store.sql_text id))
+                            let* rows =
+                              source_select_where_eq db
+                                "migration_v1_api_message"
+                                [
+                                  "id"; "session_id"; "type"; "seq";
+                                  "time_created"; "time_updated"; "data";
+                                ]
+                                "session_id" id
+                            in
+                            List.fold_left
+                              (fun acc row ->
+                                let* () = acc in
+                                match row with
+                                | [
+                                    Some mid;
+                                    Some sid;
+                                    Some type_;
+                                    Some seq;
+                                    Some created;
+                                    Some updated;
+                                    Some data;
+                                  ] ->
+                                    duck_message_insert_ignore db
+                                      {
+                                        Duck_db.sm_id = mid;
+                                        sm_session_id = sid;
+                                        sm_type = type_;
+                                        sm_seq =
+                                          Option.value
+                                            (int_of_string_opt seq)
+                                            ~default:0;
+                                        sm_created =
+                                          Option.value
+                                            (Int64.of_string_opt created)
+                                            ~default:0L;
+                                        sm_updated =
+                                          Option.value
+                                            (Int64.of_string_opt updated)
+                                            ~default:0L;
+                                        sm_data = data;
+                                      }
+                                | _ -> Ok ())
+                              (Ok ()) rows
                           in
                           let* () =
                             upsert_event_sequence db id last_seq
@@ -2982,147 +2796,103 @@ let run db options =
                              warning.reason warning.session_id))
                       transformed.warnings;
                     let* () =
-                      if duck_enabled () then
-                        let* _ =
-                          with_duck "delete session messages" db
-                            (fun duck ->
-                              Duck_db
-                              .session_message_delete_session_classified
-                                duck id)
-                        in
-                        Ok ()
-                      else
-                        exec db
-                          ("DELETE FROM session_message WHERE session_id = "
-                          ^ Sqlite_store.sql_text id ^ ";")
+                      let* _ =
+                        with_duck "delete session messages" db
+                          (fun duck ->
+                            Duck_db
+                            .session_message_delete_session_classified
+                              duck id)
+                      in
+                      Ok ()
                     in
                     let* () =
                       List.fold_left
                         (fun acc (message : projected) ->
                           let* () = acc in
-                          if duck_enabled () then
-                            with_duck "insert message" db (fun duck ->
-                                Duck_db.session_message_insert_classified
-                                  duck
-                                  {
-                                    Duck_db.sm_id = message.id;
-                                    sm_session_id = message.session_id;
-                                    sm_type = message.type_;
-                                    sm_seq = message.seq;
-                                    sm_created =
-                                      Int64.of_int message.time_created;
-                                    sm_updated =
-                                      Int64.of_int message.time_updated;
-                                    sm_data =
-                                      Json.to_string message.data;
-                                  })
-                          else
-                            exec db
-                              (Printf.sprintf
-                                 "INSERT INTO session_message (id, \
-                                  session_id, type, seq, time_created, \
-                                  time_updated, data) VALUES (%s, %s, %s, \
-                                  %d, %d, %d, %s);"
-                                 (Sqlite_store.sql_text message.id)
-                                 (Sqlite_store.sql_text message.session_id)
-                                 (Sqlite_store.sql_text message.type_)
-                                 message.seq message.time_created
-                                 message.time_updated
-                                 (Sqlite_store.sql_text
-                                    (Json.to_string message.data))))
+                          with_duck "insert message" db (fun duck ->
+                              Duck_db.session_message_insert_classified
+                                duck
+                                {
+                                  Duck_db.sm_id = message.id;
+                                  sm_session_id = message.session_id;
+                                  sm_type = message.type_;
+                                  sm_seq = message.seq;
+                                  sm_created =
+                                    Int64.of_int message.time_created;
+                                  sm_updated =
+                                    Int64.of_int message.time_updated;
+                                  sm_data =
+                                    Json.to_string message.data;
+                                }))
                         (Ok ()) transformed.messages
                     in
                     let update = transformed.session in
                     let* () =
-                      if duck_enabled () then
-                        with_duck "update session" db (fun duck ->
-                            Result.bind
-                              (Duck_db.session_v2_get_classified duck
-                                 id)
-                              (function
-                                | None ->
-                                    Error
-                                      (Duck_db.classified
-                                         Duck_db.Other_error
-                                         ("Failed to copy V1 session "
-                                          ^ id))
-                                | Some cells ->
-                                let sets =
-                                  [
-                                    ( "agent",
-                                      match update.agent with
-                                      | Some agent -> Duck_db.Text agent
-                                      | None -> Duck_db.Null );
-                                    ( "model",
-                                      match
-                                        Option.map Json.to_string
-                                          update.model
-                                      with
-                                      | Some model -> Duck_db.Text model
-                                      | None -> Duck_db.Null );
-                                    ( "cost",
-                                      Duck_db.Text
-                                        (Printf.sprintf "%.15g"
-                                           update.cost) );
-                                    ( "tokens_input",
-                                      Duck_db.Int
-                                        (Int64.of_float update.tokens_input) );
-                                    ( "tokens_output",
-                                      Duck_db.Int
-                                        (Int64.of_float update.tokens_output) );
-                                    ( "tokens_reasoning",
-                                      Duck_db.Int
-                                        (Int64.of_float update.tokens_reasoning) );
-                                    ( "tokens_cache_read",
-                                      Duck_db.Int
-                                        (Int64.of_float update.tokens_cache_read) );
-                                    ( "tokens_cache_write",
-                                      Duck_db.Int
-                                        (Int64.of_float update.tokens_cache_write) );
-                                    ("revert", Duck_db.Null);
-                                    ("time_compacting", Duck_db.Null);
-                                    ( "time_updated",
-                                      match
-                                        Int64.of_string_opt copied_updated
-                                      with
-                                      | Some n -> Duck_db.Int n
-                                      | None ->
-                                          Duck_db.Text copied_updated );
-                                  ]
-                                in
-                                let cells =
-                                  List.mapi
-                                    (fun i column ->
-                                      match List.assoc_opt column sets with
-                                      | Some cell -> cell
-                                      | None -> List.nth cells i)
-                                    Duck_db.session_v2_columns
-                                in
-                                Duck_db.session_v2_upsert_classified
-                                  duck cells))
-                      else
-                        exec db
-                          (Printf.sprintf
-                             "UPDATE session_v2 SET agent = %s, model = %s, \
-                              cost = %s, tokens_input = %s, tokens_output \
-                              = %s, tokens_reasoning = %s, \
-                              tokens_cache_read = %s, tokens_cache_write = \
-                              %s, revert = NULL, time_compacting = NULL, \
-                              time_updated = %s WHERE id = %s;"
-                             (sql_opt update.agent)
-                             (sql_opt
-                                (Option.map Json.to_string update.model))
-                             (Printf.sprintf "%.15g" update.cost)
-                             (Printf.sprintf "%.15g" update.tokens_input)
-                             (Printf.sprintf "%.15g" update.tokens_output)
-                             (Printf.sprintf "%.15g"
-                                update.tokens_reasoning)
-                             (Printf.sprintf "%.15g"
-                                update.tokens_cache_read)
-                             (Printf.sprintf "%.15g"
-                                update.tokens_cache_write)
-                             copied_updated
-                             (Sqlite_store.sql_text id))
+                      with_duck "update session" db (fun duck ->
+                          Result.bind
+                            (Duck_db.session_v2_get_classified duck
+                               id)
+                            (function
+                              | None ->
+                                  Error
+                                    (Duck_db.classified
+                                       Duck_db.Other_error
+                                       ("Failed to copy V1 session "
+                                        ^ id))
+                              | Some cells ->
+                              let sets =
+                                [
+                                  ( "agent",
+                                    match update.agent with
+                                    | Some agent -> Duck_db.Text agent
+                                    | None -> Duck_db.Null );
+                                  ( "model",
+                                    match
+                                      Option.map Json.to_string
+                                        update.model
+                                    with
+                                    | Some model -> Duck_db.Text model
+                                    | None -> Duck_db.Null );
+                                  ( "cost",
+                                    Duck_db.Text
+                                      (Printf.sprintf "%.15g"
+                                         update.cost) );
+                                  ( "tokens_input",
+                                    Duck_db.Int
+                                      (Int64.of_float update.tokens_input) );
+                                  ( "tokens_output",
+                                    Duck_db.Int
+                                      (Int64.of_float update.tokens_output) );
+                                  ( "tokens_reasoning",
+                                    Duck_db.Int
+                                      (Int64.of_float update.tokens_reasoning) );
+                                  ( "tokens_cache_read",
+                                    Duck_db.Int
+                                      (Int64.of_float update.tokens_cache_read) );
+                                  ( "tokens_cache_write",
+                                    Duck_db.Int
+                                      (Int64.of_float update.tokens_cache_write) );
+                                  ("revert", Duck_db.Null);
+                                  ("time_compacting", Duck_db.Null);
+                                  ( "time_updated",
+                                    match
+                                      Int64.of_string_opt copied_updated
+                                    with
+                                    | Some n -> Duck_db.Int n
+                                    | None ->
+                                        Duck_db.Text copied_updated );
+                                ]
+                              in
+                              let cells =
+                                List.mapi
+                                  (fun i column ->
+                                    match List.assoc_opt column sets with
+                                    | Some cell -> cell
+                                    | None -> List.nth cells i)
+                                  Duck_db.session_v2_columns
+                              in
+                              Duck_db.session_v2_upsert_classified
+                                duck cells))
                     in
                     upsert_event_sequence db id transformed.watermark
                       ~only_raise:false
@@ -3134,10 +2904,8 @@ let run db options =
             (match work with
              | Ok () ->
                  let* () =
-                   if duck_enabled () then
-                     write_state db ~now:(options.now_ms ())
-                       (Sessions (Some id))
-                   else exec db "COMMIT;"
+                   write_state db ~now:(options.now_ms ())
+                     (Sessions (Some id))
                  in
                  (match owner with
                   | Some owner
@@ -3160,36 +2928,17 @@ let run db options =
                   | _ -> ());
                  loop ()
              | Error _ as error ->
-                 if not (duck_enabled ()) then
-                   ignore (exec db "ROLLBACK;");
+                 ();
                  error)
         | _ -> Ok ()
       in
       let* () = loop () in
-      if duck_enabled () then
-        (* source file untouched: migration_v1_api_message stays,
-           the completed duck kv state stops any rerun *)
-        let* () =
-          write_state db ~now:(options.now_ms ()) Completed_state
-        in
-        Ok Completed
-      else
-        let* () = exec db "BEGIN;" in
-        let finish =
-          let* () =
-            if api_messages then
-              exec db "DROP TABLE migration_v1_api_message;"
-            else Ok ()
-          in
-          write_state db ~now:(options.now_ms ()) Completed_state
-        in
-        (match finish with
-         | Ok () ->
-             let* () = exec db "COMMIT;" in
-             Ok Completed
-         | Error _ as error ->
-             ignore (exec db "ROLLBACK;");
-             error)
+      (* source file untouched: migration_v1_api_message stays,
+         the completed duck kv state stops any rerun *)
+      let* () =
+        write_state db ~now:(options.now_ms ()) Completed_state
+      in
+      Ok Completed
 
 (* layer: fork run at startup, recording runtime state. Synchronous
    here; the caller decides when to invoke it. *)

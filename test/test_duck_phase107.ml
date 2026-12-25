@@ -203,7 +203,7 @@ let () =
      | Error _ -> false);
 
   (* ---- explicit sqlite: lease semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let sqlite_store = open_store (at "sqlite.db") in
   let lease_a =
     Kv.Leader_lease.make sqlite_store ~key:"lease:leader"

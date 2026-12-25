@@ -80,11 +80,6 @@ let preflight_classified duck =
   let* _ = Duck_db.codemode_repl_blob_ref_all_classified duck in
   Ok ()
 
-let exec_ok (db : Sqlite_store.t) sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> Ok ()
-  | Error _ as e -> e
-
 let num s = Option.value (Int64.of_string_opt s) ~default:0L
 
 (* ---- codemode_repl_session ---- *)
@@ -102,90 +97,37 @@ let session_of_cells = function
   | _ -> None
 
 let session_get (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_read_classified db "session_get"
-      (fun duck ->
-        Duck_db.codemode_repl_session_get_classified duck session_id)
-      None
-  else
-    match
-      Sqlite_store.query_one db session_columns
-        ("FROM codemode_repl_session WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id)
-    with
-    | Ok (Some cells) -> session_of_cells cells
-    | _ -> None
+  duck_read_classified db "session_get"
+    (fun duck ->
+      Duck_db.codemode_repl_session_get_classified duck session_id)
+    None
 
 let session_list (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    duck_read_classified db "session_list"
-      (fun duck -> Duck_db.codemode_repl_session_list_classified duck)
-      []
-  else
-    match
-      Sqlite_store.query db session_columns
-        "FROM codemode_repl_session ORDER BY session_id ASC"
-    with
-    | Ok rows -> List.filter_map session_of_cells rows
-    | Error _ -> []
+  duck_read_classified db "session_list"
+    (fun duck -> Duck_db.codemode_repl_session_list_classified duck)
+    []
 
 (* repl commit: visible_seq never moves backwards *)
 let session_commit (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write_classified db "codemode_repl_session" (fun duck ->
-        Result.bind
-          (fk_session_classified duck "codemode_repl_session"
-             row.Duck_db.crs_session_id)
-          (fun () ->
-            Duck_db.codemode_repl_session_commit_classified duck row))
-  else
-    exec_ok db
-      (Printf.sprintf
-         "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) VALUES (%s, %Ld, %s, %Ld, %s, %Ld) ON CONFLICT(session_id) DO UPDATE SET visible_seq = MAX(visible_seq, excluded.visible_seq), root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
-         (Sqlite_store.sql_text row.Duck_db.crs_session_id)
-         row.crs_visible_seq
-         (Sqlite_store.sql_text row.crs_root_blob)
-         row.crs_bytes
-         (match row.crs_metadata with
-          | Some m -> Sqlite_store.sql_text m
-          | None -> "NULL")
-         row.crs_updated)
+  duck_write_classified db "codemode_repl_session" (fun duck ->
+      Result.bind
+        (fk_session_classified duck "codemode_repl_session"
+           row.Duck_db.crs_session_id)
+        (fun () ->
+          Duck_db.codemode_repl_session_commit_classified duck row))
 
 let session_put (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write_classified db "codemode_repl_session" (fun duck ->
-        Result.bind
-          (fk_session_classified duck "codemode_repl_session"
-             row.Duck_db.crs_session_id)
-          (fun () ->
-            Duck_db.codemode_repl_session_put_classified duck row))
-  else
-    exec_ok db
-      (Printf.sprintf
-         "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) VALUES (%s, %Ld, %s, %Ld, %s, %Ld) ON CONFLICT(session_id) DO UPDATE SET visible_seq = excluded.visible_seq, root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
-         (Sqlite_store.sql_text row.Duck_db.crs_session_id)
-         row.crs_visible_seq
-         (Sqlite_store.sql_text row.crs_root_blob)
-         row.crs_bytes
-         (match row.crs_metadata with
-          | Some m -> Sqlite_store.sql_text m
-          | None -> "NULL")
-         row.crs_updated)
+  duck_write_classified db "codemode_repl_session" (fun duck ->
+      Result.bind
+        (fk_session_classified duck "codemode_repl_session"
+           row.Duck_db.crs_session_id)
+        (fun () ->
+          Duck_db.codemode_repl_session_put_classified duck row))
 
 let session_delete (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_write_classified db "codemode_repl_session" (fun duck ->
-        Duck_db.codemode_repl_session_delete_classified duck
-          session_id)
-  else
-    let matched = session_get db session_id <> None in
-    match
-      exec_ok db
-        ("DELETE FROM codemode_repl_session WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write_classified db "codemode_repl_session" (fun duck ->
+      Duck_db.codemode_repl_session_delete_classified duck
+        session_id)
 
 (* ---- codemode_repl_blob / blob_ref ---- *)
 
@@ -200,57 +142,22 @@ let blob_of_cells = function
   | _ -> None
 
 let blob_put (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write_classified db "codemode_repl_blob" (fun duck ->
-        Duck_db.codemode_repl_blob_put_classified duck row)
-  else
-    exec_ok db
-      (Printf.sprintf
-         "INSERT OR REPLACE INTO codemode_repl_blob (hash, bytes, data) VALUES (%s, %Ld, %s);"
-         (Sqlite_store.sql_text row.Duck_db.crb_hash)
-         row.crb_bytes
-         (Sqlite_store.sql_text row.crb_data))
+  duck_write_classified db "codemode_repl_blob" (fun duck ->
+      Duck_db.codemode_repl_blob_put_classified duck row)
 
 let blob_get (db : Sqlite_store.t) hash =
-  if Duck_backend.enabled () then
-    duck_read_classified db "blob_get"
-      (fun duck -> Duck_db.codemode_repl_blob_get_classified duck hash)
-      None
-  else
-    match
-      Sqlite_store.query_one db blob_columns
-        ("FROM codemode_repl_blob WHERE hash = "
-        ^ Sqlite_store.sql_text hash)
-    with
-    | Ok (Some cells) -> blob_of_cells cells
-    | _ -> None
+  duck_read_classified db "blob_get"
+    (fun duck -> Duck_db.codemode_repl_blob_get_classified duck hash)
+    None
 
 let blob_list (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    duck_read_classified db "blob_list"
-      (fun duck -> Duck_db.codemode_repl_blob_list_classified duck)
-      []
-  else
-    match
-      Sqlite_store.query db blob_columns
-        "FROM codemode_repl_blob ORDER BY hash ASC"
-    with
-    | Ok rows -> List.filter_map blob_of_cells rows
-    | Error _ -> []
+  duck_read_classified db "blob_list"
+    (fun duck -> Duck_db.codemode_repl_blob_list_classified duck)
+    []
 
 let blob_delete (db : Sqlite_store.t) hash =
-  if Duck_backend.enabled () then
-    duck_write_classified db "codemode_repl_blob" (fun duck ->
-        Duck_db.codemode_repl_blob_delete_classified duck hash)
-  else
-    let matched = blob_get db hash <> None in
-    match
-      exec_ok db
-        ("DELETE FROM codemode_repl_blob WHERE hash = "
-        ^ Sqlite_store.sql_text hash ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write_classified db "codemode_repl_blob" (fun duck ->
+      Duck_db.codemode_repl_blob_delete_classified duck hash)
 
 let blob_ref_of_cells = function
   | [ Some session_id; Some hash ] ->
@@ -260,96 +167,55 @@ let blob_ref_of_cells = function
 
 (* INSERT OR IGNORE by (session_id, hash) *)
 let blob_ref_put (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write_classified db "codemode_repl_blob_ref" (fun duck ->
-        Result.bind
-          (fk_session_classified duck "codemode_repl_blob_ref"
-             row.Duck_db.crr_session_id)
-          (fun () ->
-            Duck_db.codemode_repl_blob_ref_put_classified duck row))
-  else
-    exec_ok db
-      (Printf.sprintf
-         "INSERT OR IGNORE INTO codemode_repl_blob_ref (session_id, hash) VALUES (%s, %s);"
-         (Sqlite_store.sql_text row.Duck_db.crr_session_id)
-         (Sqlite_store.sql_text row.crr_hash))
+  duck_write_classified db "codemode_repl_blob_ref" (fun duck ->
+      Result.bind
+        (fk_session_classified duck "codemode_repl_blob_ref"
+           row.Duck_db.crr_session_id)
+        (fun () ->
+          Duck_db.codemode_repl_blob_ref_put_classified duck row))
 
 let blob_ref_list_session (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_read_classified db "blob_ref_list_session"
-      (fun duck ->
-        Duck_db.codemode_repl_blob_ref_list_session_classified duck
-          session_id)
-      []
-  else
-    match
-      Sqlite_store.query db blob_ref_columns
-        ("FROM codemode_repl_blob_ref WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id
-        ^ " ORDER BY hash ASC")
-    with
-    | Ok rows -> List.filter_map blob_ref_of_cells rows
-    | Error _ -> []
+  duck_read_classified db "blob_ref_list_session"
+    (fun duck ->
+      Duck_db.codemode_repl_blob_ref_list_session_classified duck
+        session_id)
+    []
 
 let blob_ref_delete_session (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_write_classified db "codemode_repl_blob_ref" (fun duck ->
-        Duck_db.codemode_repl_blob_ref_delete_session_classified duck
-          session_id)
-  else
-    let n = List.length (blob_ref_list_session db session_id) in
-    match
-      exec_ok db
-        ("DELETE FROM codemode_repl_blob_ref WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id ^ ";")
-    with
-    | Ok () -> Ok n
-    | Error _ as e -> e
+  duck_write_classified db "codemode_repl_blob_ref" (fun duck ->
+      Duck_db.codemode_repl_blob_ref_delete_session_classified duck
+        session_id)
 
 (* ---- composite caller shapes ---- *)
 
 (* delete persisted state for one session + GC unreferenced
    blobs, one backend operation on duck *)
 let delete_persisted (db : Sqlite_store.t) ~session_id =
-  if Duck_backend.enabled () then
-    (match
-       duck_write_classified db "codemode_repl" (fun duck ->
-           let ( let* ) = Result.bind in
-           let* () = preflight_classified duck in
-           let* _ =
-             Duck_db.codemode_repl_session_delete_classified duck
-               session_id
-           in
-           let* _ =
-             Duck_db.codemode_repl_blob_ref_delete_session_classified
-               duck session_id
-           in
-           let* _ =
-             Duck_db.codemode_repl_blob_delete_unreferenced_classified
-               duck
-           in
-           Ok ())
-     with
-     | Ok () -> ()
-     | Error (Sqlite_store.Invalid msg) ->
-         Printf.eprintf
-           "codemode_repl duck backend: delete_persisted dropped: \
-            %s\n%!"
-           msg
-     | Error _ -> ())
-  else begin
-    ignore
-      (Sqlite_store.exec db
-         ("DELETE FROM codemode_repl_session WHERE session_id = "
-         ^ Sqlite_store.sql_text session_id ^ ";"));
-    ignore
-      (Sqlite_store.exec db
-         ("DELETE FROM codemode_repl_blob_ref WHERE session_id = "
-         ^ Sqlite_store.sql_text session_id ^ ";"));
-    ignore
-      (Sqlite_store.exec db
-         "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);")
-  end
+  (match
+     duck_write_classified db "codemode_repl" (fun duck ->
+         let ( let* ) = Result.bind in
+         let* () = preflight_classified duck in
+         let* _ =
+           Duck_db.codemode_repl_session_delete_classified duck
+             session_id
+         in
+         let* _ =
+           Duck_db.codemode_repl_blob_ref_delete_session_classified
+             duck session_id
+         in
+         let* _ =
+           Duck_db.codemode_repl_blob_delete_unreferenced_classified
+             duck
+         in
+         Ok ())
+   with
+   | Ok () -> ()
+   | Error (Sqlite_store.Invalid msg) ->
+       Printf.eprintf
+         "codemode_repl duck backend: delete_persisted dropped: \
+          %s\n%!"
+         msg
+   | Error _ -> ())
 
 (* fork: share source snapshot + blob refs with target when
    forked at or after its latest cell *)
@@ -359,51 +225,35 @@ let fork (db : Sqlite_store.t) ~source_id ~target_id ~through_seq =
     | Some row
       when row.Duck_db.crs_visible_seq <= Int64.of_int through_seq
       ->
-        if Duck_backend.enabled () then
-          (match
-             duck_write_classified db "codemode_repl" (fun duck ->
-                 let ( let* ) = Result.bind in
-                 let* () = preflight_classified duck in
-                 let* _ =
-                   Duck_db.codemode_repl_session_delete_classified
-                     duck target_id
-                 in
-                 let* _ =
-                   Duck_db.codemode_repl_blob_ref_delete_session_classified
-                     duck target_id
-                 in
-                 let* _ =
-                   Duck_db.codemode_repl_blob_delete_unreferenced_classified
-                     duck
-                 in
-                 let* () =
-                   Duck_db.codemode_repl_session_put_classified duck
-                     { row with crs_session_id = target_id }
-                 in
-                 Duck_db.codemode_repl_blob_ref_copy_session_classified
-                   duck ~source_id ~target_id)
-           with
-           | Ok () -> ()
-           | Error (Sqlite_store.Invalid msg) ->
-               Printf.eprintf
-                 "codemode_repl duck backend: fork dropped: %s\n%!"
-                 msg
-           | Error _ -> ())
-        else begin
-          delete_persisted db ~session_id:target_id;
-          ignore
-            (Sqlite_store.exec db
-               (Printf.sprintf
-                  "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) SELECT %s, visible_seq, root_blob, bytes, metadata, time_updated FROM codemode_repl_session WHERE session_id = %s ON CONFLICT(session_id) DO UPDATE SET visible_seq = excluded.visible_seq, root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
-                  (Sqlite_store.sql_text target_id)
-                  (Sqlite_store.sql_text source_id)));
-          ignore
-            (Sqlite_store.exec db
-               (Printf.sprintf
-                  "INSERT OR IGNORE INTO codemode_repl_blob_ref (session_id, hash) SELECT %s, hash FROM codemode_repl_blob_ref WHERE session_id = %s;"
-                  (Sqlite_store.sql_text target_id)
-                  (Sqlite_store.sql_text source_id)))
-        end
+        ((match
+           duck_write_classified db "codemode_repl" (fun duck ->
+               let ( let* ) = Result.bind in
+               let* () = preflight_classified duck in
+               let* _ =
+                 Duck_db.codemode_repl_session_delete_classified
+                   duck target_id
+               in
+               let* _ =
+                 Duck_db.codemode_repl_blob_ref_delete_session_classified
+                   duck target_id
+               in
+               let* _ =
+                 Duck_db.codemode_repl_blob_delete_unreferenced_classified
+                   duck
+               in
+               let* () =
+                 Duck_db.codemode_repl_session_put_classified duck
+                   { row with crs_session_id = target_id }
+               in
+               Duck_db.codemode_repl_blob_ref_copy_session_classified
+                 duck ~source_id ~target_id)
+         with
+         | Ok () -> ()
+         | Error (Sqlite_store.Invalid msg) ->
+             Printf.eprintf
+               "codemode_repl duck backend: fork dropped: %s\n%!"
+               msg
+         | Error _ -> ()))
     | _ -> ()
 
 (* releaseFrom: drop persisted state whose latest cell is at

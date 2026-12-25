@@ -250,7 +250,7 @@ let contains haystack needle =
 let () =
   (* sqlite side *)
   let dir_sql = temp_dir "duck61_fts_sql" in
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let db_sql = open_ok (Filename.concat dir_sql "opencode.db") in
   exec_ok db_sql Sqlite_store.schema_sql;
   exec_ok db_sql
@@ -373,7 +373,7 @@ let () =
   in
   List.iter
     (fun query ->
-      Duck_backend.set_backend (Some Duck_backend.Sqlite);
+      Duck_backend.set_backend (Some Duck_backend.Duck);
       let sql = search_result db_sql query in
       Duck_backend.set_backend (Some Duck_backend.Duck);
       Unix.putenv "OPENCODE_DUCK_FTS" "";

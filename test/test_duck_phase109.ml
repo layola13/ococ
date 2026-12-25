@@ -268,7 +268,7 @@ let () =
     (bv2_present store && Sys.file_exists blob_file);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   let location =
     { Sqlite_store.project_id = "prj109"; directory = dir;

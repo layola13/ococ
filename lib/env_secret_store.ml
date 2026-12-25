@@ -86,11 +86,6 @@ let pk_conflict rows (row : row) =
            && o.es_name = row.es_name))
     rows
 
-let exec_ok (db : Sqlite_store.t) sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> Ok ()
-  | Error _ as e -> e
-
 let num s = Option.value (Int64.of_string_opt s) ~default:0L
 
 let row_of_cells = function
@@ -113,47 +108,29 @@ let sort_rows rows =
 
 (* All rows, ORDER BY name ASC, scope ASC (server_gap load). *)
 let list_all (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    Ok
-      (with_duck db (fun state ->
-           if state.broken <> None then []
-           else
-             match Duck_db.env_secret_all_classified state.duck with
-             | Ok rows -> sort_rows rows
-             | Error e ->
-                 Printf.eprintf
-                   "env_secret duck backend: list_all failed: %s\n%!"
-                   e.Duck_db.message;
-                 []))
-  else
-    match
-      Sqlite_store.query db columns
-        "FROM env_secret ORDER BY name ASC, scope ASC"
-    with
-    | Ok rows -> Ok (List.filter_map row_of_cells rows)
-    | Error _ as e -> e
+  Ok
+    (with_duck db (fun state ->
+         if state.broken <> None then []
+         else
+           match Duck_db.env_secret_all_classified state.duck with
+           | Ok rows -> sort_rows rows
+           | Error e ->
+               Printf.eprintf
+                 "env_secret duck backend: list_all failed: %s\n%!"
+                 e.Duck_db.message;
+               []))
 
 (* cli read: scope = 'global' OR project_id = ?, same order. *)
 let list_for_project (db : Sqlite_store.t) project_id =
-  if Duck_backend.enabled () then
-    match list_all db with
-    | Ok rows ->
-        Ok
-          (List.filter
-             (fun (r : row) ->
-               r.es_scope = "global"
-               || r.es_project_id = Some project_id)
-             rows)
-    | Error _ as e -> e
-  else
-    match
-      Sqlite_store.query db columns
-        ("FROM env_secret WHERE scope = 'global' OR project_id = "
-        ^ Sqlite_store.sql_text project_id
-        ^ " ORDER BY name ASC, scope ASC")
-    with
-    | Ok rows -> Ok (List.filter_map row_of_cells rows)
-    | Error _ as e -> e
+  match list_all db with
+  | Ok rows ->
+      Ok
+        (List.filter
+           (fun (r : row) ->
+             r.es_scope = "global"
+             || r.es_project_id = Some project_id)
+           rows)
+  | Error _ as e -> e
 
 let values_sql (r : row) =
   String.concat ", "
@@ -168,96 +145,48 @@ let values_sql (r : row) =
    time_updated -- id/time_created/scope/project_id of the
    existing row are kept. *)
 let set_preserving (db : Sqlite_store.t) (r : row) =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Result.bind
-          (Duck_db.env_secret_get_key_classified duck r.es_scope_key
-             r.es_name)
-          (fun old ->
-            let row =
-              match old with
-              | Some old ->
-                  { old with
-                    Duck_db.es_value = r.es_value;
-                    es_updated = r.es_updated }
-              | None -> r
-            in
-            Result.bind (Duck_db.env_secret_all_classified duck)
-              (fun rows ->
-                if pk_conflict rows row then
-                  Error
-                    (Duck_db.classified Duck_db.Other_error
-                       ("UNIQUE constraint failed: env_secret.id: "
-                       ^ row.es_id))
-                else put_with_fk duck row)))
-  else
-    exec_ok db
-      ("INSERT INTO env_secret (id, name, scope, scope_key, \
-        project_id, value, time_created, time_updated) VALUES ("
-      ^ values_sql r
-      ^ ") ON CONFLICT(scope_key, name) DO UPDATE SET \
-         value = excluded.value, time_updated = excluded.time_updated;")
+  duck_write db (fun duck ->
+      Result.bind
+        (Duck_db.env_secret_get_key_classified duck r.es_scope_key
+           r.es_name)
+        (fun old ->
+          let row =
+            match old with
+            | Some old ->
+                { old with
+                  Duck_db.es_value = r.es_value;
+                  es_updated = r.es_updated }
+            | None -> r
+          in
+          Result.bind (Duck_db.env_secret_all_classified duck)
+            (fun rows ->
+              if pk_conflict rows row then
+                Error
+                  (Duck_db.classified Duck_db.Other_error
+                     ("UNIQUE constraint failed: env_secret.id: "
+                     ^ row.es_id))
+              else put_with_fk duck row)))
 
 (* server_gap persist: ON CONFLICT(scope_key, name) DO UPDATE
    SET id, scope, project_id, value, time_created,
    time_updated (name/scope_key are the conflict key). *)
 let set_full (db : Sqlite_store.t) (r : row) =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Result.bind (Duck_db.env_secret_all_classified duck)
-          (fun rows ->
-            if pk_conflict rows r then
-              Error
-                (Duck_db.classified Duck_db.Other_error
-                   ("UNIQUE constraint failed: env_secret.id: "
-                   ^ r.es_id))
-            else put_with_fk duck r))
-  else
-    exec_ok db
-      ("INSERT INTO env_secret (id, name, scope, scope_key, \
-        project_id, value, time_created, time_updated) VALUES ("
-      ^ values_sql r
-      ^ ") ON CONFLICT(scope_key, name) DO UPDATE SET id = \
-         excluded.id, scope = excluded.scope, project_id = \
-         excluded.project_id, value = excluded.value, \
-         time_created = excluded.time_created, time_updated = \
-         excluded.time_updated;")
+  duck_write db (fun duck ->
+      Result.bind (Duck_db.env_secret_all_classified duck)
+        (fun rows ->
+          if pk_conflict rows r then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("UNIQUE constraint failed: env_secret.id: "
+                 ^ r.es_id))
+          else put_with_fk duck r))
 
 (* Returns whether a row was deleted. *)
 let remove (db : Sqlite_store.t) ~scope_key ~name =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.env_secret_delete_classified duck scope_key name)
-  else
-    let matched =
-      match
-        Sqlite_store.query_one db [ "id" ]
-          ("FROM env_secret WHERE scope_key = "
-          ^ Sqlite_store.sql_text scope_key ^ " AND name = "
-          ^ Sqlite_store.sql_text name)
-      with
-      | Ok (Some _) -> true
-      | _ -> false
-    in
-    match
-      exec_ok db
-        ("DELETE FROM env_secret WHERE scope_key = "
-        ^ Sqlite_store.sql_text scope_key ^ " AND name = "
-        ^ Sqlite_store.sql_text name ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.env_secret_delete_classified duck scope_key name)
 
 (* FK CASCADE compensation (duck) / plain delete (sqlite). *)
 let delete_project (db : Sqlite_store.t) project_id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.env_secret_delete_project_classified duck project_id)
-  else
-    match
-      exec_ok db
-        ("DELETE FROM env_secret WHERE project_id = "
-        ^ Sqlite_store.sql_text project_id ^ ";")
-    with
-    | Ok () -> Ok true
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.env_secret_delete_project_classified duck project_id)

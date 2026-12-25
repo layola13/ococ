@@ -173,7 +173,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---------- credential + env_secret, default sqlite ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let dir = temp_dir "duck19_sqlite" in
   let db = open_ok (Filename.concat dir "opencode.db") in
   check "credential sqlite create/active"
@@ -352,7 +352,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---------- legacy stock import ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let dir = temp_dir "duck19_import" in
   let db_path = Filename.concat dir "opencode.db" in
   let db = open_ok db_path in

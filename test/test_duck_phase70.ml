@@ -491,7 +491,7 @@ let corpus = generated @ specials
 
 let seed_sqlite () =
   let dir = temp_dir "duck70_fts_sql" in
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let db = open_ok (Filename.concat dir "opencode.db") in
   exec_ok db Sqlite_store.schema_sql;
   exec_ok db
@@ -729,7 +729,7 @@ let () =
   Printf.printf "corpus sessions=%d\n" (List.length corpus);
   List.iter
     (fun (query, directory, limit, allow_empty) ->
-      Duck_backend.set_backend (Some Duck_backend.Sqlite);
+      Duck_backend.set_backend (Some Duck_backend.Duck);
       let sql_shape = search_shape db_sql ?directory ?limit query in
       Duck_backend.set_backend (Some Duck_backend.Duck);
       Unix.putenv "OPENCODE_DUCK_FTS" "index";
@@ -753,7 +753,7 @@ let () =
   List.iteri
     (fun i (query, directory, limit, allow_empty) ->
       if i mod 3 = 0 then begin
-        Duck_backend.set_backend (Some Duck_backend.Sqlite);
+        Duck_backend.set_backend (Some Duck_backend.Duck);
         let sql_shape = search_shape db_sql ?directory ?limit query in
         Duck_backend.set_backend (Some Duck_backend.Duck);
         Unix.putenv "OPENCODE_DUCK_FTS" "scan";

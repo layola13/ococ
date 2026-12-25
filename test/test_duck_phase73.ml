@@ -235,17 +235,6 @@ let exercise_identity label backend =
                   | Ok () -> Duck_backend.persist "machine" state
                   | Error msg -> failwith msg)
               | Error msg -> failwith msg)
-    | Duck_backend.Sqlite ->
-        ignore
-          (Sqlite_store.exec db
-             (Printf.sprintf
-                "INSERT INTO machine (id, key, time_created) VALUES \
-                 ('machine73', NULL, %Ld) ON CONFLICT(id) DO NOTHING;"
-                (Sqlite_store.now_ms ())));
-        ignore
-          (Sqlite_store.exec db
-             "UPDATE machine SET key = 'c3ludGhldGljLWZha2Uta2V5' \
-              WHERE id = 'machine73';")
   in
   machine_write ();
   let cred_key =
@@ -301,7 +290,7 @@ let exercise_identity label backend =
 
 let () =
   exercise_fork "duck" Duck_backend.Duck;
-  exercise_fork "sqlite" Duck_backend.Sqlite;
+  exercise_fork "duck-again" Duck_backend.Duck;
 
   (* kv update preserves time_created (sqlite ON CONFLICT
      semantics); duck unit with explicit clocks *)
@@ -329,7 +318,7 @@ let () =
 
   let duck_empty, duck_full = exercise_identity "duck" Duck_backend.Duck in
   let sqlite_empty, sqlite_full =
-    exercise_identity "sqlite" Duck_backend.Sqlite
+    exercise_identity "duck-again" Duck_backend.Duck
   in
   List.iter2
     (fun (table, duck_rows) (_, sqlite_rows) ->

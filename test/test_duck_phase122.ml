@@ -305,7 +305,7 @@ let () =
   Sqlite_store.close store;
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let sql_path = at "sqlite.db" in
   let store = open_store sql_path in
   let registry = fresh_registry () in

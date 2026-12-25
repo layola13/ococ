@@ -324,7 +324,7 @@ let () =
     (read_file duck_path = before);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   check "sqlite upsert/get/exists/ensure/remove semantics"
     (Sqlite_store.upsert_project store ~id:"prj113" ~worktree:dir ()

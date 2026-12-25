@@ -16,10 +16,11 @@
    sqlite.  Phase 175 deleted the sqlite fallback: [--db
    sqlite] is refused by [extract_db_arg] and
    OPENCODE_KV_BACKEND=sqlite by [env_error], both with
-   guidance to duck; [enabled] is always true and the
-   internal [Sqlite] constructor remains only so existing
-   callers compile -- setting it no longer hides duck
-   rows.  An explicit [--db duck] wins over the
+   guidance to duck.  Phase 176 deleted the dead sqlite
+   else branches behind the old always-true [enabled]
+   dispatch, the [Sqlite] constructor and [enabled]
+   itself: duck is the only backend value left.  An
+   explicit [--db duck] wins over the
    environment.  On the first duck start
    beside an existing opencode.db, its rows are imported
    one-way read-only (phase 19, Sqlite_store.maybe_import_legacy)
@@ -100,7 +101,7 @@
    journal retained instead of writing into a replaced
    snapshot or interleaving frames. *)
 
-type backend = Sqlite | Duck
+type backend = Duck
 
 let backend_override : backend option ref = ref None
 
@@ -152,14 +153,11 @@ let extract_db_arg args =
   in
   loop [] None args
 
-(* Phase 175: duck is the only backend.  [enabled] is
-   always true -- neither the internal [Sqlite] switch nor
-   OPENCODE_KV_BACKEND=sqlite selects a sqlite path any
-   more (the env form is refused at startup by [env_error]
-   below; an explicit [--db duck] override wins over the
-   environment, as before). *)
-let enabled () = true
-
+(* Phase 175/176: duck is the only backend.
+   OPENCODE_KV_BACKEND=sqlite selects no sqlite path; it
+   is refused at startup by [env_error] below (an explicit
+   [--db duck] override wins over the environment, as
+   before). *)
 let env_error () =
   match !backend_override with
   | Some Duck -> None

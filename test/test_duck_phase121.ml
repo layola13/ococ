@@ -117,7 +117,7 @@ let capture_stderr dir f =
 
 (* legacy v1 sqlite source: one project/session/message/part *)
 let seed_legacy db_path =
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let seed = open_store ~schema:false db_path in
   exec_ok seed
     {|
@@ -357,11 +357,11 @@ let () =
   seed_legacy sql_path;
   (* the sqlite path expects the full app schema beside the
      legacy tables, as in a real database file *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   Sqlite_store.close (open_store sql_path);
   (* run_layer left the module runtime state at Error *)
   V1_migration.runtime_state := `Idle;
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let run_result =
     Cli_wire.run_v1_migration ~db_path:sql_path ~data_dir:sql_dir
   in

@@ -351,7 +351,7 @@ let () =
   Sqlite_store.close store;
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   check "sqlite stats/instruction_at unknown session unchanged"
     (Sqlite_store.stats_main_usage store

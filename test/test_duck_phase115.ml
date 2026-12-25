@@ -261,7 +261,7 @@ let () =
      | _ -> false);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   ignore
     (Sqlite_store.upsert_project store ~id:"prj115" ~worktree:dir ());

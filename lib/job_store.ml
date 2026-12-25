@@ -87,96 +87,33 @@ let insert_sql r =
 
 (* Plain INSERT: duplicate notification_id errors, both paths. *)
 let insert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.job_insert_classified duck row)
-  else
-    match Sqlite_store.exec db (insert_sql row ^ ";") with
-    | Ok _ -> Ok ()
-    | Error _ as e -> e
+  duck_write db (fun duck -> Duck_db.job_insert_classified duck row)
 
 (* ON CONFLICT(notification_id) DO UPDATE of every column
    except the PK and time_created (first write wins). *)
 let upsert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.job_upsert_classified duck row)
-  else
-    match
-      Sqlite_store.exec db
-        (insert_sql row
-        ^ " ON CONFLICT(notification_id) DO UPDATE SET id = \
-           excluded.id, session_id = excluded.session_id, \
-           child_session_id = excluded.child_session_id, kind = \
-           excluded.kind, title = excluded.title, status = \
-           excluded.status, output = excluded.output, error = \
-           excluded.error, recovery = excluded.recovery, \
-           time_updated = excluded.time_updated;")
-    with
-    | Ok _ -> Ok ()
-    | Error _ as e -> e
+  duck_write db (fun duck -> Duck_db.job_upsert_classified duck row)
 
 let get (db : Sqlite_store.t) notification_id =
-  if Duck_backend.enabled () then
-    duck_read db "get"
-      (fun duck -> Duck_db.job_get_classified duck notification_id)
-      None
-  else
-    match
-      Sqlite_store.query_one db columns
-        ("FROM job WHERE notification_id = "
-        ^ Sqlite_store.sql_text notification_id)
-    with
-    | Ok (Some cells) -> row_of_sql cells
-    | _ -> None
+  duck_read db "get"
+    (fun duck -> Duck_db.job_get_classified duck notification_id)
+    None
 
 let list_by_session (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_read db "list"
-      (fun duck ->
-        Duck_db.job_list_session_classified duck session_id)
-      []
-  else
-    match
-      Sqlite_store.query db columns
-        ("FROM job WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id
-        ^ " ORDER BY time_created ASC, notification_id ASC")
-    with
-    | Ok rows -> List.filter_map row_of_sql rows
-    | Error _ -> []
+  duck_read db "list"
+    (fun duck ->
+      Duck_db.job_list_session_classified duck session_id)
+    []
 
 (* UPDATE status/output/error (+ time_updated = now); output
    and error are full new values, None clears.  Ok true iff a
    row matched. *)
 let update (db : Sqlite_store.t) notification_id ~status ~output ~error =
   let now = Sqlite_store.now_ms () in
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.job_update_classified duck notification_id ~status
-          ~output ~error ~now_ms:now)
-  else
-    let matched = get db notification_id <> None in
-    match
-      Sqlite_store.exec db
-        ("UPDATE job SET status = " ^ Sqlite_store.sql_text status
-        ^ ", output = " ^ Sqlite_store.sql_text_opt output
-        ^ ", error = " ^ Sqlite_store.sql_text_opt error
-        ^ ", time_updated = " ^ Int64.to_string now
-        ^ " WHERE notification_id = "
-        ^ Sqlite_store.sql_text notification_id ^ ";")
-    with
-    | Ok _ -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.job_update_classified duck notification_id ~status
+        ~output ~error ~now_ms:now)
 
 let delete (db : Sqlite_store.t) notification_id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.job_delete_classified duck notification_id)
-  else
-    let matched = get db notification_id <> None in
-    match
-      Sqlite_store.exec db
-        ("DELETE FROM job WHERE notification_id = "
-        ^ Sqlite_store.sql_text notification_id ^ ";")
-    with
-    | Ok _ -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.job_delete_classified duck notification_id)

@@ -233,7 +233,7 @@ let () =
      && read_file duck_path = before);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   check "sqlite epoch_claim/meta/data/write/persist/purge unchanged"
     (Space_store.epoch_claim store "epoch-sqlite"

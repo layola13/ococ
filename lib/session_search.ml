@@ -473,98 +473,25 @@ let reset db layout =
 (* Creates the index and its triggers, or recreates them when the
    version is older or an object is gone, and starts a build. An
    index from a newer version is left alone. *)
-let ensure db =
+let ensure _db =
   (* Phase 175: duck is the only backend and its search
      index is the Duck_db FTS surface, built on write --
      there is no sqlite index to ensure (build_all already
      no-ops on duck).  Report Ready/Done instead of
      reaching the removed raw-SQL path. *)
-  if Duck_backend.enabled () then
-    Ok
-      (Ready
-         {
-           version;
-           layout = Text;
-           status = `Done;
-           phase = `Messages;
-           after = None;
-           processed = 0;
-           total = 0;
-           skipped = 0;
-           error = None;
-         })
-  else
-  let* names = object_names db in
-  match probe db (List.mem "session_search" names) with
-  | Some reason -> Ok (Unsupported reason)
-  | None -> (
-      let* before = read_state db in
-      match before with
-      | `Version newer when newer > version -> Ok Newer
-      | `State (Some state) when state.version > version -> Ok Newer
-      | _ -> (
-          match current before with
-          | Some state
-            when List.for_all
-                   (fun name -> List.mem name names)
-                   (expected_objects state.layout) ->
-              Ok (Ready state)
-          | _ ->
-              (* An index this version built keeps its layout while
-                 this SQLite can still create it. *)
-              let kept =
-                match current before with
-                | Some state when creatable db state.layout = None ->
-                    Some state.layout
-                | _ -> None
-              in
-              let layout =
-                match kept with
-                | Some layout -> Ok layout
-                | None -> (
-                    match creatable db Compact with
-                    | None -> Ok Compact
-                    | Some _ -> (
-                        match creatable db Text with
-                        | None -> Ok Text
-                        | Some reason -> Error reason))
-              in
-              match layout with
-              | Error reason -> Ok (Unsupported reason)
-              | Ok layout ->
-                  immediate db (fun () ->
-                      let* state = read_state db in
-                      match state with
-                      | `Version newer when newer > version -> Ok Newer
-                      | `State (Some state) when state.version > version ->
-                          Ok Newer
-                      | _ -> (
-                          let* present = object_names db in
-                          match current state with
-                          | Some state
-                            when state.layout = layout
-                                 && List.for_all
-                                      (fun name -> List.mem name present)
-                                      (expected_objects layout) ->
-                              Ok (Ready state)
-                          | _ ->
-                              let* () = reset db layout in
-                              let* total = total_count db in
-                              let next =
-                                {
-                                  version;
-                                  layout;
-                                  status = `Building;
-                                  phase = `Titles;
-                                  after = None;
-                                  processed = 0;
-                                  total;
-                                  skipped = 0;
-                                  error = None;
-                                }
-                              in
-                              let* () = write_state db next in
-                              Ok (Ready next)))))
+  Ok
+    (Ready
+       {
+         version;
+         layout = Text;
+         status = `Done;
+         phase = `Messages;
+         after = None;
+         processed = 0;
+         total = 0;
+         skipped = 0;
+         error = None;
+       })
 
 (* Bulk-reindexes a batch of sources using bound IN lists on
    source.source_id, so SQLite pushes id = ? into both arms of the
@@ -803,27 +730,8 @@ let state db =
 (* Drives [ensure] + [build_chunk] to completion (the search-build
    loop): busy/locked waits, a failing chunk is skipped once, then
    the build is marked failed. *)
-let build_all db =
-  if Duck_backend.enabled () then Ok ()
-  else
-  match ensure db with
-  | Error _ as error -> error
-  | Ok (Unsupported reason) -> Error reason
-  | Ok Newer -> Ok ()
-  | Ok (Ready state) ->
-      if state.status <> `Building then Ok ()
-      else
-        let rec go skipped =
-          match build_chunk db ~skip:skipped () with
-          | Ok true -> Ok ()
-          | Ok false -> go false
-          | Error message ->
-              if skipped then
-                let* () = fail db message in
-                Error message
-              else go true
-        in
-        go false
+let build_all _db =
+  Ok ()
 
 (* --- query (search.ts) --- *)
 
@@ -4194,13 +4102,9 @@ let search_sessions db input query =
 let search db input =
   match input.query with
   | None ->
-      if Duck_backend.enabled () then list_sessions_duck db input
-      else list_sessions db input
+      list_sessions_duck db input
   | Some query ->
       let query = trim_query query in
       if query = "" then
-        if Duck_backend.enabled () then list_sessions_duck db input
-        else list_sessions db input
-      else if Duck_backend.enabled () then
-        search_sessions_duck db input query
-      else search_sessions db input query
+        list_sessions_duck db input
+      else search_sessions_duck db input query

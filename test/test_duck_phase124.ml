@@ -285,7 +285,7 @@ let () =
 
   (* ---- explicit sqlite backend: phase 170 finish is
      duck-only, sqlite kv untouched ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let path = at "sqlite.db" in
   let seed = Duck_db.open_db () in
   die (Duck_db.kv_init seed);

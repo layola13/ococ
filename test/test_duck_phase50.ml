@@ -115,7 +115,7 @@ let () =
      && Kv.get store "p50:40" = Some (Json.String "v40")
      && Kv.get store "p50:49" = Some (Json.String "v49"));
   (* Kv.remove_many end to end, explicit sqlite backend *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store2 =
     match
       Sqlite_store.open_store (Filename.concat dir "sqlite.db")

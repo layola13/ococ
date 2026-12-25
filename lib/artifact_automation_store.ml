@@ -42,11 +42,6 @@ let duck_write (db : Sqlite_store.t) label f =
             Ok v
         | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
 
-let exec_ok (db : Sqlite_store.t) sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> Ok ()
-  | Error _ as e -> e
-
 let num s = Option.value (Int64.of_string_opt s) ~default:0L
 let num_opt = Option.map num
 
@@ -90,54 +85,24 @@ let artifact_of_cells = function
   | _ -> None
 
 let artifact_put (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db "artifact" (fun duck ->
-        Duck_db.artifact_put_classified duck row)
-  else
-    exec_ok db
-      (insert_replace_sql "artifact" artifact_columns [ 12; 13 ]
-         (artifact_cells row))
+  duck_write db "artifact" (fun duck ->
+      Duck_db.artifact_put_classified duck row)
 
 let artifact_delete (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_write db "artifact" (fun duck ->
-        Duck_db.artifact_delete_classified duck id)
-  else
-    let matched =
-      match
-        Sqlite_store.query_one db [ "id" ]
-          ("FROM artifact WHERE id = " ^ Sqlite_store.sql_text id)
-      with
-      | Ok (Some _) -> true
-      | _ -> false
-    in
-    match
-      exec_ok db
-        ("DELETE FROM artifact WHERE id = "
-        ^ Sqlite_store.sql_text id ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write db "artifact" (fun duck ->
+      Duck_db.artifact_delete_classified duck id)
 
 let artifact_list (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else
-          match Duck_db.artifact_list_classified state.duck with
-          | Ok rows -> rows
-          | Error e ->
-              Printf.eprintf
-                "artifact duck backend: list failed: %s\n%!"
-                e.Duck_db.message;
-              [])
-  else
-    match
-      Sqlite_store.query db artifact_columns
-        "FROM artifact ORDER BY time_updated DESC, id ASC"
-    with
-    | Ok rows -> List.filter_map artifact_of_cells rows
-    | Error _ -> []
+  with_duck db (fun state ->
+      if state.broken <> None then []
+      else
+        match Duck_db.artifact_list_classified state.duck with
+        | Ok rows -> rows
+        | Error e ->
+            Printf.eprintf
+              "artifact duck backend: list failed: %s\n%!"
+              e.Duck_db.message;
+            [])
 
 (* ---- automation ---- *)
 
@@ -180,52 +145,21 @@ let automation_of_cells = function
   | _ -> None
 
 let automation_put (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db "automation" (fun duck ->
-        Duck_db.automation_put_classified duck row)
-  else
-    exec_ok db
-      (insert_replace_sql "automation" automation_columns
-         [ 9; 10; 11; 12; 13; 18; 21; 22 ]
-         (automation_cells row))
+  duck_write db "automation" (fun duck ->
+      Duck_db.automation_put_classified duck row)
 
 let automation_delete (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_write db "automation" (fun duck ->
-        Duck_db.automation_delete_classified duck id)
-  else
-    let matched =
-      match
-        Sqlite_store.query_one db [ "id" ]
-          ("FROM automation WHERE id = " ^ Sqlite_store.sql_text id)
-      with
-      | Ok (Some _) -> true
-      | _ -> false
-    in
-    match
-      exec_ok db
-        ("DELETE FROM automation WHERE id = "
-        ^ Sqlite_store.sql_text id ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write db "automation" (fun duck ->
+      Duck_db.automation_delete_classified duck id)
 
 let automation_list (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else
-          match Duck_db.automation_list_classified state.duck with
-          | Ok rows -> rows
-          | Error e ->
-              Printf.eprintf
-                "automation duck backend: list failed: %s\n%!"
-                e.Duck_db.message;
-              [])
-  else
-    match
-      Sqlite_store.query db automation_columns
-        "FROM automation ORDER BY time_created ASC, id ASC"
-    with
-    | Ok rows -> List.filter_map automation_of_cells rows
-    | Error _ -> []
+  with_duck db (fun state ->
+      if state.broken <> None then []
+      else
+        match Duck_db.automation_list_classified state.duck with
+        | Ok rows -> rows
+        | Error e ->
+            Printf.eprintf
+              "automation duck backend: list failed: %s\n%!"
+              e.Duck_db.message;
+            [])

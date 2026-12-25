@@ -337,7 +337,7 @@ let () =
      | None -> false);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store = open_store (at "sqlite.db") in
   let location =
     { Sqlite_store.project_id = "prj111"; directory = dir;

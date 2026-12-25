@@ -89,7 +89,7 @@ let () =
     (not (contains (Deps.install_hint ~path:(Some dir) missing_names) "sqlite"));
 
   (* ---- prune under explicit sqlite backend: duck only ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let path = at "prune.db" in
   let duck_path = path ^ ".duck" in
   let seed = Duck_db.open_db () in

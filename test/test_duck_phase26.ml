@@ -64,19 +64,20 @@ let () =
   (* ---------- backend selection matrix ---------- *)
   Unix.putenv "OPENCODE_KV_BACKEND" "";
   Duck_backend.set_backend None;
-  check "default (no flag, no env) is duck" (Duck_backend.enabled ());
+  check "default (no flag, no env) is duck"
+    (Duck_backend.env_error () = None);
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
-  check "env sqlite refused, duck stays enabled (phase 175)"
-    (Duck_backend.enabled ()
-     && Duck_backend.env_error () <> None);
+check "env sqlite refused (phase 175)"
+    (Duck_backend.env_error () <> None);
   Unix.putenv "OPENCODE_KV_BACKEND" "duck";
-  check "env duck is duck" (Duck_backend.enabled ());
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
-  check "internal sqlite switch no longer disables duck"
-    (Duck_backend.enabled ());
+  check "env duck is duck" (Duck_backend.env_error () = None);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
+  check "explicit duck override accepted (phase 176: no Sqlite switch)"
+    (Duck_backend.env_error () = None);
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
   Duck_backend.set_backend (Some Duck_backend.Duck);
-  check "explicit duck beats env sqlite" (Duck_backend.enabled ());
+  check "explicit duck beats env sqlite"
+    (Duck_backend.env_error () = None);
   check "extract absent flag is None"
     (Duck_backend.extract_db_arg [ "session"; "list" ]
      = Ok ([ "session"; "list" ], None));
@@ -93,7 +94,7 @@ let () =
    | Ok (_, backend) -> Duck_backend.set_backend backend
    | Error _ -> ());
   check "absent flag applied as Cli.run does is duck"
-    (Duck_backend.enabled ());
+    (Duck_backend.env_error () = None);
 
   (* ---------- fresh default: duck only, no sqlite file ---------- *)
   let dir = temp_dir "duck26_fresh" in
@@ -115,7 +116,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---------- sqlite switch is duck now (phase 175) ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let dir = temp_dir "duck26_sqlite" in
   let db_path = Filename.concat dir "opencode.db" in
   let db = open_ok db_path in
@@ -198,7 +199,7 @@ let () =
   check "sqlite digest unchanged after restart" (digest db_path = before);
 
   (* ---------- v1 / next legacy sources under default ---------- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let dir = temp_dir "duck26_v1" in
   let db_path = Filename.concat dir "opencode.db" in
   let seed =

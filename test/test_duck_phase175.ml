@@ -10,8 +10,9 @@
    and the duck->sqlite file export writer
    (Sqlite_file.write_sqlite_file, file interoperation --
    retained, see docs/DUCK-DB.md phase 175) stay.
-   Duck_backend.enabled is now always true: the internal
-   Sqlite constructor remains only so existing callers
+   Duck_backend.enabled was always true then; phase 176
+   deleted it, the Sqlite constructor and the dead else
+   branches.  The constructor remained only so callers
    compile, and setting it no longer hides duck rows.
    Synthetic data only; sqlite fixtures are produced by
    the native writer, no sqlite3 CLI anywhere.
@@ -101,20 +102,20 @@ let () =
   (* ---- enabled is always duck now ---- *)
   Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
   Duck_backend.set_backend None;
-  check "env sqlite no longer disables duck"
-    (Duck_backend.enabled ());
+  check "env sqlite refused at startup"
+    (Duck_backend.env_error () <> None);
   Unix.putenv "OPENCODE_KV_BACKEND" "";
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
-  check "internal Sqlite switch no longer disables duck"
-    (Duck_backend.enabled ());
   Duck_backend.set_backend (Some Duck_backend.Duck);
-  check "explicit duck enabled" (Duck_backend.enabled ());
+  check "explicit duck override accepted (phase 176: no Sqlite switch)"
+    (Duck_backend.env_error () = None);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
+  check "explicit duck accepted" (Duck_backend.env_error () = None);
 
   (* ---- no subprocess: bogus sqlite3 path is irrelevant,
      raw SQL reports the removed backend ---- *)
   let dir = temp_dir "duck175" in
   let path = Filename.concat dir "opencode.db" in
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let store =
     Sqlite_store.open_store ~sqlite3:"/nonexistent/sqlite3-xyz" path
   in
@@ -124,7 +125,7 @@ let () =
    | Error _ ->
        check "exec reports backend removed" false;
        check "query reports backend removed" false;
-       check "kv roundtrip on duck under Sqlite switch" false;
+       check "kv roundtrip on duck" false;
        check "duck row visible after switch back" false
    | Ok db ->
        check "exec reports backend removed"
@@ -140,7 +141,7 @@ let () =
               contains (Sqlite_store.error_to_string e) "removed"
           | Ok _ -> false);
        Kv.set db "phase175:key" (Json.String "duck-row");
-       check "kv roundtrip on duck under Sqlite switch"
+       check "kv roundtrip on duck"
          (Kv.get db "phase175:key" = Some (Json.String "duck-row"));
        Duck_backend.set_backend (Some Duck_backend.Duck);
        check "duck row visible after switch back"

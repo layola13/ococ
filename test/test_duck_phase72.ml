@@ -124,7 +124,7 @@ let () =
   Sqlite_store.close db;
 
   (* ---- (a) ordering, sqlite: same drop, silently ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let dir = temp_dir "duck72_sqlite" in
   let db =
     match Sqlite_store.open_store (Filename.concat dir "opencode.db") with
@@ -208,7 +208,7 @@ let () =
     Store_wiring.close wired
   in
   exercise_wired "duck" Duck_backend.Duck;
-  exercise_wired "sqlite" Duck_backend.Sqlite;
+  exercise_wired "duck-again" Duck_backend.Duck;
 
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

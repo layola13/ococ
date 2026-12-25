@@ -602,7 +602,7 @@ let test_dispatch () =
 let test_stock_import () =
   let dir = temp_dir "duck24_import" in
   let db_path = Filename.concat dir "opencode.db" in
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let db = open_ok db_path in
   ignore (Sqlite_store.upsert_project db ~id:"p1" ~worktree:dir ());
   let location =

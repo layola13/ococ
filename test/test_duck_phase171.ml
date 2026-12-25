@@ -257,7 +257,7 @@ let () =
     (raised && store_dirs mem = [ "/wt-mem" ]);
 
   (* ---- explicit sqlite backend: semantics unchanged ---- *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let path = at "sqlite.db" in
   let store = open_store path in
   ignore

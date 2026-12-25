@@ -2945,11 +2945,6 @@ let now_ms () = int_of_float (Unix.gettimeofday () *. 1000.)
 
 let invite_prefix = "machine.invite:"
 
-let persist registry script =
-  match !(registry.db) with
-  | None -> ()
-  | Some db -> ignore (Sqlite_store.exec db script)
-
 (* Duck backend (duck-db phase 4): with [--db duck] the machine
    table and the kv invitations live in the shared duck file
    (Duck_backend, same file as Kv/account_state); explicit sqlite
@@ -2978,33 +2973,23 @@ let report_write (e : Duck_db.classified_error) =
       e.Duck_db.message
   else report_read "write" e
 
+(* Phase 176: duck is the only backend; with no db attached
+   the write is process-local only, as before (the old SQL
+   fallback also no-opped without a db). *)
 let duck_persist registry f =
   match !(registry.db) with
-  | Some db when Duck_backend.enabled () ->
+  | Some db ->
       Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
           if state.broken = None then
             match f state.duck with
             | Ok _ -> Duck_backend.persist "machine" state
-            | Error e -> report_write e);
-      true
-  | _ -> false
+            | Error e -> report_write e)
+  | None -> ()
 
 let persist_machine_row registry name =
-  if
-    not
-      (duck_persist registry (fun duck ->
-           Duck_db.machine_insert_ignore_classified duck
-             ~now_ms:(Int64.of_int (now_ms ())) name))
-  then
-    persist registry
-      ("INSERT INTO machine (id, key, time_created) VALUES ("
-      ^ String.concat ", "
-          [
-            Sqlite_store.sql_text name;
-            "NULL";
-            string_of_int (now_ms ());
-          ]
-      ^ ") ON CONFLICT(id) DO NOTHING;")
+  duck_persist registry (fun duck ->
+      Duck_db.machine_insert_ignore_classified duck
+        ~now_ms:(Int64.of_int (now_ms ())) name)
 
 let persist_invitation registry name (hash, expires, replace) =
   let at = now_ms () in
@@ -3017,52 +3002,21 @@ let persist_invitation registry name (hash, expires, replace) =
            ("replace", Json.Bool replace);
          ])
   in
-  if
-    not
-      (duck_persist registry (fun duck ->
-           Duck_db.kv_set_classified duck ~now_ms:(Int64.of_int at)
-             (invite_prefix ^ name) value))
-  then
-    persist registry
-      ("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("
-      ^ String.concat ", "
-          [
-            Sqlite_store.sql_text (invite_prefix ^ name);
-            Sqlite_store.sql_text value;
-            string_of_int at;
-            string_of_int at;
-          ]
-      ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-         time_updated = excluded.time_updated;")
+  duck_persist registry (fun duck ->
+      Duck_db.kv_set_classified duck ~now_ms:(Int64.of_int at)
+        (invite_prefix ^ name) value)
 
 let persist_invitation_remove registry name =
-  if
-    not
-      (duck_persist registry (fun duck ->
-           Duck_db.kv_delete_classified duck (invite_prefix ^ name)))
-  then
-    persist registry
-      ("DELETE FROM kv WHERE key = "
-      ^ Sqlite_store.sql_text (invite_prefix ^ name)
-      ^ ";")
+  duck_persist registry (fun duck ->
+      Duck_db.kv_delete_classified duck (invite_prefix ^ name))
 
 let persist_key registry name key =
-  if
-    not
-      (duck_persist registry (fun duck ->
-           Duck_db.machine_set_key_classified duck name (base64url_encode key)))
-  then
-    persist registry
-      ("UPDATE machine SET key = "
-      ^ Sqlite_store.sql_text (base64url_encode key)
-      ^ " WHERE id = " ^ Sqlite_store.sql_text name ^ ";")
+  duck_persist registry (fun duck ->
+      Duck_db.machine_set_key_classified duck name (base64url_encode key))
 
 let persist_machine_delete registry name =
-  if
-    not (duck_persist registry (fun duck -> Duck_db.machine_delete_classified duck name))
-  then
-    persist registry
-      ("DELETE FROM machine WHERE id = " ^ Sqlite_store.sql_text name ^ ";")
+  duck_persist registry (fun duck ->
+      Duck_db.machine_delete_classified duck name)
 
 (* Load durable machines/keys/invitations; write-through starts for
    every later invite/join/remove. Corrupt invitation entries are
@@ -3071,20 +3025,18 @@ let attach_db registry db =
   registry.db := Some db;
   Mutex.lock registry.mutex;
   (match
-     if Duck_backend.enabled () then
-       Ok
-         (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
-              if state.broken <> None then []
-              else
-                match Duck_db.machine_all_classified state.duck with
-                | Ok rows ->
-                    List.map
-                      (fun (name, key) -> [ Some name; key ])
-                      rows
-                | Error e ->
-                    report_read "machine_all" e;
-                    []))
-     else Sqlite_store.query db [ "id"; "key" ] "FROM machine"
+     Ok
+       (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
+            if state.broken <> None then []
+            else
+              match Duck_db.machine_all_classified state.duck with
+              | Ok rows ->
+                  List.map
+                    (fun (name, key) -> [ Some name; key ])
+                    rows
+              | Error e ->
+                  report_read "machine_all" e;
+                  []))
    with
    | Ok rows ->
        List.iter
@@ -3113,28 +3065,21 @@ let attach_db registry db =
          rows
    | Error _ -> ());
   (match
-     if Duck_backend.enabled () then
-       Ok
-         (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
-              if state.broken <> None then []
-              else
-                match
-                  Duck_db.kv_scan_prefix_classified state.duck
-                    invite_prefix
-                with
-                | Ok rows ->
-                    List.map
-                      (fun (key, value) -> [ Some key; Some value ])
-                      rows
-                | Error e ->
-                    report_read "invitations" e;
-                    []))
-     else
-       Sqlite_store.query db [ "key"; "value" ]
-         ("FROM kv WHERE key >= " ^ Sqlite_store.sql_text invite_prefix
-         ^ " AND key < "
-         ^ Sqlite_store.sql_text (invite_prefix ^ "\xff")
-         ^ " ORDER BY key")
+     Ok
+       (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
+            if state.broken <> None then []
+            else
+              match
+                Duck_db.kv_scan_prefix_classified state.duck
+                  invite_prefix
+              with
+              | Ok rows ->
+                  List.map
+                    (fun (key, value) -> [ Some key; Some value ])
+                    rows
+              | Error e ->
+                  report_read "invitations" e;
+                  []))
    with
    | Ok rows ->
        let now = now_ms () in

@@ -874,7 +874,7 @@ let v1_options ~data_dir =
    and V1_migration writes targets to duck. *)
 let run_v1_migration ~db_path ~data_dir =
   if db_path = ":memory:" then Ok V1_migration.Completed
-  else if Duck_backend.enabled () && not (Sys.file_exists db_path) then
+  else if not ((Sys.file_exists db_path)) then
     Ok V1_migration.Completed
   else
     match Sqlite_store.open_store ~schema:false db_path with

@@ -121,99 +121,38 @@ let fk_blob_v2_classified duck blob_id =
   | Error _ as e -> e
 
 let put (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Result.bind
-          (fk_session_classified duck row.Duck_db.sa_session_id)
-          (fun () ->
-            match row.sa_blob_id with
-            | None -> Duck_db.session_asset_put_classified duck row
-            | Some blob_id ->
-                Result.bind (fk_blob_v2_classified duck blob_id)
-                  (fun () ->
-                    Duck_db.session_asset_put_classified duck row)))
-  else
-    match Sqlite_store.exec db (put_sql row ^ ";") with
-    | Ok _ -> Ok ()
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Result.bind
+        (fk_session_classified duck row.Duck_db.sa_session_id)
+        (fun () ->
+          match row.sa_blob_id with
+          | None -> Duck_db.session_asset_put_classified duck row
+          | Some blob_id ->
+              Result.bind (fk_blob_v2_classified duck blob_id)
+                (fun () ->
+                  Duck_db.session_asset_put_classified duck row)))
 
 let get (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_read db "get"
-      (fun duck -> Duck_db.session_asset_get_classified duck id)
-      None
-  else
-    match
-      Sqlite_store.query_one db columns
-        ("FROM session_asset WHERE id = "
-        ^ Sqlite_store.sql_text id)
-    with
-    | Ok (Some cells) -> row_of_sql cells
-    | _ -> None
+  duck_read db "get"
+    (fun duck -> Duck_db.session_asset_get_classified duck id)
+    None
 
 let list_by_session (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_read db "list"
-      (fun duck ->
-        Duck_db.session_asset_list_session_classified duck session_id)
-      []
-  else
-    match
-      Sqlite_store.query db columns
-        ("FROM session_asset WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id
-        ^ " ORDER BY seq ASC, position ASC, id ASC")
-    with
-    | Ok rows -> List.filter_map row_of_sql rows
-    | Error _ -> []
+  duck_read db "list"
+    (fun duck ->
+      Duck_db.session_asset_list_session_classified duck session_id)
+    []
 
 let delete (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.session_asset_delete_classified duck id)
-  else
-    let matched = get db id <> None in
-    match
-      Sqlite_store.exec db
-        ("DELETE FROM session_asset WHERE id = "
-        ^ Sqlite_store.sql_text id ^ ";")
-    with
-    | Ok _ -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.session_asset_delete_classified duck id)
 
 let delete_session (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.session_asset_delete_session_classified duck
-          session_id)
-  else
-    let matched = List.length (list_by_session db session_id) in
-    match
-      Sqlite_store.exec db
-        ("DELETE FROM session_asset WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id ^ ";")
-    with
-    | Ok _ -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.session_asset_delete_session_classified duck
+        session_id)
 
 let delete_message (db : Sqlite_store.t) message_id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.session_asset_delete_message_classified duck
-          message_id)
-  else
-    match
-      Sqlite_store.query db [ "count(*)" ]
-        ("FROM session_asset WHERE message_id = "
-        ^ Sqlite_store.sql_text message_id)
-    with
-    | Ok [ [ Some n ] ] -> (
-        match
-          Sqlite_store.exec db
-            ("DELETE FROM session_asset WHERE message_id = "
-            ^ Sqlite_store.sql_text message_id ^ ";")
-        with
-        | Ok _ ->
-            Ok (Option.value (int_of_string_opt n) ~default:0)
-        | Error _ as e -> e)
-    | _ -> Ok 0
+  duck_write db (fun duck ->
+      Duck_db.session_asset_delete_message_classified duck
+        message_id)

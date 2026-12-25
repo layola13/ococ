@@ -62,7 +62,7 @@ let test_v1_duck () =
   let dir = temp_dir "duck20_v1" in
   let db_path = Filename.concat dir "opencode.db" in
   (* seed a legacy v1 sqlite file (sqlite backend) *)
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let seed =
     match Sqlite_store.open_store ~schema:false db_path with
     | Ok db -> db
@@ -627,7 +627,7 @@ let search_ids db ?directory ?limit query =
 let test_fts_differential () =
   (* sqlite side *)
   let dir_sql = temp_dir "duck20_fts_sql" in
-  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  Duck_backend.set_backend (Some Duck_backend.Duck);
   let db_sql = open_ok (Filename.concat dir_sql "opencode.db") in
   exec_ok db_sql Sqlite_store.schema_sql;
   exec_ok db_sql
@@ -724,7 +724,7 @@ let test_fts_differential () =
   in
   List.iter
     (fun (query, directory, limit) ->
-      Duck_backend.set_backend (Some Duck_backend.Sqlite);
+      Duck_backend.set_backend (Some Duck_backend.Duck);
       let sql_ids = search_ids db_sql ?directory ?limit query in
       Duck_backend.set_backend (Some Duck_backend.Duck);
       let duck_ids = search_ids db_duck ?directory ?limit query in

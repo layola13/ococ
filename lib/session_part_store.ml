@@ -81,11 +81,6 @@ let fk_session_classified duck session_id =
         "session_v2"
   | Error _ as e -> e
 
-let exec_ok (db : Sqlite_store.t) sql =
-  match Sqlite_store.exec db sql with
-  | Ok _ -> Ok ()
-  | Error _ as e -> e
-
 let num s = Option.value (Int64.of_string_opt s) ~default:0L
 
 let columns = Duck_db.session_part_columns
@@ -123,151 +118,70 @@ let insert_sql verb row =
 
 (* plain INSERT, as part_insert_sql: duplicate PK errors *)
 let insert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Result.bind
-          (fk_message_classified duck row.Duck_db.sp_message_id)
-          (fun () ->
-            Result.bind
-              (fk_session_classified duck row.sp_session_id)
-              (fun () ->
-                Duck_db.session_part_insert_classified duck row)))
-  else exec_ok db (insert_sql "INSERT" row)
+  duck_write db (fun duck ->
+      Result.bind
+        (fk_message_classified duck row.Duck_db.sp_message_id)
+        (fun () ->
+          Result.bind
+            (fk_session_classified duck row.sp_session_id)
+            (fun () ->
+              Duck_db.session_part_insert_classified duck row)))
 
 (* INSERT OR REPLACE by (message_id, ordinal) *)
 let put (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Result.bind
-          (fk_message_classified duck row.Duck_db.sp_message_id)
-          (fun () ->
-            Result.bind
-              (fk_session_classified duck row.sp_session_id)
-              (fun () ->
-                Duck_db.session_part_put_classified duck row)))
-  else exec_ok db (insert_sql "INSERT OR REPLACE" row)
+  duck_write db (fun duck ->
+      Result.bind
+        (fk_message_classified duck row.Duck_db.sp_message_id)
+        (fun () ->
+          Result.bind
+            (fk_session_classified duck row.sp_session_id)
+            (fun () ->
+              Duck_db.session_part_put_classified duck row)))
 
 let get (db : Sqlite_store.t) message_id ordinal =
-  if Duck_backend.enabled () then
-    duck_read db "get"
-      (fun duck ->
-        Duck_db.session_part_get_classified duck message_id ordinal)
-      None
-  else
-    match
-      Sqlite_store.query_one db columns
-        ("FROM session_part WHERE message_id = "
-        ^ Sqlite_store.sql_text message_id
-        ^ " AND ordinal = " ^ Sqlite_store.sql_int ordinal)
-    with
-    | Ok (Some cells) -> row_of_cells cells
-    | _ -> None
+  duck_read db "get"
+    (fun duck ->
+      Duck_db.session_part_get_classified duck message_id ordinal)
+    None
 
 let list_message (db : Sqlite_store.t) message_id =
-  if Duck_backend.enabled () then
-    duck_read db "list"
-      (fun duck ->
-        Duck_db.session_part_list_message_classified duck message_id)
-      []
-  else
-    match
-      Sqlite_store.query db columns
-        ("FROM session_part WHERE message_id = "
-        ^ Sqlite_store.sql_text message_id
-        ^ " ORDER BY ordinal ASC")
-    with
-    | Ok rows -> List.filter_map row_of_cells rows
-    | Error _ -> []
+  duck_read db "list"
+    (fun duck ->
+      Duck_db.session_part_list_message_classified duck message_id)
+    []
 
 let list_session (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_read db "list"
-      (fun duck ->
-        Duck_db.session_part_list_session_classified duck session_id)
-      []
-  else
-    match
-      Sqlite_store.query db columns
-        ("FROM session_part WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id
-        ^ " ORDER BY message_id ASC, ordinal ASC")
-    with
-    | Ok rows -> List.filter_map row_of_cells rows
-    | Error _ -> []
+  duck_read db "list"
+    (fun duck ->
+      Duck_db.session_part_list_session_classified duck session_id)
+    []
 
 let list (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    duck_read db "list"
-      (fun duck -> Duck_db.session_part_list_classified duck)
-      []
-  else
-    match
-      Sqlite_store.query db columns
-        "FROM session_part ORDER BY session_id ASC, message_id ASC, \
-         ordinal ASC"
-    with
-    | Ok rows -> List.filter_map row_of_cells rows
-    | Error _ -> []
+  duck_read db "list"
+    (fun duck -> Duck_db.session_part_list_classified duck)
+    []
 
 let delete (db : Sqlite_store.t) message_id ordinal =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.session_part_delete_classified duck message_id
-          ordinal)
-  else
-    let matched = get db message_id ordinal <> None in
-    match
-      exec_ok db
-        ("DELETE FROM session_part WHERE message_id = "
-        ^ Sqlite_store.sql_text message_id
-        ^ " AND ordinal = " ^ Sqlite_store.sql_int ordinal ^ ";")
-    with
-    | Ok () -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.session_part_delete_classified duck message_id
+        ordinal)
 
 (* FK CASCADE compensation: message delete, returns row count *)
 let delete_message (db : Sqlite_store.t) message_id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.session_part_delete_message_classified duck
-          message_id)
-  else
-    let n = List.length (list_message db message_id) in
-    match
-      exec_ok db
-        ("DELETE FROM session_part WHERE message_id = "
-        ^ Sqlite_store.sql_text message_id ^ ";")
-    with
-    | Ok () -> Ok n
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.session_part_delete_message_classified duck
+        message_id)
 
 (* FK CASCADE compensation: session delete, returns row count *)
 let delete_session (db : Sqlite_store.t) session_id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.session_part_delete_session_classified duck
-          session_id)
-  else
-    let n = List.length (list_session db session_id) in
-    match
-      exec_ok db
-        ("DELETE FROM session_part WHERE session_id = "
-        ^ Sqlite_store.sql_text session_id ^ ";")
-    with
-    | Ok () -> Ok n
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.session_part_delete_session_classified duck
+        session_id)
 
 (* update_message shape: replace every part row of one message
    in one backend operation; a rejected (over-bound) replace
    keeps the old rows whole on duck. *)
 let replace_message (db : Sqlite_store.t) ~message_id rows =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.session_part_replace_message_classified duck
-          ~message_id rows)
-  else
-    exec_ok db
-      ("BEGIN IMMEDIATE;\nDELETE FROM session_part WHERE message_id = "
-      ^ Sqlite_store.sql_text message_id ^ ";\n"
-      ^ String.concat "\n" (List.map (insert_sql "INSERT") rows)
-      ^ "\nCOMMIT;")
+  duck_write db (fun duck ->
+      Duck_db.session_part_replace_message_classified duck
+        ~message_id rows)

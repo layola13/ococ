@@ -189,8 +189,8 @@ let exercise_acp label backend =
 
 let () =
   exercise_run "duck" Duck_backend.Duck;
-  exercise_run "sqlite" Duck_backend.Sqlite;
+  exercise_run "duck-again" Duck_backend.Duck;
   exercise_acp "duck" Duck_backend.Duck;
-  exercise_acp "sqlite" Duck_backend.Sqlite;
+  exercise_acp "duck-again" Duck_backend.Duck;
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

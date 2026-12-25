@@ -75,11 +75,10 @@ let prefix_end prefix =
    write shapes (dropped + stderr note, verbatim
    message) are kept. *)
 
-type backend = Duck_backend.backend = Sqlite | Duck
+type backend = Duck_backend.backend = Duck
 
 let set_backend = Duck_backend.set_backend
 let extract_db_arg = Duck_backend.extract_db_arg
-let duck_enabled = Duck_backend.enabled
 
 let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "kv" db.Sqlite_store.path
@@ -87,58 +86,32 @@ let with_duck (db : Sqlite_store.t) f =
 let duck_persist state = Duck_backend.persist "kv" state
 
 let get (db : Sqlite_store.t) ?on_invalid key =
-  if duck_enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else
-          match Duck_db.kv_get_classified state.duck key with
-          | Ok (Some raw) -> (
-              match Json.parse raw with
-              | Ok value -> Some value
-              | Error _ -> on_invalid)
-          | Ok None -> None
-          | Error e ->
-              Printf.eprintf "kv duck backend: get %S failed: %s\n%!"
-                key e.Duck_db.message;
-              None)
-  else
-  match
-    Sqlite_store.query_one db [ "value" ]
-      ("FROM kv WHERE key = " ^ Sqlite_store.sql_text key)
-  with
-  | Ok (Some [ Some raw ]) -> (
-      match Json.parse raw with
-      | Ok value -> Some value
-      | Error _ -> on_invalid)
-  | _ -> None
+  with_duck db (fun state ->
+      if state.broken <> None then None
+      else
+        match Duck_db.kv_get_classified state.duck key with
+        | Ok (Some raw) -> (
+            match Json.parse raw with
+            | Ok value -> Some value
+            | Error _ -> on_invalid)
+        | Ok None -> None
+        | Error e ->
+            Printf.eprintf "kv duck backend: get %S failed: %s\n%!"
+              key e.Duck_db.message;
+            None)
 
 let set (db : Sqlite_store.t) key value =
-  if duck_enabled () then
-    with_duck db (fun state ->
-        if state.broken = None then
-          match
-            Duck_db.kv_set_classified state.duck
-              ~now_ms:(Sqlite_store.now_ms ()) key
-              (Json.to_string value)
-          with
-          | Ok () -> duck_persist state
-          | Error e ->
-              Printf.eprintf "kv duck backend: set %S dropped: %s\n%!"
-                key e.Duck_db.message)
-  else
-  let now = Sqlite_store.now_ms () in
-  ignore
-    (Sqlite_store.exec db
-       ("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("
-       ^ String.concat ", "
-           [
-             Sqlite_store.sql_text key;
-             Sqlite_store.sql_text (Json.to_string value);
-             Int64.to_string now;
-             Int64.to_string now;
-           ]
-       ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-          time_updated = excluded.time_updated;"))
+  with_duck db (fun state ->
+      if state.broken = None then
+        match
+          Duck_db.kv_set_classified state.duck
+            ~now_ms:(Sqlite_store.now_ms ()) key
+            (Json.to_string value)
+        with
+        | Ok () -> duck_persist state
+        | Error e ->
+            Printf.eprintf "kv duck backend: set %S dropped: %s\n%!"
+              key e.Duck_db.message)
 
 (* Phase 49: explicit batch set for callers that already hold
    the whole batch (mcp saved-listing keys, push persist).
@@ -156,55 +129,29 @@ let set_many (db : Sqlite_store.t) pairs =
   match pairs with
   | [] -> ()
   | _ ->
-      if duck_enabled () then
-        with_duck db (fun state ->
-            if state.broken = None then
-              match
-                Duck_db.kv_set_many_classified state.duck
-                  ~now_ms:(Sqlite_store.now_ms ())
-                  (List.map
-                     (fun (key, value) -> (key, Json.to_string value))
-                     pairs)
-              with
-              | Ok () -> duck_persist state
-              | Error e ->
-                  Printf.eprintf
-                    "kv duck backend: set_many of %d dropped: %s\n%!"
-                    (List.length pairs) e.Duck_db.message)
-      else
-        let now = Sqlite_store.now_ms () in
-        let insert (key, value) =
-          "INSERT INTO kv (key, value, time_created, time_updated) \
-           VALUES ("
-          ^ String.concat ", "
-              [
-                Sqlite_store.sql_text key;
-                Sqlite_store.sql_text (Json.to_string value);
-                Int64.to_string now;
-                Int64.to_string now;
-              ]
-          ^ ") ON CONFLICT(key) DO UPDATE SET value = \
-             excluded.value, time_updated = excluded.time_updated;\n"
-        in
-        ignore
-          (Sqlite_store.exec db
-             ("BEGIN IMMEDIATE;\n"
-             ^ String.concat "" (List.map insert pairs)
-             ^ "COMMIT;"))
+      with_duck db (fun state ->
+          if state.broken = None then
+            match
+              Duck_db.kv_set_many_classified state.duck
+                ~now_ms:(Sqlite_store.now_ms ())
+                (List.map
+                   (fun (key, value) -> (key, Json.to_string value))
+                   pairs)
+            with
+            | Ok () -> duck_persist state
+            | Error e ->
+                Printf.eprintf
+                  "kv duck backend: set_many of %d dropped: %s\n%!"
+                  (List.length pairs) e.Duck_db.message)
 
 let remove (db : Sqlite_store.t) key =
-  if duck_enabled () then
-    with_duck db (fun state ->
-        if state.broken = None then
-          match Duck_db.kv_delete_classified state.duck key with
-          | Ok _ -> duck_persist state
-          | Error e ->
-              Printf.eprintf "kv duck backend: remove %S dropped: %s\n%!"
-                key e.Duck_db.message)
-  else
-    ignore
-      (Sqlite_store.exec db
-         ("DELETE FROM kv WHERE key = " ^ Sqlite_store.sql_text key ^ ";"))
+  with_duck db (fun state ->
+      if state.broken = None then
+        match Duck_db.kv_delete_classified state.duck key with
+        | Ok _ -> duck_persist state
+        | Error e ->
+            Printf.eprintf "kv duck backend: remove %S dropped: %s\n%!"
+              key e.Duck_db.message)
 
 (* Phase 50: explicit batch remove, mirror of [set_many]
    (phase 49) for callers holding the whole stale-key list
@@ -219,26 +166,14 @@ let remove_many (db : Sqlite_store.t) keys =
   match keys with
   | [] -> ()
   | _ ->
-      if duck_enabled () then
-        with_duck db (fun state ->
-            if state.broken = None then
-              match Duck_db.kv_delete_many_classified state.duck keys with
-              | Ok _ -> duck_persist state
-              | Error e ->
-                  Printf.eprintf
-                    "kv duck backend: remove_many of %d dropped: %s\n%!"
-                    (List.length keys) e.Duck_db.message)
-      else
-        ignore
-          (Sqlite_store.exec db
-             ("BEGIN IMMEDIATE;\n"
-             ^ String.concat ""
-                 (List.map
-                    (fun key ->
-                      "DELETE FROM kv WHERE key = "
-                      ^ Sqlite_store.sql_text key ^ ";\n")
-                    keys)
-             ^ "COMMIT;"))
+      with_duck db (fun state ->
+          if state.broken = None then
+            match Duck_db.kv_delete_many_classified state.duck keys with
+            | Ok _ -> duck_persist state
+            | Error e ->
+                Printf.eprintf
+                  "kv duck backend: remove_many of %d dropped: %s\n%!"
+                  (List.length keys) e.Duck_db.message)
 
 let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
   let limit =
@@ -250,60 +185,26 @@ let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
   (* rows: (key, raw value) in key order, at most limit + 1 of them;
      both backends feed the same paging below *)
   let rows =
-    if duck_enabled () then
-      with_duck db (fun state ->
-          if state.broken <> None then []
-          else
-            let end_ = prefix_end prefix in
-            (match Duck_db.kv_scan_prefix_classified state.duck "" with
-             | Ok rows -> rows
-             | Error e ->
-                 Printf.eprintf
-                   "kv duck backend: scan %S failed: %s\n%!" prefix
-                   e.Duck_db.message;
-                 [])
-            |> List.filter (fun (key, _) ->
-                   (prefix = "" || key >= prefix)
-                   && (match end_ with
-                       | Some end_ -> key < end_
-                       | None -> true)
-                   && match after with
-                      | Some after -> key > after
-                      | None -> true)
-            |> List.filteri (fun i _ -> i < limit + 1))
-    else
-      let conditions = ref [] in
-      if prefix <> "" then
-        conditions :=
-          ("key >= " ^ Sqlite_store.sql_text prefix) :: !conditions;
-      (match prefix_end prefix with
-      | Some end_ ->
-          conditions :=
-            ("key < " ^ Sqlite_store.sql_text end_) :: !conditions
-      | None -> ());
-      (match after with
-      | Some after ->
-          conditions :=
-            ("key > " ^ Sqlite_store.sql_text after) :: !conditions
-      | None -> ());
-      let where =
-        match !conditions with
-        | [] -> ""
-        | cs -> "WHERE " ^ String.concat " AND " (List.rev cs) ^ " "
-      in
-      match
-        Sqlite_store.query db [ "key"; "value" ]
-          ("FROM kv " ^ where ^ "ORDER BY key ASC LIMIT "
-          ^ string_of_int (limit + 1))
-      with
-      | Ok rows ->
-          List.filter_map
-            (function
-              | [ Some key; Some raw ] -> Some (key, raw)
-              | [ Some key; None ] -> Some (key, "")
-              | _ -> None)
-            rows
-      | Error _ -> []
+    with_duck db (fun state ->
+        if state.broken <> None then []
+        else
+          let end_ = prefix_end prefix in
+          (match Duck_db.kv_scan_prefix_classified state.duck "" with
+           | Ok rows -> rows
+           | Error e ->
+               Printf.eprintf
+                 "kv duck backend: scan %S failed: %s\n%!" prefix
+                 e.Duck_db.message;
+               [])
+          |> List.filter (fun (key, _) ->
+                 (prefix = "" || key >= prefix)
+                 && (match end_ with
+                     | Some end_ -> key < end_
+                     | None -> true)
+                 && match after with
+                    | Some after -> key > after
+                    | None -> true)
+          |> List.filteri (fun i _ -> i < limit + 1))
   in
   let page = List.filteri (fun i _ -> i < limit) rows in
   let entries =
@@ -353,94 +254,65 @@ module Leader_lease = struct
              ("until", Json.Number (string_of_int (now + lease.ttl)));
            ])
     in
-    if duck_enabled () then
-      with_duck lease.db (fun state ->
-          if state.broken <> None then false
-          else
-            (* same condition as the sqlite upsert below: fresh key,
-               same owner, or expired; invalid JSON never claims.
-               Atomic across duck processes via with_duck's file
-               lock + reload; a sqlite process holds a different
-               kv store and is not coordinated. *)
-            let allowed =
-              match Duck_db.kv_get_classified state.duck lease.key with
-              | Error e ->
-                  (* unreadable is not "no lease": never steal *)
-                  Printf.eprintf
-                    "kv duck backend: lease claim refused: %s\n%!"
-                    e.Duck_db.message;
-                  false
-              | Ok None -> true
-              | Ok (Some raw) -> (
-                  match Json.parse raw with
-                  | Ok (Json.Object fields) ->
-                      lease_owner raw = Some lease.owner
-                      ||
-                      (match List.assoc_opt "until" fields with
-                       | Some (Json.Number until) -> (
-                           match int_of_string_opt until with
-                           | Some until -> until <= now
-                           | None -> false)
-                       | _ -> false)
-                  | _ -> false)
-            in
-            if not allowed then false
-            else
-              match
-                Duck_db.kv_set_classified state.duck
-                  ~now_ms:(Int64.of_int now) lease.key value
-              with
-              | Ok () ->
-                  duck_persist state;
-                  true
-              | Error e ->
-                  Printf.eprintf
-                    "kv duck backend: lease claim dropped: %s\n%!"
-                    e.Duck_db.message;
-                  false)
-    else
-    match
-      Sqlite_store.exec lease.db
-        ("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("
-        ^ String.concat ", "
-            [
-              Sqlite_store.sql_text lease.key;
-              Sqlite_store.sql_text value;
-              string_of_int now;
-              string_of_int now;
-            ]
-        ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-           time_updated = excluded.time_updated WHERE \
-           json_extract(kv.value, '$.owner') = "
-        ^ Sqlite_store.sql_text lease.owner
-        ^ " OR json_extract(kv.value, '$.until') <= " ^ string_of_int now
-        ^ " RETURNING key;")
-    with
-    | Ok lines -> List.exists (fun line -> String.trim line <> "") lines
-    | Error _ -> false
-
-  let release lease =
-    if duck_enabled () then
-      with_duck lease.db (fun state ->
-          if state.broken = None then
+    with_duck lease.db (fun state ->
+        if state.broken <> None then false
+        else
+          (* same condition as the sqlite upsert below: fresh key,
+             same owner, or expired; invalid JSON never claims.
+             Atomic across duck processes via with_duck's file
+             lock + reload; a sqlite process holds a different
+             kv store and is not coordinated. *)
+          let allowed =
             match Duck_db.kv_get_classified state.duck lease.key with
-            | Ok (Some raw) when lease_owner raw = Some lease.owner -> (
-                match Duck_db.kv_delete_classified state.duck lease.key with
-                | Ok _ -> duck_persist state
-                | Error e ->
-                    Printf.eprintf
-                      "kv duck backend: lease release dropped: %s\n%!"
-                      e.Duck_db.message)
+            | Error e ->
+                (* unreadable is not "no lease": never steal *)
+                Printf.eprintf
+                  "kv duck backend: lease claim refused: %s\n%!"
+                  e.Duck_db.message;
+                false
+            | Ok None -> true
+            | Ok (Some raw) -> (
+                match Json.parse raw with
+                | Ok (Json.Object fields) ->
+                    lease_owner raw = Some lease.owner
+                    ||
+                    (match List.assoc_opt "until" fields with
+                     | Some (Json.Number until) -> (
+                         match int_of_string_opt until with
+                         | Some until -> until <= now
+                         | None -> false)
+                     | _ -> false)
+                | _ -> false)
+          in
+          if not allowed then false
+          else
+            match
+              Duck_db.kv_set_classified state.duck
+                ~now_ms:(Int64.of_int now) lease.key value
+            with
+            | Ok () ->
+                duck_persist state;
+                true
             | Error e ->
                 Printf.eprintf
-                  "kv duck backend: lease release refused: %s\n%!"
-                  e.Duck_db.message
-            | _ -> ())
-    else
-      ignore
-        (Sqlite_store.exec lease.db
-           ("DELETE FROM kv WHERE key = "
-           ^ Sqlite_store.sql_text lease.key
-           ^ " AND json_extract(value, '$.owner') = "
-           ^ Sqlite_store.sql_text lease.owner ^ ";"))
+                  "kv duck backend: lease claim dropped: %s\n%!"
+                  e.Duck_db.message;
+                false)
+
+  let release lease =
+    with_duck lease.db (fun state ->
+        if state.broken = None then
+          match Duck_db.kv_get_classified state.duck lease.key with
+          | Ok (Some raw) when lease_owner raw = Some lease.owner -> (
+              match Duck_db.kv_delete_classified state.duck lease.key with
+              | Ok _ -> duck_persist state
+              | Error e ->
+                  Printf.eprintf
+                    "kv duck backend: lease release dropped: %s\n%!"
+                    e.Duck_db.message)
+          | Error e ->
+              Printf.eprintf
+                "kv duck backend: lease release refused: %s\n%!"
+                e.Duck_db.message
+          | _ -> ())
 end

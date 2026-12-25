@@ -37,100 +37,60 @@ let columns =
   [ "id"; "provider"; "binding"; "created_at"; "last_used_at" ]
 
 let get (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    with_workspace db (fun state ->
-        if state.broken <> None then None
-        else
-          match Duck_db.workspace_get_classified state.duck id with
-          | Ok row -> row
-          | Error e ->
-              Printf.eprintf
-                "workspace duck backend: get failed: %s\n%!"
-                e.Duck_db.message;
-              None)
-  else
-    match
-      Sqlite_store.query_one db columns
-        ("FROM workspace WHERE id = " ^ Sqlite_store.sql_text id)
-    with
-    | Ok (Some row) -> row_of_sql row
-    | _ -> None
+  with_workspace db (fun state ->
+      if state.broken <> None then None
+      else
+        match Duck_db.workspace_get_classified state.duck id with
+        | Ok row -> row
+        | Error e ->
+            Printf.eprintf
+              "workspace duck backend: get failed: %s\n%!"
+              e.Duck_db.message;
+            None)
 
 let all (db : Sqlite_store.t) =
-  if Duck_backend.enabled () then
-    with_workspace db (fun state ->
-        if state.broken <> None then []
-        else
-          match Duck_db.workspace_all_classified state.duck with
-          | Ok rows -> rows
-          | Error e ->
-              Printf.eprintf
-                "workspace duck backend: all failed: %s\n%!"
-                e.Duck_db.message;
-              [])
-  else
-    match Sqlite_store.query db columns "FROM workspace" with
-    | Ok rows -> List.filter_map row_of_sql rows
-    | Error _ -> []
+  with_workspace db (fun state ->
+      if state.broken <> None then []
+      else
+        match Duck_db.workspace_all_classified state.duck with
+        | Ok rows -> rows
+        | Error e ->
+            Printf.eprintf
+              "workspace duck backend: all failed: %s\n%!"
+              e.Duck_db.message;
+            [])
 
 (* Insert or update by id; created_at of an existing row is
    kept on both paths. *)
 let upsert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    with_workspace db (fun state ->
-        if state.broken = None then
-          match Duck_db.workspace_upsert_classified state.duck row with
-          | Ok () -> Duck_backend.persist "workspace" state
-          | Error e ->
-              Printf.eprintf
-                "workspace duck backend: upsert dropped: %s\n%!"
-                e.Duck_db.message)
-  else
-    ignore
-      (Sqlite_store.exec db
-         (Printf.sprintf
-            "INSERT INTO workspace (id, provider, binding, \
-             created_at, last_used_at) VALUES (%s, %s, %s, %Ld, \
-             %Ld) ON CONFLICT(id) DO UPDATE SET provider = \
-             excluded.provider, binding = excluded.binding, \
-             last_used_at = excluded.last_used_at;"
-            (Sqlite_store.sql_text row.Duck_db.ws_id)
-            (Sqlite_store.sql_text row.ws_provider)
-            (Sqlite_store.sql_text_opt row.ws_binding)
-            row.ws_created_at row.ws_last_used_at))
+  with_workspace db (fun state ->
+      if state.broken = None then
+        match Duck_db.workspace_upsert_classified state.duck row with
+        | Ok () -> Duck_backend.persist "workspace" state
+        | Error e ->
+            Printf.eprintf
+              "workspace duck backend: upsert dropped: %s\n%!"
+              e.Duck_db.message)
 
 let touch (db : Sqlite_store.t) id =
   let now_ms = Int64.of_float (Unix.gettimeofday () *. 1000.) in
-  if Duck_backend.enabled () then
-    with_workspace db (fun state ->
-        if state.broken = None then
-          match
-            Duck_db.workspace_touch_classified state.duck id now_ms
-          with
-          | Ok _ -> Duck_backend.persist "workspace" state
-          | Error e ->
-              Printf.eprintf
-                "workspace duck backend: touch dropped: %s\n%!"
-                e.Duck_db.message)
-  else
-    ignore
-      (Sqlite_store.exec db
-         (Printf.sprintf
-            "UPDATE workspace SET last_used_at = %Ld WHERE id = %s;"
-            now_ms (Sqlite_store.sql_text id)))
+  with_workspace db (fun state ->
+      if state.broken = None then
+        match
+          Duck_db.workspace_touch_classified state.duck id now_ms
+        with
+        | Ok _ -> Duck_backend.persist "workspace" state
+        | Error e ->
+            Printf.eprintf
+              "workspace duck backend: touch dropped: %s\n%!"
+              e.Duck_db.message)
 
 let remove (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    with_workspace db (fun state ->
-        if state.broken = None then
-          match Duck_db.workspace_delete_classified state.duck id with
-          | Ok _ -> Duck_backend.persist "workspace" state
-          | Error e ->
-              Printf.eprintf
-                "workspace duck backend: delete dropped: %s\n%!"
-                e.Duck_db.message)
-  else
-    ignore
-      (Sqlite_store.exec db
-         ("DELETE FROM workspace WHERE id = "
-         ^ Sqlite_store.sql_text id ^ ";"))
+  with_workspace db (fun state ->
+      if state.broken = None then
+        match Duck_db.workspace_delete_classified state.duck id with
+        | Ok _ -> Duck_backend.persist "workspace" state
+        | Error e ->
+            Printf.eprintf
+              "workspace duck backend: delete dropped: %s\n%!"
+              e.Duck_db.message)

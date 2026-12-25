@@ -77,72 +77,27 @@ let fk_event_sequence_classified duck aggregate_id =
   | Error _ as e -> e
 
 let insert (db : Sqlite_store.t) row =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Result.bind
-          (fk_event_sequence_classified duck
-             row.Duck_db.ev_aggregate_id)
-          (fun () -> Duck_db.event_insert_classified duck row))
-  else
-    match Sqlite_store.exec db (insert_sql row ^ ";") with
-    | Ok _ -> Ok ()
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Result.bind
+        (fk_event_sequence_classified duck
+           row.Duck_db.ev_aggregate_id)
+        (fun () -> Duck_db.event_insert_classified duck row))
 
 let get (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_read db "get"
-      (fun duck -> Duck_db.event_get_classified duck id)
-      None
-  else
-    match
-      Sqlite_store.query_one db columns
-        ("FROM event WHERE id = " ^ Sqlite_store.sql_text id)
-    with
-    | Ok (Some cells) -> row_of_sql cells
-    | _ -> None
+  duck_read db "get"
+    (fun duck -> Duck_db.event_get_classified duck id)
+    None
 
 let list_by_aggregate (db : Sqlite_store.t) aggregate_id =
-  if Duck_backend.enabled () then
-    duck_read db "list"
-      (fun duck ->
-        Duck_db.event_list_aggregate_classified duck aggregate_id)
-      []
-  else
-    match
-      Sqlite_store.query db columns
-        ("FROM event WHERE aggregate_id = "
-        ^ Sqlite_store.sql_text aggregate_id
-        ^ " ORDER BY seq ASC, id ASC")
-    with
-    | Ok rows -> List.filter_map row_of_sql rows
-    | Error _ -> []
+  duck_read db "list"
+    (fun duck ->
+      Duck_db.event_list_aggregate_classified duck aggregate_id)
+    []
 
 let delete (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.event_delete_classified duck id)
-  else
-    let matched = get db id <> None in
-    match
-      Sqlite_store.exec db
-        ("DELETE FROM event WHERE id = "
-        ^ Sqlite_store.sql_text id ^ ";")
-    with
-    | Ok _ -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.event_delete_classified duck id)
 
 let delete_aggregate (db : Sqlite_store.t) aggregate_id =
-  if Duck_backend.enabled () then
-    duck_write db (fun duck ->
-        Duck_db.event_delete_aggregate_classified duck aggregate_id)
-  else
-    let matched =
-      List.length (list_by_aggregate db aggregate_id)
-    in
-    match
-      Sqlite_store.exec db
-        ("DELETE FROM event WHERE aggregate_id = "
-        ^ Sqlite_store.sql_text aggregate_id ^ ";")
-    with
-    | Ok _ -> Ok matched
-    | Error _ as e -> e
+  duck_write db (fun duck ->
+      Duck_db.event_delete_aggregate_classified duck aggregate_id)
