@@ -15531,3 +15531,98 @@ payload 514,016B 同样整帧读。无单 op 流式口
   共享（双目录槽，DUCKDB8 级变更）、索引
   帧整帧重写、持久索引 payload 整帧解析与
   合并门槛项。
+
+## 第一百五十七阶段（2026-12-25，增量压实第二十二子步：索引合并旧 payload 不整份保留）
+
+选题理由：phase156 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、索引帧整帧重写（动 dead/rebuilt 账
+目与快照布局，风险高）、持久索引 payload 整
+帧解析（现调用图近乎死路径：clean 走 probe、
+overlay 走 probe 合并，只有 'X' 旧段与坏类型
+落全解析）与合并门槛项（真实 opencode.db 本
+机为空壳不可做、FTS 无真实语料、断电不可真
+断、全量 runtest 9 个上游错误归 main）。索引
+合并（phase143）是 phase149/151 点名的诚实界：
+重建 payload 已流式发射、旧帧已流式校验，但
+合并本身仍把校验过的旧 payload 整份收集保留，
+header/目录、每块计数、后缀条目解码与 copied
+块发射全读它的切片，大表尾追加时整份旧索引
+（条目数级）钉在压实全程。可无格式变更闭合：
+所需读取本就是分段的。本阶段无格式变更
+（DUCKDB7），只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture：big 30000 行带 id 索引、small 10 行，
+尾追加 10 行后 compact。旧索引 payload
+270,994B 整份收集保留，合并 copied 266,933B；
+compact 全程分配 9,588,176B。无合并旧 payload
+流式口径。新测试修前因
+cs_index_merge_old_streamed_bytes 不存在编译红；
+同 fixture 探针（口径置 0）10/15，红处全是未
+流式/分配超界，正确性不变量全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 调用方校验旧帧后不再收集 payload；
+  prepare_merged_index 改收 old_fd/old_offset/
+  old_len，逐件读：mode 一字节、header+目录
+  先量后 exact-size 读（同 sorted_descriptor）、
+  每块一个 u32 计数、后缀块逐块读（超
+  256KiB 非本构建 canonical 块形、走 fallback）、
+  copied 块发射时经 16KiB 有界缓冲流式读。
+  任一存疑仍 Merge_fallback canonical 重建，
+  损坏旧帧仍在校验处失败、rename 前文件不动，
+  形状/消息/sqlite 路径逐字不变，产物逐字相同。
+- last_compaction_stats 新增
+  cs_index_merge_old_streamed_bytes：成功合并的
+  旧 payload 字节合计，无合并为 0。
+
+### 读数（合成 fixture）
+
+- 尾追加合并 copied 266,933B 不变，
+  merge_old_streamed 精确 270,994B，compact
+  分配 9,588,176 → 9,354,072B（省 234,104B，
+  即整份保留的旧 payload 扣除逐件读缓冲）。
+- 第二轮、冷载追加（big 保持 lazy）、交错追加
+  （copied 更少）均流式合并且数据完整；损坏旧
+  索引 compact 失败且文件逐字不动；no-op
+  compact 合并与流式均为 0。
+
+### 诚实界
+
+- 省的是整份旧 payload 保留，不是合并本身：
+  后缀条目与 appended 条目整份驻留（与修前
+  相同），逐件读是多遍文件读（页缓存），
+  header+目录仍 exact-size 保留（块数级）。
+  持久索引 payload 整帧解析未动。未在 bear
+  真实图验证；真实 opencode.db 未碰，只合成
+  数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase157 15/15 ok（尾追加合并
+  与流式口径、分配有界、lookup、重载、第二
+  轮、冷载 lazy、交错追加、损坏失败文件不动、
+  no-op 为 0）。修前同 fixture 探针 10/15。
+- phase19–156 基线 3580 逐个亲跑全过，含
+  phase157 合计 3595 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、format 3 旧文件真
+  回放（整帧读路径未动）；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第二十二子步（索引合并旧 payload 流
+  式），无格式变化。候选尾巴余：格式级段
+  共享（双目录槽，DUCKDB8 级变更）、索引
+  帧整帧重写、持久索引 payload 整帧解析与
+  合并门槛项。

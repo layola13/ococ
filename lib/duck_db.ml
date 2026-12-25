@@ -868,6 +868,26 @@
    format keeps the whole-frame read.  No format
    change.  See docs/DUCK-DB.md phase 155.
 
+   Phase 156: incremental compaction, twenty-first
+   substep.  Journal single-op frames replayed whole
+   on load; they now verify and decode streamed
+   through a bounded buffer, like batch frames.
+   See docs/DUCK-DB.md phase 156.
+
+   Phase 157: incremental compaction, twenty-second
+   substep.  An index merge (phase 143) still
+   retained the whole verified old index payload
+   while splicing; it now reads the frame piecewise
+   -- header+directory exact-size, one u32 per
+   block, suffix blocks one at a time, copied blocks
+   streamed at emit.  [cs_index_merge_old_streamed_bytes]
+   reports the old payload bytes of successful
+   merges.  Honest bound: the suffix entries and
+   appended entries are retained, as before, and
+   the frame is read in several passes (page
+   cache).  No format change.  See docs/DUCK-DB.md
+   phase 157.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1253,7 +1273,12 @@ type change = {
    piecewise through a bounded staging buffer
    instead of materializing each index payload as
    one string; reused index frames are not
-   counted. *)
+   counted.  Phase 157:
+   [cs_index_merge_old_streamed_bytes] is the old
+   index payload length of every successful index
+   merge, whose old frame the merge now reads
+   piecewise instead of retaining whole; 0 when no
+   index merged. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -1294,6 +1319,12 @@ type compaction_stats = {
      a full rewrite and when a matching fingerprint
      skipped verification entirely *)
   cs_old_frame_streamed_bytes : int;
+  (* phase 157: old index payload bytes of successful
+     index merges, read piecewise from the verified
+     frame (header+directory, suffix blocks, copied
+     blocks streamed at emit) instead of retained
+     whole for the merge; 0 when no index merged *)
+  cs_index_merge_old_streamed_bytes : int;
 }
 
 type db = {
@@ -19524,14 +19555,29 @@ type merge_entry = {
   me_meta : string; (* raw compact metadata bytes *)
 }
 
-let prepare_merged_index ki col n_cols tp old_payload base_rows =
+(* Phase 157: the merge reads the verified old index
+   frame piecewise -- header+directory exact-size, one
+   u32 per block, suffix blocks one at a time, copied
+   blocks streamed at emit -- instead of retaining
+   the whole old payload.  [old_fd]/[old_offset]/
+   [old_len] locate the frame the caller just verified
+   streamed; any doubt is [Merge_fallback] exactly as
+   when the payload was in hand. *)
+let prepare_merged_index ki col n_cols tp old_fd old_offset
+    old_len base_rows =
   try
     (* phase 144: [tp_rows] may hold only the appended
        rows of a lazy table ([tp_base_rows] = [base_rows]
        then, 0 for a materialized plan); the row arrays
        are indexed by [seq - tp_base_rows] either way *)
     let n = tp.tp_base_rows + Array.length tp.tp_rows in
-    let mode = if old_payload = "" then '\000' else old_payload.[0] in
+    let payload_start = old_offset + 4 in
+    let mode =
+      if old_len <= 0 then '\000'
+      else
+        try (read_exact_at old_fd payload_start 1).[0]
+        with Corrupt _ -> raise Merge_fallback
+    in
     if
       base_rows <= 0 || base_rows >= n
       || (mode <> 'P' && mode <> 'U')
@@ -19543,7 +19589,26 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
              <> 8 * (n - tp.tp_base_rows))
     then raise Merge_fallback;
     let si, blocks_start =
-      try parse_sorted_header old_payload ki (String.length old_payload)
+      try
+        (* header+directory only, measured then read
+           exact-size as in [sorted_descriptor] *)
+        let chunk_len = min old_len 8192 in
+        let chunk = read_exact_at old_fd payload_start chunk_len in
+        let cur = { data = chunk; pos = 1 } in
+        ignore (get_str cur);
+        ignore (get_str cur);
+        ignore (get_u32 cur);
+        ignore (get_u32 cur);
+        ignore (get_u32 cur);
+        let dir_len = get_u32 cur in
+        ignore (get_u32 cur);
+        let needed = cur.pos + 16 + dir_len in
+        if needed > old_len then raise Merge_fallback;
+        let data =
+          if needed <= chunk_len then String.sub chunk 0 needed
+          else read_exact_at old_fd payload_start needed
+        in
+        parse_sorted_header data ki old_len
       with Corrupt _ -> raise Merge_fallback
     in
     let old_blocks = si.si_blocks in
@@ -19569,11 +19634,17 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
         if
           blk.blk_offset <> !expect_offset
           || blk.blk_len < 4
-          || u32_of_string old_payload blk.blk_offset <> count
+          || (try
+                u32_of_string
+                  (read_exact_at old_fd
+                     (payload_start + blk.blk_offset) 4)
+                  0
+                <> count
+              with Corrupt _ -> true)
         then raise Merge_fallback;
         expect_offset := blk.blk_offset + blk.blk_len)
       old_blocks;
-    if !expect_offset <> String.length old_payload then
+    if !expect_offset <> old_len then
       raise Merge_fallback;
     (* appended entries in canonical (key, seq) order *)
     let appended =
@@ -19622,24 +19693,35 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
     let prev_key = ref None in
     for b = copy_blocks to n_old_blocks - 1 do
       let blk = old_blocks.(b) in
-      let base = blk.blk_offset in
-      let limit = base + blk.blk_len in
-      let count = u32_of_string old_payload base in
+      (* one suffix block at a time; a canonical 'P'
+         block is at most ~131 KiB and 'U' under
+         64 KiB, so anything larger is not a frame this
+         build wrote and falls back *)
+      if blk.blk_len > 262144 then raise Merge_fallback;
+      let block_data =
+        try
+          read_exact_at old_fd (payload_start + blk.blk_offset)
+            blk.blk_len
+        with Corrupt _ -> raise Merge_fallback
+      in
+      let base = 0 in
+      let limit = blk.blk_len in
+      let count = u32_of_string block_data base in
       let rels =
         if mode = 'P' then begin
           let rels = Array.make count 0 in
           let pos = ref (4 + count) in
           for k = 0 to count - 1 do
             rels.(k) <- !pos;
-            pos := !pos + Char.code old_payload.[base + 4 + k]
+            pos := !pos + Char.code block_data.[base + 4 + k]
           done;
           if !pos <> blk.blk_len then raise Merge_fallback;
           rels
         end
         else
           Array.init count (fun i ->
-              (Char.code old_payload.[base + 4 + (2 * i)] lsl 8)
-              lor Char.code old_payload.[base + 5 + (2 * i)])
+              (Char.code block_data.[base + 4 + (2 * i)] lsl 8)
+              lor Char.code block_data.[base + 5 + (2 * i)])
       in
       let rel_of i = rels.(i) in
       let prev_offset = ref 0 in
@@ -19651,10 +19733,10 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
         let pos = base + rel in
         if pos < base || pos >= entry_end || entry_end > limit then
           raise Merge_fallback;
-        let cur = { data = old_payload; pos } in
+        let cur = { data = block_data; pos } in
         let key =
           try
-            if mode = 'P' && old_payload.[pos] = '\010' then begin
+            if mode = 'P' && block_data.[pos] = '\010' then begin
               cur.pos <- pos + 1;
               match blk.blk_first with
               | Int base_key ->
@@ -19673,23 +19755,23 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
         if p > entry_end then raise Merge_fallback;
         let row_offset, p =
           try
-            if i mod 16 = 0 then uvarint_at old_payload p entry_end
+            if i mod 16 = 0 then uvarint_at block_data p entry_end
             else begin
-              let d, p = zigzag_at old_payload p entry_end in
+              let d, p = zigzag_at block_data p entry_end in
               (!prev_offset + d, p)
             end
           with Corrupt _ -> raise Merge_fallback
         in
         prev_offset := row_offset;
         let row_len, p =
-          try uvarint_at old_payload p entry_end
+          try uvarint_at block_data p entry_end
           with Corrupt _ -> raise Merge_fallback
         in
         if row_offset < 0 || row_len < 1 then raise Merge_fallback;
         let checksum, p =
           if mode = 'U' then begin
             if p + 8 > entry_end then raise Merge_fallback;
-            (String.get_int64_be old_payload p, p + 8)
+            (String.get_int64_be block_data p, p + 8)
           end
           else (0L, p)
         in
@@ -19698,7 +19780,7 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
             me_offset = row_offset;
             me_len = row_len;
             me_checksum = checksum;
-            me_meta = String.sub old_payload p (entry_end - p) }
+            me_meta = String.sub block_data p (entry_end - p) }
           :: !suffix
       done
     done;
@@ -19800,7 +19882,7 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
     (* phase 149: prepare the merged payload for
        streaming emission instead of splicing it into
        one whole [Bytes]: copied blocks emit as slices
-       of [old_payload] with their known checksums,
+       of the old frame with their known checksums,
        tail blocks encode twice through the staging
        buffer (directory checksum pass, then emit) *)
     let block_lens =
@@ -19880,16 +19962,30 @@ let prepare_merged_index ki col n_cols tp old_payload base_rows =
           (String.length e.me_meta)
       done
     in
+    let copy_buf = Bytes.create dir_stream_chunk in
+    let copy_buf_str = Bytes.unsafe_to_string copy_buf in
     let emit_copied emit b =
       let blk = old_blocks.(b) in
-      emit old_payload blk.blk_offset blk.blk_len
+      let rec go done_ =
+        if done_ < blk.blk_len then begin
+          let want =
+            min dir_stream_chunk (blk.blk_len - done_)
+          in
+          read_exact_into_at_off old_fd
+            (payload_start + blk.blk_offset + done_) copy_buf 0
+            want;
+          emit copy_buf_str 0 want;
+          go (done_ + want)
+        end
+      in
+      go 0
     in
     Some
       ( assemble_prepared_index ~mode ~wide_dir:false ki n
           n_cols ~dir_len ~block_lens ~first_keys ~last_keys
           ~known_checksums ~emit_block
           ~emit_copied:(Some emit_copied),
-        copied_bytes )
+        copied_bytes, old_len )
   with Merge_fallback -> None
 
 (* Phase 136 reuse candidates for a snapshot rewrite of
@@ -20186,6 +20282,9 @@ let save_snapshot db path =
     (* phase 143: old index block bytes spliced verbatim
        into rebuilt index payloads of append-only tables *)
     let index_merged_bytes = ref 0 in
+    (* phase 157: old index payload bytes of successful
+       merges, read piecewise instead of retained whole *)
+    let index_merge_old_streamed = ref 0 in
     (* phase 145: directory frame bytes the kernel copy
        already placed byte-identically, not rewritten *)
     let directory_skipped = ref 0 in
@@ -20803,19 +20902,15 @@ let save_snapshot db path =
                       with
                       | None -> None
                       | Some (old_offset, old_len) ->
-                          (* phase 151: the payload the merge
-                             retains is collected while the
-                             frame verifies streamed; no
-                             raw-frame string and no
-                             [String.sub] copy of it *)
-                          let payload = Bytes.create old_len in
+                          (* phase 157: verify streamed and
+                             retain nothing; the merge reads
+                             the frame piecewise from
+                             [old_fd] (phase 151 collected
+                             the payload here) *)
                           (try
                              ignore
-                               (stream_verify_frame_gen old_fd
-                                  old_offset old_len
-                                  (fun pos s off n ->
-                                    Bytes.blit_string s off
-                                      payload pos n))
+                               (stream_verify_frame old_fd
+                                  old_offset old_len)
                            with
                            | Corrupt msg ->
                                raise
@@ -20839,15 +20934,17 @@ let save_snapshot db path =
                               0 tp.tp_prefix_reuse
                           in
                           prepare_merged_index ki col n_cols tp
-                            (Bytes.unsafe_to_string payload)
+                            old_fd old_offset old_len
                             base_rows)
                   | None -> None
               in
               let prepared =
                 match merged with
-                | Some (prepared, spliced) ->
+                | Some (prepared, spliced, merge_old_len) ->
                     index_merged_bytes :=
                       !index_merged_bytes + spliced;
+                    index_merge_old_streamed :=
+                      !index_merge_old_streamed + merge_old_len;
                     prepared
                 | None ->
                     (* phase 144: a lazy append plan with no
@@ -21080,7 +21177,9 @@ let save_snapshot db path =
             directory_old_streamed;
           cs_segment_streamed_bytes = !segment_streamed;
           cs_index_streamed_bytes = !index_streamed;
-          cs_old_frame_streamed_bytes = !old_frame_streamed
+          cs_old_frame_streamed_bytes = !old_frame_streamed;
+          cs_index_merge_old_streamed_bytes =
+            !index_merge_old_streamed
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried
