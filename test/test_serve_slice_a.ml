@@ -64531,4 +64531,438 @@ let () =
           && cfg262.send_payloads = None
           && cfg262.timeouts = Provider_transport.default_timeouts
           && cfg262.auth = Provider_transport.No_auth)) );
+  (* D263 Responses_ws deep boundary (self-select): websocket URL
+     swap, channel message stripping, canonical/comparable/invariant
+     continuation math, create full vs incremental, observer frame
+     taxonomy (created discipline, output accumulation, completed /
+     incomplete / error classification, rejection recovery), pool
+     metrics and sticky fallback, pipe host line IO, and execute
+     deterministic failure paths (bad body, non-websocket URL, auth,
+     sticky fallback; spawn-dependent paths not pinned).
+     Residuals pinned for muse ruling: channel_message prepends a
+     second type field when the body already has one (field reads
+     the first, so response.create wins); JSONC trailing commas are
+     accepted in the body; duplicate JSON keys resolve to the last
+     occurrence at parse; canonical keeps number source text;
+     comparable drops assistant id and output_text annotations but
+     keeps phase, and a missing content becomes null; invariant
+     records only the presence of max_output_tokens (any value,
+     even null), so a budget change alone stays incremental while
+     adding or removing the budget forces full; incremental
+     requires strictly more input items than the baseline, an
+     exact-length replay is full; non-response frames and even
+     non-object JSON frames are accepted as Frame before
+     response.created; response.created with a whitespace-only id
+     is accepted (only missing/empty rejected) yet a completed
+     with a whitespace-only id yields no checkpoint; completed
+     with an empty/missing/non-array output falls back to the
+     accumulated output_item.done items; a compaction_trigger in
+     the request suppresses the checkpoint; error detail that is
+     not an object or lacks a string message defaults to
+     "<name> stream error"; previous_response_not_found and
+     websocket_connection_limit_reached reject for retry even in
+     Full mode, and any other error rejects in Incremental mode;
+     wait_ready treats any ready field value (even false) as
+     ready; read_line returns pending lines before buffered ones;
+     close_host writes a close line and swallows waitpid errors.
+     Unpinned hazard for muse ruling: wait_ready queues a
+     non-ready line into host.pending and loops, but read_line
+     serves pending first, so a junk line before the ready line
+     makes wait_ready spin forever (probe-verified hang). *)
+  (let module M263 = Responses_ws in
+   let pj263 s263 = match Json.parse s263 with
+     | Ok v263 -> v263 | Error _ -> Json.Null in
+   let js263 = Json.to_string in
+   let obs263 = function
+     | M263.Frame -> "Frame" | M263.Incomplete -> "Incomplete"
+     | M263.Completed None -> "CompletedNone"
+     | M263.Completed (Some c263) ->
+         "Completed:" ^ c263.M263.response_id ^ ":"
+         ^ js263 (Json.Array c263.M263.output)
+     | M263.Provider_failure e263 ->
+         "PF:" ^ e263.Provider_transport.problem ^ ":" ^ e263.message
+         ^ ":code=" ^ Option.value e263.code ~default:"-"
+         ^ ":body=" ^ Option.value e263.body ~default:"-"
+     | M263.Rejected (r263, e263) ->
+         "Rej:" ^ r263 ^ ":" ^ e263.Provider_transport.message
+         ^ ":code=" ^ Option.value e263.code ~default:"-" in
+   let req263 = pj263
+     {|{"type":"response.create","model":"m263","max_output_tokens":10,"input":[{"role":"user","content":"hi263"}]}|} in
+   let cp263 = { M263.response_id = "resp263"; request = req263;
+     output = [ pj263
+       {|{"type":"message","role":"assistant","id":"a263","content":[{"type":"output_text","text":"yo263","x":1}]}|} ] } in
+   let observer263 mode263 =
+     M263.make_observer ~name:"OpenAI Responses" ~request:req263 ~mode:mode263 in
+   let created263 o263 id263 =
+     M263.observe o263
+       ("{\"type\":\"response.created\",\"response\":{\"id\":\"" ^ id263 ^ "\"}}") in
+   check "D263 protocol and websocket url swap"
+     (M263.protocol = "open-responses.websocket.v1"
+      && List.map M263.to_websocket_url
+           [ "https://api.openai.com/v1/responses"; "http://localhost:9/responses";
+             "https://"; "http://"; "ftp://x"; "HTTPS://x"; "https:/x"; "";
+             "wss://x"; " https://x" ]
+         = [ Some "wss://api.openai.com/v1/responses";
+             Some "ws://localhost:9/responses"; Some "wss://"; Some "ws://";
+             None; None; None; None; None; None ]);
+   check "D263 channel message strips and tags"
+     (let cm263 b263 = match M263.channel_message b263 with
+        | Ok v263 -> js263 v263 | Error e263 -> "ERR:" ^ e263 in
+      cm263 {|{"type":"old","stream":true,"model":"m","stream":false,"background":1,"stream_options":{},"input":[]}|}
+        = {|{"type":"response.create","type":"old","model":"m","input":[]}|}
+      && cm263 {|{"model":"m","input":[1]}|}
+           = {|{"type":"response.create","model":"m","input":[1]}|}
+      && cm263 {|{"a":1,}|} = {|{"type":"response.create","a":1}|}
+      && List.map cm263 [ "[1]"; ""; "null"; "\"s\""; "42"; "true"; "garbage{" ]
+           = List.init 7 (fun _ ->
+               "ERR:Open Responses WebSocket body must be a JSON object"));
+   check "D263 field and string_field"
+     (let o263 = pj263 {|{"a":"v","n":1,"z":null}|} in
+      M263.field "a" o263 = Some (Json.String "v")
+      && M263.field "missing" o263 = None
+      && M263.field "a" (Json.Array []) = None
+      && M263.field "a" Json.Null = None
+      && M263.string_field "a" o263 = Some "v"
+      && M263.string_field "n" o263 = None
+      && M263.string_field "z" o263 = None
+      && M263.string_field "a" (Json.String "x") = None);
+   check "D263 canonical sorting numbers dup keys"
+     (M263.canonical (pj263 {|{"b":1,"a":{"d":4,"c":3},"n":1.50e3}|})
+        = {|{"a":{"c":3,"d":4},"b":1,"n":1.50e3}|}
+      && M263.canonical (pj263 {|{"a":1,"a":2}|}) = {|{"a":2}|}
+      && M263.canonical (pj263 {|[{"b":2,"a":1},[3,{"y":1,"x":2}]]|})
+           = {|[{"a":1,"b":2},[3,{"x":2,"y":1}]]|}
+      && M263.canonical Json.Null = "null"
+      && M263.canonical (Json.String "a\"b") = {|"a\"b"|});
+   check "D263 comparable assistant message"
+     (js263 (M263.comparable (pj263
+        {|{"type":"message","role":"assistant","id":"x","phase":"final","content":[{"type":"output_text","text":"hi","annotations":[1]},{"type":"refusal","refusal":"no"}]}|}))
+        = {|{"role":"assistant","content":[{"type":"output_text","text":"hi"},{"type":"refusal","refusal":"no"}],"phase":"final"}|}
+      && js263 (M263.comparable (pj263
+           {|{"type":"message","role":"assistant","content":[{"type":"output_text"}]}|}))
+           = {|{"role":"assistant","content":[{"type":"output_text","text":null}]}|}
+      && js263 (M263.comparable (pj263
+           {|{"type":"message","role":"assistant","content":"plain"}|}))
+           = {|{"role":"assistant","content":"plain"}|}
+      && js263 (M263.comparable (pj263 {|{"type":"message","role":"assistant"}|}))
+           = {|{"role":"assistant","content":null}|}
+      && js263 (M263.comparable (pj263
+           {|{"type":"message","role":"user","id":"u1","content":"hi"}|}))
+           = {|{"type":"message","role":"user","id":"u1","content":"hi"}|});
+   check "D263 comparable tool reasoning passthrough"
+     (js263 (M263.comparable (pj263
+        {|{"type":"function_call","call_id":"c1","name":"f","arguments":"{\"b\":1,\"a\":2}","id":"x"}|}))
+        = {|{"type":"function_call","call_id":"c1","name":"f","arguments":{"b":1,"a":2}}|}
+      && js263 (M263.comparable (pj263
+           {|{"type":"function_call","arguments":"not json"}|}))
+           = {|{"type":"function_call","call_id":null,"name":null,"arguments":"not json"}|}
+      && js263 (M263.comparable (pj263
+           {|{"type":"function_call","call_id":"c","name":"f","arguments":{"x":1}}|}))
+           = {|{"type":"function_call","call_id":"c","name":"f","arguments":{"x":1}}|}
+      && js263 (M263.comparable (pj263
+           {|{"type":"custom_tool_call","call_id":"c2","name":"g","input":"raw","id":"y"}|}))
+           = {|{"type":"custom_tool_call","call_id":"c2","name":"g","input":"raw"}|}
+      && js263 (M263.comparable (pj263
+           {|{"type":"reasoning","id":"r","summary":[],"encrypted_content":"enc"}|}))
+           = {|{"type":"reasoning","summary":[],"encrypted_content":"enc"}|}
+      && js263 (M263.comparable (pj263 {|{"type":"reasoning"}|}))
+           = {|{"type":"reasoning","summary":null,"encrypted_content":null}|}
+      && M263.comparable (Json.String "s") = Json.String "s"
+      && js263 (M263.comparable (pj263 {|{"type":"unknown","id":"k"}|}))
+           = {|{"type":"unknown","id":"k"}|});
+   check "D263 invariant and input_items"
+     (js263 (M263.invariant (pj263
+        {|{"type":"response.create","input":[],"previous_response_id":"r","max_output_tokens":null,"model":"m"}|}))
+        = {|{"model":"m","max_output_tokens":true}|}
+      && js263 (M263.invariant (pj263 {|{"model":"m","input":[]}|}))
+           = {|{"model":"m"}|}
+      && M263.invariant (Json.Array [ Json.Number "1" ]) = Json.Array [ Json.Number "1" ]
+      && M263.input_items req263
+           = Some [ pj263 {|{"role":"user","content":"hi263"}|} ]
+      && M263.input_items (pj263 {|{"input":"x"}|}) = None
+      && M263.input_items (pj263 {|{}|}) = None
+      && M263.input_items Json.Null = None);
+   check "D263 incremental delta and budget presence"
+     (let next263 budget263 = pj263
+        ("{\"model\":\"m263\"" ^ budget263
+         ^ ",\"input\":[{\"role\":\"user\",\"content\":\"hi263\"},"
+         ^ "{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"yo263\"}]},"
+         ^ "{\"role\":\"user\",\"content\":\"next263\"}]}") in
+      M263.incremental (next263 ",\"max_output_tokens\":999") cp263
+        = Some [ pj263 {|{"role":"user","content":"next263"}|} ]
+      && M263.incremental (next263 "") cp263 = None
+      && M263.incremental (pj263
+           {|{"model":"other","max_output_tokens":10,"input":[{"role":"user","content":"hi263"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"yo263"}]},{"role":"user","content":"n"}]}|})
+           cp263 = None);
+   check "D263 incremental length and prefix discipline"
+     (let with_input263 items263 = pj263
+        ("{\"model\":\"m263\",\"max_output_tokens\":10,\"input\":[" ^ items263 ^ "]}") in
+      M263.incremental (with_input263
+        {|{"role":"user","content":"hi263"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"yo263"}]}|})
+        cp263 = None
+      && M263.incremental (with_input263 {|{"role":"user","content":"hi263"}|})
+           cp263 = None
+      && M263.incremental (with_input263
+           {|{"role":"user","content":"changed"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"yo263"}]},{"role":"user","content":"n"}|})
+           cp263 = None
+      && M263.incremental (pj263 {|{"model":"m263","max_output_tokens":10}|})
+           cp263 = None
+      && M263.incremental (with_input263
+           {|{"role":"user","content":"hi263"},{"type":"message","role":"assistant","id":"other","content":[{"type":"output_text","text":"yo263","annotations":[]}]},{"role":"user","content":"n"}|})
+           cp263 = Some [ pj263 {|{"role":"user","content":"n"}|} ]);
+   check "D263 create full and incremental shapes"
+     (let msg263, mode263 = M263.create
+        (pj263 {|{"model":"m","previous_response_id":"stale","input":[]}|}) in
+      js263 msg263 = {|{"model":"m","input":[]}|} && mode263 = M263.Full
+      && (let msg263, mode263 = M263.create ~checkpoint:cp263 (pj263
+            {|{"model":"m263","max_output_tokens":999,"previous_response_id":"stale","input":[{"role":"user","content":"hi263"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"yo263"}]},{"role":"user","content":"next263"}]}|}) in
+          js263 msg263
+            = {|{"model":"m263","max_output_tokens":999,"input":[{"role":"user","content":"next263"}],"previous_response_id":"resp263"}|}
+          && mode263 = M263.Incremental)
+      && (let msg263, mode263 = M263.create ~checkpoint:cp263
+            (pj263 {|{"model":"changed","input":[]}|}) in
+          js263 msg263 = {|{"model":"changed","input":[]}|}
+          && mode263 = M263.Full)
+      && M263.create (Json.String "s") = (Json.String "s", M263.Full));
+   check "D263 observer created discipline"
+     (let o263 = observer263 M263.Full in
+      obs263 (M263.observe o263 {|{"type":"ping"}|}) = "Frame"
+      && obs263 (M263.observe o263 {|"hello"|}) = "Frame"
+      && obs263 (M263.observe o263 {|{"type":"response.output_text.delta","delta":"x"}|})
+           = "PF:invalid-output:OpenAI Responses emitted response.output_text.delta before response.created:code=-:body={\"type\":\"response.output_text.delta\",\"delta\":\"x\"}"
+      && o263.M263.response_id = None && not o263.M263.terminal
+      && obs263 (created263 o263 "r263") = "Frame"
+      && o263.M263.response_id = Some "r263"
+      && obs263 (created263 o263 "r264")
+           = "PF:invalid-output:OpenAI Responses emitted duplicate response.created:code=-:body={\"type\":\"response.created\",\"response\":{\"id\":\"r264\"}}");
+   check "D263 observer created missing or blank id"
+     (List.for_all (fun frame263 ->
+        let o263 = observer263 M263.Full in
+        match M263.observe o263 frame263 with
+        | M263.Provider_failure e263 ->
+            e263.Provider_transport.message
+              = "OpenAI Responses response.created is missing response.id"
+            && o263.M263.response_id = None
+        | _ -> false)
+        [ {|{"type":"response.created"}|};
+          {|{"type":"response.created","response":{}}|};
+          {|{"type":"response.created","response":{"id":""}}|};
+          {|{"type":"response.created","response":{"id":7}}|} ]
+      && (let o263 = observer263 M263.Full in
+          obs263 (created263 o263 "  ") = "Frame"
+          && o263.M263.response_id = Some "  "));
+   check "D263 observer garbage frame"
+     (let o263 = observer263 M263.Full in
+      obs263 (M263.observe o263 "garbage{")
+        = "PF:invalid-output:Invalid OpenAI Responses WebSocket event:code=-:body=garbage{"
+      && not o263.M263.terminal);
+   check "D263 observer completed output override"
+     (let o263 = observer263 M263.Full in
+      ignore (created263 o263 "r263");
+      ignore (M263.observe o263
+        {|{"type":"response.output_item.done","item":{"type":"message","id":"i1"}}|});
+      ignore (M263.observe o263
+        {|{"type":"response.output_item.added","item":{"type":"message","id":"added"}}|});
+      ignore (M263.observe o263 {|{"type":"response.output_item.done"}|});
+      obs263 (M263.observe o263
+        {|{"type":"response.completed","response":{"id":"r263","output":[{"type":"message","id":"final"}]}}|})
+        = {|Completed:r263:[{"type":"message","id":"final"}]|}
+      && o263.M263.terminal
+      && obs263 (M263.observe o263
+           {|{"type":"response.completed","response":{"id":"r263"}}|})
+           = "PF:invalid-output:OpenAI Responses emitted response.completed after a terminal event:code=-:body={\"type\":\"response.completed\",\"response\":{\"id\":\"r263\"}}");
+   check "D263 observer completed output fallback"
+     (List.for_all (fun frame263 ->
+        let o263 = observer263 M263.Full in
+        ignore (created263 o263 "r263");
+        ignore (M263.observe o263
+          {|{"type":"response.output_item.done","item":{"type":"message","id":"i1"}}|});
+        obs263 (M263.observe o263 frame263)
+          = {|Completed:r263:[{"type":"message","id":"i1"}]|})
+        [ {|{"type":"response.completed","response":{"id":"r263","output":[]}}|};
+          {|{"type":"response.completed","response":{"id":"r263"}}|};
+          {|{"type":"response.completed","response":{"id":"r263","output":"x"}}|} ]);
+   check "D263 observer completed no checkpoint cases"
+     (let trigger_req263 = pj263
+        {|{"model":"m","input":[{"type":"compaction_trigger"}]}|} in
+      let o263 = M263.make_observer ~name:"OpenAI Responses"
+        ~request:trigger_req263 ~mode:M263.Full in
+      ignore (created263 o263 "r263");
+      obs263 (M263.observe o263
+        {|{"type":"response.completed","response":{"id":"r263","output":[{"type":"compaction"}]}}|})
+        = "CompletedNone"
+      && List.for_all (fun frame263 ->
+           let o263 = observer263 M263.Full in
+           ignore (created263 o263 "r263");
+           obs263 (M263.observe o263 frame263) = "CompletedNone"
+           && o263.M263.terminal)
+           [ {|{"type":"response.completed","response":{}}|};
+             {|{"type":"response.completed"}|} ]
+      && (let o263 = observer263 M263.Full in
+          ignore (created263 o263 "  ");
+          obs263 (M263.observe o263
+            {|{"type":"response.completed","response":{"id":"  "}}|})
+            = "CompletedNone" && o263.M263.terminal));
+   check "D263 observer incomplete terminal"
+     (let o263 = observer263 M263.Full in
+      ignore (created263 o263 "r263");
+      obs263 (M263.observe o263
+        {|{"type":"response.incomplete","response":{"id":"r263"}}|})
+        = "Incomplete"
+      && o263.M263.terminal
+      && obs263 (M263.observe o263 {|{"type":"ping"}|})
+           = "PF:invalid-output:OpenAI Responses emitted ping after a terminal event:code=-:body={\"type\":\"ping\"}");
+   check "D263 observer response id change"
+     (let o263 = observer263 M263.Full in
+      ignore (created263 o263 "r263");
+      obs263 (M263.observe o263
+        {|{"type":"response.output_item.done","response":{"id":"other"},"item":{"type":"message","id":"i1"}}|})
+        = "PF:invalid-output:OpenAI Responses response ID changed during execution:code=-:body={\"type\":\"response.output_item.done\",\"response\":{\"id\":\"other\"},\"item\":{\"type\":\"message\",\"id\":\"i1\"}}"
+      && o263.M263.output = []
+      && (let o263 = observer263 M263.Full in
+          ignore (created263 o263 "r263");
+          obs263 (M263.observe o263
+            {|{"type":"error","response":{"id":"other"},"error":{"message":"gone","code":"previous_response_not_found"}}|})
+            = "PF:invalid-output:OpenAI Responses response ID changed during execution:code=-:body={\"type\":\"error\",\"response\":{\"id\":\"other\"},\"error\":{\"message\":\"gone\",\"code\":\"previous_response_not_found\"}}"));
+   check "D263 observer error classification full"
+     (let o263 = observer263 M263.Full in
+      obs263 (M263.observe o263
+        {|{"type":"error","error":{"message":"boom263","code":"other"}}|})
+        = "PF:internal:boom263:code=other:body={\"type\":\"error\",\"error\":{\"message\":\"boom263\",\"code\":\"other\"}}"
+      && o263.M263.terminal
+      && (let o263 = observer263 M263.Full in
+          obs263 (M263.observe o263
+            {|{"type":"response.failed","response":{"id":"r9","error":{"message":"gone","code":"previous_response_not_found"}}}|})
+            = "Rej:retry-full:gone:code=previous_response_not_found")
+      && (let o263 = observer263 M263.Full in
+          obs263 (M263.observe o263
+            {|{"type":"error","error":{"message":"limit","code":"websocket_connection_limit_reached"}}|})
+            = "Rej:rotate-and-retry-full:limit:code=websocket_connection_limit_reached"));
+   check "D263 observer error incremental and defaults"
+     (let o263 = observer263 M263.Incremental in
+      obs263 (M263.observe o263
+        {|{"type":"error","error":{"message":"boom263","code":"other"}}|})
+        = "Rej:retry-full:boom263:code=other"
+      && List.for_all (fun frame263 ->
+           let o263 = observer263 M263.Full in
+           obs263 (M263.observe o263 frame263)
+             = "PF:internal:OpenAI Responses stream error:code=-:body=" ^ frame263)
+           [ {|{"type":"error","error":"str"}|};
+             {|{"type":"error","error":{"message":7}}|};
+             {|{"type":"error"}|};
+             {|{"type":"response.failed","response":{"id":"r1"}}|} ]);
+   check "D263 event_error and provider_failure helpers"
+     (let o263 = observer263 M263.Full in
+      let e263 = M263.event_error o263 "msg263" "frame263" in
+      e263.Provider_transport.message = "msg263"
+      && e263.problem = "invalid-output" && e263.body = Some "frame263"
+      && e263.code = None && not e263.retryable
+      && (let code263, e263 = M263.provider_failure o263 "frame263"
+            (pj263 {|{"response":{"error":{"message":"nested","code":"c263"}}}|}) in
+          code263 = Some "c263" && e263.Provider_transport.message = "nested"
+          && e263.problem = "internal" && e263.code = Some "c263"
+          && e263.body = Some "frame263")
+      && (let code263, e263 = M263.provider_failure o263 "frame263"
+            (pj263 {|{"error":{"message":"top"},"response":{"error":{"message":"nested"}}}|}) in
+          code263 = None && e263.Provider_transport.message = "top"));
+   check "D263 metrics emit reset on_event"
+     (M263.reset_metrics ();
+      let seen263 = ref [] in
+      M263.on_event := (fun e263 ->
+        seen263 := (e263.M263.type_, e263.session, e263.attributes) :: !seen263);
+      M263.emit "s263" "zeta" [ ("k", "v") ];
+      M263.emit "s263" "alpha" [];
+      M263.emit "s263" "zeta" [];
+      let metrics263 = M263.metrics () in
+      M263.on_event := (fun _ -> failwith "hook263");
+      M263.emit "s263" "alpha" [];
+      let metrics2_263 = M263.metrics () in
+      M263.on_event := (fun _ -> ());
+      M263.reset_metrics ();
+      metrics263 = [ ("alpha", 1); ("zeta", 2) ]
+      && metrics2_263 = [ ("alpha", 2); ("zeta", 2) ]
+      && List.rev !seen263
+           = [ ("zeta", "s263", [ ("k", "v") ]); ("alpha", "s263", []);
+               ("zeta", "s263", []) ]
+      && M263.metrics () = []);
+   check "D263 constants and session locks"
+     (M263.default_rotate_after_ms = 55 * 60 * 1000
+      && M263.default_connect_timeout_ms = 15 * 1000
+      && M263.max_stream_failures = 5
+      && M263.max_frame_bytes = 16 * 1024 * 1024
+      && M263.session_lock "d263-lock" == M263.session_lock "d263-lock"
+      && not (M263.session_lock "d263-lock" == M263.session_lock "d263-lock2"));
+   check "D263 stream failures sticky and close"
+     (M263.reset_metrics ();
+      M263.close "d263-sticky";
+      for _ = 1 to 4 do M263.note_stream_failure "d263-sticky" done;
+      let before263 = Hashtbl.find_opt M263.pool "d263-sticky" in
+      M263.note_stream_failure "d263-sticky";
+      let sticky263 = Hashtbl.find_opt M263.pool "d263-sticky" in
+      let metrics263 = M263.metrics () in
+      M263.close "d263-sticky";
+      let after263 = Hashtbl.find_opt M263.pool "d263-sticky" in
+      M263.note_stream_failure "d263-sticky";
+      M263.reset_stream_failures "d263-sticky";
+      for _ = 1 to 4 do M263.note_stream_failure "d263-sticky" done;
+      let reset_ok263 = Hashtbl.find_opt M263.pool "d263-sticky" = None in
+      M263.close "d263-sticky";
+      M263.reset_metrics ();
+      before263 = None && sticky263 = Some M263.Sticky_fallback
+      && metrics263 = [ ("fallback", 1) ] && after263 = None && reset_ok263);
+   check "D263 set_entry close_all"
+     (M263.set_entry "d263-a" (Some M263.Sticky_fallback);
+      M263.set_entry "d263-b" (Some M263.Sticky_fallback);
+      M263.set_entry "d263-a" None;
+      let a263 = Hashtbl.find_opt M263.pool "d263-a" in
+      M263.close_all ();
+      a263 = None && Hashtbl.find_opt M263.pool "d263-b" = None);
+   check "D263 pipe host line io and wait_ready"
+     (let r263, w263 = Unix.pipe () in
+      let r2_263, w2_263 = Unix.pipe () in
+      let host263 = { M263.pid = Unix.getpid (); to_host = w263;
+        from_host = r2_263; buffer = "part"; pending = [ "queued263" ];
+        checkpoint = None; affinity = "a263"; opened_at = 0. } in
+      let pending263 = M263.read_line host263 ~timeout_ms:100 in
+      M263.write_line w2_263 "ial line";
+      let buffered263 = M263.read_line host263 ~timeout_ms:1000 in
+      M263.write_line w2_263 {|{"ready":false}|};
+      let ready263 = M263.wait_ready host263 ~timeout_ms:1000 in
+      M263.write_line w2_263 {|{"error":"nope"}|};
+      let error263 = M263.wait_ready host263 ~timeout_ms:1000 in
+      Unix.close w2_263;
+      let eof263 = M263.read_line host263 ~timeout_ms:1000 in
+      M263.close_host host263;
+      let buf263 = Bytes.create 64 in
+      let n263 = Unix.read r263 buf263 0 64 in
+      Unix.close r263;
+      pending263 = Some "queued263" && buffered263 = Some "partial line"
+      && ready263 && not error263 && eof263 = None
+      && Bytes.sub_string buf263 0 n263 = "{\"close\":true}\n");
+   check "D263 execute deterministic failure paths"
+     (let run263 session263 url263 body263 auth263 =
+        M263.execute ~session:session263 ~name:"n263" ~idle_timeout_ms:10
+          (Provider_transport.make_request ~url:url263 ~body:body263
+             ~auth:auth263 ())
+          ~on_payload:(fun _ -> ()) in
+      (match run263 "d263-exec" "https://x/responses" "[1]"
+               Provider_transport.No_auth with
+       | M263.Failed e263 ->
+           e263.Provider_transport.problem = "invalid-request"
+           && e263.message
+                = "Open Responses WebSocket body must be a JSON object"
+       | _ -> false)
+      && run263 "d263-exec" "ftp://x" "{}" Provider_transport.No_auth
+           = M263.Fallback
+      && (match run263 "d263-exec" "https://x/responses" "{}"
+               (Provider_transport.api_key "") with
+          | M263.Failed e263 ->
+              e263.Provider_transport.problem = "auth"
+              && e263.message = "Missing auth credential: apiKey"
+          | _ -> false)
+      && (M263.set_entry "d263-exec-sticky" (Some M263.Sticky_fallback);
+          let outcome263 = run263 "d263-exec-sticky"
+            "https://x/responses" "{}" Provider_transport.No_auth in
+          M263.close "d263-exec-sticky";
+          outcome263 = M263.Fallback)) );
   print_endline "test_serve_slice_a ok"
