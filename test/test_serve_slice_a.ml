@@ -26654,4 +26654,556 @@ let () =
        !refused = 1 || (tries > 0 && (Thread.delay 0.01; wait (tries - 1)))
      in
      wait 100);
+  (* D169: Pty_socket connection queue/flush/tick/readable boundary,
+     origin gate, persistent event frames, and connect_pty /
+     connect_persistent error ordering (self-select, relay down).
+     Live PTY attach/replay/input success is covered by test_pty;
+     here the unknown-session and pre-upgrade paths are pinned. *)
+  let drain169 fd =
+    Unix.set_nonblock fd;
+    let buf = Buffer.create 1024 in
+    let chunk = Bytes.create 4096 in
+    let rec go () =
+      match Unix.read fd chunk 0 (Bytes.length chunk) with
+      | 0 -> ()
+      | n ->
+          Buffer.add_subbytes buf chunk 0 n;
+          go ()
+      | exception Unix.Unix_error (Unix.EAGAIN, _, _) -> ()
+      | exception _ -> ()
+    in
+    go ();
+    Buffer.contents buf
+  in
+  let masked169 ?(fin = true) opcode payload =
+    let mask = "\x11\x22\x33\x44" in
+    let buf = Buffer.create (String.length payload + 6) in
+    Buffer.add_char buf (Char.chr ((if fin then 0x80 else 0) lor opcode));
+    Buffer.add_char buf (Char.chr (0x80 lor String.length payload));
+    Buffer.add_string buf mask;
+    String.iteri
+      (fun i c ->
+        Buffer.add_char buf
+          (Char.chr (Char.code c lxor Char.code mask.[i mod 4])))
+      payload;
+    Buffer.contents buf
+  in
+  let send169 fd text =
+    ignore (Unix.write fd (Bytes.of_string text) 0 (String.length text))
+  in
+  let mk169 ?(keepalive = None) ?(on_message = fun _ -> ())
+      ?(tick = fun () -> ()) ?(detach = fun () -> ()) () =
+    let server, peer =
+      Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0
+    in
+    let conn =
+      Pty_socket.make ~fd:server ~detach ~on_message ~tick ~keepalive
+    in
+    (conn, peer)
+  in
+  let req169 ?(query = []) ?(headers = []) () : Http_server.request =
+    { method_ = "GET"; path = "/connect"; query; headers; body = "" }
+  in
+  check "D169 make fd closed wants_write and readable EAGAIN"
+    (let conn, peer = mk169 () in
+     let ok =
+       (not (Pty_socket.is_closed conn))
+       && not (Pty_socket.wants_write conn)
+     in
+     Pty_socket.readable conn;
+     let ok = ok && not (Pty_socket.is_closed conn) in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 queue flush exact bytes then idle flush no-op"
+    (let conn, peer = mk169 () in
+     Pty_socket.queue conn "ab";
+     Pty_socket.queue conn "cd";
+     let queued = Pty_socket.wants_write conn in
+     Pty_socket.flush conn;
+     let got = drain169 peer in
+     Pty_socket.flush conn;
+     let ok =
+       queued && got = "abcd"
+       && (not (Pty_socket.wants_write conn))
+       && drain169 peer = ""
+       && not (Pty_socket.is_closed conn)
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 queue compacts partially flushed prefix"
+    (let conn, peer = mk169 () in
+     conn.Pty_socket.out <- "abcdef";
+     conn.Pty_socket.out_offset <- 2;
+     Pty_socket.queue conn "XY";
+     let ok =
+       conn.Pty_socket.out = "cdefXY" && conn.Pty_socket.out_offset = 0
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 queue_close once and flush marks closed"
+    (let conn, peer = mk169 () in
+     Pty_socket.queue_close conn 1000 "bye";
+     Pty_socket.queue_close conn 1001 "again";
+     Pty_socket.flush conn;
+     let ok =
+       drain169 peer = Websocket.close_frame ~reason:"bye" 1000
+       && Pty_socket.is_closed conn
+       && not (Pty_socket.wants_write conn)
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 tick runs callback and due keepalive once"
+    (let ticks = ref 0 in
+     let conn, peer =
+       mk169 ~keepalive:(Some ("ka169", 20.0))
+         ~tick:(fun () -> incr ticks) ()
+     in
+     conn.Pty_socket.last_write <- Unix.gettimeofday () -. 100.0;
+     Pty_socket.tick conn;
+     let first = drain169 peer in
+     Pty_socket.tick conn;
+     let ok =
+       !ticks = 2 && first = Websocket.text_frame "ka169"
+       && drain169 peer = ""
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 tick keepalive not due and suppressed by close"
+    (let conn, peer = mk169 ~keepalive:(Some ("ka169", 20.0)) () in
+     Pty_socket.tick conn;
+     let fresh = drain169 peer = "" in
+     Pty_socket.queue_close conn 1000 "";
+     conn.Pty_socket.last_write <- Unix.gettimeofday () -. 100.0;
+     Pty_socket.tick conn;
+     let ok =
+       fresh
+       && drain169 peer = Websocket.close_frame 1000
+       && Pty_socket.is_closed conn
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 tick on closed connection is no-op"
+    (let ticks = ref 0 in
+     let conn, peer = mk169 ~tick:(fun () -> incr ticks) () in
+     conn.Pty_socket.closed <- true;
+     Pty_socket.tick conn;
+     let ok = !ticks = 0 && drain169 peer = "" in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable ping answers pong and pong is ignored"
+    (let conn, peer = mk169 () in
+     send169 peer (masked169 9 "pi169");
+     Pty_socket.readable conn;
+     Pty_socket.flush conn;
+     let pong = drain169 peer in
+     send169 peer (masked169 10 "po169");
+     Pty_socket.readable conn;
+     let ok =
+       pong = Websocket.pong_frame "pi169"
+       && not (Pty_socket.wants_write conn)
+       && not (Pty_socket.is_closed conn)
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable text and binary deliver in order"
+    (let got = ref [] in
+     let conn, peer =
+       mk169 ~on_message:(fun m -> got := !got @ [ m ]) ()
+     in
+     send169 peer (masked169 1 "one" ^ masked169 2 "two");
+     Pty_socket.readable conn;
+     let ok = !got = [ "one"; "two" ] in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable fragmented message reassembles"
+    (let got = ref [] in
+     let conn, peer =
+       mk169 ~on_message:(fun m -> got := !got @ [ m ]) ()
+     in
+     send169 peer
+       (masked169 ~fin:false 1 "hel"
+       ^ masked169 ~fin:false 0 "l"
+       ^ masked169 0 "o");
+     Pty_socket.readable conn;
+     let ok = !got = [ "hello" ] in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable lone continuation delivers as-is"
+    (let got = ref [] in
+     let conn, peer =
+       mk169 ~on_message:(fun m -> got := !got @ [ m ]) ()
+     in
+     send169 peer (masked169 0 "solo169");
+     Pty_socket.readable conn;
+     let ok = !got = [ "solo169" ] in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable partial frame waits for rest"
+    (let got = ref [] in
+     let conn, peer =
+       mk169 ~on_message:(fun m -> got := !got @ [ m ]) ()
+     in
+     let frame = masked169 1 "split169" in
+     send169 peer (String.sub frame 0 5);
+     Pty_socket.readable conn;
+     let waiting = !got = [] && not (Pty_socket.is_closed conn) in
+     send169 peer (String.sub frame 5 (String.length frame - 5));
+     Pty_socket.readable conn;
+     let ok = waiting && !got = [ "split169" ] in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable close echoes code and closes after flush"
+    (let conn, peer = mk169 () in
+     send169 peer (masked169 8 "\x03\xe9gone");
+     Pty_socket.readable conn;
+     let queued =
+       Pty_socket.wants_write conn && not (Pty_socket.is_closed conn)
+     in
+     Pty_socket.flush conn;
+     let ok =
+       queued
+       && drain169 peer = Websocket.close_frame 1001
+       && Pty_socket.is_closed conn
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable empty close defaults to 1000"
+    (let conn, peer = mk169 () in
+     send169 peer (masked169 8 "");
+     Pty_socket.readable conn;
+     Pty_socket.flush conn;
+     let ok =
+       drain169 peer = Websocket.close_frame 1000
+       && Pty_socket.is_closed conn
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable unknown opcode closes 1002"
+    (let conn, peer = mk169 () in
+     send169 peer (masked169 3 "x");
+     Pty_socket.readable conn;
+     Pty_socket.flush conn;
+     let ok =
+       drain169 peer = Websocket.close_frame 1002
+       && Pty_socket.is_closed conn
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable unmasked frame is protocol error 1002"
+    (let conn, peer = mk169 () in
+     send169 peer (Websocket.text_frame "raw169");
+     Pty_socket.readable conn;
+     Pty_socket.flush conn;
+     let ok =
+       drain169 peer = Websocket.close_frame 1002
+       && Pty_socket.is_closed conn
+     in
+     Pty_socket.close conn;
+     Unix.close peer;
+     ok);
+  check "D169 readable EOF marks closed"
+    (let conn, peer = mk169 () in
+     Unix.close peer;
+     Pty_socket.readable conn;
+     let ok = Pty_socket.is_closed conn in
+     Pty_socket.close conn;
+     ok);
+  check "D169 flush to dead peer marks closed"
+    (let conn, peer = mk169 () in
+     Unix.close peer;
+     Pty_socket.queue conn "lost169";
+     Pty_socket.flush conn;
+     let ok = Pty_socket.is_closed conn in
+     Pty_socket.close conn;
+     ok);
+  check "D169 close detaches once and swallows detach failure"
+    (let detached = ref 0 in
+     let conn, peer =
+       mk169
+         ~detach:(fun () ->
+           incr detached;
+           failwith "detach169")
+         ()
+     in
+     Pty_socket.close conn;
+     let ok = !detached = 1 && drain169 peer = "" in
+     Unix.close peer;
+     ok);
+  check "D169 origin absent and cors localhost allowed"
+    (Pty_socket.origin_allowed (req169 ())
+    && Pty_socket.origin_allowed
+         (req169 ~headers:[ ("origin", "http://localhost:3000") ] ()));
+  check "D169 origin bare authority allowed scheme form as-is"
+    ((* As-is: strip_scheme tests the two chars after the first
+        slash, so a normal scheme:// origin never strips and the
+        authority collapses to the scheme; only a bare authority
+        can match Host. Pinned for muse ruling, not fixed here. *)
+     Pty_socket.origin_allowed
+       (req169
+          ~headers:
+            [ ("origin", "example.com:8080"); ("host", "example.com:8080") ]
+          ())
+    && not
+         (Pty_socket.origin_allowed
+            (req169
+               ~headers:
+                 [
+                   ("origin", "http://example.com:8080/some/path");
+                   ("host", "example.com:8080");
+                 ]
+               ())));
+  check "D169 origin mismatch and missing host rejected"
+    ((not
+        (Pty_socket.origin_allowed
+           (req169
+              ~headers:
+                [
+                  ("origin", "https://evil.example");
+                  ("host", "example.com");
+                ]
+              ())))
+    && not
+         (Pty_socket.origin_allowed
+            (req169 ~headers:[ ("origin", "https://evil.example") ] ())));
+  check "D169 empty_response shape"
+    (let response = Pty_socket.empty_response 403 in
+     response.Http_server.status = 403
+     && response.Http_server.headers = []
+     && response.Http_server.body = "");
+  check "D169 persistent output and resized frames"
+    (let output =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Output { start = 3; end_ = 7; data = "out169" })
+     in
+     let resized =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Resized
+            { cols = 100; rows = 30; generation = 4; checkpoint = "abc" })
+     in
+     output = Websocket.binary_frame "out169"
+     && contains resized "\"type\":\"resized\""
+     && contains resized "\"cols\":100"
+     && contains resized "\"rows\":30"
+     && contains resized "\"generation\":4"
+     && contains resized "\"checkpoint\":\"YWJj\"");
+  check "D169 persistent exited frames with and without code"
+    (let with_code =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Exited { exit_code = Some 3; final_offset = 42 })
+     in
+     let without =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Exited { exit_code = None; final_offset = 0 })
+     in
+     contains with_code "\"type\":\"exited\""
+     && contains with_code "\"finalOffset\":42"
+     && contains with_code "\"exitCode\":3"
+     && contains without "\"finalOffset\":0"
+     && not (contains without "exitCode"));
+  check "D169 persistent controller title foreground frames"
+    (let controller =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Controller_changed
+            { attachment_id = Some "att169"; generation = 2 })
+     in
+     let none_controller =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Controller_changed
+            { attachment_id = None; generation = 3 })
+     in
+     let title =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Title_changed "shell169")
+     in
+     let foreground =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Foreground_changed (Some "vim"))
+     in
+     let no_foreground =
+       Pty_socket.persistent_event_frame
+         (Pty.Persistent.Foreground_changed None)
+     in
+     contains controller "\"attachmentID\":\"att169\""
+     && contains none_controller "\"attachmentID\":null"
+     && contains title "\"type\":\"title_changed\""
+     && contains title "\"title\":\"shell169\""
+     && contains foreground "\"process\":\"vim\""
+     && contains no_foreground "\"process\":null");
+  check "D169 connect_pty origin gate before ticket consume"
+    (let registry = Pty.make_registry ~directory:"/tmp" () in
+     let tickets = Pty.Ticket.make () in
+     let ticket, _ =
+       Pty.Ticket.issue tickets
+         (Pty.Ticket.scope ~directory:"/tmp" "pty169")
+     in
+     let attempt headers query =
+       let server, peer =
+         Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0
+       in
+       let result =
+         Pty_socket.connect_pty ~registry ~tickets
+           ~password:(Some "secret169") ~directory:"/tmp"
+           (req169 ~query ~headers ())
+           "pty169" server
+       in
+       Unix.close server;
+       Unix.close peer;
+       match result with
+       | Error response -> response.Http_server.status
+       | Ok _ -> 101
+     in
+     attempt
+       [ ("origin", "https://evil.example"); ("host", "example.com") ]
+       [ ("ticket", ticket) ]
+     = 403
+     && attempt [] [ ("ticket", ticket) ] = 404);
+  check "D169 connect_pty bad ticket 403 before auth"
+    (let registry = Pty.make_registry ~directory:"/tmp" () in
+     let server, peer = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+     let result =
+       Pty_socket.connect_pty ~registry ~tickets:(Pty.Ticket.make ())
+         ~password:(Some "secret169") ~directory:"/tmp"
+         (req169 ~query:[ ("ticket", "bogus169") ] ())
+         "pty169" server
+     in
+     Unix.close server;
+     Unix.close peer;
+     match result with
+     | Error response ->
+         response.Http_server.status = 403
+         && response.Http_server.body = ""
+     | Ok _ -> false);
+  check "D169 connect_pty empty ticket falls through to auth 401"
+    (let registry = Pty.make_registry ~directory:"/tmp" () in
+     let attempt query =
+       let server, peer =
+         Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0
+       in
+       let result =
+         Pty_socket.connect_pty ~registry ~tickets:(Pty.Ticket.make ())
+           ~password:(Some "secret169") ~directory:"/tmp"
+           (req169 ~query ()) "pty169" server
+       in
+       Unix.close server;
+       Unix.close peer;
+       result
+     in
+     (match attempt [ ("ticket", "") ] with
+      | Error response ->
+          response.Http_server.status = 401
+          && contains response.Http_server.body "UnauthorizedError"
+          && List.mem_assoc "www-authenticate" response.Http_server.headers
+      | Ok _ -> false)
+     &&
+     match attempt [] with
+     | Error response -> response.Http_server.status = 401
+     | Ok _ -> false);
+  check "D169 connect_pty unknown session 404 before upgrade key"
+    (let registry = Pty.make_registry ~directory:"/tmp" () in
+     let server, peer = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+     let result =
+       Pty_socket.connect_pty ~registry ~tickets:(Pty.Ticket.make ())
+         ~password:None ~directory:"/tmp"
+         (req169 ~query:[ ("cursor", "abc") ] ())
+         "pty169" server
+     in
+     Unix.close server;
+     Unix.close peer;
+     match result with
+     | Error response -> response.Http_server.status = 404
+     | Ok _ -> false);
+  check "D169 connect_persistent origin ticket auth ordering"
+    (let registry = Pty.Persistent.make_local () in
+     let attempt headers query password =
+       let server, peer =
+         Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0
+       in
+       let result =
+         Pty_socket.connect_persistent ~registry
+           ~tickets:(Pty.Ticket.make ()) ~password
+           (req169 ~query ~headers ())
+           "pty169" server
+       in
+       Unix.close server;
+       Unix.close peer;
+       match result with
+       | Error response -> response.Http_server.status
+       | Ok _ -> 101
+     in
+     attempt
+       [ ("origin", "https://evil.example"); ("host", "example.com") ]
+       [] None
+     = 403
+     && attempt [] [ ("ticket", "bogus169") ] (Some "secret169") = 403
+     && attempt [] [] (Some "secret169") = 401
+     && attempt [] [ ("ticket", "") ] (Some "secret169") = 401);
+  check "D169 connect_persistent bad cursor 400 before key"
+    (let registry = Pty.Persistent.make_local () in
+     let attempt query =
+       let server, peer =
+         Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0
+       in
+       let result =
+         Pty_socket.connect_persistent ~registry
+           ~tickets:(Pty.Ticket.make ()) ~password:None
+           (req169 ~query ()) "pty169" server
+       in
+       Unix.close server;
+       Unix.close peer;
+       match result with
+       | Error response -> response.Http_server.status
+       | Ok _ -> 101
+     in
+     attempt [ ("cursor", "-1") ] = 400
+     && attempt [ ("cursor", "abc") ] = 400
+     && attempt [ ("cursor", "0") ] = 400);
+  check "D169 connect_persistent unknown closes 4404 after upgrade"
+    (let registry = Pty.Persistent.make_local () in
+     let server, peer = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+     let result =
+       Pty_socket.connect_persistent ~registry
+         ~tickets:(Pty.Ticket.make ()) ~password:None
+         (req169
+            ~query:
+              [
+                ("role", "observer");
+                ("takeover", "true");
+                ("attachment_id", "att169");
+                ("input_protocol", "1");
+              ]
+            ~headers:[ ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==") ]
+            ())
+         "pty169" server
+     in
+     match result with
+     | Error _ ->
+         Unix.close server;
+         Unix.close peer;
+         false
+     | Ok conn ->
+         Pty_socket.tick conn;
+         let wire = drain169 peer in
+         let ok =
+           contains wire "101 Switching Protocols"
+           && contains wire "terminal unavailable"
+           && Pty_socket.is_closed conn
+         in
+         Pty_socket.close conn;
+         Unix.close peer;
+         ok);
   print_endline "test_serve_slice_a ok"
