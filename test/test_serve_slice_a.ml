@@ -75251,4 +75251,511 @@ None, None ));
      && A283.cloudflare_decisions_unwrap
           (j283 {|{"result":{"state":"Running"}}|})
         = None);
+  (* D284 Media_lowering deep boundary (self-select): FileAttachment
+     JSON decoding and stored media: refs, file:// attachment
+     location, media labels and file extensions, attachment/user/
+     tool content lowering with inline dedup, stored-file naming,
+     mime modality and unsupported-media replacement (capability,
+     api, xai, base64 sniff/repair, PDF password), Pdf
+     needs_password, and unsupported parts/tool/history rewriting.
+     test_serve_slice_a had zero Media_lowering mentions.
+     Residuals pinned for muse ruling: a decoded attachment with
+     no source object is source_inline=false even with inline
+     data, and a non-object source is ignored the same way; a
+     stored media: ref with no blob path decodes to the
+     unavailable placeholder as text/plain with stored_hash
+     cleared, while an uppercase or malformed hash decodes to
+     None; attachment_location accepts FILE:// and localhost in
+     any case but not other hosts, a bare file://localhost, or
+     file://tmp/x, and malformed percent escapes pass through
+     verbatim; media_label of a bare "@" mention is
+     "Attached file (@): <name>", and a mention without "@" only labels under
+     label_all_inline; file_extension keeps a name extension of
+     up to 8 alphanumerics verbatim (case kept, ".12345678"
+     kept) and otherwise falls back to the mime essence table,
+     so a stored zip named x.png hints ".png"; identical inline
+     attachments dedup only when at least two are eligible, and
+     one "@" mention labels every inline attachment; unknown
+     non-media attachments lower to nothing without a saved
+     path; mime_to_modality is case-sensitive and rejects
+     "application/pdf;charset=x" while unsupported_media strips
+     parameters through Mime.essence first; capability matching
+     is a case-sensitive prefix test ("image/png" covers image,
+     "ima" and "Image" do not); audio/video api gates are
+     case-sensitive and an absent api passes; text bytes
+     declared image/png are kept (sniff finds no format) while
+     PDF bytes declared image/png are replaced as unsupported
+     format; xai rejects a sniff-repaired gif but repairs a
+     jpeg; repair_asset leaves Url assets unchanged; Pdf
+     needs_password is false for a bare /Encrypt word, a
+     reference with no dictionary, a Standard filter with no
+     R/O/U, or no Filter at all, and true for a non-Standard
+     filter even inline in the trailer; unsupported_history
+     appends the error text directly onto the user text with no
+     separator and drops the file, leaving files=None. *)
+  let module A284 = Media_lowering in
+  let hash284 = String.make 64 'a' in
+  let j284 fields = Message.Object fields in
+  let s284 k v = (k, Message.String v) in
+  let att284 ?(data = "aGk=") ?(mime = "image/png") ?name ?uri ?mention
+      ?desc () : A284.attachment =
+    { data; mime; source_uri = uri; source_inline = true;
+      stored_hash = None; name; description = desc;
+      mention_text = mention; native = None }
+  in
+  let part284 = function
+    | Ai_core.Content_part.Text t -> "Text " ^ String.escaped t
+    | Ai_core.Content_part.Media m ->
+        Printf.sprintf "Media %s %s" m.asset.media_type
+          (Option.value m.filename ~default:"-")
+  in
+  let parts284 ps = String.concat " | " (List.map part284 ps) in
+  let upd284 = function
+    | A284.Keep -> "Keep"
+    | A284.Replace_text t -> "Replace " ^ t
+    | A284.Repair_mime m -> "Repair " ^ m
+  in
+  check "D284 attachment decode"
+    (let show = function
+       | None -> "None"
+       | Some (f : A284.attachment) ->
+           Printf.sprintf "%s %s uri=%s inline=%b hash=%s name=%s"
+             f.data f.mime
+             (Option.value f.source_uri ~default:"-") f.source_inline
+             (Option.value f.stored_hash ~default:"-")
+             (Option.value f.name ~default:"-")
+     in
+     show
+       (A284.attachment_of_json
+          (j284 [ s284 "data" "aGk="; s284 "mime" "image/png";
+                  s284 "name" "x.png" ]))
+     = "aGk= image/png uri=- inline=false hash=- name=x.png"
+     && A284.attachment_of_json (j284 [ s284 "mime" "image/png" ]) = None
+     && A284.attachment_of_json (j284 [ s284 "data" "aGk=" ]) = None
+     && A284.attachment_of_json (Message.String "x") = None
+     && A284.attachment_of_json
+          (j284 [ ("data", Message.Int 3); s284 "mime" "image/png" ])
+        = None
+     && show
+          (A284.attachment_of_json
+             (j284 [ s284 "uri" ("media:" ^ hash284);
+                     s284 "mime" "image/png"; s284 "name" "pic.png" ]))
+        = "W21lZGlhIHVuYXZhaWxhYmxlOiBwaWMucG5nIChpbWFnZS9wbmcpXQ== \
+           text/plain uri=- inline=true hash=- name=pic.png"
+     && A284.attachment_of_json
+          (j284 [ s284 "uri" "media:XYZ"; s284 "mime" "image/png" ])
+        = None
+     && A284.attachment_of_json
+          (j284 [ s284 "uri" ("media:" ^ String.make 64 'A');
+                  s284 "mime" "image/png" ])
+        = None
+     && show
+          (A284.attachment_of_json
+             (j284 [ s284 "data" "aGk="; s284 "mime" "image/png";
+                     ("source",
+                      j284 [ s284 "type" "inline";
+                             s284 "uri" "file:///tmp/x.png" ]) ]))
+        = "aGk= image/png uri=file:///tmp/x.png inline=true hash=- name=-"
+     && show
+          (A284.attachment_of_json
+             (j284 [ s284 "data" "aGk="; s284 "mime" "image/png";
+                     ("source", Message.String "inline") ]))
+        = "aGk= image/png uri=- inline=false hash=- name=-"
+     && A284.is_hash hash284
+     && not (A284.is_hash (String.make 63 'a'))
+     && not (A284.is_hash (String.make 64 'g'))
+     && A284.stored_hash_of_uri (Some ("media:" ^ hash284)) = Some hash284
+     && A284.stored_hash_of_uri (Some ("MEDIA:" ^ hash284)) = None
+     && A284.stored_hashes
+          [ Message.user
+              ~files:[ j284 [ s284 "uri" ("media:" ^ hash284) ];
+                       j284 [ s284 "uri" "media:bad" ] ]
+              "hi";
+            Message.system "x" ]
+        = [ hash284 ]);
+  check "D284 location label extension"
+    (List.map
+       (fun uri -> A284.attachment_location (att284 ~uri ()))
+       [ "file:///tmp/a%20b.png"; "FILE:///tmp/x";
+         "file://localhost/tmp/x"; "file://LOCALHOST/tmp/x";
+         "file://example.com/tmp/x"; "file://tmp/x";
+         "file:///tmp/%zz%2"; "file:///tmp/%41%4a"; "https://x/y";
+         "file://"; "file:///"; "file://localhost";
+         "file://localhostx/y" ]
+     = [ Some "/tmp/a b.png"; Some "/tmp/x"; Some "/tmp/x";
+         Some "/tmp/x"; None; None; Some "/tmp/%zz%2"; Some "/tmp/AJ";
+         None; None; Some "/"; None; None ]
+     && A284.media_label (att284 ~name:"x.png" ~mention:"@x.png" ()) false
+        = Some "Attached file: x.png"
+     && A284.media_label
+          (att284 ~name:"/a/b/x.png" ~mention:"@x.png" ()) false
+        = Some "Attached file: /a/b/x.png"
+     && A284.media_label (att284 ~name:"y.png" ~mention:"@x.png" ()) false
+        = Some "Attached file (@x.png): y.png"
+     && A284.media_label (att284 ~mention:"@x.png" ()) false
+        = Some "Attached file: x.png"
+     && A284.media_label (att284 ~name:"x.png" ()) false = None
+     && A284.media_label (att284 ~name:"x.png" ()) true
+        = Some "Attached file: x.png"
+     && A284.media_label (att284 ~name:"x.png" ~mention:"x.png" ()) true
+        = Some "Attached file (x.png): x.png"
+     && A284.media_label (att284 ~name:"x.png" ~mention:"@" ()) false
+        = Some "Attached file (@): x.png"
+     && A284.media_label
+          { (att284 ~name:"x.png" ~mention:"@x.png" ()) with
+            source_inline = false }
+          true
+        = None
+     && List.map
+          (fun (name, mime) -> A284.file_extension (att284 ?name ~mime ()))
+          [ (Some "x.PNG", "image/png"); (Some "a.tar.gz", "application/gzip");
+            (Some "x.verylongext", "image/png");
+            (Some "x.p-g", "image/jpeg"); (Some "/a.b/x", "image/gif");
+            (None, "image/webp"); (None, "application/x-unknown-thing");
+            (Some "x.", "image/png"); (Some "x.12345678", "image/png");
+            (Some "x.123456789", "image/png") ]
+        = [ Some ".PNG"; Some ".gz"; Some ".png"; Some ".jpg"; Some ".gif";
+            Some ".webp"; None; Some ".png"; Some ".12345678"; Some ".png" ]
+     && A284.get_filename "/a/b/c.png" = "c.png"
+     && A284.get_filename "c.png" = "c.png"
+     && A284.get_filename "/a/b/" = ""
+     && A284.decode_text "aGVsbG8=" = "hello"
+     && A284.decode_text "!!!" = "");
+  check "D284 attachment content"
+    (parts284
+       (A284.attachment_content
+          (att284 ~mime:"text/plain" ~name:"n.txt" ~desc:"d" ()))
+     = {|Text \n\nAttached file: n.txt\nDescription: d\n\nhi|}
+     && parts284 (A284.attachment_content (att284 ~mime:"text/plain" ()))
+        = {|Text \n\nAttached file: inline attachment\n\nhi|}
+     && parts284
+          (A284.attachment_content
+             (att284 ~mime:"application/x-directory" ~data:"" ~name:"dir" ()))
+        = {|Text \n\nAttached directory: dir|}
+     && parts284
+          (A284.attachment_content
+             (att284 ~mime:"application/x-directory" ~name:"dir" ()))
+        = {|Text \n\nAttached directory: dir\n\nhi|}
+     && parts284
+          (A284.attachment_content (att284 ~uri:"file:///tmp/x.png" ()))
+        = "Text Attached file: /tmp/x.png | Media image/png -"
+     && parts284
+          (A284.attachment_content
+             (att284 ~name:"x.png" ~mention:"@x.png" ()))
+        = "Text Attached file: x.png | Media image/png x.png"
+     && A284.attachment_content (att284 ~mime:"application/zip" ()) = []
+     && parts284 (A284.attachment_content (att284 ~mime:"audio/mpeg" ()))
+        = "Media audio/mpeg -"
+     && A284.can_inline (att284 ~mime:"text/plain" ())
+     && A284.can_inline (att284 ~mime:"image/png" ())
+     && not (A284.can_inline (att284 ~mime:"application/zip" ()))
+     && not (A284.can_inline (att284 ~mime:"IMAGE/PNG" ()))
+     && not (A284.is_media_attachment (att284 ~mime:"image/bmp" ()))
+     && A284.is_media_attachment (att284 ~mime:"application/pdf" ())
+     && A284.is_media_attachment (att284 ~mime:"video/mp4" ()));
+  check "D284 user tool content"
+    (let inline_file name data =
+       j284 [ s284 "data" data; s284 "mime" "image/png";
+              s284 "name" name;
+              ("source", j284 [ s284 "type" "inline" ]);
+              ("mention", j284 [ s284 "text" ("@" ^ name) ]) ]
+     in
+     parts284 (A284.user_content (Message.user "hi")) = "Text hi"
+     && A284.user_content (Message.user "") = []
+     && parts284
+          (A284.user_content
+             (Message.user
+                ~files:[ inline_file "x.png" "aGk=";
+                         inline_file "x.png" "aGk=" ]
+                "hi"))
+        = "Text hi | Text Attached file: x.png | Media image/png x.png"
+     && parts284
+          (A284.user_content
+             (Message.user
+                ~files:[ inline_file "x.png" "aGk=";
+                         inline_file "x.png" "aG8=" ]
+                "hi"))
+        = "Text hi | Text Attached file: x.png | Media image/png x.png \
+           | Text Attached file: x.png | Media image/png x.png"
+     && parts284
+          (A284.user_content
+             (Message.user
+                ~files:[ inline_file "x.png" "aGk=";
+                         j284 [ s284 "data" "aG8="; s284 "mime" "image/png";
+                                s284 "name" "y.png";
+                                ("source",
+                                 j284 [ s284 "type" "inline" ]) ] ]
+                "hi"))
+        = "Text hi | Text Attached file: x.png | Media image/png x.png \
+           | Text Attached file: y.png | Media image/png y.png"
+     && parts284
+          (A284.user_content
+             (Message.user
+                ~skills:[ j284 [ s284 "text" "SK" ];
+                          j284 [ s284 "x" "y" ]; Message.String "z" ]
+                "hi"))
+        = "Text SK | Text hi"
+     && A284.user_content (Message.system "sys") = []
+     && parts284
+          (A284.tool_content_parts
+             [ Message.ToolText { text = "t" };
+               Message.ToolFile
+                 { uri = "data:image/png;base64,aGk="; mime = "image/png";
+                   name = Some "x.png" };
+               Message.ToolFile
+                 { uri = "https://e/x.png"; mime = "image/png";
+                   name = None } ])
+        = "Text t | Media image/png x.png | Media image/png -"
+     && not (A284.has_media [ A284.text_part "x" ])
+     && A284.has_media
+          [ A284.text_part "x";
+            A284.media_part (Ai_core.Media.base64 "aGk=" "image/png") ]);
+  check "D284 stored file"
+    (let stored =
+       match
+         A284.attachment_of_json
+           (j284 [ s284 "data" "aGk="; s284 "mime" "image/png";
+                   s284 "name" "x.png";
+                   s284 "uri" ("media:" ^ String.make 64 'b') ])
+       with
+       | Some f -> f
+       | None -> assert false
+     in
+     stored.stored_hash = Some (String.make 64 'b')
+     && stored.source_inline
+     && parts284
+          (A284.attachment_content
+             ~paths:[ (String.make 64 'b', "/blob/x") ] stored)
+        = {|Text The attached file \"x.png\" is also saved, read-only, at \"/blob/x\" (image/png). To edit or move it, copy it to a path ending in .png and make the copy writable. | Media image/png x.png|}
+     && parts284 (A284.attachment_content stored) = "Media image/png x.png"
+     && parts284
+          (A284.attachment_content
+             ~paths:[ (String.make 64 'b', "/blob/x.zip") ]
+             { stored with mime = "application/zip" })
+        = {|Text File \"x.png\" is saved, read-only, at \"/blob/x.zip\" (application/zip). Read it with your file tools when you need its contents. To edit or move it, copy it to a path ending in .png and make the copy writable.|}
+     && part284
+          (A284.stored_file
+             { stored with name = None; mention_text = Some "@x";
+                           mime = "application/x-zz" }
+             "/blob/x" false)
+        = {|Text File (@x) is saved, read-only, at \"/blob/x\" (application/x-zz). Read it with your file tools when you need its contents. To edit or move it, copy it and make the copy writable.|}
+     && A284.saved_path (Some [ (String.make 64 'b', "/p") ]) stored
+        = Some "/p"
+     && A284.saved_path None stored = None
+     && A284.inline_base64 (Ai_core.Media.base64 "aGk=" "image/png")
+        = Some "aGk="
+     && A284.inline_base64
+          (Ai_core.Media.url "https://e/x.png" ~media_type:"image/png")
+        = None
+     && (A284.repair_asset (Ai_core.Media.base64 "aGk=" "image/png")
+           "image/jpeg")
+          .media_type
+        = "image/jpeg"
+     && (A284.repair_asset
+           (Ai_core.Media.bytes ~media_type:"image/png" "hi") "image/gif")
+          .media_type
+        = "image/gif"
+     && (A284.repair_asset
+           (Ai_core.Media.url "https://e/x" ~media_type:"image/png")
+           "image/gif")
+          .media_type
+        = "image/png");
+  check "D284 unsupported media"
+    (List.map A284.mime_to_modality
+       [ "image/png"; "audio/mpeg"; "video/mp4"; "application/pdf";
+         "text/plain"; "IMAGE/PNG"; "image"; "application/pdf;charset=x" ]
+     = [ Some "image"; Some "audio"; Some "video"; Some "pdf"; None;
+         None; None; None ]
+     && (let um ?name ?inline ~mime ~caps ?provider ?api () =
+           upd284
+             (A284.unsupported_media ~mime ~name ~inline
+                ~capabilities_input:caps ~provider ~api)
+         in
+         um ~mime:"image/png" ~caps:[ "image" ] () = "Keep"
+         && um ~mime:"image/png" ~name:"x.png" ~caps:[ "text" ] ()
+            = "Replace ERROR: Cannot read \"x.png\" (this model does not \
+               support image input). Inform the user."
+         && um ~mime:"audio/mpeg" ~caps:[] ()
+            = "Replace ERROR: Cannot read audio (this model does not \
+               support audio input). Inform the user."
+         && um ~mime:"image/png" ~caps:[ "image/png" ] () = "Keep"
+         && um ~mime:"image/png" ~caps:[ "ima" ] ()
+            = "Replace ERROR: Cannot read image (this model does not \
+               support image input). Inform the user."
+         && um ~mime:"image/png" ~caps:[ "Image" ] ()
+            = "Replace ERROR: Cannot read image (this model does not \
+               support image input). Inform the user."
+         && um ~mime:"audio/mpeg" ~caps:[ "audio" ] ~api:"chat" ()
+            = "Replace ERROR: Cannot read audio (this model does not \
+               support audio input). Inform the user."
+         && um ~mime:"audio/mpeg" ~caps:[ "audio" ] ~api:"responses" ()
+            = "Keep"
+         && um ~mime:"audio/mpeg" ~caps:[ "audio" ] ~api:"Responses" ()
+            = "Replace ERROR: Cannot read audio (this model does not \
+               support audio input). Inform the user."
+         && um ~mime:"audio/mpeg" ~caps:[ "audio" ] () = "Keep"
+         && um ~mime:"video/mp4" ~caps:[ "video" ] ~api:"responses" ()
+            = "Replace ERROR: Cannot read video (this model does not \
+               support video input). Inform the user."
+         && um ~mime:"image/gif" ~caps:[ "image" ] ~provider:"xai" ()
+            = "Replace ERROR: Cannot read image (this model does not \
+               support image/gif input). Inform the user."
+         && um ~mime:"image/png" ~caps:[ "image" ] ~provider:"xai" ()
+            = "Keep"
+         && um ~mime:"image/gif" ~caps:[ "image" ] ~provider:"openai" ()
+            = "Keep"
+         && um ~mime:"application/zip" ~caps:[] () = "Keep"
+         && um ~mime:"application/pdf; x=1" ~caps:[] ()
+            = "Replace ERROR: Cannot read pdf (this model does not \
+               support pdf input). Inform the user."
+         && um ~mime:"image/png; x=1" ~caps:[ "image" ] () = "Keep"));
+  check "D284 unsupported sniff pdf"
+    (let um ?name ?inline ~mime ~caps ?provider () =
+       upd284
+         (A284.unsupported_media ~mime ~name ~inline
+            ~capabilities_input:caps ~provider ~api:None)
+     in
+     um ~mime:"image/png" ~name:"x.png" ~inline:"!!!" ~caps:[ "image" ] ()
+     = "Replace ERROR: Cannot read \"x.png\" (the image data is empty or \
+        not valid base64). Inform the user."
+     && um ~mime:"image/png" ~inline:"" ~caps:[ "image" ] ()
+        = "Replace ERROR: Cannot read image (the image data is empty or \
+           not valid base64). Inform the user."
+     && um ~mime:"image/png" ~inline:"iVBORw0KGgo=" ~caps:[ "image" ] ()
+        = "Keep"
+     && um ~mime:"image/png" ~inline:"/9j/4AAQ" ~caps:[ "image" ] ()
+        = "Repair image/jpeg"
+     && um ~mime:"image/png" ~inline:"R0lGODlh" ~caps:[ "image" ] ()
+        = "Repair image/gif"
+     && um ~mime:"image/png" ~inline:"R0lGODlh" ~caps:[ "image" ]
+          ~provider:"xai" ()
+        = "Replace ERROR: Cannot read image (this model does not support \
+           image/gif input). Inform the user."
+     && um ~mime:"image/png" ~inline:"/9j/4AAQ" ~caps:[ "image" ]
+          ~provider:"xai" ()
+        = "Repair image/jpeg"
+     && um ~mime:"image/png" ~name:"x.png" ~inline:"aGVsbG8="
+          ~caps:[ "image" ] ()
+        = "Keep"
+     && um ~mime:"image/png" ~name:"x.png" ~inline:"JVBERi0xLjQK"
+          ~caps:[ "image" ] ()
+        = "Replace ERROR: Cannot read \"x.png\" (unsupported image \
+           format: application/pdf). Inform the user."
+     && um ~mime:"application/pdf" ~inline:"JVBERi0xLjQK" ~caps:[ "pdf" ] ()
+        = "Keep"
+     && not (A284.Pdf.needs_password "%PDF-1.4 hello")
+     && not (A284.Pdf.needs_password "%PDF /Encrypt")
+     && not (A284.Pdf.needs_password "trailer << /Encrypt 5 0 R >>")
+     && A284.Pdf.needs_password
+          "5 0 obj << /Filter /PubSec /R 4 >> endobj trailer \
+           << /Encrypt 5 0 R >>"
+     && not
+          (A284.Pdf.needs_password
+             "5 0 obj << /Filter /Standard >> endobj trailer \
+              << /Encrypt 5 0 R >>")
+     && not
+          (A284.Pdf.needs_password
+             "5 0 obj << /R 4 >> endobj trailer << /Encrypt 5 0 R >>")
+     && A284.Pdf.needs_password "trailer << /Encrypt << /Filter /PubSec >> >>"
+     && not (A284.Pdf.needs_password "stream /Encrypt endstream")
+     && A284.Pdf.needs_password
+          (Printf.sprintf
+             "5 0 obj << /Filter /Standard /R 6 /O <%s> /U <%s> >> \
+              endobj trailer << /Encrypt 5 0 R >>"
+             (String.make 96 '0') (String.make 96 '0'))
+     && A284.Pdf.needs_password
+          (Printf.sprintf
+             "5 0 obj << /Filter /Standard /R 2 /O <%s> /U <%s> /P -4 >> \
+              endobj trailer << /Encrypt 5 0 R /ID [<%s><%s>] >>"
+             (String.make 64 '0') (String.make 64 '0')
+             (String.make 32 '1') (String.make 32 '1')));
+  check "D284 unsupported rewrite"
+    (parts284
+       (A284.unsupported_parts_parts ~capabilities_input:[] ~provider:None
+          ~api:None
+          [ A284.text_part "t";
+            A284.media_part ~filename:"x.png"
+              (Ai_core.Media.base64 "aGk=" "image/png") ])
+     = {|Text t | Text ERROR: Cannot read \"x.png\" (this model does not support image input). Inform the user.|}
+     && parts284
+          (A284.unsupported_parts_parts ~capabilities_input:[ "image" ]
+             ~provider:None ~api:None
+             [ A284.media_part
+                 (Ai_core.Media.url "https://e/x.gif"
+                    ~media_type:"image/gif") ])
+        = "Media image/gif -"
+     && (let tc content =
+           String.concat " | "
+             (List.map
+                (function
+                  | Message.ToolText { text } -> "Text " ^ text
+                  | Message.ToolFile { uri; mime; name } ->
+                      Printf.sprintf "File %s %s %s" uri mime
+                        (Option.value name ~default:"-"))
+                content)
+         in
+         tc
+           (A284.unsupported_tool_content ~capabilities_input:[]
+              ~provider:None ~api:None
+              [ Message.ToolFile
+                  { uri = "data:image/png;base64,aGk="; mime = "image/png";
+                    name = Some "x.png" } ])
+         = "Text ERROR: Cannot read \"x.png\" (this model does not \
+            support image input). Inform the user."
+         && tc
+              (A284.unsupported_tool_content
+                 ~capabilities_input:[ "image" ] ~provider:None ~api:None
+                 [ Message.ToolFile
+                     { uri = "data:image/png;base64,/9j/4AAQ";
+                       mime = "image/png"; name = None } ])
+            = "File data:image/jpeg;base64,/9j/4AAQ image/jpeg -"
+         && tc
+              (A284.unsupported_tool_content
+                 ~capabilities_input:[ "image" ] ~provider:None ~api:None
+                 [ Message.ToolFile
+                     { uri = "https://e/x.jpg"; mime = "image/png";
+                       name = None } ])
+            = "File https://e/x.jpg image/png -")
+     && (match
+           A284.unsupported_history ~capabilities_input:[] ~provider:None
+             ~api:None
+             [ Message.user
+                 ~files:[ j284 [ s284 "data" "aGk=";
+                                 s284 "mime" "image/png";
+                                 s284 "name" "x.png" ] ]
+                 "hello" ]
+         with
+         | [ Message.User u ] ->
+             u.text
+             = "helloERROR: Cannot read \"x.png\" (this model does not \
+                support image input). Inform the user."
+             && u.files = None
+         | _ -> false)
+     && (match
+           A284.unsupported_history ~capabilities_input:[ "image" ]
+             ~provider:None ~api:None
+             [ Message.user
+                 ~files:[ j284 [ s284 "data" "/9j/4AAQ";
+                                 s284 "mime" "image/png";
+                                 s284 "name" "x.jpg" ] ]
+                 "hi" ]
+         with
+         | [ Message.User u ] -> (
+             match u.files with
+             | Some [ Message.Object fs ] ->
+                 List.assoc_opt "mime" fs = Some (Message.String "image/jpeg")
+             | _ -> false)
+         | _ -> false)
+     && (match
+           A284.unsupported_history ~capabilities_input:[ "image" ]
+             ~provider:None ~api:None
+             [ Message.user
+                 ~files:[ j284 [ s284 "data" "aGk=";
+                                 s284 "mime" "text/plain" ] ]
+                 "hi" ]
+         with
+         | [ Message.User u ] ->
+             u.text = "hi"
+             && (match u.files with Some fs -> List.length fs = 1 | None -> false)
+         | _ -> false));
   print_endline "test_serve_slice_a ok"
