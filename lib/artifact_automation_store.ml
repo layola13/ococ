@@ -19,7 +19,13 @@
    automations with their run state vanishing with no
    trace).  Read shape kept ([]), write results keep their
    verbatim message, failures log to stderr, a classified
-   refusal persists nothing. *)
+   refusal persists nothing.
+
+   Phase 188: thin-client dispatch under
+   OPENCODE_DUCK_DAEMON (server_gap persist/load ride
+   this module, so they route too); unreachable/wrong-db
+   keeps [] / Error Invalid shapes, never a silent
+   embedded fallback. *)
 
 type artifact_row = Duck_db.artifact_row
 type automation_row = Duck_db.automation_row
@@ -84,15 +90,15 @@ let artifact_of_cells = function
           art_created = num created; art_updated = num updated }
   | _ -> None
 
-let artifact_put (db : Sqlite_store.t) row =
+let artifact_put_embedded (db : Sqlite_store.t) row =
   duck_write db "artifact" (fun duck ->
       Duck_db.artifact_put_classified duck row)
 
-let artifact_delete (db : Sqlite_store.t) id =
+let artifact_delete_embedded (db : Sqlite_store.t) id =
   duck_write db "artifact" (fun duck ->
       Duck_db.artifact_delete_classified duck id)
 
-let artifact_list (db : Sqlite_store.t) =
+let artifact_list_embedded (db : Sqlite_store.t) =
   with_duck db (fun state ->
       if state.broken <> None then []
       else
@@ -144,15 +150,15 @@ let automation_of_cells = function
           aut_created = num created; aut_updated = num updated }
   | _ -> None
 
-let automation_put (db : Sqlite_store.t) row =
+let automation_put_embedded (db : Sqlite_store.t) row =
   duck_write db "automation" (fun duck ->
       Duck_db.automation_put_classified duck row)
 
-let automation_delete (db : Sqlite_store.t) id =
+let automation_delete_embedded (db : Sqlite_store.t) id =
   duck_write db "automation" (fun duck ->
       Duck_db.automation_delete_classified duck id)
 
-let automation_list (db : Sqlite_store.t) =
+let automation_list_embedded (db : Sqlite_store.t) =
   with_duck db (fun state ->
       if state.broken <> None then []
       else
@@ -163,3 +169,109 @@ let automation_list (db : Sqlite_store.t) =
               "automation duck backend: list failed: %s\n%!"
               e.Duck_db.message;
             [])
+
+(* ---- Phase 188: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+let daemon_artifact_rows call =
+  Duck_client.rows call "artifact" Duck_db.artifact_columns
+    Duck_db.artifact_row_of_cells
+
+let daemon_automation_rows call =
+  Duck_client.rows call "automation" Duck_db.automation_columns
+    Duck_db.automation_row_of_cells
+
+let daemon_write (db : Sqlite_store.t) sock f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok v -> Ok v
+  | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message)
+
+let daemon_list (db : Sqlite_store.t) sock family f =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok rows -> rows
+  | Error e ->
+      Printf.eprintf "%s duck daemon: list failed: %s\n%!" family
+        e.Duck_db.message;
+      []
+
+let artifact_put db row =
+  match Duck_client.socket () with
+  | None -> artifact_put_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.artifact_cells row)
+          in
+          let* _ = daemon_artifact_rows call in
+          Duck_client.apply call
+            [ Duck_client.replace_op "artifact" [ "id" ]
+                (Duck_db.artifact_cells row) ])
+
+let artifact_delete db id =
+  match Duck_client.socket () with
+  | None -> artifact_delete_embedded db id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ = daemon_artifact_rows call in
+          Result.map (fun n -> n > 0)
+            (Duck_client.apply_count call
+               [ Duck_client.delete_keys_op "artifact"
+                   [ ("id", Duck_db.Text id) ] ]))
+
+let artifact_list db =
+  match Duck_client.socket () with
+  | None -> artifact_list_embedded db
+  | Some sock ->
+      daemon_list db sock "artifact" (fun call ->
+          Result.map
+            (List.sort (fun a b ->
+                 match
+                   Int64.compare b.Duck_db.art_updated
+                     a.art_updated
+                 with
+                 | 0 -> String.compare a.art_id b.art_id
+                 | n -> n))
+            (daemon_artifact_rows call))
+
+let automation_put db row =
+  match Duck_client.socket () with
+  | None -> automation_put_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.automation_cells row)
+          in
+          let* _ = daemon_automation_rows call in
+          Duck_client.apply call
+            [ Duck_client.replace_op "automation" [ "id" ]
+                (Duck_db.automation_cells row) ])
+
+let automation_delete db id =
+  match Duck_client.socket () with
+  | None -> automation_delete_embedded db id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ = daemon_automation_rows call in
+          Result.map (fun n -> n > 0)
+            (Duck_client.apply_count call
+               [ Duck_client.delete_keys_op "automation"
+                   [ ("id", Duck_db.Text id) ] ]))
+
+let automation_list db =
+  match Duck_client.socket () with
+  | None -> automation_list_embedded db
+  | Some sock ->
+      daemon_list db sock "automation" (fun call ->
+          Result.map
+            (List.sort (fun a b ->
+                 match
+                   Int64.compare a.Duck_db.aut_created
+                     b.aut_created
+                 with
+                 | 0 -> String.compare a.aut_id b.aut_id
+                 | n -> n))
+            (daemon_automation_rows call))

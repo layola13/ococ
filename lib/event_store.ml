@@ -14,7 +14,14 @@
    event segment no longer reads as a silent None / [],
    and a corrupt event_sequence parent is reported as
    corruption, not a missing FK parent.  Read shapes
-   kept, write results keep their verbatim message. *)
+   kept, write results keep their verbatim message.
+
+   Phase 188: thin-client dispatch under
+   OPENCODE_DUCK_DAEMON (FK pre-check with the embedded
+   message, duplicate-id UNIQUE refusal, composite
+   writes in one daemon transaction); unreachable/
+   wrong-db keeps None / [] / Error Invalid shapes,
+   never a silent embedded fallback. *)
 
 type row = Duck_db.event_row
 
@@ -76,28 +83,133 @@ let fk_event_sequence_classified duck aggregate_id =
         "event_sequence"
   | Error _ as e -> e
 
-let insert (db : Sqlite_store.t) row =
+let insert_embedded (db : Sqlite_store.t) row =
   duck_write db (fun duck ->
       Result.bind
         (fk_event_sequence_classified duck
            row.Duck_db.ev_aggregate_id)
         (fun () -> Duck_db.event_insert_classified duck row))
 
-let get (db : Sqlite_store.t) id =
+let get_embedded (db : Sqlite_store.t) id =
   duck_read db "get"
     (fun duck -> Duck_db.event_get_classified duck id)
     None
 
-let list_by_aggregate (db : Sqlite_store.t) aggregate_id =
+let list_by_aggregate_embedded (db : Sqlite_store.t) aggregate_id =
   duck_read db "list"
     (fun duck ->
       Duck_db.event_list_aggregate_classified duck aggregate_id)
     []
 
-let delete (db : Sqlite_store.t) id =
+let delete_embedded (db : Sqlite_store.t) id =
   duck_write db (fun duck ->
       Duck_db.event_delete_classified duck id)
 
-let delete_aggregate (db : Sqlite_store.t) aggregate_id =
+let delete_aggregate_embedded (db : Sqlite_store.t) aggregate_id =
   duck_write db (fun duck ->
       Duck_db.event_delete_aggregate_classified duck aggregate_id)
+
+(* ---- Phase 188: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+let daemon_rows call =
+  Duck_client.rows call "event" Duck_db.event_columns
+    Duck_db.event_row_of_cells
+
+let daemon_write (db : Sqlite_store.t) sock f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok v -> Ok v
+  | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message)
+
+let daemon_read (db : Sqlite_store.t) sock label f default =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "event duck daemon: %s failed: %s\n%!" label
+        e.Duck_db.message;
+      default
+
+let insert db row =
+  match Duck_client.socket () with
+  | None -> insert_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            Duck_client.fk call ~table:"event"
+              ~column:"aggregate_id" ~parent:"event_sequence"
+              ~parent_columns:Duck_db.event_sequence_columns
+              row.Duck_db.ev_aggregate_id
+          in
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.event_cells row)
+          in
+          let* rows = daemon_rows call in
+          if
+            List.exists
+              (fun r -> r.Duck_db.ev_id = row.ev_id)
+              rows
+          then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("UNIQUE constraint failed: event.id: "
+                 ^ row.ev_id))
+          else
+            Duck_client.apply call
+              [ Duck_client.put_op "event"
+                  (Duck_db.event_cells row) ])
+
+let get db id =
+  match Duck_client.socket () with
+  | None -> get_embedded db id
+  | Some sock ->
+      daemon_read db sock "get"
+        (fun call ->
+          Result.map
+            (List.find_opt (fun r -> r.Duck_db.ev_id = id))
+            (daemon_rows call))
+        None
+
+let list_by_aggregate db aggregate_id =
+  match Duck_client.socket () with
+  | None -> list_by_aggregate_embedded db aggregate_id
+  | Some sock ->
+      daemon_read db sock "list"
+        (fun call ->
+          Result.map
+            (fun rows ->
+              rows
+              |> List.filter
+                   (fun r ->
+                     r.Duck_db.ev_aggregate_id = aggregate_id)
+              |> List.sort (fun a b ->
+                     match
+                       Int64.compare a.Duck_db.ev_seq b.ev_seq
+                     with
+                     | 0 -> String.compare a.ev_id b.ev_id
+                     | n -> n))
+            (daemon_rows call))
+        []
+
+let delete db id =
+  match Duck_client.socket () with
+  | None -> delete_embedded db id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ = daemon_rows call in
+          Result.map (fun n -> n > 0)
+            (Duck_client.apply_count call
+               [ Duck_client.delete_keys_op "event"
+                   [ ("id", Duck_db.Text id) ] ]))
+
+let delete_aggregate db aggregate_id =
+  match Duck_client.socket () with
+  | None -> delete_aggregate_embedded db aggregate_id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ = daemon_rows call in
+          Duck_client.apply_count call
+            [ Duck_client.delete_keys_op "event"
+                [ ("aggregate_id", Duck_db.Text aggregate_id) ] ])

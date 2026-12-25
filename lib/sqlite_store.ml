@@ -10237,7 +10237,7 @@ let worktree_fk_project_classified duck id =
    Duck_db.worktree_list_classified); unreachable/wrong-db
    is an explicit stderr line with the embedded []/None
    shape, never an embedded fallback read.
-   worktree_create/remove stay embedded this phase. *)
+   worktree_create/remove joined in phase 188. *)
 let daemon_worktree_rows call =
   Duck_client.rows call "worktree" Duck_db.worktree_columns
     Duck_db.worktree_row_of_cells
@@ -10359,44 +10359,120 @@ let worktree_returned store script =
    strategy's ownership: without [replace], the update only lands
    when a strategy is supplied and the stored strategy IS NULL; a
    strategy-less rediscovery never updates (setWhere false).
-   Returns whether a row was returned (inserted or updated). *)
+   Returns whether a row was returned (inserted or updated).
+
+   Phase 188: over the daemon in one transaction (FK
+   pre-check with the embedded message, read the table,
+   compute the claim rule, one put/replace batch);
+   unreachable/wrong-db is Error Sqlite_error with the
+   daemon message, never an embedded fallback write. *)
 let worktree_create (store : t) ~project_id ~directory ?strategy
     ?(replace = false) () =
   let* directory = worktree_absolute directory in
-  Duck_backend.with_duck "worktree" store.path store.duck_token
-    (fun state ->
-      if state.broken <> None then
-        Error (Sqlite_error "worktree duck backend broken")
-      else
-        match
-          Result.bind
-            (worktree_fk_project_classified state.duck project_id)
-            (fun () ->
-              Duck_db.worktree_create_classified state.duck
-                ~project_id ~directory ~strategy ~replace
-                ~now_ms:(now_ms ()))
-        with
-        | Ok landed ->
-            Duck_backend.persist "worktree" state;
-            Ok landed
-        | Error e -> Error (Sqlite_error e.Duck_db.message))
+  match Duck_client.socket () with
+  | Some sock -> (
+      match
+        Duck_client.with_txn store.path sock (fun call ->
+            let row =
+              { Duck_db.wt_project_id = project_id;
+                wt_directory = directory; wt_strategy = strategy;
+                wt_created = now_ms () }
+            in
+            let* () =
+              Duck_client.fk call ~table:"worktree"
+                ~column:"project_id" ~parent:"project"
+                ~parent_columns:Duck_db.project_columns
+                project_id
+            in
+            let* () =
+              Duck_db.check_cells_classified
+                (Duck_db.worktree_cells row)
+            in
+            let* rows = daemon_worktree_rows call in
+            match
+              List.find_opt
+                (fun r ->
+                  r.Duck_db.wt_project_id = project_id
+                  && r.wt_directory = directory)
+                rows
+            with
+            | None ->
+                let* () =
+                  Duck_client.apply call
+                    [ Duck_client.put_op "worktree"
+                        (Duck_db.worktree_cells row) ]
+                in
+                Ok true
+            | Some old ->
+                let lands =
+                  replace
+                  || (strategy <> None
+                      && old.Duck_db.wt_strategy = None)
+                in
+                if not lands then Ok false
+                else
+                  let* () =
+                    Duck_client.apply call
+                      [ Duck_client.replace_op "worktree"
+                          [ "project_id"; "directory" ]
+                          (Duck_db.worktree_cells
+                             { old with wt_strategy = strategy }) ]
+                  in
+                  Ok true)
+      with
+      | Ok landed -> Ok landed
+      | Error e -> Error (Sqlite_error e.Duck_db.message))
+  | None ->
+      Duck_backend.with_duck "worktree" store.path store.duck_token
+        (fun state ->
+          if state.broken <> None then
+            Error (Sqlite_error "worktree duck backend broken")
+          else
+            match
+              Result.bind
+                (worktree_fk_project_classified state.duck
+                   project_id)
+                (fun () ->
+                  Duck_db.worktree_create_classified state.duck
+                    ~project_id ~directory ~strategy ~replace
+                    ~now_ms:(now_ms ()))
+            with
+            | Ok landed ->
+                Duck_backend.persist "worktree" state;
+                Ok landed
+            | Error e -> Error (Sqlite_error e.Duck_db.message))
 
-(* ops.remove: returns whether a row was deleted. *)
+(* ops.remove: returns whether a row was deleted.
+   Phase 188: daemon transaction as create above. *)
 let worktree_remove (store : t) ~project_id ~directory =
   let* directory = worktree_absolute directory in
-  Duck_backend.with_duck "worktree" store.path store.duck_token
-    (fun state ->
-      if state.broken <> None then
-        Error (Sqlite_error "worktree duck backend broken")
-      else
-        match
-          Duck_db.worktree_delete_classified state.duck project_id
-            directory
-        with
-        | Ok deleted ->
-            Duck_backend.persist "worktree" state;
-            Ok deleted
-        | Error e -> Error (Sqlite_error e.Duck_db.message))
+  match Duck_client.socket () with
+  | Some sock -> (
+      match
+        Duck_client.with_txn store.path sock (fun call ->
+            let* _ = daemon_worktree_rows call in
+            Result.map (fun n -> n > 0)
+              (Duck_client.apply_count call
+                 [ Duck_client.delete_keys_op "worktree"
+                     [ ("project_id", Duck_db.Text project_id);
+                       ("directory", Duck_db.Text directory) ] ]))
+      with
+      | Ok deleted -> Ok deleted
+      | Error e -> Error (Sqlite_error e.Duck_db.message))
+  | None ->
+      Duck_backend.with_duck "worktree" store.path store.duck_token
+        (fun state ->
+          if state.broken <> None then
+            Error (Sqlite_error "worktree duck backend broken")
+          else
+            match
+              Duck_db.worktree_delete_classified state.duck
+                project_id directory
+            with
+            | Ok deleted ->
+                Duck_backend.persist "worktree" state;
+                Ok deleted
+            | Error e -> Error (Sqlite_error e.Duck_db.message))
 
 (* Durable bus log (core/src/bus.ts): per-aggregate ordered rows in
    event_sequence/event. Seq starts at 0; appends advance the
@@ -10554,7 +10630,7 @@ let event_write_error label (e : Duck_db.classified_error) =
       e.message;
   Error (Invalid e.message)
 
-let event_latest_seq (store : t) aggregate_id =
+let event_latest_seq_embedded (store : t) aggregate_id =
   event_read_classified store "latest_seq"
     (fun duck ->
       Result.map
@@ -10563,7 +10639,7 @@ let event_latest_seq (store : t) aggregate_id =
         (Duck_db.event_sequence_get_classified duck aggregate_id))
     None
 
-let event_append_owned (store : t) ~owner ~aggregate_id ~type_ ~data =
+let event_append_owned_embedded (store : t) ~owner ~aggregate_id ~type_ ~data =
   let id = "evt_" ^ Message.Identifier.ascending () in
   let created = now_ms () in
   let data_text = Json.to_string data in
@@ -10609,8 +10685,6 @@ let event_append_owned (store : t) ~owner ~aggregate_id ~type_ ~data =
                             created; type_; data }
                     | Error e -> event_write_error "append" e))))
 
-let event_append (store : t) ~aggregate_id ~type_ ~data =
-  event_append_owned store ~owner:None ~aggregate_id ~type_ ~data
 
 let durable_of_duck (r : Duck_db.event_row) =
   match Json.parse r.ev_data with
@@ -10621,7 +10695,7 @@ let durable_of_duck (r : Duck_db.event_row) =
           type_ = r.ev_type; data }
   | Error _ -> None
 
-let event_log_read (store : t) ~aggregate_id ~after ?(limit = 512) () =
+let event_log_read_embedded (store : t) ~aggregate_id ~after ?(limit = 512) () =
   event_read_classified store "log_read"
     (fun duck ->
       Result.map
@@ -10636,7 +10710,7 @@ let event_log_read (store : t) ~aggregate_id ~after ?(limit = 512) () =
            aggregate_id))
     []
 
-let event_scan_type (store : t) ~type_ =
+let event_scan_type_embedded (store : t) ~type_ =
   event_read_classified store "scan_type"
     (fun duck ->
       Result.map
@@ -10655,6 +10729,197 @@ let event_scan_type (store : t) ~type_ =
           |> List.filter_map durable_of_duck)
         (Duck_db.event_all_classified duck))
     []
+
+(* Phase 188: event/event_sequence remaining entries over
+   the daemon.  Append runs in one daemon transaction:
+   validate + preflight the event table, read the
+   sequence row, compute seq/owner exactly as
+   event_sequence_append_classified (foreign owner is
+   the verbatim Other_error), then one batch
+   (sequence replace + event put).  Reads are whole-table
+   row_list with client-side filter/sort/limit matching
+   the embedded classified twins.  Unreachable/wrong-db
+   keeps None / [] / Error Invalid shapes with an
+   explicit stderr line, never an embedded fallback. *)
+let daemon_event_rows call =
+  Duck_client.rows call "event" Duck_db.event_columns
+    Duck_db.event_row_of_cells
+
+let daemon_event_read (store : t) sock label f default =
+  let call = Duck_client.call store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "event duck daemon: %s failed: %s\n%!"
+        label e.Duck_db.message;
+      default
+
+let event_latest_seq (store : t) aggregate_id =
+  match Duck_client.socket () with
+  | None -> event_latest_seq_embedded store aggregate_id
+  | Some sock ->
+      daemon_event_read store sock "latest_seq"
+        (fun call ->
+          Result.map
+            (fun rows ->
+              List.find_map
+                (function
+                  | [ Duck_db.Text k; Duck_db.Int seq; _ ]
+                    when k = aggregate_id && seq >= 0L ->
+                      Some (Int64.to_int seq)
+                  | _ -> None)
+                rows)
+            (Duck_client.list_rows call "event_sequence"
+               Duck_db.event_sequence_columns))
+        None
+
+let event_append_owned (store : t) ~owner ~aggregate_id ~type_
+    ~data =
+  match Duck_client.socket () with
+  | None ->
+      event_append_owned_embedded store ~owner ~aggregate_id
+        ~type_ ~data
+  | Some sock ->
+      let id = "evt_" ^ Message.Identifier.ascending () in
+      let created = now_ms () in
+      let data_text = Json.to_string data in
+      let row seq =
+        { Duck_db.ev_id = id; ev_aggregate_id = aggregate_id;
+          ev_seq = Int64.of_int seq; ev_created = created;
+          ev_type = type_; ev_data = data_text }
+      in
+      let result =
+        Duck_client.with_txn store.path sock (fun call ->
+            let* () =
+              Duck_db.check_cells_classified
+                (Duck_db.event_cells (row 0)
+                @ [ Duck_db.Text aggregate_id ]
+                @ (match owner with
+                   | Some owner -> [ Duck_db.Text owner ]
+                   | None -> []))
+            in
+            let* events = daemon_event_rows call in
+            let* seq_rows =
+              Duck_client.list_rows call "event_sequence"
+                Duck_db.event_sequence_columns
+            in
+            let current =
+              List.find_map
+                (function
+                  | [ Duck_db.Text k; Duck_db.Int seq; owner_cell ]
+                    when k = aggregate_id ->
+                      Some
+                        ( Int64.to_int seq,
+                          match owner_cell with
+                          | Duck_db.Text s -> Some s
+                          | _ -> None )
+                  | _ -> None)
+                seq_rows
+            in
+            let decision =
+              match current with
+              | None -> Ok (0, owner)
+              | Some (_, Some cur)
+                when owner <> None && owner <> Some cur ->
+                  Error
+                    (Duck_db.classified Duck_db.Other_error
+                       ("event_sequence owned by " ^ cur))
+              | Some (seq, cur) ->
+                  Ok
+                    ( seq + 1,
+                      match owner with
+                      | Some _ -> owner
+                      | None -> cur )
+            in
+            let* seq, owner' = decision in
+            if
+              List.exists
+                (fun r -> r.Duck_db.ev_id = id)
+                events
+            then
+              Error
+                (Duck_db.classified Duck_db.Other_error
+                   ("UNIQUE constraint failed: event.id: " ^ id))
+            else
+              let* () =
+                Duck_client.apply call
+                  [ Duck_client.replace_op "event_sequence"
+                      [ "aggregate_id" ]
+                      [ Duck_db.Text aggregate_id;
+                        Duck_db.Int (Int64.of_int seq);
+                        (match owner' with
+                         | Some s -> Duck_db.Text s
+                         | None -> Duck_db.Null) ];
+                    Duck_client.put_op "event"
+                      (Duck_db.event_cells (row seq)) ]
+              in
+              Ok
+                { event_id = id; aggregate_id; seq; created;
+                  type_; data })
+      in
+      (match result with
+       | Ok _ as ok -> ok
+       | Error e ->
+           if e.Duck_db.kind <> Duck_db.Other_error then
+             Printf.eprintf
+               "event duck daemon: append failed: %s\n%!"
+               e.message;
+           Error (Invalid e.message))
+
+let event_append (store : t) ~aggregate_id ~type_ ~data =
+  event_append_owned store ~owner:None ~aggregate_id ~type_ ~data
+
+let event_log_read (store : t) ~aggregate_id ~after
+    ?(limit = 512) () =
+  match Duck_client.socket () with
+  | None ->
+      event_log_read_embedded store ~aggregate_id ~after ~limit ()
+  | Some sock ->
+      daemon_event_read store sock "log_read"
+        (fun call ->
+          Result.map
+            (fun rows ->
+              rows
+              |> List.filter
+                   (fun (r : Duck_db.event_row) ->
+                     r.ev_aggregate_id = aggregate_id)
+              |> List.sort (fun a b ->
+                     match
+                       Int64.compare a.Duck_db.ev_seq b.ev_seq
+                     with
+                     | 0 -> String.compare a.ev_id b.ev_id
+                     | n -> n)
+              |> List.filter
+                   (fun (r : Duck_db.event_row) ->
+                     r.ev_seq > Int64.of_int after)
+              |> List.filter_map durable_of_duck
+              |> List.filteri (fun i _ -> i < limit))
+            (daemon_event_rows call))
+        []
+
+let event_scan_type (store : t) ~type_ =
+  match Duck_client.socket () with
+  | None -> event_scan_type_embedded store ~type_
+  | Some sock ->
+      daemon_event_read store sock "scan_type"
+        (fun call ->
+          Result.map
+            (fun rows ->
+              rows
+              |> List.filter
+                   (fun (r : Duck_db.event_row) ->
+                     r.ev_type = type_)
+              |> List.sort
+                   (fun (a : Duck_db.event_row) b ->
+                     match
+                       String.compare a.ev_aggregate_id
+                         b.ev_aggregate_id
+                     with
+                     | 0 -> Int64.compare a.ev_seq b.ev_seq
+                     | n -> n)
+              |> List.filter_map durable_of_duck)
+            (daemon_event_rows call))
+        []
 
 (* InstructionState (core/session/instruction-state.ts): per-session
    instruction values persisted as key -> hash in instruction_state

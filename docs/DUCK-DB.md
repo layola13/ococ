@@ -17757,3 +17757,62 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   报错不重试等待；bear 真实图、断电耐久、真实
   opencode.db 本体差分、Windows 真机未验；不声称
   lion 合并门槛满足。
+
+## 第一百八十八阶段（2026-12-25，ococ 薄客户端残余族：worktree_create/remove/workspace/event 其余入口/account/artifact/automation）
+
+- 环境开关 OPENCODE_DUCK_DAEMON=<socket> 扩至残余族：
+  worktree_create/remove、workspace_store 全部入口
+  （get/all/upsert/touch/remove）、event/event_sequence
+  其余入口（latest_seq/owner/claim/release/append/
+  log_read/scan_type 与 event_store insert/get/list/
+  delete/delete_aggregate）、account/control_account
+  全部入口与 account_state get/set/clear、artifact/
+  automation put/delete/list（server_gap persist/load
+  骑 artifact_automation_store 同步改线）。未设或为空
+  仍内嵌直调、行为不变；env 逐调用现读。无新通用
+  op，复用 row_list/row_put/row_replace/
+  row_delete_keys/batch 与 phase181 事务。
+- 复合语义 daemon 事务内读全表+客户端计算+单 batch：
+  worktree 认领规则（无 replace 时仅 strategy 供给且
+  存量为 NULL 才更新、time_created 保留）、workspace/
+  account/control upsert 保留 created、touch、
+  claim/release、append（预检 event 表、seq/owner
+  决策、外来 owner 沿用内嵌 Other_error 消息、sequence
+  replace+event put 同批）、account_delete 预检
+  account_state 并清 active、control_set_active 全表
+  单 active。FK 预检沿用内嵌消息（worktree→project、
+  event→event_sequence、account_state→account），
+  duplicate id/(email,url) 沿用内嵌 UNIQUE 消息，
+  check_cells 先行序与内嵌一致；缺表按族已知列
+  create_table 对齐内嵌 init，损坏段 classified
+  原样透传。读为全表 row_list 后客户端过滤/排序
+  （account created、control email/url、artifact
+  updated DESC、automation created、event seq/id、
+  log_read limit 序与内嵌一致）。
+- daemon 不可达/错库：明确 stderr 报错、保持内嵌
+  形状（读 None/[]、claim/release false、写 Error
+  Invalid/Sqlite_error 或 dropped），绝不静默回退
+  内嵌文件（已测文件字节不变、错库零落盘）；daemon
+  classified kind/message 透传。
+- 新增 test_duck_phase188 35/35 ok（修前红 18/35；
+  合成数据含合成 token：默认内嵌、daemon 上述各族
+  全入口、8 线程并发、不可达不回退且内嵌文件未
+  触碰、错库拒绝、重启重连）。
+- phase19–187 基线 4632 逐个亲跑全过计数不变
+  （phase77 计时项首轮 17/18、重跑 18/18 过），含
+  phase188 合计 4667/4667 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）；相关既有
+  测试 test_worktree/test_server_gap/
+  test_worktree_wire rc=0。TMPDIR 钉 .tmp-build188
+  并清理，_build-sq 未提交。
+- 未验证/诚实界：space/permission/machine 等未点名
+  族仍内嵌直调，daemon 服务同一文件时勿与内嵌
+  写者混跑；读为全表 row_list 传输（无 keyed 读
+  op，损坏可见性按全表口径，删除按原始键格匹配、
+  畸形行与内嵌解析行口径可有别），复合写事务持
+  daemon 写锁期间阻塞其他客户端；account/
+  control_account 的 token 在 daemon 路径经帧协议
+  传输（本阶段只用合成 token 验证，未碰真实密钥/
+  真实库）；daemon 启动竞态只报错不重试等待；bear
+  真实图、断电耐久、真实 opencode.db 本体差分、
+  Windows 真机未验；不声称 lion 合并门槛满足。

@@ -20,7 +20,7 @@
    Sqlite_store.event_append on both paths (duck seq+row in
    one section; see below). *)
 
-let latest_seq (db : Sqlite_store.t) aggregate_id =
+let latest_seq_embedded (db : Sqlite_store.t) aggregate_id =
   Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken <> None then None
       else
@@ -36,7 +36,7 @@ let latest_seq (db : Sqlite_store.t) aggregate_id =
               e.Duck_db.message;
             None)
 
-let owner (db : Sqlite_store.t) aggregate_id =
+let owner_embedded (db : Sqlite_store.t) aggregate_id =
   Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken <> None then None
       else
@@ -55,7 +55,7 @@ let owner (db : Sqlite_store.t) aggregate_id =
 (* Atomic owner claim: true iff unclaimed/ownerless/already ours.
    Sqlite path is a single conditional upsert ... RETURNING, so
    the check-and-set cannot interleave. *)
-let claim_owner (db : Sqlite_store.t) aggregate_id owner_id =
+let claim_owner_embedded (db : Sqlite_store.t) aggregate_id owner_id =
   Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken <> None then false
       else
@@ -72,7 +72,7 @@ let claim_owner (db : Sqlite_store.t) aggregate_id owner_id =
               e.Duck_db.message;
             false)
 
-let release_owner (db : Sqlite_store.t) aggregate_id owner_id =
+let release_owner_embedded (db : Sqlite_store.t) aggregate_id owner_id =
   Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken <> None then false
       else
@@ -88,6 +88,117 @@ let release_owner (db : Sqlite_store.t) aggregate_id owner_id =
               "event_sequence duck backend: release dropped: %s\n%!"
               e.Duck_db.message;
             false)
+
+(* ---- Phase 188: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+type seq_row = { seq : int; owner : string option }
+
+let daemon_rows call =
+  Duck_client.rows call "event_sequence"
+    Duck_db.event_sequence_columns
+    (function
+      | [ Duck_db.Text k; Duck_db.Int seq; owner ] ->
+          Some
+            ( k,
+              { seq = Int64.to_int seq;
+                owner =
+                  (match owner with
+                   | Duck_db.Text s -> Some s
+                   | _ -> None) } )
+      | _ -> None)
+
+let daemon_find call aggregate_id =
+  Result.map (List.assoc_opt aggregate_id) (daemon_rows call)
+
+let daemon_read (db : Sqlite_store.t) sock label f =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "event_sequence duck daemon: %s failed: %s\n%!"
+        label e.Duck_db.message;
+      None
+
+let daemon_bool (db : Sqlite_store.t) sock label f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "event_sequence duck daemon: %s dropped: %s\n%!"
+        label e.Duck_db.message;
+      false
+
+let seq_cells aggregate_id seq owner =
+  [ Duck_db.Text aggregate_id; Duck_db.Int (Int64.of_int seq);
+    (match owner with Some s -> Duck_db.Text s | None -> Duck_db.Null) ]
+
+let latest_seq db aggregate_id =
+  match Duck_client.socket () with
+  | None -> latest_seq_embedded db aggregate_id
+  | Some sock ->
+      daemon_read db sock "latest_seq" (fun call ->
+          Result.map
+            (function
+              | Some r when r.seq >= 0 -> Some r.seq
+              | _ -> None)
+            (daemon_find call aggregate_id))
+
+let owner db aggregate_id =
+  match Duck_client.socket () with
+  | None -> owner_embedded db aggregate_id
+  | Some sock ->
+      daemon_read db sock "owner" (fun call ->
+          Result.map
+            (function Some r -> r.owner | None -> None)
+            (daemon_find call aggregate_id))
+
+let claim_owner db aggregate_id owner_id =
+  match Duck_client.socket () with
+  | None -> claim_owner_embedded db aggregate_id owner_id
+  | Some sock ->
+      daemon_bool db sock "claim" (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              [ Duck_db.Text aggregate_id; Duck_db.Text owner_id ]
+          in
+          let* current = daemon_find call aggregate_id in
+          match current with
+          | None ->
+              let* () =
+                Duck_client.apply call
+                  [ Duck_client.put_op "event_sequence"
+                      (seq_cells aggregate_id (-1)
+                         (Some owner_id)) ]
+              in
+              Ok true
+          | Some r when r.owner = None ->
+              let* () =
+                Duck_client.apply call
+                  [ Duck_client.replace_op "event_sequence"
+                      [ "aggregate_id" ]
+                      (seq_cells aggregate_id r.seq
+                         (Some owner_id)) ]
+              in
+              Ok true
+          | Some r -> Ok (r.owner = Some owner_id))
+
+let release_owner db aggregate_id owner_id =
+  match Duck_client.socket () with
+  | None -> release_owner_embedded db aggregate_id owner_id
+  | Some sock ->
+      daemon_bool db sock "release" (fun call ->
+          let* current = daemon_find call aggregate_id in
+          match current with
+          | Some r when r.owner = Some owner_id ->
+              let* () =
+                Duck_client.apply call
+                  [ Duck_client.replace_op "event_sequence"
+                      [ "aggregate_id" ]
+                      (seq_cells aggregate_id r.seq None) ]
+              in
+              Ok true
+          | _ -> Ok false)
 
 (* Append a durable event: seq advance is atomic (duck lock, or
    the sqlite script on the default path).  With [owner], a
@@ -112,7 +223,12 @@ let append (db : Sqlite_store.t) ?owner ~aggregate_id ~type_ ~data () =
    daemon-served v1 run never writes embedded;
    unreachable/wrong-db is Error Invalid with the daemon
    message, no fallback.  latest_seq/owner/claim/release
-   and event_append stay embedded this phase. *)
+   and event_append stay embedded this phase.
+
+   Phase 188: latest_seq/owner/claim/release ride the
+   daemon too (append via Sqlite_store.event_append_owned);
+   unreachable/wrong-db keeps None/false shapes with an
+   explicit stderr line, never an embedded fallback. *)
 let upsert (db : Sqlite_store.t) aggregate_id seq ~only_raise =
   match Duck_client.socket () with
   | Some sock -> (

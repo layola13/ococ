@@ -26,7 +26,14 @@
    segment refuses the delete whole (zero writes) rather
    than persisting it with a stale active pointer.  Read
    shapes kept, write results keep their verbatim
-   message. *)
+   message.
+
+   Phase 188: thin-client dispatch under
+   OPENCODE_DUCK_DAEMON (whole-table reads, composite
+   writes incl. account_delete's clear-active and
+   control_set_active in one daemon transaction);
+   unreachable/wrong-db keeps None / [] / Error Invalid
+   shapes, never a silent embedded fallback. *)
 
 type account_row = Duck_db.account_row
 type control_row = Duck_db.control_account_row
@@ -119,25 +126,25 @@ let duck_read (db : Sqlite_store.t) family label f default =
 
 (* ---- account ---- *)
 
-let account_insert (db : Sqlite_store.t) row =
+let account_insert_embedded (db : Sqlite_store.t) row =
   duck_write db "account" (fun duck ->
       Duck_db.account_insert_classified duck row)
 
-let account_upsert (db : Sqlite_store.t) row =
+let account_upsert_embedded (db : Sqlite_store.t) row =
   duck_write db "account" (fun duck ->
       Duck_db.account_upsert_classified duck row)
 
-let account_get (db : Sqlite_store.t) id =
+let account_get_embedded (db : Sqlite_store.t) id =
   duck_read db "account" "get"
     (fun duck -> Duck_db.account_get_classified duck id)
     None
 
-let account_list (db : Sqlite_store.t) =
+let account_list_embedded (db : Sqlite_store.t) =
   duck_read db "account" "list"
     (fun duck -> Duck_db.account_list_classified duck)
     []
 
-let account_delete (db : Sqlite_store.t) id =
+let account_delete_embedded (db : Sqlite_store.t) id =
   duck_write db "account" (fun duck ->
       (* FK ON DELETE SET NULL compensation (phase 20);
          phase 133: preflight account_state and propagate
@@ -153,30 +160,301 @@ let account_delete (db : Sqlite_store.t) id =
 
 (* ---- control_account ---- *)
 
-let control_insert (db : Sqlite_store.t) row =
+let control_insert_embedded (db : Sqlite_store.t) row =
   duck_write db "control_account" (fun duck ->
       Duck_db.control_account_insert_classified duck row)
 
-let control_upsert (db : Sqlite_store.t) row =
+let control_upsert_embedded (db : Sqlite_store.t) row =
   duck_write db "control_account" (fun duck ->
       Duck_db.control_account_upsert_classified duck row)
 
-let control_get (db : Sqlite_store.t) email url =
+let control_get_embedded (db : Sqlite_store.t) email url =
   duck_read db "control_account" "get"
     (fun duck ->
       Duck_db.control_account_get_classified duck email url)
     None
 
-let control_list (db : Sqlite_store.t) =
+let control_list_embedded (db : Sqlite_store.t) =
   duck_read db "control_account" "list"
     (fun duck -> Duck_db.control_account_list_classified duck)
     []
 
 (* Exactly one active row on both paths. *)
-let control_set_active (db : Sqlite_store.t) email url =
+let control_set_active_embedded (db : Sqlite_store.t) email url =
   duck_write db "control_account" (fun duck ->
       Duck_db.control_account_set_active_classified duck email url)
 
-let control_delete (db : Sqlite_store.t) email url =
+let control_delete_embedded (db : Sqlite_store.t) email url =
   duck_write db "control_account" (fun duck ->
       Duck_db.control_account_delete_classified duck email url)
+
+(* ---- Phase 188: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+let daemon_account_rows call =
+  Duck_client.rows call "account" Duck_db.account_columns
+    Duck_db.account_row_of_cells
+
+let daemon_control_rows call =
+  Duck_client.rows call "control_account"
+    Duck_db.control_account_columns
+    Duck_db.control_account_row_of_cells
+
+let daemon_write (db : Sqlite_store.t) sock f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok v -> Ok v
+  | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message)
+
+let daemon_read (db : Sqlite_store.t) sock family label f default =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "%s duck daemon: %s failed: %s\n%!" family
+        label e.Duck_db.message;
+      default
+
+let account_insert db row =
+  match Duck_client.socket () with
+  | None -> account_insert_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.account_cells row)
+          in
+          let* rows = daemon_account_rows call in
+          if
+            List.exists
+              (fun r -> r.Duck_db.ac_id = row.ac_id)
+              rows
+          then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("UNIQUE constraint failed: account.id: "
+                 ^ row.ac_id))
+          else
+            Duck_client.apply call
+              [ Duck_client.put_op "account"
+                  (Duck_db.account_cells row) ])
+
+let account_upsert db row =
+  match Duck_client.socket () with
+  | None -> account_upsert_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.account_cells row)
+          in
+          let* rows = daemon_account_rows call in
+          let row =
+            match
+              List.find_opt
+                (fun r -> r.Duck_db.ac_id = row.ac_id)
+                rows
+            with
+            | Some old -> { row with ac_created = old.ac_created }
+            | None -> row
+          in
+          Duck_client.apply call
+            [ Duck_client.replace_op "account" [ "id" ]
+                (Duck_db.account_cells row) ])
+
+let account_get db id =
+  match Duck_client.socket () with
+  | None -> account_get_embedded db id
+  | Some sock ->
+      daemon_read db sock "account" "get"
+        (fun call ->
+          Result.map
+            (List.find_opt (fun r -> r.Duck_db.ac_id = id))
+            (daemon_account_rows call))
+        None
+
+let account_list db =
+  match Duck_client.socket () with
+  | None -> account_list_embedded db
+  | Some sock ->
+      daemon_read db sock "account" "list"
+        (fun call ->
+          Result.map
+            (List.sort (fun a b ->
+                 match
+                   Int64.compare a.Duck_db.ac_created
+                     b.ac_created
+                 with
+                 | 0 -> String.compare a.ac_id b.ac_id
+                 | n -> n))
+            (daemon_account_rows call))
+        []
+
+let account_delete db id =
+  match Duck_client.socket () with
+  | None -> account_delete_embedded db id
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          (* preflight account_state whole, as embedded *)
+          let* state_rows =
+            Duck_client.list_rows call "account_state"
+              Duck_db.account_state_columns
+          in
+          let* _ = daemon_account_rows call in
+          let* matched =
+            Result.map (fun n -> n > 0)
+              (Duck_client.apply_count call
+                 [ Duck_client.delete_keys_op "account"
+                     [ ("id", Duck_db.Text id) ] ])
+          in
+          let clear =
+            List.find_map
+              (function
+                | [ Duck_db.Int 1L; Duck_db.Text active; org ]
+                  when active = id ->
+                    Some
+                      (match org with
+                       | Duck_db.Text _ -> org
+                       | _ -> Duck_db.Null)
+                | _ -> None)
+              state_rows
+          in
+          match clear with
+          | None -> Ok matched
+          | Some org ->
+              let* () =
+                Duck_client.apply call
+                  [ Duck_client.replace_op "account_state"
+                      [ "id" ]
+                      [ Duck_db.Int 1L; Duck_db.Null; org ] ]
+              in
+              Ok matched)
+
+let control_insert db row =
+  match Duck_client.socket () with
+  | None -> control_insert_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.control_account_cells row)
+          in
+          let* rows = daemon_control_rows call in
+          if
+            List.exists
+              (fun r ->
+                r.Duck_db.ca_email = row.ca_email
+                && r.ca_url = row.ca_url)
+              rows
+          then
+            Error
+              (Duck_db.classified Duck_db.Other_error
+                 ("UNIQUE constraint failed: \
+                   control_account.email, \
+                   control_account.url: " ^ row.ca_email))
+          else
+            Duck_client.apply call
+              [ Duck_client.put_op "control_account"
+                  (Duck_db.control_account_cells row) ])
+
+let control_upsert db row =
+  match Duck_client.socket () with
+  | None -> control_upsert_embedded db row
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.control_account_cells row)
+          in
+          let* rows = daemon_control_rows call in
+          let row =
+            match
+              List.find_opt
+                (fun r ->
+                  r.Duck_db.ca_email = row.ca_email
+                  && r.ca_url = row.ca_url)
+                rows
+            with
+            | Some old -> { row with ca_created = old.ca_created }
+            | None -> row
+          in
+          Duck_client.apply call
+            [ Duck_client.replace_op "control_account"
+                [ "email"; "url" ]
+                (Duck_db.control_account_cells row) ])
+
+let control_get db email url =
+  match Duck_client.socket () with
+  | None -> control_get_embedded db email url
+  | Some sock ->
+      daemon_read db sock "control_account" "get"
+        (fun call ->
+          Result.map
+            (List.find_opt
+               (fun r ->
+                 r.Duck_db.ca_email = email
+                 && r.ca_url = url))
+            (daemon_control_rows call))
+        None
+
+let control_list db =
+  match Duck_client.socket () with
+  | None -> control_list_embedded db
+  | Some sock ->
+      daemon_read db sock "control_account" "list"
+        (fun call ->
+          Result.map
+            (List.sort (fun a b ->
+                 match
+                   String.compare a.Duck_db.ca_email
+                     b.ca_email
+                 with
+                 | 0 -> String.compare a.ca_url b.ca_url
+                 | n -> n))
+            (daemon_control_rows call))
+        []
+
+let control_set_active db email url =
+  match Duck_client.socket () with
+  | None -> control_set_active_embedded db email url
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* rows = daemon_control_rows call in
+          if
+            not
+              (List.exists
+                 (fun r ->
+                   r.Duck_db.ca_email = email
+                   && r.ca_url = url)
+                 rows)
+          then Ok false
+          else
+            let ops =
+              List.map
+                (fun r ->
+                  Duck_client.replace_op "control_account"
+                    [ "email"; "url" ]
+                    (Duck_db.control_account_cells
+                       { r with
+                         ca_active =
+                           (if
+                              r.Duck_db.ca_email = email
+                              && r.ca_url = url
+                            then 1L
+                            else 0L) }))
+                rows
+            in
+            let* () = Duck_client.apply call ops in
+            Ok true)
+
+let control_delete db email url =
+  match Duck_client.socket () with
+  | None -> control_delete_embedded db email url
+  | Some sock ->
+      daemon_write db sock (fun call ->
+          let* _ = daemon_control_rows call in
+          Result.map (fun n -> n > 0)
+            (Duck_client.apply_count call
+               [ Duck_client.delete_keys_op "control_account"
+                   [ ("email", Duck_db.Text email);
+                     ("url", Duck_db.Text url) ] ]))

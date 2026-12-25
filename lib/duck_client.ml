@@ -4,7 +4,10 @@
    child-table + job, phase 186 codemode + project +
    save_session journal batch, phase 187 stats scan +
    session_search + v1_migration + automation_rewake +
-   worktree_list/find + exists workspace families).
+   worktree_list/find + exists workspace, phase 188
+   worktree_create/remove + workspace_store +
+   event/event_sequence remainder + account/control/
+   account_state + artifact/automation families).
 
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a

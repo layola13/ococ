@@ -13,7 +13,16 @@
    Phase 133: classified twins throughout -- a corrupt
    workspace segment no longer reads as a silent None /
    []; read shapes kept, failures log to stderr, write
-   drops keep their verbatim message. *)
+   drops keep their verbatim message.
+
+   Phase 188: thin-client dispatch -- under
+   OPENCODE_DUCK_DAEMON every entry rides the daemon
+   frame protocol (whole-table row_list reads, composite
+   writes in one daemon transaction); unset keeps the
+   embedded path.  Unreachable/wrong-db keeps the
+   embedded shapes (None / [] / dropped write) with an
+   explicit stderr line, never a silent embedded
+   fallback. *)
 
 type row = Duck_db.workspace_row
 
@@ -36,7 +45,7 @@ let row_of_sql = function
 let columns =
   [ "id"; "provider"; "binding"; "created_at"; "last_used_at" ]
 
-let get (db : Sqlite_store.t) id =
+let get_embedded (db : Sqlite_store.t) id =
   with_workspace db (fun state ->
       if state.broken <> None then None
       else
@@ -48,7 +57,7 @@ let get (db : Sqlite_store.t) id =
               e.Duck_db.message;
             None)
 
-let all (db : Sqlite_store.t) =
+let all_embedded (db : Sqlite_store.t) =
   with_workspace db (fun state ->
       if state.broken <> None then []
       else
@@ -62,7 +71,7 @@ let all (db : Sqlite_store.t) =
 
 (* Insert or update by id; created_at of an existing row is
    kept on both paths. *)
-let upsert (db : Sqlite_store.t) row =
+let upsert_embedded (db : Sqlite_store.t) row =
   with_workspace db (fun state ->
       if state.broken = None then
         match Duck_db.workspace_upsert_classified state.duck row with
@@ -72,7 +81,7 @@ let upsert (db : Sqlite_store.t) row =
               "workspace duck backend: upsert dropped: %s\n%!"
               e.Duck_db.message)
 
-let touch (db : Sqlite_store.t) id =
+let touch_embedded (db : Sqlite_store.t) id =
   let now_ms = Int64.of_float (Unix.gettimeofday () *. 1000.) in
   with_workspace db (fun state ->
       if state.broken = None then
@@ -85,7 +94,7 @@ let touch (db : Sqlite_store.t) id =
               "workspace duck backend: touch dropped: %s\n%!"
               e.Duck_db.message)
 
-let remove (db : Sqlite_store.t) id =
+let remove_embedded (db : Sqlite_store.t) id =
   with_workspace db (fun state ->
       if state.broken = None then
         match Duck_db.workspace_delete_classified state.duck id with
@@ -94,3 +103,96 @@ let remove (db : Sqlite_store.t) id =
             Printf.eprintf
               "workspace duck backend: delete dropped: %s\n%!"
               e.Duck_db.message)
+
+(* ---- Phase 188: thin-client dispatch ---- *)
+
+let ( let* ) = Result.bind
+
+let daemon_rows call =
+  Duck_client.rows call "workspace" Duck_db.workspace_columns
+    Duck_db.workspace_row_of_cells
+
+let daemon_read (db : Sqlite_store.t) sock label f default =
+  let call = Duck_client.call db.Sqlite_store.path sock in
+  match f call with
+  | Ok v -> v
+  | Error e ->
+      Printf.eprintf "workspace duck daemon: %s failed: %s\n%!"
+        label e.Duck_db.message;
+      default
+
+let daemon_drop (db : Sqlite_store.t) sock label f =
+  match Duck_client.with_txn db.Sqlite_store.path sock f with
+  | Ok () -> ()
+  | Error e ->
+      Printf.eprintf "workspace duck daemon: %s dropped: %s\n%!"
+        label e.Duck_db.message
+
+let get db id =
+  match Duck_client.socket () with
+  | None -> get_embedded db id
+  | Some sock ->
+      daemon_read db sock "get"
+        (fun call ->
+          Result.map
+            (List.find_opt (fun r -> r.Duck_db.ws_id = id))
+            (daemon_rows call))
+        None
+
+let all db =
+  match Duck_client.socket () with
+  | None -> all_embedded db
+  | Some sock -> daemon_read db sock "all" daemon_rows []
+
+let upsert db row =
+  match Duck_client.socket () with
+  | None -> upsert_embedded db row
+  | Some sock ->
+      daemon_drop db sock "upsert" (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              (Duck_db.workspace_cells row)
+          in
+          let* rows = daemon_rows call in
+          let row =
+            match
+              List.find_opt
+                (fun r -> r.Duck_db.ws_id = row.ws_id)
+                rows
+            with
+            | Some old ->
+                { row with ws_created_at = old.ws_created_at }
+            | None -> row
+          in
+          Duck_client.apply call
+            [ Duck_client.replace_op "workspace" [ "id" ]
+                (Duck_db.workspace_cells row) ])
+
+let touch db id =
+  match Duck_client.socket () with
+  | None -> touch_embedded db id
+  | Some sock ->
+      let now_ms =
+        Int64.of_float (Unix.gettimeofday () *. 1000.)
+      in
+      daemon_drop db sock "touch" (fun call ->
+          let* rows = daemon_rows call in
+          match
+            List.find_opt (fun r -> r.Duck_db.ws_id = id) rows
+          with
+          | None -> Ok ()
+          | Some row ->
+              Duck_client.apply call
+                [ Duck_client.replace_op "workspace" [ "id" ]
+                    (Duck_db.workspace_cells
+                       { row with ws_last_used_at = now_ms }) ])
+
+let remove db id =
+  match Duck_client.socket () with
+  | None -> remove_embedded db id
+  | Some sock ->
+      daemon_drop db sock "delete" (fun call ->
+          let* _ = daemon_rows call in
+          Duck_client.apply call
+            [ Duck_client.delete_keys_op "workspace"
+                [ ("id", Duck_db.Text id) ] ])
