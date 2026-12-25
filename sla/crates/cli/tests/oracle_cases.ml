@@ -1596,6 +1596,14 @@ let setups : (string * setup) list = [
   ("run-remote-env6-test-home", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_TEST_HOME", "/tmp/clifix/home")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-env6-worktree-base", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_WORKTREE_BASE", "/tmp/clifix/cwd")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-env6-worktree-path", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_WORKTREE_PATH", "/tmp/clifix/cwd/wt")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-no-color", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("NO_COLOR", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-colorfgbg", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("COLORFGBG", "15;0")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-columns", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("COLUMNS", "80")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-term", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("TERM", "xterm-256color")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-xdg-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("XDG_CONFIG_HOME", "/tmp/clifix/cwd/xdg-config")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-xdg-data", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("XDG_DATA_HOME", "/tmp/clifix/cwd/xdg-data")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-xdg-cache", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("XDG_CACHE_HOME", "/tmp/clifix/cwd/xdg-cache")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv-xdg-state", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("XDG_STATE_HOME", "/tmp/clifix/cwd/xdg-state")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -7256,6 +7264,30 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
   );
   ("run-remote-env6-worktree-path", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-no-color", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-colorfgbg", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-columns", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-term", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-xdg-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-xdg-data", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-xdg-cache", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv-xdg-state", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
   );
 ]
