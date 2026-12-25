@@ -33641,4 +33641,277 @@ let () =
            = "Video request finished. Saved 2 videos: /tmp/a.mp4, /tmp/b.mp4."
         && M.Video.finished_output []
            = "Video request finished. Saved 0 videos: ."));
+    (* D191 Tool_output boundary (self-select, relay down):
+       identifier/file naming, line counting and offsets, byte
+       boundary over CRLF/UTF-8/graphemes, limits
+       configure/transform/reload, truncate under/at/over limits
+       with marker, saved full text, wake and outputPath,
+       multi-part separator accounting, save failure, save,
+       is_tool_output and retention cleanup. Residuals pinned
+       as-is for muse ruling: an existing truncated key of any
+       value returns the result untouched; zero max_lines drops
+       all text leaving only the marker; is_tool_output accepts
+       any suffix after tool_ plus 12 lowercase hex; cleanup
+       keeps non-retained files however old. *)
+    (let module T = Tool_output in
+     let root = Filename.temp_file "d191-tool-output" "" in
+     Sys.remove root;
+     Unix.mkdir root 0o755;
+     let wakes = ref 0 in
+     let mk ?(data = root) ml mb =
+       let t = T.create ~data ~wake:(fun () -> incr wakes) () in
+       T.configure ~max_lines:ml ~max_bytes:mb t.T.limits;
+       t
+     in
+     let res content metadata : T.result = { T.content; metadata } in
+     let texts r =
+       List.filter_map
+         (function T.Text s -> Some s | T.File _ -> None)
+         r.T.content
+     in
+     let read_all path =
+       let ic = open_in_bin path in
+       let s = really_input_string ic (in_channel_length ic) in
+       close_in ic;
+       s
+     in
+     check "D191 constants and create"
+       (T.max_lines = 2_000 && T.max_bytes = 50 * 1024
+        && T.retention_days = 7 && T.directory_name = "tool-output"
+        && (let t = T.create ~data:"/tmp/d191data" () in
+            t.T.directory = "/tmp/d191data/tool-output"
+            && t.T.limits.T.max_lines = 2_000
+            && t.T.limits.T.max_bytes = 51_200));
+     check "D191 identifier and file_name"
+       (let base62 s =
+          let rec go i =
+            i >= String.length s
+            || (match s.[i] with
+               | '0' .. '9' | 'A' .. 'Z' | 'a' .. 'z' -> go (i + 1)
+               | _ -> false)
+          in
+          go 0
+        in
+        let id1 = T.identifier_create ~timestamp:1700000001234 () in
+        let id2 = T.identifier_create ~timestamp:1700000001234 () in
+        let id3 = T.identifier_create ~timestamp:1700000001235 () in
+        String.length id1 = 26
+        && String.sub id1 0 12 = "bcfe56cd2001"
+        && String.sub id2 0 12 = "bcfe56cd2002"
+        && String.sub id3 0 12 = "bcfe56cd3001"
+        && base62 (String.sub id1 12 14)
+        && base62 (String.sub id2 12 14)
+        && (let name = T.file_name ~timestamp:1700000001236 () in
+            String.length name = 31
+            && String.sub name 0 5 = "tool_"
+            && String.sub name 5 12 = "bcfe56cd4001"));
+     check "D191 count_lines"
+       (T.count_lines "" = 0 && T.count_lines "a" = 1
+        && T.count_lines "a\n" = 1 && T.count_lines "a\n\n" = 2
+        && T.count_lines "\n" = 1 && T.count_lines "\n\n" = 2
+        && T.count_lines "a\nb" = 2 && T.count_lines "\r\n" = 1
+        && T.count_lines "a\r\nb\r\n" = 2);
+     check "D191 after_lines"
+       (T.after_lines "a\nb\nc" (-1) = 0 && T.after_lines "a\nb\nc" 0 = 0
+        && T.after_lines "a\nb\nc" 1 = 2 && T.after_lines "a\nb\nc" 2 = 4
+        && T.after_lines "a\nb\nc" 3 = 5 && T.after_lines "a\nb\nc" 99 = 5
+        && T.after_lines "" 1 = 0 && T.after_lines "abc" 1 = 3);
+     check "D191 byte_boundary ascii and crlf"
+       (T.byte_boundary "abcdef" 3 = 3 && T.byte_boundary "abcdef" 0 = 0
+        && T.byte_boundary "abcdef" (-5) = 0
+        && T.byte_boundary "abcdef" 99 = 6
+        && T.byte_boundary "ab\r\ncd" 3 = 2
+        && T.byte_boundary "ab\r\ncd" 4 = 4
+        && T.byte_boundary "ab\ncd" 3 = 3);
+     check "D191 byte_boundary utf8 and grapheme"
+       (T.byte_boundary "a\195\169b" 2 = 1
+        && T.byte_boundary "a\195\169b" 3 = 3
+        && T.byte_boundary "\195\169b" 1 = 0
+        && T.byte_boundary "ab\195\169" 3 = 2
+        && T.byte_boundary "e\204\129x" 1 = 0
+        && T.byte_boundary "e\204\129x" 2 = 0
+        && T.byte_boundary "e\204\129x" 3 = 3
+        && T.byte_boundary
+             "\240\159\145\168\226\128\141\240\159\145\169x" 4
+           = 0
+        && T.byte_boundary
+             "\240\159\145\168\226\128\141\240\159\145\169x" 7
+           = 0);
+     check "D191 configure transform reload"
+       (let t = T.create ~data:root () in
+        T.configure ~max_lines:5 t.T.limits;
+        let partial =
+          t.T.limits.T.max_lines = 5 && t.T.limits.T.max_bytes = 51_200
+        in
+        T.transform t (fun l -> T.configure ~max_lines:7 l);
+        T.transform t (fun l -> T.configure ~max_lines:8 ~max_bytes:9 l);
+        let transformed =
+          t.T.limits.T.max_lines = 8 && t.T.limits.T.max_bytes = 9
+        in
+        T.configure ~max_lines:1 ~max_bytes:1 t.T.limits;
+        T.reload t;
+        partial && transformed && t.T.limits.T.max_lines = 8
+        && t.T.limits.T.max_bytes = 9);
+     check "D191 truncate under at limit and empty"
+       (let before = !wakes in
+        let r =
+          T.truncate (mk 10 100)
+            (res
+               [ T.Text "hello"; T.File (Json.String "f"); T.Text "world" ]
+               [ ("a", Json.Number "1") ])
+        in
+        let at =
+          T.truncate (mk 2 3) (res [ T.Text "a\nb" ] [])
+        in
+        let empty = T.truncate (mk 0 0) (res [] []) in
+        texts r = [ "hello"; "world" ]
+        && r.T.metadata
+           = [ ("a", Json.Number "1"); ("truncated", Json.Bool false) ]
+        && texts at = [ "a\nb" ]
+        && at.T.metadata = [ ("truncated", Json.Bool false) ]
+        && empty.T.content = []
+        && empty.T.metadata = [ ("truncated", Json.Bool false) ]
+        && !wakes = before);
+     check "D191 truncate already truncated untouched"
+       (let orig_false =
+          res [ T.Text "x\ny\nz" ] [ ("truncated", Json.Bool false) ]
+        in
+        let orig_text =
+          res [ T.Text "x\ny\nz" ] [ ("truncated", Json.String "yes") ]
+        in
+        T.truncate (mk 1 1) orig_false == orig_false
+        && T.truncate (mk 1 1) orig_text == orig_text);
+     check "D191 truncate over lines saves full text"
+       (let before = !wakes in
+        let r =
+          T.truncate (mk 2 1000) (res [ T.Text "l1\nl2\nl3\nl4" ] [])
+        in
+        match List.assoc_opt "outputPath" r.T.metadata with
+        | Some (Json.String file) ->
+            texts r
+            = [
+                "l1\nl2";
+                "[showing lines 1-2 of 4; full output saved to " ^ file
+                ^ "]";
+              ]
+            && List.assoc_opt "truncated" r.T.metadata
+               = Some (Json.Bool true)
+            && read_all file = "l1\nl2\nl3\nl4"
+            && T.is_tool_output (Filename.basename file)
+            && !wakes = before + 1
+        | _ -> false);
+     check "D191 truncate over bytes last line cut"
+       (let r = T.truncate (mk 100 5) (res [ T.Text "abcdefghij" ] []) in
+        let u =
+          T.truncate (mk 100 3) (res [ T.Text "a\195\169bcdef" ] [])
+        in
+        (match texts r with
+         | [ "abcde"; marker ] ->
+             contains marker "[showing lines 1-1 of 1 (last line cut); "
+         | _ -> false)
+        && (match texts u with
+            | [ shown; marker ] ->
+                shown = "a\195\169"
+                && contains marker "(last line cut)"
+            | _ -> false));
+     check "D191 truncate zero lines marker only"
+       (let r = T.truncate (mk 0 1000) (res [ T.Text "abc\ndef" ] []) in
+        match texts r with
+        | [ marker ] -> contains marker "[showing 0 lines of 2; "
+        | _ -> false);
+     check "D191 truncate multi-part separator accounting"
+       (let r =
+          T.truncate (mk 1 1000)
+            (res
+               [
+                 T.Text "one";
+                 T.File (Json.String "f");
+                 T.Text "two\nthree";
+               ]
+               [])
+        in
+        let b =
+          T.truncate (mk 100 4)
+            (res [ T.Text "ab"; T.Text "cdefgh" ] [])
+        in
+        (match r.T.content with
+         | [ T.Text "one"; T.File _; T.Text marker ] ->
+             contains marker "[showing lines 1-1 of 3; "
+         | _ -> false)
+        && (match texts b with
+            | [ "ab"; "c"; marker ] ->
+                contains marker "[showing lines 1-2 of 2 (last line cut); "
+            | _ -> false));
+     check "D191 truncate crlf shown strips carriage return"
+       (let r =
+          T.truncate (mk 1 1000) (res [ T.Text "a\r\nb\r\nc" ] [])
+        in
+        match texts r with
+        | [ "a"; marker ] -> contains marker "[showing lines 1-1 of 3; "
+        | _ -> false);
+     check "D191 truncate save failure marker"
+       (let data = Filename.concat root "blocked" in
+        Unix.mkdir data 0o755;
+        T.write_file (Filename.concat data "tool-output") "blocker";
+        let before = !wakes in
+        let r =
+          T.truncate (mk ~data 1 1000) (res [ T.Text "a\nb\nc" ] [])
+        in
+        (match texts r with
+         | [ "a"; marker ] ->
+             contains marker
+               "[showing lines 1-1 of 3; full output could not be saved: "
+             && contains marker "Not a directory]"
+         | _ -> false)
+        && List.assoc_opt "outputPath" r.T.metadata = None
+        && List.assoc_opt "truncated" r.T.metadata
+           = Some (Json.Bool true)
+        && !wakes = before);
+     check "D191 save is_tool_output ensure_dir write_file"
+       (let before = !wakes in
+        let file = T.save (mk 10 100) "payload" ".txt" in
+        let nested = Filename.concat root "x/y/z" in
+        T.ensure_dir nested;
+        let plain = Filename.concat root "plain.txt" in
+        T.write_file plain "first";
+        T.write_file plain "second";
+        T.ensure_dir plain;
+        read_all file = "payload"
+        && Filename.check_suffix file ".txt"
+        && T.is_tool_output (Filename.basename file)
+        && !wakes = before + 1
+        && Sys.file_exists nested && read_all plain = "second"
+        && T.is_tool_output "tool_0123456789ab"
+        && T.is_tool_output "tool_0123456789abXYZ"
+        && T.is_tool_output "tool_0123456789ab.txt"
+        && not (T.is_tool_output "tool_0123456789a")
+        && not (T.is_tool_output "tool_0123456789AB")
+        && not (T.is_tool_output "tool_0123456789ag")
+        && not (T.is_tool_output "toolx0123456789ab")
+        && not (T.is_tool_output "tool_")
+        && not (T.is_tool_output ""));
+     check "D191 cleanup retention and missing directory"
+       (let data = Filename.concat root "clean" in
+        let t = T.create ~data () in
+        T.ensure_dir t.T.directory;
+        let old = Filename.concat t.T.directory "tool_0123456789ab" in
+        let fresh = Filename.concat t.T.directory "tool_0123456789ac" in
+        let other = Filename.concat t.T.directory "notes.txt" in
+        T.write_file old "old";
+        T.write_file fresh "new";
+        T.write_file other "keep";
+        let now = Unix.gettimeofday () in
+        Unix.utimes old
+          (now -. ((7. *. 86400.) +. 3600.))
+          (now -. ((7. *. 86400.) +. 3600.));
+        Unix.utimes fresh
+          (now -. ((7. *. 86400.) -. 3600.))
+          (now -. ((7. *. 86400.) -. 3600.));
+        Unix.utimes other (now -. (30. *. 86400.)) (now -. (30. *. 86400.));
+        let remain = T.cleanup ~now t in
+        let missing =
+          T.cleanup (T.create ~data:(Filename.concat root "missing") ())
+        in
+        remain = 1 && not (Sys.file_exists old)
+        && Sys.file_exists fresh && Sys.file_exists other && missing = 0));
   print_endline "test_serve_slice_a ok"
