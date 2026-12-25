@@ -59939,4 +59939,282 @@ let () =
               ~problem:"payload-too-large" ~message:"x"
               ~sent:(ML251.zero_counts, -1)));
   );
+  (* D252 Shell_cleanup / File_mutation deep boundary
+     (self-select). Pricing: lib/shell_cleanup.ml (101 lines)
+     -- D69 pinned pattern basics, strict retention boundary,
+     running-file protection, terminate stale/gone/fresh and
+     started-fallback, loose/named-subdir no-ops, direct
+     cleanup_files and missing data dir. lib/file_mutation.ml
+     (80 lines) -- D106 pinned key_of dot/dotdot/slash/root/
+     relative, with_path value/re-entry/exception release,
+     with_lock dedup/empty, cross-thread blocking and
+     reversed multi-path order. Both closures are stdlib-only
+     (Unix/Thread), so the block runs standalone no-stub.
+     D252 pins the remainder neither block asserted: output
+     pattern empty/short/uppercase-extension/double-extension/
+     path-prefixed/trailing-space forms; cleanup_files empty
+     and duplicate listings, old directory unlink failure
+     ignored, symlink-to-old-target removed as a link with
+     the target kept, past-now cutoff keeping epoch files;
+     cleanup across two projects, nested subdir and
+     non-output files kept, shell-as-file and data-dir-as-file
+     no-ops, default processes/terminate arguments;
+     running-process protection keyed by exact path string
+     (a spelling variant is not protected), duplicate process
+     entries for one output (first entry decides protection,
+     terminate still evaluated per entry), exited_at and
+     started-fallback exactly at the cutoff not stale,
+     terminate order following process order; key_of empty
+     and dot collapsing to cwd, dotdot past root, backslash/
+     ellipsis/hidden/case/space segments kept verbatim;
+     nested overlapping with_lock re-entry, multi-path
+     exception releasing every path, exception identity
+     preserved, and a waiter staying blocked through an
+     inner release until the outer holder exits. Filesystem
+     fixtures live under a pid-unique /tmp root removed at
+     block end. Native rerun deferred (memory), muse queue. *)
+  (let module SC252 = Shell_cleanup in
+   let module FM252 = File_mutation in
+   let now252 = 1_800_000_000. in
+   let cutoff252 = now252 -. SC252.retention_seconds in
+   check "D252 output pattern empty short upper double forms"
+     (not (SC252.is_output_file "")
+      && not (SC252.is_output_file "sh_.out")
+      && not (SC252.is_output_file "sh_0123456789ab.OUT")
+      && SC252.is_output_file "sh_0123456789abx.out.out"
+      && SC252.is_output_file "sh_0123456789ab-.out"
+      && SC252.is_output_file "sh_0123456789ab..out");
+   check "D252 output pattern path prefix and trailing space reject"
+     (not (SC252.is_output_file "a/sh_0123456789ab.out")
+      && not (SC252.is_output_file "sh_0123456789ab.out ")
+      && not (SC252.is_output_file " sh_0123456789ab.out"));
+   let root252 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "ocaml-d252-%d" (Unix.getpid ()))
+   in
+   let mkdir252 path =
+     let rec go p =
+       if p = "/" || p = "." || Sys.file_exists p then ()
+       else (
+         go (Filename.dirname p);
+         try Unix.mkdir p 0o755 with Unix.Unix_error _ -> ())
+     in
+     go path
+   in
+   let write252 path mtime =
+     mkdir252 (Filename.dirname path);
+     let oc = open_out_bin path in
+     output_string oc "x";
+     close_out oc;
+     Unix.utimes path now252 mtime;
+     path
+   in
+   let proj_a252 = Filename.concat root252 "shell/projA" in
+   let proj_b252 = Filename.concat root252 "shell/projB" in
+   let old_a252 =
+     write252 (Filename.concat proj_a252 "sh_aaaaaaaaaaaa.out")
+       (cutoff252 -. 10.)
+   in
+   let old_b252 =
+     write252 (Filename.concat proj_b252 "sh_bbbbbbbbbbbb.out")
+       (cutoff252 -. 10.)
+   in
+   let nested252 =
+     write252
+       (Filename.concat proj_a252 "sub/sh_cccccccccccc.out")
+       (cutoff252 -. 10.)
+   in
+   let plain252 =
+     write252 (Filename.concat proj_a252 "notes.txt") (cutoff252 -. 10.)
+   in
+   SC252.cleanup ~data_dir:root252 ~now:now252 ();
+   check "D252 cleanup sweeps both projects with default args"
+     (not (Sys.file_exists old_a252)
+      && not (Sys.file_exists old_b252));
+   check "D252 cleanup keeps nested subdir and non-output files"
+     (Sys.file_exists nested252 && Sys.file_exists plain252);
+   let dup252 =
+     write252 (Filename.concat proj_a252 "dup.txt") (cutoff252 -. 5.)
+   in
+   SC252.cleanup_files ~now:now252 [];
+   SC252.cleanup_files ~now:now252 [ dup252; dup252 ];
+   check "D252 cleanup_files empty and duplicate listings"
+     (not (Sys.file_exists dup252));
+   let olddir252 = Filename.concat proj_a252 "olddir" in
+   mkdir252 olddir252;
+   Unix.utimes olddir252 now252 (cutoff252 -. 5.);
+   SC252.cleanup_files ~now:now252 [ olddir252 ];
+   check "D252 cleanup_files old directory unlink failure ignored"
+     (Sys.file_exists olddir252 && Sys.is_directory olddir252);
+   let target252 =
+     write252 (Filename.concat proj_a252 "target.txt") (cutoff252 -. 5.)
+   in
+   let link252 = Filename.concat proj_a252 "link.txt" in
+   Unix.symlink target252 link252;
+   SC252.cleanup_files ~now:now252 [ link252 ];
+   check "D252 cleanup_files symlink to old target unlinks link only"
+     (not (Sys.file_exists link252) && Sys.file_exists target252);
+   let epoch252 = write252 (Filename.concat proj_a252 "epoch.txt") 0. in
+   SC252.cleanup_files ~now:100. [ epoch252 ];
+   check "D252 cleanup_files past now keeps epoch file"
+     (Sys.file_exists epoch252);
+   let shellfile252 = Filename.concat root252 "data2" in
+   mkdir252 shellfile252;
+   ignore (write252 (Filename.concat shellfile252 "shell") now252);
+   SC252.cleanup ~data_dir:shellfile252 ~now:now252 ();
+   let datafile252 = write252 (Filename.concat root252 "datafile") now252 in
+   SC252.cleanup ~data_dir:datafile252 ~now:now252 ();
+   check "D252 cleanup shell-as-file and data-dir-as-file no-op"
+     (Sys.file_exists (Filename.concat shellfile252 "shell")
+      && Sys.file_exists datafile252);
+   let variant252 =
+     write252 (Filename.concat proj_a252 "sh_dddddddddddd.out")
+       (cutoff252 -. 10.)
+   in
+   let terminated252 = ref [] in
+   let proc252 id output_path running started_at exited_at :
+       SC252.process =
+     { id; output_path; running; started_at; exited_at }
+   in
+   SC252.cleanup ~data_dir:root252 ~now:now252
+     ~processes:
+       [
+         proc252 "variant"
+           (Filename.concat proj_a252 "./sh_dddddddddddd.out")
+           true (cutoff252 -. 10.) None;
+       ]
+     ~terminate:(fun id -> terminated252 := id :: !terminated252)
+     ();
+   check "D252 running protection is exact path string only"
+     (not (Sys.file_exists variant252) && !terminated252 = []);
+   let shared252 =
+     write252 (Filename.concat proj_a252 "sh_eeeeeeeeeeee.out")
+       (cutoff252 -. 10.)
+   in
+   terminated252 := [];
+   SC252.cleanup ~data_dir:root252 ~now:now252
+     ~processes:
+       [
+         proc252 "first-running" shared252 true (cutoff252 -. 10.) None;
+         proc252 "second-stale" shared252 false (cutoff252 -. 20.)
+           (Some (cutoff252 -. 1.));
+       ]
+     ~terminate:(fun id -> terminated252 := id :: !terminated252)
+     ();
+   check "D252 duplicate entries first running protects file"
+     (Sys.file_exists shared252);
+   check "D252 duplicate entries terminate evaluated per entry"
+     (!terminated252 = [ "second-stale" ]);
+   let shared2_252 =
+     write252 (Filename.concat proj_b252 "sh_ffffffffffff.out")
+       (cutoff252 -. 10.)
+   in
+   terminated252 := [];
+   SC252.cleanup ~data_dir:root252 ~now:now252
+     ~processes:
+       [
+         proc252 "first-done" shared2_252 false now252 (Some now252);
+         proc252 "second-running" shared2_252 true (cutoff252 -. 10.)
+           None;
+       ]
+     ~terminate:(fun id -> terminated252 := id :: !terminated252)
+     ();
+   check "D252 duplicate first done unprotected then gone-terminated"
+     (not (Sys.file_exists shared2_252)
+      && !terminated252 = [ "first-done" ]);
+   let fresh252 =
+     write252 (Filename.concat proj_a252 "sh_111111111111.out") now252
+   in
+   terminated252 := [];
+   SC252.cleanup ~data_dir:root252 ~now:now252
+     ~processes:
+       [
+         proc252 "exit-at-cutoff" fresh252 false (cutoff252 -. 100.)
+           (Some cutoff252);
+         proc252 "start-at-cutoff" fresh252 false cutoff252 None;
+         proc252 "exit-before" fresh252 false now252
+           (Some (cutoff252 -. 0.5));
+       ]
+     ~terminate:(fun id -> terminated252 := id :: !terminated252)
+     ();
+   check "D252 exited and started exactly at cutoff not stale"
+     (!terminated252 = [ "exit-before" ] && Sys.file_exists fresh252);
+   terminated252 := [];
+   SC252.cleanup ~data_dir:root252 ~now:now252
+     ~processes:
+       [
+         proc252 "gone-1" (Filename.concat proj_a252 "sh_222222222222.out")
+           false now252 (Some now252);
+         proc252 "gone-2" (Filename.concat proj_a252 "sh_333333333333.out")
+           false now252 (Some now252);
+         proc252 "gone-3" (Filename.concat proj_a252 "sh_444444444444.out")
+           false now252 (Some now252);
+       ]
+     ~terminate:(fun id -> terminated252 := !terminated252 @ [ id ])
+     ();
+   check "D252 terminate order follows process order"
+     (!terminated252 = [ "gone-1"; "gone-2"; "gone-3" ]);
+   check "D252 key empty and dot collapse to cwd"
+     (FM252.key_of "" = Sys.getcwd () && FM252.key_of "." = Sys.getcwd ());
+   check "D252 key dotdot past root and trailing dot"
+     (FM252.key_of "/a/.." = "/"
+      && FM252.key_of "/a/../.." = "/"
+      && FM252.key_of "/a/b/." = "/a/b");
+   check "D252 key backslash ellipsis hidden case space verbatim"
+     (FM252.key_of "/a\\b/c" = "/a\\b/c"
+      && FM252.key_of "/a/.../b" = "/a/.../b"
+      && FM252.key_of "/a/.hidden" = "/a/.hidden"
+      && FM252.key_of "/A/B" = "/A/B"
+      && FM252.key_of "/a b/c d" = "/a b/c d"
+      && FM252.key_of "/A/B" <> FM252.key_of "/a/b");
+   check "D252 nested overlapping with_lock re-entry"
+     (FM252.with_lock [ "/tmp/d252-a"; "/tmp/d252-b" ] (fun () ->
+          FM252.with_lock [ "/tmp/d252-b"; "/tmp/d252-c" ] (fun () ->
+              FM252.with_path "/tmp/./d252-a" (fun () -> "deep")))
+      = "deep");
+   let multi_raised252 =
+     try
+       FM252.with_lock [ "/tmp/d252-d"; "/tmp/d252-e" ] (fun () ->
+           raise (Invalid_argument "d252-boom"))
+       |> ignore;
+       ""
+     with Invalid_argument msg -> msg
+   in
+   check "D252 multi-path exception identity preserved"
+     (multi_raised252 = "d252-boom");
+   check "D252 multi-path exception releases every path"
+     (FM252.with_lock [ "/tmp/d252-e"; "/tmp/d252-d" ] (fun () -> true));
+   let waiter_entered252 = ref false in
+   FM252.with_path "/tmp/d252-f" (fun () ->
+       FM252.with_path "/tmp/d252-f" (fun () -> ());
+       let waiter252 =
+         Thread.create
+           (fun () ->
+             FM252.with_path "/tmp/./d252-f" (fun () ->
+                 waiter_entered252 := true))
+           ()
+       in
+       Thread.delay 0.3;
+       check "D252 waiter blocked after inner release"
+         (not !waiter_entered252);
+       ignore waiter252);
+   let rec wait252 n =
+     if !waiter_entered252 then true
+     else if n = 0 then false
+     else (
+       Thread.delay 0.05;
+       wait252 (n - 1))
+   in
+   check "D252 waiter enters after outer release" (wait252 40);
+   let rec rm252 path =
+     if Sys.file_exists path then
+       if Sys.is_directory path then (
+         Array.iter
+           (fun name -> rm252 (Filename.concat path name))
+           (Sys.readdir path);
+         try Unix.rmdir path with Unix.Unix_error _ -> ())
+       else try Sys.remove path with Sys_error _ -> ()
+   in
+   rm252 root252;
+   check "D252 fixture root removed" (not (Sys.file_exists root252)));
   print_endline "test_serve_slice_a ok"
