@@ -9019,3 +9019,30 @@ single process segfaults case ~1364 (arena
 offset crosses 2^31, 2100000000 same point),
 oracle 1-line discovery-probe clog ordering
 flake known; no default-basis PASS claim.
+
+AE12-S85 run --server generic-env residual 17
+deterministic subset (8 new cases,
+1718 total): GALLIUM_DRIVER=llvmpipe,
+LIBVA_DRIVERS_PATH=/usr/lib/dri,
+WAYLAND_DEBUG=1,
+FONTCONFIG_FILE=/etc/fonts/fonts.conf,
+GSETTINGS_BACKEND=memory,
+XKB_DEFAULT_LAYOUT=us,
+MESA_SHADER_CACHE_DIR=/tmp/mesa-shader-cache,
+PULSE_SERVER=unix:/run/user/1000/pulse/native
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.

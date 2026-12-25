@@ -1412,3 +1412,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S85 run --server generic-env residual 17
+deterministic subset (8 cases):
+GALLIUM_DRIVER=llvmpipe,
+LIBVA_DRIVERS_PATH=/usr/lib/dri,
+WAYLAND_DEBUG=1,
+FONTCONFIG_FILE=/etc/fonts/fonts.conf,
+GSETTINGS_BACKEND=memory,
+XKB_DEFAULT_LAYOUT=us,
+MESA_SHADER_CACHE_DIR=/tmp/mesa-shader-cache,
+PULSE_SERVER=unix:/run/user/1000/pulse/native
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
