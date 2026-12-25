@@ -11998,4 +11998,97 @@ let () =
    check "D115 clear_cached"
      (Hashtbl.find_opt store (W.config_key "https://h") = None));
 
+  (let module X = X25519 in
+   let hex s =
+     String.concat ""
+       (List.init (String.length s) (fun i ->
+            Printf.sprintf "%02x" (Char.code s.[i])))
+   in
+   let unhex s =
+     String.init (String.length s / 2) (fun i ->
+         Char.chr (int_of_string ("0x" ^ String.sub s (2 * i) 2)))
+   in
+   let alice =
+     unhex "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
+   in
+   let bob_pub =
+     unhex "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
+   in
+   let set_byte s i v =
+     let b = Bytes.of_string s in
+     Bytes.set b i (Char.chr v);
+     Bytes.to_string b
+   in
+   check "D116 base_point shape"
+     (String.length X.base_point = 32
+      && hex X.base_point
+         = "0900000000000000000000000000000000000000000000000000000000000000");
+   (* scalars differing only in clamped bits are the same key:
+      byte 0 low three bits, byte 31 top bit and bit 6 *)
+   let clamped_variant =
+     set_byte
+       (set_byte alice 0 (Char.code alice.[0] lor 7))
+       31
+       ((Char.code alice.[31] lor 0x80) land 0xbf)
+   in
+   check "D116 clamp equivalence derive"
+     (X.derive_public_key clamped_variant = X.derive_public_key alice);
+   check "D116 clamp equivalence scalar_mult"
+     (X.scalar_mult clamped_variant bob_pub = X.scalar_mult alice bob_pub);
+   (* non-canonical u-coordinates reduce mod p: p + 9 is the base
+      point, 2^255 - 1 is p + 18 *)
+   check "D116 u p+9 equals base"
+     (X.scalar_mult alice
+        (unhex
+           "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+      = X.derive_public_key alice);
+   check "D116 u max equals 18"
+     (let max_u =
+        unhex "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+      in
+      X.scalar_mult alice max_u
+      = X.scalar_mult alice (set_byte (String.make 32 '\000') 0 18)
+      && hex (X.scalar_mult alice max_u)
+         = "359668d79a67267a57ffef8f0f4a9882a7c0e3122cb1999c5626346383f9f811");
+   check "D116 u top bit ignored"
+     (X.scalar_mult alice
+        (set_byte bob_pub 31 (Char.code bob_pub.[31] lor 0x80))
+      = X.scalar_mult alice bob_pub);
+   (* RFC 7748 iterated vector, 10 rounds (value cross-checked
+      against an independent ladder) *)
+   let k = ref X.base_point and u = ref X.base_point in
+   for _ = 1 to 10 do
+     let r = X.scalar_mult !k !u in
+     u := !k;
+     k := r
+   done;
+   check "D116 iterated 10"
+     (hex !k
+      = "7b96f292a115e83e78560105869c00b0f4fb2cd10e385b8c64bf047b0c0e1113");
+   check "D116 extreme scalars"
+     (hex (X.derive_public_key (String.make 32 '\000'))
+      = "2fe57da347cd62431528daac5fbb290730fff684afc4cfc2ed90995f58cb3b74"
+      && hex (X.derive_public_key (String.make 32 '\255'))
+         = "847c0d2c375234f365e660955187a3735a0f7613d1609d3a6a4d8c53aeaa5a22");
+   check "D116 output shape"
+     (let pub = X.derive_public_key alice in
+      String.length pub = 32 && Char.code pub.[31] land 0x80 = 0);
+   let message f =
+     try
+       ignore (f ());
+       "no-raise"
+     with Invalid_argument m -> m
+   in
+   (* scalar length is checked before the u-coordinate *)
+   check "D116 error messages and order"
+     (message (fun () ->
+          X.scalar_mult (String.make 31 'a') (String.make 33 'b'))
+      = "scalar must be 32 bytes"
+      && message (fun () -> X.scalar_mult alice (String.make 33 'b'))
+         = "u-coordinate must be 32 bytes"
+      && message (fun () -> X.derive_public_key "")
+         = "private key must be 32 bytes"
+      && message (fun () -> X.derive_public_key (String.make 33 'a'))
+         = "private key must be 32 bytes"));
+
   print_endline "test_serve_slice_a ok"
