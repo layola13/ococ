@@ -14113,4 +14113,149 @@ let () =
    check "D130 cache async join poll"
      (C.join cache handle = C.Success 7
       && C.poll handle = Some (C.Success 7)));
+  (* D131 Push_crypto hkdf/agree/seal boundary (self-select, relay
+     down; zero direct slice_a refs before this face). HKDF vectors
+     probed in python3 hmac/hashlib (RFC 5869 case 1 + d131 salt/
+     info vectors, probe md5 256b0b0f7174c3907aea1349bc838200);
+     phone point generated with openssl prime256v1. Native rerun
+     deferred (memory), muse rerun queue. *)
+  (let module P = Push_crypto in
+   let hex s =
+     let buf = Buffer.create (2 * String.length s) in
+     String.iter
+       (fun c -> Buffer.add_string buf (Printf.sprintf "%02x" (Char.code c)))
+       s;
+     Buffer.contents buf
+   in
+   let unhex s =
+     String.init (String.length s / 2) (fun i ->
+         Char.chr (int_of_string ("0x" ^ String.sub s (2 * i) 2)))
+   in
+   check "D131 push context"
+     (P.context = "OpenCode mobile notifications v2");
+   check "D131 hkdf rfc5869 case1"
+     (hex
+        (P.hkdf_sha256
+           ~ikm:(String.make 22 '\011')
+           ~salt:(unhex "000102030405060708090a0b0c")
+           ~info:(unhex "f0f1f2f3f4f5f6f7f8f9") 42)
+      = "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865");
+   check "D131 hkdf d131 vector 32"
+     (hex
+        (P.hkdf_sha256 ~ikm:"d131-ikm" ~salt:"d131-salt" ~info:"d131-info"
+           32)
+      = "d55b4cd8da89476fb655c62db9ca0491a20c69c494a043c460e8c8ee2d785587");
+   check "D131 hkdf expand prefix 64"
+     (hex
+        (P.hkdf_sha256 ~ikm:"d131-ikm" ~salt:"d131-salt" ~info:"d131-info"
+           64)
+      = "d55b4cd8da89476fb655c62db9ca0491a20c69c494a043c460e8c8ee2d785587ce246dbdd3d9f1f315a495bbe8a6e78635717498f1f74e73d04d5479ddaeb0df");
+   check "D131 hkdf zero length"
+     (P.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n" 0 = "");
+   check "D131 hkdf salt info sensitivity"
+     (P.hkdf_sha256 ~ikm:"i" ~salt:"s1" ~info:"n" 32
+      <> P.hkdf_sha256 ~ikm:"i" ~salt:"s2" ~info:"n" 32
+      && P.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n1" 32
+         <> P.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n2" 32);
+   let secret = Machine_link.base64_encode (String.make 32 'k') in
+   let nonce = String.make 12 'n' in
+   let sealed =
+     match P.seal ~nonce ~secret ~id:"dev1" "hello push" with
+     | Some s -> s
+     | None -> failwith "d131 seal"
+   in
+   check "D131 seal open roundtrip"
+     (P.open_sealed ~secret ~id:"dev1" sealed = Some "hello push");
+   check "D131 seal wire length"
+     (match Machine_link.base64_decode sealed with
+      | Some bytes ->
+          String.length bytes = 12 + String.length "hello push" + 16
+          && String.sub bytes 0 12 = nonce
+      | None -> false);
+   check "D131 seal deterministic nonce"
+     (P.seal ~nonce ~secret ~id:"dev1" "hello push" = Some sealed);
+   check "D131 seal other nonce opens"
+     (match P.seal ~nonce:(String.make 12 'm') ~secret ~id:"dev1" "hello push" with
+      | Some other ->
+          other <> sealed
+          && P.open_sealed ~secret ~id:"dev1" other = Some "hello push"
+      | None -> false);
+   check "D131 seal empty plaintext"
+     (match P.seal ~nonce ~secret ~id:"dev1" "" with
+      | Some s -> P.open_sealed ~secret ~id:"dev1" s = Some ""
+      | None -> false);
+   check "D131 open wrong id"
+     (P.open_sealed ~secret ~id:"dev2" sealed = None);
+   check "D131 open wrong secret"
+     (P.open_sealed
+        ~secret:(Machine_link.base64_encode (String.make 32 'x'))
+        ~id:"dev1" sealed
+      = None);
+   check "D131 open tampered tag"
+     (match Machine_link.base64_decode sealed with
+      | Some bytes ->
+          let tampered = Bytes.of_string bytes in
+          let last = Bytes.length tampered - 1 in
+          Bytes.set tampered last
+            (Char.chr (Char.code (Bytes.get tampered last) lxor 1));
+          P.open_sealed ~secret ~id:"dev1"
+            (Machine_link.base64_encode (Bytes.to_string tampered))
+          = None
+      | None -> false);
+   check "D131 open truncated and bad b64"
+     (P.open_sealed ~secret ~id:"dev1"
+        (Machine_link.base64_encode (String.make 27 'a'))
+      = None
+      && P.open_sealed ~secret ~id:"dev1" "!!!not-b64!!!" = None);
+   check "D131 seal bad secret shapes"
+     (P.seal ~nonce ~secret:"!!!not-b64!!!" ~id:"dev1" "x" = None
+      && P.seal ~nonce
+           ~secret:(Machine_link.base64_encode (String.make 31 'k'))
+           ~id:"dev1" "x"
+         = None
+      && P.seal ~nonce
+           ~secret:(Machine_link.base64_encode (String.make 33 'k'))
+           ~id:"dev1" "x"
+         = None);
+   let phone_key =
+     "BHvfS0e6+BsFNoL0ldAKxAk6+1rjghLIbSEzCM8lSNS5TRH+laD0BzThaKT1AjXJ7+kNUokkFtvnxui084Bdtxc="
+   in
+   check "D131 agree invalid shapes"
+     (P.agree ~phone_key:"!!!not-b64!!!" ~id:"dev1" = None
+      && P.agree ~phone_key:"" ~id:"dev1" = None
+      && P.agree ~phone_key:(phone_key ^ "=") ~id:"dev1" = None
+      && P.agree
+           ~phone_key:
+             "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+           ~id:"dev1"
+         = None
+      && P.agree
+           ~phone_key:
+             "A3vfS0e6+BsFNoL0ldAKxAk6+1rjghLIbSEzCM8lSNS5TRH+laD0BzThaKT1AjXJ7+kNUokkFtvnxui084Bdtxc="
+           ~id:"dev1"
+         = None);
+   (match P.agree ~phone_key ~id:"dev1" with
+    | None -> check "D131 agree valid point" false
+    | Some agreement ->
+        check "D131 agree valid point"
+          (match
+             ( Machine_link.base64_decode agreement.P.server_key,
+               Machine_link.base64_decode agreement.P.secret )
+           with
+           | Some point, Some derived ->
+               String.length point = 65 && point.[0] = '\004'
+               && String.length derived = 32
+           | _ -> false);
+        check "D131 agree secret seals"
+          (match
+             P.seal ~nonce ~secret:agreement.P.secret ~id:"dev1" "ping"
+           with
+           | Some s ->
+               P.open_sealed ~secret:agreement.P.secret ~id:"dev1" s
+               = Some "ping"
+           | None -> false);
+        check "D131 agree fresh server key"
+          (match P.agree ~phone_key ~id:"dev1" with
+           | Some again -> again.P.server_key <> agreement.P.server_key
+           | None -> false)));
   print_endline "test_serve_slice_a ok"
