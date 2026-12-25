@@ -10414,4 +10414,101 @@ let () =
           && C.error_message e = "boom"
       | Ok () -> false));
 
+  (* D103 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D102 awaiting muse rerun): State_group boundary -- zero
+     references in this slice before this. Plain transforms apply
+     in registration order and notify; dispose rebuilds without
+     the transform and does not notify. A grouped transform
+     failing on replay detaches the whole group across domains,
+     reports the failure once with the failing domain name, and
+     the refresh thunk notifies each affected domain once. A
+     disabled group ignores later registrations. Notify failure
+     after successful replay propagates without disabling.
+     reload_grouped disables instead of raising. notify_batched
+     defers to the outermost batch exit. Extracted probe verified
+     locally against the lib source. *)
+  (let module S = State_group in
+   let n1 = ref 0 in
+   let d1 =
+     S.create_domain ~name:"d1" ~initial:(fun () -> ref [])
+       ~notify:(fun () -> incr n1)
+   in
+   let r1 = S.transform_plain d1 (fun v -> v := !v @ [ "a" ]) in
+   ignore (S.transform_plain d1 (fun v -> v := !v @ [ "b" ]));
+   check "D103 plain order+notify" (!(S.get d1) = [ "a"; "b" ] && !n1 = 2);
+   r1.S.dispose ();
+   check "D103 dispose rebuild no notify" (!(S.get d1) = [ "b" ] && !n1 = 2);
+   let na = ref 0 and nb = ref 0 in
+   let da =
+     S.create_domain ~name:"da" ~initial:(fun () -> ref 0)
+       ~notify:(fun () -> incr na)
+   in
+   let db =
+     S.create_domain ~name:"db" ~initial:(fun () -> ref 0)
+       ~notify:(fun () -> incr nb)
+   in
+   let failures = ref [] in
+   let refresh = ref (fun () -> ()) in
+   let g = S.group (fun f r -> failures := f :: !failures; refresh := r) in
+   ignore (S.transform_grouped g da (fun v -> v := !v + 1));
+   ignore (S.transform_grouped g da (fun v -> v := !v + 10));
+   check "D103 grouped applies" (!(S.get da) = 11 && !na = 2);
+   ignore (S.transform_grouped g db (fun _ -> failwith "boom"));
+   check "D103 failure once with domain"
+     (match !failures with
+      | [ f ] -> f.S.state = "db" && String.length f.S.message > 0
+      | _ -> false);
+   check "D103 group detached together" (!(S.get da) = 0 && !(S.get db) = 0);
+   let na0 = !na and nb0 = !nb in
+   !refresh ();
+   check "D103 refresh dedup per domain" (!na = na0 + 1 && !nb = nb0 + 1);
+   let r = S.transform_grouped g da (fun v -> v := !v + 100) in
+   r.S.dispose ();
+   check "D103 disabled ignores" (!(S.get da) = 0);
+   let fail_notify = ref true in
+   let dc =
+     S.create_domain ~name:"dc" ~initial:(fun () -> ref 0)
+       ~notify:(fun () -> if !fail_notify then failwith "notify")
+   in
+   let failures2 = ref [] in
+   let g2 = S.group (fun f _ -> failures2 := f :: !failures2) in
+   let raised =
+     try
+       ignore (S.transform_grouped g2 dc (fun v -> v := !v + 5));
+       false
+     with Failure _ -> true
+   in
+   fail_notify := false;
+   ignore (S.transform_grouped g2 dc (fun v -> v := !v + 1));
+   check "D103 notify failure propagates, group alive"
+     (raised && !(S.get dc) = 6 && !failures2 = []);
+   let armed = ref false in
+   let dd =
+     S.create_domain ~name:"dd" ~initial:(fun () -> ref 0)
+       ~notify:(fun () -> ())
+   in
+   let failures3 = ref [] in
+   let g3 = S.group (fun f _ -> failures3 := f :: !failures3) in
+   ignore
+     (S.transform_grouped g3 dd (fun v ->
+          if !armed then failwith "late" else v := !v + 7));
+   armed := true;
+   S.reload_grouped g3 dd;
+   check "D103 reload_grouped disables, no raise"
+     (!(S.get dd) = 0
+      && match !failures3 with [ f ] -> f.S.state = "dd" | _ -> false);
+   let ne = ref 0 in
+   let de =
+     S.create_domain ~name:"de" ~initial:(fun () -> ref 0)
+       ~notify:(fun () -> incr ne)
+   in
+   S.notify_batched de;
+   check "D103 unbatched notify immediate" (!ne = 1);
+   let inside = ref (-1) in
+   S.batch (fun () ->
+       S.notify_batched de;
+       S.batch (fun () -> S.notify_batched de);
+       inside := !ne);
+   check "D103 batch defers to outermost" (!inside = 1 && !ne = 3));
+
   print_endline "test_serve_slice_a ok"
