@@ -12678,4 +12678,178 @@ let () =
           ("variant", d119_str "v#w");
         ]));
 
+  (* D120 Command_service remainder (self-select, relay down):
+     empty-service and empty-name boundaries, in-place replacement
+     position among siblings, case/whitespace-distinct names,
+     transform accumulation and escaped editor, verbatim invocation,
+     error command field with empty/unicode messages, exception
+     propagation from callback and execute, re-entrant add/replace
+     during execute, service independence. Basic get/execute,
+     single replace and error tag/message are in
+     test_ut_core3/core19; slice_a had zero Command_service refs. *)
+  (let d120_inv : Command_service.invocation =
+     {
+       session_id = "ses_d120";
+       prompt_text = "p";
+       prompt_files = [ "a"; "b" ];
+       delivery = "queue";
+     }
+   in
+   let d120_def name description execute : Command_service.definition =
+     { name; description; execute }
+   in
+   let d120_info name description : Command_service.info =
+     { name; description }
+   in
+   let d120_ok _ = Ok () in
+   (* empty service *)
+   let s = Command_service.create () in
+   check "D120 empty list" (Command_service.list s = []);
+   check "D120 empty get" (Command_service.get s "goal" = None);
+   check "D120 empty get empty-name" (Command_service.get s "" = None);
+   (match Command_service.execute s ~name:"goal" d120_inv with
+    | Error (Command_service.Not_found { command; message }) ->
+        check "D120 notfound command" (command = "goal");
+        check "D120 notfound message" (message = "Command not found: goal")
+    | _ -> check "D120 notfound shape" false);
+   (match Command_service.execute s ~name:"" d120_inv with
+    | Error e ->
+        check "D120 notfound empty tag"
+          (Command_service.error_tag e = "Command.NotFoundError");
+        check "D120 notfound empty message"
+          (Command_service.error_message e = "Command not found: ")
+    | Ok () -> check "D120 notfound empty shape" false);
+   (* order, in-place replacement position, description flips *)
+   let s = Command_service.create () in
+   Command_service.transform s (fun editor ->
+       editor.add (d120_def "a" (Some "A") d120_ok);
+       editor.add (d120_def "b" None d120_ok);
+       editor.add (d120_def "c" (Some "C") d120_ok));
+   check "D120 order"
+     (Command_service.list s
+      = [ d120_info "a" (Some "A"); d120_info "b" None; d120_info "c" (Some "C") ]);
+   Command_service.transform s (fun editor ->
+       editor.add (d120_def "b" (Some "B2") (fun _ -> Error "b2")));
+   check "D120 replace keeps position"
+     (Command_service.list s
+      = [
+          d120_info "a" (Some "A");
+          d120_info "b" (Some "B2");
+          d120_info "c" (Some "C");
+        ]);
+   (match Command_service.execute s ~name:"b" d120_inv with
+    | Error (Command_service.Execution { command; message }) ->
+        check "D120 replaced execute runs" (command = "b" && message = "b2")
+    | _ -> check "D120 replaced execute shape" false);
+   Command_service.transform s (fun editor ->
+       editor.add (d120_def "b" None d120_ok);
+       editor.add (d120_def "b" (Some "B3") d120_ok));
+   check "D120 triple replace last wins"
+     (Command_service.get s "b" = Some (d120_info "b" (Some "B3")));
+   check "D120 triple replace no dup"
+     (List.length (Command_service.list s) = 3);
+   (* case and whitespace are distinct names, no validation *)
+   let s = Command_service.create () in
+   Command_service.transform s (fun editor ->
+       editor.add (d120_def "goal" None d120_ok);
+       editor.add (d120_def "Goal" None d120_ok);
+       editor.add (d120_def " goal" None d120_ok);
+       editor.add (d120_def "" (Some "empty") d120_ok));
+   check "D120 distinct names count"
+     (List.length (Command_service.list s) = 4);
+   check "D120 get case miss" (Command_service.get s "GOAL" = None);
+   check "D120 get empty-name def"
+     (Command_service.get s "" = Some (d120_info "" (Some "empty")));
+   check "D120 execute empty-name def"
+     (Command_service.execute s ~name:"" d120_inv = Ok ());
+   check "D120 get trailing space miss"
+     (Command_service.get s "goal " = None);
+   (* escaped editor still registers after transform returns *)
+   let s = Command_service.create () in
+   let escaped = ref None in
+   Command_service.transform s (fun editor -> escaped := Some editor);
+   (match !escaped with
+    | Some editor -> editor.add (d120_def "late-editor" None d120_ok)
+    | None -> check "D120 editor captured" false);
+   check "D120 escaped editor add"
+     (Command_service.get s "late-editor"
+      = Some (d120_info "late-editor" None));
+   (* verbatim invocation, once per execute; not-found calls nothing *)
+   let s = Command_service.create () in
+   let calls = ref [] in
+   Command_service.transform s (fun editor ->
+       editor.add
+         (d120_def "rec" None (fun inv ->
+              calls := inv :: !calls;
+              Ok ())));
+   check "D120 rec ok1"
+     (Command_service.execute s ~name:"rec" d120_inv = Ok ());
+   check "D120 rec ok2"
+     (Command_service.execute s ~name:"rec" d120_inv = Ok ());
+   ignore (Command_service.execute s ~name:"nope" d120_inv);
+   check "D120 invocation verbatim twice" (!calls = [ d120_inv; d120_inv ]);
+   (* error messages: empty and unicode preserved verbatim *)
+   let s = Command_service.create () in
+   Command_service.transform s (fun editor ->
+       editor.add (d120_def "e1" None (fun _ -> Error ""));
+       editor.add (d120_def "e2" None (fun _ -> Error "失败: x")));
+   (match Command_service.execute s ~name:"e1" d120_inv with
+    | Error e ->
+        check "D120 empty error message"
+          (Command_service.error_message e = ""
+           && Command_service.error_tag e = "Command.ExecutionError")
+    | Ok () -> check "D120 empty error shape" false);
+   (match Command_service.execute s ~name:"e2" d120_inv with
+    | Error (Command_service.Execution { command; message }) ->
+        check "D120 unicode error" (command = "e2" && message = "失败: x")
+    | _ -> check "D120 unicode error shape" false);
+   (* exceptions propagate; earlier adds in a failing transform persist *)
+   let s = Command_service.create () in
+   Command_service.transform s (fun editor ->
+       editor.add
+         (d120_def "boom" None (fun _ -> failwith "kaboom")));
+   check "D120 execute exception propagates"
+     (try
+        ignore (Command_service.execute s ~name:"boom" d120_inv);
+        false
+      with Failure msg -> msg = "kaboom");
+   check "D120 transform exception propagates"
+     (try
+        Command_service.transform s (fun editor ->
+            editor.add (d120_def "kept" None d120_ok);
+            (failwith "tx" : unit));
+        false
+      with Failure msg -> msg = "tx");
+   check "D120 add before transform exception kept"
+     (Command_service.get s "kept" = Some (d120_info "kept" None));
+   (* re-entrant add and self-replace during execute *)
+   let s = Command_service.create () in
+   Command_service.transform s (fun editor ->
+       editor.add
+         (d120_def "self" (Some "v1") (fun _ ->
+              Command_service.transform s (fun editor2 ->
+                  editor2.add (d120_def "spawned" None d120_ok);
+                  editor2.add
+                    (d120_def "self" (Some "v2") (fun _ -> Error "v2")));
+              Ok ())));
+   check "D120 reentrant first call ok"
+     (Command_service.execute s ~name:"self" d120_inv = Ok ());
+   check "D120 reentrant spawned"
+     (Command_service.get s "spawned" = Some (d120_info "spawned" None));
+   check "D120 reentrant self replaced in place"
+     (Command_service.list s
+      = [ d120_info "self" (Some "v2"); d120_info "spawned" None ]);
+   (match Command_service.execute s ~name:"self" d120_inv with
+    | Error e -> check "D120 reentrant second call v2"
+          (Command_service.error_message e = "v2")
+    | Ok () -> check "D120 reentrant second shape" false);
+   (* services are independent *)
+   let s1 = Command_service.create () in
+   let s2 = Command_service.create () in
+   Command_service.transform s1 (fun editor ->
+       editor.add (d120_def "only1" None d120_ok));
+   check "D120 service independence"
+     (Command_service.get s2 "only1" = None
+      && Command_service.list s2 = []));
+
   print_endline "test_serve_slice_a ok"
