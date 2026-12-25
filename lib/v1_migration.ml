@@ -1520,13 +1520,6 @@ let update_progress progress =
 
 let ( let* ) = Result.bind
 
-let exec db script =
-  let* _ = Sqlite_store.exec db script in
-  Ok ()
-
-let query db columns rest = Sqlite_store.query db columns rest
-let query_one db columns rest = Sqlite_store.query_one db columns rest
-
 (* --- duck target writes (phase 20) --- *)
 
 
@@ -1889,10 +1882,6 @@ let status db =
 let int_of_row = function
   | Some [ Some text ] -> int_of_string_opt text
   | _ -> None
-
-let count db rest =
-  let* row = query_one db [ "COUNT(*)" ] rest in
-  Ok (Option.value (int_of_row row) ~default:0)
 
 (* storedAbsolutePath: posix-absolute or a Windows storage path. *)
 let stored_absolute_path input =

@@ -826,10 +826,13 @@ let close _store = ()
 let ensure_open _store = Error backend_removed_error
 
 (* Low-level escape hatch, phase 175: raw SQL has no engine
-   left to run on.  Callers that still reach here (the dead
-   sqlite else-paths of domain stores, kept compiling until
-   a later cut removes them) get an explicit removed-backend
-   error instead of a spawned sqlite3. *)
+   left to run on; callers get an explicit removed-backend
+   error instead of a spawned sqlite3.  Phase 177 deleted
+   the last lib callers (session_search / migrations /
+   v1_migration helper graphs) but keeps these stubs:
+   phase27/175 guards and the main test set assert the
+   removed-backend error semantics, so deleting them would
+   change the observable API, not just dead code. *)
 let exec _store _script = Error backend_removed_error
 
 let query _store _columns _rest = Error backend_removed_error

@@ -17093,3 +17093,51 @@ Sqlite 构造子红），改后 31/31。
   主测试集全量（本阶段只跑 phase19–176+
   lib/bin）、Windows 真机；不声称 lion 合并
   门槛满足。
+
+## 第一百七十七阶段（2026-12-25，删剩余死代码：sqlite helper 图与 migration body）
+
+phase176 删 dispatch 后 helper 图仍导出但不可达，
+本阶段整图删除，行为不变：session_search 的
+sqlite FTS5 索引图（source view、triggers、
+ensure 探针/reset、build_chunk/reindex_batch、
+kv build state、list_sessions/search_sessions 的
+MATCH 查询、session_conditions/summary 行形）；
+migrations 的 exec/query/query_one/exists_row/
+run_statements/table_columns 与全部 78 个
+migration body（70 declarative SQL + imperative
+workspace-name/session-metadata/loose_psylocke/
+blob_catalog/blob_hash/blob_hash_cleanup/
+session_asset），migration 类型只剩 id、78 id
+注册表与 apply no-op 保留（Store_wiring 报
+completed、探 legacy journal 未知 id 仍靠它），
+活的 import_legacy_credentials/detect_media_type/
+is_blob_id 不动；v1_migration 的 exec/query/
+query_one/count。session_search.state 保留
+phase175 可观测语义（removed-backend 错误原文），
+ensure/build_all 仍 Ready/Done no-op。
+test_migrations 改 ids-only 断言、旧形 project
+fixture SQL 内联，计数不变。
+- Sqlite_store.exec/query/query_one 桩评估后保留：
+  lib 调用方已清零，但 phase27/175 守卫与主测试集
+  断言 removed-backend 错误语义，删桩是改可观测
+  API 而非删死代码；exists 的 duck 分支是活代码。
+  Worktree.Sqlite 变体是活代码未改名，不碰。
+- 新增 test_duck_phase177 30/30 ok（修前 8/30：
+  三文件 Sqlite_store.exec/query 红、死符号红；
+  注册表 78/apply no-op/ensure/state/search
+  list/桩错误语义合成 spot-check）。
+- phase19–176 基线 4175 逐个亲跑全过、计数
+  不变，含 phase177 合计 4205/4205 ok/0 fail。
+  lib+bin 构建 rc=0（4.14.1 -j2），
+  test_migrations ok。TMPDIR 钉 .tmp-build177
+  并清理，_build-sq 未提交。
+- 剩余死代码：exec/query/query_one/ensure_open
+  桩（上记保留原因）；sql_text 族导入/导出/测试
+  仍用；set_backend/override 机制保留供 cli 与
+  测试；未入 dune 的孤儿 test_duck_*.ml 仍提
+  Kv.Sqlite（不构建）。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、test_persistver 等
+  主测试集全量（本阶段只跑 phase19–177+
+  test_migrations+lib/bin）、Windows 真机；
+  不声称 lion 合并门槛满足。

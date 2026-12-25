@@ -65,15 +65,9 @@ let () =
   assert (
     List.length (List.sort_uniq String.compare Migrations.ids) = 78);
   assert (Migrations.ids = Store_wiring.known_migrations);
-  let declarative =
-    List.filter
-      (fun m ->
-        match m.Migrations.body with
-        | Migrations.Statements _ -> true
-        | Migrations.Imperative _ -> false)
-      Migrations.all
-  in
-  assert (List.length declarative = 70);
+  (* Phase 177: migration bodies deleted; registry is
+     ids only. *)
+  assert (List.map (fun m -> m.Migrations.id) Migrations.all = Migrations.ids);
 
   (* apply is a no-op on duck: nothing applied, twice. *)
   let data_dir = Filename.concat root "data-empty" in
@@ -110,10 +104,11 @@ let () =
      reports every known migration completed. *)
   let old_path = Filename.concat root "old.db" in
   let first = List.hd Migrations.all in
-  (match first.Migrations.body with
-   | Migrations.Statements statements ->
-       List.iter (fixture_sql old_path) statements
-   | Migrations.Imperative _ -> assert false);
+  (* Old-shape project table, as the first migration
+     created it (bodies deleted phase 177; fixture SQL
+     inline). *)
+  fixture_sql old_path
+    "CREATE TABLE `project` (`id` text PRIMARY KEY, `worktree` text NOT NULL, `vcs` text, `name` text, `icon_url` text, `icon_color` text, `time_created` integer NOT NULL, `time_updated` integer NOT NULL, `time_initialized` integer, `sandboxes` text NOT NULL);";
   fixture_sql old_path
     ("CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed \
       INTEGER NOT NULL);\
