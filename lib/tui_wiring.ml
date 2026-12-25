@@ -90,6 +90,10 @@ type data = {
      fills an empty first-frame selection on refresh *)
   default_model : (string * string) option;
   goal : Tui_screens.goal_view option;
+  (* snapshot build start (models overlay: catalog read time);
+     a slow full build landing after a fresher models refresh
+     must not clobber the model list with its stale catalog *)
+  built_at : float;
 }
 
 let empty_data =
@@ -127,6 +131,7 @@ let empty_data =
     workspace_name = None;
     default_model = None;
     goal = None;
+    built_at = 0.;
   }
 
 (* dialog-model.tsx entries from the usable catalog: enabled chat
@@ -1308,6 +1313,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     ?(mcp_servers = []) ?plugin_failed ?(skills = Tui_dialogs.Loaded [])
     ?(references = [])
     ?(debug_entries = []) ?(light = false) ?project_id ?project_info
+    ?built_at
     ~directory ~catalog
     ~agents ~store () =
   (* context/theme.tsx: active theme is config.theme.name or
@@ -1490,6 +1496,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     workspace_name;
     default_model;
     goal;
+    built_at = Option.value built_at ~default:(Unix.gettimeofday ());
   }
 
 (* sidebar/footer.tsx: getting-started card while no provider is
@@ -2219,7 +2226,12 @@ type hooks = {
      reactive stores; the loop re-feeds it after a turn, a shell
      command, and whenever a panel/dialog opens. None keeps the
      snapshot (tests, static data). *)
-  on_refresh_data : unit -> data option;
+  (* `Models: targeted model/connect snapshot (catalog ensure +
+     model fields over the last snapshot); it must not run the
+     full build (git diff/stats/skills scans), which held the
+     first /models list fill for seconds -- in a repo with many
+     untracked files, minutes -- while the dialog sat empty. *)
+  on_refresh_data : [ `Full | `Models ] -> data option;
   (* lazy catalog (memory): the models.dev catalog decode is
      deferred past startup until first use; opening the model or
      connect dialog is such a use. The host marks the catalog
@@ -2330,7 +2342,7 @@ let default_hooks =
     on_plugin_slots = (fun _ -> ([], []));
     on_diff_source = (fun _ _ -> ([], None));
     on_diff_base = (fun _ _ -> ([], None));
-    on_refresh_data = (fun () -> None);
+    on_refresh_data = (fun _ -> None);
     on_catalog_needed = (fun () -> ());
     on_startup_data = (fun () -> None);
     on_plugin_pending_dialogs = (fun _ -> (false, []));
@@ -4237,7 +4249,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       ~title:"Failed to update the goal"
                       ~variant:Tui_screens.Toast_error message))
        | None -> ());
-      match hooks.on_refresh_data () with
+      match hooks.on_refresh_data `Full with
       | Some data -> state := refresh_data !state data
       | None -> ()
     in
@@ -4492,6 +4504,22 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
     let refresh_running = ref false in
     let refresh_queued = ref false in
     let refresh_pending : data option ref = ref None in
+    (* Models lane: opening /models or /connect must not queue
+       behind a full build (startup git diff over many untracked
+       files ran for minutes; the dialog sat on "No items
+       available" and keys starved). It runs its own thread and
+       lands through the same pending slot; built_at ordering
+       below drops whichever snapshot is staler. *)
+    let models_refresh_running = ref false in
+    let models_refresh_queued = ref false in
+    let applied_built_at = ref 0. in
+    let apply_data data =
+      if data.built_at >= !applied_built_at then begin
+        applied_built_at := data.built_at;
+        Tui_app.with_state_lock (fun () ->
+            state := refresh_data !state data)
+      end
+    in
     (* command-palette.tsx matched resource result slot *)
     let palette_lookup_slot :
         (string * Tui_dialog.session_entry option) option ref =
@@ -4567,12 +4595,17 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              (fun () ->
                let started = Unix.gettimeofday () in
                let data =
-                 try hooks.on_refresh_data () with _ -> None
+                 try hooks.on_refresh_data `Full with _ -> None
                in
                timing_log "refresh" started;
                Mutex.lock refresh_mutex;
                (match data with
-                | Some _ -> refresh_pending := data
+                | Some data ->
+                    (match !refresh_pending with
+                     | Some pending
+                       when pending.built_at > data.built_at ->
+                         ()
+                     | _ -> refresh_pending := Some data)
                 | None -> ());
                refresh_running := false;
                let queued = !refresh_queued in
@@ -4582,9 +4615,46 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              ())
       end
     in
+    let rec refresh_models () =
+      Mutex.lock refresh_mutex;
+      if !models_refresh_running then begin
+        models_refresh_queued := true;
+        Mutex.unlock refresh_mutex
+      end
+      else begin
+        models_refresh_running := true;
+        Mutex.unlock refresh_mutex;
+        ignore
+          (Thread.create
+             (fun () ->
+               let started = Unix.gettimeofday () in
+               let data =
+                 try hooks.on_refresh_data `Models with _ -> None
+               in
+               timing_log "refresh.models" started;
+               Mutex.lock refresh_mutex;
+               (match data with
+                | Some data ->
+                    (match !refresh_pending with
+                     | Some pending
+                       when pending.built_at > data.built_at ->
+                         ()
+                     | _ -> refresh_pending := Some data)
+                | None -> ());
+               models_refresh_running := false;
+               let queued = !models_refresh_queued in
+               models_refresh_queued := false;
+               Mutex.unlock refresh_mutex;
+               if queued then refresh_models ())
+             ())
+      end
+    in
     let refresh_busy () =
       Mutex.lock refresh_mutex;
-      let busy = !refresh_running || !refresh_pending <> None in
+      let busy =
+        !refresh_running || !models_refresh_running
+        || !refresh_pending <> None
+      in
       Mutex.unlock refresh_mutex;
       busy
     in
@@ -4593,11 +4663,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       let data = !refresh_pending in
       refresh_pending := None;
       Mutex.unlock refresh_mutex;
-      match data with
-      | Some data ->
-          Tui_app.with_state_lock (fun () ->
-              state := refresh_data !state data)
-      | None -> ()
+      match data with Some data -> apply_data data | None -> ()
     in
     let apply_async_commands () =
       Mutex.lock async_command_mutex;
@@ -6577,7 +6643,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Workspace_delete directory ->
              hooks.on_workspace_delete directory;
-             (match hooks.on_refresh_data () with
+             (match hooks.on_refresh_data `Full with
               | Some data -> state := refresh_data !state data
               | None -> ());
              state :=
@@ -6590,7 +6656,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Workspace_refresh ->
              hooks.on_workspace_refresh ();
-             (match hooks.on_refresh_data () with
+             (match hooks.on_refresh_data `Full with
               | Some data -> state := refresh_data !state data
               | None -> ());
              state := Tui_app.open_dialog !state Tui_app.Workspaces;
@@ -6703,7 +6769,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                  state :=
                    Tui_app.switch_session
                      (Tui_app.clear_pending_directory !state) session;
-                 (match hooks.on_refresh_data () with
+                 (match hooks.on_refresh_data `Full with
                   | Some data -> state := refresh_data !state data
                   | None -> ());
                  true
@@ -7307,6 +7373,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             | _ -> ());
            match surface with
            | None, None -> ()
+           | _, Some (Tui_app.Models | Tui_app.Connect) ->
+               refresh_models ()
            | _ -> refresh ()
          end;
          (* Animation/toast only set the wake cadence below:
@@ -7485,7 +7553,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               | Some (Tui_app.Models, _), Some _
                 when Unix.gettimeofday () -. !last_discover_refresh >= 1. ->
                   last_discover_refresh := Unix.gettimeofday ();
-                  refresh ()
+                  refresh_models ()
               | _ -> ());
              apply_async_commands ();
              apply_mcp_toggles ();
@@ -7493,8 +7561,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              (match hooks.on_startup_data () with
               | Some data ->
                   incr startup_landings;
-          Tui_app.with_state_lock (fun () ->
-              state := refresh_data !state data)
+                  apply_data data
               | None -> ());
              let _presented, setup_toasts =
                hooks.on_plugin_pending_dialogs plugin_dialog_answer
