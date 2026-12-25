@@ -60368,4 +60368,144 @@ let () =
      let second253 = App.make ~name:"two" () in
      first253.App.name = "one" && second253.App.name = "two"
      && App.make () = App.make ());
+  (* D254 (self-select 2026-12-26): Openapi_snapshot /
+     Catalog_snapshot / Web_bundle deep boundary -- openapi had one
+     slice-A mention (raw length only), catalog and web bundle
+     none. Snapshot pins are shape-only in OCaml (lengths, prefix,
+     suffix, padding, charset); byte-exact gzip/raw/sha256 were
+     verified by python base64+gzip decode in the evidence probe.
+     Residuals pinned as-is for muse ruling: both snapshots are
+     opaque embedded blobs whose freshness is a regeneration
+     question, not a runtime one; web bundle file order is
+     alphabetical and total_bytes is exactly the content sum. *)
+  check "D254 openapi raw and base64 lengths"
+    (Openapi_snapshot.raw_length = 571048
+     && String.length Openapi_snapshot.gzip_base64 = 71340
+     && String.length Openapi_snapshot.gzip_base64 mod 4 = 0);
+  check "D254 openapi gzip prefix and suffix exact"
+    (String.sub Openapi_snapshot.gzip_base64 0 8 = "H4sIAAAA"
+     && String.sub Openapi_snapshot.gzip_base64
+          (String.length Openapi_snapshot.gzip_base64 - 8)
+          8
+        = "qLYIAA==");
+  check "D254 openapi base64 charset, padding only at end"
+    (let s254 = Openapi_snapshot.gzip_base64 in
+     let ok254 = ref true in
+     String.iteri
+       (fun i254 c254 ->
+         let good254 =
+           (c254 >= 'A' && c254 <= 'Z')
+           || (c254 >= 'a' && c254 <= 'z')
+           || (c254 >= '0' && c254 <= '9')
+           || c254 = '+' || c254 = '/'
+           || (c254 = '=' && i254 >= String.length s254 - 2)
+         in
+         if not good254 then ok254 := false)
+       s254;
+     !ok254);
+  check "D254 catalog raw and base64 lengths"
+    (Catalog_snapshot.raw_length = 10989488
+     && String.length Catalog_snapshot.gzip_base64 = 785264
+     && String.length Catalog_snapshot.gzip_base64 mod 4 = 0);
+  check "D254 catalog gzip prefix and suffix exact"
+    (String.sub Catalog_snapshot.gzip_base64 0 8 = "H4sIAAAA"
+     && String.sub Catalog_snapshot.gzip_base64
+          (String.length Catalog_snapshot.gzip_base64 - 8)
+          8
+        = "a7CvpwA=");
+  check "D254 catalog base64 charset, single padding at end"
+    (let s254 = Catalog_snapshot.gzip_base64 in
+     let ok254 = ref true in
+     String.iteri
+       (fun i254 c254 ->
+         let good254 =
+           (c254 >= 'A' && c254 <= 'Z')
+           || (c254 >= 'a' && c254 <= 'z')
+           || (c254 >= '0' && c254 <= '9')
+           || c254 = '+' || c254 = '/'
+           || (c254 = '=' && i254 = String.length s254 - 1)
+         in
+         if not good254 then ok254 := false)
+       s254;
+     !ok254);
+  check "D254 snapshots are distinct blobs"
+    (Openapi_snapshot.gzip_base64 <> Catalog_snapshot.gzip_base64
+     && Openapi_snapshot.raw_length < Catalog_snapshot.raw_length);
+  check "D254 web bundle total and file count"
+    (Web_bundle.total_bytes = 37717
+     && List.length Web_bundle.files = 5);
+  check "D254 web bundle names in alphabetical order"
+    (List.map fst Web_bundle.files
+     = [ "assets/app.css"; "assets/app.js"; "icons/icon.svg";
+         "index.html"; "manifest.webmanifest" ]);
+  check "D254 web bundle names unique, relative, no dotdot"
+    (let names254 = List.map fst Web_bundle.files in
+     List.length (List.sort_uniq String.compare names254) = 5
+     && List.for_all
+          (fun n254 ->
+            String.length n254 > 0
+            && n254.[0] <> '/'
+            && not
+                 (let rec has254 i254 =
+                    i254 + 1 < String.length n254
+                    && (String.sub n254 i254 2 = ".." || has254 (i254 + 1))
+                  in
+                  has254 0))
+          names254);
+  check "D254 web bundle per-file lengths"
+    (List.map (fun (n254, c254) -> (n254, String.length c254))
+       Web_bundle.files
+     = [ ("assets/app.css", 6256); ("assets/app.js", 30082);
+         ("icons/icon.svg", 182); ("index.html", 989);
+         ("manifest.webmanifest", 208) ]);
+  check "D254 web bundle lengths sum to total_bytes"
+    (List.fold_left
+       (fun acc254 (_, c254) -> acc254 + String.length c254)
+       0 Web_bundle.files
+     = Web_bundle.total_bytes);
+  check "D254 web bundle no empty file"
+    (List.for_all (fun (_, c254) -> String.length c254 > 0)
+       Web_bundle.files);
+  check "D254 web bundle content heads"
+    (let get254 n254 = List.assoc n254 Web_bundle.files in
+     String.sub (get254 "assets/app.css") 0 6 = ":root{"
+     && String.sub (get254 "assets/app.js") 0 15 = "// OpenCode web"
+     && String.sub (get254 "icons/icon.svg") 0 4 = "<svg"
+     && String.sub (get254 "index.html") 0 15 = "<!doctype html>"
+     && String.sub (get254 "manifest.webmanifest") 0 1 = "{");
+  check "D254 web bundle content tails"
+    (let get254 n254 = List.assoc n254 Web_bundle.files in
+     let tail254 c254 n254 =
+       String.sub c254 (String.length c254 - n254) n254
+     in
+     tail254 (get254 "assets/app.js") 8 = "boot();\n"
+     && tail254 (get254 "index.html") 8 = "</html>\n"
+     && tail254 (get254 "icons/icon.svg") 7 = "</svg>\n");
+  check "D254 web bundle index references every asset"
+    (let idx254 = List.assoc "index.html" Web_bundle.files in
+     let contains254 needle254 =
+       let hl254 = String.length idx254 in
+       let nl254 = String.length needle254 in
+       let rec go254 i254 =
+         i254 + nl254 <= hl254
+         && (String.sub idx254 i254 nl254 = needle254 || go254 (i254 + 1))
+       in
+       go254 0
+     in
+     contains254 "assets/app.css" && contains254 "assets/app.js"
+     && contains254 "manifest.webmanifest"
+     && contains254 "icons/icon.svg");
+  check "D254 web bundle manifest exact"
+    (List.assoc "manifest.webmanifest" Web_bundle.files
+     = "{\"background_color\":\"#0b0d10\",\"display\":\"standalone\",\
+        \"icons\":[{\"sizes\":\"any\",\"src\":\"/icons/icon.svg\",\
+        \"type\":\"image/svg+xml\"}],\"name\":\"OpenCode\",\
+        \"short_name\":\"OpenCode\",\"start_url\":\"/\",\
+        \"theme_color\":\"#0b0d10\"}");
+  check "D254 web bundle icon exact"
+    (List.assoc "icons/icon.svg" Web_bundle.files
+     = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 \
+        64\"><rect width=\"64\" height=\"64\" rx=\"14\" \
+        fill=\"#11141a\"/><path d=\"M22 18v28h20V18H22zm6 6h8v16h-8V24z\" \
+        fill=\"#f59e0b\"/></svg>\n");
   print_endline "test_serve_slice_a ok"
