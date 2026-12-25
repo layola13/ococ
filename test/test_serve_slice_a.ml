@@ -17606,4 +17606,173 @@ let () =
     && FS.find ~directory:dir145 ~query:"" ~kind:(Some "file") ~limit:50
        = []);
   Unix.putenv "OPENCODE_DISABLE_FFF" "0";
+  (* D146: Background_jobs register/refresh/settle/cancel/claim/
+     blocking boundary (zero refs in slice_a before this face;
+     aud4/bghang/par* pin wait/cancel flows, this pins registry
+     semantics). Note: cancel of a finished job returns Missing,
+     not Already_finished, despite the cancel.ts comment. *)
+  let module BJ = Background_jobs in
+  let prev_hook146 = !BJ.updated_hook in
+  BJ.clear ();
+  check "D146 kind and status strings"
+    (BJ.kind_to_string BJ.Shell = "shell"
+    && BJ.kind_to_string BJ.Image = "image"
+    && BJ.kind_to_string BJ.Video = "video"
+    && BJ.status_to_string BJ.Running = "running"
+    && BJ.status_to_string BJ.Completed = "completed"
+    && BJ.status_to_string BJ.Error_status = "error"
+    && BJ.status_to_string BJ.Cancelled = "cancelled");
+  let updates146 = ref [] in
+  BJ.updated_hook :=
+    Some (fun (job : BJ.job) -> updates146 := job.id :: !updates146);
+  let job_a146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~command:"sleep 1"
+      ~id:"a146" ()
+  in
+  check "D146 register defaults and hook"
+    (job_a146.status = BJ.Running && job_a146.body = ""
+    && job_a146.completed_at = None && not job_a146.quiet_cancelled
+    && not job_a146.claimed && job_a146.command = Some "sleep 1"
+    && job_a146.path = None && job_a146.model = None
+    && !updates146 = [ "a146" ]);
+  let auto146 = BJ.register ~session_id:"s146" ~kind:BJ.Image () in
+  check "D146 auto id prefix"
+    (String.length auto146.id > 10
+    && String.sub auto146.id 0 10 = "job_image_");
+  let job_b146 =
+    BJ.register ~session_id:"other146" ~kind:BJ.Video ~id:"b146" ()
+  in
+  check "D146 list session filter oldest first"
+    (List.map (fun (j : BJ.job) -> j.id) (BJ.list "s146")
+     = [ "a146"; auto146.id ]
+    && List.map (fun (j : BJ.job) -> j.id) (BJ.all_jobs ())
+       = [ "a146"; auto146.id; "b146" ]
+    && BJ.find "s146" "b146" = None
+    && BJ.find "other146" "b146" = Some job_b146);
+  let job_a2_146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~id:"a146" ()
+  in
+  check "D146 register same id replaces"
+    (List.map (fun (j : BJ.job) -> j.id) (BJ.list "s146")
+     = [ auto146.id; "a146" ]
+    && BJ.find "s146" "a146" = Some job_a2_146);
+  let polls146 = ref 0 in
+  let job_p146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~id:"p146"
+      ~poll:(fun () ->
+        incr polls146;
+        if !polls146 = 1 then Some (BJ.Completed, "done146")
+        else Some (BJ.Error_status, "late146"))
+      ()
+  in
+  BJ.refresh job_p146;
+  BJ.refresh job_p146;
+  check "D146 refresh settles once"
+    (job_p146.status = BJ.Completed && job_p146.body = "done146"
+    && job_p146.completed_at <> None && !polls146 = 1);
+  let job_x146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~id:"x146"
+      ~poll:(fun () -> failwith "poll146")
+      ()
+  in
+  BJ.refresh job_x146;
+  check "D146 refresh poll exception stays running"
+    (job_x146.status = BJ.Running && job_x146.completed_at = None);
+  BJ.settle job_x146 BJ.Error_status "err146";
+  BJ.settle job_x146 BJ.Completed "again146";
+  check "D146 settle idempotent"
+    (job_x146.status = BJ.Error_status && job_x146.body = "err146");
+  BJ.settle_by_id "a146" BJ.Completed "byid146";
+  BJ.settle_by_id "a146" BJ.Error_status "again146";
+  BJ.settle_by_id "missing146" BJ.Completed "no146";
+  check "D146 settle_by_id running only"
+    (job_a2_146.status = BJ.Completed && job_a2_146.body = "byid146");
+  check "D146 claimable settled unclaimed only"
+    (List.map (fun (j : BJ.job) -> j.id) (BJ.claimable "s146")
+     = [ "a146"; "p146"; "x146" ]);
+  BJ.claim job_p146;
+  check "D146 claim removes from claimable"
+    (List.map (fun (j : BJ.job) -> j.id) (BJ.claimable "s146")
+     = [ "a146"; "x146" ]);
+  let cancelled146 = ref 0 in
+  let job_c146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~id:"c146"
+      ~cancel:(fun () -> incr cancelled146)
+      ()
+  in
+  check "D146 cancel running quiet"
+    (BJ.cancel "s146" "c146" = BJ.Cancelled_now && !cancelled146 = 1
+    && job_c146.status = BJ.Cancelled && job_c146.quiet_cancelled
+    && job_c146.completed_at <> None
+    && not
+         (List.exists
+            (fun (j : BJ.job) -> j.id = "c146")
+            (BJ.claimable "s146")));
+  check "D146 cancel finished and unknown missing"
+    (BJ.cancel "s146" "c146" = BJ.Missing
+    && BJ.cancel "s146" "a146" = BJ.Missing
+    && BJ.cancel "s146" "missing146" = BJ.Missing
+    && BJ.cancel_any "missing146" = BJ.Missing);
+  let job_d146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~id:"d146"
+      ~cancel:(fun () -> failwith "cancel146")
+      ()
+  in
+  check "D146 cancel callback exception still cancels"
+    (BJ.cancel_any "d146" = BJ.Cancelled_now
+    && job_d146.status = BJ.Cancelled && job_d146.quiet_cancelled);
+  check "D146 all_running filter"
+    (List.map (fun (j : BJ.job) -> j.id) (BJ.all_running ())
+     = [ auto146.id; "b146" ]);
+  let job_e146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~id:"e146" ()
+  in
+  BJ.cancel_session "s146";
+  check "D146 cancel_session own running only"
+    (job_e146.status = BJ.Cancelled && auto146.status = BJ.Cancelled
+    && job_b146.status = BJ.Running);
+  BJ.updated_hook := Some (fun _ -> failwith "hook146");
+  let job_h146 =
+    BJ.register ~session_id:"s146" ~kind:BJ.Shell ~id:"h146" ()
+  in
+  check "D146 updated hook exception swallowed"
+    (job_h146.status = BJ.Running);
+  BJ.updated_hook := prev_hook146;
+  let flag1_146 =
+    BJ.register_blocking ~session_id:"s146" ~id:"blk1_146"
+      ~type_:"shell" ~title:"Title146"
+  in
+  let flag2_146 =
+    BJ.register_blocking ~session_id:"s146" ~id:"blk2_146"
+      ~type_:"image" ~title:""
+  in
+  let flag3_146 =
+    BJ.register_blocking ~session_id:"other146" ~id:"blk3_146"
+      ~type_:"shell" ~title:"Other146"
+  in
+  check "D146 blocking_hint fresh and unknown none"
+    (BJ.blocking_hint "s146" = None
+    && BJ.blocking_hint "missing146" = None);
+  check "D146 background_all order title fallback"
+    (BJ.background_all "s146"
+     = [ ("shell", "Title146"); ("image", "blk2_146") ]
+    && !flag1_146 && !flag2_146 && not !flag3_146
+    && BJ.background_all "s146" = []);
+  check "D146 background_synthetic_text exact"
+    (BJ.background_synthetic_text
+       [ ("shell", "Title146"); ("image", "blk2_146") ]
+     = "User requested that active blocking work be moved to the \
+        background.\n\nBackgrounded work:\n- shell: Title146\n- \
+        image: blk2_146\n\nThe backgrounded work is still \
+        unfinished. Move on to other work if you can. If there is \
+        nothing else useful to do, finish your response. Do not \
+        wait, sleep, poll, or report the backgrounded work as \
+        complete until a later completion notification is added to \
+        the conversation.");
+  BJ.unregister_blocking "blk3_146";
+  check "D146 unregister blocking then background empty"
+    (BJ.background_all "other146" = [] && not !flag3_146);
+  BJ.clear ();
+  check "D146 clear empties registry"
+    (BJ.all_jobs () = [] && BJ.list "s146" = [] && BJ.all_running () = []);
   print_endline "test_serve_slice_a ok"
