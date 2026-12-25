@@ -67,6 +67,7 @@ let () =
             Message.id = "msg_par117_1";
             metadata = None;
             time_created = Message.now_ms ();
+            extra = [];
           };
         text = "hello";
         files = None;

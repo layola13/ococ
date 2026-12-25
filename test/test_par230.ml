@@ -94,6 +94,7 @@ let () =
             pasted = [];
             mentions = [];
             files = [];
+            raw = None;
           };
         ];
       cursor = 0;

@@ -43,7 +43,7 @@ let text_part text = Message.Text { text; native = None }
 let compaction id status =
   Message.Compaction
     {
-      base = { Message.id = id; metadata = None; time_created = 0L };
+      base = { Message.id = id; metadata = None; time_created = 0L; extra = [] };
       reason = "auto";
       status;
     }

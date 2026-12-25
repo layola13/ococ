@@ -90,7 +90,7 @@ let () =
 (* --- metrics cache: marker order is part of the shape --- *)
 let () =
   let base id time_created : Message.base =
-    { id; metadata = None; time_created }
+    { id; metadata = None; time_created; extra = [] }
   in
   let user = Message.user ~id:"msg_user_par592b" ~time_created:0L "go" in
   let synthetic =

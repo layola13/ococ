@@ -192,6 +192,38 @@ let () =
        {|{"action":"delete_file","path":"src/deny.txt"}|});
   check "deny keeps file"
     (Sys.file_exists (Filename.concat workspace "src/deny.txt"));
+  (* copy_file directory recursive copy *)
+  ignore (expect_ok "write nested" (run cfg
+    {|{"action":"write_file","path":"tree/sub/nested.txt","content":"nested"}|}));
+  ignore (expect_ok "write tree top" (run cfg
+    {|{"action":"write_file","path":"tree/top.txt","content":"top"}|}));
+  Unix.symlink "top.txt" (Filename.concat workspace "tree/link.txt");
+  let tree_copy = expect_ok "copy dir" (run cfg
+    {|{"action":"copy_file","from":"tree","to":"tree2"}|}) in
+  check "copy dir file count"
+    (Json.find "files" tree_copy = Some (Json.Number "2"));
+  check "copy dir nested content"
+    (let ic = open_in_bin (Filename.concat workspace "tree2/sub/nested.txt") in
+     let c = really_input_string ic (in_channel_length ic) in
+     close_in ic; c = "nested");
+  check "copy dir symlink preserved"
+    ((Unix.lstat (Filename.concat workspace "tree2/link.txt")).Unix.st_kind
+     = Unix.S_LNK
+     && Unix.readlink (Filename.concat workspace "tree2/link.txt")
+        = "top.txt");
+  (* merge into existing destination dir, overwriting files *)
+  ignore (expect_ok "write stale" (run cfg
+    {|{"action":"write_file","path":"tree2/top.txt","content":"stale"}|}));
+  ignore (expect_ok "copy dir merge" (run cfg
+    {|{"action":"copy_file","from":"tree","to":"tree2"}|}));
+  check "copy dir merge overwrites"
+    (let ic = open_in_bin (Filename.concat workspace "tree2/top.txt") in
+     let c = really_input_string ic (in_channel_length ic) in
+     close_in ic; c = "top");
+  expect_error "copy dir into itself" "into itself"
+    (run cfg {|{"action":"copy_file","from":"tree","to":"tree/inner"}|});
+  expect_error "copy dir onto file" "not a directory"
+    (run cfg {|{"action":"copy_file","from":"tree","to":"src/a.txt"}|});
   ignore (expect_ok "ensure_dir" (run cfg
     {|{"action":"ensure_dir","path":"src/sub"}|}));
   check "dir made"
@@ -1149,6 +1181,847 @@ let () =
   expect_error "ai dry_run type" "field 'dry_run' must be a boolean"
     (run cfg
        {|{"action":"add_import","path":"src/type.ts","symbol":"x","module":"y","dry_run":"yes"}|});
+  (* organize_imports / clean_unused_imports / sort_imports
+     (reference nativeOrganizeImports + organizeImportsInContent
+     semantics, policy gating deferred like add_import) *)
+  let oi_put rel content =
+    write_preserving_perm (Filename.concat workspace rel) content
+  in
+  let oi_event json =
+    match Json.find "saVmEvents" json with
+    | Some (Json.Array [ event ]) -> event
+    | _ -> failwith "organize_imports: expected one saVmEvent"
+  in
+  (* priority groups, unused removal, duplicate merge,
+     side-effect kept, named specifiers sorted *)
+  oi_put "src/org.ts"
+    "import { b, a } from \"./local\";\n\
+     import { z } from \"zeta\";\n\
+     import fs from \"node:fs\";\n\
+     import { unused1, used } from \"alpha\";\n\
+     import { other } from \"alpha\";\n\
+     import \"./setup\";\n\
+     import { helper } from \"@/lib/helper\";\n\
+     import styles from \"./styles.css\";\n\
+     import { parent } from \"../parent\";\n\n\
+     export const x = [b, a, z, fs, used, other, helper, parent, \
+     styles];\n";
+  let oi1 = expect_ok "oi organize" (run cfg
+    {|{"action":"organize_imports","path":"src/org.ts"}|}) in
+  check "oi output"
+    (output_of oi1
+     = "[organize_imports] APPLIED: Organized imports in \
+        src/org.ts: removed 1 unused specifier(s), merged 1 \
+        duplicate module(s).");
+  check "oi detail fields"
+    (Json.find "action" oi1 = Some (Json.String "organize_imports")
+     && Json.find "changed" oi1 = Some (Json.Bool true)
+     && Json.find "dry_run" oi1 = Some (Json.Bool false)
+     && Json.find "removed_count" oi1 = Some (Json.Number "1")
+     && Json.find "merged_count" oi1 = Some (Json.Number "1"));
+  check "oi event"
+    (let e = oi_event oi1 in
+     Json.find "type" e = Some (Json.String "imports_organized")
+     && Json.find "filePath" e = Some (Json.String "src/org.ts")
+     && Json.find "changed" e = Some (Json.Bool true)
+     && Json.find "removedCount" e = Some (Json.Number "1")
+     && Json.find "mergedCount" e = Some (Json.Number "1")
+     && Json.find "dryRun" e = Some (Json.Bool false));
+  check "oi content"
+    (ai_read "src/org.ts"
+     = "import fs from \"node:fs\";\n\
+        import { other, used } from \"alpha\";\n\
+        import { z } from \"zeta\";\n\
+        import { helper } from \"@/lib/helper\";\n\
+        import { parent } from \"../parent\";\n\
+        import { a, b } from \"./local\";\n\
+        import \"./setup\";\n\
+        import styles from \"./styles.css\";\n\n\
+        export const x = [b, a, z, fs, used, other, helper, \
+        parent, styles];\n");
+  (* dry_run previews without writing; camelCase dryRun;
+     sort_imports alias canonicalizes; then a clean file is
+     a changed=false no-op (summary still says Organized,
+     like the reference) *)
+  oi_put "src/org2.ts"
+    "import { b } from \"b\";\nimport { a } from \"a\";\n\n\
+     export const x = a + b;\n";
+  let oi_before = ai_read "src/org2.ts" in
+  let oi2 = expect_ok "oi dry run" (run cfg
+    {|{"action":"organize_imports","path":"src/org2.ts","dryRun":true}|}) in
+  check "oi dry run"
+    (ai_contains (output_of oi2)
+       "[organize_imports] DRY-RUN (preview only): Organized imports \
+        in src/org2.ts: removed 0"
+     && Json.find "changed" oi2 = Some (Json.Bool true)
+     && Json.find "dry_run" oi2 = Some (Json.Bool true)
+     && Json.find "dryRun" (oi_event oi2) = Some (Json.Bool true)
+     && ai_read "src/org2.ts" = oi_before);
+  let oi3 = expect_ok "oi sort alias" (run cfg
+    {|{"action":"sort_imports","path":"src/org2.ts"}|}) in
+  check "oi sort alias"
+    (Json.find "action" oi3 = Some (Json.String "organize_imports")
+     && ai_read "src/org2.ts"
+        = "import { a } from \"a\";\nimport { b } from \"b\";\n\n\
+           export const x = a + b;\n");
+  let oi4 = expect_ok "oi clean noop" (run cfg
+    {|{"action":"organize_imports","path":"src/org2.ts"}|}) in
+  check "oi clean noop"
+    (Json.find "changed" oi4 = Some (Json.Bool false)
+     && ai_contains (output_of oi4) "removed 0 unused specifier(s)"
+     && ai_read "src/org2.ts"
+        = "import { a } from \"a\";\nimport { b } from \"b\";\n\n\
+           export const x = a + b;\n");
+  (* clean_unused_imports alias *)
+  oi_put "src/org3.ts"
+    "import { a, gone } from \"a\";\n\nexport const x = a;\n";
+  let oi5 = expect_ok "oi clean alias" (run cfg
+    {|{"action":"clean_unused_imports","path":"src/org3.ts"}|}) in
+  check "oi clean alias"
+    (Json.find "action" oi5 = Some (Json.String "organize_imports")
+     && Json.find "removed_count" oi5 = Some (Json.Number "1")
+     && ai_read "src/org3.ts"
+        = "import { a } from \"a\";\n\nexport const x = a;\n");
+  (* no imports / dynamic import only / non-JS skipped /
+     file alias / uppercase extension *)
+  oi_put "src/none.ts" "export const x = 1;\n";
+  let oi6 = expect_ok "oi no imports" (run cfg
+    {|{"action":"organize_imports","file":"src/none.ts"}|}) in
+  check "oi no imports"
+    (output_of oi6
+     = "[organize_imports] APPLIED: No imports found in src/none.ts."
+     && Json.find "changed" oi6 = Some (Json.Bool false));
+  oi_put "src/dyn.ts" "export const p = import(\"./lazy\");\n";
+  let oi7 = expect_ok "oi dynamic only" (run cfg
+    {|{"action":"organize_imports","path":"src/dyn.ts"}|}) in
+  check "oi dynamic only"
+    (ai_contains (output_of oi7) "No imports found in src/dyn.ts."
+     && ai_read "src/dyn.ts" = "export const p = import(\"./lazy\");\n");
+  oi_put "src/x.py" "import os\nprint(os)\n";
+  let oi8 = expect_ok "oi skipped" (run cfg
+    {|{"action":"organize_imports","path":"src/x.py"}|}) in
+  check "oi skipped"
+    (output_of oi8
+     = "[organize_imports] APPLIED: Skipped: src/x.py is not a \
+        JavaScript/TypeScript file."
+     && Json.find "changed" oi8 = Some (Json.Bool false)
+     && ai_read "src/x.py" = "import os\nprint(os)\n");
+  oi_put "src/UP.TS"
+    "import { b } from \"b\";\nimport { a } from \"a\";\n\n\
+     export const x = a + b;\n";
+  ignore (expect_ok "oi uppercase ext" (run cfg
+    {|{"action":"organize_imports","path":"src/UP.TS"}|}));
+  check "oi uppercase ext organized"
+    (ai_contains (ai_read "src/UP.TS") "import { a } from \"a\";\nimport { b }");
+  (* reference errors + wrong-typed option fields *)
+  expect_error "oi missing path"
+    "path parameter is required for organize_imports"
+    (run cfg {|{"action":"organize_imports"}|});
+  expect_error "oi blank path"
+    "path parameter is required for organize_imports"
+    (run cfg {|{"action":"organize_imports","path":"  "}|});
+  expect_error "oi nonexistent" "File does not exist: src/nope.ts"
+    (run cfg {|{"action":"organize_imports","path":"src/nope.ts"}|});
+  expect_error "oi sort type" "field 'sort' must be a boolean"
+    (run cfg
+       {|{"action":"organize_imports","path":"src/org2.ts","sort":"yes"}|});
+  expect_error "oi remove_unused type"
+    "field 'remove_unused' must be a boolean"
+    (run cfg
+       {|{"action":"organize_imports","path":"src/org2.ts","remove_unused":42}|});
+  (* options off (camelCase): order, unused and duplicates
+     kept, but named specifiers still sort (reference) *)
+  oi_put "src/opts.ts"
+    "import { z, a } from \"zeta\";\n\
+     import { unused } from \"alpha\";\n\
+     import { b } from \"alpha\";\n\n\
+     export const x = z + a + b;\n";
+  let oi9 = expect_ok "oi options off" (run cfg
+    {|{"action":"organize_imports","path":"src/opts.ts","sort":false,"removeUnused":false,"mergeDuplicates":false}|}) in
+  check "oi options off"
+    (Json.find "removed_count" oi9 = Some (Json.Number "0")
+     && Json.find "merged_count" oi9 = Some (Json.Number "0")
+     && ai_read "src/opts.ts"
+        = "import { a, z } from \"zeta\";\n\
+           import { unused } from \"alpha\";\n\
+           import { b } from \"alpha\";\n\n\
+           export const x = z + a + b;\n");
+  (* empty named import: kept renders the reference
+     'import  from' form; default drops it entirely and
+     removing every import leaves leading blank lines *)
+  oi_put "src/empty.ts"
+    "import {} from \"x\";\n\nexport const y = 1;\n";
+  ignore (expect_ok "oi empty named kept" (run cfg
+    {|{"action":"organize_imports","path":"src/empty.ts","remove_unused":false}|}));
+  check "oi empty named render"
+    (ai_read "src/empty.ts"
+     = "import  from \"x\";\n\nexport const y = 1;\n");
+  ignore (expect_ok "oi empty named dropped" (run cfg
+    {|{"action":"organize_imports","path":"src/empty.ts"}|}));
+  check "oi all removed blank lines"
+    (ai_read "src/empty.ts" = "\n\nexport const y = 1;\n");
+  (* type-only merges separately from value imports of the
+     same module; inline type specifiers preserved *)
+  oi_put "src/types.ts"
+    "import type { Foo } from \"./foo\";\n\
+     import { type Bar, baz } from \"./bar\";\n\
+     import type { Foo2 } from \"./foo\";\n\
+     import { value } from \"./foo\";\n\n\
+     export const x: Foo = baz as unknown as Foo2;\n\
+     export type Y = Bar;\n\
+     export const v = value;\n";
+  let oi10 = expect_ok "oi types" (run cfg
+    {|{"action":"organize_imports","path":"src/types.ts"}|}) in
+  check "oi types"
+    (Json.find "merged_count" oi10 = Some (Json.Number "1")
+     && Json.find "removed_count" oi10 = Some (Json.Number "0")
+     && ai_read "src/types.ts"
+        = "import { type Bar, baz } from \"./bar\";\n\
+           import type { Foo, Foo2 } from \"./foo\";\n\
+           import { value } from \"./foo\";\n\n\
+           export const x: Foo = baz as unknown as Foo2;\n\
+           export type Y = Bar;\n\
+           export const v = value;\n");
+  (* fully unused default/namespace/named imports drop
+     entirely; side-effect imports always stay *)
+  oi_put "src/drop.ts"
+    "import goneDefault from \"gone\";\n\
+     import * as goneNs from \"gone-ns\";\n\
+     import \"./setup\";\n\
+     import { goneNamed } from \"gone-named\";\n\
+     import keepDefault, { keepNamed } from \"keep\";\n\n\
+     export const x = keepDefault + keepNamed;\n";
+  let oi11 = expect_ok "oi drop" (run cfg
+    {|{"action":"organize_imports","path":"src/drop.ts"}|}) in
+  check "oi drop"
+    (Json.find "removed_count" oi11 = Some (Json.Number "3")
+     && ai_read "src/drop.ts"
+        = "import keepDefault, { keepNamed } from \"keep\";\n\
+           import \"./setup\";\n\n\
+           export const x = keepDefault + keepNamed;\n");
+  (* default+named never merges; merged duplicates dedupe
+     by local name, first specifier wins *)
+  oi_put "src/merge.ts"
+    "import def, { a } from \"m\";\n\
+     import { b } from \"m\";\n\
+     import { c as x } from \"n\";\n\
+     import { d as x } from \"n\";\n\n\
+     export const y = [def, a, b, x];\n";
+  let oi12 = expect_ok "oi merge rules" (run cfg
+    {|{"action":"organize_imports","path":"src/merge.ts"}|}) in
+  check "oi merge rules"
+    (Json.find "merged_count" oi12 = Some (Json.Number "1")
+     && ai_read "src/merge.ts"
+        = "import def, { a } from \"m\";\n\
+           import { b } from \"m\";\n\
+           import { c as x } from \"n\";\n\n\
+           export const y = [def, a, b, x];\n");
+  (* used-identifier exclusions: object keys/methods,
+     property access, strings and comments do not keep an
+     import; export specifiers do *)
+  oi_put "src/excl.ts"
+    "import { foo } from \"foo\";\n\
+     import { bar } from \"bar\";\n\
+     import { baz } from \"baz\";\n\
+     import { ghost } from \"ghost\";\n\
+     import { kept } from \"kept\";\n\
+     // ghost in comment\n\
+     export const o = { foo: 1, bar() { return 2; } };\n\
+     export const y = o.baz;\n\
+     export const s = \"ghost\";\n\
+     export { kept };\n";
+  let oi13 = expect_ok "oi exclusions" (run cfg
+    {|{"action":"organize_imports","path":"src/excl.ts"}|}) in
+  check "oi exclusions"
+    (Json.find "removed_count" oi13 = Some (Json.Number "4")
+     && ai_contains (ai_read "src/excl.ts")
+          "import { kept } from \"kept\";\n\n// ghost in comment\n");
+  (* class fields/methods do not keep imports; a getter
+     name does (reference traversal quirk) *)
+  oi_put "src/cls.ts"
+    "import { size } from \"size\";\n\
+     import { render } from \"render\";\n\
+     import { label } from \"label\";\n\n\
+     export class W {\n  size = 1;\n\
+     \  render() { return this.label; }\n\
+     \  get label() { return \"x\"; }\n}\n";
+  let oi14 = expect_ok "oi class exclusions" (run cfg
+    {|{"action":"organize_imports","path":"src/cls.ts"}|}) in
+  check "oi class exclusions"
+    (Json.find "removed_count" oi14 = Some (Json.Number "2")
+     && ai_contains (ai_read "src/cls.ts")
+          "import { label } from \"label\";");
+  (* template expressions count, regex bodies do not *)
+  oi_put "src/tpl.ts"
+    "import { name } from \"name\";\n\
+     import { pat } from \"pat\";\n\n\
+     export const s = `hi ${name}`;\n\
+     export const r = /pat{2}/;\n";
+  let oi15 = expect_ok "oi template regex" (run cfg
+    {|{"action":"organize_imports","path":"src/tpl.ts"}|}) in
+  check "oi template regex"
+    (Json.find "removed_count" oi15 = Some (Json.Number "1")
+     && ai_contains (ai_read "src/tpl.ts")
+          "import { name } from \"name\";");
+  (* JSX: React kept for the classic runtime, component
+     tags used, attribute names count (reference quirk),
+     JSX text does not *)
+  oi_put "src/app.tsx"
+    "import React from \"react\";\n\
+     import { Widget } from \"./widget\";\n\
+     import { className } from \"./cn\";\n\
+     import { text } from \"./text\";\n\
+     import { unused } from \"./unused\";\n\n\
+     export const App = () =>\n\
+     \  <div className=\"app\"><Widget /><p>text here</p></div>;\n";
+  let oi16 = expect_ok "oi jsx" (run cfg
+    {|{"action":"organize_imports","path":"src/app.tsx"}|}) in
+  check "oi jsx"
+    (Json.find "removed_count" oi16 = Some (Json.Number "2")
+     && ai_contains (ai_read "src/app.tsx")
+          "import React from \"react\";\n\
+           import { className } from \"./cn\";\n\
+           import { Widget } from \"./widget\";\n");
+  (* CRLF file keeps CRLF endings *)
+  oi_put "src/crlf2.ts"
+    "import { b } from \"b\";\r\nimport { a } from \"a\";\r\n\r\n\
+     export const x = a + b;\r\n";
+  ignore (expect_ok "oi crlf" (run cfg
+    {|{"action":"organize_imports","path":"src/crlf2.ts"}|}));
+  check "oi crlf preserved"
+    (ai_read "src/crlf2.ts"
+     = "import { a } from \"a\";\r\nimport { b } from \"b\";\r\n\r\n\
+        export const x = a + b;\r\n");
+  (* header comment before the first import survives;
+     comments between imports are dropped (reference
+     splice), as are import attributes and any statement
+     interleaved between imports *)
+  oi_put "src/hdr.ts"
+    "// header\nimport { b } from \"b\";\n// between\n\
+     import { a } from \"a\";\n\nexport const x = a + b;\n";
+  ignore (expect_ok "oi header comment" (run cfg
+    {|{"action":"organize_imports","path":"src/hdr.ts"}|}));
+  check "oi header comment"
+    (ai_read "src/hdr.ts"
+     = "// header\nimport { a } from \"a\";\n\
+        import { b } from \"b\";\n\nexport const x = a + b;\n");
+  oi_put "src/attr.ts"
+    "import data from \"./data.json\" with { type: \"json\" };\n\n\
+     export const x = data;\n";
+  ignore (expect_ok "oi attributes dropped" (run cfg
+    {|{"action":"organize_imports","path":"src/attr.ts"}|}));
+  check "oi attributes dropped"
+    (ai_read "src/attr.ts"
+     = "import data from \"./data.json\";\n\nexport const x = data;\n");
+  oi_put "src/inter.ts"
+    "import { a } from \"a\";\nconst mid = 1;\n\
+     import { b } from \"b\";\n\nexport const x = a + b + mid;\n";
+  ignore (expect_ok "oi interleaved dropped" (run cfg
+    {|{"action":"organize_imports","path":"src/inter.ts"}|}));
+  check "oi interleaved dropped"
+    (ai_read "src/inter.ts"
+     = "import { a } from \"a\";\nimport { b } from \"b\";\n\n\
+        export const x = a + b + mid;\n");
+  (* localeCompare ordering is case-insensitive; bare
+     builtin names outrank external packages *)
+  oi_put "src/coll.ts"
+    "import { Zebra, apple } from \"m\";\n\
+     import { b } from \"B-mod\";\n\
+     import { a } from \"a-mod\";\n\
+     import { join } from \"path\";\n\n\
+     export const x = [Zebra, apple, a, b, join];\n";
+  ignore (expect_ok "oi collation" (run cfg
+    {|{"action":"organize_imports","path":"src/coll.ts"}|}));
+  check "oi collation"
+    (ai_contains (ai_read "src/coll.ts")
+       "import { join } from \"path\";\n\
+        import { a } from \"a-mod\";\n\
+        import { b } from \"B-mod\";\n\
+        import { apple, Zebra } from \"m\";\n");
+  (* default binding literally named type; string-named
+     specifier renders unquoted (reference quirk) *)
+  oi_put "src/typename.ts"
+    "import type from \"./type\";\n\nexport const x = type;\n";
+  let oi17 = expect_ok "oi default named type" (run cfg
+    {|{"action":"organize_imports","path":"src/typename.ts"}|}) in
+  check "oi default named type"
+    (Json.find "changed" oi17 = Some (Json.Bool false));
+  oi_put "src/strspec.ts"
+    "import { \"foo-bar\" as foo } from \"./foo\";\n\n\
+     export const x = foo;\n";
+  ignore (expect_ok "oi string specifier" (run cfg
+    {|{"action":"organize_imports","path":"src/strspec.ts"}|}));
+  check "oi string specifier"
+    (ai_contains (ai_read "src/strspec.ts")
+       "import { foo-bar as foo } from \"./foo\";");
+  (* dry_run succeeds on a read-only file *)
+  oi_put "src/ro.ts"
+    "import { b } from \"b\";\nimport { a } from \"a\";\n\n\
+     export const x = a + b;\n";
+  Unix.chmod (Filename.concat workspace "src/ro.ts") 0o444;
+  let oi18 = expect_ok "oi readonly dry run" (run cfg
+    {|{"action":"organize_imports","path":"src/ro.ts","dry_run":true}|}) in
+  check "oi readonly dry run"
+    (Json.find "changed" oi18 = Some (Json.Bool true));
+  Unix.chmod (Filename.concat workspace "src/ro.ts") 0o644;
+  (* rename_symbol / symbol_rename (reference nativeRenameSymbol
+     + renameSymbolInContent; policy gate deferred). Harness
+     links the no-grammar stub, so these exercise the lexer
+     fallback string/comment skipping; the built engine uses
+     tree-sitter identifier nodes for the same contract. *)
+  oi_put "src/ren/a.ts"
+    "export function fooBar(x: number) { return x + 1; }\n\
+     // fooBar in a comment stays\n\
+     export const label = \"fooBar in a string stays\";\n\
+     export const y = fooBar(2);\n";
+  oi_put "src/ren/b.ts"
+    "import { fooBar } from \"./a\";\n\
+     export const z = fooBar(3) + fooBar(4);\n\
+     const fooBarExtra = 1;\n";
+  (* dry_run previews across files, nothing lands *)
+  let rn1 = expect_ok "rn dry run" (run cfg
+    {|{"action":"rename_symbol","symbol":"fooBar","new_name":"bazQux","dir":"src/ren","dry_run":true}|}) in
+  check "rn dry run output"
+    (ai_contains (output_of rn1)
+       "[rename_symbol] DRY-RUN (preview only, no files modified): \
+        Renamed 'fooBar' -> 'bazQux' across 2 file(s) with 5 edit(s) \
+        total.");
+  check "rn dry run counts"
+    (Json.find "total_edits" rn1 = Some (Json.Number "5")
+     && Json.find "file_count" rn1 = Some (Json.Number "2"));
+  check "rn dry run no write"
+    (ai_contains (ai_read "src/ren/a.ts") "function fooBar");
+  (* applied: definition + uses rename, comment/string and
+     longer identifiers untouched *)
+  let rn2 = expect_ok "rn applied" (run cfg
+    {|{"action":"rename_symbol","old_name":"fooBar","new_name":"bazQux","dir":"src/ren"}|}) in
+  check "rn applied output"
+    (ai_contains (output_of rn2) "[rename_symbol] APPLIED:");
+  check "rn a renamed"
+    (ai_read "src/ren/a.ts"
+     = "export function bazQux(x: number) { return x + 1; }\n\
+        // fooBar in a comment stays\n\
+        export const label = \"fooBar in a string stays\";\n\
+        export const y = bazQux(2);\n");
+  check "rn b renamed"
+    (ai_read "src/ren/b.ts"
+     = "import { bazQux } from \"./a\";\n\
+        export const z = bazQux(3) + bazQux(4);\n\
+        const fooBarExtra = 1;\n");
+  check "rn event"
+    (Json.find "type" (oi_event rn2)
+     = Some (Json.String "symbol_renamed"));
+  (* conflict: new_name already defined in the target set *)
+  oi_put "src/ren/c.ts"
+    "export function takenName() { return 1; }\n\
+     export const w = bazQux(1);\n";
+  expect_error "rn conflict" "conflict: 'takenName' is already defined"
+    (run cfg
+       {|{"action":"rename_symbol","symbol":"bazQux","new_name":"takenName","dir":"src/ren"}|});
+  check "rn conflict no write"
+    (ai_contains (ai_read "src/ren/a.ts") "function bazQux");
+  (* candidate_files scope: only the listed file changes *)
+  let rn3 = expect_ok "rn candidates" (run cfg
+    {|{"action":"symbol_rename","symbol":"bazQux","new_name":"quuxFn","candidate_files":["src/ren/b.ts","src/ren/missing.ts"]}|}) in
+  check "rn candidates count"
+    (Json.find "file_count" rn3 = Some (Json.Number "1"));
+  check "rn candidate renamed"
+    (ai_contains (ai_read "src/ren/b.ts") "quuxFn(3)");
+  check "rn non-candidate untouched"
+    (ai_contains (ai_read "src/ren/a.ts") "function bazQux");
+  (* identical names are an ok no-op; missing/invalid params
+     are explicit errors *)
+  let rn4 = expect_ok "rn identical" (run cfg
+    {|{"action":"rename_symbol","symbol":"bazQux","new_name":"bazQux"}|}) in
+  check "rn identical output"
+    (ai_contains (output_of rn4) "are identical; no changes applied");
+  expect_error "rn missing symbol"
+    "symbol (or old_name) parameter is required"
+    (run cfg {|{"action":"rename_symbol","new_name":"x"}|});
+  expect_error "rn missing new_name"
+    "new_name parameter is required"
+    (run cfg {|{"action":"rename_symbol","symbol":"x"}|});
+  expect_error "rn invalid new_name" "not a valid identifier"
+    (run cfg
+       {|{"action":"rename_symbol","symbol":"bazQux","new_name":"9bad-name"}|});
+  (* move_file_with_imports: semantics follow the action
+     name + existing savm conventions (no reference text in
+     repo); relative specifiers that resolve to the moved
+     file rewrite, its own relative specifiers recompute,
+     bare specifiers and skipped dirs stay untouched *)
+  oi_put "src/mv/util.ts"
+    "import { helper } from \"./helper\";\n\
+     import pkg from \"some-pkg\";\n\
+     export const u = helper + pkg;\n";
+  oi_put "src/mv/helper.ts" "export const helper = 1;\n";
+  oi_put "src/mv/main.ts"
+    "import { u } from \"./util\";\n\
+     import { u as u2 } from \"./util.js\";\n\
+     import \"./util\";\n\
+     export { u } from \"./util\";\n\
+     const r = require(\"./util\");\n\
+     const d = import(\"./util\");\n\
+     import react from \"react\";\n\
+     const s = \"./util in a string stays\";\n\
+     // import { x } from \"./util\" in a comment stays\n";
+  oi_put "src/other.ts" "import { u } from \"./mv/util\";\n";
+  oi_put "node_modules/dep/index.ts"
+    "import { u } from \"../../src/mv/util\";\n";
+  (* dry_run previews via path/destination aliases, moves
+     nothing *)
+  let mw1 = expect_ok "mw dry run" (run cfg
+    {|{"action":"move_file_with_imports","path":"src/mv/util.ts","destination":"src/deep/util.ts","dry_run":true}|}) in
+  check "mw dry run output"
+    (ai_contains (output_of mw1)
+       "[move_file_with_imports] DRY-RUN (preview only, no files \
+        modified): would move src/mv/util.ts -> src/deep/util.ts; \
+        updated 3 file(s) with 8 edit(s) total.");
+  check "mw dry run counts"
+    (Json.find "updated_count" mw1 = Some (Json.Number "3")
+     && Json.find "total_edits" mw1 = Some (Json.Number "8")
+     && Json.find "dry_run" mw1 = Some (Json.Bool true));
+  check "mw dry run no move"
+    (Sys.file_exists (Filename.concat workspace "src/mv/util.ts")
+     && not (Sys.file_exists
+               (Filename.concat workspace "src/deep/util.ts"))
+     && ai_contains (ai_read "src/mv/main.ts") "\"./util\"");
+  (* applied: references rewrite in every specifier context,
+     extensionless stays extensionless, .js stays .js, the
+     moved file's own relative import recomputes, bare
+     package names / strings / comments / node_modules
+     stay untouched *)
+  let mw2 = expect_ok "mw applied" (run cfg
+    {|{"action":"move_file_with_imports","from":"src/mv/util.ts","to":"src/deep/util.ts"}|}) in
+  check "mw applied output"
+    (ai_contains (output_of mw2)
+       "[move_file_with_imports] APPLIED: moved src/mv/util.ts -> \
+        src/deep/util.ts; updated 3 file(s) with 8 edit(s) total.");
+  check "mw updated_files"
+    (Json.find "updated_files" mw2
+     = Some
+         (Json.Array
+            [
+              Json.String "src/deep/util.ts";
+              Json.String "src/mv/main.ts";
+              Json.String "src/other.ts";
+            ]));
+  check "mw source gone"
+    (not (Sys.file_exists (Filename.concat workspace "src/mv/util.ts")));
+  check "mw own imports recomputed"
+    (ai_read "src/deep/util.ts"
+     = "import { helper } from \"../mv/helper\";\n\
+        import pkg from \"some-pkg\";\n\
+        export const u = helper + pkg;\n");
+  check "mw referencer rewritten"
+    (ai_read "src/mv/main.ts"
+     = "import { u } from \"../deep/util\";\n\
+        import { u as u2 } from \"../deep/util.js\";\n\
+        import \"../deep/util\";\n\
+        export { u } from \"../deep/util\";\n\
+        const r = require(\"../deep/util\");\n\
+        const d = import(\"../deep/util\");\n\
+        import react from \"react\";\n\
+        const s = \"./util in a string stays\";\n\
+        // import { x } from \"./util\" in a comment stays\n");
+  check "mw other referencer rewritten"
+    (ai_read "src/other.ts" = "import { u } from \"./deep/util\";\n");
+  check "mw node_modules untouched"
+    (ai_read "node_modules/dep/index.ts"
+     = "import { u } from \"../../src/mv/util\";\n");
+  (* /index and directory-index forms keep their form *)
+  oi_put "src/pkg/index.ts" "export const p = 1;\n";
+  oi_put "src/use-index.ts"
+    "import { p } from \"./pkg\";\n\
+     import { p as p2 } from \"./pkg/index\";\n\
+     import { p as p3 } from \"./pkg/index.js\";\n";
+  ignore (expect_ok "mw index move" (run cfg
+    {|{"action":"move_file_with_imports","source":"src/pkg/index.ts","dest":"src/lib/index.ts"}|}));
+  check "mw index forms kept"
+    (ai_read "src/use-index.ts"
+     = "import { p } from \"./lib\";\n\
+        import { p as p2 } from \"./lib/index\";\n\
+        import { p as p3 } from \"./lib/index.js\";\n");
+  (* explicit errors: destination exists, source missing,
+     directory source, missing destination; nothing moves *)
+  expect_error "mw dest exists" "destination already exists"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/mv/helper.ts","to":"src/other.ts"}|});
+  check "mw dest exists no move"
+    (Sys.file_exists (Filename.concat workspace "src/mv/helper.ts"));
+  expect_error "mw source missing" "source does not exist"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/nope.ts","to":"src/deep/nope.ts"}|});
+  expect_error "mw directory" "source is a directory"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/mv","to":"src/mv2"}|});
+  expect_error "mw missing to" "missing to"
+    (run cfg
+       {|{"action":"move_file_with_imports","from":"src/mv/helper.ts"}|});
+  (* same path is a no-op success, like copy_move *)
+  let mw3 = expect_ok "mw same path" (run cfg
+    {|{"action":"moveFileWithImports","from":"src/mv/helper.ts","to":"src/mv/helper.ts"}|}) in
+  check "mw same path output"
+    (ai_contains (output_of mw3) "is already"
+     && Json.find "updated_count" mw3 = Some (Json.Number "0"));
+  (* extract_to_file: semantics follow the action name +
+     existing savm conventions (no reference text in repo);
+     removes a 1-based inclusive line range into the
+     destination, exact bytes on both sides *)
+  oi_put "src/ex/main.txt" "one\ntwo\nthree\nfour\nfive\n";
+  (* dry_run (camelCase) previews, modifies nothing *)
+  let ex1 = expect_ok "ex dry run" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/part.txt","start_line":2,"end_line":3,"dryRun":true}|}) in
+  check "ex dry run output"
+    (ai_contains (output_of ex1)
+       "[extract_to_file] DRY-RUN (preview only, no files \
+        modified): would extract lines 2-3 (2 line(s), 10 \
+        bytes) from src/ex/main.txt to src/ex/part.txt \
+        (created destination).");
+  check "ex dry run fields"
+    (Json.find "changed" ex1 = Some (Json.Bool false)
+     && Json.find "dry_run" ex1 = Some (Json.Bool true)
+     && Json.find "lines_extracted" ex1 = Some (Json.Number "2")
+     && Json.find "preview" ex1 = Some (Json.String "two\nthree\n"));
+  check "ex dry run no change"
+    (ai_read "src/ex/main.txt" = "one\ntwo\nthree\nfour\nfive\n"
+     && not (Sys.file_exists
+               (Filename.concat workspace "src/ex/part.txt")));
+  (* applied: source shrinks, destination exact *)
+  let ex2 = expect_ok "ex applied" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/part.txt","start_line":2,"end_line":3}|}) in
+  check "ex applied output"
+    (ai_contains (output_of ex2)
+       "[extract_to_file] APPLIED: extracted lines 2-3 (2 \
+        line(s), 10 bytes) from src/ex/main.txt to \
+        src/ex/part.txt (created destination).");
+  check "ex applied fields"
+    (Json.find "changed" ex2 = Some (Json.Bool true)
+     && Json.find "created" ex2 = Some (Json.Bool true)
+     && Json.find "appended" ex2 = Some (Json.Bool false)
+     && Json.find "path" ex2 = Some (Json.String "src/ex/main.txt")
+     && Json.find "destination" ex2
+        = Some (Json.String "src/ex/part.txt")
+     && Json.find "source_lines" ex2 = Some (Json.Number "5"));
+  check "ex source shrunk"
+    (ai_read "src/ex/main.txt" = "one\nfour\nfive\n");
+  check "ex dest exact" (ai_read "src/ex/part.txt" = "two\nthree\n");
+  (* existing destination without a flag is refused and
+     nothing changes; append separates with a newline *)
+  expect_error "ex dest exists" "destination already exists"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/part.txt","start_line":1,"end_line":1}|});
+  check "ex dest exists no change"
+    (ai_read "src/ex/main.txt" = "one\nfour\nfive\n"
+     && ai_read "src/ex/part.txt" = "two\nthree\n");
+  oi_put "src/ex/acc.txt" "head";
+  let ex3 = expect_ok "ex append" (run cfg
+    {|{"action":"extract_to_file","path":"src/ex/main.txt","destination":"src/ex/acc.txt","start_line":1,"end_line":1,"append":true}|}) in
+  check "ex append fields"
+    (Json.find "appended" ex3 = Some (Json.Bool true)
+     && Json.find "created" ex3 = Some (Json.Bool false));
+  check "ex append content"
+    (ai_read "src/ex/acc.txt" = "head\none\n"
+     && ai_read "src/ex/main.txt" = "four\nfive\n");
+  (* overwrite replaces an existing destination *)
+  let ex4 = expect_ok "ex overwrite" (run cfg
+    {|{"action":"extractToFile","from":"src/ex/main.txt","new_path":"src/ex/acc.txt","start_line":2,"end_line":2,"overwrite":true}|}) in
+  check "ex overwrite fields"
+    (Json.find "overwritten" ex4 = Some (Json.Bool true));
+  check "ex overwrite content"
+    (ai_read "src/ex/acc.txt" = "five\n"
+     && ai_read "src/ex/main.txt" = "four\n");
+  (* copy=true leaves the source unchanged *)
+  let ex5 = expect_ok "ex copy" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/main.txt","to":"src/ex/copy.txt","start_line":1,"end_line":1,"copy":true}|}) in
+  check "ex copy fields"
+    (Json.find "copy" ex5 = Some (Json.Bool true)
+     && ai_contains (output_of ex5) "copied lines 1-1");
+  check "ex copy content"
+    (ai_read "src/ex/main.txt" = "four\n"
+     && ai_read "src/ex/copy.txt" = "four\n");
+  (* aliases + parent creation + final-newline handling:
+     last line without a terminator gains one in the
+     destination, the source keeps its remaining bytes *)
+  oi_put "src/ex/tail.txt" "a\nb\nc";
+  ignore (expect_ok "ex tail" (run cfg
+    {|{"action":"extract_to_file","source":"src/ex/tail.txt","target":"src/ex/deep/last.txt","start":3,"end":3}|}));
+  check "ex tail content"
+    (ai_read "src/ex/deep/last.txt" = "c\n"
+     && ai_read "src/ex/tail.txt" = "a\nb\n");
+  (* extracting every line leaves an empty source file *)
+  oi_put "src/ex/all.txt" "x\ny\n";
+  ignore (expect_ok "ex all" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/all.txt","to":"src/ex/all-out.txt","start_line":1,"end_line":2}|}));
+  check "ex all content"
+    (ai_read "src/ex/all.txt" = ""
+     && ai_read "src/ex/all-out.txt" = "x\ny\n");
+  (* CRLF bytes survive on both sides *)
+  oi_put "src/ex/crlf.txt" "one\r\ntwo\r\nthree\r\n";
+  ignore (expect_ok "ex crlf" (run cfg
+    {|{"action":"extract_to_file","from":"src/ex/crlf.txt","to":"src/ex/crlf-out.txt","start_line":2,"end_line":2}|}));
+  check "ex crlf content"
+    (ai_read "src/ex/crlf.txt" = "one\r\nthree\r\n"
+     && ai_read "src/ex/crlf-out.txt" = "two\r\n");
+  (* explicit errors, nothing modified: same file,
+     out-of-range, reversed, 0-based, missing inputs,
+     missing/empty source, append+overwrite conflict *)
+  oi_put "src/ex/err.txt" "l1\nl2\n";
+  expect_error "ex same file" "same file"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"./src/ex/err.txt","start_line":1,"end_line":1}|});
+  expect_error "ex out of range" "out of range"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":1,"end_line":3}|});
+  expect_error "ex reversed" "before start_line"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":2,"end_line":1}|});
+  expect_error "ex zero based" "1-based"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":0,"end_line":1}|});
+  expect_error "ex missing to" "missing to"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","start_line":1,"end_line":1}|});
+  expect_error "ex missing start" "missing start_line"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","end_line":1}|});
+  expect_error "ex missing end" "missing end_line"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/err-out.txt","start_line":1}|});
+  expect_error "ex missing source" "source does not exist"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/nope.txt","to":"src/ex/err-out.txt","start_line":1,"end_line":1}|});
+  oi_put "src/ex/empty.txt" "";
+  expect_error "ex empty source" "source is empty"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/empty.txt","to":"src/ex/err-out.txt","start_line":1,"end_line":1}|});
+  expect_error "ex append overwrite conflict" "mutually exclusive"
+    (run cfg
+       {|{"action":"extract_to_file","from":"src/ex/err.txt","to":"src/ex/part.txt","start_line":1,"end_line":1,"append":true,"overwrite":true}|});
+  check "ex errors no change"
+    (ai_read "src/ex/err.txt" = "l1\nl2\n"
+     && not (Sys.file_exists
+               (Filename.concat workspace "src/ex/err-out.txt")));
+  (* analyze_scope: semantics follow the action name +
+     existing savm conventions (no reference text in repo).
+     The harness links the no-grammar stub, so this runs
+     the labeled lexer fallback: flat declaration scopes,
+     no invented nesting/extent. Real-grammar nesting is
+     asserted through the server below. *)
+  oi_put "src/scope.py"
+    "def greet(name):\n    return name\n\nclass Greeter:\n    \
+     def hello(self):\n        return greet(\"x\")\n\ntotal = \
+     greet(\"y\")\n";
+  (* file-only scope listing; camelCase action normalizes *)
+  let sc1 = expect_ok "sc file only" (run cfg
+    {|{"action":"analyzeScope","path":"src/scope.py"}|}) in
+  check "sc action normalized"
+    (Json.find "action" sc1 = Some (Json.String "analyze_scope")
+     && Json.find "ok" sc1 = Some (Json.Bool true)
+     && Json.find "engine" sc1
+        = Some (Json.String "lexer-fallback"));
+  check "sc file only count"
+    (Json.find "count" sc1 = Some (Json.Number "4")
+     && Json.find "totalLines" sc1 = Some (Json.Number "8")
+     && Json.find "truncated" sc1 = Some (Json.Bool false));
+  check "sc file only output"
+    (ai_contains (output_of sc1)
+       "[analyze_scope] src/scope.py (8 lines, 4 scope(s), \
+        lexer-fallback)"
+     && ai_contains (output_of sc1)
+          "file scope.py [L1-8] declares: function greet, \
+           class Greeter, function hello");
+  check "sc lexer note honest"
+    (match Json.find "note" sc1 with
+     | Some (Json.String note) ->
+         ai_contains note "lexer-fallback: declaration lines only"
+     | _ -> false);
+  check "sc scopes shape"
+    (match Json.find "scopes" sc1 with
+     | Some (Json.Array (root :: _)) ->
+         Json.find "kind" root = Some (Json.String "file")
+         && Json.find "parent" root = Some Json.Null
+         && (match Json.find "declarations" root with
+             | Some (Json.Array decls) -> List.length decls = 3
+             | _ -> false)
+     | _ -> false);
+  (* symbol lookup: definition, enclosing chain, references *)
+  let sc2 = expect_ok "sc symbol" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","symbol":"greet"}|}) in
+  check "sc symbol defined"
+    (Json.find "defined" sc2 = Some (Json.Bool true)
+     && Json.find "definitionCount" sc2 = Some (Json.Number "1")
+     && Json.find "referenceCount" sc2 = Some (Json.Number "3"));
+  check "sc symbol chain"
+    (match Json.find "enclosingChain" sc2 with
+     | Some (Json.Array [ only ]) ->
+         Json.find "kind" only = Some (Json.String "file")
+     | _ -> false);
+  check "sc symbol references kinds"
+    (match Json.find "references" sc2 with
+     | Some (Json.Array [ first; second; _ ]) ->
+         Json.find "kind" first = Some (Json.String "definition")
+         && Json.find "line" first = Some (Json.Number "1")
+         && Json.find "kind" second = Some (Json.String "use")
+         && Json.find "line" second = Some (Json.Number "6")
+     | _ -> false);
+  check "sc symbol output"
+    (ai_contains (output_of sc2)
+       "symbol greet: function defined at L1 enclosing: file \
+        scope.py, 3 reference(s)");
+  (* symbol beats name alias *)
+  let sc3 = expect_ok "sc symbol priority" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","symbol":"Greeter","name":"greet"}|}) in
+  check "sc symbol priority fields"
+    (Json.find "symbol" sc3 = Some (Json.String "Greeter")
+     && Json.find "defined" sc3 = Some (Json.Bool true));
+  (* line query: declaration line is inside its lexer scope,
+     the body line only inside the file scope (no fake
+     extent from the fallback) *)
+  let sc4 = expect_ok "sc line decl" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","line":1}|}) in
+  check "sc line chain"
+    (ai_contains (output_of sc4)
+       "line 1 enclosing: file scope.py > function greet"
+     && (match Json.find "innermostScope" sc4 with
+         | Some inner ->
+             Json.find "name" inner = Some (Json.String "greet")
+         | None -> false));
+  let sc5 = expect_ok "sc line body" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","lineNumber":2}|}) in
+  check "sc line body lexer honest"
+    (ai_contains (output_of sc5)
+       "line 2 enclosing: file scope.py\n");
+  (* not found: ok with defined=false, like find_definition *)
+  let sc6 = expect_ok "sc not found" (run cfg
+    {|{"action":"analyze_scope","path":"src/scope.py","symbol":"nope_xyz"}|}) in
+  check "sc not found fields"
+    (Json.find "defined" sc6 = Some (Json.Bool false)
+     && Json.find "definitionCount" sc6 = Some (Json.Number "0")
+     && Json.find "referenceCount" sc6 = Some (Json.Number "0")
+     && ai_contains (output_of sc6)
+          "symbol nope_xyz: not defined in this file, 0 \
+           reference(s)");
+  (* explicit errors: missing path/file, directory, line
+     range, wrong-typed fields *)
+  expect_error "sc missing path" "analyze_scope: missing path"
+    (run cfg {|{"action":"analyze_scope"}|});
+  expect_error "sc missing file" "file does not exist"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/nope_scope.py"}|});
+  expect_error "sc directory" "is a directory"
+    (run cfg {|{"action":"analyze_scope","path":"src"}|});
+  expect_error "sc line out of range" "out of range"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","line":99}|});
+  expect_error "sc line zero" "1-based"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","line":0}|});
+  expect_error "sc line type" "field 'line' must be an integer"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","line":"x"}|});
+  expect_error "sc symbol type" "field 'symbol' must be a string"
+    (run cfg
+       {|{"action":"analyze_scope","path":"src/scope.py","symbol":42}|});
   print_endline "harness ok"
 |harness}
 
@@ -1329,6 +2202,8 @@ let () =
         tool_req 31 {|{"action":"file_outline","path":"src/sample.mli"}|};
         tool_req 32 {|{"action":"find_definition","symbol":"dup"}|};
         tool_req 33 {|{"action":"find_references","symbol":"dup"}|};
+        tool_req 34
+          {|{"action":"analyze_scope","path":"src/sample.py","symbol":"hello","line":6}|};
       ]
   in
   check "ast engine tree-sitter" (contains out {|"engine":"tree-sitter"|});
@@ -1338,6 +2213,19 @@ let () =
   check "ast references definition kind"
     (contains out {|"kind":"definition"|});
   check "ast references use kind" (contains out {|"kind":"use"|});
+  (* analyze_scope nested scopes, real grammar: method
+     hello nests under class Greeter under the file scope *)
+  check "ast analyze_scope nested chain"
+    (contains out
+       "line 6 enclosing: file sample.py > class Greeter > \
+        method hello");
+  check "ast analyze_scope parent + visible"
+    (contains out {|"parent":"Greeter"|}
+     && contains out {|"scope":"Greeter"|});
+  check "ast analyze_scope symbol"
+    (contains out
+       "symbol hello: method defined at L5 enclosing: file \
+        sample.py > class Greeter");
   check "ast workspace outline" (contains out "sample.rs");
   check "ast c outline add" (contains out {|"name":"add"|});
   check "ast go outline Greet" (contains out {|"name":"Greet"|});

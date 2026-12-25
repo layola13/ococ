@@ -72,6 +72,30 @@ Sync hot-reloads: the config watcher picks the new entries
 up live, so `/model` shows the relay models in the same
 session without a restart.
 
+## Editing a relay, and `/connect`
+
+`/cxu-replay` → relay → **Edit relay…** edits name, Base
+URL, API key, protocol and enabled status in one form
+(protocol/status apply to every group; URL/key edits fetch
+models right away). Deeper fields stay under Edit provider
+fields / group → Edit group fields, models and the key
+rotation pool. Every edit saves and syncs immediately.
+Editing the provider API key propagates to groups whose
+pool is exactly the old mirrored single key (the quick
+create shape); multi-key pools are untouched.
+
+Synced `cxu-*` entries also appear in opencode's
+`/connect` (configured providers get "Manually enter API
+Key" there, as in the original). A key set in `/connect`
+is stored as a credential and replaces the gateway token
+on the wire, so the gateway treats it as the explicit
+upstream key for those requests: single key, no pool
+rotation/failover, not written into the cxu store.
+Deleting the account in `/connect` restores gateway-token
+auth with pool rotation. Enable/disable and protocol are
+cxu panel settings (the original `/connect` has no such
+toggles).
+
 ## Local gateway (per-request rotation)
 
 By default sync points each entry at a loopback gateway

@@ -902,9 +902,13 @@ let batch1_actions =
     "write_file";
     "edit_file";
     "add_import";
+    "organize_imports";
+    "rename_symbol";
     "apply_patch";
     "copy_file";
     "move_file";
+    "move_file_with_imports";
+    "extract_to_file";
     "delete_file";
     "safe_delete";
     "ensure_dir";
@@ -920,6 +924,7 @@ let batch1_actions =
     "workspace_outline";
     "repo_map";
     "find_implementations";
+    "analyze_scope";
   ]
 
 (* tool definition advertised to the model when enabled *)
@@ -933,14 +938,33 @@ let tool_description =
    unless replace_all), add_import/insert_import (statement, \
    or symbol+module with is_type; dry_run previews; merges \
    into an existing named import of the same module), \
+   organize_imports/clean_unused_imports/sort_imports \
+   (sort/remove_unused/merge_duplicates default true; \
+   dry_run previews; JS/TS files only), \
+   rename_symbol (symbol/old_name + new_name; path, dir or \
+   candidate_files/files scope; dry_run previews; conflict \
+   when new_name is already defined), \
    apply_patch (unified diff or *** \
    Begin Patch), copy_file/move_file (from/to), \
+   move_file_with_imports (from/to or path/destination; \
+   moves one regular file and rewrites relative JS/TS \
+   import/export-from/require/dynamic-import specifiers \
+   that resolve to it plus its own relative specifiers; \
+   dry_run previews), \
+   extract_to_file (from/to or path/destination, \
+   start_line/end_line 1-based inclusive; removes that \
+   line range from the source into the destination, \
+   append/overwrite for an existing destination, \
+   copy=true keeps the source; dry_run previews), \
    delete_file, ensure_dir, run_host (exe+args or argv, \
    timeout_ms, head_lines/tail_lines/max_bytes truncation), \
    http_fetch (url, method, headers, body), \
    git_status/git_diff (staged, path)/git_log (count), \
    file_outline (AST symbols), find_definition (symbol), \
    find_references (symbol), find_implementations (symbol), \
+   analyze_scope (path, optional symbol and/or 1-based line; \
+   scope tree with direct declarations, enclosing chain, \
+   symbol definition + references in the file), \
    workspace_outline/repo_map. Or parallel: \
    [ {action,...}, ... ] for a batch (max 32). Unimplemented \
    reference actions return an explicit error, never fake \
@@ -984,10 +1008,16 @@ let tool_input_schema =
             ("files", Json.Object [ ("type", Json.String "array") ]);
             ("symbol", Json.Object [ ("type", Json.String "string") ]);
             ("name", Json.Object [ ("type", Json.String "string") ]);
+            ("line", Json.Object [ ("type", Json.String "integer") ]);
             ("statement", Json.Object [ ("type", Json.String "string") ]);
             ("module", Json.Object [ ("type", Json.String "string") ]);
             ("is_type", Json.Object [ ("type", Json.String "boolean") ]);
             ("dry_run", Json.Object [ ("type", Json.String "boolean") ]);
+            ("sort", Json.Object [ ("type", Json.String "boolean") ]);
+            ( "remove_unused",
+              Json.Object [ ("type", Json.String "boolean") ] );
+            ( "merge_duplicates",
+              Json.Object [ ("type", Json.String "boolean") ] );
             ("url", Json.Object [ ("type", Json.String "string") ]);
             ("method", Json.Object [ ("type", Json.String "string") ]);
             ("headers", Json.Object [ ("type", Json.String "object") ]);

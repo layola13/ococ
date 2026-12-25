@@ -1413,7 +1413,36 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
              http://127.0.0.1:%d/cxu-replay"
             gateway_port)
      in
-     check "health with token" (status = "200")
+     check "health with token" (status = "200");
+     (* /connect-set key: a stored credential replaces the
+        gateway token on the wire (original precedence), so
+        the gateway treats a non-token presented key as the
+        explicit upstream key for that request only *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             -H 'Authorization: Bearer sk-connect789' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/echo1/v1/chat/completions"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port)
+     in
+     check "connect key used upstream"
+       (contains reply "Bearer sk-connect789");
+     check "connect key not persisted"
+       (not (contains (read_file store_path) "sk-connect789"));
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' -X POST \
+             -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/echo1/v1/chat/completions"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port)
+     in
+     check "no key still 401" (status = "401")
    with error ->
      cleanup ();
      raise error);
@@ -1467,4 +1496,29 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   check "locked set+sync completes"
     (contains set_reply "exit:0"
     && contains (read_file store_path) "locktest");
+  (* relay edit propagation: provider.apiKey is mirrored
+     into single-key group pools (quick create shape), the
+     pool wins at dispatch, so editing apiKey must reach
+     the pool; editing a mirrored pool back mirrors
+     provider.apiKey *)
+  let run_slow args =
+    run_capture
+      (Printf.sprintf "timeout 15 env %s %s %s; echo exit:$?" env
+         (Filename.quote cxu) args)
+  in
+  let set_reply = run_slow "set relay apiKey=sk-edited999" in
+  check
+    ("edit apiKey propagates to mirrored pools: " ^ set_reply)
+    (contains set_reply "exit:0"
+    && contains (read_file store_path) "\"sk-edited999\""
+    (* the good group pool was edited to multi-key earlier
+       ([sk-test, sk-b]) and must stay untouched *)
+    && contains (read_file store_path) "\"sk-b\"");
+  let set_reply =
+    run_slow "group-set relay main keys=sk-group777"
+  in
+  check "edit mirrored pool mirrors provider apiKey"
+    (contains set_reply "exit:0"
+    && contains (read_file store_path)
+         "\"apiKey\": \"sk-group777\"");
   print_endline "test_cxugateway ok"

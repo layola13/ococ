@@ -1065,6 +1065,120 @@ let take_memory_results () =
   Mutex.unlock memory_result_mutex;
   pending
 
+(* schema/tui-event.ts: the four ephemeral tui.* bus events.
+   The original TUI subscribes to the server event feed
+   (context/event.ts) and each handler first drops events whose
+   location directory is not the current location's (app.tsx
+   tui.command.execute / tui.toast.show / tui.session.select,
+   component/prompt/index.tsx tui.prompt.append); an event with
+   no location is dropped the same way. ococ's TUI is
+   in-process, so publishers (plugin reverse RPC, internal
+   code) land here and the wiring loop drains on its idle tick
+   and in the drive poller, like the goal/btw mailboxes. *)
+type tui_event =
+  | Tui_prompt_append of string
+  | Tui_command_execute of string
+  | Tui_toast_show of {
+      title : string option;
+      message : string;
+      variant : Tui_screens.toast_variant;
+      duration_ms : int;
+    }
+  | Tui_session_select of string
+
+let tui_event_mutex = Mutex.create ()
+
+(* (location directory, event) in publish order; capped like
+   the event feed's subscriber queue so a serve-only process
+   with no TUI draining cannot grow without bound. *)
+let tui_event_mailbox : (string option * tui_event) list ref = ref []
+
+let notify_tui_event ?directory event =
+  Mutex.lock tui_event_mutex;
+  if List.length !tui_event_mailbox < 4096 then
+    tui_event_mailbox := !tui_event_mailbox @ [ (directory, event) ];
+  Mutex.unlock tui_event_mutex
+
+let tui_events_pending () =
+  Mutex.lock tui_event_mutex;
+  let pending = !tui_event_mailbox <> [] in
+  Mutex.unlock tui_event_mutex;
+  pending
+
+let take_tui_events () =
+  Mutex.lock tui_event_mutex;
+  let pending = !tui_event_mailbox in
+  tui_event_mailbox := [];
+  Mutex.unlock tui_event_mutex;
+  pending
+
+(* Decode one bus envelope {type, data, location:{directory}}
+   against schema/tui-event.ts: prompt.append needs text,
+   command.execute a command string (the named literals or any
+   string), toast.show a message and an info/success/warning/
+   error variant with duration defaulting to 5000, session.
+   select a sessionID. Anything else is not a tui.* event. *)
+let decode_tui_event json =
+  let directory =
+    match Json.find "location" json with
+    | Some location -> (
+        match Json.find "directory" location with
+        | Some (Json.String directory) -> Some directory
+        | _ -> None)
+    | None -> None
+  in
+  let data = Option.value (Json.find "data" json) ~default:Json.Null in
+  let string_field name =
+    match Json.find name data with
+    | Some (Json.String value) -> Some value
+    | _ -> None
+  in
+  match Json.find "type" json with
+  | Some (Json.String "tui.prompt.append") ->
+      Option.map
+        (fun text -> (directory, Tui_prompt_append text))
+        (string_field "text")
+  | Some (Json.String "tui.command.execute") ->
+      Option.map
+        (fun command -> (directory, Tui_command_execute command))
+        (string_field "command")
+  | Some (Json.String "tui.toast.show") -> (
+      match (string_field "message", string_field "variant") with
+      | Some message, Some variant ->
+          let variant =
+            match variant with
+            | "info" -> Some Tui_screens.Toast_info
+            | "success" -> Some Tui_screens.Toast_success
+            | "warning" -> Some Tui_screens.Toast_warning
+            | "error" -> Some Tui_screens.Toast_error
+            | _ -> None
+          in
+          Option.map
+            (fun variant ->
+              let duration_ms =
+                match Json.find "duration" data with
+                | Some value -> (
+                    match Json.as_int value with
+                    | Some duration when duration > 0 -> duration
+                    | _ -> 5000)
+                | None -> 5000
+              in
+              ( directory,
+                Tui_toast_show
+                  {
+                    title = string_field "title";
+                    message;
+                    variant;
+                    duration_ms;
+                  } ))
+            variant
+      | _ -> None)
+  | Some (Json.String "tui.session.select") ->
+      Option.map
+        (fun session_id -> (directory, Tui_session_select session_id))
+        (string_field "sessionID")
+  | _ -> None
+
 (* btw.tsx instructions + question, joined with a blank line:
    session.generate exposes the session's tools but runs no
    tool loop, so a tool call would surface as an empty answer. *)
@@ -2993,7 +3107,12 @@ let animation_active state =
   state.sel_autoscroll <> None
   || tab_marquee_active state
   || state.screens.plugin_panel <> None
-  || state.screens.plugin_slot_texts <> []
+  (* plugin slot texts alone are not animation: counting them
+     kept the loop at the 80ms tick forever once any plugin
+     with a sidebar slot (cxu) was installed, RPC-ing every
+     plugin and repainting 12.5x/s -- panels and typing felt
+     frozen on low-spec/web terminals. Slot texts still
+     refresh on the 1s idle tick. *)
   || Tui_live.is_running state.live
   || background_work_active state
   || state.btw_pending > 0
@@ -8400,6 +8519,7 @@ let composer_history_entry state : Tui_input.history_entry =
     pasted = state.input.pasted;
     mentions = state.input.mentions;
     files = state.input.files;
+    raw = None;
   }
 
 (* prompt/index.tsx submitInner reads kept attachments back
@@ -10390,6 +10510,18 @@ let fork_failed state message =
     (Tui_screens.toast_make ~variant:Tui_screens.Toast_error
        ~duration_ms:5000 message)
 
+(* restore.ts: a restored prompt whose stored image is gone
+   leaves the file out and warns, so it cannot block the rewind *)
+let warn_missing_restored_media state message =
+  match
+    Prompt_attach.missing_media_warning
+      (List.length (Prompt_attach.restored_media_missing message))
+  with
+  | Some warning ->
+      show_toast state
+        (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning warning)
+  | None -> state
+
 (* Revert settle (dialog-message.tsx): the restored prompt is
    appended to the composer only once the revert is staged. *)
 let revert_settled ?restored_entry ?(redoable = true) state ~restored_prompt =
@@ -11057,6 +11189,7 @@ let apply_interrupt_revert state session =
                Session.touch session;
                if commit then commit_staged_revert session;
                let entry = Prompt_attach.restored_prompt_entry message in
+               let state = warn_missing_restored_media state message in
                let text = Tui_feature.restored_prompt_text message in
                (* interrupt() appends the take-back with
                   redoable:false (its revert is committed, so a
@@ -11988,6 +12121,31 @@ let stored_setting state path =
   | Some setting -> state.settings_stored setting
   | None -> None
 
+(* context/theme.tsx handleMode: a terminal color-scheme report
+   applies only while theme.mode is not locked to dark/light
+   (system or absent follows the terminal). *)
+let apply_terminal_color_scheme state (mode : [ `Dark | `Light ]) =
+  match stored_setting state [ "theme"; "mode" ] with
+  | Some (Tui_dialogs.SString ("dark" | "light")) -> state
+  | _ ->
+      fst
+        (set_theme_mode state
+           (match mode with
+            | `Dark -> Tui_theme.Dark
+            | `Light -> Tui_theme.Light))
+
+(* context/theme.tsx free(): returning to system applies the
+   terminal's current scheme when known, else keeps the mode. *)
+let apply_system_theme_mode state =
+  match Tui_notty.color_scheme_mode () with
+  | Some mode ->
+      fst
+        (set_theme_mode state
+           (match mode with
+            | `Dark -> Tui_theme.Dark
+            | `Light -> Tui_theme.Light))
+  | None -> state
+
 let toggle_setting state id next =
   let previous = state.settings_stored in
   let settings_stored candidate =
@@ -12217,11 +12375,13 @@ and dispatch_command state command =
                         files = None;
                       };
                   Session.touch session;
-                  ( revert_settled state
-                      ?restored_entry:
-                        (Prompt_attach.restored_prompt_entry message)
-                      ~restored_prompt:
-                        (Tui_feature.restored_prompt_text message),
+                  ( warn_missing_restored_media
+                      (revert_settled state
+                         ?restored_entry:
+                           (Prompt_attach.restored_prompt_entry message)
+                         ~restored_prompt:
+                           (Tui_feature.restored_prompt_text message))
+                      message,
                     Continue )
                 end))
   | "session.redo" ->
@@ -12883,6 +13043,10 @@ and dispatch_command state command =
           | Tui_theme.Dark -> "dark"
           | Tui_theme.Light -> "light"
       in
+      (* unlock = free(): apply the terminal scheme now *)
+      let state =
+        if locked then apply_system_theme_mode state else state
+      in
       toggle_setting state "theme.mode"
         (Tui_dialogs.SString next)
   | "app.toggle.animations" ->
@@ -13307,6 +13471,8 @@ let change_setting state dialog direction =
                        fst (set_theme_mode state Tui_theme.Dark)
                    | "theme.mode", Tui_dialogs.SString "light" ->
                        fst (set_theme_mode state Tui_theme.Light)
+                   | "theme.mode", Tui_dialogs.SString "system" ->
+                       apply_system_theme_mode state
                    | "animations", Tui_dialogs.SBool value ->
                        apply_animations state value
                    | "session.tps", Tui_dialogs.SBool value ->
@@ -16963,6 +17129,7 @@ and step_input_inner state key =
               pasted = [];
               mentions = submitted_mentions;
               files;
+              raw = None;
             }
       in
       let appended =
@@ -24231,6 +24398,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       apply_layout_request state
         (Json.Object [ ("split", Json.String "scroll-down") ])
   | `End -> (state, Exit)
+  | `ColorScheme mode -> (apply_terminal_color_scheme state mode, Continue)
   | `Hover (x, y) ->
       (* No-button motion (1003 any-event). It must never act
          like a held-button Drag: clear any stale drag state
@@ -31939,6 +32107,97 @@ global_bound_commands)
                     step_input state
                       (input_key_of_event_with state.screens.keybinds
                          state.input event))
+
+(* Drain the tui.* mailbox (schema/tui-event.ts handlers):
+   events for another location (or none) are dropped, the rest
+   land in publish order. Returns the actions the wiring loop
+   must execute (submit/interrupt/activate/plugin command...),
+   Continue filtered out. *)
+let apply_tui_events state =
+  let directory = (tui state).Tui.directory in
+  let apply_one (state, actions) (event_directory, event) =
+    if event_directory <> Some directory then (state, actions)
+    else
+      match event with
+      | Tui_prompt_append text ->
+          (* component/prompt/index.tsx: insertText at the
+             cursor (replacing any selection), then
+             gotoBufferEnd. The prompt stays mounted under a
+             dialog, so the append lands either way. *)
+          let input = Tui_input.insert_text state.input text in
+          let input =
+            {
+              input with
+              Tui_input.cursor = String.length input.Tui_input.text;
+              anchor = None;
+            }
+          in
+          (sync_input { state with input }, actions)
+      | Tui_toast_show { title; message; variant; duration_ms } ->
+          ( show_toast state
+              (Tui_screens.toast_make ?title ~variant ~duration_ms
+                 message),
+            actions )
+      | Tui_session_select session_id ->
+          (* app.tsx route.navigate to the session route *)
+          if session_id = Session.id (tui state).Tui.session then
+            (state, actions)
+          else (state, actions @ [ Activate_session session_id ])
+      | Tui_command_execute command -> (
+          (* app.tsx keymap.dispatch(command). prompt.clear /
+             prompt.submit / session.interrupt are prompt-layer
+             commands (component/prompt/index.tsx) with no
+             dispatch_command arm; the rest dispatch by name. *)
+          match command with
+          | "prompt.clear" ->
+              (* clearPrompt() then dialog.clear() *)
+              ( close_dialog
+                  (sync_input
+                     {
+                       state with
+                       input = Tui_input.clear_prompt state.input;
+                     }),
+                actions )
+          | "prompt.submit" ->
+              (* run() returns unless the prompt is focused; a
+                 dialog/panel/form/permission surface owns the
+                 keys instead, so Enter would not be a submit *)
+              if
+                state.dialog <> None || state.panel <> None
+                || state.form_prompt <> None
+                || state.permission_owner <> None
+              then (state, actions)
+              else
+                let state, action =
+                  step_term_event state (`Key (`Enter, []))
+                in
+                ( state,
+                  if action = Continue then actions
+                  else actions @ [ action ] )
+          | "session.interrupt" ->
+              (* enabled only while running; run() returns when
+                 autocomplete is visible or the prompt is not
+                 focused, and the press arms the same double-esc
+                 window as the key *)
+              if
+                (not (is_running state))
+                || state.input.Tui_input.autocomplete <> None
+                || state.dialog <> None || state.panel <> None
+              then (state, actions)
+              else
+                let state, action =
+                  step_term_event state (`Key (`Escape, []))
+                in
+                ( state,
+                  if action = Continue then actions
+                  else actions @ [ action ] )
+          | _ ->
+              let state, action = dispatch_command state command in
+              ( state,
+                if action = Continue then actions
+                else actions @ [ action ] ))
+  in
+  List.fold_left apply_one (state, []) (take_tui_events ())
 
 (* --- rendering --- *)
 

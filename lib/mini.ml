@@ -1692,6 +1692,254 @@ let prompt_lines ~width ~height state =
   @ body
   @ if padding = 1 then [ blank ] else []
 
+(* ui/one-cell-motion.ts WORK_SPINNERS + oneCellFrame, and
+   ui/subcell.ts octantGlyph: the busy statusline spinner is a
+   one-cell animation chosen by the work_spinner setting (mono
+   is SEED_MONO), aged from the turn start. Frame levels only
+   modulate the glyph alpha in the original; the glyph itself
+   is what a cell renderer can show, so levels are not ported. *)
+type one_cell_motion = {
+  motion_frames : string list;
+  motion_interval : int; (* ms per frame *)
+  motion_intro : (string list * int) option;
+  motion_once : bool;
+  motion_pace : (float * float * float * float) option;
+    (* initial, final, after ms, duration ms *)
+}
+
+let octant_glyph mask =
+  let reused =
+    [
+      (0x00, " "); (0x01, "\u{1cea8}"); (0x02, "\u{1ceab}");
+      (0x03, "\u{1fb82}"); (0x05, "\u{2598}"); (0x0a, "\u{259d}");
+      (0x0f, "\u{2580}"); (0x14, "\u{1fbe6}"); (0x28, "\u{1fbe7}");
+      (0x3f, "\u{1fb85}"); (0x40, "\u{1cea3}"); (0x50, "\u{2596}");
+      (0x55, "\u{258c}"); (0x5a, "\u{259e}"); (0x5f, "\u{259b}");
+      (0x80, "\u{1cea0}"); (0xa0, "\u{2597}"); (0xa5, "\u{259a}");
+      (0xaa, "\u{2590}"); (0xaf, "\u{259c}"); (0xc0, "\u{2582}");
+      (0xf0, "\u{2584}"); (0xf5, "\u{2599}"); (0xfa, "\u{259f}");
+      (0xfc, "\u{2586}"); (0xff, "\u{2588}");
+    ]
+  in
+  match List.assoc_opt mask reused with
+  | Some glyph -> glyph
+  | None ->
+      let below =
+        List.length (List.filter (fun (value, _) -> value < mask) reused)
+      in
+      let buf = Buffer.create 4 in
+      Buffer.add_utf_8_uchar buf (Uchar.of_int (0x1cd00 + mask - below));
+      Buffer.contents buf
+
+let work_pace = Some (1.2, 0.96, 30_000., 30_000.)
+
+let one_cell_motion_of_name = function
+  | "block-soft-sweep" ->
+      {
+        motion_frames =
+          List.map octant_glyph
+            [ 0x14; 0x14; 0x14; 0x1c; 0x3c; 0x38; 0x28; 0x28; 0x28;
+              0x38; 0x3c; 0x1c ];
+        motion_interval = 100;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = work_pace;
+      }
+  | "block-low-comet" ->
+      let lower = [ 2; 3; 5; 7; 6; 4 ] in
+      {
+        motion_frames =
+          List.concat
+            (List.mapi
+               (fun index point ->
+                 let at offset = List.nth lower ((index + offset) mod 6) in
+                 let leading = (1 lsl point) lor (1 lsl at 5) in
+                 let full = leading lor (1 lsl at 4) in
+                 List.map octant_glyph [ full; full; full; leading; leading ])
+               lower);
+        motion_interval = 40;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = work_pace;
+      }
+  | "block-low-duet" ->
+      let lower = [ 2; 3; 5; 7; 6; 4 ] in
+      {
+        motion_frames =
+          List.concat
+            (List.mapi
+               (fun index point ->
+                 let heads = (1 lsl point) lor (1 lsl List.nth lower (index + 3)) in
+                 let full =
+                   heads
+                   lor (1 lsl List.nth lower (index + 2))
+                   lor (1 lsl List.nth lower (index + 5))
+                 in
+                 List.map octant_glyph [ full; full; full; heads ])
+               [ 2; 3; 5 ]);
+        motion_interval = 60;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "block-shuttle" ->
+      {
+        motion_frames = List.map octant_glyph [ 0x14; 0x28 ];
+        motion_interval = 500;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "block-bridge" ->
+      {
+        motion_frames =
+          List.map octant_glyph
+            [ 0x14; 0x14; 0x14; 0x3c; 0x28; 0x28; 0x28; 0x3c ];
+        motion_interval = 120;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "block-squeeze" ->
+      {
+        motion_frames =
+          List.map octant_glyph
+            [ 0x14; 0x14; 0x14; 0x10; 0x20; 0x28; 0x28; 0x28; 0x20;
+              0x10 ];
+        motion_interval = 100;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "small-toggle" ->
+      {
+        motion_frames = [ "\u{25ab}"; "\u{25aa}" ];
+        motion_interval = 320;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "square-toggle" ->
+      {
+        motion_frames = [ "\u{25a1}"; "\u{25a0}" ];
+        motion_interval = 500;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "grow-shrink" ->
+      {
+        motion_frames =
+          [ "\u{25ab}"; "\u{25ab}"; "\u{25aa}"; "\u{25a0}"; "\u{25aa}" ];
+        motion_interval = 180;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "quadrant-orbit" ->
+      {
+        motion_frames = [ "\u{2598}"; "\u{259d}"; "\u{2597}"; "\u{2596}" ];
+        motion_interval = 160;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "crosshatch" ->
+      {
+        motion_frames = [ "\u{25a7}"; "\u{25a9}"; "\u{25a8}"; "\u{25a9}" ];
+        motion_interval = 240;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "density-wave" ->
+      {
+        motion_frames =
+          [ "\u{2591}"; "\u{2591}"; "\u{2591}"; "\u{2592}"; "\u{2593}";
+            "\u{2588}"; "\u{2593}"; "\u{2592}" ];
+        motion_interval = 160;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+  | "seed" ->
+      {
+        motion_frames = List.init 40 (fun _ -> "\u{25aa}");
+        motion_interval = 40;
+        motion_intro = Some (List.init 80 (fun _ -> "\u{25aa}"), 40);
+        motion_once = false;
+        motion_pace = Some (1.25, 0.5, 30_000., 30_000.);
+      }
+  | _ ->
+      (* block-soft-slide, the default *)
+      {
+        motion_frames =
+          List.map octant_glyph
+            [ 0x14; 0x14; 0x14; 0x14; 0x14; 0x28; 0x28; 0x28; 0x28;
+              0x28 ];
+        motion_interval = 100;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+
+(* oneCellFrame(animation, elapsed) glyph: intro clip first,
+   pace integrates the changing rate so slowing down does not
+   jump or restart the motion. *)
+let one_cell_glyph motion elapsed_ms =
+  let elapsed = max 0. elapsed_ms in
+  let intro_duration =
+    match motion.motion_intro with
+    | Some (frames, interval) ->
+        float_of_int (List.length frames * interval)
+    | None -> 0.
+  in
+  let intro = elapsed < intro_duration in
+  let frames, interval =
+    if intro then Option.get motion.motion_intro
+    else (motion.motion_frames, motion.motion_interval)
+  in
+  let time =
+    if intro then elapsed
+    else
+      match motion.motion_pace with
+      | None -> elapsed -. intro_duration
+      | Some (initial, final, after, duration) ->
+          let progress =
+            max 0. (min 1. ((elapsed -. after) /. duration))
+          in
+          ((elapsed -. intro_duration) *. initial)
+          +. ((final -. initial)
+             *. ((duration
+                 *. ((progress ** 3.) -. ((progress ** 4.) /. 2.)))
+                +. max 0. (elapsed -. after -. duration)))
+  in
+  let count = List.length frames in
+  let frame =
+    int_of_float
+      (floor
+         (time *. float_of_int count
+         /. (float_of_int interval *. float_of_int count)))
+  in
+  let index =
+    if (not intro) && motion.motion_once then min frame (count - 1)
+    else frame mod count
+  in
+  List.nth frames index
+
+let work_spinner_glyph ~name ~mono ~elapsed_ms =
+  if mono then
+    one_cell_glyph
+      {
+        motion_frames = [ "-"; "\\"; "|"; "/" ];
+        motion_interval = 120;
+        motion_intro = None;
+        motion_once = false;
+        motion_pace = None;
+      }
+      elapsed_ms
+  else one_cell_glyph (one_cell_motion_of_name name) elapsed_ms
+
 (* footer.view.tsx statusText + footer.width.ts
    footerStatuslinePolicy (cli-rs mini prompt/status.rs is the
    same policy): required groups (spinner, status, escape) take
@@ -2133,7 +2381,7 @@ let status_color state =
   then mini_theme.text_base
   else mini_theme.text_muted
 
-let statusline_groups ?(queued = 0) ?(subagents = 0) ?context ?cost ~width
+let statusline_groups ?(queued = 0) ?(subagents = 0) ?context ?cost ?spinner_glyph ~width
     state =
   let mono = state.options.mono in
   let busy = state.phase = Running in
@@ -2211,19 +2459,24 @@ let statusline_groups ?(queued = 0) ?(subagents = 0) ?context ?cost ~width
              action_expanded = None;
            }
        else None)
-    ?spinner:(if busy then Some (if mono then "*" else "\u{25aa}") else None)
+    ?spinner:
+      (if busy then
+         Some
+           (Option.value spinner_glyph
+              ~default:(if mono then "*" else "\u{25aa}"))
+       else None)
     ()
 
 (* The statusline rows: the busy spinner box (one cell plus the
-   row gap, agent-colored; the policy's placeholder glyph, the
-   animated frames are not ported) beside the sections word-
+   row gap, agent-colored; the animated work-spinner glyph the
+   caller ages from the turn start) beside the sections word-
    wrapped at statusWidth, so required groups grow the footer
    instead of being dropped or truncated. *)
-let statusline_lines ?queued ?subagents ?context ?cost ~width state =
+let statusline_lines ?queued ?subagents ?context ?cost ?spinner_glyph ~width state =
   let mono = state.options.mono in
   let busy = state.phase = Running in
   let groups =
-    statusline_groups ?queued ?subagents ?context ?cost ~width state
+    statusline_groups ?queued ?subagents ?context ?cost ?spinner_glyph ~width state
   in
   let spinner, sections =
     List.partition (fun g -> g.group_id = Group_spinner) groups
@@ -2295,13 +2548,13 @@ let statusline_lines ?queued ?subagents ?context ?cost ~width state =
       pad width (prefix ^ Buffer.contents body))
     rows
 
-let statusline ?queued ?subagents ?context ?cost ~width state =
+let statusline ?queued ?subagents ?context ?cost ?spinner_glyph ~width state =
   String.concat "\n"
-    (statusline_lines ?queued ?subagents ?context ?cost ~width state)
+    (statusline_lines ?queued ?subagents ?context ?cost ?spinner_glyph ~width state)
 
-let footer_lines ?queued ?subagents ?context ?cost ~width ~height state =
+let footer_lines ?queued ?subagents ?context ?cost ?spinner_glyph ~width ~height state =
   prompt_lines ~width ~height state
-  @ statusline_lines ?queued ?subagents ?context ?cost ~width state
+  @ statusline_lines ?queued ?subagents ?context ?cost ?spinner_glyph ~width state
 
 (* (row, col) of the input insertion point within footer_lines,
    so paint can park the terminal cursor there instead of at the

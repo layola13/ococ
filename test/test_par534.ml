@@ -39,7 +39,7 @@ let chip label start stop : Tui_input.file_chip =
   }
 
 let entry ?(mentions = []) ?(files = []) text : Tui_input.history_entry =
-  { text; mode = Normal; pasted = []; mentions; files }
+  { text; mode = Normal; pasted = []; mentions; files; raw = None }
 
 let () =
   (* the empty-text range is reachable: parsePromptInfo keeps a

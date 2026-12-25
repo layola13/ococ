@@ -4303,10 +4303,19 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
             Option.value (List.nth_opt footer_lines i) ~default:""
           else ""
         in
-        let title_visible = truncate (max 0 title_budget) title_line in
+        (* Row text adapts to the panel width with an
+           ellipsis, never a hard cut mid-value (theme
+           colour hexes were sliced at the box edge). *)
+        let ellipsize budget text =
+          if budget <= 0 then ""
+          else if text_width text <= budget then text
+          else if budget = 1 then "\xe2\x80\xa6"
+          else truncate (budget - 1) text ^ "\xe2\x80\xa6"
+        in
+        let title_visible = ellipsize (max 0 title_budget) title_line in
         let description_visible =
           let budget = title_budget - text_width title_visible in
-          if budget <= 0 then "" else truncate budget description_line
+          ellipsize budget description_line
         in
         (* description spans keep their colors (automations
            columns); width matches the plain description *)

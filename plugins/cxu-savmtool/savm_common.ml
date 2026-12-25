@@ -8,7 +8,11 @@
    Batch 1 actions: read_file, read_lines, read_file_tail,
    read_many, list_dir, find_files, grep_search, file_info,
    count_lines, exists, write_file, edit_file, apply_patch,
-   add_import/insert_import, copy_file, move_file,
+   add_import/insert_import,
+   organize_imports/clean_unused_imports/sort_imports,
+   rename_symbol/symbol_rename,
+   copy_file, move_file, move_file_with_imports,
+   extract_to_file,
    delete_file/safe_delete, ensure_dir/mkdir, plus parallel
    batches and no-action alias sniffing. Every other
    reference action returns an
@@ -1893,6 +1897,1370 @@ let add_import_action cfg ~workspace input =
               Error
                 ("sa_vm_run add_import: " ^ Printexc.to_string exn))
 
+(* organize_imports / clean_unused_imports / sort_imports:
+   faithful port of the reference nativeOrganizeImports +
+   organizeImportsInContent (saVmTool.ts / saVmTreeSitter.ts),
+   minus policy gating (deferred like every other action
+   here; the reference organizeImports tool switch and write
+   path check are NOT enforced). The reference parses with
+   the TypeScript compiler AST; this port hand-lexes JS/TS
+   (strings, comments, template literals, regexes and JSX
+   in .tsx/.jsx) and reproduces the reference algorithm:
+   top-level import declarations only, used-identifier
+   collection from the other top-level statements with the
+   reference exclusions (property-assignment keys, property
+   accesses, method names, class property names), unused
+   specifier removal (a fully unused import is dropped, not
+   turned into a side-effect import; side-effect imports are
+   always kept), duplicate-module merging for named-only
+   imports (type-only and value imports merge separately;
+   default/namespace/side-effect imports never merge),
+   priority-group sorting (node builtins, external, @/ and
+   @codex-ui/ aliases, parent, local, local styles) with
+   localeCompare ordering, named specifiers always sorted
+   (even with sort off), and the exact splice: everything
+   between the first import start and the last import end is
+   replaced by the rendered block plus a blank line. That
+   splice reproduces the reference quirks: comments and any
+   interleaved statements between imports are dropped,
+   import attributes (with/assert) are dropped on render,
+   and removing every import leaves the leading blank
+   lines. JSX keeps React (classic runtime) and JSX
+   attribute names count as used identifiers, as in the
+   reference traversal. *)
+
+type oi_tok_kind =
+  | Oi_ident of string
+  | Oi_string of string
+  | Oi_punct of string
+  | Oi_other
+
+type oi_tok = { oi_kind : oi_tok_kind; oi_start : int; oi_stop : int }
+
+let oi_lex ~jsx content =
+  let n = String.length content in
+  let pos = ref 0 in
+  let toks : oi_tok list ref = ref [] in
+  let has_jsx = ref false in
+  let emit kind start stop =
+    toks := { oi_kind = kind; oi_start = start; oi_stop = stop } :: !toks
+  in
+  let at i = if i < n then content.[i] else '\x00' in
+  let starts_at i lit =
+    i + String.length lit <= n
+    && String.sub content i (String.length lit) = lit
+  in
+  let ident_start c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || c = '_' || c = '$' || Char.code c >= 0x80
+  in
+  let ident_char c = ident_start c || (c >= '0' && c <= '9') in
+  let rec skip_trivia () =
+    if !pos < n then
+      let c = content.[!pos] in
+      if c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b'
+         || c = '\x0c' || starts_with "\xef\xbb\xbf" (String.sub content !pos (min 3 (n - !pos)))
+      then begin
+        pos :=
+          !pos
+          + if Char.code c = 0xef then 3 else 1;
+        skip_trivia ()
+      end
+      else if starts_at !pos "//" then begin
+        while !pos < n && content.[!pos] <> '\n' do
+          incr pos
+        done;
+        skip_trivia ()
+      end
+      else if starts_at !pos "/*" then begin
+        pos := !pos + 2;
+        while !pos < n && not (starts_at !pos "*/") do
+          incr pos
+        done;
+        pos := min n (!pos + 2);
+        skip_trivia ()
+      end
+  in
+  let prev_kind () =
+    match !toks with tok :: _ -> Some tok.oi_kind | [] -> None
+  in
+  let expr_keywords =
+    [ "return"; "typeof"; "case"; "delete"; "void"; "in"; "of";
+      "instanceof"; "new"; "throw"; "yield"; "await"; "else"; "do" ]
+  in
+  (* can a regex literal / JSX element start here? *)
+  let regex_position () =
+    match prev_kind () with
+    | None -> true
+    | Some (Oi_ident name) -> List.mem name expr_keywords
+    | Some (Oi_punct p) ->
+        not (List.mem p [ ")"; "]"; "}"; "++"; "--" ])
+    | Some _ -> false
+  in
+  let jsx_position () =
+    match prev_kind () with
+    | None -> true
+    | Some (Oi_ident name) -> List.mem name expr_keywords
+    | Some (Oi_punct p) -> not (List.mem p [ ")"; "]"; "++"; "--" ])
+    | Some _ -> false
+  in
+  let scan_string () =
+    let quote = content.[!pos] in
+    let start = !pos in
+    incr pos;
+    let buf = Buffer.create 16 in
+    let hex i len =
+      if i + len <= n then
+        int_of_string_opt ("0x" ^ String.sub content i len)
+      else None
+    in
+    let add_utf8 code =
+      if code < 0x80 then Buffer.add_char buf (Char.chr code)
+      else if code < 0x800 then begin
+        Buffer.add_char buf (Char.chr (0xc0 lor (code lsr 6)));
+        Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3f)))
+      end
+      else if code < 0x10000 then begin
+        Buffer.add_char buf (Char.chr (0xe0 lor (code lsr 12)));
+        Buffer.add_char buf
+          (Char.chr (0x80 lor ((code lsr 6) land 0x3f)));
+        Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3f)))
+      end
+      else begin
+        Buffer.add_char buf (Char.chr (0xf0 lor (code lsr 18)));
+        Buffer.add_char buf
+          (Char.chr (0x80 lor ((code lsr 12) land 0x3f)));
+        Buffer.add_char buf
+          (Char.chr (0x80 lor ((code lsr 6) land 0x3f)));
+        Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3f)))
+      end
+    in
+    let rec go () =
+      if !pos < n then
+        let c = content.[!pos] in
+        if c = quote then incr pos
+        else if c = '\n' then () (* unterminated: error recovery *)
+        else if c = '\\' && !pos + 1 < n then begin
+          let e = content.[!pos + 1] in
+          pos := !pos + 2;
+          (match e with
+           | 'n' -> Buffer.add_char buf '\n'
+           | 't' -> Buffer.add_char buf '\t'
+           | 'r' -> Buffer.add_char buf '\r'
+           | 'b' -> Buffer.add_char buf '\x08'
+           | 'f' -> Buffer.add_char buf '\x0c'
+           | 'v' -> Buffer.add_char buf '\x0b'
+           | '0' -> Buffer.add_char buf '\x00'
+           | '\n' -> ()
+           | '\r' -> if at !pos = '\n' then incr pos
+           | 'x' -> (
+               match hex !pos 2 with
+               | Some code ->
+                   add_utf8 code;
+                   pos := !pos + 2
+               | None -> Buffer.add_char buf 'x')
+           | 'u' -> (
+               if at !pos = '{' then
+                 match String.index_from_opt content !pos '}' with
+                 | Some close -> (
+                     match
+                       int_of_string_opt
+                         ("0x"
+                         ^ String.sub content (!pos + 1)
+                             (close - !pos - 1))
+                     with
+                     | Some code ->
+                         add_utf8 code;
+                         pos := close + 1
+                     | None -> Buffer.add_char buf 'u')
+                 | None -> Buffer.add_char buf 'u'
+               else
+                 match hex !pos 4 with
+                 | Some code ->
+                     add_utf8 code;
+                     pos := !pos + 4
+                 | None -> Buffer.add_char buf 'u')
+           | other -> Buffer.add_char buf other);
+          go ()
+        end
+        else begin
+          Buffer.add_char buf c;
+          incr pos;
+          go ()
+        end
+    in
+    go ();
+    emit (Oi_string (Buffer.contents buf)) start !pos
+  in
+  let scan_regex () =
+    (* at '/': succeeds only if a closing slash exists on
+       this line; flags are consumed, not identifiers *)
+    let start = !pos in
+    let i = ref (!pos + 1) in
+    let in_class = ref false in
+    let closed = ref false in
+    while !i < n && content.[!i] <> '\n' && not !closed do
+      let c = content.[!i] in
+      if c = '\\' then i := !i + 2
+      else if c = '[' then begin
+        in_class := true;
+        incr i
+      end
+      else if c = ']' then begin
+        in_class := false;
+        incr i
+      end
+      else if c = '/' && not !in_class then begin
+        closed := true;
+        incr i
+      end
+      else incr i
+    done;
+    if not !closed then false
+    else begin
+      while !i < n && ident_char content.[!i] do
+        incr i
+      done;
+      pos := !i;
+      emit Oi_other start !pos;
+      true
+    end
+  in
+  let scan_number () =
+    let start = !pos in
+    while
+      !pos < n
+      &&
+      let c = content.[!pos] in
+      ident_char c
+      || (c = '.' && at (!pos + 1) >= '0' && at (!pos + 1) <= '9')
+    do
+      incr pos
+    done;
+    emit Oi_other start !pos
+  in
+  let puncts =
+    [ ">>>="; "..."; "==="; "!=="; ">>>"; "**="; "<<="; ">>=";
+      "&&="; "||="; "??="; "=>"; "++"; "--"; "**"; "<<"; ">>";
+      "&&"; "||"; "??"; "?.";
+      "=="; "!="; "<="; ">="; "+="; "-="; "*="; "/="; "%=";
+      "&="; "|="; "^=" ]
+  in
+  let rec scan_code ~stop_brace =
+    let depth = ref 0 in
+    let rec loop () =
+      skip_trivia ();
+      if !pos < n then begin
+        let start = !pos in
+        let c = content.[!pos] in
+        if stop_brace && c = '}' && !depth = 0 then begin
+          incr pos;
+          emit (Oi_punct "}") start !pos
+        end
+        else begin
+          (if ident_start c then begin
+             while !pos < n && ident_char content.[!pos] do
+               incr pos
+             done;
+             emit
+               (Oi_ident (String.sub content start (!pos - start)))
+               start !pos
+           end
+           else if
+             (c >= '0' && c <= '9')
+             || (c = '.' && at (!pos + 1) >= '0' && at (!pos + 1) <= '9')
+           then scan_number ()
+           else if c = '"' || c = '\'' then scan_string ()
+           else if c = '`' then scan_template ()
+           else if c = '#' && ident_start (at (!pos + 1)) then begin
+             (* private identifier: not an Identifier node *)
+             pos := !pos + 1;
+             while !pos < n && ident_char content.[!pos] do
+               incr pos
+             done;
+             emit Oi_other start !pos
+           end
+           else if
+             c = '/' && regex_position () && scan_regex ()
+           then ()
+           else if
+             jsx && c = '<' && jsx_position ()
+             && (ident_start (at (!pos + 1)) || at (!pos + 1) = '>')
+             && scan_jsx ()
+           then ()
+           else begin
+             let multi =
+               List.find_opt
+                 (fun p ->
+                   starts_at !pos p
+                   && not (p = "?." && at (!pos + 2) >= '0'
+                           && at (!pos + 2) <= '9'))
+                 puncts
+             in
+             match multi with
+             | Some p ->
+                 pos := !pos + String.length p;
+                 emit (Oi_punct p) start !pos
+             | None ->
+                 incr pos;
+                 if c = '{' then incr depth
+                 else if c = '}' then decr depth;
+                 emit (Oi_punct (String.make 1 c)) start !pos
+           end);
+          loop ()
+        end
+      end
+    in
+    loop ()
+  and scan_template () =
+    let start = ref !pos in
+    incr pos;
+    let rec chunk () =
+      if !pos >= n then emit Oi_other !start !pos
+      else
+        let c = content.[!pos] in
+        if c = '\\' then begin
+          pos := min n (!pos + 2);
+          chunk ()
+        end
+        else if c = '`' then begin
+          incr pos;
+          emit Oi_other !start !pos
+        end
+        else if c = '$' && at (!pos + 1) = '{' then begin
+          emit Oi_other !start !pos;
+          emit (Oi_punct "{") !pos (!pos + 2);
+          pos := !pos + 2;
+          scan_code ~stop_brace:true;
+          start := !pos;
+          chunk ()
+        end
+        else begin
+          incr pos;
+          chunk ()
+        end
+    in
+    chunk ()
+  and scan_jsx () =
+    (* attempt a JSX element at '<'; on any mismatch restore
+       and return false so '<' lexes as an operator (generic
+       arrow <T,> / <T extends X> in .tsx land here) *)
+    let saved_pos = !pos in
+    let saved_toks = !toks in
+    let saved_jsx = !has_jsx in
+    let bail () =
+      pos := saved_pos;
+      toks := saved_toks;
+      has_jsx := saved_jsx;
+      false
+    in
+    let scan_name ~allow_hyphen =
+      (* one name segment, emitted as an identifier; JSX tag
+         and attribute names count as used in the reference *)
+      if ident_start (at !pos) then begin
+        let start = !pos in
+        while
+          !pos < n
+          && (ident_char content.[!pos]
+              || (allow_hyphen && content.[!pos] = '-'))
+        do
+          incr pos
+        done;
+        emit
+          (Oi_ident (String.sub content start (!pos - start)))
+          start !pos;
+        true
+      end
+      else false
+    in
+    let scan_tag_name () =
+      (* Foo, Foo.Bar, ns:Tag, my-element *)
+      if not (scan_name ~allow_hyphen:true) then false
+      else
+        let rec segments () =
+          let c = at !pos in
+          if (c = '.' || c = ':') && ident_start (at (!pos + 1))
+          then begin
+            emit (Oi_punct (String.make 1 c)) !pos (!pos + 1);
+            incr pos;
+            ignore (scan_name ~allow_hyphen:true);
+            segments ()
+          end
+        in
+        segments ();
+        true
+    in
+    let rec element () =
+      (* at '<', next is ident-start or '>' (fragment) *)
+      let lt = !pos in
+      incr pos;
+      emit (Oi_punct "<") lt !pos;
+      if at !pos = '>' then begin
+        incr pos;
+        emit (Oi_punct ">") (!pos - 1) !pos;
+        has_jsx := true;
+        children ()
+      end
+      else if not (scan_tag_name ()) then false
+      else begin
+        has_jsx := true;
+        attributes ()
+      end
+    and attributes () =
+      skip_trivia ();
+      if starts_at !pos "/>" then begin
+        emit (Oi_punct "/>") !pos (!pos + 2);
+        pos := !pos + 2;
+        true
+      end
+      else if at !pos = '>' then begin
+        incr pos;
+        emit (Oi_punct ">") (!pos - 1) !pos;
+        children ()
+      end
+      else if at !pos = '{' then begin
+        emit (Oi_punct "{") !pos (!pos + 1);
+        incr pos;
+        scan_code ~stop_brace:true;
+        attributes ()
+      end
+      else if ident_start (at !pos) then begin
+        (* attribute name; a leading extends means this was
+           a generic parameter list, not JSX *)
+        let name_start = !pos in
+        if not (scan_name ~allow_hyphen:true) then false
+        else if
+          String.sub content name_start (!pos - name_start)
+          = "extends"
+        then false
+        else begin
+          if at !pos = ':' && ident_start (at (!pos + 1)) then begin
+            emit (Oi_punct ":") !pos (!pos + 1);
+            incr pos;
+            ignore (scan_name ~allow_hyphen:true)
+          end;
+          skip_trivia ();
+          if at !pos = '=' then begin
+            emit (Oi_punct "=") !pos (!pos + 1);
+            incr pos;
+            skip_trivia ();
+            let c = at !pos in
+            if c = '"' || c = '\'' then begin
+              scan_string ();
+              attributes ()
+            end
+            else if c = '{' then begin
+              emit (Oi_punct "{") !pos (!pos + 1);
+              incr pos;
+              scan_code ~stop_brace:true;
+              attributes ()
+            end
+            else false
+          end
+          else attributes ()
+        end
+      end
+      else false
+    and children () =
+      if !pos >= n then false
+      else if starts_at !pos "</" then begin
+        emit (Oi_punct "</") !pos (!pos + 2);
+        pos := !pos + 2;
+        if at !pos = '>' then begin
+          incr pos;
+          emit (Oi_punct ">") (!pos - 1) !pos;
+          true
+        end
+        else if scan_tag_name () then begin
+          skip_trivia ();
+          if at !pos = '>' then begin
+            incr pos;
+            emit (Oi_punct ">") (!pos - 1) !pos;
+            true
+          end
+          else false
+        end
+        else false
+      end
+      else if
+        at !pos = '<'
+        && (ident_start (at (!pos + 1)) || at (!pos + 1) = '>')
+      then
+        (* nested element; if it does not parse, the '<' is
+           JSX text (reference would report a syntax error) *)
+        if element () then children ()
+        else begin
+          incr pos;
+          children ()
+        end
+      else if at !pos = '{' then begin
+        emit (Oi_punct "{") !pos (!pos + 1);
+        incr pos;
+        scan_code ~stop_brace:true;
+        children ()
+      end
+      else begin
+        incr pos;
+        children ()
+      end
+    in
+    if element () then true else bail ()
+  in
+  if starts_at 0 "#!" then
+    while !pos < n && content.[!pos] <> '\n' do
+      incr pos
+    done;
+  scan_code ~stop_brace:false;
+  (Array.of_list (List.rev !toks), !has_jsx)
+
+type oi_named = {
+  oi_name : string;
+  oi_prop : string option;
+  oi_is_type : bool;
+}
+
+type oi_import = {
+  oi_module : string;
+  oi_type_only : bool;
+  mutable oi_default : string option;
+  mutable oi_namespace : string option;
+  mutable oi_named : oi_named list;
+  oi_side_effect : bool;
+  oi_tok_first : int;
+  oi_tok_last : int;
+  oi_byte_first : int;
+  oi_byte_last : int;
+}
+
+(* JS String.localeCompare approximation: case-insensitive,
+   punctuation-insensitive primary ordering (ICU), then
+   case-insensitive full compare, lowercase before uppercase.
+   Exact ICU tertiary order for near-equal names may differ. *)
+let oi_collate a b =
+  let primary s =
+    let buf = Buffer.create (String.length s) in
+    String.iter
+      (fun c ->
+        if
+          (c >= 'a' && c <= 'z')
+          || (c >= 'A' && c <= 'Z')
+          || (c >= '0' && c <= '9')
+          || Char.code c >= 0x80
+        then Buffer.add_char buf (Char.lowercase_ascii c))
+      s;
+    Buffer.contents buf
+  in
+  match String.compare (primary a) (primary b) with
+  | 0 -> (
+      match
+        String.compare
+          (String.lowercase_ascii a)
+          (String.lowercase_ascii b)
+      with
+      | 0 -> String.compare b a
+      | c -> c)
+  | c -> c
+
+let oi_module_priority modu =
+  if
+    starts_with "node:" modu
+    || List.mem modu
+         [ "fs"; "path"; "os"; "crypto"; "http"; "https";
+           "child_process"; "events"; "stream"; "util"; "url";
+           "buffer" ]
+  then 1
+  else if not (starts_with "." modu) then
+    if starts_with "@/" modu || starts_with "@codex-ui/" modu then 3
+    else 2
+  else if starts_with ".." modu then 4
+  else if
+    ends_with ".css" modu || ends_with ".scss" modu
+    || ends_with ".less" modu
+  then 6
+  else 5
+
+(* node path.extname semantics, lowercased *)
+let oi_extension path =
+  let base =
+    match String.rindex_opt path '/' with
+    | Some i -> String.sub path (i + 1) (String.length path - i - 1)
+    | None -> path
+  in
+  match String.rindex_opt base '.' with
+  | Some 0 | None -> ""
+  | Some i ->
+      String.lowercase_ascii
+        (String.sub base i (String.length base - i))
+
+(* returns (new_content, changed, removed, merged, summary),
+   reference wording throughout *)
+let organize_imports_in_content path content ~sort ~remove_unused
+    ~merge_duplicates =
+  let ext = oi_extension path in
+  if
+    not
+      (List.mem ext
+         [ ".ts"; ".tsx"; ".js"; ".jsx"; ".mts"; ".cts"; ".mjs";
+           ".cjs" ])
+  then
+    ( content,
+      false,
+      0,
+      0,
+      Printf.sprintf
+        "Skipped: %s is not a JavaScript/TypeScript file." path )
+  else
+    let jsx = ext = ".tsx" || ext = ".jsx" in
+    let toks, has_jsx = oi_lex ~jsx content in
+    let ntok = Array.length toks in
+    let kind_at i =
+      if i >= 0 && i < ntok then Some toks.(i).oi_kind else None
+    in
+    let ident_at i =
+      match kind_at i with Some (Oi_ident name) -> Some name | _ -> None
+    in
+    let punct_at i p = kind_at i = Some (Oi_punct p) in
+    (* parse one import declaration starting at token i
+       (the import keyword); None means it is not one
+       (dynamic import, import.meta, import-equals, or
+       malformed -- the reference TS error recovery may
+       still salvage partial declarations, this port does
+       not) *)
+    let parse_import i =
+      let parse_named j type_only =
+        (* j at '{'; returns (named, index after '}') *)
+        let rec elements k acc =
+          match kind_at k with
+          | Some (Oi_punct "}") -> Some (List.rev acc, k + 1)
+          | Some (Oi_punct ",") -> elements (k + 1) acc
+          | Some (Oi_string prop) ->
+              if ident_at (k + 1) = Some "as" then
+                match ident_at (k + 2) with
+                | Some name ->
+                    elements (k + 3)
+                      ({ oi_name = name;
+                         oi_prop = Some prop;
+                         oi_is_type = type_only }
+                       :: acc)
+                | None -> None
+              else None
+          | Some (Oi_ident "type") -> (
+              match kind_at (k + 1) with
+              | Some (Oi_ident name) when name <> "as" ->
+                  if ident_at (k + 2) = Some "as" then
+                    match ident_at (k + 3) with
+                    | Some alias ->
+                        elements (k + 4)
+                          ({ oi_name = alias;
+                             oi_prop = Some name;
+                             oi_is_type = true }
+                           :: acc)
+                    | None -> None
+                  else
+                    elements (k + 2)
+                      ({ oi_name = name;
+                         oi_prop = None;
+                         oi_is_type = true }
+                       :: acc)
+              | Some (Oi_string prop) ->
+                  if ident_at (k + 2) = Some "as" then
+                    match ident_at (k + 3) with
+                    | Some name ->
+                        elements (k + 4)
+                          ({ oi_name = name;
+                             oi_prop = Some prop;
+                             oi_is_type = true }
+                           :: acc)
+                    | None -> None
+                  else None
+              | Some (Oi_ident "as") -> (
+                  match ident_at (k + 2) with
+                  | Some alias ->
+                      elements (k + 3)
+                        ({ oi_name = alias;
+                           oi_prop = Some "type";
+                           oi_is_type = type_only }
+                         :: acc)
+                  | None -> None)
+              | _ ->
+                  elements (k + 1)
+                    ({ oi_name = "type";
+                       oi_prop = None;
+                       oi_is_type = type_only }
+                     :: acc))
+          | Some (Oi_ident name) ->
+              if ident_at (k + 1) = Some "as" then
+                match ident_at (k + 2) with
+                | Some alias ->
+                    elements (k + 3)
+                      ({ oi_name = alias;
+                         oi_prop = Some name;
+                         oi_is_type = type_only }
+                       :: acc)
+                | None -> None
+              else
+                elements (k + 1)
+                  ({ oi_name = name;
+                     oi_prop = None;
+                     oi_is_type = type_only }
+                   :: acc)
+          | _ -> None
+        in
+        elements (j + 1) []
+      in
+      let parse_bindings j type_only =
+        (* '{' named or '* as ns' at j *)
+        if punct_at j "{" then
+          match parse_named j type_only with
+          | Some (named, after) -> Some (None, named, after)
+          | None -> None
+        else if punct_at j "*" && ident_at (j + 1) = Some "as" then
+          match ident_at (j + 2) with
+          | Some ns -> Some (Some ns, [], j + 3)
+          | None -> None
+        else None
+      in
+      let parse_clause j =
+        (* returns (type_only, default, namespace, named,
+           next index) *)
+        match kind_at j with
+        | Some (Oi_punct "{") | Some (Oi_punct "*") -> (
+            match parse_bindings j false with
+            | Some (ns, named, after) ->
+                Some (false, None, ns, named, after)
+            | None -> None)
+        | Some (Oi_ident "type") -> (
+            match kind_at (j + 1) with
+            | Some (Oi_punct "{") | Some (Oi_punct "*") -> (
+                match parse_bindings (j + 1) true with
+                | Some (ns, named, after) ->
+                    Some (true, None, ns, named, after)
+                | None -> None)
+            | Some (Oi_ident name) when name <> "from" ->
+                (* import type Foo [, {...}] from ... *)
+                if punct_at (j + 2) "," then
+                  match parse_bindings (j + 3) true with
+                  | Some (ns, named, after) ->
+                      Some (true, Some name, ns, named, after)
+                  | None -> None
+                else Some (true, Some name, None, [], j + 2)
+            | _ ->
+                (* import type from ... / import type, {...}:
+                   default binding literally named type *)
+                if punct_at (j + 1) "," then
+                  match parse_bindings (j + 2) false with
+                  | Some (ns, named, after) ->
+                      Some (false, Some "type", ns, named, after)
+                  | None -> None
+                else Some (false, Some "type", None, [], j + 1))
+        | Some (Oi_ident "from")
+          when (match kind_at (j + 1) with
+                | Some (Oi_string _) -> true
+                | _ -> false) ->
+            (* import  from "mod": the empty-clause form the
+               reference render itself emits for a kept empty
+               named import; accept it back as no bindings so
+               a second organize drops it like the reference
+               splice (default named from is import from,
+               {...} / import from from "mod", handled below) *)
+            Some (false, None, None, [], j)
+        | Some (Oi_ident name) ->
+            if punct_at (j + 1) "," then
+              match parse_bindings (j + 2) false with
+              | Some (ns, named, after) ->
+                  Some (false, Some name, ns, named, after)
+              | None -> None
+            else Some (false, Some name, None, [], j + 1)
+        | _ -> None
+      in
+      let finish type_only default ns named side_effect modu after =
+        (* optional with/assert attributes (dropped on
+           render, like the reference), optional semicolon *)
+        let after =
+          match ident_at after with
+          | Some ("with" | "assert") when punct_at (after + 1) "{" ->
+              let rec skip k depth =
+                if k >= ntok then k
+                else if punct_at k "{" then skip (k + 1) (depth + 1)
+                else if punct_at k "}" then
+                  if depth = 1 then k + 1 else skip (k + 1) (depth - 1)
+                else skip (k + 1) depth
+              in
+              skip (after + 1) 0
+          | _ -> after
+        in
+        let after =
+          if punct_at after ";" then after + 1 else after
+        in
+        if after - 1 < i then None
+        else
+          Some
+            { oi_module = modu;
+              oi_type_only = type_only;
+              oi_default = default;
+              oi_namespace = ns;
+              oi_named = named;
+              oi_side_effect = side_effect;
+              oi_tok_first = i;
+              oi_tok_last = after - 1;
+              oi_byte_first = toks.(i).oi_start;
+              oi_byte_last = toks.(after - 1).oi_stop }
+      in
+      match kind_at (i + 1) with
+      | Some (Oi_string modu) ->
+          if modu = "" then None
+          else finish false None None [] true modu (i + 2)
+      | _ -> (
+          match parse_clause (i + 1) with
+          | Some (type_only, default, ns, named, after)
+            when ident_at after = Some "from" -> (
+              match kind_at (after + 1) with
+              | Some (Oi_string modu) when modu <> "" ->
+                  finish type_only default ns named false modu
+                    (after + 2)
+              | _ -> None)
+          | _ -> None)
+    in
+    (* collect top-level import declarations *)
+    let imports = ref [] in
+    let in_import = Array.make ntok false in
+    let brace = ref 0 and paren = ref 0 and bracket = ref 0 in
+    let i = ref 0 in
+    while !i < ntok do
+      let parsed =
+        if
+          !brace = 0 && !paren = 0 && !bracket = 0
+          && ident_at !i = Some "import"
+          && not (punct_at (!i - 1) "." || punct_at (!i - 1) "?.")
+          && ident_at (!i - 1) <> Some "export"
+        then parse_import !i
+        else None
+      in
+      match parsed with
+      | Some imp ->
+          imports := imp :: !imports;
+          for k = imp.oi_tok_first to imp.oi_tok_last do
+            in_import.(k) <- true
+          done;
+          i := imp.oi_tok_last + 1
+      | None ->
+          (match kind_at !i with
+           | Some (Oi_punct "{") -> incr brace
+           | Some (Oi_punct "}") -> decr brace
+           | Some (Oi_punct "(") -> incr paren
+           | Some (Oi_punct ")") -> decr paren
+           | Some (Oi_punct "[") -> incr bracket
+           | Some (Oi_punct "]") -> decr bracket
+           | _ -> ());
+          incr i
+    done;
+    let imports = List.rev !imports in
+    if imports = [] then
+      ( content,
+        false,
+        0,
+        0,
+        Printf.sprintf "No imports found in %s." path )
+    else
+      (* used identifiers from everything that is not a
+         top-level import declaration, with the reference
+         parent-based exclusions approximated by token
+         context (object-literal keys/methods, property
+         accesses, class property/method names). Type-literal
+         property names after ':' in annotations may be
+         misread as object keys; see README. *)
+      let used = Hashtbl.create 64 in
+      let hard_keywords =
+        [ "break"; "case"; "catch"; "class"; "const"; "continue";
+          "debugger"; "default"; "delete"; "do"; "else"; "enum";
+          "export"; "extends"; "false"; "finally"; "for";
+          "function"; "if"; "import"; "in"; "instanceof"; "new";
+          "null"; "return"; "super"; "switch"; "this"; "throw";
+          "true"; "try"; "typeof"; "var"; "void"; "while"; "with";
+          "yield"; "let"; "await"; "implements"; "interface";
+          "package"; "private"; "protected"; "public" ]
+      in
+      let modifiers =
+        [ "async"; "get"; "set"; "static"; "private"; "public";
+          "protected"; "readonly"; "abstract"; "declare";
+          "override"; "accessor" ]
+      in
+      (* matching close paren index, for parameter lists *)
+      let matching_paren open_i =
+        let rec go k depth =
+          if k >= ntok then ntok - 1
+          else if punct_at k "(" then go (k + 1) (depth + 1)
+          else if punct_at k ")" then
+            if depth = 1 then k else go (k + 1) (depth - 1)
+          else go (k + 1) depth
+        in
+        go open_i 0
+      in
+      let is_params open_i =
+        let close_i = matching_paren open_i in
+        let after = kind_at (close_i + 1) in
+        match ident_at (open_i - 1) with
+        | Some ("function" | "catch") -> true
+        | Some ("if" | "for" | "while" | "switch" | "with") -> false
+        | _ ->
+            after = Some (Oi_punct "=>")
+            || (after = Some (Oi_punct "{")
+                && (match kind_at (open_i - 1) with
+                    | Some (Oi_ident _) | Some (Oi_string _)
+                    | Some Oi_other
+                    | Some (Oi_punct (")" | "]" | ">")) -> true
+                    | _ -> false))
+            || ident_at (open_i - 2) = Some "function"
+      in
+      (* brace frames: object literal, class body, pattern,
+         other; each with its brace depth *)
+      let frames : (string * int) list ref = ref [] in
+      let parens : bool list ref = ref [] in
+      let depth = ref 0 in
+      let paren_depth = ref 0 in
+      let pending_class = ref (-1) in
+      let pending_type = ref false in
+      let frame_at_direct () =
+        match !frames with
+        | (frame, frame_depth) :: _ when frame_depth = !depth ->
+            Some frame
+        | _ -> None
+      in
+      for idx = 0 to ntok - 1 do
+        let prev = kind_at (idx - 1) in
+        let next = kind_at (idx + 1) in
+        (match kind_at idx with
+         | Some (Oi_punct "(") ->
+             parens := is_params idx :: !parens;
+             incr paren_depth
+         | Some (Oi_punct ")") ->
+             parens :=
+               (match !parens with _ :: rest -> rest | [] -> []);
+             decr paren_depth
+         | Some (Oi_punct "{") ->
+             incr depth;
+             let frame =
+               if !pending_class = !paren_depth then begin
+                 pending_class := -1;
+                 "class"
+               end
+               else if !pending_type then "other"
+               else
+                 match prev with
+                 | Some (Oi_ident ("const" | "let" | "var")) ->
+                     "pattern"
+                 | Some (Oi_punct ("(" | ","))
+                   when (match !parens with
+                         | true :: _ -> true
+                         | _ -> false) ->
+                     "pattern"
+                 | Some (Oi_punct ":")
+                   when (match !frames with
+                         | ("pattern", _) :: _ -> true
+                         | _ -> false) ->
+                     "pattern"
+                 | Some
+                     (Oi_punct
+                        ("=" | "(" | "," | ":" | "?" | "[" | "!"
+                        | "~" | "+" | "-" | "*" | "/" | "%" | "&"
+                        | "|" | "^" | "<" | ">" | "==" | "==="
+                        | "!=" | "!==" | "<=" | ">=" | "&&" | "||"
+                        | "??" | "..." | "**" | "<<" | ">>" | ">>>"
+                        | "+=" | "-=" | "*=" | "/=" | "%=" | "&="
+                        | "|=" | "^=")) ->
+                     "object"
+                 | Some
+                     (Oi_ident
+                        ("return" | "case" | "typeof" | "void"
+                        | "delete" | "new" | "in" | "of"
+                        | "instanceof" | "yield" | "await" | "throw")) ->
+                     "object"
+                 | _ -> "other"
+             in
+             frames := (frame, !depth) :: !frames
+         | Some (Oi_punct "}") ->
+             frames :=
+               (match !frames with _ :: rest -> rest | [] -> []);
+             decr depth
+         | Some (Oi_punct ";") ->
+             if !depth = 0 then begin
+               pending_class := -1;
+               pending_type := false
+             end
+         | Some (Oi_ident "class")
+           when prev <> Some (Oi_punct ".")
+                && prev <> Some (Oi_punct "?.")
+                && next <> Some (Oi_punct ":")
+                && next <> Some (Oi_punct "(") ->
+             pending_class := !paren_depth
+         | Some (Oi_ident "type")
+           when !depth = 0
+                && (match prev with
+                    | None | Some (Oi_punct (";" | "}"))
+                    | Some (Oi_ident ("export" | "declare")) -> true
+                    | _ -> false)
+                && (match next with
+                    | Some (Oi_ident _) -> true
+                    | _ -> false) ->
+             pending_type := true
+         | Some (Oi_ident name)
+           when not in_import.(idx)
+                && not (List.mem name hard_keywords) ->
+             let direct = frame_at_direct () in
+             let member_start =
+               match prev with
+               | Some (Oi_punct ("{" | "}" | ";" | "*" | ",")) -> true
+               | Some (Oi_ident m) -> List.mem m modifiers
+               | _ -> false
+             in
+             let excluded =
+               prev = Some (Oi_punct ".")
+               || prev = Some (Oi_punct "?.")
+               ||
+               match direct with
+               | Some "object" ->
+                   (* { key: v } / { key() {} } / { async key() }
+                      / { *key() }; accessors { get key() }
+                      count, as in the reference *)
+                   (member_start
+                    && (next = Some (Oi_punct ":")
+                        || next = Some (Oi_punct "("))
+                    && prev <> Some (Oi_ident "get")
+                    && prev <> Some (Oi_ident "set"))
+                   || (List.mem name modifiers
+                       && (match next with
+                           | Some (Oi_ident _) -> true
+                           | Some (Oi_punct ("*" | "[")) -> true
+                           | _ -> false))
+               | Some "class" ->
+                   (member_start
+                    && (match next with
+                        | Some
+                            (Oi_punct
+                               ("=" | ":" | ";" | "?" | "!" | "("
+                               | "<")) -> true
+                        | _ -> false)
+                    && prev <> Some (Oi_ident "get")
+                    && prev <> Some (Oi_ident "set"))
+                   || (List.mem name modifiers
+                       && (match next with
+                           | Some (Oi_ident _) -> true
+                           | Some (Oi_punct ("*" | "[" | "{")) -> true
+                           | _ -> false))
+               | _ -> false
+             in
+             if not excluded then Hashtbl.replace used name ()
+         | _ -> ())
+      done;
+      if has_jsx then Hashtbl.replace used "React" ();
+      let is_used name = Hashtbl.mem used name in
+      (* remove unused specifiers; a fully unused import is
+         dropped entirely (side-effect imports always kept) *)
+      let removed = ref 0 in
+      let parsed =
+        List.filter_map
+          (fun imp ->
+            if imp.oi_side_effect || not remove_unused then Some imp
+            else begin
+              (match imp.oi_default with
+               | Some name when not (is_used name) ->
+                   incr removed;
+                   imp.oi_default <- None
+               | _ -> ());
+              (match imp.oi_namespace with
+               | Some name when not (is_used name) ->
+                   incr removed;
+                   imp.oi_namespace <- None
+               | _ -> ());
+              let before = List.length imp.oi_named in
+              imp.oi_named <-
+                List.filter
+                  (fun named -> is_used named.oi_name)
+                  imp.oi_named;
+              removed := !removed + (before - List.length imp.oi_named);
+              if
+                imp.oi_default = None && imp.oi_namespace = None
+                && imp.oi_named = []
+              then None
+              else Some imp
+            end)
+          imports
+      in
+      (* merge duplicate named-only imports of one module,
+         type-only and value separately, dedupe by local
+         name, first occurrence keeps the position *)
+      let merged = ref 0 in
+      let final =
+        let table : (string, oi_import) Hashtbl.t =
+          Hashtbl.create 16
+        in
+        List.filter_map
+          (fun imp ->
+            if
+              imp.oi_side_effect || imp.oi_namespace <> None
+              || imp.oi_default <> None || not merge_duplicates
+            then Some imp
+            else
+              let key =
+                (if imp.oi_type_only then "type:" else "val:")
+                ^ imp.oi_module
+              in
+              match Hashtbl.find_opt table key with
+              | Some existing ->
+                  incr merged;
+                  List.iter
+                    (fun named ->
+                      if
+                        not
+                          (List.exists
+                             (fun e -> e.oi_name = named.oi_name)
+                             existing.oi_named)
+                      then
+                        existing.oi_named <-
+                          existing.oi_named @ [ named ])
+                    imp.oi_named;
+                  None
+              | None ->
+                  Hashtbl.replace table key imp;
+                  Some imp)
+          parsed
+      in
+      let final =
+        if sort then
+          List.stable_sort
+            (fun a b ->
+              match
+                compare
+                  (oi_module_priority a.oi_module)
+                  (oi_module_priority b.oi_module)
+              with
+              | 0 -> oi_collate a.oi_module b.oi_module
+              | c -> c)
+            final
+        else final
+      in
+      let rendered =
+        List.map
+          (fun imp ->
+            if imp.oi_side_effect then
+              Printf.sprintf "import \"%s\";" imp.oi_module
+            else
+              let parts = ref [] in
+              (match imp.oi_default with
+               | Some name -> parts := name :: !parts
+               | None -> ());
+              (match imp.oi_namespace with
+               | Some name -> parts := ("* as " ^ name) :: !parts
+               | None -> ());
+              if imp.oi_named <> [] then begin
+                let named =
+                  List.stable_sort
+                    (fun a b -> oi_collate a.oi_name b.oi_name)
+                    imp.oi_named
+                in
+                let strings =
+                  List.map
+                    (fun named ->
+                      let type_prefix =
+                        if named.oi_is_type && not imp.oi_type_only
+                        then "type "
+                        else ""
+                      in
+                      match named.oi_prop with
+                      | Some prop when prop <> named.oi_name ->
+                          Printf.sprintf "%s%s as %s" type_prefix prop
+                            named.oi_name
+                      | _ -> type_prefix ^ named.oi_name)
+                    named
+                in
+                parts :=
+                  ("{ " ^ String.concat ", " strings ^ " }") :: !parts
+              end;
+              Printf.sprintf "import %s%s from \"%s\";"
+                (if imp.oi_type_only then "type " else "")
+                (String.concat ", " (List.rev !parts))
+                imp.oi_module)
+          final
+      in
+      let eol = if contains content "\r\n" then "\r\n" else "\n" in
+      let first = List.hd imports in
+      let last = List.nth imports (List.length imports - 1) in
+      let before =
+        String.sub content 0 first.oi_byte_first
+      in
+      let after =
+        String.sub content last.oi_byte_last
+          (String.length content - last.oi_byte_last)
+      in
+      let after =
+        if starts_with "\r\n" after then
+          String.sub after 2 (String.length after - 2)
+        else if starts_with "\n" after then
+          String.sub after 1 (String.length after - 1)
+        else after
+      in
+      (* JS trimStart: leading whitespace only *)
+      let after =
+        let rec lead i =
+          if
+            i < String.length after
+            && List.mem after.[i]
+                 [ ' '; '\t'; '\n'; '\r'; '\x0b'; '\x0c' ]
+          then lead (i + 1)
+          else i
+        in
+        let i = lead 0 in
+        String.sub after i (String.length after - i)
+      in
+      let new_content =
+        before ^ String.concat eol rendered ^ eol ^ eol ^ after
+      in
+      ( new_content,
+        new_content <> content,
+        !removed,
+        !merged,
+        Printf.sprintf
+          "Organized imports in %s: removed %d unused \
+           specifier(s), merged %d duplicate module(s)."
+          path !removed !merged )
+
+let organize_imports_action cfg ~workspace input =
+  let raw_path = Option.value (pick_path input) ~default:"" in
+  (* reference: trim, backslashes become slashes *)
+  let path =
+    String.map (fun c -> if c = '\\' then '/' else c) (String.trim raw_path)
+  in
+  if path = "" then
+    Error "path parameter is required for organize_imports"
+  else
+    match check_write cfg ~workspace path with
+    | Error e -> Error e
+    | Ok () -> (
+        let abs = absolutize ~workspace path in
+        if not (try ignore (Unix.lstat abs); true with _ -> false) then
+          Error ("File does not exist: " ^ path)
+        else
+          try
+            let stat = Unix.stat abs in
+            if stat.Unix.st_kind <> Unix.S_REG then
+              Error
+                (Printf.sprintf
+                   "sa_vm_run organize_imports: %s is not a regular \
+                    file"
+                   path)
+            else
+              let bool_field snake camel default =
+                Option.value
+                  (match get_bool snake input with
+                   | Some b -> Some b
+                   | None -> get_bool camel input)
+                  ~default
+              in
+              let sort = bool_field "sort" "sort" true in
+              let remove_unused =
+                bool_field "remove_unused" "removeUnused" true
+              in
+              let merge_duplicates =
+                bool_field "merge_duplicates" "mergeDuplicates" true
+              in
+              let dry_run = bool_field "dry_run" "dryRun" false in
+              let compute content =
+                organize_imports_in_content path content ~sort
+                  ~remove_unused ~merge_duplicates
+              in
+              (* read first unlocked: a dry-run or no-change
+                 result must succeed on a read-only file; only
+                 an actual write takes the cross-process write
+                 lock, then re-reads and recomputes under it *)
+              let _, changed, removed, merged, summary =
+                compute (read_whole abs)
+              in
+              let outcome =
+                if changed && not dry_run then
+                  with_write_locks [ abs ] (fun fds ->
+                      let current =
+                        match fds with
+                        | [ (_, fd) ] -> read_all_fd fd
+                        | _ -> read_whole abs
+                      in
+                      let new_content, changed, removed, merged,
+                          summary =
+                        compute current
+                      in
+                      if not changed then
+                        Ok (changed, removed, merged, summary, None)
+                      else
+                        match backup_file cfg ~workspace abs with
+                        | Error e -> Error e
+                        | Ok backup ->
+                            write_preserving_perm abs new_content;
+                            Ok
+                              (changed, removed, merged, summary, backup))
+                else Ok (changed, removed, merged, summary, None)
+              in
+              match outcome with
+              | Error e -> Error e
+              | Ok (changed, removed, merged, summary, backup) ->
+                  let mode =
+                    if dry_run then "DRY-RUN (preview only)"
+                    else "APPLIED"
+                  in
+                  let output =
+                    Printf.sprintf "[organize_imports] %s: %s" mode
+                      summary
+                  in
+                  Ok
+                    (result_json ~action:"organize_imports"
+                       ([
+                          ("path", Json.String path);
+                          ("changed", Json.Bool changed);
+                          ("dry_run", Json.Bool dry_run);
+                          ( "removed_count",
+                            Json.Number (string_of_int removed) );
+                          ( "merged_count",
+                            Json.Number (string_of_int merged) );
+                          ("output", Json.String output);
+                          ( "saVmEvents",
+                            Json.Array
+                              [
+                                Json.Object
+                                  [
+                                    ( "timestamp",
+                                      Json.Number
+                                        (string_of_int
+                                           (int_of_float
+                                              (Unix.gettimeofday ()
+                                              *. 1000.))) );
+                                    ( "type",
+                                      Json.String "imports_organized" );
+                                    ("filePath", Json.String path);
+                                    ("changed", Json.Bool changed);
+                                    ( "removedCount",
+                                      Json.Number
+                                        (string_of_int removed) );
+                                    ( "mergedCount",
+                                      Json.Number
+                                        (string_of_int merged) );
+                                    ("dryRun", Json.Bool dry_run);
+                                  ];
+                              ] );
+                        ]
+                       @
+                       match backup with
+                       | Some dest -> [ ("backup", Json.String dest) ]
+                       | None -> []))
+          with
+          | Sys_error message -> Error ("sa_vm_run: " ^ message)
+          | Unix.Unix_error (err, _, _) ->
+              Error
+                ("sa_vm_run organize_imports: " ^ path ^ ": "
+                ^ Unix.error_message err)
+          | exn ->
+              Error
+                ("sa_vm_run organize_imports: "
+                ^ Printexc.to_string exn))
+
 (* unified diff apply: multi-file, context-verified hunks.
    Also accepts the Codex *** Begin Patch envelope by
    translating its file sections into the same hunk model. *)
@@ -2826,6 +4194,53 @@ let patch_action cfg ~workspace input =
                                      (List.rev !rollback_errors)))))
             with Sys_error message -> Error ("sa_vm_run: " ^ message)))
 
+(* Recursive directory copy for copy_file (reference fs.cp
+   recursive semantics): contents merge into an existing
+   destination directory, regular files overwrite, symlinks
+   copy as symlinks, permissions preserved. Returns the
+   number of regular files copied. *)
+let copy_tree abs_from abs_to =
+  let copied = ref 0 in
+  let rec go src dst =
+    let st = Unix.lstat src in
+    match st.Unix.st_kind with
+    | Unix.S_DIR ->
+        (match (try Some (Unix.lstat dst) with _ -> None) with
+         | Some dst_st when dst_st.Unix.st_kind <> Unix.S_DIR ->
+             raise
+               (Sys_error
+                  ("copy_file: destination exists and is not a directory: "
+                   ^ dst))
+         | _ -> ());
+        mkdir_p dst;
+        Array.iter
+          (fun name ->
+            go (Filename.concat src name) (Filename.concat dst name))
+          (Sys.readdir src);
+        (try Unix.chmod dst (st.Unix.st_perm land 0o777) with _ -> ())
+    | Unix.S_LNK ->
+        let target = Unix.readlink src in
+        mkdir_p (Filename.dirname dst);
+        (match (try Some (Unix.lstat dst) with _ -> None) with
+         | Some dst_st when dst_st.Unix.st_kind = Unix.S_DIR ->
+             raise
+               (Sys_error
+                  ("copy_file: cannot overwrite directory with symlink: "
+                   ^ dst))
+         | Some _ -> Sys.remove dst
+         | None -> ());
+        Unix.symlink target dst
+    | Unix.S_REG ->
+        mkdir_p (Filename.dirname dst);
+        write_preserving_perm dst (read_whole src);
+        (try Unix.chmod dst (st.Unix.st_perm land 0o777) with _ -> ());
+        incr copied
+    | _ ->
+        raise (Sys_error ("copy_file: unsupported file type: " ^ src))
+  in
+  go abs_from abs_to;
+  !copied
+
 let copy_move_action cfg ~workspace input action =
   let from = first_string [ "from"; "source"; "path" ] input in
   let to_ = first_string [ "to"; "dest"; "destination"; "target" ] input in
@@ -2864,10 +4279,27 @@ let copy_move_action cfg ~workspace input action =
                              Json.String ("moved " ^ from ^ " to " ^ to_) );
                          ])
                   end
-                  else
+                  else if
+                    under (normalize abs_from) (normalize abs_to)
+                  then
                     Error
                       ("sa_vm_run " ^ action
-                     ^ ": directory copy is not implemented yet")
+                     ^ ": cannot copy a directory into itself")
+                  else
+                    let copied = copy_tree abs_from abs_to in
+                    Ok
+                      (result_json ~action
+                         [
+                           ("from", Json.String from);
+                           ("to", Json.String to_);
+                           ( "files",
+                             Json.Number (string_of_int copied) );
+                           ( "output",
+                             Json.String
+                               (Printf.sprintf
+                                  "copied %s -> %s (%d file(s))" from
+                                  to_ copied) );
+                         ])
                 else
                   match backup_file cfg ~workspace abs_to with
                   | Error e -> Error e
@@ -2904,6 +4336,1136 @@ let copy_move_action cfg ~workspace input action =
                   Error
                     ("sa_vm_run " ^ action ^ ": " ^ Unix.error_message err)
               | Sys_error message -> Error ("sa_vm_run: " ^ message))))
+
+(* move_file_with_imports: move one regular file and rewrite
+   relative JS/TS module specifiers that resolve to it, plus
+   the moved file's own relative specifiers. No reference
+   text for this action exists in the repo (only its name in
+   the README gap list), so the semantics here follow the
+   action name and the existing savm conventions (copy_move
+   input aliases, add_import/organize_imports/rename_symbol
+   dry_run + result shape, walk skip dirs, write locks,
+   explicit errors, rollback on failure) -- not a verified
+   reference port. Specifier contexts: static import /
+   export-from, side-effect import, require(), dynamic
+   import() with a string literal. Bare specifiers (package
+   names, aliases, absolute paths) are never touched.
+   Extension style is preserved: extensionless stays
+   extensionless, a .js-style specifier pointing at a .ts
+   file keeps .js, /index and directory-index forms keep
+   their form when the moved file is still an index file. *)
+
+let mw_js_exts =
+  [ ".js"; ".jsx"; ".ts"; ".tsx"; ".mjs"; ".cjs"; ".mts"; ".cts" ]
+
+let mw_is_js path = List.mem (oi_extension path) mw_js_exts
+
+let mw_strip_ext path =
+  let ext = oi_extension path in
+  if ext = "" then path
+  else String.sub path 0 (String.length path - String.length ext)
+
+let mw_stem path = Filename.basename (mw_strip_ext path)
+
+(* relative specifier from a directory to a target path
+   (both normalized absolute); "./" prefix when descending *)
+let mw_rel_spec ~from_dir target =
+  let parts path =
+    String.split_on_char '/' path |> List.filter (fun p -> p <> "")
+  in
+  let from_parts = parts from_dir in
+  let target_parts = parts target in
+  let rec common a b =
+    match (a, b) with
+    | x :: xs, y :: ys when x = y -> 1 + common xs ys
+    | _ -> 0
+  in
+  let shared = common from_parts target_parts in
+  let ups = List.length from_parts - shared in
+  let rest =
+    List.filteri (fun i _ -> i >= shared) target_parts
+  in
+  let segments = List.init ups (fun _ -> "..") @ rest in
+  match segments with
+  | [] -> "."
+  | ".." :: _ -> String.concat "/" segments
+  | _ -> "./" ^ String.concat "/" segments
+
+type mw_form =
+  | Mw_exact of string (* specifier extension, kept/mapped *)
+  | Mw_extless
+  | Mw_index_extless (* ".../index" *)
+  | Mw_dir_index of bool (* ".../dir" or ".../dir/" *)
+
+let mw_is_relative_spec spec =
+  starts_with "./" spec || starts_with "../" spec || spec = "."
+  || spec = ".."
+
+(* does [spec], written in a file in [importer_dir], resolve
+   to [old_abs]? Returns the specifier form so the rewrite
+   can preserve its style. Ambiguous extensionless/index
+   resolution (another candidate file also exists) does not
+   count as resolving to the moved file. *)
+let mw_match_spec ~importer_dir ~old_abs spec =
+  if not (mw_is_relative_spec spec) then None
+  else
+    let trailing_slash =
+      String.length spec > 1 && ends_with "/" spec
+    in
+    let trimmed =
+      if trailing_slash then
+        String.sub spec 0 (String.length spec - 1)
+      else spec
+    in
+    let resolved = normalize (importer_dir ^ "/" ^ trimmed) in
+    let ext = oi_extension trimmed in
+    let is_reg path =
+      try (Unix.stat path).Unix.st_kind = Unix.S_REG with _ -> false
+    in
+    let mapped_exts =
+      match ext with
+      | ".js" -> [ ".ts"; ".tsx" ]
+      | ".jsx" -> [ ".tsx" ]
+      | ".mjs" -> [ ".mts" ]
+      | ".cjs" -> [ ".cts" ]
+      | _ -> []
+    in
+    if ext <> "" && resolved = old_abs then Some (Mw_exact ext)
+    else if
+      ext <> ""
+      && List.exists
+           (fun e -> mw_strip_ext resolved ^ e = old_abs)
+           mapped_exts
+    then Some (Mw_exact ext)
+    else
+      (* extensionless (or "./foo.test" style) and
+         directory-index resolution *)
+      let extless_match =
+        List.exists (fun e -> resolved ^ e = old_abs) mw_js_exts
+      in
+      let index_match =
+        List.exists
+          (fun e -> resolved ^ "/index" ^ e = old_abs)
+          mw_js_exts
+      in
+      if extless_match then
+        let other_candidate =
+          List.exists
+            (fun e ->
+              resolved ^ e <> old_abs && is_reg (resolved ^ e))
+            mw_js_exts
+          || List.exists
+               (fun e -> is_reg (resolved ^ "/index" ^ e))
+               mw_js_exts
+        in
+        if other_candidate then None
+        else if Filename.basename resolved = "index" then
+          Some Mw_index_extless
+        else Some Mw_extless
+      else if index_match && ext = "" then
+        let shadowed =
+          List.exists (fun e -> is_reg (resolved ^ e)) mw_js_exts
+        in
+        if shadowed then None
+        else Some (Mw_dir_index trailing_slash)
+      else None
+
+let mw_new_spec ~importer_dir ~old_abs ~new_abs form =
+  match form with
+  | Mw_exact ext ->
+      (* exact-extension specifier follows a renamed
+         extension; a mapped one (.js -> .ts file) keeps
+         its written extension *)
+      let target =
+        if ext = oi_extension old_abs then new_abs
+        else mw_strip_ext new_abs ^ ext
+      in
+      mw_rel_spec ~from_dir:importer_dir target
+  | Mw_extless ->
+      mw_rel_spec ~from_dir:importer_dir (mw_strip_ext new_abs)
+  | Mw_index_extless ->
+      if mw_stem new_abs = "index" then
+        mw_rel_spec ~from_dir:importer_dir
+          (Filename.dirname new_abs ^ "/index")
+      else mw_rel_spec ~from_dir:importer_dir (mw_strip_ext new_abs)
+  | Mw_dir_index trailing_slash ->
+      if mw_stem new_abs = "index" then
+        let spec =
+          mw_rel_spec ~from_dir:importer_dir
+            (Filename.dirname new_abs)
+        in
+        if not trailing_slash then spec
+        else if spec = "." then "./"
+        else spec ^ "/"
+      else mw_rel_spec ~from_dir:importer_dir (mw_strip_ext new_abs)
+
+(* string-literal specifier tokens in import/export-from/
+   require()/dynamic-import() position: (start, stop, spec)
+   with start/stop covering the quotes. Reuses the
+   organize_imports lexer, so comments, ordinary strings,
+   templates and regexes never produce specifiers. *)
+let mw_specifier_tokens ~jsx content =
+  let toks, _has_jsx = oi_lex ~jsx content in
+  let ntok = Array.length toks in
+  let kind_at i =
+    if i >= 0 && i < ntok then Some toks.(i).oi_kind else None
+  in
+  let ident_at i =
+    match kind_at i with Some (Oi_ident name) -> Some name | _ -> None
+  in
+  let punct_at i p = kind_at i = Some (Oi_punct p) in
+  let string_at i =
+    match kind_at i with
+    | Some (Oi_string spec) ->
+        Some (toks.(i).oi_start, toks.(i).oi_stop, spec)
+    | _ -> None
+  in
+  let found = Hashtbl.create 16 in
+  let collect i =
+    match string_at i with
+    | Some entry -> Hashtbl.replace found i entry
+    | None -> ()
+  in
+  (* import/export clause: the string after a depth-0
+     [from]; stops at ;, a depth-0 =, or the next
+     import/export statement (ASI) *)
+  let scan_from_clause i =
+    let rec go j depth =
+      if j < ntok then
+        match kind_at j with
+        | Some (Oi_punct ";") when depth = 0 -> ()
+        | Some (Oi_punct "=") when depth = 0 -> ()
+        | Some (Oi_ident ("import" | "export")) when depth = 0 && j > i ->
+            ()
+        | Some (Oi_ident "from") when depth = 0 -> collect (j + 1)
+        | Some (Oi_punct "{") -> go (j + 1) (depth + 1)
+        | Some (Oi_punct "}") -> go (j + 1) (max 0 (depth - 1))
+        | _ -> go (j + 1) depth
+    in
+    go (i + 1) 0
+  in
+  for i = 0 to ntok - 1 do
+    let prev_is_dot = i > 0 && punct_at (i - 1) "." in
+    if not prev_is_dot then
+      match ident_at i with
+      | Some "import" ->
+          if punct_at (i + 1) "(" then collect (i + 2)
+          else if punct_at (i + 1) "." then ()
+          else if string_at (i + 1) <> None then collect (i + 1)
+          else scan_from_clause i
+      | Some "export" -> scan_from_clause i
+      | Some "require" ->
+          if punct_at (i + 1) "(" then collect (i + 2)
+      | _ -> ()
+  done;
+  Hashtbl.fold (fun _ entry acc -> entry :: acc) found []
+  |> List.sort (fun (a, _, _) (b, _, _) -> compare a b)
+
+(* rewrite specifiers in one file. [own] is the moved file
+   itself: specifiers that pointed at the old location
+   (self-import) follow the move, and every other relative
+   specifier is recomputed from the new directory so it
+   still points at the same target path. *)
+let mw_rewrite_content ~path ~importer_dir_old ~importer_dir_new
+    ~old_abs ~new_abs ~own content =
+  let jsx =
+    let ext = oi_extension path in
+    ext = ".tsx" || ext = ".jsx"
+  in
+  let edits =
+    List.filter_map
+      (fun (start, stop, spec) ->
+        if not (mw_is_relative_spec spec) then None
+        else
+          let replacement =
+            match
+              mw_match_spec ~importer_dir:importer_dir_old ~old_abs
+                spec
+            with
+            | Some form ->
+                Some
+                  (mw_new_spec ~importer_dir:importer_dir_new
+                     ~old_abs ~new_abs form)
+            | None when own && importer_dir_old <> importer_dir_new ->
+                let trailing_slash =
+                  String.length spec > 1 && ends_with "/" spec
+                in
+                let trimmed =
+                  if trailing_slash then
+                    String.sub spec 0 (String.length spec - 1)
+                  else spec
+                in
+                let target =
+                  normalize (importer_dir_old ^ "/" ^ trimmed)
+                in
+                let spec' =
+                  mw_rel_spec ~from_dir:importer_dir_new target
+                in
+                let spec' =
+                  if not trailing_slash then spec'
+                  else if spec' = "." then "./"
+                  else spec' ^ "/"
+                in
+                Some spec'
+            | None -> None
+          in
+          match replacement with
+          | Some spec' when spec' <> spec ->
+              (* replace inside the quotes, keeping quote style *)
+              Some (start + 1, stop - 1, spec')
+          | _ -> None)
+      (mw_specifier_tokens ~jsx content)
+  in
+  if edits = [] then (content, 0)
+  else
+    let buf = Buffer.create (String.length content + 64) in
+    let pos = ref 0 in
+    List.iter
+      (fun (start, stop, spec') ->
+        Buffer.add_substring buf content !pos (start - !pos);
+        Buffer.add_string buf spec';
+        pos := stop)
+      edits;
+    Buffer.add_substring buf content !pos
+      (String.length content - !pos);
+    (Buffer.contents buf, List.length edits)
+
+type mw_plan = {
+  mw_rel : string;
+  mw_abs : string;
+  mw_old : string;
+  mw_new : string;
+  mw_edits : int;
+}
+
+let move_file_with_imports_action cfg ~workspace input =
+  let action = "move_file_with_imports" in
+  let from = first_string [ "from"; "source"; "path" ] input in
+  let to_ =
+    first_string [ "to"; "dest"; "destination"; "target" ] input
+  in
+  match (from, to_) with
+  | None, _ -> Error ("sa_vm_run " ^ action ^ ": missing from")
+  | _, None -> Error ("sa_vm_run " ^ action ^ ": missing to")
+  | Some from, Some to_ -> (
+      match check_read cfg ~workspace from with
+      | Error e -> Error e
+      | Ok () -> (
+          match check_write cfg ~workspace to_ with
+          | Error e -> Error e
+          | Ok () ->
+              let dry_run =
+                Option.value
+                  (match get_bool "dry_run" input with
+                   | Some b -> Some b
+                   | None -> get_bool "dryRun" input)
+                  ~default:false
+              in
+              let abs_from = absolutize ~workspace from in
+              let abs_to = absolutize ~workspace to_ in
+              let norm_from = normalize abs_from in
+              let norm_to = normalize abs_to in
+              let rel_of abs =
+                let ws = normalize workspace in
+                let abs = normalize abs in
+                if starts_with (ws ^ "/") abs then
+                  String.sub abs (String.length ws + 1)
+                    (String.length abs - String.length ws - 1)
+                else abs
+              in
+              let result_of plans own =
+                let updated =
+                  List.sort
+                    (fun a b -> String.compare a.mw_rel b.mw_rel)
+                    (plans @ Option.to_list own)
+                in
+                let total_edits =
+                  List.fold_left
+                    (fun acc plan -> acc + plan.mw_edits)
+                    0 updated
+                in
+                let mode =
+                  if dry_run then
+                    "DRY-RUN (preview only, no files modified)"
+                  else "APPLIED"
+                in
+                let lines =
+                  Printf.sprintf
+                    "[move_file_with_imports] %s: %s %s -> %s; \
+                     updated %d file(s) with %d edit(s) total."
+                    mode
+                    (if dry_run then "would move" else "moved")
+                    from to_ (List.length updated) total_edits
+                  :: List.map
+                       (fun plan ->
+                         Printf.sprintf "- %s: %d edit(s)" plan.mw_rel
+                           plan.mw_edits)
+                       updated
+                in
+                result_json ~action
+                  [
+                    ("from", Json.String from);
+                    ("to", Json.String to_);
+                    ( "moved",
+                      Json.Object
+                        [
+                          ("from", Json.String from);
+                          ("to", Json.String to_);
+                        ] );
+                    ("dry_run", Json.Bool dry_run);
+                    ("dryRun", Json.Bool dry_run);
+                    ("changed", Json.Bool true);
+                    ( "updated_files",
+                      Json.Array
+                        (List.map
+                           (fun plan -> Json.String plan.mw_rel)
+                           updated) );
+                    ( "updated_count",
+                      Json.Number
+                        (string_of_int (List.length updated)) );
+                    ( "file_count",
+                      Json.Number
+                        (string_of_int (List.length updated)) );
+                    ( "total_edits",
+                      Json.Number (string_of_int total_edits) );
+                    ("output", Json.String (String.concat "\n" lines));
+                  ]
+              in
+              try
+                if norm_from = norm_to then
+                  Ok
+                    (result_json ~action
+                       [
+                         ("from", Json.String from);
+                         ("to", Json.String to_);
+                         ( "moved",
+                           Json.Object
+                             [
+                               ("from", Json.String from);
+                               ("to", Json.String to_);
+                             ] );
+                         ("dry_run", Json.Bool dry_run);
+                         ("dryRun", Json.Bool dry_run);
+                         ("changed", Json.Bool false);
+                         ("updated_files", Json.Array []);
+                         ("updated_count", Json.Number "0");
+                         ("file_count", Json.Number "0");
+                         ("total_edits", Json.Number "0");
+                         ( "output",
+                           Json.String
+                             (Printf.sprintf
+                                "[move_file_with_imports] %s is \
+                                 already %s; no changes applied."
+                                from to_) );
+                       ])
+                else begin
+                  (* validate before touching anything *)
+                  (match try Some (Unix.lstat abs_from) with _ -> None with
+                   | None ->
+                       raise
+                         (Sys_error
+                            (action ^ ": source does not exist: "
+                           ^ from))
+                   | Some _ -> ());
+                  let source_stat =
+                    try Unix.stat abs_from
+                    with Unix.Unix_error (err, _, _) ->
+                      raise
+                        (Sys_error
+                           (action ^ ": cannot stat source " ^ from
+                          ^ ": " ^ Unix.error_message err))
+                  in
+                  if source_stat.Unix.st_kind = Unix.S_DIR then
+                    raise
+                      (Sys_error
+                         (action
+                        ^ ": source is a directory (only regular \
+                           files can be moved with imports): "
+                        ^ from));
+                  if source_stat.Unix.st_kind <> Unix.S_REG then
+                    raise
+                      (Sys_error
+                         (action ^ ": source is not a regular file: "
+                        ^ from));
+                  (match try Some (Unix.lstat abs_to) with _ -> None with
+                   | Some _ ->
+                       raise
+                         (Sys_error
+                            (action ^ ": destination already exists: "
+                           ^ to_))
+                   | None -> ());
+                  (* nearest existing ancestor of the destination
+                     must be a directory *)
+                  let rec check_ancestor dir =
+                    match try Some (Unix.stat dir) with _ -> None with
+                    | Some stat ->
+                        if stat.Unix.st_kind <> Unix.S_DIR then
+                          raise
+                            (Sys_error
+                               (action ^ ": destination parent " ^ dir
+                              ^ " is not a directory"))
+                    | None ->
+                        let parent = Filename.dirname dir in
+                        if parent <> dir then check_ancestor parent
+                  in
+                  check_ancestor (Filename.dirname abs_to);
+                  (* plan: referencing JS/TS files in the
+                     workspace (walk skips node_modules/.git/
+                     _build/...), plus the moved file itself *)
+                  let plan_referencers read =
+                    List.filter_map
+                      (fun (rel, full) ->
+                        if
+                          (not (mw_is_js full))
+                          || normalize full = norm_from
+                        then None
+                        else
+                          let content = read rel full in
+                          let dir = Filename.dirname (normalize full) in
+                          let new_content, edits =
+                            mw_rewrite_content ~path:full
+                              ~importer_dir_old:dir
+                              ~importer_dir_new:dir ~old_abs:norm_from
+                              ~new_abs:norm_to ~own:false content
+                          in
+                          if edits = 0 then None
+                          else
+                            Some
+                              {
+                                mw_rel = rel;
+                                mw_abs = full;
+                                mw_old = content;
+                                mw_new = new_content;
+                                mw_edits = edits;
+                              })
+                      (walk ~workspace ".")
+                  in
+                  let plan_own content =
+                    if not (mw_is_js abs_from) then None
+                    else
+                      let new_content, edits =
+                        mw_rewrite_content ~path:abs_from
+                          ~importer_dir_old:(Filename.dirname norm_from)
+                          ~importer_dir_new:(Filename.dirname norm_to)
+                          ~old_abs:norm_from ~new_abs:norm_to
+                          ~own:true content
+                      in
+                      if edits = 0 then None
+                      else
+                        Some
+                          {
+                            mw_rel = rel_of norm_to;
+                            mw_abs = abs_to;
+                            mw_old = content;
+                            mw_new = new_content;
+                            mw_edits = edits;
+                          }
+                  in
+                  let read_or_raise rel full =
+                    try read_whole full
+                    with Sys_error message ->
+                      raise
+                        (Sys_error
+                           (action ^ ": cannot read " ^ rel ^ ": "
+                          ^ message ^ "; no changes applied"))
+                  in
+                  if dry_run then
+                    let plans = plan_referencers read_or_raise in
+                    let own =
+                      plan_own (read_or_raise from abs_from)
+                    in
+                    Ok (result_of plans own)
+                  else
+                    let initial_plans =
+                      plan_referencers read_or_raise
+                    in
+                    let lock_paths =
+                      abs_from
+                      :: List.map (fun plan -> plan.mw_abs) initial_plans
+                    in
+                    Ok
+                      (with_write_locks lock_paths (fun fds ->
+                           let read_locked rel full =
+                             match List.assoc_opt full fds with
+                             | Some fd -> read_all_fd fd
+                             | None -> read_or_raise rel full
+                           in
+                           (* re-validate and re-plan under the
+                              locks so a concurrent edit is not
+                              silently overwritten *)
+                           (match
+                              try Some (Unix.lstat abs_to)
+                              with _ -> None
+                            with
+                            | Some _ ->
+                                raise
+                                  (Sys_error
+                                     (action
+                                    ^ ": destination already \
+                                       exists: "
+                                    ^ to_))
+                            | None -> ());
+                           let source_content =
+                             read_locked from abs_from
+                           in
+                           let plans =
+                             plan_referencers (fun rel full ->
+                                 match List.assoc_opt full fds with
+                                 | Some fd -> read_all_fd fd
+                                 | None -> read_or_raise rel full)
+                           in
+                           let own = plan_own source_content in
+                           (* read-only targets fail before the
+                              move, not halfway through *)
+                           let check_writable abs rel =
+                             match
+                               try Some (Unix.stat abs) with _ -> None
+                             with
+                             | Some stat
+                               when stat.Unix.st_perm land 0o222 = 0 ->
+                                 raise
+                                   (Sys_error
+                                      (action ^ ": " ^ rel
+                                     ^ " is read-only (no write \
+                                        permission bits); no \
+                                        changes applied"))
+                             | _ -> ()
+                           in
+                           List.iter
+                             (fun plan ->
+                               check_writable plan.mw_abs plan.mw_rel)
+                             plans;
+                           (match own with
+                            | Some _ -> check_writable abs_from from
+                            | None -> ());
+                           let applied = ref [] in
+                           let moved = ref false in
+                           try
+                             mkdir_p (Filename.dirname abs_to);
+                             (try Unix.rename abs_from abs_to
+                              with Unix.Unix_error _ ->
+                                write_preserving_perm abs_to
+                                  source_content;
+                                Sys.remove abs_from);
+                             moved := true;
+                             (match own with
+                              | Some plan ->
+                                  write_preserving_perm abs_to
+                                    plan.mw_new;
+                                  applied :=
+                                    (abs_to, plan.mw_old) :: !applied
+                              | None -> ());
+                             List.iter
+                               (fun plan ->
+                                 write_preserving_perm plan.mw_abs
+                                   plan.mw_new;
+                                 applied :=
+                                   (plan.mw_abs, plan.mw_old)
+                                   :: !applied)
+                               plans;
+                             result_of plans own
+                           with exn ->
+                             (* roll back: restore written files,
+                                move the file back, restore its
+                                original content; say exactly
+                                what happened *)
+                             let rollback_errors = ref [] in
+                             let note message =
+                               rollback_errors :=
+                                 message :: !rollback_errors
+                             in
+                             List.iter
+                               (fun (abs, old_content) ->
+                                 if abs <> abs_to then
+                                   try
+                                     write_preserving_perm abs
+                                       old_content
+                                   with rex ->
+                                     note
+                                       (abs ^ ": "
+                                       ^ Printexc.to_string rex))
+                               !applied;
+                             if !moved then begin
+                               (try Unix.rename abs_to abs_from
+                                with _ -> (
+                                  try
+                                    write_preserving_perm abs_from
+                                      (read_whole abs_to);
+                                    Sys.remove abs_to
+                                  with rex ->
+                                    note
+                                      ("move back " ^ to_ ^ " -> "
+                                     ^ from ^ ": "
+                                     ^ Printexc.to_string rex)));
+                               (match own with
+                                | Some plan
+                                  when List.mem_assoc abs_to !applied ->
+                                    (try
+                                       write_preserving_perm abs_from
+                                         plan.mw_old
+                                     with rex ->
+                                       note
+                                         (from ^ ": "
+                                         ^ Printexc.to_string rex))
+                                | _ -> ())
+                             end;
+                             raise
+                               (Sys_error
+                                  (Printf.sprintf
+                                     "%s: move %s -> %s failed: %s; \
+                                      %s"
+                                     action from to_
+                                     (Printexc.to_string exn)
+                                     (if !rollback_errors = [] then
+                                        "all changes rolled back"
+                                      else
+                                        "rollback incomplete: "
+                                        ^ String.concat "; "
+                                            (List.rev
+                                               !rollback_errors))))))
+                end
+              with
+              | Sys_error message -> Error ("sa_vm_run: " ^ message)
+              | Unix.Unix_error (err, _, _) ->
+                  Error
+                    ("sa_vm_run " ^ action ^ ": "
+                   ^ Unix.error_message err)))
+
+(* extract_to_file: remove a 1-based inclusive line range
+   from a source file into a destination file. No reference
+   text for this action exists in the repo (only its name in
+   the README gap list), so semantics follow the action name
+   and existing savm conventions (copy_move from/to aliases,
+   read_lines start_line/end_line, dry_run/result shape),
+   not a verified reference port. Line segments are sliced
+   as exact bytes (terminator included), so CRLF and mixed
+   endings survive untouched on both sides; the extracted
+   content always ends with a newline (the source's CRLF
+   style when it has one). Destination must not exist
+   unless append=true (append, newline-separated) or
+   overwrite=true (replace); copy=true leaves the source
+   unchanged. Same-file, empty/binary source, and
+   out-of-range or reversed ranges are explicit errors.
+   Destination parent directories are created, like
+   write_file. Writes take the cross-process write lock,
+   read-only targets fail before anything is touched, the
+   destination is written before the source shrinks (a
+   failure duplicates rather than loses content), and a
+   source-write failure rolls the destination back. *)
+let extract_to_file_action cfg ~workspace input =
+  let action = "extract_to_file" in
+  let nonempty = function
+    | Some s when String.trim s <> "" -> Some s
+    | _ -> None
+  in
+  let from =
+    nonempty (first_string [ "from"; "source"; "path" ] input)
+  in
+  let to_ =
+    nonempty
+      (first_string
+         [ "to"; "dest"; "destination"; "target"; "new_path"; "newPath" ]
+         input)
+  in
+  let start_line =
+    get_int_any [ "start_line"; "startLine"; "start" ] input
+  in
+  let end_line = get_int_any [ "end_line"; "endLine"; "end" ] input in
+  let bool_flag names =
+    Option.value
+      (List.find_map (fun name -> get_bool name input) names)
+      ~default:false
+  in
+  let dry_run = bool_flag [ "dry_run"; "dryRun" ] in
+  let append = bool_flag [ "append" ] in
+  let overwrite = bool_flag [ "overwrite" ] in
+  let copy_mode = bool_flag [ "copy" ] in
+  match (from, to_, start_line, end_line) with
+  | None, _, _, _ ->
+      Error ("sa_vm_run " ^ action ^ ": missing from (or source/path)")
+  | _, None, _, _ ->
+      Error
+        ("sa_vm_run " ^ action
+       ^ ": missing to (or dest/destination/target/new_path)")
+  | _, _, None, _ ->
+      Error ("sa_vm_run " ^ action ^ ": missing start_line")
+  | _, _, _, None -> Error ("sa_vm_run " ^ action ^ ": missing end_line")
+  | Some from, Some to_, Some start_line, Some end_line -> (
+      if append && overwrite then
+        Error
+          ("sa_vm_run " ^ action
+         ^ ": append and overwrite are mutually exclusive")
+      else if start_line < 1 || end_line < 1 then
+        Error
+          (Printf.sprintf
+             "sa_vm_run %s: start_line/end_line are 1-based (got \
+              %d-%d)"
+             action start_line end_line)
+      else if end_line < start_line then
+        Error
+          (Printf.sprintf
+             "sa_vm_run %s: end_line %d is before start_line %d"
+             action end_line start_line)
+      else
+        match check_read cfg ~workspace from with
+        | Error e -> Error e
+        | Ok () -> (
+            match check_write cfg ~workspace to_ with
+            | Error e -> Error e
+            | Ok () -> (
+                match
+                  if copy_mode then Ok ()
+                  else check_write cfg ~workspace from
+                with
+                | Error e -> Error e
+                | Ok () ->
+                    let abs_from = absolutize ~workspace from in
+                    let abs_to = absolutize ~workspace to_ in
+                    let same_file () =
+                      canonical ~workspace from
+                      = canonical ~workspace to_
+                      ||
+                      match
+                        ( (try Some (Unix.stat abs_from) with _ -> None),
+                          try Some (Unix.stat abs_to) with _ -> None )
+                      with
+                      | Some a, Some b ->
+                          a.Unix.st_dev = b.Unix.st_dev
+                          && a.Unix.st_ino = b.Unix.st_ino
+                      | _ -> false
+                    in
+                    let validate_source () =
+                      match
+                        try Some (Unix.lstat abs_from) with _ -> None
+                      with
+                      | None ->
+                          raise
+                            (Sys_error
+                               (action ^ ": source does not exist: "
+                              ^ from))
+                      | Some _ -> (
+                          let stat =
+                            try Unix.stat abs_from
+                            with Unix.Unix_error (err, _, _) ->
+                              raise
+                                (Sys_error
+                                   (action ^ ": cannot stat source "
+                                  ^ from ^ ": "
+                                  ^ Unix.error_message err))
+                          in
+                          if stat.Unix.st_kind = Unix.S_DIR then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": source is a directory: " ^ from))
+                          else if stat.Unix.st_kind <> Unix.S_REG then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": source is not a regular file: "
+                                ^ from)))
+                    in
+                    (* existing destination content, or None;
+                       raises on directory / non-regular /
+                       dangling symlink / exists without
+                       append or overwrite *)
+                    let dest_existing read =
+                      match
+                        try Some (Unix.lstat abs_to) with _ -> None
+                      with
+                      | None -> None
+                      | Some _ -> (
+                          let stat =
+                            try Unix.stat abs_to
+                            with Unix.Unix_error (err, _, _) ->
+                              raise
+                                (Sys_error
+                                   (action
+                                  ^ ": destination exists but cannot \
+                                     be stat'ed (dangling symlink?): "
+                                  ^ to_ ^ ": "
+                                  ^ Unix.error_message err))
+                          in
+                          if stat.Unix.st_kind = Unix.S_DIR then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": destination is a directory: "
+                                ^ to_))
+                          else if stat.Unix.st_kind <> Unix.S_REG then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": destination is not a regular \
+                                   file: " ^ to_))
+                          else if not (append || overwrite) then
+                            raise
+                              (Sys_error
+                                 (action
+                                ^ ": destination already exists: "
+                                ^ to_
+                                ^ " (pass append=true to append or \
+                                   overwrite=true to replace)"))
+                          else Some (read abs_to))
+                    in
+                    (* line segments with terminators kept, so
+                       both sides keep their exact bytes *)
+                    let segments_of text =
+                      let n = String.length text in
+                      let rec go start i acc =
+                        if i >= n then
+                          if start < n then
+                            List.rev
+                              (String.sub text start (n - start) :: acc)
+                          else List.rev acc
+                        else if text.[i] = '\n' then
+                          go (i + 1) (i + 1)
+                            (String.sub text start (i + 1 - start)
+                            :: acc)
+                        else go start (i + 1) acc
+                      in
+                      go 0 0 []
+                    in
+                    (* (extracted, remaining, dest_content,
+                       source_total_lines, appended,
+                       overwritten, created) *)
+                    let plan source_content existing =
+                      if source_content = "" then
+                        raise
+                          (Sys_error
+                             (action ^ ": source is empty: " ^ from));
+                      if contains source_content "\000" then
+                        raise
+                          (Sys_error
+                             (action
+                            ^ ": source appears to be binary: "
+                            ^ from));
+                      let segments = segments_of source_content in
+                      let total = List.length segments in
+                      if start_line > total || end_line > total then
+                        raise
+                          (Sys_error
+                             (Printf.sprintf
+                                "%s: line range %d-%d is out of \
+                                 range: %s has %d line(s)"
+                                action start_line end_line from total));
+                      let extracted_raw =
+                        segments
+                        |> List.filteri (fun i _ ->
+                               i + 1 >= start_line && i + 1 <= end_line)
+                        |> String.concat ""
+                      in
+                      let remaining =
+                        segments
+                        |> List.filteri (fun i _ ->
+                               i + 1 < start_line || i + 1 > end_line)
+                        |> String.concat ""
+                      in
+                      let extracted =
+                        if ends_with "\n" extracted_raw then
+                          extracted_raw
+                        else
+                          extracted_raw
+                          ^
+                          if contains source_content "\r\n" then
+                            "\r\n"
+                          else "\n"
+                      in
+                      let dest_content, appended, overwritten, created =
+                        match existing with
+                        | None -> (extracted, false, false, true)
+                        | Some old when append ->
+                            let separator =
+                              if old = "" || ends_with "\n" old then ""
+                              else if contains old "\r\n" then "\r\n"
+                              else "\n"
+                            in
+                            (old ^ separator ^ extracted, true, false, false)
+                        | Some _ -> (extracted, false, true, false)
+                      in
+                      ( extracted,
+                        remaining,
+                        dest_content,
+                        total,
+                        appended,
+                        overwritten,
+                        created )
+                    in
+                    let result_of ~changed
+                        ( extracted,
+                          _remaining,
+                          _dest_content,
+                          total,
+                          appended,
+                          overwritten,
+                          created ) =
+                      let line_count = end_line - start_line + 1 in
+                      let bytes = String.length extracted in
+                      let preview, preview_truncated =
+                        if bytes <= 4096 then (extracted, false)
+                        else
+                          ( utf8_trim_end (String.sub extracted 0 4096),
+                            true )
+                      in
+                      let mode =
+                        if dry_run then
+                          "DRY-RUN (preview only, no files modified)"
+                        else "APPLIED"
+                      in
+                      let verb =
+                        match (dry_run, copy_mode) with
+                        | true, true -> "would copy"
+                        | true, false -> "would extract"
+                        | false, true -> "copied"
+                        | false, false -> "extracted"
+                      in
+                      let suffix =
+                        if appended then
+                          " (appended to existing destination)"
+                        else if overwritten then
+                          " (overwrote existing destination)"
+                        else if created then " (created destination)"
+                        else ""
+                      in
+                      result_json ~action
+                        [
+                          ("from", Json.String from);
+                          ("path", Json.String from);
+                          ("to", Json.String to_);
+                          ("destination", Json.String to_);
+                          ( "start_line",
+                            Json.Number (string_of_int start_line) );
+                          ( "end_line",
+                            Json.Number (string_of_int end_line) );
+                          ( "lines_extracted",
+                            Json.Number (string_of_int line_count) );
+                          ( "line_count",
+                            Json.Number (string_of_int line_count) );
+                          ("bytes", Json.Number (string_of_int bytes));
+                          ( "source_lines",
+                            Json.Number (string_of_int total) );
+                          ("dry_run", Json.Bool dry_run);
+                          ("dryRun", Json.Bool dry_run);
+                          ("changed", Json.Bool changed);
+                          ("copy", Json.Bool copy_mode);
+                          ("appended", Json.Bool appended);
+                          ("overwritten", Json.Bool overwritten);
+                          ("created", Json.Bool created);
+                          ("preview", Json.String preview);
+                          ("preview_truncated", Json.Bool preview_truncated);
+                          ( "output",
+                            Json.String
+                              (Printf.sprintf
+                                 "[extract_to_file] %s: %s lines \
+                                  %d-%d (%d line(s), %d bytes) from \
+                                  %s to %s%s."
+                                 mode verb start_line end_line
+                                 line_count bytes from to_ suffix) );
+                        ]
+                    in
+                    let check_readonly abs rel =
+                      match try Some (Unix.stat abs) with _ -> None with
+                      | Some stat
+                        when stat.Unix.st_kind = Unix.S_REG
+                             && stat.Unix.st_perm land 0o222 = 0 ->
+                          raise
+                            (Sys_error
+                               (action ^ ": " ^ rel
+                              ^ " is read-only (no write permission \
+                                 bits); no changes applied"))
+                      | _ -> ()
+                    in
+                    let check_same_file () =
+                      if same_file () then
+                        raise
+                          (Sys_error
+                             (action
+                            ^ ": source and destination are the same \
+                               file: " ^ from ^ " -> " ^ to_
+                            ^ "; refusing"))
+                    in
+                    (try
+                       check_same_file ();
+                       validate_source ();
+                       if dry_run then
+                         let existing = dest_existing read_whole in
+                         let source_content = read_whole abs_from in
+                         Ok
+                           (result_of ~changed:false
+                              (plan source_content existing))
+                       else begin
+                         (* read-only targets fail before either
+                            file is touched *)
+                         if not copy_mode then
+                           check_readonly abs_from from;
+                         check_readonly abs_to to_;
+                         Ok
+                           (with_write_locks
+                              ((if copy_mode then [] else [ abs_from ])
+                              @ [ abs_to ])
+                              (fun fds ->
+                                let read_locked abs =
+                                  match List.assoc_opt abs fds with
+                                  | Some fd -> read_all_fd fd
+                                  | None -> read_whole abs
+                                in
+                                (* re-validate under the locks so a
+                                   concurrent edit/creation is not
+                                   silently overwritten *)
+                                check_same_file ();
+                                validate_source ();
+                                let existing =
+                                  dest_existing read_locked
+                                in
+                                let source_content =
+                                  read_locked abs_from
+                                in
+                                let ( ( _extracted,
+                                        remaining,
+                                        dest_content,
+                                        _total,
+                                        _appended,
+                                        _overwritten,
+                                        _created ) as planned ) =
+                                  plan source_content existing
+                                in
+                                write_preserving_perm abs_to
+                                  dest_content;
+                                if not copy_mode then
+                                  (try
+                                     write_preserving_perm abs_from
+                                       remaining
+                                   with exn ->
+                                     let rollback =
+                                       try
+                                         (match existing with
+                                          | Some old ->
+                                              write_preserving_perm
+                                                abs_to old
+                                          | None -> Sys.remove abs_to);
+                                         "destination rolled back"
+                                       with rex ->
+                                         "rollback of destination \
+                                          failed: "
+                                         ^ Printexc.to_string rex
+                                     in
+                                     raise
+                                       (Sys_error
+                                          (Printf.sprintf
+                                             "%s: writing source %s \
+                                              failed: %s; %s"
+                                             action from
+                                             (Printexc.to_string exn)
+                                             rollback)));
+                                result_of ~changed:true planned))
+                       end
+                     with
+                     | Sys_error message ->
+                         Error ("sa_vm_run: " ^ message)
+                     | Unix.Unix_error (err, _, _) ->
+                         Error
+                           ("sa_vm_run " ^ action ^ ": "
+                          ^ Unix.error_message err)))))
 
 let delete_action cfg ~workspace input action =
   match pick_path input with
@@ -3174,12 +5736,26 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
           | 0, _ ->
               if Unix.gettimeofday () > deadline then begin
                 (* kill the whole tree: killing only the
-                   direct child orphans grandchildren *)
-                let tree = descendants_of pid in
-                List.iter
-                  (fun child ->
-                    try Unix.kill child Sys.sigkill with _ -> ())
-                  tree;
+                   direct child orphans grandchildren. Kill
+                   descendants first and give the child a
+                   brief window to reap them before killing
+                   it, otherwise killed grandchildren linger
+                   as zombies reparented to init *)
+                let reap_deadline = Unix.gettimeofday () +. 0.2 in
+                let rec kill_tree () =
+                  match descendants_of pid with
+                  | [] -> ()
+                  | tree ->
+                      List.iter
+                        (fun child ->
+                          try Unix.kill child Sys.sigkill with _ -> ())
+                        tree;
+                      if Unix.gettimeofday () < reap_deadline then begin
+                        Unix.sleepf 0.01;
+                        kill_tree ()
+                      end
+                in
+                kill_tree ();
                 (try Unix.kill pid Sys.sigkill with _ -> ());
                 let _, status = Unix.waitpid [] pid in
                 (status, true)
@@ -4224,7 +6800,7 @@ let pick_symbol input =
       | Some symbol when String.trim symbol <> "" ->
           Some (String.trim symbol)
       | _ -> None)
-    [ "symbol"; "name"; "query"; "target"; "old_name"; "content" ]
+    [ "symbol"; "name"; "query"; "target"; "old_name"; "new_name"; "content" ]
 
 let file_outline_action _cfg ~workspace input =
   match pick_path input with
@@ -4560,6 +7136,467 @@ let find_references_action _cfg ~workspace input =
                     (List.length hits) !total_hits) );
            ]))
 
+(* rename_symbol / symbol_rename (reference nativeRenameSymbol
+   + renameSymbolInContent): identifier-node exact rename
+   across files, strings/comments untouched. Policy gate
+   (tools.renameSymbol) is enforcement and deferred by user
+   order, like the other enhance switches. Added over the
+   reference: new_name must be a valid identifier and must
+   not already be defined in the target set (conflict), and
+   the lexer fallback skips strings/comments instead of the
+   reference bare word regex. *)
+type rename_edit = {
+  r_start : int;
+  r_end : int;
+  r_line : int;
+  r_preview : string;
+}
+
+let rename_edits_in_content rel source symbol =
+  let engine, _, symbols, ast = outline_of_source rel source in
+  let lines = split_lines source in
+  let preview line =
+    match List.nth_opt lines (line - 1) with
+    | Some text -> String.trim text
+    | None -> ""
+  in
+  let edits = ref [] in
+  (match ast with
+   | Some root ->
+       let seen = Hashtbl.create 64 in
+       let rec visit (node : Savm_treesitter.node) =
+         if
+           List.mem node.kind identifier_node_types
+           && Savm_treesitter.text_of source node = symbol
+           && not (Hashtbl.mem seen (node.start_byte, node.end_byte))
+         then begin
+           Hashtbl.add seen (node.start_byte, node.end_byte) ();
+           edits :=
+             {
+               r_start = node.start_byte;
+               r_end = node.end_byte;
+               r_line = node.start_line;
+               r_preview = preview node.start_line;
+             }
+             :: !edits
+         end;
+         List.iter visit node.children
+       in
+       visit root
+   | None ->
+       (* lexer fallback: word-boundary scan that skips line/
+          block comments and quoted strings (template literal
+          interpolations are skipped whole, conservatively) *)
+       let n = String.length source in
+       let m = String.length symbol in
+       let word_char c =
+         (c >= 'a' && c <= 'z')
+         || (c >= 'A' && c <= 'Z')
+         || (c >= '0' && c <= '9')
+         || c = '_' || c = '$' || Char.code c >= 128
+       in
+       let line_at pos =
+         let rec count i acc =
+           if i >= pos then acc
+           else count (i + 1) (if source.[i] = '\n' then acc + 1 else acc)
+         in
+         count 0 1
+       in
+       let rec scan i =
+         if i < n then
+           let c = source.[i] in
+           if c = '/' && i + 1 < n && source.[i + 1] = '/' then
+             scan (skip_to_eol (i + 2))
+           else if c = '/' && i + 1 < n && source.[i + 1] = '*' then
+             scan (skip_block (i + 2))
+           else if c = '#' && (i = 0 || source.[i - 1] = '\n') then
+             scan (skip_to_eol (i + 1))
+           else if c = '"' || c = '\'' || c = '`' then
+             scan (skip_string c (i + 1))
+           else begin
+             if
+               i + m <= n
+               && String.sub source i m = symbol
+               && (i = 0 || not (word_char source.[i - 1]))
+               && (i + m >= n || not (word_char source.[i + m]))
+             then begin
+               let line = line_at i in
+               edits :=
+                 {
+                   r_start = i;
+                   r_end = i + m;
+                   r_line = line;
+                   r_preview = preview line;
+                 }
+                 :: !edits;
+               scan (i + m)
+             end
+             else scan (i + 1)
+           end
+       and skip_to_eol i =
+         if i >= n || source.[i] = '\n' then i else skip_to_eol (i + 1)
+       and skip_block i =
+         if i + 1 >= n then n
+         else if source.[i] = '*' && source.[i + 1] = '/' then i + 2
+         else skip_block (i + 1)
+       and skip_string quote i =
+         if i >= n then n
+         else if source.[i] = '\\' then skip_string quote (i + 2)
+         else if source.[i] = quote then i + 1
+         else if source.[i] = '\n' && quote <> '`' then i
+         else skip_string quote (i + 1)
+       in
+       scan 0);
+  let edits =
+    List.sort (fun a b -> compare a.r_start b.r_start) !edits
+  in
+  (engine, symbols, edits)
+
+let apply_rename_edits source edits new_name =
+  let buf = Buffer.create (String.length source + 64) in
+  let pos = ref 0 in
+  List.iter
+    (fun edit ->
+      Buffer.add_substring buf source !pos (edit.r_start - !pos);
+      Buffer.add_string buf new_name;
+      pos := edit.r_end)
+    edits;
+  Buffer.add_substring buf source !pos (String.length source - !pos);
+  Buffer.contents buf
+
+let valid_identifier name =
+  let n = String.length name in
+  n > 0
+  &&
+  let first = name.[0] in
+  ((first >= 'a' && first <= 'z')
+   || (first >= 'A' && first <= 'Z')
+   || first = '_' || first = '$' || Char.code first >= 128)
+  &&
+  let rec go i =
+    i >= n
+    ||
+    let c = name.[i] in
+    ((c >= 'a' && c <= 'z')
+     || (c >= 'A' && c <= 'Z')
+     || (c >= '0' && c <= '9')
+     || c = '_' || c = '$' || Char.code c >= 128)
+    && go (i + 1)
+  in
+  go 1
+
+let rename_symbol_action _cfg ~workspace input =
+  let started = Unix.gettimeofday () in
+  let symbol =
+    Option.value
+      (first_string [ "symbol"; "old_name"; "old_text" ] input)
+      ~default:""
+    |> String.trim
+  in
+  let new_name =
+    Option.value
+      (first_string [ "new_name"; "new_text" ] input)
+      ~default:""
+    |> String.trim
+  in
+  if symbol = "" then
+    Error "symbol (or old_name) parameter is required for rename_symbol"
+  else if new_name = "" then
+    Error "new_name parameter is required for rename_symbol"
+  else if symbol = new_name then
+    Ok
+      (result_json ~action:"rename_symbol"
+         [
+           ("symbol", Json.String symbol);
+           ("new_name", Json.String new_name);
+           ("changed", Json.Bool false);
+           ( "output",
+             Json.String
+               (Printf.sprintf
+                  "[rename_symbol] old name '%s' and new name '%s' \
+                   are identical; no changes applied."
+                  symbol new_name) );
+         ])
+  else if not (valid_identifier new_name) then
+    Error
+      (Printf.sprintf
+         "sa_vm_run rename_symbol: new_name '%s' is not a valid \
+          identifier"
+         new_name)
+  else
+    let dry_run =
+      Option.value
+        (match get_bool "dry_run" input with
+         | Some b -> Some b
+         | None -> get_bool "dryRun" input)
+        ~default:false
+    in
+    let detail =
+      Option.value (get_bool "detail" input) ~default:true
+    in
+    let timeout_ms =
+      match get_int_any [ "timeout_ms"; "timeout" ] input with
+      | Some n when n > 0 -> n
+      | _ -> 15000
+    in
+    let string_list key =
+      match get key input with
+      | Some (Json.Array items) ->
+          List.filter_map
+            (function
+              | Json.String s when String.trim s <> "" ->
+                  Some (String.trim s)
+              | _ -> None)
+            items
+      | Some (Json.String s) when String.trim s <> "" ->
+          [ String.trim s ]
+      | _ -> []
+    in
+    let candidates =
+      match string_list "candidate_files" with
+      | [] -> string_list "files"
+      | list -> list
+    in
+    let rel_of abs =
+      let ws = normalize workspace in
+      let abs = normalize abs in
+      if starts_with (ws ^ "/") abs then
+        String.sub abs (String.length ws + 1)
+          (String.length abs - String.length ws - 1)
+      else abs
+    in
+    let targets_result =
+      if candidates <> [] then
+        (* reference: nonexistent candidates are skipped *)
+        Ok
+          (List.concat_map
+             (fun pat ->
+               let abs = absolutize ~workspace pat in
+               match try Some (Unix.stat abs) with _ -> None with
+               | Some stat when stat.Unix.st_kind = Unix.S_REG ->
+                   [ (rel_of abs, abs) ]
+               | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
+                   ast_files ~workspace pat
+                   |> List.map (fun (rel, full) ->
+                          ( (if pat = "." then rel else pat ^ "/" ^ rel),
+                            full ))
+               | _ -> [])
+             candidates)
+      else
+        match pick_path input with
+        | Some path -> (
+            let abs = absolutize ~workspace path in
+            match try Some (Unix.stat abs) with _ -> None with
+            | Some stat when stat.Unix.st_kind = Unix.S_REG ->
+                Ok [ (rel_of abs, abs) ]
+            | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
+                Ok
+                  (ast_files ~workspace path
+                  |> List.map (fun (rel, full) ->
+                         ( (if path = "." then rel
+                            else path ^ "/" ^ rel),
+                           full )))
+            | _ ->
+                Error
+                  ("sa_vm_run rename_symbol: path does not exist: "
+                  ^ path))
+        | None ->
+            let dir =
+              match get_string "dir" input with
+              | Some dir when String.trim dir <> "" -> String.trim dir
+              | _ -> "."
+            in
+            (match check_dir_exists ~workspace dir with
+             | Error e -> Error e
+             | Ok () ->
+                 Ok
+                   (ast_files ~workspace dir
+                   |> List.map (fun (rel, full) ->
+                          ( (if dir = "." then rel else dir ^ "/" ^ rel),
+                            full ))))
+    in
+    match targets_result with
+    | Error e -> Error e
+    | Ok targets ->
+        let targets =
+          List.filteri (fun i _ -> i < 2000) targets
+        in
+        (* plan: edits + conflict scan over the target set *)
+        let plans = ref [] in
+        let conflicts = ref [] in
+        List.iter
+          (fun (rel, abs) ->
+            if
+              (Unix.gettimeofday () -. started) *. 1000.
+              <= float_of_int timeout_ms
+            then
+              try
+                let source = read_whole abs in
+                if contains source symbol || contains source new_name
+                then begin
+                  let _engine, symbols, edits =
+                    rename_edits_in_content rel source symbol
+                  in
+                  List.iter
+                    (fun sym ->
+                      if sym.s_name = new_name then
+                        conflicts :=
+                          Printf.sprintf "%s:%d" rel sym.s_start
+                          :: !conflicts)
+                    (flatten_symbols symbols);
+                  if edits <> [] then
+                    plans := (rel, abs, edits) :: !plans
+                end
+              with Sys_error _ -> ())
+          targets;
+        let plans = List.rev !plans in
+        let conflicts = List.rev !conflicts in
+        if conflicts <> [] && plans <> [] then
+          Error
+            (Printf.sprintf
+               "sa_vm_run rename_symbol: conflict: '%s' is already \
+                defined at %s; no changes applied"
+               new_name (String.concat ", " conflicts))
+        else
+          let apply () =
+            if dry_run || plans = [] then Ok plans
+            else
+              try
+                Ok
+                  (with_write_locks
+                     (List.map (fun (_, abs, _) -> abs) plans)
+                     (fun fds ->
+                       List.filter_map
+                         (fun (rel, abs, _edits) ->
+                           let source =
+                             match List.assoc_opt abs fds with
+                             | Some fd -> read_all_fd fd
+                             | None -> read_whole abs
+                           in
+                           let _engine, _symbols, edits =
+                             rename_edits_in_content rel source symbol
+                           in
+                           if edits = [] then None
+                           else begin
+                             write_preserving_perm abs
+                               (apply_rename_edits source edits new_name);
+                             Some (rel, abs, edits)
+                           end)
+                         plans))
+              with
+              | Sys_error message -> Error ("sa_vm_run: " ^ message)
+              | Unix.Unix_error (err, _, _) ->
+                  Error
+                    ("sa_vm_run rename_symbol: "
+                    ^ Unix.error_message err)
+          in
+          (match apply () with
+           | Error e -> Error e
+           | Ok changed ->
+               let total_edits =
+                 List.fold_left
+                   (fun acc (_, _, edits) -> acc + List.length edits)
+                   0 changed
+               in
+               let mode =
+                 if dry_run then
+                   "DRY-RUN (preview only, no files modified)"
+                 else "APPLIED"
+               in
+               let lines =
+                 Printf.sprintf
+                   "[rename_symbol] %s: Renamed '%s' -> '%s' across \
+                    %d file(s) with %d edit(s) total."
+                   mode symbol new_name (List.length changed)
+                   total_edits
+                 :: List.concat_map
+                      (fun (rel, _abs, edits) ->
+                        Printf.sprintf "- %s: %d edit(s)" rel
+                          (List.length edits)
+                        ::
+                        if not detail then []
+                        else
+                          let shown =
+                            List.filteri (fun i _ -> i < 5) edits
+                          in
+                          List.map
+                            (fun edit ->
+                              Printf.sprintf "    L%d: %s" edit.r_line
+                                edit.r_preview)
+                            shown
+                          @
+                          if List.length edits > 5 then
+                            [
+                              Printf.sprintf
+                                "    ... (%d more edit(s))"
+                                (List.length edits - 5);
+                            ]
+                          else [])
+                      changed
+               in
+               Ok
+                 (result_json ~action:"rename_symbol"
+                    [
+                      ("symbol", Json.String symbol);
+                      ("new_name", Json.String new_name);
+                      ("dry_run", Json.Bool dry_run);
+                      ("changed", Json.Bool (changed <> []));
+                      ( "file_count",
+                        Json.Number
+                          (string_of_int (List.length changed)) );
+                      ( "total_edits",
+                        Json.Number (string_of_int total_edits) );
+                      ( "changed_files",
+                        Json.Array
+                          (List.map
+                             (fun (rel, _abs, edits) ->
+                               Json.Object
+                                 [
+                                   ("path", Json.String rel);
+                                   ( "edits",
+                                     Json.Number
+                                       (string_of_int
+                                          (List.length edits)) );
+                                   ( "preview",
+                                     Json.Array
+                                       (List.map
+                                          (fun edit ->
+                                            Json.String
+                                              (Printf.sprintf "L%d: %s"
+                                                 edit.r_line
+                                                 edit.r_preview))
+                                          (List.filteri
+                                             (fun i _ -> i < 5)
+                                             edits)) );
+                                 ])
+                             changed) );
+                      ("output", Json.String (String.concat "\n" lines));
+                      ( "saVmEvents",
+                        Json.Array
+                          [
+                            Json.Object
+                              [
+                                ( "timestamp",
+                                  Json.Number
+                                    (string_of_int
+                                       (int_of_float
+                                          (Unix.gettimeofday ()
+                                          *. 1000.))) );
+                                ("type", Json.String "symbol_renamed");
+                                ("symbol", Json.String symbol);
+                                ("newName", Json.String new_name);
+                                ( "files",
+                                  Json.Number
+                                    (string_of_int
+                                       (List.length changed)) );
+                                ( "edits",
+                                  Json.Number
+                                    (string_of_int total_edits) );
+                                ("dryRun", Json.Bool dry_run);
+                              ];
+                          ] );
+                    ]))
+
 let workspace_outline_action ?(repo_map = false) _cfg ~workspace input =
   let dir = pick_dir input in
   match check_dir_exists ~workspace dir with
@@ -4746,6 +7783,581 @@ let find_implementations_action _cfg ~workspace input =
            ]))
 
 
+(* analyze_scope (no reference text for this action exists
+   in the repo -- only its name in the README gap list -- so
+   its semantics follow the action name and the existing
+   savm conventions, not a verified reference port): scope
+   structure of one file, built from the same outline
+   symbols as file_outline (tree-sitter, or the labeled
+   lexer fallback). The file itself is the root scope; a
+   declaration is a nested scope when its kind is
+   scope-forming (function/method/class/interface/struct/
+   enum/trait/impl/module) or it has outline children.
+   Declarations listed per scope are the outline symbols
+   declared directly in it, so locals inside a function
+   body (excluded from the outline) are not listed -- the
+   result note says so, and the lexer fallback only knows
+   declaration lines, so its scopes have no real extent or
+   nesting. Optional symbol (symbol > name) reports where
+   it is defined in the file (ok with defined=false when
+   it is not, like find_definition) plus its identifier
+   references in the file; optional line (line >
+   line_number > lineNumber, 1-based) reports the
+   enclosing scope chain for that line. *)
+type scope = {
+  sc_name : string;
+  sc_kind : string;
+  sc_start : int;
+  sc_end : int;
+  sc_depth : int;
+  sc_parent : string option;
+  sc_signature : string;
+  sc_decls : symbol list;
+  sc_children : scope list;
+}
+
+let scope_forming_kinds =
+  [
+    "function"; "method"; "class"; "interface"; "struct"; "enum";
+    "trait"; "impl"; "module";
+  ]
+
+let is_scope_symbol sym =
+  List.mem sym.s_kind scope_forming_kinds || sym.s_children <> []
+
+let rec scope_of_symbol depth parent sym =
+  {
+    sc_name = sym.s_name;
+    sc_kind = sym.s_kind;
+    sc_start = sym.s_start;
+    sc_end = sym.s_end;
+    sc_depth = depth;
+    sc_parent = parent;
+    sc_signature = sym.s_signature;
+    sc_decls = sym.s_children;
+    sc_children =
+      List.filter_map
+        (fun child ->
+          if is_scope_symbol child then
+            Some (scope_of_symbol (depth + 1) (Some sym.s_name) child)
+          else None)
+        sym.s_children;
+  }
+
+let rec flatten_scopes scope =
+  scope :: List.concat_map flatten_scopes scope.sc_children
+
+let decl_json sym =
+  Json.Object
+    [
+      ("name", Json.String sym.s_name);
+      ("kind", Json.String sym.s_kind);
+      ("startLine", Json.Number (string_of_int sym.s_start));
+      ("endLine", Json.Number (string_of_int sym.s_end));
+      ("signature", Json.String sym.s_signature);
+    ]
+
+let scope_summary_json scope =
+  Json.Object
+    [
+      ("name", Json.String scope.sc_name);
+      ("kind", Json.String scope.sc_kind);
+      ("startLine", Json.Number (string_of_int scope.sc_start));
+      ("endLine", Json.Number (string_of_int scope.sc_end));
+      ("depth", Json.Number (string_of_int scope.sc_depth));
+    ]
+
+let scope_json scope =
+  Json.Object
+    [
+      ("name", Json.String scope.sc_name);
+      ("kind", Json.String scope.sc_kind);
+      ("startLine", Json.Number (string_of_int scope.sc_start));
+      ("endLine", Json.Number (string_of_int scope.sc_end));
+      ("depth", Json.Number (string_of_int scope.sc_depth));
+      ( "parent",
+        match scope.sc_parent with
+        | Some parent -> Json.String parent
+        | None -> Json.Null );
+      ("signature", Json.String scope.sc_signature);
+      ( "declarations",
+        Json.Array (List.map decl_json scope.sc_decls) );
+    ]
+
+(* innermost-last chain of scopes containing [line]; when
+   sibling scopes overlap, the smallest containing range
+   wins (ties keep document order) *)
+let chain_for_line root line =
+  let rec descend scope =
+    let containing =
+      List.filter
+        (fun child -> child.sc_start <= line && line <= child.sc_end)
+        scope.sc_children
+    in
+    match containing with
+    | [] -> [ scope ]
+    | first :: rest ->
+        let best =
+          List.fold_left
+            (fun best child ->
+              if child.sc_end - child.sc_start
+                 < best.sc_end - best.sc_start
+              then child
+              else best)
+            first rest
+        in
+        scope :: descend best
+  in
+  descend root
+
+let analyze_scope_action _cfg ~workspace input =
+  match pick_path input with
+  | None -> Error "sa_vm_run analyze_scope: missing path"
+  | Some path -> (
+      let symbol =
+        List.find_map
+          (fun key ->
+            match get_string key input with
+            | Some symbol when String.trim symbol <> "" ->
+                Some (String.trim symbol)
+            | _ -> None)
+          [ "symbol"; "name" ]
+      in
+      let line =
+        get_int_any [ "line"; "line_number"; "lineNumber" ] input
+      in
+      let abs = absolutize ~workspace path in
+      match
+        try Some (Unix.stat abs) with Unix.Unix_error _ -> None
+      with
+      | None ->
+          Error
+            ("sa_vm_run analyze_scope: file does not exist: " ^ path)
+      | Some stat when stat.Unix.st_kind = Unix.S_DIR ->
+          Error ("sa_vm_run analyze_scope: " ^ path ^ " is a directory")
+      | Some _ -> (
+          try
+            let source = read_whole abs in
+            let engine, language, symbols, ast =
+              outline_of_source path source
+            in
+            let parse_errors =
+              match ast with
+              | None -> 0
+              | Some root ->
+                  let rec count (node : Savm_treesitter.node) =
+                    (if node.kind = "ERROR" || node.kind = "MISSING"
+                     then 1
+                     else 0)
+                    + List.fold_left
+                        (fun acc child -> acc + count child)
+                        0 node.children
+                  in
+                  count root
+            in
+            let total_lines = List.length (split_lines source) in
+            match line with
+            | Some line when line < 1 ->
+                Error
+                  "sa_vm_run analyze_scope: line is 1-based (got \
+                   a line below 1)"
+            | Some line when line > total_lines ->
+                Error
+                  (Printf.sprintf
+                     "sa_vm_run analyze_scope: line %d out of \
+                      range (%s has %d lines)"
+                     line path total_lines)
+            | _ ->
+                let root =
+                  {
+                    sc_name = Filename.basename path;
+                    sc_kind = "file";
+                    sc_start = 1;
+                    sc_end = max 1 total_lines;
+                    sc_depth = 0;
+                    sc_parent = None;
+                    sc_signature = path;
+                    sc_decls = symbols;
+                    sc_children =
+                      List.filter_map
+                        (fun sym ->
+                          if is_scope_symbol sym then
+                            Some
+                              (scope_of_symbol 1
+                                 (Some (Filename.basename path))
+                                 sym)
+                          else None)
+                        symbols;
+                  }
+                in
+                let all_scopes = flatten_scopes root in
+                let max_scopes =
+                  clamp_limit
+                    (get_int_any [ "max_scopes"; "max_symbols" ] input)
+                    ~default:500 ~max:100000
+                in
+                let shown_scopes =
+                  List.filteri (fun i _ -> i < max_scopes) all_scopes
+                in
+                let scopes_truncated =
+                  List.length all_scopes > List.length shown_scopes
+                in
+                (* definitions of the symbol in this file, each
+                   with the scope chain enclosing it *)
+                let definitions =
+                  match symbol with
+                  | None -> []
+                  | Some symbol ->
+                      let rec search ancestors syms =
+                        List.concat_map
+                          (fun sym ->
+                            let here =
+                              if sym.s_name = symbol then
+                                [ (sym, ancestors) ]
+                              else []
+                            in
+                            here
+                            @ search (ancestors @ [ sym ])
+                                sym.s_children)
+                          syms
+                      in
+                      search [] symbols
+                in
+                let chain_of_ancestors ancestors =
+                  root
+                  :: List.map
+                       (fun sym ->
+                         scope_of_symbol 0 None sym)
+                       ancestors
+                  |> List.mapi (fun depth scope ->
+                         { scope with sc_depth = depth })
+                in
+                let limit =
+                  clamp_limit
+                    (get_int_any [ "max_results"; "limit" ] input)
+                    ~default:50 ~max:100000
+                in
+                let shown_definitions =
+                  List.filteri
+                    (fun i _ -> i < limit)
+                    definitions
+                in
+                let definitions_truncated =
+                  List.length definitions
+                  > List.length shown_definitions
+                in
+                (* identifier references in the file: the same
+                   scan rename_symbol uses (tree-sitter
+                   identifier nodes, lexer fallback skips
+                   strings/comments) *)
+                let references =
+                  match symbol with
+                  | None -> []
+                  | Some symbol ->
+                      let _, _, edits =
+                        rename_edits_in_content path source symbol
+                      in
+                      let line_offsets =
+                        let offsets = ref [ 0 ] in
+                        String.iteri
+                          (fun i c ->
+                            if c = '\n' then
+                              offsets := (i + 1) :: !offsets)
+                          source;
+                        Array.of_list (List.rev !offsets)
+                      in
+                      List.map
+                        (fun edit ->
+                          let is_definition =
+                            List.exists
+                              (fun (sym, _) ->
+                                (sym.s_name_start_byte
+                                 <> sym.s_name_end_byte
+                                 && edit.r_start
+                                    >= sym.s_name_start_byte
+                                 && edit.r_end <= sym.s_name_end_byte)
+                                || (engine = "lexer-fallback"
+                                    && edit.r_line = sym.s_start))
+                              definitions
+                          in
+                          let column =
+                            if
+                              edit.r_line >= 1
+                              && edit.r_line
+                                 <= Array.length line_offsets
+                            then
+                              edit.r_start
+                              - line_offsets.(edit.r_line - 1)
+                              + 1
+                            else 1
+                          in
+                          Json.Object
+                            [
+                              ( "line",
+                                Json.Number
+                                  (string_of_int edit.r_line) );
+                              ( "column",
+                                Json.Number (string_of_int column) );
+                              ( "kind",
+                                Json.String
+                                  (if is_definition then "definition"
+                                   else "use") );
+                              ("preview", Json.String edit.r_preview);
+                            ])
+                        edits
+                in
+                let shown_references =
+                  List.filteri (fun i _ -> i < limit) references
+                in
+                let references_truncated =
+                  List.length references
+                  > List.length shown_references
+                in
+                let chain =
+                  match line with
+                  | Some line -> chain_for_line root line
+                  | None -> (
+                      match definitions with
+                      | (_, ancestors) :: _ ->
+                          chain_of_ancestors ancestors
+                      | [] -> [])
+                in
+                let visible =
+                  let effective =
+                    if chain = [] then [ root ] else chain
+                  in
+                  List.concat_map
+                    (fun scope ->
+                      List.map
+                        (fun sym ->
+                          Json.Object
+                            [
+                              ("name", Json.String sym.s_name);
+                              ("kind", Json.String sym.s_kind);
+                              ( "startLine",
+                                Json.Number
+                                  (string_of_int sym.s_start) );
+                              ("scope", Json.String scope.sc_name);
+                            ])
+                        scope.sc_decls)
+                    effective
+                in
+                let truncated =
+                  scopes_truncated || definitions_truncated
+                  || references_truncated
+                in
+                let notes =
+                  (if engine = "lexer-fallback" then
+                     [
+                       "lexer-fallback: declaration lines only; \
+                        scope extents and nesting are not known";
+                     ]
+                   else
+                     [
+                       "declarations are outline symbols; locals \
+                        inside a function body are not listed";
+                     ])
+                  @ (match symbol with
+                     | Some symbol when definitions = [] ->
+                         [
+                           Printf.sprintf
+                             "symbol '%s' is not defined in this \
+                              file"
+                             symbol;
+                         ]
+                     | _ -> [])
+                  @
+                  if parse_errors > 0 then
+                    [
+                      Printf.sprintf
+                        "%d parse error node(s); scopes may be \
+                         partial"
+                        parse_errors;
+                    ]
+                  else []
+                in
+                let output_lines =
+                  ref
+                    [
+                      Printf.sprintf
+                        "[analyze_scope] %s (%d lines, %d \
+                         scope(s), %s)"
+                        path total_lines
+                        (List.length all_scopes) engine;
+                    ]
+                in
+                let push text =
+                  output_lines := text :: !output_lines
+                in
+                List.iter
+                  (fun scope ->
+                    let indent =
+                      String.make (scope.sc_depth * 2) ' '
+                    in
+                    push
+                      (Printf.sprintf "%s%s %s [L%d-%d]%s" indent
+                         scope.sc_kind scope.sc_name scope.sc_start
+                         scope.sc_end
+                         (match scope.sc_decls with
+                          | [] -> ""
+                          | decls ->
+                              " declares: "
+                              ^ String.concat ", "
+                                  (List.map
+                                     (fun sym ->
+                                       sym.s_kind ^ " " ^ sym.s_name)
+                                     decls))))
+                  shown_scopes;
+                (match line with
+                 | Some line ->
+                     push
+                       (Printf.sprintf
+                          "line %d enclosing: %s" line
+                          (String.concat " > "
+                             (List.map
+                                (fun scope ->
+                                  scope.sc_kind ^ " " ^ scope.sc_name)
+                                chain)))
+                 | None -> ());
+                (match symbol with
+                 | Some symbol ->
+                     push
+                       (match definitions with
+                        | [] ->
+                            Printf.sprintf
+                              "symbol %s: not defined in this \
+                               file, %d reference(s)"
+                              symbol (List.length references)
+                        | (sym, ancestors) :: _ ->
+                            Printf.sprintf
+                              "symbol %s: %s defined at L%d \
+                               enclosing: %s, %d reference(s)"
+                              symbol sym.s_kind sym.s_start
+                              (String.concat " > "
+                                 (List.map
+                                    (fun scope ->
+                                      scope.sc_kind ^ " "
+                                      ^ scope.sc_name)
+                                    (chain_of_ancestors ancestors)))
+                              (List.length references))
+                 | None -> ());
+                List.iter (fun note -> push ("  [" ^ note ^ "]")) notes;
+                let output =
+                  String.concat "\n" (List.rev !output_lines)
+                in
+                let output =
+                  output
+                  ^ (if scopes_truncated then
+                       truncation_marker
+                         (List.length shown_scopes)
+                         (List.length all_scopes)
+                     else "")
+                  ^ (if references_truncated then
+                       truncation_marker
+                         (List.length shown_references)
+                         (List.length references)
+                     else "")
+                in
+                Ok
+                  (result_json ~action:"analyze_scope"
+                     ([
+                        ("filePath", Json.String path);
+                        ( "language",
+                          match language with
+                          | Some lang -> Json.String lang
+                          | None -> Json.Null );
+                        ("engine", Json.String engine);
+                        ( "totalLines",
+                          Json.Number (string_of_int total_lines) );
+                        ( "parseErrors",
+                          Json.Number (string_of_int parse_errors) );
+                        ( "count",
+                          Json.Number
+                            (string_of_int
+                               (List.length all_scopes)) );
+                        ("truncated", Json.Bool truncated);
+                        ( "scopes",
+                          Json.Array
+                            (List.map scope_json shown_scopes) );
+                        ( "enclosingChain",
+                          Json.Array
+                            (List.map scope_summary_json chain) );
+                        ( "innermostScope",
+                          match List.rev chain with
+                          | innermost :: _ ->
+                              scope_summary_json innermost
+                          | [] -> Json.Null );
+                        ( "visibleDeclarations",
+                          Json.Array visible );
+                        ( "note",
+                          Json.String (String.concat "; " notes) );
+                        ("output", Json.String output);
+                      ]
+                     @ (match line with
+                        | Some line ->
+                            [
+                              ( "line",
+                                Json.Number (string_of_int line) );
+                            ]
+                        | None -> [])
+                     @
+                     match symbol with
+                     | None -> []
+                     | Some symbol ->
+                         [
+                           ("symbol", Json.String symbol);
+                           ( "defined",
+                             Json.Bool (definitions <> []) );
+                           ( "definitionCount",
+                             Json.Number
+                               (string_of_int
+                                  (List.length definitions)) );
+                           ( "definitions",
+                             Json.Array
+                               (List.map
+                                  (fun (sym, ancestors) ->
+                                    Json.Object
+                                      [
+                                        ( "name",
+                                          Json.String sym.s_name );
+                                        ( "kind",
+                                          Json.String sym.s_kind );
+                                        ( "line",
+                                          Json.Number
+                                            (string_of_int
+                                               sym.s_start) );
+                                        ( "startLine",
+                                          Json.Number
+                                            (string_of_int
+                                               sym.s_start) );
+                                        ( "endLine",
+                                          Json.Number
+                                            (string_of_int sym.s_end)
+                                        );
+                                        ( "column",
+                                          Json.Number
+                                            (string_of_int sym.s_col)
+                                        );
+                                        ( "signature",
+                                          Json.String
+                                            sym.s_signature );
+                                        ( "enclosingChain",
+                                          Json.Array
+                                            (List.map
+                                               scope_summary_json
+                                               (chain_of_ancestors
+                                                  ancestors)) );
+                                      ])
+                                  shown_definitions) );
+                           ( "referenceCount",
+                             Json.Number
+                               (string_of_int
+                                  (List.length references)) );
+                           ( "references",
+                             Json.Array shown_references );
+                         ]))
+          with Sys_error message -> Error ("sa_vm_run: " ^ message)))
+
 (* reference SaVmActionType aliases for implemented actions *)
 let canonical_action = function
   | "read" | "vm_read" -> "read_file"
@@ -4755,6 +8367,8 @@ let canonical_action = function
   | "write" -> "write_file"
   | "edit" -> "edit_file"
   | "insert_import" -> "add_import"
+  | "symbol_rename" -> "rename_symbol"
+  | "clean_unused_imports" | "sort_imports" -> "organize_imports"
   | "patch" -> "apply_patch"
   | "delete" | "remove_file" -> "delete_file"
   | "move" | "rename" | "rename_file" -> "move_file"
@@ -4790,10 +8404,11 @@ let validate_input input =
           "targetFile"; "target_file"; "filename"; "fileName";
           "AbsolutePath"; "absolute_path"; "uri"; "dir"; "query";
           "text"; "pattern"; "glob"; "include"; "symbol"; "name";
-          "old_name"; "content"; "contents"; "body"; "data"; "patch";
+          "old_name"; "new_name"; "content"; "contents"; "body"; "data"; "patch";
           "diff"; "old_text"; "oldText"; "old_string"; "oldString";
           "old"; "new_text"; "newText"; "new_string"; "newString";
-          "new"; "from"; "source"; "to"; "dest"; "destination";
+          "new"; "from"; "source"; "to"; "dest"; "destination"; "new_path";
+          "newPath";
           "exe"; "cwd"; "stdin"; "filter"; "url"; "method"; "repo";
           "revision"; "range"; "statement"; "import_statement";
           "importStatement"; "module";
@@ -4801,11 +8416,13 @@ let validate_input input =
       in
       let int_fields =
         [
-          "start_line"; "startLine"; "end_line"; "endLine"; "offset";
+          "start_line"; "startLine"; "end_line"; "endLine"; "start"; "end";
+          "offset";
           "lines"; "tail_lines"; "head_lines"; "count"; "limit";
           "max_lines"; "max_bytes"; "maxBytes"; "max_entries";
           "maxEntries"; "max_results"; "max_matches"; "max_files";
-          "max_symbols"; "max_depth"; "max_count"; "maxCount";
+          "max_symbols"; "max_scopes"; "max_depth"; "max_count";
+          "maxCount"; "line"; "line_number"; "lineNumber";
           "timeout_ms"; "timeout"; "diff_context"; "yield_time_ms";
           "yield_ms"; "yieldTimeMs";
         ]
@@ -4815,10 +8432,14 @@ let validate_input input =
           "replace_all"; "replaceAll"; "staged"; "stat_only";
           "force"; "check_references"; "is_regex"; "regex";
           "case_sensitive"; "is_type"; "isType"; "dry_run"; "dryRun";
+          "sort"; "remove_unused"; "removeUnused";
+          "merge_duplicates"; "mergeDuplicates"; "detail"; "append";
+          "overwrite"; "copy";
         ]
       in
       let array_or_string_fields =
-        [ "paths"; "files"; "filenames"; "file_list"; "fileList";
+        [ "paths"; "files"; "candidate_files"; "filenames"; "file_list";
+          "fileList";
           "argv"; "args"; "command" ]
       in
       let check fields ok expected =
@@ -5217,9 +8838,16 @@ let rec execute_at depth cfg ~workspace input =
       | "write_file" -> write_action cfg ~workspace input
       | "edit_file" -> edit_action cfg ~workspace input
       | "add_import" -> add_import_action cfg ~workspace input
+      | "organize_imports" ->
+          organize_imports_action cfg ~workspace input
+      | "rename_symbol" -> rename_symbol_action cfg ~workspace input
       | "apply_patch" -> patch_action cfg ~workspace input
       | "copy_file" -> copy_move_action cfg ~workspace input "copy_file"
       | "move_file" -> copy_move_action cfg ~workspace input "move_file"
+      | "move_file_with_imports" ->
+          move_file_with_imports_action cfg ~workspace input
+      | "extract_to_file" ->
+          extract_to_file_action cfg ~workspace input
       | ("delete_file" | "safe_delete") as action ->
           delete_action cfg ~workspace input action
       | "ensure_dir" | "mkdir" -> ensure_dir_action cfg ~workspace input
@@ -5235,6 +8863,7 @@ let rec execute_at depth cfg ~workspace input =
           workspace_outline_action ~repo_map:true cfg ~workspace input
       | "find_implementations" ->
           find_implementations_action cfg ~workspace input
+      | "analyze_scope" -> analyze_scope_action cfg ~workspace input
       | other when starts_with "jev_" other ->
           Error
             ("sa_vm_run: jev_* actions are not copied into \

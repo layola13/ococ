@@ -27,7 +27,7 @@ let repeat s n = String.concat "" (List.init n (fun _ -> s))
 
 let entry ?(mode = Tui_input.Normal) ?(pasted = []) ?(mentions = [])
     ?(files = []) text : Tui_input.history_entry =
-  { text; mode; pasted; mentions; files }
+  { text; mode; pasted; mentions; files; raw = None }
 
 let mention kind name start stop text : Tui_input.mention =
   { kind; name; start; stop; text; path = None }

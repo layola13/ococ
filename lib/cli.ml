@@ -52,7 +52,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.195)";
+      "  OpenCode command line interface (opencode-fast 0.1.196)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -9542,6 +9542,15 @@ let maybe_generate_title ctx ?(regenerate = false) ~session ~model () =
    tool events on the SSE bus, publish-stream-event.ts). *)
 let serve_event_producer : Server_events.t option ref = ref None
 
+(* Plugin event.publish (tui events): also fan out to serve SSE
+   subscribers when a producer is mounted; the TUI mailbox
+   half is delivered by Plugin_wiring itself. *)
+let () =
+  Plugin_wiring.set_tui_event_publisher (fun json ->
+      match !serve_event_producer with
+      | Some producer -> Server_events.publish_tui_event producer json
+      | None -> ())
+
 (* stream_turn's result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
    here per session for the surface that settles the turn: serve
@@ -15276,6 +15285,131 @@ let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
                   in
                   execute ctx ~directory ~mcp_registry:registry
                     ~session_id:session.Session.id ~name ~args);
+          (* Subagent inspector tabs (stream-v2.subagent.ts): the
+             current session's child family (BFS over parentID,
+             capped at the tracker's 100) with the in-process
+             subagent jobs supplying agent/description/status for
+             children this process started; a child with no job
+             reads running only while its drain is active, else
+             completed, as the tracker's hydration reconcile
+             does. Detail entries are the child's replayed
+             transcript (80-message cap). The snapshot is cached
+             for a second: the footer refreshes on tick/key and
+             must not walk the store on every frame. *)
+          let subagent_cache = ref (0., "", []) in
+          Mini_live.set_subagent_hooks
+            ~tabs:(fun parent_id ->
+              let now = Unix.gettimeofday () in
+              let cached_at, cached_parent, cached = !subagent_cache in
+              if cached_parent = parent_id && now -. cached_at < 1. then
+                cached
+              else begin
+                let jobs =
+                  with_subagent_jobs (fun () ->
+                      Hashtbl.fold
+                        (fun child_id job acc ->
+                          (child_id, job) :: acc)
+                        subagent_jobs [])
+                in
+                let job_of child_id = List.assoc_opt child_id jobs in
+                let titlecase agent =
+                  if agent = "" then "Subagent"
+                  else
+                    String.make 1 (Char.uppercase_ascii agent.[0])
+                    ^ String.sub agent 1 (String.length agent - 1)
+                in
+                let tab_of (child : Session.t) =
+                  let job = job_of child.id in
+                  let agent =
+                    match job with
+                    | Some job -> job.agent
+                    | None -> Option.value child.agent ~default:""
+                  in
+                  let status =
+                    match job with
+                    | Some job ->
+                        Mini_service.subagent_status_of_string job.status
+                    | None ->
+                        if Session_execution.is_active child.id then
+                          Mini_service.Subagent_running
+                        else Mini_service.Subagent_completed
+                  in
+                  ( {
+                      Mini_service.tab_session_id = child.id;
+                      tab_label = titlecase agent;
+                      tab_description =
+                        (match job with
+                         | Some job -> job.description
+                         | None -> "");
+                      tab_status = status;
+                      tab_title = child.title;
+                    },
+                    Mini.replay_entries
+                      {
+                        options with
+                        Mini.replay = true;
+                        replay_limit = Some 80;
+                      }
+                      child )
+                in
+                let rec family queue seen acc =
+                  match queue with
+                  | [] -> List.rev acc
+                  | owner :: rest ->
+                      if List.length acc >= 100 then List.rev acc
+                      else
+                        let children =
+                          Session_store.list ctx.store
+                            ~parent:(Session_store.Parent owner)
+                            ~limit:(100 - List.length acc) ()
+                          |> List.filter (fun (child : Session.t) ->
+                                 not (List.mem child.id seen))
+                        in
+                        family
+                          (rest
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (seen
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (List.fold_left
+                             (fun acc child -> tab_of child :: acc)
+                             acc children)
+                in
+                (* jobs whose child session is not in the store
+                   yet still get a tab, as the tracker admits a
+                   child from the tool metadata before hydration *)
+                let stored = family [ parent_id ] [ parent_id ] [] in
+                let stored_ids =
+                  List.map
+                    (fun (tab, _) -> tab.Mini_service.tab_session_id)
+                    stored
+                in
+                let extra =
+                  jobs
+                  |> List.filter (fun (child_id, job) ->
+                         job.parent_id = parent_id
+                         && not (List.mem child_id stored_ids))
+                  |> List.map (fun (child_id, job) ->
+                         ( {
+                             Mini_service.tab_session_id = child_id;
+                             tab_label = titlecase job.agent;
+                             tab_description = job.description;
+                             tab_status =
+                               Mini_service.subagent_status_of_string
+                                 job.status;
+                             tab_title = None;
+                           },
+                           [] ))
+                in
+                let tabs = stored @ extra in
+                subagent_cache := (now, parent_id, tabs);
+                tabs
+              end)
+            ~interrupt:(fun child_id ->
+              ignore (Session_execution.interrupt child_id));
           let engine =
             Mini_live.create_engine ~on_frame:paint_state ~shell
               ~on_settle:(persist_session ctx) transport
@@ -18631,6 +18765,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      it (plugin JS hooks, MCP registry cache, session reads are not
      safe for concurrent builds) *)
   let build_data_mutex = Mutex.create () in
+  (* Plugin pipe exclusivity (slot_render vs dispatch on the
+     same NDJSON pipe) is NOT build_data: sharing that mutex
+     made every plugin panel wait for a whole refresh build
+     (git scans/catalog, seconds on a real HOME) before its
+     first frame, and held the build lock for the whole
+     dialog session. Separate mutex: dispatch locks only
+     this, slot poll try-locks it. *)
+  let plugin_pipe_mutex = Mutex.create () in
   let last_plugin_slot_texts = ref [] in
   let build_data_inner ?(light = false) () =
     ctx.refresh_connected ();
@@ -18783,18 +18925,32 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         | _ -> None )
                 | _ -> None))
       ~plugin_slot_texts:
+        (* Never slot_render into a plugin pipe a dispatch is
+           using: the plugin is blocked awaiting dialog_result
+           and discards the slot_render line, so this build
+           would wait out the 120s pipe deadline holding
+           build_data_mutex while the panel's Esc answer
+           queues behind it (config panel toggle -> Esc ->
+           composer dead, toast frozen). Serve last texts
+           while a dispatch holds the pipe, like the idle
+           slot poll. *)
         (match !tui_plugin_slots_hook with
          | Some slots ->
-             let texts =
-               fst
-                 (slots
-                    {
-                      Tui_plugin_js.default_slot_input with
-                      session_id = !current_session.Session.id;
-                    })
-             in
-             last_plugin_slot_texts := texts;
-             texts
+             if Mutex.try_lock plugin_pipe_mutex then
+               Fun.protect
+                 ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
+                 (fun () ->
+                   let texts =
+                     fst
+                       (slots
+                          {
+                            Tui_plugin_js.default_slot_input with
+                            session_id = !current_session.Session.id;
+                          })
+                   in
+                   last_plugin_slot_texts := texts;
+                   texts)
+             else !last_plugin_slot_texts
          | None -> [])
       ?plugin_panel:
         (match !tui_plugin_panel_hook with
@@ -19363,9 +19519,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                  here queued keystrokes behind it -- the first-key
                  echo lag at startup. Serve the last texts while a
                  build is in flight; the next tick re-polls. *)
-              if Mutex.try_lock build_data_mutex then
+              if
+                Mutex.try_lock build_data_mutex
+                && Mutex.try_lock plugin_pipe_mutex
+              then
                 Fun.protect
-                  ~finally:(fun () -> Mutex.unlock build_data_mutex)
+                  ~finally:(fun () ->
+                    Mutex.unlock plugin_pipe_mutex;
+                    Mutex.unlock build_data_mutex)
                   (fun () ->
                     match !tui_plugin_slots_hook with
                     | Some slots ->
@@ -19373,12 +19534,16 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         last_plugin_slot_texts := texts;
                         (texts, events)
                     | None -> ([], []))
-              else (!last_plugin_slot_texts, []));
+              else begin
+                (try Mutex.unlock build_data_mutex
+                 with Sys_error _ -> ());
+                (!last_plugin_slot_texts, [])
+              end);
           on_plugin_command =
             (fun on_dialog on_toast id input ->
-              Mutex.lock build_data_mutex;
+              Mutex.lock plugin_pipe_mutex;
               Fun.protect
-                ~finally:(fun () -> Mutex.unlock build_data_mutex)
+                ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch ->
@@ -23725,6 +23890,27 @@ let admit_command_prompt ctx ~session_id ~text ~payload =
                     ~default:(Message.create_id ());
                 metadata = None;
                 time_created = Message.now_ms ();
+                extra =
+                  (match payload with
+                   | Json.Object fields ->
+                       fields
+                       |> List.filter (fun (name, _) ->
+                              not
+                                (List.mem name
+                                   [
+                                     "id";
+                                     "text";
+                                     "files";
+                                     "agents";
+                                     "skills";
+                                     "delivery";
+                                     "tui_expand";
+                                     "metadata";
+                                   ]))
+                       |> List.map (fun (name, value) ->
+                              ( name,
+                                Session_cmd.message_json_of_json value ))
+                   | _ -> []);
               };
             text;
             files =

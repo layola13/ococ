@@ -24,6 +24,7 @@ let entry text : Tui_input.history_entry =
     pasted = [];
     mentions = [];
     files = [];
+    raw = None;
   }
 
 let () =

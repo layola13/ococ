@@ -31,7 +31,7 @@ let check name cond = if not cond then failwith ("par642: " ^ name)
 let step state key = Tui_input.step state key
 
 let entry text : Tui_input.history_entry =
-  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = [] }
+  { text; mode = Tui_input.Normal; pasted = []; mentions = []; files = []; raw = None }
 
 let mention kind name : Tui_input.mention =
   {

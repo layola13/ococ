@@ -143,7 +143,7 @@ let () =
      both directions, but clearing it to empty lets Down reach
      the draft; the draft restores its shell mode *)
   let entry text mode : Tui_input.history_entry =
-    { text; mode; pasted = []; mentions = []; files = [] }
+    { text; mode; pasted = []; mentions = []; files = []; raw = None }
   in
   let hist =
     {

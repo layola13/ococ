@@ -1966,6 +1966,124 @@ let queued_panel_entries (queued : queued_prompt list) =
         ~keywords:prompt.text ~action:"queued.select" ())
     queued
 
+(* ---------- subagent tabs (types.ts FooterSubagentTab,
+   footer.command.tsx RunSubagentSelectBody, footer.subagent.tsx
+   inspector header) ---------- *)
+
+type subagent_status =
+  | Subagent_running
+  | Subagent_completed
+  | Subagent_cancelled
+  | Subagent_error
+
+type subagent_tab = {
+  tab_session_id : string;
+  tab_label : string; (* Locale.titlecase(agent), else "Subagent" *)
+  tab_description : string;
+  tab_status : subagent_status;
+  tab_title : string option;
+}
+
+let subagent_status_of_string = function
+  | "completed" -> Subagent_completed
+  | "cancelled" -> Subagent_cancelled
+  | "error" -> Subagent_error
+  | _ -> Subagent_running
+
+let subagent_status_name = function
+  | Subagent_running -> "running"
+  | Subagent_completed -> "completed"
+  | Subagent_cancelled -> "cancelled"
+  | Subagent_error -> "error"
+
+(* footer.command.tsx subagentStatusLabel *)
+let subagent_status_label = function
+  | Subagent_completed -> "done"
+  | Subagent_cancelled -> "cancelled"
+  | Subagent_error -> "error"
+  | Subagent_running -> "running"
+
+(* footer.subagent.tsx statusIcon (running shows the spinner) *)
+let subagent_status_icon ~mono = function
+  | Subagent_completed -> if mono then "*" else "\u{25cf}"
+  | Subagent_cancelled -> if mono then "-" else "\u{25cb}"
+  | Subagent_error -> if mono then "!" else "\u{25cd}"
+  | Subagent_running -> if mono then "." else "\u{25d4}"
+
+(* RunSubagentSelectBody / inspector title: description, else
+   session title, else the agent label; the label rides as the
+   description/subtitle only when it is not already the title.
+   The tab description the tracker publishes already folds the
+   title in (description || title || ""), so an empty one falls
+   through to the title here exactly like the components. *)
+let subagent_tab_title tab =
+  if tab.tab_description <> "" then tab.tab_description
+  else
+    match tab.tab_title with
+    | Some title when title <> "" -> title
+    | _ -> tab.tab_label
+
+let subagent_tab_subtitle tab =
+  if subagent_tab_title tab = tab.tab_label then None
+  else Some tab.tab_label
+
+(* RunSubagentSelectBody entries: active (running) or inactive
+   tabs, tab toggles; footer tone running/error/success, a
+   cancelled tab carries no tone. *)
+let subagent_panel_entries ~active ~current tabs =
+  tabs
+  |> List.filter (fun tab ->
+         if active then tab.tab_status = Subagent_running
+         else tab.tab_status <> Subagent_running)
+  |> List.map (fun tab ->
+         let title = subagent_tab_title tab in
+         panel_entry ~display:title ~value:tab.tab_session_id
+           ?description:(subagent_tab_subtitle tab)
+           ~footer:(subagent_status_label tab.tab_status)
+           ?footer_tone:
+             (match tab.tab_status with
+              | Subagent_running -> Some Tone_running
+              | Subagent_error -> Some Tone_error
+              | Subagent_completed -> Some Tone_success
+              | Subagent_cancelled -> None)
+           ~current:(current = Some tab.tab_session_id)
+           ~keywords:
+             (tab.tab_label ^ " " ^ tab.tab_description ^ " "
+             ^ Option.value tab.tab_title ~default:""
+             ^ " " ^ subagent_status_name tab.tab_status)
+           ~action:"subagent.select" ())
+
+(* RunCommandMenuBody View subagents row: footer counts active
+   tabs, else the recent total; keywords carry every tab's
+   label/description/title. None when there are no tabs. *)
+let subagent_command_row tabs =
+  match tabs with
+  | [] -> None
+  | _ ->
+      let active =
+        List.length
+          (List.filter
+             (fun tab -> tab.tab_status = Subagent_running)
+             tabs)
+      in
+      let footer =
+        if active > 0 then string_of_int active ^ " active"
+        else string_of_int (List.length tabs) ^ " recent"
+      in
+      let keywords =
+        String.concat " "
+          (List.map
+             (fun tab ->
+               tab.tab_label ^ " " ^ tab.tab_description ^ " "
+               ^ Option.value tab.tab_title ~default:"")
+             tabs)
+      in
+      Some (footer, keywords)
+
+let subagent_running_count tabs =
+  List.length
+    (List.filter (fun tab -> tab.tab_status = Subagent_running) tabs)
+
 (* footer.command.tsx match(): trimmed empty query keeps order,
    otherwise fuzzysort over display/category/description/keywords *)
 let match_panel query entries =
