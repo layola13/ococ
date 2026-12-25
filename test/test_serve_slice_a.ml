@@ -12531,4 +12531,151 @@ let () =
   D118_lm.clear "d118f";
    ));
 
+(* D119 Config_model remainder (self-select, relay down):
+   valid_* direct, short-form slash/hash/space boundaries with
+   exact error text, decode dispatch on non-string non-object,
+   object missing/non-string/duplicate-key (first wins) and
+   variant type boundaries. Basic short/explicit decode and
+   three rejects are in test_ut_core9/core14; slice_a had zero
+   Config_model refs. *)
+  (let d119_sel p m v : Config_model.selection =
+     { provider_id = p; model = m; variant = v }
+   in
+   let d119_ok_short name input expected =
+     check name (Config_model.decode_short input = Ok expected)
+   in
+   let d119_err_short name input =
+     check name
+       (Config_model.decode_short input
+        = Error ("Invalid model selection: " ^ input))
+   in
+   let d119_ok name value expected =
+     check name (Config_model.decode value = Ok expected)
+   in
+   let d119_err name value =
+     check name (Config_model.decode value = Error "Invalid model selection")
+   in
+   let d119_obj fields = Json.Object fields in
+   let d119_str s = Json.String s in
+   check "D119 vp empty" (not (Config_model.valid_provider_id ""));
+   check "D119 vp slash" (not (Config_model.valid_provider_id "a/b"));
+   check "D119 vp hash" (not (Config_model.valid_provider_id "a#b"));
+   check "D119 vp space kept" (Config_model.valid_provider_id " a ");
+   check "D119 vm empty" (not (Config_model.valid_model_id ""));
+   check "D119 vm slash ok" (Config_model.valid_model_id "a/b/c");
+   check "D119 vm hash" (not (Config_model.valid_model_id "a#b"));
+   check "D119 vv slash ok" (Config_model.valid_variant_id "a/b");
+   check "D119 vv empty" (not (Config_model.valid_variant_id ""));
+   d119_ok_short "D119 short plain" "p/m" (d119_sel "p" "m" None);
+   d119_ok_short "D119 short model slashes" "p/a/b/c"
+     (d119_sel "p" "a/b/c" None);
+   d119_ok_short "D119 short double slash" "p//m" (d119_sel "p" "/m" None);
+   d119_ok_short "D119 short variant slash" "p/m#v/w"
+     (d119_sel "p" "m" (Some "v/w"));
+   d119_ok_short "D119 short spaces preserved" " p / m # v "
+     (d119_sel " p " " m " (Some " v "));
+   d119_ok_short "D119 short unicode" "pr\xc3\xb6v/m\xc3\xb6del#v"
+     (d119_sel "pr\xc3\xb6v" "m\xc3\xb6del" (Some "v"));
+   d119_err_short "D119 short empty" "";
+   d119_err_short "D119 short slash only" "/";
+   d119_err_short "D119 short no provider" "/m";
+   d119_err_short "D119 short no model" "p/";
+   d119_err_short "D119 short variant only" "p/#v";
+   d119_err_short "D119 short hash provider" "#p/m";
+   d119_err_short "D119 short hash in variant" "p/m#v#w";
+   d119_err_short "D119 short hash first" "#";
+   d119_err_short "D119 short no slash hash" "p#v";
+   d119_err "D119 dec null" Json.Null;
+   d119_err "D119 dec bool" (Json.Bool true);
+   d119_err "D119 dec number" (Json.Number "1");
+   d119_err "D119 dec array" (Json.Array [ d119_str "p/m" ]);
+   d119_ok "D119 dec string dispatch" (d119_str "p/m#v")
+     (d119_sel "p" "m" (Some "v"));
+   check "D119 dec string error carries input"
+     (Config_model.decode (d119_str "nope")
+      = Error "Invalid model selection: nope");
+   d119_ok "D119 obj no variant"
+     (d119_obj [ ("providerID", d119_str "p"); ("model", d119_str "a/b") ])
+     (d119_sel "p" "a/b" None);
+   d119_ok "D119 obj variant slash"
+     (d119_obj
+        [
+          ("providerID", d119_str "p");
+          ("model", d119_str "m");
+          ("variant", d119_str "v/w");
+        ])
+     (d119_sel "p" "m" (Some "v/w"));
+   d119_ok "D119 obj extra fields ignored"
+     (d119_obj
+        [
+          ("providerID", d119_str "p");
+          ("model", d119_str "m");
+          ("extra", Json.Number "3");
+          ("variant", d119_str "v");
+        ])
+     (d119_sel "p" "m" (Some "v"));
+   d119_ok "D119 obj duplicate first wins"
+     (d119_obj
+        [
+          ("providerID", d119_str "first");
+          ("providerID", d119_str "second");
+          ("model", d119_str "m1");
+          ("model", d119_str "m2");
+        ])
+     (d119_sel "first" "m1" None);
+   d119_err "D119 obj duplicate bad first"
+     (d119_obj
+        [
+          ("providerID", d119_str "a/b");
+          ("providerID", d119_str "good");
+          ("model", d119_str "m");
+        ]);
+   d119_err "D119 obj empty" (d119_obj []);
+   d119_err "D119 obj missing model"
+     (d119_obj [ ("providerID", d119_str "p") ]);
+   d119_err "D119 obj missing provider"
+     (d119_obj [ ("model", d119_str "m") ]);
+   d119_err "D119 obj case sensitive"
+     (d119_obj [ ("ProviderID", d119_str "p"); ("model", d119_str "m") ]);
+   d119_err "D119 obj provider number"
+     (d119_obj [ ("providerID", Json.Number "1"); ("model", d119_str "m") ]);
+   d119_err "D119 obj model null"
+     (d119_obj [ ("providerID", d119_str "p"); ("model", Json.Null) ]);
+   d119_err "D119 obj provider empty"
+     (d119_obj [ ("providerID", d119_str ""); ("model", d119_str "m") ]);
+   d119_err "D119 obj provider slash"
+     (d119_obj [ ("providerID", d119_str "a/b"); ("model", d119_str "m") ]);
+   d119_err "D119 obj provider hash"
+     (d119_obj [ ("providerID", d119_str "a#b"); ("model", d119_str "m") ]);
+   d119_err "D119 obj model empty"
+     (d119_obj [ ("providerID", d119_str "p"); ("model", d119_str "") ]);
+   d119_err "D119 obj variant null"
+     (d119_obj
+        [
+          ("providerID", d119_str "p");
+          ("model", d119_str "m");
+          ("variant", Json.Null);
+        ]);
+   d119_err "D119 obj variant number"
+     (d119_obj
+        [
+          ("providerID", d119_str "p");
+          ("model", d119_str "m");
+          ("variant", Json.Number "2");
+        ]);
+   d119_err "D119 obj variant empty"
+     (d119_obj
+        [
+          ("providerID", d119_str "p");
+          ("model", d119_str "m");
+          ("variant", d119_str "");
+        ]);
+   d119_err "D119 obj variant hash"
+     (d119_obj
+        [
+          ("providerID", d119_str "p");
+          ("model", d119_str "m");
+          ("variant", d119_str "v#w");
+        ]));
+
   print_endline "test_serve_slice_a ok"
