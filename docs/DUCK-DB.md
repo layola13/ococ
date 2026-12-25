@@ -17816,3 +17816,83 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   真实库）；daemon 启动竞态只报错不重试等待；bear
   真实图、断电耐久、真实 opencode.db 本体差分、
   Windows 真机未验；不声称 lion 合并门槛满足。
+
+## 第一百八十九阶段（2026-12-25，ococ 薄客户端未点名族收尾审计与改线）
+
+- 审计（grep 全仓 Duck_backend.with_duck / Duck_db 直触 /
+  Sqlite_store 入口）：phase182–188 后仍内嵌直调的族/入口
+  清单为 space_store 全部入口（epoch_claim/persist_epoch/
+  meta_rows/data_rows/write_batch/purge）、permission_saved
+  全部入口（list/insert_ignore/update/remove）、
+  machine_link 持久化（machine 行 insert-ignore/set-key/
+  delete、kv invitation set/remove、attach_db 两路重载）、
+  Mcp_resilience.prune 与 Video_generation.finish 两处
+  kv 直触、Sqlite_store.transaction 外层包装、
+  Sqlite_store.open_store 的遗留 sqlite 导入。其余直触点
+  均为已改线族的内嵌分支、委托已改线族的调用方
+  （blob_store/instruction_store/migrations/store_wiring/
+  cli/server_* 等）、服务端本体（duck_serve/duck_cli）或
+  显式文件格式读写（sqlite_file 导入/导出），不在客户端
+  改线范围。本阶段把清单内全部改线；改线后每个
+  with_duck 文件均有 Duck_client 分发。
+- 环境开关 OPENCODE_DUCK_DAEMON=<socket> 扩至上述清单。
+  未设或为空仍内嵌直调、行为不变；env 逐调用现读。无新
+  通用 op，复用 row_list/row_put/row_replace/
+  row_delete_keys/batch/kv_set/kv_delete/kv_scan 与
+  phase181 事务。复合语义 daemon 事务内读全表+客户端
+  计算+单 batch：space epoch claim 存量胜出/persist
+  保 revision/write_batch 全批 check_cells 先行/purge
+  墓碑删+floor meta 同批、permission insert-ignore
+  既有 id no-op/update 保 created、machine
+  insert-ignore/set-key 保 time_created、mcp prune
+  谓词客户端计算后批量删、video finish running 条件
+  replace 保 time_created。FK 预检沿用内嵌消息
+  （permission→project），daemon 侧 FK 检查同样生效；
+  缺表按族已知列 create_table 对齐内嵌 init，损坏段
+  classified 原样透传。读为全表 row_list 后客户端
+  过滤/排序（space data 的 space/revision 序、meta
+  插入序、permission created 序与内嵌一致；replace
+  写会移动行位置，meta 序在 epoch/floor 重写后可与
+  内嵌有别）。
+- transaction/open_store：daemon 下 transaction 先
+  identify 探活（不可达/错库明确 Error 且回调不跑），
+  再直接跑回调——内层族调用各自走 daemon 事务，不再
+  持内嵌状态/文件锁；跨调用异常回滚在 daemon 路径不
+  提供（诚实界，调用方为 worktree refresh）。daemon
+  下 open_store 跳过遗留导入（daemon 拥有 duck 文件，
+  客户端直导是双写者；遗留文件由 daemon 运营方在
+  serve 前导入），句柄创建本身不触文件。
+- daemon 不可达/错库：明确 stderr 报错、保持内嵌
+  形状（space None/[]/dropped、permission []/dropped、
+  machine unit 写丢弃/attach 空重载、prune 零写、
+  video finish false 且按 storage failure 保 blob、
+  transaction Error），绝不静默回退内嵌文件（已测
+  文件字节不变、错库零落盘）；daemon classified
+  kind/message 透传（permission FK、space/permission/
+  machine/video 的 Other_error dropped 与 storage
+  failed 措辞区分沿用内嵌口径）。
+- 新增 test_duck_phase189 33/33 ok（修前红 15/33；
+  合成数据含合成 machine key：默认内嵌、daemon 上述
+  各族全入口含 machine invite/join/remove/attach
+  重载、8 线程并发、不可达不回退且内嵌文件未触碰、
+  错库拒绝、重启重连）。
+- phase19–188 基线 4667 逐个亲跑全过计数不变，含
+  phase189 合计 4700/4700 ok/0 fail。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon）；相关既有测试
+  test_machine/test_machine_link/test_permission/
+  test_worktree/test_server_gap/test_mcp_wiring rc=0。
+  TMPDIR 钉 .tmp-build189 并清理，_build-sq 未提交。
+- 未验证/诚实界：审计清单内族已全部改线，剩余内嵌
+  直触仅已改线族的默认分支、服务端本体与显式文件
+  格式读写；daemon 服务同一文件时勿与内嵌写者混跑。
+  读为全表 row_list 传输（无 keyed 读 op，损坏可见性
+  按全表口径，删除按原始键格匹配、畸形行与内嵌解析
+  行口径可有别，replace 写移动行位置），复合写事务
+  持 daemon 写锁期间阻塞其他客户端；transaction
+  daemon 路径无跨调用回滚，open_store daemon 路径不
+  做遗留导入；machine 配对 key 与 invitation hash 在
+  daemon 路径经帧协议传输（本阶段只用合成 key 验证，
+  未碰真实密钥/真实库）；daemon 启动竞态只报错不
+  重试等待；bear 真实图、断电耐久、真实 opencode.db
+  本体差分、Windows 真机未验；不声称 lion 合并门槛
+  满足。

@@ -2975,7 +2975,18 @@ let report_write (e : Duck_db.classified_error) =
 
 (* Phase 176: duck is the only backend; with no db attached
    the write is process-local only, as before (the old SQL
-   fallback also no-opped without a db). *)
+   fallback also no-opped without a db).
+
+   Phase 189: thin-client dispatch -- under
+   OPENCODE_DUCK_DAEMON the machine rows and kv
+   invitations ride the daemon frame protocol (machine
+   composite writes in one daemon transaction, invitation
+   kv_set/kv_delete/kv_scan ops); unset keeps the embedded
+   path.  Unreachable/wrong-db keeps the unit-write / []
+   reload shapes with an explicit stderr line, never a
+   silent embedded fallback.  Paired keys and invitation
+   hashes travel the frame protocol on the daemon path
+   (synthetic data only in tests). *)
 let duck_persist registry f =
   match !(registry.db) with
   | Some db ->
@@ -2986,10 +2997,57 @@ let duck_persist registry f =
             | Error e -> report_write e)
   | None -> ()
 
+let report_write_daemon (e : Duck_db.classified_error) =
+  if e.Duck_db.kind = Duck_db.Other_error then
+    Printf.eprintf "machine duck daemon: write dropped: %s\n%!"
+      e.Duck_db.message
+  else
+    Printf.eprintf "machine duck daemon: write failed: %s\n%!"
+      e.Duck_db.message
+
+let report_read_daemon label (e : Duck_db.classified_error) =
+  Printf.eprintf "machine duck daemon: %s failed: %s\n%!" label
+    e.Duck_db.message
+
+(* [daemon db sock] returns the classified result; the
+   embedded twin runs only when the env is unset/empty. *)
+let persist_via registry embedded daemon =
+  match !(registry.db) with
+  | None -> ()
+  | Some db -> (
+      match Duck_client.socket () with
+      | None -> duck_persist registry embedded
+      | Some sock -> (
+          match daemon db sock with
+          | Ok () -> ()
+          | Error e -> report_write_daemon e))
+
+let ( let* ) = Result.bind
+
+let daemon_machine_rows call =
+  Duck_client.list_rows call "machine" Duck_db.machine_columns
+
 let persist_machine_row registry name =
-  duck_persist registry (fun duck ->
-      Duck_db.machine_insert_ignore_classified duck
-        ~now_ms:(Int64.of_int (now_ms ())) name)
+  let now = Int64.of_int (now_ms ()) in
+  persist_via registry
+    (fun duck ->
+      Duck_db.machine_insert_ignore_classified duck ~now_ms:now
+        name)
+    (fun db sock ->
+      Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified [ Duck_db.Text name ]
+          in
+          let* rows = daemon_machine_rows call in
+          if
+            List.exists
+              (function Duck_db.Text k :: _ -> k = name | _ -> false)
+              rows
+          then Ok ()
+          else
+            Duck_client.apply call
+              [ Duck_client.put_op "machine"
+                  [ Duck_db.Text name; Null; Int now ] ]))
 
 let persist_invitation registry name (hash, expires, replace) =
   let at = now_ms () in
@@ -3002,21 +3060,60 @@ let persist_invitation registry name (hash, expires, replace) =
            ("replace", Json.Bool replace);
          ])
   in
-  duck_persist registry (fun duck ->
+  persist_via registry
+    (fun duck ->
       Duck_db.kv_set_classified duck ~now_ms:(Int64.of_int at)
         (invite_prefix ^ name) value)
+    (fun db sock ->
+      Result.map
+        (fun _ -> ())
+        (Duck_client.call db.Sqlite_store.path sock "kv_set"
+           [ invite_prefix ^ name; value; string_of_int at ]))
 
 let persist_invitation_remove registry name =
-  duck_persist registry (fun duck ->
+  persist_via registry
+    (fun duck ->
       Duck_db.kv_delete_classified duck (invite_prefix ^ name))
+    (fun db sock ->
+      Result.map
+        (fun _ -> ())
+        (Duck_client.call db.Sqlite_store.path sock "kv_delete"
+           [ invite_prefix ^ name ]))
 
 let persist_key registry name key =
-  duck_persist registry (fun duck ->
-      Duck_db.machine_set_key_classified duck name (base64url_encode key))
+  let encoded = base64url_encode key in
+  persist_via registry
+    (fun duck ->
+      Duck_db.machine_set_key_classified duck name encoded)
+    (fun db sock ->
+      Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
+          let* () =
+            Duck_db.check_cells_classified
+              [ Duck_db.Text name; Text encoded ]
+          in
+          let* rows = daemon_machine_rows call in
+          match
+            List.find_opt
+              (function
+                | Duck_db.Text k :: _ -> k = name | _ -> false)
+              rows
+          with
+          | None -> Ok ()
+          | Some [ Duck_db.Text k; _; created ] ->
+              Duck_client.apply call
+                [ Duck_client.replace_op "machine" [ "id" ]
+                    [ Duck_db.Text k; Text encoded; created ] ]
+          | Some _ -> Ok ()))
 
 let persist_machine_delete registry name =
-  duck_persist registry (fun duck ->
-      Duck_db.machine_delete_classified duck name)
+  persist_via registry
+    (fun duck -> Duck_db.machine_delete_classified duck name)
+    (fun db sock ->
+      Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
+          let* _ = daemon_machine_rows call in
+          Duck_client.apply call
+            [ Duck_client.delete_keys_op "machine"
+                [ ("id", Duck_db.Text name) ] ]))
 
 (* Load durable machines/keys/invitations; write-through starts for
    every later invite/join/remove. Corrupt invitation entries are
@@ -3024,100 +3121,128 @@ let persist_machine_delete registry name =
 let attach_db registry db =
   registry.db := Some db;
   Mutex.lock registry.mutex;
-  (match
-     Ok
-       (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
+  let machine_rows =
+    match Duck_client.socket () with
+    | Some sock -> (
+        let call = Duck_client.call db.Sqlite_store.path sock in
+        match daemon_machine_rows call with
+        | Ok rows ->
+            List.filter_map
+              (function
+                | [ Duck_db.Text id; Duck_db.Null; _ ] ->
+                    Some (id, None)
+                | [ Duck_db.Text id; Duck_db.Text key; _ ] ->
+                    Some (id, Some key)
+                | _ -> None)
+              rows
+        | Error e ->
+            report_read_daemon "machine_all" e;
+            [])
+    | None ->
+        Duck_backend.with_duck "machine" db.Sqlite_store.path
+          db.Sqlite_store.duck_token (fun state ->
             if state.broken <> None then []
             else
-              match Duck_db.machine_all_classified state.duck with
-              | Ok rows ->
-                  List.map
-                    (fun (name, key) -> [ Some name; key ])
-                    rows
+              match
+                Duck_db.machine_all_classified state.duck
+              with
+              | Ok rows -> rows
               | Error e ->
                   report_read "machine_all" e;
-                  []))
-   with
-   | Ok rows ->
-       List.iter
-         (function
-           | [ Some name; key ] ->
-               let key =
-                 match key with
-                 | Some encoded -> (
-                     match base64url_decode encoded with
-                     | Some raw when String.length raw = 32 -> Some raw
-                     | _ -> None)
-                 | None -> None
-               in
-               (match Hashtbl.find_opt registry.machines name with
-                | Some entry -> if entry.key = None then entry.key <- key
-                | None ->
-                    Hashtbl.replace registry.machines name
-                      {
-                        name;
-                        key;
-                        invitation = None;
-                        connection = None;
-                        refused = None;
-                      })
-           | _ -> ())
-         rows
-   | Error _ -> ());
-  (match
-     Ok
-       (Duck_backend.with_duck "machine" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
+                  [])
+  in
+  List.iter
+    (fun (name, key) ->
+      let key =
+        match key with
+        | Some encoded -> (
+            match base64url_decode encoded with
+            | Some raw when String.length raw = 32 -> Some raw
+            | _ -> None)
+        | None -> None
+      in
+      match Hashtbl.find_opt registry.machines name with
+      | Some entry -> if entry.key = None then entry.key <- key
+      | None ->
+          Hashtbl.replace registry.machines name
+            { name; key; invitation = None; connection = None;
+              refused = None })
+    machine_rows;
+  let invitation_rows =
+    match Duck_client.socket () with
+    | Some sock -> (
+        match
+          Duck_client.call db.Sqlite_store.path sock "kv_scan"
+            [ invite_prefix ]
+        with
+        | Ok (n :: rest) -> (
+            match int_of_string_opt n with
+            | Some n when List.length rest = 2 * n ->
+                let rec pairs acc = function
+                  | k :: v :: tl -> pairs ((k, v) :: acc) tl
+                  | _ -> List.rev acc
+                in
+                pairs [] rest
+            | _ ->
+                Printf.eprintf
+                  "machine duck daemon: invitations failed: \
+                   malformed reply\n%!";
+                [])
+        | Ok [] ->
+            Printf.eprintf
+              "machine duck daemon: invitations failed: \
+               malformed reply\n%!";
+            []
+        | Error e ->
+            report_read_daemon "invitations" e;
+            [])
+    | None ->
+        Duck_backend.with_duck "machine" db.Sqlite_store.path
+          db.Sqlite_store.duck_token (fun state ->
             if state.broken <> None then []
             else
               match
                 Duck_db.kv_scan_prefix_classified state.duck
                   invite_prefix
               with
-              | Ok rows ->
-                  List.map
-                    (fun (key, value) -> [ Some key; Some value ])
-                    rows
+              | Ok rows -> rows
               | Error e ->
                   report_read "invitations" e;
-                  []))
-   with
-   | Ok rows ->
-       let now = now_ms () in
-       List.iter
-         (function
-           | [ Some key; Some value ] -> (
-               let name =
-                 String.sub key (String.length invite_prefix)
-                   (String.length key - String.length invite_prefix)
-               in
-               match Json.parse value with
-               | Ok json -> (
-                   match
-                     ( (match Json.find "hash" json with
-                        | Some (Json.String hash) -> Some hash
-                        | _ -> None),
-                       (match Json.find "expires" json with
-                        | Some (Json.Number text) -> int_of_string_opt text
-                        | _ -> None),
-                       (match Json.find "replace" json with
-                        | Some (Json.Bool replace) -> Some replace
-                        | _ -> None) )
-                   with
-                   | Some hash, Some expires, Some replace ->
-                       if expires <= now then
-                         persist_invitation_remove registry name
-                       else
-                         (match Hashtbl.find_opt registry.machines name with
-                          | Some entry ->
-                              if entry.invitation = None then
-                                entry.invitation <-
-                                  Some (hash, expires, replace)
-                          | None -> ())
-                   | _ -> ())
-               | Error _ -> ())
-           | _ -> ())
-         rows
-   | Error _ -> ());
+                  [])
+  in
+  let now = now_ms () in
+  List.iter
+    (fun (key, value) ->
+      let name =
+        String.sub key (String.length invite_prefix)
+          (String.length key - String.length invite_prefix)
+      in
+      match Json.parse value with
+      | Ok json -> (
+          match
+            ( (match Json.find "hash" json with
+               | Some (Json.String hash) -> Some hash
+               | _ -> None),
+              (match Json.find "expires" json with
+               | Some (Json.Number text) -> int_of_string_opt text
+               | _ -> None),
+              (match Json.find "replace" json with
+               | Some (Json.Bool replace) -> Some replace
+               | _ -> None) )
+          with
+          | Some hash, Some expires, Some replace ->
+              if expires <= now then
+                persist_invitation_remove registry name
+              else
+                (match Hashtbl.find_opt registry.machines name with
+                 | Some entry ->
+                     if entry.invitation = None then
+                       entry.invitation <-
+                         Some (hash, expires, replace)
+                 | None -> ())
+          | _ -> ())
+      | Error _ -> ())
+    invitation_rows;
   Mutex.unlock registry.mutex
 
 let registry_identity registry = registry.identity

@@ -211,6 +211,21 @@ let decode_saved ~server = function
 let prune (db : Sqlite_store.t) =
   let scanned_at = Sqlite_store.now_ms () in
   let before = Int64.sub scanned_at (Int64.of_int saved_ttl_ms) in
+  let expired_keys rows =
+    let end_ = Kv.prefix_end saved_prefix in
+    rows
+    |> List.filter (fun (key, value, _created, updated) ->
+           key >= saved_prefix
+           && (match end_ with
+               | Some end_ -> key < end_
+               | None -> true)
+           && updated <= scanned_at
+           && (updated < before
+              || (match Json.parse value with
+                  | Ok json -> Json.find "updated" json = None
+                  | Error _ -> true)))
+    |> List.map (fun (key, _, _, _) -> key)
+  in
   (* Phase 170: duck only, no sqlite fallback (first
      cut of full replacement; explicit --db sqlite
      keeps the rest of the store, this prune and
@@ -222,40 +237,59 @@ let prune (db : Sqlite_store.t) =
      accumulated with no trace), and plain kv_delete
      failures were ignored while persist still ran.
      Storage failure is a stderr line and zero writes;
-     broken-backend silence and the predicate are kept. *)
-  Duck_backend.with_duck "kv" db.Sqlite_store.path
-    db.Sqlite_store.duck_token (fun state ->
-      if state.broken = None then
-        match Duck_db.kv_rows_classified state.duck with
-        | Error e ->
-            Printf.eprintf "kv duck backend: prune failed: %s\n%!"
-              e.Duck_db.message
-        | Ok rows -> (
-            let end_ = Kv.prefix_end saved_prefix in
-            let expired =
-              rows
-              |> List.filter (fun (key, value, _created, updated) ->
-                     key >= saved_prefix
-                     && (match end_ with
-                         | Some end_ -> key < end_
-                         | None -> true)
-                     && updated <= scanned_at
-                     && (updated < before
-                        || (match Json.parse value with
-                            | Ok json ->
-                                Json.find "updated" json = None
-                            | Error _ -> true)))
-              |> List.map (fun (key, _, _, _) -> key)
+     broken-backend silence and the predicate are kept.
+     Phase 189: under OPENCODE_DUCK_DAEMON the scan and
+     the deletes ride one daemon transaction (whole kv
+     table row_list, predicate client-side, one batch);
+     unreachable/wrong-db is a stderr line and zero
+     writes, never a silent embedded fallback. *)
+  match Duck_client.socket () with
+  | Some sock -> (
+      let ( let* ) = Result.bind in
+      match
+        Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
+            let* rows =
+              Duck_client.list_rows call "kv" Duck_db.kv_columns
             in
-            match expired with
-            | [] -> ()
-            | _ -> (
-                match
-                  Duck_db.kv_delete_many_classified state.duck
-                    expired
-                with
-                | Ok _ -> Duck_backend.persist "kv" state
-                | Error e ->
-                    Printf.eprintf
-                      "kv duck backend: prune failed: %s\n%!"
-                      e.Duck_db.message)))
+            let rows =
+              List.filter_map
+                (function
+                  | [ Duck_db.Text k; Text v; Int created;
+                      Int updated ] ->
+                      Some (k, v, created, updated)
+                  | _ -> None)
+                rows
+            in
+            Duck_client.apply call
+              (List.map
+                 (fun key ->
+                   Duck_client.delete_keys_op "kv"
+                     [ ("key", Duck_db.Text key) ])
+                 (expired_keys rows)))
+      with
+      | Ok () -> ()
+      | Error e ->
+          Printf.eprintf "kv duck daemon: prune failed: %s\n%!"
+            e.Duck_db.message)
+  | None ->
+      Duck_backend.with_duck "kv" db.Sqlite_store.path
+        db.Sqlite_store.duck_token (fun state ->
+          if state.broken = None then
+            match Duck_db.kv_rows_classified state.duck with
+            | Error e ->
+                Printf.eprintf
+                  "kv duck backend: prune failed: %s\n%!"
+                  e.Duck_db.message
+            | Ok rows -> (
+                match expired_keys rows with
+                | [] -> ()
+                | expired -> (
+                    match
+                      Duck_db.kv_delete_many_classified state.duck
+                        expired
+                    with
+                    | Ok _ -> Duck_backend.persist "kv" state
+                    | Error e ->
+                        Printf.eprintf
+                          "kv duck backend: prune failed: %s\n%!"
+                          e.Duck_db.message)))

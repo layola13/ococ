@@ -801,8 +801,16 @@ let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
   | None ->
       (* stock import runs before anything touches the
          sqlite file; the sqlite file is never created or
-         chmodded here *)
-      let* () = maybe_import_legacy ~sqlite3 path in
+         chmodded here.  Phase 189: under
+         OPENCODE_DUCK_DAEMON the daemon owns the duck
+         file, so the client must not import into it
+         directly (split writer); a legacy file is the
+         daemon operator's to import before serving. *)
+      let* () =
+        match Duck_client.socket () with
+        | Some _ -> Ok ()
+        | None -> maybe_import_legacy ~sqlite3 path
+      in
       if path <> ":memory:" && path <> "" then
         mkdir_p (Filename.dirname path);
       Ok
@@ -10171,14 +10179,36 @@ let credential_remove store id =
    wraps duck row writes in db.transaction) exec'd BEGIN
    IMMEDIATE on the sqlite child while every duck write
    persisted on its own, so a mid-refresh exception left the
-   earlier writes landed.  Explicit sqlite unchanged. *)
+   earlier writes landed.  Explicit sqlite unchanged.
+   Phase 189: under OPENCODE_DUCK_DAEMON the outer
+   wrapper must not hold the embedded state/file lock
+   across [f] (inner family calls ride the daemon and
+   would contend with / split from it), and a daemon
+   transaction cannot nest the inner calls' own
+   transactions on the shared connection; so the daemon
+   is probed with identify first (unreachable/wrong-db
+   is an explicit Error and [f] does not run), then [f]
+   runs directly -- each inner family call keeps its
+   own daemon transaction, but cross-call rollback on
+   exception is NOT provided on this path (honest
+   bound; worktree refresh is the caller). *)
 let transaction (store : t) f =
-  match
-    Duck_backend.transaction "transaction" store.path
-      store.duck_token f
-  with
-  | Ok result -> Ok result
-  | Error e -> Error (Sqlite_error e.Duck_db.message)
+  match Duck_client.socket () with
+  | Some sock -> (
+      match Duck_client.call store.path sock "identify" [] with
+      | Ok _ -> Ok (f ())
+      | Error e ->
+          Printf.eprintf
+            "transaction duck daemon: refused: %s\n%!"
+            e.Duck_db.message;
+          Error (Sqlite_error e.Duck_db.message))
+  | None -> (
+      match
+        Duck_backend.transaction "transaction" store.path
+          store.duck_token f
+      with
+      | Ok result -> Ok result
+      | Error e -> Error (Sqlite_error e.Duck_db.message))
 
 (* --- worktree ------------------------------------------------------------- *)
 

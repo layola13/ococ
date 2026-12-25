@@ -7,7 +7,10 @@
    worktree_list/find + exists workspace, phase 188
    worktree_create/remove + workspace_store +
    event/event_sequence remainder + account/control/
-   account_state + artifact/automation families).
+   account_state + artifact/automation, phase 189
+   space + permission + machine (+ kv invitations) +
+   mcp prune / video finish direct kv touches +
+   transaction wrapper / open_store legacy import).
 
    [OPENCODE_DUCK_DAEMON=<socket>] routes the wired
    families through the phase-178 frame protocol to a

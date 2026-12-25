@@ -481,51 +481,130 @@ let finish service id (job : record) outcome now =
      historical "write dropped" wording and keeps the
      historical blob cleanup, since it can never land. *)
   let storage_failed = ref false in
+  let report_daemon (e : Duck_db.classified_error) =
+    if e.Duck_db.kind = Duck_db.Other_error then
+      Printf.eprintf "video duck daemon: write dropped: %s\n%!"
+        e.Duck_db.message
+    else begin
+      storage_failed := true;
+      Printf.eprintf "video duck daemon: finish %S failed: %s\n%!"
+        id e.Duck_db.message
+    end
+  in
   let updated =
-    (* Phase 170: duck only, no sqlite fallback
-       (first cut; --db sqlite keeps the rest).
-       Phase 19: conditional update as one locked
-       read-modify-write over duck kv rows *)
-    Duck_backend.with_duck "kv" service.db.Sqlite_store.path
-      service.db.Sqlite_store.duck_token (fun state ->
-        if state.broken <> None then false
-        else
+    match Duck_client.socket () with
+    | Some sock -> (
+        (* Phase 189: conditional update inside one daemon
+           transaction (whole kv table row_list, running
+           check client-side, one replace preserving
+           time_created); unreachable/wrong-db is a storage
+           failure (blobs kept), never an embedded fallback. *)
+        let ( let* ) = Result.bind in
+        match
+          (* identify probe: unreachable/wrong-db is a
+             storage failure (blobs kept), unlike an
+             Other_error caller-shape refusal inside *)
           match
-            Duck_db.kv_get_classified state.duck (prefix ^ id)
+            Duck_client.call service.db.Sqlite_store.path sock
+              "identify" []
           with
           | Error e ->
               storage_failed := true;
               Printf.eprintf
-                "video duck backend: finish %S failed: %s\n%!" id
+                "video duck daemon: finish %S failed: %s\n%!" id
                 e.Duck_db.message;
-              false
-          | Ok (Some raw) -> (
-              match Json.parse raw with
-              | Ok json
-                when Json.find "status" json
-                     = Some (Json.String "running") -> (
-                  match
-                    Duck_db.kv_set_classified state.duck
-                      ~now_ms:(Int64.of_int now) (prefix ^ id)
-                      (Json.to_string (encode record))
-                  with
-                  | Ok () ->
-                      Duck_backend.persist "kv" state;
-                      true
-                  | Error e ->
-                      if e.Duck_db.kind = Duck_db.Other_error then
-                        Printf.eprintf
-                          "video duck backend: write dropped: %s\n%!"
-                          e.Duck_db.message
-                      else begin
-                        storage_failed := true;
-                        Printf.eprintf
-                          "video duck backend: finish %S failed: %s\n%!"
-                          id e.Duck_db.message
-                      end;
-                      false)
-              | _ -> false)
-          | Ok None -> false)
+              Error e
+          | Ok _ ->
+          Duck_client.with_txn service.db.Sqlite_store.path sock
+            (fun call ->
+              let* rows =
+                Duck_client.list_rows call "kv" Duck_db.kv_columns
+              in
+              match
+                List.find_opt
+                  (function
+                    | Duck_db.Text k :: _ -> k = prefix ^ id
+                    | _ -> false)
+                  rows
+              with
+              | Some
+                  [ Duck_db.Text _; Text raw; Int created; _ ] -> (
+                  match Json.parse raw with
+                  | Ok json
+                    when Json.find "status" json
+                         = Some (Json.String "running") ->
+                      let value =
+                        Json.to_string (encode record)
+                      in
+                      let* () =
+                        Duck_db.check_cells_classified
+                          [ Duck_db.Text (prefix ^ id);
+                            Text value ]
+                      in
+                      let* () =
+                        Duck_client.apply call
+                          [ Duck_client.replace_op "kv" [ "key" ]
+                              [ Duck_db.Text (prefix ^ id);
+                                Text value; Int created;
+                                Int (Int64.of_int now) ] ]
+                      in
+                      Ok true
+                  | _ -> Ok false)
+              | _ -> Ok false)
+        with
+        | Ok v -> v
+        | Error e ->
+            if not !storage_failed then report_daemon e;
+            false)
+    | None ->
+        (* Phase 170: duck only, no sqlite fallback
+           (first cut; --db sqlite keeps the rest).
+           Phase 19: conditional update as one locked
+           read-modify-write over duck kv rows *)
+        Duck_backend.with_duck "kv" service.db.Sqlite_store.path
+          service.db.Sqlite_store.duck_token (fun state ->
+            if state.broken <> None then false
+            else
+              match
+                Duck_db.kv_get_classified state.duck (prefix ^ id)
+              with
+              | Error e ->
+                  storage_failed := true;
+                  Printf.eprintf
+                    "video duck backend: finish %S failed: %s\n%!"
+                    id e.Duck_db.message;
+                  false
+              | Ok (Some raw) -> (
+                  match Json.parse raw with
+                  | Ok json
+                    when Json.find "status" json
+                         = Some (Json.String "running") -> (
+                      match
+                        Duck_db.kv_set_classified state.duck
+                          ~now_ms:(Int64.of_int now) (prefix ^ id)
+                          (Json.to_string (encode record))
+                      with
+                      | Ok () ->
+                          Duck_backend.persist "kv" state;
+                          true
+                      | Error e ->
+                          if
+                            e.Duck_db.kind = Duck_db.Other_error
+                          then
+                            Printf.eprintf
+                              "video duck backend: write \
+                               dropped: %s\n%!"
+                              e.Duck_db.message
+                          else begin
+                            storage_failed := true;
+                            Printf.eprintf
+                              "video duck backend: finish %S \
+                               failed: %s\n%!"
+                              id e.Duck_db.message
+                          end;
+                          false)
+                  | _ -> false)
+              | Ok None -> false)
   in
   if
     (not updated) && (not !storage_failed)
