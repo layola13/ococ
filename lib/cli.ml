@@ -20251,6 +20251,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      it (plugin JS hooks, MCP registry cache, session reads are not
      safe for concurrent builds) *)
   let build_data_mutex = Mutex.create () in
+  (* Plugin pipe exclusivity (slot_render vs dispatch on the
+     same NDJSON pipe) is NOT build_data: sharing that mutex
+     made every plugin panel wait for a whole refresh build
+     (git scans/catalog, seconds on a real HOME) before its
+     first frame, and held the build lock for the whole
+     dialog session. Separate mutex: dispatch locks only
+     this, slot poll try-locks it. *)
+  let plugin_pipe_mutex = Mutex.create () in
   let last_plugin_slot_texts = ref [] in
   let build_data_inner ?(light = false) () =
     ctx.refresh_connected ();
@@ -20985,9 +20993,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                  here queued keystrokes behind it -- the first-key
                  echo lag at startup. Serve the last texts while a
                  build is in flight; the next tick re-polls. *)
-              if Mutex.try_lock build_data_mutex then
+              if
+                Mutex.try_lock build_data_mutex
+                && Mutex.try_lock plugin_pipe_mutex
+              then
                 Fun.protect
-                  ~finally:(fun () -> Mutex.unlock build_data_mutex)
+                  ~finally:(fun () ->
+                    Mutex.unlock plugin_pipe_mutex;
+                    Mutex.unlock build_data_mutex)
                   (fun () ->
                     match !tui_plugin_slots_hook with
                     | Some slots ->
@@ -20995,12 +21008,16 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         last_plugin_slot_texts := texts;
                         (texts, events)
                     | None -> ([], []))
-              else (!last_plugin_slot_texts, []));
+              else begin
+                (try Mutex.unlock build_data_mutex
+                 with Sys_error _ -> ());
+                (!last_plugin_slot_texts, [])
+              end);
           on_plugin_command =
             (fun on_dialog on_toast id input ->
-              Mutex.lock build_data_mutex;
+              Mutex.lock plugin_pipe_mutex;
               Fun.protect
-                ~finally:(fun () -> Mutex.unlock build_data_mutex)
+                ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch ->
