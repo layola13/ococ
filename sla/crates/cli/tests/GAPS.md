@@ -1527,3 +1527,24 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S90 run --server generic-env residual 22
+deterministic subset (8 new cases,
+1758 total): VK_DRIVER_FILES=/tmp/vk-driver.json,
+VK_LAYER_PATH=/tmp/vk-layers,
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation,
+VK_DEVICE_SELECT=0, MESA_VK_DEVICE_SELECT=0,
+ANV_DEBUG=perf, RADV_DEBUG=info,
+INTEL_DEBUG=perf
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
