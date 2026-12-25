@@ -11538,4 +11538,109 @@ let () =
       && contains O.styles
            ".card[data-status=\"cancelled\"] .icon-cancelled"));
 
+  (* D113 (self-select, relay down): Config_watch boundary --
+     plan/inputs basics already in test_ut_core15/cli5, zero
+     slice_a refs. Pins ignored_directories/ignore_globs exact,
+     contains (self/child/sibling-prefix/root/trailing-slash/
+     dotdot/case), plan empty, duplicate directory collapse
+     first-position, absent system file-only, entries parent
+     first-seen order with sorted deduped names, directory
+     itself keeping its parent entry while covered children
+     drop, missing project file-only, inputs real_path
+     reference resolution + case-insensitive + dotdot. *)
+  (let module W = Config_watch in
+   let empty : Config_discovery.sources =
+     {
+       system = None;
+       global = None;
+       explicit = None;
+       direct = [];
+       project = [];
+       claude = [];
+       agents = [];
+     }
+   in
+   check "D113 ignored dirs exact"
+     (W.ignored_directories
+      = [ "node_modules"; ".git"; ".venv"; "venv"; "__pycache__" ]);
+   check "D113 ignore globs exact"
+     (W.ignore_globs
+      = W.ignored_directories
+        @ [ "**/{node_modules,.git,.venv,venv,__pycache__}/**" ]);
+   check "D113 contains self/child"
+     (W.contains "/a/b" "/a/b" && W.contains "/a/b" "/a/b/c.json");
+   check "D113 contains sibling prefix no"
+     (not (W.contains "/a/b" "/a/bc"));
+   check "D113 contains parent no" (not (W.contains "/a/b" "/a"));
+   check "D113 contains root"
+     (W.contains "/" "/anything/x" && W.contains "/" "/");
+   check "D113 contains trailing slash/dotdot"
+     (W.contains "/a/b/" "/a/b/c" && W.contains "/a/b" "/a/x/../b/c");
+   check "D113 contains case sensitive"
+     (not (W.contains "/A" "/a/b"));
+   check "D113 plan empty" (W.plan empty = []);
+   check "D113 plan dup dirs collapse"
+     (W.plan
+        {
+          empty with
+          global = Some "/g";
+          project = [ ("/g", true); ("/h", true); ("/g", true) ];
+        }
+      = [
+          W.Directory { path = "/g"; ignore = W.ignore_globs };
+          W.Directory { path = "/h"; ignore = W.ignore_globs };
+          W.Entries { path = "/"; names = [ "g"; "h" ] };
+        ]);
+   check "D113 plan system absent file-only"
+     (W.plan { empty with system = Some ("/etc/opencode", false) }
+      = [ W.Entries { path = "/etc"; names = [ "opencode" ] } ]);
+   check "D113 plan entries order/sort/dedup"
+     (W.plan
+        {
+          empty with
+          direct =
+            [ "/p/z.json"; "/q/a.json"; "/p/a.json"; "/p/z.json" ];
+        }
+      = [
+          W.Entries { path = "/p"; names = [ "a.json"; "z.json" ] };
+          W.Entries { path = "/q"; names = [ "a.json" ] };
+        ]);
+   check "D113 plan dir itself keeps parent"
+     (W.plan
+        {
+          empty with
+          global = Some "/g";
+          direct = [ "/g"; "/g/opencode.json" ];
+        }
+      = [
+          W.Directory { path = "/g"; ignore = W.ignore_globs };
+          W.Entries { path = "/"; names = [ "g" ] };
+        ]);
+   check "D113 plan project missing file-only"
+     (W.plan { empty with project = [ ("/w/.opencode", false) ] }
+      = [ W.Entries { path = "/w"; names = [ ".opencode" ] } ]);
+   let is_input =
+     W.inputs
+       ~real_path:(fun p -> "/real" ^ p)
+       {
+         empty with
+         global = Some "/G";
+         project = [ ("/w/.opencode", false) ];
+       }
+       [ "/refs/shared.json" ]
+   in
+   check "D113 inputs roots" (is_input "/g" && is_input "/w/.opencode");
+   check "D113 inputs names case-insensitive"
+     (is_input "/G/OPENCODE.JSONC"
+      && is_input "/w/.opencode/opencode.json");
+   check "D113 inputs reference and real"
+     (is_input "/refs/shared.json"
+      && is_input "/real/refs/shared.json");
+   check "D113 inputs dotdot"
+     (is_input "/w/x/../.opencode/opencode.json");
+   check "D113 inputs unrelated"
+     (not (is_input "/w/.opencode/other.json"));
+   check "D113 inputs empty sources"
+     (not (W.inputs empty [] "/g/opencode.json")));
+
   print_endline "test_serve_slice_a ok"
