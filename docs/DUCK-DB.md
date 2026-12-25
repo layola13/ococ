@@ -18113,3 +18113,120 @@ begin/commit/rollback 帧 op 入 daemon（savepoint
   daemon.log 不自动清理；daemon 孤儿靠 identify
   复用或 duck stop 清理，无自动回收；不声称
   lion 合并门槛满足。
+
+## 第一百九十三阶段（2026-12-26，未验项能验的当段验：断电耐久等价、fsync 审计修补、33 表 daemon 差分、Windows 假设清单）
+
+- 断电耐久等价验证（kill -9 是断电的进程级等价：
+  内核页缓存仍在，所以它验的是「ack 语义与恢复
+  一致性」，不验盘面落盘顺序——后者靠下面的 fsync
+  审计；真断电/盘缓存重排仍未验，见诚实界）：
+  daemon 已 ack 写在 kill -9 后存活；未提交事务
+  （begin 后写、未 commit）kill -9 后整笔丢失、
+  已 ack 的前序写完好；3000 条 batch 中途 kill -9
+  daemon，恢复后 batch 全有或全无（单帧原子性）、
+  种子行完好、integrity ok；客户端流式逐条 ack
+  写中途被 kill -9，落盘的是连续 ack 前缀、daemon
+  仍活可 ping；压实（8100 行、journal 待折叠）
+  中途 kill -9 连做三次，文件恒为旧或新整份、
+  8100 行不丢、integrity ok。确定性断电形状
+  fixture：文件尾手工追加 15 字节撕裂帧（长度头
+  承诺 500 字节、只落片段并 fsync），load 丢弃
+  撕裂尾、已 ack 行存活、integrity ok 且报告
+  torn_tail_bytes=15，下一次 save 截断撕裂尾后
+  干净追加。
+- fsync 顺序审计（save/journal/rename 全路径）：
+  已覆盖且顺序正确——journal append（整帧流式写
+  后 fsync 再 ack，撕裂尾丢弃）、snapshot/压实
+  （同目录唯一 temp、fsync、rename、fsync 目录、
+  0600；chmod 在 fsync 目录后但 temp 本就以 0600
+  创建、chmod 为冗余确认，不构成缺口）、
+  write_atomic（.bak-fmt 回滚副本同路径）、
+  recover/import 落地（hard link + unlink temp 后
+  fsync 目录，两步同被覆盖）、backup（走
+  save_snapshot）。审计发现并修补四处缺口：
+  (1) `duck dump <db> <file>` 原为 open_out_bin
+  原地截断——跟随 symlink、无 fsync、崩溃毁旧
+  dump 留撕裂新 dump；改走 write_atomic（唯一
+  temp、fsync、rename 替换 symlink 本身不碰其
+  目标、fsync 目录、0600）。(2) sqlite 导出写者
+  （duck→sqlite 文件）fsync 了文件字节但 rename
+  后未 fsync 目录，断电可复活旧导出；补 best-
+  effort 目录 fsync。(3) blob/session_blob 发布
+  rename 后未 fsync 目录，同补。(4) backup-rotate
+  新建目录与轮转删除未 fsync 目录，断电可复活
+  已轮转快照；补目录 fsync（fsync_dir 拆出
+  fsync_dirname 复用）。lock/spawn-lock/serve-lock
+  文件不 fsync：锁状态不需耐久，进程死锁自释。
+  daemon.log/spawn 锁同理。private_executable
+  暂存 rename 未补目录 fsync：可执行暂存非数据
+  ack 路径，记为已审计未改。
+- 33 表真实形态合成全表差分扩大：known_schema
+  33 表全建（列形为真实 schema），每表 3 行合成
+  数据（FK 列 NULL、首列文本 id、余列 Int/Text
+  （含引号与非 ASCII）/NULL 轮转）；A 侧无 env
+  默认 auto daemon（fork hook 拉起、spawn 恰 1）
+  一条 batch 写 33 条 row_put（每表第 4 行）、
+  daemon row_list 33 表计数全 4、duck stop 停；
+  B 侧 off 内嵌同写。逐格差分 1084 格全等、
+  dump 逐字相同、双侧 integrity ok。注：这是
+  合成数据在真实表形上的差分，不是真实
+  opencode.db 本体差分（仍未验）。
+- Windows 路径/socket 假设审计与防护：能加的
+  已加——显式 socket 路径与 serve socket 路径
+  补 >100 字节长度守卫（sun_path：Linux/Windows
+  AF_UNIX 108、macOS 104，100 留余量），classified
+  明确报错（此前显式路径是泛 unreachable、serve
+  是 bind 的 ENAMETOOLONG 裸异常逃逸）；stop
+  派生 socket 同守卫；auto 派生 socket 守卫
+  （phase190）复验；spawn 子进程 stdin 的
+  /dev/null 在 Sys.win32 下改 NUL。duck 五文件
+  无硬编码 "/" 路径拼接（派生路径全是后缀追加
+  .duck/.sock/.lock 与 Filename.concat/dirname，
+  分隔符无关）。不能实测、明记的假设清单：
+  (a) PF_UNIX/ADDR_UNIX 在 Windows 10 1803+
+  AF_UNIX 上的 OCaml Unix 支持与语义（socket
+  文件删除、bind 覆盖既有文件、权限 ACL 继承）
+  未验；serve 启动无条件 unlink 既有 socket
+  文件，Windows 上删活 daemon 的 socket 行为
+  未验（同库有 serve-lock 先行互斥）。(b) 信号：
+  SIGTERM/SIGINT 处理器删 socket、atexit
+  SIGTERM 自拉起 daemon、2s 后 SIGKILL 升级、
+  waitpid WNOHANG 回收——Windows 无 POSIX 信号
+  语义，Unix.kill 实际为终止进程，优雅清理
+  路径（duck stop 的 shutdown op）是 Windows
+  上应走的路，未验。(c) lockf 建议锁在
+  Windows（_locking、强制性字节范围锁）与
+  POSIX 的差异未验，多进程互斥强度未验。
+  (d) fsync_dir 在 Windows 打不开目录、best-
+  effort 静默跳过：rename 耐久性在 Windows
+  上靠 MoveFileEx 语义，未验。(e) Unix.rename
+  覆盖既有目标、Unix.link 硬链接（recover/
+  import 落地，NTFS 同卷要求）、chmod
+  0600/0400（Windows 只有只读位、无 POSIX
+  模式，0600 的保密性不成立，靠目录 ACL）
+  均未验。(f) blob mkdir_p 的 "/" 根判断、
+  canon 的 realpath/盘符路径、Sys.executable_
+  name 的 .exe 后缀（OPENCODE_DUCK_DAEMON_EXE
+  可覆盖）未验。结论：Windows 上 daemon 默认
+  路径未经实测，off 内嵌是已知的保守逃生口；
+  不声称 Windows 可用。
+- 新增 test_duck_phase193 36/36 ok（修前红
+  31/36：dump 跟随 symlink 毁目标、目的地非
+  普通文件、模式非 0600、显式/serve 长 socket
+  无 classified 守卫。合成数据：dump 原子性、
+  socket 长度守卫三形、kill -9 五时点、撕裂尾
+  fixture、backup-rotate 回归、33 表差分
+  1084 格）。
+- phase19–192 基线 4779 逐个亲跑全过计数不变，
+  含 phase193 合计 4815/4815 ok/0 fail。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon）；相关
+  既有测试 test_machine/test_permission/
+  test_worktree/test_blob2 rc=0。TMPDIR 钉
+  .tmp-build193 并清理，_build-sq 未提交。
+- 未验证/诚实界：真断电与盘写缓存重排未验
+  （kill -9 只验 ack/恢复一致性，落盘顺序靠
+  fsync 审计推理）；Windows 全部未实测（假设
+  清单见上，防护只是守卫与 NUL 分支）；真实
+  opencode.db 本体差分、FTS 真实语料同序、
+  bear 真实图未验；spawn 锁文件与 daemon.log
+  不自动清理；不声称 lion 合并门槛满足。

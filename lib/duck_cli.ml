@@ -98,13 +98,17 @@ let dump path file =
           flush stdout;
           0
       | Some dst -> (
-          try
-            let oc = open_out_bin dst in
-            Fun.protect
-              ~finally:(fun () -> close_out_noerr oc)
-              (fun () -> output_string oc text);
-            0
-          with Sys_error message -> error_exit message))
+          (* Phase 193 fsync audit: was an in-place
+             [open_out_bin] truncate -- following symlinks,
+             no fsync, a crash mid-dump destroyed the old
+             dump and left a torn new one.  [write_atomic]
+             is the snapshot path: unique temp in the same
+             directory, fsync, rename over the destination
+             itself (a symlink is replaced, its target
+             untouched), fsync the directory, mode 0600. *)
+          match D.write_atomic dst text with
+          | Ok () -> 0
+          | Error e -> classified_exit e))
 
 let import dump_path dst =
   match D.import_dump_file dump_path dst with

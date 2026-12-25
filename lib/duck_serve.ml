@@ -1433,6 +1433,18 @@ let handle_client srv fd =
    other clients' ops. *)
 let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
     ?(max_concurrent = 128) ?(install_signal_handlers = false) () =
+  (* Phase 193: explicit socket paths get the same
+     length guard the auto-derived socket has had since
+     phase 190 (sun_path is 108 bytes on Linux/Windows
+     AF_UNIX, 104 on macOS; 100 leaves margin).  Before,
+     an over-long path died inside [Unix.bind] as a raw
+     ENAMETOOLONG exception escaping [serve]. *)
+  if String.length socket_path > 100 then
+    err D.Other_error
+      (Printf.sprintf
+         "daemon socket path too long for a unix socket: %s"
+         socket_path)
+  else begin
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   match acquire ~db_path ~busy_timeout_ms with
   | Error _ as e -> e
@@ -1539,6 +1551,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                     end
                   in
                   accept_loop ())))
+  end
 
 (* ---- thin client (ococ side seed) ---- *)
 

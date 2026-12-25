@@ -285,7 +285,12 @@ let spawn_default duck_file sock =
   in
   try
     let devnull =
-      Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0
+      (* phase 193: Windows has no /dev/null; its null
+         device is NUL.  (Untested on Windows -- see
+         docs/DUCK-DB.md phase 193 assumption list.) *)
+      Unix.openfile
+        (if Sys.win32 then "NUL" else "/dev/null")
+        [ Unix.O_RDONLY ] 0
     in
     let log =
       Unix.openfile (duck_file ^ ".daemon.log")
@@ -502,6 +507,17 @@ let call_locked db_path raw_sock op args =
       match auto_socket db_path with
       | Ok (_file, derived) -> Ok derived
       | Error _ as e -> e
+    else if String.length raw_sock > 100 then
+      (* phase 193: explicit sockets get the auto
+         socket's length guard (sun_path bound), as a
+         classified error instead of a generic
+         unreachable/ENAMETOOLONG; still no fallback *)
+      Error
+        (Duck_db.classified Duck_db.Other_error
+           (Printf.sprintf
+              "daemon socket path too long for a unix \
+               socket: %s (no embedded fallback)"
+              raw_sock))
     else Ok raw_sock
   in
   match resolved with
@@ -563,6 +579,13 @@ let call db_path sock op args =
    wait), not merely that the op was acked. *)
 let stop_daemon_file duck_file =
   let sock = duck_file ^ ".sock" in
+  if String.length sock > 100 then
+    Error
+      (Duck_db.classified Duck_db.Other_error
+         (Printf.sprintf
+            "daemon socket path too long for a unix socket: %s"
+            sock))
+  else begin
   Mutex.lock mutex;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock mutex)
@@ -595,6 +618,7 @@ let stop_daemon_file duck_file =
             end
           in
           wait_gone ())
+  end
 
 let stop_daemon db_path =
   match Duck_backend.file_of db_path with

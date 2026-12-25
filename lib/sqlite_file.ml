@@ -13276,7 +13276,22 @@ let write_sqlite_file_with_options_classified_core db options path =
            in
            write_all 0;
            Unix.fsync fd);
-       Unix.rename tmp path
+       Unix.rename tmp path;
+       (* phase 193 fsync audit: the file bytes were
+          fsynced but the rename was not -- a power cut
+          could resurrect the previous export (or none).
+          Best-effort directory fsync, the Duck_db
+          [fsync_dir] shape; platforms that cannot open
+          a directory (Windows) skip it. *)
+       (try
+          let dfd =
+            Unix.openfile (Filename.dirname path)
+              [ Unix.O_RDONLY ] 0
+          in
+          Fun.protect
+            ~finally:(fun () -> Unix.close dfd)
+            (fun () -> Unix.fsync dfd)
+        with Unix.Unix_error _ -> ())
      with e ->
        (try Unix.unlink tmp with Unix.Unix_error _ -> ());
        raise e);

@@ -19650,13 +19650,15 @@ let open_unique_tmp path =
 (* Best-effort fsync of the containing directory after a
    rename, so the rename itself is durable, not just the
    file bytes (phase 82). *)
-let fsync_dir path =
+let fsync_dirname dir =
   try
-    let fd = Unix.openfile (Filename.dirname path) [ Unix.O_RDONLY ] 0 in
+    let fd = Unix.openfile dir [ Unix.O_RDONLY ] 0 in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () -> Unix.fsync fd)
   with Unix.Unix_error _ -> ()
+
+let fsync_dir path = fsync_dirname (Filename.dirname path)
 
 (* Atomic snapshot rewrite (also the compaction and migration
    path). *)
@@ -24395,6 +24397,9 @@ let backup_rotate src dir keep_n =
       with Sys_error _ -> (
         try
           Unix.mkdir dir 0o755;
+          (* phase 193: make the new directory entry
+             itself durable, like a rename *)
+          fsync_dir dir;
           Ok ()
         with Unix.Unix_error (e, _, _) ->
           Error
@@ -24504,6 +24509,11 @@ let backup_rotate src dir keep_n =
                       with Sys_error _ ->
                         failed := name :: !failed)
                   own;
+                (* phase 193: rotation deletions are not
+                   durable until the directory is fsynced;
+                   without it a power cut can resurrect a
+                   rotated-away snapshot *)
+                if !deleted <> [] then fsync_dirname dir;
                 if !failed <> [] then
                   Error
                     (classified Io_error

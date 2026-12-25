@@ -80,6 +80,14 @@ let publish dir part hash =
     (try Unix.chmod part 0o400 with _ -> ());
     try
       Unix.rename part target;
+      (* phase 193: fsync the directory so the publish
+         rename is durable, not just the .part bytes *)
+      (try
+         let dfd = Unix.openfile dir [ Unix.O_RDONLY ] 0 in
+         Fun.protect
+           ~finally:(fun () -> Unix.close dfd)
+           (fun () -> Unix.fsync dfd)
+       with Unix.Unix_error _ -> ());
       Ok ()
     with Unix.Unix_error (_, message, _) ->
       if Sys.file_exists target then begin

@@ -85,6 +85,16 @@ let stage ~blob_dir blob =
             (try Unix.chmod part 0o400 with _ -> ());
             try
               Unix.rename part target;
+              (* phase 193: fsync the directory so the
+                 publish rename is durable *)
+              (try
+                 let dfd =
+                   Unix.openfile blob_dir [ Unix.O_RDONLY ] 0
+                 in
+                 Fun.protect
+                   ~finally:(fun () -> Unix.close dfd)
+                   (fun () -> Unix.fsync dfd)
+               with Unix.Unix_error _ -> ());
               Ok ()
             with Unix.Unix_error (_, message, _) ->
               if Sys.file_exists target then begin
