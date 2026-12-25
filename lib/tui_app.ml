@@ -6533,7 +6533,16 @@ let switch_session state (session : Session.t) =
     :: List.filter (fun (id, _) -> id <> outgoing) state.live_by_session
   in
   let live =
-    if Session.id session = outgoing then state.live
+    if Session.id session = outgoing then
+      (* same session: keep the live turn, but the recomputed tui
+         (directory/agent/model from the session) must land --
+         /cd moves the current session in place, and keeping the
+         old live wholesale left tui.directory on the old path,
+         so the footer/completion root never moved *)
+      {
+        state.live with
+        Tui_live.app = { state.live.Tui_live.app with tui };
+      }
     else
       match List.assoc_opt (Session.id session) live_by_session with
       | Some stashed ->
