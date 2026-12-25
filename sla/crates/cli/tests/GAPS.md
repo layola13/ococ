@@ -380,3 +380,4 @@
   S253 plugin list OPENCODE_CONFIG_CONTENT single/double seeded segment coverage.
   S254 plugin check OPENCODE_CONFIG_CONTENT single/double seeded segment coverage.
   S255 plugin update OPENCODE_CONFIG_CONTENT single/double seeded segment coverage.
+  S256 mcp list OPENCODE_CONFIG_CONTENT remote/local seeded segment coverage.
