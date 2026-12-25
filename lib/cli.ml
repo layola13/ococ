@@ -9214,10 +9214,8 @@ let serve_event_producer : unit option ref = ref None
    subscribers when a producer is mounted; the TUI mailbox
    half is delivered by Plugin_wiring itself. *)
 let () =
-  Plugin_wiring.set_tui_event_publisher (fun json ->
-      match !serve_event_producer with
-      | Some producer -> Server_events.publish_tui_event producer json
-      | None -> ())
+  (* Lite10: no serve, no SSE producer; tui event fan-out is a no-op. *)
+  Plugin_wiring.set_tui_event_publisher (fun _json -> ())
 
 (* stream_turn's result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
