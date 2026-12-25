@@ -1083,6 +1083,41 @@ credential 只评估不切。
   test_space_sqlite/test_sessions/test_session）；
   test_server_gap/test_server_events 亦过。
 
+## 第一百六十九阶段（2026-12-25，独立 CLI 接线）
+
+ococ 二进制加 `duck` 子命令（`lib/duck_cli.ml`，
+cli.ml 注册 known command/dispatch/root help），
+暴露恢复族六入口 + pragma/analyze/reindex：
+integrity-check/recover/dump/import/backup/
+vacuum/checkpoint/pragma/analyze/reindex。
+sqlite3 形状：点命令与裸名双接受（.dump=dump、
+.integrity_check=integrity-check，下划线/连字符
+统一），结果 stdout、错误 `Error: <message>`
+stderr，成功退出 0、失败退出 1，integrity-check
+报告非 ok 退出 1；pragma 三形 name/name=arg/
+name(arg) 与独立 arg token 均可，pragma
+integrity_check 保持 integrity 退出语义；
+analyze/reindex load 后落盘 save。无新语义，
+全是 phase159–168 Duck_db API 的薄接线，独立
+duck 二进制将共用此模块。修前复现：duck 被当
+目录位置参数、root help 报错退出 1。
+- 新增 test_duck_phase169 35/35 ok（help/无命令/
+  未知/错 arity/缺文件退出码、integrity 健康与
+  点名下划线形、pragma 四形、.dump+import 往返
+  与拒覆盖、.backup、checkpoint 默认/truncate/
+  坏 mode、.vacuum、analyze 表/全库/未知表、
+  reindex 全库/单索引/未知、journal 帧翻字节
+  integrity 退出 1→.recover 抢救后 integrity
+  ok 与拒覆盖）；二进制冒烟 duck --help、
+  duck integrity-check rc0、root help 列 duck。
+- phase19–168 基线 4014 逐个亲跑全过，含
+  phase169 合计 4049 ok/0 fail。显式 sqlite
+  子集 10/10。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、加密/压缩信封文件经
+  CLI（独立原型面、未接内嵌）、legacy v1/v2
+  真文件 CLI；不声称 lion 合并门槛满足。
+
 ### 还剩什么才能彻底删 sqlite 依赖
 
 - v1_migration 移植（遗留 v1 会话导入仍写 sqlite）；
@@ -16487,8 +16522,7 @@ user_version 非零时 header 帧多一个可选 u32，未设过
 ### 还剩什么才能彻底删 sqlite 依赖
 
 - 同第一百三十六阶段清单不变；恢复族六入口、
-  pragma 面与 ATTACH/DETACH 已齐，余独立 CLI
-  接线；候选尾巴余格式级段共享（DUCKDB8 级）、
+  pragma 面与 ATTACH/DETACH 已齐，独立 CLI 接线已齐；候选尾巴余格式级段共享（DUCKDB8 级）、
   索引帧整帧重写、持久索引 payload 整帧解析
   与合并门槛项。
 

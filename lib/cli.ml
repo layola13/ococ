@@ -72,6 +72,7 @@ let root_help =
       "  machine            Manage remote machines";
       "  pair               Print one-time links to connect a browser or app";
       "  serve              Start the v2 API and web server";
+      "  duck               Duck database file tools (integrity-check/recover/dump/backup/...)";
       "";
     ]
 
@@ -25487,6 +25488,7 @@ let completions_help_for args =
   | "machine" :: "update" :: _ -> machine_update_help
   | "machine" :: _ -> machine_help
   | "pair" :: _ -> pair_help
+  | "duck" :: _ -> Duck_cli.help
   | _ -> root_help
 
 (* Returns [Some exit_code] when --completions decides the
@@ -25658,7 +25660,7 @@ let root_command args =
 let known_commands =
   [ "run"; "mini"; "auth"; "login"; "models"; "session"; "debug"; "acp"; "stats";
     "service"; "serve"; "mcp"; "plugin"; "upgrade"; "update"; "uninstall";
-    "api"; "reload"; "machine"; "pair" ]
+    "api"; "reload"; "machine"; "pair"; "duck" ]
 
 (* Help/version precedence and global missing-value slots,
    verified against the original binary: invalid/duplicate help
@@ -26953,4 +26955,5 @@ and dispatch = function
   | "reload" :: rest -> reload_command rest
   | "machine" :: rest -> machine_command rest
   | "pair" :: rest -> pair_command rest
+  | "duck" :: rest -> Duck_cli.run rest
   | rest -> root_command rest
