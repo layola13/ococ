@@ -1234,6 +1234,9 @@ let setups : (string * setup) list = [
 
   ("ab7-auth-list-envcfg-openai", { env = [("OPENCODE_CONFIG_CONTENT", "{\"provider\":{\"openai\":{\"models\":{\"gpt-x\":{}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-list-envcfg-anthropic", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"provider\":{\"anthropic\":{\"models\":{\"claude-x\":{}}}}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-remove-envcfg-single", { env = [("OPENCODE_CONFIG_CONTENT", "{\"plugin\":[\"envpkg\",\"other\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-remove-envcfg-double", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5527,5 +5530,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-list-envcfg-anthropic", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("ab7-plugin-remove-envcfg-single", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "envpkg"]))
+  );
+  ("ab7-plugin-remove-envcfg-double", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "envpkg"]))
   );
 ]

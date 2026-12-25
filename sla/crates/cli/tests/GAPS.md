@@ -387,3 +387,4 @@
   S260 plugin update OPENCODE_CONFIG_CONTENT named single/double seeded segment coverage.
   S261 plugin update jsonc named comment/trailing seeded segment coverage.
   S262 auth list OPENCODE_CONFIG_CONTENT provider seeded segment coverage.
+  S263 plugin remove OPENCODE_CONFIG_CONTENT seeded segment coverage.

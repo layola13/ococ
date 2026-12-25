@@ -23553,6 +23553,46 @@ fn h_seg_238() {
     h_run_case(cl_s("ab7-auth-list-envcfg-anthropic"), code, &st, &detail);
 }
 
+fn h_seg_239() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"plugin\":[\"envpkg\",\"other\"]}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("plugin"));
+    argv.push(cl_s("remove"));
+    argv.push(cl_s("envpkg"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-plugin-remove-envcfg-single"), code, &st, &detail);
+}
+
+fn h_seg_240() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"theme\":\"dark\",\"plugin\":[\"envpkg\"]}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("plugin"));
+    argv.push(cl_s("remove"));
+    argv.push(cl_s("envpkg"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-plugin-remove-envcfg-double"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -23792,5 +23832,7 @@ fn main() -> i64 {
     h_seg_236();
     h_seg_237();
     h_seg_238();
+    h_seg_239();
+    h_seg_240();
     return 0;
 }
