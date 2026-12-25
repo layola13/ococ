@@ -1087,18 +1087,30 @@ let yaml_verbatim_known token =
        [ "str"; "int"; "float"; "bool"; "null"; "timestamp"; "binary";
          "seq"; "map"; "set"; "omap"; "pairs" ]
 
+(* A known verbatim tag normalizes to its !! shorthand. *)
+let yaml_normalize_tag tag =
+  match tag with
+  | Some token when yaml_verbatim_known token ->
+      let prefix = "!<tag:yaml.org,2002:" in
+      Some
+        ("!!"
+        ^ String.sub token (String.length prefix)
+            (String.length token - String.length prefix - 1))
+  | other -> other
+
 let yaml_apply_tag tag value =
-  let tag =
-    match tag with
-    | Some token when yaml_verbatim_known token ->
-        let prefix = "!<tag:yaml.org,2002:" in
-        Some
-          ("!!"
-          ^ String.sub token (String.length prefix)
-              (String.length token - String.length prefix - 1))
-    | other -> other
-  in
+  let tag = yaml_normalize_tag tag in
   match (tag, value) with
+  | Some
+      ("!!str" | "!!int" | "!!float" | "!!bool" | "!!null" | "!!timestamp"
+      | "!!binary"),
+    (YList _ | YMap _) ->
+      (* The js-yaml loader rejects a node whose kind does not
+         match the explicit tag's kind, so a scalar tag on a
+         sequence/mapping node is a parse error (par729). The
+         markdown.ts sanitize recovery for a top-level line
+         whose value contains a colon lives in parse_value. *)
+      YInvalid
   | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YString _ -> value
   | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YBool b ->
       YString (string_of_bool b)
@@ -2250,9 +2262,12 @@ let yaml_scalar raw =
         parsed
     | Some ("!!str" | "!<tag:yaml.org,2002:str>")
       when value <> "" && value.[0] <> '"' && value.[0] <> '\''
-           && parsed <> YInvalid ->
+           && parsed <> YInvalid
+           && (match parsed with YList _ | YMap _ -> false | _ -> true) ->
         (* !!str keeps the raw scalar text: !!str ~ is "~", not
-           "null" (par171). A trailing comment still ends it. *)
+           "null" (par171). A trailing comment still ends it. A
+           collection node is not a scalar: it falls through to
+           yaml_apply_tag, which rejects it (par729). *)
         let rec find index =
           if index + 1 >= String.length value then value
           else if value.[index] = ' ' && value.[index + 1] = '#' then
@@ -2781,7 +2796,10 @@ let parse_markdown content =
                               String.sub trimmed 2
                                 (String.length trimmed - 2)
                           in
-                          (match parse_value indent (trim raw_value) with
+                          (match
+                             parse_value ~sanitize:false indent
+                               (trim raw_value)
+                           with
                            | None -> None
                            | Some value -> entries ((key, value) :: acc))
                       | None -> entries ((key, YNull) :: acc)
@@ -2791,7 +2809,27 @@ let parse_markdown content =
                       | None -> None
                       | Some (key, raw_value) -> (
                           advance ();
-                          match parse_value indent (trim raw_value) with
+                          (* markdown.ts sanitize only rewrites a
+                             top-level line whose key matches
+                             [a-zA-Z_][a-zA-Z0-9_]* (par729). *)
+                          let sanitize =
+                            indent = 0
+                            && key <> ""
+                            && (let first = key.[0] in
+                                first = '_'
+                                || first >= 'a' && first <= 'z'
+                                || first >= 'A' && first <= 'Z')
+                            && String.for_all
+                                 (fun c ->
+                                   c = '_'
+                                   || c >= 'a' && c <= 'z'
+                                   || c >= 'A' && c <= 'Z'
+                                   || c >= '0' && c <= '9')
+                                 key
+                          in
+                          match
+                            parse_value ~sanitize indent (trim raw_value)
+                          with
                           | None -> None
                           | Some value -> entries ((key, value) :: acc))
             in
@@ -2826,20 +2864,48 @@ let parse_markdown content =
                     let item_indent = indent + 2 in
                     match
                       if item_text = "" then parse_node (indent + 1)
-                      else if entry_of item_text <> None then begin
+                      else if
+                        (* An anchored/tagged flow collection is
+                           one node, not a mapping whose key is
+                           the prefix text (par729). *)
+                        (let anchor, tag, bare =
+                           yaml_split_prefix item_text
+                         in
+                         (anchor <> None || tag <> None)
+                         && bare <> ""
+                         && (bare.[0] = '[' || bare.[0] = '{'))
+                        || entry_of item_text = None
+                      then parse_value ~sanitize:false indent item_text
+                      else begin
                         lines :=
                           (String.make item_indent ' ' ^ item_text) :: !lines;
                         parse_mapping item_indent
                       end
-                      else parse_value indent item_text
                     with
                     | None -> None
                     | Some value -> items (value :: acc)
                   end
             in
             items []
-          and parse_value indent raw =
+          and parse_value ~sanitize indent raw =
             let anchor, tag, bare = yaml_split_prefix raw in
+            (* A scalar tag on a flow collection fails the js-yaml
+               kind check; on a sanitize-eligible top-level line
+               whose value contains a colon, markdown.ts retries
+               the value as a block scalar, i.e. the literal text
+               (par729). *)
+            let sanitize_literal =
+              sanitize
+              && (match yaml_normalize_tag tag with
+                  | Some
+                      ("!!str" | "!!int" | "!!float" | "!!bool" | "!!null"
+                      | "!!timestamp" | "!!binary") ->
+                      true
+                  | _ -> false)
+              && bare <> ""
+              && (bare.[0] = '[' || bare.[0] = '{')
+              && String.contains raw ':'
+            in
             let finish value =
               let value =
                 match tag with
@@ -2989,7 +3055,9 @@ let parse_markdown content =
                      ""
               in
               match yaml_scalar text with
-              | YInvalid -> None
+              | YInvalid ->
+                  if sanitize_literal then Some (YString (trim raw))
+                  else None
               | value -> finish value
             end
           in
