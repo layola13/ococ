@@ -44629,4 +44629,371 @@ let () =
        && (K.Leader_lease.release lrel225;
            K.Leader_lease.claim lrelb225 1100))); ;;
 
+(* D226 Live_overlay/Location deep boundary (self-select, relay
+   down): empty/binary ids, non-consuming overlay, duplicate
+   message/tool ids, merge key case/empty/nested values, ghost
+   call clearing; is_dir symlink/fifo/permission/odd paths, bind
+   empty workspace id, verbatim directory, resolve-once and
+   exception passthrough. Basics in D118/D203. *)
+  (let d226_assistant id content =
+     Message.Assistant
+       {
+         base = { Message.id; metadata = None; time_created = 0L };
+         agent = "build";
+         model =
+           { Message.id = "model"; providerID = "provider"; variant = None };
+         credentialID = None;
+         content;
+         finish = None;
+         rawFinish = None;
+         cost = None;
+         tokens = None;
+         error = None;
+         time_first_token = None;
+         time_streamed = None;
+         snapshot = None;
+         native = None;
+         retry = None;
+         time_completed = None;
+       }
+   in
+   let d226_text value = Message.Text { text = value; native = None } in
+   let d226_tool id state =
+     Message.Tool
+       {
+         id;
+         name = "execute";
+         executed = None;
+         native = None;
+         state;
+         time_created = 0L;
+         time_ran = None;
+         time_completed = None;
+       }
+   in
+   let d226_running ?(metadata = []) () =
+     Message.Running { input = []; metadata; data = None }
+   in
+   let d226_texts message =
+     match message with
+     | Message.Assistant m ->
+         List.filter_map
+           (function Message.Text t -> Some t.text | _ -> None)
+           m.content
+     | _ -> []
+   in
+   let d226_metas message =
+     match message with
+     | Message.Assistant m ->
+         List.filter_map
+           (function
+             | Message.Tool t -> (
+                 match t.state with
+                 | Message.Running s -> Some (t.id, s.metadata)
+                 | _ -> None)
+             | _ -> None)
+           m.content
+     | _ -> []
+   in
+   let module Lt226 = Live_overlay.Live_text in
+   let module Lm226 = Live_overlay.Live_tool_metadata in
+   let j226 n = Message.Int n in
+   (* empty message id is a real key, append-before-set dropped *)
+   let empty_id = d226_assistant "" [ d226_text "orig" ] in
+   Lt226.append "" "X";
+   check "D226 empty id append before set dropped"
+     (Lt226.overlay empty_id = empty_id);
+   Lt226.set "" "a";
+   Lt226.append "" "b";
+   check "D226 empty id set append" (d226_texts (Lt226.overlay empty_id) = [ "ab" ]);
+   Lt226.clear "";
+   check "D226 empty id clear" (Lt226.overlay empty_id = empty_id);
+   (* binary / NUL / utf8 deltas concatenate verbatim, many appends *)
+   let bin = d226_assistant "d226bin" [ d226_text "orig" ] in
+   Lt226.set "d226bin" "\000\255";
+   for i = 1 to 100 do
+     Lt226.append "d226bin" (string_of_int (i mod 10))
+   done;
+   Lt226.append "d226bin" "\228\184\173";
+   check "D226 binary many appends verbatim"
+     (match d226_texts (Lt226.overlay bin) with
+      | [ s ] ->
+          String.length s = 105
+          && String.sub s 0 2 = "\000\255"
+          && String.sub s 2 10 = "1234567890"
+          && String.sub s 102 3 = "\228\184\173"
+      | _ -> false);
+   Lt226.clear "d226bin";
+   (* overlay does not consume; append after overlay continues *)
+   let nc = d226_assistant "d226nc" [ d226_text "orig" ] in
+   Lt226.set "d226nc" "one";
+   let first = Lt226.overlay nc in
+   check "D226 overlay non-consuming idempotent"
+     (Lt226.overlay nc = first && d226_texts first = [ "one" ]);
+   Lt226.append "d226nc" "+two";
+   check "D226 append after overlay" (d226_texts (Lt226.overlay nc) = [ "one+two" ]);
+   Lt226.clear "d226nc";
+   (* two messages sharing an id share the live text *)
+   let dup_a = d226_assistant "d226dup" [ d226_text "A" ] in
+   let dup_b = d226_assistant "d226dup" [ d226_text "B"; d226_text "B2" ] in
+   Lt226.set "d226dup" "live";
+   check "D226 duplicate message ids share"
+     (d226_texts (Lt226.overlay dup_a) = [ "live" ]
+      && d226_texts (Lt226.overlay dup_b) = [ "B"; "live" ]);
+   Lt226.clear "d226dup";
+   (* empty content and deep last-text position *)
+   let empty_content = d226_assistant "d226empty" [] in
+   Lt226.set "d226empty" "live";
+   check "D226 empty content identity"
+     (Lt226.overlay empty_content = empty_content);
+   Lt226.clear "d226empty";
+   let deep =
+     d226_assistant "d226deep"
+       (List.init 50 (fun i -> d226_text ("t" ^ string_of_int i))
+        @ [ d226_tool "c" (d226_running ()) ])
+   in
+   Lt226.set "d226deep" "LAST";
+   check "D226 deep last text only"
+     (let ts = d226_texts (Lt226.overlay deep) in
+      List.length ts = 50
+      && List.nth ts 0 = "t0"
+      && List.nth ts 48 = "t48"
+      && List.nth ts 49 = "LAST");
+   Lt226.clear "d226deep";
+   (* clear then set starts fresh, no residue *)
+   Lt226.set "d226fresh" "old";
+   Lt226.clear "d226fresh";
+   Lt226.set "d226fresh" "new";
+   let fresh = d226_assistant "d226fresh" [ d226_text "orig" ] in
+   check "D226 clear then set fresh" (d226_texts (Lt226.overlay fresh) = [ "new" ]);
+   Lt226.clear "d226fresh";
+   (* metadata: duplicate tool ids both overlaid, each merged
+      against its own base *)
+   let dup_tools =
+     d226_assistant "d226dt"
+       [
+         d226_tool "c1" (d226_running ~metadata:[ ("a", j226 1) ] ());
+         d226_tool "c1" (d226_running ~metadata:[ ("b", j226 2) ] ());
+         d226_tool "c2" (d226_running ());
+       ]
+   in
+   Lm226.set "d226dt" "c1" [ ("x", j226 9) ];
+   check "D226 duplicate tool ids both overlaid"
+     (d226_metas (Lm226.overlay dup_tools)
+      = [
+          ("c1", [ ("a", j226 1); ("x", j226 9) ]);
+          ("c1", [ ("b", j226 2); ("x", j226 9) ]);
+          ("c2", []);
+        ]);
+   Lm226.clear "d226dt";
+   (* empty message id and empty call id are real keys *)
+   let empty_keys = d226_assistant "" [ d226_tool "" (d226_running ()) ] in
+   Lm226.set "" "" [ ("k", j226 1) ];
+   check "D226 empty message and call id"
+     (d226_metas (Lm226.overlay empty_keys) = [ ("", [ ("k", j226 1) ]) ]);
+   Lm226.clear ~call_id:"" "";
+   check "D226 empty keys clear one"
+     (d226_metas (Lm226.overlay empty_keys) = [ ("", []) ]);
+   (* merge: keys are case-sensitive, empty-string key ordinary *)
+   check "D226 merge case sensitive empty key"
+     (Lm226.merge [ ("A", j226 1); ("", j226 2) ] [ ("a", j226 3); ("", j226 9) ]
+      = [ ("A", j226 1); ("", j226 9); ("a", j226 3) ]);
+   (* merge: duplicate base and duplicate overlay together *)
+   check "D226 merge dup base dup overlay"
+     (Lm226.merge [ ("a", j226 1); ("a", j226 2); ("b", j226 3) ]
+        [ ("a", j226 9); ("a", j226 8); ("c", j226 4); ("c", j226 5) ]
+      = [ ("a", j226 9); ("a", j226 9); ("b", j226 3); ("c", j226 4); ("c", j226 5) ]);
+   (* nested json values pass through merge untouched *)
+   let nested =
+     [
+       ("obj", Message.Object [ ("n", Message.Null); ("f", Message.Float 1.5) ]);
+       ("arr", Message.Array [ Message.Bool true; Message.String "s" ]);
+     ]
+   in
+   check "D226 merge nested values"
+     (Lm226.merge [ ("obj", j226 0) ] nested = nested);
+   (* empty metadata set is identity overlay, later set replaces *)
+   let em = d226_assistant "d226em" [ d226_tool "c1" (d226_running ~metadata:[ ("base", j226 1) ] ()) ] in
+   Lm226.set "d226em" "c1" [];
+   check "D226 empty metadata identity" (Lm226.overlay em = em);
+   Lm226.set "d226em" "c1" [ ("x", j226 2) ];
+   check "D226 set after empty"
+     (d226_metas (Lm226.overlay em) = [ ("c1", [ ("base", j226 1); ("x", j226 2) ]) ]);
+   (* metadata overlay non-consuming *)
+   check "D226 metadata overlay non-consuming"
+     (Lm226.overlay em = Lm226.overlay em);
+   Lm226.clear "d226em";
+   (* clearing the last (ghost) call drops the message entry:
+      a later set for another call does not resurrect the ghost *)
+   let ghost =
+     d226_assistant "d226ghost"
+       [ d226_tool "ghost" (d226_running ()); d226_tool "c1" (d226_running ()) ]
+   in
+   Lm226.set "d226ghost" "ghost" [ ("g", j226 1) ];
+   Lm226.clear ~call_id:"ghost" "d226ghost";
+   Lm226.set "d226ghost" "c1" [ ("x", j226 2) ];
+   check "D226 ghost cleared not resurrected"
+     (d226_metas (Lm226.overlay ghost) = [ ("ghost", []); ("c1", [ ("x", j226 2) ]) ]);
+   Lm226.clear "d226ghost";
+   (* same call id in running and completed parts: only running *)
+   let mixed =
+     d226_assistant "d226mixed"
+       [
+         d226_tool "c1" (d226_running ());
+         d226_tool "c1"
+           (Message.Completed { input = []; content = []; metadata = Some [ ("done", j226 1) ] });
+         d226_tool "c1" (Message.Streaming { input = "{" });
+       ]
+   in
+   Lm226.set "d226mixed" "c1" [ ("x", j226 9) ];
+   check "D226 same id only running overlaid"
+     (match (mixed, Lm226.overlay mixed) with
+      | Message.Assistant a, Message.Assistant b -> (
+          match (a.content, b.content) with
+          | [ _; a2; a3 ], [ Message.Tool t; b2; b3 ] ->
+              a2 = b2 && a3 = b3
+              && (match t.state with
+                  | Message.Running s -> s.metadata = [ ("x", j226 9) ]
+                  | _ -> false)
+          | _ -> false)
+      | _ -> false);
+   Lm226.clear "d226mixed";
+   (* Location.is_dir: odd paths *)
+   check "D226 is_dir odd paths"
+     (Location.is_dir "."
+      && Location.is_dir ".."
+      && Location.is_dir "/tmp/"
+      && Location.is_dir "//tmp"
+      && Location.is_dir "/tmp/."
+      && not (Location.is_dir "")
+      && not (Location.is_dir "/etc/hostname/child")
+      && not (Location.is_dir "/nonexistent-xhj-d226/deep/deeper"));
+   (* is_dir follows symlinks; broken/loop/fifo are not dirs *)
+   let base226 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("xhj-d226-" ^ string_of_int (Unix.getpid ()))
+   in
+   (try Unix.mkdir base226 0o755 with Unix.Unix_error _ -> ());
+   let link_dir = base226 ^ "/link-dir" in
+   let link_file = base226 ^ "/link-file" in
+   let link_broken = base226 ^ "/link-broken" in
+   let link_loop = base226 ^ "/link-loop" in
+   let fifo226 = base226 ^ "/fifo" in
+   List.iter
+     (fun p -> try Unix.unlink p with Unix.Unix_error _ -> ())
+     [ link_dir; link_file; link_broken; link_loop; fifo226 ];
+   Unix.symlink "/tmp" link_dir;
+   Unix.symlink "/etc/hostname" link_file;
+   Unix.symlink "/nonexistent-xhj-d226" link_broken;
+   Unix.symlink link_loop link_loop;
+   Unix.mkfifo fifo226 0o644;
+   check "D226 is_dir symlink fifo"
+     (Location.is_dir link_dir
+      && not (Location.is_dir link_file)
+      && not (Location.is_dir link_broken)
+      && not (Location.is_dir link_loop)
+      && not (Location.is_dir fifo226));
+   (* permission-denied parent: stat fails, is_dir false *)
+   let locked = base226 ^ "/locked" in
+   (try Unix.mkdir locked 0o755 with Unix.Unix_error _ -> ());
+   Unix.chmod locked 0o000;
+   let locked_result = Location.is_dir (locked ^ "/child") in
+   Unix.chmod locked 0o755;
+   check "D226 is_dir permission denied" (not locked_result);
+   (* bind: empty workspace id still counts as remote *)
+   let seen226 = ref [] in
+   let capture226 directory ~persist ~local =
+     seen226 := (directory, persist, local) :: !seen226;
+     Location.resolve_remote directory ~persist ~local
+   in
+   let bound_empty_ws =
+     Location.bind ~host_available:true ~resolve:capture226
+       { Location.directory = "/tmp"; workspace_id = Some "" }
+   in
+   check "D226 bind empty workspace id remote"
+     (!seen226 = [ ("/tmp", true, false) ]
+      && bound_empty_ws.Location.workspace_id = Some "");
+   (* bind: host unavailable but workspace present still persists *)
+   seen226 := [];
+   let _ =
+     Location.bind ~host_available:false ~resolve:capture226
+       { Location.directory = "/nonexistent-xhj-d226"; workspace_id = Some "ws" }
+   in
+   check "D226 bind host down workspace persists"
+     (!seen226 = [ ("/nonexistent-xhj-d226", true, false) ]);
+   (* bind: directory passed verbatim, no normalization *)
+   seen226 := [];
+   List.iter
+     (fun directory ->
+       ignore
+         (Location.bind ~host_available:true ~resolve:capture226
+            { Location.directory; workspace_id = None }))
+     [ "relative/dir"; "//tmp//"; ""; "./x/../y" ];
+   check "D226 bind directory verbatim"
+     (List.rev !seen226
+      = [
+          ("relative/dir", false, true);
+          ("//tmp//", true, true);
+          ("", false, true);
+          ("./x/../y", false, true);
+        ]);
+   (* bind: symlink-to-dir persists, symlink-to-file/broken not *)
+   seen226 := [];
+   List.iter
+     (fun directory ->
+       ignore
+         (Location.bind ~host_available:true ~resolve:capture226
+            { Location.directory; workspace_id = None }))
+     [ link_dir; link_file; link_broken ];
+   check "D226 bind symlink persist"
+     (List.map (fun (_, p, l) -> (p, l)) (List.rev !seen226)
+      = [ (true, true); (false, true); (false, true) ]);
+   (* bind: resolve called exactly once, result passed through
+      verbatim even when project directory mismatches *)
+   let calls226 = ref 0 in
+   let bound_mismatch =
+     Location.bind ~host_available:true
+       ~resolve:(fun _directory ~persist:_ ~local:_ ->
+         incr calls226;
+         {
+           Location.project =
+             { Location.id = "other"; directory = "/elsewhere"; canonical = "/canon" };
+           vcs = Some { Location.type_ = "hg"; store = "/store" };
+         })
+       { Location.directory = "/tmp"; workspace_id = Some "ws9" }
+   in
+   check "D226 bind resolve once passthrough"
+     (!calls226 = 1
+      && bound_mismatch.Location.directory = "/tmp"
+      && bound_mismatch.Location.workspace_id = Some "ws9"
+      && bound_mismatch.Location.project
+         = { Location.id = "other"; directory = "/elsewhere"; canonical = "/canon" }
+      && bound_mismatch.Location.vcs
+         = Some { Location.type_ = "hg"; store = "/store" });
+   (* bind: resolve exception propagates *)
+   check "D226 bind resolve exception propagates"
+     (try
+        ignore
+          (Location.bind ~host_available:true
+             ~resolve:(fun _ ~persist:_ ~local:_ -> failwith "d226 boom")
+             { Location.directory = "/tmp"; workspace_id = None });
+        false
+      with Failure msg -> msg = "d226 boom");
+   (* resolve_remote: empty/unicode/binary directory verbatim *)
+   check "D226 resolve_remote verbatim directory"
+     (let a = Location.resolve_remote "" ~persist:true ~local:false in
+      let b =
+        Location.resolve_remote "/srv/\228\184\173\000x" ~persist:false ~local:true
+      in
+      a.Location.project
+      = { Location.id = "global"; directory = ""; canonical = "" }
+      && b.Location.project.directory = "/srv/\228\184\173\000x"
+      && b.Location.project.canonical = "/srv/\228\184\173\000x"
+      && b.Location.vcs = None);
+   List.iter
+     (fun p -> try Unix.unlink p with Unix.Unix_error _ -> ())
+     [ link_dir; link_file; link_broken; link_loop; fifo226 ];
+   (try Unix.rmdir locked with Unix.Unix_error _ -> ());
+   (try Unix.rmdir base226 with Unix.Unix_error _ -> ())) ;;
+
   print_endline "test_serve_slice_a ok"
