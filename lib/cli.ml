@@ -11028,6 +11028,15 @@ let maybe_generate_title ctx ?(regenerate = false) ~session ~model () =
    tool events on the SSE bus, publish-stream-event.ts). *)
 let serve_event_producer : Server_events.t option ref = ref None
 
+(* Plugin event.publish (tui events): also fan out to serve SSE
+   subscribers when a producer is mounted; the TUI mailbox
+   half is delivered by Plugin_wiring itself. *)
+let () =
+  Plugin_wiring.set_tui_event_publisher (fun json ->
+      match !serve_event_producer with
+      | Some producer -> Server_events.publish_tui_event producer json
+      | None -> ())
+
 (* stream_turn's result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
    here per session for the surface that settles the turn: serve

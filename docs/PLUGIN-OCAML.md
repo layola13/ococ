@@ -95,7 +95,13 @@ metadata), `hook`, `tool`, `command_execute`,
 `artifact_call`, `vcs_call`, `worktree_call`, `rpc_call`,
 `emit_event`, `dispose`, `ping`. The plugin may issue
 reverse requests `{reverse_id, method, params}` (storage,
-domain lists, reloads) via `Plugin_sdk.call_host`.
+domain lists, reloads) via `Plugin_sdk.call_host`. One reverse
+method is `event.publish`: params are a `tui.*` bus event
+`{type, data, location:{directory}}` (`tui.prompt.append`,
+`tui.command.execute`, `tui.toast.show`, `tui.session.select`;
+`Plugin_sdk.publish_tui_event` builds it), delivered to the
+TUI and to serve SSE subscribers; events for another location
+are dropped by the TUI, as in the original.
 Only tool `execute.before` hook errors reject the call;
 other hook failures are swallowed, as in the original.
 

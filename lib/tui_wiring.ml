@@ -4205,16 +4205,42 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          typing, queueing, dialogs and tab clicks survive stream
          renders; surface-moving actions are deferred by
          Tui_app.drive and applied below once the turn settles *)
+      (* tui.* external events (schema/tui-event.ts) land
+         mid-turn too: apply the whole mailbox at once, hand
+         the drive one action per poll and stash the rest for
+         the following polls (50ms cadence). *)
+      let tui_event_actions : Tui_app.action list ref = ref [] in
       let poll_event drive_state =
-        if Tui_notty.reader_pending !reader then begin
-          let event = next_event () in
-          let next, action = Tui_app.step_term_event drive_state event in
+        if !tui_event_actions = [] && Tui_app.tui_events_pending ()
+        then begin
+          let next, actions = Tui_app.apply_tui_events drive_state in
           Mutex.lock draw_mutex;
           state := next;
           Mutex.unlock draw_mutex;
-          (next, action)
+          tui_event_actions := actions;
+          match actions with
+          | action :: rest ->
+              tui_event_actions := rest;
+              (next, action)
+          | [] -> (next, Tui_app.Continue)
         end
-        else (drive_state, Tui_app.Continue)
+        else
+          match !tui_event_actions with
+          | action :: rest ->
+              tui_event_actions := rest;
+              (drive_state, action)
+          | [] ->
+              if Tui_notty.reader_pending !reader then begin
+                let event = next_event () in
+                let next, action =
+                  Tui_app.step_term_event drive_state event
+                in
+                Mutex.lock draw_mutex;
+                state := next;
+                Mutex.unlock draw_mutex;
+                (next, action)
+              end
+              else (drive_state, Tui_app.Continue)
       in
       let on_pending_action action pending_state =
         state := pending_state;
@@ -7149,6 +7175,17 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           | None -> ());
          notify_session_changed ();
          apply_goal_changed ();
+         (* tui.* external events: append/toast land in state,
+            command/session actions run through the shared
+            executor like a keypress produced them *)
+         if Tui_app.tui_events_pending () then begin
+           let next, actions = Tui_app.apply_tui_events !state in
+           state := next;
+           needs_draw := true;
+           List.iter
+             (fun action -> ignore (execute_action ~idle:true action))
+             actions
+         end;
          let before_refresh = !state in
          apply_pending_refresh ();
          if !state != before_refresh then needs_draw := true;
@@ -7197,6 +7234,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     (session-tabs.tsx MARQUEE_INTERVAL); plugin
                     slots re-render on the same tick *)
                  Some 0.08
+               else if Tui_app.tui_events_pending () then Some 0.05
                else if Tui_app.toast_active !state then Some 0.5
                else Some 1.0
          in
