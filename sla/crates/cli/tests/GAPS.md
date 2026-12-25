@@ -1124,3 +1124,23 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S72 run --server generic-env residual 4
+deterministic subset (8 cases):
+TZ=UTC0, LC_ALL=C.UTF-8, LANGUAGE=en_US,
+TERM_PROGRAM=Apple_Terminal, DISPLAY=:0,
+WAYLAND_DISPLAY=wayland-0,
+XDG_SESSION_TYPE=tty,
+XDG_CURRENT_DESKTOP=GNOME all code0,
+no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
