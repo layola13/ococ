@@ -1297,3 +1297,26 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S80 run --server generic-env residual 12
+deterministic subset (8 cases):
+QT_LOGGING_RULES=*.debug=false,
+GDK_DPI_SCALE=1.25,
+GTK_CSD=0,
+GTK_IM_MODULE=ibus,
+QT_IM_MODULE=ibus,
+XMODIFIERS=@im=ibus,
+MOZ_ENABLE_WAYLAND=1,
+SDL_VIDEODRIVER=wayland
+all code0, no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal, poll
+timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
