@@ -41065,4 +41065,129 @@ let () =
               [ Json.Object
                   [ ("providerID", str "p"); ("model", str "m") ] ])
          = plain_err));
+
+  (* D212 (self-select, relay down): Npm_config deep boundary
+     beyond D83. Pins camel dropping hyphen-only keys to empty,
+     underscore/dot preservation, parse_value case sensitivity and
+     no number/quoted coercion, bare scoped keys still camelCased
+     (asymmetry vs key=value scoped verbatim), bare key[] staying
+     a literal boolean key, leading-space comments skipped even
+     with equals while inline comments stay in values, empty key
+     and spaced key forms, CRLF/tab/no-trailing-newline lines,
+     key[] length edges ([]= scalar, a[][]= list under a[]),
+     scoped list keys bypassing the verbatim branch, interleaved
+     list appends moving the key last, list element parsing,
+     registry near-key/scoped-only fallback, duplicate registry
+     last-wins with one slash stripped, nonexistent directory,
+     and .npmrc being a directory raising Sys_error. *)
+  (let root = Filename.temp_file "d212-npm" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let write content =
+     let oc = open_out (Filename.concat root ".npmrc") in
+     output_string oc content;
+     close_out oc
+   in
+   write "-=1\n";
+   check "D212 camel hyphen-only key collapses to empty"
+     (Npm_config.load root = [ ("", Json.String "1") ]);
+   write "a_b.c-d=1\n-x-y=2\ntrailing--=3\n";
+   check "D212 camel keeps underscore dot and lead hyphens"
+     (Npm_config.load root
+      = [
+          ("a_b.cD", Json.String "1");
+          ("XY", Json.String "2");
+          ("trailing", Json.String "3");
+        ]);
+   write "a=True\nb=TRUE\nc=Null\nd= true \ne=0\nf=\"true\"\ng=two words\n";
+   check "D212 parse_value case sensitive no number coercion"
+     (Npm_config.load root
+      = [
+          ("a", Json.String "True");
+          ("b", Json.String "TRUE");
+          ("c", Json.String "Null");
+          ("d", Json.Bool true);
+          ("e", Json.String "0");
+          ("f", Json.String "\"true\"");
+          ("g", Json.String "two words");
+        ]);
+   write "@ac-me:reg\nkey[]\n  bare-key\t\n";
+   check "D212 bare scoped key camelCased bare list key literal"
+     (Npm_config.load root
+      = [
+          ("@acMe:reg", Json.Bool true);
+          ("key[]", Json.Bool true);
+          ("bareKey", Json.Bool true);
+        ]);
+   write "-\n--x\n";
+   check "D212 bare hyphen keys collapse and upper"
+     (Npm_config.load root
+      = [ ("", Json.Bool true); ("X", Json.Bool true) ]);
+   write "  #a=b\n  ;c=d\ne=1 # note\nf=2;note\n";
+   check "D212 indented comments skipped inline comments kept"
+     (Npm_config.load root
+      = [
+          ("e", Json.String "1 # note"); ("f", Json.String "2;note");
+        ]);
+   write "=v\na==b\n a b = v \n";
+   check "D212 empty key equals in value spaced key"
+     (Npm_config.load root
+      = [
+          ("", Json.String "v");
+          ("a", Json.String "=b");
+          ("a b", Json.String "v");
+        ]);
+   write "a=1\r\nb\t=\t2";
+   check "D212 crlf tab separators no trailing newline"
+     (Npm_config.load root
+      = [ ("a", Json.String "1"); ("b", Json.String "2") ]);
+   write "[]=x\na[][]=y\n";
+   check "D212 list key length edges"
+     (Npm_config.load root
+      = [
+          ("[]", Json.String "x");
+          ("a[]", Json.Array [ Json.String "y" ]);
+        ]);
+   write "@acme:registry[]=x\ny-z[]=1\n";
+   check "D212 scoped list bypasses verbatim camel list key"
+     (Npm_config.load root
+      = [
+          ("@acme:registry", Json.Array [ Json.String "x" ]);
+          ("yZ", Json.Array [ Json.String "1" ]);
+        ]);
+   write "a[]=1\nb=2\na[]=3\n";
+   check "D212 interleaved list append moves key last"
+     (Npm_config.load root
+      = [
+          ("b", Json.String "2");
+          ("a", Json.Array [ Json.String "1"; Json.String "3" ]);
+        ]);
+   write "a[]=\na[]=null\na[]= false \n";
+   check "D212 list elements parsed like values"
+     (Npm_config.load root
+      = [
+          ( "a",
+            Json.Array
+              [ Json.String ""; Json.Null; Json.Bool false ] );
+        ]);
+   write "reg-istry=https://x.test\n@acme:registry=https://y.test\n";
+   check "D212 registry near key and scoped only fall back"
+     (Npm_config.registry root = "https://registry.npmjs.org");
+   write "registry=https://a.test/\nregistry=https://b.test//\n";
+   check "D212 duplicate registry last wins one slash stripped"
+     (Npm_config.registry root = "https://b.test/");
+   check "D212 nonexistent directory empty with default registry"
+     (Npm_config.load (Filename.concat root "nope") = []
+      && Npm_config.registry (Filename.concat root "nope")
+         = "https://registry.npmjs.org");
+   Sys.remove (Filename.concat root ".npmrc");
+   Unix.mkdir (Filename.concat root ".npmrc") 0o755;
+   check "D212 npmrc directory raises Sys_error"
+     (try
+        ignore (Npm_config.load root);
+        false
+      with Sys_error _ -> true);
+   Unix.rmdir (Filename.concat root ".npmrc");
+   Unix.rmdir root);
+
   print_endline "test_serve_slice_a ok"
