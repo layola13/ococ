@@ -1111,24 +1111,65 @@ let yaml_apply_tag tag value =
          markdown.ts sanitize recovery for a top-level line
          whose value contains a colon lives in parse_value. *)
       YInvalid
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YString _ -> value
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YBool b ->
+  (* The non-specific tag ! resolves by node kind: a scalar is a
+     string, a sequence/mapping keeps its kind (par730). The
+     scalar paths keep the raw text in yaml_scalar, like !!str;
+     here (flow items, block nodes) the parsed value is rendered. *)
+  | Some "!", (YList _ | YMap _) -> value
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YString _ -> value
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YBool b ->
       YString (string_of_bool b)
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YNumber n ->
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YNumber n ->
       YString
         (if Float.is_integer n then string_of_int (int_of_float n)
          else Printf.sprintf "%g" n)
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YNull -> YString "null"
-  | Some ("!!int" | "!!float"), YString text -> (
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YNull ->
+      YString "null"
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YDate iso ->
+      YString iso
+  (* An explicit scalar tag whose type cannot resolve the scalar
+     text is a js-yaml parse error ("cannot resolve a node with
+     !<...> explicit tag"), whatever other type the text would
+     resolve as untagged (par730): !!null hello, !!int true,
+     !!bool 1 and an empty !!int node all error, they do not keep
+     the untagged value. markdown.ts sanitize recovery for a
+     top-level line whose value contains a colon lives in
+     parse_value. *)
+  | Some ("!!int" | "!!float" as tag), YString text -> (
       match yaml_number text with
-      | Some number -> YNumber number
-      | None -> YInvalid)
+      | Some number
+        when tag = "!!float"
+             || (Float.is_finite number && Float.is_integer number
+                 && not (String.contains text '.')
+                 && not
+                      (String.exists
+                         (fun c -> c = 'e' || c = 'E')
+                         text
+                      && not
+                           (String.length text > 2
+                            && (String.sub text 0 2 = "0x"
+                                || String.sub text 0 3 = "-0x"
+                                || String.sub text 0 3 = "+0x")))) ->
+          YNumber number
+      | _ -> YInvalid)
+  | Some ("!!int" | "!!float" as tag), YNumber number ->
+      if
+        tag = "!!float"
+        || (Float.is_finite number && Float.is_integer number)
+      then value
+      else YInvalid
+  | Some ("!!int" | "!!float"), _ -> YInvalid
+  | Some "!!bool", YBool _ -> value
   | Some "!!bool", YString text -> (
       match yaml_resolve_plain text with
       | YBool _ as value -> value
       | _ -> YInvalid)
-  | Some "!!null", _ -> YNull
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YDate iso -> YString iso
+  | Some "!!bool", _ -> YInvalid
+  | Some "!!null", YNull -> YNull
+  | Some "!!null", YString text ->
+      if List.mem text [ ""; "~"; "null"; "Null"; "NULL" ] then YNull
+      else YInvalid
+  | Some "!!null", _ -> YInvalid
   | Some "!!binary", _ ->
       (* js-yaml returns a Buffer, never a string (par171). *)
       YOther
@@ -1186,9 +1227,7 @@ let yaml_apply_tag tag value =
       then YInvalid
       else value
   | Some ("!!omap" | "!!pairs"), _ -> YInvalid
-  | Some ("!" | "!!int" | "!!float" | "!!bool" | "!!str"
-         | "!<tag:yaml.org,2002:str>"), _ ->
-      value
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), _ -> value
   | Some _, _ ->
       (* An unknown tag is a js-yaml parse error (par160 dual-serve);
          an unknown verbatim tag recovers as a literal string in
@@ -2200,7 +2239,7 @@ let yaml_scalar raw =
          by the block parser; alone it is null, except !!str, which
          is the empty string (par171). *)
       (match tag with
-       | Some ("!!str" | "!<tag:yaml.org,2002:str>") -> YString ""
+       | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!") -> YString ""
        | _ -> YNull)
     else if value.[0] = '#' then YNull
     else if yaml_plain_invalid value then YInvalid
@@ -2260,7 +2299,7 @@ let yaml_scalar raw =
            && String.contains token ':'
            && not (yaml_verbatim_known token) ->
         parsed
-    | Some ("!!str" | "!<tag:yaml.org,2002:str>")
+    | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!")
       when value <> "" && value.[0] <> '"' && value.[0] <> '\''
            && parsed <> YInvalid
            && (match parsed with YList _ | YMap _ -> false | _ -> true) ->
@@ -2890,10 +2929,11 @@ let parse_markdown content =
           and parse_value ~sanitize indent raw =
             let anchor, tag, bare = yaml_split_prefix raw in
             (* A scalar tag on a flow collection fails the js-yaml
-               kind check; on a sanitize-eligible top-level line
-               whose value contains a colon, markdown.ts retries
-               the value as a block scalar, i.e. the literal text
-               (par729). *)
+               kind check, and a scalar tag that cannot resolve its
+               scalar text fails the explicit-tag resolve (par730);
+               on a sanitize-eligible top-level line whose value
+               contains a colon, markdown.ts retries the value as
+               a block scalar, i.e. the literal text (par729). *)
             let sanitize_literal =
               sanitize
               && (match yaml_normalize_tag tag with
@@ -2903,7 +2943,6 @@ let parse_markdown content =
                       true
                   | _ -> false)
               && bare <> ""
-              && (bare.[0] = '[' || bare.[0] = '{')
               && String.contains raw ':'
             in
             let finish value =
@@ -2935,7 +2974,7 @@ let parse_markdown content =
               | _ ->
                   finish
                     (match tag with
-                     | Some ("!!str" | "!<tag:yaml.org,2002:str>") ->
+                     | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!") ->
                          YString ""
                      | _ -> YNull)
             else if bare.[0] = '|' || bare.[0] = '>' then
