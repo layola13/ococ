@@ -47409,4 +47409,556 @@ let () =
                 ("root", Message.String "/") ])
          = Ok (Message.String "/a/b")));
 
+  (* D235 (self-select, relay down): Release/Aisdk_native deep
+     boundary (neither had a D-face pin or any test reference).
+     Pins channel/version degenerates (env channel unsanitized,
+     space version accepted, empty channel preview), release-input
+     semver edges (leading zeros and dotted/a..b accepted, +build
+     rejected), update URL encoding, os/arch/target probing (empty
+     cpu_flags silently passes, tab-separated flags fail), npm
+     registry/metadata parsing (spaced JSON missed, escaped quote
+     truncates), shell-config candidates, build-target selection
+     (unknown single host silently empty), progress bar raising on
+     negative bytes, aisdk prefix/package migration, merge
+     overlay/headers, native/resolve tables (aisdk unknown never
+     reaches builtins, SAP table unused by resolve), lenient
+     settings decode, Bedrock/OpenRouter rewrite translation, and
+     native_options wire fallback. *)
+  (let module R = Release in
+   let module A = Aisdk_native in
+   let probe235 : R.probe =
+     { uname_s = "Linux"; uname_m = "x86_64"; rosetta = false;
+       processor_identifier = ""; avx2 = true;
+       cpu_flags = "sse4_2 popcnt"; darwin_avx1 = None; alpine = false;
+       ldd_musl = false }
+   in
+   let ctx235 pid =
+     { A.provider_id = pid; canonical = None; model_id = None;
+       shape = None }
+   in
+   let inp235 pid =
+     { A.context = ctx235 pid; specifier = None; builtins = [] }
+   in
+   check "D235 channel sanitize and env precedence"
+     (R.sanitize_channel "feat/x y+z@w" = "feat-x-y-z-w"
+      && R.sanitize_channel "caf\xc3\xa9" = "caf--"
+      && R.channel_of ~env_channel:(Some "Bad Channel!") ~env_version:None
+           ~branch:"main"
+         = "Bad Channel!"
+      && R.channel_of ~env_channel:(Some " ") ~env_version:None
+           ~branch:"main"
+         = " "
+      && R.channel_of ~env_channel:None ~env_version:(Some "0.0.0")
+           ~branch:"dev"
+         = "latest"
+      && R.channel_of ~env_channel:None ~env_version:(Some "0.0.0-")
+           ~branch:"dev"
+         = "dev"
+      && R.channel_of ~env_channel:None ~env_version:None ~branch:".hidden"
+         = "branch-.hidden"
+      && R.channel_of ~env_channel:None ~env_version:None ~branch:"_x"
+         = "branch-_x"
+      && R.channel_of ~env_channel:None ~env_version:None ~branch:"  "
+         = "detached"
+      && R.is_preview "Latest" && R.is_preview ""
+      && not (R.is_preview "latest"));
+   check "D235 preview build number"
+     (R.preview_build_number ~run_number:(Some "7")
+        ~run_attempt:(Some "01") ~now_iso:"2026-12-25T21:41"
+      = "7.01"
+      && R.preview_build_number ~run_number:(Some "7")
+           ~run_attempt:(Some "1") ~now_iso:"2026-12-25T21:41"
+         = "7"
+      && R.preview_build_number ~run_number:(Some "")
+           ~run_attempt:(Some "2") ~now_iso:"2026-12-25T21:41:00Z"
+         = "202612252141"
+      && R.preview_build_number ~run_number:None ~run_attempt:None
+           ~now_iso:"2026-1"
+         = "20261"
+      && R.preview_build_number ~run_number:None ~run_attempt:None
+           ~now_iso:"2026-12-25t21:41"
+         = "20261225t2141");
+   check "D235 version_of degenerates"
+     (R.version_of ~env_version:(Some " ") ~channel:"latest"
+        ~build_number:"1"
+      = Ok " "
+      && R.version_of ~env_version:None ~channel:"" ~build_number:""
+         = Ok "0.0.0--"
+      && R.version_of ~env_version:None ~channel:"latest"
+           ~build_number:"1"
+         = Error "OPENCODE_VERSION is required for latest-channel builds"
+      && R.version_of ~env_version:(Some "") ~channel:"dev"
+           ~build_number:"9"
+         = Ok "0.0.0-dev-9");
+   check "D235 release input accepted"
+     (R.release_input_of "major" = Some (R.Bump "major")
+      && R.release_input_of "01.02.003" = Some (R.Explicit "01.02.003")
+      && R.release_input_of "1.2.3.4" = Some (R.Explicit "1.2.3.4")
+      && R.release_input_of "1.2.3-a..b" = Some (R.Explicit "1.2.3-a..b")
+      && R.release_input_of "1.2.3-01" = Some (R.Explicit "1.2.3-01")
+      && R.release_input_of "99999999999999999999.0.0"
+         = Some (R.Explicit "99999999999999999999.0.0"));
+   check "D235 release input rejected"
+     (R.release_input_of "Major" = None
+      && R.release_input_of " patch" = None
+      && R.release_input_of "1.2" = None
+      && R.release_input_of "1.2.3-" = None
+      && R.release_input_of "1.2.3-beta_1" = None
+      && R.release_input_of "1.2.3+build" = None
+      && R.release_input_of "v1.2.3" = None
+      && R.release_input_of "1.2.3..4" = None
+      && R.release_input_of "" = None);
+   check "D235 update url and encoding"
+     (R.update_url ~channel:"feat/x" ~artifact:"cli" ~current:"1.0+2"
+        ~brew:false ~brew_core:false
+      = "https://opencode.ai/update/api/feat-x/cli/npm?current=1.0%2B2"
+      && R.update_url ~channel:"x" ~artifact:"y" ~current:"z" ~brew:true
+           ~brew_core:true
+         = "https://formulae.brew.sh/api/formula/opencode.json"
+      && R.encode_uri_component "a b/c?d=e&f~!'()*"
+         = "a%20b%2Fc%3Fd%3De%26f~!'()*"
+      && R.latest_metadata_url
+         = "https://opencode.ai/update/api/latest/cli/npm");
+   check "D235 os and arch mapping"
+     (R.os_of_uname "darwin" = "darwin" && R.os_of_uname "DarwinX" = "darwin"
+      && R.os_of_uname "FreeBSD" = "freebsd"
+      && R.os_of_uname "MINGW64_NT-10.0-ARM64" = "windows"
+      && R.arch_of_uname "aarch64" = "arm64"
+      && R.arch_of_uname "amd64" = "amd64"
+      && R.arch_of_uname "ARM64" = "ARM64");
+   check "D235 target cpu flags"
+     (R.target_of_probe { probe235 with cpu_flags = "" }
+      = R.Target "linux-x64"
+      && (match
+            R.target_of_probe { probe235 with cpu_flags = "sse4_2\tpopcnt" }
+          with
+          | R.Unsupported_cpu _ -> true
+          | _ -> false)
+      && R.target_of_probe { probe235 with cpu_flags = "sse4_2  popcnt" }
+         = R.Target "linux-x64"
+      && (match
+            R.target_of_probe
+              { probe235 with cpu_flags = "xsse4_2 popcntx" }
+          with
+          | R.Unsupported_cpu _ -> true
+          | _ -> false)
+      && R.target_of_probe
+           { probe235 with uname_s = "Darwin"; darwin_avx1 = Some "" }
+         = R.Target "darwin-x64"
+      && R.target_of_probe
+           { probe235 with uname_s = "Darwin"; darwin_avx1 = Some "00" }
+         = R.Target "darwin-x64");
+   check "D235 target rosetta windows musl"
+     (R.target_of_probe
+        { probe235 with uname_s = "Darwin"; uname_m = "arm64";
+          rosetta = true }
+      = R.Target "darwin-arm64"
+      && R.target_of_probe
+           { probe235 with uname_s = "MINGW64_NT";
+             processor_identifier = "arm64" }
+         = R.Target "windows-x64"
+      && R.target_of_probe
+           { probe235 with uname_s = "MINGW64_NT";
+             processor_identifier = "ARM64" }
+         = R.Target "windows-arm64"
+      && R.target_of_probe { probe235 with alpine = true; avx2 = false }
+         = R.Target "linux-x64-baseline-musl"
+      && R.target_of_probe
+           { probe235 with uname_m = "aarch64"; avx2 = false; alpine = true }
+         = R.Target "linux-arm64-musl"
+      && R.target_of_probe { probe235 with uname_s = "darwin" }
+         = R.Target "darwin-x64");
+   check "D235 npm registry resolution"
+     (R.resolve_npm_registry None = (R.default_npm_registry, None)
+      && R.resolve_npm_registry (Some "/") = (R.default_npm_registry, None)
+      && R.resolve_npm_registry (Some "https://r.example///")
+         = ("https://r.example", None)
+      && R.resolve_npm_registry (Some "HTTPS://r.example")
+         = ( R.default_npm_registry,
+             Some "Warning: Ignoring invalid npm registry 'HTTPS://r.example'" )
+      && R.resolve_npm_registry (Some " https://r.example")
+         = ( R.default_npm_registry,
+             Some
+               "Warning: Ignoring invalid npm registry ' https://r.example'" )
+      && R.resolve_npm_registry (Some "http://")
+         = ( R.default_npm_registry,
+             Some "Warning: Ignoring invalid npm registry 'http:'" ));
+   check "D235 latest metadata parsing"
+     (R.parse_latest_metadata
+        "{\"version\":\"1.2.3\",\"package\":\"@opencode/cli\"}"
+      = Some ("1.2.3", "@opencode")
+      && R.parse_latest_metadata
+           "{ \"version\": \"1.2.3\", \"package\": \"@opencode/cli\" }"
+         = None
+      && R.parse_latest_metadata
+           "{\"version\":\"1.2.3\",\"package\":\"cli\"}"
+         = Some ("1.2.3", "cli")
+      && R.parse_latest_metadata
+           "{\"version\":\"1.2.3\",\"package\":\"@x/cli/cli\"}"
+         = Some ("1.2.3", "@x/cli")
+      && R.parse_latest_metadata
+           "{\"version\":\"1\\\"2\",\"package\":\"@x/cli\"}"
+         = Some ("1\\", "@x")
+      && R.parse_latest_metadata
+           "{\"version\":\"1\",\"version\":\"2\",\"package\":\"@x/cli\"}"
+         = Some ("1", "@x"));
+   check "D235 package naming edges"
+     (R.registry_probe_url ~registry:"https://r" ~package_name:"@a/b/c"
+        ~version:"1"
+      = "https://r/@a%2fb/c/1"
+      && R.registry_probe_url ~registry:"https://r" ~package_name:"plain"
+           ~version:"1"
+         = "https://r/plain/1"
+      && R.pack_tarball_name ~name:"@@a/b/c" ~version:"1" = "@a-b-c-1.tgz"
+      && R.archive_filename ~binary:"opencode" ~target:"linux"
+         = "opencode-linux.zip"
+      && not (R.archives_target ~node_distribution:false ~target:"linux")
+      && R.check_binary_versions ~name:"n" ~expected:"1"
+           [ ("a", "1"); ("b", "1") ]
+         = Ok "1"
+      && R.check_binary_versions ~name:"n" ~expected:"1"
+           [ ("a", "2"); ("a", "1") ]
+         = Error "Binary package versions do not match for n");
+   check "D235 shell config candidates"
+     (R.shell_config_files ~home:"/h" ~xdg_config_home:"/x"
+        ~zdotdir:(Some "/z") ~shell:"fish"
+      = [ "/h/.config/fish/config.fish" ]
+      && R.shell_config_files ~home:"/h" ~xdg_config_home:"" ~zdotdir:None
+           ~shell:"tcsh"
+         = [ "/h/.bashrc"; "/h/.bash_profile"; "/bash/.bashrc";
+             "/bash/.bash_profile" ]
+      && R.shell_config_files ~home:"/h" ~xdg_config_home:"" ~zdotdir:None
+           ~shell:"zsh"
+         = [ "/h/.zshrc"; "/h/.zshenv"; "/zsh/.zshrc"; "/zsh/.zshenv" ]
+      && R.new_config_file ~home:"/h" ~zdotdir:None ~shell:"bash" = None
+      && R.path_command ~shell:"fish" ~install_dir:"/a b/bin"
+         = Some "fish_add_path /a b/bin");
+   check "D235 build target selection"
+     ((match
+         R.select_build_targets ~requested:(Some "windows-x64-baseline")
+           ~single:false ~baseline_flag:false ~host_os:"linux"
+           ~host_arch:"x64"
+       with
+       | Ok [ t ] ->
+           R.build_target_name ~binary:"opencode" t
+           = "opencode-windows-x64-baseline"
+       | _ -> false)
+      && R.select_build_targets ~requested:(Some "opencode-linux-x64")
+           ~single:false ~baseline_flag:false ~host_os:"linux"
+           ~host_arch:"x64"
+         = Error "Unknown build target: opencode-linux-x64"
+      && (match
+            R.select_build_targets ~requested:None ~single:true
+              ~baseline_flag:true ~host_os:"darwin" ~host_arch:"arm64"
+          with
+          | Ok [ t ] -> t.os = "darwin" && not t.baseline
+          | _ -> false)
+      && R.select_build_targets ~requested:None ~single:true
+           ~baseline_flag:false ~host_os:"freebsd" ~host_arch:"x64"
+         = Ok []);
+   check "D235 cross triple and native packages"
+     (R.cross_triple
+        { os = "plan9"; arch = "arm64"; musl = true; baseline = false }
+      = "aarch64-plan9"
+      && R.cross_triple
+           { os = "linux"; arch = "riscv64"; musl = false; baseline = false }
+         = "x86_64-linux-gnu"
+      && R.parcel_watcher_package
+           { os = "darwin"; arch = "x64"; musl = true; baseline = false }
+         = "@parcel/watcher-darwin-x64"
+      && R.iroh_binding_package
+           { os = "darwin"; arch = "x64"; musl = false; baseline = true }
+         = None
+      && R.iroh_binding_package
+           { os = "linux"; arch = "x64"; musl = false; baseline = true }
+         = Some "@number0/iroh-linux-x64-gnu");
+   check "D235 progress percent and bar"
+     (R.progress_percent ~bytes:(-50) ~length:100 = Some (-50)
+      && R.progress_percent ~bytes:250 ~length:100 = Some 100
+      && R.progress_percent ~bytes:1 ~length:0 = None
+      && (try
+            ignore (R.progress_bar ~bytes:(-50) ~length:100);
+            false
+          with Invalid_argument _ -> true)
+      && (match R.progress_bar ~bytes:0 ~length:100 with
+          | Some bar -> String.length bar > 50
+          | None -> false));
+   check "D235 signing and install helpers"
+     (R.developer_id_identity
+        "\"Developer ID Application: Foo\n\
+         \"Developer ID Application: Bar\""
+      = Some "Developer ID Application: Bar"
+      && R.developer_id_identity "\"developer id application: Foo\"" = None
+      && not (R.dry_run_of_env (Some "TRUE"))
+      && not (R.dry_run_of_env (Some "true "))
+      && R.aur_pkgver ~version:"1.2.3-beta-1" = "1.2.3.beta.1"
+      && R.install_dir "/h/" = "/h//.opencode/bin"
+      && R.install_dir "" = "/.opencode/bin"
+      && R.authenticode_error ~path:"p" ~status:"valid" ~has_timestamp:true
+         = Some "Invalid Authenticode signature on p: valid"
+      && R.codesign_argv ~dry_run:true ~identity:"ID"
+           ~entitlements_path:"e" ~binary:"b"
+         = [ "codesign"; "--force"; "--timestamp=none"; "--options";
+             "runtime"; "--entitlements"; "e"; "--sign"; "-"; "b" ]);
+   check "D235 wrapper and binary package json"
+     (Json.to_string
+        (R.wrapper_package_json ~name:"n" ~command:"opencode"
+           ~legacy_command:(Some "opencode") ~binary:"opencode"
+           ~version:"1" ~license:"MIT" ~binaries:[])
+      = "{\"name\":\"n\",\"bin\":{\"opencode\":\"./bin/opencode.exe\",\
+         \"opencode\":\"./bin/opencode.exe\"},\"scripts\":{\"postinstall\":\
+         \"node ./postinstall.mjs\"},\"version\":\"1\",\"license\":\"MIT\",\
+         \"repository\":{\"type\":\"git\",\"url\":\
+         \"git+https://github.com/anomalyco/opencode.git\"},\"os\":\
+         [\"darwin\",\"linux\",\"win32\"],\"cpu\":[\"arm64\",\"x64\"],\
+         \"optionalDependencies\":{}}"
+      && Json.to_string
+           (R.binary_package_json ~target:"windows" ~version:"1"
+              ~license:"MIT")
+         = "{\"name\":\"@opencode/cli-windows\",\"version\":\"1\",\
+            \"license\":\"MIT\",\"bin\":{\"opencode\":\"./bin/opencode\"},\
+            \"files\":[\"bin\"]}");
+   check "D235 aisdk prefix and package migration"
+     (not (A.is_aisdk (Some "AISDK:x")) && A.aisdk "" = "aisdk:"
+      && A.package_name (Some "aisdk:") = Some ""
+      && A.package_name (Some "@opencode-ai/ai/") = Some "@opencode/ai/"
+      && A.package_name (Some "@opencode-ai/ai") = Some "@opencode-ai/ai"
+      && A.package_name (Some "aisdk:@opencode-ai/ai/x")
+         = Some "@opencode-ai/ai/x"
+      && A.package_name None = None);
+   check "D235 merge overlay and headers"
+     (A.merge_overlay
+        (Some (Json.Object [ ("a", Json.Number "1") ]))
+        (Some (Json.String "x"))
+      = Some (Json.String "x")
+      && A.merge_overlay
+           (Some (Json.Object [ ("a", Json.String "s") ]))
+           (Some
+              (Json.Object
+                 [ ("a", Json.Object [ ("b", Json.Number "1") ]) ]))
+         = Some
+             (Json.Object
+                [ ("a", Json.Object [ ("b", Json.Number "1") ]) ])
+      && A.merge_overlay
+           (Some
+              (Json.Object [ ("a", Json.Number "1"); ("a", Json.Number "2") ]))
+           (Some
+              (Json.Object [ ("a", Json.Number "3"); ("a", Json.Number "4") ]))
+         = Some (Json.Object [ ("a", Json.Number "4") ])
+      && A.merge_headers (Some [ ("X-A", "1"); ("x-a", "2") ])
+           (Some [ ("X-a", "3"); ("Y", "4") ])
+         = Some [ ("X-a", "3"); ("Y", "4") ]
+      && A.merge_headers (Some [ ("X", "1") ]) (Some [])
+         = Some [ ("X", "1") ]
+      && A.merge_headers None None = None);
+   check "D235 native and resolve tables"
+     (A.native (ctx235 "deepseek") "@ai-sdk/openai-compatible"
+      = Some "@opencode/ai/providers/deepseek"
+      && A.native
+           { (ctx235 "x") with model_id = Some "anthropic.gpt-oss" }
+           "@ai-sdk/amazon-bedrock/mantle"
+         = Some "@opencode/ai/providers/amazon-bedrock/mantle/messages"
+      && A.native
+           ~settings:
+             (Json.Object [ ("useCompletionUrls", Json.String "true") ])
+           (ctx235 "x") "@ai-sdk/azure"
+         = Some "@opencode/ai/providers/azure/responses"
+      && A.resolve "my-pkg"
+           { (inp235 "x") with builtins = [ "my-pkg" ] }
+           None
+         = Some "my-pkg"
+      && A.resolve "aisdk:my-pkg"
+           { (inp235 "x") with builtins = [ "my-pkg" ] }
+           None
+         = None
+      && A.resolve "@opencode/ai/providers/openai" (inp235 "x") None = None
+      && A.resolve "@opencode-ai/ai/providers/openai" (inp235 "x") None
+         = None
+      && A.resolve "@jerome-benoit/sap-ai-provider" (inp235 "x") None = None
+      && A.sap_ai_core_packages
+         = [ "@jerome-benoit/sap-ai-provider-v2";
+             "@jerome-benoit/sap-ai-provider" ]);
+   check "D235 lenient settings decode"
+     (A.decode_settings (Json.String "x") = []
+      && A.decode_settings
+           (Json.Object
+              [ ("apiKey", Json.Number "1");
+                ("auth", Json.String "Bearer");
+                ("useCompletionUrls", Json.String "true");
+                ("unknown", Json.Number "2");
+                ("headers", Json.Object [ ("a", Json.Number "1") ]) ])
+         = [ ("unknown", Json.Number "2") ]
+      && A.decode_settings
+           (Json.Object
+              [ ("credentials",
+                 Json.Object [ ("accessKeyId", Json.String "a") ]) ])
+         = []
+      && A.decode_settings
+           (Json.Object
+              [ ("extraBody", Json.Array []); ("auth", Json.String "sigv4");
+                ("headers",
+                 Json.Object
+                   [ ("a", Json.String "1"); ("b", Json.Number "2") ]) ])
+         = [ ("auth", Json.String "sigv4") ]
+      && A.decode_settings
+           (Json.Object
+              [ ("apiKey", Json.String "first");
+                ("region", Json.String "r");
+                ("apiKey", Json.String "second") ])
+         = [ ("apiKey", Json.String "second"); ("region", Json.String "r") ]);
+   check "D235 bedrock rewrite translation"
+     (let target235 : A.target =
+        { package = None;
+          settings =
+            Some
+              (Json.Object
+                 [ ("endpoint", Json.String "https://${AWS_REGION}.x");
+                   ("region", Json.String "eu");
+                   ("bearerToken", Json.String "tok");
+                   ("reasoningConfig",
+                    Json.Object
+                      [ ("type", Json.String "enabled");
+                        ("budgetTokens", Json.Number "5") ]) ]);
+          headers = None; body = None; variants = None }
+      in
+      let out235 =
+        A.rewrite target235
+          { A.context = ctx235 "bedrock";
+            specifier = Some "@ai-sdk/amazon-bedrock"; builtins = [] }
+      in
+      out235.package = Some "@opencode/ai/providers/amazon-bedrock"
+      && out235.settings
+         = Some
+             (Json.Object
+                [ ("region", Json.String "eu");
+                  ("reasoningConfig",
+                   Json.Object
+                     [ ("type", Json.String "enabled");
+                       ("budgetTokens", Json.Number "5") ]);
+                  ("baseURL", Json.String "https://eu.x");
+                  ("apiKey", Json.String "tok") ])
+      && out235.body = None);
+   check "D235 bedrock converse drops mixed anthropicBeta"
+     (let target235 : A.target =
+        { package = None;
+          settings =
+            Some
+              (Json.Object
+                 [ ("reasoningConfig",
+                    Json.Object
+                      [ ("type", Json.String "enabled");
+                        ("budgetTokens", Json.Number "5");
+                        ("maxReasoningEffort", Json.String "high") ]);
+                   ("anthropicBeta",
+                    Json.Array [ Json.String "b1"; Json.Number "2" ]);
+                   ("serviceTier", Json.String "priority") ]);
+          headers = None; body = None; variants = None }
+      in
+      let out235 =
+        A.rewrite target235
+          { A.context =
+              { (ctx235 "bedrock") with model_id = Some "anthropic.claude" };
+            specifier = Some "@ai-sdk/amazon-bedrock"; builtins = [] }
+      in
+      out235.settings
+      = Some
+          (Json.Object
+             [ ("thinking",
+                Json.Object
+                   [ ("type", Json.String "enabled");
+                     ("budgetTokens", Json.Number "5") ]) ])
+      && out235.body
+         = Some
+             (Json.Object
+                [ ("additionalModelRequestFields",
+                   Json.Object
+                     [ ("output_config",
+                        Json.Object [ ("effort", Json.String "high") ]) ]);
+                  ("serviceTier",
+                   Json.Object [ ("type", Json.String "priority") ]) ]));
+   check "D235 openrouter rewrite and variants"
+     (let target235 : A.target =
+        { package = None;
+          settings =
+            Some
+              (Json.Object
+                 [ ("appName", Json.String "App");
+                   ("api_keys", Json.Object []);
+                   ("headers",
+                    Json.Object
+                      [ ("x-openrouter-title", Json.String "Mine") ]);
+                   ("compatibility", Json.String "strict") ]);
+          headers = None; body = None;
+          variants =
+            Some
+              [ { A.id = "v1";
+                  settings =
+                    Some (Json.Object [ ("appUrl", Json.String "u") ]);
+                  headers = Some [ ("x-openrouter-title", "Variant") ];
+                  body = Some (Json.Object [ ("a", Json.Number "1") ]) } ] }
+      in
+      let out235 =
+        A.rewrite target235
+          { A.context = ctx235 "openrouter";
+            specifier = Some "@openrouter/ai-sdk-provider"; builtins = [] }
+      in
+      out235.settings = Some (Json.Object [])
+      && out235.headers = Some [ ("x-openrouter-title", "Mine") ]
+      && (match out235.variants with
+          | Some [ v ] ->
+              v.headers
+              = Some
+                  [ ("HTTP-Referer", "u"); ("x-openrouter-title", "Variant") ]
+              && v.body = Some (Json.Object [ ("a", Json.Number "1") ])
+          | _ -> false));
+   check "D235 rewrite unknown and absent specifier"
+     (let target235 : A.target =
+        { package = None;
+          settings = Some (Json.Object [ ("apiKey", Json.Number "1") ]);
+          headers = None; body = None; variants = None }
+      in
+      A.rewrite target235
+        { A.context = ctx235 "x"; specifier = Some "unknown-pkg";
+          builtins = [] }
+      = target235
+      && A.rewrite target235
+           { A.context = ctx235 "x"; specifier = None; builtins = [] }
+         = target235);
+   check "D235 native options mapping"
+     (A.native_options [ ("effort", Json.String "high") ] [] = []
+      && A.native_options [ ("logitBias", Json.Object []) ] [ "logitBias" ]
+         = []
+      && A.native_options [ ("store", Json.Bool true) ] []
+         = [ ("store", Json.Bool true) ]
+      && A.native_options
+           [ ("disableParallelToolUse", Json.Bool true);
+             ("parallelToolCalls", Json.Bool true) ]
+           [ "parallelToolCalls" ]
+         = [ ("parallelToolCalls", Json.Bool true) ]
+      && A.native_options [ ("reasoningFormat", Json.String "raw") ]
+           [ "includeReasoning" ]
+         = []
+      && A.native_options
+           [ ("store", Json.Bool true); ("store", Json.Bool false) ] []
+         = [ ("store", Json.Bool false) ]);
+   check "D235 native options wire fallback"
+     (A.native_options [ ("logprobs", Json.Number "3") ] [ "topLogprobs" ]
+      = [ ("topLogprobs", Json.Number "3") ]
+      && A.native_options [ ("logprobs", Json.Number "3") ] [ "topLogProbs" ]
+         = [ ("logprobs", Json.Number "3") ]
+      && A.native_options [ ("logprobs", Json.Bool true) ] [ "topLogprobs" ]
+         = [ ("logprobs", Json.Bool true) ]
+      && A.native_options [ ("logprobs", Json.Number "3") ] []
+         = [ ("logprobs", Json.Number "3") ]
+      && A.native_options
+           [ ("thinkingConfig",
+              Json.Object
+                [ ("thinkingLevel", Json.String "high");
+                  ("includeThoughts", Json.Bool false) ]) ]
+           [ "thinkingLevel"; "thinkingSummaries" ]
+         = [ ("thinkingLevel", Json.String "high");
+             ("thinkingSummaries", Json.String "none") ]
+      && List.mem "extraBody" A.sdk_settings
+      && List.length A.sdk_settings = 15));
+
   print_endline "test_serve_slice_a ok"
