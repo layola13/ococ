@@ -29483,4 +29483,107 @@ let () =
      check "D175 parse_model ignores variant hash"
        (MR.parse_model "p/m#v" = ("p", "m#v")
         && MR.parse_model "p#v/m" = ("p#v", "m")));
+    (* D176: Config_discovery names/normalize/parent/directories_up/
+       dedup/global_files/discover-flag boundary (discover happy path
+       in test_paths/test_config_load). Residuals pinned as-is for
+       muse ruling: normalize keeps a trailing slash off but keeps
+       duplicate interior names; parent of a relative path resolves
+       against cwd; discover with project disabled still reports
+       claude/agents global roots, and claude_enabled=false does
+       not suppress agents. *)
+    (let module CD = Config_discovery in
+     check "D176 names and system directory"
+       (CD.names = [ "opencode.json"; "opencode.jsonc" ]
+        && CD.system_directory = "/etc/opencode");
+     check "D176 normalize absolute collapses dot segments"
+       (CD.normalize "/a/b/../c/./d" = "/a/c/d"
+        && CD.normalize "/a//b///c/" = "/a/b/c"
+        && CD.normalize "/" = "/"
+        && CD.normalize "/.." = "/"
+        && CD.normalize "/a/../../b" = "/b");
+     check "D176 normalize keeps ordinary segments verbatim"
+       (CD.normalize "/a/b b/.hidden/..x" = "/a/b b/.hidden/..x"
+        && CD.normalize "/a/a/a" = "/a/a/a");
+     check "D176 parent edges"
+       (CD.parent "/" = "/" && CD.parent "/a" = "/"
+        && CD.parent "/a/b/c" = "/a/b"
+        && CD.parent "/a/b/../c" = "/a");
+     check "D176 directories_up nearest first to root"
+       (CD.directories_up "/a/b/c" = [ "/a/b/c"; "/a/b"; "/a"; "/" ]
+        && CD.directories_up "/" = [ "/" ]
+        && CD.directories_up "/a/./b/../c" = [ "/a/c"; "/a"; "/" ]);
+     check "D176 dedup keeps first occurrence order"
+       (CD.dedup [ "b"; "a"; "b"; "c"; "a"; "b" ] = [ "b"; "a"; "c" ]
+        && CD.dedup [] = [] && CD.dedup [ "x" ] = [ "x" ]);
+     let root176 =
+       Filename.concat (Filename.get_temp_dir_name ())
+         (Printf.sprintf "ocaml-d176-%d-%d" (Unix.getpid ())
+            (Random.int 1_000_000))
+     in
+     let home176 = Filename.concat root176 "home" in
+     let proj176 = Filename.concat root176 "proj" in
+     let nested176 = Filename.concat proj176 "nested" in
+     Tool_output.ensure_dir nested176;
+     Tool_output.ensure_dir (Filename.concat proj176 ".opencode");
+     Tool_output.write_file
+       (Filename.concat nested176 ".opencode") "not a dir";
+     Tool_output.write_file (Filename.concat proj176 "opencode.jsonc") "{}";
+     let paths176 : Global_paths.t =
+       {
+         home = home176;
+         data = Filename.concat root176 "data";
+         cache = Filename.concat root176 "cache";
+         config = Filename.concat home176 ".config/opencode";
+         state = Filename.concat root176 "state";
+         tmp = Filename.concat root176 "tmp";
+         bin = Filename.concat root176 "bin";
+         log = Filename.concat root176 "log";
+         repos = Filename.concat root176 "repos";
+         db = Filename.concat root176 "db";
+       }
+     in
+     check "D176 global_files order"
+       (CD.global_files paths176
+        = [
+            Filename.concat paths176.config "opencode.json";
+            Filename.concat paths176.config "opencode.jsonc";
+          ]);
+     let src176 = CD.discover ~paths:paths176 ~start:nested176 () in
+     check "D176 discover global and system heads"
+       (src176.global = Some paths176.config
+        && (match src176.system with
+            | Some (dir, _) -> dir = "/etc/opencode"
+            | None -> false)
+        && src176.explicit = None);
+     check "D176 discover project dir vs file vs missing"
+       (List.mem (Filename.concat proj176 ".opencode", true) src176.project
+        && List.mem (Filename.concat nested176 ".opencode", false)
+             src176.project);
+     check "D176 discover direct includes project jsonc"
+       (List.mem (Filename.concat proj176 "opencode.jsonc") src176.direct);
+     check "D176 discover claude agents global roots first"
+       (List.hd src176.claude = Filename.concat home176 ".claude"
+        && List.hd src176.agents = Filename.concat home176 ".agents");
+     let no_proj176 =
+       CD.discover ~project_enabled:false ~explicit:"/x/../y.json"
+         ~paths:paths176 ~start:nested176 ()
+     in
+     check "D176 project disabled empties direct and project only"
+       (no_proj176.direct = [] && no_proj176.project = []
+        && no_proj176.explicit = Some "/y.json"
+        && no_proj176.claude = [ Filename.concat home176 ".claude" ]
+        && no_proj176.agents = [ Filename.concat home176 ".agents" ]);
+     let no_claude176 =
+       CD.discover ~claude_enabled:false ~paths:paths176 ~start:nested176 ()
+     in
+     check "D176 claude disabled keeps agents"
+       (no_claude176.claude = []
+        && List.hd no_claude176.agents = Filename.concat home176 ".agents");
+     let no_global176 =
+       CD.discover ~global_enabled:false ~project_enabled:false
+         ~paths:paths176 ~start:nested176 ()
+     in
+     check "D176 global disabled drops system global and roots"
+       (no_global176.system = None && no_global176.global = None
+        && no_global176.claude = [] && no_global176.agents = []));
   print_endline "test_serve_slice_a ok"
