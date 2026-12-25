@@ -19681,4 +19681,442 @@ let () =
      SD.pull ~fetch ~cache base = []);
   check "pull memoized invalid url empty twice"
     (SD.pull_memoized "notaurl154" = [] && SD.pull_memoized "notaurl154" = []);
+  (* D155: Openapi lift/stabilize/collapse/base64/gunzip/document
+     boundary (zero refs in slice_a before this face; codemode
+     faces skipped per muse 89656). Pure JSON transforms plus
+     bundled-snapshot decode. *)
+  let module OA = Openapi in
+  let obj155 fields = Json.Object fields in
+  let str155 s = Json.String s in
+  let ref155 name = obj155 [ ("$ref", str155 ("#/components/schemas/" ^ name)) ] in
+  let doc155 schemas =
+    obj155
+      [ ("components", obj155 [ ("schemas", obj155 schemas) ]) ]
+  in
+  let schemas155 document =
+    match Json.find "components" document with
+    | Some components -> (
+        match Json.find "schemas" components with
+        | Some (Json.Object schemas) -> schemas
+        | _ -> [])
+    | None -> []
+  in
+  check "lift non-object and preset description passthrough"
+    (OA.lift_parameter (str155 "x") = str155 "x"
+     && OA.lift_parameter (Json.Array []) = Json.Array []
+     && (let p =
+           obj155
+             [ ("name", str155 "a"); ("description", str155 "keep");
+               ("schema", obj155 [ ("description", str155 "drop") ]) ]
+         in
+         OA.lift_parameter p = p)
+     && (let p = obj155 [ ("name", str155 "a") ] in
+         OA.lift_parameter p = p)
+     && (let p =
+           obj155 [ ("name", str155 "a"); ("schema", str155 "notobj") ]
+         in
+         OA.lift_parameter p = p));
+  check "lift schema description appended last"
+    (OA.lift_parameter
+       (obj155
+          [ ("name", str155 "a");
+            ( "schema",
+              obj155
+                [ ("type", str155 "string"); ("description", str155 "the a") ]
+            );
+            ("required", Json.Bool true) ])
+     = obj155
+         [ ("name", str155 "a");
+           ("schema", obj155 [ ("type", str155 "string") ]);
+           ("required", Json.Bool true); ("description", str155 "the a") ]);
+  check "lift allof description preferred over schema"
+    (OA.lift_parameter
+       (obj155
+          [ ("name", str155 "a");
+            ( "schema",
+              obj155
+                [ ("description", str155 "schema desc");
+                  ( "allOf",
+                    Json.Array
+                      [ obj155 [ ("description", str155 "allof desc") ];
+                        obj155 [ ("type", str155 "string") ] ] ) ] ) ])
+     = obj155
+         [ ("name", str155 "a");
+           ("schema", obj155 [ ("type", str155 "string") ]);
+           ("description", str155 "allof desc") ]);
+  check "lift allof kept multiple rebuilds allof after rest"
+    (OA.lift_parameter
+       (obj155
+          [ ("name", str155 "a");
+            ( "schema",
+              obj155
+                [ ("nullable", Json.Bool true);
+                  ( "allOf",
+                    Json.Array
+                      [ obj155 [ ("type", str155 "string") ];
+                        obj155 [ ("description", str155 "d") ];
+                        obj155 [ ("description", str155 "second") ];
+                        obj155 [ ("format", str155 "date") ] ] ) ] ) ])
+     = obj155
+         [ ("name", str155 "a");
+           ( "schema",
+             obj155
+               [ ("nullable", Json.Bool true);
+                 ( "allOf",
+                   Json.Array
+                     [ obj155 [ ("type", str155 "string") ];
+                       obj155 [ ("format", str155 "date") ] ] ) ] );
+           ("description", str155 "d") ]);
+  check "lift allof extra-key member not a description"
+    (OA.lift_parameter
+       (obj155
+          [ ("name", str155 "a");
+            ( "schema",
+              obj155
+                [ ("description", str155 "schema desc");
+                  ( "allOf",
+                    Json.Array
+                      [ obj155
+                          [ ("description", str155 "inner");
+                            ("type", str155 "string") ] ] ) ] ) ])
+     = obj155
+         [ ("name", str155 "a");
+           ( "schema",
+             obj155
+               [ ("description", str155 "inner");
+                 ("type", str155 "string") ] );
+           ("description", str155 "schema desc") ]);
+  check "lift no description anywhere unchanged"
+    ((let p =
+        obj155
+          [ ("name", str155 "a");
+            ( "schema",
+              obj155
+                [ ("description", Json.Number "3");
+                  ( "allOf",
+                    Json.Array
+                      [ obj155 [ ("description", Json.Bool true) ] ] ) ] ) ]
+      in
+      OA.lift_parameter p = p)
+     && (let p =
+           obj155
+             [ ("name", str155 "a");
+               ( "schema",
+                 obj155 [ ("allOf", str155 "notarray") ] ) ]
+         in
+         OA.lift_parameter p = p));
+  check "lift descriptions document guards"
+    (OA.lift_parameter_descriptions (str155 "x") = str155 "x"
+     && (let d = obj155 [ ("openapi", str155 "3.1.0") ] in
+         OA.lift_parameter_descriptions d = d)
+     && (let d = obj155 [ ("paths", Json.Array []) ] in
+         OA.lift_parameter_descriptions d = d));
+  check "lift descriptions walks paths operations only"
+    (OA.lift_parameter_descriptions
+       (obj155
+          [ ("openapi", str155 "3.1.0");
+            ( "paths",
+              obj155
+                [ ("/a", str155 "notobj");
+                  ( "/b",
+                    obj155
+                      [ ("get", str155 "notobj");
+                        ( "post",
+                          obj155
+                            [ ("parameters", str155 "notarray");
+                              ("summary", str155 "s") ] );
+                        ( "put",
+                          obj155
+                            [ ( "parameters",
+                                Json.Array
+                                  [ obj155
+                                      [ ("name", str155 "q");
+                                        ( "schema",
+                                          obj155
+                                            [ ("type", str155 "integer");
+                                              ("description", str155 "the q") ]
+                                        ) ] ] );
+                              ("summary", str155 "u") ] ) ] ) ] );
+            ("info", obj155 [ ("title", str155 "t") ]) ])
+     = obj155
+         [ ("openapi", str155 "3.1.0");
+           ( "paths",
+             obj155
+               [ ("/a", str155 "notobj");
+                 ( "/b",
+                   obj155
+                     [ ("get", str155 "notobj");
+                       ( "post",
+                         obj155
+                           [ ("parameters", str155 "notarray");
+                             ("summary", str155 "s") ] );
+                       ( "put",
+                         obj155
+                           [ ( "parameters",
+                               Json.Array
+                                 [ obj155
+                                     [ ("name", str155 "q");
+                                       ( "schema",
+                                         obj155
+                                           [ ("type", str155 "integer") ] );
+                                       ("description", str155 "the q") ] ] );
+                             ("summary", str155 "u") ] ) ] ) ] );
+           ("info", obj155 [ ("title", str155 "t") ]) ]);
+  check "strip suffix digits matrix"
+    (OA.strip_suffix_digits "Union_12" = "Union_"
+     && OA.strip_suffix_digits "abc" = "abc"
+     && OA.strip_suffix_digits "123" = ""
+     && OA.strip_suffix_digits "" = ""
+     && OA.strip_suffix_digits "a1b2" = "a1b");
+  check "strip underscore digits matrix"
+    (OA.strip_underscore_digits "Foo_12" = "Foo"
+     && OA.strip_underscore_digits "Foo_" = "Foo"
+     && OA.strip_underscore_digits "Foo_1a" = "Foo_1a"
+     && OA.strip_underscore_digits "Foo12" = "Foo12"
+     && OA.strip_underscore_digits "_12" = ""
+     && OA.strip_underscore_digits "_" = ""
+     && OA.strip_underscore_digits "a__1" = "a_"
+     && OA.strip_underscore_digits "" = "");
+  check "encoded base matrix"
+    (OA.encoded_base "FooEncoded_2" = Some "FooEncoded"
+     && OA.encoded_base "FooEncoded" = None
+     && OA.encoded_base "Foo_2" = None
+     && OA.encoded_base "Encoded_1" = Some "Encoded"
+     && OA.encoded_base "xEncoded_" = Some "xEncoded"
+     && OA.encoded_base "EncodedX_1" = None);
+  check "rename refs prefix only"
+    (OA.rename_refs
+       (fun name -> name ^ "X")
+       (obj155
+          [ ("$ref", str155 "#/components/schemas/Foo");
+            ("other", str155 "#/components/schemas/Foo");
+            ("nested", Json.Array [ ref155 "Bar"; Json.Number "1" ]);
+            ("plain", obj155 [ ("$ref", str155 "#/components/parameters/P") ]);
+            ("nonstring", obj155 [ ("$ref", Json.Number "2") ]) ])
+     = obj155
+         [ ("$ref", str155 "#/components/schemas/FooX");
+           ("other", str155 "#/components/schemas/Foo");
+           ("nested", Json.Array [ ref155 "BarX"; Json.Number "1" ]);
+           ("plain", obj155 [ ("$ref", str155 "#/components/parameters/P") ]);
+           ("nonstring", obj155 [ ("$ref", Json.Number "2") ]) ]
+     && OA.ref_name (str155 "#/components/schemas/") = Some ""
+     && OA.ref_name (str155 "#/components/schemas") = None
+     && OA.ref_name (Json.Number "1") = None);
+  check "shape sorts keys and inlines ref content"
+    (OA.shape (obj155 [ ("b", Json.Number "1"); ("a", Json.Number "2") ])
+     = "{\"a\":2,\"b\":1}"
+     && OA.shape
+          ~inline:[ ("Foo", obj155 [ ("type", str155 "string") ]) ]
+          (ref155 "Foo")
+     = "{\"$ref\":{\"type\":\"string\"}}"
+     && OA.shape (ref155 "Foo")
+        = "{\"$ref\":\"#/components/schemas/Foo\"}");
+  check "shape recursive inline raises"
+    (try
+       ignore
+         (OA.shape
+            ~inline:[ ("Foo", ref155 "Foo") ]
+            (ref155 "Foo"));
+       false
+     with Failure msg ->
+       msg = "Recursive anonymous OpenAPI component: Foo");
+  check "schemas of and with schemas guards"
+    (OA.schemas_of (obj155 []) = []
+     && OA.schemas_of (obj155 [ ("components", str155 "x") ]) = []
+     && OA.schemas_of
+          (obj155 [ ("components", obj155 [ ("schemas", Json.Array []) ]) ])
+        = []
+     && (let d = obj155 [ ("openapi", str155 "3") ] in
+         OA.with_schemas d [ ("A", Json.Null) ] = d)
+     && (let d = obj155 [ ("components", str155 "x") ] in
+         OA.with_schemas d [ ("A", Json.Null) ] = d)
+     && (let d = obj155 [ ("components", obj155 [ ("responses", obj155 []) ]) ] in
+         OA.with_schemas d [ ("A", Json.Null) ] = d)
+     && OA.with_schemas
+          (doc155 [ ("A", Json.Null) ])
+          [ ("B", Json.Bool true) ]
+        = doc155 [ ("B", Json.Bool true) ]);
+  check "collapse equal copy folds and rewrites refs"
+    (OA.collapse_copies
+       (obj155
+          [ ( "components",
+              obj155
+                [ ( "schemas",
+                    obj155
+                      [ ("Foo", obj155 [ ("type", str155 "string") ]);
+                        ("Foo_1", obj155 [ ("type", str155 "string") ]);
+                        ("Use", ref155 "Foo_1") ] ) ] ) ])
+     = obj155
+         [ ( "components",
+             obj155
+               [ ( "schemas",
+                   obj155
+                     [ ("Foo", obj155 [ ("type", str155 "string") ]);
+                       ("Use", ref155 "Foo") ] ) ] ) ]);
+  check "collapse unequal and orphan copies kept"
+    ((let d =
+        doc155
+          [ ("Foo", obj155 [ ("type", str155 "string") ]);
+            ("Foo_1", obj155 [ ("type", str155 "number") ]);
+            ("Bar_1", obj155 [ ("type", str155 "boolean") ]) ]
+      in
+      OA.collapse_copies d = d)
+     && (let d = doc155 [ ("Foo", obj155 [ ("type", str155 "string") ]) ] in
+         OA.collapse_copies d = d));
+  check "collapse chain resolves to root"
+    (schemas155
+       (OA.collapse_copies
+          (doc155
+             [ ("Foo", obj155 [ ("type", str155 "string") ]);
+               ("Foo_1", obj155 [ ("type", str155 "string") ]);
+               ("Foo_1_1", obj155 [ ("type", str155 "string") ]);
+               ("Use", ref155 "Foo_1_1") ]))
+     = [ ("Foo", obj155 [ ("type", str155 "string") ]);
+         ("Use", ref155 "Foo") ]);
+  check "collapse prune cascade drops dependent copy"
+    (let d =
+       doc155
+         [ ("Baz", obj155 [ ("type", str155 "string") ]);
+           ("Baz_1", obj155 [ ("type", str155 "number") ]);
+           ("Qux", obj155 [ ("v", ref155 "Baz_1") ]);
+           ("Qux_1", obj155 [ ("v", ref155 "Baz") ]) ]
+     in
+     OA.collapse_copies d = d);
+  check "stabilize no schemas and sorting"
+    ((let d = obj155 [ ("openapi", str155 "3.1.0") ] in
+      OA.stabilize d = d)
+     && schemas155
+          (OA.stabilize
+             (doc155
+                [ ("Zeta", obj155 [ ("type", str155 "string") ]);
+                  ("Alpha", obj155 [ ("type", str155 "number") ]) ]))
+        = [ ("Alpha", obj155 [ ("type", str155 "number") ]);
+            ("Zeta", obj155 [ ("type", str155 "string") ]) ]);
+  check "stabilize anonymous needs family present"
+    (schemas155
+       (OA.stabilize
+          (doc155 [ ("Union_1", obj155 [ ("type", str155 "string") ]) ]))
+     = [ ("Union_1", obj155 [ ("type", str155 "string") ]) ]);
+  check "stabilize union copies content addressed and deduped"
+    (let schema = obj155 [ ("type", str155 "string") ] in
+     let hash =
+       String.sub (Provider_bedrock.sha256_hex (OA.shape schema)) 0 12
+     in
+     let object_hash =
+       String.sub
+         (Provider_bedrock.sha256_hex
+            (OA.shape (obj155 [ ("type", str155 "object") ])))
+         0 12
+     in
+     let target = "Union_" ^ hash in
+     let result =
+       OA.stabilize
+         (obj155
+            [ ( "paths",
+                obj155
+                  [ ( "/a",
+                      obj155
+                        [ ( "get",
+                            obj155
+                              [ ( "responses",
+                                  obj155
+                                    [ ("200", ref155 "Union_2") ] ) ] ) ] )
+                  ] );
+              ( "components",
+                obj155
+                  [ ( "schemas",
+                      obj155
+                        [ ("Union_", obj155 [ ("type", str155 "object") ]);
+                          ("Union_1", schema); ("Union_2", schema) ] ) ] )
+            ])
+     in
+     schemas155 result
+     = List.sort
+         (fun (a, _) (b, _) -> String.compare a b)
+         [ ("Union_" ^ object_hash, obj155 [ ("type", str155 "object") ]);
+           (target, schema) ]
+     && (match Json.find "paths" result with
+         | Some paths -> contains (Json.to_string paths) target
+         | None -> false));
+  check "stabilize encoded base and copy both renamed"
+    (let schema = obj155 [ ("type", str155 "string") ] in
+     let hash =
+       String.sub (Provider_bedrock.sha256_hex (OA.shape schema)) 0 12
+     in
+     schemas155
+       (OA.stabilize
+          (doc155
+             [ ("FooEncoded", schema); ("FooEncoded_1", schema) ]))
+     = [ ("FooEncoded_" ^ hash, schema) ]);
+  check "stabilize recursive anonymous raises"
+    (try
+       ignore
+         (OA.stabilize
+            (doc155
+               [ ("Union_", obj155 [ ("type", str155 "object") ]);
+                 ("Union_1", ref155 "Union_1") ]));
+       false
+     with Failure msg ->
+       msg = "Recursive anonymous OpenAPI component: Union_1");
+  check "stabilize content addressed collision raises"
+    (try
+       ignore
+         (OA.stabilize
+            (doc155
+               [ ("Union_", obj155 [ ("type", str155 "object") ]);
+                 ("Union_1", ref155 "Union_2");
+                 ("Union_2", obj155 [ ("type", str155 "string") ]);
+                 ( "Union_3",
+                   obj155
+                     [ ( "$ref",
+                         obj155 [ ("type", str155 "string") ] ) ] ) ]));
+       false
+     with Failure msg ->
+       contains msg "Content-addressed OpenAPI component collision: Union_");
+  check "stabilize then collapse plain copies"
+    (schemas155
+       (OA.stabilize
+          (doc155
+             [ ("Foo", obj155 [ ("type", str155 "string") ]);
+               ("Foo_1", obj155 [ ("type", str155 "string") ]) ]))
+     = [ ("Foo", obj155 [ ("type", str155 "string") ]) ]);
+  check "base64 decode matrix"
+    (OA.base64_decode "" = Some ""
+     && OA.base64_decode "TWFu" = Some "Man"
+     && OA.base64_decode "TWE=" = Some "Ma"
+     && OA.base64_decode "TQ==" = Some "M"
+     && OA.base64_decode "TWF" = None
+     && OA.base64_decode "TW*u" = None
+     && OA.base64_decode "=WFu" = None
+     && OA.base64_decode "T===" = None
+     && OA.base64_decode "TW\n" = None);
+  check "base64 decode padding quirks"
+    (OA.base64_decode "TW=u" = Some "M"
+     && OA.base64_decode "TWF=" = Some "Ma");
+  check "gunzip garbage none and roundtrip when gzip present"
+    (OA.gunzip_text "not gzip at all" = None
+     && OA.gunzip_text "" = None
+     && (match Which_util.which "gzip" with
+         | None -> true
+         | Some _ ->
+             OA.gunzip_text
+               (match
+                  OA.base64_decode "H4sIAAAAAAAAA8tIzcnJNzQ15QIA9gMomQkAAAA="
+                with
+                | Some bytes -> bytes
+                | None -> "")
+             = Some "hello155\n"));
+  check "document and web shell text cached length"
+    ((match (OA.document_text (), OA.document_text ()) with
+      | None, None -> true
+      | Some first, Some second ->
+          first = second
+          && String.length first = Openapi_snapshot.raw_length
+      | _ -> false)
+     && (match (OA.web_shell_text (), OA.web_shell_text ()) with
+         | None, None -> true
+         | Some first, Some second ->
+             first = second
+             && String.length first = Web_shell_snapshot.raw_length
+         | _ -> false));
   print_endline "test_serve_slice_a ok"
