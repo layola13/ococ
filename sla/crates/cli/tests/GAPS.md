@@ -1736,3 +1736,25 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S100 run --server generic-env residual 32
+deterministic subset (8 new cases,
+1838 total): VK_LOADER_LAYERS_ENABLE=1,
+MESA_PRIME=1, RADV_FORCE_FAMILY=1,
+ANV_FORCE_DISCRETE=1,
+LIBGL_DRIVERS_PATH=1,
+MESA_DRI_NO_FLUSH=1,
+MESA_GALLIUM_DEBUG=1,
+VK_ADD_LAYER_PATH=1
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
