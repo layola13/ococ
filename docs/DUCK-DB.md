@@ -16930,3 +16930,46 @@ fixture（原生写者生成两源）+ bogus sqlite3 路径
   （显式 --db sqlite）与 Windows/Android 捆绑
   sqlite3 仍在，待后续逐刀；不声称 lion 合并
   门槛满足。
+
+## 第一百七十四阶段（2026-12-25，删 sqlite 回退第四刀：Windows/Android 捆绑 sqlite3）
+
+全仓盘点（排除 _build/.git）实况：捆绑 sqlite3
+二进制本就不存在，无可删条目——release/build.sh
+12 个 linux/darwin/windows 目标的 stage 只放
+opencode[.exe] + sqrequest[.exe]（+ web/），
+package.json bin 与 windows zip 成员同此二者；
+Android 无目标、无打包（lib/release.ml
+all_build_targets 12 个、win32 在列、无
+android）；release/install.sh 只搬 opencode 与
+sqrequest、全文无 sqlite；Deps 的 sqlite3 条目
+phase170 已删。打包相邻的唯一 sqlite3 引用是
+CI .github/workflows/test.yml 的 apt 安装，喂
+显式 --db sqlite 测试子集（保留，非捆绑）；
+显式 --db sqlite 主子进程、原生导入读者、测试
+fixture、docs 历史均保留不动。本阶段把「无
+捆绑」钉死并加守卫：build.sh 打包前 find stage，
+sqlite3/sqlite3.exe 一旦落入 stage（web 捆绑、
+误 cp）即报错 exit 1，不再静默出货。修前复现：
+新测试 14/16，2 红为守卫缺失，其余绿即无捆绑
+证据；合成 stage 手验守卫 find：干净 stage 空、
+塞 sqlite3.exe 即命中。
+- 新增 test_duck_phase174 16/16 ok（build.sh
+  sqlite3 提及仅守卫行、守卫拒 sqlite3 与
+  .exe、stage/package.json/zip 只二二进制、
+  windows 目标在列无 android、--list-targets
+  真跑 12 行、install.sh 无 sqlite 只搬二者、
+  CI sqlite3 仅 apt fixture 行无 windows/
+  android job、windows binary_package_json
+  bin=opencode.exe 无 sqlite、all_build_targets
+  12 无 android、deps 无 sqlite3）。
+- phase19–173 基线 4107 逐个亲跑全过，含
+  phase174 合计 4123 ok/0 fail。显式 sqlite
+  子集 10/10。lib+bin 构建 rc=0（4.14.1 -j2，
+  含 pty_daemon）。TMPDIR 钉工作区并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、Windows 真机打包
+  （本机 linux，只验脚本与清单；守卫 find 为
+  POSIX 形、Git Bash/MSYS 下未真跑）、Android
+  真机（无目标可验）；主后端子进程（显式
+  --db sqlite）仍在，待后续刀；不声称 lion
+  合并门槛满足。

@@ -191,6 +191,16 @@ if [ -n "$web_bundle" ]; then
 else
     echo "Warning: no web/ bundle found (set OPENCODE_WEB_DIR or add ./web); serve will use the embedded UI only" >&2
 fi
+# duck-db phase 174: no bundled sqlite3 on any target (Windows
+# included; there is no Android target). The stage ships only
+# opencode + sqrequest (+ web/); if such a binary ever lands
+# in the stage (web bundle, a stray cp), fail packaging instead
+# of silently shipping the fallback the duck backend replaced.
+bundled_sqlite3=$(find "$stage" \( -name 'sqlite3' -o -name 'sqlite3.exe' \) -print)
+if [ -n "$bundled_sqlite3" ]; then
+    echo "Error: bundled sqlite3 in release stage: $bundled_sqlite3" >&2
+    exit 1
+fi
 # Dune's release profile still compiles with -g and ocamlopt emits a
 # full symtab: debug_info + symtab/strtab are ~12MB of the 36.8MB
 # binary and compress poorly. Ship stripped; keep the debug info as
