@@ -3,10 +3,12 @@
    with a sealed mode configured), the daemon
    unseals it into a private temp work file (0700
    dir, 0600 file, /dev/shm preferred), serves from
-   there, and re-seals atomically over [db_path] on
-   every commit, so acked writes are sealed before
-   the ack exactly as plaintext writes are saved
-   before it.  Factors come from the environment /
+   there, and seals every commit before the ack
+   exactly as plaintext writes are saved before it.
+   Phase 201: a commit appends one encrypted journal
+   frame to the sealed file (fsync before ack);
+   whole reseal is only the compaction path (see
+   Duck_sealed).  Factors come from the environment /
    key file only (Duck_sealed.config_of_env), never
    argv; wrong key / wrong machine / missing factor
    refuse startup with the unified not-a-database
@@ -321,8 +323,9 @@ let commit srv =
     | None -> D.save_classified srv.db srv.db_path
     | Some session -> (
         (* save to the plaintext work file, then seal
-           atomically over the sealed path; the ack
-           still waits for the sealed bytes to land *)
+           the commit (journal-frame append, or whole
+           reseal on compaction); the ack still waits
+           for the sealed bytes to land *)
         match
           D.save_classified srv.db
             (Duck_sealed.session_work_path session)

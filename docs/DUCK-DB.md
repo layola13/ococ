@@ -18857,3 +18857,121 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   真实 opencode.db 本体差分、FTS 真实语料同序、
   真断电、bear 真实图未验；不声称 lion 合并
   门槛满足。
+
+## 第二百零一阶段（2026-12-26，sealed 增量 journal 加密：commit 只追加加密帧，替代每次整体重封）
+
+- 缺口与红 fixture：phase197 每次 commit 整体
+  重封 O(文件大小)（新 salt、原子 rename）。
+  先写 test_duck_phase201 红 fixture（合成
+  200 行 × 8KiB 不可压填充、user-key
+  iters=1000）：plain 1,644,664B、sealed 基
+  1,657,544B，5 次小 kv_set commit 每次
+  inode 都变（整封重写约 1.66MB）、耗时
+  0.662s，inode 稳定断言红（3/4）。
+- 格式（DUCKDB8 信封内扩展，magic/模式位/
+  PBKDF2/salt/verifier 不变）：sealed 文件 =
+  信封头 + 基础段（phase197 整封的逐帧记录，
+  flags bit3=0）+ 追加式 journal 帧（bit3=1；
+  bit0 compressed、bit1 encrypted 语义同基础
+  帧，bit2 segment 永不置）。journal 帧布局：
+  flags(1) + payload 原长 u32 + 存长 u32 +
+  序号 u32（1 起、压实后重置）+ 明文基长
+  u64，加密时加 nonce(12)+tag(16)，然后存
+  payload。payload 明文 =
+  MD5(delta)(16) + 序号 u32 + 明文基长 u64 +
+  delta；delta > 4KiB 时先 zlib-1（压后不更
+  小存原文）再 AES-256-GCM（session 派生钥、
+  每帧独立随机 nonce；内层序号/基长副本使
+  GCM 一并认证它们，外层副本使 torn 尾与
+  篡改在解密前可分）。帧开销加密 77B、none
+  49B。基础帧后出现基础记录、序号/基长链
+  断裂、MD5/GCM 不符、错钥/错机器码/缺因子
+  全部同一统一错误
+  `file is not a database (incorrect key,
+  passphrase, or machine binding)`，验钥仍在
+  碰数据帧之前（verifier 先行）。
+- daemon commit 路径（lib/duck_sealed.ml
+  session）：session 缓存派生钥（仅内存，与
+  已持有的 passphrase 同敏感级，不进
+  argv/日志/磁盘）、已提交明文长、work 文件
+  inode、sealed 文件长与 journal 统计。work
+  文件同 inode 增长（Duck_db journal append
+  的常态）即纯追加 delta：只读 delta、追加
+  一帧、fsync 后才 ack，commit IO O(delta)；
+  零增长 commit 零写。压实口径（整封重写、
+  新 salt、原子 rename、journal 归零）触发于
+  任一：journal 已达 1024 帧或 8MiB（与明文
+  journal 缺省阈值一致，提交前检查，故
+  journal 至多超限一帧）、单 delta 超 8MiB、
+  work 文件非追加变化（快照重写换 inode 或
+  缩小）、首 commit（新库建基）。整封保留原
+  iters。追加前以 fd fstat 核 sealed 长与
+  session 记录一致（外部改动拒绝、reload
+  重同步）；追加写失败 best-effort 截回原长
+  且 session 状态不推进。
+- 打开/重放/崩溃口径：验钥后按序重放
+  journal 帧到 work 文件。torn 尾帧（帧头
+  完整自洽但 payload 不全，或帧头本身不全：
+  append 中途崩溃、ack 在整帧 fsync 之后故
+  必未 ack）读时丢弃、daemon 打开/reload 时
+  截断 sealed 文件到最后完整帧后才服务
+  （错钥永不触发截断），与明文 DUCKDB
+  journal torn 尾同口径；已 ack 写（完整帧
+  已 fsync）kill -9 后存活，未 ack 完整帧
+  可能重放可见（may-or-may-not，同明文
+  journal）。截断进基础段是统一拒绝。
+  诚实界（WAL 通例）：文件恰在帧界被截、或
+  帧中截断（与崩溃不可区分）回滚到最后
+  完整帧；整文件换回旧副本无外部锚不可
+  检。旧 DUCKDB8 整封文件（phase197/原型）
+  照读，首个追加 commit 直接在其后加
+  journal 帧升级（基础段逐字保留）；旧构建
+  读带 journal 的文件会以统一错误拒绝
+  （flags 未知位），不静默误读。
+- 兼容不变：明文文件照旧明文服务不静默
+  转换；none 模式信封无加密、journal 帧靠
+  MD5+序号/基长链查损坏（无钥不防伪造）；
+  因子接口（OPENCODE_DUCK_SEALED_MODE /
+  OPENCODE_DUCK_KEY_FILE / OPENCODE_DUCK_KEY /
+  DUCK_MACHINE_ID，不走 argv）与统一错误
+  不变。CLI sealed-info 增报
+  journal_frames/journal_bytes/torn_bytes；
+  unseal 导出重放后明文（torn 尾丢弃）；
+  seal 仍产基础段整封。info_bytes 增
+  journal 统计并校验序号/基长链（无钥结构
+  扫描，密码学有效性仍归 unseal）。
+- 新增 test_duck_phase201 30/30 ok（红
+  fixture 转绿：5 小 commit 每帧增长 139B
+  = 62 delta + 77 开销、inode 稳定、耗时
+  0.070–0.132s；info/meta 结构与旧文件原地
+  升级、错钥/帧篡改/序号篡改统一拒绝且
+  daemon 不起 socket、torn 尾丢弃+截断+
+  已 ack 存活+恢复后追加重放、截断进基础
+  段统一拒绝、session 追加开销/零 delta
+  零写/帧数与字节压实/snapshot 重写整封、
+  none journal 与 MD5 查篡改、kill -9
+  daemon 后 ack 写存活、CLI info/unseal、
+  明文兼容）。phase197 40/40 不变。
+  phase19–201 与 test_duck_db 逐个亲跑合计
+  5185 ok 全过（5155 基线 + 新增 30，
+  phase77 单独重跑 18/18）。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon 与
+  duck_main）。真实二进制隔离 HOME 冒烟
+  （duck_main serve 新 sealed 库、kv 两写
+  第二写追加 142B journal 帧且 inode 稳定、
+  sealed-info 报 journal_frames=1、SIGTERM
+  rc=0、错钥重启 rc=1 统一错误）通过。
+  TMPDIR 钉 .tmp-build201 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：明文 work 文件残留、
+  真断电、Windows 未验等沿用 phase197；
+  帧界截断回滚与整文件旧副本替换不可检
+  （上记）；派生钥驻 daemon 内存（进程
+  dump 面与 passphrase 同级）；压实阈值为
+  固定口径（session 级 setter 供测试/调
+  优，无 env 接口）；与原型互读仍未运行
+  原型二进制交叉验证（原型无 journal 帧，
+  带 journal 文件原型读不了、基础段文件
+  互读同 phase197）；真实 opencode.db 本体
+  差分、FTS 真实语料同序未验；不声称
+  lion 合并门槛满足。

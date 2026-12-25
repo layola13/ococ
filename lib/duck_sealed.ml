@@ -40,7 +40,54 @@
 
    Crypto and compression go through libcrypto /
    libz C stubs in duck_stubs.c; no algorithm is
-   implemented here. *)
+   implemented here.
+
+   Phase 201: incremental journal encryption.  A
+   sealed file is the envelope header + base records
+   (exactly the phase 197 whole-seal content) +
+   append-only journal frames (flag bit 3).  A daemon
+   commit whose work-file change is a pure append
+   (the common Duck_db journal save) appends ONE
+   journal frame -- flags, payload length, stored
+   length, sequence number, plaintext base length,
+   then nonce+tag when encrypted, then the stored
+   payload [MD5(delta) || seq || base_len || delta]
+   (zlib-1 first when that shrinks, then AES-256-GCM
+   under the session key with a fresh nonce; the
+   inner seq/base_len copy means GCM authenticates
+   them, the outer copy lets a torn tail be told
+   from tampering before decrypting) -- and fsyncs
+   before the ack, so commit IO is O(delta), not
+   O(file size).  Opening verifies the key against
+   the verifier first, then replays journal frames
+   in sequence onto the base plaintext; sequence,
+   base-length, MD5 or GCM mismatch on a complete
+   frame is the unified refusal.  A torn trailing
+   journal frame (incomplete header/payload with a
+   well-formed header: crash mid-append, hence never
+   acked -- the ack follows the fsync of the whole
+   frame) is discarded on read and truncated by the
+   daemon at open/reload before serving, mirroring
+   the plaintext DUCKDB journal torn tail; truncating
+   into the base records is the unified refusal.
+   Honest bound, same as any WAL: cutting the file
+   exactly at a journal-frame boundary (or mid-frame,
+   which is indistinguishable from a crash) rolls
+   back to the last complete frame, and replacing
+   the whole file with an older copy is undetectable
+   without an external anchor.  Compaction: when the
+   journal already holds >= 1024 frames or >= 8 MiB
+   (the plaintext journal defaults), when a single
+   delta exceeds 8 MiB, or when the work file changed
+   non-append-only (snapshot rewrite: inode change
+   or shrink), the commit whole-reseals with a fresh
+   salt (atomic rename) and the journal resets to
+   zero.  Base-only DUCKDB8 files (phase 197 /
+   prototype) read unchanged and gain journal frames
+   on their first append commit.  The derived key is
+   cached in the daemon session's memory only (same
+   sensitivity as the passphrase it already holds);
+   it never reaches argv, the log, or disk. *)
 
 module D = Duck_db
 
@@ -96,6 +143,18 @@ let magic8 = "DUCKDB8\n"
 let verifier_plain = "DUCKDB8-VERIFY-OK"
 let default_iters = 120_000
 let max_iters = 2_000_000
+
+(* Phase 201 journal frames: flag bit 3 marks a
+   journal frame (bits 0/1/2 keep their base-record
+   meaning: compressed / encrypted / segment, segment
+   never set on a journal frame). *)
+let journal_flag = 8
+let default_journal_max_frames = 1024
+let default_journal_max_bytes = 8 * 1024 * 1024
+let max_journal_delta_bytes = 8 * 1024 * 1024
+(* payload prefix: MD5(delta) 16 + seq u32 + base_len u64 *)
+let journal_payload_prefix = 28
+let journal_header_len = 21
 
 (* The one refusal for every factor/tamper failure. *)
 let key_error_message =
@@ -169,6 +228,13 @@ let get_u32 data pos =
   lor (Char.code data.[pos + 1] lsl 16)
   lor (Char.code data.[pos + 2] lsl 8)
   lor Char.code data.[pos + 3]
+
+let put_u64 buf n =
+  put_u32 buf (n lsr 32);
+  put_u32 buf (n land 0xffffffff)
+
+let get_u64 data pos =
+  (get_u32 data pos lsl 32) lor get_u32 data (pos + 4)
 
 type header = {
   h_mode : mode;
@@ -258,7 +324,12 @@ let is_segment_unit unit =
   | 'T' | 'S' | 'W' | 'X' | 'Y' | 'V' -> true
   | _ -> false
 
-let seal_bytes ~mode ~passphrase ~machine_id
+(* Whole-seal [plain] as envelope + base records (no
+   journal frames); also returns the derived key,
+   salt and iteration count so a daemon session can
+   encrypt journal frames under the same key and
+   preserve [iters] across compactions. *)
+let seal_bytes_internal ~mode ~passphrase ~machine_id
     ?(iters = default_iters) plain =
   if is_sealed_bytes plain then
     other "file is already sealed (DUCKDB8)"
@@ -373,10 +444,39 @@ let seal_bytes ~mode ~passphrase ~machine_id
                    | None -> ());
                   if !failed then
                     other "sealed mode: frame encryption failed"
-                  else Ok (Buffer.contents buf))))
+                  else Ok (Buffer.contents buf, key, salt, iters))))
 
-let unseal_bytes ~passphrase ~machine_id data =
-  if not (is_sealed_bytes data) then Ok data
+let seal_bytes ~mode ~passphrase ~machine_id ?iters plain =
+  match
+    seal_bytes_internal ~mode ~passphrase ~machine_id ?iters
+      plain
+  with
+  | Ok (sealed, _, _, _) -> Ok sealed
+  | Error _ as e -> e
+
+type journal_meta = {
+  jm_base_bytes : int; (* envelope + base records *)
+  jm_journal_frames : int;
+  jm_journal_bytes : int; (* complete journal frames *)
+  jm_torn_bytes : int; (* discarded torn tail *)
+  jm_plain_bytes : int;
+}
+
+let empty_meta plain_len =
+  { jm_base_bytes = plain_len; jm_journal_frames = 0;
+    jm_journal_bytes = 0; jm_torn_bytes = 0;
+    jm_plain_bytes = plain_len }
+
+(* Unseal to (plaintext, journal meta, derived key,
+   header).  Base records reconstruct the base
+   plaintext; journal frames then append their delta
+   in sequence.  A torn trailing journal frame is
+   discarded (see the phase 201 header note); every
+   other structural or cryptographic failure is the
+   unified key error. *)
+let unseal_full ~passphrase ~machine_id data =
+  if not (is_sealed_bytes data) then
+    Ok (data, empty_meta (String.length data), None, None)
   else
     match parse_header data with
     | Error _ as e -> e
@@ -388,36 +488,137 @@ let unseal_bytes ~passphrase ~machine_id data =
             let pos = ref hdr.h_header_len in
             let n = String.length data in
             let err = ref false in
-            while (not !err) && !pos < n do
-              if !pos + 9 > n then err := true
+            let torn = ref 0 in
+            let journal_start = ref None in
+            let journal_frames = ref 0 in
+            let expected_seq = ref 1 in
+            while (not !err) && !torn = 0 && !pos < n do
+              let flags = Char.code data.[!pos] in
+              let encrypted = flags land 2 <> 0 in
+              let compressed = flags land 1 <> 0 in
+              if flags land lnot 15 <> 0
+                 || encrypted <> (key <> None)
+              then err := true
+              else if flags land journal_flag <> 0 then begin
+                (* journal frame *)
+                if flags land 4 <> 0 then err := true
+                else if n - !pos < journal_header_len then
+                  torn := n - !pos
+                else begin
+                  let orig_len = get_u32 data (!pos + 1) in
+                  let stored_len = get_u32 data (!pos + 5) in
+                  let seq = get_u32 data (!pos + 9) in
+                  let base_len = get_u64 data (!pos + 13) in
+                  (* a torn prefix of a well-formed frame
+                     carries a well-formed header; a bad
+                     header is tampering, not a crash *)
+                  if
+                    orig_len < journal_payload_prefix
+                    || stored_len < 0 || seq <> !expected_seq
+                    || base_len <> Buffer.length buf
+                  then err := true
+                  else begin
+                    let header_len =
+                      journal_header_len
+                      + if encrypted then 28 else 0
+                    in
+                    if n - !pos < header_len + stored_len then
+                      torn := n - !pos
+                    else begin
+                      if !journal_start = None then
+                        journal_start := Some !pos;
+                      let payload_pos = !pos + header_len in
+                      let stored =
+                        String.sub data payload_pos stored_len
+                      in
+                      let body =
+                        if encrypted then
+                          match key with
+                          | Some k ->
+                              aes_decrypt k
+                                (String.sub data
+                                   (!pos + journal_header_len)
+                                   12)
+                                stored
+                                (String.sub data
+                                   (!pos + journal_header_len
+                                   + 12)
+                                   16)
+                          | None -> None
+                        else Some stored
+                      in
+                      (match body with
+                       | None -> err := true
+                       | Some body -> (
+                           let payload =
+                             if compressed then
+                               zlib_uncompress body orig_len
+                             else if
+                               String.length body = orig_len
+                             then Some body
+                             else None
+                           in
+                           match payload with
+                           | Some payload
+                             when String.length payload
+                                  = orig_len ->
+                               let delta =
+                                 String.sub payload
+                                   journal_payload_prefix
+                                   (orig_len
+                                   - journal_payload_prefix)
+                               in
+                               if
+                                 String.sub payload 0 16
+                                 <> Digest.string delta
+                                 || get_u32 payload 16 <> seq
+                                 || get_u64 payload 20
+                                    <> base_len
+                               then err := true
+                               else begin
+                                 Buffer.add_string buf delta;
+                                 incr journal_frames;
+                                 incr expected_seq;
+                                 pos :=
+                                   payload_pos + stored_len
+                               end
+                           | _ -> err := true))
+                    end
+                  end
+                end
+              end
+              else if !journal_start <> None then
+                (* base record after journal frames *)
+                err := true
+              else if !pos + 9 > n then err := true
               else begin
-                let flags = Char.code data.[!pos] in
                 let orig_len = get_u32 data (!pos + 1) in
                 let stored_len = get_u32 data (!pos + 5) in
                 pos := !pos + 9;
-                let encrypted = flags land 2 <> 0 in
-                let compressed = flags land 1 <> 0 in
-                if
-                  flags land lnot 7 <> 0 || orig_len < 0
-                  || stored_len < 0
-                  || encrypted <> (key <> None)
-                then err := true
+                if orig_len < 0 || stored_len < 0 then
+                  err := true
                 else begin
                   let nonce_tag =
                     if encrypted then begin
                       if !pos + 28 > n then None
                       else
                         let nonce = String.sub data !pos 12 in
-                        let tag = String.sub data (!pos + 12) 16 in
+                        let tag =
+                          String.sub data (!pos + 12) 16
+                        in
                         pos := !pos + 28;
                         Some (nonce, tag)
                     end
                     else None
                   in
-                  if encrypted && nonce_tag = None then err := true
-                  else if !pos + stored_len > n then err := true
+                  if encrypted && nonce_tag = None then
+                    err := true
+                  else if !pos + stored_len > n then
+                    err := true
                   else begin
-                    let stored = String.sub data !pos stored_len in
+                    let stored =
+                      String.sub data !pos stored_len
+                    in
                     pos := !pos + stored_len;
                     let body =
                       match (key, nonce_tag) with
@@ -432,7 +633,8 @@ let unseal_bytes ~passphrase ~machine_id data =
                         let unit =
                           if compressed then
                             zlib_uncompress body orig_len
-                          else if String.length body = orig_len
+                          else if
+                            String.length body = orig_len
                           then Some body
                           else None
                         in
@@ -443,50 +645,141 @@ let unseal_bytes ~passphrase ~machine_id data =
                 end
               end
             done;
-            if !err then key_error else Ok (Buffer.contents buf))
+            if !err then key_error
+            else
+              let base_bytes =
+                match !journal_start with
+                | Some start -> start
+                | None -> n - !torn
+              in
+              Ok
+                ( Buffer.contents buf,
+                  { jm_base_bytes = base_bytes;
+                    jm_journal_frames = !journal_frames;
+                    jm_journal_bytes =
+                      n - !torn - base_bytes;
+                    jm_torn_bytes = !torn;
+                    jm_plain_bytes = Buffer.length buf },
+                  key, Some hdr ))
+
+let unseal_bytes_meta ~passphrase ~machine_id data =
+  match unseal_full ~passphrase ~machine_id data with
+  | Ok (plain, meta, _, _) -> Ok (plain, meta)
+  | Error _ as e -> e
+
+let unseal_bytes ~passphrase ~machine_id data =
+  match unseal_bytes_meta ~passphrase ~machine_id data with
+  | Ok (plain, _) -> Ok plain
+  | Error _ as e -> e
 
 type info = {
   info_mode : mode option; (* None = plaintext file *)
   info_iters : int;
-  info_frames : int;
+  info_frames : int; (* base records *)
   info_compressed : int;
   info_bytes : int;
+  info_journal_frames : int;
+  info_journal_bytes : int;
+  info_torn_bytes : int;
 }
 
+(* Structural scan without factors: counts base and
+   journal frames and validates the journal sequence /
+   base-length chain (outer header fields); a torn
+   trailing journal frame is reported, not an error.
+   Cryptographic validity needs the factors and is
+   [unseal_bytes]'s job. *)
 let info_bytes data =
   if not (is_sealed_bytes data) then
     Ok
       { info_mode = None; info_iters = 0; info_frames = 0;
-        info_compressed = 0; info_bytes = String.length data }
+        info_compressed = 0;
+        info_bytes = String.length data;
+        info_journal_frames = 0; info_journal_bytes = 0;
+        info_torn_bytes = 0 }
   else
     match parse_header data with
     | Error _ as e -> e
     | Ok hdr ->
         let pos = ref hdr.h_header_len in
         let n = String.length data in
-        let frames = ref 0 and comp = ref 0 and bad = ref false in
-        while (not !bad) && !pos < n do
-          if !pos + 9 > n then bad := true
+        let frames = ref 0 and comp = ref 0 in
+        let bad = ref false and torn = ref 0 in
+        let journal_start = ref None in
+        let journal_frames = ref 0 in
+        let expected_seq = ref 1 in
+        let plain_len = ref 0 in
+        while (not !bad) && !torn = 0 && !pos < n do
+          let flags = Char.code data.[!pos] in
+          let encrypted = flags land 2 <> 0 in
+          if
+            flags land lnot 15 <> 0
+            || encrypted <> (hdr.h_mode <> None_mode)
+          then bad := true
+          else if flags land journal_flag <> 0 then begin
+            if flags land 4 <> 0 then bad := true
+            else if n - !pos < journal_header_len then
+              torn := n - !pos
+            else begin
+              let orig_len = get_u32 data (!pos + 1) in
+              let stored_len = get_u32 data (!pos + 5) in
+              let seq = get_u32 data (!pos + 9) in
+              let base_len = get_u64 data (!pos + 13) in
+              if
+                orig_len < journal_payload_prefix
+                || seq <> !expected_seq
+                || base_len <> !plain_len
+              then bad := true
+              else begin
+                let header_len =
+                  journal_header_len
+                  + if encrypted then 28 else 0
+                in
+                if n - !pos < header_len + stored_len then
+                  torn := n - !pos
+                else begin
+                  if !journal_start = None then
+                    journal_start := Some !pos;
+                  incr journal_frames;
+                  incr expected_seq;
+                  plain_len :=
+                    !plain_len + orig_len
+                    - journal_payload_prefix;
+                  if flags land 1 <> 0 then incr comp;
+                  pos := !pos + header_len + stored_len
+                end
+              end
+            end
+          end
+          else if !journal_start <> None then bad := true
+          else if !pos + 9 > n then bad := true
           else begin
-            let flags = Char.code data.[!pos] in
+            let orig_len = get_u32 data (!pos + 1) in
             let stored_len = get_u32 data (!pos + 5) in
-            pos :=
-              !pos + 9 + (if flags land 2 <> 0 then 28 else 0);
-            if stored_len < 0 || !pos + stored_len > n then
-              bad := true
+            let start = !pos + 9 + if encrypted then 28 else 0 in
+            if start + stored_len > n then bad := true
             else begin
               incr frames;
               if flags land 1 <> 0 then incr comp;
-              pos := !pos + stored_len
+              plain_len := !plain_len + orig_len;
+              pos := start + stored_len
             end
           end
         done;
         if !bad then key_error
         else
+          let base_bytes =
+            match !journal_start with
+            | Some start -> start
+            | None -> n - !torn
+          in
           Ok
             { info_mode = Some hdr.h_mode;
               info_iters = hdr.h_iters; info_frames = !frames;
-              info_compressed = !comp; info_bytes = n }
+              info_compressed = !comp; info_bytes = n;
+              info_journal_frames = !journal_frames;
+              info_journal_bytes = n - !torn - base_bytes;
+              info_torn_bytes = !torn }
 
 let seal_file ~mode ~passphrase ~machine_id ?iters src dst =
   try
@@ -587,10 +880,55 @@ type session = {
   s_machine_id : string;
   s_tmp_dir : string;
   s_work_path : string;
+  (* Phase 201 incremental state.  [s_key] is the
+     derived key for the current base envelope
+     (memory only); [s_committed_len] / [s_work_ino]
+     identify the work-file prefix the sealed file
+     already represents, so a same-inode growth is a
+     pure append delta (the Duck_db save_append /
+     save_snapshot distinction: append keeps the
+     inode, snapshot rewrite renames a fresh one over
+     it); [s_sealed_len] is the sealed file size the
+     session last wrote or verified, guarding the
+     append against an external change. *)
+  mutable s_key : string option;
+  mutable s_iters : int;
+  mutable s_has_base : bool;
+  mutable s_committed_len : int;
+  mutable s_work_ino : int option;
+  mutable s_sealed_len : int;
+  mutable s_journal_frames : int;
+  mutable s_journal_bytes : int;
+  mutable s_max_journal_frames : int;
+  mutable s_max_journal_bytes : int;
 }
 
 let session_mode s = s.s_mode
 let session_work_path s = s.s_work_path
+
+let session_journal_stats s =
+  (s.s_journal_frames, s.s_journal_bytes)
+
+let journal_compaction_limits s =
+  (s.s_max_journal_frames, s.s_max_journal_bytes)
+
+(* Mirror of Duck_db.set_journal_compaction: lower
+   the sealed-journal compaction thresholds (tests,
+   operator tuning); values clamp to >= 1. *)
+let set_journal_compaction_limits s ~max_frames ~max_bytes =
+  s.s_max_journal_frames <- max 1 max_frames;
+  s.s_max_journal_bytes <- max 1 max_bytes
+
+let fresh_session ~mode ~passphrase ~machine_id ~tmp_dir =
+  { s_mode = mode; s_passphrase = passphrase;
+    s_machine_id = machine_id; s_tmp_dir = tmp_dir;
+    s_work_path = Filename.concat tmp_dir "work.duck";
+    s_key = None; s_iters = default_iters;
+    s_has_base = false; s_committed_len = 0;
+    s_work_ino = None; s_sealed_len = 0;
+    s_journal_frames = 0; s_journal_bytes = 0;
+    s_max_journal_frames = default_journal_max_frames;
+    s_max_journal_bytes = default_journal_max_bytes }
 
 let make_tmp_dir db_path =
   let suffix =
@@ -650,6 +988,48 @@ let write_work s plain =
   with Unix.Unix_error (e, _, _) ->
     Error (D.classified D.Io_error (Unix.error_message e))
 
+let write_all_fd fd data =
+  let bytes = Bytes.of_string data in
+  let rec go off =
+    if off < Bytes.length bytes then
+      go
+        (off
+        + Unix.write fd bytes off (Bytes.length bytes - off))
+  in
+  go 0
+
+(* Drop a torn journal tail from the sealed file
+   (daemon open/reload recovery, after the key has
+   verified): without this the next append would land
+   after the torn bytes and corrupt the frame chain. *)
+let truncate_sealed db_path len =
+  try
+    let fd = Unix.openfile db_path [ Unix.O_WRONLY ] 0o600 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        Unix.ftruncate fd len;
+        Unix.fsync fd);
+    Ok ()
+  with Unix.Unix_error (e, _, _) ->
+    Error (D.classified D.Io_error (Unix.error_message e))
+
+(* Adopt the state an unseal just verified: key,
+   iters, journal statistics, committed plaintext
+   length, sealed size (torn tail excluded), and the
+   work file's inode. *)
+let adopt_unsealed s ~key ~iters ~meta ~sealed_len =
+  s.s_key <- key;
+  s.s_iters <- iters;
+  s.s_has_base <- true;
+  s.s_committed_len <- meta.jm_plain_bytes;
+  s.s_sealed_len <- sealed_len;
+  s.s_journal_frames <- meta.jm_journal_frames;
+  s.s_journal_bytes <- meta.jm_journal_bytes;
+  s.s_work_ino <-
+    (try Some (Unix.stat s.s_work_path).Unix.st_ino
+     with Unix.Unix_error _ -> None)
+
 (* Decide sealed vs plaintext for [db_path] and, when
    sealed, verify the factors by unsealing into the
    work file.  The header is authoritative: an
@@ -680,27 +1060,43 @@ let open_session_inner db_path =
               else
                 (* verify before allocating anything *)
                 match
-                  unseal_bytes ~passphrase:cfg.cfg_passphrase
+                  unseal_full ~passphrase:cfg.cfg_passphrase
                     ~machine_id:(Some cfg.cfg_machine_id) data
                 with
                 | Error _ as e -> e
-                | Ok plain -> (
-                    match make_tmp_dir db_path with
+                | Ok (plain, meta, key, _) -> (
+                    (* crash recovery: drop a torn journal
+                       tail before serving (key already
+                       verified, so a wrong factor never
+                       truncates anything) *)
+                    let sealed_len =
+                      String.length data - meta.jm_torn_bytes
+                    in
+                    let recovered =
+                      if meta.jm_torn_bytes = 0 then Ok ()
+                      else truncate_sealed db_path sealed_len
+                    in
+                    match recovered with
                     | Error _ as e -> e
-                    | Ok tmp_dir ->
-                        let s =
-                          { s_mode = hdr.h_mode;
-                            s_passphrase = cfg.cfg_passphrase;
-                            s_machine_id = cfg.cfg_machine_id;
-                            s_tmp_dir = tmp_dir;
-                            s_work_path =
-                              Filename.concat tmp_dir "work.duck" }
-                        in
-                        (match write_work s plain with
-                         | Ok () -> Ok (Some s)
-                         | Error _ as e ->
-                             cleanup_session s;
-                             e)))
+                    | Ok () -> (
+                        match make_tmp_dir db_path with
+                        | Error _ as e -> e
+                        | Ok tmp_dir ->
+                            let s =
+                              fresh_session ~mode:hdr.h_mode
+                                ~passphrase:cfg.cfg_passphrase
+                                ~machine_id:cfg.cfg_machine_id
+                                ~tmp_dir
+                            in
+                            (match write_work s plain with
+                             | Ok () ->
+                                 adopt_unsealed s ~key
+                                   ~iters:hdr.h_iters ~meta
+                                   ~sealed_len;
+                                 Ok (Some s)
+                             | Error _ as e ->
+                                 cleanup_session s;
+                                 e))))
       | Some _ -> Ok None
       | None -> (
           match cfg.cfg_mode with
@@ -722,43 +1118,233 @@ let open_session_inner db_path =
                 | Ok tmp_dir ->
                     Ok
                       (Some
-                         { s_mode = mode;
-                           s_passphrase = cfg.cfg_passphrase;
-                           s_machine_id = cfg.cfg_machine_id;
-                           s_tmp_dir = tmp_dir;
-                           s_work_path =
-                             Filename.concat tmp_dir "work.duck" })))
+                         (fresh_session ~mode
+                            ~passphrase:cfg.cfg_passphrase
+                            ~machine_id:cfg.cfg_machine_id
+                            ~tmp_dir))))
 
 (* Re-unseal the sealed file into the work file (the
-   daemon's reload / rollback path). *)
+   daemon's reload / rollback path), replaying the
+   journal and dropping any torn tail. *)
 let reload_work s db_path =
   try
     let data = read_file db_path in
     match
-      unseal_bytes ~passphrase:s.s_passphrase
+      unseal_full ~passphrase:s.s_passphrase
         ~machine_id:(Some s.s_machine_id) data
     with
     | Error _ as e -> e
-    | Ok plain -> write_work s plain
+    | Ok (plain, meta, key, hdr) -> (
+        let sealed_len =
+          String.length data - meta.jm_torn_bytes
+        in
+        let recovered =
+          if meta.jm_torn_bytes = 0 then Ok ()
+          else truncate_sealed db_path sealed_len
+        in
+        match recovered with
+        | Error _ as e -> e
+        | Ok () -> (
+            match write_work s plain with
+            | Error _ as e -> e
+            | Ok () ->
+                adopt_unsealed s ~key
+                  ~iters:
+                    (match hdr with
+                     | Some h -> h.h_iters
+                     | None -> s.s_iters)
+                  ~meta ~sealed_len;
+                Ok ()))
   with Sys_error msg ->
     Error (D.classified D.Io_error msg)
 
-(* Seal the work file back over [db_path] atomically
-   (temp + fsync + rename + dir fsync, 0600), so a
-   crash leaves either the old or the new sealed
-   file, never a torn one.  Fresh salt/nonces per
-   commit. *)
-let commit_work s db_path =
+(* Whole reseal (first commit, compaction, or a
+   non-append work-file change): fresh salt, atomic
+   rename, journal resets to zero. *)
+let reseal_work s db_path =
   try
     let plain = read_file s.s_work_path in
     match
-      seal_bytes ~mode:s.s_mode ~passphrase:s.s_passphrase
-        ~machine_id:(Some s.s_machine_id) plain
+      seal_bytes_internal ~mode:s.s_mode
+        ~passphrase:s.s_passphrase
+        ~machine_id:(Some s.s_machine_id) ~iters:s.s_iters
+        plain
     with
     | Error _ as e -> e
-    | Ok sealed -> D.write_atomic db_path sealed
+    | Ok (sealed, key, _salt, iters) -> (
+        match D.write_atomic db_path sealed with
+        | Error _ as e -> e
+        | Ok () ->
+            s.s_key <- key;
+            s.s_iters <- iters;
+            s.s_has_base <- true;
+            s.s_committed_len <- String.length plain;
+            s.s_sealed_len <- String.length sealed;
+            s.s_journal_frames <- 0;
+            s.s_journal_bytes <- 0;
+            s.s_work_ino <-
+              (try
+                 Some (Unix.stat s.s_work_path).Unix.st_ino
+               with Unix.Unix_error _ -> None);
+            Ok ())
   with Sys_error msg ->
     Error (D.classified D.Io_error msg)
+
+(* Append one encrypted journal frame carrying the
+   work file's growth since the last commit, fsync,
+   and only then report success (the daemon acks
+   after this returns).  On any write failure the
+   file is truncated back to its pre-append size
+   best-effort and the session state does not
+   advance; a torn remainder, if truncation also
+   fails, is dropped by the next reload/open and the
+   size guard below refuses further appends until
+   then. *)
+let append_journal_frame s db_path delta =
+  let seq = s.s_journal_frames + 1 in
+  let payload_buf = Buffer.create (String.length delta + 28) in
+  Buffer.add_string payload_buf (Digest.string delta);
+  put_u32 payload_buf seq;
+  put_u64 payload_buf s.s_committed_len;
+  Buffer.add_string payload_buf delta;
+  let payload = Buffer.contents payload_buf in
+  let body, compressed =
+    if String.length delta > 4096 then
+      match zlib_compress payload with
+      | Some c when String.length c < String.length payload ->
+          (c, true)
+      | _ -> (payload, false)
+    else (payload, false)
+  in
+  let frame =
+    let buf = Buffer.create (String.length body + 64) in
+    let flags =
+      journal_flag
+      lor (if compressed then 1 else 0)
+      lor (if s.s_key <> None then 2 else 0)
+    in
+    Buffer.add_char buf (Char.chr flags);
+    put_u32 buf (String.length payload);
+    (* stored length patched below once encryption
+       has run; build the tail first *)
+    let tail =
+      match s.s_key with
+      | None -> Some body
+      | Some k -> (
+          match random_bytes 12 with
+          | None -> None
+          | Some nonce -> (
+              match aes_encrypt k nonce body with
+              | None -> None
+              | Some (ct, tag) -> Some (nonce ^ tag ^ ct)))
+    in
+    match tail with
+    | None -> None
+    | Some tail ->
+        let stored_len =
+          String.length tail
+          - if s.s_key <> None then 28 else 0
+        in
+        put_u32 buf stored_len;
+        put_u32 buf seq;
+        put_u64 buf s.s_committed_len;
+        Buffer.add_string buf tail;
+        Some (Buffer.contents buf)
+  in
+  match frame with
+  | None -> other "sealed mode: journal frame encryption failed"
+  | Some frame -> (
+      try
+        let fd =
+          Unix.openfile db_path
+            [ Unix.O_WRONLY; Unix.O_APPEND ] 0o600
+        in
+        let result =
+          try
+            let st = Unix.fstat fd in
+            if st.Unix.st_size <> s.s_sealed_len then
+              other
+                "sealed file changed under us; reload and \
+                 retry"
+            else begin
+              write_all_fd fd frame;
+              Unix.fsync fd;
+              Ok ()
+            end
+          with Unix.Unix_error (e, _, _) ->
+            (try
+               Unix.ftruncate fd s.s_sealed_len;
+               Unix.fsync fd
+             with Unix.Unix_error _ -> ());
+            Error (D.classified D.Io_error (Unix.error_message e))
+        in
+        Unix.close fd;
+        (match result with
+         | Ok () ->
+             s.s_journal_frames <- seq;
+             s.s_journal_bytes <-
+               s.s_journal_bytes + String.length frame;
+             s.s_sealed_len <-
+               s.s_sealed_len + String.length frame;
+             s.s_committed_len <-
+               s.s_committed_len + String.length delta;
+             Ok ()
+         | Error _ as e -> e)
+      with Unix.Unix_error (e, _, _) ->
+        Error (D.classified D.Io_error (Unix.error_message e)))
+
+let read_work_range s offset len =
+  let fd = Unix.openfile s.s_work_path [ Unix.O_RDONLY ] 0 in
+  Fun.protect
+    ~finally:(fun () -> Unix.close fd)
+    (fun () ->
+      ignore (Unix.lseek fd offset Unix.SEEK_SET);
+      let buf = Bytes.create len in
+      let rec go off =
+        if off < len then begin
+          let got = Unix.read fd buf off (len - off) in
+          if got = 0 then failwith "work file shrank mid-commit";
+          go (off + got)
+        end
+      in
+      go 0;
+      Bytes.to_string buf)
+
+(* Commit the work file to the sealed path.  A pure
+   append growth under the journal thresholds appends
+   one journal frame (O(delta)); anything else --
+   first commit, snapshot rewrite (inode change or
+   shrink), journal at/over its compaction threshold,
+   or a single delta over the cap -- whole-reseals
+   and resets the journal.  A zero-growth commit
+   writes nothing.  Either way the ack waits for the
+   fsync that lands the sealed bytes. *)
+let commit_work s db_path =
+  try
+    let st = Unix.stat s.s_work_path in
+    let size = st.Unix.st_size in
+    let appendable =
+      s.s_has_base && s.s_work_ino = Some st.Unix.st_ino
+      && size >= s.s_committed_len
+    in
+    if not appendable then reseal_work s db_path
+    else
+      let delta_len = size - s.s_committed_len in
+      if delta_len = 0 then Ok ()
+      else if
+        delta_len > max_journal_delta_bytes
+        || s.s_journal_frames >= s.s_max_journal_frames
+        || s.s_journal_bytes >= s.s_max_journal_bytes
+      then reseal_work s db_path
+      else
+        let delta =
+          read_work_range s s.s_committed_len delta_len
+        in
+        append_journal_frame s db_path delta
+  with
+  | Unix.Unix_error (e, _, _) ->
+      Error (D.classified D.Io_error (Unix.error_message e))
+  | Failure msg -> other msg
 
 let open_session db_path =
   try open_session_inner db_path

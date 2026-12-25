@@ -326,12 +326,16 @@ let sealed_info path =
          | Some mode ->
              Printf.printf
                "sealed mode=%s iters=%d frames=%d \
-                compressed=%d bytes=%d\n%!"
+                compressed=%d bytes=%d journal_frames=%d \
+                journal_bytes=%d torn_bytes=%d\n%!"
                (Duck_sealed.mode_to_string mode)
                info.Duck_sealed.info_iters
                info.Duck_sealed.info_frames
                info.Duck_sealed.info_compressed
-               info.Duck_sealed.info_bytes);
+               info.Duck_sealed.info_bytes
+               info.Duck_sealed.info_journal_frames
+               info.Duck_sealed.info_journal_bytes
+               info.Duck_sealed.info_torn_bytes);
         0
   with Sys_error msg -> error_exit msg
 
