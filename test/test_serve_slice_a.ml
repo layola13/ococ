@@ -10184,4 +10184,48 @@ let () =
       && P.sha1_hex "The quick brown fox jumps over the lazy dog"
          = "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12"));
 
+  (* D98 (self-select 2026-12-25, relay channel down since 02:02,
+     D96/D97 awaiting muse rerun): Completions pure remainder --
+     normalize identities for all six shells, exact-match rejects
+     (empty/blank/padded/case/prefix/path/suffix), script None on
+     the same rejects, four canonical scripts pairwise distinct
+     with begin/end markers, invalid_message %S escaping.
+     Existing pins: test_completions (shells list, script lengths
+     and titles, aliases, tcsh/BASH, both messages verbatim).
+     Extracted probe verified locally against lib/completions.ml. *)
+  (let module C = Completions in
+   check "D98 normalize identities and aliases"
+     (C.normalize "bash" = Some "bash"
+      && C.normalize "zsh" = Some "zsh"
+      && C.normalize "fish" = Some "fish"
+      && C.normalize "powershell" = Some "powershell"
+      && C.normalize "sh" = Some "bash"
+      && C.normalize "pwsh" = Some "powershell"
+      && List.for_all
+           (fun s -> C.normalize s <> None && C.script s <> None)
+           C.shells);
+   check "D98 normalize and script exact-match rejects"
+     (List.for_all
+        (fun s -> C.normalize s = None && C.script s = None)
+        [ ""; " "; " bash"; "bash "; "Bash"; "ZSH"; "PowerShell";
+          "pwsh.exe"; "/bin/bash"; "shx"; "powershell7"; "fish\n" ]);
+   check "D98 canonical scripts distinct with markers"
+     (let scripts =
+        List.map
+          (fun s -> Option.get (C.script s))
+          [ "bash"; "zsh"; "fish"; "powershell" ]
+      in
+      List.for_all
+        (fun t ->
+          contains t "###-begin-opencode-completions-###"
+          && contains t "###-end-opencode-completions-###")
+        scripts
+      && List.length (List.sort_uniq compare scripts) = 4);
+   check "D98 invalid message escapes quoted value"
+     (contains (C.invalid_message "a\"b") ": \"a\\\"b\"."
+      && contains (C.invalid_message "a\\b") ": \"a\\\\b\"."
+      && contains (C.invalid_message "a\nb") ": \"a\\nb\"."
+      && contains (C.invalid_message "") ": \"\"."
+      && C.invalid_message "tcsh" <> C.missing_message));
+
   print_endline "test_serve_slice_a ok"
