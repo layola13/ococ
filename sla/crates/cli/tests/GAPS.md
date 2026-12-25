@@ -1087,3 +1087,21 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S70 run --server generic-env residual 2
+deterministic subset (8 cases):
+LINES=24, FORCE_COLOR=1, CLICOLOR=0,
+EDITOR=vi, VISUAL=vi, PAGER=cat,
+LANG=C.UTF-8, SHELL=/bin/sh all code0,
+no observable effect. Blk special
+(mknod EPERM), exact-boundary 10485760
+success, non-root unreadable, fifo/sock
+real read, worktree real git, local
+attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
