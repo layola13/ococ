@@ -795,6 +795,30 @@
    applies.  No format change.  See docs/DUCK-DB.md
    phase 152.
 
+   Phase 153: incremental compaction, eighteenth
+   substep.  The first touch of a lazy table still
+   read each segment frame whole twice over -- the
+   raw frame string and the payload copy cut out of
+   it -- before decoding the rows (themselves
+   retained) out of that payload, for a segment
+   bounded only by the ~4 MiB segment cap, on every
+   cold start that touches the table.  A segment
+   frame on a lane64 format is now checksum-verified
+   streamed through a bounded 16 KiB buffer first (a
+   corrupt segment still fails before any row is
+   used, with the same message), then its rows are
+   decoded straight from the file through the same
+   bounded buffer, checks and messages mirroring the
+   whole-payload parse.  [materialize_streamed_bytes]
+   reports the segment payload bytes a table's
+   materialization parsed streamed.  Honest bound:
+   cached segments and the MD5-trailer format keep
+   the whole-frame read, verification and decoding
+   are two passes over the file (page cache), and
+   the materialized rows are retained whole, as
+   before.  No format change.  See docs/DUCK-DB.md
+   phase 153.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -882,13 +906,21 @@ type table = {
      Meaningless while [snap] is [Some _] (the lazy
      layout lives there). *)
   mutable base_layout : snap_table option;
+  (* phase 153: segment payload bytes this table's
+     materialization parsed streamed (verified through
+     a bounded buffer, then rows decoded straight from
+     the file) instead of materializing each segment
+     frame whole; cached segments and the MD5-trailer
+     format are not counted *)
+  mutable materialize_streamed_bytes : int;
 }
 
 let make_table name columns rows row_count snap =
   { name; columns; n_columns = List.length columns;
     rows; row_count; snap;
     ov_replaced = Hashtbl.create 16; ov_inserted = [];
-    snap_stale = false; base_layout = None }
+    snap_stale = false; base_layout = None;
+    materialize_streamed_bytes = 0 }
 
 let overlay_nonempty t =
   Hashtbl.length t.ov_replaced > 0 || t.ov_inserted <> []
@@ -2451,6 +2483,14 @@ let table_materialized db name =
   match find_table db name with
   | None -> true
   | Some t -> t.snap = None
+
+(* Phase 153: segment payload bytes [name]'s
+   materialization parsed streamed; 0 before it
+   materializes and for an unknown table. *)
+let materialize_streamed_bytes db name =
+  match find_table db name with
+  | None -> 0
+  | Some t -> t.materialize_streamed_bytes
 
 (* Delete matching rows; FK ON DELETE actions run on the
    removed rows (see [fk_cascade]).  The count is rows removed
@@ -11770,7 +11810,10 @@ let stream_directory_index_frames fd dir_offset payload_len
   index_frames
 
 (* Parse a segment payload into rows (insertion order) with
-   their payload-relative spans. *)
+   their payload-relative spans.  Phase 153: the
+   MD5-trailer format's whole-payload parse; lane64
+   formats stream through [parse_segment_streamed]
+   below, whose checks and messages mirror this one. *)
 let parse_segment payload n_cols expected_rows =
   if payload = "" || (payload.[0] <> 'T' && payload.[0] <> 'S')
   then raise (Corrupt "bad segment record type");
@@ -11806,6 +11849,191 @@ let parse_segment payload n_cols expected_rows =
     raise (Corrupt "trailing bytes in segment");
   (List.rev !rows, List.rev !spans)
 
+(* Phase 153: parse one lane64 segment frame streamed.
+   The frame is checksum-verified through the bounded
+   buffer first -- a corrupt segment fails before any
+   row is decoded, exactly as the whole-frame
+   [read_frame_at] it replaces -- then the rows are
+   decoded straight from the file through a bounded
+   16 KiB buffer, so neither the raw frame string nor
+   the payload copy is allocated; the cell strings are
+   the rows being materialized anyway.  Bounds, check
+   order and messages mirror [parse_segment] and the
+   cursor cell decoders it uses. *)
+let parse_segment_streamed fd offset payload_len n_cols
+    expected_rows =
+  let head = stream_verify_frame fd offset payload_len in
+  if head = "" || (head.[0] <> 'T' && head.[0] <> 'S') then
+    raise (Corrupt "bad segment record type");
+  let compact = head.[0] = 'S' in
+  let payload_start = offset + 4 in
+  let buf = Bytes.create dir_stream_chunk in
+  let buf_pos = ref 0 in
+  let buf_len = ref 0 in
+  let cur = ref 0 in
+  let need n =
+    if n < 0 || !cur + n > payload_len then
+      raise (Corrupt "truncated")
+  in
+  let refill () =
+    let remaining = payload_len - !cur in
+    if remaining <= 0 then raise (Corrupt "truncated");
+    let want = min dir_stream_chunk remaining in
+    ignore (Unix.lseek fd (payload_start + !cur) Unix.SEEK_SET);
+    let rec go got =
+      if got < want then begin
+        let n = Unix.read fd buf got (want - got) in
+        if n = 0 then raise (Corrupt "truncated");
+        go (got + n)
+      end
+    in
+    go 0;
+    buf_pos := 0;
+    buf_len := want
+  in
+  let byte () =
+    need 1;
+    if !buf_pos >= !buf_len then refill ();
+    let b = Bytes.get buf !buf_pos in
+    incr buf_pos;
+    incr cur;
+    b
+  in
+  let bytes_exact n =
+    need n;
+    let out = Bytes.create n in
+    let got = ref 0 in
+    while !got < n do
+      if !buf_pos >= !buf_len then refill ();
+      let take = min (!buf_len - !buf_pos) (n - !got) in
+      Bytes.blit buf !buf_pos out !got take;
+      buf_pos := !buf_pos + take;
+      cur := !cur + take;
+      got := !got + take
+    done;
+    Bytes.unsafe_to_string out
+  in
+  let u32 () =
+    need 4;
+    let v = ref 0 in
+    for _ = 1 to 4 do
+      v := (!v lsl 8) lor Char.code (byte ())
+    done;
+    if !v < 0 then raise (Corrupt "length overflow");
+    !v
+  in
+  let uvarint () =
+    let rec go shift acc =
+      need 1;
+      let b = Char.code (byte ()) in
+      if shift > 63 || (shift = 63 && b > 1) then
+        raise (Corrupt "varint overflow");
+      let acc =
+        Int64.logor acc
+          (Int64.shift_left (Int64.of_int (b land 0x7f)) shift)
+      in
+      if b land 0x80 = 0 then acc else go (shift + 7) acc
+    in
+    go 0 0L
+  in
+  let cell_plain () =
+    need 1;
+    match byte () with
+    | '\000' -> Null
+    | '\001' ->
+        need 8;
+        let acc = ref 0L in
+        for _ = 1 to 8 do
+          acc :=
+            Int64.logor (Int64.shift_left !acc 8)
+              (Int64.of_int (Char.code (byte ())))
+        done;
+        Int !acc
+    | '\002' ->
+        let n = u32 () in
+        need n;
+        let s = bytes_exact n in
+        if String.length s > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        Text s
+    | _ -> raise (Corrupt "bad cell tag")
+  in
+  let cell_compact () =
+    need 1;
+    let tag = Char.code (byte ()) in
+    if tag = 0 then Null
+    else if tag >= 1 && tag <= 8 then begin
+      need tag;
+      if tag <= 7 then begin
+        let acc = ref 0 in
+        let first = ref 0 in
+        for k = 0 to tag - 1 do
+          let b = Char.code (byte ()) in
+          if k = 0 then first := b;
+          acc := (!acc lsl 8) lor b
+        done;
+        let v =
+          if !first >= 128 then !acc - (1 lsl (8 * tag))
+          else !acc
+        in
+        Int (Int64.of_int v)
+      end
+      else begin
+        let acc = ref 0L in
+        for _ = 1 to 8 do
+          acc :=
+            Int64.logor (Int64.shift_left !acc 8)
+              (Int64.of_int (Char.code (byte ())))
+        done;
+        Int !acc
+      end
+    end
+    else if tag = 9 then begin
+      let n = uvarint () in
+      if n < 0L || n > Int64.of_int max_cell_bytes then
+        raise (Corrupt "cell over bound");
+      let n = Int64.to_int n in
+      need n;
+      Text (bytes_exact n)
+    end
+    else if tag >= 16 then begin
+      let n = tag - 16 in
+      need n;
+      Text (bytes_exact n)
+    end
+    else raise (Corrupt "bad compact cell tag")
+  in
+  ignore (byte ());
+  let n = u32 () in
+  if n <> expected_rows then
+    raise (Corrupt "segment row count mismatch");
+  let rows = ref [] in
+  let spans = ref [] in
+  for _ = 1 to n do
+    let len =
+      if compact then begin
+        let v = uvarint () in
+        if v < 0L || v > Int64.of_int max_record_bytes then
+          raise (Corrupt "segment row length out of range");
+        Int64.to_int v
+      end
+      else u32 ()
+    in
+    let start = !cur in
+    need len;
+    let row =
+      List.init n_cols (fun _ ->
+          if compact then cell_compact () else cell_plain ())
+    in
+    if !cur <> start + len then
+      raise (Corrupt "segment row length mismatch");
+    rows := row :: !rows;
+    spans := (start, len) :: !spans
+  done;
+  if !cur <> payload_len then
+    raise (Corrupt "trailing bytes in segment");
+  (List.rev !rows, List.rev !spans)
+
 let materialize_impl t =
   match t.snap with
   | None -> Ok ()
@@ -11835,13 +12063,31 @@ let materialize_impl t =
                   match st.st_cache.(i) with
                   | Some cached -> cached
                   | None ->
-                      let payload =
-                        read_frame_at st.st_format fd seg.seg_offset seg.seg_len
+                      (* phase 153: lane64 segment frames
+                         verify and parse streamed; the
+                         MD5-trailer format keeps the
+                         whole-frame read, uncounted *)
+                      let parsed, streamed_bytes =
+                        if st.st_format >= 4 then
+                          ( parse_segment_streamed fd
+                              seg.seg_offset seg.seg_len
+                              (List.length t.columns)
+                              seg.seg_rows,
+                            seg.seg_len )
+                        else begin
+                          let payload =
+                            read_frame_at st.st_format fd
+                              seg.seg_offset seg.seg_len
+                          in
+                          ( parse_segment payload
+                              (List.length t.columns)
+                              seg.seg_rows,
+                            0 )
+                        end
                       in
-                      let parsed =
-                        parse_segment payload
-                          (List.length t.columns) seg.seg_rows
-                      in
+                      t.materialize_streamed_bytes <-
+                        t.materialize_streamed_bytes
+                        + streamed_bytes;
                       st.st_cache.(i) <- Some parsed;
                       parsed
                 in
@@ -20908,6 +21154,9 @@ let materialize_table_classified db a1 =
 
 let table_materialized db a1 =
   with_db_lock db (fun () -> table_materialized db a1)
+
+let materialize_streamed_bytes db a1 =
+  with_db_lock db (fun () -> materialize_streamed_bytes db a1)
 
 let delete_where db a1 a2 =
   with_db_lock db (fun () -> delete_where db a1 a2)
