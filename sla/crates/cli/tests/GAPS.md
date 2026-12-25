@@ -1779,3 +1779,25 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S102 run --server generic-env residual 34
+deterministic subset (8 new cases,
+1854 total): RADV_ENABLE_PIPELINE_CACHE=1,
+GALLIUM_HUD_PERIOD=1, GALLIUM_HUD_VISIBLE=1,
+ANV_QUEUE_PRIORITY=1,
+VK_LAYER_SETTINGS_PATH=1,
+VK_ADD_IMPLICIT_LAYER_PATH=1,
+MESA_DISK_CACHE_DATABASE=1,
+GALLIUM_STATE_TRACKER=1
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
