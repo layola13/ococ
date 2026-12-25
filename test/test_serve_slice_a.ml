@@ -12852,4 +12852,252 @@ let () =
      (Command_service.get s2 "only1" = None
       && Command_service.list s2 = []));
 
+
+  (* D121 Private_executable install/validate boundary
+     (self-select, relay down): modes, chmod repair, win32 suffix,
+     verbatim version/name, sha separation, empty/binary bytes,
+     read/embedded failure leaves no dest, short/empty/uppercase
+     sha, file/symlink root, symlink/dir destination,
+     replace_invalid semantics. Basic install/reuse/corrupt/
+     embedded are in test_ut_core5/core14; slice_a had zero
+     Private_executable refs. *)
+  (
+   let d121_base =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d121-xhj1359-%d" (Unix.getpid ())) in
+   let d121_read_file p =
+     let c = open_in_bin p in
+     let s = really_input_string c (in_channel_length c) in
+     close_in c; s in
+   let d121_write_file p s =
+     let c = open_out_bin p in
+     output_string c s; close_out c in
+   let d121_perm p = (Unix.stat p).Unix.st_perm land 0o777 in
+   let d121_fails_with frag f =
+     match f () with
+     | _ -> false
+     | exception Failure m ->
+         let rec sub i =
+           i + String.length frag <= String.length m
+           && (String.sub m i (String.length frag) = frag || sub (i + 1))
+         in
+         sub 0
+     | exception _ -> false in
+     (* sha256 known vectors *)
+     check "D121 sha empty"
+       (Private_executable.sha256 ""
+        = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+     check "D121 sha abc"
+       (Private_executable.sha256 "abc"
+        = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+     let bytes = "#!/bin/sh\necho hi\n" in
+     let digest = Private_executable.sha256 bytes in
+     (* nested root creation + modes *)
+     let root = Filename.concat (Filename.concat d121_base "a/b") "root" in
+     let dest =
+       Private_executable.install ~root ~name:"tool" ~version:"2.0"
+         ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     check "D121 dest path"
+       (dest
+        = Filename.concat
+            (Filename.concat root ("2.0-" ^ String.sub digest 0 16))
+            "tool");
+     check "D121 root mode 700" (d121_perm root = 0o700);
+     check "D121 dir mode 700" (d121_perm (Filename.dirname dest) = 0o700);
+     check "D121 file mode 755" (d121_perm dest = 0o755);
+     check "D121 content" (d121_read_file dest = bytes);
+     check "D121 no tmp left"
+       (Array.to_list (Sys.readdir (Filename.dirname dest)) = [ "tool" ]);
+     (* chmod repair on reuse: loosen dir, tighten file *)
+     Unix.chmod root 0o755;
+     Unix.chmod (Filename.dirname dest) 0o751;
+     Unix.chmod dest 0o600;
+     let dest2 =
+       Private_executable.install ~root ~name:"tool" ~version:"2.0"
+         ~sha256:digest ~read:(fun () -> failwith "must not read") ()
+     in
+     check "D121 reuse same" (dest2 = dest);
+     check "D121 root mode repaired" (d121_perm root = 0o700);
+     check "D121 dir mode repaired" (d121_perm (Filename.dirname dest) = 0o700);
+     check "D121 file mode repaired" (d121_perm dest = 0o755);
+     (* win32 extension, other platforms verbatim *)
+     let wroot = Filename.concat d121_base "win" in
+     let wdest =
+       Private_executable.install ~platform:"win32" ~root:wroot ~name:"tool"
+         ~version:"2.0" ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     check "D121 win32 exe" (Filename.basename wdest = "tool.exe");
+     let lroot = Filename.concat d121_base "lin" in
+     let ldest =
+       Private_executable.install ~platform:"darwin" ~root:lroot ~name:"tool"
+         ~version:"2.0" ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     check "D121 darwin no exe" (Filename.basename ldest = "tool");
+     (* version/name verbatim with spaces and unicode *)
+     let vroot = Filename.concat d121_base "verb" in
+     let vdest =
+       Private_executable.install ~root:vroot ~name:"my tool \xc3\xa9"
+         ~version:"v 1 beta" ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     check "D121 verbatim name" (Filename.basename vdest = "my tool \xc3\xa9");
+     check "D121 verbatim version dir"
+       (Filename.basename (Filename.dirname vdest)
+        = "v 1 beta-" ^ String.sub digest 0 16);
+     (* different version / different sha: separate dirs *)
+     let other = "other bytes" in
+     let odigest = Private_executable.sha256 other in
+     let d_v3 =
+       Private_executable.install ~root ~name:"tool" ~version:"3.0"
+         ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     check "D121 version separates" (Filename.dirname d_v3 <> Filename.dirname dest);
+     let d_sha =
+       Private_executable.install ~root ~name:"tool" ~version:"2.0"
+         ~sha256:odigest ~read:(fun () -> other) ()
+     in
+     check "D121 sha separates" (Filename.dirname d_sha <> Filename.dirname dest);
+     check "D121 sha content" (d121_read_file d_sha = other);
+     (* empty and binary bytes *)
+     let eroot = Filename.concat d121_base "empty" in
+     let edest =
+       Private_executable.install ~root:eroot ~name:"e" ~version:"1"
+         ~sha256:(Private_executable.sha256 "") ~read:(fun () -> "") ()
+     in
+     check "D121 empty bytes" (d121_read_file edest = "" && d121_perm edest = 0o755);
+     let bin = String.init 256 Char.chr in
+     let broot = Filename.concat d121_base "bin" in
+     let bdest =
+       Private_executable.install ~root:broot ~name:"b" ~version:"1"
+         ~sha256:(Private_executable.sha256 bin) ~read:(fun () -> bin) ()
+     in
+     check "D121 binary bytes" (d121_read_file bdest = bin);
+     (* read exception propagates, no destination left *)
+     let rroot = Filename.concat d121_base "readfail" in
+     check "D121 read exn propagates"
+       (match
+          Private_executable.install ~root:rroot ~name:"tool" ~version:"1"
+            ~sha256:digest ~read:(fun () -> failwith "boom") ()
+        with
+        | _ -> false
+        | exception Failure m -> m = "boom");
+     check "D121 read fail no dest"
+       (not
+          (Sys.file_exists
+             (Filename.concat
+                (Filename.concat rroot ("1-" ^ String.sub digest 0 16))
+                "tool")));
+     (* embedded mismatch leaves no dest *)
+     let mroot = Filename.concat d121_base "mismatch" in
+     check "D121 embedded mismatch"
+       (d121_fails_with "Embedded tool checksum mismatch" (fun () ->
+            Private_executable.install ~root:mroot ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> "nope") ()));
+     check "D121 mismatch no dest"
+       (not
+          (Sys.file_exists
+             (Filename.concat
+                (Filename.concat mroot ("1-" ^ String.sub digest 0 16))
+                "tool")));
+     (* short / empty expected sha: dir suffix is whole string, then
+        embedded check fails against real digest *)
+     let sroot = Filename.concat d121_base "short" in
+     check "D121 short sha embedded mismatch"
+       (d121_fails_with "Embedded tool checksum mismatch" (fun () ->
+            Private_executable.install ~root:sroot ~name:"tool" ~version:"1"
+              ~sha256:"abc123" ~read:(fun () -> bytes) ()));
+     check "D121 short sha dir created"
+       (Sys.file_exists (Filename.concat sroot "1-abc123"));
+     let zroot = Filename.concat d121_base "zerosha" in
+     check "D121 empty sha embedded mismatch"
+       (d121_fails_with "Embedded tool checksum mismatch" (fun () ->
+            Private_executable.install ~root:zroot ~name:"tool" ~version:"1"
+              ~sha256:"" ~read:(fun () -> bytes) ()));
+     check "D121 empty sha dir" (Sys.file_exists (Filename.concat zroot "1-"));
+     (* uppercase digest never matches lowercase computed *)
+     let uroot = Filename.concat d121_base "upper" in
+     check "D121 uppercase sha mismatch"
+       (d121_fails_with "Embedded tool checksum mismatch" (fun () ->
+            Private_executable.install ~root:uroot ~name:"tool" ~version:"1"
+              ~sha256:(String.uppercase_ascii digest) ~read:(fun () -> bytes)
+              ()));
+     (* root is a regular file / symlink: unsafe directory *)
+     let froot = Filename.concat d121_base "fileroot" in
+     d121_write_file froot "x";
+     check "D121 file root unsafe"
+       (d121_fails_with "Unsafe tool directory" (fun () ->
+            Private_executable.install ~root:froot ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> bytes) ()));
+     let realdir = Filename.concat d121_base "realdir" in
+     Unix.mkdir realdir 0o755;
+     let linkroot = Filename.concat d121_base "linkroot" in
+     Unix.symlink realdir linkroot;
+     check "D121 symlink root unsafe"
+       (d121_fails_with "Unsafe tool directory" (fun () ->
+            Private_executable.install ~root:linkroot ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> bytes) ()));
+     (* destination is a symlink: unsafe executable; replace_invalid
+        replaces the link itself, target untouched *)
+     let droot = Filename.concat d121_base "destlink" in
+     let ddest =
+       Private_executable.install ~root:droot ~name:"tool" ~version:"1"
+         ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     let target = Filename.concat d121_base "target" in
+     d121_write_file target "victim";
+     Sys.remove ddest;
+     Unix.symlink target ddest;
+     check "D121 symlink dest unsafe"
+       (d121_fails_with "Unsafe tool executable" (fun () ->
+            Private_executable.install ~root:droot ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> bytes) ()));
+     let ddest2 =
+       Private_executable.install ~replace_invalid:true ~root:droot
+         ~name:"tool" ~version:"1" ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     check "D121 replace_invalid relinks" (ddest2 = ddest && d121_read_file ddest = bytes);
+     check "D121 symlink target untouched" (d121_read_file target = "victim");
+     check "D121 dest now regular"
+       ((Unix.lstat ddest).Unix.st_kind = Unix.S_REG);
+     (* destination is a directory *)
+     let groot = Filename.concat d121_base "destdir" in
+     let gdest =
+       Private_executable.install ~root:groot ~name:"tool" ~version:"1"
+         ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     Sys.remove gdest;
+     Unix.mkdir gdest 0o755;
+     check "D121 dir dest unsafe"
+       (d121_fails_with "Unsafe tool executable" (fun () ->
+            Private_executable.install ~root:groot ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> bytes) ()));
+     (* corrupt cache + replace_invalid + bad embedded: embedded
+        mismatch, corrupt cache kept *)
+     let croot = Filename.concat d121_base "corrupt" in
+     let cdest =
+       Private_executable.install ~root:croot ~name:"tool" ~version:"1"
+         ~sha256:digest ~read:(fun () -> bytes) ()
+     in
+     d121_write_file cdest "corrupt";
+     check "D121 corrupt cached mismatch"
+       (d121_fails_with "Cached tool checksum mismatch" (fun () ->
+            Private_executable.install ~root:croot ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> bytes) ()));
+     check "D121 replace_invalid bad embedded"
+       (d121_fails_with "Embedded tool checksum mismatch" (fun () ->
+            Private_executable.install ~replace_invalid:true ~root:croot
+              ~name:"tool" ~version:"1" ~sha256:digest
+              ~read:(fun () -> "nope") ()));
+     check "D121 corrupt kept after bad embedded" (d121_read_file cdest = "corrupt");
+     check "D121 replace_invalid repairs"
+       (Private_executable.install ~replace_invalid:true ~root:croot
+          ~name:"tool" ~version:"1" ~sha256:digest ~read:(fun () -> bytes) ()
+        = cdest
+       && d121_read_file cdest = bytes);
+     (* truncated cache (prefix of correct bytes) is mismatch *)
+     d121_write_file cdest (String.sub bytes 0 5);
+     check "D121 truncated cached mismatch"
+       (d121_fails_with "Cached tool checksum mismatch" (fun () ->
+            Private_executable.install ~root:croot ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> bytes) ())););
   print_endline "test_serve_slice_a ok"
