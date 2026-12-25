@@ -60746,4 +60746,261 @@ let () =
           C255.to_typescript (nest255 3) = "Array<Array<Array<string>>>"
           && C255.to_typescript (nest255 12)
              = "Array<Array<Array<Array<Array<Array<Array<Array<Array<unknown>>>>>>>>>")));
+  (* D256 (self-select 2026-12-26): Credential_chain deep boundary --
+     zero slice-A mentions before this. AWS default chain and Google
+     ADC pure seams: env/home empty-string handling, url/form
+     encoding, aws_of_json PascalCase/camelCase key fallback and
+     token precedence, STS XML field extraction, INI profile parsing
+     (credentials vs config [profile name] sections) with
+     credentials-over-config precedence, STS endpoint precedence,
+     base64url without padding, token_of_response, the gcloud
+     well-known file resolution, chain fall-through to None with
+     metadata disabled (no network), google_from_json rejection of
+     unknown/incomplete credential types, run/write_temp/read_file
+     local seams. Residuals pinned as-is for muse ruling:
+     aws_of_sts_xml keeps an empty AccessKeyId where aws_of_json
+     rejects empty keys; an empty PascalCase AccessKeyId blocks the
+     camelCase fallback; config-file [profile dev] and [dev]
+     sections both feed profile dev; CLOUDSDK_CONFIG "~/" is not
+     tilde-expanded; an XML tag carrying attributes does not match
+     xml_field. *)
+  (let module C256 = Credential_chain in
+   let getenv256 pairs256 name256 = List.assoc_opt name256 pairs256 in
+   let json256 text256 =
+     match Json.parse text256 with Ok json256 -> json256 | Error _ -> Json.Null
+   in
+   let cred256 = function
+     | None -> None
+     | Some (c256 : Provider_bedrock.credentials) ->
+         Some
+           ( c256.region,
+             c256.access_key_id,
+             c256.secret_access_key,
+             c256.session_token )
+   in
+   check "D256 env and home empty string"
+     (C256.env (getenv256 [ ("A", "") ]) "A" = None
+      && C256.env (getenv256 [ ("A", "x") ]) "A" = Some "x"
+      && C256.env (getenv256 []) "A" = None
+      && C256.home (getenv256 []) = ""
+      && C256.home (getenv256 [ ("HOME", "") ]) = ""
+      && C256.home (getenv256 [ ("HOME", "/home/u") ]) = "/home/u");
+   check "D256 url_encode"
+     (C256.url_encode "AZaz09-_.~" = "AZaz09-_.~"
+      && C256.url_encode "a b+c/d=e&f?g#h%i"
+         = "a%20b%2Bc%2Fd%3De%26f%3Fg%23h%25i"
+      && C256.url_encode "\xc3\xa9" = "%C3%A9"
+      && C256.url_encode "" = "");
+   check "D256 form_encode"
+     (C256.form_encode [ ("a b", "1+2"); ("k", ""); ("x", "y/z") ]
+      = "a%20b=1%2B2&k=&x=y%2Fz"
+      && C256.form_encode [] = "");
+   check "D256 aws_of_json pascal token precedence"
+     (cred256
+        (C256.aws_of_json ~region:"r1"
+           (json256
+              "{\"AccessKeyId\":\"AK\",\"SecretAccessKey\":\"SK\",\"Token\":\"T1\",\"SessionToken\":\"T2\",\"sessionToken\":\"T3\"}"))
+      = Some ("r1", "AK", "SK", Some "T1")
+      && cred256
+           (C256.aws_of_json ~region:"r1"
+              (json256
+                 "{\"AccessKeyId\":\"AK\",\"SecretAccessKey\":\"SK\",\"SessionToken\":\"T2\",\"sessionToken\":\"T3\"}"))
+         = Some ("r1", "AK", "SK", Some "T2"));
+   check "D256 aws_of_json camel fallback"
+     (cred256
+        (C256.aws_of_json ~region:"r1"
+           (json256
+              "{\"accessKeyId\":\"ak\",\"secretAccessKey\":\"sk\",\"sessionToken\":\"t\"}"))
+      = Some ("r1", "ak", "sk", Some "t"));
+   check "D256 aws_of_json rejects empty and nonstring"
+     (C256.aws_of_json ~region:"r1"
+        (json256 "{\"AccessKeyId\":\"\",\"SecretAccessKey\":\"SK\"}")
+      = None
+      && C256.aws_of_json ~region:"r1"
+           (json256 "{\"AccessKeyId\":42,\"SecretAccessKey\":\"SK\"}")
+         = None
+      && C256.aws_of_json ~region:"r1"
+           (json256
+              "{\"AccessKeyId\":\"\",\"accessKeyId\":\"ak\",\"SecretAccessKey\":\"SK\"}")
+         = None);
+   check "D256 xml_field"
+     (C256.xml_field "<a><B>v1</B><B>v2</B></a>" "B" = Some "v1"
+      && C256.xml_field "<B x=\"1\">v</B>" "B" = None
+      && C256.xml_field "<B>v" "B" = None
+      && C256.xml_field "<B></B>" "B" = Some "");
+   check "D256 aws_of_sts_xml"
+     (cred256
+        (C256.aws_of_sts_xml ~region:"r2"
+           "<AssumeRoleResponse><AccessKeyId>AK</AccessKeyId><SecretAccessKey>SK</SecretAccessKey><SessionToken>ST</SessionToken></AssumeRoleResponse>")
+      = Some ("r2", "AK", "SK", Some "ST")
+      && cred256
+           (C256.aws_of_sts_xml ~region:"r2"
+              "<AccessKeyId>AK</AccessKeyId><SecretAccessKey>SK</SecretAccessKey>")
+         = Some ("r2", "AK", "SK", None)
+      && cred256
+           (C256.aws_of_sts_xml ~region:"r2"
+              "<AccessKeyId></AccessKeyId><SecretAccessKey>SK</SecretAccessKey>")
+         = Some ("r2", "", "SK", None)
+      && C256.aws_of_sts_xml ~region:"r2" "<AccessKeyId>AK</AccessKeyId>"
+         = None);
+   check "D256 sts_endpoint precedence"
+     (C256.sts_endpoint (getenv256 []) "eu-west-1"
+      = "https://sts.eu-west-1.amazonaws.com"
+      && C256.sts_endpoint
+           (getenv256 [ ("AWS_ENDPOINT_URL", "https://g") ])
+           "r"
+         = "https://g"
+      && C256.sts_endpoint
+           (getenv256
+              [ ("AWS_ENDPOINT_URL", "https://g");
+                ("AWS_ENDPOINT_URL_STS", "https://s") ])
+           "r"
+         = "https://s"
+      && C256.sts_endpoint
+           (getenv256
+              [ ("AWS_ENDPOINT_URL", "https://g");
+                ("AWS_ENDPOINT_URL_STS", "") ])
+           "r"
+         = "https://g");
+   check "D256 base64url no padding"
+     (C256.base64url "" = "" && C256.base64url "f" = "Zg"
+      && C256.base64url "fo" = "Zm8" && C256.base64url "foo" = "Zm9v"
+      && C256.base64url "foobar" = "Zm9vYmFy"
+      && C256.base64url "\xfb\xff\xfe" = "-__-"
+      && C256.base64url "{\"alg\":\"RS256\",\"typ\":\"JWT\"}"
+         = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9");
+   check "D256 token_of_response"
+     (C256.token_of_response "{\"access_token\":\"tok\",\"expires_in\":3600}"
+      = Some "tok"
+      && C256.token_of_response "{\"error\":\"x\"}" = None
+      && C256.token_of_response "not json" = None
+      && C256.token_of_response "{\"access_token\":7}" = None);
+   check "D256 google scope and well known file"
+     (C256.google_scope = "https://www.googleapis.com/auth/cloud-platform"
+      && C256.google_well_known_file (getenv256 [ ("HOME", "/home/u") ])
+         = "/home/u/.config/gcloud/application_default_credentials.json"
+      && C256.google_well_known_file
+           (getenv256 [ ("HOME", "/home/u"); ("APPDATA", "/appdata") ])
+         = "/appdata/gcloud/application_default_credentials.json"
+      && C256.google_well_known_file
+           (getenv256
+              [ ("HOME", "/home/u"); ("APPDATA", "/appdata");
+                ("CLOUDSDK_CONFIG", "/cfg") ])
+         = "/cfg/application_default_credentials.json");
+   check "D256 well known tilde handling"
+     (C256.google_well_known_file
+        (getenv256 [ ("HOME", "/home/u"); ("CLOUDSDK_CONFIG", "~") ])
+      = "/home/u/application_default_credentials.json"
+      && C256.google_well_known_file
+           (getenv256 [ ("HOME", "/home/u"); ("CLOUDSDK_CONFIG", "~/gcloud") ])
+         = "/home/u/gcloud/application_default_credentials.json"
+      && C256.google_well_known_file
+           (getenv256 [ ("HOME", "/home/u"); ("CLOUDSDK_CONFIG", "~/") ])
+         = "~/application_default_credentials.json");
+   check "D256 ini profile sections"
+     (let path256 = Filename.temp_file "d256-ini-" ".ini" in
+      let oc256 = open_out path256 in
+      output_string oc256
+        "# comment\n; semicolon\n[default]\naws_access_key_id = AKD\n\
+         aws_secret_access_key=SKD\nnoequals line\nkey_with_eq = a=b=c\n\
+         [profile dev]\naws_access_key_id = AKDEV\naws_session_token = TOK\n\
+         [other]\naws_access_key_id = AKOTHER\n[dev]\nregion = eu\n";
+      close_out oc256;
+      let result256 =
+        C256.ini_profile ~config_file:false "default" path256
+        = [ ("aws_access_key_id", "AKD");
+            ("aws_secret_access_key", "SKD"); ("key_with_eq", "a=b=c") ]
+        && C256.ini_profile ~config_file:false "dev" path256
+           = [ ("region", "eu") ]
+        && C256.ini_profile ~config_file:true "dev" path256
+           = [ ("aws_access_key_id", "AKDEV");
+               ("aws_session_token", "TOK"); ("region", "eu") ]
+        && C256.ini_profile ~config_file:false "nope" path256 = []
+        && C256.ini_profile ~config_file:false "default" "/nonexistent-xyz"
+           = []
+      in
+      Sys.remove path256;
+      result256);
+   check "D256 profile values credentials win"
+     (let cred_path256 = Filename.temp_file "d256-cred-" ".ini" in
+      let conf_path256 = Filename.temp_file "d256-conf-" ".ini" in
+      let write256 path256 text256 =
+        let oc256 = open_out path256 in
+        output_string oc256 text256;
+        close_out oc256
+      in
+      write256 cred_path256 "[default]\naws_access_key_id = FROMCRED\n";
+      write256 conf_path256
+        "[default]\naws_access_key_id = FROMCONF\nregion = eu-west-1\n";
+      let values256 =
+        C256.aws_profile_values
+          (getenv256
+             [ ("AWS_SHARED_CREDENTIALS_FILE", cred_path256);
+               ("AWS_CONFIG_FILE", conf_path256);
+               ("HOME", "/nonexistent-home") ])
+          "default"
+      in
+      Sys.remove cred_path256;
+      Sys.remove conf_path256;
+      values256
+      = [ ("aws_access_key_id", "FROMCRED");
+          ("aws_access_key_id", "FROMCONF"); ("region", "eu-west-1") ]
+      && List.assoc_opt "aws_access_key_id" values256 = Some "FROMCRED");
+   check "D256 chain env success"
+     (cred256
+        (C256.aws_default_chain
+           ~getenv:
+             (getenv256
+                [ ("AWS_ACCESS_KEY_ID", "EAK");
+                  ("AWS_SECRET_ACCESS_KEY", "ESK");
+                  ("AWS_SESSION_TOKEN", "ETOK");
+                  ("HOME", "/nonexistent-home") ])
+           ~region:"us-east-1" ())
+      = Some ("us-east-1", "EAK", "ESK", Some "ETOK"));
+   check "D256 chain falls through to none offline"
+     (C256.aws_default_chain
+        ~getenv:
+          (getenv256
+             [ ("AWS_ACCESS_KEY_ID", ""); ("AWS_SECRET_ACCESS_KEY", "ESK");
+               ("HOME", "/nonexistent-home");
+               ("AWS_EC2_METADATA_DISABLED", "true") ])
+        ~region:"us-east-1" ()
+      = None
+      && C256.aws_container (getenv256 []) ~region:"r" = None
+      && C256.aws_imds
+           (getenv256 [ ("AWS_EC2_METADATA_DISABLED", "true") ])
+           ~region:"r"
+         = None
+      && C256.aws_web_identity (getenv256 []) ~region:"r" = None);
+   check "D256 google adc and from json rejection"
+     (C256.google_adc_token
+        ~getenv:
+          (getenv256
+             [ ("GOOGLE_APPLICATION_CREDENTIALS", "/nonexistent-xyz.json");
+               ("NO_GCE_CHECK", "true") ])
+        ()
+      = None
+      && C256.google_from_json (getenv256 []) (json256 "{\"type\":\"bogus\"}")
+         = None
+      && C256.google_from_json (getenv256 [])
+           (json256 "{\"type\":\"authorized_user\",\"client_id\":\"id\"}")
+         = None
+      && C256.google_from_json (getenv256 []) (json256 "{}") = None);
+   check "D256 run local seams"
+     (C256.run [ "/bin/true" ] = Ok ""
+      && C256.run [ "/bin/false" ] = Error ""
+      && C256.run ~input:"hello-stdin" [ "cat" ] = Ok "hello-stdin"
+      && (match C256.run [ "/nonexistent-binary-xyz" ] with
+          | Error _ -> true
+          | Ok _ -> false));
+   check "D256 write_temp read_file datetime shape"
+     (let path256 = C256.write_temp "secret-content" in
+      let perm256 = (Unix.stat path256).Unix.st_perm land 0o777 in
+      let content256 = C256.read_file path256 in
+      Sys.remove path256;
+      perm256 = 0o600 && content256 = Some "secret-content"
+      && C256.read_file "/nonexistent-dir-xyz/nope" = None
+      && (let now256 = C256.datetime_now () in
+          String.length now256 = 16 && now256.[8] = 'T'
+          && now256.[15] = 'Z')));
   print_endline "test_serve_slice_a ok"
