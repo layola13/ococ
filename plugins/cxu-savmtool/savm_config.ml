@@ -924,6 +924,7 @@ let batch1_actions =
     "workspace_outline";
     "repo_map";
     "find_implementations";
+    "analyze_scope";
   ]
 
 (* tool definition advertised to the model when enabled *)
@@ -961,6 +962,9 @@ let tool_description =
    git_status/git_diff (staged, path)/git_log (count), \
    file_outline (AST symbols), find_definition (symbol), \
    find_references (symbol), find_implementations (symbol), \
+   analyze_scope (path, optional symbol and/or 1-based line; \
+   scope tree with direct declarations, enclosing chain, \
+   symbol definition + references in the file), \
    workspace_outline/repo_map. Or parallel: \
    [ {action,...}, ... ] for a batch (max 32). Unimplemented \
    reference actions return an explicit error, never fake \
@@ -1004,6 +1008,7 @@ let tool_input_schema =
             ("files", Json.Object [ ("type", Json.String "array") ]);
             ("symbol", Json.Object [ ("type", Json.String "string") ]);
             ("name", Json.Object [ ("type", Json.String "string") ]);
+            ("line", Json.Object [ ("type", Json.String "integer") ]);
             ("statement", Json.Object [ ("type", Json.String "string") ]);
             ("module", Json.Object [ ("type", Json.String "string") ]);
             ("is_type", Json.Object [ ("type", Json.String "boolean") ]);
