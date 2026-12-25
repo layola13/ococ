@@ -23031,4 +23031,433 @@ let () =
      && Worktree_wire.name_render ~new_designs:false
           { Worktree_wire.input = "alpha" }
         = [ "Name worktree"; "alpha"; "generate one" ]);
+  (* D161: Wellknown service boundary (entries/refresh/add/remove/
+     resolve_service/origins; D115 pinned manifest/inspect/
+     resolve_entry only, codemode faces skipped per muse 89656). *)
+  let module W = Wellknown in
+  let parse161 = Json.parse_exn in
+  let auth_a161 =
+    {|{"auth":{"command":["login","--x"],"env":"TOK_A"},"config":{"a":1}}|}
+  in
+  let auth_b161 =
+    {|{"auth":{"command":["login"],"env":"TOK_B"},"config":{"b":2}}|}
+  in
+  let make161 routes =
+    let kv_tbl = Hashtbl.create 8 in
+    let publish_count = ref 0 in
+    let calls = ref [] in
+    let routes = ref routes in
+    let http : W.http =
+      {
+        get =
+          (fun ~url ~headers ->
+            calls := (url, headers) :: !calls;
+            match List.assoc_opt url !routes with
+            | Some result -> result
+            | None -> Error "no route161");
+      }
+    in
+    let kv : W.kv =
+      {
+        get = (fun key -> Hashtbl.find_opt kv_tbl key);
+        set = (fun key value -> Hashtbl.replace kv_tbl key value);
+        remove = (fun key -> Hashtbl.remove kv_tbl key);
+      }
+    in
+    let service =
+      W.make_service ~http ~kv ~publish:(fun () -> incr publish_count)
+    in
+    (service, kv_tbl, publish_count, calls, routes)
+  in
+  let manifest_url161 origin = origin ^ "/.well-known/opencode" in
+  check "D161 origins empty and malformed sources"
+    (let service, kv_tbl, _, _, _ = make161 [] in
+     W.origins service = []
+     && (Hashtbl.replace kv_tbl W.sources_key (parse161 {|"x"|});
+         W.origins service = [])
+     && (Hashtbl.replace kv_tbl W.sources_key (parse161 {|["a",1]|});
+         W.origins service = [])
+     && (Hashtbl.replace kv_tbl W.sources_key (parse161 {|["a","b"]|});
+         W.origins service = [ "a"; "b" ]));
+  check "D161 add success shape kv publish"
+    (let service, kv_tbl, publish_count, calls, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example///" with
+     | Error _ -> false
+     | Ok entry ->
+         entry.origin = "https://a161.example"
+         && entry.integration_id = "https://a161.example"
+         && entry.manifest.auth
+            = Some { W.command = [ "login"; "--x" ]; env = "TOK_A" }
+         && W.origins service = [ "https://a161.example" ]
+         && !publish_count = 1
+         && !calls
+            = [
+                ( manifest_url161 "https://a161.example",
+                  [ ("accept", "application/json") ] );
+              ]
+         && (match Hashtbl.find_opt kv_tbl (W.manifest_key entry.origin) with
+            | Some stored ->
+                Json.equal stored (W.manifest_to_json entry.manifest)
+            | None -> false));
+  check "D161 add duplicate keeps origins publish again"
+    (let service, _, publish_count, _, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match
+       ( W.add service "https://a161.example",
+         W.add service "https://a161.example/" )
+     with
+     | Ok _, Ok _ ->
+         W.origins service = [ "https://a161.example" ] && !publish_count = 2
+     | _ -> false);
+  check "D161 add no-auth error manifest persisted no publish"
+    (let service, kv_tbl, publish_count, _, _ =
+       make161
+         [
+           ( manifest_url161 "https://n161.example",
+             Ok (200, {|{"config":{"b":2}}|}) );
+         ]
+     in
+     W.add service "https://n161.example"
+     = Error "No authentication method found at https://n161.example"
+     && W.origins service = [] && !publish_count = 0
+     && Hashtbl.mem kv_tbl (W.manifest_key "https://n161.example"));
+  check "D161 add empty command still counts as auth"
+    (let service, _, _, _, _ =
+       make161
+         [
+           ( manifest_url161 "https://e161.example",
+             Ok (200, {|{"auth":{"command":[],"env":""}}|}) );
+         ]
+     in
+     match W.add service "https://e161.example" with
+     | Ok entry -> entry.manifest.auth = Some { W.command = []; env = "" }
+     | Error _ -> false);
+  check "D161 add unreachable without cached manifest"
+    (let service, _, publish_count, _, _ = make161 [] in
+     W.add service "https://down161.example"
+     = Error
+         "Failed to load wellknown manifest from \
+          https://down161.example/.well-known/opencode: no route161"
+     && W.origins service = [] && !publish_count = 0);
+  check "D161 add unreachable falls back to cached manifest"
+    (let service, kv_tbl, publish_count, _, _ = make161 [] in
+     Hashtbl.replace kv_tbl
+       (W.manifest_key "https://down161.example")
+       (parse161 auth_a161);
+     match W.add service "https://down161.example" with
+     | Ok entry ->
+         entry.manifest.auth
+         = Some { W.command = [ "login"; "--x" ]; env = "TOK_A" }
+         && W.origins service = [ "https://down161.example" ]
+         && !publish_count = 1
+     | Error _ -> false);
+  check "D161 entries order skip unreachable keep cached"
+    (let service, kv_tbl, _, _, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     Hashtbl.replace kv_tbl W.sources_key
+       (parse161
+          {|["https://gone161.example","https://a161.example","https://down161.example"]|});
+     Hashtbl.replace kv_tbl
+       (W.manifest_key "https://down161.example")
+       (parse161 auth_b161);
+     List.map (fun (entry : W.entry) -> entry.origin) (W.entries service)
+     = [ "https://a161.example"; "https://down161.example" ]);
+  check "D161 entries reuse cache without refetch"
+    (let service, _, _, calls, routes =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Error _ -> false
+     | Ok _ ->
+         let before = List.length !calls in
+         routes := [];
+         List.length (W.entries service) = 1
+         && List.length !calls = before);
+  check "D161 entries prune origin dropped from sources"
+    (let service, kv_tbl, publish_count, _, _ =
+       make161
+         [
+           (manifest_url161 "https://a161.example", Ok (200, auth_a161));
+           (manifest_url161 "https://b161.example", Ok (200, auth_b161));
+         ]
+     in
+     match
+       ( W.add service "https://a161.example",
+         W.add service "https://b161.example" )
+     with
+     | Ok _, Ok _ ->
+         Hashtbl.replace kv_tbl W.sources_key
+           (parse161 {|["https://a161.example"]|});
+         List.map (fun (entry : W.entry) -> entry.origin)
+           (W.entries service)
+         = [ "https://a161.example" ]
+         && W.refresh service = false && !publish_count = 2
+     | _ -> false);
+  check "D161 refresh empty origins false no publish"
+    (let service, _, publish_count, calls, _ = make161 [] in
+     W.refresh service = false && !publish_count = 0 && !calls = []);
+  check "D161 refresh unchanged false no publish"
+    (let service, _, publish_count, _, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Ok _ -> W.refresh service = false && !publish_count = 1
+     | Error _ -> false);
+  check "D161 refresh changed manifest true publish cache updated"
+    (let service, _, publish_count, calls, routes =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Error _ -> false
+     | Ok _ ->
+         routes :=
+           [
+             ( manifest_url161 "https://a161.example",
+               Ok
+                 ( 200,
+                   {|{"auth":{"command":["login"],"env":"TOK_A2"},"config":{"a":9}}|}
+                 ) );
+           ];
+         W.refresh service = true && !publish_count = 2
+         &&
+         let before = List.length !calls in
+         match W.entries service with
+         | [ entry ] ->
+             entry.manifest.config = Some (parse161 {|{"a":9}|})
+             && List.length !calls = before
+         | _ -> false);
+  check "D161 refresh unsorted origins reports changed"
+    (let service, _, publish_count, _, _ =
+       make161
+         [
+           (manifest_url161 "https://a161.example", Ok (200, auth_a161));
+           (manifest_url161 "https://b161.example", Ok (200, auth_b161));
+         ]
+     in
+     match
+       ( W.add service "https://b161.example",
+         W.add service "https://a161.example" )
+     with
+     | Ok _, Ok _ -> W.refresh service = true && !publish_count = 3
+     | _ -> false);
+  check "D161 refresh unreachable keeps cached manifest unchanged"
+    (let service, _, publish_count, _, routes =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Ok _ ->
+         routes := [];
+         W.refresh service = false && !publish_count = 1
+     | Error _ -> false);
+  check "D161 refresh dropped source true publish cache cleared"
+    (let service, kv_tbl, publish_count, _, routes =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Ok _ ->
+         routes := [];
+         Hashtbl.remove kv_tbl (W.manifest_key "https://a161.example");
+         W.refresh service = true && !publish_count = 2
+         && W.entries service = []
+     | Error _ -> false);
+  check "D161 remove clears sources manifest config cache publish"
+    (let service, kv_tbl, publish_count, _, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Error _ -> false
+     | Ok entry ->
+         ignore (W.resolve_service service entry []);
+         W.remove service "https://a161.example//";
+         W.origins service = [] && !publish_count = 2
+         && not (Hashtbl.mem kv_tbl (W.manifest_key entry.origin))
+         && not (Hashtbl.mem kv_tbl (W.config_key entry.origin))
+         && W.entries service = []);
+  check "D161 remove unknown still publishes sources kept"
+    (let service, _, publish_count, _, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Ok _ ->
+         W.remove service "https://other161.example";
+         W.origins service = [ "https://a161.example" ]
+         && !publish_count = 2
+     | Error _ -> false);
+  check "D161 resolve_service remote order headers kv"
+    (let remote_manifest =
+       {|{"auth":{"command":["login"],"env":"T"},"config":{"a":1},"remote_config":{"url":"https://cfg161.example/{env:NAME161}.json","headers":{"x-key":"{env:KEY161}"}}}|}
+     in
+     let service, kv_tbl, _, calls, _ =
+       make161
+         [
+           (manifest_url161 "https://a161.example", Ok (200, remote_manifest));
+           ( "https://cfg161.example/team.json",
+             Ok (200, {|{"config":{"r":2}}|}) );
+         ]
+     in
+     match W.add service "https://a161.example" with
+     | Error _ -> false
+     | Ok entry -> (
+         match
+           W.resolve_service service entry
+             [ ("NAME161", "team"); ("KEY161", "secret161") ]
+         with
+         | Error _ -> false
+         | Ok configs ->
+             configs = [ parse161 {|{"a":1}|}; parse161 {|{"r":2}|} ]
+             && List.hd !calls
+                = ( "https://cfg161.example/team.json",
+                    [
+                      ("accept", "application/json");
+                      ("x-key", "secret161");
+                    ] )
+             && (match
+                   Hashtbl.find_opt kv_tbl (W.config_key entry.origin)
+                 with
+                | Some stored ->
+                    Json.equal stored (Json.Array configs)
+                | None -> false)));
+  check "D161 resolve_service error leaves config kv untouched"
+    (let service, kv_tbl, _, _, _ =
+       make161
+         [
+           ( manifest_url161 "https://a161.example",
+             Ok
+               ( 200,
+                 {|{"auth":{"command":["login"],"env":"T"},"remote_config":{"url":"https://cfg161.example/x.json"}}|}
+               ) );
+         ]
+     in
+     match W.add service "https://a161.example" with
+     | Error _ -> false
+     | Ok entry ->
+         (match W.resolve_service service entry [] with
+          | Error message ->
+              message
+              = "Failed to load wellknown remote config from \
+                 https://cfg161.example/x.json: no route161"
+          | Ok _ -> false)
+         && not (Hashtbl.mem kv_tbl (W.config_key entry.origin)));
+  check "D161 resolve_service embedded only and empty"
+    (let service, kv_tbl, _, _, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     match W.add service "https://a161.example" with
+     | Error _ -> false
+     | Ok entry ->
+         W.resolve_service service entry []
+         = Ok [ parse161 {|{"a":1}|} ]
+         &&
+         let bare : W.entry =
+           {
+             origin = "https://bare161.example";
+             integration_id = "https://bare161.example";
+             manifest = { auth = None; config = None; remote_config = None };
+           }
+         in
+         W.resolve_service service bare [] = Ok []
+         && Hashtbl.find_opt kv_tbl (W.config_key bare.origin)
+            = Some (Json.Array []));
+  check "D161 resolve top-level success and inspect error"
+    (let service, _, _, _, _ =
+       make161
+         [ (manifest_url161 "https://a161.example", Ok (200, auth_a161)) ]
+     in
+     W.resolve service.http ~origin:"https://a161.example///" ()
+     = Ok [ parse161 {|{"a":1}|} ]
+     && (match
+           W.resolve service.http ~origin:"https://down161.example" ()
+         with
+        | Error message ->
+            message
+            = "Failed to load wellknown manifest from \
+               https://down161.example/.well-known/opencode: no route161"
+        | Ok _ -> false));
+  check "D161 fetch_json boundaries and wording"
+    (let service, _, _, _, routes =
+       make161 [ ("https://f161.example/x", Ok (199, {|{}|})) ]
+     in
+     let fetch () =
+       W.fetch_json service.http ~url:"https://f161.example/x" ~headers:[]
+         ~what:"thing161"
+     in
+     fetch ()
+     = Error
+         "Failed to load thing161 from https://f161.example/x: status 199"
+     && (routes := [ ("https://f161.example/x", Ok (299, {|{"k":1}|})) ];
+         fetch () = Ok (parse161 {|{"k":1}|}))
+     && (routes := [ ("https://f161.example/x", Ok (300, {|{}|})) ];
+         fetch ()
+         = Error
+             "Failed to load thing161 from https://f161.example/x: status \
+              300")
+     && (routes := [ ("https://f161.example/x", Error "boom161") ];
+         fetch ()
+         = Error
+             "Failed to load thing161 from https://f161.example/x: boom161")
+     && (routes := [ ("https://f161.example/x", Ok (200, "not json")) ];
+         match fetch () with
+         | Error message ->
+             String.length message
+             > String.length
+                 "Failed to load thing161 from https://f161.example/x: "
+             && String.sub message 0
+                  (String.length
+                     "Failed to load thing161 from https://f161.example/x: ")
+                = "Failed to load thing161 from https://f161.example/x: "
+         | Ok _ -> false));
+  check "D161 load_entry load_source snapshot entry_equal with_lock"
+    (let service, _, _, _, _ =
+       make161
+         [
+           (manifest_url161 "https://b161.example", Ok (200, auth_b161));
+           (manifest_url161 "https://a161.example", Ok (200, auth_a161));
+         ]
+     in
+     W.with_lock service (fun () -> 41) = 41
+     && (match
+           ( W.load_entry service "https://b161.example",
+             W.load_source service "https://a161.example",
+             W.load_source service "https://gone161.example" )
+         with
+        | Ok entry_b, Some entry_a, None ->
+            W.entry_equal entry_a entry_a
+            && not (W.entry_equal entry_a entry_b)
+            && List.map
+                 (fun (entry : W.entry) -> entry.origin)
+                 (W.snapshot service)
+               = []
+        | _ -> false));
+  check "D161 snapshot sorted after adds"
+    (let service, _, _, _, _ =
+       make161
+         [
+           (manifest_url161 "https://b161.example", Ok (200, auth_b161));
+           (manifest_url161 "https://a161.example", Ok (200, auth_a161));
+         ]
+     in
+     match
+       ( W.add service "https://b161.example",
+         W.add service "https://a161.example" )
+     with
+     | Ok _, Ok _ ->
+         List.map (fun (entry : W.entry) -> entry.origin)
+           (W.snapshot service)
+         = [ "https://a161.example"; "https://b161.example" ]
+     | _ -> false);
   print_endline "test_serve_slice_a ok"
