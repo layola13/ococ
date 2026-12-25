@@ -13267,4 +13267,98 @@ let () =
      (List.for_all
         (fun id -> not (SE.is_active id))
         [ "d122-"; "D122-A"; "d122-a"; "d122-a " ]));
+  (* D123 Completions normalize/alias/script/message boundary
+     (self-select, relay down): exact-match normalization (case,
+     whitespace, NUL, unicode all rejected), alias script physical
+     identity, pairwise-distinct scripts with pinned lengths and
+     headers, invalid_message %S escaping, missing_message shape.
+     Basic shells/script/lengths are in test_completions; slice_a
+     had zero Completions refs. *)
+  (let module C = Completions in
+   let d123_contains hay needle =
+     let m = String.length needle and h = String.length hay in
+     let rec go i =
+       i + m <= h && (String.sub hay i m = needle || go (i + 1))
+     in
+     m = 0 || go 0
+   in
+   check "D123 shells exact order"
+     (C.shells = [ "bash"; "zsh"; "fish"; "powershell"; "sh"; "pwsh" ]);
+   check "D123 shells no duplicates"
+     (List.length (List.sort_uniq String.compare C.shells) = 6);
+   check "D123 every shell normalizes"
+     (List.for_all (fun s -> C.normalize s <> None) C.shells);
+   check "D123 alias sh" (C.normalize "sh" = Some "bash");
+   check "D123 alias pwsh" (C.normalize "pwsh" = Some "powershell");
+   check "D123 normalize exact-match only"
+     (List.for_all
+        (fun s -> C.normalize s = None)
+        [ ""; " bash"; "bash "; "Bash"; "BASH"; "SH"; "PowerShell";
+          "PWSH"; "pwsh\n"; "ba sh"; "bash\000"; "zsh\t"; "fish\r";
+          "powershell\228\184\173"; "sh "; " pwsh"; "bourne"; "cmd";
+          "nu"; "elvish" ]);
+   let d123_get s =
+     match C.script s with Some x -> x | None -> failwith ("d123 " ^ s)
+   in
+   let bash = d123_get "bash" in
+   let zsh = d123_get "zsh" in
+   let fish = d123_get "fish" in
+   let ps = d123_get "powershell" in
+   check "D123 script sh physical identity" (d123_get "sh" == bash);
+   check "D123 script pwsh physical identity" (d123_get "pwsh" == ps);
+   check "D123 script repeat physical identity"
+     (d123_get "bash" == bash && d123_get "zsh" == zsh
+     && d123_get "fish" == fish && d123_get "powershell" == ps);
+   check "D123 script lengths pinned"
+     (String.length bash = 33080 && String.length zsh = 22725
+     && String.length fish = 54981 && String.length ps = 33654);
+   check "D123 scripts pairwise distinct"
+     (List.length (List.sort_uniq String.compare [ bash; zsh; fish; ps ])
+      = 4);
+   check "D123 scripts substantial opencode"
+     (List.for_all
+        (fun s -> String.length s > 1000 && d123_contains s "opencode")
+        [ bash; zsh; fish; ps ]);
+   check "D123 bash header"
+     (d123_contains bash "Static completion script for Bash"
+     && d123_contains bash "###-begin-opencode-completions-###");
+   check "D123 zsh compdef" (d123_contains zsh "#compdef opencode");
+   check "D123 fish header"
+     (d123_contains fish "Static completion script for Fish"
+     && d123_contains fish "###-begin-opencode-completions-###");
+   check "D123 powershell header"
+     (d123_contains ps "Static completion script for PowerShell"
+     && d123_contains ps "###-begin-opencode-completions-###");
+   check "D123 script invalid none"
+     (List.for_all
+        (fun s -> C.script s = None)
+        [ ""; "tcsh"; "BASH"; " bash"; "bash "; "cmd"; "sh\n"; "PWSH" ]);
+   check "D123 invalid plain"
+     (C.invalid_message "tcsh"
+      = "Invalid value for flag --completions: \"tcsh\". Expected: \
+         \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \
+         \"pwsh\"");
+   check "D123 invalid empty"
+     (d123_contains (C.invalid_message "") ": \"\". Expected:");
+   check "D123 invalid quote escaped"
+     (d123_contains (C.invalid_message "a\"b") "\"a\\\"b\"");
+   check "D123 invalid backslash escaped"
+     (d123_contains (C.invalid_message "a\\b") "\"a\\\\b\"");
+   check "D123 invalid newline escaped"
+     (d123_contains (C.invalid_message "a\nb") "\"a\\nb\""
+     && not (d123_contains (C.invalid_message "a\nb") "a\nb"));
+   check "D123 invalid tab escaped"
+     (d123_contains (C.invalid_message "a\tb") "\"a\\tb\"");
+   check "D123 invalid nul escaped"
+     (d123_contains (C.invalid_message "a\000b") "\"a\\000b\"");
+   check "D123 invalid high byte escaped"
+     (d123_contains (C.invalid_message "\228") "\"\\228\"");
+   check "D123 invalid deterministic"
+     (C.invalid_message "x" = C.invalid_message "x");
+   check "D123 missing exact"
+     (C.missing_message
+      = "Missing value for flag --completions. Expected: bash | zsh | \
+         fish | powershell | sh | pwsh");
+   check "D123 missing no quotes"
+     (not (d123_contains C.missing_message "\"")));
   print_endline "test_serve_slice_a ok"
