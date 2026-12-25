@@ -20597,4 +20597,1036 @@ let () =
           (Ai_loop.request ~model_id:"m" ~provider:"p" [])
         = ( "n", "n", "mk",
             obj156 [ ("messages", Json.Array []) ] ));
+  (* D157: Connect_exec start/poll/handle/connected boundary
+     (zero refs in slice_a before this face; codemode faces
+     skipped per muse 89656). Executor over a recording mock
+     Auth_login.client; state/view/toast/log observations only. *)
+  let module CE = Connect_exec in
+  let cred157 ?identity id label =
+    Auth_models.Credential_connection
+      { id; label; method_name = "oauth"; status = None; identity }
+  in
+  let envc157 name = Auth_models.Env_connection { name; status = None } in
+  let integ157 id name methods connections =
+    Connect.integration ~id ~name ~methods ~connections ()
+  in
+  let key157 = Auth_login.Key_method { label = None; form = None } in
+  let oauthm157 id =
+    Auth_login.OAuth_method { id; label = "OAuth"; form = None }
+  in
+  let cmdm157 id =
+    Auth_login.Command_method { id; label = "Cmd"; command = [ "x" ] }
+  in
+  let extm157 id =
+    Auth_login.External_method { id; label = "Ext"; form = None }
+  in
+  let envm157 = Auth_login.Env_method { names = [ "K" ] } in
+  let attempt157 ?(mode = "auto") ?(paste = false) ?notice () :
+      Auth_login.attempt =
+    {
+      attempt_id = "con_1";
+      url = "https://example.com/auth";
+      instructions = "Enter code";
+      mode;
+      paste;
+      notice;
+      created_ms = 0;
+      expires_ms = 2000;
+    }
+  in
+  let ans157 = function
+    | None -> "none"
+    | Some answers ->
+        "some["
+        ^ String.concat ","
+            (List.map
+               (fun (k, v) ->
+                 k ^ "="
+                 ^ (match v with
+                    | Json.String s -> s
+                    | Json.Bool b -> string_of_bool b
+                    | _ -> "?"))
+               answers)
+        ^ "]"
+  in
+  let module H157 = struct
+    type t = {
+      mutable integrations : Connect.integration list;
+      mutable log : string list;
+      mutable key_res : (unit, string) result;
+      mutable ext_res : (unit, string) result;
+      mutable oauth_res : (Auth_login.attempt, string) result;
+      mutable oauth_status_res :
+        (Auth_login.attempt_status, string) result;
+      mutable complete_res : (unit, string) result;
+      mutable cmd_res : (Auth_login.command_attempt, string) result;
+      mutable cmd_status_res : (Auth_login.command_status, string) result;
+      mutable open_res : (unit, string) result;
+      mutable copy_res : bool;
+      mutable rename_res : (unit, string) result;
+      mutable remove_res : (unit, string) result;
+      mutable activate_res : (unit, string) result;
+      mutable now : int;
+      mutable key_hook : unit -> unit;
+      mutable ext_hook : unit -> unit;
+      mutable on_connected :
+        (string -> Tui_app.state -> Tui_app.state) option;
+    }
+
+    let make integrations =
+      {
+        integrations;
+        log = [];
+        key_res = Ok ();
+        ext_res = Ok ();
+        oauth_res = Ok (attempt157 ());
+        oauth_status_res = Ok Auth_login.Pending;
+        complete_res = Ok ();
+        cmd_res =
+          Ok
+            {
+              Auth_login.command_attempt_id = "con_cmd";
+              command_created_ms = 0;
+              command_expires_ms = 2000;
+            };
+        cmd_status_res = Ok (Auth_login.Command_pending None);
+        open_res = Ok ();
+        copy_res = true;
+        rename_res = Ok ();
+        remove_res = Ok ();
+        activate_res = Ok ();
+        now = 1000;
+        key_hook = (fun () -> ());
+        ext_hook = (fun () -> ());
+        on_connected = None;
+      }
+
+    let note h entry = h.log <- entry :: h.log
+    let entries h = List.rev h.log
+
+    let exec h =
+      let client : Auth_login.client =
+        {
+          load_integrations = (fun () -> Ok []);
+          wellknown_add = (fun _ -> Ok ());
+          connect_key =
+            (fun ~integration_id ~key ~answer ->
+              note h
+                ("key:" ^ integration_id ^ ":" ^ key ^ ":"
+                ^ ans157 answer);
+              h.key_hook ();
+              h.key_res);
+          connect_external =
+            (fun ~integration_id ~method_id ~answer ->
+              note h
+                ("ext:" ^ integration_id ^ ":" ^ method_id ^ ":"
+                ^ ans157 answer);
+              h.ext_hook ();
+              h.ext_res);
+          oauth_connect =
+            (fun ~integration_id ~method_id ~answer ~label ->
+              note h
+                ("oauth:" ^ integration_id ^ ":" ^ method_id ^ ":"
+                ^ ans157 answer ^ ":label="
+                ^ Option.value label ~default:"none");
+              h.oauth_res);
+          oauth_status =
+            (fun ~integration_id ~attempt_id ->
+              note h ("ostatus:" ^ integration_id ^ ":" ^ attempt_id);
+              h.oauth_status_res);
+          oauth_complete =
+            (fun ~integration_id ~attempt_id ~code ->
+              note h
+                ("ocomplete:" ^ integration_id ^ ":" ^ attempt_id ^ ":"
+                ^ code);
+              h.complete_res);
+          oauth_cancel =
+            (fun ~integration_id ~attempt_id ->
+              note h ("ocancel:" ^ integration_id ^ ":" ^ attempt_id));
+          command_connect =
+            (fun ~integration_id ~method_id ->
+              note h ("cmd:" ^ integration_id ^ ":" ^ method_id);
+              h.cmd_res);
+          command_status =
+            (fun ~integration_id ~attempt_id ->
+              note h ("cstatus:" ^ integration_id ^ ":" ^ attempt_id);
+              h.cmd_status_res);
+          command_cancel =
+            (fun ~integration_id ~attempt_id ->
+              note h ("ccancel:" ^ integration_id ^ ":" ^ attempt_id));
+          select_integration = (fun _ -> Error "unused");
+          select_method = (fun _ -> Error "unused");
+          prompt_secret = (fun _ -> Error "unused");
+          prompt_code = (fun _ -> Error "unused");
+          prompt_field = (fun _ -> Error "unused");
+          sleep_ms = (fun _ -> ());
+          emit = (fun _ -> ());
+        }
+      in
+      CE.create
+        {
+          CE.client;
+          integrations = (fun () -> h.integrations);
+          open_url =
+            (fun url ->
+              note h ("open:" ^ url);
+              h.open_res);
+          copy =
+            (fun value ->
+              note h ("copy:" ^ value);
+              h.copy_res);
+          rename_credential =
+            (fun id label ->
+              note h ("rename:" ^ id ^ ":" ^ label);
+              h.rename_res);
+          remove_credential =
+            (fun id ->
+              note h ("remove:" ^ id);
+              h.remove_res);
+          activate_credential =
+            (fun id ->
+              note h ("activate:" ^ id);
+              h.activate_res);
+          on_connected = h.on_connected;
+          now_ms = (fun () -> h.now);
+        }
+  end in
+  let tui157 =
+    Tui.create ~model:"m" ~provider:"p" ~directory:"/tmp"
+      ~color_enabled:false
+      (Session.create_new ~title:"t" ())
+  in
+  let state157 ?view ?(integrations = []) () =
+    let state =
+      Tui_app.create ~width:80 ~height:40 ~integrations tui157
+    in
+    match view with
+    | None -> state
+    | Some view -> Tui_app.set_connect_view state (Some view)
+  in
+  let oauth_view157 =
+    Tui_app.Connect_oauth
+      {
+        integration_id = "anthropic";
+        title = "Anthropic";
+        attempt = None;
+        message = "";
+      }
+  in
+  let command_view157 =
+    Tui_app.Connect_command
+      {
+        integration_id = "acme";
+        title = "Acme";
+        output = "old";
+        message = "old";
+      }
+  in
+  let key_view157 =
+    Tui_app.Connect_key
+      {
+        cp_integration = "openai";
+        cp_title = "OpenAI";
+        cp_error = None;
+        cp_text = "";
+        cp_cursor = 0;
+      }
+  in
+  let form_view157 opened =
+    Tui_app.Connect_form
+      {
+        cf_integration = "x";
+        cf_method = "ext";
+        cf_title = "X";
+        cf_fields = [];
+        cf_answers = [];
+        cf_done = [];
+        cf_selected = 0;
+        cf_editing = false;
+        cf_text = "";
+        cf_cursor = 0;
+        cf_error = None;
+        cf_opened = opened;
+        cf_opening = true;
+        cf_multi = [];
+        cf_filter = "";
+      }
+  in
+  let anthropic157 connections =
+    integ157 "anthropic" "Anthropic" [ oauthm157 "browser" ] connections
+  in
+  let openai157 connections =
+    integ157 "openai" "OpenAI" [ key157 ] connections
+  in
+  check "D157 create not polling integrations reread"
+    (let h = H157.make [ anthropic157 [] ] in
+     let exec = H157.exec h in
+     not (CE.polling exec)
+     && List.map (fun i -> i.Connect.id) (CE.integrations exec)
+        = [ "anthropic" ]
+     &&
+     (h.integrations <- [ openai157 [] ];
+      List.map (fun i -> i.Connect.id) (CE.integrations exec)
+      = [ "openai" ]));
+  check "D157 credential_ids drops env keeps order duplicates"
+    (CE.credential_ids
+       (anthropic157
+          [
+            cred157 "a" "A";
+            envc157 "K";
+            cred157 "b" "B";
+            cred157 "a" "A2";
+          ])
+     = [ "a"; "b"; "a" ]
+     && CE.credential_ids (anthropic157 [ envc157 "K" ]) = []);
+  check "D157 find_integration first duplicate missing none"
+    (let h =
+       H157.make
+         [
+           integ157 "dup" "First" [] [];
+           integ157 "dup" "Second" [] [];
+         ]
+     in
+     let exec = H157.exec h in
+     (match CE.find_integration exec "dup" with
+      | Some item -> item.Connect.name = "First"
+      | None -> false)
+     && CE.find_integration exec "nope" = None);
+  check "D157 attempt_of_auth code mode fields"
+    (let got =
+       CE.attempt_of_auth
+         (attempt157 ~mode:"code" ~paste:true ~notice:"n" ())
+     in
+     got.Connect.attempt_id = "con_1" && got.mode = `Code && got.paste
+     && got.notice = Some "n" && got.expires_ms = 2000
+     && got.url = "https://example.com/auth"
+     && got.instructions = "Enter code");
+  check "D157 attempt_of_auth non-code modes are auto"
+    (List.for_all
+       (fun mode ->
+         (CE.attempt_of_auth (attempt157 ~mode ())).Connect.mode
+         = `Auto)
+       [ "auto"; "CODE"; "Code"; ""; "code " ]);
+  check "D157 is_not_found positives"
+    (List.for_all CE.is_not_found
+       [
+         "IntegrationNotFound";
+         "integrationnotfound: x";
+         "Integration Not Found";
+         "error: integration not found (404)";
+         "INTEGRATION NOT FOUND";
+       ]);
+  check "D157 is_not_found negatives"
+    (not
+       (List.exists CE.is_not_found
+          [
+            "";
+            "not found";
+            "integration  not found";
+            "integration-not-found";
+            "integrationnotfoun";
+            "denied";
+          ]));
+  check "D157 key form stash then submit connected as label"
+    (let h = H157.make [ openai157 [ cred157 "old" "old@x" ] ] in
+     let exec = H157.exec h in
+     h.key_hook <-
+       (fun () ->
+         h.integrations <-
+           [
+             openai157
+               [ cred157 "old" "old@x"; cred157 "new" "new@x" ];
+           ]);
+     let state =
+       CE.handle exec
+         (state157 ~view:key_view157 ())
+         (Tui_app.Connect_form_answer
+            ("openai", "key", [ ("region", Json.String "eu") ]))
+     in
+     H157.entries h = [] && state.Tui_app.toast = None
+     && not (CE.polling exec)
+     &&
+     let state =
+       CE.handle exec state (Tui_app.Connect_key_submit ("openai", "sk"))
+     in
+     H157.entries h = [ "key:openai:sk:some[region=eu]" ]
+     && state.Tui_app.connect_view = None
+     && state.Tui_app.toast = Some "Connected OpenAI as new@x");
+  check "D157 key direct stash empty mismatched stash none"
+    (let h = H157.make [ openai157 []; anthropic157 [] ] in
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec (state157 ())
+         (Tui_app.Connect_method_selected ("openai", "key"))
+     in
+     let _ =
+       CE.handle exec state (Tui_app.Connect_key_submit ("openai", "k1"))
+     in
+     let _ =
+       CE.handle exec state
+         (Tui_app.Connect_key_submit ("anthropic", "k2"))
+     in
+     H157.entries h
+     = [ "key:openai:k1:some[]"; "key:anthropic:k2:none" ]);
+  check "D157 key error stays in view stash retained"
+    (let h = H157.make [ openai157 [] ] in
+     let exec = H157.exec h in
+     h.key_res <- Error "invalid key";
+     let state =
+       CE.handle exec (state157 ~view:key_view157 ())
+         (Tui_app.Connect_form_answer
+            ("openai", "key", [ ("a", Json.Bool true) ]))
+     in
+     let state =
+       CE.handle exec state (Tui_app.Connect_key_submit ("openai", "sk"))
+     in
+     let error1 =
+       match state.Tui_app.connect_view with
+       | Some (Tui_app.Connect_key prompt) -> prompt.cp_error
+       | _ -> None
+     in
+     let state =
+       CE.handle exec state (Tui_app.Connect_key_submit ("openai", "sk"))
+     in
+     error1 = Some "invalid key" && state.Tui_app.toast = None
+     && H157.entries h
+        = [
+            "key:openai:sk:some[a=true]";
+            "key:openai:sk:some[a=true]";
+          ]);
+  check "D157 env method selection falls through to oauth"
+    (let h =
+       H157.make [ integ157 "e" "EnvOnly" [ envm157 ] [] ]
+     in
+     let exec = H157.exec h in
+     let _ =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("e", "env"))
+     in
+     H157.entries h = [ "oauth:e:env:none:label=none" ]
+     && CE.polling exec);
+  check "D157 unknown method missing integration still oauth"
+    (let h = H157.make [] in
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("ghost", "plugin-x"))
+     in
+     H157.entries h = [ "oauth:ghost:plugin-x:none:label=none" ]
+     && CE.polling exec
+     &&
+     match state.Tui_app.connect_view with
+     | Some (Tui_app.Connect_oauth view) ->
+         view.message = Connect.waiting_authorization
+         &&
+         (match view.attempt with
+          | Some attempt -> attempt.Connect.attempt_id = "con_1"
+          | None -> false)
+     | _ -> false);
+  check "D157 oauth code poll waits complete settles"
+    (let h = H157.make [ anthropic157 [] ] in
+     let exec = H157.exec h in
+     h.oauth_res <- Ok (attempt157 ~mode:"code" ());
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("anthropic", "browser"))
+     in
+     let code_view =
+       match state.Tui_app.connect_view with
+       | Some (Tui_app.Connect_oauth_code _) -> true
+       | _ -> false
+     in
+     let state, active = CE.poll exec state in
+     let no_status = H157.entries h = [ "oauth:anthropic:browser:none:label=none" ] in
+     let state =
+       CE.handle exec state
+         (Tui_app.Connect_oauth_complete ("anthropic", "123456"))
+     in
+     code_view && active && no_status && not (CE.polling exec)
+     && state.Tui_app.connect_view = None
+     && state.Tui_app.toast = Some "Connected Anthropic");
+  check "D157 oauth paste complete waits for poll"
+    (let h = H157.make [ anthropic157 [] ] in
+     let exec = H157.exec h in
+     h.oauth_res <- Ok (attempt157 ~paste:true ());
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("anthropic", "browser"))
+     in
+     let paste_view =
+       match state.Tui_app.connect_view with
+       | Some (Tui_app.Connect_oauth_paste _) -> true
+       | _ -> false
+     in
+     let state =
+       CE.handle exec state
+         (Tui_app.Connect_oauth_complete ("anthropic", "code-x"))
+     in
+     let still = CE.polling exec && state.Tui_app.toast = None in
+     h.oauth_status_res <- Ok Auth_login.Complete;
+     let state, active = CE.poll exec state in
+     paste_view && still && not active && not (CE.polling exec)
+     && state.Tui_app.toast = Some "Connected Anthropic");
+  check "D157 start errors fail close oauth command external"
+    (let attempt_case setup action =
+       let h =
+         H157.make
+           [
+             integ157 "acme" "Acme"
+               [ oauthm157 "browser"; cmdm157 "run"; extm157 "ext" ]
+               [];
+           ]
+       in
+       let exec = H157.exec h in
+       setup h;
+       let state =
+         CE.handle exec (state157 ~view:oauth_view157 ()) action
+       in
+       state.Tui_app.connect_view = None
+       && state.Tui_app.toast = Some "boom"
+       && not (CE.polling exec)
+     in
+     attempt_case
+       (fun h -> h.oauth_res <- Error "boom")
+       (Tui_app.Connect_method_selected ("acme", "browser"))
+     && attempt_case
+          (fun h -> h.cmd_res <- Error "boom")
+          (Tui_app.Connect_method_selected ("acme", "run"))
+     && attempt_case
+          (fun h -> h.ext_res <- Error "boom")
+          (Tui_app.Connect_method_selected ("acme", "ext")));
+  check "D157 external ok connected clears stashed answers"
+    (let h =
+       H157.make
+         [ integ157 "mix" "Mix" [ key157; extm157 "ext" ] [] ]
+     in
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec (state157 ())
+         (Tui_app.Connect_form_answer
+            ("mix", "key", [ ("a", Json.String "1") ]))
+     in
+     let state =
+       CE.handle exec state
+         (Tui_app.Connect_method_selected ("mix", "ext"))
+     in
+     let connected =
+       state.Tui_app.connect_view = None
+       && state.Tui_app.toast = Some "Connected Mix"
+     in
+     let _ =
+       CE.handle exec state (Tui_app.Connect_key_submit ("mix", "sk"))
+     in
+     connected
+     && H157.entries h
+        = [ "ext:mix:ext:none"; "key:mix:sk:none" ]);
+  check "D157 connected fallback name env on_connected"
+    (let h = H157.make [ anthropic157 [] ] in
+     let seen = ref [] in
+     h.on_connected <-
+       Some
+         (fun id state ->
+           seen := id :: !seen;
+           state);
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("anthropic", "browser"))
+     in
+     h.integrations <- [];
+     h.oauth_status_res <- Ok Auth_login.Complete;
+     let state, active = CE.poll exec state in
+     not active && !seen = [ "anthropic" ]
+     && state.Tui_app.toast = Some "Connected Anthropic"
+     && state.Tui_app.integrations = []);
+  check "D157 on_connected override replaces and none clears"
+    (let run override =
+       let h =
+         H157.make [ integ157 "mix" "Mix" [ extm157 "ext" ] [] ]
+       in
+       let seen = ref [] in
+       h.on_connected <-
+         Some
+           (fun id state ->
+             seen := ("env:" ^ id) :: !seen;
+             state);
+       let exec = H157.exec h in
+       CE.set_on_connected exec override;
+       let _ =
+         CE.handle exec (state157 ())
+           (Tui_app.Connect_method_selected ("mix", "ext"))
+       in
+       !seen
+     in
+     run
+       (Some
+          (fun id state ->
+            state |> fun s ->
+            ignore id;
+            s))
+     = []
+     &&
+     let h =
+       H157.make [ integ157 "mix" "Mix" [ extm157 "ext" ] [] ]
+     in
+     let seen = ref [] in
+     h.on_connected <-
+       Some
+         (fun id state ->
+           seen := ("env:" ^ id) :: !seen;
+           state);
+     let exec = H157.exec h in
+     CE.set_on_connected exec
+       (Some
+          (fun id state ->
+            seen := ("override:" ^ id) :: !seen;
+            state));
+     let _ =
+       CE.handle exec (state157 ())
+         (Tui_app.Connect_method_selected ("mix", "ext"))
+     in
+     !seen = [ "override:mix" ]
+     && run None = []);
+  check "D157 command start poll pending output forms"
+    (let h =
+       H157.make [ integ157 "acme" "Acme" [ cmdm157 "run" ] [] ]
+     in
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec
+         (state157 ~view:command_view157 ())
+         (Tui_app.Connect_method_selected ("acme", "run"))
+     in
+     let started =
+       match state.Tui_app.connect_view with
+       | Some (Tui_app.Connect_command view) ->
+           view.output = "" && view.message = Connect.waiting_command
+       | _ -> false
+     in
+     h.cmd_status_res <- Ok (Auth_login.Command_pending (Some "half"));
+     let state, active1 = CE.poll exec state in
+     let half =
+       match state.Tui_app.connect_view with
+       | Some (Tui_app.Connect_command view) -> view.output = "half"
+       | _ -> false
+     in
+     h.cmd_status_res <- Ok (Auth_login.Command_pending None);
+     let state, active2 = CE.poll exec state in
+     started && active1 && active2 && half && CE.polling exec
+     &&
+     match state.Tui_app.connect_view with
+     | Some (Tui_app.Connect_command view) -> view.output = ""
+     | _ -> false);
+  check "D157 command poll complete failed expired"
+    (let run status =
+       let h =
+         H157.make [ integ157 "acme" "Acme" [ cmdm157 "run" ] [] ]
+       in
+       let exec = H157.exec h in
+       let state =
+         CE.handle exec
+           (state157 ~view:command_view157 ())
+           (Tui_app.Connect_method_selected ("acme", "run"))
+       in
+       h.cmd_status_res <- Ok status;
+       let state, active = CE.poll exec state in
+       (state.Tui_app.toast, active, CE.polling exec,
+        state.Tui_app.connect_view = None)
+     in
+     run Auth_login.Command_complete
+     = (Some "Connected Acme", false, false, true)
+     && run (Auth_login.Command_failed "cmd died")
+        = (Some "cmd died", false, false, true)
+     && run Auth_login.Command_expired
+        = (Some "Authentication expired", false, false, true));
+  check "D157 oauth poll pending failed expired"
+    (let run status =
+       let h = H157.make [ anthropic157 [] ] in
+       let exec = H157.exec h in
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_method_selected ("anthropic", "browser"))
+       in
+       h.oauth_status_res <- Ok status;
+       let state, active = CE.poll exec state in
+       (state.Tui_app.toast, active, CE.polling exec)
+     in
+     run Auth_login.Pending = (None, true, true)
+     && run (Auth_login.Failed "denied") = (Some "denied", false, false)
+     && run Auth_login.Expired
+        = (Some "Authorization expired", false, false));
+  check "D157 poll idle and unrelated action are noops"
+    (let h = H157.make [ anthropic157 [] ] in
+     let exec = H157.exec h in
+     let state = state157 ~view:oauth_view157 () in
+     let state1, active = CE.poll exec state in
+     let state2 = CE.handle exec state Tui_app.Continue in
+     not active && state1 = state && state2 = state
+     && H157.entries h = []);
+  check "D157 poll closed view cancels oauth and command"
+    (let run methods method_id =
+       let h = H157.make [ integ157 "acme" "Acme" methods [] ] in
+       let exec = H157.exec h in
+       let _ =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_method_selected ("acme", method_id))
+       in
+       h.log <- [];
+       let _, active = CE.poll exec (state157 ()) in
+       (active, CE.polling exec, H157.entries h)
+     in
+     run [ oauthm157 "browser" ] "browser"
+     = (false, false, [ "ocancel:acme:con_1" ])
+     && run [ cmdm157 "run" ] "run"
+        = (false, false, [ "ccancel:acme:con_cmd" ]));
+  check "D157 poll not-found retry expiry and other error"
+    (let run ~now status_res =
+       let h = H157.make [ anthropic157 [] ] in
+       let exec = H157.exec h in
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_method_selected ("anthropic", "browser"))
+       in
+       h.log <- [];
+       h.now <- now;
+       h.oauth_status_res <- status_res;
+       let state, active = CE.poll exec state in
+       (active, CE.polling exec, state.Tui_app.toast, H157.entries h)
+     in
+     run ~now:1999 (Error "IntegrationNotFound")
+     = (true, true, None, [ "ostatus:anthropic:con_1" ])
+     && run ~now:2000 (Error "IntegrationNotFound")
+        = ( false, false, Some "IntegrationNotFound",
+            [ "ostatus:anthropic:con_1"; "ocancel:anthropic:con_1" ] )
+     && run ~now:1000 (Error "socket reset")
+        = ( false, false, Some "socket reset",
+            [ "ostatus:anthropic:con_1"; "ocancel:anthropic:con_1" ] ));
+  check "D157 oauth complete idle noop error keeps pending"
+    (let h = H157.make [ anthropic157 [] ] in
+     let exec = H157.exec h in
+     let idle =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_oauth_complete ("anthropic", "x"))
+     in
+     let idle_ok = idle.Tui_app.toast = None && H157.entries h = [] in
+     h.oauth_res <- Ok (attempt157 ~mode:"code" ());
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("anthropic", "browser"))
+     in
+     h.complete_res <- Error "bad code";
+     let state =
+       CE.handle exec state
+         (Tui_app.Connect_oauth_complete ("anthropic", "000"))
+     in
+     idle_ok && CE.polling exec && state.Tui_app.toast = None
+     &&
+     match state.Tui_app.connect_view with
+     | Some (Tui_app.Connect_oauth_code (prompt, _)) ->
+         prompt.cp_error = Some "bad code"
+     | _ -> false);
+  check "D157 open url form ok error opened or quirk"
+    (let run opened result =
+       let h = H157.make [] in
+       let exec = H157.exec h in
+       h.open_res <- result;
+       let state =
+         CE.handle exec
+           (state157 ~view:(form_view157 opened) ())
+           (Tui_app.Connect_oauth_open "https://x")
+       in
+       match state.Tui_app.connect_view with
+       | Some (Tui_app.Connect_form form) ->
+           (form.cf_opened, form.cf_opening, state.Tui_app.toast)
+       | _ -> (false, true, Some "wrong view")
+     in
+     run false (Ok ()) = (true, false, None)
+     && run false (Error "no browser") = (false, false, None)
+     && run true (Error "no browser") = (true, false, None));
+  check "D157 open url accounts ok error raw toast"
+    (let run result =
+       let integration = anthropic157 [ cred157 "a" "A" ] in
+       let h = H157.make [ integration ] in
+       let exec = H157.exec h in
+       h.open_res <- result;
+       let state =
+         Tui_app.open_connect_accounts
+           (state157 ~integrations:[ integration ] ())
+           integration
+       in
+       let state =
+         CE.handle exec state (Tui_app.Connect_oauth_open "https://x")
+       in
+       ( state.Tui_app.toast,
+         match state.Tui_app.connect_view with
+         | Some (Tui_app.Connect_accounts view) ->
+             view.integration_id = "anthropic"
+         | _ -> false )
+     in
+     run (Ok ()) = (None, true)
+     && run (Error "raw failure") = (Some "raw failure", true));
+  check "D157 open url other view generic error toast"
+    (let run result =
+       let h = H157.make [] in
+       let exec = H157.exec h in
+       h.open_res <- result;
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_oauth_open "https://x")
+       in
+       state.Tui_app.toast
+     in
+     run (Ok ()) = None
+     && run (Error "raw failure")
+        = Some
+            "Could not open the browser. Copy the URL and continue manually.");
+  check "D157 copy ok and failure toasts"
+    (let run result =
+       let h = H157.make [] in
+       let exec = H157.exec h in
+       h.copy_res <- result;
+       let state =
+         CE.handle exec (state157 ()) (Tui_app.Connect_oauth_copy "CODE")
+       in
+       (state.Tui_app.toast, H157.entries h)
+     in
+     run true = (Some "Copied to clipboard", [ "copy:CODE" ])
+     && run false
+        = (Some "Failed to copy to clipboard", [ "copy:CODE" ]));
+  check "D157 activate known unknown error"
+    (let integration = anthropic157 [ cred157 "a" "A" ] in
+     let run credential_id result =
+       let h = H157.make [ integration ] in
+       let exec = H157.exec h in
+       h.activate_res <- result;
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_account_activate credential_id)
+       in
+       ( state.Tui_app.toast,
+         List.map (fun i -> i.Connect.id) state.Tui_app.integrations,
+         match state.Tui_app.connect_view with
+         | Some (Tui_app.Connect_accounts view) ->
+             "accounts:" ^ view.integration_id
+         | Some (Tui_app.Connect_oauth _) -> "oauth"
+         | _ -> "other" )
+     in
+     run "a" (Ok ()) = (None, [ "anthropic" ], "accounts:anthropic")
+     && run "ghost" (Ok ()) = (None, [ "anthropic" ], "oauth")
+     && run "a" (Error "cannot") = (Some "cannot", [], "oauth"));
+  check "D157 rename ok known unknown refresh"
+    (let integration = anthropic157 [ cred157 "a" "A" ] in
+     let run credential_id =
+       let h = H157.make [ integration ] in
+       let exec = H157.exec h in
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_account_rename (credential_id, "Alice"))
+       in
+       ( H157.entries h,
+         List.map (fun i -> i.Connect.id) state.Tui_app.integrations,
+         match state.Tui_app.connect_view with
+         | Some (Tui_app.Connect_accounts view) ->
+             "accounts:" ^ view.integration_id
+         | Some (Tui_app.Connect_oauth _) -> "oauth"
+         | _ -> "other" )
+     in
+     run "a"
+     = ([ "rename:a:Alice" ], [ "anthropic" ], "accounts:anthropic")
+     && run "ghost"
+        = ([ "rename:ghost:Alice" ], [ "anthropic" ], "oauth"));
+  check "D157 rename error reopens editor byte cursor"
+    (let integration = anthropic157 [ cred157 "a" "A" ] in
+     let run credential_id =
+       let h = H157.make [ integration ] in
+       let exec = H157.exec h in
+       h.rename_res <- Error "rename failed";
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_account_rename (credential_id, "h\xc3\xa9llo"))
+       in
+       ( state.Tui_app.toast,
+         match state.Tui_app.connect_view with
+         | Some (Tui_app.Connect_rename_account view) ->
+             (view.integration_id, view.credential_id, view.text,
+              view.cursor)
+         | Some (Tui_app.Connect_oauth _) -> ("oauth", "", "", -1)
+         | _ -> ("other", "", "", -1) )
+     in
+     run "a"
+     = ( Some "rename failed",
+         ("anthropic", "a", "h\xc3\xa9llo", 6) )
+     && run "ghost"
+        = (Some "rename failed", ("oauth", "", "", -1)));
+  check "D157 delete sole plain and identity toasts"
+    (let run connection =
+       let integration = anthropic157 [ connection ] in
+       let h = H157.make [ integration ] in
+       let exec = H157.exec h in
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_account_delete "a")
+       in
+       ( state.Tui_app.toast,
+         state.Tui_app.connect_view = None,
+         List.map (fun i -> i.Connect.id) state.Tui_app.integrations,
+         H157.entries h )
+     in
+     run (cred157 "a" "A")
+     = (Some "Disconnected Anthropic", true, [ "anthropic" ], [ "remove:a" ])
+     && run (cred157 ~identity:"bob@x" "a" "A")
+        = ( Some "Signed out of bob@x everywhere", true,
+            [ "anthropic" ], [ "remove:a" ] ));
+  check "D157 delete many reopens unknown blank toast"
+    (let integration =
+       anthropic157 [ cred157 "a" "A"; cred157 "b" "B" ]
+     in
+     let h = H157.make [ integration ] in
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_account_delete "a")
+     in
+     let many =
+       state.Tui_app.toast = None
+       &&
+       match state.Tui_app.connect_view with
+       | Some (Tui_app.Connect_accounts view) ->
+           view.integration_id = "anthropic"
+       | _ -> false
+     in
+     let h = H157.make [ integration ] in
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_account_delete "ghost")
+     in
+     many && state.Tui_app.toast = Some "Disconnected "
+     && state.Tui_app.connect_view = None);
+  check "D157 delete error known reopens unknown toast only"
+    (let integration =
+       anthropic157 [ cred157 "a" "A"; cred157 "b" "B" ]
+     in
+     let run credential_id =
+       let h = H157.make [ integration ] in
+       let exec = H157.exec h in
+       h.remove_res <- Error "delete failed";
+       let state =
+         CE.handle exec
+           (state157 ~view:oauth_view157 ())
+           (Tui_app.Connect_account_delete credential_id)
+       in
+       ( state.Tui_app.toast,
+         match state.Tui_app.connect_view with
+         | Some (Tui_app.Connect_accounts view) ->
+             "accounts:" ^ view.integration_id
+         | Some (Tui_app.Connect_oauth _) -> "oauth"
+         | _ -> "other" )
+     in
+     run "a" = (Some "delete failed", "accounts:anthropic")
+     && run "ghost" = (Some "delete failed", "oauth"));
+  check "D157 form answer forwarded selected answer none"
+    (let h =
+       H157.make
+         [ integ157 "mix" "Mix" [ extm157 "ext"; oauthm157 "browser" ] [] ]
+     in
+     let exec = H157.exec h in
+     let _ =
+       CE.handle exec (state157 ())
+         (Tui_app.Connect_form_answer
+            ("mix", "ext", [ ("setup", Json.Bool true) ]))
+     in
+     let _ =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("mix", "browser"))
+     in
+     H157.entries h
+     = [
+         "ext:mix:ext:some[setup=true]";
+         "oauth:mix:browser:none:label=none";
+       ]);
+  check "D157 connected label prefix suppressed plain label shown"
+    (let run label =
+       let h =
+         H157.make [ integ157 "mix" "Mix" [ extm157 "ext" ] [] ]
+       in
+       let exec = H157.exec h in
+       h.ext_hook <-
+         (fun () ->
+           h.integrations <-
+             [
+               integ157 "mix" "Mix" [ extm157 "ext" ]
+                 [ cred157 "new" label ];
+             ]);
+       let state =
+         CE.handle exec (state157 ())
+           (Tui_app.Connect_method_selected ("mix", "ext"))
+       in
+       state.Tui_app.toast
+     in
+     run "Mix Pro" = Some "Connected Mix"
+     && run "bob@x" = Some "Connected Mix as bob@x"
+     && run "Mi" = Some "Connected Mix as Mi");
+  check "D157 missing start captures nothing existing counts added"
+    (let h = H157.make [] in
+     let exec = H157.exec h in
+     let state =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("anthropic", "browser"))
+     in
+     h.integrations <- [ anthropic157 [ cred157 "a" "bob@x" ] ];
+     h.oauth_status_res <- Ok Auth_login.Complete;
+     let state, active = CE.poll exec state in
+     not active
+     && state.Tui_app.toast = Some "Connected Anthropic as bob@x");
+  check "D157 poll closed code cancels command wrong view noop"
+    (let h = H157.make [ anthropic157 [] ] in
+     let exec = H157.exec h in
+     h.oauth_res <- Ok (attempt157 ~mode:"code" ());
+     let _ =
+       CE.handle exec
+         (state157 ~view:oauth_view157 ())
+         (Tui_app.Connect_method_selected ("anthropic", "browser"))
+     in
+     h.log <- [];
+     let _, active = CE.poll exec (state157 ()) in
+     let code_cancelled =
+       not active && not (CE.polling exec)
+       && H157.entries h = [ "ocancel:anthropic:con_1" ]
+     in
+     let h =
+       H157.make [ integ157 "acme" "Acme" [ cmdm157 "run" ] [] ]
+     in
+     let exec = H157.exec h in
+     let _ =
+       CE.handle exec
+         (state157 ~view:command_view157 ())
+         (Tui_app.Connect_method_selected ("acme", "run"))
+     in
+     h.cmd_status_res <- Ok (Auth_login.Command_pending (Some "out"));
+     let state, active = CE.poll exec (state157 ~view:oauth_view157 ()) in
+     code_cancelled && active && CE.polling exec
+     &&
+     match state.Tui_app.connect_view with
+     | Some (Tui_app.Connect_oauth view) -> view.attempt = None
+     | _ -> false);
   print_endline "test_serve_slice_a ok"
