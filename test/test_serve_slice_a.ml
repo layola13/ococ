@@ -11445,4 +11445,97 @@ let () =
      !search_notify ();
      check "D111 search reflip calls start again" (!starts = 2));
 
+  (* D112 (self-select, relay down): Oauth_page remainder --
+     cancelled/bootstrap-escaping already in test_ut_core2/13.
+     Pins escape_html five-char set, success/error/cancelled/
+     bootstrap provider and no-provider messages, auto_close
+     on/off, detail trim/whitespace-hidden, render_card escaping
+     split (headline/detail/footnote escaped, message raw
+     trusted), document shell, script_string. Residual pinned
+     as-is: title separator renders as literal backslash-x-c-2
+     backslash-x-b-7 (quoted-string escape not processed),
+     reported for muse ruling, not fixed in this test-only face. *)
+  (let module O = Oauth_page in
+   check "D112 escape five"
+     (O.escape_html "<a href=\"x\">&'</a>"
+      = "&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;");
+   check "D112 escape plain/empty"
+     (O.escape_html "plain text 123" = "plain text 123"
+      && O.escape_html "" = "");
+   let s = O.success () in
+   check "D112 success no provider"
+     (contains s "OpenCode is now authorized.");
+   check "D112 success status/title"
+     (contains s "data-status=\"success\""
+      && contains s
+           "<title>Authorization successful \\xc2\\xb7 OpenCode</title>");
+   check "D112 success autoclose default"
+     (contains s "window.close" && contains s "2500");
+   check "D112 success footnote/detail hidden"
+     (contains s "You can close this window."
+      && contains s "id=\"oc-detail\" hidden></pre>");
+   let s2 = O.success ~provider:"A&B" ~auto_close:false () in
+   check "D112 success provider escaped"
+     (contains s2 "connected to A&amp;B.");
+   check "D112 success no autoclose" (not (contains s2 "<script>"));
+   let e = O.error "  boom <x>\n" in
+   check "D112 error no provider"
+     (contains e "OpenCode couldn't complete authorization.");
+   check "D112 error detail trimmed+escaped"
+     (contains e "id=\"oc-detail\">boom &lt;x&gt;</pre>");
+   check "D112 error footnote"
+     (contains e "Close this window and try again from OpenCode.");
+   let e2 = O.error ~provider:"P<q>" "   \t\n " in
+   check "D112 error provider escaped"
+     (contains e2 "connecting to P&lt;q&gt;.");
+   check "D112 error whitespace detail hidden"
+     (contains e2 "id=\"oc-detail\" hidden></pre>");
+   check "D112 error empty detail hidden"
+     (contains (O.error "") "id=\"oc-detail\" hidden></pre>");
+   check "D112 cancelled no provider"
+     (contains (O.cancelled ()) "OpenCode wasn't connected.");
+   let b = O.bootstrap ~token_path:"/tok" () in
+   check "D112 bootstrap no provider"
+     (contains b "Completing authorization."
+      && contains b "data-status=\"pending\"");
+   check "D112 bootstrap empty provider var"
+     (contains b "var PROVIDER=\"\";");
+   check "D112 bootstrap token url"
+     (contains b "new URL(\"/tok\",window.location.origin)");
+   check "D112 bootstrap footnote"
+     (contains b "close this window once sign-in finishes");
+   let b2 = O.bootstrap ~token_path:"/t" ~provider:"Prov" () in
+   check "D112 bootstrap provider"
+     (contains b2 "Completing your Prov authorization."
+      && contains b2 "var PROVIDER=\"Prov\";");
+   check "D112 script_string lt"
+     (O.script_string "a<b\"c" = "\"a\\u003cb\\\"c\"");
+   let card =
+     O.render_card ~status:"error" ~headline:"H<x>"
+       ~message:"raw <b>msg</b>" ~detail:" d&e " ~footnote:"F'oot" ()
+   in
+   check "D112 card headline escaped" (contains card "H&lt;x&gt;");
+   check "D112 card message raw trusted"
+     (contains card "raw <b>msg</b>");
+   check "D112 card detail trimmed escaped"
+     (contains card ">d&amp;e</pre>");
+   check "D112 card footnote escaped" (contains card "F&#39;oot");
+   check "D112 card aria"
+     (contains card "role=\"status\" aria-live=\"polite\"");
+   let doc = O.render_document ~title:"T<t>" ~body:"BODY" () in
+   check "D112 doc shell"
+     (contains doc "<!doctype html>"
+      && contains doc "name=\"robots\" content=\"noindex\"");
+   check "D112 doc title escaped"
+     (contains doc "<title>T&lt;t&gt; \\xc2\\xb7 OpenCode</title>");
+   check "D112 doc no script" (not (contains doc "<script>"));
+   check "D112 doc script appended"
+     (contains
+        (O.render_document ~title:"T" ~body:"B" ~script:"go()" ())
+        "<script>go()</script>");
+   check "D112 styles dark/status icons"
+     (contains O.styles "prefers-color-scheme: dark"
+      && contains O.styles
+           ".card[data-status=\"cancelled\"] .icon-cancelled"));
+
   print_endline "test_serve_slice_a ok"
