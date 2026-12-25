@@ -23,6 +23,65 @@ let trv key values fallback =
   if text = key then fallback else text
 
 let back_label () = tr "settings.back" "Back"
+
+(* "Use a model from this relay" request for the host
+   dispatch_result model hook: set when the panel picks a
+   model, consumed by the tui command's run_model so the
+   live session switches when the panel closes (writing the
+   config model alone left the running TUI on the old model
+   while the toast claimed it was set). *)
+let pending_model_request : string option ref = ref None
+
+(* auto-ban (web semantics): a banned group stays disabled
+   until the user sets Status back to enabled -- fixing the
+   key does not re-enable it. Every surface that can leave
+   the user thinking the group is live again must say so. *)
+let group_ban_reason group =
+  if
+    Cxu_common.get_string_default "status" "enabled" group
+    = "disabled"
+  then
+    match Cxu_common.get_string "banReason" group with
+    | Some reason when String.trim reason <> "" -> Some reason
+    | _ -> None
+  else None
+
+let group_disabled_note group =
+  if
+    Cxu_common.get_string_default "status" "enabled" group
+    <> "disabled"
+  then ""
+  else
+    " · "
+    ^
+    match group_ban_reason group with
+    | Some _ -> tr "cxu.relay.disabledAutoBan" "disabled (auto-ban)"
+    | None -> tr "cxu.relay.disabled" "disabled"
+
+let maybe_auto_ban_hint pid gid =
+  let store = Cxu_common.load_store () in
+  match Cxu_common.find_provider store pid with
+  | Some provider -> (
+      match Cxu_common.find_group provider gid with
+      | Some group -> (
+          match group_ban_reason group with
+          | Some reason ->
+              dialog_alert
+                ~title:
+                  (tr "cxu.relay.disabledAutoBan"
+                     "disabled (auto-ban)")
+                ~message:
+                  (trv "cxu.relay.autoBanHint"
+                     [ ("reason", reason) ]
+                     ("This group is still disabled by auto-ban ("
+                     ^ reason
+                     ^ "). The key works now, but the group will \
+                        not be used until you set Status to enabled \
+                        in Edit group fields."))
+                ()
+          | None -> ())
+      | None -> ())
+  | None -> ()
 let actions_category () = tr "settings.members.actions" "Actions"
 
 (* Errors must be visible in-panel: returning Error here was
@@ -82,7 +141,7 @@ let show_result_async title work =
   match dialog_loading ~title work with
   | Some result -> show_result title result
   | None ->
-      dialog_toast ~title "Cancelled";
+      dialog_toast ~title (tr "settings.cancel" "Cancelled");
       Ok []
 
 let git_exec_args = Cxu_git_common.exec_args
@@ -1352,10 +1411,18 @@ let rec fetch_models_panel pid gid =
                           loop ()
                         end
                         else
-                          show_result "Fetch models"
-                            (Cxu_common.apply_fetched_models pid
-                               gid ~selected:!selected
-                               ~capabilities)
+                          let result =
+                            Cxu_common.apply_fetched_models pid
+                              gid ~selected:!selected
+                              ~capabilities
+                          in
+                          let shown =
+                            show_result "Fetch models" result
+                          in
+                          (match result with
+                           | Ok _ -> maybe_auto_ban_hint pid gid
+                           | Error _ -> ());
+                          shown
                     | _ -> Ok [])
               in
               loop ()))
@@ -1392,7 +1459,9 @@ let replay_group_menu provider group =
     in
     match
       dialog_select
-        ~title:(Printf.sprintf "Group %s / %s" pid gid)
+        ~title:
+          (Printf.sprintf "Group %s / %s%s" pid gid
+             (group_disabled_note group))
         [
           opt
             ~description:
@@ -1512,12 +1581,22 @@ let replay_group_menu provider group =
                     ~placeholder:"sk-..." ()
                 with
                 | None -> loop ()
-                | Some key ->
-                    show_result_async "Keys"
-                      (fun () -> (Cxu_common.exec_args "cxu-keys"
-                         [ pid; gid; "add"; key ]))
-                    |> ignore;
-                    loop ())
+                | Some key -> (
+                    match
+                      dialog_loading ~title:"Keys" (fun () ->
+                          Cxu_common.exec_args "cxu-keys"
+                            [ pid; gid; "add"; key ])
+                    with
+                    | Some result ->
+                        ignore (show_result "Keys" result);
+                        (match result with
+                         | Ok _ -> maybe_auto_ban_hint pid gid
+                         | Error _ -> ());
+                        loop ()
+                    | None ->
+                        dialog_toast ~title:"Keys"
+                          (tr "settings.cancel" "Cancelled");
+                        loop ()))
             | 1 -> (
                 match
                   dialog_select ~title:(tr "settings.relay.groupKeyMode" "Key mode")
@@ -1618,6 +1697,16 @@ let replay_group_menu provider group =
                       then "uses provider key"
                       else "uses group key pool")
                | "responseProtocol" -> Some "group protocol"
+               | "status" -> (
+                   match group_ban_reason group with
+                   | Some reason ->
+                       Some
+                         (trv "cxu.relay.autoBanStatusNote"
+                            [ ("reason", reason) ]
+                            ("disabled by auto-ban (" ^ reason
+                           ^ "); set Status to enabled after \
+                              fixing the key"))
+                   | None -> None)
                | _ -> None)
              ~on_applied:(fun field ->
                (* baseUrl/key edits validate right away *)
@@ -1976,22 +2065,23 @@ let replay_provider_menu provider =
                       and protocol drops: the row is too narrow
                       for both, and the host is what tells
                       sibling groups apart *)
-                   match url_hint with
-                   | Some url ->
-                       Printf.sprintf "%s · %d models · %s" url
-                         (List.length
-                            (Cxu_common.get_strings "models"
-                               group))
-                         key_hint
-                   | None ->
-                       Printf.sprintf "%s · %d models · %s"
-                         (Cxu_common.get_string_default
-                            "responseProtocol"
-                            "openai-response" group)
-                         (List.length
-                            (Cxu_common.get_strings "models"
-                               group))
-                         key_hint)
+                   (match url_hint with
+                    | Some url ->
+                        Printf.sprintf "%s · %d models · %s" url
+                          (List.length
+                             (Cxu_common.get_strings "models"
+                                group))
+                          key_hint
+                    | None ->
+                        Printf.sprintf "%s · %d models · %s"
+                          (Cxu_common.get_string_default
+                             "responseProtocol"
+                             "openai-response" group)
+                          (List.length
+                             (Cxu_common.get_strings "models"
+                                group))
+                          key_hint)
+                   ^ group_disabled_note group)
                 (Cxu_common.group_id group))
             groups
         in
@@ -2152,27 +2242,49 @@ let replay_provider_menu provider =
                    List.concat_map
                      (fun group ->
                        List.map
-                         (fun model ->
-                           ( Cxu_common.group_id group,
-                             model ))
+                         (fun model -> (group, model))
                          (Cxu_common.get_strings "models" group))
                      groups
                  in
                  match
                    dialog_select ~title:"Use model"
                      (List.map
-                        (fun (gid, model) ->
-                          opt ~description:gid model)
+                        (fun (group, model) ->
+                          opt
+                            ~description:
+                              (Cxu_common.group_id group
+                              ^ group_disabled_note group)
+                            model)
                         choices)
                  with
                  | None -> loop ()
-                 | Some i ->
-                     let gid, model = List.nth choices i in
-                     show_result_async "Active model"
-                       (fun () -> (Cxu_common.exec_args "cxu-use"
-                          [ pid; gid; model ]))
-                     |> ignore;
-                     loop ())
+                 | Some i -> (
+                     let group, model = List.nth choices i in
+                     let gid = Cxu_common.group_id group in
+                     match
+                       dialog_loading ~title:"Active model"
+                         (fun () ->
+                           Cxu_common.exec_args "cxu-use"
+                             [ pid; gid; model ])
+                     with
+                     | Some result ->
+                         ignore
+                           (show_result "Active model" result);
+                         (match result with
+                          | Ok _ ->
+                              (* switch the live session too,
+                                 not only the config model *)
+                              pending_model_request :=
+                                Some
+                                  (Cxu_common.entry_id provider
+                                     group
+                                  ^ "/" ^ model)
+                          | Error _ -> ());
+                         loop ()
+                     | None ->
+                         dialog_toast ~title:"Active model"
+                           (tr "settings.cancel" "Cancelled");
+                         loop ()))
              | 5 -> (
                  let run_catalog url_args =
                    match
@@ -2552,10 +2664,16 @@ let git_panel () =
       (* git missing / corrupt repo / dubious ownership: show
          the real error, never "not a repository" or clean *)
       show_result_async "cxu git"
-        (fun () -> (Error (Option.value status.error ~default:"git failed")))
+        (fun () ->
+          Error
+            (Option.value status.error
+               ~default:(tr "cxu.git.failed" "git failed")))
     else if not status.is_repository then
       show_result_async "cxu git"
-        (fun () -> (Error "The selected workspace is not a Git repository"))
+        (fun () ->
+          Error
+            (tr "cxu.git.notRepo"
+               "The selected workspace is not a Git repository"))
     else
       (* web GitReviewPanel: Staged and Changes are separate
          sections; a file in both appears in both, each row
@@ -2578,46 +2696,64 @@ let git_panel () =
             opt
               ~category:
                 (if staged_row then
-                   Printf.sprintf "Staged (%d)"
-                     (List.length
-                        (List.filter
-                           (fun (x : Cxu_git_common.entry) ->
-                             x.staged)
-                           status.entries))
+                   trv "cxu.git.stagedCount"
+                     [ ( "count",
+                         string_of_int
+                           (List.length
+                              (List.filter
+                                 (fun (x : Cxu_git_common.entry) ->
+                                   x.staged)
+                                 status.entries)) ) ]
+                     (Printf.sprintf "Staged (%d)"
+                        (List.length
+                           (List.filter
+                              (fun (x : Cxu_git_common.entry) ->
+                                x.staged)
+                              status.entries)))
                  else
-                   Printf.sprintf "Changes (%d)"
-                     (List.length
-                        (List.filter
-                           (fun (x : Cxu_git_common.entry) ->
-                             x.unstaged || x.untracked)
-                           status.entries)))
+                   trv "cxu.git.changesCount"
+                     [ ( "count",
+                         string_of_int
+                           (List.length
+                              (List.filter
+                                 (fun (x : Cxu_git_common.entry) ->
+                                   x.unstaged || x.untracked)
+                                 status.entries)) ) ]
+                     (Printf.sprintf "Changes (%d)"
+                        (List.length
+                           (List.filter
+                              (fun (x : Cxu_git_common.entry) ->
+                                x.unstaged || x.untracked)
+                              status.entries))))
               ~description:
                 (Printf.sprintf "%c%c %s" e.index_status
                    e.worktree_status
-                   (if staged_row then "staged"
-                    else if e.untracked then "untracked"
-                    else "modified"))
+                   (if staged_row then
+                      tr "cxu.git.staged" "staged"
+                    else if e.untracked then
+                      tr "cxu.git.untracked" "untracked"
+                    else tr "cxu.git.modified" "modified"))
               (Cxu_git_common.entry_title e))
           rows
       in
       let actions =
         [
-          opt ~category:(actions_category ()) "Commit staged…";
-          opt ~category:(actions_category ()) "Stage all";
-          opt ~category:(actions_category ()) "Unstage all";
-          opt ~category:(actions_category ()) "Branches…";
+          opt ~category:(actions_category ()) (tr "cxu.git.commitStaged" "Commit staged…");
+          opt ~category:(actions_category ()) (tr "cxu.git.stageAll" "Stage all");
+          opt ~category:(actions_category ()) (tr "cxu.git.unstageAll" "Unstage all");
+          opt ~category:(actions_category ()) (tr "cxu.git.branches" "Branches…");
           opt ~category:(actions_category ()) (tr "settings.codex.segment.history" "History");
-          opt ~category:(actions_category ()) "Stash…";
-          opt ~category:(actions_category ()) "Fetch";
-          opt ~category:(actions_category ()) "Pull (ff-only)";
-          opt ~category:(actions_category ()) "Push";
+          opt ~category:(actions_category ()) (tr "cxu.git.stash" "Stash…");
+          opt ~category:(actions_category ()) (tr "cxu.git.fetch" "Fetch");
+          opt ~category:(actions_category ()) (tr "cxu.git.pull" "Pull (ff-only)");
+          opt ~category:(actions_category ()) (tr "cxu.git.push" "Push");
           opt ~category:(actions_category ()) (tr "app.refresh" "Refresh");
         ]
       in
       let empty_offset = if rows = [] then 1 else 0 in
       let entry_options =
         (if rows = [] then
-           [ opt ~category:"Changes (0)" "No working tree changes" ]
+           [ opt ~category:(trv "cxu.git.changesCount" [ ("count", "0") ] "Changes (0)") (tr "cxu.git.noChanges" "No working tree changes") ]
          else [])
         @ entry_options
       in
@@ -2625,7 +2761,7 @@ let git_panel () =
         dialog_select
           ~title:
             ("cxu git · " ^ Cxu_git_common.branch_label status)
-          ~placeholder:"Search changes"
+          ~placeholder:(tr "cxu.git.searchChanges" "Search changes")
           (entry_options @ actions)
       with
       | None -> Ok []
@@ -2635,10 +2771,12 @@ let git_panel () =
           (* direct calls, not exec strings: paths with spaces
              must not be word-split *)
           let menu =
-            [ opt "Diff";
-              opt (if staged_row then "Unstage" else "Stage") ]
+            [ opt (tr "cxu.git.diff" "Diff");
+              opt
+                (if staged_row then tr "cxu.git.unstage" "Unstage"
+                 else tr "cxu.git.stage" "Stage") ]
             @ (if staged_row then []
-               else [ opt "Discard changes" ])
+               else [ opt (tr "cxu.git.discard" "Discard changes") ])
             @ [ opt (back_label ()) ]
           in
           match
@@ -2646,7 +2784,7 @@ let git_panel () =
           with
           | Some 0 ->
               show_result_async
-                ("Diff · " ^ Cxu_git_common.entry_title e)
+                ((tr "cxu.git.diff" "Diff") ^ " · " ^ Cxu_git_common.entry_title e)
                 (fun () -> (match
                    Cxu_git_common.read_diff_paths dir
                      (Cxu_git_common.entry_paths e)
@@ -2655,12 +2793,12 @@ let git_panel () =
                  | Ok patch ->
                      Ok
                        (Cxu_git_common.patch_lines patch
-                          "No textual diff for this file.")
+                          (tr "cxu.git.noTextualDiff" "No textual diff for this file."))
                  | Error _ as error -> error))
               |> ignore;
               loop ()
           | Some 1 ->
-              show_result_async "Git"
+              show_result_async "cxu git"
                 (fun () -> (match
                    if staged_row then
                      Cxu_git_common.unstage_paths dir
@@ -2676,15 +2814,16 @@ let git_panel () =
               loop ()
           | Some 2 when not staged_row ->
               if
-                dialog_confirm ~title:"Discard changes"
+                dialog_confirm
+                  ~title:(tr "cxu.git.discard" "Discard changes")
                   ~message:
-                    (Printf.sprintf
-                       "Discard changes in %s? This cannot be \
-                        undone."
-                       e.path)
+                    (trv "cxu.git.discardConfirm"
+                       [ ("path", e.path) ]
+                       ("Discard changes in " ^ e.path
+                      ^ "? This cannot be undone."))
                   ()
               then
-                show_result_async "Git"
+                show_result_async "cxu git"
                   (fun () -> (Cxu_git_common.discard_path dir e.path))
                 |> ignore;
               loop ()
@@ -2696,8 +2835,9 @@ let git_panel () =
               (* web: message + Amend checkbox; disabled with
                  nothing staged unless amend *)
               match
-                dialog_select ~title:"Commit"
-                  [ opt "Commit staged…"; opt "Amend last commit…";
+                dialog_select ~title:(tr "cxu.git.commit" "Commit")
+                  [ opt (tr "cxu.git.commitStaged" "Commit staged…");
+                    opt (tr "cxu.git.amend" "Amend last commit…");
                     opt (back_label ()) ]
               with
               | Some amend_index when amend_index < 2 -> (
@@ -2708,18 +2848,22 @@ let git_panel () =
                       status.entries
                   in
                   if (not has_staged) && not amend then begin
-                    dialog_alert ~title:"Commit"
-                      ~message:"Nothing staged to commit" ();
+                    dialog_alert
+                      ~title:(tr "cxu.git.commit" "Commit")
+                      ~message:
+                        (tr "cxu.git.nothingStaged"
+                           "Nothing staged to commit")
+                      ();
                     loop ()
                   end
                   else
                     match
-                      prompt_required ~title:"Commit message"
+                      prompt_required ~title:(tr "cxu.git.commitMessage" "Commit message")
                         ~placeholder:"feat: …" ()
                     with
                     | None -> loop ()
                     | Some message ->
-                        show_result_async "Commit"
+                        show_result_async (tr "cxu.git.commit" "Commit")
                           (fun () -> (match
                              Cxu_git_common.mutate
                                (Cxu_git_common.cwd ())
@@ -2738,12 +2882,12 @@ let git_panel () =
                         loop ())
               | _ -> loop ())
           | 1 ->
-              show_result_async "Git"
+              show_result_async "cxu git"
                 (fun () -> (git_exec_args "cxu-git-stage-all" []))
               |> ignore;
               loop ()
           | 2 ->
-              show_result_async "Git"
+              show_result_async "cxu git"
                 (fun () -> (git_exec_args "cxu-git-unstage-all" []))
               |> ignore;
               loop ()
@@ -2755,30 +2899,32 @@ let git_panel () =
               let dir = Cxu_git_common.cwd () in
               let rec branches_loop () =
                 match
-                  dialog_loading ~title:"Branches"
+                  dialog_loading ~title:(tr "cxu.git.branchesTitle" "Branches")
                     (fun () -> Cxu_git_common.read_branches dir)
                 with
                 | None -> loop ()
                 | Some (Error message) ->
-                    dialog_alert ~title:"Branches" ~message ();
+                    dialog_alert ~title:(tr "cxu.git.branchesTitle" "Branches") ~message ();
                     loop ()
                 | Some (Ok (_, branches)) -> (
                 let empty_offset = if branches = [] then 1 else 0 in
                 match
-                  dialog_select ~title:"Branches"
-                    ~placeholder:"Search branches"
+                  dialog_select ~title:(tr "cxu.git.branchesTitle" "Branches")
+                    ~placeholder:(tr "cxu.git.searchBranches" "Search branches")
                     ((if branches = [] then
-                        [ opt ~category:"Local"
-                            "No branches yet (no commits)" ]
+                        [ opt
+                            ~category:(tr "cxu.git.local" "Local")
+                            (tr "cxu.git.noBranches"
+                               "No branches yet (no commits)") ]
                       else [])
                     @ List.map
                        (fun (b : Cxu_git_common.branch) ->
                          opt
                            ~category:
-                             (if b.remote then "Remote" else "Local")
+                             (if b.remote then tr "cxu.git.remote" "Remote" else tr "cxu.git.local" "Local")
                            ~description:
                              (Printf.sprintf "%s%s%s" b.short_sha
-                                (if b.current then " · current"
+                                (if b.current then " · " ^ tr "cxu.git.current" "current"
                                  else "")
                                 (if b.upstream <> "" then
                                    " → " ^ b.upstream
@@ -2787,7 +2933,7 @@ let git_panel () =
                            ^ b.name))
                        branches
                     @ [ opt ~category:(actions_category ())
-                          "＋ Create branch…";
+                          (tr "cxu.git.createBranch" "＋ Create branch…");
                         opt ~category:(actions_category ())
                           (back_label ()) ])
                 with
@@ -2795,14 +2941,16 @@ let git_panel () =
                     let b = List.nth branches i in
                     let menu =
                       (if b.current || b.remote then []
-                       else [ opt "Checkout" ])
+                       else [ opt (tr "cxu.git.checkout" "Checkout") ])
                       @ (if b.current || b.remote then []
-                         else [ opt "Delete"; opt "Force delete" ])
+                         else
+                           [ opt (tr "cxu.git.delete" "Delete");
+                             opt (tr "cxu.git.forceDelete" "Force delete") ])
                       @ [ opt (back_label ()) ]
                     in
                     match dialog_select ~title:b.name menu with
                     | Some 0 when not (b.current || b.remote) ->
-                        show_result_async "Checkout"
+                        show_result_async (tr "cxu.git.checkout" "Checkout")
                           (fun () -> (git_exec_args "cxu-git-checkout" [ b.name ]))
                         |> ignore;
                         branches_loop ()
@@ -2812,13 +2960,23 @@ let git_panel () =
                         let force = action = 2 in
                         if
                           dialog_confirm ~danger:true
-                            ~title:"Delete branch"
+                            ~title:
+                              (tr "cxu.git.deleteBranch"
+                                 "Delete branch")
                             ~message:
-                              (Printf.sprintf "Delete %s%s?" b.name
-                                 (if force then " (force)" else ""))
+                              (trv "cxu.git.deleteBranchConfirm"
+                                 [ ("name", b.name);
+                                   ( "force",
+                                     if force then
+                                       tr "cxu.git.forceSuffix"
+                                         " (force)"
+                                     else "" ) ]
+                                 ("Delete " ^ b.name
+                                 ^ (if force then " (force)" else "")
+                                 ^ "?"))
                             ()
                         then
-                          show_result_async "Branch"
+                          show_result_async (tr "cxu.git.branch" "Branch")
                             (fun () -> (match
                                Cxu_git_common.mutate dir
                                  [ "branch";
@@ -2838,11 +2996,11 @@ let git_panel () =
                 | Some i
                   when i = List.length branches + empty_offset -> (
                     match
-                      prompt_required ~title:"New branch name" ()
+                      prompt_required ~title:(tr "cxu.git.newBranchName" "New branch name") ()
                     with
                     | None -> branches_loop ()
                     | Some branch ->
-                        show_result_async "Branch"
+                        show_result_async (tr "cxu.git.branch" "Branch")
                           (fun () -> (git_exec_args "cxu-git-branch-create"
                              [ branch ]))
                         |> ignore;
@@ -2855,7 +3013,7 @@ let git_panel () =
                  Esc after a diff returns to the history list *)
               let rec history_loop () =
                 match
-                  dialog_loading ~title:"History"
+                  dialog_loading ~title:(tr "settings.codex.segment.history" "History")
                     (fun () ->
                       Cxu_git_common.read_history
                         (Cxu_git_common.cwd ()) 80)
@@ -2874,9 +3032,9 @@ let git_panel () =
                         ~title:
                           (tr "settings.codex.segment.history"
                              "History")
-                        ~placeholder:"Search commits"
+                        ~placeholder:(tr "cxu.git.searchCommits" "Search commits")
                         ((if commits = [] then
-                            [ opt "No commits yet" ]
+                            [ opt (tr "cxu.git.noCommits" "No commits yet") ]
                           else [])
                         @ List.map
                            (fun (c : Cxu_git_common.commit) ->
@@ -2901,7 +3059,7 @@ let git_panel () =
                            | Ok patch ->
                                Ok
                                  (Cxu_git_common.patch_lines patch
-                                    "No commit diff available.")
+                                    (tr "cxu.git.noCommitDiff" "No commit diff available."))
                            | Error _ as error -> error))
                         |> ignore;
                         history_loop ()
@@ -2916,29 +3074,33 @@ let git_panel () =
               let dir = Cxu_git_common.cwd () in
               let rec stash_loop () =
                 match
-                  dialog_loading ~title:"Stash"
+                  dialog_loading ~title:(tr "cxu.git.stashTitle" "Stash")
                     (fun () -> Cxu_git_common.read_stash dir)
                 with
                 | None -> loop ()
                 | Some (Error message) ->
-                    dialog_alert ~title:"Stash" ~message ();
+                    dialog_alert ~title:(tr "cxu.git.stashTitle" "Stash") ~message ();
                     loop ()
                 | Some (Ok entries) -> (
                 let empty_offset = if entries = [] then 1 else 0 in
                 match
-                  dialog_select ~title:"Stash"
+                  dialog_select ~title:(tr "cxu.git.stashTitle" "Stash")
                     ((if entries = [] then
-                        [ opt ~category:"Stash entries"
-                            "No stash entries" ]
+                        [ opt
+                            ~category:
+                              (tr "cxu.git.stashEntries"
+                                 "Stash entries")
+                            (tr "cxu.git.noStash"
+                               "No stash entries") ]
                       else [])
                     @ List.map
                        (fun (e : Cxu_git_common.stash_entry) ->
-                         opt ~category:"Stash entries"
+                         opt ~category:(tr "cxu.git.stashEntries" "Stash entries")
                            ~description:e.subject e.ref_)
                        entries
-                    @ [ opt ~category:(actions_category ()) "Push…";
+                    @ [ opt ~category:(actions_category ()) (tr "cxu.git.stashPush" "Push…");
                         opt ~category:(actions_category ())
-                          "Push incl. untracked…";
+                          (tr "cxu.git.stashPushUntracked" "Push incl. untracked…");
                         opt ~category:(actions_category ())
                           (back_label ()) ])
                 with
@@ -2946,7 +3108,7 @@ let git_panel () =
                     let e = List.nth entries i in
                     match
                       dialog_select ~title:e.ref_
-                        [ opt "Apply"; opt "Pop"; opt "Drop";
+                        [ opt (tr "cxu.git.apply" "Apply"); opt (tr "cxu.git.pop" "Pop"); opt (tr "cxu.git.drop" "Drop");
                           opt (back_label ()) ]
                     with
                     | Some action when action < 3 ->
@@ -2956,14 +3118,17 @@ let git_panel () =
                         if
                           action < 2
                           || dialog_confirm ~danger:true
-                               ~title:"Drop stash"
+                               ~title:
+                                 (tr "cxu.git.dropStash"
+                                    "Drop stash")
                                ~message:
-                                 (Printf.sprintf
-                                    "Drop %s? This cannot be undone."
-                                    e.ref_)
+                                 (trv "cxu.git.dropStashConfirm"
+                                    [ ("ref", e.ref_) ]
+                                    ("Drop " ^ e.ref_
+                                   ^ "? This cannot be undone."))
                                ()
                         then
-                          show_result_async "Stash"
+                          show_result_async (tr "cxu.git.stashTitle" "Stash")
                             (fun () -> (match
                                Cxu_git_common.mutate dir
                                  [ "stash"; verb;
@@ -2986,13 +3151,17 @@ let git_panel () =
                       i = List.length entries + empty_offset + 1
                     in
                     match
-                      dialog_prompt ~title:"Stash message"
-                        ~placeholder:"wip (empty = no message)" ()
+                      dialog_prompt
+                        ~title:(tr "cxu.git.stashMessage" "Stash message")
+                        ~placeholder:
+                          (tr "cxu.git.stashPlaceholder"
+                             "wip (empty = no message)")
+                        ()
                     with
                     | None -> stash_loop ()
                     | Some message ->
                         let message = String.trim message in
-                        show_result_async "Stash"
+                        show_result_async (tr "cxu.git.stashTitle" "Stash")
                           (fun () -> (match
                              Cxu_git_common.mutate dir
                                ([ "stash"; "push" ]
@@ -3013,30 +3182,32 @@ let git_panel () =
               in
               stash_loop ()
           | 6 ->
-              show_result_async "Fetch"
+              show_result_async (tr "cxu.git.fetch" "Fetch")
                 (fun () -> (git_exec_args "cxu-git-fetch" []))
               |> ignore;
               loop ()
           | 7 ->
-              show_result_async "Pull"
+              show_result_async (tr "cxu.git.pullTitle" "Pull")
                 (fun () -> (git_exec_args "cxu-git-pull" []))
               |> ignore;
               loop ()
           | 9 -> loop ()
           | 8 -> (
               match
-                dialog_select ~title:"Push"
-                  [ opt "Push";
-                    opt "Push and set upstream (-u origin HEAD)";
+                dialog_select ~title:(tr "cxu.git.push" "Push")
+                  [ opt (tr "cxu.git.push" "Push");
+                    opt
+                      (tr "cxu.git.pushUpstream"
+                         "Push and set upstream (-u origin HEAD)");
                     opt (back_label ()) ]
               with
               | Some 0 ->
-                  show_result_async "Push"
+                  show_result_async (tr "cxu.git.push" "Push")
                     (fun () -> (git_exec_args "cxu-git-push" []))
                   |> ignore;
                   loop ()
               | Some 1 ->
-                  show_result_async "Push"
+                  show_result_async (tr "cxu.git.push" "Push")
                     (fun () -> (git_exec_args "cxu-git-push" [ "-u" ]))
                   |> ignore;
                   loop ()

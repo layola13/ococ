@@ -686,6 +686,12 @@ type tui_command = {
      to the session tab right-click menu and dispatches this
      command with the tab session id as input *)
   run_permission : string option -> string option;
+  run_model : string option -> string option;
+  (* optional model-switch request for dispatch_result:
+     "providerID/modelID" -- host switches the live session
+     model immediately (same selection path as the model
+     dialog), so a plugin panel that sets the config model
+     does not leave the running TUI on the old model *)
   (* optional permission-mode request for dispatch_result:
      "prompt" (ask per action) | "autoaccept" (full access:
      non-required asks auto-approved once; explicit denies
@@ -712,6 +718,7 @@ let default_tui_command ~key =
     run = (fun _ -> Ok []);
     run_theme = (fun _ -> None);
     run_permission = (fun _ -> None);
+    run_model = (fun _ -> None);
     context_menu = None;
     run_layout = (fun _ -> None);
     run_mode = (fun _ -> None);
@@ -1175,9 +1182,14 @@ let serve_tui (plugin : tui_plugin) =
                                | Some mode -> [ ("mode", Json.String mode) ]
                                | None -> [])
                               @
-                              match command.run_permission input with
-                              | Some permission ->
-                                  [ ("permission", Json.String permission) ]
+                              (match command.run_permission input with
+                               | Some permission ->
+                                   [ ("permission", Json.String permission) ]
+                               | None -> [])
+                              @
+                              match command.run_model input with
+                              | Some model ->
+                                  [ ("model", Json.String model) ]
                               | None -> []))
                      | Error message ->
                          emit
