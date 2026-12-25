@@ -12283,4 +12283,252 @@ let () =
       && texts (T.slotted_for r "app").before = [ "B1"; "B2" ]
       && List.map fst r.slotted = [ "app"; "side" ]));
 
+(* D118 Live_overlay remainder (self-select, relay down):
+   append-before-set dropped, set overwrites, clear/no-text/
+   non-assistant identity, last-text native preservation,
+   metadata merge duplicate-key spread, per-call replace/clear.
+   Basic set/append/last-text and running-metadata overlay are
+   in test_ut_core8; slice_a had zero Live_overlay refs. *)
+  (let d118_assistant id content =
+  Message.Assistant
+    {
+      base = { Message.id; metadata = None; time_created = 0L };
+      agent = "build";
+      model = { Message.id = "model"; providerID = "provider"; variant = None };
+      credentialID = None;
+      content;
+      finish = None;
+      rawFinish = None;
+      cost = None;
+      tokens = None;
+      error = None;
+      time_first_token = None;
+      time_streamed = None;
+      snapshot = None;
+      native = None;
+      retry = None;
+      time_completed = None;
+    }
+   in
+   let d118_text ?native value = Message.Text { text = value; native } in
+   let d118_tool id state =
+  Message.Tool
+    {
+      id;
+      name = "execute";
+      executed = None;
+      native = None;
+      state;
+      time_created = 0L;
+      time_ran = None;
+      time_completed = None;
+    }
+   in
+   let d118_running ?(input = []) ?(metadata = []) ?data () =
+  Message.Running { input; metadata; data } in
+   let d118_texts message =
+  match message with
+  | Message.Assistant m ->
+      List.filter_map
+        (function Message.Text t -> Some t.text | _ -> None)
+        m.content
+  | _ -> [] in
+   let d118_metas message =
+  match message with
+  | Message.Assistant m ->
+      List.filter_map
+        (function
+          | Message.Tool t -> (
+              match t.state with
+              | Message.Running s -> Some (t.id, s.metadata)
+              | _ -> None)
+          | _ -> None)
+        m.content
+  | _ -> [] in
+   let module D118_lt = Live_overlay.Live_text in
+   let module D118_lm = Live_overlay.Live_tool_metadata in
+   (
+  (* append before any set is dropped, not buffered *)
+  let msg = d118_assistant "d118a" [ d118_text "orig" ] in
+  D118_lt.append "d118a" "X";
+  check "D118 append-before-set dropped" (D118_lt.overlay msg = msg);
+  D118_lt.set "d118a" "";
+  D118_lt.append "d118a" "Y";
+  check "D118 only post-set delta" (d118_texts (D118_lt.overlay msg) = [ "Y" ]);
+  (* set overwrites accumulated text; empty append is identity *)
+  D118_lt.set "d118a" "one";
+  D118_lt.append "d118a" "2";
+  D118_lt.set "d118a" "reset";
+  D118_lt.append "d118a" "";
+  check "D118 set overwrites" (d118_texts (D118_lt.overlay msg) = [ "reset" ]);
+  (* empty live text still overwrites the last text part *)
+  D118_lt.set "d118a" "";
+  check "D118 empty live overwrites" (d118_texts (D118_lt.overlay msg) = [ "" ]);
+  (* clear: unknown and double clear are no-ops; append after
+     clear is dropped again *)
+  D118_lt.clear "d118-unknown";
+  D118_lt.clear "d118a";
+  D118_lt.clear "d118a";
+  D118_lt.append "d118a" "Z";
+  check "D118 clear then append dropped" (D118_lt.overlay msg = msg);
+  (* id isolation *)
+  D118_lt.set "d118a" "A";
+  let other = d118_assistant "d118b" [ d118_text "keep" ] in
+  check "D118 id isolation" (D118_lt.overlay other = other);
+  D118_lt.clear "d118a";
+  (* no Text part: overlay is identity even with live text set *)
+  let no_text =
+    d118_assistant "d118c"
+      [
+        Message.Reasoning
+          { text = "think"; native = None; time_created = None; time_completed = None };
+        d118_tool "c1" (d118_running ());
+      ]
+  in
+  D118_lt.set "d118c" "live";
+  check "D118 no text part identity" (D118_lt.overlay no_text = no_text);
+  D118_lt.clear "d118c";
+  (* last text wins even with a tool after it; native preserved *)
+  let multi =
+    d118_assistant "d118d"
+      [
+        d118_text ~native:[ ("k", Message.Int 1) ] "old1";
+        d118_text ~native:[ ("n", Message.Bool true) ] "old2";
+        d118_tool "c1" (d118_running ());
+      ]
+  in
+  D118_lt.set "d118d" "live";
+  let overlaid = D118_lt.overlay multi in
+  check "D118 last text before tool" (d118_texts overlaid = [ "old1"; "live" ]);
+  (match overlaid with
+   | Message.Assistant m -> (
+       match m.content with
+       | [ Message.Text _; Message.Text t; Message.Tool _ ] ->
+           check "D118 native preserved" (t.native = Some [ ("n", Message.Bool true) ])
+       | _ -> check "D118 shape" false)
+   | _ -> check "D118 shape" false);
+  D118_lt.clear "d118d";
+  (* non-assistant messages never overlay, same id or not *)
+  D118_lt.set "d118e" "live";
+  let user =
+    Message.User
+      {
+        base = { Message.id = "d118e"; metadata = None; time_created = 0L };
+        text = "hi";
+        files = None;
+        agents = None;
+        skills = None;
+      }
+  in
+  let system =
+    Message.System
+      {
+        base = { Message.id = "d118e"; metadata = None; time_created = 0L };
+        text = "sys";
+        description = None;
+      }
+  in
+  check "D118 user identity" (D118_lt.overlay user = user);
+  check "D118 system identity" (D118_lt.overlay system = system);
+  D118_lt.clear "d118e";
+  (* merge: JS spread order and duplicate-key behaviour *)
+  let j n = Message.Int n in
+  check "D118 merge empty" (D118_lm.merge [] [] = []);
+  check "D118 merge order win"
+    (D118_lm.merge [ ("a", j 1); ("b", j 2) ] [ ("b", j 9); ("c", j 3) ]
+     = [ ("a", j 1); ("b", j 9); ("c", j 3) ]);
+  check "D118 merge dup base both win"
+    (D118_lm.merge [ ("a", j 1); ("a", j 2) ] [ ("a", j 9) ]
+     = [ ("a", j 9); ("a", j 9) ]);
+  check "D118 merge dup overlay new both kept"
+    (D118_lm.merge [] [ ("x", j 1); ("x", j 2) ] = [ ("x", j 1); ("x", j 2) ]);
+  check "D118 merge dup overlay existing first wins"
+    (D118_lm.merge [ ("x", j 0) ] [ ("x", j 1); ("x", j 2) ] = [ ("x", j 1) ]);
+  check "D118 merge overlay empty identity"
+    (D118_lm.merge [ ("a", j 1) ] [] = [ ("a", j 1) ]);
+  (* metadata overlay: per-call, running only, merge into existing *)
+  let msg =
+    d118_assistant "d118f"
+      [
+        d118_tool "c1"
+          (d118_running ~input:[ ("q", Message.String "v") ]
+             ~metadata:[ ("keep", j 1); ("over", j 2) ]
+             ~data:(Message.String "d") ());
+        d118_tool "c2" (d118_running ());
+        d118_tool "c3" (d118_running ~metadata:[ ("base", j 7) ] ());
+        d118_tool "c4" (Message.Streaming { input = "{" });
+        d118_tool "c5"
+          (Message.Completed
+             { input = []; content = []; metadata = Some [ ("done", j 1) ] });
+        d118_tool "c6"
+          (Message.Error
+             {
+               input = [];
+               error = Message.tools_interrupted_error;
+               content = None;
+               metadata = None;
+             });
+      ]
+  in
+  D118_lm.set "d118f" "c1" [ ("over", j 9); ("new", j 3) ];
+  D118_lm.set "d118f" "c3" [ ("extra", j 8) ];
+  D118_lm.set "d118f" "ghost" [ ("g", j 1) ];
+  let overlaid = D118_lm.overlay msg in
+  check "D118 metadata per call"
+    (d118_metas overlaid
+     = [
+         ("c1", [ ("keep", j 1); ("over", j 9); ("new", j 3) ]);
+         ("c2", []);
+         ("c3", [ ("base", j 7); ("extra", j 8) ]);
+       ]);
+  (match overlaid with
+   | Message.Assistant m -> (
+       match m.content with
+       | Message.Tool t :: _ -> (
+           match t.state with
+           | Message.Running s ->
+               check "D118 input data preserved"
+                 (s.input = [ ("q", Message.String "v") ]
+                  && s.data = Some (Message.String "d"))
+           | _ -> check "D118 shape" false)
+       | _ -> check "D118 shape" false)
+   | _ -> check "D118 shape" false);
+  (* non-running states untouched: compare whole message after
+     clearing the running overlays away is identity, and the
+     streaming/completed/error parts equal the originals *)
+  (match (msg, overlaid) with
+   | Message.Assistant a, Message.Assistant b ->
+       let tail l = List.filteri (fun i _ -> i >= 3) l in
+       check "D118 non-running untouched" (tail a.content = tail b.content)
+   | _ -> check "D118 shape" false);
+  (* set replaces a call's metadata, does not merge across sets *)
+  D118_lm.set "d118f" "c1" [ ("only", j 5) ];
+  check "D118 set replaces call metadata"
+    (List.assoc "c1" (d118_metas (D118_lm.overlay msg))
+     = [ ("keep", j 1); ("over", j 2); ("only", j 5) ]);
+  (* clear one call keeps the other; unknown clears are no-ops *)
+  D118_lm.clear ~call_id:"nope" "d118f";
+  D118_lm.clear ~call_id:"c1" "d118-unknown";
+  D118_lm.clear ~call_id:"c1" "d118f";
+  check "D118 clear one keeps other"
+    (d118_metas (D118_lm.overlay msg)
+     = [
+         ("c1", [ ("keep", j 1); ("over", j 2) ]);
+         ("c2", []);
+         ("c3", [ ("base", j 7); ("extra", j 8) ]);
+       ]);
+  (* clearing the last remaining calls returns to identity;
+     clear-all on absent id is a no-op *)
+  D118_lm.clear "d118f";
+  check "D118 clear all identity" (D118_lm.overlay msg = msg);
+  D118_lm.clear "d118f";
+  check "D118 clear absent identity" (D118_lm.overlay msg = msg);
+  (* id isolation and non-assistant identity for metadata *)
+  D118_lm.set "d118f" "c1" [ ("x", j 1) ];
+  let other = d118_assistant "d118g" [ d118_tool "c1" (d118_running ()) ] in
+  check "D118 metadata id isolation" (D118_lm.overlay other = other);
+  check "D118 metadata user identity" (D118_lm.overlay user = user);
+  D118_lm.clear "d118f";
+   ));
+
   print_endline "test_serve_slice_a ok"
