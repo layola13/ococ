@@ -11031,4 +11031,137 @@ let () =
    check "D108 apply earlier now advances" (sess4.Session.time_idle = Some 101L));
 
 
+  (* D109 (self-select 2026-12-25, relay channel down since 02:02,
+     D96-D108 awaiting muse rerun): Tool_wire boundary -- zero
+     references in this slice before this. overrides is exactly the
+     11 direct tools in order edit/glob/grep/question/read/shell/
+     skill/webfetch/websearch/write/execute, names unique,
+     descriptions nonempty; every schema is type object with
+     additionalProperties false, nonempty properties and required,
+     required a subset of property keys; per-tool required/property
+     sets and numeric bounds (glob limit exclusiveMinimum 0, grep
+     pattern minLength 1, read limit minimum 0, webfetch timeout
+     maximum 120, question minItems 1) pinned; execute code carries
+     no description; websearch description embeds the current year.
+     Extracted probe verified locally against lib/tool_wire.ml
+     verbatim + a Message stub (98 checks). *)
+  (let ov = Tool_wire.overrides in
+   let names = List.map (fun (name, _, _) -> name) ov in
+   check "D109 count" (List.length ov = 11);
+   check "D109 order"
+     (names
+     = [ "edit"; "glob"; "grep"; "question"; "read"; "shell"; "skill";
+         "webfetch"; "websearch"; "write"; "execute" ]);
+   check "D109 unique"
+     (List.length (List.sort_uniq String.compare names) = 11);
+   check "D109 desc nonempty"
+     (List.for_all (fun (_, d, _) -> String.length d > 20) ov);
+   let field k = function
+     | Message.Object fields -> List.assoc_opt k fields
+     | _ -> None
+   in
+   let strings = function
+     | Some (Message.Array xs) ->
+         List.map (function Message.String s -> s | _ -> "?") xs
+     | _ -> []
+   in
+   let props schema =
+     match field "properties" schema with
+     | Some (Message.Object fields) -> fields
+     | _ -> []
+   in
+   List.iter
+     (fun (name, _, schema) ->
+       check ("D109 " ^ name ^ " type object")
+         (field "type" schema = Some (Message.String "object"));
+       check ("D109 " ^ name ^ " additionalProperties false")
+         (field "additionalProperties" schema = Some (Message.Bool false));
+       let ps = props schema in
+       check ("D109 " ^ name ^ " props nonempty") (ps <> []);
+       let req = strings (field "required" schema) in
+       check ("D109 " ^ name ^ " required nonempty") (req <> []);
+       check ("D109 " ^ name ^ " required subset props")
+         (List.for_all (fun r -> List.mem_assoc r ps) req);
+       check ("D109 " ^ name ^ " prop types string")
+         (List.for_all
+            (fun (_, p) ->
+              match field "type" p with
+              | Some (Message.String _) -> true
+              | _ -> false)
+            ps))
+     ov;
+   let schema_of name =
+     match List.find_opt (fun (n, _, _) -> n = name) ov with
+     | Some (_, _, s) -> s
+     | None -> Message.Null
+   in
+   let required_of name = strings (field "required" (schema_of name)) in
+   let prop_keys name = List.map fst (props (schema_of name)) in
+   check "D109 edit required"
+     (required_of "edit" = [ "path"; "oldString"; "newString" ]);
+   check "D109 edit props"
+     (prop_keys "edit" = [ "path"; "oldString"; "newString"; "replaceAll" ]);
+   check "D109 glob required" (required_of "glob" = [ "pattern" ]);
+   check "D109 glob props"
+     (prop_keys "glob" = [ "pattern"; "path"; "hidden"; "limit" ]);
+   check "D109 grep required" (required_of "grep" = [ "pattern" ]);
+   check "D109 grep props"
+     (prop_keys "grep"
+     = [ "pattern"; "path"; "include"; "literal"; "caseSensitive"; "limit" ]);
+   check "D109 question required" (required_of "question" = [ "questions" ]);
+   check "D109 read required" (required_of "read" = [ "path" ]);
+   check "D109 read props" (prop_keys "read" = [ "path"; "offset"; "limit" ]);
+   check "D109 shell required" (required_of "shell" = [ "command" ]);
+   check "D109 shell props"
+     (prop_keys "shell" = [ "command"; "workdir"; "timeout"; "background" ]);
+   check "D109 skill required" (required_of "skill" = [ "id" ]);
+   check "D109 webfetch required" (required_of "webfetch" = [ "url" ]);
+   check "D109 webfetch props"
+     (prop_keys "webfetch" = [ "url"; "format"; "timeout" ]);
+   check "D109 websearch required" (required_of "websearch" = [ "query" ]);
+   check "D109 write required" (required_of "write" = [ "path"; "content" ]);
+   check "D109 execute required" (required_of "execute" = [ "code" ]);
+   check "D109 execute props" (prop_keys "execute" = [ "code" ]);
+   let prop name k = List.assoc_opt k (props (schema_of name)) in
+   let pfield name k f =
+     match prop name k with Some p -> field f p | None -> None
+   in
+   check "D109 glob limit exclusiveMinimum"
+     (pfield "glob" "limit" "exclusiveMinimum" = Some (Message.Int 0));
+   check "D109 grep pattern minLength"
+     (pfield "grep" "pattern" "minLength" = Some (Message.Int 1));
+   check "D109 read limit minimum"
+     (pfield "read" "limit" "minimum" = Some (Message.Int 0));
+   check "D109 webfetch timeout maximum"
+     (pfield "webfetch" "timeout" "maximum" = Some (Message.Int 120));
+   check "D109 webfetch format enum"
+     (strings (pfield "webfetch" "format" "enum")
+     = [ "text"; "markdown"; "html" ]);
+   check "D109 execute code no description"
+     (pfield "execute" "code" "description" = None);
+   check "D109 edit replaceAll boolean"
+     (pfield "edit" "replaceAll" "type" = Some (Message.String "boolean"));
+   check "D109 question minItems"
+     (pfield "question" "questions" "minItems" = Some (Message.Int 1));
+   check "D109 question items required"
+     (match
+        (match prop "question" "questions" with
+         | Some p -> field "items" p
+         | None -> None)
+      with
+      | Some items ->
+          strings (field "required" items)
+          = [ "question"; "header"; "options" ]
+      | None -> false);
+   let desc_of name =
+     match List.find_opt (fun (n, _, _) -> n = name) ov with
+     | Some (_, d, _) -> d
+     | None -> ""
+   in
+   let year =
+     string_of_int ((Unix.localtime (Unix.time ())).Unix.tm_year + 1900)
+   in
+   check "D109 websearch desc year"
+     (contains (desc_of "websearch") ("current year is " ^ year)));
+
   print_endline "test_serve_slice_a ok"
