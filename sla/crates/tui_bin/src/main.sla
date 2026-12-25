@@ -1237,6 +1237,41 @@ fn main() -> i64 {
     // plugins clamp and the other
     // dialogs stay unwired,
     // disclosed.
+    // Dialogthresholdwire (TUI118):
+    // hw.dialogthreshold = 1 below --
+    // a non-empty dialog filter in
+    // filter mode is lib
+    // visible_scored (tui_dialog.ml
+    // :186-196): Fuzzy.go with
+    // threshold=filter_threshold
+    // (palette 0.7, other dialogs
+    // 0.0), keys [title; category;
+    // search_text], scoreFn
+    // title*2+category+searchText,
+    // needle lowercase_ascii, heap
+    // order out, disabled rows
+    // removed first. Script
+    // cmdthr|/recthr| lines take a
+    // plain decimal threshold,
+    // palette/openmenu
+    // independently. Empty filter,
+    // skip/nofilter, closed routes
+    // keep prior routes. The bin
+    // cmds/recents tables stay
+    // empty until their faces wire
+    // and neither dialog opens:
+    // closed typing/backspace/
+    // ctrl+c keep prior routes,
+    // ctrl+p/ctrl+o stay the empty
+    // no-ops. Leader pending is
+    // leader-consume, paste bytes
+    // stay plain literal, line mode
+    // never paints. Real fields/
+    // sources, paint, search_in_
+    // title paint, hide_list/
+    // buttons/footer, Model dialog
+    // kind and the other dialogs
+    // stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1284,6 +1319,7 @@ fn main() -> i64 {
     hw.dialogstate = 1;
     hw.dialogskip = 1;
     hw.dialogorder = 1;
+    hw.dialogthreshold = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
