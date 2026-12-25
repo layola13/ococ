@@ -17775,4 +17775,166 @@ let () =
   BJ.clear ();
   check "D146 clear empties registry"
     (BJ.all_jobs () = [] && BJ.list "s146" = [] && BJ.all_running () = []);
+  (* D147: File_access path resolution / external-directory
+     boundary (self-select, relay down). Zero refs before this
+     face. Fictional absolute roots keep real_prefix lexical. *)
+  let module FA = File_access in
+  check "D147 normalize_absolute dot dotdot slashes"
+    (FA.normalize_absolute "/a//b/./c/../d" = "/a/b/d"
+    && FA.normalize_absolute "/../x" = "/x"
+    && FA.normalize_absolute "/" = "/"
+    && FA.normalize_absolute "/a/../../b" = "/b");
+  check "D147 dirname join relative"
+    (FA.dirname "/a/b" = "/a" && FA.dirname "/a" = "/"
+    && FA.dirname "/" = "/" && FA.join "/a" "b" = "/a/b"
+    && FA.relative "/a/b" "/a/c/d" = "../c/d"
+    && FA.relative "/a/b" "/a/b" = ""
+    && FA.relative "/a" "/a/b/c" = "b/c");
+  check "D147 contains self child sibling parent"
+    (FA.contains "/a" "/a" && FA.contains "/a" "/a/b"
+    && not (FA.contains "/a" "/ab")
+    && not (FA.contains "/a/b" "/a")
+    && FA.contains "/" "/anything");
+  check "D147 windows_path identity off win32"
+    (FA.windows_path "/mnt/c/Users" = "/mnt/c/Users");
+  check "D147 windows_path win32 mnt cygdrive drive forms"
+    (FA.windows_path ~win32:true "/mnt/c/Users" = "C:/Users"
+    && FA.windows_path ~win32:true "/cygdrive/d/foo" = "D:/foo"
+    && FA.windows_path ~win32:true "/c:/foo" = "C:/foo"
+    && FA.windows_path ~win32:true "/mnt/cc/x" = "/mnt/cc/x"
+    && FA.windows_path ~win32:true "/home/u" = "/home/u");
+  check "D147 resolve_path home expansion"
+    (FA.resolve_path ~home:"/home147" "/work147" "~" = "/home147"
+    && FA.resolve_path ~home:"/home147" "/work147" "~/a/../b"
+       = "/home147/b"
+    && FA.resolve_path ~home:"/home147" "/work147" "~other"
+       = "/work147/~other");
+  check "D147 resolve_path relative and absolute"
+    (FA.resolve_path ~home:"/home147" "/work147" "rel/./x"
+     = "/work147/rel/x"
+    && FA.resolve_path ~home:"/home147" "/work147" "/abs/../y"
+       = "/y"
+    && FA.resolve_path ~home:"/home147" "/work147" "../up"
+       = "/up");
+  check "D147 key length-prefixed environment"
+    (FA.key ~environment_id:"env147" "/a" = "6:env147:/a"
+    && FA.key ~environment_id:"" "/a" = "0::/a"
+    && FA.key ~environment_id:"e" "1:/a"
+       <> FA.key ~environment_id:"e1" ":/a");
+  let tgt147 machine : FA.target =
+    {
+      absolute = "/proj147/src/a.ml";
+      resource = "src/a.ml";
+      external_directory = None;
+      environment_id = "env147";
+      machine;
+    }
+  in
+  check "D147 always and parent"
+    (FA.always (tgt147 None) = "*"
+    && FA.always (tgt147 (Some "m147")) = "m147:*"
+    && FA.parent (tgt147 None) = ("/proj147/src", "env147"));
+  let ext147 resource save : FA.target =
+    {
+      absolute = "/x147";
+      resource = "/x147";
+      external_directory =
+        Some
+          {
+            FA.action = "external_directory";
+            directory = "/x147";
+            resource;
+            save;
+          };
+      environment_id = "env147";
+      machine = None;
+    }
+  in
+  check "D147 external_directory_request empty none"
+    (FA.external_directory_request [] = None
+    && FA.external_directory_request [ tgt147 None ] = None);
+  check "D147 external_directory_request dedup and saves"
+    (FA.external_directory_request
+       [
+         ext147 "/a147/*" (Some "/a147/*");
+         ext147 "/a147/*" (Some "/dup147/*");
+         ext147 "/b147/*" (Some "/b147/*");
+       ]
+     = Some
+         ( "external_directory",
+           [ "/a147/*"; "/b147/*" ],
+           Some [ "/a147/*"; "/b147/*" ] ));
+  check "D147 external_directory_request missing save drops saves"
+    (FA.external_directory_request
+       [ ext147 "/a147/*" (Some "/a147/*"); ext147 "/b147" None ]
+     = Some ("external_directory", [ "/a147/*"; "/b147" ], None));
+  check "D147 project_root git hg and none"
+    (FA.project_root
+       ~exists:(fun p -> p = "/repo147/.git")
+       "/repo147/a/b"
+     = Some "/repo147"
+    && FA.project_root
+         ~exists:(fun p -> p = "/repo147/.hg")
+         "/repo147/a"
+       = Some "/repo147"
+    && FA.project_root ~exists:(fun _ -> false) "/repo147/a" = None);
+  let ctx147 : FA.context =
+    {
+      directory = "/proj147";
+      project_directory = "/proj147";
+      home = "/home147";
+      environment_id = "env147";
+      type_following = (fun _ -> None);
+      exists = (fun _ -> false);
+      ready = true;
+    }
+  in
+  let internal147 = FA.resolve ctx147 "src/a.ml" in
+  check "D147 resolve internal relative resource"
+    (internal147.absolute = "/proj147/src/a.ml"
+    && internal147.resource = "src/a.ml"
+    && internal147.external_directory = None
+    && internal147.environment_id = "env147"
+    && internal147.machine = None);
+  check "D147 resolve dot resource"
+    ((FA.resolve ctx147 ".").resource = "."
+    && (FA.resolve ctx147 "/proj147").resource = ".");
+  let external147 = FA.resolve ctx147 "/etc147/passwd" in
+  check "D147 resolve external file boundary"
+    (external147.absolute = "/etc147/passwd"
+    && external147.resource = "/etc147/passwd"
+    && external147.external_directory
+       = Some
+           {
+             FA.action = "external_directory";
+             directory = "/etc147";
+             resource = "/etc147/*";
+             save = Some "/etc147/*";
+           });
+  let extdir147 = FA.resolve ctx147 ~kind:FA.Directory "/opt147" in
+  check "D147 resolve external directory kind boundary"
+    (match extdir147.external_directory with
+     | Some e ->
+         e.directory = "/opt147" && e.resource = "/opt147/*"
+         && e.save = Some "/opt147/*"
+     | None -> false);
+  check "D147 resolve sibling prefix is external"
+    ((FA.resolve ctx147 "/proj1472/x").external_directory <> None);
+  let cold147 = FA.resolve { ctx147 with ready = false } "/etc147/passwd" in
+  check "D147 resolve cold narrows to path no save"
+    (match cold147.external_directory with
+     | Some e ->
+         e.directory = "/etc147/passwd"
+         && e.resource = "/etc147/passwd" && e.save = None
+     | None -> false);
+  let wd147 =
+    FA.resolve ctx147 ~working_directory:"/proj147/sub" "x.ml"
+  in
+  check "D147 resolve working_directory override"
+    (wd147.absolute = "/proj147/sub/x.ml" && wd147.resource = "x.ml"
+    && wd147.external_directory = None);
+  check "D147 resolve home input external"
+    (let t = FA.resolve ctx147 "~/notes.txt" in
+     t.absolute = "/home147/notes.txt"
+     && t.external_directory <> None);
   print_endline "test_serve_slice_a ok"
