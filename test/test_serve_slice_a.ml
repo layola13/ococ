@@ -66909,4 +66909,1022 @@ let () =
                     [ {|{"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}|} ])))
          = "42"))
 ;
+  (* D268 Provider_alibaba deep boundary (self-select): dialect
+     identity, Qwen cache targets, placement/auth edges, hosted tool
+     definitions, thinking-budget fitting, chat/messages/responses
+     native option decoding and body lowering, hosted-item events,
+     and the three stream parsers plus the messages SSE framer.
+     Existing test_provider_alibaba/test_provider10/test_providers2/
+     test_cache_wire assertions are not repeated; this pins the
+     deeper edges. Residuals pinned for muse ruling: cache_targets
+     is a bare case-insensitive qwen prefix (qwenx matches, x/qwen
+     and a leading space do not); an empty baseURL wins verbatim for
+     every API, an empty workspaceID yields a leading-dot host,
+     workspace/region text is interpolated unvalidated, region
+     matching is case-sensitive, and base_url_of falls back to the
+     chat URL for any unknown api name including image; an explicit
+     empty api_key still emits an empty Bearer and beats the env,
+     an empty custom header is emitted verbatim, and only env
+     values skip empties; fit_thinking_budget passes negatives
+     through and floors at 1 for zero/negative limits; audio_format
+     keeps a multi-slash media type whole and empties on a trailing
+     slash; a non-object native value is silently treated as empty
+     on all three APIs, unknown keys are ignored, duplicate keys
+     keep the first, null option values error, an int
+     repetitionPenalty widens to float, and validation order is
+     fixed regardless of key order (chat thinking type errors as
+     plain type); chat thinking/response_format/search_options
+     objects pass through verbatim (extra keys kept, empty object
+     kept) while messages thinking is rebuilt from type+budget
+     only, a budget without a type is dropped whole, budgetTokens
+     beats budget_tokens yet an invalid budget_tokens still errors,
+     and the default 32000 limit fits budgets to 16000; empty
+     reasoningEffort/effort/thinking type/previousResponseId/
+     conversation are emitted verbatim; native parallelToolCalls
+     beats disable_parallel_tool_use, which alone forces
+     parallel_tool_calls even without tools; negative top_k/max,
+     a negative thinking budget and NaN/inf repetition_penalty and
+     temperature all pass through; chat compaction lowering raises
+     Failure, a cached audio message ignores its cache marker while
+     qwen system/user text gains ephemeral cache_control and
+     non-qwen text stays a bare string; messages system_update
+     carries cache_control null, an empty system entry is dropped,
+     and messages compaction for another provider raises; responses
+     native reasoningEffort/store override base options only when
+     present, duplicate hosted tools are kept, and hosted_items
+     append verbatim (even a bare string) after input;
+     hosted_item_events: a missing action defaults to an empty
+     object but a null action stays null, code_interpreter input
+     orders code before container_id with nulls kept, web_extractor
+     orders urls before goal, any non-null error (even false)
+     becomes an error result, a missing/non-string id becomes the
+     empty string, and unknown/missing/non-string type or a
+     non-object item yields None; chat SSE: empty, [DONE]-only and
+     [DONE]-first streams all error incomplete-stream, a finish
+     without [DONE] succeeds, malformed JSON errors unknown, and a
+     duplicate [DONE] under include_raw emits one raw sentinel;
+     the messages framer trims event/data, joins multi-line data,
+     drops comment/unknown-field/event-only frames, keeps an empty
+     data frame, lets a later event line overwrite, and flushes a
+     trailing frame without a blank line; messages SSE event names
+     are case-sensitive (Message_Start ignored), ping with
+     malformed data errors, an error event maps to internal with
+     code and body, and include_raw does not surface unknown-event
+     frames; responses SSE intercepts hosted done items (raw frame
+     first under include_raw), a done item without item yields no
+     events, malformed JSON errors invalid-output, and a [DONE]
+     sentinel is silently empty. *)
+  (let module A268 = Provider_alibaba in
+   let fld268 name268 json268 = Provider_openai.field name268 json268 in
+   let js268 = Provider_openai.json_to_string in
+   let obj268 fields268 = Message.Object fields268 in
+   let str268 s268 = Message.String s268 in
+   let ok268 = function
+     | Ok v268 -> v268
+     | Error e268 -> failwith e268.Provider_openai.message in
+   let err268 = function
+     | Ok _ -> None
+     | Error (e268 : Provider_openai.error) -> Some (e268.problem, e268.message) in
+   let chat268 ?(native268 = obj268 []) ?max268 ?topk268 ?disable268
+       ?temp268 msgs268 =
+     A268.chat_body
+       { (A268.default_chat_request ~model:"qwen-x" msgs268) with
+         native = native268; max_tokens = max268; top_k = topk268;
+         disable_parallel_tool_use = disable268; temperature = temp268 } in
+   let chat1_268 ?native268 ?max268 ?topk268 ?disable268 ?temp268 () =
+     chat268 ?native268 ?max268 ?topk268 ?disable268 ?temp268
+       [ A268.Chat_user "hi" ] in
+   let msgs268 ?(native268 = obj268 []) ?max268 ?topk268 ms268 =
+     A268.messages_body
+       { (A268.default_messages_request ~model:"qwen-x" ms268) with
+         native = native268; max_tokens = max268; top_k = topk268 } in
+   let msgs1_268 ?native268 ?max268 ?topk268 () =
+     msgs268 ?native268 ?max268 ?topk268 [ A268.Messages_user "hi" ] in
+   let resp268 ?(native268 = obj268 []) ?(hosted268 = []) ?(items268 = [])
+       ?base268 () =
+     let r268 =
+       A268.default_responses_request ~model:"qwen-x"
+         [ Provider_openai.User "hi" ] in
+     A268.responses_body
+       { A268.base = (match base268 with Some b268 -> b268 | None -> r268.A268.base);
+         hosted_tools = hosted268; hosted_items = items268;
+         native = native268 } in
+   let text268 events268 =
+     List.filter_map
+       (function Turn.Text_delta t268 -> Some t268.text | _ -> None)
+       events268
+     |> String.concat "" in
+   check "D268 identity paths region hosts"
+     (A268.provider_id = "alibaba"
+      && A268.chat_adapter = "alibaba-chat"
+      && A268.messages_adapter = "alibaba-messages"
+      && A268.responses_adapter = "alibaba-responses"
+      && A268.responses_name = "Alibaba Responses"
+      && A268.chat_api_name = "chat-completions"
+      && A268.messages_api_name = "messages"
+      && A268.responses_api_name = "responses"
+      && A268.chat_path = "/chat/completions"
+      && A268.messages_path = "/messages"
+      && A268.responses_path = "/responses"
+      && A268.env_keys = [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
+      && A268.max_tokens_field = "max_completion_tokens"
+      && A268.reasoning_field = "reasoning_content"
+      && not A268.zai_tool_stream && not A268.tools_strict
+      && A268.region_hosts
+         = [ ("ap-southeast-1", "dashscope-intl.aliyuncs.com");
+             ("cn-beijing", "dashscope.aliyuncs.com");
+             ("cn-hongkong", "cn-hongkong.dashscope.aliyuncs.com");
+             ("us-east-1", "dashscope-us.aliyuncs.com") ]);
+   check "D268 cache_targets prefix edges"
+     (A268.cache_targets "qwen" = Some [ "system"; "messages" ]
+      && A268.cache_targets "QWEN3" = Some [ "system"; "messages" ]
+      && A268.cache_targets "qwenx" = Some [ "system"; "messages" ]
+      && A268.cache_targets "qwEn-max" = Some [ "system"; "messages" ]
+      && A268.cache_targets "qwen " = Some [ "system"; "messages" ]
+      && A268.cache_targets "qwe" = None
+      && A268.cache_targets "x/qwen" = None
+      && A268.cache_targets " qwen" = None
+      && A268.cache_targets "" = None);
+   check "D268 placement empty verbatim errors"
+     (let p268 = ok268 (A268.resolve_placement ~base_url:"" ()) in
+      p268.A268.chat_base_url = "" && p268.A268.messages_base_url = ""
+      && p268.A268.responses_base_url = "" && p268.A268.image_base_url = ""
+      && (let p268 = ok268 (A268.resolve_placement ~base_url:"https://g/" ()) in
+          p268.A268.chat_base_url = "https://g/"
+          && p268.A268.image_base_url = "https://g/")
+      && err268 (A268.resolve_placement ())
+         = Some ("configuration", "Alibaba requires region or baseURL")
+      && err268 (A268.resolve_placement ~workspace_id:"w" ())
+         = Some ("configuration", "Alibaba requires region or baseURL")
+      && err268 (A268.resolve_placement ~region:"" ())
+         = Some
+             ("configuration",
+              "Alibaba region  requires workspaceID or baseURL")
+      && err268 (A268.resolve_placement ~region:"CN-BEIJING" ())
+         = Some
+             ("configuration",
+              "Alibaba region CN-BEIJING requires workspaceID or baseURL")
+      && (let p268 =
+            ok268
+              (A268.resolve_placement ~region:"cn-beijing" ~workspace_id:""
+                 ()) in
+          p268.A268.chat_base_url
+          = "https://.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+          && p268.A268.image_base_url
+             = "https://.cn-beijing.maas.aliyuncs.com/api/v1")
+      && (let p268 =
+            ok268
+              (A268.resolve_placement ~region:"r.x" ~workspace_id:"a/b.c"
+                 ()) in
+          p268.A268.messages_base_url
+          = "https://a/b.c.r.x.maas.aliyuncs.com/apps/anthropic/v1")
+      && (let e268 = A268.configuration_error "m" in
+          e268.Provider_openai.problem = "configuration"
+          && e268.status = None && e268.code = None
+          && e268.retry_after_ms = None && e268.body = None
+          && e268.http = None && e268.cause = None)
+      && (let e268 = A268.invalid_request "m" in
+          e268.Provider_openai.problem = "invalid-request"
+          && e268.message = "m" && e268.status = None));
+   check "D268 base_url_of fallback"
+     (let p268 = ok268 (A268.resolve_placement ~region:"cn-beijing" ()) in
+      A268.base_url_of p268 "messages"
+      = "https://dashscope.aliyuncs.com/apps/anthropic/v1"
+      && A268.base_url_of p268 "responses"
+         = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      && A268.base_url_of p268 "image"
+         = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      && A268.base_url_of p268 "Messages"
+         = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      && A268.base_url_of p268 ""
+         = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      && A268.base_url_of p268 "chat"
+         = "https://dashscope.aliyuncs.com/compatible-mode/v1");
+   check "D268 auth headers edges"
+     (let genv268 pairs268 name268 = List.assoc_opt name268 pairs268 in
+      A268.auth_headers ~api_key:""
+        ~getenv:(genv268 [ ("DASHSCOPE_API_KEY", "env") ]) ()
+      = [ ("authorization", "Bearer ") ]
+      && A268.auth_headers ~api_key:"k" ~custom_header:("", "")
+           ~getenv:(genv268 []) ()
+         = [ ("", "") ]
+      && A268.auth_headers
+           ~getenv:
+             (genv268
+                [ ("DASHSCOPE_API_KEY", ""); ("ALIBABA_API_KEY", "fb") ])
+           ()
+         = [ ("authorization", "Bearer fb") ]
+      && A268.auth_headers
+           ~getenv:
+             (genv268 [ ("DASHSCOPE_API_KEY", ""); ("ALIBABA_API_KEY", "") ])
+           ()
+         = []
+      && A268.messages_headers ~getenv:(genv268 []) ()
+         = [ ("anthropic-version", "2023-06-01") ]
+      && A268.messages_headers ~custom_header:("x-a", "v")
+           ~getenv:(genv268 []) ()
+         = [ ("x-a", "v"); ("anthropic-version", "2023-06-01") ]);
+   check "D268 hosted tool definitions"
+     (js268 (A268.hosted_tool_definition A268.Web_search)
+      = {|{"name":"web_search","description":"Search the web with Alibaba's hosted search tool.","inputSchema":{"type":"object","properties":{}},"native":{"alibaba":{"type":"web_search"}}}|}
+      && js268 (A268.hosted_tool_definition A268.Web_extractor)
+         = {|{"name":"web_extractor","description":"Extract web page content with Alibaba's hosted tool.","inputSchema":{"type":"object","properties":{}},"native":{"alibaba":{"type":"web_extractor"}}}|}
+      && js268 (A268.hosted_tool_definition A268.Code_interpreter)
+         = {|{"name":"code_interpreter","description":"Execute code with Alibaba's hosted interpreter.","inputSchema":{"type":"object","properties":{}},"native":{"alibaba":{"type":"code_interpreter"}}}|});
+   check "D268 fit_thinking_budget edges"
+     (A268.fit_thinking_budget (-5) (Some 100) = -5
+      && A268.fit_thinking_budget (-5) None = -5
+      && A268.fit_thinking_budget 0 (Some 0) = 0
+      && A268.fit_thinking_budget 5 (Some 0) = 1
+      && A268.fit_thinking_budget 5 (Some 1) = 1
+      && A268.fit_thinking_budget 5 (Some (-10)) = 1
+      && A268.fit_thinking_budget 100 (Some (-1)) = 1
+      && A268.fit_thinking_budget 50 (Some 100) = 50
+      && A268.fit_thinking_budget 51 (Some 101) = 50
+      && A268.fit_thinking_budget 51 (Some 100) = 50
+      && A268.fit_thinking_budget 1 (Some 3) = 1
+      && A268.fit_thinking_budget 2 (Some 3) = 1);
+   check "D268 audio media type edges"
+     (let audio268 mt268 =
+        js268
+          (A268.lower_chat_message
+             (A268.Chat_user_audio { media_type = mt268; data = "" })) in
+      audio268 "wav"
+      = {|{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:wav;base64,","format":"wav"}}]}|}
+      && audio268 "audio/"
+         = {|{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:audio/;base64,","format":""}}]}|}
+      && audio268 "/wav"
+         = {|{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:/wav;base64,","format":"wav"}}]}|}
+      && audio268 "a/b/c"
+         = {|{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:a/b/c;base64,","format":"a/b/c"}}]}|}
+      && audio268 ""
+         = {|{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:;base64,","format":""}}]}|}
+      && audio268 "/"
+         = {|{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:/;base64,","format":""}}]}|});
+   check "D268 chat native non-object unknown dup"
+     (let silent268 native268 =
+        fld268 "enable_thinking" (ok268 (chat1_268 ~native268 ())) = None in
+      silent268 (str268 "x")
+      && silent268
+           (Message.Array
+              [ obj268 [ ("enableThinking", Message.Bool true) ] ])
+      && silent268 Message.Null && silent268 (Message.Int 3)
+      && fld268 "enable_thinking"
+           (ok268
+              (chat1_268
+                 ~native268:
+                   (obj268
+                      [ ("zzz", Message.Int 1);
+                        ("enableThinking", Message.Bool true);
+                        ("enableThinking", Message.Bool false) ])
+                 ()))
+         = Some (Message.Bool true));
+   check "D268 chat native validation precedence"
+     (err268
+        (chat1_268
+           ~native268:(obj268 [ ("enableThinking", Message.Null) ]) ())
+      = Some ("invalid-request", "Invalid option: enableThinking")
+      && err268
+           (chat1_268
+              ~native268:(obj268 [ ("thinkingBudget", Message.Float 1.5) ])
+              ())
+         = Some ("invalid-request", "Invalid option: thinkingBudget")
+      && fld268 "repetition_penalty"
+           (ok268
+              (chat1_268
+                 ~native268:(obj268 [ ("repetitionPenalty", Message.Int 2) ])
+                 ()))
+         = Some (Message.Float 2.)
+      && err268
+           (chat1_268
+              ~native268:
+                (obj268 [ ("repetitionPenalty", Message.Bool true) ]) ())
+         = Some ("invalid-request", "Invalid option: repetitionPenalty")
+      && err268
+           (chat1_268
+              ~native268:
+                (obj268
+                   [ ("enableThinking", str268 "x");
+                     ("reasoningEffort", Message.Int 1) ])
+              ())
+         = Some ("invalid-request", "Invalid option: reasoningEffort")
+      && err268
+           (chat1_268
+              ~native268:
+                (obj268
+                   [ ("preserveThinking", str268 "x");
+                     ("thinkingBudget", str268 "y") ])
+              ())
+         = Some ("invalid-request", "Invalid option: thinkingBudget")
+      && err268
+           (chat1_268
+              ~native268:
+                (obj268
+                   [ ("thinking", obj268 [ ("type", Message.Int 1) ]);
+                     ("toolStream", str268 "x") ])
+              ())
+         = Some ("invalid-request", "Invalid option: type")
+      && err268
+           (chat1_268
+              ~native268:(obj268 [ ("thinking", str268 "enabled") ]) ())
+         = Some ("invalid-request", "Invalid option: thinking"));
+   check "D268 chat object options passthrough"
+     (fld268 "thinking"
+        (ok268
+           (chat1_268
+              ~native268:
+                (obj268
+                   [ ( "thinking",
+                       obj268
+                         [ ("type", str268 "enabled");
+                           ("budget_tokens", Message.Int 9);
+                           ("zz", Message.Bool true) ] ) ])
+              ()))
+      = Some
+          (obj268
+             [ ("type", str268 "enabled");
+               ("budget_tokens", Message.Int 9); ("zz", Message.Bool true) ])
+      && fld268 "thinking"
+           (ok268
+              (chat1_268
+                 ~native268:(obj268 [ ("thinking", obj268 []) ]) ()))
+         = Some (obj268 [])
+      && fld268 "response_format"
+           (ok268
+              (chat1_268
+                 ~native268:(obj268 [ ("responseFormat", obj268 []) ]) ()))
+         = Some (obj268 [])
+      && err268
+           (chat1_268
+              ~native268:(obj268 [ ("responseFormat", Message.Array []) ])
+              ())
+         = Some ("invalid-request", "Invalid option: responseFormat")
+      && err268
+           (chat1_268
+              ~native268:(obj268 [ ("searchOptions", Message.Null) ]) ())
+         = Some ("invalid-request", "Invalid option: searchOptions")
+      && fld268 "reasoning_effort"
+           (ok268
+              (chat1_268
+                 ~native268:(obj268 [ ("reasoningEffort", str268 "") ]) ()))
+         = Some (str268 ""));
+   check "D268 chat parallel numeric passthrough"
+     (fld268 "parallel_tool_calls"
+        (ok268
+           (chat1_268
+              ~native268:(obj268 [ ("parallelToolCalls", Message.Bool false) ])
+              ~disable268:false ()))
+      = Some (Message.Bool false)
+      && fld268 "parallel_tool_calls"
+           (ok268 (chat1_268 ~disable268:true ()))
+         = Some (Message.Bool false)
+      && fld268 "parallel_tool_calls"
+           (ok268 (chat1_268 ~disable268:false ()))
+         = Some (Message.Bool true)
+      && fld268 "parallel_tool_calls" (ok268 (chat1_268 ())) = None
+      && fld268 "top_k" (ok268 (chat1_268 ~topk268:(-3) ()))
+         = Some (Message.Int (-3))
+      && fld268 "top_k" (ok268 (chat1_268 ~topk268:0 ()))
+         = Some (Message.Int 0)
+      && fld268 "max_completion_tokens" (ok268 (chat1_268 ~max268:(-1) ()))
+         = Some (Message.Int (-1))
+      && fld268 "thinking_budget"
+           (ok268
+              (chat1_268 ~max268:100
+                 ~native268:(obj268 [ ("thinkingBudget", Message.Int (-5)) ])
+                 ()))
+         = Some (Message.Int (-5))
+      && (match
+            fld268 "repetition_penalty"
+              (ok268
+                 (chat1_268
+                    ~native268:
+                      (obj268 [ ("repetitionPenalty", Message.Float nan) ])
+                    ()))
+          with
+          | Some (Message.Float v268) -> v268 <> v268
+          | _ -> false)
+      && fld268 "repetition_penalty"
+           (ok268
+              (chat1_268
+                 ~native268:
+                   (obj268 [ ("repetitionPenalty", Message.Float infinity) ])
+                 ()))
+         = Some (Message.Float infinity)
+      && (match fld268 "temperature" (ok268 (chat1_268 ~temp268:nan ())) with
+          | Some (Message.Float v268) -> v268 <> v268
+          | _ -> false));
+   check "D268 chat lowering edges"
+     (js268 (A268.lower_chat_message (A268.Chat_system_update "s"))
+      = {|{"role":"user","content":"<system-update>\ns\n</system-update>"}|}
+      && js268
+           (A268.lower_chat_message
+              (A268.Chat_assistant
+                 { text = ""; reasoning = None; tool_calls = [] }))
+         = {|{"role":"assistant","content":""}|}
+      && js268
+           (A268.lower_chat_message
+              (A268.Chat_assistant
+                 { text = ""; reasoning = Some ""; tool_calls = [] }))
+         = {|{"role":"assistant","content":"","reasoning_content":""}|}
+      && js268
+           (A268.lower_chat_message
+              (A268.Chat_tool_result { id = ""; content = "" }))
+         = {|{"role":"tool","tool_call_id":"","content":""}|}
+      && (try
+            ignore
+              (A268.lower_chat_message
+                 (A268.Chat_assistant_compaction
+                    { provider = "other"; id = None; encrypted = None;
+                      text = Some "sum" }));
+            false
+          with Failure m268 ->
+            m268
+            = "OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now")
+      && js268
+           (A268.lower_chat_message_cached
+              (Some (obj268 [ ("type", str268 "ephemeral") ]))
+              (A268.Chat_user_audio { media_type = "audio/wav"; data = "AA" }))
+         = {|{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:audio/wav;base64,AA","format":"wav"}}]}|}
+      && js268
+           (A268.lower_chat_message_cached
+              (Some (obj268 [ ("type", str268 "ephemeral") ]))
+              (A268.Chat_system "sys"))
+         = {|{"role":"system","content":[{"type":"text","text":"sys","cache_control":{"type":"ephemeral"}}]}|});
+   check "D268 chat qwen cache markers empty"
+     (js268
+        (ok268
+           (A268.chat_body
+              (A268.default_chat_request ~model:"other-x"
+                 [ A268.Chat_user "hi" ])))
+      = {|{"stream_options":{"include_usage":true},"stream":true,"model":"other-x","messages":[{"role":"user","content":"hi"}]}|}
+      && js268
+           (ok268
+              (chat268
+                 [ A268.Chat_system "sys";
+                   A268.Chat_user_audio
+                     { media_type = "audio/wav"; data = "AA" };
+                   A268.Chat_user "hi" ]))
+         = {|{"stream_options":{"include_usage":true},"stream":true,"model":"qwen-x","messages":[{"role":"system","content":[{"type":"text","text":"sys","cache_control":{"type":"ephemeral"}}]},{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"data:audio/wav;base64,AA","format":"wav"}}]},{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}|}
+      && fld268 "messages" (ok268 (chat268 [])) = Some (Message.Array [])
+      && fld268 "messages"
+           (ok268
+              (chat268
+                 [ A268.Chat_tool_result_content { id = "c"; content = [] } ]))
+         = Some
+             (Message.Array
+                [ obj268
+                    [ ("role", str268 "tool"); ("tool_call_id", str268 "c");
+                      ( "content",
+                        Message.Array
+                          [ obj268
+                              [ ("type", str268 "text"); ("text", str268 "");
+                                ( "cache_control",
+                                  obj268 [ ("type", str268 "ephemeral") ] ) ] ]
+                      ) ] ]));
+   check "D268 messages thinking rebuild"
+     (fld268 "thinking"
+        (ok268
+           (msgs1_268
+              ~native268:
+                (obj268
+                   [ ( "thinking",
+                       obj268 [ ("budgetTokens", Message.Int 512) ] ) ])
+              ()))
+      = None
+      && fld268 "thinking"
+           (ok268
+              (msgs1_268
+                 ~native268:(obj268 [ ("thinking", obj268 []) ]) ()))
+         = None
+      && fld268 "thinking"
+           (ok268
+              (msgs1_268
+                 ~native268:
+                   (obj268
+                      [ ("thinking", obj268 [ ("type", str268 "") ]) ])
+                 ()))
+         = Some (obj268 [ ("type", str268 "") ])
+      && fld268 "thinking"
+           (ok268
+              (msgs1_268
+                 ~native268:
+                   (obj268
+                      [ ( "thinking",
+                          obj268
+                            [ ("type", str268 "enabled");
+                              ("budgetTokens", Message.Int 111);
+                              ("budget_tokens", Message.Int 222) ] ) ])
+                 ()))
+         = Some
+             (obj268
+                [ ("type", str268 "enabled");
+                  ("budget_tokens", Message.Int 111) ])
+      && err268
+           (msgs1_268
+              ~native268:
+                (obj268
+                   [ ( "thinking",
+                       obj268
+                         [ ("type", str268 "enabled");
+                           ("budgetTokens", Message.Int 111);
+                           ("budget_tokens", str268 "x") ] ) ])
+              ())
+         = Some ("invalid-request", "Invalid option: budget_tokens")
+      && fld268 "thinking"
+           (ok268
+              (msgs1_268
+                 ~native268:
+                   (obj268
+                      [ ( "thinking",
+                          obj268
+                            [ ("type", str268 "enabled");
+                              ("zz", Message.Int 1);
+                              ("clear_thinking", Message.Bool true) ] ) ])
+                 ()))
+         = Some (obj268 [ ("type", str268 "enabled") ])
+      && fld268 "thinking"
+           (ok268
+              (msgs1_268
+                 ~native268:
+                   (obj268
+                      [ ( "thinking",
+                          obj268
+                            [ ("type", str268 "enabled");
+                              ("budgetTokens", Message.Int 999999) ] ) ])
+                 ()))
+         = Some
+             (obj268
+                [ ("type", str268 "enabled");
+                  ("budget_tokens", Message.Int 16000) ])
+      && fld268 "thinking"
+           (ok268
+              (msgs1_268 ~max268:100
+                 ~native268:
+                   (obj268
+                      [ ( "thinking",
+                          obj268
+                            [ ("type", str268 "enabled");
+                              ("budgetTokens", Message.Int (-5)) ] ) ])
+                 ()))
+         = Some
+             (obj268
+                [ ("type", str268 "enabled");
+                  ("budget_tokens", Message.Int (-5)) ]));
+   check "D268 messages native system edges"
+     (fld268 "output_config" (ok268 (msgs1_268 ~native268:(str268 "x") ()))
+      = None
+      && fld268 "output_config"
+           (ok268
+              (msgs1_268
+                 ~native268:(obj268 [ ("effort", str268 "") ]) ()))
+         = Some (obj268 [ ("effort", str268 "") ])
+      && fld268 "output_config"
+           (ok268
+              (msgs1_268
+                 ~native268:
+                   (obj268
+                      [ ("effort", str268 "low"); ("effort", str268 "high") ])
+                 ()))
+         = Some (obj268 [ ("effort", str268 "low") ])
+      && err268
+           (msgs1_268
+              ~native268:
+                (obj268
+                   [ ("thinking", str268 "x"); ("effort", Message.Int 1) ])
+              ())
+         = Some ("invalid-request", "Invalid option: effort")
+      && fld268 "top_k" (ok268 (msgs1_268 ~topk268:(-2) ()))
+         = Some (Message.Int (-2))
+      && fld268 "system"
+           (ok268
+              (A268.messages_body
+                 { (A268.default_messages_request ~model:"qwen-x"
+                      [ A268.Messages_user "hi" ]) with
+                   system = [ "a"; "" ] }))
+         = Some
+             (Message.Array
+                [ obj268
+                    [ ("type", str268 "text"); ("text", str268 "a");
+                      ( "cache_control",
+                        obj268 [ ("type", str268 "ephemeral") ] ) ] ]));
+   check "D268 messages assistant lowering edges"
+     (fld268 "messages"
+        (ok268
+           (msgs268
+              [ A268.Messages_assistant
+                  { text = ""; reasoning = []; tool_calls = [] } ]))
+      = Some
+          (Message.Array
+             [ obj268
+                 [ ("role", str268 "assistant");
+                   ("content", Message.Array []) ] ])
+      && fld268 "messages"
+           (ok268
+              (msgs268
+                 [ A268.Messages_assistant
+                     { text = "t";
+                       reasoning = [ { A268.text = ""; signature = Some "" } ];
+                       tool_calls =
+                         [ { Provider_openai.id = "c"; name = "f";
+                             input = Message.Null;
+                             native = Some [ ("x", str268 "y") ] } ] } ]))
+         = Some
+             (Message.Array
+                [ obj268
+                    [ ("role", str268 "assistant");
+                      ( "content",
+                        Message.Array
+                          [ obj268
+                              [ ("type", str268 "thinking");
+                                ("thinking", str268 "");
+                                ("signature", str268 "") ];
+                            obj268
+                              [ ("type", str268 "text"); ("text", str268 "t");
+                                ( "cache_control",
+                                  obj268 [ ("type", str268 "ephemeral") ] ) ];
+                            obj268
+                              [ ("type", str268 "tool_use");
+                                ("id", str268 "c"); ("name", str268 "f");
+                                ("input", Message.Null) ] ] ) ] ])
+      && fld268 "messages"
+           (ok268 (msgs268 [ A268.Messages_system_update "s" ]))
+         = Some
+             (Message.Array
+                [ obj268
+                    [ ("role", str268 "system");
+                      ( "content",
+                        Message.Array
+                          [ obj268
+                              [ ("type", str268 "text"); ("text", str268 "s");
+                                ("cache_control", Message.Null) ] ] ) ] ])
+      && (try
+            ignore
+              (msgs268
+                 [ A268.Messages_assistant_compaction
+                     { provider = "other"; text = None } ]);
+            false
+          with Failure m268 ->
+            m268
+            = "Compaction state must be replayed to its originating provider and API"));
+   check "D268 responses native edges"
+     (fld268 "enable_thinking"
+        (ok268 (resp268 ~native268:(str268 "x") ()))
+      = None
+      && fld268 "previous_response_id"
+           (ok268
+              (resp268
+                 ~native268:
+                   (obj268
+                      [ ("previousResponseId", str268 "");
+                        ("conversation", str268 "") ])
+                 ()))
+         = Some (str268 "")
+      && fld268 "conversation"
+           (ok268
+              (resp268
+                 ~native268:
+                   (obj268
+                      [ ("previousResponseId", str268 "");
+                        ("conversation", str268 "") ])
+                 ()))
+         = Some (str268 "")
+      && err268
+           (resp268
+              ~native268:
+                (obj268
+                   [ ("store", str268 "x"); ("enableThinking", str268 "y") ])
+              ())
+         = Some ("invalid-request", "Invalid option: enableThinking")
+      && err268
+           (resp268
+              ~native268:
+                (obj268
+                   [ ("conversation", Message.Int 1);
+                     ("previousResponseId", Message.Int 2) ])
+              ())
+         = Some ("invalid-request", "Invalid option: previousResponseId")
+      && fld268 "store"
+           (ok268
+              (resp268
+                 ~native268:
+                   (obj268
+                      [ ("store", Message.Bool true);
+                        ("store", Message.Bool false) ])
+                 ()))
+         = Some (Message.Bool true)
+      && fld268 "thinking_budget"
+           (ok268
+              (resp268
+                 ~native268:
+                   (obj268
+                      [ ("thinkingBudget", Message.Int 5);
+                        ("enableSearch", Message.Bool true) ])
+                 ()))
+         = None
+      && fld268 "enable_search"
+           (ok268
+              (resp268
+                 ~native268:
+                   (obj268
+                      [ ("thinkingBudget", Message.Int 5);
+                        ("enableSearch", Message.Bool true) ])
+                 ()))
+         = None);
+   check "D268 responses base hosted items"
+     (let r268 =
+        A268.default_responses_request ~model:"qwen-x"
+          [ Provider_openai.User "hi" ] in
+      let base268 =
+        { r268.A268.base with
+          options =
+            { r268.A268.base.Provider_responses.options with
+              reasoning_effort = Some "base-eff"; store = Some true } } in
+      fld268 "reasoning" (ok268 (resp268 ~base268 ()))
+      = Some (obj268 [ ("effort", str268 "base-eff") ])
+      && fld268 "store" (ok268 (resp268 ~base268 ()))
+         = Some (Message.Bool true)
+      && fld268 "reasoning"
+           (ok268
+              (resp268 ~base268
+                 ~native268:
+                   (obj268
+                      [ ("reasoningEffort", str268 "native-eff");
+                        ("store", Message.Bool false) ])
+                 ()))
+         = Some (obj268 [ ("effort", str268 "native-eff") ])
+      && fld268 "store"
+           (ok268
+              (resp268 ~base268
+                 ~native268:
+                   (obj268
+                      [ ("reasoningEffort", str268 "native-eff");
+                        ("store", Message.Bool false) ])
+                 ()))
+         = Some (Message.Bool false)
+      && fld268 "tools"
+           (ok268
+              (resp268 ~hosted268:[ A268.Web_search; A268.Web_search ] ()))
+         = Some
+             (Message.Array
+                [ obj268 [ ("type", str268 "web_search") ];
+                  obj268 [ ("type", str268 "web_search") ] ])
+      && fld268 "input"
+           (ok268
+              (resp268
+                 ~items268:
+                   [ obj268
+                       [ ("type", str268 "web_search_call");
+                         ("id", str268 "w1") ];
+                     str268 "raw-item" ]
+                 ()))
+         = Some
+             (Message.Array
+                [ obj268
+                    [ ("type", str268 "message"); ("role", str268 "user");
+                      ( "content",
+                        Message.Array
+                          [ obj268
+                              [ ("type", str268 "input_text");
+                                ("text", str268 "hi") ] ] ) ];
+                  obj268
+                    [ ("type", str268 "web_search_call");
+                      ("id", str268 "w1") ];
+                  str268 "raw-item" ])
+      && fld268 "input"
+           (ok268
+              (A268.responses_body
+                 { (A268.default_responses_request ~model:"m" []) with
+                   hosted_items = [ obj268 [ ("type", str268 "x") ] ] }))
+         = Some (Message.Array [ obj268 [ ("type", str268 "x") ] ]));
+   check "D268 hosted item inputs"
+     (let hie268 j268 =
+        match A268.hosted_item_events j268 with
+        | Some [ Turn.Tool_call c268; Turn.Tool_result r268 ] ->
+            Some
+              ( c268.id, c268.name, js268 c268.input, c268.providerExecuted,
+                (match c268.native with
+                 | Some f268 -> js268 (obj268 f268)
+                 | None -> "-"),
+                js268 r268.result )
+        | _ -> None in
+      hie268 (obj268 [ ("type", str268 "web_search_call"); ("id", str268 "w1") ])
+      = Some
+          ( "w1", "web_search", "{}", Some true,
+            {|{"alibaba":{"itemId":"w1"}}|},
+            {|{"type":"json","value":{"type":"web_search_call","id":"w1"}}|} )
+      && hie268
+           (obj268
+              [ ("type", str268 "web_search_call");
+                ("action", Message.Null) ])
+         = Some
+             ( "", "web_search", "null", Some true,
+               {|{"alibaba":{"itemId":""}}|},
+               {|{"type":"json","value":{"type":"web_search_call","action":null}}|} )
+      && hie268
+           (obj268
+              [ ("type", str268 "code_interpreter_call");
+                ("container_id", Message.Null); ("code", Message.Null) ])
+         = Some
+             ( "", "code_interpreter", {|{"code":null,"container_id":null}|},
+               Some true, {|{"alibaba":{"itemId":""}}|},
+               {|{"type":"json","value":{"type":"code_interpreter_call","container_id":null,"code":null}}|} )
+      && hie268
+           (obj268
+              [ ("type", str268 "code_interpreter_call");
+                ("code", str268 "1+1") ])
+         = Some
+             ( "", "code_interpreter", {|{"code":"1+1"}|}, Some true,
+               {|{"alibaba":{"itemId":""}}|},
+               {|{"type":"json","value":{"type":"code_interpreter_call","code":"1+1"}}|} )
+      && hie268
+           (obj268
+              [ ("type", str268 "web_extractor_call"); ("id", str268 "e");
+                ("goal", str268 "g");
+                ("urls", Message.Array [ str268 "u" ]) ])
+         = Some
+             ( "e", "web_extractor", {|{"urls":["u"],"goal":"g"}|}, Some true,
+               {|{"alibaba":{"itemId":"e"}}|},
+               {|{"type":"json","value":{"type":"web_extractor_call","id":"e","goal":"g","urls":["u"]}}|} )
+      && hie268
+           (obj268
+              [ ("type", str268 "web_extractor_call");
+                ("urls", Message.Null) ])
+         = Some
+             ( "", "web_extractor", {|{"urls":null}|}, Some true,
+               {|{"alibaba":{"itemId":""}}|},
+               {|{"type":"json","value":{"type":"web_extractor_call","urls":null}}|} ));
+   check "D268 hosted item error none edges"
+     (let result268 j268 =
+        match A268.hosted_item_events j268 with
+        | Some [ Turn.Tool_call _; Turn.Tool_result r268 ] ->
+            Some (js268 r268.result)
+        | _ -> None in
+      result268
+        (obj268
+           [ ("type", str268 "web_search_call"); ("id", str268 "w");
+             ("error", Message.Null) ])
+      = Some
+          {|{"type":"json","value":{"type":"web_search_call","id":"w","error":null}}|}
+      && result268
+           (obj268
+              [ ("type", str268 "web_search_call"); ("id", str268 "w");
+                ("error", str268 "boom") ])
+         = Some {|{"type":"error","value":"boom"}|}
+      && result268
+           (obj268
+              [ ("type", str268 "web_search_call");
+                ("error", Message.Bool false) ])
+         = Some {|{"type":"error","value":false}|}
+      && (match
+            A268.hosted_item_events
+              (obj268
+                 [ ("type", str268 "web_search_call");
+                   ("id", Message.Int 7) ])
+          with
+          | Some (Turn.Tool_call c268 :: _) -> c268.id = ""
+          | _ -> false)
+      && A268.hosted_item_events
+           (obj268 [ ("type", str268 "function_call"); ("id", str268 "f") ])
+         = None
+      && A268.hosted_item_events (obj268 [ ("id", str268 "f") ]) = None
+      && A268.hosted_item_events (str268 "web_search_call") = None
+      && A268.hosted_item_events (obj268 [ ("type", Message.Int 1) ]) = None);
+   check "D268 chat sse edges"
+     (err268 (A268.parse_chat_sse "")
+      = Some
+          ( "incomplete-stream",
+            "OpenAI Chat stream ended without finish_reason" )
+      && err268 (A268.parse_chat_sse "data: [DONE]\n\n")
+         = Some
+             ( "incomplete-stream",
+               "OpenAI Chat stream ended without finish_reason" )
+      && err268
+           (A268.parse_chat_sse
+              "data: [DONE]\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\n")
+         = Some
+             ( "incomplete-stream",
+               "OpenAI Chat stream ended without finish_reason" )
+      && text268
+           (ok268
+              (A268.parse_chat_sse
+                 "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\n"))
+         = "x"
+      && err268
+           (A268.parse_chat_sse
+              "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n")
+         = Some
+             ( "incomplete-stream",
+               "OpenAI Chat stream ended without finish_reason" )
+      && (let events268 =
+            ok268
+              (A268.parse_chat_sse
+                 "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\",\"content\":\"ans\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n") in
+          List.filter_map
+            (function
+              | Turn.Reasoning_delta r268 -> Some r268.text | _ -> None)
+            events268
+          = [ "think" ]
+          && text268 events268 = "ans")
+      && err268 (A268.parse_chat_sse "data: not-json\n\n")
+         = Some ("unknown", "Invalid openai-chat stream event")
+      && (let events268 =
+            ok268
+              (A268.parse_chat_sse ~include_raw:true
+                 "data: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\ndata: [DONE]\n\n") in
+          List.length events268 = 6
+          && List.filter_map
+               (function Turn.Raw j268 -> Some (js268 j268) | _ -> None)
+               events268
+             = [ {|{"choices":[{"delta":{"content":"x"},"finish_reason":"stop"}]}|};
+                 {|"[DONE]"|} ]));
+   check "D268 messages sse frames edges"
+     (A268.parse_sse_frames "event: message_start\r\ndata: {\"a\":1}\r\n\r\n"
+      = [ (Some "message_start", "{\"a\":1}") ]
+      && A268.parse_sse_frames "data: line1\ndata: line2\n\n"
+         = [ (None, "line1\nline2") ]
+      && A268.parse_sse_frames "data:x\n\n" = [ (None, "x") ]
+      && A268.parse_sse_frames "data : x\n\n" = []
+      && A268.parse_sse_frames ": keepalive\nid: 5\nretry: 100\ndata: x\n\n"
+         = [ (None, "x") ]
+      && A268.parse_sse_frames "event: ping\n\n" = []
+      && A268.parse_sse_frames "data:\n\n" = [ (None, "") ]
+      && A268.parse_sse_frames "data:    spaced   \n\n" = [ (None, "spaced") ]
+      && A268.parse_sse_frames "event: ping\ndata: x"
+         = [ (Some "ping", "x") ]
+      && A268.parse_sse_frames "event: a\nevent: b\ndata: x\n\n"
+         = [ (Some "b", "x") ]
+      && A268.parse_sse_frames "event:\ndata: x\n\n" = [ (Some "", "x") ]
+      && A268.parse_sse_frames "event:   message_start  \ndata: x\n\n"
+         = [ (Some "message_start", "x") ]
+      && A268.parse_sse_frames "\r\n\r\n" = []);
+   check "D268 messages sse edges"
+     (ok268 (A268.parse_messages_sse "event: Message_Start\ndata: not-json\n\n")
+      = []
+      && err268 (A268.parse_messages_sse "event: ping\ndata: not-json\n\n")
+         = Some ("unknown", "Invalid anthropic/messages stream event")
+      && ok268
+           (A268.parse_messages_sse "event: ping\ndata: {\"type\":\"ping\"}\n\n")
+         = []
+      && ok268
+           (A268.parse_messages_sse
+              "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n")
+         = []
+      && ok268 (A268.parse_messages_sse "") = []
+      && ok268
+           (A268.parse_messages_sse ~include_raw:true
+              "event: keepalive\ndata: {\"x\":1}\n\n")
+         = []
+      && (match
+            A268.parse_messages_sse
+              "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"slow\"}}\n\n"
+          with
+          | Error (e268 : Provider_openai.error) ->
+              e268.problem = "internal"
+              && e268.message = "overloaded_error: slow"
+              && e268.code = Some "overloaded_error"
+              && e268.body
+                 = Some
+                     "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"slow\"}}"
+          | Ok _ -> false));
+   check "D268 responses sse edges"
+     ((match
+         ok268
+           (A268.parse_responses_sse
+              "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"w1\",\"action\":{\"query\":\"q\"}}}\n\n")
+       with
+       | [ Turn.Tool_call c268; Turn.Tool_result _ ] ->
+           c268.name = "web_search" && js268 c268.input = {|{"query":"q"}|}
+       | _ -> false)
+      && (match
+            ok268
+              (A268.parse_responses_sse ~include_raw:true
+                 "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"w1\",\"action\":{\"query\":\"q\"}}}\n\n")
+          with
+          | Turn.Raw _ :: Turn.Tool_call _ :: [ Turn.Tool_result _ ] -> true
+          | _ -> false)
+      && ok268
+           (A268.parse_responses_sse
+              "data: {\"type\":\"response.output_item.done\"}\n\n")
+         = []
+      && (let events268 =
+            ok268
+              (A268.parse_responses_sse
+                 "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"m1\",\"content\":[{\"type\":\"output_text\",\"text\":\"hi\"}]}}\n\n") in
+          List.length events268 = 2)
+      && err268 (A268.parse_responses_sse "data: not-json\n\n")
+         = Some ("invalid-output", "Invalid openai-responses stream event")
+      && ok268 (A268.parse_responses_sse "data: [DONE]\n\n") = []
+      && ok268 (A268.parse_responses_sse "") = []
+      && (match
+            ok268
+              (A268.responses_step (A268.create_responses_parser ())
+                 "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"c\",\"code\":\"x\",\"error\":{\"message\":\"bad\"}}}")
+          with
+          | [ Turn.Tool_call c268; Turn.Tool_result r268 ] ->
+              c268.name = "code_interpreter"
+              && js268 r268.result
+                 = {|{"type":"error","value":{"message":"bad"}}|}
+          | _ -> false)))
+;
   print_endline "test_serve_slice_a ok"
