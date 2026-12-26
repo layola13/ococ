@@ -156,6 +156,56 @@ let prompt_required ~title ?description ?placeholder ?value
   | Some text when String.trim text <> "" -> Some (String.trim text)
   | _ -> None
 
+(* Multi-key input (user 2026-12-26, corrected): one key
+   per line in a multiline textbox -- paste several lines at
+   once, Enter adds a line, Ctrl+S submits. Existing keys
+   prefill the box but render masked per line; deleting a
+   line deletes that key. Saved pools rotate per keyMode
+   (polling default); a single key is used as-is. *)
+let dedup_keys keys =
+  List.fold_left
+    (fun acc key ->
+      let key = String.trim key in
+      if key = "" || List.mem key acc then acc else acc @ [ key ])
+    [] keys
+
+let parse_keys_text text =
+  text
+  |> String.split_on_char '\n'
+  |> List.concat_map (String.split_on_char ',')
+  |> List.concat_map (String.split_on_char ';')
+  |> dedup_keys
+
+let keys_editor ~title initial =
+  let initial = dedup_keys initial in
+  match
+    dialog_prompt ~title ~secret:true ~multiline:true
+      ~description:
+        (Printf.sprintf
+           "One key per line; paste multiple lines at once. Enter = new line, Ctrl+S = submit. Current: %d key%s%s. Stored in ~/.config/opencode/cxu.json (0600), shown masked only; the pool rotates per request."
+           (List.length initial)
+           (if List.length initial = 1 then "" else "s")
+           (match initial with
+            | [] -> ""
+            | keys ->
+                " · "
+                ^ String.concat ", "
+                    (List.map Cxu_common.mask_key keys)))
+      ~placeholder:"sk-...\nsk-..."
+      ~value:(String.concat "\n" initial) ()
+  with
+  | None -> None
+  | Some text -> Some (parse_keys_text text)
+
+let keys_display keys =
+  match dedup_keys keys with
+  | [] -> ""
+  | keys ->
+      Printf.sprintf "%d key%s · %s" (List.length keys)
+        (if List.length keys = 1 then "" else "s")
+        (String.concat ", "
+           (List.map Cxu_common.mask_key keys))
+
 (* ---------- /cxu-replay: relay provider panel ---------- *)
 
 (* Field-by-field edit form: every web-UI field listed with
@@ -388,6 +438,18 @@ let edit_fields_panel ~title ~fields ~bools ~provider
                 | Some 0 -> Some "true"
                 | Some 1 -> Some "false"
                 | _ -> None
+              else if field = "keys" then
+                (* multi-key pool: multiline, one per line *)
+                let current_keys =
+                  Cxu_common.get_strings "keys" json
+                in
+                (match
+                   keys_editor ~title:"API Keys" current_keys
+                 with
+                 | None -> None
+                 | Some keys when keys = current_keys ->
+                     Some current (* marker: keep *)
+                 | Some keys -> Some (String.concat "," keys))
               else
                 match enum_options enum_field with
                 | Some choices -> (
@@ -490,6 +552,7 @@ type add_draft = {
   mutable name : string;
   mutable base_url : string;
   mutable api_key : string;
+  mutable api_keys : string list;
   mutable protocol : string;
   mutable group_name : string;
   mutable ratio : string;
@@ -512,6 +575,7 @@ let new_draft () =
     name = "OpenAI 1";
     base_url = "https://api.openai.com/v1";
     api_key = "";
+    api_keys = [];
     protocol = "openai-response";
     group_name = "default";
     ratio = "1";
@@ -728,7 +792,10 @@ let fetch_gate draft =
     let group =
       Cxu_common.default_group ~name:draft.group_name
         ~protocol:draft.protocol
-        ~keys:[ String.trim draft.api_key ]
+        ~keys:
+        (match dedup_keys draft.api_keys with
+         | [] -> [ String.trim draft.api_key ]
+         | keys -> keys)
     in
     match
       dialog_loading ~title:"Fetch models"
@@ -797,6 +864,7 @@ let create_from_draft draft ~group_name ~ratio ~priority ~weight
           ~service_id:draft.service_id
           ~service_name:draft.service_name ~name:draft.name
           ~base_url:draft.base_url ~api_key:draft.api_key
+          ~api_keys:draft.api_keys
           ~protocol:draft.protocol ~group_name ~ratio ~priority
           ~weight ~model_mapping ~status_mapping ~remark
             ~models:draft.models
@@ -860,17 +928,23 @@ let connection_fields draft =
     {
       field_label = "API key";
       field_display =
-        (if draft.api_key = "" then ""
-         else Cxu_common.mask_key draft.api_key);
+        keys_display
+          (match draft.api_keys with
+           | [] ->
+               if draft.api_key = "" then []
+               else [ draft.api_key ]
+           | keys -> keys);
       field_edit =
         (fun () ->
-          prompt_field ~title:"API key" ~secret:true
-            ~description:
-              "Stored in ~/.config/opencode/cxu.json (0600), shown masked only. Empty submit keeps the current key."
-            ~placeholder:"sk-..." draft.api_key
-          |> Option.map (fun entered ->
-                 if String.trim entered = "" then draft.api_key
-                 else String.trim entered));
+          (* multiline textbox, one key per line; returns
+             the whole pool newline-joined for apply *)
+          keys_editor ~title:"API Key"
+            (match draft.api_keys with
+             | [] ->
+                 if draft.api_key = "" then []
+                 else [ draft.api_key ]
+             | keys -> keys)
+          |> Option.map (String.concat "\n"));
     };
     protocol_field draft;
   ]
@@ -895,8 +969,13 @@ let apply_connection draft label value =
         draft.base_url <- value;
         changed
     | "API key" ->
-        let changed = value <> draft.api_key in
-        draft.api_key <- value;
+        let keys =
+          dedup_keys (String.split_on_char '\n' value)
+        in
+        let changed = keys <> draft.api_keys in
+        draft.api_keys <- keys;
+        draft.api_key <-
+          (match keys with first :: _ -> first | [] -> "");
         changed
     | "Response protocol" ->
         let changed = value <> draft.protocol in
@@ -1013,7 +1092,7 @@ let advanced_wizard draft =
         ("Group ratio", draft.ratio);
         ("Priority", draft.priority);
         ("Weight", draft.weight);
-        ("API key", Cxu_common.mask_key draft.api_key);
+        ("API key", keys_display draft.api_keys);
       ]
     in
     match
@@ -1058,7 +1137,7 @@ let quick_create draft =
     then begin
       let signature =
         String.trim draft.base_url ^ "\n" ^ draft.protocol ^ "\n"
-        ^ String.trim draft.api_key
+        ^ String.concat "\n" (dedup_keys draft.api_keys)
       in
       if signature <> !last_fetch then begin
         last_fetch := signature;
@@ -1812,7 +1891,7 @@ let replay_group_menu provider group =
             (fun i key ->
               opt ~category:"Keys"
                 ~description:(string_of_int (i + 1))
-                (Cxu_common.mask_key key))
+(Cxu_common.mask_key key))
             keys
         in
         match
@@ -1823,7 +1902,7 @@ let replay_group_menu provider group =
                     "polling" group)
                  (List.length keys))
             (key_options
-            @ [ opt ~category:(actions_category ()) "＋ Add key…";
+            @ [ opt ~category:(actions_category ()) "Add key…";
                 opt ~category:(actions_category ()) (tr "settings.relay.groupKeyMode" "Key mode" ^ "…");
                 opt ~category:(actions_category ()) "Next key (rotate)";
                 opt ~category:(actions_category ()) "Test all keys";
@@ -1859,18 +1938,15 @@ let replay_group_menu provider group =
             match i - List.length keys with
             | 0 -> (
                 match
-                  prompt_required ~secret:true
-                    ~title:"Add key to rotation pool"
-                    ~description:
-                      "One key; polling rotates per request,                        single key is used as-is"
-                    ~placeholder:"sk-..." ()
+                  keys_editor
+                    ~title:"Add keys to rotation pool" []
                 with
-                | None -> loop ()
-                | Some key -> (
+                | None | Some [] -> loop ()
+                | Some new_keys -> (
                     match
                       dialog_loading ~title:"Keys" (fun () ->
                           Cxu_common.exec_args "cxu-keys"
-                            [ pid; !gid; "add"; key ])
+                            ([ pid; !gid; "add" ] @ new_keys))
                     with
                     | Some result ->
                         ignore (show_result "Keys" result);
@@ -2289,8 +2365,20 @@ let edit_relay_panel pid =
                  "Base URL";
                opt
                  ~description:
-                   (if api_key = "" then "(empty)"
-                    else Cxu_common.mask_key api_key)
+                   (let pool =
+                      match groups with
+                      | first :: _ ->
+                          Cxu_common.get_strings "keys" first
+                      | [] -> []
+                    in
+                    match
+                      keys_display
+                        (if pool <> [] then pool
+                         else if api_key = "" then []
+                         else [ api_key ])
+                    with
+                    | "" -> "(empty)"
+                    | text -> text)
                  "API key";
                opt ~description:protocol "Protocol";
                opt
@@ -2340,25 +2428,58 @@ let edit_relay_panel pid =
                         ~message ());
                  loop ())
          | Some 2 -> (
-             match
-               prompt_required ~secret:true ~title:"API key"
-                 ~description:
-                   ("current: "
-                   ^ (if api_key = "" then "(empty)"
-                      else Cxu_common.mask_key api_key)
-                   ^ " (masked; empty = keep)")
-                 ~placeholder:"sk-..." ()
-             with
+             (* multi-key multiline, one key per line.
+                First key becomes the provider key; the pool
+                is written to groups that mirror the provider
+                key (empty pool or the old single key), groups
+                with their own pool keep it. *)
+             let pool =
+               match groups with
+               | first :: _ ->
+                   Cxu_common.get_strings "keys" first
+               | [] -> []
+             in
+             let initial =
+               if pool <> [] then pool
+               else if api_key = "" then []
+               else [ api_key ]
+             in
+             match keys_editor ~title:"API Key" initial with
              | None -> loop ()
-             | Some key ->
+             | Some [] ->
+                 dialog_alert ~title:"API Key"
+                   ~message:
+                     "Keep at least one key, or clear the pool in the group Key rotation pool."
+                   ();
+                 loop ()
+             | Some (first :: _ as keys) ->
                  (match
                     Cxu_common.exec_args "cxu-set"
-                      [ pid; "apiKey=" ^ key ]
+                      [ pid; "apiKey=" ^ first ]
                   with
-                  | Ok _ -> fetch_models ()
                   | Error message ->
                       dialog_alert ~title:"Edit failed"
-                        ~message ());
+                        ~message ()
+                  | Ok _ ->
+                      List.iter
+                        (fun group ->
+                          let own =
+                            Cxu_common.get_strings "keys" group
+                          in
+                          if own = [] || own = [ api_key ]
+                             || own = initial
+                          then
+                            ignore
+                              (Cxu_common.exec_args
+                                 "cxu-group-set"
+                                 [
+                                   pid;
+                                   Cxu_common.group_id group;
+                                   "keys="
+                                   ^ String.concat "," keys;
+                                 ]))
+                        groups;
+                      fetch_models ());
                  loop ())
          | Some 3 -> (
              match

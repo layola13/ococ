@@ -86,6 +86,7 @@ type dialog_request = {
   placeholder : string option;
   value : string option;
   secret : bool;
+  multiline : bool;
   confirm_label : string option;
   cancel_label : string option;
   danger : bool; (* confirm defaults to Cancel unless false *)
@@ -319,6 +320,10 @@ let dialog_request_of_fields ?(size = "medium") ?(centered = false)
     value = string_field fields "value";
     secret =
       (match List.assoc_opt "secret" fields with
+       | Some (Json.Bool b) -> b
+       | _ -> false);
+    multiline =
+      (match List.assoc_opt "multiline" fields with
        | Some (Json.Bool b) -> b
        | _ -> false);
     confirm_label = string_field fields "confirmLabel";

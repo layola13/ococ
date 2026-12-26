@@ -14040,12 +14040,28 @@ let unique_provider_id store desired =
    A same-name provider (active or trashed) merges instead
    of erroring; merging into trash restores it. *)
 let create_relay_unlocked ?target_pid ~service_id ~service_name ~name
-    ~base_url ~api_key ~protocol ~group_name ~ratio ~priority
+    ~base_url ~api_key ?(api_keys = []) ~protocol ~group_name ~ratio ~priority
     ~weight ~model_mapping ~status_mapping ~remark ~models
     ~capabilities () =
   let name = String.trim name in
   let base_url = strip_trailing_slash (String.trim base_url) in
-  let api_key = String.trim api_key in
+  (* multi-key pool from the + / - key editor: first key is
+     the provider key, the whole pool lands in the group and
+     rotates per keyMode (polling default) *)
+  let api_keys =
+    List.fold_left
+      (fun acc key ->
+        let key = String.trim key in
+        if key = "" || List.mem key acc then acc
+        else acc @ [ key ])
+      []
+      (if api_keys = [] then [ api_key ] else api_keys)
+  in
+  let api_key =
+    match api_keys with
+    | first :: _ -> first
+    | [] -> String.trim api_key
+  in
   if name = "" then Error "Enter a channel name before creating or saving."
   else if
     not
@@ -14077,7 +14093,7 @@ let create_relay_unlocked ?target_pid ~service_id ~service_name ~name
         in
         let group =
           default_group ~name:group_name ~protocol
-            ~keys:[ api_key ]
+            ~keys:api_keys
           |> set_field "models" (strings_json models)
           |> set_field "fetchedModels" (strings_json models)
           |> set_field "modelCapabilities" capabilities
@@ -14240,12 +14256,12 @@ let create_relay_unlocked ?target_pid ~service_id ~service_name ~name
 (* Panel quick-create is a store mutation: same lock as
    CLI writes (see with_store_lock). *)
 let create_relay ?target_pid ~service_id ~service_name ~name
-    ~base_url ~api_key ~protocol ~group_name ~ratio ~priority
+    ~base_url ~api_key ?(api_keys = []) ~protocol ~group_name ~ratio ~priority
     ~weight ~model_mapping ~status_mapping ~remark ~models
     ~capabilities () =
   with_store_lock (fun () ->
       create_relay_unlocked ?target_pid ~service_id ~service_name
-        ~name ~base_url ~api_key ~protocol ~group_name ~ratio
+        ~name ~base_url ~api_key ~api_keys ~protocol ~group_name ~ratio
         ~priority ~weight ~model_mapping ~status_mapping ~remark
         ~models ~capabilities ())
 

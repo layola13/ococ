@@ -1463,6 +1463,7 @@ let dialog_key_of_event (event : Notty.Unescape.event) : Tui_dialog.key =
   else if is_ctrl 'u' event then Tui_dialog.Ctrl_u
   else if is_ctrl 'w' event then Tui_dialog.Ctrl_w
   else if is_ctrl 'k' event then Tui_dialog.Ctrl_k
+  else if is_ctrl 's' event then Tui_dialog.Ctrl_s
   else
     match event with
     | `Key (`Tab, _) -> Tui_dialog.Tab

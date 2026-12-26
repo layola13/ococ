@@ -49,7 +49,16 @@ let () =
     }
   in
   check "secret fixed stars"
-    (Tui_dialog.prompt_display secret = "********\xe2\x96\x8c");
+    (Tui_dialog.prompt_display secret = "********");
+  (* no in-text cursor glyph: hardware cursor only, a drawn
+     block beside it read as a double cursor *)
+  let plain = prompt_state "https://api.example.ai/v1" 25 in
+  check "prompt display no cursor glyph"
+    (Tui_dialog.prompt_display plain = "https://api.example.ai/v1");
+  check "prompt cursor col at edit position"
+    (Tui_dialog.prompt_cursor_col plain = 25);
+  check "secret cursor col after stars"
+    (Tui_dialog.prompt_cursor_col secret = 8);
   let secret2 =
     { (prompt_state "x" 1) with mask_filter = true }
   in
