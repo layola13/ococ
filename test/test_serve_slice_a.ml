@@ -110972,4 +110972,107 @@ None, None ));
       && not (List.mem "patch" Tool_model_policy.full_codemode_hidden)));
 
 
+  (* D367 (self-select, no new muse message past wm96892, D366
+     sent96892 delivered awaiting booking, codemode skipped as a
+     line): App deep boundary. D127 pinned defaults, single-field
+     overrides, empty-kept and verbatim useragent. This pins the
+     deep remainder: exhaustive override subsets, no trimming or
+     case folding, control bytes and format specifiers verbatim,
+     length arithmetic, record equality/independence and
+     determinism. Residuals pinned as-is: whitespace/control
+     bytes pass into the useragent unescaped, version and channel
+     defaults collide on unknown, and an explicit name opencode
+     is indistinguishable from the default. *)
+  (let ua367 a = App.useragent a in
+   let slashes367 s =
+     let n = ref 0 in
+     String.iter (fun c -> if c = '/' then incr n) s;
+     !n
+   in
+   check "D367 exhaustive override subsets useragent"
+     (ua367 (App.make ()) = "opencode/unknown/unknown/opencode"
+      && ua367 (App.make ~name:"N" ()) = "opencode/unknown/unknown/N"
+      && ua367 (App.make ~version:"V" ()) = "opencode/unknown/V/opencode"
+      && ua367 (App.make ~channel:"C" ()) = "opencode/C/unknown/opencode"
+      && ua367 (App.make ~name:"N" ~version:"V" ())
+         = "opencode/unknown/V/N"
+      && ua367 (App.make ~name:"N" ~channel:"C" ())
+         = "opencode/C/unknown/N"
+      && ua367 (App.make ~version:"V" ~channel:"C" ())
+         = "opencode/C/V/opencode"
+      && ua367 (App.make ~name:"N" ~version:"V" ~channel:"C" ())
+         = "opencode/C/V/N");
+   check "D367 defaults collide and explicit equals default"
+     (let d = App.make () in
+      d.version = d.channel && d.version = "unknown"
+      && App.make ~name:"opencode" ~version:"unknown"
+           ~channel:"unknown" ()
+         = d
+      && ua367 (App.make ~name:"opencode" ()) = ua367 d);
+   check "D367 whitespace only kept no trim"
+     (let a = App.make ~name:"  " ~version:" v " ~channel:"\tc\t" () in
+      a.name = "  " && a.version = " v " && a.channel = "\tc\t"
+      && ua367 a = "opencode/\tc\t/ v /  ");
+   check "D367 control bytes verbatim in useragent"
+     (ua367 (App.make ~name:"a\000b" ~version:"1\n2" ~channel:"c\rd" ())
+      = "opencode/c\rd/1\n2/a\000b"
+      && String.contains (ua367 (App.make ~name:"x\000y" ())) '\000');
+   check "D367 case preserved prefix stays lowercase"
+     (ua367 (App.make ~name:"OpenCode" ~version:"V1" ~channel:"STABLE" ())
+      = "opencode/STABLE/V1/OpenCode"
+      && ua367 (App.make ~name:"OPENCODE" ())
+         <> ua367 (App.make ~name:"opencode" ()));
+   check "D367 useragent length arithmetic"
+     (List.for_all
+        (fun (n, v, c) ->
+          String.length (ua367 (App.make ~name:n ~version:v ~channel:c ()))
+          = 11 + String.length n + String.length v + String.length c)
+        [ ("", "", ""); ("a", "bb", "ccc"); ("opencode", "unknown", "x") ]);
+   check "D367 slash count is three plus field slashes"
+     (slashes367 (ua367 (App.make ())) = 3
+      && slashes367 (ua367 (App.make ~name:"a/b/c" ~channel:"x/" ())) = 6
+      && slashes367 (ua367 (App.make ~name:"" ~version:"" ~channel:"" ()))
+         = 3);
+   check "D367 long fields preserved whole"
+     (let n = String.make 1000 'n' and v = String.make 500 'v' in
+      let a = App.make ~name:n ~version:v () in
+      a.name = n && String.length (ua367 a) = 11 + 1000 + 500 + 7
+      && String.sub (ua367 a) (String.length (ua367 a) - 1000) 1000 = n);
+   check "D367 utf8 bytes preserved bytewise"
+     (let a = App.make ~name:"\xe4\xb8\xad\xe6\x96\x87" () in
+      String.length a.name = 6
+      && ua367 a = "opencode/unknown/unknown/\xe4\xb8\xad\xe6\x96\x87");
+   check "D367 format specifiers literal"
+     (ua367 (App.make ~name:"%s%d%%" ~version:"%!" ~channel:"%(" ())
+      = "opencode/%(/%!/%s%d%%");
+   check "D367 record equality fieldwise"
+     (App.make ~name:"n" ~version:"v" ~channel:"c" ()
+      = App.make ~name:"n" ~version:"v" ~channel:"c" ()
+      && App.make ~name:"n" () <> App.make ~name:"n" ~channel:"c" ()
+      && App.make ~version:"v" () <> App.make ~channel:"v" ());
+   check "D367 functional update leaves original"
+     (let a = App.make ~name:"orig" ~version:"1" ~channel:"stable" () in
+      let b = { a with App.name = "changed" } in
+      a.name = "orig" && b.name = "changed" && b.version = a.version
+      && ua367 a = "opencode/stable/1/orig");
+   check "D367 channel version order matters"
+     (ua367 (App.make ~version:"V" ~channel:"C" ())
+      <> ua367 (App.make ~version:"C" ~channel:"V" ())
+      && ua367 (App.make ~version:"same" ~channel:"same" ())
+         = "opencode/same/same/opencode");
+   check "D367 empty distinguishable from default"
+     (App.make ~name:"" () <> App.make ()
+      && App.make ~version:"" () <> App.make ()
+      && ua367 (App.make ~name:"" ()) = "opencode/unknown/unknown/");
+   check "D367 embedded prefix duplicated not stripped"
+     (ua367 (App.make ~name:"opencode/x" ~channel:"opencode" ())
+      = "opencode/opencode/unknown/opencode/x"
+      && slashes367 (ua367 (App.make ~name:"opencode/x" ())) = 4);
+   check "D367 deterministic repeated make and useragent"
+     (let a = App.make ~name:"n" ~version:"v" ~channel:"c" () in
+      a = App.make ~name:"n" ~version:"v" ~channel:"c" ()
+      && ua367 a = ua367 a && ua367 a = "opencode/c/v/n"
+      && App.make () = App.make ()));
+
+
   print_endline "test_serve_slice_a ok"
