@@ -107850,4 +107850,168 @@ None, None ));
       in
       is_in2 "/real/ref/file.md" && is_in2 "/ref/file.md"));
 
+
+  (* D351 (self-select, D350 sent 96747 awaiting booking, codemode
+     skipped): State_group deep boundary. No prior test mentions.
+     Pins plain registration order and per-registration notify,
+     dispose rebuild without notify and idempotent dispose, plain
+     replay failure raising with the transform left registered and
+     the old value kept, grouped failure detaching every member
+     across domains with one on_failure naming the failing domain,
+     refresh notifying each affected domain once in first-seen
+     order, a disabled group ignoring later registrations,
+     reload_grouped on a disabled group not re-reporting, notify
+     failure after successful replay propagating without disabling,
+     reload rebuilding from a fresh initial, and batch coalescing
+     with nested batches and FIFO order. Residuals pinned as-is:
+     a failing grouped registration still notifies its own domain,
+     detach never notifies, and a batch exception leaves pending
+     notifications queued for the next batch exit. *)
+  (let module SG = State_group in
+   let notes = ref 0 in
+   let d =
+     SG.create_domain ~name:"a" ~initial:(fun () -> ref [])
+       ~notify:(fun () -> incr notes)
+   in
+   check "D351 initial value and get" (!(SG.get d) = [] && !notes = 0);
+   let r1 = SG.transform_plain d (fun v -> v := !v @ [ 1 ]) in
+   let _r2 = SG.transform_plain d (fun v -> v := !v @ [ 2 ]) in
+   check "D351 plain order and notify per registration"
+     (!(SG.get d) = [ 1; 2 ] && !notes = 2);
+   r1.SG.dispose ();
+   check "D351 dispose rebuilds without notify"
+     (!(SG.get d) = [ 2 ] && !notes = 2);
+   r1.SG.dispose ();
+   check "D351 dispose idempotent" (!(SG.get d) = [ 2 ] && !notes = 2);
+   let d2 =
+     SG.create_domain ~name:"b" ~initial:(fun () -> ref [ 0 ])
+       ~notify:(fun () -> ())
+   in
+   ignore (SG.transform_plain d2 (fun v -> v := !v @ [ 1 ]));
+   let raised =
+     try
+       ignore (SG.transform_plain d2 (fun _ -> failwith "boom"));
+       false
+     with Failure _ -> true
+   in
+   check "D351 plain failure raises and keeps old value"
+     (raised && !(SG.get d2) = [ 0; 1 ]);
+   let reraised =
+     try
+       SG.reload d2;
+       false
+     with Failure _ -> true
+   in
+   check "D351 plain failing transform stays registered" reraised;
+   let na = ref 0 and nb = ref 0 in
+   let da =
+     SG.create_domain ~name:"ga" ~initial:(fun () -> ref [])
+       ~notify:(fun () -> incr na)
+   in
+   let db =
+     SG.create_domain ~name:"gb" ~initial:(fun () -> ref [])
+       ~notify:(fun () -> incr nb)
+   in
+   let failures = ref [] and refresh = ref (fun () -> ()) in
+   let g =
+     SG.group (fun f r ->
+         failures := f :: !failures;
+         refresh := r)
+   in
+   ignore (SG.transform_grouped g da (fun v -> v := !v @ [ 1 ]));
+   ignore (SG.transform_grouped g da (fun v -> v := !v @ [ 2 ]));
+   ignore (SG.transform_grouped g db (fun v -> v := !v @ [ 3 ]));
+   check "D351 grouped registrations apply"
+     (!(SG.get da) = [ 1; 2 ] && !(SG.get db) = [ 3 ] && !na = 2 && !nb = 1);
+   ignore (SG.transform_grouped g db (fun _ -> failwith "gboom"));
+   check "D351 grouped failure detaches all members"
+     (!(SG.get da) = [] && !(SG.get db) = []);
+   check "D351 grouped failure reported once with domain"
+     (match !failures with
+      | [ f ] -> f.SG.state = "gb" && f.SG.message = "Failure(\"gboom\")"
+      | _ -> false);
+   check "D351 failing registration still notifies own domain"
+     (!na = 2 && !nb = 2);
+   !refresh ();
+   check "D351 refresh notifies each domain once" (!na = 3 && !nb = 3);
+   let rd = SG.transform_grouped g da (fun v -> v := !v @ [ 9 ]) in
+   rd.SG.dispose ();
+   check "D351 disabled group ignores later registrations"
+     (!(SG.get da) = [] && !na = 3);
+   let plain_raised =
+     try
+       ignore (SG.transform_plain da (fun _ -> failwith "plainboom"));
+       false
+     with Failure _ -> true
+   in
+   SG.reload_grouped g da;
+   check "D351 reload_grouped on disabled does not re-report"
+     (plain_raised && List.length !failures = 1 && !(SG.get da) = []);
+   let fail_notify = ref true in
+   let dn =
+     SG.create_domain ~name:"n" ~initial:(fun () -> ref [])
+       ~notify:(fun () -> if !fail_notify then failwith "notifyboom")
+   in
+   let nf = ref 0 in
+   let g2 = SG.group (fun _ _ -> incr nf) in
+   let notify_raised =
+     try
+       ignore (SG.transform_grouped g2 dn (fun v -> v := !v @ [ 1 ]));
+       false
+     with Failure _ -> true
+   in
+   fail_notify := false;
+   ignore (SG.transform_grouped g2 dn (fun v -> v := !v @ [ 2 ]));
+   check "D351 notify failure propagates without disabling"
+     (notify_raised && !nf = 0 && !(SG.get dn) = [ 1; 2 ]);
+   let cnt = ref 0 in
+   let dr =
+     SG.create_domain ~name:"r"
+       ~initial:(fun () ->
+         incr cnt;
+         ref [ !cnt ])
+       ~notify:(fun () -> ())
+   in
+   ignore (SG.transform_plain dr (fun v -> v := !v @ [ 99 ]));
+   let before_reload = !(SG.get dr) in
+   SG.reload dr;
+   check "D351 reload rebuilds from fresh initial"
+     (before_reload = [ 2; 99 ] && !(SG.get dr) = [ 3; 99 ]);
+   let order = ref [] in
+   let mk name =
+     SG.create_domain ~name ~initial:(fun () -> ref [])
+       ~notify:(fun () -> order := !order @ [ name ])
+   in
+   let b1 = mk "b1" and b2 = mk "b2" in
+   SG.notify_batched b1;
+   let outside = !order in
+   order := [];
+   let inside = ref [] in
+   let ret =
+     SG.batch (fun () ->
+         SG.notify_batched b1;
+         SG.notify_batched b2;
+         SG.notify_batched b1;
+         SG.batch (fun () -> SG.notify_batched b2);
+         inside := !order;
+         42)
+   in
+   check "D351 batch coalesces nested and keeps order"
+     (outside = [ "b1" ] && !inside = [] && ret = 42
+     && !order = [ "b1"; "b2"; "b1"; "b2" ]);
+   order := [];
+   let batch_raised =
+     try
+       ignore
+         (SG.batch (fun () ->
+              SG.notify_batched b1;
+              failwith "batchboom"));
+       false
+     with Failure _ -> true
+   in
+   let after_exn = !order in
+   ignore (SG.batch (fun () -> ()));
+   check "D351 batch exception leaves pending queued"
+     (batch_raised && after_exn = [] && !order = [ "b1" ]));
+
   print_endline "test_serve_slice_a ok"
