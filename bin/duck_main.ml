@@ -38,6 +38,23 @@ let () =
   (* Same SIGPIPE discipline as bin/main.ml: a closed
      reader must surface as EPIPE, not kill the daemon. *)
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  (* Phase 218 memory tuning, mirroring bin/main.ml's
+     space_overhead choice plus a small minor heap: the
+     default 256k-word (2 MiB) minor heap alone put a
+     floor under daemon peak RSS, and keyed scans that
+     allocate many short-lived key cells promoted into
+     a major heap sized by that floor.  32k words
+     (256 KiB) measured flat point-query peak across
+     10k/50k/100k rows with no visible scan-time cost;
+     the trade is more frequent minor collections on
+     allocation-heavy bulk work. *)
+  Gc.set
+    {
+      (Gc.get ()) with
+      Gc.space_overhead = 40;
+      Gc.max_overhead = 500;
+      Gc.minor_heap_size = 32768;
+    };
   let args = Array.to_list Sys.argv |> List.tl in
   let args =
     match args with "duck" :: rest -> rest | _ -> args

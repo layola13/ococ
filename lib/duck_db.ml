@@ -16869,11 +16869,485 @@ let rows_of_entries db t col key entries =
     build (n - 1) []
   end
 
+(* Phase 218: streaming row fold over one table in
+   insertion order, without materializing it.  A snapshot
+   table is parsed segment by segment (each segment frame
+   is checksum-verified before its rows decode, exactly
+   as [materialize_impl] verifies it; a corrupt segment
+   anywhere fails the whole fold with the same classified
+   error, even when the caller's answer was already
+   decided by an earlier segment) and the overlay folds
+   by row offset per segment; parsed segments are dropped
+   after their fold step and are NOT retained in
+   [st_cache] (a cached segment is reused read-only), so
+   peak memory is one segment (<=1024 rows / ~4 MiB
+   payload) plus whatever the caller retains, never the
+   whole table.  The table stays unmaterialized: a later
+   [select_all] still materializes, and [table_materialized]
+   keeps answering [false].  A live table folds over its
+   resident rows.  The folded row count is checked
+   against [row_count] with [materialize_impl]'s message.
+   Raises [Corrupt] / [Unix_error] / [Classified_error];
+   callers convert. *)
+let fold_table_rows t init f =
+  match t.snap with
+  | None -> List.fold_left f init (List.rev t.rows)
+  | Some st ->
+      let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+      (match st.st_ino with
+       | Some ino ->
+           let found = (Unix.fstat fd).Unix.st_ino in
+           if found <> ino then begin
+             Unix.close fd;
+             raise
+               (Classified_error
+                  (classified Other_error
+                     (Printf.sprintf
+                        "base file replaced under us                            (expected inode %d, found %d);                            reload and retry"
+                        ino found)))
+           end
+       | None -> ());
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          let acc = ref init in
+          let count = ref 0 in
+          Array.iteri
+            (fun i seg ->
+              let rows, spans =
+                match st.st_cache.(i) with
+                | Some cached -> cached
+                | None ->
+                    if st.st_format >= 4 then
+                      parse_segment_streamed fd seg.seg_offset
+                        seg.seg_len (List.length t.columns)
+                        seg.seg_rows
+                    else
+                      parse_segment
+                        (read_frame_at st.st_format fd
+                           seg.seg_offset seg.seg_len)
+                        (List.length t.columns) seg.seg_rows
+              in
+              List.iter2
+                (fun row (start, _len) ->
+                  let offset = seg.seg_offset + 4 + start in
+                  match Hashtbl.find_opt t.ov_replaced offset with
+                  | Some None -> ()
+                  | Some (Some replacement) ->
+                      incr count;
+                      acc := f !acc replacement
+                  | None ->
+                      incr count;
+                      acc := f !acc row)
+                rows spans)
+            st.st_segments;
+          List.iter
+            (fun row ->
+              incr count;
+              acc := f !acc row)
+            (List.rev t.ov_inserted);
+          if !count <> t.row_count then
+            raise (Corrupt "table row count mismatch");
+          !acc)
+
+(* Phase 218 key-filtered twin of [fold_table_rows] for
+   the no-index keyed reads: a snapshot segment payload
+   (one segment, ~4 MiB bound) is cursor-scanned cell by
+   cell, non-key cells are skipped without allocating
+   their text ([skip_cell] / [skip_cell_compact]), and a
+   full row is materialized only when its key cell
+   satisfies [wanted] (and the overlay does not replace
+   or delete it).  Checks, order, overlay folding, row
+   count verification and error messages mirror
+   [parse_segment] / [fold_table_rows]; a corrupt
+   segment anywhere still fails the whole scan. *)
+(* Phase 218 streamed key scan of one lane64 segment:
+   checksum-verified through the bounded buffer first
+   (same checks/messages as [parse_segment_streamed]),
+   then cursor-decoded through the same buffer keeping
+   only the key cell of each row -- non-key text is
+   skipped by cursor advance, never allocated.
+   [on_row start len key_cell] fires per row in order;
+   [start]/[len] are payload-relative so the caller can
+   re-read a matched row span. *)
+let scan_segment_streamed_key fd seg n_cols col on_row =
+  let payload_len = seg.seg_len in
+  let head = stream_verify_frame fd seg.seg_offset payload_len in
+  if head = "" || (head.[0] <> 'T' && head.[0] <> 'S') then
+    raise (Corrupt "bad segment record type");
+  let compact = head.[0] = 'S' in
+  let payload_start = seg.seg_offset + 4 in
+  let buf = Bytes.create dir_stream_chunk in
+  let buf_pos = ref 0 in
+  let buf_len = ref 0 in
+  let cur = ref 0 in
+  let need n =
+    if n < 0 || !cur + n > payload_len then
+      raise (Corrupt "truncated")
+  in
+  let refill () =
+    let remaining = payload_len - !cur in
+    if remaining <= 0 then raise (Corrupt "truncated");
+    let want = min dir_stream_chunk remaining in
+    ignore (Unix.lseek fd (payload_start + !cur) Unix.SEEK_SET);
+    let rec go got =
+      if got < want then begin
+        let n = Unix.read fd buf got (want - got) in
+        if n = 0 then raise (Corrupt "truncated");
+        go (got + n)
+      end
+    in
+    go 0;
+    buf_pos := 0;
+    buf_len := want
+  in
+  let byte () =
+    need 1;
+    if !buf_pos >= !buf_len then refill ();
+    let b = Bytes.get buf !buf_pos in
+    incr buf_pos;
+    incr cur;
+    b
+  in
+  let skip n =
+    need n;
+    cur := !cur + n;
+    buf_pos := !buf_pos + n
+  in
+  let bytes_exact n =
+    need n;
+    let out = Bytes.create n in
+    let got = ref 0 in
+    while !got < n do
+      if !buf_pos >= !buf_len then refill ();
+      let take = min (!buf_len - !buf_pos) (n - !got) in
+      Bytes.blit buf !buf_pos out !got take;
+      buf_pos := !buf_pos + take;
+      cur := !cur + take;
+      got := !got + take
+    done;
+    Bytes.unsafe_to_string out
+  in
+  let u32 () =
+    need 4;
+    let v = ref 0 in
+    for _ = 1 to 4 do
+      v := (!v lsl 8) lor Char.code (byte ())
+    done;
+    if !v < 0 then raise (Corrupt "length overflow");
+    !v
+  in
+  let uvarint () =
+    let rec go shift acc =
+      need 1;
+      let b = Char.code (byte ()) in
+      if shift > 63 || (shift = 63 && b > 1) then
+        raise (Corrupt "varint overflow");
+      let acc =
+        Int64.logor acc
+          (Int64.shift_left (Int64.of_int (b land 0x7f)) shift)
+      in
+      if b land 0x80 = 0 then acc else go (shift + 7) acc
+    in
+    go 0 0L
+  in
+  (* [keep] materializes the cell; otherwise only its
+     shape/bounds are validated, mirroring
+     [parse_segment_streamed]'s cell decoders. *)
+  let cell_plain keep =
+    need 1;
+    match byte () with
+    | '\000' -> Null
+    | '\001' ->
+        need 8;
+        if keep then begin
+          let acc = ref 0L in
+          for _ = 1 to 8 do
+            acc :=
+              Int64.logor (Int64.shift_left !acc 8)
+                (Int64.of_int (Char.code (byte ())))
+          done;
+          Int !acc
+        end
+        else begin
+          skip 8;
+          Null
+        end
+    | '\002' ->
+        let n = u32 () in
+        need n;
+        if n > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        if keep then Text (bytes_exact n)
+        else begin
+          skip n;
+          Null
+        end
+    | _ -> raise (Corrupt "bad cell tag")
+  in
+  let cell_compact keep =
+    need 1;
+    let tag = Char.code (byte ()) in
+    if tag = 0 then Null
+    else if tag >= 1 && tag <= 8 then begin
+      need tag;
+      if not keep then begin
+        skip tag;
+        Null
+      end
+      else if tag <= 7 then begin
+        let acc = ref 0 in
+        let first = ref 0 in
+        for k = 0 to tag - 1 do
+          let b = Char.code (byte ()) in
+          if k = 0 then first := b;
+          acc := (!acc lsl 8) lor b
+        done;
+        let v =
+          if !first >= 128 then !acc - (1 lsl (8 * tag))
+          else !acc
+        in
+        Int (Int64.of_int v)
+      end
+      else begin
+        let acc = ref 0L in
+        for _ = 1 to 8 do
+          acc :=
+            Int64.logor (Int64.shift_left !acc 8)
+              (Int64.of_int (Char.code (byte ())))
+        done;
+        Int !acc
+      end
+    end
+    else if tag = 9 then begin
+      let n = uvarint () in
+      if n < 0L || n > Int64.of_int max_cell_bytes then
+        raise (Corrupt "cell over bound");
+      let n = Int64.to_int n in
+      need n;
+      if keep then Text (bytes_exact n)
+      else begin
+        skip n;
+        Null
+      end
+    end
+    else if tag >= 16 then begin
+      let n = tag - 16 in
+      need n;
+      if keep then Text (bytes_exact n)
+      else begin
+        skip n;
+        Null
+      end
+    end
+    else raise (Corrupt "bad compact cell tag")
+  in
+  ignore (byte ());
+  let n = u32 () in
+  if n <> seg.seg_rows then
+    raise (Corrupt "segment row count mismatch");
+  for _ = 1 to n do
+    let len =
+      if compact then begin
+        let v = uvarint () in
+        if v < 0L || v > Int64.of_int max_record_bytes then
+          raise (Corrupt "segment row length out of range");
+        Int64.to_int v
+      end
+      else u32 ()
+    in
+    let start = !cur in
+    need len;
+    let key_cell = ref None in
+    for j = 0 to n_cols - 1 do
+      let cell =
+        if compact then cell_compact (j = col)
+        else cell_plain (j = col)
+      in
+      if j = col then key_cell := Some cell
+    done;
+    if !cur <> start + len then
+      raise (Corrupt "segment row length mismatch");
+    on_row compact start len !key_cell
+  done;
+  if !cur <> payload_len then
+    raise (Corrupt "trailing bytes in segment")
+
+let fold_matching_rows t col wanted init f =
+  match t.snap with
+  | None ->
+      List.fold_left
+        (fun acc row ->
+          if
+            match List.nth_opt row col with
+            | Some cell -> wanted cell
+            | None -> false
+          then f acc row
+          else acc)
+        init (List.rev t.rows)
+  | Some st ->
+      let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+      (match st.st_ino with
+       | Some ino ->
+           let found = (Unix.fstat fd).Unix.st_ino in
+           if found <> ino then begin
+             Unix.close fd;
+             raise
+               (Classified_error
+                  (classified Other_error
+                     (Printf.sprintf
+                        "base file replaced under us                            (expected inode %d, found %d);                            reload and retry"
+                        ino found)))
+           end
+       | None -> ());
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          let acc = ref init in
+          let count = ref 0 in
+          let consider row =
+            incr count;
+            if
+              match List.nth_opt row col with
+              | Some cell -> wanted cell
+              | None -> false
+            then acc := f !acc row
+          in
+          Array.iteri
+            (fun i seg ->
+              match st.st_cache.(i) with
+              | Some (rows, spans) ->
+                  List.iter2
+                    (fun row (start, _len) ->
+                      let offset = seg.seg_offset + 4 + start in
+                      match
+                        Hashtbl.find_opt t.ov_replaced offset
+                      with
+                      | Some None -> ()
+                      | Some (Some replacement) ->
+                          consider replacement
+                      | None -> consider row)
+                    rows spans
+              | None when st.st_format >= 4 ->
+                  scan_segment_streamed_key fd seg
+                    (List.length t.columns) col
+                    (fun compact start len key_cell ->
+                      let offset = seg.seg_offset + 4 + start in
+                      match
+                        Hashtbl.find_opt t.ov_replaced offset
+                      with
+                      | Some None -> ()
+                      | Some (Some replacement) ->
+                          consider replacement
+                      | None -> (
+                          incr count;
+                          match key_cell with
+                          | Some cell when wanted cell ->
+                              let row_bytes =
+                                read_exact_at fd offset len
+                              in
+                              let row_cur =
+                                { data = row_bytes; pos = 0 }
+                              in
+                              let row =
+                                List.init
+                                  (List.length t.columns)
+                                  (fun _ ->
+                                    if compact then
+                                      get_cell_compact row_cur
+                                    else get_cell row_cur)
+                              in
+                              if row_cur.pos <> len then
+                                raise
+                                  (Corrupt
+                                     "segment row length mismatch");
+                              acc := f !acc row
+                          | _ -> ()))
+              | None ->
+                  let payload =
+                    read_frame_at st.st_format fd seg.seg_offset
+                      seg.seg_len
+                  in
+                  if
+                    payload = ""
+                    || (payload.[0] <> 'T' && payload.[0] <> 'S')
+                  then raise (Corrupt "bad segment record type");
+                  let compact = payload.[0] = 'S' in
+                  let cur = { data = payload; pos = 1 } in
+                  let n = get_u32 cur in
+                  if n <> seg.seg_rows then
+                    raise (Corrupt "segment row count mismatch");
+                  for _ = 1 to n do
+                    let len =
+                      if compact then begin
+                        let v = get_uvarint cur in
+                        if
+                          v < 0L
+                          || v > Int64.of_int max_record_bytes
+                        then
+                          raise
+                            (Corrupt
+                               "segment row length out of range");
+                        Int64.to_int v
+                      end
+                      else get_u32 cur
+                    in
+                    let start = cur.pos in
+                    need cur len;
+                    let key_cell = ref None in
+                    for j = 0 to List.length t.columns - 1 do
+                      if j = col then
+                        key_cell :=
+                          Some
+                            (if compact then get_cell_compact cur
+                             else get_cell cur)
+                      else if compact then skip_cell_compact cur
+                      else skip_cell cur
+                    done;
+                    if cur.pos <> start + len then
+                      raise (Corrupt "segment row length mismatch");
+                    let offset = seg.seg_offset + 4 + start in
+                    match Hashtbl.find_opt t.ov_replaced offset with
+                    | Some None -> ()
+                    | Some (Some replacement) ->
+                        consider replacement
+                    | None -> (
+                        incr count;
+                        match !key_cell with
+                        | Some cell when wanted cell ->
+                            let row_cur =
+                              { data = payload; pos = start }
+                            in
+                            let row =
+                              List.init (List.length t.columns)
+                                (fun _ ->
+                                  if compact then
+                                    get_cell_compact row_cur
+                                  else get_cell row_cur)
+                            in
+                            acc := f !acc row
+                        | _ -> ())
+                  done;
+                  if cur.pos <> String.length payload then
+                    raise (Corrupt "trailing bytes in segment"))
+            st.st_segments;
+          List.iter consider (List.rev t.ov_inserted);
+          if !count <> t.row_count then
+            raise (Corrupt "table row count mismatch");
+          !acc)
+
+let fold_rows_classified db table init f =
+  match find_table db table with
+  | None ->
+      Error (classified Other_error ("no such table: " ^ table))
+  | Some t -> with_query_classified (fun () -> fold_table_rows t init f)
+
 (* Rows of [table] whose [column] equals [key], insertion
    order.  With a declared index this fetches exactly the
    matching rows (snapshot rows by file offset, verified
    against the index checksum and the key cell itself);
-   without one it scans, materializing the table. *)
+   without one it scans segment by segment (phase 218),
+   retaining only the matching rows. *)
 (* Phase 32 fused single-key probe+fetch on a clean
    sorted segment whose candidate range is a single
    block (the common case): one directory search, the
@@ -16939,10 +17413,13 @@ let lookup_by_classified db table column key =
       | Some col -> (
           match find_index db table column with
           | None ->
-              Result.map
-                (List.filter (fun row ->
-                     List.nth_opt row col = Some key))
-                (select_all_classified db table)
+              (* phase 218: segment-streamed scan, only
+                 matching rows retained *)
+              Result.map List.rev
+                (with_query_classified (fun () ->
+                     fold_matching_rows t col
+                       (fun cell -> cell = key)
+                       [] (fun acc row -> row :: acc)))
           | Some ki -> (
               match
                 with_query_classified (fun () ->
@@ -17038,21 +17515,18 @@ let row_meta_of_entry db t col key (entry, meta) =
         meta_row_len = row_serialized_len db row;
         meta_cells = List.map meta_of_cell row }
 
-let lookup_meta_entries_classified db t table col ki key =
+let lookup_meta_entries_classified db t _table col ki key =
   match ki with
   | None ->
-      Result.map
-        (fun rows ->
-          List.filter_map
-            (fun row ->
-              if List.nth_opt row col = Some key then
-                Some
-                  { meta_offset = None;
-                    meta_row_len = row_serialized_len db row;
-                    meta_cells = List.map meta_of_cell row }
-              else None)
-            rows)
-        (select_all_classified db table)
+      (* phase 218: segment-streamed scan *)
+      Result.map List.rev
+        (with_query_classified (fun () ->
+             fold_matching_rows t col (fun cell -> cell = key) []
+               (fun acc row ->
+                 { meta_offset = None;
+                   meta_row_len = row_serialized_len db row;
+                   meta_cells = List.map meta_of_cell row }
+                 :: acc)))
   | Some ki ->
       Result.bind
         (index_entries_meta_for_key_classified ~want_meta:true db ki t
@@ -17229,17 +17703,40 @@ let lookup_many_meta_by_classified db table column keys =
                   in
                   go [] keys)
           | None ->
-              let rec go acc = function
-                | [] -> Ok (List.rev acc)
-                | key :: rest -> (
-                    match
-                      lookup_meta_entries_classified db t table col
-                        None key
-                    with
-                    | Ok metas -> go (metas :: acc) rest
-                    | Error _ as e -> e)
-              in
-              go [] keys)
+              (* phase 218: one segment-streamed scan
+                 instead of a whole-table materialization
+                 per key *)
+              let wanted = Hashtbl.create 64 in
+              List.iter
+                (fun key ->
+                  if not (Hashtbl.mem wanted key) then
+                    Hashtbl.add wanted key (ref []))
+                keys;
+              Result.map
+                (fun () ->
+                  List.map
+                    (fun key ->
+                      List.rev !(Hashtbl.find wanted key))
+                    keys)
+                (with_query_classified (fun () ->
+                     fold_matching_rows t col
+                       (fun cell -> Hashtbl.mem wanted cell)
+                       () (fun () row ->
+                         match List.nth_opt row col with
+                         | Some cell -> (
+                             match
+                               Hashtbl.find_opt wanted cell
+                             with
+                             | Some bucket ->
+                                 bucket :=
+                                   { meta_offset = None;
+                                     meta_row_len =
+                                       row_serialized_len db row;
+                                     meta_cells =
+                                       List.map meta_of_cell row }
+                                   :: !bucket
+                             | None -> ())
+                         | None -> ()))))
 
 let lookup_many_meta_by db table column keys =
   Result.map_error classified_error_to_string
@@ -17361,16 +17858,33 @@ let lookup_many_by_classified db table column keys =
       | Some col -> (
           match find_index db table column with
           | None ->
+              (* phase 218: one segment-streamed scan,
+                 matches bucketed per requested key *)
+              let wanted = Hashtbl.create 64 in
+              List.iter
+                (fun key ->
+                  if not (Hashtbl.mem wanted key) then
+                    Hashtbl.add wanted key (ref []))
+                keys;
               Result.map
-                (fun rows ->
+                (fun () ->
                   List.map
                     (fun key ->
-                      List.filter
-                        (fun row ->
-                          List.nth_opt row col = Some key)
-                        rows)
+                      List.rev !(Hashtbl.find wanted key))
                     keys)
-                (select_all_classified db table)
+                (with_query_classified (fun () ->
+                     fold_matching_rows t col
+                       (fun cell -> Hashtbl.mem wanted cell)
+                       () (fun () row ->
+                         match List.nth_opt row col with
+                         | Some cell -> (
+                             match
+                               Hashtbl.find_opt wanted cell
+                             with
+                             | Some bucket ->
+                                 bucket := row :: !bucket
+                             | None -> ())
+                         | None -> ())))
           | Some ki -> (
               (* Phase 41 parallel-array batch pipeline.
                  The phase-40 form still built, per key, a
@@ -27609,6 +28123,10 @@ let select_all db a1 =
    per-db lock as their string twins. *)
 let select_all_classified db a1 =
   with_db_lock db (fun () -> select_all_classified db a1)
+
+(* Phase 218: streaming fold (see [fold_table_rows]). *)
+let fold_rows_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> fold_rows_classified db a1 a2 a3)
 
 let materialize_table_classified db a1 =
   with_db_lock db (fun () -> materialize_table_classified db a1)

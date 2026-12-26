@@ -123,25 +123,34 @@ let find_many db table key_cols tuples =
         | first_col :: _
           when D.find_index db table first_col = None -> (
             (* No declared index: one scan, hash by the
-               full key tuple, first match wins. *)
-            match D.select_all_classified db table with
+               full key tuple, first match wins.  Phase
+               218: the scan streams segment by segment
+               and retains only first matches for wanted
+               tuples, never the whole table. *)
+            let wanted = Hashtbl.create 256 in
+            List.iter
+              (fun tuple ->
+                Hashtbl.replace wanted (tuple_key tuple) ())
+              tuples;
+            let tbl = Hashtbl.create 256 in
+            match
+              D.fold_rows_classified db table () (fun () row ->
+                  let key =
+                    tuple_key_fields
+                      (List.map
+                         (fun i ->
+                           match List.nth_opt row i with
+                           | Some cell -> cell_field cell
+                           | None -> "\x00missing")
+                         key_idx)
+                  in
+                  if
+                    Hashtbl.mem wanted key
+                    && not (Hashtbl.mem tbl key)
+                  then Hashtbl.add tbl key row)
+            with
             | Error _ as e -> e
-            | Ok rows ->
-                let tbl = Hashtbl.create 256 in
-                List.iter
-                  (fun row ->
-                    let key =
-                      tuple_key_fields
-                        (List.map
-                           (fun i ->
-                             match List.nth_opt row i with
-                             | Some cell -> cell_field cell
-                             | None -> "\x00missing")
-                           key_idx)
-                    in
-                    if not (Hashtbl.mem tbl key) then
-                      Hashtbl.add tbl key row)
-                  rows;
+            | Ok () ->
                 Ok
                   (List.map
                      (fun tuple ->
@@ -200,24 +209,21 @@ let list_key_hashes db table key_cols ~offset ~limit =
     match key_indexes db table key_cols with
     | Error _ as e -> e
     | Ok key_idx -> (
-        match D.select_all_classified db table with
+        (* Phase 218: streamed page -- only the
+           requested window is retained. *)
+        let total = ref 0 in
+        let page = ref [] in
+        match
+          D.fold_rows_classified db table () (fun () row ->
+              let i = !total in
+              incr total;
+              if i >= offset && i < offset + limit then
+                page := row :: !page)
+        with
         | Error _ as e -> e
-        | Ok rows ->
-            let total = List.length rows in
-            let rec drop n = function
-              | [] -> []
-              | _ :: rest when n > 0 -> drop (n - 1) rest
-              | rows -> rows
-            in
-            let rec take n acc = function
-              | [] -> List.rev acc
-              | row :: rest ->
-                  if n = 0 then List.rev acc
-                  else take (n - 1) (row :: acc) rest
-            in
-            let page = take limit [] (drop offset rows) in
+        | Ok () ->
             Ok
-              ( total,
+              ( !total,
                 List.map
                   (fun row ->
                     ( List.map
@@ -227,4 +233,4 @@ let list_key_hashes db table key_cols ~offset ~limit =
                           | None -> D.Null)
                         key_idx,
                       row_hash row ))
-                  page ))
+                  (List.rev !page) ))

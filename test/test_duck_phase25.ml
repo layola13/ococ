@@ -133,8 +133,10 @@ let () =
   check "scan lookup NULL key"
     (die (Duck_db.lookup_by db2 "notes" "k" Null)
      = [ [ Null; Text "nullkey" ] ]);
-  check "scan lookup materialized only its table"
-    (Duck_db.table_materialized db2 "notes"
+  (* phase 218: scan lookup streams segments and
+     materializes nothing (was: materialized its table) *)
+  check "scan lookup materializes nothing (phase 218)"
+    (not (Duck_db.table_materialized db2 "notes")
      && not (Duck_db.table_materialized db2 "defs"));
   (* ---- insert maintains index; journal append + replay ---- *)
   die

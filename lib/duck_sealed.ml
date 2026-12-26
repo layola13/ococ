@@ -1186,12 +1186,38 @@ let open_session_with factors ~read_only db_path =
   | Error _ as e -> e
   | Ok () -> (
 
+      (* Phase 218: decide sealed vs plaintext from the
+         8-byte magic prefix only.  The whole-file read
+         this replaces made every daemon/embedded open
+         allocate the full database (peak RSS linear in
+         file size even for a stats ping); a plaintext
+         file is never read here at all, and a sealed
+         file is read whole only on the sealed path
+         below, where unsealing needs every byte. *)
       let existing =
-        if Sys.file_exists db_path then Some (read_file db_path)
+        if Sys.file_exists db_path then begin
+          let ic = open_in_bin db_path in
+          let prefix =
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr ic)
+              (fun () ->
+                let buf = Bytes.create 8 in
+                let rec go got =
+                  if got = 8 then got
+                  else
+                    match In_channel.input ic buf got (8 - got) with
+                    | 0 -> got
+                    | n -> go (got + n)
+                in
+                Bytes.sub_string buf 0 (go 0))
+          in
+          Some prefix
+        end
         else None
       in
       match existing with
-      | Some data when is_sealed_bytes data -> (
+      | Some prefix when is_sealed_bytes prefix -> (
+          let data = read_file db_path in
           match parse_header data with
           | Error _ as e -> e
           | Ok hdr ->

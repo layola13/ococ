@@ -20575,3 +20575,103 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   须人工删残留才可重开；真实 opencode.db 本
   体差分、FTS 真实语料同序未验；不声称 lion
   合并门槛满足。
+
+## 第二百一十八阶段（2026-12-26，内存：点查/open 不再随表大小线性增长）
+
+- 口径：合成表 t(id,body)，行宽约 200B（id 9B +
+  body 190B），1万/5万/10万行；duck 为独立二进制
+  daemon（row_get/row_list/stats，峰值 VmHWM），
+  批量导入为 daemon batch row_put（2000/批）；
+  sqlite3 3.45.1 同表 PRIMARY KEY(id)，点查
+  SELECT ... WHERE id=、扫描 SELECT *、导入
+  事务 INSERT 脚本；CLI/sqlite 峰值 fork+wait4
+  ru_maxrss（C runner，避免父进程污染），每项
+  3 次取中位，KiB。空跑基线 duck help 7928→8012、
+  sqlite :memory: select 1 为 4388→4352。
+- 基线复现（改前，导入后 journal 尾状态 fresh
+  daemon）：duck 点查峰值 16384/35864/49868
+  （净 8456/27936/41940，线性）；stats
+  15696/35736/42968（净线性）；扫描
+  29588/112564/195576；导入 17236/38240/62552。
+  sqlite 点查 4548/4532/4504（净 160/144/116，
+  与表大小无关）；扫描全行约 6300；导入约 6400。
+  vacuum 后（快照状态）改前单次读数：stats
+  10648/18780/28900、点查 16380/34960/62416，
+  仍线性——两处根因：(1) open_session 判定
+  sealed/明文时整文件 read_file，只为看 8B magic，
+  明文 open/stats 峰值随文件大小线性；(2) 无声明
+  索引的 keyed 读（lookup_by/meta/many/many_meta、
+  Duck_lookup find_many/list_key_hashes、daemon
+  row_get_many）走 select_all 整表物化且行驻留
+  不回落。有声明索引的域表点查原本已走持久索引
+  段探针，不在此列。
+- 实施：(1) open_session_with 只读 8B 前缀判
+  magic，明文文件不再整读，sealed 文件仍整读
+  解封（attach mount 同路）；(2) Duck_db 新增流式
+  行折叠 fold_rows_classified（段逐个校验解析、
+  overlay 按 offset 折叠、不保留段缓存、表保持
+  未物化）与 key 过滤段扫描 fold_matching_rows
+  （lane64 段有界缓冲流式解码，非键 cell 只跳过
+  不分配文本，命中行按 span 重读物化）；无索引
+  lookup_by/lookup_meta_by/lookup_many_by/
+  lookup_many_meta_by 改走 key 过滤扫描（many
+  两形一次扫描分桶，不再每键整表物化），
+  Duck_lookup find_many 只保留想要的元组首命中、
+  list_key_hashes 只保留请求页，daemon
+  row_get_many 同理。语义不变：插入序、重复键、
+  缺席不造行、overlay 替换/删除/插入折叠、任一
+  段损坏整查分类 corrupt 报错（即使命中在前段）、
+  行数校验同 materialize。(3) duck 独立二进制
+  GC 调优：space_overhead=40（同 bin/main.ml）+
+  minor_heap_size 32k words（默认 256k words 的
+  2MiB minor heap 给 daemon 峰值垫底，短命 key
+  cell 分配促升 major heap）；嵌入式库用户不受
+  影响。
+- 改后读数（中位 KiB）：vacuum 快照状态点查
+  9296/9412/9404（净约 1284/1400/1392，基本与
+  表大小无关；改前单次 16380/34960/62416），
+  stats 8772/8612/8800（净约 760/600/788）。
+  journal 尾状态（导入后未 checkpoint）点查
+  12196/26428/44028、stats 12048/25348/41632：
+  仍随 journal 尾线性——load 重放 journal 把行
+  驻留内存，这是 journal 本身的大小（默认硬界
+  32MiB 触发同步压实，软界 8MiB 下一 idle save
+  压实），不是表大小；sqlite WAL 同理有界但不
+  驻留。扫描 row_list 28248/112244/215192
+  （vacuum 后）仍线性：select_all 物化 + 整帧
+  编码拷贝未改。导入 14468/30880/51400 仍线性：
+  批量写行驻留 live 表未改。
+- 与 sqlite 差距（诚实）：点查总峰值 duck 约
+  9.4MB vs sqlite 约 4.5MB，未打平；净增量
+  duck 约 1.3MB vs sqlite 约 0.15MB。差距主因
+  是 OCaml 运行时/二进制基线（空跑 8.0MB vs
+  4.4MB）与段扫描短命分配的堆扩张，不是表
+  数据驻留。点查时间仍是无索引全段扫描
+  O(表)（sqlite PRIMARY KEY 是 B-tree 探针）；
+  域表有声明索引走探针，通用表要同等时间须
+  声明索引或做隐式 key 索引，后续阶段。
+- 留后续（明记）：list/row_list 流式帧（不物化
+  不整帧拷贝）、批量导入行不驻留（二次方/驻留
+  问题）、journal 重放不驻留（尾段偏移索引）、
+  sealed 文件整读解封、sealed-info 整读、
+  通用表隐式索引。本阶段只收 open/stats 与
+  keyed 点查的内存线性项。
+- 验证：新增 test_duck_phase218 30/30 ok（命中/
+  缺席/重复/Null/Int 键/非首列键、meta/many/
+  many_meta/find_many/list_key_hashes/fold 等价、
+  overlay 插入/删除折叠、与物化 filter 等价、
+  live 表、未知表/列分类、损坏末段整查 corrupt
+  且文件未动、keyed 读后表保持未物化、
+  open_session 明文/缺失为 None）。phase19–217
+  与 test_duck_db 基线 7168 逐个亲跑全过，含
+  phase218 合计 7198 ok/0 fail
+  （OPENCODE_DUCK_DAEMON=off）。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon_main 与
+  duck_main）。TMPDIR 钉 .tmp-mem218 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；sealed 大文件 open 峰值
+  未测（整读解封未改）；嵌入式 ococ 主进程
+  （bin/main.ml 未改 minor heap）点查峰值未测；
+  不声称内存已打平 sqlite（总峰值仍约 2 倍，
+  见上），不声称 lion 合并门槛满足。

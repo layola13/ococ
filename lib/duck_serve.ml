@@ -776,40 +776,55 @@ let row_get_many_op db table nkeys_s rest =
                                     when D.find_index db table
                                            first_col
                                          = None -> (
+                                      (* phase 218: streamed
+                                         scan, only wanted
+                                         first matches kept *)
+                                      let wanted =
+                                        Hashtbl.create 256
+                                      in
+                                      List.iter
+                                        (fun tuple ->
+                                          Hashtbl.replace wanted
+                                            (encode_fields
+                                               (List.map
+                                                  cell_to_field
+                                                  tuple))
+                                            ())
+                                        tuples;
+                                      let tbl =
+                                        Hashtbl.create 256
+                                      in
                                       match
-                                        D.select_all_classified
-                                          db table
+                                        D.fold_rows_classified db
+                                          table ()
+                                          (fun () row ->
+                                            let key =
+                                              encode_fields
+                                                (List.map
+                                                   (fun i ->
+                                                     match
+                                                       List.nth_opt
+                                                         row i
+                                                     with
+                                                     | Some cell ->
+                                                         cell_to_field
+                                                           cell
+                                                     | None ->
+                                                         "\x00missing")
+                                                   key_idx)
+                                            in
+                                            if
+                                              Hashtbl.mem wanted
+                                                key
+                                              && not
+                                                   (Hashtbl.mem
+                                                      tbl key)
+                                            then
+                                              Hashtbl.add tbl key
+                                                row)
                                       with
                                       | Error _ as e -> e
-                                      | Ok rows ->
-                                          let tbl =
-                                            Hashtbl.create 256
-                                          in
-                                          List.iter
-                                            (fun row ->
-                                              let key =
-                                                encode_fields
-                                                  (List.map
-                                                     (fun i ->
-                                                       match
-                                                         List.nth_opt
-                                                           row i
-                                                       with
-                                                       | Some cell ->
-                                                           cell_to_field
-                                                             cell
-                                                       | None ->
-                                                           "\x00missing")
-                                                     key_idx)
-                                              in
-                                              if
-                                                not
-                                                  (Hashtbl.mem tbl
-                                                     key)
-                                              then
-                                                Hashtbl.add tbl key
-                                                  row)
-                                            rows;
+                                      | Ok () ->
                                           Ok
                                             (List.map
                                                (fun tuple ->
