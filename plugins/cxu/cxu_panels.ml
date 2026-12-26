@@ -2408,6 +2408,270 @@ let edit_relay_panel pid =
   in
   loop ()
 
+
+(* ---------- relay share (web 分享中转站): password-encrypted
+   cxu-niumao- text, same format on desktop/phone/web ---------- *)
+
+let share_export_panel provider =
+  let pid = Cxu_common.provider_id provider in
+  match
+    prompt_required ~title:"分享中转站 · 分享密码" ~secret:true
+      ~description:
+        "分享内容包含密钥，请仅发送给可信用户。 (contains API keys; trusted recipients only)"
+      ()
+  with
+  | None -> Ok []
+  | Some password -> (
+      match
+        prompt_required ~title:"分享中转站 · 确认密码" ~secret:true ()
+      with
+      | None -> Ok []
+      | Some confirm when confirm <> password ->
+          dialog_alert ~title:"分享中转站"
+            ~message:"两次输入的分享密码不一致" ();
+          Ok []
+      | Some _ -> (
+          match
+            dialog_loading ~title:"生成分享内容" (fun () ->
+                let store = Cxu_common.load_store () in
+                match Cxu_common.find_provider store pid with
+                | None -> Error ("relay not found: " ^ pid)
+                | Some fresh ->
+                    Cxu_share_common.encrypt_share ~provider:fresh
+                      ~password)
+          with
+          | None ->
+              dialog_toast ~title:"分享中转站" "Cancelled";
+              Ok []
+          | Some (Error message) ->
+              dialog_alert ~title:"生成分享内容失败" ~message ();
+              Ok []
+          | Some (Ok text) ->
+              (* alert message wraps the long share text (a
+                 prompt field truncates it); import strips
+                 whitespace, so copying across wrapped lines
+                 still imports *)
+              (* select list scrolls: every 48-char chunk is a
+                 visible row (alert truncates long messages);
+                 also saved to a file for easy sending *)
+              let chunks =
+                let rec go i acc =
+                  if i >= String.length text then List.rev acc
+                  else
+                    go (i + 48)
+                      (String.sub text i
+                         (min 48 (String.length text - i))
+                       :: acc)
+                in
+                go 0 []
+              in
+              let path =
+                Filename.concat (Cxu_common.config_dir ())
+                  ("cxu-share-" ^ pid ^ ".txt")
+              in
+              (try
+                 let oc = open_out path in
+                 output_string oc (text ^ "\n");
+                 close_out oc
+               with _ -> ());
+              ignore
+                (dialog_select
+                   ~title:
+                     ("分享内容 (复制全部行, 已存 " ^ path ^ ")")
+                   (List.map
+                      (fun chunk ->
+                        opt
+                          ~description:
+                            "对方粘贴到输入框或 /cxu-share <串> 密码导入"
+                          chunk)
+                      chunks));
+              Ok []))
+
+let share_import_text text =
+  match Cxu_share_common.validate_format text with
+  | Error message ->
+      dialog_alert ~title:"导入分享中转站" ~message ();
+      Ok []
+  | Ok _ -> (
+      match
+        prompt_required ~title:"导入分享中转站 · 分享密码"
+          ~secret:true
+          ~description:"输入分享者设置的密码" ()
+      with
+      | None -> Ok []
+      | Some password -> (
+          match
+            dialog_loading ~title:"导入分享中转站" (fun () ->
+                Cxu_share_common.decrypt_share ~text ~password)
+          with
+          | None ->
+              dialog_toast ~title:"导入分享中转站" "Cancelled";
+              Ok []
+          | Some (Error message) ->
+              dialog_alert ~title:"导入分享中转站失败" ~message ();
+              Ok []
+          | Some (Ok provider) ->
+              let pid = Cxu_common.provider_id provider in
+              let existing =
+                Cxu_common.find_provider
+                  (Cxu_common.load_store ()) pid
+              in
+              (* same relay/group already present: ask overwrite
+                 or skip (user order), copy as third option *)
+              let mode =
+                match existing with
+                | None -> Some `Add
+                | Some old ->
+                    let old_groups =
+                      List.map Cxu_common.group_id
+                        (Cxu_common.groups_of old)
+                    in
+                    let new_groups =
+                      List.map Cxu_common.group_id
+                        (Cxu_common.groups_of provider)
+                    in
+                    (match
+                       dialog_select
+                         ~title:
+                           ("已存在中转站 " ^ pid ^ ", 如何导入?")
+                         [
+                           opt
+                             ~description:
+                               ("覆盖已有 (分组: "
+                                ^ String.concat ", " old_groups
+                                ^ " -> "
+                                ^ String.concat ", " new_groups
+                                ^ ")")
+                             "覆盖已有";
+                           opt ~description:"不导入, 保留现有"
+                             "跳过";
+                           opt
+                             ~description:
+                               "作为副本导入 (id 加 -shared 后缀)"
+                             "作为副本导入";
+                         ]
+                     with
+                     | Some 0 -> Some `Overwrite
+                     | Some 1 -> Some `Skip
+                     | Some 2 -> Some `Copy
+                     | _ -> None)
+              in
+              (match mode with
+               | None -> Ok []
+               | Some `Skip ->
+                   dialog_toast ~title:"导入分享中转站"
+                     ("已跳过 " ^ pid);
+                   Ok []
+               | Some mode ->
+                   let imported = ref "" in
+                   Cxu_common.update_store (fun store ->
+                       let providers =
+                         Cxu_common.providers_of store
+                       in
+                       let provider =
+                         match mode with
+                         | `Copy ->
+                             let suffix =
+                               Printf.sprintf "%x"
+                                 (Cxu_common.now_ms ())
+                             in
+                             provider
+                             |> Cxu_common.set_field "id"
+                                  (Json.String
+                                     (pid ^ "-shared-" ^ suffix))
+                             |> Cxu_common.set_field "name"
+                                  (Json.String
+                                     (Cxu_common
+                                      .get_string_default "name"
+                                        pid provider
+                                      ^ "（分享）"))
+                         | _ -> provider
+                       in
+                       let provider =
+                         Cxu_common.set_field "sharedImport"
+                           (Json.Object
+                              [
+                                ( "source",
+                                  Json.String
+                                    "codex-ultra-share" );
+                                ( "importedAt",
+                                  Json.Number
+                                    (string_of_int
+                                       (Cxu_common.now_ms ())) );
+                              ])
+                           provider
+                       in
+                       imported :=
+                         Cxu_common.provider_id provider;
+                       let providers =
+                         match mode with
+                         | `Overwrite ->
+                             List.map
+                               (fun item ->
+                                 if
+                                   Cxu_common.provider_id item
+                                   = pid
+                                 then provider
+                                 else item)
+                               providers
+                         | _ -> providers @ [ provider ]
+                       in
+                       Some
+                         (Cxu_common.with_providers store
+                            providers));
+                   ignore
+                     (Cxu_common.exec_args "cxu-sync" []);
+                   show_result "导入分享中转站"
+                     (Ok
+                        [
+                          "已导入中转站 " ^ !imported
+                          ^ " (synced to /model)";
+                        ]))))
+
+let share_import_panel () =
+  match
+    prompt_required ~title:"导入分享中转站"
+      ~placeholder:"cxu-niumao-…" ()
+  with
+  | None -> Ok []
+  | Some text -> share_import_text text
+
+(* /cxu-share [串]: with a share string import it; bare opens
+   export (pick relay) / import choice *)
+let share_command arg =
+  let arg = String.trim (Option.value arg ~default:"") in
+  if arg <> "" then share_import_text arg
+  else
+    match
+      dialog_select ~title:"分享中转站"
+        [
+          opt ~description:"选 relay, 设密码生成分享串"
+            "Share export…";
+          opt ~description:"粘贴 cxu-niumao- 分享串导入"
+            "Import share…";
+        ]
+    with
+    | Some 0 -> (
+        let providers =
+          Cxu_common.active_providers (Cxu_common.load_store ())
+        in
+        match
+          dialog_select ~title:"分享哪个中转站"
+            (List.map
+               (fun provider ->
+                 opt
+                   ~description:
+                     (Cxu_common.get_string_default "baseUrl" ""
+                        provider)
+                   (Cxu_common.provider_id provider))
+               providers)
+        with
+        | Some i when i < List.length providers ->
+            share_export_panel (List.nth providers i)
+        | _ -> Ok [])
+    | Some 1 -> share_import_panel ()
+    | _ -> Ok []
+
 let replay_provider_menu provider =
   let pid = Cxu_common.provider_id provider in
   let rec loop () =
@@ -2494,6 +2758,7 @@ let replay_provider_menu provider =
             opt ~category:(tr "settings.relay.provider" "Provider") "Use a model from this relay";
             opt ~category:(tr "settings.relay.provider" "Provider") (tr "settings.relay.importCatalog" "Import capability catalog");
             opt ~category:(tr "settings.relay.provider" "Provider") "Test channel";
+            opt ~category:(tr "settings.relay.provider" "Provider") ~description:"密码加密分享串, 手机/电脑同格式导入" "Share export…";
             opt ~category:(tr "settings.relay.provider" "Provider") (trv "settings.relay.deleteProvider" [ ("name", pid) ] "Remove provider");
             opt ~category:(tr "settings.relay.provider" "Provider") (back_label ());
           ]
@@ -2772,6 +3037,9 @@ let replay_provider_menu provider =
                  |> ignore;
                  loop ()
              | 7 ->
+                 ignore (share_export_panel provider);
+                 loop ()
+             | 8 ->
                  if
                    dialog_confirm ~title:"Remove provider"
                      ~message:("Remove relay " ^ pid ^ "?")
@@ -2856,6 +3124,7 @@ let replay_panel () =
         opt ~category:(actions_category ()) "Trash…";
         opt ~category:(actions_category ()) (tr "settings.profile.export" "Export profile" ^ "…");
         opt ~category:(actions_category ()) (tr "settings.profile.import" "Import profile" ^ "…");
+        opt ~category:(actions_category ()) ~description:"粘贴 cxu-niumao- 分享串, 密码导入" "Import share…";
         opt ~category:(actions_category ()) "Remove synced cxu-* entries";
       ]
     in
@@ -3028,6 +3297,9 @@ let replay_panel () =
                 |> ignore;
                 loop_with None)
         | 7 ->
+            ignore (share_import_panel ());
+            loop_with None
+        | 8 ->
             if
               dialog_confirm ~title:"Unsync"
                 ~message:

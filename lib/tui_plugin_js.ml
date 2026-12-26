@@ -21,6 +21,7 @@ type command = {
   slash_name : string option;
   slash_aliases : string list;
   slash_arguments : bool;
+  prompt_prefix : string option;
   context_menu : string option;
   bind : string option;
   bind_disabled : bool; (* bind: false *)
@@ -217,6 +218,7 @@ let commands_of_json = function
                     (match List.assoc_opt "arguments" fields with
                      | Some (Json.Bool b) -> b
                      | _ -> false);
+                  prompt_prefix = string_field fields "promptPrefix";
                   context_menu = string_field fields "contextMenu";
                   bind = string_field fields "bind";
                   bind_disabled =

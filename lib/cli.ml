@@ -20893,6 +20893,61 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 find ()
               end
               else None));
+  (* Plugin prompt-prefix intercept (cxu share strings):
+     paste/submit of a plugin-declared prefix dispatches the
+     command instead of the model. Waking the lazy load is
+     limited to single-token long strings (share format), so
+     ordinary prompts/pastes never spawn plugins. *)
+  Tui_app.plugin_prompt_prefix_hook :=
+    (fun trimmed ->
+      let find () =
+        match !tui_plugin_commands_hook with
+        | None -> None
+        | Some commands ->
+            List.find_map
+              (fun (c : Tui_plugin_js.command) ->
+                match (c.id, c.prompt_prefix) with
+                | Some id, Some prefix
+                  when String.length trimmed
+                       >= String.length prefix + 8
+                       && String.sub trimmed 0
+                            (String.length prefix)
+                          = prefix ->
+                    Some id
+                | _ -> None)
+              (commands ())
+      in
+      match find () with
+      | Some _ as found -> found
+      | None ->
+          let single_token =
+            String.length trimmed >= 16
+            && not
+                 (String.exists
+                    (fun c -> c = ' ' || c = '\t' || c = '\n')
+                    trimmed)
+          in
+          if
+            (not single_token)
+            || (!tui_plugins_started
+                && not (deferred_plugins_pending ctx))
+          then None
+          else begin
+            (match !tui_plugin_startup_hook with
+             | Some start -> (try start ctx with _ -> ())
+             | None -> ());
+            match find () with
+            | Some _ as found -> found
+            | None ->
+                if deferred_plugins_pending ctx then begin
+                  run_deferred_plugins ctx;
+                  (match !tui_plugin_startup_hook with
+                   | Some start -> (try start ctx with _ -> ())
+                   | None -> ());
+                  find ()
+                end
+                else None
+          end);
   (* typed server commands (/review, /init, /automation, config,
      MCP prompt, plugin transform) execute like session.command *)
   Tui_app.server_command_hook :=
@@ -30415,6 +30470,7 @@ let () =
                       slash_name = None;
                       slash_aliases = [];
                       slash_arguments = false;
+                      prompt_prefix = None;
                       context_menu = None;
                       bind = None;
                       bind_disabled = false;

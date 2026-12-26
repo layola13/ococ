@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 LIB="${OCOC_LIB:-../../lib}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-SOURCES="cxu_console.ml cxu_common.ml cxu_git_common.ml explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml split_common.ml cxu_panels.ml"
+SOURCES="cxu_share_common.ml cxu_console.ml cxu_common.ml cxu_git_common.ml explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml split_common.ml cxu_panels.ml"
 cp "$LIB/json.ml" "$LIB/plugin_sdk.ml" $SOURCES server.ml tui.ml frontend.ml cxu.ml "$stage/"
 for part in server tui; do
   (cd "$stage" && ocamlopt -thread -o "$OLDPWD/$part" unix.cmxa threads.cmxa str.cmxa \

@@ -2070,6 +2070,7 @@ let known_plugin_slash name =
       "swarm";
       "swarm-threads";
       "cxu-replay";
+      "cxu-share";
       "cxu-git";
       "cxu-explorer";
       "cxu-theme";

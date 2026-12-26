@@ -414,6 +414,26 @@ let tips_command () =
           Error ("cxu-tips failed: " ^ Printexc.to_string exn));
   }
 
+let share_command_entry () =
+  {
+    (default_tui_command ~key:"cxu-share") with
+    id = Some "cxu-share";
+    title = Some "cxu share";
+    description =
+      Some
+        "分享中转站: /cxu-share 生成/导入, /cxu-share <串> 密码导入 (paste in composer also works)";
+    slash_name = Some "cxu-share";
+    slash_arguments = true;
+    prompt_prefix = Some Cxu_share_common.prefix;
+    run =
+      (fun input ->
+        try Cxu_panels.share_command input
+        with exn ->
+          dialog_alert ~title:"cxu share failed"
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
+  }
+
 let panel_commands () =
   [
     command ~slash:"cxu-replay" ~title:"cxu replay"
@@ -458,7 +478,7 @@ let panel_commands () =
         request)
       Cxu_panels.access_panel;
   ]
-  @ [ logo_command (); tips_command () ]
+  @ [ logo_command (); tips_command (); share_command_entry () ]
   @ relay_client_commands ()
   @ [ relay_setall_command () ]
   @ split_context_menu ()

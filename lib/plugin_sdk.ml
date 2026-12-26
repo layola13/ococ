@@ -905,6 +905,11 @@ type tui_command = {
   description : string option;
   slash_name : string option;
   slash_arguments : bool;
+  (* generic prompt-prefix intercept: a composer paste/submit
+     whose trimmed text starts with this prefix dispatches
+     this command with the text instead of sending it to the
+     model (e.g. cxu share strings) *)
+  prompt_prefix : string option;
   run : string option -> (string list, string) result;
   (* returns toast messages *)
   run_theme : string option -> Json.t option;
@@ -950,6 +955,7 @@ let default_tui_command ~key =
     description = None;
     slash_name = None;
     slash_arguments = false;
+    prompt_prefix = None;
     run = (fun _ -> Ok []);
     run_theme = (fun _ -> None);
     run_permission = (fun _ -> None);
@@ -1272,10 +1278,12 @@ let command_json (command : tui_command) =
     @ (match command.slash_name with
        | Some slash -> [ ("slash", Json.String slash) ]
        | None -> [])
-    @
-    if command.slash_arguments then
-      [ ("arguments", Json.Bool true) ]
-    else []
+    @ (if command.slash_arguments then
+         [ ("arguments", Json.Bool true) ]
+       else [])
+    @ (match command.prompt_prefix with
+       | Some prefix -> [ ("promptPrefix", Json.String prefix) ]
+       | None -> [])
     @
     match command.context_menu with
     | Some title -> [ ("contextMenu", Json.String title) ]

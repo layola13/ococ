@@ -983,6 +983,15 @@ let plugin_slash_wake_hook :
     (string -> Tui_input.completion_option option) ref =
   ref (fun _ -> None)
 
+(* Generic prompt-prefix intercept (plugin promptPrefix): a
+   composer paste/submit whose trimmed text starts with a
+   plugin-declared prefix (e.g. cxu-niumao- share strings)
+   dispatches that plugin command with the text instead of
+   inserting/sending it to the model. The cli hook wakes the
+   lazy plugin load on demand, like plugin slash. *)
+let plugin_prompt_prefix_hook : (string -> string option) ref =
+  ref (fun _ -> None)
+
 (* Busy /goal executes at once (session.command delivery steer:
    pause/clear land immediately, kickoff/resume synthetic steers
    into the running turn), never as a pending user prompt. The
@@ -15001,7 +15010,7 @@ let parse_slash_head trimmed =
     | None -> Some (body, "")
   else None
 
-let submit_prompt ?(files = []) ?(mentions = []) state text =
+let submit_prompt_rest ?(files = []) ?(mentions = []) state text =
   (* "//cd ococ" / "/cd../ococ/" switch directory instead of
      going to the model (Tui_input.normalize_cd_slash) *)
   let text = Tui_input.normalize_cd_slash text in
@@ -15226,6 +15235,13 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                   end
               | None -> submit_prompt_inner ~files state text)))
   | None -> submit_prompt_inner ~files state text
+
+let submit_prompt ?(files = []) ?(mentions = []) state text =
+  let trimmed = Tui_input.trim_unicode text in
+  match !plugin_prompt_prefix_hook trimmed with
+  | Some command_id ->
+      (state, Command ("plugin.command:" ^ command_id ^ "\n" ^ trimmed))
+  | None -> submit_prompt_rest ~files ~mentions state text
 
 let on_turn_event state event =
   { state with live = Tui_live.on_turn_event state.live event }
@@ -17097,7 +17113,7 @@ let run_tab_menu_action state index =
 
 (* bracketed paste / clipboard text: attachment paths become chips
    (resolvePastedAttachments), SVG folds as pasted text *)
-let rec apply_paste_text state text =
+let rec apply_paste_text_inner state text =
   (* prompt/index.tsx pasteInputText: stripAnsiSequences +
      newline normalization run before resolvePastedAttachments
      (and the oversized-video check), so an ANSI-wrapped path
@@ -17121,7 +17137,7 @@ let rec apply_paste_text state text =
         else state
       in
       (* plain text: insert directly. Routing back through
-         step_input (Paste) re-enters apply_paste_text and loops
+         step_input (Paste) re-enters apply_paste_text_inner and loops
          forever (test_tui_app hang, plain bracketed paste). *)
       let input, _ =
         Tui_input.step_with_candidates state.input (candidates_for state)
@@ -17173,6 +17189,16 @@ and apply_clipboard state content =
            (sync_input { state with input }, Continue)
        | None -> (state, Continue))
   | Prompt_attach.Text text -> apply_paste_text state text
+
+and apply_paste_text state text =
+  let trimmed =
+    Tui_input.trim_unicode
+      (Tui_input.normalize_newlines (Tui_input.strip_ansi text))
+  in
+  match !plugin_prompt_prefix_hook trimmed with
+  | Some command_id ->
+      (state, Command ("plugin.command:" ^ command_id ^ "\n" ^ trimmed))
+  | None -> apply_paste_text_inner state text
 
 and step_input_inner state key =
   let state =
