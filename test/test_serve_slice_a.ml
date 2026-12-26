@@ -112585,4 +112585,224 @@ None, None ));
    KM.release km "own";
    check "D374 double release after theft drains" (KM.size km = 0));
 
+  (* D375 (self-select, no new muse message this round, codemode
+     skipped as a line): Provider_packages deep boundary. D151
+     pinned the table size/sortedness, alias resolution, per-auth
+     get, scope mapping, loadable, the keyless allowlist shape and
+     the oauth matrix on samples. This pins the deep remainder:
+     the full per-provider and per-api census, auth-kind
+     consistency within every provider, name depth distribution,
+     the exact provider-field vs first-segment mismatch set,
+     oauth_token_key census over all entrypoints, exhaustive
+     uses_api_key_auth classification, keyless allowlist auth/api
+     detail, and mutated-name edges (case, trailing slash/space,
+     double slash, old scope). Residuals pinned as-is:
+     oauth_token_key does not normalize the old @opencode-ai
+     scope, so an old-scope anthropic entrypoint reports apiKey
+     instead of authToken and the google-vertex-messages special
+     case matches only the exact new-scope string; the alias
+     entrypoint is loadable but not keyless-eligible, since
+     uses_api_key_auth checks the alias name against the allowlist
+     and its provider is neither openai nor azure; package_name
+     passes double slashes and trailing spaces through untouched
+     (loadable then rejects them). *)
+  (let module PP = Provider_packages in
+   let pp name = "@opencode/ai/providers/" ^ name in
+   let count375 f xs = List.length (List.filter f xs) in
+   let provider_count p =
+     count375 (fun (_, s) -> s.PP.provider = p) PP.table
+   in
+   let api_count a = count375 (fun (_, s) -> s.PP.api = a) PP.table in
+   check "D375 provider census large"
+     (provider_count "google-vertex" = 13 && provider_count "google" = 9
+      && provider_count "openai" = 8
+      && provider_count "openai-compatible" = 7
+      && provider_count "vercel-ai-gateway" = 7
+      && provider_count "alibaba" = 6 && provider_count "azure" = 6
+      && provider_count "minimax" = 6 && provider_count "openrouter" = 6);
+   check "D375 provider census mid"
+     (provider_count "amazon-bedrock" = 5 && provider_count "meta" = 5
+      && provider_count "digitalocean" = 5
+      && provider_count "moonshotai" = 4 && provider_count "opencode" = 4
+      && provider_count "xai" = 4 && provider_count "zai-coding-plan" = 4
+      && provider_count "cloudflare-workers-ai" = 3
+      && provider_count "cohere" = 3 && provider_count "deepinfra" = 3
+      && provider_count "zai" = 3);
+   check "D375 provider census small and absent"
+     (provider_count "baseten" = 2 && provider_count "cloudflare-ai-gateway" = 2
+      && provider_count "fireworks" = 2 && provider_count "venice" = 2
+      && provider_count "anthropic" = 1 && provider_count "byteplus" = 1
+      && provider_count "deepgram" = 1 && provider_count "groq" = 1
+      && provider_count "mistral" = 1 && provider_count "togetherai" = 1
+      && provider_count "typesafe-ai" = 1 && provider_count "volcengine" = 1
+      && provider_count "moonshot" = 0 && provider_count "" = 0
+      && provider_count "nope" = 0);
+   check "D375 provider census sums to table"
+     (List.fold_left
+        (fun acc p -> acc + provider_count p)
+        0
+        (List.sort_uniq String.compare
+           (List.map (fun (_, s) -> s.PP.provider) PP.table))
+      = List.length PP.table);
+   check "D375 api census large"
+     (api_count "chat-completions" = 30 && api_count "responses" = 19
+      && api_count "messages" = 14 && api_count "openai-embeddings" = 10
+      && api_count "openai-images" = 7 && api_count "system-one" = 5);
+   check "D375 api census mid and singleton"
+     (api_count "generate-content" = 3 && api_count "openai-speech" = 3
+      && api_count "openai-transcription" = 3 && api_count "google-images" = 2
+      && api_count "interactions" = 2 && api_count "mistral-chat" = 2
+      && api_count "seedance-video" = 2 && api_count "converse" = 1
+      && api_count "cohere-chat" = 1 && api_count "zai-images" = 1
+      && api_count "nope" = 0 && api_count "" = 0);
+   check "D375 auth consistent within provider"
+     (List.for_all
+        (fun p ->
+          List.length
+            (List.sort_uniq compare
+               (List.map
+                  (fun (_, s) -> s.PP.auth)
+                  (List.filter (fun (_, s) -> s.PP.provider = p) PP.table)))
+          = 1)
+        (List.sort_uniq String.compare
+           (List.map (fun (_, s) -> s.PP.provider) PP.table)));
+   check "D375 auth by provider"
+     (List.for_all
+        (fun (_, s) -> s.PP.auth = PP.Sigv4)
+        (List.filter (fun (_, s) -> s.PP.provider = "amazon-bedrock") PP.table)
+      && List.for_all
+           (fun (_, s) -> s.PP.auth = PP.Access_token)
+           (List.filter (fun (_, s) -> s.PP.provider = "google-vertex")
+              PP.table)
+      && count375 (fun (_, s) -> s.PP.auth = PP.Auth_token) PP.table = 2);
+   let depth375 n = List.length (String.split_on_char '/' n) in
+   check "D375 name depth distribution"
+     (count375 (fun (n, _) -> depth375 n = 4) PP.table = 32
+      && count375 (fun (n, _) -> depth375 n = 5) PP.table = 95
+      && count375 (fun (n, _) -> depth375 n = 6) PP.table = 3
+      && count375 (fun (n, _) -> depth375 n < 4 || depth375 n > 6) PP.table
+         = 0);
+   check "D375 depth six entries are bedrock mantle subpaths"
+     (List.sort String.compare
+        (List.map fst
+           (List.filter (fun (n, _) -> depth375 n = 6) PP.table))
+      = [ pp "amazon-bedrock/mantle/chat";
+          pp "amazon-bedrock/mantle/messages";
+          pp "amazon-bedrock/mantle/responses" ]);
+   check "D375 provider segment mismatch set exact"
+     (List.sort String.compare
+        (List.map fst
+           (List.filter
+              (fun (n, s) ->
+                List.nth (String.split_on_char '/' n) 3 <> s.PP.provider)
+              PP.table))
+      = [ pp "google-vertex-messages"; pp "moonshot"; pp "moonshot/chat";
+          pp "moonshot/messages"; pp "moonshot/responses" ]);
+   check "D375 oauth census over all"
+     (count375 (fun n -> PP.oauth_token_key n = "authToken") PP.all = 2
+      && count375 (fun n -> PP.oauth_token_key n = "accessToken") PP.all = 12
+      && count375 (fun n -> PP.oauth_token_key n = "apiKey") PP.all = 117);
+   check "D375 oauth access token excludes vertex messages"
+     (List.for_all
+        (fun (n, s) ->
+          (PP.oauth_token_key n = "accessToken")
+          = (s.PP.auth = PP.Access_token && n <> pp "google-vertex-messages"))
+        PP.table);
+   check "D375 oauth old scope not normalized"
+     (PP.oauth_token_key "@opencode-ai/ai/providers/anthropic" = "apiKey"
+      && PP.oauth_token_key "@opencode-ai/ai/providers/google-vertex"
+         = "apiKey"
+      && PP.oauth_token_key "@opencode-ai/ai/providers/google-vertex-messages"
+         = "apiKey"
+      && PP.oauth_token_key (pp "anthropic") = "authToken");
+   check "D375 oauth unknown and empty default apiKey"
+     (PP.oauth_token_key (pp "nope") = "apiKey"
+      && PP.oauth_token_key "" = "apiKey"
+      && PP.oauth_token_key "openai" = "apiKey"
+      && PP.oauth_token_key (pp "openai-compatible-responses") = "apiKey");
+   check "D375 uses api key auth exhaustive classification"
+     (List.for_all
+        (fun (n, s) ->
+          PP.uses_api_key_auth (Some n)
+          = ((s.PP.auth = PP.Api_key || s.PP.auth = PP.Auth_token)
+             && (s.PP.provider = "openai" || s.PP.provider = "azure"
+                || List.mem n PP.keyless_allowlist)))
+        PP.table
+      && count375 (fun (n, _) -> PP.uses_api_key_auth (Some n)) PP.table = 34
+      && count375 (fun n -> PP.uses_api_key_auth (Some n)) PP.all = 34);
+   check "D375 alias loadable but not keyless"
+     (PP.loadable (pp "openai-compatible-responses")
+      && not (PP.uses_api_key_auth (Some (pp "openai-compatible-responses")))
+      && not
+           (PP.uses_api_key_auth
+              (Some "@opencode-ai/ai/providers/openai-compatible-responses"))
+      && PP.uses_api_key_auth (Some (pp "openai-compatible")));
+   check "D375 uses api key auth old scope keyless"
+     (PP.uses_api_key_auth (Some "@opencode-ai/ai/providers/deepseek")
+      && PP.uses_api_key_auth (Some "@opencode-ai/ai/providers/anthropic")
+      && not (PP.uses_api_key_auth (Some "@opencode-ai/ai/providers/zai")));
+   check "D375 keyless allowlist auth detail"
+     (count375
+        (fun n ->
+          match PP.get n with
+          | Some s -> s.PP.auth = PP.Auth_token
+          | None -> false)
+        PP.keyless_allowlist
+      = 2
+      && count375
+           (fun n ->
+             match PP.get n with
+             | Some s -> s.PP.auth = PP.Api_key
+             | None -> false)
+           PP.keyless_allowlist
+         = 18);
+   check "D375 keyless allowlist api detail"
+     (List.for_all
+        (fun n ->
+          match PP.get n with
+          | Some s -> s.PP.api <> "" && s.PP.provider <> ""
+          | None -> false)
+        PP.keyless_allowlist
+      && (match PP.get (pp "vercel-ai-gateway") with
+          | Some s -> s.PP.api = "messages"
+          | None -> false)
+      && (match PP.get (pp "xai") with
+          | Some s -> s.PP.api = "responses"
+          | None -> false)
+      && (match PP.get (pp "mistral") with
+          | Some s -> s.PP.api = "mistral-chat"
+          | None -> false));
+   check "D375 package name mutated edges"
+     (PP.package_name "@OPENCODE/AI/providers/openai" = None
+      && PP.package_name "@opencode-ai/ai" = None
+      && PP.package_name "@opencode/ai//providers/openai"
+         = Some "@opencode/ai//providers/openai"
+      && PP.package_name "@opencode/ai/providers/openai "
+         = Some "@opencode/ai/providers/openai "
+      && PP.package_name "@opencode-ai/ai/providers/openai-compatible-responses"
+         = Some (pp "openai-compatible-responses"));
+   check "D375 mutated names not loadable or gettable"
+     (not (PP.loadable (pp "openai/"))
+      && not (PP.loadable (pp "OpenAI"))
+      && not (PP.loadable "@opencode/ai//providers/openai")
+      && not (PP.loadable "@opencode/ai/providers/openai ")
+      && PP.get (pp "openai/") = None && PP.get (pp "OpenAI") = None
+      && not (PP.mem_all (pp "openai/")));
+   check "D375 auth of string mutated edges"
+     (PP.auth_of_string "sigv4 " = PP.Api_key
+      && PP.auth_of_string "sigv4\n" = PP.Api_key
+      && PP.auth_of_string "auth_token" = PP.Api_key
+      && PP.auth_of_string "access_token" = PP.Api_key
+      && PP.auth_of_string "api-key" = PP.Api_key);
+   check "D375 alias target is table entry"
+     (List.for_all
+        (fun (alias, target) ->
+          PP.mem_all alias && PP.mem_all target && PP.get alias = PP.get target
+          && List.mem target (List.map fst PP.table)
+          && not (List.mem alias (List.map fst PP.table)))
+        PP.aliases);
+   check "D375 all is table then aliases"
+     (PP.all = List.map fst PP.table @ List.map fst PP.aliases
+      && List.length PP.all = 131));
+
   print_endline "test_serve_slice_a ok"
