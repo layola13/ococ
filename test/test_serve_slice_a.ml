@@ -122673,4 +122673,228 @@ None, None ));
      && bound415.Location.project.Location.id = "global"
      && bound415.Location.vcs = None);
 
+  (* D416 (self-select, serve P0, codemode skipped): Verbosity
+     deep boundary. D64 pinned the main package gating, model-id
+     normalization, supports boundaries and textVerbosity
+     precedence. This pins the remainder: every direct and gateway
+     package with near-miss spellings, prefix stripping exactly
+     once down to empty and doubled separators, gpt-6 as a bare
+     substring, -chat/-image anywhere, each minor 1-6 against
+     0/7/8/9 and two-digit minors, bare/mini/nano separator
+     edges, boundary-before characters and scan recovery past
+     failed candidates, case sensitivity of supports_verbosity
+     itself, has_text_verbosity duplicates/nesting/key spelling,
+     and default through every route with whitespace and
+     non-ASCII ids. Residuals pinned as-is: gpt-60 and gpt-6chat
+     support via substring, and a direct gpt-6-chat model still
+     defaults to low. *)
+  check "D416 direct packages all four near misses rejected"
+    (List.for_all
+       (fun package ->
+         Verbosity.openai_model_id ~package ~model_id:"GPT-5.2"
+         = Some "gpt-5.2")
+       [
+         "@opencode/ai/providers/openai";
+         "@opencode/ai/providers/openai/responses";
+         "@opencode/ai/providers/azure";
+         "@opencode/ai/providers/azure/responses";
+       ]
+     && List.for_all
+          (fun package ->
+            Verbosity.openai_model_id ~package ~model_id:"gpt-5" = None)
+          [
+            "@opencode/ai/providers/openai/";
+            "@opencode/ai/providers/OpenAI";
+            "@opencode/ai/providers/openai2";
+            " @opencode/ai/providers/openai";
+            "@opencode/ai/providers/azure/responses ";
+            "";
+          ]);
+  check "D416 bedrock prefix strips once to empty or dot remainder"
+    (let pkg = "@opencode/ai/providers/amazon-bedrock/mantle/responses" in
+     Verbosity.openai_model_id ~package:pkg ~model_id:"openai."
+     = Some ""
+     && Verbosity.openai_model_id ~package:pkg
+          ~model_id:"openai.openai.gpt-5"
+        = Some "openai.gpt-5"
+     && Verbosity.openai_model_id ~package:pkg ~model_id:"openai..gpt-5"
+        = Some ".gpt-5"
+     && Verbosity.openai_model_id ~package:pkg ~model_id:"openai"
+        = None
+     && Verbosity.openai_model_id ~package:pkg ~model_id:"xopenai.gpt-5"
+        = None);
+  check "D416 gateway packages all three strip once only"
+    (List.for_all
+       (fun package ->
+         Verbosity.openai_model_id ~package ~model_id:"OpenAI/GPT-5"
+         = Some "gpt-5")
+       [
+         "@opencode/ai/providers/cloudflare-ai-gateway";
+         "@opencode/ai/providers/vercel-ai-gateway";
+         "aisdk:@ai-sdk/gateway";
+       ]
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/vercel-ai-gateway"
+          ~model_id:"openai/"
+        = Some ""
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/vercel-ai-gateway"
+          ~model_id:"openai/openai/gpt-5"
+        = Some "openai/gpt-5"
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/vercel-ai-gateway"
+          ~model_id:"openai//gpt-5"
+        = Some "/gpt-5"
+     && Verbosity.openai_model_id ~package:"AISDK:@ai-sdk/gateway"
+          ~model_id:"openai/gpt-5"
+        = None);
+  check "D416 model id lowercased wholly spaces and bytes preserved"
+    (Verbosity.openai_model_id
+       ~package:"@opencode/ai/providers/openai"
+       ~model_id:" GPT-5 Mini \xc3\x89"
+     = Some " gpt-5 mini \xc3\x89"
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/openai" ~model_id:"\tGPT-6\n"
+        = Some "\tgpt-6\n");
+  check "D416 supports gpt-6 bare substring anywhere"
+    (Verbosity.supports_verbosity "xgpt-6"
+     && Verbosity.supports_verbosity "gpt-60"
+     && Verbosity.supports_verbosity "gpt-6chat"
+     && Verbosity.supports_verbosity "foo/gpt-6.1-image"
+     && not (Verbosity.supports_verbosity "gpt- 6")
+     && not (Verbosity.supports_verbosity "gpt6"));
+  check "D416 supports chat image substrings anywhere veto gpt-5"
+    (not (Verbosity.supports_verbosity "gpt-5.2/foo-chat")
+     && not (Verbosity.supports_verbosity "x-image/gpt-5")
+     && not (Verbosity.supports_verbosity "gpt-5-mini-chat")
+     && not (Verbosity.supports_verbosity "gpt-5.2/chat")
+     && not (Verbosity.supports_verbosity "gpt-5.2/image")
+     && not (Verbosity.supports_verbosity "gpt-5chat")
+     && not (Verbosity.supports_verbosity "gpt-5.2chat"));
+  check "D416 supports each minor 1 to 6 rejects 0 7 8 9 two digit"
+    (List.for_all
+       (fun minor ->
+         Verbosity.supports_verbosity ("gpt-5." ^ minor)
+         && Verbosity.supports_verbosity ("gpt-5." ^ minor ^ "-x")
+         && Verbosity.supports_verbosity ("gpt-5." ^ minor ^ ":x")
+         && Verbosity.supports_verbosity ("gpt-5." ^ minor ^ ".x"))
+       [ "1"; "2"; "3"; "4"; "5"; "6" ]
+     && List.for_all
+          (fun id -> not (Verbosity.supports_verbosity id))
+          [
+            "gpt-5.0"; "gpt-5.7"; "gpt-5.8"; "gpt-5.9"; "gpt-5.12";
+            "gpt-5.1x"; "gpt-5..2"; "gpt-5.x";
+          ]);
+  check "D416 supports bare mini nano separator edges"
+    (Verbosity.supports_verbosity "gpt-5-mini."
+     && Verbosity.supports_verbosity "gpt-5-nano:x"
+     && Verbosity.supports_verbosity "gpt-5-mini-nano"
+     && List.for_all
+          (fun id -> not (Verbosity.supports_verbosity id))
+          [
+            "gpt-5."; "gpt-5-"; "gpt-5:"; "gpt-5 "; "gpt-5-min";
+            "gpt-5-nanox"; "gpt-5_mini"; "gpt-5/mini";
+          ]);
+  check "D416 supports boundary before slash dot start only"
+    (Verbosity.supports_verbosity "/gpt-5"
+     && Verbosity.supports_verbosity ".gpt-5"
+     && Verbosity.supports_verbosity "//gpt-5.2"
+     && List.for_all
+          (fun id -> not (Verbosity.supports_verbosity id))
+          [ ":gpt-5"; "-gpt-5"; "_gpt-5"; " gpt-5"; "\tgpt-5" ]);
+  check "D416 supports scan recovers past failed candidates"
+    (Verbosity.supports_verbosity "xgpt-5/gpt-5.9/gpt-5.2"
+     && Verbosity.supports_verbosity "gpt-5.9/gpt-5"
+     && Verbosity.supports_verbosity "gpt-5-pro/foo.gpt-5-nano"
+     && not (Verbosity.supports_verbosity "xgpt-5/gpt-5.9")
+     && not (Verbosity.supports_verbosity "gpt-5.9/gpt-5-pro"));
+  check "D416 supports itself case sensitive and byte exact"
+    (not (Verbosity.supports_verbosity "GPT-5")
+     && not (Verbosity.supports_verbosity "Gpt-6")
+     && not (Verbosity.supports_verbosity "gpt-5\xc3\xa9")
+     && not (Verbosity.supports_verbosity "gpt-5\x00")
+     && not (Verbosity.supports_verbosity "gpt-5.2\x00"));
+  check "D416 has_text_verbosity duplicates nesting spelling"
+    (Verbosity.has_text_verbosity
+       (Some
+          (Json.Object
+             [ ("textVerbosity", Json.Null); ("textVerbosity", Json.Null) ]))
+     && List.for_all
+          (fun value ->
+            Verbosity.has_text_verbosity
+              (Some (Json.Object [ ("textVerbosity", value) ])))
+          [
+            Json.Bool false; Json.Number "0"; Json.String "";
+            Json.Array []; Json.Object [];
+          ]
+     && not
+          (Verbosity.has_text_verbosity
+             (Some
+                (Json.Object
+                   [
+                     ( "outer",
+                       Json.Object [ ("textVerbosity", Json.Null) ] );
+                   ])))
+     && not
+          (Verbosity.has_text_verbosity
+             (Some
+                (Json.Array
+                   [ Json.Object [ ("textVerbosity", Json.Null) ] ])))
+     && List.for_all
+          (fun key ->
+            not
+              (Verbosity.has_text_verbosity
+                 (Some (Json.Object [ (key, Json.Null) ]))))
+          [ "textverbosity"; "TextVerbosity"; "textVerbosity "; "" ]);
+  check "D416 default every route and empty stripped ids"
+    (let none3 package model_id =
+       Verbosity.default ~package ~model_id ~options:None ~settings:None
+         ~variant_settings:None
+     in
+     none3 "@opencode/ai/providers/azure" "gpt-5-nano" = Some "low"
+     && none3 "@opencode/ai/providers/amazon-bedrock/mantle/responses"
+          "openai.gpt-5-mini"
+        = Some "low"
+     && none3 "aisdk:@ai-sdk/gateway" "openai/gpt-6" = Some "low"
+     && none3 "@opencode/ai/providers/openai" "" = None
+     && none3 "@opencode/ai/providers/amazon-bedrock/mantle/responses"
+          "openai."
+        = None
+     && none3 "@opencode/ai/providers/vercel-ai-gateway" "openai/"
+        = None
+     && none3 "@opencode/ai/providers/vercel-ai-gateway"
+          "openai/gpt-5.7"
+        = None);
+  check "D416 default whitespace and separator ids never low"
+    (let none3 model_id =
+       Verbosity.default ~package:"@opencode/ai/providers/openai"
+         ~model_id ~options:None ~settings:None ~variant_settings:None
+     in
+     List.for_all (fun id -> none3 id = None)
+       [ " gpt-5"; "gpt-5 "; "gpt-5."; "gpt-5:"; "\tgpt-5.2\n" ]
+     && none3 "GPT-5.2" = Some "low"
+     && none3 "foo/gpt-5" = Some "low");
+  check "D416 default gpt-6 chat residual still low explicit"
+    (Verbosity.default ~package:"@opencode/ai/providers/openai"
+       ~model_id:"gpt-6-chat" ~options:None ~settings:None
+       ~variant_settings:None
+     = Some "low"
+     && Verbosity.default ~package:"@opencode/ai/providers/openai"
+          ~model_id:"gpt-5-chat" ~options:None ~settings:None
+          ~variant_settings:None
+        = None);
+  check "D416 default repeated deterministic inputs unchanged"
+    (let options =
+       Some (Json.Object [ ("temperature", Json.Number "1") ])
+     in
+     let settings = Some (Json.Object []) in
+     let run () =
+       Verbosity.default ~package:"@opencode/ai/providers/openai"
+         ~model_id:"gpt-5.2" ~options ~settings ~variant_settings:None
+     in
+     run () = Some "low" && run () = run ()
+     && options
+        = Some (Json.Object [ ("temperature", Json.Number "1") ])
+     && settings = Some (Json.Object []));
+
   print_endline "test_serve_slice_a ok"
