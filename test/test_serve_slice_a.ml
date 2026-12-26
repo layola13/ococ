@@ -123441,4 +123441,131 @@ None, None ));
      && S9.follow_enqueue f (ev 3)
      && S9.follow_dequeue f = Some (ev 3));
 
+
+  (* D419 (self-select, serve P0, codemode skipped): Model_ref
+     deep boundary remainder. D175 pinned make/parse_exn/equal/
+     to_string/parse_model main paths and D388 pinned trailing
+     slashes, percent/backslash opacity, unicode/control bytes,
+     rendering collisions and long roundtrip. This pins the
+     edges left: parse_model hash opacity and degenerate
+     slashes, equal field-by-field sensitivity, parse_exn exact
+     message on every reject class, make default and explicit
+     variant identity, to_string empty-part rendering, NUL and
+     newline bytes in each field, variant slash-plus-hash
+     rejection, generated roundtrip corpus, and determinism.
+     Residuals pinned as-is: parse_model never validates, so a
+     hash-bearing provider and empty model pass through verbatim
+     where parse rejects; make/to_string never validate. *)
+  let module MR419 = Model_ref in
+  let ref419 p m v : MR419.t =
+    { provider_id = p; model_id = m; variant = v }
+  in
+  check "D419 parse_model hash opacity degenerate slashes"
+    (MR419.parse_model "a#b/c#d" = ("a#b", "c#d")
+     && MR419.parse_model "#only" = ("#only", "")
+     && MR419.parse_model "/" = ("", "")
+     && MR419.parse_model "//" = ("", "/")
+     && MR419.parse_model "a//b" = ("a", "/b")
+     && MR419.parse_model "" = ("", "")
+     && MR419.parse_model "noslash" = ("noslash", ""));
+  check "D419 parse_model agrees with parse on valid corpus"
+    (List.for_all
+       (fun input ->
+         match MR419.parse input with
+         | Ok r ->
+             let p, rest = MR419.parse_model input in
+             p = r.MR419.provider_id
+             && rest
+                = r.MR419.model_id
+                  ^ (match r.MR419.variant with
+                     | None -> ""
+                     | Some v -> "#" ^ v)
+         | Error _ -> false)
+       [ "p/m"; "p/a/b#v/w"; " p / m # v "; "p//"; "a/b#c" ]);
+  check "D419 equal field sensitivity"
+    (MR419.equal (ref419 "p" "m" None) (ref419 "p" "m" None)
+     && MR419.equal (ref419 "p" "m" (Some "v")) (ref419 "p" "m" (Some "v"))
+     && not (MR419.equal (ref419 "p" "m" None) (ref419 "P" "m" None))
+     && not (MR419.equal (ref419 "p" "m" None) (ref419 "p" "M" None))
+     && not (MR419.equal (ref419 "p" "m" None) (ref419 "p" "m" (Some "")))
+     && not (MR419.equal (ref419 "p" "m" (Some "v")) (ref419 "p" "m" None))
+     && not
+          (MR419.equal (ref419 "p" "m" (Some "v")) (ref419 "p" "m" (Some "V"))));
+  check "D419 parse_exn exact message every reject class"
+    (List.for_all
+       (fun input ->
+         try
+           ignore (MR419.parse_exn input);
+           false
+         with Failure msg -> msg = "Invalid model reference: " ^ input)
+       [ ""; "noslash"; "/m"; "p/"; "p/m#"; "p/#v"; "#p/m"; "p/m#v#w" ]
+     && MR419.parse_exn "p/a/b#v" = ref419 "p" "a/b" (Some "v"));
+  check "D419 make default and explicit variant"
+    (MR419.make ~provider_id:"p" ~model_id:"m" () = ref419 "p" "m" None
+     && MR419.make ~provider_id:"p" ~model_id:"m" ~variant:"v" ()
+        = ref419 "p" "m" (Some "v")
+     && MR419.make ~provider_id:"" ~model_id:"" ~variant:"" ()
+        = ref419 "" "" (Some ""));
+  check "D419 to_string empty parts render verbatim"
+    (MR419.to_string (ref419 "" "" None) = "/"
+     && MR419.to_string (ref419 "" "" (Some "")) = "/#"
+     && MR419.to_string (ref419 "p" "" None) = "p/"
+     && MR419.to_string (ref419 "" "m" (Some "v")) = "/m#v"
+     && MR419.parse (MR419.to_string (ref419 "" "" None))
+        = Error "Invalid model reference: /");
+  check "D419 nul and newline bytes kept per field"
+    (MR419.parse "p\000x/m\ny#v\tz"
+     = Ok (ref419 "p\000x" "m\ny" (Some "v\tz"))
+     && MR419.parse_model "p\000/m\000" = ("p\000", "m\000")
+     && MR419.to_string (ref419 "p\000" "m\n" None) = "p\000/m\n");
+  check "D419 variant slash ok slash hash rejects"
+    (MR419.parse "p/m#v/w/x" = Ok (ref419 "p" "m" (Some "v/w/x"))
+     && MR419.parse "p/m#v/w#x"
+        = Error "Invalid model reference: p/m#v/w#x"
+     && MR419.parse "p/m#/" = Ok (ref419 "p" "m" (Some "/"))
+     && MR419.parse "p/m#//" = Ok (ref419 "p" "m" (Some "//")));
+  check "D419 hash in provider at every position rejects"
+    (List.for_all
+       (fun input ->
+         MR419.parse input = Error ("Invalid model reference: " ^ input))
+       [ "#p/m"; "p#/m"; "p#q/m"; "##/m"; "p##/m#v" ]
+     && MR419.parse "p/m#v" = Ok (ref419 "p" "m" (Some "v")));
+  check "D419 generated roundtrip corpus"
+    (List.for_all
+       (fun i ->
+         let p = "prov" ^ string_of_int i in
+         let m = "mod/" ^ string_of_int (i * 7) in
+         let v = if i mod 2 = 0 then None else Some ("var" ^ string_of_int i) in
+         let r = ref419 p m v in
+         MR419.parse (MR419.to_string r) = Ok r)
+       (List.init 50 (fun i -> i)));
+  check "D419 long fields roundtrip whole"
+    (let p = String.make 5000 'p' and m = String.make 5000 'm' in
+     let v = String.make 1000 'v' in
+     MR419.parse (p ^ "/" ^ m ^ "#" ^ v) = Ok (ref419 p m (Some v))
+     && String.length (MR419.to_string (ref419 p m (Some v))) = 11002);
+  check "D419 parse determinism and error identity"
+    (MR419.parse "p/a#v" = MR419.parse "p/a#v"
+     && MR419.parse "bad" = MR419.parse "bad"
+     && MR419.parse_model "a/b#c" = MR419.parse_model "a/b#c"
+     && MR419.invalid "x y" = Error "Invalid model reference: x y");
+  check "D419 contains_hash via parse positions"
+    (not (MR419.contains_hash "")
+     && not (MR419.contains_hash "p/m")
+     && MR419.contains_hash "#"
+     && MR419.contains_hash "a#b"
+     && MR419.contains_hash (String.make 100 'a' ^ "#"));
+  check "D419 whitespace only fields accepted verbatim"
+    (MR419.parse " / # " = Ok (ref419 " " " " (Some " "))
+     && MR419.parse "\t/\n#\r" = Ok (ref419 "\t" "\n" (Some "\r"))
+     && MR419.parse_model " / " = (" ", " "));
+  check "D419 model slash runs preserved"
+    (MR419.parse "p////" = Ok (ref419 "p" "///" None)
+     && MR419.parse "p/a///b#v" = Ok (ref419 "p" "a///b" (Some "v"))
+     && MR419.parse_model "p////" = ("p", "///"));
+  check "D419 case preserved distinct refs"
+    (MR419.parse "P/M#V" = Ok (ref419 "P" "M" (Some "V"))
+     && MR419.parse "P/M#V" <> MR419.parse "p/m#v"
+     && not (MR419.equal (ref419 "P" "M" None) (ref419 "p" "m" None)));
+
   print_endline "test_serve_slice_a ok"
