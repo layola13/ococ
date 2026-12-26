@@ -124932,4 +124932,177 @@ None, None ));
       && d428 [ 67; 97; 102; 233 ] <> d428 [ 67; 97; 102; 232 ]));
 
 
+  (* D429 (self-select, serve P0, codemode skipped):
+     Fs_search deep boundary remainder. D145 pinned trim,
+     directories_of, headline fff_score values, the env gates
+     and find over a flat fixture; this pins the remainder:
+     trim keeping CR/VT/FF, directories_of on degenerate
+     shapes (double slash, leading slash, trailing slash,
+     dot segment, backslash, duplicates), fff_score empty
+     query and empty path, every boundary separator, camel
+     exact-case, gap and leading-offset penalty caps, stem
+     vs basename vs substring stacking, loose-LCS threshold
+     edges, walk_files (.git and symlink exclusion, hidden
+     inclusion, missing/file directory, depth cap), the 10s
+     index cache, and find whitespace-query / unknown-kind /
+     kind-filtered query / negative limit.
+     Residuals pinned as-is: empty query on empty path scores
+     310 (basename and stem both equal the empty query, so
+     the +220 and +90 bonuses stack), a basename equal to
+     the query outscores any boundary match by hundreds,
+     backslash paths yield no directories, and walk_files
+     silently returns [] for a missing directory instead of
+     refusing. *)
+  (let module FS429 = Fs_search in
+   check "D429 trim keeps CR VT FF"
+     (FS429.trim "\r a \r" = "\r a \r"
+     && FS429.trim "\011a\012" = "\011a\012"
+     && FS429.trim " a b " = "a b" && FS429.trim "\t" = "");
+   check "D429 directories degenerate shapes"
+     (FS429.directories_of [ "a//b.txt" ] = [ "a/"; "a//" ]
+     && FS429.directories_of [ "/a.txt" ] = [ "/" ]
+     && FS429.directories_of [ "a/b/" ] = [ "a/"; "a/b/" ]
+     && FS429.directories_of [ "./a.txt" ] = [ "./" ]
+     && FS429.directories_of [ "a\\b\\c.txt" ] = []
+     && FS429.directories_of [ "x/" ] = [ "x/" ]);
+   check "D429 directories duplicates and nesting"
+     (FS429.directories_of [ "a/b.txt"; "a/b.txt" ] = [ "a/" ]
+     && FS429.directories_of [ "a/b/c"; "a/b"; "a" ] = [ "a/"; "a/b/" ]);
+   check "D429 score empty query and path"
+     (FS429.fff_score "" "" = Some 310
+     && FS429.fff_score "" "a" = Some 90
+     && FS429.fff_score "" "src/main.ml" = Some 85
+     && FS429.fff_score "" "a/b/c/d/e/f/g/h.txt" = Some 60
+     && FS429.fff_score "abc" "" = None);
+   check "D429 score single char exact and case"
+     (FS429.fff_score "a" "a" = Some 425
+     && FS429.fff_score "A" "a" = Some 423
+     && FS429.fff_score "a" "A" = Some 423
+     && FS429.fff_score "a" "b" = None);
+   check "D429 score boundary separators equal"
+     (FS429.fff_score "b" "a-b" = Some 113
+     && FS429.fff_score "b" "a_b" = Some 113
+     && FS429.fff_score "b" "a.b" = Some 113
+     && FS429.fff_score "b" "a b" = Some 113
+     && FS429.fff_score "b" "ab" = Some 96);
+   check "D429 score basename equals query dominates"
+     (FS429.fff_score "b" "a/b" = Some 419
+     && FS429.fff_score "a" ".a" = Some 114);
+   check "D429 score camel exact case"
+     (FS429.fff_score "B" "aB" = Some 114
+     && FS429.fff_score "b" "aB" = Some 112);
+   check "D429 score gap penalty caps"
+     (FS429.fff_score "ab" "a-b" = Some 59
+     && FS429.fff_score "ab" "axb" = Some 41
+     && FS429.fff_score "ab" "axxb" = Some 40
+     && FS429.fff_score "ab" "axxxxxxxxxxxxb" = Some 29
+     && FS429.fff_score "ab" "axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxb"
+        = Some 26);
+   check "D429 score leading offset cap"
+     (FS429.fff_score "a" "xxxxxxxxxxxxxxxxxxxxa" = Some 75
+     && FS429.fff_score "a" "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxa"
+        = Some 74);
+   check "D429 score stem basename substring stacking"
+     (FS429.fff_score "main" "main" = Some 503
+     && FS429.fff_score "main" "main.txt" = Some 502
+     && FS429.fff_score "main" "mainx" = Some 283
+     && FS429.fff_score "main" "xmain" = Some 174
+     && FS429.fff_score "main" "domain" = Some 173
+     && FS429.fff_score "main" "src/domain.ml" = Some 164);
+   check "D429 score case fold and dotted stem"
+     (FS429.fff_score "main" "MAIN.ML" = Some 495
+     && FS429.fff_score "MAIN" "main.ml" = Some 495
+     && FS429.fff_score "txt" ".txt" = Some 166
+     && FS429.fff_score "txt" "a.tar.txt" = Some 160);
+   check "D429 score loose LCS threshold edges"
+     (FS429.fff_score "abc" "axc" = Some (-46)
+     && FS429.fff_score "abc" "ax" = None
+     && FS429.fff_score "abcd" "abxx" = Some (-46)
+     && FS429.fff_score "abcd" "axx" = None
+     && FS429.fff_score "abcde" "abcxx" = Some (-44)
+     && FS429.fff_score "ab" "ax" = None);
+   let dir429 = Filename.temp_file "d429-fff" "" in
+   Sys.remove dir429;
+   Unix.mkdir dir429 0o755;
+   Unix.mkdir (Filename.concat dir429 ".git") 0o755;
+   Unix.mkdir (Filename.concat dir429 "sub") 0o755;
+   Unix.mkdir (Filename.concat dir429 ".hidden_dir") 0o755;
+   let write429 path =
+     let oc = open_out (Filename.concat dir429 path) in
+     output_string oc "x";
+     close_out oc
+   in
+   List.iter write429
+     [ ".hidden"; "top.txt"; "sub/inner.txt"; ".git/config";
+       ".hidden_dir/f.txt" ];
+   Unix.symlink "top.txt" (Filename.concat dir429 "link.txt");
+   Unix.symlink "sub" (Filename.concat dir429 "linkdir");
+   check "D429 walk excludes git and symlinks keeps hidden"
+     (List.sort String.compare (FS429.walk_files dir429)
+      = [ ".hidden"; ".hidden_dir/f.txt"; "sub/inner.txt"; "top.txt" ]);
+   check "D429 walk missing and file directory empty"
+     (FS429.walk_files (Filename.concat dir429 "nope") = []
+     && FS429.walk_files (Filename.concat dir429 "top.txt") = []);
+   let deep429 = ref dir429 in
+   for i = 1 to 40 do
+     deep429 := Printf.sprintf "%s/d%02d" !deep429 i;
+     Unix.mkdir !deep429 0o755;
+     if i = 32 || i = 33 then begin
+       let oc = open_out (!deep429 ^ "/leaf.txt") in
+       close_out oc
+     end
+   done;
+   let walked429 = FS429.walk_files dir429 in
+   check "D429 walk depth cap at 32"
+     (List.exists
+        (fun f ->
+          let n = String.length f in
+          n > 12 && String.sub f (n - 12) 12 = "d32/leaf.txt")
+        walked429
+     && not
+          (List.exists
+             (fun f ->
+               let n = String.length f in
+               n > 12 && String.sub f (n - 12) 12 = "d33/leaf.txt")
+             walked429));
+   Unix.putenv "OPENCODE_DISABLE_FFF" "0";
+   let idx429 = FS429.index dir429 in
+   write429 "newfile.txt";
+   check "D429 index cache holds within window"
+     (List.mem "top.txt" idx429
+     && FS429.index dir429 = idx429
+     && not (List.mem "newfile.txt" (FS429.index dir429)));
+   let paths429 entries =
+     List.map (fun (entry : FS429.entry) -> entry.path) entries
+   in
+   check "D429 find whitespace query is empty query"
+     (paths429
+        (FS429.find ~directory:dir429 ~query:"   " ~kind:None ~limit:3)
+      = [ "/"; ".hidden"; "top.txt" ]);
+   check "D429 find unknown kind acts as all"
+     (paths429
+        (FS429.find ~directory:dir429 ~query:"" ~kind:(Some "bogus")
+           ~limit:3)
+      = [ "/"; ".hidden"; "top.txt" ]);
+   check "D429 find kind filtered query"
+     (paths429
+        (FS429.find ~directory:dir429 ~query:"sub"
+           ~kind:(Some "directory") ~limit:10)
+      = [ "sub/" ]
+     && paths429
+          (FS429.find ~directory:dir429 ~query:"sub"
+             ~kind:(Some "file") ~limit:10)
+        = [ "sub/inner.txt" ]);
+   check "D429 find negative limit query empty"
+     (FS429.find ~directory:dir429 ~query:"top" ~kind:None ~limit:(-2)
+      = []);
+   let dir429b = Filename.temp_file "d429-gitfile" "" in
+   Sys.remove dir429b;
+   Unix.mkdir dir429b 0o755;
+   let oc429 = open_out (Filename.concat dir429b ".git") in
+   output_string oc429 "gitdir: elsewhere";
+   close_out oc429;
+   check "D429 fff_enabled git file counts"
+     (FS429.fff_enabled ~directory:dir429b));
+
   print_endline "test_serve_slice_a ok"
