@@ -127058,4 +127058,267 @@ None, None ));
          (fun d -> K438.find d.K438.name = Some d)
          K438.definitions);
 
+  (* D439 (self-select, serve P0, codemode skipped): Auth_models
+     deep boundary remainder. D133 pinned the boundary (format
+     parse, shared/own/env order, json shapes, pad_end, default
+     and json list output, models sort); it is the only prior
+     face (git log --grep Auth_models: D133 alone) and
+     D399-D438 did not touch it. This face pins the remainder:
+     format whitespace/case/nul, multiple shared groups and
+     per-value status, shared=own, empty shared group, active
+     flip/ghost, env duplicates/whitespace/getenv order,
+     integration_of_store shared/empty, json empty/escaped
+     fields with status+identity, pad_end negative/utf8, list
+     width filtered-only, empty/utf8 names, source 27/28/29,
+     label newline/tab, duplicate integrations, json pretty,
+     models duplicates/case/symbols/empty/utf8/prefix. No lib
+     change: no true bug found. Residuals pinned
+     as-is: a shared group naming the own integration lists
+     every credential twice; duplicate env names repeat and
+     whitespace-only values count as present; activating an
+     older credential flips it to the front of connections
+     (list order reversed); default-list padding counts bytes,
+     so utf8 names under-pad, and a label newline breaks the
+     row layout; models keeps duplicates and empty parts. *)
+  let module A439 = Auth_models in
+  let key439 k = Credential.Key { key = k; metadata = None } in
+  let ids439 conns =
+    List.map
+      (function
+        | A439.Credential_connection c ->
+            c.id ^ ":" ^ c.label ^ ":" ^ c.method_name
+        | A439.Env_connection e -> "env:" ^ e.name)
+      conns
+  in
+  let cred439 label =
+    A439.Credential_connection
+      { id = "i"; label; method_name = "key"; status = None;
+        identity = None }
+  in
+  let integ439 id name conns = { A439.id; A439.name; A439.connections = conns } in
+  check "D439 format whitespace case nul rejected"
+    (A439.format_of_string " default" = Error "Invalid format:  default"
+    && A439.format_of_string "default " = Error "Invalid format: default "
+    && A439.format_of_string "Default" = Error "Invalid format: Default"
+    && A439.format_of_string "json\n" = Error "Invalid format: json\n"
+    && A439.format_of_string "json\000x" = Error "Invalid format: json\000x"
+    && A439.format_of_string "default/json"
+       = Error "Invalid format: default/json");
+  let store439 = Credential.create_store () in
+  let add439 id label integ v =
+    ignore
+      (Credential.create store439 ~id ~label ~integration_id:integ v)
+  in
+  add439 "a1" "A1" "ga" (key439 "k");
+  add439 "a2" "A2" "ga"
+    (Credential.OAuth
+       { method_id = "m"; refresh = "r"; access = "x"; expires = 0;
+         metadata = None });
+  add439 "b1" "B1" "gb"
+    (Credential.External { method_id = "e"; metadata = None });
+  add439 "o1" "O1" "own" (key439 "k");
+  add439 "o2" "O2" "own" (key439 "k");
+  let grp439 name gid =
+    { A439.identity_name = name; A439.shared_integration_id = gid;
+      A439.status_of =
+        (fun v ->
+          Some
+            { A439.message = Credential.method_name v; A439.url = None }) }
+  in
+  check "D439 multiple shared groups order identity status"
+    (let conns =
+       A439.connections ~store:store439 ~integration_id:"own"
+         ~env_names:[] ~getenv:(fun _ -> None)
+         ~shared:[ grp439 "GA" "ga"; grp439 "GB" "gb" ] ()
+     in
+     ids439 conns
+     = [ "a2:A2:oauth"; "a1:A1:key"; "b1:B1:external"; "o2:O2:key";
+         "o1:O1:key" ]
+     && List.map
+          (function
+            | A439.Credential_connection c ->
+                ( c.identity,
+                  Option.map (fun s -> s.A439.message) c.status )
+            | A439.Env_connection _ -> (None, None))
+          conns
+        = [ (Some "GA", Some "oauth"); (Some "GA", Some "key");
+            (Some "GB", Some "external"); (None, None); (None, None) ]);
+  check "D439 shared group equal own duplicates"
+    (ids439
+       (A439.connections ~store:store439 ~integration_id:"own"
+          ~env_names:[] ~getenv:(fun _ -> None)
+          ~shared:[ grp439 "OWN" "own" ] ())
+     = [ "o2:O2:key"; "o1:O1:key"; "o2:O2:key"; "o1:O1:key" ]);
+  check "D439 empty shared group contributes nothing"
+    (ids439
+       (A439.connections ~store:store439 ~integration_id:"own"
+          ~env_names:[] ~getenv:(fun _ -> None)
+          ~shared:[ grp439 "NONE" "nope" ] ())
+     = [ "o2:O2:key"; "o1:O1:key" ]);
+  check "D439 activating older flips front ghost clears"
+    (Credential.set_active store439 "own" "o1";
+     ids439
+       (A439.connections ~store:store439 ~integration_id:"own"
+          ~env_names:[] ~getenv:(fun _ -> None) ())
+     = [ "o1:O1:key"; "o2:O2:key" ]
+     && (Credential.set_active store439 "own" "ghost";
+         ids439
+           (A439.connections ~store:store439 ~integration_id:"own"
+              ~env_names:[] ~getenv:(fun _ -> None) ())
+         = [ "o2:O2:key"; "o1:O1:key" ]));
+  check "D439 env duplicates whitespace order kept"
+    (ids439
+       (A439.connections ~store:(Credential.create_store ())
+          ~integration_id:"x"
+          ~env_names:[ "V"; "SP"; "V"; "TAB"; "MISSING"; "SP" ]
+          ~getenv:(function
+            | "SP" -> Some " "
+            | "TAB" -> Some "\t"
+            | "V" -> Some "v"
+            | _ -> None)
+          ())
+     = [ "env:V"; "env:SP"; "env:V"; "env:TAB"; "env:SP" ]);
+  check "D439 integration of store shared empty id name getenv order"
+    (let calls = ref [] in
+     let store = Credential.create_store () in
+     ignore
+       (Credential.create store ~id:"s1" ~label:"S"
+          ~integration_id:"sh" (key439 "k"));
+     let integ =
+       A439.integration_of_store ~store ~id:"" ~name:""
+         ~env_names:[ "B"; "A"; "B" ]
+         ~getenv:(fun n -> calls := n :: !calls; Some "v")
+         ~shared:
+           [ { A439.identity_name = "ID";
+               A439.shared_integration_id = "sh";
+               A439.status_of = (fun _ -> None) } ]
+         ()
+     in
+     integ.A439.id = "" && integ.A439.name = ""
+     && ids439 integ.A439.connections
+        = [ "s1:S:key"; "env:B"; "env:A"; "env:B" ]
+     && List.rev !calls = [ "B"; "A"; "B" ]);
+  check "D439 status json empty fields and escapes"
+    (Json.to_string
+       (A439.status_to_json { A439.message = ""; A439.url = Some "" })
+     = "{\"status\":\"needs_auth\",\"message\":\"\",\"url\":\"\"}"
+    && Json.to_string
+         (A439.status_to_json
+            { A439.message = "a\"b\\c\nd\001e"; A439.url = Some "u\tv" })
+       = "{\"status\":\"needs_auth\",\"message\":\"a\\\"b\\\\c\\nd\\u0001e\"\
+          ,\"url\":\"u\\tv\"}");
+  check "D439 connection json status and identity together"
+    (Json.to_string
+       (A439.connection_to_json
+          (A439.Credential_connection
+             { id = ""; label = ""; method_name = "weird";
+               status = Some { A439.message = "m"; A439.url = Some "u" };
+               identity = Some "" }))
+     = "{\"type\":\"credential\",\"id\":\"\",\"label\":\"\",\"method\":\"weird\"\
+        ,\"status\":{\"status\":\"needs_auth\",\"message\":\"m\",\"url\":\"u\"}\
+        ,\"experimental\":{\"identity\":\"\"}}");
+  check "D439 env connection json empty name and status"
+    (Json.to_string
+       (A439.connection_to_json
+          (A439.Env_connection { name = ""; status = None }))
+     = "{\"type\":\"env\",\"name\":\"\"}"
+    && Json.to_string
+         (A439.connection_to_json
+            (A439.Env_connection
+               { name = "E";
+                 status = Some { A439.message = ""; A439.url = Some "" } }))
+       = "{\"type\":\"env\",\"name\":\"E\",\"status\":{\"status\":\"needs_auth\"\
+          ,\"message\":\"\",\"url\":\"\"}}");
+  check "D439 pad end negative utf8 exact"
+    (A439.pad_end (-3) "ab" = "ab" && A439.pad_end (-1) "" = ""
+    && A439.pad_end 5 "\xc3\xa9x" = "\xc3\xa9x  "
+    && String.length (A439.pad_end 5 "\xc3\xa9x") = 5
+    && A439.pad_end 3 "abc" = "abc");
+  check "D439 list width from filtered rows only"
+    (A439.auth_list_output ~format:A439.Default
+       [ integ439 "e" "AVeryLongEmptyName" [];
+         integ439 "a" "Al" [ cred439 "lab" ] ]
+     = "Al  lab                         stored\n");
+  check "D439 list empty name"
+    (A439.auth_list_output ~format:A439.Default
+       [ integ439 "a" "" [ cred439 "lab" ] ]
+     = "  lab                         stored\n");
+  check "D439 list utf8 name byte width"
+    (A439.auth_list_output ~format:A439.Default
+       [ integ439 "a" "\xc3\xa9\xc3\xa9" [ cred439 "lab" ];
+         integ439 "b" "abcd" [ cred439 "lab" ] ]
+     = "\xc3\xa9\xc3\xa9  lab                         stored\n\
+        abcd  lab                         stored\n");
+  check "D439 list source widths 27 28 29"
+    (A439.auth_list_output ~format:A439.Default
+       [ integ439 "a" "N"
+           [ cred439 (String.make 27 'a'); cred439 (String.make 28 'b');
+             cred439 (String.make 29 'c') ] ]
+     = "N  " ^ String.make 27 'a' ^ " stored\nN  " ^ String.make 28 'b'
+       ^ "stored\nN  " ^ String.make 29 'c' ^ "stored\n");
+  check "D439 list label newline tab passthrough"
+    (A439.auth_list_output ~format:A439.Default
+       [ integ439 "a" "N" [ cred439 "x\ny\tz" ] ]
+     = "N  x\ny\tz                       stored\n");
+  check "D439 list duplicate integrations kept"
+    (A439.auth_list_output ~format:A439.Default
+       [ integ439 "a" "Same" [ cred439 "one" ];
+         integ439 "a" "Same" [ cred439 "two" ] ]
+     = "Same  one                         stored\n\
+        Same  two                         stored\n");
+  check "D439 list json duplicate empty escaped all-empty"
+    (A439.auth_list_output ~format:A439.Json
+       [ integ439 "" "A\"B" [ cred439 "l" ]; integ439 "" "A\"B" [] ]
+     = "[\n  {\n    \"id\": \"\",\n    \"name\": \"A\\\"B\",\n    \
+        \"connections\": [\n      {\n        \"type\": \"credential\",\n        \
+        \"id\": \"i\",\n        \"label\": \"l\",\n        \"method\": \"key\"\n      \
+        }\n    ]\n  }\n]\n"
+    && A439.auth_list_output ~format:A439.Json [ integ439 "a" "A" [] ]
+       = "[]\n");
+  check "D439 list json pretty status identity env status"
+    (A439.auth_list_output ~format:A439.Json
+       [ integ439 "x" "X"
+           [ A439.Credential_connection
+               { id = "c"; label = "l"; method_name = "oauth";
+                 status = Some { A439.message = "m"; A439.url = Some "u" };
+                 identity = Some "me" };
+             A439.Env_connection
+               { name = "E";
+                 status = Some { A439.message = ""; A439.url = None } } ] ]
+     = "[\n  {\n    \"id\": \"x\",\n    \"name\": \"X\",\n    \
+        \"connections\": [\n      {\n        \"type\": \"credential\",\n        \
+        \"id\": \"c\",\n        \"label\": \"l\",\n        \"method\": \"oauth\",\n        \
+        \"status\": {\n          \"status\": \"needs_auth\",\n          \
+        \"message\": \"m\",\n          \"url\": \"u\"\n        },\n        \
+        \"experimental\": {\n          \"identity\": \"me\"\n        }\n      \
+        },\n      {\n        \"type\": \"env\",\n        \"name\": \"E\",\n        \
+        \"status\": {\n          \"status\": \"needs_auth\",\n          \
+        \"message\": \"\"\n        }\n      }\n    ]\n  }\n]\n");
+  let m439 p i = { A439.provider_id = p; A439.id = i } in
+  check "D439 models duplicates kept"
+    (A439.models_output [ m439 "p" "a"; m439 "p" "a"; m439 "p" "a" ]
+     = "p/a\np/a\np/a\n");
+  check "D439 models locale case order"
+    (A439.models_output
+       [ m439 "a" "z"; m439 "A" "z"; m439 "z" "a"; m439 "Z" "a";
+         m439 "a" "A"; m439 "a" "a" ]
+     = "a/a\na/A\na/z\nA/z\nz/a\nZ/a\n");
+  check "D439 models symbol digit letter order"
+    (A439.models_output
+       [ m439 "p" "10"; m439 "p" "2"; m439 "p" "_x"; m439 "p" "-x";
+         m439 "p" ".x"; m439 "p" " x"; m439 "p" "ax" ]
+     = "p/ x\np/_x\np/-x\np/.x\np/10\np/2\np/ax\n");
+  check "D439 models empty parts and slash provider"
+    (A439.models_output
+       [ m439 "" ""; m439 "" "m"; m439 "p" ""; m439 "a/b" "c" ]
+     = "/\n/m\na/b/c\np/\n");
+  check "D439 models utf8 and prefix order"
+    (A439.models_output
+       [ m439 "p" "\xc3\xa9"; m439 "p" "e"; m439 "p" "z";
+         m439 "p" "\xe4\xb8\xad" ]
+     = "p/e\np/z\np/\xc3\xa9\np/\xe4\xb8\xad\n"
+    && A439.models_output
+         [ m439 "p" "ab"; m439 "p" "a"; m439 "p" "a/b"; m439 "p" "aa" ]
+       = "p/a\np/a/b\np/aa\np/ab\n");
+
   print_endline "test_serve_slice_a ok"
