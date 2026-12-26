@@ -281,6 +281,16 @@ or `$CXU_TREESITTER_CACHE`); generated `parser.c` files are
 not committed. Fetch failure builds a no-grammar engine and
 warns loudly.
 
+## Priority vs swarm
+
+`sa_vm_run` is the single-task execution layer and is preferred
+for reads/writes/commands (replaceExec blocks native shell).
+Multi-task parallel work goes through the swarm plugin first;
+swarm workers inherit this tool (host child sessions share the
+coordinator's plugin surface, workspace = worker worktree) and
+prefer it inside their worktree. No conflict: swarm dispatches,
+sa_vm_run executes.
+
 ## Deferred / gaps (explicit, no fake success)
 
 - **Security/policy enforcement deferred** (functional

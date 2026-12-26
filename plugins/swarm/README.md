@@ -133,6 +133,21 @@ their environment. Pool cap is configurable
 (`maxWorkers`, default 12, env
 `OPENCODE_SWARM_MAX_WORKERS` seeds a fresh state).
 
+## Priority vs sa_vm_run (layering, not conflict)
+
+Single-task reads/writes/commands prefer `sa_vm_run` (cxu-savmtool)
+when present; with replaceExec on, native shell is blocked and the
+hook points at `sa_vm_run`. Multi-task parallel work is dispatched
+with swarm first; each worker then prefers `sa_vm_run` inside its
+worktree (the worker brief says so explicitly). Host child sessions
+run through the same `stream_turn` as the coordinator, so they
+inherit the full plugin tool surface (including `sa_vm_run` and its
+replace interception, workspace = the worker worktree) plus the
+coordinator's permission rules; subprocess fallback workers load
+plugins from config in their own process. Workers may not dispatch
+nested swarm waves/land/kill/config (coordinator-only, explicit
+error); board/log/claim/review/list stay open for reporting.
+
 ## Model allocation (explicit rules, recorded per worker)
 
 Coordinator / worker / reviewer each have their own model

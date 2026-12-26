@@ -26,7 +26,7 @@ let swarm_tool =
        coordinator/worker/reviewer models, cheap/standard/strong \
        tiers). Workers run as real host child sessions (session.spawn, permission inheritance, coordinator wakeup on settle; opencode run subprocess fallback only when the host has no session handler); model \
        allocation rules are explicit and recorded per worker (see \
-       config). Use action \"help\" for the full action list.";
+       config). Use action \"help\" for the full action list. Priority: single-task reads/writes/commands prefer sa_vm_run when present; use swarm only to dispatch multi-task parallel work, and each worker then prefers sa_vm_run inside its worktree.";
     input =
       Some
         (Json.Object
