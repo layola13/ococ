@@ -107346,4 +107346,130 @@ None, None ));
    check "D346 present true on PATH match"
      (Bun_path.present ~path:a ~getenv:noenv ()));
 
+  (* D347 (self-select, D346 sent 96716 awaiting booking):
+     Shell_cleanup deep remainder boundary. D69 pinned retention,
+     pattern accept/reject basics, strict mtime boundary, running
+     protection, terminate matrix and no-op shapes. This face pins
+     the remainder: pattern suffix freedom, symlink handling for
+     files and projects, fifo and nested entries, duplicate
+     process records for one output path (first record wins the
+     shield), exact-cutoff exited/started, cleanup_files called
+     directly, stale processes whose output sits outside the
+     sweep, terminate order with duplicate ids, and a shell root
+     that is a plain file. Codemode skipped. Residuals pinned
+     as-is: a symlinked project dir is swept through the link,
+     and with duplicate records a running first record shields
+     the file even when a finished record follows. *)
+  (let module SC = Shell_cleanup in
+   let now = 1_800_000_000. in
+   let cutoff = now -. SC.retention_seconds in
+   check "D347 pattern suffix is free-form"
+     (SC.is_output_file "sh_0123456789abc.out"
+      && SC.is_output_file "sh_0123456789abx\ny.out"
+      && SC.is_output_file "sh_0123456789ab.out.out");
+   check "D347 pattern empty and short rejected"
+     (not (SC.is_output_file "") && not (SC.is_output_file "sh_.out")
+      && not (SC.is_output_file "SH_0123456789ab.out"));
+   let root = Filename.temp_file "d347-shell" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let mk path mtime =
+     ignore
+       (Sys.command
+          ("mkdir -p " ^ Filename.quote (Filename.dirname path)));
+     let oc = open_out path in
+     output_string oc "x";
+     close_out oc;
+     Unix.utimes path now mtime;
+     path
+   in
+   let proc id output_path running started_at exited_at : SC.process =
+     { id; output_path; running; started_at; exited_at }
+   in
+   let data = Filename.concat root "data" in
+   let proj = Filename.concat data "shell/proj" in
+   ignore (Sys.command ("mkdir -p " ^ Filename.quote proj));
+   let target = mk (Filename.concat root "target_old") (cutoff -. 100.) in
+   Unix.symlink target (Filename.concat proj "sh_aaaaaaaaaaaa.out");
+   Unix.symlink (Filename.concat root "nope")
+     (Filename.concat proj "sh_bbbbbbbbbbbb.out");
+   Unix.mkfifo (Filename.concat proj "sh_cccccccccccc.out") 0o644;
+   let nested =
+     mk (Filename.concat proj "sub/sh_dddddddddddd.out") (cutoff -. 100.)
+   in
+   let realproj = Filename.concat root "realproj" in
+   let via_link =
+     mk (Filename.concat realproj "sh_eeeeeeeeeeee.out") (cutoff -. 100.)
+   in
+   Unix.symlink realproj (Filename.concat data "shell/linkproj");
+   SC.cleanup ~data_dir:data ~now ();
+   check "D347 symlinked output removed, target kept"
+     (not (Sys.file_exists (Filename.concat proj "sh_aaaaaaaaaaaa.out"))
+      && Sys.file_exists target);
+   check "D347 broken symlink and fifo kept"
+     ((try
+         ignore
+           (Unix.lstat (Filename.concat proj "sh_bbbbbbbbbbbb.out"));
+         true
+       with Unix.Unix_error _ -> false)
+      && Sys.file_exists (Filename.concat proj "sh_cccccccccccc.out"));
+   check "D347 nested subdir file not swept" (Sys.file_exists nested);
+   check "D347 symlinked project swept through link"
+     (not (Sys.file_exists via_link));
+   let f1 = mk (Filename.concat proj "sh_111111111111.out") (cutoff -. 100.) in
+   let terminated = ref [] in
+   let terminate id = terminated := id :: !terminated in
+   SC.cleanup ~data_dir:data ~now
+     ~processes:
+       [ proc "run" f1 true now None; proc "fin" f1 false now (Some now) ]
+     ~terminate ();
+   check "D347 duplicate running-first shields file"
+     (Sys.file_exists f1 && !terminated = []);
+   terminated := [];
+   SC.cleanup ~data_dir:data ~now
+     ~processes:
+       [ proc "fin" f1 false now (Some now); proc "run" f1 true now None ]
+     ~terminate ();
+   check "D347 duplicate finished-first removes and terminates"
+     (not (Sys.file_exists f1) && List.rev !terminated = [ "fin" ]);
+   let f2 = mk (Filename.concat proj "sh_222222222222.out") now in
+   terminated := [];
+   SC.cleanup ~data_dir:data ~now
+     ~processes:
+       [ proc "exact-exit" f2 false (cutoff -. 9.) (Some cutoff);
+         proc "exact-start" f2 false cutoff None ]
+     ~terminate ();
+   check "D347 exact cutoff is not stale"
+     (!terminated = [] && Sys.file_exists f2);
+   let old_dir = Filename.concat root "olddir" in
+   Unix.mkdir old_dir 0o755;
+   Unix.utimes old_dir now (cutoff -. 100.);
+   let boundary = mk (Filename.concat root "boundary") cutoff in
+   SC.cleanup_files ~now [ old_dir; Filename.concat root "missing"; boundary ];
+   check "D347 cleanup_files direct keeps dir missing boundary"
+     (Sys.file_exists old_dir && Sys.file_exists boundary);
+   let outside = mk (Filename.concat root "outside.out") (cutoff -. 100.) in
+   terminated := [];
+   SC.cleanup ~data_dir:data ~now
+     ~processes:[ proc "stale-out" outside false now (Some (cutoff -. 1.)) ]
+     ~terminate ();
+   check "D347 stale outside output kept but terminated"
+     (Sys.file_exists outside && List.rev !terminated = [ "stale-out" ]);
+   terminated := [];
+   SC.cleanup ~data_dir:data ~now
+     ~processes:
+       [ proc "a" (Filename.concat proj "gone1") false now (Some now);
+         proc "b" (Filename.concat proj "gone2") false now (Some now);
+         proc "a" (Filename.concat proj "gone1") false now (Some now) ]
+     ~terminate ();
+   check "D347 terminate order keeps duplicate ids"
+     (List.rev !terminated = [ "a"; "b"; "a" ]);
+   let data2 = Filename.concat root "data2" in
+   Unix.mkdir data2 0o755;
+   ignore (mk (Filename.concat data2 "shell") (cutoff -. 100.));
+   SC.cleanup ~data_dir:data2 ~now ();
+   check "D347 shell root as plain file is no-op"
+     (Sys.file_exists (Filename.concat data2 "shell")));
+
+
   print_endline "test_serve_slice_a ok"
