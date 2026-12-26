@@ -125105,4 +125105,211 @@ None, None ));
    check "D429 fff_enabled git file counts"
      (FS429.fff_enabled ~directory:dir429b));
 
+  (* D430 (self-select, serve P0, codemode skipped):
+     Server_auth deep boundary remainder. D110 pinned constants,
+     empty-password-as-none, base64url basics, session/ticket
+     shape, label separation and authorized basics; D341 pinned
+     leading-zero/zero/huge stamps, whitespace password, empty
+     configured username, negative/sub-second issue stamps,
+     newline paths, base64url residues, empty sign inputs and
+     future tickets. This face pins the remainder: max_int stamp
+     verifies while max_int+1 overflows to rejection, underscore
+     and hex stamps rejected by the digit guard, the MAC callback
+     runs only for well-formed stamps and receives the stamp
+     verbatim, an empty expected MAC is accepted by the generic
+     verifier, dot-only and double-dot tokens rejected, default
+     sign label equals the explicit session label and labels are
+     case-sensitive, a file ticket is not an authorized password,
+     empty ticket path binds only to empty, ticket paths are
+     case- and trailing-slash-sensitive, trailing space/dot
+     mutations of password, username and token all rejected,
+     password rotation invalidates session and ticket, issue is
+     deterministic within a second and differs across seconds,
+     negative-now ticket expiry arithmetic, base64url RFC 4648
+     vectors and zero/ff bytes, ct_equal on long strings,
+     equal_secret does no unicode normalization, required ignores
+     the username, a flipped MAC character is rejected, sign
+     label/password/payload boundaries do not collide, and a
+     whitespace-password session token authorizes.
+     Residuals pinned as-is: verify_signature accepts an empty
+     MAC when the expected MAC is empty (sign never produces
+     one, so this is unreachable through issue paths), and
+     session expiry remains unchecked (D110 characterization),
+     so a crafted max_int stamp is a permanent credential. *)
+  (let module A430 = Server_auth in
+   let cfg430 pw user = { A430.password = pw; username = user } in
+   let c430 = cfg430 (Some "secret") "opencode" in
+   let crafted430 stamp = stamp ^ "." ^ A430.sign "secret" stamp in
+   check "D430 max_int stamp verifies overflow rejects"
+     (A430.verify_session (crafted430 (string_of_int max_int)) c430
+      && A430.verify_signature
+           (string_of_int max_int ^ ".mac")
+           (fun _ -> "mac")
+         = Some max_int
+      && not
+           (A430.verify_session
+              (crafted430 "4611686018427387904")
+              c430));
+   check "D430 underscore and hex stamps rejected"
+     (not (A430.verify_session (crafted430 "1_000") c430)
+      && not (A430.verify_session (crafted430 "0x10") c430)
+      && not (A430.verify_session (crafted430 "10\n") c430));
+   check "D430 mac callback only for well-formed stamps"
+     (let calls = ref [] in
+      let mac s =
+        calls := s :: !calls;
+        "mac"
+      in
+      A430.verify_signature "abc.mac" mac = None
+      && A430.verify_signature "1_0.mac" mac = None
+      && A430.verify_signature ".mac" mac = None
+      && !calls = []
+      && A430.verify_signature "0042.mac" mac = Some 42
+      && !calls = [ "0042" ]);
+   check "D430 empty expected mac accepted by verifier"
+     (A430.verify_signature "42." (fun _ -> "") = Some 42
+      && A430.verify_signature "000.mac" (fun _ -> "mac") = Some 0);
+   check "D430 dot-only and double-dot tokens rejected"
+     (not (A430.verify_session "." c430)
+      && not (A430.verify_session ".mac" c430)
+      && not (A430.verify_session "42..mac" c430)
+      && not (A430.verify_session ".." c430));
+   check "D430 default label explicit and case sensitive"
+     (A430.sign "secret" "p"
+      = A430.sign ~label:A430.session_key_label "secret" "p"
+      && A430.sign ~label:"OpenCode-Session-V1" "secret" "p"
+         <> A430.sign "secret" "p"
+      && A430.sign ~label:"opencode-session-v1 " "secret" "p"
+         <> A430.sign "secret" "p");
+   check "D430 file ticket is not authorized password"
+     (match A430.issue_file_ticket c430 ~path:"/x" ~now_ms:0 with
+      | Some (t, _) ->
+          not
+            (A430.authorized ~username:"opencode" ~password:t c430)
+      | None -> false);
+   check "D430 empty ticket path binds only empty"
+     (match A430.issue_file_ticket c430 ~path:"" ~now_ms:0 with
+      | Some (t, _) ->
+          A430.verify_file_ticket t ~path:"" c430 ~now_ms:0
+          && not (A430.verify_file_ticket t ~path:"/" c430 ~now_ms:0)
+          && not (A430.verify_file_ticket t ~path:" " c430 ~now_ms:0)
+      | None -> false);
+   check "D430 ticket path case and slash sensitive"
+     (match A430.issue_file_ticket c430 ~path:"/a" ~now_ms:0 with
+      | Some (t, _) ->
+          A430.verify_file_ticket t ~path:"/a" c430 ~now_ms:0
+          && not (A430.verify_file_ticket t ~path:"/A" c430 ~now_ms:0)
+          && not (A430.verify_file_ticket t ~path:"/a/" c430 ~now_ms:0)
+          && not (A430.verify_file_ticket t ~path:"a" c430 ~now_ms:0)
+      | None -> false);
+   check "D430 trailing mutations rejected"
+     (match A430.issue_session c430 ~now_ms:0 with
+      | Some t ->
+          not
+            (A430.authorized ~username:"opencode"
+               ~password:"secret " c430)
+          && not
+               (A430.authorized ~username:"opencode "
+                  ~password:"secret" c430)
+          && not (A430.verify_session (t ^ " ") c430)
+          && not (A430.verify_session (t ^ ".") c430)
+          && not (A430.verify_session (" " ^ t) c430)
+      | None -> false);
+   check "D430 password rotation invalidates both"
+     (let rotated = cfg430 (Some "rotated") "opencode" in
+      match
+        ( A430.issue_session c430 ~now_ms:0,
+          A430.issue_file_ticket c430 ~path:"/x" ~now_ms:0 )
+      with
+      | Some t, Some (ticket, _) ->
+          not (A430.verify_session t rotated)
+          && not
+               (A430.verify_file_ticket ticket ~path:"/x" rotated
+                  ~now_ms:0)
+          && not
+               (A430.authorized ~username:"opencode"
+                  ~password:"secret" rotated)
+      | _ -> false);
+   check "D430 issue deterministic within second"
+     (A430.issue_session c430 ~now_ms:1_000
+      = A430.issue_session c430 ~now_ms:1_999
+      && A430.issue_session c430 ~now_ms:1_000
+         <> A430.issue_session c430 ~now_ms:2_000
+      && A430.issue_file_ticket c430 ~path:"/x" ~now_ms:1_000
+         = A430.issue_file_ticket c430 ~path:"/x" ~now_ms:1_999);
+   check "D430 negative now ticket expiry arithmetic"
+     (match A430.issue_file_ticket c430 ~path:"/x" ~now_ms:(-1_500) with
+      | Some (t, expires) ->
+          expires = 3_599_000
+          && A430.verify_file_ticket t ~path:"/x" c430 ~now_ms:0
+          && A430.verify_file_ticket t ~path:"/x" c430
+               ~now_ms:(expires - 1)
+          && not
+               (A430.verify_file_ticket t ~path:"/x" c430
+                  ~now_ms:expires)
+      | None -> false);
+   check "D430 base64url rfc4648 vectors"
+     (A430.base64url_encode "foob" = "Zm9vYg"
+      && A430.base64url_encode "fooba" = "Zm9vYmE"
+      && A430.base64url_encode "foobar" = "Zm9vYmFy"
+      && A430.base64url_encode "\000\000\000" = "AAAA"
+      && A430.base64url_encode "\255" = "_w"
+      && A430.base64url_encode "\000\255" = "AP8");
+   check "D430 ct_equal long strings"
+     (let a = String.make 1000 'a' in
+      A430.ct_equal a (String.make 1000 'a')
+      && not (A430.ct_equal a (String.make 999 'a' ^ "b"))
+      && not (A430.ct_equal a (String.make 999 'a'))
+      && not (A430.ct_equal (String.make 999 'a') a));
+   check "D430 equal_secret no normalization or case fold"
+     (not (A430.equal_secret "\195\169" "e\204\129")
+      && not (A430.equal_secret "Secret" "secret")
+      && A430.equal_secret "\195\169" "\195\169");
+   check "D430 required ignores username"
+     (A430.required (cfg430 (Some "x") "")
+      && not (A430.required (cfg430 None "opencode"))
+      && A430.password_of (cfg430 (Some "\t\n") "u") = Some "\t\n"
+      && not
+           (A430.authorized ~username:"opencode" ~password:"secret"
+              (cfg430 (Some "secret") "")));
+   check "D430 flipped mac character rejected"
+     (let t = crafted430 "123" in
+      let flipped =
+        let b = Bytes.of_string t in
+        let i = String.index t '.' + 1 in
+        Bytes.set b i (if Bytes.get b i = 'A' then 'B' else 'A');
+        Bytes.to_string b
+      in
+      A430.verify_session t c430
+      && not (A430.verify_session flipped c430));
+   check "D430 sign boundaries do not collide"
+     (A430.sign ~label:"ab" "c" "d" <> A430.sign ~label:"a" "bc" "d"
+      && A430.sign "secret" "a\nb" <> A430.sign "secret" "a"
+      && A430.sign "ab" "c" <> A430.sign "a" "bc"
+      && A430.sign "secret" "p" <> A430.sign "p" "secret");
+   check "D430 whitespace password token authorizes"
+     (let c = cfg430 (Some " ") "opencode" in
+      match A430.issue_session c ~now_ms:0 with
+      | Some t ->
+          A430.authorized ~username:"opencode" ~password:t c
+          && A430.authorized ~username:"opencode" ~password:" " c
+          && not (A430.verify_session t c430)
+      | None -> false);
+   check "D430 ticket dot path binds exact"
+     (match
+        A430.issue_file_ticket c430 ~path:"123.abc" ~now_ms:0
+      with
+      | Some (t, _) ->
+          A430.verify_file_ticket t ~path:"123.abc" c430 ~now_ms:0
+          && not
+               (A430.verify_file_ticket t ~path:"123" c430 ~now_ms:0)
+          && not (A430.verify_session t c430)
+      | None -> false);
+   check "D430 session stamp is expiry not issue"
+     (match A430.issue_session c430 ~now_ms:5_000_000 with
+      | Some t ->
+          String.sub t 0 (String.index t '.')
+          = string_of_int (5000 + A430.session_cookie_seconds)
+      | None -> false));
+
   print_endline "test_serve_slice_a ok"
