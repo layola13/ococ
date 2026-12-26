@@ -134929,4 +134929,379 @@ None, None ));
           && List.length chunks = (17 + cap - 1) / cap)
         [ 1; 2; 3; 4; 5; 6; 7; 16; 17; 18 ]));
 
+  (* D462 (self-select, serve P0, codemode skipped):
+     Session_usage deep boundary remainder. Prior D faces
+     D197/D389 only (git log --grep Session_usage), D400-D461
+     untouched; 185 lines, pure, Message.json/tokens only.
+     D197 pinned main paths, D389 non-finite visible, duplicate
+     native/field keys, fallthrough shapes, degenerate tiers,
+     negative/NaN context sizing, source exactness and add
+     propagation. This pins the remainder: negative-infinity
+     reasoning and signed-zero/subnormal visible output, tokens
+     signed-zero coercion and fresh-record equality, cache_ttl
+     non-object raw values, hostile exact keys, duplicate
+     cache_creation/details first-wins blocking, hostile JSON
+     value types for positive fields, no-cost and duplicate-base
+     cost choice, negative-infinity and negative-zero tier
+     thresholds, infinite/NaN prompt tier choice, cost overflow
+     and zeroed-rate NaN, context sizing physical identity,
+     shrink sum invariant and read-rounding write cap, negative
+     and infinite prompt sizing, record provider NaN/signed-zero
+     verbatim and missing-cost/source fallback, and add zero
+     identity, signed zero, inf-minus-inf and commutativity.
+     Probed first against a verbatim lib copy (md5 matched) with
+     verbatim Message json/tokens slices; native deferred.
+     Residuals as-is: an infinite cache_read prompt sized to a
+     finite context yields NaN input/cache_read (write zeroes);
+     a zeroed non-finite rate times infinite billed tokens is
+     NaN cost; provider NaN cost is verbatim. *)
+  (let module U462 = Session_usage in
+   let usage462 ?input ?read ?write ?output ?reasoning ?context
+       ?cost ?source ?(native = []) () : U462.usage =
+     {
+       U462.non_cached_input_tokens = input;
+       cache_read_input_tokens = read;
+       cache_write_input_tokens = write;
+       output_tokens = output;
+       reasoning_tokens = reasoning;
+       context_tokens = context;
+       cost_usd = cost;
+       cost_source = source;
+       native;
+     }
+   in
+   let tok462 input output reasoning cache_read cache_write :
+       Message.tokens =
+     { Message.input; output; reasoning; cache_read; cache_write }
+   in
+   let cost462 ?tier input output cache_read cache_write :
+       U462.cost =
+     {
+       U462.tier_context_size = tier;
+       input;
+       output;
+       cache_read;
+       cache_write;
+     }
+   in
+   let obj462 fields = Message.Object fields in
+   check "D462 visible neg-inf reasoning signed zero subnormal"
+     (U462.visible_output_tokens
+        (usage462 ~output:1. ~reasoning:Float.neg_infinity ())
+      = Float.infinity
+      && (let v =
+            U462.visible_output_tokens
+              (usage462 ~output:(-0.) ~reasoning:(-0.) ())
+          in
+          v = 0. && not (Float.sign_bit v))
+      && U462.visible_output_tokens
+           (usage462 ~output:5e-324 ~reasoning:0. ())
+         = 5e-324);
+   check "D462 tokens signed zero coerced reasoning inf zeroed"
+     (let t =
+        U462.tokens
+          (usage462 ~input:(-0.) ~read:(-0.) ~output:5.
+             ~reasoning:Float.infinity ())
+      in
+      t = tok462 0. 0. 0. 0. 0. && not (Float.sign_bit t.input)
+      && not (Float.sign_bit t.cache_read));
+   check "D462 empty usage native shared tokens fresh equal"
+     (U462.empty_usage.native == []
+      && U462.tokens U462.empty_usage
+         = U462.tokens U462.empty_usage
+      && not
+           (U462.tokens U462.empty_usage
+           == U462.tokens U462.empty_usage));
+   check "D462 cache_ttl non-object raw always none"
+     (List.for_all
+        (fun raw ->
+          U462.cache_ttl (usage462 ~native:[ ("k", raw) ] ()) "k"
+          = None)
+        [
+          Message.Null;
+          Message.Bool true;
+          Message.Int 5;
+          Message.Float 1.;
+          Message.String "x";
+          Message.Array
+            [
+              obj462
+                [
+                  ( "cache_creation",
+                    obj462
+                      [
+                        ( "ephemeral_1h_input_tokens",
+                          Message.Int 1 );
+                      ] );
+                ];
+            ];
+        ]);
+   check "D462 cache_ttl hostile keys exact match only"
+     (let native462 key =
+        [
+          ( key,
+            obj462
+              [
+                ( "cache_creation",
+                  obj462
+                    [ ("ephemeral_1h_input_tokens", Message.Int 1) ]
+                );
+              ] );
+        ]
+      in
+      U462.cache_ttl (usage462 ~native:(native462 "a\000b") ())
+        "a\000b"
+      = Some "1h"
+      && U462.cache_ttl (usage462 ~native:(native462 "a\000b") ())
+           "a b"
+         = None
+      && U462.cache_ttl (usage462 ~native:(native462 "k") ()) "k "
+         = None
+      && U462.cache_ttl
+           (usage462 ~native:(native462 "\xc3\xa9") ())
+           "\xc3\xa9"
+         = Some "1h");
+   check "D462 cache_ttl duplicate containers first blocks"
+     (let writes462 fields =
+        obj462 [ ("cache_write_tokens_details", obj462 fields) ]
+      in
+      U462.cache_ttl
+        (usage462
+           ~native:
+             [
+               ( "k",
+                 obj462
+                   [
+                     ("cache_creation", obj462 []);
+                     ( "cache_creation",
+                       obj462
+                         [
+                           ( "ephemeral_1h_input_tokens",
+                             Message.Int 1 );
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = None
+      && U462.cache_ttl
+           (usage462
+              ~native:
+                [
+                  ( "k",
+                    obj462
+                      [
+                        ( "input_tokens_details",
+                          writes462 [] );
+                        ( "input_tokens_details",
+                          writes462
+                            [ ("ttl_30m_tokens", Message.Int 1) ]
+                        );
+                      ] );
+                ]
+              ())
+           "k"
+         = None);
+   check "D462 cache_ttl hostile value types not positive"
+     (let ttl462 v =
+        U462.cache_ttl
+          (usage462
+             ~native:
+               [
+                 ( "k",
+                   obj462
+                     [
+                       ( "cache_creation",
+                         obj462
+                           [
+                             ("ephemeral_1h_input_tokens", v);
+                             ( "ephemeral_5m_input_tokens",
+                               Message.Int 1 );
+                           ] );
+                     ] );
+               ]
+             ())
+          "k"
+      in
+      List.for_all
+        (fun v -> ttl462 v = Some "5m")
+        [
+          Message.Bool true;
+          Message.String "5";
+          Message.Array [ Message.Int 5 ];
+          Message.Null;
+          Message.Int (-3);
+        ]
+      && ttl462 (Message.Float 5e-324) = Some "1h"
+      && ttl462 (Message.Int max_int) = Some "1h");
+   check "D462 cache_ttl details hostile and neg30 pos12"
+     (let writes462 fields =
+        obj462 [ ("cache_write_tokens_details", obj462 fields) ]
+      in
+      U462.cache_ttl
+        (usage462
+           ~native:
+             [
+               ( "k",
+                 obj462
+                   [
+                     ( "input_tokens_details",
+                       writes462
+                         [
+                           ("ttl_30m_tokens", Message.Bool true);
+                           ("ttl_12h_tokens", Message.String "9");
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = None
+      && U462.cache_ttl
+           (usage462
+              ~native:
+                [
+                  ( "k",
+                    obj462
+                      [
+                        ( "input_tokens_details",
+                          writes462
+                            [
+                              ("ttl_30m_tokens", Message.Int (-1));
+                              ( "ttl_12h_tokens",
+                                Message.Float 0.5 );
+                            ] );
+                      ] );
+                ]
+              ())
+           "k"
+         = Some "12h");
+   check "D462 cost none tier-only and duplicate base first"
+     (U462.calculate_cost [] (tok462 1_000_000. 0. 0. 0. 0.) None
+      = 0.
+      && U462.calculate_cost
+           [ cost462 ~tier:100. 10. 0. 0. 0. ]
+           (tok462 50. 0. 0. 0. 0.) None
+         = 0.
+      && U462.calculate_cost
+           [ cost462 1. 0. 0. 0.; cost462 9. 0. 0. 0. ]
+           (tok462 1_000_000. 0. 0. 0. 0.) None
+         = 1.);
+   check "D462 cost neg-inf and neg-zero tier thresholds"
+     (let costs462 tier =
+        [ cost462 1. 0. 0. 0.; cost462 ~tier 10. 0. 0. 0. ]
+      in
+      U462.calculate_cost
+        (costs462 Float.neg_infinity)
+        (tok462 1_000_000. 0. 0. 0. 0.) (Some 0.)
+      = 10.
+      && U462.calculate_cost (costs462 (-0.))
+           (tok462 1_000_000. 0. 0. 0. 0.) (Some 0.)
+         = 1.
+      && U462.calculate_cost (costs462 (-0.))
+           (tok462 1_000_000. 0. 0. 0. 0.) (Some 5e-324)
+         = 10.);
+   check "D462 cost inf nan prompt overflow zeroed rate"
+     (let costs462 =
+        [ cost462 1. 0. 0. 0.; cost462 ~tier:100. 10. 0. 0. 0. ]
+      in
+      U462.calculate_cost costs462
+        (tok462 Float.infinity 0. 0. 0. 0.) None
+      = Float.infinity
+      && Float.is_nan
+           (U462.calculate_cost costs462
+              (tok462 Float.nan 0. 0. 0. 0.) None)
+      && U462.calculate_cost [ cost462 1e308 0. 0. 0. ]
+           (tok462 1e308 0. 0. 0. 0.) None
+         = Float.infinity
+      && Float.is_nan
+           (U462.calculate_cost
+              [ cost462 Float.infinity 0. 0. 0. ]
+              (tok462 Float.infinity 0. 0. 0. 0.) None)
+      && Float.is_nan
+           (U462.calculate_cost [ cost462 0. 1. 0. 0. ]
+              (tok462 0. Float.infinity Float.neg_infinity 0. 0.)
+              None));
+   check "D462 sized identity shrink sum read cap"
+     (let billed462 = tok462 10. 5. 1. 20. 30. in
+      U462.context_sized_tokens billed462 None == billed462
+      && U462.context_sized_tokens billed462 (Some 60.)
+         == billed462
+      && List.for_all
+           (fun ctx ->
+             let t = U462.context_sized_tokens billed462 (Some ctx) in
+             t.input +. t.cache_read +. t.cache_write = ctx
+             && t.output = 5. && t.reasoning = 1.)
+           [ 59.; 30.; 7.; 1.; 0.5 ]
+      && U462.context_sized_tokens (tok462 0. 0. 0. 99. 1.)
+           (Some 1.)
+         = tok462 0. 0. 0. 1. 0.);
+   check "D462 sized negative and infinite prompt"
+     (U462.context_sized_tokens (tok462 (-50.) 5. 1. 0. 0.)
+        (Some 10.)
+      = tok462 10. 5. 1. 0. 0.
+      && (let t =
+            U462.context_sized_tokens
+              (tok462 0. 5. 1. Float.infinity 30.) (Some 60.)
+          in
+          Float.is_nan t.input && Float.is_nan t.cache_read
+          && t.cache_write = 0. && t.output = 5.)
+      && U462.context_sized_tokens (tok462 10. 5. 1. 20. 30.)
+           (Some Float.infinity)
+         = tok462 Float.infinity 5. 1. 20. 30.);
+   check "D462 record provider nan negzero and fallbacks"
+     (Float.is_nan
+        (U462.record
+           (usage462 ~cost:Float.nan ~source:"provider" ()) [])
+          .cost
+      && (let c =
+            (U462.record
+               (usage462 ~cost:(-0.) ~source:"provider" ()) [])
+              .cost
+          in
+          c = 0. && Float.sign_bit c)
+      && (U462.record
+            (usage462 ~input:1_000_000. ~source:"provider" ())
+            [ cost462 2. 0. 0. 0. ])
+           .cost
+         = 2.
+      && (U462.record
+            (usage462 ~input:1_000_000. ~cost:7. ())
+            [ cost462 2. 0. 0. 0. ])
+           .cost
+         = 2.
+      && (U462.record
+            (usage462 ~input:10. ~read:20. ~write:30. ~context:60.
+               ())
+            [])
+           .tokens
+         = tok462 10. 0. 0. 20. 30.);
+   check "D462 add zero identity inf-minus-inf commutative"
+     (let a462 : U462.recorded =
+        {
+          tokens = tok462 1. Float.infinity 3. (-0.) 5.;
+          cost = Float.infinity;
+        }
+      in
+      let z462 : U462.recorded =
+        { tokens = tok462 0. 0. 0. 0. 0.; cost = 0. }
+      in
+      let s462 = U462.add a462 z462 in
+      s462.tokens = tok462 1. Float.infinity 3. 0. 5.
+      && not (Float.sign_bit s462.tokens.cache_read)
+      && s462.cost = Float.infinity
+      && (let d462 =
+            U462.add a462
+              {
+                tokens =
+                  tok462 0. Float.neg_infinity 0. 0. 0.;
+                cost = Float.neg_infinity;
+              }
+          in
+          Float.is_nan d462.tokens.output
+          && Float.is_nan d462.cost)
+      && (U462.add a462 z462).tokens
+         = (U462.add z462 a462).tokens
+      && a462.tokens.output = Float.infinity));
+
+
   print_endline "test_serve_slice_a ok"
