@@ -127321,4 +127321,328 @@ None, None ));
          [ m439 "p" "ab"; m439 "p" "a"; m439 "p" "a/b"; m439 "p" "aa" ]
        = "p/a\np/a/b\np/aa\np/ab\n");
 
+  (* D440 (self-select, serve P0, codemode skipped): Reference
+     deep boundary remainder. D139 pinned the boundary (list_of
+     drops, json shapes, editor replace/remove, local/git publish,
+     polling fire/failure, unregister); it is the only prior face
+     (git log --grep Reference: D139 alone) and D400-D439 did not
+     touch it. This face pins the remainder: duplicate/empty/
+     relative locals, git shorthand/url/scp/host forms and rejects,
+     branch valid/invalid sets, repos-root shapes, json empty/
+     escaped fields, description-only publish, remove-readd order,
+     git/local transitions, stale polling callback, ensure
+     failure isolation, publish/schedule failure no-retry,
+     throwing transform, invalid-first publish, service
+     independence, editor snapshot. No lib change: no true bug
+     found. Residuals pinned as-is: file:rel/path (no //) parses
+     as remote host "file" and /abs/path as github.com/abs/path;
+     branch "." "/" "a/" pass validation while Some "" drops the
+     whole git source; a stale (cancelled) polling callback fired
+     after re-adding git clears the new cancel and spawns a second
+     polling chain that unregister cannot cancel; publish or
+     schedule failure marks the projection notified, so reload
+     never retries it; a throwing editor transform poisons the
+     service, list and reload re-raise forever. *)
+  let module R440 = Reference in
+  let loc440 ?(d = None) ?(h = None) path =
+    R440.Local { path; description = d; hidden = h }
+  in
+  let git440 ?(b = None) ?(d = None) ?(h = None) repository =
+    R440.Git { repository; branch = b; description = d; hidden = h }
+  in
+  let paths440 repos srcs =
+    List.map
+      (fun (i : R440.info) -> i.name ^ "|" ^ i.path)
+      (R440.list_of repos srcs)
+  in
+  check "D440 list empty duplicates empty name path relative"
+    (R440.list_of "/r" [] = []
+    && paths440 "/r"
+         [ ("a", loc440 "/1"); ("a", loc440 "/2"); ("", loc440 "");
+           ("rel", loc440 "rel/path") ]
+       = [ "a|/1"; "a|/2"; "|"; "rel|rel/path" ]);
+  check "D440 local empty description false hidden passthrough"
+    (match
+       R440.list_of "/r"
+         [ ("e", loc440 ~d:(Some "") ~h:(Some false) "/e") ]
+     with
+     | [ i ] ->
+         i.description = Some "" && i.hidden = Some false
+         && i.source = loc440 ~d:(Some "") ~h:(Some false) "/e"
+     | _ -> false);
+  check "D440 git shorthand url scp host forms normalize"
+    (List.for_all
+       (fun repo ->
+         paths440 "/r" [ ("g", git440 repo) ]
+         = [ "g|/r/github.com/owner/repo" ])
+       [ "owner/repo"; "owner/repo.git"; "github:owner/repo";
+         "https://github.com/owner/repo.git";
+         "git@github.com:owner/repo.git"; "github.com/owner/repo";
+         " owner/repo "; "owner//repo";
+         "https://github.com/owner/repo/" ]);
+  check "D440 git rejected forms dropped"
+    (List.for_all
+       (fun repo -> R440.list_of "/r" [ ("g", git440 repo) ] = [])
+       [ "github:owner"; "github:owner/repo/x"; "github:own er/repo";
+         "a/b/c"; "owner/"; "/repo"; "FILE:///x"; "file:///x" ]);
+  check "D440 file without slashes and abs path residuals"
+    (paths440 "/r" [ ("g", git440 "file:rel/path") ]
+     = [ "g|/r/file/rel/path" ]
+    && paths440 "/r" [ ("g", git440 "/abs/path") ]
+       = [ "g|/r/github.com/abs/path" ]);
+  check "D440 git host case port ssh forms"
+    (paths440 "/r" [ ("g", git440 "https://GitHub.COM/Owner/Repo") ]
+     = [ "g|/r/github.com/Owner/Repo" ]
+    && paths440 "/r" [ ("g", git440 "example.com:8080/o/r") ]
+       = [ "g|/r/example.com/8080/o/r" ]
+    && paths440 "/r" [ ("g", git440 "https://example.com:8080/o/r") ]
+       = [ "g|/r/example.com/8080/o/r" ]
+    && paths440 "/r" [ ("g", git440 "ssh://git@example.com/o/r") ]
+       = [ "g|/r/example.com/o/r" ]);
+  check "D440 branch valid set percent encoded in cache path"
+    (List.map
+       (fun b -> paths440 "/r" [ ("g", git440 ~b:(Some b) "o/r") ])
+       [ "a/b_c.d-e"; "."; "/"; "a/"; "a.lock" ]
+     = [ [ "g|/r/github.com/o/r@a%2Fb_c.d-e" ];
+         [ "g|/r/github.com/o/r@." ]; [ "g|/r/github.com/o/r@%2F" ];
+         [ "g|/r/github.com/o/r@a%2F" ];
+         [ "g|/r/github.com/o/r@a.lock" ] ]);
+  check "D440 branch invalid set drops whole git source"
+    (List.for_all
+       (fun b -> R440.list_of "/r" [ ("g", git440 ~b:(Some b) "o/r") ] = [])
+       [ ""; ".."; "a..b"; "-x"; "a b"; "a~b"; "a%b"; "@{x}";
+         "\xc3\xa9" ]);
+  check "D440 repos root empty slash relative shapes"
+    (paths440 "" [ ("g", git440 "o/r"); ("l", loc440 "/x") ]
+     = [ "g|github.com/o/r"; "l|/x" ]
+    && paths440 "/r/" [ ("g", git440 "o/r") ]
+       = [ "g|/r/github.com/o/r" ]
+    && paths440 "repos" [ ("g", git440 ~b:(Some "a/b") "o/r") ]
+       = [ "g|repos/github.com/o/r@a%2Fb" ]);
+  check "D440 source json empty fields order and escapes"
+    (Json.to_string
+       (R440.source_to_json (loc440 ~d:(Some "") ~h:(Some false) ""))
+     = "{\"type\":\"local\",\"path\":\"\",\"description\":\"\",\
+        \"hidden\":false}"
+    && Json.to_string
+         (R440.source_to_json
+            (git440 ~b:(Some "") ~d:(Some "d\n\"q\"") ~h:(Some true) ""))
+       = "{\"type\":\"git\",\"repository\":\"\",\"branch\":\"\",\
+          \"description\":\"d\\n\\\"q\\\"\",\"hidden\":true}");
+  check "D440 infos json empty escapes source carries desc hidden"
+    (Json.to_string (R440.infos_to_json []) = "[]"
+    && Json.to_string
+         (R440.infos_to_json
+            (R440.list_of "/r"
+               [ ("a\n\"b",
+                  loc440 ~d:(Some "hd") ~h:(Some true) "/p\t") ]))
+       = "[{\"name\":\"a\\n\\\"b\",\"path\":\"/p\\t\",\"source\":\
+          {\"type\":\"local\",\"path\":\"/p\\t\",\"description\":\
+          \"hd\",\"hidden\":true}}]");
+  let mk440 ?(ensure_fail = []) ?(pub_fail = ref false)
+      ?(sched_fail = ref false) () =
+    let ensures = ref [] in
+    let pubs = ref 0 in
+    let scheds = ref [] in
+    let cancels = ref 0 in
+    let svc =
+      R440.make_service ~repos:"/r"
+        ~ensure:(fun (i : R440.ensure_input) ->
+          ensures :=
+            !ensures @ [ (i.reference.path, i.branch, i.refresh) ];
+          if List.mem i.reference.path ensure_fail then
+            failwith "ensure boom")
+        ~publish:(fun () ->
+          incr pubs;
+          if !pub_fail then failwith "pub boom")
+        ~schedule:(fun ms cb ->
+          if !sched_fail then failwith "sched boom";
+          scheds := !scheds @ [ (ms, cb) ];
+          fun () -> incr cancels)
+    in
+    (svc, ensures, pubs, scheds, cancels)
+  in
+  let names440 svc =
+    List.map (fun (i : R440.info) -> i.name ^ "@" ^ i.path) (R440.list svc)
+  in
+  let svc440, _, pubs440, _, _ = mk440 () in
+  let un440a =
+    R440.transform_scoped svc440 (fun e ->
+        e.R440.add "x" (loc440 ~d:(Some "d1") "/p"))
+  in
+  let un440b =
+    R440.transform_scoped svc440 (fun e ->
+        e.R440.add "x" (loc440 ~d:(Some "d2") ~h:(Some true) "/p"))
+  in
+  check "D440 description only change publishes and unregister restores"
+    (!pubs440 = 2
+    && (List.hd (R440.list svc440)).description = Some "d2"
+    && (un440b ();
+        !pubs440 = 3
+        && (List.hd (R440.list svc440)).description = Some "d1"
+        && (un440a (); !pubs440 = 4 && R440.list svc440 = [])));
+  let svc440, _, pubs440, _, _ = mk440 () in
+  R440.transform svc440 (fun e ->
+      e.R440.add "a" (loc440 "/a");
+      e.R440.add "b" (loc440 "/b");
+      e.R440.add "c" (loc440 "/c"));
+  R440.transform svc440 (fun e ->
+      e.R440.remove "a";
+      e.R440.add "a" (loc440 "/a2"));
+  R440.transform svc440 (fun e -> e.R440.add "b" (loc440 "/b2"));
+  check "D440 remove readd moves to end replace keeps place"
+    (names440 svc440 = [ "b@/b2"; "c@/c"; "a@/a2" ] && !pubs440 = 3);
+  let svc440, ensures440, pubs440, scheds440, cancels440 = mk440 () in
+  let un440g =
+    R440.transform_scoped svc440 (fun e -> e.R440.add "g" (git440 "o/r"))
+  in
+  let un440g2 =
+    R440.transform_scoped svc440 (fun e ->
+        e.R440.add "g" (git440 ~b:(Some "dev") "o/r2"))
+  in
+  check "D440 git to git replace reensures without reschedule"
+    (!pubs440 = 2 && List.length !scheds440 = 1 && !cancels440 = 0
+    && !ensures440
+       = [ ("o/r", None, "daily"); ("o/r2", Some "dev", "daily") ]
+    && (un440g2 ();
+        !pubs440 = 3 && List.length !scheds440 = 1
+        && List.length !ensures440 = 3
+        && names440 svc440 = [ "g@/r/github.com/o/r" ]));
+  let un440l =
+    R440.transform_scoped svc440 (fun e -> e.R440.add "g" (loc440 "/l"))
+  in
+  check "D440 git to local cancels and back reschedules reensures"
+    (!pubs440 = 4 && !cancels440 = 1 && List.length !ensures440 = 3
+    && (un440l ();
+        !pubs440 = 5 && List.length !scheds440 = 2
+        && List.length !ensures440 = 4
+        && (un440g ();
+            !pubs440 = 6 && !cancels440 = 2 && R440.list svc440 = [])));
+  let svc440, ensures440, pubs440, scheds440, cancels440 = mk440 () in
+  let un440 =
+    R440.transform_scoped svc440 (fun e -> e.R440.add "g" (git440 "o/r"))
+  in
+  let stale440 = snd (List.nth !scheds440 0) in
+  un440 ();
+  let un440 =
+    R440.transform_scoped svc440 (fun e -> e.R440.add "g" (git440 "o/r"))
+  in
+  stale440 ();
+  check "D440 stale polling callback spawns second chain residual"
+    (!pubs440 = 3 && List.length !ensures440 = 3
+    && List.length !scheds440 = 3 && !cancels440 = 1
+    && (un440 ();
+        !pubs440 = 4 && !cancels440 = 2 && R440.list svc440 = []));
+  let svc440, ensures440, pubs440, scheds440, _ =
+    mk440 ~ensure_fail:[ "o/r1" ] ()
+  in
+  R440.transform svc440 (fun e ->
+      e.R440.add "g1" (git440 "o/r1");
+      e.R440.add "l" (loc440 "/l");
+      e.R440.add "g2" (git440 ~b:(Some "dev") "o/r2"));
+  check "D440 ensure failure isolated order branch refresh kept"
+    (!pubs440 = 1 && List.length !scheds440 = 1
+    && !ensures440
+       = [ ("o/r1", None, "daily"); ("o/r2", Some "dev", "daily") ]
+    && names440 svc440
+       = [ "g1@/r/github.com/o/r1"; "l@/l";
+           "g2@/r/github.com/o/r2@dev" ]);
+  let pf440 = ref true in
+  let svc440, ensures440, pubs440, scheds440, _ =
+    mk440 ~pub_fail:pf440 ()
+  in
+  let raised440 =
+    try
+      R440.transform svc440 (fun e -> e.R440.add "g" (git440 "o/r"));
+      false
+    with Failure _ -> true
+  in
+  pf440 := false;
+  R440.reload svc440;
+  check "D440 publish failure reload never republishes residual"
+    (raised440 && !pubs440 = 1 && List.length !ensures440 = 1
+    && List.length !scheds440 = 1
+    && (R440.transform svc440 (fun e -> e.R440.add "x" (loc440 "/x"));
+        !pubs440 = 2 && List.length !ensures440 = 2));
+  let sf440 = ref true in
+  let svc440, ensures440, pubs440, scheds440, _ =
+    mk440 ~sched_fail:sf440 ()
+  in
+  let raised440 =
+    try
+      R440.transform svc440 (fun e -> e.R440.add "g" (git440 "o/r"));
+      false
+    with Failure _ -> true
+  in
+  sf440 := false;
+  R440.reload svc440;
+  check "D440 schedule failure skips ensure publish reload residual"
+    (raised440 && !pubs440 = 0 && !ensures440 = []
+    && !scheds440 = []
+    && names440 svc440 = [ "g@/r/github.com/o/r" ]
+    && (R440.transform svc440 (fun e -> e.R440.add "x" (loc440 "/x"));
+        !pubs440 = 1 && List.length !ensures440 = 1
+        && List.length !scheds440 = 1));
+  let svc440, _, _, _, _ = mk440 () in
+  R440.transform svc440 (fun e -> e.R440.add "a" (loc440 "/a"));
+  let raises440 f = try f (); false with Failure _ -> true in
+  check "D440 throwing transform poisons list and reload residual"
+    (raises440 (fun () ->
+         R440.transform svc440 (fun e ->
+             e.R440.add "b" (loc440 "/b");
+             failwith "editor boom"))
+    && raises440 (fun () -> ignore (R440.list svc440))
+    && raises440 (fun () -> R440.reload svc440));
+  let svc440, ensures440, pubs440, scheds440, cancels440 = mk440 () in
+  let un440i =
+    R440.transform_scoped svc440 (fun e -> e.R440.add "g" (git440 ""))
+  in
+  let un440v =
+    R440.transform_scoped svc440 (fun e -> e.R440.add "g" (git440 "o/r"))
+  in
+  check "D440 invalid git first publishes valid then invalid cancels"
+    (!pubs440 = 2 && List.length !ensures440 = 1
+    && List.length !scheds440 = 1
+    && (un440v ();
+        !pubs440 = 3 && !cancels440 = 1 && R440.list svc440 = []
+        && (un440i (); !pubs440 = 3 && !cancels440 = 1)));
+  let svc440a, ensures440, pubs440, scheds440, _ = mk440 () in
+  let svc440b, _, pubs440b, _, _ = mk440 () in
+  R440.transform svc440a (fun e -> e.R440.add "g" (git440 "o/r"));
+  R440.transform svc440a (fun e ->
+      e.R440.add "g" (git440 ~b:(Some "dev") "o/r"));
+  check "D440 services independent branch change reensures no resched"
+    (R440.list svc440b = [] && !pubs440b = 0 && !pubs440 = 2
+    && List.length !scheds440 = 1
+    && !ensures440
+       = [ ("o/r", None, "daily"); ("o/r", Some "dev", "daily") ]);
+  let svc440, _, pubs440, _, _ = mk440 () in
+  let seen440 = ref [] in
+  R440.transform svc440 (fun e ->
+      e.R440.add "a" (loc440 "/a");
+      let snap = e.R440.list () in
+      e.R440.remove "a";
+      seen440 :=
+        [ string_of_int (List.length snap);
+          (match e.R440.get "a" with None -> "gone" | Some _ -> "there");
+          string_of_int (List.length (e.R440.list ())) ]);
+  check "D440 editor snapshot survives remove empty still publishes"
+    (!seen440 = [ "1"; "gone"; "0" ] && R440.list svc440 = []
+    && !pubs440 = 1);
+  let svc440, _, pubs440, _, _ = mk440 () in
+  let seen440 = ref [] in
+  R440.transform svc440 (fun e ->
+      e.R440.add "a" (loc440 "/a1");
+      e.R440.add "b" (loc440 "/b");
+      e.R440.add "a" (loc440 "/a2");
+      e.R440.remove "missing";
+      seen440 :=
+        List.map fst (e.R440.list ())
+        @ [ (match e.R440.get "a" with
+             | Some (R440.Local { path; _ }) -> path
+             | _ -> "miss") ]);
+  check "D440 duplicate add in one transform replaces in place"
+    (!seen440 = [ "a"; "b"; "/a2" ]
+    && names440 svc440 = [ "a@/a2"; "b@/b" ] && !pubs440 = 1);
+
   print_endline "test_serve_slice_a ok"
