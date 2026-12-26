@@ -192,3 +192,85 @@
      将高于此前 -no-pie 实测（11.11/9.03MiB），idle 步
      改 print-only。0.1.194 的 linux lite 资产仍是
      -no-pie 构建，下一版起 PIE。--no-pie 手动 flag 保留。
+
+## 平台同步审计与资产完整性门（2026-12-26）
+
+背景：0.1.204 只发 Linux x64（小版本规则：小修复只发 Linux
+x64，五平台只用于致命修复/功能大改/性能大增）。其余平台仍停
+在 0.1.194，且 0.1.194 的 darwin-arm64 full 资产缺失
+（macos-15 runner 排队取消该腿），当时没有任何完整性检查
+拦下。本节是审计结论 + 防再犯的检查门；**本审计不授权发
+五平台 0.1.204**，五平台同步仍须符合上述用户规则并由用户
+拍板。
+
+### 各平台腿现状（ec756636 = v2.6.6-0.1.204 时点）
+
+| 平台腿 | workflow | runner | CI artifact 名 | 触发 | gate | 已发版本 |
+|---|---|---|---|---|---|---|
+| linux-x64 full/lite16m/lite10m | macos.yml（名 macos-arm64，含 linux 腿） | ubuntu-22.04 | special-opencode-fast-linux-x64[-lite16m\|-lite10m] | push main/windows + workflow_dispatch | Real-test gate + lite idle（print-only） | 0.1.204 |
+| linux-arm64 full/lite16m/lite10m | macos.yml | ubuntu-24.04-arm | special-opencode-fast-linux-arm64[-lite16m\|-lite10m] | 同上 | 同上 | 0.1.194 |
+| darwin-arm64 full/lite16m/lite10m | macos.yml | macos-15 | special-opencode-fast-darwin-arm64[-lite16m\|-lite10m] | 同上 | 同上 | 0.1.194，full 缺失 |
+| windows-x64 full/lite16m/lite10m | windows.yml | windows-latest | special-opencode-fast-windows-x64[-lite16m\|-lite10m]（.zip） | push main/windows + workflow_dispatch | Windows real-test gate（ConPTY）+ idle report-only | 0.1.194 |
+| android termux-musl-arm64 full/lite16m/lite10m | android.yml musl-static job | ubuntu-24.04-arm（Alpine musl 容器） | special-opencode-fast-android-termux-musl-arm64[-lite16m\|-lite10m] | push android/main + workflow_dispatch（main push 只跑 musl 三腿；legacy glibc package/gate/emulator 仅 android 分支/dispatch） | Termux gate（Play 式，44x24） | 0.1.194 |
+| 全量 runtest | test.yml | ubuntu-22.04 | — | push main + pull_request | dune build + runtest baseline（只对新增失败变红） | — |
+
+审计发现：
+
+- 没有任何 workflow 有 tag 触发；Release 资产靠人工从 CI
+  artifact 收割改名上传，没有完整性门——这是 194 darwin
+  full 缺失能一路发出去的直接原因。
+- lite 腿 checkout lite-split-16M / lite-split-10M 分支树
+  构建（源码级裁剪），full 腿用触发 commit；五平台同步前
+  必须确认 lite 分支已合并到发布 commit，否则 lite 资产
+  是旧代码。
+- 资产命名惯例不统一：linux-x64 发布资产改名为
+  opencode-linux-x64[-lite16m|-lite10m].tar.gz（0.1.204
+  实测，见 dist204/checksums-0.1.204.txt）；windows 保留
+  artifact 名 special-opencode-fast-windows-x64*.zip
+  （docs/WINDOWS.md）；android 为
+  opencode-fast-android-termux-musl-arm64*.tar.gz
+  （docs/ANDROID.md）；darwin-arm64 / linux-arm64 的
+  发布侧名字仓库内无记录。检查器因此按「槽位」验收，
+  每槽接受 opencode-<平台> 与 special-opencode-fast-<平台>
+  两种名字。
+- 插件包（cxu/cxu-savmtool/swarm/savm-safe/priten-rule）
+  目前只有 linux-x64 形态
+  <name>-plugin-<版本>-linux-x64.tgz，随小版本 Linux 包
+  发；五平台大版本按用户规则带全部插件，用检查器
+  --with-plugins 把这 5 个包纳入期望集。
+
+### 期望资产集（检查器口径）
+
+- linux-x64（小版本）：8 个 payload =
+  opencode-linux-x64{,-lite16m,-lite10m}.tar.gz + 5 个
+  插件 tgz，外加 checksums-<版本>.txt 清单且条目覆盖
+  每个 payload。依据：0.1.204 实际资产集
+  （checksums-0.1.204.txt 逐项核对）。
+- five-platform（大版本）：15 个 payload = 5 平台 ×
+  full/lite16m/lite10m，外加 checksums 清单。依据：
+  0.1.194 形态（清单在内共 15 个文件、payload 14/15、
+  darwin-arm64 full 缺失）。--with-plugins 时再加 5 个
+  linux-x64 插件包，共 20 个 payload。
+
+### 发布清单（每次发版必走）
+
+1. hi 闸门（真实 TUI + iceman，含旧 HOME）与 stabcheck
+   照旧，本门不替代。
+2. 收割资产到一个目录后，发布前跑完整性门，FAIL 不许发：
+   `release/check_release_assets.sh --version <版本> --mode linux-x64 <目录>`
+   五平台大版本改 `--mode five-platform --with-plugins`。
+   也可传保存好的资产清单文件（每行一个名字）。
+3. 检查器报 extra 的文件（cli-*.tgz、install.sh、
+   *.debug 等 dist 副产物）默认只报告不拦；确认它们
+   不该进 Release，或用 --strict 让 extra 也变红。
+4. 五平台同步（仅当符合用户规则并经用户拍板）：在发布
+   commit 上分别 dispatch macos.yml / windows.yml /
+   android.yml（或靠 main push 触发），等全部腿绿——
+   特别盯 macos-15 排队取消（194 教训：腿被取消时
+   workflow 仍可能显示部分成功）；确认 lite-split
+   分支已合并发布 commit；收割全部 artifact 改名后
+   跑第 2 步 five-platform 门，全绿才上传。
+5. 检查器自测：`bash release/test_check_release_assets.sh`
+   （fixture 覆盖：linux-x64 完整集通过、五平台缺
+   darwin-arm64 full 变红并点名、缺 checksum 条目变红、
+   extra 报告/--strict 变红、清单文件输入）。

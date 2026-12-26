@@ -8,6 +8,10 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      # Release asset completeness gate self-test (pure shell,
+      # fixture dirs only; guards the 0.1.194 missing
+      # darwin-arm64 full asset class of defect).
+      - run: bash release/test_check_release_assets.sh
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg sqlite3 ripgrep
       - uses: ocaml/setup-ocaml@v3
         with:
