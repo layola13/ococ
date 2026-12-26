@@ -223,16 +223,22 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
   构建（源码级裁剪），full 腿用触发 commit；五平台同步前
   必须确认 lite 分支已合并到发布 commit，否则 lite 资产
   是旧代码。
-- 资产命名惯例不统一：linux-x64 发布资产改名为
-  opencode-linux-x64[-lite16m|-lite10m].tar.gz（0.1.204
-  实测，见 dist204/checksums-0.1.204.txt）；windows 保留
-  artifact 名 special-opencode-fast-windows-x64*.zip
-  （docs/WINDOWS.md）；android 为
-  opencode-fast-android-termux-musl-arm64*.tar.gz
-  （docs/ANDROID.md）；darwin-arm64 / linux-arm64 的
-  发布侧名字仓库内无记录。检查器因此按「槽位」验收，
-  每槽接受 opencode-<平台> 与 special-opencode-fast-<平台>
-  两种名字。
+- 资产命名惯例不统一（2026-12-27 对真实 Release 资产清单
+  实跑核实，检查器首版因此误报 194 为 3/15）：0.1.204
+  linux-x64 为 opencode-linux-x64[-lite16m|-lite10m].tar.gz；
+  0.1.194 五平台全部为 opencode-fast-<平台>*（含 windows
+  .zip 与 android termux），另有 cxu 插件 tgz 与
+  opencode-fast-linux-x64-nopie.tar.gz 两个 extra；CI
+  artifact 名为 special-opencode-fast-<平台>*。检查器按
+  「槽位」验收，每槽接受 opencode-<平台>、
+  opencode-fast-<平台>、special-opencode-fast-<平台>
+  三种前缀；真实 194 清单现报 payload 14/15、只缺
+  darwin-arm64 full。
+- checksums 清单 194 与 204 都没有随 Release 上传（只在
+  本地 dist 目录里）。检查器默认要求清单是面向今后的
+  发布规则：发版时把 checksums-<版本>.txt 一并上传；
+  审计历史版本用 --allow-no-checksums 把缺清单降为
+  note，payload 完整性仍强制。
 - 插件包（cxu/cxu-savmtool/swarm/savm-safe/priten-rule）
   目前只有 linux-x64 形态
   <name>-plugin-<版本>-linux-x64.tgz，随小版本 Linux 包
@@ -244,11 +250,12 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
 - linux-x64（小版本）：8 个 payload =
   opencode-linux-x64{,-lite16m,-lite10m}.tar.gz + 5 个
   插件 tgz，外加 checksums-<版本>.txt 清单且条目覆盖
-  每个 payload。依据：0.1.204 实际资产集
-  （checksums-0.1.204.txt 逐项核对）。
+  每个 payload。依据：0.1.204 真实 Release 资产清单
+  （8 个 payload，无 checksums 资产，见上）。
 - five-platform（大版本）：15 个 payload = 5 平台 ×
   full/lite16m/lite10m，外加 checksums 清单。依据：
-  0.1.194 形态（清单在内共 15 个文件、payload 14/15、
+  0.1.194 真实形态（16 个资产 = payload 14/15 +
+  cxu 插件 + nopie extra，无 checksums 资产，
   darwin-arm64 full 缺失）。--with-plugins 时再加 5 个
   linux-x64 插件包，共 20 个 payload。
 
@@ -273,4 +280,5 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
 5. 检查器自测：`bash release/test_check_release_assets.sh`
    （fixture 覆盖：linux-x64 完整集通过、五平台缺
    darwin-arm64 full 变红并点名、缺 checksum 条目变红、
-   extra 报告/--strict 变红、清单文件输入）。
+   extra 报告/--strict 变红、清单文件输入、真实
+   0.1.194/0.1.204 资产清单回归）。
