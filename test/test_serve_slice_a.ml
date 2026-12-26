@@ -119583,4 +119583,166 @@ None, None ));
       && CM.decode_short "a/b" = Ok (sel "a" "b" None)));
 ;
 
+  (* D401 (self-select, muse 97340 booked D400 and directed D401
+     continue, codemode skipped): Tool_model_policy deep boundary
+     remainder. D366 pinned contains overlap/bytewise edges, the
+     oss and gpt-4 substring vetoes, ASCII case folding, the
+     exhaustive flag combinations and direct-always-empty; this
+     face deepens the remainder: contains at every offset of a
+     corpus with equal and single-char needles, qualifier and
+     veto substrings split across the two model fields never
+     combining, double-hyphen and underscore qualifier spellings,
+     veto digits beyond gpt-4, NUL and invalid-UTF8 bytes around
+     the qualifier, long-field qualifier at the very end, hidden
+     insertion order for every branch, None versus Some-empty
+     model distinction, and result determinism. Probe-verified
+     against verbatim lib/tool_model_policy.ml; native deferred.
+     Residuals pinned as-is for muse ruling: qualification and
+     vetoes are raw lowercased substrings with no token boundary,
+     so gpt--5 qualifies, gpt_5 does not, and any oss or gpt-4
+     byte run anywhere in either field vetoes. *)
+  (let module P = Tool_model_policy in
+   let model401 id model_id : P.model = { P.id; model_id } in
+   let hidden401 ?model ~websearch ~full_codemode () =
+     (P.model_tools ?model ~websearch ~full_codemode ()).P.hidden
+   in
+   check "D401 contains needle at every offset"
+     (List.for_all
+        (fun i ->
+          P.contains (String.make i 'a' ^ "gpt-" ^ String.make i 'b') "gpt-")
+        [ 0; 1; 2; 5; 17; 100 ]
+      && List.for_all
+           (fun i -> not (P.contains (String.make i 'a') "gpt-"))
+           [ 0; 1; 3; 4; 100 ]);
+   check "D401 contains equal and single char needles"
+     (P.contains "gpt-" "gpt-" && P.contains "x" "x"
+      && not (P.contains "x" "y") && P.contains "" ""
+      && not (P.contains "" "a") && P.contains "abc" "");
+   check "D401 contains repeated pattern partial overlap"
+     (P.contains "aaaa" "aaa" && not (P.contains "aa" "aaa")
+      && P.contains "ababab" "baba" && not (P.contains "abab" "babaX"));
+   check "D401 qualifier split across fields never combines"
+     (not (P.uses_patch (model401 "gp" "t-5"))
+      && not (P.uses_patch (model401 "gpt" "-5"))
+      && not (P.uses_patch (model401 "xgpt" "-5"))
+      && P.uses_patch (model401 "gpt-" ""));
+   check "D401 oss veto split across fields never combines"
+     (P.uses_patch (model401 "gpt-5os" "s")
+      && P.uses_patch (model401 "gpt-5o" "ss")
+      && not (P.uses_patch (model401 "gpt-5" "oss")));
+   check "D401 gpt-4 veto split across fields never combines"
+     (P.uses_patch (model401 "gpt-5gpt" "-4")
+      && P.uses_patch (model401 "gpt-5gpt-" "4")
+      && not (P.uses_patch (model401 "gpt-5" "gpt-4")));
+   check "D401 double hyphen qualifies underscore does not"
+     (P.uses_patch (model401 "gpt--5" "")
+      && P.uses_patch (model401 "gpt-" "-")
+      && not (P.uses_patch (model401 "gpt_5" ""))
+      && not (P.uses_patch (model401 "gpt5" ""))
+      && not (P.uses_patch (model401 "gpt 5" "")));
+   check "D401 veto digits beyond four still veto"
+     (not (P.uses_patch (model401 "gpt-40" ""))
+      && not (P.uses_patch (model401 "gpt-4o" ""))
+      && not (P.uses_patch (model401 "gpt-45" ""))
+      && P.uses_patch (model401 "gpt-5" "gpt-6"));
+   check "D401 qualifier in either field alone"
+     (P.uses_patch (model401 "openai/gpt-5" "claude")
+      && P.uses_patch (model401 "claude" "openai/gpt-5")
+      && not (P.uses_patch (model401 "claude" "gemini")));
+   check "D401 veto case variants both fields"
+     (not (P.uses_patch (model401 "GPT-5" "OSS"))
+      && not (P.uses_patch (model401 "GpT-5" "OsS"))
+      && not (P.uses_patch (model401 "gpt-5" "GPT-4"))
+      && P.uses_patch (model401 "GPT-5" "GPT-6"));
+   check "D401 nul and invalid utf8 around qualifier"
+     (P.uses_patch (model401 "gpt-5\000x" "")
+      && P.uses_patch (model401 "\xff\xfegpt-5" "")
+      && not (P.uses_patch (model401 "gpt\000-5" ""))
+      && P.uses_patch (model401 "gpt-5" "os\000s"));
+   check "D401 long field qualifier at very end"
+     (P.uses_patch (model401 (String.make 10000 'a' ^ "gpt-5") "")
+      && not (P.uses_patch (model401 (String.make 10000 'a' ^ "gpt") ""))
+      && not
+           (P.uses_patch
+              (model401 (String.make 10000 'a' ^ "gpt-5oss") "")));
+   check "D401 hidden order patch branch all flags"
+     (hidden401 ~model:(model401 "gpt-5" "") ~websearch:false
+        ~full_codemode:true ()
+      = [ "websearch"; "glob"; "grep"; "webfetch"; "edit"; "write" ]
+      && hidden401 ~model:(model401 "gpt-5" "") ~websearch:true
+           ~full_codemode:false ()
+         = [ "edit"; "write" ]);
+   check "D401 hidden order nonpatch branch all flags"
+     (hidden401 ~model:(model401 "claude" "") ~websearch:false
+        ~full_codemode:true ()
+      = [ "websearch"; "glob"; "grep"; "webfetch"; "patch" ]
+      && hidden401 ~model:(model401 "claude" "") ~websearch:true
+           ~full_codemode:true ()
+         = [ "glob"; "grep"; "webfetch"; "patch" ]);
+   check "D401 none versus some empty model"
+     (hidden401 ~websearch:true ~full_codemode:false () = []
+      && hidden401 ~model:(model401 "" "") ~websearch:true
+           ~full_codemode:false ()
+         = [ "patch" ]
+      && hidden401 ~websearch:false ~full_codemode:true ()
+         = [ "websearch"; "glob"; "grep"; "webfetch" ]);
+   check "D401 full codemode hidden exact list"
+     (P.full_codemode_hidden = [ "glob"; "grep"; "webfetch" ]
+      && List.length P.full_codemode_hidden = 3);
+   check "D401 direct empty patch and nonpatch"
+     ((P.model_tools ~model:(model401 "gpt-5" "") ~websearch:false
+         ~full_codemode:true ())
+        .P.direct
+      = []
+      && (P.model_tools ~model:(model401 "claude" "") ~websearch:false
+            ~full_codemode:true ())
+           .P.direct
+         = []);
+   check "D401 result record equality deterministic"
+     (P.model_tools ~model:(model401 "gpt-5" "x") ~websearch:false
+        ~full_codemode:true ()
+      = P.model_tools ~model:(model401 "gpt-5" "x") ~websearch:false
+          ~full_codemode:true ()
+      && P.model_tools ~model:(model401 "gpt-5" "x") ~websearch:false
+           ~full_codemode:true ()
+         <> P.model_tools ~model:(model401 "claude" "x") ~websearch:false
+              ~full_codemode:true ());
+   check "D401 hidden names lowercase duplicate free corpus"
+     (List.for_all
+        (fun (websearch, full_codemode, m) ->
+          let h = hidden401 ~model:m ~websearch ~full_codemode () in
+          List.length h
+          = List.length (List.sort_uniq String.compare h)
+          && List.for_all
+               (fun n -> n = String.lowercase_ascii n && n <> "")
+               h)
+        [ (false, true, model401 "gpt-5" "");
+          (false, true, model401 "claude" "");
+          (true, false, model401 "" "");
+          (false, false, model401 "gpt-4" "oss") ]);
+   check "D401 vetoed models hide patch not edit write"
+     (hidden401 ~model:(model401 "gpt-4" "") ~websearch:true
+        ~full_codemode:false ()
+      = [ "patch" ]
+      && hidden401 ~model:(model401 "gpt-5-oss" "") ~websearch:true
+           ~full_codemode:false ()
+         = [ "patch" ]);
+   check "D401 contains case sensitive raw"
+     (not (P.contains "GPT-" "gpt-") && P.contains "GPT-" "GPT-"
+      && not (P.contains "gpt-" "GPT-"));
+   check "D401 uses patch whitespace kept no trim needed"
+     (P.uses_patch (model401 "  gpt-5  " "")
+      && not (P.uses_patch (model401 " g p t - 5 " ""))
+      && P.uses_patch (model401 "\tgpt-5\n" ""));
+   check "D401 qualifier repeated and veto once"
+     (P.uses_patch (model401 "gpt-5 gpt-6 gpt-7" "")
+      && not (P.uses_patch (model401 "gpt-5 gpt-6" "oss"))
+      && P.uses_patch (model401 "gpt-5" "os"));
+   check "D401 model fields swapped symmetry corpus"
+     (List.for_all
+        (fun (a, b) ->
+          P.uses_patch (model401 a b) = P.uses_patch (model401 b a))
+        [ ("gpt-5", "claude"); ("gpt-4", "gpt-5"); ("oss", "gpt-5");
+          ("", ""); ("GPT-5", "OSS"); ("gpt_5", "gpt-5") ]));
+
   print_endline "test_serve_slice_a ok"
