@@ -526,6 +526,51 @@ let logo_openfast () =
 let logo_right_current () =
   if logo_openfast () then logo_right_fast else logo_right
 
+(* /cxu-tips (user 2026-12-26): cli.json "tips": true enables
+   composer ghost-text prompt prediction. Same mtime cache as
+   logo; OPENCODE_TIPS=1/0 overrides for tests. *)
+let tips_cache = ref (0.0, 0.0, false)
+
+let tips_enabled () =
+  match Sys.getenv_opt "OPENCODE_TIPS" with
+  | Some "1" -> true
+  | Some _ -> false
+  | None ->
+      let now = Unix.gettimeofday () in
+      let checked, mtime, value = !tips_cache in
+      if now -. checked < 0.25 then value
+      else
+        let path =
+          Filename.concat
+            (Platform.Paths.current ()).Platform.Paths.config
+            "cli.json"
+        in
+        let file_mtime =
+          try (Unix.stat path).Unix.st_mtime
+          with Unix.Unix_error _ -> 0.0
+        in
+        if file_mtime = mtime then begin
+          tips_cache := (now, mtime, value);
+          value
+        end
+        else
+          let value =
+            try
+              let ic = open_in_bin path in
+              let text =
+                Fun.protect
+                  ~finally:(fun () -> close_in_noerr ic)
+                  (fun () ->
+                    really_input_string ic (in_channel_length ic))
+              in
+              match Json.parse text with
+              | Ok json -> Json.find "tips" json = Some (Json.Bool true)
+              | Error _ -> false
+            with _ -> false
+          in
+          tips_cache := (now, file_mtime, value);
+          value
+
 let logo_lines = List.map2 (fun l r -> l ^ " " ^ r) logo_left logo_right
 
 (* opencode-fast badge (user 2026-12-25): small red script "fast"

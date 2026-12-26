@@ -194,6 +194,11 @@ type state = {
      oldest first, as (text, byte offset append_entry put it at),
      so redo takes back exactly those segments *)
   restored : (string * int) list;
+  (* /cxu-tips (user 2026-12-26, T3 Code prompt prediction):
+     ghost-text prompt suggestion from history + common phrases,
+     Tab accepts. Off unless cli.json "tips": true (cxu plugin
+     writes it; core syncs the flag, first frame never waits). *)
+  tips : bool;
 }
 
 let create ?(width = 80) ?(paste_full = false) ?(history = []) () =
@@ -216,6 +221,7 @@ let create ?(width = 80) ?(paste_full = false) ?(history = []) () =
     dismissed = None;
     goal_col = None;
     restored = [];
+    tips = false;
   }
 
 let of_text ?width ?paste_full ?history text =
@@ -227,8 +233,12 @@ let of_text ?width ?paste_full ?history text =
    the prompt.paste config live outside the composer in the
    original, so replacing the draft keeps both. *)
 let fresh state =
-  create ~width:state.width ~paste_full:state.paste_full
-    ~history:state.history ()
+  {
+    (create ~width:state.width ~paste_full:state.paste_full
+       ~history:state.history ())
+    with
+    tips = state.tips;
+  }
 
 (* --- UTF-8 helpers --- *)
 
@@ -2045,6 +2055,7 @@ let known_plugin_slash name =
       "cxu-splitview";
       "cxu-access";
       "cxu-logo";
+      "cxu-tips";
       "cxu-savmtool";
       "cxu-savmtool-config";
       "savm-safe";
@@ -3033,6 +3044,55 @@ let chip_starting_at state =
            (fun acc (_, stop) -> max acc stop)
            state.cursor ranges)
 
+(* /cxu-tips ghost suggestion: most recent history prompt with
+   the current text as prefix, else a common phrase. Only at
+   end of input, normal mode, no autocomplete popup, at least
+   2 chars typed, single line. Returns the suffix to show. *)
+let tips_common =
+  [
+    "Fix the failing tests";
+    "Explain this codebase";
+    "Review the changes and fix any issues";
+    "Run the tests and fix failures";
+    "Commit and push the changes";
+    "修复失败的测试";
+    "检查并修复这个问题";
+    "继续刚才的任务";
+    "打包发小版本";
+    "核实并修复";
+  ]
+
+let tips_suggestion state =
+  if
+    (not state.tips) || state.mode <> Normal
+    || state.autocomplete <> None
+    || state.cursor <> String.length state.text
+    || String.length state.text < 2
+    || String.contains state.text '\n'
+    || String.starts_with ~prefix:"/" state.text
+  then None
+  else
+    let prefix = state.text in
+    let matches s =
+      String.length s > String.length prefix
+      && String.sub s 0 (String.length prefix) = prefix
+    in
+    let from_history =
+      List.rev state.history
+      |> List.find_map (fun (e : history_entry) ->
+             if matches e.text then Some e.text else None)
+    in
+    let full =
+      match from_history with
+      | Some _ as hit -> hit
+      | None -> List.find_opt matches tips_common
+    in
+    Option.map
+      (fun s ->
+        String.sub s (String.length prefix)
+          (String.length s - String.length prefix))
+      full
+
 let step state key =
   (* Autocomplete layer claims its keys first. *)
   match (state.autocomplete, key) with
@@ -3275,7 +3335,11 @@ let step state key =
                     else state)
           in
           (state, Continue)
-      | Tab | Ctrl_p | Ctrl_n | Other -> (state, Continue))
+      | Tab -> (
+          match tips_suggestion state with
+          | Some suffix -> (insert_text state suffix, Continue)
+          | None -> (state, Continue))
+      | Ctrl_p | Ctrl_n | Other -> (state, Continue))
 
 (* After a text-changing key the caller refreshes autocomplete with fresh
    candidates (Autocomplete.onInput); this is the combined convenience. *)

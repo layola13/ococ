@@ -272,6 +272,66 @@ let logo_command () =
           Error ("cxu-logo failed: " ^ Printexc.to_string exn));
   }
 
+(* /cxu-tips on|off|status (user 2026-12-26, T3 Code prompt
+   prediction): composer ghost-text suggestion from prompt
+   history + common phrases, Tab accepts. Persists cli.json
+   "tips"; core reads it live, first frame never waits. *)
+let tips_command () =
+  let cli_path =
+    Filename.concat (Cxu_common.config_dir ()) "cli.json"
+  in
+  let current () =
+    match Cxu_common.read_json_file cli_path with
+    | Some json -> Json.find "tips" json = Some (Json.Bool true)
+    | None -> false
+  in
+  let apply on =
+    let cli =
+      Option.value (Cxu_common.read_json_file cli_path)
+        ~default:(Json.Object [])
+    in
+    Cxu_common.write_file ~perm:0o644 cli_path
+      (Json.to_string_pretty
+         (Cxu_common.set_field "tips" (Json.Bool on) cli)
+      ^ "\n")
+  in
+  {
+    (default_tui_command ~key:"cxu-tips") with
+    id = Some "cxu-tips";
+    title = Some "cxu tips";
+    description =
+      Some "Prompt prediction ghost text on|off|status";
+    slash_name = Some "cxu-tips";
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try
+          let arg =
+            String.trim (Option.value input ~default:"")
+            |> String.lowercase_ascii
+          in
+          match arg with
+          | "on" ->
+              apply true;
+              Ok [ "tips: on (ghost suggestion, Tab accepts)" ]
+          | "off" ->
+              apply false;
+              Ok [ "tips: off" ]
+          | "" | "status" ->
+              Ok
+                [
+                  (if current () then
+                     "tips: on (/cxu-tips off to disable)"
+                   else "tips: off (/cxu-tips on to enable)");
+                ]
+          | other ->
+              Error
+                ("usage: /cxu-tips on|off|status (got '" ^ other
+               ^ "')");
+        with exn ->
+          Error ("cxu-tips failed: " ^ Printexc.to_string exn));
+  }
+
 let panel_commands () =
   [
     command ~slash:"cxu-replay" ~title:"cxu replay"
@@ -316,7 +376,7 @@ let panel_commands () =
         request)
       Cxu_panels.access_panel;
   ]
-  @ [ logo_command () ]
+  @ [ logo_command (); tips_command () ]
   @ relay_client_commands ()
   @ [ relay_setall_command () ]
   @ split_context_menu ()

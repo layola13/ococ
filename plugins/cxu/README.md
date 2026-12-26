@@ -233,6 +233,12 @@ There are no per-action commands:
                Home first-screen wordmark: on = OPENFAST,
                off = opencode (default). Persists cli.json
                logo, swaps live without restart.
+/cxu-tips on|off|status
+               Prompt prediction (T3 Code style): ghost-text
+               suggestion while typing from prompt history +
+               common phrases, Tab accepts. Local only, no
+               model call, typing never blocks. Persists
+               cli.json tips.
 /cxu-relay-setall on|off|status
                One shot over all 14 CLIs below (opencode
                excluded): per-client ok/skipped/failed

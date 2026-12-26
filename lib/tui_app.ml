@@ -17175,6 +17175,13 @@ and apply_clipboard state content =
   | Prompt_attach.Text text -> apply_paste_text state text
 
 and step_input_inner state key =
+  let state =
+    {
+      state with
+      input =
+        { state.input with Tui_input.tips = Tui.tips_enabled () };
+    }
+  in
   match key with
   | Tui_input.Paste text -> apply_paste_text state text
   | Tui_input.Enter
@@ -19613,6 +19620,13 @@ let autocomplete_lines ?color ?(max_rows = 10) ~width state =
    (maxHeight max(6, height/3), component/prompt), metadata row,
    bottomLeft ╹. Same border/padding/background as Tui.prompt_lines. *)
 let prompt_lines ?color ~width ~height:_height state =
+  let state =
+    {
+      state with
+      input =
+        { state.input with Tui_input.tips = Tui.tips_enabled () };
+    }
+  in
   let tui = tui state in
   let theme = tui.Tui.theme in
   let padding = narrow_pad state.live.app.width in
@@ -19691,12 +19705,35 @@ let prompt_lines ?color ~width ~height:_height state =
                      (col_of sel_hi)
                | _ -> visible
              in
-             line visible
-               (styled ?color state
-                  ~fg:
-                    (if leader_muted then theme.text_muted
-                     else theme.text_base)
-                  ~bg visible))
+             (* /cxu-tips ghost suffix on the last row, muted;
+                Tab accepts (Tui_input.step) *)
+             let ghost =
+               if i = List.length visual.pv_rows - 1 then
+                 Tui_input.tips_suggestion state.input
+               else None
+             in
+             match ghost with
+             | None ->
+                 line visible
+                   (styled ?color state
+                      ~fg:
+                        (if leader_muted then theme.text_muted
+                         else theme.text_base)
+                      ~bg visible)
+             | Some suffix ->
+                 let suffix =
+                   Tui.truncate
+                     (max 0 (inner - Tui.text_width visible))
+                     suffix
+                 in
+                 line (visible ^ suffix)
+                   (styled ?color state
+                      ~fg:
+                        (if leader_muted then theme.text_muted
+                         else theme.text_base)
+                      ~bg visible
+                   ^ styled ?color state ~fg:theme.text_muted ~bg
+                       suffix))
   in
   (* cxu ReplyTargetCard: "Replying to <author>" + one-line
      preview + close glyph, above the input inside the prompt
