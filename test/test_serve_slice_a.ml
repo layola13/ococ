@@ -149615,4 +149615,1188 @@ None, None ));
       && evs490
            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"hi\"}}\n\n"
          = "text-start,tdelta:hi"));;
+  (* D491 (self-select): Plugin deep boundary remainder; no prior
+     own deep face (git log pin list has Plugin_js/Plugin_ocaml/
+     Plugin_sdk/Plugin_transform/Plugin_wiring but no Plugin pin;
+     test deep-face comments double-checked, D285 plugin entries
+     is the Stats_debug face). Larger unpinned candidates are hubs
+     with far wider closures (Cli/Tui_app/Server_gap/Mcp_wiring/
+     Tool_loop/Server_events/Tool_hooks at 54 modules via Tui),
+     already deep in combined or split faces
+     (Catalog_snapshot/Stats_debug), need notty
+     (Tui_notty/Tui_dialog/Tui_screens/Mini via Tui), codemode
+     (skipped), or need a C stub (Pty), so this takes the
+     1289-line Plugin, whose verbatim closure is 5 modules
+     (json/model_ref/config/plugin_ocaml/plugin) with no notty
+     module and no C stub; config.ml needs -keywords 5.2 (effect
+     field). Explore-first against the verbatim lib copy
+     (explore.out/explore2.out). Residuals pinned as-is for muse
+     ruling: decode_entry takes the first duplicate package key
+     and drops extra keys, empty spec is Ok; apply_operations
+     drops Remove operations themselves and keeps duplicate Adds;
+     resolve_target leaves /cfg/./a unnormalized and file://
+     unwraps to empty; is_skipped_target .* is true but ** false;
+     normalize_path "" is "."; split_bare_specifier ./x is
+     (".","x") and pkg/ has empty subpath; match_map_key captures
+     an empty middle; remove_matches .* matches nothing and
+     guarded builtins survive *; builtin_enabled an Add of
+     opencode.g* does not re-enable; tui_enabled_of_targets "-"
+     and "--x" are no-ops; has with provider_id is true from an
+     unscoped registration; package_id ~name:"" returns "";
+     discovery counts a .js symlink to a .txt target and an
+     extensionless executable, .TS is not a source extension but
+     bare .ts is; exports condition order follows the map (node
+     before default), a types-only sugar map resolves None, a
+     directory export target has no index fallback; a declared
+     main naming nothing has no index fallback while empty main
+     falls back to index; the first node_modules package found
+     decides even when it resolves nothing; gui-experimental
+     null is undeclared (no error); a name without exports and
+     exports without a name both use the conventional layout and
+     ignore package.json main. *)
+  (let module P491 = Plugin in
+   let js491 = Json.to_string in
+   let entry491 e = js491 (P491.entry_to_json e) in
+   let dec491 v =
+     match P491.decode_entry v with
+     | Ok e -> "Ok:" ^ entry491 e
+     | Error m -> "Error:" ^ m
+   in
+   let op491 = function
+     | P491.Add { target; options } ->
+         "Add:" ^ target ^ ":" ^ js491 (Json.Object options)
+     | P491.Remove t -> "Remove:" ^ t
+   in
+   let opt491 = function None -> "None" | Some s -> "Some:" ^ s in
+   check "D491 decode entry shapes"
+     (List.map dec491
+        [
+          Json.String "pkg@1";
+          Json.String "";
+          Json.String "-x";
+          Json.Object [ ("package", Json.String "p") ];
+          Json.Object
+            [
+              ("package", Json.String "p");
+              ("options", Json.Object [ ("a", Json.Number "1") ]);
+            ];
+          Json.Object
+            [ ("package", Json.String "p"); ("options", Json.Array []) ];
+          Json.Object [ ("package", Json.Number "1") ];
+          Json.Object [ ("options", Json.Object []) ];
+          Json.Null;
+          Json.Array [];
+          Json.Bool true;
+        ]
+      = [
+          "Ok:\"pkg@1\"";
+          "Ok:\"\"";
+          "Ok:\"-x\"";
+          "Ok:{\"package\":\"p\"}";
+          "Ok:{\"package\":\"p\",\"options\":{\"a\":1}}";
+          "Error:options must be an object";
+          "Error:package must be a string";
+          "Error:package must be a string";
+          "Error:plugin entry must be a string or an object";
+          "Error:plugin entry must be a string or an object";
+          "Error:plugin entry must be a string or an object";
+        ]);
+   check "D491 decode duplicate extra and entries"
+     (dec491
+        (Json.Object
+           [
+             ("package", Json.String "p");
+             ("package", Json.String "q");
+             ("extra", Json.Bool true);
+             ("options", Json.Object []);
+           ])
+      = "Ok:{\"package\":\"p\"}"
+      && (let entries, diagnostics =
+            P491.decode_entries
+              [
+                Json.String "a";
+                Json.Null;
+                Json.Object [ ("package", Json.String "b") ];
+                Json.Number "1";
+              ]
+          in
+          List.map entry491 entries = [ "\"a\""; "{\"package\":\"b\"}" ]
+          && diagnostics
+             = [
+                 "plugin entry must be a string or an object";
+                 "plugin entry must be a string or an object";
+               ])
+      && P491.entries_of_config Config.empty = ([], [])
+      && (let entries, diagnostics =
+            P491.entries_of_config
+              {
+                Config.empty with
+                Config.plugins = Some [ Json.String "x"; Json.Null ];
+              }
+          in
+          List.map entry491 entries = [ "\"x\"" ]
+          && diagnostics = [ "plugin entry must be a string or an object" ])
+      && P491.entry_target (P491.Spec "s") = "s"
+      && P491.entry_target (P491.Entry { package = "p"; options = [] })
+         = "p"
+      && entry491 (P491.Entry { package = "p"; options = [ ("a", Json.Null) ] })
+         = "{\"package\":\"p\",\"options\":{\"a\":null}}");
+   check "D491 operations"
+     (List.map
+        (fun e ->
+          match P491.operation_of_entry e with
+          | Ok op -> "Ok:" ^ op491 op
+          | Error m -> "Error:" ^ m)
+        [
+          P491.Spec "pkg";
+          P491.Spec "-pkg";
+          P491.Spec "-";
+          P491.Spec "--x";
+          P491.Spec "";
+          P491.Entry
+            { package = "-p"; options = [ ("k", Json.Bool true) ] };
+        ]
+      = [
+          "Ok:Add:pkg:{}";
+          "Ok:Remove:pkg";
+          "Error:Plugin remove operation requires a target";
+          "Ok:Remove:-x";
+          "Ok:Add::{}";
+          "Ok:Add:-p:{\"k\":true}";
+        ]);
+   check "D491 resolve target"
+     (List.map (P491.resolve_target ~config_directory:"/cfg")
+        [
+          "file:///x/y";
+          "file://rel";
+          "file://";
+          "./a";
+          "../a";
+          ".a";
+          "/abs";
+          "pkg";
+          "./";
+          "file:/x";
+        ]
+      = [
+          "/x/y";
+          "rel";
+          "";
+          "/cfg/./a";
+          "/cfg/../a";
+          ".a";
+          "/abs";
+          "pkg";
+          "/cfg/./";
+          "file:/x";
+        ]
+      && op491
+           (P491.operation_resolved ~config_directory:"/cfg"
+              (P491.Remove "./x"))
+         = "Remove:./x"
+      && op491
+           (P491.operation_resolved ~config_directory:"/cfg"
+              (P491.Add { target = "./x"; options = [] }))
+         = "Add:/cfg/./x:{}");
+   check "D491 apply operations"
+     (List.map op491
+        (P491.apply_operations
+           [
+             P491.Add { target = "a"; options = [] };
+             P491.Add { target = "b"; options = [] };
+             P491.Remove "a";
+             P491.Add
+               { target = "a"; options = [ ("v", Json.Number "2") ] };
+             P491.Remove "zz";
+             P491.Add { target = "b"; options = [] };
+           ])
+      = [ "Add:b:{}"; "Add:a:{\"v\":2}"; "Add:b:{}" ]
+      && List.map op491
+           (P491.apply_operations
+              [ P491.Remove "a"; P491.Add { target = "a"; options = [] } ])
+         = [ "Add:a:{}" ]
+      && P491.apply_operations [] = []);
+   check "D491 skipped target"
+     (List.map P491.is_skipped_target
+        [ "-x"; "*"; "foo.*"; "opencode.x"; "opencode"; ".*"; "a.*b"; ""; "**"; "-"; "x*" ]
+      = [ true; true; true; true; false; true; false; false; false; true; false ]);
+   check "D491 normalize path"
+     (List.map P491.normalize_path
+        [
+          "/a/b/../c";
+          "/a//b/./c/";
+          "a/../../b";
+          "../a/../b";
+          "/..";
+          "..";
+          ".";
+          "";
+          "/";
+          "a/b/../../..";
+          "/a/../../b";
+          "//a///b";
+        ]
+      = [
+          "/a/c";
+          "/a/b/c";
+          "../b";
+          "../b";
+          "/";
+          "..";
+          ".";
+          ".";
+          "/";
+          "..";
+          "/b";
+          "/a/b";
+        ]
+      && P491.source_directory_names = [ "plugin"; "plugins" ]
+      && P491.module_extensions
+         = [ ".ts"; ".tsx"; ".js"; ".jsx"; ".mts"; ".mjs"; ".cts"; ".cjs" ]
+      && P491.export_conditions = [ "bun"; "node"; "import"; "default" ]);
+   check "D491 split bare specifier"
+     (List.map
+        (fun s ->
+          match P491.split_bare_specifier s with
+          | None -> "None"
+          | Some (a, b) -> a ^ "|" ^ b)
+        [
+          "pkg";
+          "pkg/sub/deep";
+          "@scope/name";
+          "@scope/name/sub";
+          "@scope";
+          "@/name";
+          "@scope/";
+          "/sub";
+          "";
+          "pkg/";
+          "./x";
+        ]
+      = [
+          "pkg|";
+          "pkg|sub/deep";
+          "@scope/name|";
+          "@scope/name|sub";
+          "None";
+          "None";
+          "None";
+          "None";
+          "None";
+          "pkg|";
+          ".|x";
+        ]);
+   check "D491 substitute and match map key"
+     (P491.substitute_capture None "./a*.js" = "./a*.js"
+      && P491.substitute_capture (Some "mid") "./a/*/b*.js"
+         = "./a/mid/bmid.js"
+      && P491.substitute_capture (Some "") "./*.js" = "./.js"
+      && (let fields =
+            [
+              ("./features/*.js", Json.String "./src/features/*.js");
+              ("./features/special.js", Json.String "./src/special.js");
+              ("./*.js", Json.String "./lib/*.js");
+              ("./x/*", Json.String "./x/*");
+            ]
+          in
+          List.map
+            (fun k ->
+              match P491.match_map_key fields k with
+              | None -> "None"
+              | Some (capture, target) ->
+                  opt491 capture ^ "->" ^ js491 target)
+            [
+              "./features/special.js";
+              "./features/a.js";
+              "./other.js";
+              "./x/y/z";
+              "./nope";
+              "./features/.js";
+            ]
+          = [
+              "None->\"./src/special.js\"";
+              "Some:a->\"./src/features/*.js\"";
+              "Some:other->\"./lib/*.js\"";
+              "Some:y/z->\"./x/*\"";
+              "None";
+              "Some:->\"./src/features/*.js\"";
+            ]));
+   check "D491 info json"
+     (js491 (P491.source_to_json P491.Builtin) = "{\"type\":\"builtin\"}"
+      && js491 (P491.source_to_json P491.Sdk) = "{\"type\":\"sdk\"}"
+      && js491 (P491.source_to_json (P491.Local "./x"))
+         = "{\"type\":\"local\",\"path\":\"./x\"}"
+      && js491
+           (P491.source_to_json
+              (P491.Package
+                 {
+                   target = "p@1";
+                   version = Some "1";
+                   outdated = true;
+                   updating = true;
+                 }))
+         = "{\"type\":\"package\",\"target\":\"p@1\",\"version\":\"1\",\"outdated\":true,\"updating\":true}"
+      && js491
+           (P491.source_to_json
+              (P491.Package
+                 {
+                   target = "p";
+                   version = None;
+                   outdated = false;
+                   updating = false;
+                 }))
+         = "{\"type\":\"package\",\"target\":\"p\"}"
+      && js491 (P491.features_to_json P491.no_features) = "{}"
+      && js491
+           (P491.features_to_json
+              { P491.server = true; tui = false; rpc = true; gui = false })
+         = "{\"server\":true,\"rpc\":true}"
+      && js491 (P491.state_to_json P491.Active) = "{\"status\":\"active\"}"
+      && js491
+           (P491.state_to_json
+              (P491.Failed { error = "boom"; ref_ = Some "r" }))
+         = "{\"status\":\"failed\",\"error\":\"boom\",\"ref\":\"r\"}"
+      && js491 (P491.state_to_json (P491.failed_state "e"))
+         = "{\"status\":\"failed\",\"error\":\"e\"}"
+      && js491
+           (P491.info_to_json
+              {
+                P491.id = Some "i";
+                source = P491.Sdk;
+                features = P491.no_features;
+                state = P491.Active;
+              })
+         = "{\"id\":\"i\",\"source\":{\"type\":\"sdk\"},\"features\":{},\"state\":{\"status\":\"active\"}}"
+      && js491
+           (P491.info_to_json
+              {
+                P491.id = None;
+                source = P491.Builtin;
+                features = { P491.no_features with gui = true };
+                state = P491.Failed { error = "x"; ref_ = None };
+              })
+         = "{\"source\":{\"type\":\"builtin\"},\"features\":{\"gui\":true},\"state\":{\"status\":\"failed\",\"error\":\"x\"}}"
+      && (let features =
+            P491.features_of_entrypoints
+              { P491.no_entrypoints with server = Some "s"; gui = Some "g" }
+          in
+          features.P491.server && not features.P491.tui
+          && not features.P491.rpc && features.P491.gui));
+   check "D491 builtin ids"
+     (List.length P491.builtin_pre_ids = 87
+      && List.length P491.builtin_post_ids = 21
+      && List.length P491.builtin_ids = 108
+      && List.hd P491.builtin_pre_ids = "opencode.tool.input.repair"
+      && List.hd (List.rev P491.builtin_pre_ids) = "opencode.warming"
+      && List.hd P491.builtin_post_ids = "opencode.config.instruction"
+      && List.hd (List.rev P491.builtin_post_ids) = "opencode.config.policy"
+      && P491.guarded_builtin_ids
+         = [ "opencode.provider.opencode"; "opencode.config.policy" ]
+      && js491 (P491.info_to_json (P491.builtin_info "opencode.x"))
+         = "{\"id\":\"opencode.x\",\"source\":{\"type\":\"builtin\"},\"features\":{\"server\":true},\"state\":{\"status\":\"active\"}}");
+   check "D491 remove matches"
+     (List.map
+        (fun (target, id) -> P491.remove_matches target id)
+        [
+          ("*", "opencode.x");
+          ("*", "opencode.provider.opencode");
+          ("opencode.*", "opencode.x");
+          ("opencode.*", "opencode");
+          ("opencode.tool.*", "opencode.tool.read");
+          ("opencode.tool.*", "opencode.tools");
+          ("exact", "exact");
+          ("exact", "other");
+          (".*", "anything");
+          ("*", "opencode.config.policy");
+        ]
+      = [ true; false; true; false; true; false; true; false; false; false ]
+      && (let pre, post =
+            P491.builtin_infos ~removes:[ "opencode.tool.*"; "*" ]
+          in
+          List.map
+            (fun (info : P491.info) -> Option.value info.P491.id ~default:"-")
+            (pre @ post)
+          = [ "opencode.provider.opencode"; "opencode.config.policy" ])
+      && (let pre, post = P491.builtin_infos ~removes:[ "opencode.goal" ] in
+          List.length pre = 86 && List.length post = 21));
+   check "D491 builtin enabled"
+     (List.map
+        (fun operations ->
+          ( P491.builtin_enabled operations "opencode.goal",
+            P491.builtin_enabled operations "opencode.config.policy" ))
+        [
+          [];
+          [ P491.Remove "opencode.goal" ];
+          [
+            P491.Remove "*";
+            P491.Add { target = "opencode.goal"; options = [] };
+          ];
+          [
+            P491.Remove "opencode.*";
+            P491.Add { target = "opencode.g*"; options = [] };
+          ];
+          [
+            P491.Add { target = "opencode.goal"; options = [] };
+            P491.Remove "opencode.goal";
+          ];
+          [ P491.Remove "*"; P491.Add { target = "*"; options = [] } ];
+        ]
+      = [
+          (true, true);
+          (false, true);
+          (true, true);
+          (false, true);
+          (false, true);
+          (true, true);
+        ]
+      && List.map
+           (fun targets -> P491.tui_enabled_of_targets targets "opencode.diff")
+           [
+             [];
+             [ "-opencode.diff" ];
+             [ "-opencode.*"; "opencode.diff" ];
+             [ "-" ];
+             [ "--opencode.diff" ];
+             [ "opencode.diff"; "-opencode.diff" ];
+           ]
+         = [ true; false; true; true; true; false ]
+      && (let config =
+            {
+              Config.empty with
+              Config.plugins =
+                Some
+                  [ Json.String "-opencode.goal"; Json.Null; Json.String "-" ];
+            }
+          in
+          not (P491.builtin_enabled_of_config config "opencode.goal")
+          && P491.builtin_enabled_of_config config "opencode.plan")
+      && (let pre, post =
+            P491.builtin_infos_of_operations
+              [
+                P491.Remove "opencode.*";
+                P491.Add { target = "opencode.goal"; options = [] };
+              ]
+          in
+          List.map
+            (fun (info : P491.info) -> Option.value info.P491.id ~default:"-")
+            (pre @ post)
+          = [
+              "opencode.goal";
+              "opencode.provider.opencode";
+              "opencode.config.policy";
+            ]));
+   check "D491 wording"
+     (P491.updated_event_type = "plugin.updated"
+      && P491.entrypoint_not_found "tgt" = "Plugin entrypoint not found: tgt"
+      && P491.invalid_definition
+         = "Plugin must export a default definition with an id and an effect or setup function."
+      && P491.configured_path_must_be_directory
+         = "configured plugin path must be a directory"
+      && P491.options_must_be_json
+         = "Plugin options must be JSON to reach its ./gui-experimental"
+      && P491.no_entrypoint_package "pkg"
+         = "Plugin package has no server, GUI, or TUI entrypoint: pkg"
+      && P491.legacy_gui_warning "spec\"x"
+         = "Warning: plugin \"spec\\\"x\" exports a legacy CommonJS ./gui-experimental bundle that is no longer supported by OpenCode Desktop; export a Psychoscript plugin.toml manifest from ./gui-experimental instead."
+      && P491.not_configured "x" = "Plugin is not configured: x"
+      && P491.add_target_error
+         = "Plugin target must be an npm registry package or Git package specifier"
+      && P491.added_message ~package:"p\"q" ~config_path:"/c.json"
+           ~changed:true
+         = "Plugin \"p\\\"q\" installed and added to /c.json"
+      && P491.added_message ~package:"p" ~config_path:"/c.json" ~changed:false
+         = "Plugin \"p\" is already configured in /c.json"
+      && P491.tui_added_message ~package:"p" ~config_path:"/t.json"
+         = "TUI plugin \"p\" installed and added to /t.json"
+      && P491.removed_message ~package:"p" ~paths:[]
+         = "Plugin \"p\" is not configured"
+      && P491.removed_message ~package:"p" ~paths:[ "/a"; "/b" ]
+         = "Plugin \"p\" removed from /a, /b"
+      && P491.invalid_global_configuration "/g"
+         = "Invalid global configuration: /g"
+      && P491.invalid_plugins_configuration "/p"
+         = "Invalid plugins configuration: /p"
+      && P491.no_updates_available = "No plugin updates available");
+   check "D491 display version and inventory wording"
+     (List.map P491.display_version
+        [
+          String.make 40 'a';
+          String.make 64 'F';
+          String.make 40 'g';
+          "1.2.3";
+          "";
+          String.make 39 'a';
+          String.make 41 'a';
+        ]
+      = [
+          "aaaaaaa";
+          "FFFFFFF";
+          String.make 40 'g';
+          "1.2.3";
+          "";
+          String.make 39 'a';
+          String.make 41 'a';
+        ]
+      && P491.runtime_name P491.Server = "Server"
+      && P491.runtime_name P491.Tui = "TUI"
+      && (let item : P491.inventory_item =
+            {
+              runtime = P491.Tui;
+              target = "t";
+              name = "nm";
+              version = None;
+              outdated = false;
+              error = None;
+            }
+          in
+          P491.updated_message item = "Updated TUI plugin \"nm\""
+          && P491.check_failed_message item "net down"
+             = "Failed to check TUI plugin \"nm\": net down"
+          && P491.update_failed_message { item with runtime = P491.Server }
+               "disk"
+             = "Failed to update Server plugin \"nm\": disk")
+      && List.map
+           (fun entrypoints ->
+             match P491.configuration_target entrypoints with
+             | None -> "None"
+             | Some P491.Server_config -> "Server"
+             | Some P491.Tui_config -> "Tui")
+           [
+             P491.no_entrypoints;
+             { P491.no_entrypoints with server = Some "s" };
+             { P491.no_entrypoints with tui = Some "t" };
+             { P491.no_entrypoints with gui = Some "g" };
+             { P491.no_entrypoints with rpc = Some "r" };
+             { P491.no_entrypoints with tui = Some "t"; gui_error = Some "e" };
+           ]
+         = [ "None"; "Server"; "Tui"; "Server"; "None"; "Tui" ]);
+   check "D491 format list"
+     (let info id source : P491.info =
+        { P491.id; source; features = P491.no_features; state = P491.Active }
+      in
+      P491.format_list [] [] = ""
+      && P491.list_output [] [] = "No plugins found"
+      && P491.format_list
+           [
+             info (Some "zeta")
+               (P491.Package
+                  {
+                    target = "zeta@1";
+                    version = Some "1.0";
+                    outdated = false;
+                    updating = false;
+                  });
+             info None (P491.Local "./loc");
+             info (Some "alpha") P491.Sdk;
+             info (Some "opencode.goal") P491.Builtin;
+           ]
+           [
+             { P491.target = "tui-pkg"; version = Some "2.0" };
+             { P491.target = "zeta@1"; version = Some "9" };
+             { P491.target = "tui-pkg"; version = None };
+             { P491.target = "./loc"; version = None };
+           ]
+         = "ID     VERSION  SOURCE\n-      local    ./loc\n-      2.0      tui-pkg\nalpha  -        sdk\nzeta   1.0      zeta@1"
+      && P491.format_list ~builtin:true
+           [ info (Some "opencode.goal") P491.Builtin ]
+           []
+         = "ID             VERSION  SOURCE\nopencode.goal  -        builtin"
+      && P491.format_list
+           [
+             info (Some "p")
+               (P491.Package
+                  {
+                    target = "p";
+                    version = Some (String.make 40 'b');
+                    outdated = false;
+                    updating = false;
+                  });
+           ]
+           []
+         = "ID  VERSION  SOURCE\np   bbbbbbb  p");
+   check "D491 format inventory"
+     (P491.check_output [] = "No package plugins found"
+      && P491.format_inventory [] = ""
+      && P491.format_inventory
+           [
+             {
+               P491.runtime = P491.Server;
+               target = "a";
+               name = "aaa";
+               version = Some "1";
+               outdated = true;
+               error = None;
+             };
+             {
+               P491.runtime = P491.Tui;
+               target = "b";
+               name = "bbb";
+               version = None;
+               outdated = false;
+               error = None;
+             };
+             {
+               P491.runtime = P491.Server;
+               target = "c";
+               name = "ccc";
+               version = Some "3";
+               outdated = true;
+               error = Some "net";
+             };
+           ]
+         = "Server\n  aaa 1 (update available)\n  ccc 3 (check failed)\nTUI\n  bbb (current)");
+   check "D491 hook points"
+     (List.length P491.hook_points = 23
+      && List.map (fun (domain, name) -> domain ^ "." ^ name) P491.hook_points
+         = [
+             "aisdk.sdk";
+             "aisdk.language";
+             "session.fork";
+             "session.prompt";
+             "session.context";
+             "session.compaction";
+             "session.generate";
+             "session.title";
+             "session.experimental.model.resolve";
+             "session.model.request";
+             "session.http.request";
+             "session.http.response";
+             "session.experimental.ws.handshake";
+             "session.experimental.ws.send";
+             "session.experimental.ws.receive";
+             "session.retry";
+             "session.experimental.step";
+             "session.experimental.idle";
+             "permission.evaluate";
+             "push.send";
+             "shell.create.before";
+             "tool.execute.before";
+             "tool.execute.after";
+           ]
+      && List.map
+           (fun (domain, name) -> P491.is_hook_point domain name)
+           [
+             ("tool", "execute.before");
+             ("tool", "execute.after");
+             ("session", "fork");
+             ("aisdk", "sdk");
+             ("tool", "fork");
+             ("", "");
+             ("permission", "evaluate");
+           ]
+         = [ true; true; true; true; false; false; true ]
+      && List.map
+           (fun (domain, name) -> P491.hook_may_fail domain name)
+           [
+             ("tool", "execute.before");
+             ("tool", "execute.after");
+             ("session", "prompt");
+           ]
+         = [ true; false; false ]);
+   check "D491 registry scope dispose"
+     (let registry = P491.create_registry () in
+      let log = ref [] in
+      let callback tag _ =
+        log := tag :: !log;
+        Ok ()
+      in
+      let dispose_a : unit -> unit =
+        P491.register registry ~domain:"tool" ~name:"execute.before"
+          (callback "a")
+      in
+      let _dispose_b : unit -> unit =
+        P491.register registry ~domain:"tool" ~name:"execute.before"
+          ~provider_id:"prov1" (callback "b")
+      in
+      let _dispose_c : unit -> unit =
+        P491.register registry ~domain:"session" ~name:"fork" (callback "c")
+      in
+      let run ?provider_id () =
+        log := [];
+        let result =
+          P491.trigger registry ~domain:"tool" ~name:"execute.before"
+            ?provider_id ()
+        in
+        (result, List.rev !log)
+      in
+      P491.has registry ~domain:"tool" ~name:"execute.before" ()
+      && P491.has registry ~domain:"tool" ~name:"execute.before"
+           ~provider_id:"prov1" ()
+      && P491.has registry ~domain:"tool" ~name:"execute.before"
+           ~provider_id:"prov2" ()
+      && not (P491.has registry ~domain:"push" ~name:"send" ())
+      && run ~provider_id:"prov1" () = (Ok (), [ "a"; "b" ])
+      && run ~provider_id:"prov2" () = (Ok (), [ "a" ])
+      && run () = (Ok (), [ "a" ])
+      && (dispose_a ();
+          dispose_a ();
+          run ~provider_id:"prov1" () = (Ok (), [ "b" ])));
+   check "D491 registry error and identical dispose"
+     (let registry = P491.create_registry () in
+      let log = ref [] in
+      let _dispose_first : unit -> unit =
+        P491.register registry ~domain:"tool" ~name:"execute.before"
+          (fun _ ->
+            log := "first" :: !log;
+            Error "denied")
+      in
+      let _dispose_second : unit -> unit =
+        P491.register registry ~domain:"tool" ~name:"execute.before"
+          (fun _ ->
+            log := "second" :: !log;
+            Ok ())
+      in
+      let result =
+        P491.trigger registry ~domain:"tool" ~name:"execute.before" ()
+      in
+      result = Error "denied"
+      && List.rev !log = [ "first" ]
+      && (let registry2 = P491.create_registry () in
+          let count = ref 0 in
+          let same _ =
+            incr count;
+            Ok ()
+          in
+          let dispose_a : unit -> unit =
+            P491.register registry2 ~domain:"push" ~name:"send" same
+          in
+          let _dispose_b : unit -> unit =
+            P491.register registry2 ~domain:"push" ~name:"send" same
+          in
+          dispose_a ();
+          ignore (P491.trigger registry2 ~domain:"push" ~name:"send" ());
+          !count = 1));
+   (* Filesystem fixtures under a fresh temp root. *)
+   (let root491 = Filename.temp_file "d491-plugin" "" in
+    Sys.remove root491;
+    Unix.mkdir root491 0o755;
+    let sh491 command = ignore (Sys.command command) in
+    let write491 path content =
+      sh491 ("mkdir -p " ^ Filename.dirname path);
+      let channel = open_out path in
+      output_string channel content;
+      close_out channel
+    in
+    let rel491 path =
+      let length = String.length root491 in
+      if String.length path >= length
+         && String.sub path 0 length = root491
+      then "<R>" ^ String.sub path length (String.length path - length)
+      else path
+    in
+    let optr491 = function
+      | None -> "None"
+      | Some path -> "Some:" ^ rel491 path
+    in
+    write491 (root491 ^ "/cfg/plugin/a.ts") "";
+    write491 (root491 ^ "/cfg/plugin/b.js") "";
+    write491 (root491 ^ "/cfg/plugin/c.txt") "";
+    write491 (root491 ^ "/cfg/plugin/d.ml") "";
+    write491 (root491 ^ "/cfg/plugins/e.ts") "";
+    write491 (root491 ^ "/cfg/plugins/f") "";
+    sh491 ("chmod +x " ^ root491 ^ "/cfg/plugins/f");
+    write491 (root491 ^ "/cfg/plugins/g") "";
+    sh491
+      ("mkdir -p " ^ root491 ^ "/cfg/plugin/subdir " ^ root491
+     ^ "/cfg/plugins/plaindir");
+    sh491 ("ln -s a.ts " ^ root491 ^ "/cfg/plugin/link.ts");
+    sh491 ("ln -s subdir " ^ root491 ^ "/cfg/plugin/linkdir");
+    sh491 ("ln -s nowhere.ts " ^ root491 ^ "/cfg/plugin/broken.ts");
+    sh491 ("ln -s c.txt " ^ root491 ^ "/cfg/plugin/linktxt.js");
+    check "D491 discovery"
+      (List.map rel491 (P491.discover_in (root491 ^ "/cfg"))
+       = [
+           "<R>/cfg/plugin/a.ts";
+           "<R>/cfg/plugin/b.js";
+           "<R>/cfg/plugin/d.ml";
+           "<R>/cfg/plugin/link.ts";
+           "<R>/cfg/plugin/linkdir";
+           "<R>/cfg/plugin/linktxt.js";
+           "<R>/cfg/plugin/subdir";
+           "<R>/cfg/plugins/e.ts";
+           "<R>/cfg/plugins/f";
+           "<R>/cfg/plugins/plaindir";
+         ]
+       && P491.discover_in (root491 ^ "/nope") = []
+       && List.map P491.has_source_extension
+            [ "a.ts"; "a.js"; "a.ml"; "a.txt"; "a.TS"; "ts"; ".ts"; "a.ts.bak" ]
+          = [ true; true; true; false; false; false; true; false ]);
+    write491 (root491 ^ "/files/mod.ts") "";
+    write491 (root491 ^ "/files/mod.js") "";
+    write491 (root491 ^ "/files/only.jsx") "";
+    write491 (root491 ^ "/files/dir/index.mjs") "";
+    write491 (root491 ^ "/files/dir2/index") "";
+    sh491 ("mkdir -p " ^ root491 ^ "/files/empty");
+    check "D491 resolve file and path"
+      (List.map
+         (fun path -> optr491 (P491.resolve_file (root491 ^ path)))
+         [
+           "/files/mod";
+           "/files/mod.ts";
+           "/files/only";
+           "/files/missing";
+           "/files/missing.txt";
+           "/files/dir";
+           "/files/mod.txt";
+         ]
+       = [
+           "Some:<R>/files/mod.ts";
+           "Some:<R>/files/mod.ts";
+           "Some:<R>/files/only.jsx";
+           "None";
+           "None";
+           "None";
+           "None";
+         ]
+       && List.map
+            (fun path -> optr491 (P491.resolve_path (root491 ^ path)))
+            [ "/files/dir"; "/files/dir2"; "/files/empty"; "/files/mod"; "/files/nope" ]
+          = [
+              "Some:<R>/files/dir/index.mjs";
+              "Some:<R>/files/dir2/index";
+              "None";
+              "Some:<R>/files/mod.ts";
+              "None";
+            ]
+       && not (P491.is_file (root491 ^ "/files/dir"))
+       && P491.is_directory (root491 ^ "/files/dir")
+       && P491.is_file (root491 ^ "/files/mod.ts")
+       && not (P491.is_directory (root491 ^ "/files/mod.ts"))
+       && not (P491.is_file (root491 ^ "/nope"))
+       && not (P491.is_directory (root491 ^ "/nope")));
+    write491 (root491 ^ "/pkg1/package.json")
+      "{\"name\":\"pkg1\",\"main\":\"lib/entry.js\",\"exports\":{\".\":\"./main.js\",\"./server\":\"./srv.js\",\"./blocked\":null,\"./feat/*.js\":\"./src/*.js\",\"./cond\":{\"types\":\"./t.d.ts\",\"require\":\"./r.cjs\",\"node\":\"./n.js\",\"default\":\"./d.js\"},\"./arr\":[\"./missing.js\",\"./arr.js\"],\"./bad\":\"../outside.js\",\"./dir\":\"./subdir\"}}";
+    List.iter
+      (fun file -> write491 (root491 ^ "/pkg1/" ^ file) "")
+      [ "main.js"; "srv.js"; "src/x.js"; "n.js"; "d.js"; "arr.js"; "lib/entry.js" ];
+    write491 (root491 ^ "/outside.js") "";
+    sh491 ("mkdir -p " ^ root491 ^ "/pkg1/subdir");
+    write491 (root491 ^ "/pkgbad/package.json") "not json";
+    write491 (root491 ^ "/pkgarr/package.json") "[1,2]";
+    check "D491 manifest and exports"
+      ((match P491.package_manifest (root491 ^ "/pkg1") with
+        | Some value -> js491 value
+        | None -> "None")
+       = "{\"name\":\"pkg1\",\"main\":\"lib/entry.js\",\"exports\":{\".\":\"./main.js\",\"./server\":\"./srv.js\",\"./blocked\":null,\"./feat/*.js\":\"./src/*.js\",\"./cond\":{\"types\":\"./t.d.ts\",\"require\":\"./r.cjs\",\"node\":\"./n.js\",\"default\":\"./d.js\"},\"./arr\":[\"./missing.js\",\"./arr.js\"],\"./bad\":\"../outside.js\",\"./dir\":\"./subdir\"}}"
+       && P491.package_manifest (root491 ^ "/pkgbad") = None
+       && P491.package_manifest (root491 ^ "/pkgarr") = None
+       && P491.package_manifest (root491 ^ "/nope") = None
+       && (match
+             Option.bind
+               (P491.package_manifest (root491 ^ "/pkg1"))
+               (Json.find "exports")
+           with
+          | None -> false
+          | Some exports ->
+              List.map
+                (fun subpath ->
+                  optr491
+                    (P491.resolve_exports (root491 ^ "/pkg1") exports subpath))
+                [
+                  "";
+                  "server";
+                  "blocked";
+                  "feat/x.js";
+                  "cond";
+                  "arr";
+                  "bad";
+                  "dir";
+                  "unknown";
+                  "server.js";
+                ]
+              = [
+                  "Some:<R>/pkg1/main.js";
+                  "Some:<R>/pkg1/srv.js";
+                  "None";
+                  "Some:<R>/pkg1/src/x.js";
+                  "Some:<R>/pkg1/n.js";
+                  "Some:<R>/pkg1/arr.js";
+                  "None";
+                  "None";
+                  "None";
+                  "None";
+                ]
+              && List.map (P491.exports_declares exports)
+                   [ "server"; "blocked"; "unknown"; "" ]
+                 = [ true; false; false; false ]));
+    write491 (root491 ^ "/pkgsugar/s.js") "";
+    write491 (root491 ^ "/pkgsugar/n.js") "";
+    check "D491 exports sugar"
+      (List.map
+         (fun exports ->
+           optr491 (P491.resolve_exports (root491 ^ "/pkgsugar") exports "")
+           ^ "/"
+           ^ optr491
+               (P491.resolve_exports (root491 ^ "/pkgsugar") exports "server"))
+         [
+           Json.String "./s.js";
+           Json.Object
+             [
+               ("node", Json.String "./n.js");
+               ("default", Json.String "./s.js");
+             ];
+           Json.Object [ ("types", Json.String "./s.js") ];
+           Json.Array [ Json.String "./missing.js"; Json.String "./s.js" ];
+           Json.Null;
+           Json.Number "1";
+           Json.Object
+             [
+               (".", Json.String "./s.js");
+               ("./server", Json.String "./n.js");
+             ];
+         ]
+       = [
+           "Some:<R>/pkgsugar/s.js/None";
+           "Some:<R>/pkgsugar/n.js/None";
+           "None/None";
+           "Some:<R>/pkgsugar/s.js/None";
+           "None/None";
+           "None/None";
+           "Some:<R>/pkgsugar/s.js/Some:<R>/pkgsugar/n.js";
+         ]);
+    write491 (root491 ^ "/scope/package.json") "{\"name\":\"scoped\"}";
+    sh491
+      ("mkdir -p " ^ root491 ^ "/scope/a/b " ^ root491
+     ^ "/scope/node_modules/dep/inner");
+    write491 (root491 ^ "/scope/node_modules/dep/package.json")
+      "{\"name\":\"dep\"}";
+    check "D491 package scope and manifest string"
+      (optr491 (P491.package_scope (root491 ^ "/scope/a/b"))
+       = "Some:<R>/scope"
+       && optr491
+            (P491.package_scope (root491 ^ "/scope/node_modules/dep/inner"))
+          = "Some:<R>/scope/node_modules/dep"
+       && P491.package_scope (root491 ^ "/scope/node_modules") = None
+       && P491.package_scope "/" = None
+       && (let manifest = P491.package_manifest (root491 ^ "/pkg1") in
+           opt491 (P491.manifest_string manifest "name") = "Some:pkg1"
+           && opt491 (P491.manifest_string manifest "main")
+              = "Some:lib/entry.js"
+           && P491.manifest_string manifest "missing" = None
+           && P491.manifest_string None "name" = None));
+    write491 (root491 ^ "/pkgmain/package.json")
+      "{\"name\":\"pm\",\"main\":\"entry\"}";
+    write491 (root491 ^ "/pkgmain/entry.tsx") "";
+    write491 (root491 ^ "/pkgmain/index.js") "";
+    write491 (root491 ^ "/pkgmain2/package.json")
+      "{\"name\":\"pm2\",\"main\":\"gone.js\"}";
+    write491 (root491 ^ "/pkgmain2/index.js") "";
+    write491 (root491 ^ "/pkgmain3/package.json")
+      "{\"name\":\"pm3\",\"main\":\"\"}";
+    write491 (root491 ^ "/pkgmain3/index.cjs") "";
+    write491 (root491 ^ "/pkgmain4/package.json")
+      "{\"name\":\"pm4\",\"main\":\"subdir\"}";
+    write491 (root491 ^ "/pkgmain4/subdir/index.js") "";
+    check "D491 main and package directory"
+      (optr491 (P491.main_entrypoint (root491 ^ "/pkgmain"))
+       = "Some:<R>/pkgmain/entry.tsx"
+       && P491.main_entrypoint (root491 ^ "/pkgmain2") = None
+       && optr491 (P491.main_entrypoint (root491 ^ "/pkgmain3"))
+          = "Some:<R>/pkgmain3/index.cjs"
+       && optr491 (P491.main_entrypoint (root491 ^ "/pkgmain4"))
+          = "Some:<R>/pkgmain4/subdir/index.js"
+       && optr491 (P491.main_entrypoint (root491 ^ "/files/dir"))
+          = "Some:<R>/files/dir/index.mjs"
+       && optr491
+            (P491.resolve_package_directory ~directory:(root491 ^ "/pkg1")
+               ~subpath:"")
+          = "Some:<R>/pkg1/main.js"
+       && P491.resolve_package_directory ~directory:(root491 ^ "/pkg1")
+            ~subpath:"lib/entry.js"
+          = None
+       && optr491
+            (P491.resolve_package_directory ~directory:(root491 ^ "/pkgmain")
+               ~subpath:"index")
+          = "Some:<R>/pkgmain/index.js"
+       && optr491
+            (P491.resolve_package_directory ~directory:(root491 ^ "/pkgmain")
+               ~subpath:"")
+          = "Some:<R>/pkgmain/entry.tsx");
+    write491 (root491 ^ "/app/package.json")
+      "{\"name\":\"app\",\"exports\":{\".\":\"./self.js\",\"./server\":\"./self-server.js\"},\"imports\":{\"#util\":\"./util.js\",\"#feat/*.js\":\"./src/*.js\",\"#ext\":\"leftpad\",\"#node\":\"node:fs\",\"#cond\":{\"require\":\"./r.js\",\"default\":\"./dc.js\"}}}";
+    List.iter
+      (fun file -> write491 (root491 ^ "/app/" ^ file) "")
+      [ "self.js"; "self-server.js"; "util.js"; "src/y.js"; "dc.js" ];
+    write491 (root491 ^ "/app/node_modules/leftpad/package.json")
+      "{\"name\":\"leftpad\",\"main\":\"index.js\"}";
+    write491 (root491 ^ "/app/node_modules/leftpad/index.js") "";
+    write491 (root491 ^ "/app/node_modules/@scope/tool/package.json")
+      "{\"name\":\"@scope/tool\",\"exports\":{\".\":\"./main.js\",\"./server.js\":\"./server.js\"}}";
+    write491 (root491 ^ "/app/node_modules/@scope/tool/main.js") "";
+    write491 (root491 ^ "/app/node_modules/@scope/tool/server.js") "";
+    sh491 ("mkdir -p " ^ root491 ^ "/app/src/deep");
+    check "D491 resolve module"
+      (let from = root491 ^ "/app/src/deep" in
+       List.map
+         (fun specifier ->
+           optr491 (P491.resolve_module ~from_directory:from specifier))
+         [
+           "app";
+           "app/server";
+           "app/unknown";
+           "leftpad";
+           "leftpad/index";
+           "leftpad/missing";
+           "@scope/tool";
+           "@scope/tool/server";
+           "@scope/tool/server.js";
+           "missing-pkg";
+           "#util";
+           "#feat/y.js";
+           "#ext";
+           "#node";
+           "#cond";
+           "#";
+           "#/x";
+           "#missing";
+           "node:fs";
+           "";
+           "./util";
+           "file://" ^ root491 ^ "/app/util.js";
+           root491 ^ "/app/util";
+           "@scope";
+           "@/x";
+         ]
+       = [
+           "Some:<R>/app/self.js";
+           "Some:<R>/app/self-server.js";
+           "None";
+           "Some:<R>/app/node_modules/leftpad/index.js";
+           "Some:<R>/app/node_modules/leftpad/index.js";
+           "None";
+           "Some:<R>/app/node_modules/@scope/tool/main.js";
+           "Some:<R>/app/node_modules/@scope/tool/server.js";
+           "Some:<R>/app/node_modules/@scope/tool/server.js";
+           "None";
+           "Some:<R>/app/util.js";
+           "Some:<R>/app/src/y.js";
+           "Some:<R>/app/node_modules/leftpad/index.js";
+           "None";
+           "Some:<R>/app/dc.js";
+           "None";
+           "None";
+           "None";
+           "None";
+           "None";
+           "None";
+           "Some:<R>/app/util.js";
+           "Some:<R>/app/util.js";
+           "None";
+           "None";
+         ]
+       && (write491 (root491 ^ "/app/src/node_modules/leftpad/package.json")
+             "{\"name\":\"leftpad\"}";
+           let decided = P491.resolve_module ~from_directory:from "leftpad" in
+           sh491 ("rm -rf " ^ root491 ^ "/app/src/node_modules");
+           decided = None));
+    write491 (root491 ^ "/gui/plugin.toml") "";
+    write491 (root491 ^ "/gui/bundle.js") "";
+    write491 (root491 ^ "/gui/bundle.cjs") "";
+    write491 (root491 ^ "/gui/bundle.mjs") "";
+    sh491 ("mkdir -p " ^ root491 ^ "/gui/dir.js");
+    write491 (root491 ^ "/gui2/sub/plugin.toml") "";
+    check "D491 classify gui"
+      (List.map
+         (fun path -> optr491 (P491.classify_gui (root491 ^ path)))
+         [
+           "/gui/plugin.toml";
+           "/gui/bundle.js";
+           "/gui/bundle.cjs";
+           "/gui/bundle.mjs";
+           "/gui/dir.js";
+           "/gui/missing.toml";
+           "/gui/PLUGIN.TOML";
+           "/gui2/sub/plugin.toml";
+         ]
+       = [
+           "Some:<R>/gui/plugin.toml";
+           "Some:<R>/gui/bundle.js";
+           "Some:<R>/gui/bundle.cjs";
+           "None";
+           "None";
+           "None";
+           "None";
+           "Some:<R>/gui2/sub/plugin.toml";
+         ]);
+    let eps491 (entrypoints : P491.entrypoints) =
+      Printf.sprintf "server=%s tui=%s rpc=%s gui=%s err=%s"
+        (optr491 entrypoints.P491.server)
+        (optr491 entrypoints.P491.tui)
+        (optr491 entrypoints.P491.rpc)
+        (optr491 entrypoints.P491.gui)
+        (opt491 entrypoints.P491.gui_error)
+    in
+    write491 (root491 ^ "/ep1/package.json")
+      "{\"name\":\"ep1\",\"exports\":{\".\":\"./root.js\",\"./server\":\"./srv.js\",\"./tui\":\"./tui.js\",\"./rpc\":\"./rpc.js\",\"./gui-experimental\":\"./plugin.toml\"}}";
+    List.iter
+      (fun file -> write491 (root491 ^ "/ep1/" ^ file) "")
+      [ "root.js"; "srv.js"; "tui.js"; "rpc.js"; "plugin.toml" ];
+    write491 (root491 ^ "/ep2holder/node_modules/ep2/index.js") "";
+    write491 (root491 ^ "/ep2holder/node_modules/ep2/server.js") "";
+    write491 (root491 ^ "/ep2holder/node_modules/ep2/tui.js") "";
+    check "D491 entrypoints named"
+      (eps491 (P491.resolve_entrypoints (root491 ^ "/ep1"))
+       = "server=Some:<R>/ep1/srv.js tui=Some:<R>/ep1/tui.js rpc=Some:<R>/ep1/rpc.js gui=Some:<R>/ep1/plugin.toml err=None"
+       && eps491
+            (P491.resolve_entrypoints ~name:"ep2" (root491 ^ "/ep2holder"))
+          = "server=Some:<R>/ep2holder/node_modules/ep2/server.js tui=Some:<R>/ep2holder/node_modules/ep2/tui.js rpc=None gui=None err=None");
+    write491 (root491 ^ "/ep3/package.json")
+      "{\"name\":\"ep3\",\"exports\":{\".\":\"./root.js\",\"./gui-experimental\":\"./gone.toml\"}}";
+    write491 (root491 ^ "/ep3/root.js") "";
+    write491 (root491 ^ "/ep4/package.json")
+      "{\"name\":\"ep4\",\"exports\":{\".\":\"./root.js\",\"./gui-experimental\":\"./gui.mjs\"}}";
+    write491 (root491 ^ "/ep4/root.js") "";
+    write491 (root491 ^ "/ep4/gui.mjs") "";
+    write491 (root491 ^ "/ep5/package.json")
+      "{\"name\":\"ep5\",\"exports\":{\".\":\"./root.js\",\"./gui-experimental\":null}}";
+    write491 (root491 ^ "/ep5/root.js") "";
+    check "D491 entrypoints gui errors"
+      (eps491 (P491.resolve_entrypoints (root491 ^ "/ep3"))
+       = "server=Some:<R>/ep3/root.js tui=None rpc=None gui=None err=Some:Cannot find module 'ep3/gui-experimental'"
+       && eps491 (P491.resolve_entrypoints (root491 ^ "/ep4"))
+          = "server=Some:<R>/ep4/root.js tui=None rpc=None gui=None err=Some:Unsupported ./gui-experimental target: "
+            ^ root491 ^ "/ep4/gui.mjs"
+       && eps491 (P491.resolve_entrypoints (root491 ^ "/ep5"))
+          = "server=Some:<R>/ep5/root.js tui=None rpc=None gui=None err=None");
+    write491 (root491 ^ "/ep6/server.ts") "";
+    write491 (root491 ^ "/ep6/index.js") "";
+    write491 (root491 ^ "/ep6/tui.js") "";
+    write491 (root491 ^ "/ep6/plugin.toml") "";
+    write491 (root491 ^ "/ep7/index.js") "";
+    write491 (root491 ^ "/ep7/gui-experimental.cjs") "";
+    write491 (root491 ^ "/ep7/gui-experimental.js") "";
+    sh491 ("mkdir -p " ^ root491 ^ "/ep8/plugin.toml");
+    write491 (root491 ^ "/ep8/index.js") "";
+    write491 (root491 ^ "/ep9/package.json")
+      "{\"name\":\"ep9\",\"main\":\"main.js\"}";
+    write491 (root491 ^ "/ep9/main.js") "";
+    write491 (root491 ^ "/ep9/index.js") "";
+    write491 (root491 ^ "/ep10/package.json")
+      "{\"exports\":{\".\":\"./root.js\"}}";
+    write491 (root491 ^ "/ep10/root.js") "";
+    write491 (root491 ^ "/ep10/index.js") "";
+    check "D491 entrypoints conventional"
+      (eps491 (P491.resolve_entrypoints (root491 ^ "/ep6"))
+       = "server=Some:<R>/ep6/server.ts tui=Some:<R>/ep6/tui.js rpc=None gui=Some:<R>/ep6/plugin.toml err=None"
+       && eps491 (P491.resolve_entrypoints (root491 ^ "/ep7"))
+          = "server=Some:<R>/ep7/index.js tui=None rpc=None gui=Some:<R>/ep7/gui-experimental.cjs err=None"
+       && eps491 (P491.resolve_entrypoints (root491 ^ "/ep8"))
+          = "server=Some:<R>/ep8/index.js tui=None rpc=None gui=None err=Some:plugin.toml is not a file: "
+            ^ root491 ^ "/ep8/plugin.toml"
+       && eps491 (P491.resolve_entrypoints (root491 ^ "/ep9"))
+          = "server=Some:<R>/ep9/index.js tui=None rpc=None gui=None err=None"
+       && eps491 (P491.resolve_entrypoints (root491 ^ "/ep10"))
+          = "server=Some:<R>/ep10/index.js tui=None rpc=None gui=None err=None");
+    write491 (root491 ^ "/pkgnoname/package.json") "{\"name\":\"\"}";
+    write491 (root491 ^ "/pkgarrname/package.json") "[\"x\"]";
+    check "D491 package name and id"
+      (opt491 (P491.package_name (root491 ^ "/pkg1")) = "Some:pkg1"
+       && P491.package_name (root491 ^ "/pkgbad") = None
+       && P491.package_name (root491 ^ "/nope") = None
+       && P491.package_name (root491 ^ "/pkgnoname") = None
+       && P491.package_name (root491 ^ "/pkgarrname") = None
+       && P491.package_id ~name:"given" (root491 ^ "/pkg1") = "given"
+       && P491.package_id (root491 ^ "/pkg1") = "pkg1"
+       && P491.package_id (root491 ^ "/some/dirname") = "dirname"
+       && P491.package_id ~name:"" (root491 ^ "/pkg1") = "")));
   print_endline "test_serve_slice_a ok"
