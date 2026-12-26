@@ -105655,4 +105655,167 @@ None, None ));
        (T.contains_ci "abc" "" && not (T.contains_ci "ab" "abc")
        && T.contains_ci "AbC" "b"));
 
+  (* D336 (muse 96627 self-select, D335 booked): Openapi deep
+     remainder boundary. D155 pinned the main lift/stabilize/
+     collapse/base64 faces; this face pins the remainder quirks:
+     non-string preset description blocks lift, non-array allOf
+     still removed on lift, empty-name refs renamed, inline
+     sibling reuse, strip/encoded trailing-underscore forms,
+     with_schemas no-insert guards, A_ collapse, base64
+     mid-padding quirks. Pure JSON transforms, codemode skipped. *)
+  (let module OA = Openapi in
+   let j s = Json.parse_exn s in
+   let eq a b = Json.equal a (j b) in
+   check "D336 lift preset nonstring description blocks"
+     (eq
+        (OA.lift_parameter
+           (j {|{"description":42,"schema":{"description":"d","type":"string"}}|}))
+        {|{"description":42,"schema":{"description":"d","type":"string"}}|});
+   check "D336 lift schema nonstring desc dropped allof wins"
+     (eq
+        (OA.lift_parameter
+           (j
+              {|{"schema":{"description":42,"allOf":[{"description":"ad"},{"type":"string"}]}}|}))
+        {|{"schema":{"type":"string"},"description":"ad"}|});
+   check "D336 lift nonarray allof removed on lift"
+     (eq
+        (OA.lift_parameter
+           (j {|{"schema":{"description":"d","allOf":"x","type":"string"}}|}))
+        {|{"schema":{"type":"string"},"description":"d"}|});
+   check "D336 lift kept single with rest rebuilds allof"
+     (eq
+        (OA.lift_parameter
+           (j
+              {|{"schema":{"type":"object","allOf":[{"description":"d"},{"type":"string"}]}}|}))
+        {|{"schema":{"type":"object","allOf":[{"type":"string"}]},"description":"d"}|});
+   check "D336 lift two desc members first wins empty schema"
+     (eq
+        (OA.lift_parameter
+           (j
+              {|{"schema":{"allOf":[{"description":"first"},{"description":"second"}]}}|}))
+        {|{"schema":{},"description":"first"}|}
+     && eq (OA.lift_parameter (j {|{"name":"a","schema":{}}|}))
+          {|{"name":"a","schema":{}}|}
+     && eq (OA.lift_parameter (j {|{"schema":{"description":"only"}}|}))
+          {|{"schema":{},"description":"only"}|});
+   check "D336 lift document guards nonobj paths params ops"
+     (eq (OA.lift_parameter_descriptions (j {|{"paths":[]}|})) {|{"paths":[]}|}
+     && eq
+          (OA.lift_parameter_descriptions
+             (j {|{"paths":{"/a":{"get":{"parameters":{"schema":{"description":"d"}}}}}}|}))
+          {|{"paths":{"/a":{"get":{"parameters":{"schema":{"description":"d"}}}}}}|}
+     && eq
+          (OA.lift_parameter_descriptions
+             (j {|{"paths":{"/a":"x","/b":{"get":"y"}}}|}))
+          {|{"paths":{"/a":"x","/b":{"get":"y"}}}|});
+   check "D336 remove field dups and description predicates"
+     (OA.remove_field "a"
+        [ ("a", j "1"); ("b", j "2"); ("a", j "3") ]
+      = [ ("b", j "2") ]
+     && not (OA.is_description (j {|{"description":"d","x":1}|}))
+     && OA.description_of (j {|{"description":42}|}) = None
+     && OA.is_description (j {|{"description":"d"}|}));
+   check "D336 rename empty name and nonstring ref"
+     (eq
+        (OA.rename_refs (fun n -> "X" ^ n)
+           (j {|{"$ref":"#/components/schemas/"}|}))
+        {|{"$ref":"#/components/schemas/X"}|}
+     && eq
+          (OA.rename_refs (fun n -> n ^ "2")
+             (j {|{"$ref":42,"a":{"$ref":"#/components/schemas/A"}}|}))
+          {|{"$ref":42,"a":{"$ref":"#/components/schemas/A2"}}|}
+     && eq
+          (OA.rename_refs (fun n -> n ^ "2")
+             (j {|[{"$ref":"#/components/schemas/A"}, "#/components/schemas/B"]|}))
+          {|[{"$ref":"#/components/schemas/A2"}, "#/components/schemas/B"]|});
+   check "D336 ref name prefix only and starts with"
+     (OA.ref_name (j {|"#/components/schemas/"|}) = Some ""
+     && OA.ref_name (j {|"#/components/schemas"|}) = None
+     && OA.starts_with "abc" "abc"
+     && not (OA.starts_with "abcd" "abc")
+     && OA.starts_with "" "abc");
+   check "D336 shape inline sibling reuse and unlisted"
+     (OA.shape
+        ~inline:[ ("A", j {|{"type":"string"}|}) ]
+        (j
+           {|{"x":{"$ref":"#/components/schemas/A"},"y":{"$ref":"#/components/schemas/A"}}|})
+      = {|{"x":{"$ref":{"type":"string"}},"y":{"$ref":{"type":"string"}}}|}
+     && OA.shape
+          ~inline:[ ("A", j {|{"type":"string"}|}) ]
+          (j {|{"$ref":"#/components/schemas/B"}|})
+        = {|{"$ref":"#/components/schemas/B"}|});
+   check "D336 shape inline nested chain"
+     (OA.shape
+        ~inline:
+          [ ("A", j {|{"$ref":"#/components/schemas/B"}|});
+            ("B", j {|{"type":"number"}|}) ]
+        (j {|{"$ref":"#/components/schemas/A"}|})
+      = {|{"$ref":{"$ref":{"type":"number"}}}|});
+   check "D336 strip suffix digits remainder"
+     (OA.strip_suffix_digits "123" = ""
+     && OA.strip_suffix_digits "_" = "_"
+     && OA.strip_suffix_digits "_123" = "_"
+     && OA.strip_suffix_digits "a__1" = "a__"
+     && OA.strip_suffix_digits "a_1b" = "a_1b");
+   check "D336 strip underscore digits remainder"
+     (OA.strip_underscore_digits "123" = "123"
+     && OA.strip_underscore_digits "_" = ""
+     && OA.strip_underscore_digits "_123" = ""
+     && OA.strip_underscore_digits "a__1" = "a_"
+     && OA.strip_underscore_digits "a_0" = "a");
+   check "D336 encoded base trailing underscore quirk"
+     (OA.encoded_base "Encoded_1" = Some "Encoded"
+     && OA.encoded_base "xEncoded_" = Some "xEncoded"
+     && OA.encoded_base "Encoded_" = Some "Encoded"
+     && OA.encoded_base "Encoded" = None
+     && OA.encoded_base "FooEncoded_12" = Some "FooEncoded");
+   check "D336 schemas of guards"
+     (OA.schemas_of (j {|{"components":"x"}|}) = []
+     && OA.schemas_of (j {|{"components":{"schemas":[]}}|}) = []
+     && OA.schemas_of (j {|{}|}) = []);
+   check "D336 with schemas no insert guards"
+     (eq (OA.with_schemas (j {|{"components":"x"}|}) [ ("A", j "{}") ])
+        {|{"components":"x"}|}
+     && eq
+          (OA.with_schemas (j {|{"components":{"responses":{}}}|})
+             [ ("A", j "{}") ])
+          {|{"components":{"responses":{}}}|}
+     && eq (OA.with_schemas (j {|"x"|}) [ ("A", j "{}") ]) {|"x"|});
+   check "D336 collapse trailing underscore and zero copies"
+     (eq
+        (OA.collapse_copies
+           (j
+              {|{"components":{"schemas":{"A":{"type":"string"},"A_":{"type":"string"}}},"x":{"$ref":"#/components/schemas/A_"}}|}))
+        {|{"components":{"schemas":{"A":{"type":"string"}}},"x":{"$ref":"#/components/schemas/A"}}|}
+     && eq
+          (OA.collapse_copies
+             (j
+                {|{"components":{"schemas":{"A":{"type":"string"},"A_0":{"type":"string"}}}}|}))
+          {|{"components":{"schemas":{"A":{"type":"string"}}}}|});
+   check "D336 stabilize nonobj and no components passthrough"
+     (eq (OA.stabilize (j {|"x"|})) {|"x"|}
+     && eq (OA.stabilize (j {|{"openapi":"3"}|})) {|{"openapi":"3"}|});
+   check "D336 stabilize plain schemas sorted untouched"
+     (eq
+        (OA.stabilize
+           (j
+              {|{"components":{"schemas":{"B":{"type":"number"},"A":{"type":"string"}}}}|}))
+        {|{"components":{"schemas":{"A":{"type":"string"},"B":{"type":"number"}}}}|});
+   check "D336 base64 empty and canonical padding"
+     (OA.base64_decode "" = Some ""
+     && OA.base64_decode "QQ==" = Some "A"
+     && OA.base64_decode "QUE=" = Some "AA"
+     && OA.base64_decode "QUFB" = Some "AAA"
+     && OA.base64_decode "QUJDRA==" = Some "ABCD");
+   check "D336 base64 invalid forms none"
+     (OA.base64_decode "====" = None
+     && OA.base64_decode "A===" = None
+     && OA.base64_decode "AB CD" = None
+     && OA.base64_decode "QQ" = None
+     && OA.base64_decode "QUJDRA" = None);
+   check "D336 base64 mid padding quirks"
+     (OA.base64_decode "AB=C" = Some "\000"
+     && OA.base64_decode "QQ==QQ==" = Some "AA"
+     && OA.base64_decode "QR==" = Some "A"));
+
   print_endline "test_serve_slice_a ok"
