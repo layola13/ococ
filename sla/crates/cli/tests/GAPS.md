@@ -450,3 +450,4 @@
   S323 session/auth import whitespace probe on seg295 carrier, zero-increment coverage.
   S324 session/auth import trailing-garbage probe on seg295 carrier, zero-increment coverage.
   S325 auth import directory Sys_error Invalid argument fix on seg295 carrier, true increment.
+  S326 session/auth import absent-file probe on seg295 carrier, zero-increment coverage.
