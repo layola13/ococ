@@ -153866,4 +153866,593 @@ None, None ));
               ^ "` was stopped at its 5-second timeout. If it needs \
                  longer, pass a larger timeout.\n\nIt printed nothing."))
   ;
+  (* D496 Shell_analysis deep boundary remainder (self-select): the
+     D282 face pinned shell name/powershell select basics, save
+     prefix and static-word basics, resolve/contains basics, scan
+     simple/compound/opaque basics, parse save/dirs basics,
+     requests basics and a first PowerShell slice. This remainder
+     pins shell_name windows/posix edges, the two/three-word and
+     three-pair prefix tables with case sensitivity, is_static_word
+     hidden-glob/ansi/brace/process-substitution edges, resolve and
+     contains empty/trailing-slash edges, scan redirects (words
+     stripped, redirect_word_count/prefix_end), declarations and
+     assignment prefixes, compound control (case/until/select/
+     function/if-elif/negation/time/[[ ]]/arithmetic), expansions
+     and quoting (ansi-c, locale, nested substitution, process
+     substitution), heredoc variants, the opaque reason table,
+     separators, parse directory operands (flags, --, popd,
+     builtin/command unwrap, tilde forms with and without home),
+     save prefixes through redirects, requests dedupe/once/deny
+     shapes, and the PowerShell scan/parse slice (pipelines,
+     quoting, backtick escapes, assignments and literals vanishing,
+     control blocks, here-strings, invocation forms, Set-Location
+     family, word_ends/statement_head).
+     Residuals pinned as-is for muse ruling: shell_name does not
+     trim spaces (" pwsh" stays, "fish " stays), strips only one
+     .exe ("pwsh.exe.exe" is "pwsh.exe"), ".exe" alone is "", and
+     a drive-like prefix needs no letter ("1:/pwsh" and "ab:/pwsh"
+     still resolve to "pwsh" while "C:bash" stays whole); prefix
+     tables are case-sensitive ("GIT status" saves just "GIT")
+     and take flag words as the subcommand ("python -m pytest"
+     prefixes "python -m"); is_static_word rejects a glob in a
+     dot-leading segment (".hidden*", "a/.*", ".git*") and an
+     ansi-c escape combined with a glob ("$'\\n'*") but accepts
+     either alone, accepts a lone "{" or "}" and "{a}" yet
+     rejects "{a,b}"/"{1..3}", and accepts a trailing backslash;
+     resolve with an empty cwd anchors at "/" and a relative cwd
+     stays relative; contains with an empty root contains "/a"
+     but not "a", and a trailing-slash root contains nothing
+     below it; POSIX scan always reports word_ends = [] and
+     statement_head = false (only PowerShell fills them);
+     redirect targets are stripped from words but a word after a
+     glued redirect ("echo hi >out.txt extra") stays, with
+     redirect_word_count marking the pre-redirect count, and a
+     redirect-only command keeps ">" as its sole word with
+     redirect_prefix_end = 1 (parse saves "> *" or ">\t*");
+     assignment prefixes vanish from words but stay in the
+     resource, and a bare declaration word ("declare", "export")
+     is still a declaration command; "time"/"coproc"/"let" are
+     ordinary commands, "[[ -f file ]]" scans to nothing while
+     "[ -f file ]" is an ordinary command, "(( x = 1 + 2 ))" is
+     one whole word, and "!" is dropped; locale quoting keeps the
+     dollar ("$\"locale\"" word is "$locale") while ansi-c
+     decodes escapes; a nested escaped backquote is
+     unterminated-escape opaque; a double-quoted heredoc
+     delimiter suppresses substitution scanning just like a
+     single-quoted one; "a;;b" is invalid-structure opaque while
+     a leading ";" is fine and a carriage return stays glued to
+     the word ("b\r"); parse directory operands: "cd ''" records
+     the empty directory, flags are skipped ("cd -P /etc"),
+     "--" ends options so "cd -- -weird" records "-weird",
+     popd/pop-location never record a directory and stay shell
+     commands, "CD"/"Cd" are not directory commands at all,
+     builtin/command-wrapped cd records the directory but still
+     asks shell for the whole command (requests ask both
+     external_directory and shell), "command -v cd" records
+     nothing, and sudo-wrapped cd records nothing; without a
+     home, "~/x", "~", "~+", "~-" and "~root" all record
+     verbatim, while with a home even a quoted '~' or "~/x"
+     expands, "~+" is the cwd, "~-" and an unknown "~user" stay
+     incomplete shell commands; requests dedupe external
+     directories, once on an empty/declaration/comment command
+     asks shell for the raw text with no save, and a
+     Set-Location to a windows path from a slash cwd asks no
+     external_directory; PowerShell assignments, hash/array
+     literals and a bare "$env:PATH" scan to nothing,
+     Invoke-Expression/iex scan as ordinary commands, "& $cmd"
+     and ". ./script.ps1" keep the target as the head word with
+     statement_head = false, and a double-quoted here-string
+     keeps "$var" literal in the word without scanning it. *)
+  let module A496 = Shell_analysis in
+  let scan496 input =
+    match A496.scan input with
+    | A496.Scanned commands ->
+        List.map
+          (fun (c : A496.command) -> (c.resource, c.words, c.declaration))
+          commands
+    | A496.Opaque reason -> [ ("Opaque:" ^ reason, [], false) ]
+  in
+  let res496 input = List.map (fun (r, _, _) -> r) (scan496 input) in
+  let parse496 ?home ?shell ~cwd command =
+    match A496.parse ?home ?shell ~cwd command with
+    | A496.Parsed parsed ->
+        ( List.map
+            (fun (c : A496.parsed_command) -> (c.resource, c.save))
+            parsed.commands,
+          parsed.directories )
+    | A496.Opaque_parse reason -> ([ ("Opaque_parse:" ^ reason, "") ], [])
+  in
+  let req496 ?home ?shell ?once ~cwd ~deny command =
+    match A496.requests ?home ?shell ?once ~cwd ~has_shell_deny:deny command with
+    | A496.Requests requests ->
+        List.map
+          (fun (r : A496.request) -> (r.action, r.resources, r.save, r.reason))
+          requests
+    | A496.Unverifiable message -> [ ("Unverifiable", [ message ], None, None) ]
+  in
+  let ps496 input =
+    match A496.scan_powershell input with
+    | A496.Scanned commands ->
+        List.map
+          (fun (c : A496.command) ->
+            (c.resource, c.words, c.word_ends, c.statement_head))
+          commands
+    | A496.Opaque reason -> [ ("Opaque:" ^ reason, [], [], false) ]
+  in
+  check "D496 shell name edges"
+    (List.map A496.shell_name
+       [ "BASH"; "/bin/Bash"; "zsh.exe"; "C:bash"; "C:/bash"; "c:\\pwsh";
+         "a\\b/c"; "\\\\"; ".exe"; "x.EXE"; "/usr/bin/env"; "fish ";
+         " pwsh"; "pwsh.exe.exe"; "C:\\a/b\\pwsh.exe"; "a:b"; "1:/pwsh";
+         "ab:/pwsh"; "//"; "a//" ]
+     = [ "bash"; "bash"; "zsh"; "c:bash"; "bash"; "pwsh"; "c"; "\\\\"; "";
+         "x"; "env"; "fish "; " pwsh"; "pwsh.exe"; "pwsh"; "a:b"; "pwsh";
+         "pwsh"; "//"; "a" ]
+     && List.map A496.is_powershell_shell
+          [ "c:\\pwsh"; "1:/pwsh"; " pwsh"; "pwsh.exe.exe"; "powershell.exe" ]
+        = [ true; true; false; false; true ]);
+  check "D496 prefix tables"
+    (List.map A496.prefix
+       [ [ "git"; "config"; "user.name"; "x" ]; [ "git"; "stash"; "pop" ];
+         [ "npm"; "run"; "dev" ]; [ "npm"; "test" ];
+         [ "docker"; "image"; "ls" ]; [ "docker"; "build"; "." ];
+         [ "gh"; "pr"; "list" ]; [ "gh"; "pr" ]; [ "az"; "vm"; "list" ];
+         [ "kubectl"; "rollout"; "status"; "d" ]; [ "kubectl"; "get"; "pods" ];
+         [ "terraform"; "workspace"; "list" ]; [ "terraform"; "plan" ];
+         [ "ip"; "route"; "show" ]; [ "ip"; "a" ]; [ "make"; "test" ];
+         [ "python"; "-m"; "pytest" ]; [ "GIT"; "status" ];
+         [ "git"; "STATUS" ]; [ "bun"; "x"; "y" ]; [ "bun"; "run" ];
+         [ "cargo"; "run"; "--release" ]; [ "vault"; "kv"; "get"; "s" ];
+         [ "unknown" ]; [ "ls"; "-la" ]; [ "aws"; "s3" ];
+         [ "deno"; "task"; "dev" ]; [ "deno"; "run"; "x" ] ]
+     = [ [ "git"; "config"; "user.name" ]; [ "git"; "stash"; "pop" ];
+         [ "npm"; "run"; "dev" ]; [ "npm"; "test" ];
+         [ "docker"; "image"; "ls" ]; [ "docker"; "build" ];
+         [ "gh"; "pr"; "list" ]; [ "gh"; "pr" ]; [ "az"; "vm"; "list" ];
+         [ "kubectl"; "rollout"; "status" ]; [ "kubectl"; "get" ];
+         [ "terraform"; "workspace"; "list" ]; [ "terraform"; "plan" ];
+         [ "ip"; "route"; "show" ]; [ "ip"; "a" ]; [ "make"; "test" ];
+         [ "python"; "-m" ]; [ "GIT" ]; [ "git"; "STATUS" ];
+         [ "bun"; "x"; "y" ]; [ "bun"; "run" ]; [ "cargo"; "run"; "--release" ];
+         [ "vault"; "kv"; "get" ]; [ "unknown" ]; [ "ls" ]; [ "aws"; "s3" ];
+         [ "deno"; "task"; "dev" ]; [ "deno"; "run" ] ]);
+  check "D496 static word edges"
+    (List.map A496.is_static_word
+       [ ".hidden*"; ".*"; "a/.hidden*"; "a/.*"; "*"; "?"; "[abc]"; "[]";
+         "a["; "$'a\\nb'"; "$'abc'"; "$\"abc\""; "\"$HOME\""; "\"a\\$b\"";
+         "\"a\\nb\""; "'$HOME'"; "a\\$b"; "\\*"; "{a}"; "{a,b}"; "{1..3}";
+         "{a..b}"; "a{b}c"; "{}"; "}"; "{"; "<(ls)"; ">(cat)"; "=(ls)";
+         "$((1+2))"; "${x}"; "$9"; "$@"; "$-"; "$ "; "$"; "a$"; "~";
+         "~root/x"; ".git*"; "x/.y?"; "$'a'*"; "$'\\n'*"; "\"unterminated";
+         "'unterminated"; "a\\"; "\\"; "''"; "\"\""; "$''" ]
+     = [ false; false; false; false; true; true; true; true; true; true;
+         true; true; false; true; true; true; true; true; true; false;
+         false; false; true; true; true; true; false; false; false; false;
+         false; false; false; false; true; true; true; true; true; false;
+         false; true; false; false; false; true; true; true; true; true ]);
+  check "D496 resolve contains edges"
+    (List.map
+       (fun (cwd, path) -> A496.resolve_path ~cwd path)
+       [ ("", "a"); ("", "/a"); ("", ""); ("/", ".."); ("/a/b", "../../c");
+         ("relative", "x"); ("relative", "../x"); ("/a//b/", "c//d");
+         ("/a", "."); ("/a", "./"); ("/a/b", ""); ("a/b", "/");
+         ("/a", "b/../../..") ]
+     = [ "/a"; "/a"; "/"; "/"; "/c"; "relative/x"; "x"; "/a/b/c/d"; "/a";
+         "/a"; "/a/b"; "/"; "/" ]
+     && List.map
+          (fun (root, path) -> A496.contains ~root path)
+          [ ("", ""); ("", "/a"); ("", "a"); ("/a/", "/a/b"); ("/a/", "/a/");
+            ("/a", "/ab"); ("a", "a/b"); ("/", "/"); ("/a/b", "/a/b/c/d") ]
+        = [ true; true; false; false; true; false; true; true; true ]);
+  check "D496 scan redirects"
+    (scan496 "echo hi > out.txt"
+     = [ ("echo hi > out.txt", [ "echo"; "hi" ], false) ]
+     && scan496 "cmd 2> err.txt" = [ ("cmd 2> err.txt", [ "cmd" ], false) ]
+     && scan496 "cmd > out 2>&1" = [ ("cmd > out 2>&1", [ "cmd" ], false) ]
+     && scan496 "cmd < in.txt" = [ ("cmd < in.txt", [ "cmd" ], false) ]
+     && scan496 "cmd &> all.txt" = [ ("cmd &> all.txt", [ "cmd" ], false) ]
+     && scan496 "cmd >&2" = [ ("cmd >&2", [ "cmd" ], false) ]
+     && scan496 "exec 3<> file" = [ ("exec 3<> file", [ "exec" ], false) ]
+     && scan496 "cmd <<< word" = [ ("cmd <<< word", [ "cmd" ], false) ]
+     && scan496 "cmd >| force" = [ ("cmd >| force", [ "cmd" ], false) ]
+     && res496 "cmd > $(whoami)" = [ "cmd > $(whoami)"; "whoami" ]
+     && res496 "cmd 2> >(cat)" = [ "cmd 2> >(cat)"; "cat" ]
+     && (match A496.scan "echo hi >out.txt extra" with
+         | A496.Scanned [ c ] ->
+             c.words = [ "echo"; "hi"; "extra" ]
+             && c.redirect_word_count = Some 2
+             && c.redirect_prefix_end = None && c.word_ends = []
+             && not c.statement_head
+         | _ -> false)
+     && (match A496.scan "> out.txt" with
+         | A496.Scanned [ c ] ->
+             c.words = [ ">" ] && c.redirect_prefix_end = Some 1
+             && c.redirect_word_count = None
+         | _ -> false));
+  check "D496 scan declarations assignments"
+    (scan496 "declare -r X=1"
+     = [ ("declare -r X=1", [ "declare"; "-r"; "X=1" ], true) ]
+     && scan496 "local x=1 y" = [ ("local x=1 y", [ "local"; "x=1"; "y" ], true) ]
+     && scan496 "readonly X" = [ ("readonly X", [ "readonly"; "X" ], true) ]
+     && scan496 "unset FOO BAR"
+        = [ ("unset FOO BAR", [ "unset"; "FOO"; "BAR" ], true) ]
+     && scan496 "typeset -i n=3"
+        = [ ("typeset -i n=3", [ "typeset"; "-i"; "n=3" ], true) ]
+     && scan496 "export A B=2"
+        = [ ("export A B=2", [ "export"; "A"; "B=2" ], true) ]
+     && scan496 "unsetenv FOO" = [ ("unsetenv FOO", [ "unsetenv"; "FOO" ], true) ]
+     && scan496 "declare" = [ ("declare", [ "declare" ], true) ]
+     && scan496 "export" = [ ("export", [ "export" ], true) ]
+     && scan496 "X=1 Y=2 cmd arg" = [ ("X=1 Y=2 cmd arg", [ "cmd"; "arg" ], false) ]
+     && res496 "X=$(cmd) other" = [ "X=$(cmd) other"; "cmd" ]
+     && scan496 "X=1" = [] && scan496 "A=1 B=2" = []
+     && scan496 "env -i cmd" = [ ("env -i cmd", [ "env"; "-i"; "cmd" ], false) ]
+     && scan496 "command -v ls"
+        = [ ("command -v ls", [ "command"; "-v"; "ls" ], false) ]);
+  check "D496 scan compound control"
+    (res496 "case $x in a) echo A;; b) echo B;; esac" = [ "echo A"; "echo B" ]
+     && res496 "until ls; do sleep 1; done" = [ "ls"; "sleep 1" ]
+     && res496 "select opt in a b; do echo $opt; done" = [ "echo $opt" ]
+     && res496 "foo() { echo hi; }; foo" = [ "echo hi"; "foo" ]
+     && res496 "function foo { echo hi; }" = [ "echo hi" ]
+     && res496 "if a; then b; elif c; then d; else e; fi"
+        = [ "a"; "b"; "c"; "d"; "e" ]
+     && res496 "! ls" = [ "ls" ]
+     && scan496 "time ls -la" = [ ("time ls -la", [ "time"; "ls"; "-la" ], false) ]
+     && scan496 "time -p ls" = [ ("time -p ls", [ "time"; "-p"; "ls" ], false) ]
+     && res496 "[[ -f file ]] && echo yes" = [ "echo yes" ]
+     && res496 "[ -f file ] && echo yes" = [ "[ -f file ]"; "echo yes" ]
+     && scan496 "(( x = 1 + 2 )); echo $x"
+        = [ ("(( x = 1 + 2 ))", [ "(( x = 1 + 2 ))" ], false);
+            ("echo $x", [ "echo"; "$x" ], false) ]
+     && scan496 "let x=1+2" = [ ("let x=1+2", [ "let"; "x=1+2" ], false) ]
+     && res496 "for ((i=0;i<3;i++)); do echo $i; done" = [ "echo $i" ]
+     && scan496 "coproc ls" = [ ("coproc ls", [ "coproc"; "ls" ], false) ]
+     && scan496 "echo {1..3}" = [ ("echo {1..3}", [ "echo"; "{1..3}" ], false) ]);
+  check "D496 scan expansions quoting"
+    (scan496 "echo ${HOME} ${x:-def} ${#arr[@]}"
+     = [ ( "echo ${HOME} ${x:-def} ${#arr[@]}",
+           [ "echo"; "${HOME}"; "${x:-def}"; "${#arr[@]}" ], false ) ]
+     && res496 "echo $((1 + $(cmd)))"
+        = [ "echo $((1 + $(cmd)))"; "cmd" ]
+     && (match A496.scan "echo $'a\\nb' $\"locale\"" with
+         | A496.Scanned [ c ] ->
+             c.words = [ "echo"; "a\nb"; "$locale" ]
+             && c.raw_words = [ "echo"; "$'a\\nb'"; "$\"locale\"" ]
+         | _ -> false)
+     && (match A496.scan "echo \"a\\$b\" 'c\\d' e\\ f" with
+         | A496.Scanned [ c ] ->
+             c.words = [ "echo"; "a$b"; "c\\d"; "e f" ]
+             && c.raw_words = [ "echo"; "\"a\\$b\""; "'c\\d'"; "e\\ f" ]
+         | _ -> false)
+     && (match A496.scan "echo a\\\n b" with
+         | A496.Scanned [ c ] ->
+             c.words = [ "echo"; "a"; "b" ]
+             && c.raw_words = [ "echo"; "a\\\n"; "b" ]
+         | _ -> false)
+     && res496 "ls # comment\npwd" = [ "ls"; "pwd" ]
+     && scan496 "echo hi#notcomment"
+        = [ ("echo hi#notcomment", [ "echo"; "hi#notcomment" ], false) ]
+     && res496 "echo $(echo $(echo deep))"
+        = [ "echo $(echo $(echo deep))"; "echo $(echo deep)"; "echo deep" ]
+     && scan496 "echo `echo \\`inner\\``"
+        = [ ("Opaque:unterminated-escape", [], false) ]
+     && res496 "cat <(ls) >(cat)" = [ "cat <(ls) >(cat)"; "ls"; "cat" ]
+     && scan496 "echo $0 $9 $@ $* $? $$ $!"
+        = [ ( "echo $0 $9 $@ $* $? $$ $!",
+              [ "echo"; "$0"; "$9"; "$@"; "$*"; "$?"; "$$"; "$!" ], false ) ]
+     && scan496 "echo *.ml ?.txt [a-z]*"
+        = [ ("echo *.ml ?.txt [a-z]*", [ "echo"; "*.ml"; "?.txt"; "[a-z]*" ], false) ]);
+  check "D496 scan heredoc"
+    (scan496 "cat <<EOF\nbody\nEOF"
+     = [ ("cat <<EOF\nbody\nEOF", [ "cat" ], false) ]
+     && scan496 "cat <<-EOF\n\tbody\n\tEOF"
+        = [ ("cat <<-EOF\n\tbody\n\tEOF", [ "cat" ], false) ]
+     && scan496 "cat <<'EOF'\n$(notrun)\nEOF"
+        = [ ("cat <<'EOF'\n$(notrun)\nEOF", [ "cat" ], false) ]
+     && scan496 "cat <<\"EOF\"\n$(whoami)\nEOF"
+        = [ ("cat <<\"EOF\"\n$(whoami)\nEOF", [ "cat" ], false) ]
+     && scan496 "cat <<EOF\nunterminated" = [ ("Opaque:heredoc", [], false) ]
+     && scan496 "cat <<< \"here string\""
+        = [ ("cat <<< \"here string\"", [ "cat" ], false) ]
+     && scan496 "cat <<A <<B\nx\nA\ny\nB"
+        = [ ("cat <<A <<B\nx\nA\ny\nB", [ "cat" ], false) ]
+     && res496 "while read l; do echo $l; done <<EOF\nx\nEOF"
+        = [ "read l"; "echo $l" ]);
+  check "D496 scan opaque reasons"
+    (List.map scan496
+       [ "echo \"unterminated"; "echo ${unterminated"; "echo $((1+2)";
+         "echo `unterminated"; "echo $(unterminated"; "(ls"; "{ ls;";
+         "if ls; then echo"; "for x in; do"; "case x in"; "echo 'x" ]
+     = [ [ ("Opaque:unterminated-quote", [], false) ];
+         [ ("Opaque:invalid-structure", [], false) ];
+         [ ("Opaque:command-substitution", [], false) ];
+         [ ("Opaque:unterminated-quote", [], false) ];
+         [ ("Opaque:command-substitution", [], false) ];
+         [ ("Opaque:compound-command", [], false) ];
+         [ ("Opaque:compound-command", [], false) ];
+         [ ("Opaque:compound-command", [], false) ];
+         [ ("Opaque:compound-command", [], false) ];
+         [ ("Opaque:compound-command", [], false) ];
+         [ ("Opaque:unterminated-quote", [], false) ] ]
+     && scan496 "alias -p" = [ ("alias -p", [ "alias"; "-p" ], false) ]
+     && scan496 "unalias ll" = [ ("unalias ll", [ "unalias"; "ll" ], false) ]);
+  check "D496 scan separators"
+    (res496 "a; b & c | d && e || f" = [ "a"; "b"; "c"; "d"; "e"; "f" ]
+     && res496 "a\nb\r\nc" = [ "a"; "b\r"; "c" ]
+     && scan496 "a;;b" = [ ("Opaque:invalid-structure", [], false) ]
+     && res496 "a |& b" = [ "a"; "b" ]
+     && res496 "ls | grep x | wc -l" = [ "ls"; "grep x"; "wc -l" ]
+     && res496 "a &&\n b" = [ "a"; "b" ] && res496 "a |\n b" = [ "a"; "b" ]
+     && res496 "; ls" = [ "ls" ] && res496 "ls ;" = [ "ls" ]
+     && res496 "ls & ls" = [ "ls"; "ls" ]
+     && res496 "echo a;b" = [ "echo a"; "b" ]);
+  check "D496 parse directory operands"
+    (parse496 ~cwd:"/home/u/proj" "cd src" = ([], [ "src" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ./src" = ([], [ "./src" ])
+     && parse496 ~cwd:"/home/u/proj" "cd -P /etc" = ([], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "cd -- -weird" = ([], [ "-weird" ])
+     && parse496 ~cwd:"/home/u/proj" "cd -- /etc" = ([], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "chdir /etc" = ([], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "pushd /etc" = ([], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "popd" = ([ ("popd", "popd *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "popd /etc"
+        = ([ ("popd /etc", "popd *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "cd /etc /var /tmp"
+        = ([], [ "/etc"; "/var"; "/tmp" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ''" = ([], [ "" ])
+     && parse496 ~cwd:"/home/u/proj" "cd \"\"" = ([], [ "" ])
+     && parse496 ~cwd:"/home/u/proj" "cd $HOME" = ([ ("cd $HOME", "cd *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "cd ${HOME}"
+        = ([ ("cd ${HOME}", "cd *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "cd *.ml" = ([], [ "*.ml" ])
+     && parse496 ~cwd:"/home/u/proj" "cd .hidden*"
+        = ([ ("cd .hidden*", "cd *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "cd 'a b'" = ([], [ "a b" ])
+     && parse496 ~cwd:"/home/u/proj" "cd src/sub/../.."
+        = ([], [ "src/sub/../.." ])
+     && parse496 ~cwd:"/home/u/proj" "CD /etc" = ([ ("CD /etc", "CD *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "Cd /etc" = ([ ("Cd /etc", "Cd *") ], []));
+  check "D496 parse directory unwrap"
+    (parse496 ~cwd:"/home/u/proj" "builtin cd /etc"
+     = ([ ("builtin cd /etc", "builtin *") ], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "command cd /etc"
+        = ([ ("command cd /etc", "command *") ], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "command -v cd"
+        = ([ ("command -v cd", "command *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "command -- cd /etc"
+        = ([ ("command -- cd /etc", "command *") ], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "builtin command cd /etc"
+        = ([ ("builtin command cd /etc", "builtin *") ], [ "/etc" ])
+     && parse496 ~cwd:"/home/u/proj" "sudo cd /etc"
+        = ([ ("sudo cd /etc", "sudo *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "cd /etc && cd src && ls"
+        = ([ ("ls", "ls *") ], [ "/etc"; "src" ]));
+  check "D496 parse tilde without home"
+    (parse496 ~cwd:"/home/u/proj" "cd ~/x" = ([], [ "~/x" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ~" = ([], [ "~" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ~+" = ([], [ "~+" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ~+/sub" = ([], [ "~+/sub" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ~-" = ([], [ "~-" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ~root" = ([], [ "~root" ])
+     && parse496 ~cwd:"/home/u/proj" "cd ~nosuchuser496/x"
+        = ([], [ "~nosuchuser496/x" ]));
+  check "D496 parse tilde with home"
+    (parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd ~/docs"
+     = ([], [ "/home/u/docs" ])
+     && parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd ~"
+        = ([], [ "/home/u" ])
+     && parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd '~'"
+        = ([], [ "/home/u" ])
+     && parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd \"~/x\""
+        = ([], [ "/home/u/x" ])
+     && parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd ~+"
+        = ([], [ "/home/u/proj" ])
+     && parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd ~+/sub"
+        = ([], [ "/home/u/proj/sub" ])
+     && parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd ~-"
+        = ([ ("cd ~-", "cd *") ], [])
+     && parse496 ~home:"/home/u" ~cwd:"/home/u/proj" "cd ~nosuchuser496/x"
+        = ([ ("cd ~nosuchuser496/x", "cd *") ], []));
+  check "D496 parse save redirects"
+    (parse496 ~cwd:"/home/u/proj" "git config user.name x"
+     = ([ ("git config user.name x", "git config user.name *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "npm run dev"
+        = ([ ("npm run dev", "npm run dev *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "docker image ls -a"
+        = ([ ("docker image ls -a", "docker image ls *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "gh pr list"
+        = ([ ("gh pr list", "gh pr list *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "unknown sub x"
+        = ([ ("unknown sub x", "unknown *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "ls -la > out"
+        = ([ ("ls -la > out", "ls *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "git status > out"
+        = ([ ("git status > out", "git status *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "docker compose up > log"
+        = ([ ("docker compose up > log", "docker compose up *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "X=1 git status"
+        = ([ ("X=1 git status", "git status *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "export X=1; git status"
+        = ([ ("git status", "git status *") ], [])
+     && parse496 ~cwd:"/home/u/proj" "ls; ls; ls"
+        = ( [ ("ls", "ls *"); ("ls", "ls *"); ("ls", "ls *") ], [] )
+     && parse496 ~cwd:"/home/u/proj" "> out.txt"
+        = ([ ("> out.txt", "> *") ], [])
+     && parse496 ~cwd:"/home/u/proj" ">\tout.txt"
+        = ([ (">\tout.txt", ">\t*") ], []));
+  check "D496 requests dedupe once"
+    (req496 ~cwd:"/home/u/proj" ~deny:false "cd /etc && cd /etc && ls"
+     = [ ("external_directory", [ "/etc/*" ], Some [ "/etc/*" ], None);
+         ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req496 ~cwd:"/home/u/proj" ~deny:false "cd ../outside && ls"
+        = [ ("external_directory", [ "/home/u/outside/*" ],
+             Some [ "/home/u/outside/*" ], None);
+            ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req496 ~cwd:"/home/u/proj" ~deny:false "cd . && ls"
+        = [ ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req496 ~cwd:"/home/u/proj" ~deny:false "cd src/../.. && ls"
+        = [ ("external_directory", [ "/home/u/*" ], Some [ "/home/u/*" ], None);
+            ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req496 ~once:true ~cwd:"/home/u/proj" ~deny:false "export X=1"
+        = [ ("shell", [ "export X=1" ], None, None) ]
+     && req496 ~once:true ~cwd:"/home/u/proj" ~deny:false "# comment"
+        = [ ("shell", [ "# comment" ], None, None) ]
+     && req496 ~cwd:"/home/u/proj" ~deny:false "# comment" = []
+     && req496 ~once:true ~cwd:"/home/u/proj" ~deny:false "cd /etc"
+        = [ ("external_directory", [ "/etc/*" ], None, None);
+            ("shell", [ "cd /etc" ], None, None) ]
+     && req496 ~cwd:"/home/u/proj" ~deny:false "cd /etc"
+        = [ ("external_directory", [ "/etc/*" ], Some [ "/etc/*" ], None) ]
+     && req496 ~cwd:"/home/u/proj" ~deny:false "builtin cd /etc"
+        = [ ("external_directory", [ "/etc/*" ], Some [ "/etc/*" ], None);
+            ("shell", [ "builtin cd /etc" ], Some [ "builtin *" ], None) ]);
+  check "D496 requests deny home"
+    (req496 ~cwd:"/home/u/proj" ~deny:true "ls -la"
+     = [ ("shell", [ "ls -la" ], Some [ "ls *" ], None) ]
+     && (match
+           A496.requests ~cwd:"/home/u/proj" ~has_shell_deny:true
+             "echo 'unterminated"
+         with
+         | A496.Unverifiable message ->
+             message = A496.unverifiable_message "unterminated-quote"
+         | A496.Requests _ -> false)
+     && req496 ~cwd:"/home/u/proj" ~deny:false "echo 'unterminated"
+        = [ ("external_directory", [ "*" ], None, None);
+            ("shell", [ "echo 'unterminated" ], None, Some "unterminated-quote") ]
+     && req496 ~home:"/home/u" ~cwd:"/home/u/proj" ~deny:false "cd ~/docs && ls"
+        = [ ("external_directory", [ "/home/u/docs/*" ],
+             Some [ "/home/u/docs/*" ], None);
+            ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req496 ~home:"/other" ~cwd:"/home/u/proj" ~deny:false "cd ~/docs && ls"
+        = [ ("external_directory", [ "/other/docs/*" ],
+             Some [ "/other/docs/*" ], None);
+            ("shell", [ "ls" ], Some [ "ls *" ], None) ]);
+  check "D496 powershell scan pipelines heads"
+    (ps496 "Get-ChildItem -Path ."
+     = [ ("Get-ChildItem -Path .", [ "Get-ChildItem"; "-Path"; "." ],
+          [ 13; 19; 21 ], true) ]
+     && ps496 "Get-ChildItem -Path . | Select-Object Name; ls"
+        = [ ("Get-ChildItem -Path .", [ "Get-ChildItem"; "-Path"; "." ],
+             [ 13; 19; 21 ], true);
+            ("Select-Object Name", [ "Select-Object"; "Name" ], [ 13; 18 ],
+             false);
+            ("ls", [ "ls" ], [ 2 ], true) ]
+     && List.map (fun (r, _, _, h) -> (r, h)) (ps496 "ls && pwd")
+        = [ ("ls", true); ("pwd", false) ]
+     && List.map (fun (r, _, _, h) -> (r, h)) (ps496 "ls || pwd")
+        = [ ("ls", true); ("pwd", false) ]
+     && List.map (fun (r, _, _, h) -> (r, h)) (ps496 "ls & pwd")
+        = [ ("ls", true); ("pwd", true) ]
+     && List.map (fun (r, _, _, h) -> (r, h)) (ps496 "ls; pwd")
+        = [ ("ls", true); ("pwd", true) ]);
+  check "D496 powershell quoting escapes"
+    (ps496 "Write-Host 'single $notvar'"
+     = [ ("Write-Host 'single $notvar'", [ "Write-Host"; "single $notvar" ],
+          [ 10; 27 ], true) ]
+     && List.map (fun (r, w, _, _) -> (r, w))
+          (ps496 "Write-Host \"double $var $(Get-Date)\"")
+        = [ ("Write-Host \"double $var $(Get-Date)\"",
+             [ "Write-Host"; "double $var $(Get-Date)" ]);
+            ("Get-Date", [ "Get-Date" ]) ]
+     && (match ps496 "Write-Host `n`thello" with
+         | [ (_, [ "Write-Host"; word ], _, _) ] -> word = "\n\thello"
+         | _ -> false)
+     && (match ps496 "Get-ChildItem -Path 'C:\\Program Files'" with
+         | [ (_, [ "Get-ChildItem"; "-Path"; "C:\\Program Files" ], _, _) ] ->
+             true
+         | _ -> false)
+     && (match ps496 "Write-Host @'\nhere string\n'@" with
+         | [ (_, [ "Write-Host"; "here string" ], _, _) ] -> true
+         | _ -> false)
+     && (match ps496 "Write-Host @\"\nhere $var\n\"@" with
+         | [ (_, [ "Write-Host"; "here $var" ], _, _) ] -> true
+         | _ -> false));
+  check "D496 powershell vanishing literals"
+    (ps496 "$x = 1; Write-Host $x"
+     = [ ("Write-Host $x", [ "Write-Host"; "$x" ], [ 10; 13 ], true) ]
+     && ps496 "$env:PATH" = [] && ps496 "@{a=1; b=2}" = []
+     && ps496 "@(1,2,3)" = []
+     && (match ps496 "Get-ChildItem $env:HOME" with
+         | [ (_, [ "Get-ChildItem"; "$env:HOME" ], _, _) ] -> true
+         | _ -> false)
+     && List.map (fun (r, _, _, _) -> r)
+          (ps496 "Get-Process | Where-Object { $_.CPU -gt 10 }")
+        = [ "Get-Process"; "Where-Object { $_.CPU -gt 10 }" ]);
+  check "D496 powershell control blocks"
+    (List.map (fun (r, _, _, _) -> r) (ps496 "if ($x) { ls } else { pwd }")
+     = [ "ls"; "pwd" ]
+     && List.map (fun (r, _, _, _) -> r)
+          (ps496 "foreach ($f in $files) { echo $f }")
+        = [ "echo $f" ]
+     && List.map (fun (r, _, _, _) -> r)
+          (ps496 "function Foo { param($x) echo $x }")
+        = [ "echo $x" ]
+     && List.map (fun (r, _, _, _) -> r)
+          (ps496 "try { ls } catch { echo err }")
+        = [ "ls"; "echo err" ]
+     && List.map (fun (r, w, _, _) -> (r, w)) (ps496 "ls > out.txt")
+        = [ ("ls > out.txt", [ "ls" ]) ]
+     && List.map (fun (r, w, _, _) -> (r, w)) (ps496 "ls *> all.txt")
+        = [ ("ls *> all.txt", [ "ls" ]) ]
+     && List.map (fun (r, w, _, _) -> (r, w)) (ps496 "ls 2>&1")
+        = [ ("ls 2>&1", [ "ls" ]) ]);
+  check "D496 powershell invocation opaque"
+    (List.map (fun (r, w, _, _) -> (r, w)) (ps496 "Invoke-Expression 'ls'")
+     = [ ("Invoke-Expression 'ls'", [ "Invoke-Expression"; "ls" ]) ]
+     && List.map (fun (r, w, _, _) -> (r, w)) (ps496 "iex $cmd")
+        = [ ("iex $cmd", [ "iex"; "$cmd" ]) ]
+     && ps496 "& $cmd arg"
+        = [ ("& $cmd arg", [ "$cmd"; "arg" ], [ 6; 10 ], false) ]
+     && (match ps496 ". ./script.ps1" with
+         | [ (". ./script.ps1", [ "./script.ps1" ], _, false) ] -> true
+         | _ -> false)
+     && ps496 "echo 'unterminated"
+        = [ ("Opaque:unterminated-quote", [], [], false) ]
+     && ps496 "echo \"unterminated"
+        = [ ("Opaque:unterminated-quote", [], [], false) ]
+     && ps496 "echo $(unterminated"
+        = [ ("Opaque:invalid-structure", [], [], false) ]);
+  check "D496 powershell parse locations"
+    (parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Get-ChildItem -Path ."
+     = ([ ("Get-ChildItem -Path .", "Get-ChildItem *") ], [])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj"
+          "Set-Location C:\\Windows; Get-ChildItem"
+        = ([ ("Get-ChildItem", "Get-ChildItem *") ], [ "C:\\Windows" ])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Set-Location ..; ls"
+        = ([ ("ls", "ls *") ], [ ".." ])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Set-Location ~; ls"
+        = ([ ("ls", "ls *") ], [ "~" ])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Set-Location ~/docs; ls"
+        = ([ ("ls", "ls *") ], [ "~/docs" ])
+     && parse496 ~shell:"pwsh" ~home:"C:/Users/u" ~cwd:"C:/Users/u/proj"
+          "Set-Location ~/docs; ls"
+        = ([ ("ls", "ls *") ], [ "C:/Users/u/docs" ])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Set-Location $HOME; ls"
+        = ( [ ("Set-Location $HOME", "Set-Location *"); ("ls", "ls *") ], [] )
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj"
+          "Set-Location -LiteralPath 'C:\\a b'; ls"
+        = ([ ("ls", "ls *") ], [ "C:\\a b" ])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "cd /etc; ls"
+        = ([ ("ls", "ls *") ], [ "/etc" ])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Push-Location /etc; ls"
+        = ([ ("ls", "ls *") ], [ "/etc" ])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "Pop-Location; ls"
+        = ([ ("Pop-Location", "Pop-Location *"); ("ls", "ls *") ], []));
+  check "D496 powershell parse save requests"
+    (parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "ls > out.txt"
+     = ([ ("ls > out.txt", "ls *") ], [])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" "git status"
+        = ([ ("git status", "git status *") ], [])
+     && parse496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj"
+          "Get-ChildItem; Get-ChildItem"
+        = ( [ ("Get-ChildItem", "Get-ChildItem *");
+              ("Get-ChildItem", "Get-ChildItem *") ],
+            [] )
+     && req496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" ~deny:false
+          "Set-Location C:\\Windows; ls"
+        = [ ("shell", [ "ls" ], Some [ "ls *" ], None) ]
+     && req496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" ~deny:false "ls -la"
+        = [ ("shell", [ "ls -la" ], Some [ "ls *" ], None) ])
+  ;
   print_endline "test_serve_slice_a ok"
