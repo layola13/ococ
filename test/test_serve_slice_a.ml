@@ -100252,4 +100252,975 @@ None, None ));
       && js315 state315.Server_gap.flags
          = {|{"todo":false,"media_blob":false,"session_asset":false,"artifacts":false,"console_watches":false,"model_promotions":false,"model_speeds":false,"full_codemode":false,"codemode_wait":false,"subagent_join":false,"codemode_repl":false,"codemode_shell_timeout":false,"codemode_agents":false,"machines":false,"home_memory":false,"project_overlay":false,"opencode_api":false,"idle_compaction":false,"compaction_jobs":false,"sqlite_fts":false,"portkey":false,"bifrost":false,"gateway_discovery":false,"identity_status":false,"browser_stream_tunnel":false,"rich_media":false,"mcp_apps":false,"no_project":false,"sidebar_multi_select":false,"env_secrets":false,"automations":true}|}))
 ;
+  (* D316 Worktree deep boundary (self-select): the worktree/workspace
+     subsystem mirroring schema worktree inputs/Info/events, config
+     directory, slug naming, stored-row claim semantics (discovery may
+     claim an unowned row, never steal another strategy's), strategy
+     settings editor, git error mapping (forceRequired only for remove
+     + dirty wording), service create/remove/refresh (source must be a
+     stored row, suffix picking to 10, start-command env and rollback,
+     discard path when the repository is missing, refresh discovery
+     claim + stale pruning), session adopt/move resolution and the
+     /worktrees dialog options/remove-step semantics. Temp files only,
+     cleaned up, no network; git strategy exercised on a non-repo. *)
+  (let module W = Worktree in
+   let js316 j = Json.to_string j in
+   let enc316 = function
+     | Ok _ -> "Ok"
+     | Error e -> "Error:" ^ W.error_tag e ^ ":" ^ W.error_message e
+   in
+   check "D316 error tag message force json"
+     (let cases =
+        [ ( W.Project_not_found "p9", "Project.NotFoundError",
+            "Project not found: p9", None );
+          ( W.Source_directory_not_found
+              { project_id = "p9"; directory = Some "/src" },
+            "Worktree.SourceDirectoryNotFoundError",
+            "Cannot create a worktree from /src: it is not a checkout of \
+             this project that supports worktrees, such as a git repository",
+            None );
+          ( W.Source_directory_not_found { project_id = "p9"; directory = None },
+            "Worktree.SourceDirectoryNotFoundError",
+            "Worktree source not found for project: p9", None );
+          ( W.Destination_exists "/dst", "Worktree.DestinationExistsError",
+            "Worktree destination already exists: /dst", None );
+          ( W.Directory_unavailable "/gone",
+            "Worktree.DirectoryUnavailableError",
+            "Worktree directory unavailable: /gone", None );
+          ( W.Invalid_directory "/bad", "Worktree.InvalidDirectoryError",
+            "Invalid worktree directory: /bad", None );
+          ( W.Strategy_unavailable "jj", "Worktree.StrategyUnavailableError",
+            "Worktree strategy unavailable: jj", None );
+          ( W.Operation { message = "boom"; force_required = Some true },
+            "Worktree.OperationError", "boom", Some true );
+          ( W.Operation { message = "boom2"; force_required = None },
+            "Worktree.OperationError", "boom2", None );
+          ( W.Git_worktree
+              { operation = `Remove; directory = Some "/d";
+                message = "dirty"; force_required = true },
+            "Git.WorktreeError", "dirty", Some true );
+          ( W.Git_worktree
+              { operation = `List; directory = None; message = "gitfail";
+                force_required = false },
+            "Git.WorktreeError", "gitfail", Some false ) ]
+      in
+      List.for_all
+        (fun (error, tag, message, force) ->
+          W.error_tag error = tag && W.error_message error = message
+          && W.error_force_required error = force
+          && js316 (W.error_to_json error)
+             = "{\"name\":\"WorktreeError\",\"data\":{\"message\":"
+               ^ js316 (Json.String message)
+               ^ (match force with
+                  | Some value ->
+                      ",\"forceRequired\":" ^ string_of_bool value
+                  | None -> "")
+               ^ "}}")
+        cases);
+   check "D316 input decode and info json"
+     (match
+        W.create_input_of_json
+          (Json.Object
+             [ ("projectID", Json.String "p1");
+               ("branch", Json.String "  feat ");
+               ("from", Json.String "/src"); ("name", Json.Number "3") ])
+      with
+      | Ok input ->
+          input.W.project_id = "p1" && input.W.from = Some "/src"
+          && input.W.branch = Some "feat" && input.W.directory = None
+          && input.W.name = None
+          && (match
+                W.create_input_of_json
+                  (Json.Object
+                     [ ("projectID", Json.String "p1");
+                       ("branch", Json.String "   ");
+                       ("directory", Json.String "/dst");
+                       ("name", Json.String "feat") ])
+              with
+              | Ok input ->
+                  input.W.branch = None && input.W.directory = Some "/dst"
+                  && input.W.name = Some "feat"
+              | Error _ -> false)
+          && W.create_input_of_json (Json.Object [])
+             = Error "worktree create requires projectID"
+          && W.create_input_of_json
+               (Json.Object [ ("projectID", Json.Number "1") ])
+             = Error "worktree create requires projectID"
+          && (match
+                W.remove_input_of_json
+                  (Json.Object
+                     [ ("projectID", Json.String "p");
+                       ("directory", Json.String "/d") ])
+              with
+              | Ok input -> not input.W.force
+              | Error _ -> false)
+          && (match
+                W.remove_input_of_json
+                  (Json.Object
+                     [ ("projectID", Json.String "p");
+                       ("directory", Json.String "/d");
+                       ("force", Json.String "yes") ])
+              with
+              | Ok input -> not input.W.force
+              | Error _ -> false)
+          && (match
+                W.remove_input_of_json
+                  (Json.Object
+                     [ ("projectID", Json.String "p");
+                       ("directory", Json.String "/d");
+                       ("force", Json.Bool true) ])
+              with
+              | Ok input -> input.W.force
+              | Error _ -> false)
+          && W.remove_input_of_json
+               (Json.Object [ ("projectID", Json.String "p") ])
+             = Error "worktree remove requires projectID and directory"
+          && js316 (W.info_to_json { W.directory = "/d" })
+             = {|{"directory":"/d"}|}
+          && js316
+               (W.directory_entry_to_json
+                  { W.directory = "/d"; strategy = None })
+             = {|{"directory":"/d"}|}
+          && js316
+               (W.directory_entry_to_json
+                  { W.directory = "/d"; strategy = Some "git" })
+             = {|{"directory":"/d","strategy":"git"}|}
+          && js316
+               (W.list_to_json
+                  [ { W.directory = "/a"; strategy = None };
+                    { W.directory = "/b"; strategy = Some "git" } ])
+             = {|[{"directory":"/a"},{"directory":"/b","strategy":"git"}]|}
+      | Error _ -> false);
+   check "D316 event json shapes"
+     (js316 (W.event_updated_json ~project_id:"p1")
+      = {|{"type":"worktree.updated","data":{"projectID":"p1"}}|}
+      && js316
+           (W.event_resolved_json ~project_id:"p1" ~directory:"/d"
+              ~previous:"global" ~adopted:[ "s1"; "s2" ] ())
+         = {|{"type":"worktree.resolved","data":{"projectID":"p1","directory":"/d","previous":"global","adopted":["s1","s2"]}}|}
+      && js316
+           (W.event_resolved_json ~project_id:"p1" ~directory:"/d"
+              ~previous:"global" ())
+         = {|{"type":"worktree.resolved","data":{"projectID":"p1","directory":"/d","previous":"global"}}|}
+      && js316 (W.event_ready_json ~name:"feat" ~branch:"b1" ())
+         = {|{"type":"worktree.ready","data":{"name":"feat","branch":"b1"}}|}
+      && js316 (W.event_ready_json ~name:"feat" ())
+         = {|{"type":"worktree.ready","data":{"name":"feat"}}|}
+      && js316 (W.event_failed_json ~message:"nope")
+         = {|{"type":"worktree.failed","data":{"message":"nope"}}|});
+   check "D316 trim absolute strategy-id config directory"
+     (W.trim "\t hi \n" = "hi" && W.trim "" = "" && W.trim "a b" = "a b"
+      && List.map W.is_absolute [ "/x"; "C:/x"; "C:\\x"; "c:x"; ""; "rel"; "//srv" ]
+         = [ true; true; true; false; false; false; true ]
+      && W.strategy_id_of_string " git " = Some "git"
+      && W.strategy_id_of_string "  " = None
+      && W.config_directory ~primary_checkout:"/proj"
+           (Json.Object [ ("directory", Json.String " wt ") ])
+         = Some "/proj/wt"
+      && W.config_directory ~primary_checkout:"/proj"
+           (Json.Object [ ("directory", Json.String "/abs/wt") ])
+         = Some "/abs/wt"
+      && W.config_directory ~primary_checkout:"/proj"
+           (Json.Object [ ("directory", Json.String "C:/wt") ])
+         = Some "C:/wt"
+      && W.config_directory ~primary_checkout:"/proj"
+           (Json.Object [ ("directory", Json.String "  ") ])
+         = None
+      && W.config_directory ~primary_checkout:"/proj" (Json.Object []) = None
+      && W.config_directory ~primary_checkout:"/proj"
+           (Json.Object [ ("directory", Json.Number "1") ])
+         = None);
+   check "D316 slugify and slug create"
+     (W.slugify "  Hello, World!  " = "hello-world"
+      && W.slugify "--a__b--c--" = "a-b-c" && W.slugify "!!!" = ""
+      && W.slugify "Caf\195\169 \195\156ber" = "caf-ber"
+      && W.slugify "a1 B2" = "a1-b2"
+      && W.worktree_name_of_input " My Feat " = "my-feat"
+      && (let slug_shape slug =
+            match String.split_on_char '-' slug with
+            | [ adjective; noun ] ->
+                Array.mem adjective W.slug_adjectives
+                && Array.mem noun W.slug_nouns
+            | _ -> false
+          in
+          slug_shape (W.slug_create ())
+          && slug_shape (W.worktree_name_of_input "!!!")));
+   check "D316 store order claim steal replace remove"
+     (let store = W.store_create () in
+      let show () =
+        List.map
+          (fun (entry : W.directory_entry) ->
+            entry.W.directory ^ ":"
+            ^ Option.value entry.W.strategy ~default:"-")
+          (W.store_list store ~project_id:"p1")
+      in
+      W.store_create_row store ~project_id:"p1" ~directory:"/a" ()
+      && W.store_create_row store ~project_id:"p1" ~directory:"/b"
+           ~strategy:"git" ()
+      && W.store_create_row store ~project_id:"p1" ~directory:"/c" ()
+      && show () = [ "/c:-"; "/b:git"; "/a:-" ]
+      && W.store_create_row store ~project_id:"p1" ~directory:"/a"
+           ~strategy:"git" ()
+      && show () = [ "/c:-"; "/b:git"; "/a:git" ]
+      && not
+           (W.store_create_row store ~project_id:"p1" ~directory:"/a"
+              ~strategy:"jj" ())
+      && not (W.store_create_row store ~project_id:"p1" ~directory:"/a" ())
+      && W.store_create_row store ~project_id:"p1" ~directory:"/a"
+           ~replace:true ()
+      && show () = [ "/c:-"; "/b:git"; "/a:-" ]
+      && (match W.store_find store ~project_id:"p1" ~directory:"/b" with
+          | Some entry -> entry.W.strategy = Some "git"
+          | None -> false)
+      && W.store_find store ~project_id:"p2" ~directory:"/b" = None
+      && W.store_remove_row store ~project_id:"p1" ~directory:"/b"
+      && not (W.store_remove_row store ~project_id:"p1" ~directory:"/b")
+      && show () = [ "/c:-"; "/a:-" ]
+      && W.store_transaction store (fun () -> "ran") = "ran");
+   check "D316 settings editor and default directory"
+     (let strat id : W.strategy =
+        { W.id;
+          create =
+            (fun ~source_directory:_ ~directory ~branch:_ ->
+              Ok { W.directory });
+          remove = (fun ~directory:_ ~force:_ -> Ok ());
+          list = (fun _ -> Ok []) }
+      in
+      let s0 : W.settings =
+        { W.directory = "/parent";
+          strategies = [ ("git", strat "git") ];
+          selected = "git" }
+      in
+      let s1 = W.settings_add s0 (strat "jj") in
+      let s2 = W.settings_add s1 (strat "git") in
+      List.map fst s1.W.strategies = [ "git"; "jj" ] && s1.W.selected = "jj"
+      && List.map fst s2.W.strategies = [ "jj"; "git" ]
+      && s2.W.selected = "git"
+      && (W.settings_configure s2 ~directory:"/else").W.directory = "/else"
+      && (match W.settings_get s2 "jj" with
+          | Some strategy -> strategy.W.id = "jj"
+          | None -> false)
+      && W.settings_get s2 "hg" = None
+      && W.default_directory ~data_dir:"/data" ~project_id:"abcdef123456"
+         = "/data/worktree/abcdef"
+      && W.default_directory ~data_dir:"/data" ~project_id:"abc"
+         = "/data/worktree/abc"
+      && W.default_directory ~data_dir:"/data" ~project_id:"abcdef"
+         = "/data/worktree/abcdef"
+      && (let defaults =
+            W.default_settings ~data_dir:"/data" ~project_id:"abcdef123"
+          in
+          defaults.W.directory = "/data/worktree/abcdef"
+          && defaults.W.selected = "git"
+          && List.map fst defaults.W.strategies = [ "git" ])
+      && W.git_strategy.W.id = "git");
+   check "D316 git error mapping and operation error"
+     (let ge operation stdout stderr =
+        match
+          W.git_worktree_error ~operation ~directory:(Some "/d") ~stdout
+            ~stderr
+        with
+        | W.Git_worktree { message; force_required; _ } ->
+            message ^ " force=" ^ string_of_bool force_required
+        | _ -> "other"
+      in
+      ge `Create "out" " err " = "err force=false"
+      && ge `Create " out " "" = "out force=false"
+      && ge `Create "" "  " = "Git failed force=false"
+      && ge `Remove ""
+           "fatal: '/d' contains modified or untracked files, use --force"
+         = "fatal: '/d' contains modified or untracked files, use --force \
+            force=true"
+      && ge `Remove "" "worktree IS DIRTY" = "worktree IS DIRTY force=true"
+      && ge `Create "" "contains modified or untracked files"
+         = "contains modified or untracked files force=false"
+      && ge `Remove "" "fatal: not a working tree"
+         = "fatal: not a working tree force=false"
+      && List.map
+           (fun (haystack, needle) -> W.contains_sub haystack needle)
+           [ ("abc", ""); ("abc", "bc"); ("abc", "d"); ("", "a") ]
+         = [ true; true; false; false ]
+      && W.error_message
+           (W.operation_error ~strategy:"git" ~operation:"create"
+              (W.Destination_exists "/dst"))
+         = "Worktree strategy git failed to create: Worktree destination \
+            already exists: /dst"
+      && W.error_message
+           (W.operation_error ~strategy:"git" ~operation:"create"
+              (W.Operation { message = "raw"; force_required = None }))
+         = "raw"
+      && W.error_message
+           (W.operation_error ~strategy:"git" ~operation:"remove"
+              (W.Directory_unavailable "/gone"))
+         = "Worktree directory unavailable: /gone"
+      && W.error_message
+           (W.operation_error ~strategy:"git" ~operation:"create"
+              (W.Git_worktree
+                 { operation = `Create; directory = None;
+                   message = "gitfail"; force_required = false }))
+         = "gitfail"
+      && W.error_message (W.unavailable ())
+         = "Worktrees require a local environment");
+   check "D316 normalize windows root and adopt"
+     (W.normalize_path "/a//b/./c/../d/" = "/a/b/d"
+      && W.normalize_path "a\\b\\..\\c" = "/a/c"
+      && W.normalize_path "/" = "" && W.normalize_path "/../a" = "/a"
+      && W.normalize_path "a/b" = "/a/b"
+      && List.map W.is_windows_root
+           [ "/C:/x"; "/c:/x"; "/ab:/x"; "C:/x"; "/1:/x" ]
+         = [ true; true; false; false; false ]
+      && (let adopt ?ws ?adopted ~sp ~sd ~ep ~ed ~prev () =
+            match
+              W.adopt ~session_project_id:sp ~session_directory:sd
+                ~session_workspace_id:ws ~event_project_id:ep
+                ~event_directory:ed ~event_previous:prev
+                ?event_adopted:adopted ()
+            with
+            | Some (project_id, subpath) ->
+                project_id ^ ":" ^ Option.value subpath ~default:"-"
+            | None -> "none"
+          in
+          adopt ~sp:"global" ~sd:"/repo/sub/dir" ~ep:"p1" ~ed:"/repo"
+            ~prev:"global" ()
+          = "p1:sub/dir"
+          && adopt ~sp:"global" ~sd:"/repo" ~ep:"p1" ~ed:"/repo"
+               ~prev:"global" ()
+             = "p1:-"
+          && adopt ~sp:"global" ~sd:"/other" ~ep:"p1" ~ed:"/repo"
+               ~prev:"global" ()
+             = "none"
+          && adopt ~sp:"global" ~sd:"/repo2/sub" ~ep:"p1" ~ed:"/repo"
+               ~prev:"global" ()
+             = "none"
+          && adopt ~ws:"ws1" ~sp:"global" ~sd:"/repo/sub" ~ep:"p1"
+               ~ed:"/repo" ~prev:"global" ()
+             = "none"
+          && adopt ~sp:"p1" ~sd:"/repo/sub" ~ep:"p1" ~ed:"/repo"
+               ~prev:"global" ()
+             = "none"
+          && adopt ~sp:"p0" ~sd:"/repo/sub" ~ep:"p1" ~ed:"/repo" ~prev:"p0" ()
+             = "p1:sub"
+          && adopt ~adopted:[ "p0" ] ~sp:"p0" ~sd:"/repo/sub" ~ep:"p1"
+               ~ed:"/repo" ~prev:"other" ()
+             = "p1:sub"
+          && adopt ~sp:"p0" ~sd:"/repo/sub" ~ep:"p1" ~ed:"/repo"
+               ~prev:"other" ()
+             = "none"
+          && adopt ~sp:"global" ~sd:"/C:/Repo/Sub" ~ep:"p1" ~ed:"/c:/repo"
+               ~prev:"global" ()
+             = "p1:Sub"
+          && adopt ~sp:"global" ~sd:"/Repo/Sub" ~ep:"p1" ~ed:"/repo"
+               ~prev:"global" ()
+             = "none"));
+   check "D316 move resolve plan children"
+     (W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u" "~"
+      = "/home/u"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u"
+           "~/proj"
+         = "/home/u/proj"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u"
+           "/abs"
+         = "/abs"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u"
+           "sub/dir"
+         = "/sess/sub/dir"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u"
+           "  ~/x  "
+         = "/home/u/x"
+      && W.resolve_move_directory ~session_directory:"/sess" ~home:"/home/u"
+           "~other/x"
+         = "/sess/~other/x"
+      && W.relative_subpath ~project_directory:"/repo"
+           ~directory:"/repo/a/b"
+         = "a/b"
+      && W.relative_subpath ~project_directory:"/repo" ~directory:"/repo"
+         = ""
+      && W.relative_subpath ~project_directory:"/repo" ~directory:"/else/x"
+         = "/else/x"
+      && (let plan active unavailable delivery =
+            match
+              W.move_plan ~active ~source_unavailable:unavailable ?delivery ()
+            with
+            | W.Apply_directly -> "direct"
+            | W.Admit_to_inbox delivery -> "inbox:" ^ delivery
+          in
+          [ plan false false None; plan true true None; plan true false None;
+            plan true false (Some "queue") ]
+          = [ "direct"; "direct"; "inbox:steer"; "inbox:queue" ])
+      && (let binding session_id parent_id directory workspace_id :
+              W.session_binding =
+            { W.session_id; parent_id; project_id = "p1"; directory;
+              workspace_id; subpath = None }
+          in
+          let parent = binding "s0" None "/repo" None in
+          List.map
+            (fun (child : W.session_binding) -> child.W.session_id)
+            (W.move_children ~parent
+               ~children:
+                 [ binding "s1" (Some "s0") "/repo" None;
+                   binding "s2" (Some "s0") "/else" None;
+                   binding "s3" (Some "sx") "/repo" None;
+                   binding "s4" (Some "s0") "/repo" (Some "ws") ])
+          = [ "s1" ]));
+   check "D316 dialog pure texts actions height"
+     (W.dialog_title = "Worktrees"
+      && W.dialog_empty_loading = "Loading worktrees\226\128\166"
+      && W.dialog_empty_none = "No worktrees available"
+      && W.dialog_no_match = "No worktrees found"
+      && W.dialog_error_title = "Could not load worktrees"
+      && W.dialog_error_hint = "Close and reopen Worktrees to try again."
+      && W.dialog_actions ~in_session:true
+         = [ ("dialog.move_session.move", "move", "ctrl+m");
+             ("dialog.move_session.new", "new", "ctrl+a");
+             ("dialog.move_session.delete", "delete", "ctrl+d");
+             ("dialog.move_session.refresh", "refresh", "ctrl+r") ]
+      && W.dialog_actions ~in_session:false
+         = [ ("dialog.move_session.new", "new", "ctrl+a");
+             ("dialog.move_session.delete", "delete", "ctrl+d");
+             ("dialog.move_session.refresh", "refresh", "ctrl+r") ]
+      && List.map
+           (fun height -> W.dialog_height ~terminal_height:height)
+           [ 10; 20; 24; 40; 100 ]
+         = [ 8; 13; 16; 16; 16 ]
+      && List.map
+           (fun (root, directory) -> W.contains ~root ~directory)
+           [ ("/repo", "/repo"); ("/repo", "/repo/sub"); ("/repo", "/repo2");
+             ("/repo/", "/repo/sub"); ("/repo", "/rep") ]
+         = [ true; true; false; true; false ]
+      && List.map (W.abbreviate_home ~home:"/home/u")
+           [ "/home/u"; "/home/u/proj"; "/home/u2/proj"; "/else" ]
+         = [ "~"; "~/proj"; "/home/u2/proj"; "/else" ]
+      && List.map W.creating_dots_next [ 1; 2; 3; 0 ] = [ 2; 3; 1; 1 ]
+      && W.dialog_force_confirm_title = "Delete worktree?"
+      && W.dialog_force_confirm_message
+         = "This worktree has file changes. Do you want to delete it anyway?"
+      && W.dialog_force_confirm_action = ("delete", "d")
+      && W.dialog_delete_failed_title = "Failed to delete worktree"
+      && W.name_dialog_title = "Name worktree"
+      && W.name_dialog_placeholder = "Worktree name"
+      && W.name_dialog_generate_title ~new_designs:true = "generate name"
+      && W.name_dialog_generate_title ~new_designs:false = "generate one"
+      && W.name_dialog_generate_command = "dialog.worktree.generate"
+      && W.name_dialog_generate_command_title = "Generate worktree name"
+      && W.move_progress_creating_worktree = "Creating worktree"
+      && W.move_progress_creating_session = "Creating session"
+      && W.move_progress_submitting = "Submitting prompt"
+      && W.move_error_session_location
+         = "Unable to determine current session location"
+      && W.move_error_project = "Unable to determine current project"
+      && W.move_error_no_directory = "No worktree directory returned"
+      && W.move_error_create_title = "Creating workspace failed"
+      && W.global_project_id = "global");
+   check "D316 dialog options delete remove-step fallback"
+     (let entry directory strategy : W.directory_entry =
+        { W.directory; strategy }
+      in
+      let roots =
+        [ entry "/home/u/managed" (Some "git"); entry "/home/u/short" None;
+          entry "/home/u/longer-root" None;
+          entry "/home/u/current" (Some "git") ]
+      in
+      let binding session_id directory subpath : W.session_binding =
+        { W.session_id; parent_id = None; project_id = "p1"; directory;
+          workspace_id = None; subpath }
+      in
+      let sessions =
+        [ binding "s1" "/home/u/current/sub" (Some "sub");
+          binding "s2" "/home/u/short" (Some ".");
+          binding "s3" "/elsewhere/sub" (Some "sub") ]
+      in
+      let show (option : W.dialog_option) =
+        option.W.title ^ "|" ^ option.W.category ^ "|"
+        ^ (match option.W.value with
+           | W.Directory { directory; subdirectory } ->
+               directory ^ ":" ^ string_of_bool subdirectory
+           | W.New name -> "new:" ^ name)
+        ^ "|" ^ Option.value option.W.title_view ~default:"-"
+      in
+      List.map show
+        (W.dialog_options ~roots
+           ~current_directory:(Some "/home/u/current/sub") ~sessions
+           ~project_id:"p1" ~home:"/home/u" ~to_delete:None ~removing:None
+           ~delete_shortcut:"ctrl+d")
+      = [ "~/current|Current|/home/u/current:false|-";
+          "~/current/sub|Current|/home/u/current/sub:true|-";
+          "~/short|Other|/home/u/short:false|-";
+          "~/longer-root|Other|/home/u/longer-root:false|-";
+          "~/managed|Other|/home/u/managed:false|-" ]
+      && List.map
+           (fun (option : W.dialog_option) ->
+             option.W.title ^ "|del=" ^ string_of_bool option.W.deleting
+             ^ "|rem=" ^ string_of_bool option.W.removing ^ "|"
+             ^ Option.value option.W.title_view ~default:"-")
+           (W.dialog_options ~roots
+              ~current_directory:(Some "/home/u/current") ~sessions:[]
+              ~project_id:"p1" ~home:"/home/u"
+              ~to_delete:(Some "/home/u/managed")
+              ~removing:(Some "/home/u/current") ~delete_shortcut:"ctrl+d")
+         = [ "~/current|del=false|rem=true|Deleting /home/u/current";
+             "~/short|del=false|rem=false|-";
+             "~/longer-root|del=false|rem=false|-";
+             "~/managed|del=true|rem=false|Press ctrl+d again to confirm" ]
+      && W.dialog_options ~roots:[] ~current_directory:None ~sessions:[]
+           ~project_id:"p1" ~home:"/home/u" ~to_delete:None ~removing:None
+           ~delete_shortcut:"ctrl+d"
+         = []
+      && List.map (W.dialog_delete_disabled ~roots)
+           [ W.Directory { directory = "/home/u/managed"; subdirectory = false };
+             W.Directory { directory = "/home/u/short"; subdirectory = false };
+             W.Directory { directory = "/home/u/managed"; subdirectory = true };
+             W.New "x";
+             W.Directory { directory = "/unknown"; subdirectory = false } ]
+         = [ false; true; true; true; true ]
+      && (let step to_delete removing selection =
+            match W.dialog_remove_step ~roots ~to_delete ~removing selection with
+            | W.Arm_confirmation directory -> "arm:" ^ directory
+            | W.Remove_now { directory; force } ->
+                "remove:" ^ directory ^ ":" ^ string_of_bool force
+            | W.Ignore -> "ignore"
+          in
+          let managed =
+            W.Directory { directory = "/home/u/managed"; subdirectory = false }
+          in
+          [ step None None managed;
+            step (Some "/home/u/managed") None managed;
+            step (Some "/home/u/managed") (Some "/home/u/current") managed;
+            step None None
+              (W.Directory { directory = "/home/u/short"; subdirectory = false });
+            step None None (W.New "x") ]
+          = [ "arm:/home/u/managed"; "remove:/home/u/managed:false"; "ignore";
+              "ignore"; "ignore" ])
+      && W.dialog_fallback_current ~roots = Some "/home/u/longer-root"
+      && W.dialog_fallback_current ~roots:[ entry "/a" (Some "git") ] = None);
+   (* service-level checks share one temp tree *)
+   (let root316 = Filename.temp_file "d316" "" in
+    Sys.remove root316;
+    Unix.mkdir root316 0o755;
+    let root316 = Unix.realpath root316 in
+    let write316 path contents =
+      let oc = open_out_bin path in
+      output_string oc contents;
+      close_out oc
+    in
+    check "D316 fs canonical mkdir remove-recursive"
+      (W.mkdir_p (root316 ^ "/a/b/c");
+       W.canonical (root316 ^ "/a/./b") = Ok (root316 ^ "/a/b")
+       && enc316 (W.canonical (root316 ^ "/nope"))
+          = "Error:Worktree.DirectoryUnavailableError:Worktree directory \
+             unavailable: " ^ root316 ^ "/nope"
+       && (write316 (root316 ^ "/file.txt") "x";
+           enc316 (W.canonical (root316 ^ "/file.txt"))
+           = "Error:Worktree.DirectoryUnavailableError:Worktree directory \
+              unavailable: " ^ root316 ^ "/file.txt"
+           && not (W.is_dir (root316 ^ "/file.txt"))
+           && W.is_dir (root316 ^ "/a/b"))
+       && (Unix.symlink (root316 ^ "/gone") (root316 ^ "/link");
+           W.exists (root316 ^ "/link") && not (W.is_dir (root316 ^ "/link")))
+       && (W.mkdir_p (root316 ^ "/tree/x/y");
+           write316 (root316 ^ "/tree/x/y/f") "1";
+           write316 (root316 ^ "/tree/g") "2";
+           W.remove_recursive (root316 ^ "/tree");
+           not (W.exists (root316 ^ "/tree"))
+           && (W.remove_recursive (root316 ^ "/tree"); true)));
+    let updates316 = ref [] in
+    let created316 = ref [] and removed316 = ref [] in
+    let fake316 : W.strategy =
+      { W.id = "fake";
+        create =
+          (fun ~source_directory ~directory ~branch ->
+            created316 := (source_directory, directory, branch) :: !created316;
+            W.mkdir_p directory;
+            Ok { W.directory });
+        remove =
+          (fun ~directory ~force ->
+            removed316 := (directory, force) :: !removed316;
+            W.remove_recursive directory;
+            Ok ());
+        list = (fun _ -> Ok []) }
+    in
+    let settings316 : W.settings =
+      { W.directory = root316 ^ "/parent";
+        strategies = [ ("fake", fake316) ];
+        selected = "fake" }
+    in
+    let store316 = W.store_create () in
+    let service316 : W.service =
+      { W.store = store316; local = true;
+        load_settings = (fun _ -> Ok settings316);
+        on_updated = (fun project_id -> updates316 := project_id :: !updates316) }
+    in
+    let proj316 = root316 ^ "/proj" in
+    W.mkdir_p proj316;
+    let project316 : W.project =
+      { W.id = "p1"; worktree = proj316; start_command = None }
+    in
+    let input316 name : W.create_input =
+      { W.project_id = "p1"; from = None; branch = None; directory = None;
+        name = Some name }
+    in
+    check "D316 service create source suffix destination errors"
+      (enc316 (W.create service316 project316 (input316 "feat"))
+       = "Error:Worktree.SourceDirectoryNotFoundError:Cannot create a \
+          worktree from " ^ proj316
+         ^ ": it is not a checkout of this project that supports worktrees, \
+            such as a git repository"
+       && W.store_create_row store316 ~project_id:"p1" ~directory:proj316 ()
+       && (match
+             W.create service316 project316
+               { (input316 "feat") with W.branch = Some "b1" }
+           with
+           | Ok info -> info.W.directory = root316 ^ "/parent/feat"
+           | Error _ -> false)
+       && !created316 = [ (proj316, root316 ^ "/parent/feat", Some "b1") ]
+       && !updates316 = [ "p1" ]
+       && List.map
+            (fun (entry : W.directory_entry) ->
+              entry.W.directory ^ ":"
+              ^ Option.value entry.W.strategy ~default:"-")
+            (W.list service316 project316)
+          = [ root316 ^ "/parent/feat:fake"; proj316 ^ ":-" ]
+       && (match W.create service316 project316 (input316 "feat") with
+           | Ok info -> info.W.directory = root316 ^ "/parent/feat-2"
+           | Error _ -> false)
+       && (for i = 3 to 10 do
+             W.mkdir_p (root316 ^ "/parent/feat-" ^ string_of_int i)
+           done;
+           enc316 (W.create service316 project316 (input316 "feat"))
+           = "Error:Worktree.DestinationExistsError:Worktree destination \
+              already exists: " ^ root316 ^ "/parent/feat-10")
+       && (match
+             W.create service316 project316
+               { W.project_id = "p1"; from = Some proj316; branch = None;
+                 directory = Some (root316 ^ "/elsewhere"); name = Some "x" }
+           with
+           | Ok info -> info.W.directory = root316 ^ "/elsewhere/x"
+           | Error _ -> false)
+       && enc316
+            (W.create
+               { service316 with
+                 W.load_settings =
+                   (fun _ -> Ok { settings316 with W.selected = "nope" }) }
+               project316 (input316 "y"))
+          = "Error:Worktree.StrategyUnavailableError:Worktree strategy \
+             unavailable: nope"
+       && enc316
+            (W.create
+               { service316 with
+                 W.load_settings =
+                   (fun _ ->
+                     Error
+                       (W.Operation
+                          { message = "cfg boom"; force_required = None })) }
+               project316 (input316 "y"))
+          = "Error:Worktree.OperationError:cfg boom"
+       && enc316
+            (W.create { service316 with W.local = false } project316
+               (input316 "y"))
+          = "Error:Worktree.OperationError:Worktrees require a local \
+             environment"
+       && enc316
+            (W.create
+               { service316 with
+                 W.load_settings =
+                   (fun _ ->
+                     Ok
+                       { W.directory = root316 ^ "/parent";
+                         strategies =
+                           [ ( "failer",
+                               { fake316 with
+                                 W.id = "failer";
+                                 create =
+                                   (fun ~source_directory:_ ~directory:_
+                                        ~branch:_ ->
+                                     Error (W.Destination_exists "/dst")) } )
+                           ];
+                         selected = "failer" }) }
+               project316 (input316 "z1"))
+          = "Error:Worktree.OperationError:Worktree strategy failer failed \
+             to create: Worktree destination already exists: /dst");
+    check "D316 start command env rollback blank"
+      ((match
+          W.create service316
+            { project316 with
+              W.start_command =
+                Some
+                  "printf '%s|%s' \"$OPENCODE_WORKTREE_BASE\" \
+                   \"$OPENCODE_WORKTREE_PATH\" > started.txt" }
+            (input316 "started")
+        with
+        | Ok info ->
+            let ic = open_in_bin (info.W.directory ^ "/started.txt") in
+            let contents = really_input_string ic (in_channel_length ic) in
+            close_in ic;
+            contents = proj316 ^ "|" ^ root316 ^ "/parent/started"
+        | Error _ -> false)
+       && enc316
+            (W.create service316
+               { project316 with W.start_command = Some "exit 3" }
+               (input316 "rollback"))
+          = "Error:Worktree.OperationError:Worktree start command failed \
+             with exit code 3"
+       && not (W.exists (root316 ^ "/parent/rollback"))
+       && W.store_find store316 ~project_id:"p1"
+            ~directory:(root316 ^ "/parent/rollback")
+          = None
+       && !removed316 = [ (root316 ^ "/parent/rollback", true) ]
+       && (match
+             W.create service316
+               { project316 with W.start_command = Some "   " }
+               (input316 "blankstart")
+           with
+           | Ok info -> info.W.directory = root316 ^ "/parent/blankstart"
+           | Error _ -> false)
+       && enc316
+            (W.run_start_command_in ~command:"true" ~cwd:proj316
+               ~source_directory:proj316 ~directory:proj316)
+          = "Ok"
+       && enc316
+            (W.run_start_command_in ~command:"exit 7" ~cwd:proj316
+               ~source_directory:proj316 ~directory:proj316)
+          = "Error:Worktree.OperationError:Worktree start command failed \
+             with exit code 7");
+    check "D316 service remove managed invalid discard alien"
+      (updates316 := [];
+       enc316
+         (W.remove service316 project316
+            { W.project_id = "p1"; directory = root316 ^ "/parent/feat-2";
+              force = false })
+       = "Ok"
+       && not (W.exists (root316 ^ "/parent/feat-2"))
+       && !updates316 = [ "p1" ]
+       && enc316
+            (W.remove service316 project316
+               { W.project_id = "p1"; directory = proj316; force = true })
+          = "Error:Worktree.InvalidDirectoryError:Invalid worktree \
+             directory: " ^ proj316
+       && (W.mkdir_p (root316 ^ "/stray");
+           enc316
+             (W.remove service316 project316
+                { W.project_id = "p1"; directory = root316 ^ "/stray";
+                  force = true })
+           = "Error:Worktree.InvalidDirectoryError:Invalid worktree \
+              directory: " ^ root316 ^ "/stray")
+       && enc316
+            (W.remove service316 project316
+               { W.project_id = "p1"; directory = root316 ^ "/nope";
+                 force = true })
+          = "Error:Worktree.DirectoryUnavailableError:Worktree directory \
+             unavailable: " ^ root316 ^ "/nope"
+       && enc316
+            (W.remove { service316 with W.local = false } project316
+               { W.project_id = "p1"; directory = root316 ^ "/parent/feat";
+                 force = false })
+          = "Error:Worktree.OperationError:Worktrees require a local \
+             environment"
+       && (let orphan = root316 ^ "/orphan" in
+           W.mkdir_p orphan;
+           ignore
+             (W.store_create_row store316 ~project_id:"p1" ~directory:orphan
+                ~strategy:"fake" ());
+           let gone_project =
+             { project316 with W.worktree = root316 ^ "/gone-proj" }
+           in
+           (match
+              W.remove service316 gone_project
+                { W.project_id = "p1"; directory = orphan; force = false }
+            with
+            | Error error ->
+                W.error_message error
+                = "Cannot check " ^ orphan
+                  ^ " for changes because its repository is missing"
+                && W.error_force_required error = Some true
+            | Ok () -> false)
+           && enc316
+                (W.remove service316 gone_project
+                   { W.project_id = "p1"; directory = orphan; force = true })
+              = "Ok"
+           && not (W.exists orphan))
+       && (let alien = root316 ^ "/alien" in
+           W.mkdir_p alien;
+           ignore
+             (W.store_create_row store316 ~project_id:"p1" ~directory:alien
+                ~strategy:"jj" ~replace:true ());
+           enc316
+             (W.remove service316 project316
+                { W.project_id = "p1"; directory = alien; force = false })
+           = "Error:Worktree.StrategyUnavailableError:Worktree strategy \
+              unavailable: jj")
+       && (let victim = root316 ^ "/victim" in
+           W.mkdir_p victim;
+           let with_strategy id remove =
+             { service316 with
+               W.load_settings =
+                 (fun _ ->
+                   Ok
+                     { settings316 with
+                       W.strategies =
+                         [ (id, { fake316 with W.id = id; remove }) ];
+                       selected = id }) }
+           in
+           ignore
+             (W.store_create_row store316 ~project_id:"p1" ~directory:victim
+                ~strategy:"rfail" ~replace:true ());
+           enc316
+             (W.remove
+                (with_strategy "rfail"
+                   (fun ~directory:_ ~force:_ ->
+                     Error (W.Invalid_directory "/x")))
+                project316
+                { W.project_id = "p1"; directory = victim; force = false })
+           = "Error:Worktree.OperationError:Worktree strategy rfail failed \
+              to remove: Invalid worktree directory: /x"
+           && (ignore
+                 (W.store_create_row store316 ~project_id:"p1"
+                    ~directory:victim ~strategy:"runavail" ~replace:true ());
+               let service =
+                 with_strategy "runavail"
+                   (fun ~directory:_ ~force:_ ->
+                     Error (W.Directory_unavailable "/x"))
+               in
+               enc316
+                 (W.remove service project316
+                    { W.project_id = "p1"; directory = victim; force = false })
+               = "Error:Worktree.OperationError:Cannot check " ^ victim
+                 ^ " for changes because its repository is missing"
+               && enc316
+                    (W.remove service project316
+                       { W.project_id = "p1"; directory = victim; force = true })
+                  = "Ok"
+               && not (W.exists victim))));
+    check "D316 refresh discovery stale source git resolve"
+      (let store2 = W.store_create () in
+       let disc_root = root316 ^ "/disc" in
+       let disc_wt = root316 ^ "/disc-wt" in
+       W.mkdir_p disc_root;
+       W.mkdir_p disc_wt;
+       ignore
+         (W.store_create_row store2 ~project_id:"p2" ~directory:disc_root ());
+       ignore
+         (W.store_create_row store2 ~project_id:"p2"
+            ~directory:(root316 ^ "/stale-row") ~strategy:"fake" ());
+       let lister =
+         { fake316 with
+           W.list =
+             (fun directory ->
+               if directory = disc_root then
+                 Ok
+                   [ { W.directory = disc_root; kind = `Root };
+                     { W.directory = disc_wt; kind = `Worktree } ]
+               else Ok []) }
+       in
+       let updates2 = ref [] in
+       let service2 : W.service =
+         { W.store = store2; local = true;
+           load_settings =
+             (fun _ ->
+               Ok
+                 { W.directory = root316 ^ "/parent";
+                   strategies = [ ("fake", lister) ];
+                   selected = "fake" });
+           on_updated =
+             (fun project_id -> updates2 := project_id :: !updates2) }
+       in
+       let project2 : W.project =
+         { W.id = "p2"; worktree = disc_root; start_command = None }
+       in
+       let rows () =
+         List.map
+           (fun (entry : W.directory_entry) ->
+             entry.W.directory ^ ":"
+             ^ Option.value entry.W.strategy ~default:"-")
+           (W.store_list store2 ~project_id:"p2")
+       in
+       enc316 (W.refresh service2 project2) = "Ok"
+       && rows () = [ disc_wt ^ ":fake"; disc_root ^ ":-" ]
+       && !updates2 = [ "p2" ]
+       && (updates2 := [];
+           enc316 (W.refresh service2 project2) = "Ok" && !updates2 = [])
+       && (ignore
+             (W.store_create_row store2 ~project_id:"p2"
+                ~directory:(root316 ^ "/stale2") ~strategy:"fake" ());
+           enc316
+             (W.refresh
+                { service2 with
+                  W.load_settings =
+                    (fun _ ->
+                      Error
+                        (W.Operation
+                           { message = "cfg"; force_required = None })) }
+                project2)
+           = "Ok"
+           && rows () = [ disc_wt ^ ":fake"; disc_root ^ ":-" ])
+       && enc316 (W.refresh { service2 with W.local = false } project2)
+          = "Error:Worktree.OperationError:Worktrees require a local \
+             environment"
+       && W.source service316 ~project_id:"p1" proj316 = Ok proj316
+       && enc316 (W.source service316 ~project_id:"p1" (root316 ^ "/stray"))
+          = "Error:Worktree.SourceDirectoryNotFoundError:Cannot create a \
+             worktree from " ^ root316
+            ^ "/stray: it is not a checkout of this project that supports \
+               worktrees, such as a git repository"
+       && enc316 (W.source service316 ~project_id:"p1" (root316 ^ "/nope"))
+          = "Error:Worktree.DirectoryUnavailableError:Worktree directory \
+             unavailable: " ^ root316 ^ "/nope"
+       && (match W.get_strategy settings316 "fake" with
+           | Ok strategy -> strategy.W.id = "fake"
+           | Error _ -> false)
+       && enc316 (W.get_strategy settings316 "hg")
+          = "Error:Worktree.StrategyUnavailableError:Worktree strategy \
+             unavailable: hg"
+       && enc316
+            (W.git_strategy.W.create ~source_directory:proj316
+               ~directory:(root316 ^ "/gw") ~branch:None)
+          = "Error:Worktree.DirectoryUnavailableError:Worktree directory \
+             unavailable: " ^ proj316
+       && enc316 (W.git_strategy.W.list proj316)
+          = "Error:Worktree.DirectoryUnavailableError:Worktree directory \
+             unavailable: " ^ proj316
+       && enc316 (W.git_strategy.W.remove ~directory:proj316 ~force:false)
+          = "Error:Worktree.DirectoryUnavailableError:Worktree directory \
+             unavailable: " ^ proj316
+       && W.git_discover proj316 = None
+       && (match
+             W.resolve_destination ~session_directory:root316 ~home:root316
+               ~input_directory:"proj"
+               ~resolve_project:(fun _ -> ("p9", root316))
+               ()
+           with
+           | Ok destination ->
+               destination.W.directory = root316 ^ "/proj"
+               && destination.W.project_id = "p9"
+               && destination.W.move_subpath = "proj"
+               && destination.W.workspace_id = None
+           | Error _ -> false)
+       && (match
+             W.resolve_destination ~session_directory:root316 ~home:root316
+               ~input_directory:"nope"
+               ~resolve_project:(fun _ -> ("p9", root316))
+               ()
+           with
+           | Error (W.Destination_not_found directory) ->
+               directory = root316 ^ "/nope"
+           | _ -> false)
+       && (match
+             W.resolve_destination ~session_directory:root316 ~home:root316
+               ~input_directory:"file.txt"
+               ~resolve_project:(fun _ -> ("p9", root316))
+               ()
+           with
+           | Error (W.Destination_not_directory directory) ->
+               directory = root316 ^ "/file.txt"
+           | _ -> false)
+       && (match
+             W.resolve_destination ~session_directory:root316 ~home:root316
+               ~input_directory:"proj" ~workspace_id:"ws1"
+               ~resolve_project:(fun _ -> ("p9", proj316))
+               ()
+           with
+           | Ok destination ->
+               destination.W.workspace_id = Some "ws1"
+               && destination.W.move_subpath = ""
+           | Error _ -> false));
+    W.remove_recursive root316;
+    check "D316 temp tree cleaned" (not (W.exists root316))));
   print_endline "test_serve_slice_a ok"
