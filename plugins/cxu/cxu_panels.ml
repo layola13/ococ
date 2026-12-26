@@ -1525,7 +1525,8 @@ let protocol_select ~title ~current () =
 
 let replay_group_menu provider group =
   let pid = Cxu_common.provider_id provider in
-  let gid = Cxu_common.group_id group in
+  (* ref: rename moves the group id; the panel must follow *)
+  let gid = ref (Cxu_common.group_id group) in
   let rec loop () =
     (* refresh each round: edits must show without re-entering *)
     let store = Cxu_common.load_store () in
@@ -1533,7 +1534,7 @@ let replay_group_menu provider group =
       match Cxu_common.find_provider store pid with
       | Some provider ->
           ( provider,
-            Option.value (Cxu_common.find_group provider gid)
+            Option.value (Cxu_common.find_group provider !gid)
               ~default:group )
       | None -> (provider, group)
     in
@@ -1556,7 +1557,7 @@ let replay_group_menu provider group =
     match
       dialog_select
         ~title:
-          (Printf.sprintf "Group %s / %s%s" pid gid
+          (Printf.sprintf "Group %s / %s%s" pid !gid
              (group_disabled_note group))
         [
           opt
@@ -1629,16 +1630,29 @@ let replay_group_menu provider group =
                  (" · " ^ key_note))
             "Key rotation pool";
           opt (tr "settings.relay.fetchModels" "Fetch models");
-          opt ~description:base_note "Edit group fields";
+          opt
+            ~description:(base_note ^ " · incl. name")
+            "Edit group fields";
+          (* rename was only reachable one level down inside
+             Edit group fields -- too hidden; surface it here,
+             same cxu-group-set name= path underneath *)
+          opt
+            ~description:
+              (Cxu_common.get_string_default "name" !gid group)
+            "Rename group";
           opt (tr "settings.relay.groupModelMapping" "Model mapping");
           opt (tr "settings.relay.commandBlacklist" "Dangerous command blacklist");
           opt "Test channel";
+          opt
+            ~description:
+              "codex/claude/agy/pi/meta/grok/mini/… on/off/status"
+            "Export to client…";
           opt "Clone group";
-          opt (trv "settings.relay.deleteGroup" [ ("name", gid) ] "Remove group");
+          opt (trv "settings.relay.deleteGroup" [ ("name", !gid) ] "Remove group");
           opt (back_label ());
         ]
     with
-    | None | Some 14 -> Ok []
+    | None | Some 16 -> Ok []
     | Some 1 -> (
         (* protocol: set + sync (cxu-group-set syncs, host
            hot-loads the new npm entry) + fetch to validate
@@ -1657,13 +1671,13 @@ let replay_group_menu provider group =
               dialog_loading ~title:"Response protocol"
                 (fun () ->
                   Cxu_common.exec_args "cxu-group-set"
-                    [ pid; gid;
+                    [ pid; !gid;
                       "responseProtocol=" ^ protocol ])
             with
             | Some (Ok lines) ->
                 ignore
                   (show_result "Response protocol" (Ok lines));
-                ignore (fetch_models_panel pid gid);
+                ignore (fetch_models_panel pid !gid);
                 loop ()
             | Some (Error _ as error) ->
                 ignore
@@ -1681,7 +1695,7 @@ let replay_group_menu provider group =
             show_result_async "Status"
               (fun () ->
                 Cxu_common.exec_args "cxu-group-set"
-                  [ pid; gid;
+                  [ pid; !gid;
                     "status="
                     ^ (if i = 0 then "enabled" else "disabled") ])
             |> ignore;
@@ -1712,7 +1726,7 @@ let replay_group_menu provider group =
               match
                 dialog_loading ~title:"Active model" (fun () ->
                     Cxu_common.exec_args "cxu-use"
-                      [ pid; gid; model ])
+                      [ pid; !gid; model ])
               with
               | Some result ->
                   ignore (show_result "Active model" result);
@@ -1733,7 +1747,7 @@ let replay_group_menu provider group =
         show_result_async "Simulate Claude Code"
           (fun () ->
             Cxu_common.exec_args "cxu-group-set"
-              [ pid; gid;
+              [ pid; !gid;
                 "claudeCodeHeadersEnabled="
                 ^ (if enabled then "false" else "true") ])
         |> ignore;
@@ -1754,7 +1768,7 @@ let replay_group_menu provider group =
             show_result_async "Endpoint path override"
               (fun () ->
                 Cxu_common.exec_args "cxu-group-set"
-                  [ pid; gid;
+                  [ pid; !gid;
                     "endpointPathOverride=" ^ path ])
             |> ignore;
             loop ())
@@ -1773,7 +1787,7 @@ let replay_group_menu provider group =
             then
               show_result_async "Models"
                 (fun () -> (Cxu_common.exec_args "cxu-models"
-                   [ pid; gid; "remove"; List.nth models i ]))
+                   [ pid; !gid; "remove"; List.nth models i ]))
               |> ignore;
             loop ()
         | Some i when i = List.length models -> (
@@ -1785,7 +1799,7 @@ let replay_group_menu provider group =
             | Some model ->
                 show_result_async "Models"
                   (fun () -> (Cxu_common.exec_args "cxu-models"
-                     [ pid; gid; "add"; model ]))
+                     [ pid; !gid; "add"; model ]))
                 |> ignore;
                 loop ())
         | Some _ -> loop ())
@@ -1836,7 +1850,7 @@ let replay_group_menu provider group =
                 then
                   show_result_async "Keys"
                     (fun () -> (Cxu_common.exec_args "cxu-keys"
-                       [ pid; gid; "remove";
+                       [ pid; !gid; "remove";
                          string_of_int (i + 1) ]))
                   |> ignore;
                 loop ()
@@ -1856,12 +1870,12 @@ let replay_group_menu provider group =
                     match
                       dialog_loading ~title:"Keys" (fun () ->
                           Cxu_common.exec_args "cxu-keys"
-                            [ pid; gid; "add"; key ])
+                            [ pid; !gid; "add"; key ])
                     with
                     | Some result ->
                         ignore (show_result "Keys" result);
                         (match result with
-                         | Ok _ -> maybe_auto_ban_hint pid gid
+                         | Ok _ -> maybe_auto_ban_hint pid !gid
                          | Error _ -> ());
                         loop ()
                     | None ->
@@ -1883,7 +1897,7 @@ let replay_group_menu provider group =
                       (fun () -> (Cxu_common.exec_args "cxu-group-set"
                          [
                            pid;
-                           gid;
+                           !gid;
                            "keyMode="
                            ^ [| "polling"; "random"; "single" |].(mode);
                          ]))
@@ -1891,12 +1905,12 @@ let replay_group_menu provider group =
                     loop ())
             | 2 ->
                 show_result_async "Next key"
-                  (fun () -> (Cxu_common.exec_args "cxu-keys" [ pid; gid; "rotate" ]))
+                  (fun () -> (Cxu_common.exec_args "cxu-keys" [ pid; !gid; "rotate" ]))
                 |> ignore;
                 loop ()
             | 3 ->
                 show_result_async "Test keys"
-                  (fun () -> (Cxu_common.exec_args "cxu-keys" [ pid; gid; "test" ]))
+                  (fun () -> (Cxu_common.exec_args "cxu-keys" [ pid; !gid; "test" ]))
                 |> ignore;
                 loop ()
             | 4 ->
@@ -1906,18 +1920,18 @@ let replay_group_menu provider group =
                     ()
                 then
                   show_result_async "Keys"
-                    (fun () -> (Cxu_common.exec_args "cxu-keys" [ pid; gid; "clear" ]))
+                    (fun () -> (Cxu_common.exec_args "cxu-keys" [ pid; !gid; "clear" ]))
                   |> ignore;
                 loop ()
             | _ -> loop ())
         | None -> loop ())
     | Some 7 ->
-        ignore (fetch_models_panel pid gid);
+        ignore (fetch_models_panel pid !gid);
         loop ()
     | Some 8 ->
         ignore
           (edit_fields_panel ~provider:false
-             ~title:(Printf.sprintf "Edit group %s / %s" pid gid)
+             ~title:(Printf.sprintf "Edit group %s / %s" pid !gid)
              ~fields:group_fields
              ~readonly:group_readonly_fields
              ~bools:
@@ -1934,10 +1948,21 @@ let replay_group_menu provider group =
                match Cxu_common.find_provider store pid with
                | None -> None
                | Some provider ->
-                   Cxu_common.find_group provider gid)
+                   Cxu_common.find_group provider !gid)
              ~apply:(fun field value ->
-               Cxu_common.exec_args "cxu-group-set"
-                 [ pid; gid; field ^ "=" ^ value ])
+               let result =
+                 Cxu_common.exec_args "cxu-group-set"
+                   [ pid; !gid; field ^ "=" ^ value ]
+               in
+               (* rename via the fields form moves the id too;
+                  follow it so this panel keeps editing the
+                  same group *)
+               (match result with
+                | Ok _ when field = "name" ->
+                    gid :=
+                      Cxu_common.slug (String.trim value)
+                | _ -> ());
+               result)
              ~describe:(fun group field ->
                (* per-group independent settings: unset
                   inherits the provider, set overrides it *)
@@ -1985,10 +2010,41 @@ let replay_group_menu provider group =
                  List.mem field
                    [ "baseUrl"; "keys"; "credentialMode";
                      "responseProtocol"; "endpointPathOverride" ]
-               then ignore (fetch_models_panel pid gid))
+               then ignore (fetch_models_panel pid !gid))
              ());
         loop ()
     | Some 9 -> (
+        (* Rename group: first-level row, reuses the Edit
+           group fields name= logic (cxu-group-set) *)
+        match
+          prompt_required ~title:"Rename group"
+            ~description:
+              "New group name; the synced provider id and /model entry follow, the old entry is removed"
+            ~value:
+              (Cxu_common.get_string_default "name" !gid group)
+            ()
+        with
+        | None -> loop ()
+        | Some new_name
+          when new_name
+               = Cxu_common.get_string_default "name" !gid
+                   group ->
+            loop ()
+        | Some new_name -> (
+            match
+              dialog_loading ~title:"Rename group" (fun () ->
+                  Cxu_common.exec_args "cxu-group-set"
+                    [ pid; !gid; "name=" ^ new_name ])
+            with
+            | Some (Ok _ as result) ->
+                gid := Cxu_common.slug new_name;
+                ignore (show_result "Rename group" result);
+                loop ()
+            | Some (Error _ as result) ->
+                ignore (show_result "Rename group" result);
+                loop ()
+            | None -> loop ()))
+    | Some 10 -> (
         (* model mapping: from -> to rules, panel list/add/remove *)
         let rules =
           match Cxu_common.get "modelMapping" group with
@@ -2005,7 +2061,7 @@ let replay_group_menu provider group =
           | _ -> []
         in
         let save rules =
-          Cxu_common.set_group_field_json pid gid "modelMapping"
+          Cxu_common.set_group_field_json pid !gid "modelMapping"
             (Cxu_common.model_mapping_json rules)
         in
         match
@@ -2047,14 +2103,14 @@ let replay_group_menu provider group =
                     |> ignore;
                     loop ()))
         | _ -> loop ())
-    | Some 10 -> (
+    | Some 11 -> (
         match
           dialog_select ~title:(tr "settings.relay.commandBlacklist" "Dangerous command blacklist")
             [ opt "Rules"; opt "Check a command…"; opt (back_label ()) ]
         with
         | Some 0 ->
             show_result_async "Blacklist rules"
-              (fun () -> (Cxu_common.exec_args "cxu-blacklist" [ pid; gid; "rules" ]))
+              (fun () -> (Cxu_common.exec_args "cxu-blacklist" [ pid; !gid; "rules" ]))
             |> ignore;
             loop ()
         | Some 1 -> (
@@ -2065,35 +2121,103 @@ let replay_group_menu provider group =
             | Some command ->
                 show_result_async "Blacklist check"
                   (fun () -> (Cxu_common.exec_args "cxu-blacklist"
-                     [ pid; gid; "check"; command ]))
+                     [ pid; !gid; "check"; command ]))
                 |> ignore;
                 loop ())
         | _ -> loop ())
-    | Some 11 ->
+    | Some 12 ->
         show_result_async "Test channel"
-          (fun () -> (Cxu_common.exec_args "cxu-test" [ pid; gid ]))
+          (fun () -> (Cxu_common.exec_args "cxu-test" [ pid; !gid ]))
         |> ignore;
         loop ()
-    | Some 12 -> (
+    | Some 13 -> (
+        (* export this group to an external CLI: preview the
+           exact config write (token masked), confirm, then
+           on; off restores the pre-on backup *)
+        match
+          dialog_select ~title:"Export to client"
+            (List.map
+               (fun (client : Cxu_common.relay_client) ->
+                 opt ~description:client.rc_note
+                   (client.rc_icon ^ " " ^ client.rc_label
+                  ^ "  /cxu-relay-" ^ client.rc_id))
+               Cxu_common.relay_clients
+            @ [ opt (back_label ()) ])
+        with
+        | Some i when i < List.length Cxu_common.relay_clients -> (
+            let client = List.nth Cxu_common.relay_clients i in
+            match
+              dialog_select
+                ~title:
+                  (client.rc_icon ^ " " ^ client.rc_label
+                 ^ " · " ^ pid ^ "/" ^ !gid)
+                [ opt ~description:"preview snippet, then write"
+                    "Preview + turn on";
+                  opt ~description:"restore original config"
+                    "Turn off";
+                  opt "Status"; opt (back_label ()) ]
+            with
+            | Some 0 -> (
+                match
+                  dialog_loading ~title:"Export preview"
+                    (fun () ->
+                      Cxu_common.exec_args "cxu-relay-client"
+                        [ client.rc_id; "preview"; pid; !gid ])
+                with
+                | Some (Ok lines) ->
+                    if
+                      dialog_confirm ~danger:false
+                        ~title:
+                          ("Write " ^ client.rc_label ^ " config?")
+                        ~message:(String.concat "\n" lines)
+                        ~confirm_label:"Write" ()
+                    then
+                      show_result_async "Export to client"
+                        (fun () ->
+                          Cxu_common.exec_args "cxu-relay-client"
+                            [ client.rc_id; "on"; pid; !gid ])
+                      |> ignore;
+                    loop ()
+                | Some (Error _ as error) ->
+                    ignore (show_result "Export preview" error);
+                    loop ()
+                | None -> loop ())
+            | Some 1 ->
+                show_result_async "Export to client"
+                  (fun () ->
+                    Cxu_common.exec_args "cxu-relay-client"
+                      [ client.rc_id; "off" ])
+                |> ignore;
+                loop ()
+            | Some 2 ->
+                show_result_async "Export to client"
+                  (fun () ->
+                    Cxu_common.exec_args "cxu-relay-client"
+                      [ client.rc_id; "status" ])
+                |> ignore;
+                loop ()
+            | _ -> loop ())
+        | _ -> loop ())
+    | Some 14 -> (
         match
           prompt_required ~title:"Clone group as"
-            ~placeholder:(gid ^ "-copy") ()
+            ~placeholder:(!gid ^ "-copy") ()
         with
         | None -> loop ()
         | Some new_name ->
             show_result_async "Clone group"
               (fun () -> (Cxu_common.exec_args "cxu-group-clone"
-                 [ pid; gid; new_name ]))
+                 [ pid; !gid; new_name ]))
             |> ignore;
             loop ())
-    | Some 13 ->
+    | Some 15 ->
         if
           dialog_confirm ~title:"Remove group"
-            ~message:(Printf.sprintf "Remove %s / %s?" pid gid)
+            ~message:(Printf.sprintf "Remove %s / %s?" pid !gid)
             ()
         then
           show_result_async "Remove group"
-            (fun () -> (Cxu_common.exec_args "cxu-group-remove" [ pid; gid ]))
+            (fun () -> (Cxu_common.exec_args "cxu-group-remove" [ pid; !gid ]))
         else loop ()
     | Some _ -> loop ()
   in
@@ -4655,12 +4779,36 @@ let access_current () =
       | None -> "workspaceAsk")
   | None -> "workspaceAsk"
 
+(* relay client icons (user 2026-12-26): each external CLI
+   turned on via /cxu-relay-<cli> on shows its icon in the
+   info bar, like savmtool/memory. State file is small and
+   stat-cached so the slot poll stays cheap. *)
+let relay_indicator_cache = ref (0.0, "")
+
+let relay_indicator () =
+  let path = Cxu_common.relay_clients_state_path () in
+  let mtime =
+    try (Unix.stat path).Unix.st_mtime with Unix.Unix_error _ -> 0.0
+  in
+  let cached_mtime, cached = !relay_indicator_cache in
+  if mtime = cached_mtime then cached
+  else begin
+    let icons = Cxu_common.relay_clients_indicator () in
+    relay_indicator_cache := (mtime, icons);
+    icons
+  end
+
 let access_indicator () =
-  match access_current () with
-  | "readonlyAsk" -> "🔒"
-  | "fullAsk" -> "🔓"
-  | "dangerBypass" -> "⚠"
-  | _ -> "📁"
+  let access =
+    match access_current () with
+    | "readonlyAsk" -> "🔒"
+    | "fullAsk" -> "🔓"
+    | "dangerBypass" -> "⚠"
+    | _ -> "📁"
+  in
+  match relay_indicator () with
+  | "" -> access
+  | icons -> access ^ " " ^ icons
 
 let access_write_json path json =
   Cxu_common.mkdir_p (Filename.dirname path);

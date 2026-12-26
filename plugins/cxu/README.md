@@ -86,6 +86,13 @@ URL, API key, protocol and enabled status in one form
 models right away). Deeper fields stay under Edit provider
 fields / group → Edit group fields, models and the key
 rotation pool. Every edit saves and syncs immediately.
+Renaming a group is a first-level **Rename group** row in
+the group panel (also the `name` field under Edit group
+fields, or `cxu group-set <provider> <group> name=<new>`);
+the group id and synced `cxu-<provider>-<group>` entry
+follow the new name, the old entry is removed, the active
+model and fallback references are remapped, and duplicate
+names are rejected.
 
 Each group has its own independent settings that override
 the provider: **Add Group** asks for the group's API key
@@ -222,6 +229,22 @@ There are no per-action commands:
                Maps onto opencode permission rules +
                prompt/autoaccept mode; footer icon shows the
                current preset (🔒/📁/🔓/⚠)
+/cxu-relay-<cli> on|off|status
+               Point an external CLI at the cxu gateway +
+               current relay: codex claude codebuddy agy pi
+               meta grok mini cline command-code copilot
+               kilo kiro auggie (every CLI the original cxu
+               supports; opencode itself is /cxu-replay).
+               on writes that CLI's own config (backup .bak,
+               unrelated fields kept), off restores the
+               original, status explains; an info-bar icon
+               shows while on. Also in the group panel as
+               Export to client… with snippet preview.
+               Gateway external route:
+               http://127.0.0.1:<port>/api/relay-gateway/<provider>/<group>
+               (/v1/responses /v1/messages /v1/chat/completions
+               /v1/models; exact gateway token required,
+               cross-protocol refused except anthropic->chat)
 ```
 
 Add-relay mirrors the web UI quick create: name -> base URL

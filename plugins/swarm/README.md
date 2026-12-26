@@ -1,7 +1,8 @@
 # swarm plugin (server segment)
 
 Independent plugin, design in `docs/SWARM-HOOKS.md`: one
-plugin, one slash `/swarm` (TUI panel, separate part), one
+plugin, `/swarm` panel plus user-named `/swarm-threads`
+concurrency slash (2026-12-26), one
 direct tool `swarm` (`codemode=false`, normal whole-tool
 permission named `swarm`). This package segment is the
 server part: pool / board / schedule / quota / workflow
@@ -46,11 +47,18 @@ All through the single `swarm` tool, `action` field:
 - `board.list {channel?, limit?}` — board tail.
 - `schedule {id?, atEpochMs|delayMs, event, channel?}` —
   wakeup timer; same id replaces. `schedule.list`,
-  `schedule.cancel {id}`. Due schedules fire a board
-  `wakeup` entry addressed to the coordinator (scheduler
-  thread + head of every tool call; no coordinator polling,
-  no token burn on idle). Worker terminal states likewise
-  post `worker-done` / `worker-error` board entries.
+  `schedule.cancel {id}`. Creating a schedule registers the
+  host `wakeup.schedule` timer (result `hostWakeup` says if
+  the host lacks it; `OPENCODE_SWARM_WAKEUP_HOST=0` skips);
+  the host fires a TUI toast + `on_event` wakeup, which
+  appends the board `wakeup` entry and advances the queued
+  dispatch queue. The local scheduler tick is the fallback
+  (deduped against the host firing, exactly one board
+  entry), and persisted unfired schedules re-register with
+  the host at plugin load. No coordinator polling, no token
+  burn on idle. Worker terminal states likewise post
+  `worker-done` / `worker-error` board entries, and the
+  completion event itself promotes queued workers.
 - `quota {providerID?}` — asks the host via the generic
   `quota.query` reverse RPC (cxu quotaUsd/usedQuotaUsd +
   cxu-requests.jsonl + session usage aggregates). Unknown is explicit
@@ -59,17 +67,70 @@ All through the single `swarm` tool, `action` field:
   allocation. `OPENCODE_SWARM_QUOTA_HOST=0` skips the host
   call (offline tests).
 - `workflow.agent {name?, prompt, role?, model?, tier?,
-  kind?, background?, timeoutMs?, killOnTimeout?}` — spawn
-  one worker (existing idle member or a new pool member),
-  await by default.
-- `workflow.parallel {tasks:[{name?,prompt,...}],
+  kind?, await?, timeoutMs?, killOnTimeout?}` — spawn one
+  worker (existing idle member or a new pool member),
+  background by default; `await:true` joins with a capped
+  wait (below the host tool timeout) and returns a
+  still-running worker instead of dying.
+- `workflow.parallel {tasks:[{name?,prompt,...}], await?,
   timeoutMs?, killOnTimeout?}` — wave: spawn every task
-  first, then join on terminal states; per-task spawn
-  failures are recorded, not fatal to the wave. Also
-  accepts `prompts:[...]` or `workers:[names]` + `prompt`.
+  (each isolated, `spawnMs` recorded, wave-start board
+  entry first so a missing worker is visible and can be
+  re-dispatched by name), return immediately by default;
+  the coordinator is woken per `worker-done`. A
+  synchronous join blocked the single plugin host lock
+  for the whole wave and timed out board/pool calls
+  queued behind it — that is why background is default.
+  Also accepts `prompts:[...]` or `workers:[names]` +
+  `prompt`. Outside a git repo the directory is auto
+  `git init`-ed (default `.gitignore` created only if
+  absent, initial commit includes existing files
+  respecting it, empty dirs get an allow-empty initial
+  commit) and workers run in real worktrees marked
+  `worktree-auto-init`, counted as `autoGitInit` in the
+  wave result. Only when git is not installed on the
+  system (or the directory is the filesystem root /
+  HOME, where auto-init is refused) does the default
+  degrade to `degraded-shared` instead of failing every
+  worker; explicit `worktree:true` then fails fast with
+  the reason.
+- `pool.land {name, target?, push?, force?}` / `land
+  {names:[...]|all:true, target?, push?, force?}` — land worker
+  output: auto-commit the worker worktree, then merge
+  its branch into the target (default: repo current
+  branch) one at a time under a merge lock (agy land.sh
+  semantics). Dirty main worktree is refused; a conflict
+  aborts the merge, leaves main untouched, and reports
+  `conflictFiles`. Workers that finish `done` in a
+  worktree are also auto-committed on settle
+  (`landStatus: committed`), so output never sits
+  uncommitted on the branch. Shared/degraded workers
+  report `nothing-to-land`. Only `done` workers land by
+  default (a queued/running worker is refused, rechecked
+  under the merge lock); `force:true` explicitly lands an
+  `error`/`killed`/`idle` worker's branch. Reusing a
+  worker for a new task clears its previous
+  `landStatus`/`committedSha`/`landedSha` and bumps
+  `taskRunId`, so `land all:true` sees the new work and
+  stale callbacks from the old run cannot settle it.
+  Auto-commits (initial commit and worker auto-commit)
+  refuse staged sensitive files (`.env*`, `*.pem`/`*.key`,
+  `id_rsa*`, `credentials*`, `.ssh/` etc., whatever
+  `.gitignore` says): they are unstaged, named in the
+  error, and left in place. The root/HOME auto-init
+  refusal compares canonical paths, so trailing slash,
+  `.`/`..` and symlinks do not bypass it.
 - `config` / `config.set {maxWorkers?, models:{coordinator,
   worker,reviewer}, tiers:{cheap,standard,strong},
-  wakeupIntervalMs?}`.
+  wakeupIntervalMs?}`. `threads` is the concurrency cap
+  (max simultaneously running workers, 0..64, 0 =
+  unlimited; `/swarm-threads` panel or `/swarm-threads 32`).
+  Starts beyond the cap queue FIFO in state `queued`
+  (visible in panel/pool.list) and are promoted as slots
+  free -- never dropped or timed out by the cap. Setting
+  threads above maxWorkers raises maxWorkers to match, so
+  `/swarm-threads 32` works despite the default pool cap
+  of 12.
 - `help` — action list + allocation rules.
 
 ## Workers
@@ -87,11 +148,31 @@ worker's worktree (own process group via `setsid`).
 Binary: `OPENCODE_BIN` env, else `opencode` from PATH.
 pid, state (`creating|idle|running|done|error|killed|
 retired`), exit code and output tail (last 4KB of
-`swarm-logs/<name>.log`) are recorded in state. Workers
+`swarm-logs/<name>.log`, read by seeking to the tail —
+memory does not scale with log size) are recorded in
+state. Worker logs rotate at spawn: a log over 4 MiB
+rotates to `<name>.log.1`, keeping 3 rotated copies
+(`OPENCODE_SWARM_LOG_MAX_BYTES` / `OPENCODE_SWARM_LOG_KEEP`
+override; keep 0 deletes instead of rotating). Workers
 get `OPENCODE_SWARM_WORKER` / `OPENCODE_SWARM_STATE` in
 their environment. Pool cap is configurable
 (`maxWorkers`, default 12, env
 `OPENCODE_SWARM_MAX_WORKERS` seeds a fresh state).
+
+## Priority vs sa_vm_run (layering, not conflict)
+
+Single-task reads/writes/commands prefer `sa_vm_run` (cxu-savmtool)
+when present; with replaceExec on, native shell is blocked and the
+hook points at `sa_vm_run`. Multi-task parallel work is dispatched
+with swarm first; each worker then prefers `sa_vm_run` inside its
+worktree (the worker brief says so explicitly). Host child sessions
+run through the same `stream_turn` as the coordinator, so they
+inherit the full plugin tool surface (including `sa_vm_run` and its
+replace interception, workspace = the worker worktree) plus the
+coordinator's permission rules; subprocess fallback workers load
+plugins from config in their own process. Workers may not dispatch
+nested swarm waves/land/kill/config (coordinator-only, explicit
+error); board/log/claim/review/list stay open for reporting.
 
 ## Model allocation (explicit rules, recorded per worker)
 

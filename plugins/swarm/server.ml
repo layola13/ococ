@@ -22,11 +22,11 @@ let swarm_tool =
        reusable), board.post/claim/review/list (claims use git \
        refs/claims/<taskId>), schedule (wakeup timer), quota, \
        workflow.agent (spawn one worker), workflow.parallel (wave: \
-       spawn N, join), workflow.log, config/config.set (maxWorkers, \
+       spawn N in background, coordinator woken per worker-done; await:true joins capped; non-git dir auto git init, degrades to shared only without git), pool.land / land (auto-commit + merge worker branches), workflow.log, config/config.set (maxWorkers, threads concurrency 0..64, \
        coordinator/worker/reviewer models, cheap/standard/strong \
        tiers). Workers run as real host child sessions (session.spawn, permission inheritance, coordinator wakeup on settle; opencode run subprocess fallback only when the host has no session handler); model \
        allocation rules are explicit and recorded per worker (see \
-       config). Use action \"help\" for the full action list.";
+       config). Use action \"help\" for the full action list. Priority: single-task reads/writes/commands prefer sa_vm_run when present; use swarm only to dispatch multi-task parallel work, and each worker then prefers sa_vm_run inside its worktree.";
     input =
       Some
         (Json.Object
@@ -118,6 +118,15 @@ let swarm_tool =
                      Json.Object [ ("type", Json.String "array") ] );
                    ( "maxWorkers",
                      Json.Object [ ("type", Json.String "integer") ] );
+                   ( "threads",
+                     Json.Object
+                       [
+                         ("type", Json.String "integer");
+                         ( "description",
+                           Json.String
+                             "concurrency cap 0..64 (0=unlimited); \
+                              excess workers queue" );
+                       ] );
                    ( "models",
                      Json.Object
                        [
@@ -154,6 +163,7 @@ let () =
       (default_server ~id:"swarm") with
       tools = [ swarm_tool ];
       on_event = Swarm_common.on_host_event;
+      needs_state = false;
       on_load =
         (fun _ ->
           (* wakeup scheduler + worker reaper: fires due

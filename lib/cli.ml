@@ -52,7 +52,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.200)";
+      "  OpenCode command line interface (opencode-fast 0.1.201)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -5177,14 +5177,39 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
   else apply_server_plugins ();
   ctx
 
-(* Run a deferred server-plugin load exactly once (TUI startup
-   thread); no-op when plugins already loaded synchronously. *)
+(* Run a deferred server-plugin load exactly once; no-op when
+   plugins already loaded synchronously. Serialized: a turn that
+   arrives while the background lazy load is mid-flight waits for
+   it (plugin tools/providers must be in the surface), instead of
+   seeing the cleared ref and routing without plugins. *)
+let deferred_plugin_mutex = Mutex.create ()
+
 let run_deferred_plugins ctx =
-  match !(ctx.deferred_plugin_load) with
-  | Some load ->
-      ctx.deferred_plugin_load := None;
-      (try load () with _ -> ())
-  | None -> ()
+  Mutex.lock deferred_plugin_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock deferred_plugin_mutex)
+    (fun () ->
+      match !(ctx.deferred_plugin_load) with
+      | Some load ->
+          ctx.deferred_plugin_load := None;
+          let started = Unix.gettimeofday () in
+          (try load () with _ -> ());
+          Tui_wiring.timing_log "plugins.server_lazy_load" started
+      | None -> ())
+
+(* The deferred server-plugin load has not landed yet: still
+   queued, or a background thread is mid-load (the mutex is
+   held; [run_deferred_plugins] then waits it out). A slash
+   command submitted in this window must wake/wait for it
+   instead of resolving against a plugin-less registry. *)
+let deferred_plugins_pending ctx =
+  !(ctx.deferred_plugin_load) <> None
+  ||
+  if Mutex.try_lock deferred_plugin_mutex then begin
+    Mutex.unlock deferred_plugin_mutex;
+    false
+  end
+  else true
 
 (* Run a deferred catalog load exactly once; a turn submitted
    before the startup thread lands it waits here instead of
@@ -5212,6 +5237,9 @@ let catalog_models_pending ctx =
    catalog readers) take the published catalog as-is. *)
 let ensure_catalog_full ctx =
   ensure_catalog ctx;
+  (* first turn is a plugin use: wake the lazy server-plugin load
+     now (background thread normally lands it long before) *)
+  run_deferred_plugins ctx;
   match !(ctx.catalog_plugins_wait) with
   | Some wait -> wait ()
   | None -> ()
@@ -5360,6 +5388,17 @@ let plugin_action_hook :
 (* External TUI plugin host lifecycle (startup auto-load, command
    table feed, keymap dispatch) lives with the plugin section. *)
 let tui_plugin_startup_hook : (context -> unit) option ref = ref None
+
+(* Context for on-demand TUI plugin wake (slash dispatch before
+   the lazy background load lands); set by root_tui at entry. *)
+let tui_plugin_ctx : context option ref = ref None
+
+(* A TUI plugin startup pass has completed (background lazy
+   load or an on-demand wake): slash wake then resolves from
+   the loaded commands only, without rescanning the plugin
+   inventory on every unknown slash. The deferred-install
+   retry in the wake still runs while server plugins pend. *)
+let tui_plugins_started = ref false
 
 (* Video recovery sweep (restart.ts recoverVideoJob): the original
    sweeps on managed/embedded server boot, and the TUI autostarts
@@ -18691,6 +18730,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   Debug_log.logf "root_tui: enter stdin_tty=%b stdout_tty=%b"
     (Unix.isatty Unix.stdin) (Unix.isatty Unix.stdout);
   let ctx = load_context ~defer_plugins:true ~defer_catalog:true () in
+  tui_plugin_ctx := Some ctx;
   Debug_log.log "root_tui: context loaded";
   (* Local frontend: run the video recovery sweep the managed
      service boot would have run. A remote --server TUI leaves
@@ -19310,6 +19350,63 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         })
       registry.Mcp_wiring.servers
   in
+  (* Plugin slash typed before the lazy load lands: wake the
+     TUI plugins (waiting out a background load in flight) and
+     resolve the name against their commands, so the submit
+     dispatches to the plugin instead of sending the slash to
+     the model as an ordinary prompt. A package TUI plugin
+     whose entrypoint only exists after the deferred server
+     install gets one retry behind that load. Unknown names
+     return None and keep the ordinary-prompt behavior. This
+     runs only on an explicit slash submit; the first frame
+     still spawns no plugin process. *)
+  Tui_app.plugin_slash_wake_hook :=
+    (fun name ->
+      let find () =
+        match !tui_plugin_commands_hook with
+        | None -> None
+        | Some commands ->
+            List.find_map
+              (fun (c : Tui_plugin_js.command) ->
+                match (c.id, c.slash_name) with
+                | Some id, Some slash
+                  when slash = name || List.mem name c.slash_aliases ->
+                    Some
+                      (Tui_input.completion_option
+                         ~kind:Tui_input.OCommand
+                         ~display:("/" ^ slash) ~aliases:c.slash_aliases
+                         ~takes_arguments:c.slash_arguments
+                         ~command_id:id
+                         ?description:
+                           (match c.description with
+                            | Some _ as description -> description
+                            | None -> c.title)
+                         slash)
+                | _ -> None)
+              (commands ())
+      in
+      let start_tui_plugins () =
+        match !tui_plugin_startup_hook with
+        | Some start -> (try start ctx with _ -> ())
+        | None -> ()
+      in
+      match find () with
+      | Some _ as found -> found
+      | None
+        when !tui_plugins_started
+             && not (deferred_plugins_pending ctx) ->
+          None
+      | None -> (
+          start_tui_plugins ();
+          match find () with
+          | Some _ as found -> found
+          | None ->
+              if deferred_plugins_pending ctx then begin
+                run_deferred_plugins ctx;
+                start_tui_plugins ();
+                find ()
+              end
+              else None));
   (* typed server commands (/review, /init, /automation, config,
      MCP prompt, plugin transform) execute like session.command *)
   Tui_app.server_command_hook :=
@@ -19341,9 +19438,23 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
             | Some s -> s.Session.location.directory
             | None -> directory
           in
-          let result =
+          let execute () =
             execute ctx ~directory ~mcp_registry:registry ~session_id
               ~name ~args
+          in
+          let result =
+            match execute () with
+            | None when deferred_plugins_pending ctx ->
+                (* A plugin transform command typed before the
+                   lazy server-plugin load lands resolves as
+                   not-found against the plugin-less registry;
+                   wake/wait for the load and retry once instead
+                   of submitting the slash to the model. A name
+                   still unknown after the load keeps the
+                   ordinary-prompt behavior. *)
+                run_deferred_plugins ctx;
+                execute ()
+            | result -> result
           in
           (match (result, session) with
            | Some (Ok (Some _)), Some s
@@ -19544,6 +19655,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     end
   in
   let last_plugin_slot_texts = ref [] in
+  let last_plugin_slot_at = ref 0. in
   let build_data_inner ?(light = false) () =
     ctx.refresh_connected ();
     let started = Unix.gettimeofday () in
@@ -19706,7 +19818,13 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            slot poll. *)
         (match !tui_plugin_slots_hook with
          | Some slots ->
-             if Mutex.try_lock plugin_pipe_mutex then
+             (* slot_render is an RPC round-trip per loaded plugin;
+                startup builds several snapshots back to back, so
+                reuse texts younger than 1s (idle slot poll keeps
+                indicators fresh between builds) *)
+             if Unix.gettimeofday () -. !last_plugin_slot_at < 1. then
+               !last_plugin_slot_texts
+             else if Mutex.try_lock plugin_pipe_mutex then
                Fun.protect
                  ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
                  (fun () ->
@@ -19719,6 +19837,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                           })
                    in
                    last_plugin_slot_texts := texts;
+                   last_plugin_slot_at := Unix.gettimeofday ();
                    texts)
              else !last_plugin_slot_texts
          | None -> [])
@@ -20023,66 +20142,65 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      background re-feed the TUI; an open /models picker rebuilds
      in place (refresh_data), a closed one just gains the rows *)
   catalog_refreshed_hook := Some (fun () -> push_startup_data ());
-  (* plugin/context.tsx reconcile starts on mount, gated on
-     neither catalog nor server-plugin wiring: local TUI
-     plugins (config + discovered, plugins_of_ctx needs no
-     catalog) activate on their own thread so slot claims land
-     on the first frames. The deferred thread below re-runs
-     the hook for package plugins whose entrypoints only exist
-     after deferred install; the hook is idempotent per id. *)
-  ignore
-    (Thread.create
-       (fun () ->
-         (match !tui_plugin_startup_hook with
-          | Some start -> (try start ctx with _ -> ())
-          | None -> ());
-         push_startup_data ~light:true ())
-       ());
-  (* Catalog lands in the background right after startup (the
-     original's server loads it at boot; dialog-model reads the
-     reactive store): opening /model immediately must not wait
-     out catalog decode + free discovery + plugin re-apply.
-     The picker seed cache covers the first frame; this landing
-     re-feeds the rows in place. Tight-memory tiers keep the
-     lazy catalog (idle RSS red line) and load on first use. *)
+  (* Lazy plugin load (user 2026-12-26: cxu+savmtool+swarm made
+     entry visibly slow): no plugin process spawns before the
+     first frame. The light first-frame build runs with zero
+     plugin threads competing for the runtime lock; one
+     background thread then loads sequentially -- catalog, TUI
+     plugins (slash commands/slots), server plugins (tools/
+     providers) -- after a short settle delay so first frames
+     and early keystrokes are not contended. A turn or a plugin
+     slash dispatch before that lands wakes the load on demand
+     (ensure_catalog_full / dispatch retry), and the startup
+     refresh re-feeds commands/models/slots when it lands.
+     OPENCODE_PLUGIN_LAZY_DELAY_MS overrides the settle delay
+     (0 = load as soon as the background thread runs). *)
   let catalog_wanted = ref false in
-  ignore
-    (Thread.create
-       (fun () ->
-         if prompt <> None || not (Gc_policy.tight ()) then
-           ensure_catalog ctx;
-         run_deferred_plugins ctx;
-         (match !tui_plugin_startup_hook with
-          | Some start -> (try start ctx with _ -> ())
-          | None -> ());
-         push_startup_data ();
-         (* wait for the MCP connect + update check started by
-            the light first-frame build, bounded so a hung server
-            still lands plugin state *)
-         let deadline = Unix.gettimeofday () +. 10. in
-         let was_pending =
-           (not !mcp_connected) || Tui_data.update_pending ()
-         in
-         while
-           (not !mcp_connected || Tui_data.update_pending ())
-           && Unix.gettimeofday () < deadline
-         do
-           Thread.delay 0.05
-         done;
-         (* already settled before the wait: the push above
-            already carries MCP/update state; a third full
-            build_data was pure startup CPU/heap churn *)
-         if was_pending then push_startup_data ();
-         (* Startup churn (config/plugin/build_data) faulted in
-            init-only text and heap pages. The catalog burst used
-            to request the idle compaction that trims them; with
-            the catalog lazy, request it here instead. idle_tick
-            runs it only once the user has been quiet, so the
-            pause never lands mid-keystroke. *)
-         Gc_policy.request_compact ())
-       ());
+  let start_lazy_startup () =
+    ignore
+      (Thread.create
+         (fun () ->
+           if prompt <> None || not (Gc_policy.tight ()) then
+             ensure_catalog ctx;
+           let delay_ms =
+             match Sys.getenv_opt "OPENCODE_PLUGIN_LAZY_DELAY_MS" with
+             | Some text -> (
+                 match int_of_string_opt (String.trim text) with
+                 | Some ms when ms >= 0 -> ms
+                 | _ -> 250)
+             | None -> 250
+           in
+           if delay_ms > 0 then
+             Thread.delay (float_of_int delay_ms /. 1000.);
+           let started = Unix.gettimeofday () in
+           (match !tui_plugin_startup_hook with
+            | Some start -> (try start ctx with _ -> ())
+            | None -> ());
+           Tui_wiring.timing_log "plugins.tui_lazy_load" started;
+           run_deferred_plugins ctx;
+           (* package TUI plugins whose entrypoints only exist
+              after deferred install; idempotent per id *)
+           (match !tui_plugin_startup_hook with
+            | Some start -> (try start ctx with _ -> ())
+            | None -> ());
+           push_startup_data ();
+           let deadline = Unix.gettimeofday () +. 10. in
+           let was_pending =
+             (not !mcp_connected) || Tui_data.update_pending ()
+           in
+           while
+             (not !mcp_connected || Tui_data.update_pending ())
+             && Unix.gettimeofday () < deadline
+           do
+             Thread.delay 0.05
+           done;
+           if was_pending then push_startup_data ();
+           Gc_policy.request_compact ())
+         ())
+  in
   Debug_log.log "root_tui: building light data";
   let light_data = build_data ~light:true () in
+  start_lazy_startup ();
   Tui_app.set_memory_indicator (home_memory_enabled ctx);
   Debug_log.log "root_tui: entering Tui_wiring.run";
   let code =
@@ -27554,6 +27672,7 @@ let tui_plugin_registrations :
 let tui_plugin_hosts : (string, Tui_plugin_js.loaded) Hashtbl.t =
   Hashtbl.create 16
 
+
 (* Enable order of loaded TUI plugin hosts (plugin/context.tsx
    registrations record order): slot claims compose, commands
    register, pending dialogs present, and dispatch resolves in
@@ -27604,6 +27723,7 @@ let () =
   tui_plugin_startup_hook :=
     Some
       (fun ctx ->
+        tui_plugin_ctx := Some ctx;
         Mutex.lock tui_plugin_load_mutex;
         Fun.protect
           ~finally:(fun () -> Mutex.unlock tui_plugin_load_mutex)
@@ -27637,7 +27757,8 @@ let () =
                           | Error message ->
                               Hashtbl.replace tui_plugin_failed id message))
                 | _ -> ())
-              (plugins_of_ctx ctx)));
+              (plugins_of_ctx ctx);
+            tui_plugins_started := true));
   tui_plugin_commands_hook :=
     Some
       (fun () ->
@@ -27747,7 +27868,7 @@ let () =
   tui_plugin_dispatch_hook :=
     Some
       (fun on_dialog on_toast id input ->
-        let host =
+        let find_host () =
           List.find_opt
             (fun (loaded : Tui_plugin_js.loaded) ->
               loaded.alive
@@ -27757,6 +27878,19 @@ let () =
                      || List.mem id c.slash_aliases)
                    loaded.commands)
             (tui_plugin_ordered_hosts ())
+        in
+        let host =
+          match find_host () with
+          | Some _ as found -> found
+          | None -> (
+              (* lazy load has not landed yet: wake it now (the
+                 panel dispatch already runs behind dialog_loading)
+                 and retry once *)
+              match (!tui_plugin_ctx, !tui_plugin_startup_hook) with
+              | Some ctx, Some start ->
+                  (try start ctx with _ -> ());
+                  find_host ()
+              | _ -> None)
         in
         match host with
         | None -> ([], None, None, None, None, None)

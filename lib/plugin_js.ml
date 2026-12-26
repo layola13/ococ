@@ -293,13 +293,60 @@ let request_inner ?(timeout_ms = 30_000) host method_name params =
               true
           | _ -> false
         in
+        (* One deadline for the whole request: reverse RPC /
+           event lines serviced while waiting must not restart
+           the timeout, or a chatty hung plugin never times
+           out. On timeout the caller settles the request as
+           terminated, so propagate a cancel notification to
+           the plugin host process -- without it the plugin
+           keeps running the "terminated" work to completion
+           behind the UI (external audit item 2). The frame
+           has no [id] (notification, no reply expected);
+           params carry the timed-out [requestID]. Written
+           from a thread so a full pipe cannot block the
+           caller that just timed out. Old SDKs answer it
+           with a stray error reply (id null), which
+           [await_reply] already discards. *)
+        let deadline =
+          Unix.gettimeofday () +. (float_of_int timeout_ms /. 1000.)
+        in
+        let send_cancel () =
+          let frame =
+            Json.Object
+              [
+                ("method", Json.String "cancel");
+                ( "params",
+                  Json.Object
+                    [
+                      ("requestID", Json.Number (string_of_int id));
+                      ("method", Json.String method_name);
+                    ] );
+              ]
+          in
+          ignore
+            (Thread.create
+               (fun () ->
+                 try write_all host.stdin (Json.to_string frame ^ "\n")
+                 with Unix.Unix_error _ -> ())
+               ())
+        in
         let rec await_reply () =
           match List.assoc_opt id host.stashed with
           | Some message ->
               host.stashed <- List.remove_assoc id host.stashed;
               reply_of message
           | None -> (
-              match read_line host ~timeout_ms with
+              let remaining_ms =
+                int_of_float ((deadline -. Unix.gettimeofday ()) *. 1000.)
+              in
+              match
+                if remaining_ms <= 0 then
+                  Error "Plugin request timed out"
+                else read_line host ~timeout_ms:remaining_ms
+              with
+              | Error "Plugin request timed out" as error ->
+                  send_cancel ();
+                  error
               | Error _ as error -> error
               | Ok line -> (
                   match Json.parse line with
@@ -482,6 +529,18 @@ let load ?timeout_ms ?(options = Json.Object []) ?(location = Json.Object [])
   if not (Sys.file_exists path) then
     Error (Plugin.entrypoint_not_found path)
   else
+    (* describe negotiation: a plugin that never reads the seeded
+       registry state (whole-catalog JSON) opts out, and load
+       sends an empty state instead of serializing + shipping +
+       parsing megabytes per plugin. Old SDKs answer describe
+       with an unknown-method error and get the full seed. *)
+    let state =
+      match request ?timeout_ms host "describe" (Json.Object []) with
+      | Ok result
+        when Json.find "needsState" result = Some (Json.Bool false) ->
+          Json.Object []
+      | _ -> state
+    in
     let params =
       Json.Object
         [

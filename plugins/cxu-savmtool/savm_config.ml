@@ -929,8 +929,11 @@ let batch1_actions =
 
 (* tool definition advertised to the model when enabled *)
 let tool_description =
-  "Run file, process and AST operations through the cxu \
-   SA-VM tool (OCaml engine). Pass action + path: read_file, \
+  "Preferred for single-task file, process and AST work: run \
+   operations through the cxu SA-VM tool (OCaml engine). \
+   Multi-task parallel work goes through the swarm tool \
+   first when present; each swarm worker then prefers this \
+   tool inside its worktree. Pass action + path: read_file, \
    read_lines (start_line/end_line), read_file_tail, \
    read_many (paths/files), list_dir, find_files (pattern), \
    grep_search (query), file_info, count_lines, exists, \
@@ -966,7 +969,11 @@ let tool_description =
    scope tree with direct declarations, enclosing chain, \
    symbol definition + references in the file), \
    workspace_outline/repo_map. Or parallel: \
-   [ {action,...}, ... ] for a batch (max 32). Unimplemented \
+   [ {action,...}, ... ] for a batch (max 32), executed \
+   concurrently by default (thread pool, concurrency \
+   1-32, default 8; mode=serial or concurrency=1 for \
+   serial execution; results keep input order, same-path \
+   writes serialize). Unimplemented \
    reference actions return an explicit error, never fake \
    success."
 

@@ -110,6 +110,13 @@ type server_plugin = {
     (Json.t, rpc_error) result;
   on_event : Json.t -> unit;
   on_dispose : unit -> unit;
+  (* Whether [on_load]/[transforms] read the seeded registry
+     [state]. The seed is the whole catalog JSON; plugins that
+     never read it set this false and the host skips sending it
+     (describe negotiation), which is most of server-plugin load
+     time with several plugins installed. Default true keeps
+     existing plugins receiving the full seed. *)
+  needs_state : bool;
 }
 
 let default_server ~id =
@@ -132,6 +139,7 @@ let default_server ~id =
         Error (rpc_error "rpc.internal" "RPC call failed"));
     on_event = (fun _ -> ());
     on_dispose = (fun () -> ());
+    needs_state = true;
   }
 
 let string_field name json =
@@ -231,9 +239,127 @@ let base64_decode text =
 let stashed : Json.t Queue.t = Queue.create ()
 let next_reverse_id = ref 1
 
+(* ---- host cancel propagation (external audit item 2) ----
+   When a host request times out the host settles it as
+   terminated and sends a {"method":"cancel","params":
+   {"requestID":n}} notification. A sequential stdin loop
+   would only read that after the timed-out tool finished --
+   i.e. never in time to stop it. So [serve_server] runs a
+   reader thread that owns stdin: cancel frames are recorded
+   immediately (poll [cancelled] from long-running tool /
+   hook code and stop cooperatively), everything else lands
+   in [pending] for [take_matching] consumers (the serve
+   loop and [call_host] awaits). TUI/frontend serve modes
+   never start the reader and keep the legacy direct reads. *)
+let inbox_mutex = Mutex.create ()
+let inbox_cond = Condition.create ()
+let pending : Json.t list ref = ref []
+let stdin_closed = ref false
+let reader_started = ref false
+let cancelled_ids : int list ref = ref []
+let current_request_id : int option ref = ref None
+
+let with_inbox_lock run =
+  Mutex.lock inbox_mutex;
+  Fun.protect ~finally:(fun () -> Mutex.unlock inbox_mutex) run
+
+(* True when the host has cancelled (timed out) the request
+   currently being handled. Long-running handlers should
+   poll this and abort their work -- including telling any
+   downstream host session to stop -- instead of running to
+   completion behind a UI that already shows terminated. *)
+let cancelled () =
+  with_inbox_lock (fun () ->
+      match !current_request_id with
+      | Some id -> List.mem id !cancelled_ids
+      | None -> false)
+
+let start_reader () =
+  let start =
+    with_inbox_lock (fun () ->
+        if !reader_started then false
+        else begin
+          reader_started := true;
+          (* Requests stashed by a pre-serve [call_host] join
+             the pending queue instead of being stranded. *)
+          while not (Queue.is_empty stashed) do
+            pending := !pending @ [ Queue.pop stashed ]
+          done;
+          true
+        end)
+  in
+  if start then
+    ignore
+      (Thread.create
+         (fun () ->
+           let rec loop () =
+             match input_line stdin with
+             | exception End_of_file ->
+                 with_inbox_lock (fun () ->
+                     stdin_closed := true;
+                     Condition.broadcast inbox_cond)
+             | line ->
+                 (match Json.parse line with
+                  | Ok json
+                    when string_field "method" json = Some "cancel" ->
+                      let request_id =
+                        match Json.find "params" json with
+                        | Some params -> (
+                            match Json.find "requestID" params with
+                            | Some (Json.Number text) ->
+                                int_of_string_opt text
+                            | _ -> None)
+                        | None -> None
+                      in
+                      (match request_id with
+                       | Some id ->
+                           with_inbox_lock (fun () ->
+                               if not (List.mem id !cancelled_ids) then
+                                 cancelled_ids := id :: !cancelled_ids)
+                       | None -> ())
+                  | Ok json ->
+                      with_inbox_lock (fun () ->
+                          pending := !pending @ [ json ];
+                          Condition.broadcast inbox_cond)
+                  | Error _ -> ());
+                 loop ()
+           in
+           loop ())
+         ())
+
+(* Blocking take of the first pending message matching
+   [pred]; non-matching messages stay queued for their own
+   consumer. [None] when stdin closed and nothing matches. *)
+let take_matching pred =
+  with_inbox_lock (fun () ->
+      let rec loop () =
+        let rec scan before = function
+          | [] -> None
+          | json :: rest ->
+              if pred json then begin
+                pending := List.rev_append before rest;
+                Some json
+              end
+              else scan (json :: before) rest
+        in
+        match scan [] !pending with
+        | Some _ as found -> found
+        | None ->
+            if !stdin_closed then None
+            else begin
+              Condition.wait inbox_cond inbox_mutex;
+              loop ()
+            end
+      in
+      loop ())
+
 let call_host method_name params =
-  let id = !next_reverse_id in
-  incr next_reverse_id;
+  let id =
+    with_inbox_lock (fun () ->
+        let id = !next_reverse_id in
+        incr next_reverse_id;
+        id)
+  in
   emit
     (Json.Object
        [
@@ -241,27 +367,44 @@ let call_host method_name params =
          ("method", Json.String method_name);
          ("params", params);
        ]);
-  let rec await () =
-    match input_line stdin with
-    | exception End_of_file -> Error "host closed"
-    | line -> (
-        match Json.parse line with
-        | Ok json
-          when Json.find "reverse_id" json
-               = Some (Json.Number (string_of_int id)) -> (
-            match Json.find "error" json with
-            | Some (Json.String message) -> Error message
-            | _ ->
-                Ok
-                  (match Json.find "result" json with
-                   | Some value -> value
-                   | None -> Json.Null))
-        | Ok json ->
-            Queue.push json stashed;
-            await ()
-        | Error _ -> await ())
+  let result_of json =
+    match Json.find "error" json with
+    | Some (Json.String message) -> Error message
+    | _ ->
+        Ok
+          (match Json.find "result" json with
+           | Some value -> value
+           | None -> Json.Null)
   in
-  await ()
+  if !reader_started then
+    (* Reader thread owns stdin; host requests arriving while
+       we wait stay in [pending] for the serve loop, and a
+       cancel for the current request is recorded by the
+       reader without disturbing this await -- cleanup code
+       (e.g. session.abort) can still call the host. *)
+    match
+      take_matching (fun json ->
+          Json.find "reverse_id" json
+          = Some (Json.Number (string_of_int id)))
+    with
+    | Some json -> result_of json
+    | None -> Error "host closed"
+  else
+    let rec await () =
+      match input_line stdin with
+      | exception End_of_file -> Error "host closed"
+      | line -> (
+          match Json.parse line with
+          | Ok json
+            when Json.find "reverse_id" json
+                 = Some (Json.Number (string_of_int id)) ->
+              result_of json
+          | Ok json ->
+              Queue.push json stashed;
+              await ()
+          | Error _ -> await ())
+    in
+    await ()
 
 (* Publish a tui.* bus event (schema/tui-event.ts) to the
    host: tui.prompt.append {text}, tui.command.execute
@@ -554,6 +697,13 @@ let serve_server (plugin : server_plugin) =
       | None -> Json.Null
     in
     match string_field "method" json with
+    | Some "describe" ->
+        reply id
+          (Json.Object
+             [
+               ("id", Json.String plugin.id);
+               ("needsState", Json.Bool plugin.needs_state);
+             ])
     | Some "load" -> (
         match plugin.on_load params with
         | Ok () -> reply id (load_result plugin)
@@ -709,22 +859,24 @@ let serve_server (plugin : server_plugin) =
         disposed := true;
         plugin.on_dispose ();
         reply id Json.Null
+    (* Cancel notification for a timed-out request: normally
+       intercepted by the reader thread and recorded for
+       [cancelled]; never reply to it. *)
+    | Some "cancel" -> ()
     | Some other -> reply_error id ("Unknown plugin method: " ^ other)
     | None -> ()
   in
+  start_reader ();
   let rec loop () =
-    let next =
-      if not (Queue.is_empty stashed) then Some (Queue.pop stashed)
-      else
-        match input_line stdin with
-        | exception End_of_file -> None
-        | line -> (
-            match Json.parse line with Ok json -> Some json | Error _ -> None)
-    in
-    match next with
-    | None ->
-        if Queue.is_empty stashed then () else loop ()
+    match take_matching (fun json -> Json.find "method" json <> None) with
+    | None -> ()
     | Some json ->
+        let request_id =
+          match Json.find "id" json with
+          | Some (Json.Number text) -> int_of_string_opt text
+          | _ -> None
+        in
+        with_inbox_lock (fun () -> current_request_id := request_id);
         (try handle json
          with exn ->
            let id =
@@ -733,6 +885,13 @@ let serve_server (plugin : server_plugin) =
              | None -> Json.Null
            in
            reply_error id (Printexc.to_string exn));
+        with_inbox_lock (fun () ->
+            current_request_id := None;
+            match request_id with
+            | Some id ->
+                cancelled_ids :=
+                  List.filter (fun other -> other <> id) !cancelled_ids
+            | None -> ());
         loop ()
   in
   loop ()
