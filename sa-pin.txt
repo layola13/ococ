@@ -1,8 +1,9 @@
 # sa driver pin for the ococ --clang pipeline (eval B step 1).
 #
 # Source: bear SA substrate accept surface, ocaml-sci branch
-# bear-ocaml-asm, accept pin 54dc542 (short hash as issued by
-# bear; full hash to be recorded here when bear publishes it).
+# bear-ocaml-asm, accept pin 3f4637f (full hash
+# 3f4637f05389c8d94f85518df447669f945196ef,
+# confirmed by BEAR 2026-12-26; supersedes 54dc542).
 # Division: komodo ocaml-sa, bear SA substrate, ruili sa-c +
 # ococ --clang.
 #
@@ -13,6 +14,6 @@
 # the sa driver from ocaml-sci at this pin and ships it as a
 # sibling asset; runtime discovery env > exe-dir > PATH with
 # OPENCODE_CLANG_SA_BIN retained as override.
-sa_pin=54dc542
+sa_pin=3f4637f05389c8d94f85518df447669f945196ef
 sa_repo=layola13/ocaml-sci
 sa_branch=bear-ocaml-asm

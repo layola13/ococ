@@ -1227,7 +1227,7 @@ let clang_mode_of_args args =
    The sa driver is discovered sqrequest-shaped:
    OPENCODE_CLANG_SA_BIN env override, exe-dir sibling
    (sa / sa-<target>), then PATH, else bare "sa" (ocaml-sci
-   driver, bear pin 54dc542 accept surface).
+   driver, bear pin 3f4637f accept surface).
    OPENCODE_CLANG_CC defaults
    to clang when on PATH else cc, OPENCODE_CLANG_OUT defaults to
    the input path without extension. Any step failure is loud:
@@ -1237,7 +1237,7 @@ let clang_mode_of_args args =
    driver --version surface reports no commit ("sa ocaml-sci
    <ver>"), so startup validation is a version-surface probe
    against this pin record, not a commit match. *)
-let clang_sa_pin = "54dc542"
+let clang_sa_pin = "3f4637f05389c8d94f85518df447669f945196ef"
 
 (* hello.sa 24-extern collision registry (komodo relay 67759,
    measured 2026-12-19 against emit_c via a probe .sa declaring

@@ -136,7 +136,7 @@ let () =
      sa-pin.txt and mirrored as a cli constant; pipeline startup
      probes the sa driver version surface before emit, env
      override OPENCODE_CLANG_SA_BIN retained. *)
-  assert (Cli.clang_sa_pin = "54dc542");
+  assert (Cli.clang_sa_pin = "3f4637f05389c8d94f85518df447669f945196ef");
   assert (Cli.clang_sa_version_ok "sa ocaml-sci 0.1.0\n");
   assert (not (Cli.clang_sa_version_ok "sa something-else 1.0\n"));
   assert (not (Cli.clang_sa_version_ok ""));
