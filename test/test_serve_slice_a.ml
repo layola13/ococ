@@ -110844,5 +110844,132 @@ None, None ));
       && pfield365 "websearch" "query" "description"
          = Some (Message.String "Websearch query")));
 
+  (* D366 (self-select, muse96889 booked D364 directed D365
+     continue, D365 sent96883 already delivered awaiting booking,
+     codemode skipped as a line): Tool_model_policy deep boundary.
+     D65 pinned the hidden list, basic contains, uses_patch gating
+     and the main model_tools orderings. This pins the deep
+     remainder: contains overlap/suffix/byte behaviour, substring
+     vetoes inside unrelated words, exhaustive flag/model
+     combinations, direct always empty, duplicate-freedom and
+     call independence. Residuals pinned as-is: the oss veto is a
+     raw substring test so boss/loss veto a gpt- model, the gpt-4
+     veto also catches a hypothetical gpt-45, any embedded gpt-
+     qualifies however prefixed, and direct is never populated. *)
+  (let m366 id model_id = { Tool_model_policy.id; model_id } in
+   let hidden366 ?model ~websearch ~full_codemode () =
+     (Tool_model_policy.model_tools ?model ~websearch ~full_codemode ())
+       .Tool_model_policy.hidden
+   in
+   check "D366 contains overlap suffix prefix and longer needle"
+     (Tool_model_policy.contains "aaaa" "aaa"
+      && Tool_model_policy.contains "abcabc" "cabc"
+      && Tool_model_policy.contains "abc" "abc"
+      && not (Tool_model_policy.contains "abc" "abcd")
+      && not (Tool_model_policy.contains "abc" "ac")
+      && Tool_model_policy.contains "a" "a");
+   check "D366 contains is bytewise for nul and utf8"
+     (Tool_model_policy.contains "a\000b" "\000"
+      && Tool_model_policy.contains "x\xc3\xa9y" "\xc3\xa9"
+      && not (Tool_model_policy.contains "x\xc3\xa9y" "\xa9\x63")
+      && Tool_model_policy.contains "\xff\xfe" "\xfe");
+   check "D366 uses_patch embedded and trailing gpt dash"
+     (Tool_model_policy.uses_patch (m366 "xxgpt-" "")
+      && Tool_model_policy.uses_patch (m366 "" "a/gpt-")
+      && Tool_model_policy.uses_patch (m366 "gpt--5" "")
+      && not (Tool_model_policy.uses_patch (m366 "gp-t5" "g pt-")));
+   check "D366 oss veto is raw substring inside words"
+     (not (Tool_model_policy.uses_patch (m366 "gpt-5-boss" ""))
+      && not (Tool_model_policy.uses_patch (m366 "gpt-5" "lossless"))
+      && not (Tool_model_policy.uses_patch (m366 "gpt-5-ossx" ""))
+      && Tool_model_policy.uses_patch (m366 "gpt-5-os" "so"));
+   check "D366 gpt-4 veto catches gpt-45 and embedded forms"
+     (not (Tool_model_policy.uses_patch (m366 "gpt-45" ""))
+      && not (Tool_model_policy.uses_patch (m366 "xgpt-4" "gpt-9"))
+      && Tool_model_policy.uses_patch (m366 "gpt-5-4" "")
+      && Tool_model_policy.uses_patch (m366 "gpt- 4" ""));
+   check "D366 uses_patch ascii case folding only"
+     (Tool_model_policy.uses_patch (m366 "GpT-5" "")
+      && not (Tool_model_policy.uses_patch (m366 "GPT-5" "oSs"))
+      && not (Tool_model_policy.uses_patch (m366 "\xc7\xa8pt-5" "")));
+   check "D366 veto in one field beats qualifier in other"
+     (not (Tool_model_policy.uses_patch (m366 "gpt-9" "gpt-4"))
+      && not (Tool_model_policy.uses_patch (m366 "oss" "gpt-9"))
+      && Tool_model_policy.uses_patch (m366 "gpt-9" "claude"));
+   check "D366 exhaustive no-model flag combinations"
+     (hidden366 ~websearch:true ~full_codemode:false () = []
+      && hidden366 ~websearch:false ~full_codemode:false ()
+         = [ "websearch" ]
+      && hidden366 ~websearch:true ~full_codemode:true ()
+         = [ "glob"; "grep"; "webfetch" ]
+      && hidden366 ~websearch:false ~full_codemode:true ()
+         = [ "websearch"; "glob"; "grep"; "webfetch" ]);
+   check "D366 exhaustive patch-model flag combinations"
+     (let model = m366 "gpt-5" "gpt-5" in
+      hidden366 ~model ~websearch:true ~full_codemode:false ()
+      = [ "edit"; "write" ]
+      && hidden366 ~model ~websearch:false ~full_codemode:false ()
+         = [ "websearch"; "edit"; "write" ]
+      && hidden366 ~model ~websearch:true ~full_codemode:true ()
+         = [ "glob"; "grep"; "webfetch"; "edit"; "write" ]
+      && hidden366 ~model ~websearch:false ~full_codemode:true ()
+         = [ "websearch"; "glob"; "grep"; "webfetch"; "edit"; "write" ]);
+   check "D366 exhaustive non-patch flag combinations"
+     (let model = m366 "claude" "claude" in
+      hidden366 ~model ~websearch:true ~full_codemode:false ()
+      = [ "patch" ]
+      && hidden366 ~model ~websearch:false ~full_codemode:false ()
+         = [ "websearch"; "patch" ]
+      && hidden366 ~model ~websearch:true ~full_codemode:true ()
+         = [ "glob"; "grep"; "webfetch"; "patch" ]
+      && hidden366 ~model ~websearch:false ~full_codemode:true ()
+         = [ "websearch"; "glob"; "grep"; "webfetch"; "patch" ]);
+   check "D366 direct always empty every combination"
+     (List.for_all
+        (fun (model, websearch, full_codemode) ->
+          (Tool_model_policy.model_tools ?model ~websearch
+             ~full_codemode ())
+            .Tool_model_policy.direct
+          = [])
+        [ (None, true, false); (None, false, true);
+          (Some (m366 "gpt-5" ""), false, true);
+          (Some (m366 "claude" ""), true, true) ]);
+   check "D366 hidden duplicate free and lowercase"
+     (let h =
+        hidden366 ~model:(m366 "gpt-5" "") ~websearch:false
+          ~full_codemode:true ()
+      in
+      List.length h = 6
+      && List.for_all
+           (fun n -> List.length (List.filter (( = ) n) h) = 1)
+           h
+      && List.for_all
+           (fun n -> n = String.lowercase_ascii n && n <> "")
+           h);
+   check "D366 repeated calls independent no shared state"
+     (let a = hidden366 ~websearch:false ~full_codemode:true () in
+      let b = hidden366 ~websearch:true ~full_codemode:false () in
+      let c = hidden366 ~websearch:false ~full_codemode:true () in
+      a = c && b = []
+      && a = [ "websearch"; "glob"; "grep"; "webfetch" ]);
+   check "D366 vetoed gpt model falls to patch-hidden branch"
+     (hidden366 ~model:(m366 "gpt-oss" "") ~websearch:true
+        ~full_codemode:false ()
+      = [ "patch" ]
+      && hidden366 ~model:(m366 "gpt-4o" "") ~websearch:true
+           ~full_codemode:false ()
+         = [ "patch" ]);
+   check "D366 empty model fields hide patch only"
+     (hidden366 ~model:(m366 "" "") ~websearch:true
+        ~full_codemode:false ()
+      = [ "patch" ]
+      && not (Tool_model_policy.uses_patch (m366 "" "")));
+   check "D366 full codemode hidden list stable across calls"
+     (Tool_model_policy.full_codemode_hidden
+      = [ "glob"; "grep"; "webfetch" ]
+      && List.length Tool_model_policy.full_codemode_hidden = 3
+      && not (List.mem "websearch" Tool_model_policy.full_codemode_hidden)
+      && not (List.mem "patch" Tool_model_policy.full_codemode_hidden)));
+
 
   print_endline "test_serve_slice_a ok"
