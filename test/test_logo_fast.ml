@@ -58,8 +58,12 @@ let () =
     (List.for_all
        (fun l -> Tui.text_width (strip_ansi l) = 80)
        fast);
-  check "openfast no badge"
-    (not (List.exists (fun l -> contains (strip_ansi l) "𝓯") fast));
+  check "openfast badge"
+    (contains (strip_ansi (List.nth fast 0)) "𝓯𝓪𝓼𝓽");
+  check "openfast badge red"
+    (contains (List.nth fast 0) "38;2;225;6;0");
+  check "openfast no stray dot"
+    (not (contains (strip_ansi (List.nth fast 0)) "▄"));
   check "openfast differs" (fast <> wide);
   let fast_stacked = Tui.logo_block ~width:30 ~height:24 state in
   check "openfast stacked rows" (List.length fast_stacked = 7);
@@ -76,6 +80,8 @@ let () =
   let diy = Tui.logo_block ~width:80 ~height:24 state in
   check "diy rows" (List.length diy = 4);
   check "diy badge" (contains (strip_ansi (List.nth diy 0)) "𝓯𝓪𝓼𝓽");
+  check "diy no stray dot"
+    (not (contains (strip_ansi (List.nth diy 0)) "▄"));
   check "diy width"
     (List.for_all (fun l -> Tui.text_width (strip_ansi l) = 80) diy);
   check "diy differs" (diy <> wide && diy <> fast);
@@ -95,6 +101,28 @@ let () =
     (List.for_all
        (fun l -> Tui.text_width (strip_ansi l) = 80)
        diy_short);
+  (* codexultra: 10-char DIY, wide + stacked narrow *)
+  Tui.set_logo_custom (Some "CODEXULTRA");
+  let ultra = Tui.logo_block ~width:80 ~height:24 state in
+  check "codexultra rows" (List.length ultra = 4);
+  check "codexultra badge"
+    (contains (strip_ansi (List.nth ultra 0)) "𝓯𝓪𝓼𝓽");
+  check "codexultra no stray dot"
+    (not (contains (strip_ansi (List.nth ultra 0)) "▄"));
+  check "codexultra width"
+    (List.for_all
+       (fun l -> Tui.text_width (strip_ansi l) = 80)
+       ultra);
+  check "codexultra logo_width"
+    (Tui.logo_width ~width:80 ~height:24 = 49);
+  let ultra_stacked = Tui.logo_block ~width:30 ~height:24 state in
+  check "codexultra stacked rows" (List.length ultra_stacked = 7);
+  check "codexultra stacked width"
+    (List.for_all
+       (fun l -> Tui.text_width (strip_ansi l) = 30)
+       ultra_stacked);
+  check "codexultra stacked badge"
+    (contains (strip_ansi (List.nth ultra_stacked 3)) "𝓯𝓪𝓼𝓽");
   Tui.set_logo_variant (Some false);
   check "diy off restores"
     (Tui.logo_block ~width:80 ~height:24 state = wide);

@@ -233,7 +233,7 @@ There are no per-action commands:
                Home first-screen wordmark: on = OPENFAST
                (or your DIY text), off = opencode (default),
                set TEXT = DIY logo in the original glyph
-               style (1-8 chars A-Z 0-9 - _ . !), clear =
+               style (1-10 chars A-Z 0-9 - _ . !), clear =
                drop DIY text. Persists cli.json logo +
                logo_text, swaps live without restart.
 /cxu-tips on|off|status

@@ -208,7 +208,7 @@ let relay_setall_command () =
    2026-12-26): home first-screen wordmark. on = OPENFAST
    (or the DIY text when set), off = opencode, set/diy TEXT
    = custom wordmark in the original glyph geometry
-   (1-8 chars A-Z 0-9 - _ . !). Persists cli.json "logo"
+   (1-10 chars A-Z 0-9 - _ . !). Persists cli.json "logo"
    + "logo_text"; core reads it live (mtime cache), so the
    home logo swaps without restart and first frame never
    waits on this plugin. *)
@@ -247,7 +247,7 @@ let logo_command () =
   in
   let valid text =
     let n = String.length text in
-    n >= 1 && n <= 8
+    n >= 1 && n <= 10
     && String.for_all
          (fun c ->
            (c >= 'A' && c <= 'Z')
@@ -257,7 +257,7 @@ let logo_command () =
   in
   let usage =
     "usage: /cxu-logo on|off|status|set TEXT (DIY logo, \
-     1-8 chars A-Z 0-9 - _ . !)"
+     1-10 chars A-Z 0-9 - _ . !)"
   in
   {
     (default_tui_command ~key:"cxu-logo") with
@@ -297,7 +297,7 @@ let logo_command () =
               if text = "" then Error usage
               else if not (valid text) then
                 Error
-                  ("logo text must be 1-8 chars A-Z 0-9 - _ . ! \
+                  ("logo text must be 1-10 chars A-Z 0-9 - _ . ! \
                     (got '" ^ rest ^ "')")
               else begin
                 apply "custom" (Some text);

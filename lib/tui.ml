@@ -461,17 +461,18 @@ let logo_right =
 (* openfast logo (user 2026-12-26, /cxu-logo on): home first
    screen wordmark OPEN+FAST in the same block style/geometry
    as OPEN+CODE (left half unchanged, right half FAST), red
-   script badge fused away (FAST is the wordmark itself).
+   script badge at top-right, right-aligned with no stray
+   lower-half dot (user screenshot 2026-12-26).
    Selection persists in cli.json "logo": "openfast" |
    "opencode" (written by the cxu plugin command); core reads
    it with an mtime+250ms cache so toggling repaints live and
    the first frame never waits on a plugin. OPENCODE_LOGO env
    overrides for tests. *)
 let logo_right_fast =
-  [ "             \u{2584}     ";
+  [ "                   ";
     "\u{2588}\u{2580}\u{2580}\u{2580} \u{2588}\u{2580}\u{2580}\u{2588} \u{2588}\u{2580}\u{2580}\u{2580} \u{2580}\u{2588}\u{2588}\u{2580}";
-    "\u{2588}\u{2580}\u{2580}  \u{2588}\u{2580}\u{2580}\u{2588} \u{2580}\u{2580}\u{2580}\u{2588}  \u{2588} ";
-    "\u{2580}    \u{2580}  \u{2580} \u{2580}\u{2580}\u{2580}\u{2580}  \u{2580} " ]
+    "\u{2588}\u{2580}\u{2580}  \u{2588}\u{2580}\u{2580}\u{2588} \u{2580}\u{2580}\u{2580}\u{2588} \u{2588}\u{2588} ";
+    "\u{2580}    \u{2580}  \u{2580} \u{2580}\u{2580}\u{2580}\u{2580} \u{2580}\u{2580} " ]
 
 type logo_variant = Logo_opencode | Logo_openfast | Logo_custom of string
 
@@ -485,13 +486,13 @@ let set_logo_custom text =
 
 let logo_cache = ref (0.0, 0.0, Logo_opencode)
 
-(* DIY logo text: 1-8 chars A-Z 0-9 - _ . ! (uppercased).
+(* DIY logo text: 1-10 chars (codexultra fits) A-Z 0-9 - _ . ! (uppercased).
    Rendered below in the original logo.ts geometry: 4-cell
    glyphs, 1-cell gap, 3 rows, left half text.muted, right
    half text.base bold, _ ^ ~ shadow glyphs. *)
 let logo_custom_valid text =
   let n = String.length text in
-  n >= 1 && n <= 8
+  n >= 1 && n <= 10
   && String.for_all
        (fun c ->
          (c >= 'A' && c <= 'Z')
@@ -592,7 +593,7 @@ let logo_glyph = function
   | 'Q' -> [ "█▀▀█"; "█__█"; "▀▀▀▄" ]
   | 'R' -> [ "█▀▀█"; "█▀▀▄"; "▀  ▀" ]
   | 'S' -> [ "█▀▀▀"; "▀▀▀█"; "▀▀▀▀" ]
-  | 'T' -> [ "▀██▀"; " █  "; " ▀  " ]
+  | 'T' -> [ "▀██▀"; " ██ "; " ▀▀ " ]
   | 'U' -> [ "█__█"; "█__█"; "▀▀▀▀" ]
   | 'V' -> [ "█__█"; "█__█"; " ▀▀ " ]
   | 'W' -> [ "█__█"; "█▄▄█"; "▀▀▀▀" ]
@@ -686,6 +687,7 @@ let logo_lines = List.map2 (fun l r -> l ^ " " ^ r) logo_left logo_right
 let fast_badge = "𝓯𝓪𝓼𝓽"
 let fast_badge_red = Tui_theme.rgb 225 6 0
 let logo_right_badge_row = "             ▄ " ^ fast_badge
+let logo_right_fast_badge_row = String.make 15 ' ' ^ fast_badge
 
 (* util/presentation.ts epilogue: printed to stdout after the TUI
    closes when a session route was active and/or a local update
@@ -785,7 +787,9 @@ let logo_segment ?color state fg bold segment =
 let logo_line ?color ~width state index =
   let left = List.nth logo_left index in
   let right =
-    if index = 0 && not (logo_openfast ()) then logo_right_badge_row
+    if index = 0 then
+      if logo_openfast () then logo_right_fast_badge_row
+      else logo_right_badge_row
     else List.nth (logo_right_current ()) index
   in
   let visible = text_width left + 1 + text_width right in
@@ -845,8 +849,8 @@ let logo_custom_block ?color ~width ~term_w state text =
   in
   let badge_row visible =
     (* badge replaces trailing blanks, as the original *)
-    if visible >= 6 then
-      String.make (visible - 6) ' ' ^ "▄ " ^ fast_badge
+    if visible >= 4 then
+      String.make (visible - 4) ' ' ^ fast_badge
     else String.make visible ' '
   in
   if term_w >= total + 2 then
@@ -914,8 +918,9 @@ let logo_block ?color ?terminal_width ?terminal_height ~width ~height state =
     @ List.mapi
         (fun index segment ->
           stacked
-            (if index = 0 && not (logo_openfast ()) then
-               logo_right_badge_row
+            (if index = 0 then
+               if logo_openfast () then logo_right_fast_badge_row
+               else logo_right_badge_row
              else segment)
             state.theme.text_base true)
         (logo_right_current ())
