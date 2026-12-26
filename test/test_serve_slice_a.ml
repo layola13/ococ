@@ -131111,4 +131111,357 @@ None, None ));
      [ nested449; Filename.dirname nested449;
        Filename.dirname (Filename.dirname nested449);
        dir_bad_first449; dir_good_first449; tmp449 ]);
+  (* D450 (self-select, serve P0, codemode skipped):
+     Tool_output deep boundary remainder. Prior D face is
+     D191 only (git log --grep Tool_output), D400-D449 did
+     not touch it; D191 pinned the happy paths. Remainder:
+     identifier negative/zero/backwards timestamps and the
+     4096 counter carry into the time prefix, create path
+     shapes for empty/root/dot data, CR-only and empty-line
+     counting, CRLF after_lines offsets, byte_boundary over
+     invalid UTF-8 and line-start graphemes, configure
+     no-op/negative values, a raising transform editor
+     staying registered, truncate over empty parts, a
+     newline-terminated part dropping the rest, exact
+     consumption replacing the next part with the marker,
+     File parts retained after the marker, negative and
+     zero limits, duplicate metadata and a non-first
+     truncated key, CR vs CRLF byte cuts and the last-line
+     flag, all-newline text, save extension shapes and
+     slash-extension failure, ensure_dir/write_file edges,
+     is_tool_output case and suffix shapes, cleanup over a
+     file directory, an old retained subdirectory, the
+     exact 7-day boundary and future mtimes. No lib change:
+     no true bug. Residuals as-is: a backwards or
+     repeated timestamp resets the counter so prefixes can
+     repeat, negative timestamps wrap to all-ones hex, the
+     counter carries into the time prefix at 4096, empty
+     data yields a relative tool-output directory, invalid
+     UTF-8 bytes pass byte_boundary by position, a raising
+     transform editor is retained and re-raises on reload,
+     empty Text parts survive truncation, File parts after
+     the cut are kept after the marker while later text is
+     dropped, a slash in the save extension is treated as
+     a path separator and fails without waking, cleanup
+     cannot remove a retained subdirectory and counts it
+     as remaining, and exactly-7-day or future files are
+     kept. *)
+  (let module T450 = Tool_output in
+   let contains450 haystack needle =
+     let rec go i =
+       i + String.length needle <= String.length haystack
+       && (String.sub haystack i (String.length needle) = needle
+           || go (i + 1))
+     in
+     go 0
+   in
+   let prefix450 id = String.sub id 0 12 in
+   check "D450 identifier negative zero backwards"
+     (prefix450 (T450.identifier_create ~timestamp:(-1) ())
+      = "fffffffff001"
+      && prefix450 (T450.identifier_create ~timestamp:(-1) ())
+         = "fffffffff002"
+      && prefix450 (T450.identifier_create ~timestamp:0 ())
+         = "000000000001"
+      && prefix450 (T450.identifier_create ~timestamp:1000 ())
+         = "0000003e8001"
+      && prefix450 (T450.identifier_create ~timestamp:999 ())
+         = "0000003e7001"
+      && prefix450 (T450.identifier_create ~timestamp:1000 ())
+         = "0000003e8001");
+   check "D450 identifier counter carry at 4096"
+     (let ts = 1700000009999 in
+      let first = ref "" in
+      let at4095 = ref "" in
+      let at4096 = ref "" in
+      let at4097 = ref "" in
+      for i = 1 to 4097 do
+        let id = T450.identifier_create ~timestamp:ts () in
+        if i = 1 then first := prefix450 id;
+        if i = 4095 then at4095 := prefix450 id;
+        if i = 4096 then at4096 := prefix450 id;
+        if i = 4097 then at4097 := prefix450 id
+      done;
+      !first = "bcfe58f0f001" && !at4095 = "bcfe58f0ffff"
+      && !at4096 = "bcfe58f10000" && !at4097 = "bcfe58f10001");
+   check "D450 create path shapes"
+     ((T450.create ~data:"" ()).T450.directory = "tool-output"
+      && (T450.create ~data:"/" ()).T450.directory = "/tool-output"
+      && (T450.create ~data:"/tmp/" ()).T450.directory
+         = "/tmp/tool-output"
+      && (T450.create ~data:"." ()).T450.directory = "./tool-output"
+      && (T450.create ~data:"rel" ()).T450.directory
+         = "rel/tool-output"
+      && (T450.create ~data:"rel/" ()).T450.directory
+         = "rel/tool-output");
+   check "D450 count_lines cr and empty lines"
+     (T450.count_lines "\r" = 1 && T450.count_lines "a\rb" = 1
+      && T450.count_lines "\n\n\n" = 3
+      && T450.count_lines "a\n\n\n" = 3
+      && T450.count_lines "\r\n\r\n" = 2
+      && T450.count_lines "a\r\n\r\nb" = 3);
+   check "D450 after_lines crlf offsets"
+     (T450.after_lines "\r\n\r\n" 1 = 2
+      && T450.after_lines "\r\n\r\n" 2 = 4
+      && T450.after_lines "a\r\n\r\nb" 1 = 3
+      && T450.after_lines "a\r\n\r\nb" 2 = 5
+      && T450.after_lines "\n\n\n" 2 = 2
+      && T450.after_lines "a\n\n\n" 2 = 3);
+   check "D450 byte_boundary invalid utf8"
+     (T450.byte_boundary "\128\128ab" 1 = 0
+      && T450.byte_boundary "\128\128ab" 2 = 0
+      && T450.byte_boundary "a\255b" 2 = 1
+      && T450.byte_boundary "a\255b" 3 = 3
+      && T450.byte_boundary "\195" 1 = 1
+      && T450.byte_boundary "\195\169" 1 = 0);
+   check "D450 byte_boundary crlf emoji line start"
+     (T450.byte_boundary "abcdef" 6 = 6
+      && T450.byte_boundary "ab\r" 3 = 3
+      && T450.byte_boundary "ab\r\n" 2 = 2
+      && T450.byte_boundary "ab\r\n" 3 = 2
+      && T450.byte_boundary "x\n\195\169y" 3 = 2
+      && T450.byte_boundary "x\n\195\169y" 4 = 4
+      && T450.byte_boundary "\240\159\152\128x" 2 = 0
+      && T450.byte_boundary "\240\159\152\128x" 4 = 4);
+   let root450 = Filename.temp_file "d450-tool-output" "" in
+   Sys.remove root450;
+   Unix.mkdir root450 0o755;
+   let wakes450 = ref 0 in
+   let mk450 ?(data = root450) ml mb =
+     let t =
+       T450.create ~data ~wake:(fun () -> incr wakes450) ()
+     in
+     T450.configure ~max_lines:ml ~max_bytes:mb t.T450.limits;
+     t
+   in
+   let res450 content metadata : T450.result =
+     { T450.content; metadata }
+   in
+   let texts450 r =
+     List.filter_map
+       (function T450.Text s -> Some s | T450.File _ -> None)
+       r.T450.content
+   in
+   let read450 path =
+     let ic = open_in_bin path in
+     let s = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     s
+   in
+   check "D450 configure noop negative transform order"
+     (let limits = { T450.max_lines = 5; T450.max_bytes = 6 } in
+      T450.configure limits;
+      let noop =
+        limits.T450.max_lines = 5 && limits.T450.max_bytes = 6
+      in
+      T450.configure ~max_lines:(-3) ~max_bytes:0 limits;
+      let t = T450.create ~data:root450 () in
+      T450.transform t (fun l ->
+          T450.configure ~max_lines:7 ~max_bytes:70 l);
+      T450.transform t (fun l -> T450.configure ~max_lines:8 l);
+      noop && limits.T450.max_lines = -3
+      && limits.T450.max_bytes = 0 && t.T450.limits.T450.max_lines = 8
+      && t.T450.limits.T450.max_bytes = 70);
+   check "D450 raising transform editor retained"
+     (let t = T450.create ~data:root450 () in
+      T450.transform t (fun l -> T450.configure ~max_lines:7 l);
+      let raised =
+        try
+          T450.transform t (fun _ -> failwith "boom450");
+          false
+        with Failure message -> message = "boom450"
+      in
+      let after_raise = t.T450.limits.T450.max_lines = 7 in
+      let reraised =
+        try
+          T450.reload t;
+          false
+        with Failure message -> message = "boom450"
+      in
+      raised && after_raise && reraised
+      && t.T450.limits.T450.max_lines = 7);
+   check "D450 truncate empty parts under and over"
+     (let parts =
+        [ T450.Text ""; T450.Text "a"; T450.Text ""; T450.Text "b" ]
+      in
+      let under = T450.truncate (mk450 10 100) (res450 parts []) in
+      let over = T450.truncate (mk450 1 100) (res450 parts []) in
+      texts450 under = [ ""; "a"; ""; "b" ]
+      && under.T450.metadata = [ ("truncated", Json.Bool false) ]
+      && (match texts450 over with
+          | [ ""; "a"; ""; marker ] ->
+              contains450 marker "[showing lines 1-1 of 2; "
+              && (match List.assoc_opt "outputPath" over.T450.metadata with
+                  | Some (Json.String file) -> read450 file = "a\nb"
+                  | _ -> false)
+          | _ -> false));
+   check "D450 truncate newline part drops rest"
+     (let r =
+        T450.truncate (mk450 1 100)
+          (res450 [ T450.Text "a\n"; T450.Text "b\nc" ] [])
+      in
+      match texts450 r with
+      | [ "a"; marker ] ->
+          contains450 marker "[showing lines 1-1 of 3; "
+          && (match List.assoc_opt "outputPath" r.T450.metadata with
+              | Some (Json.String file) -> read450 file = "a\nb\nc"
+              | _ -> false)
+      | _ -> false);
+   check "D450 truncate exact consume marker next part"
+     (let r =
+        T450.truncate (mk450 100 3)
+          (res450 [ T450.Text "abc"; T450.Text "defgh" ] [])
+      in
+      match texts450 r with
+      | [ "abc"; marker ] ->
+          contains450 marker "[showing lines 1-1 of 2; "
+          && not (contains450 marker "(last line cut)")
+      | _ -> false);
+   check "D450 truncate file after cut and file only"
+     (let r =
+        T450.truncate (mk450 1 100)
+          (res450
+             [ T450.Text "a\nb"; T450.File (Json.String "f");
+               T450.Text "c\nd" ]
+             [])
+      in
+      let only =
+        T450.truncate (mk450 0 0)
+          (res450 [ T450.File (Json.String "f") ] [])
+      in
+      (match r.T450.content with
+       | [ T450.Text "a"; T450.Text marker; T450.File _ ] ->
+           contains450 marker "[showing lines 1-1 of 4; "
+       | _ -> false)
+      && only.T450.content = [ T450.File (Json.String "f") ]
+      && only.T450.metadata = [ ("truncated", Json.Bool false) ]);
+   check "D450 truncate negative and zero limits"
+     (let neg =
+        T450.truncate (mk450 (-1) (-1)) (res450 [ T450.Text "abc" ] [])
+      in
+      let zero =
+        T450.truncate (mk450 100 0)
+          (res450 [ T450.Text "abc\ndef" ] [])
+      in
+      (match texts450 neg with
+       | [ marker ] -> contains450 marker "[showing 0 lines of 1; "
+       | _ -> false)
+      && (match texts450 zero with
+          | [ marker ] -> contains450 marker "[showing 0 lines of 2; "
+          | _ -> false)
+      && List.assoc_opt "truncated" neg.T450.metadata
+         = Some (Json.Bool true));
+   check "D450 duplicate metadata truncated key second"
+     (let dup =
+        T450.truncate (mk450 10 100)
+          (res450 [ T450.Text "x" ]
+             [ ("a", Json.Bool true); ("a", Json.Bool false) ])
+      in
+      let orig =
+        res450 [ T450.Text "x\ny" ]
+          [ ("a", Json.Bool true); ("truncated", Json.Null) ]
+      in
+      dup.T450.metadata
+      = [ ("a", Json.Bool true); ("a", Json.Bool false);
+          ("truncated", Json.Bool false) ]
+      && T450.truncate (mk450 0 0) orig == orig);
+   check "D450 truncate cr and crlf byte cuts"
+     (let cr =
+        T450.truncate (mk450 100 3) (res450 [ T450.Text "ab\rcdef" ] [])
+      in
+      let crlf3 =
+        T450.truncate (mk450 100 3)
+          (res450 [ T450.Text "ab\r\ncdef" ] [])
+      in
+      let crlf4 =
+        T450.truncate (mk450 100 4)
+          (res450 [ T450.Text "ab\r\ncdef" ] [])
+      in
+      (match texts450 cr with
+       | [ "ab\r"; marker ] ->
+           contains450 marker "[showing lines 1-1 of 1 (last line cut); "
+       | _ -> false)
+      && (match texts450 crlf3 with
+          | [ "ab"; marker ] ->
+              contains450 marker "[showing lines 1-1 of 2; "
+              && not (contains450 marker "(last line cut)")
+          | _ -> false)
+      && (match texts450 crlf4 with
+          | [ "ab"; marker ] ->
+              contains450 marker "[showing lines 1-1 of 2; "
+          | _ -> false));
+   check "D450 truncate all newlines and trailing cut"
+     (let all =
+        T450.truncate (mk450 1 100) (res450 [ T450.Text "\n\n\n" ] [])
+      in
+      let trail =
+        T450.truncate (mk450 100 2)
+          (res450 [ T450.Text "a\nbcdef" ] [])
+      in
+      (match texts450 all with
+       | [ marker ] -> contains450 marker "[showing lines 1-1 of 3; "
+       | _ -> false)
+      && (match texts450 trail with
+          | [ "a"; marker ] ->
+              contains450 marker "[showing lines 1-1 of 2; "
+          | _ -> false));
+   check "D450 save extension shapes slash failure"
+     (let before = !wakes450 in
+      let empty = T450.save (mk450 10 100) "" "" in
+      let nodot = T450.save (mk450 10 100) "x" "nodot" in
+      let woke_two = !wakes450 = before + 2 in
+      let slash_failed =
+        try
+          ignore (T450.save (mk450 10 100) "x" "/sub");
+          false
+        with Sys_error _ -> true
+      in
+      read450 empty = "" && read450 nodot = "x"
+      && Filename.check_suffix nodot "nodot"
+      && T450.is_tool_output (Filename.basename empty) && woke_two
+      && slash_failed && !wakes450 = before + 2);
+   check "D450 ensure write is_tool_output edges"
+     (T450.ensure_dir "";
+      T450.ensure_dir ".";
+      T450.ensure_dir "/";
+      let write_dir_failed =
+        try
+          T450.write_file root450 "x";
+          false
+        with Sys_error _ -> true
+      in
+      write_dir_failed
+      && not (T450.is_tool_output "tool_0123456789a")
+      && T450.is_tool_output "tool_0123456789ab"
+      && not (T450.is_tool_output "Tool_0123456789ab")
+      && T450.is_tool_output "tool_0123456789ab/sub"
+      && not (T450.is_tool_output "tool_0123456789aB"));
+   check "D450 cleanup file dir subdir exact future"
+     (let blocked = Filename.concat root450 "blocked450" in
+      Unix.mkdir blocked 0o755;
+      T450.write_file (Filename.concat blocked "tool-output") "block";
+      let dir_is_file =
+        T450.cleanup (T450.create ~data:blocked ()) = 0
+      in
+      let data = Filename.concat root450 "clean450" in
+      let t = T450.create ~data () in
+      T450.ensure_dir t.T450.directory;
+      let sub =
+        Filename.concat t.T450.directory "tool_0123456789ab"
+      in
+      Unix.mkdir sub 0o755;
+      let exact =
+        Filename.concat t.T450.directory "tool_0123456789ac"
+      in
+      T450.write_file exact "e";
+      let future =
+        Filename.concat t.T450.directory "tool_0123456789ad"
+      in
+      T450.write_file future "f";
+      let now = 1800000000. in
+      Unix.utimes sub (now -. (8. *. 86400.)) (now -. (8. *. 86400.));
+      Unix.utimes exact (now -. (7. *. 86400.)) (now -. (7. *. 86400.));
+      Unix.utimes future (now +. 86400.) (now +. 86400.);
+      dir_is_file && T450.cleanup ~now t = 3 && Sys.file_exists sub
+      && Sys.file_exists exact && Sys.file_exists future));
   print_endline "test_serve_slice_a ok"
