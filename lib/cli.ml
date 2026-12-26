@@ -21889,9 +21889,11 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                      with
                      | Some model ->
                          maybe_generate_title ctx ~regenerate:true
-                           ~session:target ~model ()
-                     | None -> ());
-                    Ok ()
+                           ~session:target ~model ();
+                         Ok ()
+                     | None ->
+                         Error
+                           "no model available to generate a title")
                   end
                   else begin
                     target.Session.title <- Some title;

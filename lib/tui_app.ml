@@ -14939,6 +14939,42 @@ let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true)
       Submit text )
   end
 
+(* Optimistic rename feedback (user 2026-12-26: /rename felt
+   dead-slow): the new title shows in the session list, tab and
+   sidebar on the same frame the command is submitted, while the
+   persist runs off the TUI loop (tui_wiring Rename_submit) and
+   the next data refresh reconciles. The original gets this from
+   its reactive store beside the void client call. *)
+let rename_optimistic state session_id title =
+  let sessions =
+    List.map
+      (fun (entry : Tui_dialog.session_entry) ->
+        if entry.id = session_id then { entry with title } else entry)
+      state.sessions
+  in
+  let tabs =
+    {
+      state.tabs with
+      Tui_sidebar.tabs =
+        List.map
+          (fun (tab : Tui_sidebar.tab) ->
+            if tab.session_id = session_id then
+              { tab with title = Some title }
+            else tab)
+          state.tabs.Tui_sidebar.tabs;
+    }
+  in
+  let sidebar =
+    if Session.id (tui state).Tui.session = session_id then
+      {
+        state.sidebar with
+        Tui_sidebar.title;
+        title_pending = false;
+      }
+    else state.sidebar
+  in
+  { state with sessions; tabs; sidebar }
+
 (* typed slash command (autocomplete dismissed, pasted, or with
    arguments): dispatch, never send to the model as a prompt.
    Resolution order mirrors prompt/index.tsx submitInner:
@@ -15028,8 +15064,10 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                  argumentSlash, "" when bare), and an empty title
                  regenerates via title.generate; only the palette/
                  ctrl+r form (input undefined) opens the dialog *)
-              ( state,
-                Rename_submit (Session.id (tui state).Tui.session, args) )
+              let session_id = Session.id (tui state).Tui.session in
+              ( (if args = "" then state
+                 else rename_optimistic state session_id args),
+                Rename_submit (session_id, args) )
           | "session.cd" ->
               if args = "" then
                 ( show_toast state
@@ -27720,18 +27758,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                        Option.value state.rename_target
                          ~default:(Session.id (tui state).Tui.session)
                      in
-                     let sessions =
-                       List.map
-                         (fun (entry : Tui_dialog.session_entry) ->
-                           if entry.id = session_id then
-                             { entry with title }
-                           else entry)
-                         state.sessions
-                     in
                      ( close_dialog
                          {
-                           state with
-                           sessions;
+                           (rename_optimistic state session_id title)
+                           with
                            rename_target = None;
                            rename_text = "";
                          },
@@ -29556,18 +29586,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                           Option.value state.rename_target
                             ~default:(Session.id (tui state).Tui.session)
                         in
-                        let sessions =
-                          List.map
-                            (fun (entry : Tui_dialog.session_entry) ->
-                              if entry.id = session_id then
-                                { entry with title }
-                              else entry)
-                            state.sessions
-                        in
                         ( close_dialog
                             {
-                              state with
-                              sessions;
+                              (rename_optimistic state session_id
+                                 title)
+                              with
                               rename_target = None;
                               rename_text = "";
                             },

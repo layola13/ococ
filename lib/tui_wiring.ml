@@ -4479,6 +4479,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
     let mcp_toggles : (string * string option option ref) list ref =
       ref []
     in
+    (* rename submits in flight: error slots landed on idle
+       ticks, like mcp_toggles. The persist queues behind the
+       store/persist mutexes (swarm workers settling), so it must
+       not run on the TUI loop; the title already shows
+       optimistically (Tui_app.rename_optimistic). *)
+    let rename_mutex = Mutex.create () in
+    let rename_results : (string option option ref) list ref =
+      ref []
+    in
     (* automations fetch/action calls in flight, landed on idle
        ticks like mcp_toggles *)
     let automations_mutex = Mutex.create () in
@@ -4783,6 +4792,44 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                           (Tui_screens.toast_error message)
                   | None -> ());
               refresh ()
+          | None -> ())
+        done_
+    in
+    (* bare /rename generation lands on the title thread with no
+       TUI event; watch the current session title on idle ticks
+       and refresh the snapshot (sidebar/list) when it changes *)
+    let title_seen : (string * string option) option ref = ref None in
+    let apply_title_change () =
+      let session = (Tui_app.tui !state).Tui.session in
+      let current = (session.Session.id, session.Session.title) in
+      match !title_seen with
+      | Some previous when previous = current -> ()
+      | Some (id, _) when id = fst current ->
+          title_seen := Some current;
+          refresh ()
+      | _ -> title_seen := Some current
+    in
+    let apply_rename_results () =
+      Mutex.lock rename_mutex;
+      let pending = !rename_results in
+      let done_, waiting =
+        List.partition (fun slot -> !slot <> None) pending
+      in
+      rename_results := waiting;
+      Mutex.unlock rename_mutex;
+      List.iter
+        (fun slot ->
+          match !slot with
+          | Some (Some message) ->
+              Tui_app.with_state_lock (fun () ->
+                  state :=
+                    Tui_app.show_toast !state
+                      (Tui_screens.toast_make
+                         ~variant:Tui_screens.Toast_error
+                         ~duration_ms:5000
+                         (Tui_dialogs.rename_error message)));
+              refresh ()
+          | Some None -> refresh ()
           | None -> ())
         done_
     in
@@ -6516,14 +6563,36 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                state := Tui_app.debug_copy_failed !state;
              true
          | Rename_submit (session_id, title) ->
-             (match hooks.on_rename_submit session_id title with
-              | Ok () -> ()
-              | Error message ->
-                  state :=
-                    Tui_app.show_toast !state
-                      (Tui_screens.toast_make
-                         ~variant:Tui_screens.Toast_error ~duration_ms:5000
-                         (Tui_dialogs.rename_error message)));
+             (* routes/session rename run is a void async client
+                call in the original; ours persisted synchronously
+                on the loop, queueing behind swarm settles, and
+                bare /rename gave no sign while the title model
+                ran (user 2026-12-26: rename works, just slow).
+                Named titles already show optimistically; bare
+                says it is generating; both settle off-loop. *)
+             if title = "" then
+               state :=
+                 Tui_app.show_toast !state
+                   (Tui_screens.toast_make
+                      ~variant:Tui_screens.Toast_info
+                      ~duration_ms:30000 "Generating title…");
+             let slot = ref None in
+             Mutex.lock rename_mutex;
+             rename_results := !rename_results @ [ slot ];
+             Mutex.unlock rename_mutex;
+             ignore
+               (Thread.create
+                  (fun () ->
+                    slot :=
+                      Some
+                        (match
+                           hooks.on_rename_submit session_id title
+                         with
+                         | Ok () -> None
+                         | Error message -> Some message
+                         | exception e ->
+                             Some (Printexc.to_string e)))
+                  ());
              true
          | Session_delete session_id ->
              (match hooks.on_session_delete session_id with
@@ -7659,6 +7728,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               | _ -> ());
              apply_async_commands ();
              apply_mcp_toggles ();
+             apply_rename_results ();
+             apply_title_change ();
              apply_automations ();
              (match hooks.on_startup_data () with
               | Some data ->
