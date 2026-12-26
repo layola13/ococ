@@ -8625,7 +8625,7 @@ let warn_unreadable state files =
    checks, and clearPrompt retains it in history only as a
    long/attached draft (clear_retains_entry). *)
 let argument_slash state raw =
-  match Tui_input.slash_head_js raw with
+  match Tui_input.slash_head_js (Tui_input.normalize_cd_slash raw) with
   | None -> false
   | Some (name, _) ->
       name = "cd"
@@ -14901,6 +14901,9 @@ let parse_slash_head trimmed =
   else None
 
 let submit_prompt ?(files = []) ?(mentions = []) state text =
+  (* "//cd ococ" / "/cd../ococ/" switch directory instead of
+     going to the model (Tui_input.normalize_cd_slash) *)
+  let text = Tui_input.normalize_cd_slash text in
   let trimmed = Tui_input.trim_unicode text in
   (* prompt/index.tsx submitInner parses the slash head on the
      untrimmed inputText: a leading space or newline makes
