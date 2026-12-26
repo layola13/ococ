@@ -112363,4 +112363,226 @@ None, None ));
       && not (contains (PO.migration_error "p") "NDJSON TUI"));
    rm_rf base);
 
+  (* D374 (self-select, no new muse message this round, codemode
+     skipped as a line): Keyed_mutex deep boundary. D90/D148/D225
+     pinned same-key serialization, per-key independence and the
+     basic cancel path. This pins the deep remainder: FIFO waiter
+     order across three queued threads, cancel of the middle waiter
+     leaving head/tail order intact, cancel returning false for
+     unknown key, unknown thread, the holder itself and a repeat
+     cancel, a cancelled thread re-acquiring the same key cleanly
+     afterwards (no stale cancel poisoning), size accounting across
+     acquire/queue/cancel/release and entry removal/recreation,
+     structural key equality (equal strings/tuples share a lock,
+     case variants do not), with_lock value/exception release and
+     nested distinct keys, same-thread re-entry, and release
+     discipline. Residuals pinned as-is: release performs no
+     ownership check, so a non-owner thread can clear the holder
+     and let a third thread in concurrently; a double release
+     while a waiter has just taken over likewise clears the new
+     owner; release of an unknown key is a silent no-op. *)
+  (let module KM = Keyed_mutex in
+   let spin_until f =
+     let rec go n =
+       if f () then true
+       else if n <= 0 then false
+       else begin
+         Thread.delay 0.005;
+         go (n - 1)
+       end
+     in
+     go 400
+   in
+   (* FIFO order: three waiters queued behind the holder run in
+      queue order. *)
+   let km = KM.make () in
+   KM.acquire km "fifo";
+   let order = ref [] in
+   let spawn_waiter tag =
+     Thread.create
+       (fun () ->
+         KM.acquire km "fifo";
+         order := !order @ [ tag ];
+         KM.release km "fifo")
+       ()
+   in
+   let w1 = spawn_waiter 1 in
+   Thread.delay 0.05;
+   let w2 = spawn_waiter 2 in
+   Thread.delay 0.05;
+   let w3 = spawn_waiter 3 in
+   Thread.delay 0.05;
+   check "D374 size one entry while queued" (KM.size km = 1);
+   KM.release km "fifo";
+   List.iter Thread.join [ w1; w2; w3 ];
+   check "D374 fifo waiter order" (!order = [ 1; 2; 3 ]);
+   check "D374 entry removed after drain" (KM.size km = 0);
+   (* Cancel the middle waiter: head and tail keep order, cancelled
+      thread raises Interrupted, holder unaffected. *)
+   let km = KM.make () in
+   KM.acquire km "mid";
+   let ran = ref [] in
+   let spawn_mid tag =
+     let outcome = ref "pending" in
+     let th =
+       Thread.create
+         (fun () ->
+           match KM.acquire km "mid" with
+           | () ->
+               ran := !ran @ [ tag ];
+               outcome := "ran";
+               KM.release km "mid"
+           | exception KM.Interrupted -> outcome := "interrupted")
+         ()
+     in
+     (th, outcome)
+   in
+   let a_th, a_out = spawn_mid 1 in
+   Thread.delay 0.05;
+   let b_th, b_out = spawn_mid 2 in
+   Thread.delay 0.05;
+   let c_th, c_out = spawn_mid 3 in
+   Thread.delay 0.05;
+   check "D374 cancel middle waiter true"
+     (KM.cancel_waiter km "mid" (Thread.id b_th));
+   check "D374 cancel repeat false"
+     (not (KM.cancel_waiter km "mid" (Thread.id b_th)));
+   check "D374 cancel unknown key false"
+     (not (KM.cancel_waiter km "nope" (Thread.id a_th)));
+   check "D374 cancel unknown thread false"
+     (not (KM.cancel_waiter km "mid" 999999));
+   check "D374 cancel holder false"
+     (not (KM.cancel_waiter km "mid" (Thread.id (Thread.self ()))));
+   KM.release km "mid";
+   List.iter Thread.join [ a_th; b_th; c_th ];
+   check "D374 middle cancelled others fifo"
+     (!ran = [ 1; 3 ] && !a_out = "ran" && !b_out = "interrupted"
+      && !c_out = "ran" && KM.size km = 0);
+   (* A cancelled thread re-acquires the same key cleanly: the
+      stale cancel record does not poison the next acquire. *)
+   let km = KM.make () in
+   KM.acquire km "again";
+   let stage = ref 0 in
+   let th =
+     Thread.create
+       (fun () ->
+         (match KM.acquire km "again" with
+          | () -> stage := -1
+          | exception KM.Interrupted -> stage := 1);
+         KM.acquire km "again";
+         stage := 2;
+         KM.release km "again")
+       ()
+   in
+   check "D374 waiter queued before cancel"
+     (spin_until (fun () -> KM.size km = 1));
+   Thread.delay 0.05;
+   ignore (KM.cancel_waiter km "again" (Thread.id th));
+   check "D374 cancelled stage reached" (spin_until (fun () -> !stage = 1));
+   KM.release km "again";
+   Thread.join th;
+   check "D374 re-acquire after cancel clean"
+     (!stage = 2 && KM.size km = 0);
+   (* Structural key equality: equal strings and tuples share a
+      lock; case variants are distinct keys. *)
+   let km = KM.make () in
+   KM.acquire km ("ke" ^ "y");
+   let blocked = ref false in
+   let th =
+     Thread.create
+       (fun () ->
+         KM.acquire km "key";
+         blocked := true;
+         KM.release km "key")
+       ()
+   in
+   Thread.delay 0.1;
+   check "D374 equal string keys share lock" (not !blocked);
+   KM.acquire km "KEY";
+   check "D374 case variant distinct key" (KM.size km = 2);
+   KM.release km "KEY";
+   KM.release km "key";
+   Thread.join th;
+   check "D374 structural keys drain" (!blocked && KM.size km = 0);
+   let kmt = KM.make () in
+   KM.acquire kmt (1, "a");
+   KM.acquire kmt (1, "b");
+   check "D374 tuple keys distinct" (KM.size kmt = 2);
+   KM.release kmt (1, "a");
+   KM.release kmt (1, "b");
+   check "D374 tuple keys drain" (KM.size kmt = 0);
+   (* with_lock: value, exception release with same exception,
+      nested distinct keys. *)
+   let km = KM.make () in
+   check "D374 with_lock value and release"
+     (KM.with_lock km "v" (fun () -> 42) = 42 && KM.size km = 0);
+   let raised =
+     match
+       KM.with_lock km "v" (fun () -> raise (Failure "d374-boom"))
+     with
+     | _ -> "none"
+     | exception Failure msg -> msg
+   in
+   check "D374 with_lock exception releases"
+     (raised = "d374-boom" && KM.size km = 0
+      && KM.with_lock km "v" (fun () -> "ok") = "ok");
+   check "D374 with_lock nested distinct keys"
+     (KM.with_lock km "outer" (fun () ->
+          KM.with_lock km "inner" (fun () -> KM.size km))
+      = 2
+      && KM.size km = 0);
+   (* Same-thread re-entry residuals: the second acquire queues
+      the holder behind itself, then the owner check in the wait
+      loop matches the holder and returns at once, leaving a stale
+      queue entry. That stale entry makes the holder cancellable;
+      cancelling it leaves a cancelled record that poisons the
+      holder's next acquire of the same key with Interrupted even
+      though the lock is free; that poisoned acquire also leaks
+      its user count, so the entry survives one extra release
+      before draining. *)
+   let km = KM.make () in
+   KM.acquire km "self";
+   KM.acquire km "self";
+   check "D374 re-entry silently reentrant" (KM.size km = 1);
+   check "D374 stale queue entry holder cancellable"
+     (KM.cancel_waiter km "self" (Thread.id (Thread.self ())));
+   KM.release km "self";
+   check "D374 cancel plus release drains" (KM.size km = 0);
+   let poisoned =
+     match KM.acquire km "self" with
+     | () -> "acquired"
+     | exception KM.Interrupted -> "interrupted"
+   in
+   check "D374 stale cancel poisons next acquire"
+     (poisoned = "interrupted");
+   KM.acquire km "self";
+   KM.release km "self";
+   check "D374 poisoned acquire leaks user count" (KM.size km = 1);
+   KM.release km "self";
+   check "D374 extra release drains leak" (KM.size km = 0);
+   (* Release discipline residuals: unknown key no-op; non-owner
+      release clears the holder and admits a third thread while
+      the original holder still believes it holds the lock. *)
+   let km = KM.make () in
+   KM.release km "ghost";
+   check "D374 release unknown key noop" (KM.size km = 0);
+   KM.acquire km "own";
+   let third_in = ref false in
+   let releaser =
+     Thread.create (fun () -> KM.release km "own") ()
+   in
+   Thread.join releaser;
+   let third =
+     Thread.create
+       (fun () ->
+         KM.acquire km "own";
+         third_in := true;
+         KM.release km "own")
+       ()
+   in
+   Thread.join third;
+   check "D374 non-owner release admits third" !third_in;
+   KM.release km "own";
+   check "D374 double release after theft drains" (KM.size km = 0));
+
   print_endline "test_serve_slice_a ok"
