@@ -52,7 +52,7 @@ fn pp_lines(text: Str) -> Vec<Str> {
     let start: u64 = 0;
     let i: u64 = 0;
     while i < text.len {
-        if PTR_BYTE_AT(text.ptr as ptr, i as i64) == 10 {
+        if unsafe { PTR_BYTE_AT(text.ptr as ptr, i as i64) } == 10 {
             out.push(str_sub(text, start, i - start));
             start = i + 1;
         };
@@ -74,7 +74,7 @@ fn pp_entry_of_line(line: Str) -> PpEntry {
     while i <= line.len {
         let at_end: bool = i == line.len;
         let is_tab: bool = false;
-        if !at_end { is_tab = PTR_BYTE_AT(line.ptr as ptr, i as i64) == 9; };
+        if !at_end { is_tab = unsafe { PTR_BYTE_AT(line.ptr as ptr, i as i64) } == 9; };
         if at_end || is_tab {
             let part: Str = str_sub(line, start, i - start);
             if field == 0 { name = part; };
@@ -98,7 +98,7 @@ fn pp_alias_of_line(line: Str) -> PpAlias {
     while i <= line.len {
         let at_end: bool = i == line.len;
         let is_tab: bool = false;
-        if !at_end { is_tab = PTR_BYTE_AT(line.ptr as ptr, i as i64) == 9; };
+        if !at_end { is_tab = unsafe { PTR_BYTE_AT(line.ptr as ptr, i as i64) } == 9; };
         if at_end || is_tab {
             let part: Str = str_sub(line, start, i - start);
             if field == 0 { name = part; };
@@ -115,8 +115,8 @@ fn pp_alias_of_line(line: Str) -> PpAlias {
 fn pp_str_cmp(a: Str, b: Str) -> i64 {
     let i: u64 = 0;
     while i < a.len && i < b.len {
-        let ca: i64 = PTR_BYTE_AT(a.ptr as ptr, i as i64) as i64;
-        let cb: i64 = PTR_BYTE_AT(b.ptr as ptr, i as i64) as i64;
+        let ca: i64 = unsafe { PTR_BYTE_AT(a.ptr as ptr, i as i64) } as i64;
+        let cb: i64 = unsafe { PTR_BYTE_AT(b.ptr as ptr, i as i64) } as i64;
         if ca != cb {
             if ca < cb { return 0 - 1; };
             return 1;
@@ -163,7 +163,7 @@ fn pp_sorted_table(table: &Vec<PpEntry>) -> Vec<PpEntry> {
 
 fn pp_parse_auth_code(s: Str) -> i64 {
     if s.len == 0 { return 0; };
-    let c: i64 = PTR_BYTE_AT(s.ptr as ptr, 0) as i64;
+    let c: i64 = unsafe { PTR_BYTE_AT(s.ptr as ptr, 0) } as i64;
     if c >= 48 && c <= 57 { return c - 48; };
     return 0;
 }
@@ -269,7 +269,7 @@ fn pp_starts_with(s: Str, prefix: Str) -> bool {
     let i: u64 = 0;
     let ok: bool = true;
     while i < prefix.len && ok {
-        if PTR_BYTE_AT(s.ptr as ptr, i as i64) != PTR_BYTE_AT(prefix.ptr as ptr, i as i64) {
+        if unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } != unsafe { PTR_BYTE_AT(prefix.ptr as ptr, i as i64) } {
             ok = false;
         };
         i = i + 1;

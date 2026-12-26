@@ -45,7 +45,7 @@ fn str_from_vec(v: Vec<u8>) -> Str {
             chunk = chunk | ((v[i + k] as u64) << ((8 * k) as u64));
             k = k + 1;
         }
-        PTR_WRITE_U64(PTR_BYTE_ADD(buf, i), chunk);
+        unsafe { PTR_WRITE_U64(PTR_BYTE_ADD(buf, i), chunk) };
         i = i + 8;
     }
     let h: u64 = sa_string_from_bytes(buf, n as u64);
@@ -67,7 +67,7 @@ fn str_cat(a: Str, b: Str) -> Str {
 
 // Raw byte at index i (0..255). Callers guarantee i < s.len.
 fn str_byte(s: Str, i: u64) -> i64 {
-    return PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64;
+    return unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as i64;
 }
 
 // First index >= from whose byte equals `byte`, or -1.

@@ -8,7 +8,7 @@ fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
-        let b: i64 = PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64;
+        let b: i64 = unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as i64;
         if b >= 32 && b <= 126 && b != 92 { out.push(b as u8); }
         else if b == 92 { out.push(92); out.push(92); }
         else {

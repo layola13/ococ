@@ -66,11 +66,11 @@ fn el_alloc_words(nwords: i64) -> u64 {
 }
 
 fn el_word(b: ElBlock, idx: i64) -> u64 {
-    return PTR_READ_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8));
+    return unsafe { PTR_READ_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8)) };
 }
 
 fn el_set_word(b: ElBlock, idx: i64, v: u64) {
-    PTR_WRITE_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8), v);
+    unsafe { PTR_WRITE_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8), v) };
 }
 
 // cell words: [0] = listeners block addr, [1] = next attach id.
@@ -78,11 +78,11 @@ fn el_set_word(b: ElBlock, idx: i64, v: u64) {
 // word pairs. The indirection lets growth swap the block while
 // every copy of the handle sees it.
 fn el_cell_word(t: EventLogger, idx: i64) -> u64 {
-    return PTR_READ_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8));
+    return unsafe { PTR_READ_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8)) };
 }
 
 fn el_set_cell_word(t: EventLogger, idx: i64, v: u64) {
-    PTR_WRITE_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8), v);
+    unsafe { PTR_WRITE_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8), v) };
 }
 
 fn el_block(t: EventLogger) -> ElBlock {

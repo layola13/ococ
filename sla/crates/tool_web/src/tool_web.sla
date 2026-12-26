@@ -181,7 +181,7 @@ fn tw_copy_into(buf: ptr, offset: i64, s: Str) -> i64 {
             chunk = chunk | ((tw_byte(s, i + k) as u64) << ((8 * k) as u64));
             k = k + 1;
         }
-        PTR_WRITE_U64(PTR_BYTE_ADD(buf, offset + i), chunk);
+        unsafe { PTR_WRITE_U64(PTR_BYTE_ADD(buf, offset + i), chunk) };
         i = i + 8;
     }
     return offset + n;

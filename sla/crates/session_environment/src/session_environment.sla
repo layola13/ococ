@@ -65,11 +65,11 @@ fn se_alloc_words(nwords: i64) -> u64 {
 }
 
 fn se_word(b: BlockRef, idx: i64) -> u64 {
-    return PTR_READ_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8));
+    return unsafe { PTR_READ_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8)) };
 }
 
 fn se_set_word(b: BlockRef, idx: i64, v: u64) {
-    PTR_WRITE_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8), v);
+    unsafe { PTR_WRITE_U64(PTR_BYTE_ADD(b.addr as ptr, idx * 8), v) };
 }
 
 fn se_entries(t: SessionEnv) -> BlockRef {

@@ -75,26 +75,26 @@ struct HandoffSignal {
 }
 
 fn handoff_word(t: HandoffSignal, idx: i64) -> u64 {
-    return PTR_READ_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8));
+    return unsafe { PTR_READ_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8)) };
 }
 
 fn handoff_set_word(t: HandoffSignal, idx: i64, v: u64) {
-    PTR_WRITE_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8), v);
+    unsafe { PTR_WRITE_U64(PTR_BYTE_ADD(t.cell as ptr, idx * 8), v) };
 }
 
 // A test clock cell holding unix-ms as u64 bits of i64.
 fn handoff_clock_cell_new(initial: i64) -> ClockCell {
     let c: ClockCell = ClockCell { addr: handoff_alloc_words(1) };
-    PTR_WRITE_U64(c.addr as ptr, initial as u64);
+    unsafe { PTR_WRITE_U64(c.addr as ptr, initial as u64) };
     return c;
 }
 
 fn handoff_clock_cell_set(cell: ClockCell, v: i64) {
-    PTR_WRITE_U64(cell.addr as ptr, v as u64);
+    unsafe { PTR_WRITE_U64(cell.addr as ptr, v as u64) };
 }
 
 fn handoff_clock_cell_get(cell: ClockCell) -> i64 {
-    return PTR_READ_U64(cell.addr as ptr) as i64;
+    return unsafe { PTR_READ_U64(cell.addr as ptr) } as i64;
 }
 
 // OCaml: make ?ttl_ms ?now () -- visible for tests so the clock

@@ -688,41 +688,40 @@ struct DuMainDeliverRes {
     mode: i64,
     ok: bool,
     err: DuFail,
+    root: Option<JsonE>,
 }
 
-fn du_main_deliver_array(p: DuParser, items_stack: &Vec<Vec<JsonE>>, slot: &Vec<JsonE>, sp: u64, value: &JsonE) -> DuMainDeliverRes {
+fn du_main_deliver_array(p: DuParser, items_stack: &Vec<Vec<JsonE>>, sp: u64, value: &JsonE) -> DuMainDeliverRes {
     let top: u64 = sp - 1;
     items_stack[top].push(value);
     let sep: DuSepParse = du_parse_array_sep(p);
     if !sep.ok {
-        return DuMainDeliverRes { sp: sp, pos: 0, mode: 1, ok: false, err: sep.err };
+        return DuMainDeliverRes { sp: sp, pos: 0, mode: 1, ok: false, err: sep.err, root: None };
     };
     if sep.done {
-        slot[0] = JsonE::Arr(items_stack[top]);
-        return DuMainDeliverRes { sp: sp - 1, pos: sep.pos, mode: 1, ok: true, err: du_fail_ok() };
+        return DuMainDeliverRes { sp: sp - 1, pos: sep.pos, mode: 1, ok: true, err: du_fail_ok(), root: Some(JsonE::Arr(items_stack[top])) };
     };
-    return DuMainDeliverRes { sp: sp, pos: sep.pos, mode: 0, ok: true, err: du_fail_ok() };
+    return DuMainDeliverRes { sp: sp, pos: sep.pos, mode: 0, ok: true, err: du_fail_ok(), root: None };
 }
 
-fn du_main_deliver_object(p: DuParser, fields_stack: &Vec<Vec<JsonEPair>>, keys: &Vec<Str>, slot: &Vec<JsonE>, sp: u64, value: &JsonE) -> DuMainDeliverRes {
+fn du_main_deliver_object(p: DuParser, fields_stack: &Vec<Vec<JsonEPair>>, keys: &Vec<Str>, sp: u64, value: &JsonE) -> DuMainDeliverRes {
     let top: u64 = sp - 1;
     fields_stack[top].push(du_pair_ref(&keys[top], value));
     let sep: DuSepParse = du_parse_object_sep(p, 0);
     if !sep.ok {
-        return DuMainDeliverRes { sp: sp, pos: 0, mode: 1, ok: false, err: sep.err };
+        return DuMainDeliverRes { sp: sp, pos: 0, mode: 1, ok: false, err: sep.err, root: None };
     };
     if sep.done {
-        slot[0] = JsonE::Obj(du_dedup(fields_stack[top]));
-        return DuMainDeliverRes { sp: sp - 1, pos: sep.pos, mode: 1, ok: true, err: du_fail_ok() };
+        return DuMainDeliverRes { sp: sp - 1, pos: sep.pos, mode: 1, ok: true, err: du_fail_ok(), root: Some(JsonE::Obj(du_dedup(fields_stack[top]))) };
     };
-    return DuMainDeliverRes { sp: sp, pos: sep.pos, mode: 2, ok: true, err: du_fail_ok() };
+    return DuMainDeliverRes { sp: sp, pos: sep.pos, mode: 2, ok: true, err: du_fail_ok(), root: None };
 }
 
-fn du_main_deliver(p: DuParser, kinds: &Vec<i64>, items_stack: &Vec<Vec<JsonE>>, fields_stack: &Vec<Vec<JsonEPair>>, keys: &Vec<Str>, slot: &Vec<JsonE>, sp: u64, value: &JsonE) -> DuMainDeliverRes {
+fn du_main_deliver(p: DuParser, kinds: &Vec<i64>, items_stack: &Vec<Vec<JsonE>>, fields_stack: &Vec<Vec<JsonEPair>>, keys: &Vec<Str>, sp: u64, value: &JsonE) -> DuMainDeliverRes {
     if kinds[sp - 1] == 0 {
-        return du_main_deliver_array(p, items_stack, slot, sp, value);
+        return du_main_deliver_array(p, items_stack, sp, value);
     };
-    return du_main_deliver_object(p, fields_stack, keys, slot, sp, value);
+    return du_main_deliver_object(p, fields_stack, keys, sp, value);
 }
 
 fn du_frame_open(kinds: &Vec<i64>, items_stack: &Vec<Vec<JsonE>>, fields_stack: &Vec<Vec<JsonEPair>>, keys: &Vec<Str>, sp: u64, kind: i64) {
@@ -780,13 +779,17 @@ fn du_parse_value(p: DuParser, depth: i64) -> DuParse {
             if sp == 0 {
                 return du_parse_ok(slot[0], p.pos);
             };
-            let mres: DuMainDeliverRes = du_main_deliver(p, &kinds, &items_stack, &fields_stack, &keys, &slot, sp, &slot[0]);
+            let mres: DuMainDeliverRes = du_main_deliver(p, &kinds, &items_stack, &fields_stack, &keys, sp, &slot[0]);
             if !mres.ok {
                 return du_parse_fail(mres.err.offset, mres.err.message);
             };
             p.pos = mres.pos;
             sp = mres.sp;
             mode = mres.mode;
+            match mres.root {
+                Some(root) => { slot[0] = root; },
+                None => {}
+            }
         };
     }
     return du_parse_fail(p.pos as i64, du_lit("unreachable"));

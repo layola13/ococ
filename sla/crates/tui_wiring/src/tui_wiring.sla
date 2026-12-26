@@ -9345,8 +9345,9 @@ fn tw_form_presenter(w: &TwWorld, ctx: &Vec<TwRunCtx>,
 }
 fn tw_form_finish(w: &TwWorld, ctx: &Vec<TwRunCtx>,
                   outcome: TwFormOutcome) -> TwFormOutcome {
+    let view: TwFormView = tw_copy_form_view(&(*ctx[0].state.ui_b).form);
     tw_app_set_form_prompt(
-        w, &ctx[0].state, false, &(*ctx[0].state.ui_b).form);
+        w, &ctx[0].state, false, &view);
     tw_draw(w, ctx, true);
     return outcome;
 }
@@ -9567,10 +9568,9 @@ fn tw_form_event(w: &TwWorld, ctx: &Vec<TwRunCtx>, view: TwFormView,
 
 
 // ---- tick / drive faces (scripted, mirroring oracle stub) ----
-fn tw_app_tick(w: &TwWorld, ctx: &Vec<TwRunCtx>,
-               st: &TwState) {
+fn tw_app_tick(w: &TwWorld, ctx: &Vec<TwRunCtx>) {
     let entry: Str = tw_pop_or(w, "tick", "0");
-    tw_log(w, tw_cat3(tw_s("tui_app.tick v="), tw_i64_s((*st.core).version),
+    tw_log(w, tw_cat3(tw_s("tui_app.tick v="), tw_i64_s((*ctx[0].state.core).version),
         tw_cat(tw_s(" script="), tw_esc(entry))));
     let kind: Str = tw_field(entry, 0);
     if tw_eq(kind, tw_s("form")) {
@@ -9610,12 +9610,12 @@ fn tw_app_tick(w: &TwWorld, ctx: &Vec<TwRunCtx>,
             (*w.sess).goal_hook_kind = 1;
             (*w.sess).goal_hook_msg = tw_s("");
         };
-        tw_bump(st); return;
+        tw_bump(&ctx[0].state); return;
     };
     if tw_eq(kind, tw_s("same")) { return; };
-    tw_apply_patch(w, st, kind, tw_field(entry, 1),
+    tw_apply_patch(w, &ctx[0].state, kind, tw_field(entry, 1),
                                   tw_field(entry, 2));
-    tw_bump(st); return;
+    tw_bump(&ctx[0].state); return;
 }
 fn tw_tick_driveui(w: &TwWorld, ctx: &Vec<TwRunCtx>, entry: Str) {
     let what: Str = tw_field(entry, 1);
@@ -10000,7 +10000,7 @@ fn tw_ticker(w: &TwWorld, ctx: &Vec<TwRunCtx>) {
             let now: f64 = tw_now(w);
             if now - last_tick >= 0.04 {
                 last_tick = now;
-                tw_app_tick(w, ctx, &ctx[0].state);
+                tw_app_tick(w, ctx);
             };
             tw_draw_locked(w, ctx, true);
         };
@@ -10993,7 +10993,7 @@ fn tw_surface_of(state: &TwState) -> Str {
 }
 fn tw_idle_tick(w: &TwWorld, ctx: &Vec<TwRunCtx>) {
     let before_version: i64 = (*ctx[0].state.core).version;
-    tw_app_tick(w, ctx, &ctx[0].state);
+    tw_app_tick(w, ctx);
     if (*ctx[0].state.core).version != before_version {
         ctx[0].needs_draw = true;
     };
@@ -11409,4 +11409,3 @@ fn tw_maybe_start_drive_ui(w: &TwWorld, ctx: &Vec<TwRunCtx>) {
     tw_stderr(w, tw_cat3(tw_s("opencode drive ui websocket: "),
                          tw_drive_ui_url(w, endpoint), tw_s("\n")));
 }
-

@@ -244,8 +244,8 @@ fn mcp_str_cmp(a: Str, b: Str) -> i64 {
     let out: i64 = 0;
     let done: bool = false;
     while i < n && !done {
-        let ca: i64 = PTR_BYTE_AT(a.ptr as ptr, i as i64) as i64;
-        let cb: i64 = PTR_BYTE_AT(b.ptr as ptr, i as i64) as i64;
+        let ca: i64 = unsafe { PTR_BYTE_AT(a.ptr as ptr, i as i64) } as i64;
+        let cb: i64 = unsafe { PTR_BYTE_AT(b.ptr as ptr, i as i64) } as i64;
         if ca != cb {
             if ca < cb { out = 0 - 1; } else { out = 1; };
             done = true;
@@ -677,7 +677,7 @@ fn mcp_num_digits(raw: Str, pos: u64) -> McpNumParse {
     let p: u64 = pos;
     let scanning: bool = true;
     while p < raw.len && scanning {
-        let c: i64 = PTR_BYTE_AT(raw.ptr as ptr, p as i64) as i64;
+        let c: i64 = unsafe { PTR_BYTE_AT(raw.ptr as ptr, p as i64) } as i64;
         if c >= 48 && c <= 57 {
             acc = acc * 10.0 + ((c - 48) as f64);
             count = count + 1;
@@ -692,7 +692,7 @@ fn mcp_num_digits(raw: Str, pos: u64) -> McpNumParse {
 fn mcp_number_as_int(raw: Str) -> Option<i64> {
     let pos: u64 = 0;
     let neg: bool = false;
-    if raw.len > 0 && PTR_BYTE_AT(raw.ptr as ptr, 0) == 45 {
+    if raw.len > 0 && unsafe { PTR_BYTE_AT(raw.ptr as ptr, 0) } == 45 {
         neg = true;
         pos = 1;
     };
@@ -701,7 +701,7 @@ fn mcp_number_as_int(raw: Str) -> Option<i64> {
     let value: f64 = f64_from_bits(int_part.bits);
     let p: u64 = int_part.pos;
     let frac_scale: f64 = 1.0;
-    if p < raw.len && PTR_BYTE_AT(raw.ptr as ptr, p as i64) == 46 {
+    if p < raw.len && unsafe { PTR_BYTE_AT(raw.ptr as ptr, p as i64) } == 46 {
         let frac: McpNumParse = mcp_num_digits(raw, p + 1);
         if !frac.ok { return None; };
         let digits: u64 = frac.pos - (p + 1);
@@ -711,12 +711,12 @@ fn mcp_number_as_int(raw: Str) -> Option<i64> {
         p = frac.pos;
     };
     if p < raw.len {
-        let c: i64 = PTR_BYTE_AT(raw.ptr as ptr, p as i64) as i64;
+        let c: i64 = unsafe { PTR_BYTE_AT(raw.ptr as ptr, p as i64) } as i64;
         if c == 101 || c == 69 {
             let ep: u64 = p + 1;
             let eneg: bool = false;
             if ep < raw.len {
-                let sc: i64 = PTR_BYTE_AT(raw.ptr as ptr, ep as i64) as i64;
+                let sc: i64 = unsafe { PTR_BYTE_AT(raw.ptr as ptr, ep as i64) } as i64;
                 if sc == 45 { eneg = true; ep = ep + 1; }
                 else if sc == 43 { ep = ep + 1; };
             };

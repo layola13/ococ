@@ -99,7 +99,7 @@ fn sha_padded(text: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < padded_len {
         if i < len {
-            out.push(PTR_BYTE_AT(text.ptr as ptr, i as i64) as u8);
+            out.push(unsafe { PTR_BYTE_AT(text.ptr as ptr, i as i64) } as u8);
         } else if i == len {
             out.push(128);
         } else if i >= padded_len - 8 {

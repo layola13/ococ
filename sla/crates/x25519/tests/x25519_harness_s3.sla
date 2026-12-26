@@ -7,7 +7,7 @@ fn hex_of(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
-        let b: i64 = PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64;
+        let b: i64 = unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as i64;
         let hi: i64 = b >> 4;
         let lo: i64 = b & 15;
         if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
@@ -22,8 +22,8 @@ fn unhex(h: string) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i + 1 < s.len {
-        let hi: i64 = nibble(PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64);
-        let lo: i64 = nibble(PTR_BYTE_AT(s.ptr as ptr, (i + 1) as i64) as i64);
+        let hi: i64 = nibble(unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as i64);
+        let lo: i64 = nibble(unsafe { PTR_BYTE_AT(s.ptr as ptr, (i + 1) as i64) } as i64);
         out.push(((hi << 4) | lo) as u8);
         i = i + 2;
     }

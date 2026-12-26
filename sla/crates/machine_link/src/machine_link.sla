@@ -192,7 +192,7 @@ fn ml_concat_parts(parts: &Vec<Str>) -> Str {
                 chunk = chunk | ((str_byte(p, (j + k) as u64) as u64) << ((8 * k) as u64));
                 k = k + 1;
             }
-            PTR_WRITE_U64(PTR_BYTE_ADD(buf, off + j), chunk);
+            unsafe { PTR_WRITE_U64(PTR_BYTE_ADD(buf, off + j), chunk) };
             j = j + 8;
         }
         off = off + (p.len as i64);

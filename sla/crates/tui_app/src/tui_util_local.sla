@@ -757,7 +757,7 @@ fn tul_packed_val(packed: &string, index: i64) -> i64 {
     let v: i64 = 0;
     let k: i64 = 0;
     while k < 4 {
-        let b: i64 = PTR_BYTE_AT(STR_PTR(packed), base + k) as i64;
+        let b: i64 = unsafe { PTR_BYTE_AT(STR_PTR(packed), base + k) } as i64;
         v = v * 36 + tul_b36_digit(b);
         k = k + 1;
     }

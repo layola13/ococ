@@ -27,7 +27,7 @@ fn json_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
     out.push(34);
     let i: u64 = 0;
     while i < s.len {
-        let b: i64 = PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64;
+        let b: i64 = unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as i64;
         if b == 34 { out.push(92); out.push(34); }
         else if b == 92 { out.push(92); out.push(92); }
         else if b == 10 { out.push(92); out.push(110); }
@@ -54,19 +54,19 @@ fn json_write(out: Vec<u8>, v: JsonVal) -> Vec<u8> {
         JsonVal::Null => {
             let s: Str = str_from_string("null");
             let i: u64 = 0;
-            while i < s.len { out.push(PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8); i = i + 1; }
+            while i < s.len { out.push(unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as u8); i = i + 1; }
             out
         },
         JsonVal::Bool(b) => {
             let s: Str = str_from_string("false");
             if b { s = str_from_string("true"); };
             let i: u64 = 0;
-            while i < s.len { out.push(PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8); i = i + 1; }
+            while i < s.len { out.push(unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as u8); i = i + 1; }
             out
         },
         JsonVal::Number(raw) => {
             let i: u64 = 0;
-            while i < raw.len { out.push(PTR_BYTE_AT(raw.ptr as ptr, i as i64) as u8); i = i + 1; }
+            while i < raw.len { out.push(unsafe { PTR_BYTE_AT(raw.ptr as ptr, i as i64) } as u8); i = i + 1; }
             out
         },
         JsonVal::JString(s) => { json_escape_into(out, s) },
@@ -136,7 +136,7 @@ struct JsonParser {
 
 fn jp_byte(p: JsonParser, at: i64) -> i64 {
     if at < 0 || at >= (p.input.len as i64) { return -1; };
-    return PTR_BYTE_AT(p.input.ptr as ptr, at) as i64;
+    return unsafe { PTR_BYTE_AT(p.input.ptr as ptr, at) } as i64;
 }
 
 fn jp_peek(p: JsonParser, b: i64) -> bool {
@@ -330,7 +330,7 @@ fn str_to_vec(s: Str) -> Vec<u8> {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
-        out.push(PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8);
+        out.push(unsafe { PTR_BYTE_AT(s.ptr as ptr, i as i64) } as u8);
         i = i + 1;
     }
     return out;
@@ -393,7 +393,7 @@ fn jp_literal(p: JsonParser, word: Str, value: JsonVal) -> JpValue {
     let ok: bool = true;
     let i: u64 = 0;
     while i < word.len {
-        if jp_byte(p, p.pos + (i as i64)) != (PTR_BYTE_AT(word.ptr as ptr, i as i64) as i64) {
+        if jp_byte(p, p.pos + (i as i64)) != (unsafe { PTR_BYTE_AT(word.ptr as ptr, i as i64) } as i64) {
             ok = false;
         };
         i = i + 1;
