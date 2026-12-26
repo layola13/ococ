@@ -11220,7 +11220,7 @@ let () =
      && String.sub tok 0 (String.length stamp + 1) = stamp ^ ".");
    check "D110 issue mac len"
      (String.length tok = String.length stamp + 1 + 43);
-   check "D110 verify ok" (A.verify_session tok c);
+   check "D110 verify ok" (A.verify_session ~now_ms:1_000_000 tok c);
    check "D110 verify wrong pw"
      (not (A.verify_session tok (cfg (Some "other"))));
    check "D110 verify no pw cfg" (not (A.verify_session tok (cfg None)));
@@ -11235,7 +11235,9 @@ let () =
    let old =
      match A.issue_session c ~now_ms:0 with Some t -> t | None -> ""
    in
-   check "D110 verify expired still ok" (A.verify_session old c);
+   check "D110 verify expired rejected (muse 97792)"
+     (not (A.verify_session ~now_ms:40_000_000_000 old c)
+      && A.verify_session ~now_ms:0 old c);
    check "D110 sign label differs"
      (A.sign "secret" "payload"
      <> A.sign ~label:A.file_ticket_key_label "secret" "payload");
@@ -11267,7 +11269,7 @@ let () =
    check "D110 authorized pw"
      (A.authorized ~username:"opencode" ~password:"secret" c);
    check "D110 authorized token"
-     (A.authorized ~username:"opencode" ~password:tok c);
+     (A.authorized ~now_ms:1_000_000 ~username:"opencode" ~password:tok c);
    check "D110 authorized wrong user"
      (not (A.authorized ~username:"admin" ~password:"secret" c));
    check "D110 authorized wrong pw"
@@ -106684,9 +106686,10 @@ None, None ));
    let c341 = cfg341 (Some "secret") "opencode" in
    let crafted341 stamp = stamp ^ "." ^ A341.sign "secret" stamp in
    check "D341 crafted leading-zero stamp verifies"
-     (A341.verify_session (crafted341 "000123") c341);
-   check "D341 crafted zero stamp verifies"
-     (A341.verify_session (crafted341 "0") c341);
+     (A341.verify_session ~now_ms:0 (crafted341 "000123") c341);
+   check "D341 crafted zero stamp expired at epoch (muse 97792)"
+     (not (A341.verify_session ~now_ms:0 (crafted341 "0") c341)
+      && A341.verify_session ~now_ms:(-1000) (crafted341 "0") c341);
    check "D341 huge stamp overflows to rejection"
      (not (A341.verify_session (crafted341 "99999999999999999999999") c341));
    check "D341 plus and space stamps rejected"
@@ -106706,7 +106709,7 @@ None, None ));
      (match A341.issue_session c341 ~now_ms:(-1_500) with
       | Some t ->
           String.sub t 0 (String.index t '.') = "34559999"
-          && A341.verify_session t c341
+          && A341.verify_session ~now_ms:0 t c341
       | None -> false);
    check "D341 sub-second now_ms truncates"
      (match A341.issue_session c341 ~now_ms:1_999 with
@@ -106767,7 +106770,7 @@ None, None ));
           not
             (A341.authorized ~username:"opencode" ~password:t
                (cfg341 (Some "secret") "admin"))
-          && A341.authorized ~username:"admin" ~password:t
+          && A341.authorized ~now_ms:0 ~username:"admin" ~password:t
                (cfg341 (Some "secret") "admin")
       | None -> false));
 
@@ -125166,8 +125169,8 @@ None, None ));
       && !calls = []
       && A430.verify_signature "0042.mac" mac = Some 42
       && !calls = [ "0042" ]);
-   check "D430 empty expected mac accepted by verifier"
-     (A430.verify_signature "42." (fun _ -> "") = Some 42
+   check "D430 empty expected mac rejected (muse 97792)"
+     (A430.verify_signature "42." (fun _ -> "") = None
       && A430.verify_signature "000.mac" (fun _ -> "mac") = Some 0);
    check "D430 dot-only and double-dot tokens rejected"
      (not (A430.verify_session "." c430)
@@ -125280,7 +125283,7 @@ None, None ));
         Bytes.set b i (if Bytes.get b i = 'A' then 'B' else 'A');
         Bytes.to_string b
       in
-      A430.verify_session t c430
+      A430.verify_session ~now_ms:0 t c430
       && not (A430.verify_session flipped c430));
    check "D430 sign boundaries do not collide"
      (A430.sign ~label:"ab" "c" "d" <> A430.sign ~label:"a" "bc" "d"
@@ -125291,7 +125294,7 @@ None, None ));
      (let c = cfg430 (Some " ") "opencode" in
       match A430.issue_session c ~now_ms:0 with
       | Some t ->
-          A430.authorized ~username:"opencode" ~password:t c
+          A430.authorized ~now_ms:0 ~username:"opencode" ~password:t c
           && A430.authorized ~username:"opencode" ~password:" " c
           && not (A430.verify_session t c430)
       | None -> false);
@@ -125478,5 +125481,76 @@ None, None ));
    check "D431 decoded bytes not plain html"
      (String.sub gz431 0 9 <> "<!doctype"
       && byte431 0 <> Char.code '<'));
+
+  (* D432 (muse 97792 ruling): Server_auth fix -- empty MAC
+     rejected, session expiry always checked. Red probe first:
+     against the pre-fix lib the probe failed to build (no
+     now_ms on verify_session) and D430 had pinned the empty
+     expected MAC as accepted. Fix: verify_signature rejects
+     an empty actual or expected MAC; verify_session takes
+     ?now_ms (wall clock by default, explicit in tests and in
+     the SLA mirror) and requires expiry stamp > now_ms/1000,
+     compared in seconds so max_int cannot overflow;
+     authorized threads ?now_ms through. Old pins flipped:
+     D110 expired-still-ok, D341 zero-stamp, D430 empty-MAC,
+     test_ut_server past-session (upstream auth.test.ts says
+     session tokens do not expire; the ruling overrides that
+     characterization), test_aud3 session verify now passes
+     its issue time. SLA mirror sauth_verify_session and
+     sauth_authorized take now_ms explicitly; harness and
+     oracle gain vs_expired/vs_live_edge lines. *)
+  (let module A432 = Server_auth in
+   let c432 = { A432.password = Some "secret"; username = "opencode" } in
+   check "D432 empty expected mac rejected"
+     (A432.verify_signature "42." (fun _ -> "") = None);
+   check "D432 empty actual mac rejected"
+     (A432.verify_signature "42." (fun _ -> "mac") = None
+      && A432.verify_signature "0." (fun _ -> "") = None);
+   check "D432 nonempty mac still verifies"
+     (A432.verify_signature "42.mac" (fun _ -> "mac") = Some 42);
+   (match A432.issue_session c432 ~now_ms:0 with
+    | Some t ->
+        check "D432 live session accepted at issue"
+          (A432.verify_session ~now_ms:0 t c432);
+        check "D432 expired session rejected"
+          (not (A432.verify_session ~now_ms:40_000_000_000 t c432));
+        check "D432 expiry boundary exact second rejected"
+          (not
+             (A432.verify_session
+                ~now_ms:(A432.session_cookie_seconds * 1000)
+                t c432));
+        check "D432 one ms before expiry accepted"
+          (A432.verify_session
+             ~now_ms:(A432.session_cookie_seconds * 1000 - 1)
+             t c432);
+        check "D432 expired token does not authorize"
+          (not
+             (A432.authorized ~now_ms:40_000_000_000
+                ~username:"opencode" ~password:t c432));
+        check "D432 live token authorizes"
+          (A432.authorized ~now_ms:0 ~username:"opencode" ~password:t
+             c432);
+        check "D432 password itself still authorizes when token expired"
+          (A432.authorized ~now_ms:40_000_000_000
+             ~username:"opencode" ~password:"secret" c432)
+    | None -> check "D432 issue session" false);
+   check "D432 crafted past stamp rejected"
+     (let stamp = "1000" in
+      not
+        (A432.verify_session ~now_ms:2_000_000
+           (stamp ^ "." ^ A432.sign "secret" stamp)
+           c432));
+   check "D432 crafted future stamp accepted"
+     (let stamp = "2000" in
+      A432.verify_session ~now_ms:1_000_000
+        (stamp ^ "." ^ A432.sign "secret" stamp)
+        c432);
+   check "D432 max_int stamp no overflow in expiry compare"
+     (let stamp = string_of_int max_int in
+      A432.verify_session ~now_ms:40_000_000_000
+        (stamp ^ "." ^ A432.sign "secret" stamp)
+        c432);
+   check "D432 empty mac session token rejected"
+     (not (A432.verify_session ~now_ms:0 "34560000." c432)));
 
   print_endline "test_serve_slice_a ok"

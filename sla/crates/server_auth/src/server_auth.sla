@@ -412,7 +412,8 @@ fn sauth_verify_signature(token: Str, kind: i64, password: Str, path: Str) -> Op
                         str_from_string("opencode-machine-file-v1"), password,
                         str_cat(str_cat(stamp, str_from_string("\n")), path));
                 };
-                if sauth_ct_equal(actual, expected) { Some(timestamp) } else { None }
+                // muse 97792: an empty MAC never verifies, on either side.
+                if actual.len > 0 && expected.len > 0 && sauth_ct_equal(actual, expected) { Some(timestamp) } else { None }
             }
         },
         None => { None }
@@ -433,11 +434,15 @@ fn sauth_issue_session(config: AuthConfig, now_ms: i64) -> Option<Str> {
     };
 }
 
-fn sauth_verify_session(token: Str, config: AuthConfig) -> bool {
+// muse 97792: session expiry is always checked; the stamp is
+// the expiry second, compared in seconds (overflow-safe).
+// now_ms is explicit here; the OCaml original defaults it to
+// the wall clock.
+fn sauth_verify_session(token: Str, config: AuthConfig, now_ms: i64) -> bool {
     return match sauth_password_of(config) {
         Some(password) => {
             match sauth_verify_signature(token, 0, password, str_empty()) {
-                Some(_) => { true },
+                Some(expires) => { expires > now_ms / 1000 },
                 None => { false }
             }
         },
@@ -475,12 +480,12 @@ fn sauth_verify_file_ticket(ticket: Str, path: Str, config: AuthConfig, now_ms: 
 }
 
 // Session tokens are accepted anywhere the password is.
-fn sauth_authorized(username: Str, password: Str, config: AuthConfig) -> bool {
+fn sauth_authorized(username: Str, password: Str, config: AuthConfig, now_ms: i64) -> bool {
     return match sauth_password_of(config) {
         Some(expected) => {
             let user_ok: bool = sauth_ct_equal(username, config.username);
             let pass_ok: bool = sauth_equal_secret(password, expected)
-                || sauth_verify_session(password, config);
+                || sauth_verify_session(password, config, now_ms);
             user_ok && pass_ok
         },
         None => { false }

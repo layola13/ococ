@@ -68,7 +68,9 @@ let verify_signature token mac =
       match int_of_string_opt stamp with
       | Some timestamp when timestamp >= 0 ->
           let expected = mac stamp in
-          if ct_equal actual expected
+          (* muse 97792: an empty MAC never verifies, on either
+             side; sign never produces one. *)
+          if actual <> "" && expected <> "" && ct_equal actual expected
           then Some timestamp
           else None
       | _ -> None)
@@ -83,11 +85,24 @@ let issue_session config ~now_ms =
       in
       Some (stamp ^ "." ^ sign password stamp)
 
-let verify_session token config =
+(* muse 97792: session expiry is always checked. The stamp is
+   the expiry second; compare in seconds so a max_int stamp
+   cannot overflow. now_ms defaults to the wall clock; tests
+   and the SLA mirror pass it explicitly. *)
+let verify_session ?now_ms token config =
   match password_of config with
   | None -> false
-  | Some password ->
-      verify_signature token (fun stamp -> sign password stamp) <> None
+  | Some password -> (
+      let now_ms =
+        match now_ms with
+        | Some now_ms -> now_ms
+        | None -> int_of_float (Unix.gettimeofday () *. 1000.)
+      in
+      match
+        verify_signature token (fun stamp -> sign password stamp)
+      with
+      | Some expires -> expires > now_ms / 1000
+      | None -> false)
 
 let issue_file_ticket config ~path ~now_ms =
   match password_of config with
@@ -113,12 +128,13 @@ let verify_file_ticket ticket ~path config ~now_ms =
       | None -> false)
 
 (* Session tokens are accepted anywhere the password is. *)
-let authorized ~username ~password config =
+let authorized ?now_ms ~username ~password config =
   match password_of config with
   | None -> false
   | Some expected ->
       let user_ok = ct_equal username config.username in
       let pass_ok =
-        equal_secret password expected || verify_session password config
+        equal_secret password expected
+        || verify_session ?now_ms password config
       in
       user_ok && pass_ok

@@ -48,7 +48,8 @@ let () =
   let token =
     Option.get (Server_auth.issue_session config ~now_ms:1_700_000_000_000)
   in
-  check "session verify" (Server_auth.verify_session token config);
+  check "session verify"
+    (Server_auth.verify_session ~now_ms:1_700_000_000_000 token config);
   let tampered =
     let b = Bytes.of_string token in
     let i = Bytes.length b - 1 in

@@ -1228,9 +1228,14 @@ let () =
   in
   check "past session stamp"
     (int_of_string (List.hd (String.split_on_char '.' past)) * 1000 < now);
-  check "past session still verifies" (Server_auth.verify_session past secret);
-  check "past session authorizes"
-    (Server_auth.authorized ~username:"opencode" ~password:past secret);
+  (* muse 97792: session expiry is checked, overriding the
+     upstream "session tokens do not expire" characterization. *)
+  check "past session expired rejected"
+    (not (Server_auth.verify_session ~now_ms:now past secret));
+  check "past session does not authorize"
+    (not
+       (Server_auth.authorized ~now_ms:now ~username:"opencode"
+          ~password:past secret));
   check "session revoked by rotation"
     (not (Server_auth.verify_session past (config (Some "rotated"))));
   check "session tampered"

@@ -93,12 +93,12 @@ let () =
     | Some t -> t
     | None -> "BAD"
   in
-  lineb "vs_ok" (Server_auth.verify_session tok (cfg (Some "secret")));
-  lineb "vs_wrongpw" (Server_auth.verify_session tok (cfg (Some "other")));
-  lineb "vs_nopw" (Server_auth.verify_session tok (cfg None));
+  lineb "vs_ok" (Server_auth.verify_session ~now_ms:1700000000000 tok (cfg (Some "secret")));
+  lineb "vs_wrongpw" (Server_auth.verify_session ~now_ms:1700000000000 tok (cfg (Some "other")));
+  lineb "vs_nopw" (Server_auth.verify_session ~now_ms:1700000000000 tok (cfg None));
   line_opti "vsg_ok"
     (Server_auth.verify_signature tok (fun stamp -> Server_auth.sign "secret" stamp));
-  lineb "vs_tamper" (Server_auth.verify_session (tok ^ "x") (cfg (Some "secret")));
+  lineb "vs_tamper" (Server_auth.verify_session ~now_ms:1700000000000 (tok ^ "x") (cfg (Some "secret")));
   let vsg t =
     Server_auth.verify_signature t (fun stamp -> Server_auth.sign "secret" stamp)
   in
@@ -107,6 +107,12 @@ let () =
   line_opti "vsg_dotonly" (vsg ".");
   line_opti "vsg_emptystamp" (vsg ".abc");
   line_opti "vsg_emptymac" (vsg "123.");
+  lineb "vs_expired"
+    (Server_auth.verify_session ~now_ms:1800000000000 tok
+       (cfg (Some "secret")));
+  lineb "vs_live_edge"
+    (Server_auth.verify_session ~now_ms:(1734560000000 - 1) tok
+       (cfg (Some "secret")));
   line_opti "vsg_alpha" (vsg "12a3.abc");
   line_opti "vsg_space" (vsg " 123.abc");
   line_opti "vsg_plus" (vsg "+123.abc");
@@ -143,22 +149,22 @@ let () =
    | Some _ -> line2 "ft_none" "Some"
    | None -> line2 "ft_none" "None");
   lineb "auth_nopw"
-    (Server_auth.authorized ~username:"opencode" ~password:"secret" (cfg None));
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"opencode" ~password:"secret" (cfg None));
   lineb "auth_emptypw"
-    (Server_auth.authorized ~username:"opencode" ~password:"" (cfg (Some "")));
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"opencode" ~password:"" (cfg (Some "")));
   lineb "auth_ok"
-    (Server_auth.authorized ~username:"opencode" ~password:"secret"
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"opencode" ~password:"secret"
        (cfg (Some "secret")));
   lineb "auth_wrongpw"
-    (Server_auth.authorized ~username:"opencode" ~password:"nope"
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"opencode" ~password:"nope"
        (cfg (Some "secret")));
   lineb "auth_wronguser"
-    (Server_auth.authorized ~username:"admin" ~password:"secret"
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"admin" ~password:"secret"
        (cfg (Some "secret")));
   lineb "auth_token"
-    (Server_auth.authorized ~username:"opencode" ~password:tok (cfg (Some "secret")));
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"opencode" ~password:tok (cfg (Some "secret")));
   lineb "auth_token_user"
-    (Server_auth.authorized ~username:"admin" ~password:tok (cfg (Some "secret")));
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"admin" ~password:tok (cfg (Some "secret")));
   lineb "auth_case"
-    (Server_auth.authorized ~username:"OpenCode" ~password:"secret"
+    (Server_auth.authorized ~now_ms:1700000000000 ~username:"OpenCode" ~password:"secret"
        (cfg (Some "secret")))

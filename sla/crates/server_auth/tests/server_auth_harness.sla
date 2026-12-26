@@ -157,17 +157,20 @@ fn part_sessions() {
         Some(t) => { t },
         None => { lit("BAD") }
     };
-    lineb(lit("vs_ok"), sauth_verify_session(tok, cfg(Some(lit("secret")))));
-    lineb(lit("vs_wrongpw"), sauth_verify_session(tok, cfg(Some(lit("other")))));
-    lineb(lit("vs_nopw"), sauth_verify_session(tok, cfg(None)));
+    lineb(lit("vs_ok"), sauth_verify_session(tok, cfg(Some(lit("secret"))), 1700000000000));
+    lineb(lit("vs_wrongpw"), sauth_verify_session(tok, cfg(Some(lit("other"))), 1700000000000));
+    lineb(lit("vs_nopw"), sauth_verify_session(tok, cfg(None), 1700000000000));
     line_opti(lit("vsg_ok"), sauth_verify_signature(tok, 0, lit("secret"), lit("")));
     let tampered: Str = str_cat(tok, lit("x"));
-    lineb(lit("vs_tamper"), sauth_verify_session(tampered, cfg(Some(lit("secret")))));
+    lineb(lit("vs_tamper"), sauth_verify_session(tampered, cfg(Some(lit("secret"))), 1700000000000));
     line_opti(lit("vsg_3parts"), sauth_verify_signature(lit("1.2.3"), 0, lit("secret"), lit("")));
     line_opti(lit("vsg_nodot"), sauth_verify_signature(lit("123"), 0, lit("secret"), lit("")));
     line_opti(lit("vsg_dotonly"), sauth_verify_signature(lit("."), 0, lit("secret"), lit("")));
     line_opti(lit("vsg_emptystamp"), sauth_verify_signature(lit(".abc"), 0, lit("secret"), lit("")));
     line_opti(lit("vsg_emptymac"), sauth_verify_signature(lit("123."), 0, lit("secret"), lit("")));
+    // muse 97792: expired session rejects, live accepts.
+    lineb(lit("vs_expired"), sauth_verify_session(tok, cfg(Some(lit("secret"))), 1800000000000));
+    lineb(lit("vs_live_edge"), sauth_verify_session(tok, cfg(Some(lit("secret"))), 1734560000000 - 1));
     line_opti(lit("vsg_alpha"), sauth_verify_signature(lit("12a3.abc"), 0, lit("secret"), lit("")));
     line_opti(lit("vsg_space"), sauth_verify_signature(lit(" 123.abc"), 0, lit("secret"), lit("")));
     line_opti(lit("vsg_plus"), sauth_verify_signature(lit("+123.abc"), 0, lit("secret"), lit("")));
@@ -216,14 +219,14 @@ fn part_tickets_auth() {
     }
 
     // authorized matrix.
-    lineb(lit("auth_nopw"), sauth_authorized(lit("opencode"), lit("secret"), cfg(None)));
-    lineb(lit("auth_emptypw"), sauth_authorized(lit("opencode"), lit(""), cfg(Some(lit("")))));
-    lineb(lit("auth_ok"), sauth_authorized(lit("opencode"), lit("secret"), cfg(Some(lit("secret")))));
-    lineb(lit("auth_wrongpw"), sauth_authorized(lit("opencode"), lit("nope"), cfg(Some(lit("secret")))));
-    lineb(lit("auth_wronguser"), sauth_authorized(lit("admin"), lit("secret"), cfg(Some(lit("secret")))));
-    lineb(lit("auth_token"), sauth_authorized(lit("opencode"), tok, cfg(Some(lit("secret")))));
-    lineb(lit("auth_token_user"), sauth_authorized(lit("admin"), tok, cfg(Some(lit("secret")))));
-    lineb(lit("auth_case"), sauth_authorized(lit("OpenCode"), lit("secret"), cfg(Some(lit("secret")))));
+    lineb(lit("auth_nopw"), sauth_authorized(lit("opencode"), lit("secret"), cfg(None), 1700000000000));
+    lineb(lit("auth_emptypw"), sauth_authorized(lit("opencode"), lit(""), cfg(Some(lit(""))), 1700000000000));
+    lineb(lit("auth_ok"), sauth_authorized(lit("opencode"), lit("secret"), cfg(Some(lit("secret"))), 1700000000000));
+    lineb(lit("auth_wrongpw"), sauth_authorized(lit("opencode"), lit("nope"), cfg(Some(lit("secret"))), 1700000000000));
+    lineb(lit("auth_wronguser"), sauth_authorized(lit("admin"), lit("secret"), cfg(Some(lit("secret"))), 1700000000000));
+    lineb(lit("auth_token"), sauth_authorized(lit("opencode"), tok, cfg(Some(lit("secret"))), 1700000000000));
+    lineb(lit("auth_token_user"), sauth_authorized(lit("admin"), tok, cfg(Some(lit("secret"))), 1700000000000));
+    lineb(lit("auth_case"), sauth_authorized(lit("OpenCode"), lit("secret"), cfg(Some(lit("secret"))), 1700000000000));
 }
 
 fn main() -> i64 {
