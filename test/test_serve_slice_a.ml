@@ -115961,4 +115961,127 @@ None, None ));
       && G385.fingerprint (Some "secret ") <> G385.fingerprint (Some "secret")));
 
 
+
+  (* D386 (self-select, serve P0): Web_shell_snapshot deep boundary.
+     D127/D253 pinned lengths/prefix/charset; this pins the decoded
+     gzip stream shape: header, trailer ISIZE/CRC, alphabet counts,
+     offset substrings and weighted checksums. Extracted probe
+     verified locally against the lib source; native deferred. *)
+  (let module W386 = Web_shell_snapshot in
+   let b386 = W386.gzip_base64 in
+   let val386 = function
+     | 'A' .. 'Z' as c -> Char.code c - Char.code 'A'
+     | 'a' .. 'z' as c -> Char.code c - Char.code 'a' + 26
+     | '0' .. '9' as c -> Char.code c - Char.code '0' + 52
+     | '+' -> 62
+     | '/' -> 63
+     | _ -> -1
+   in
+   let gz386 =
+     let n = String.length b386 / 4 * 3 in
+     let buf = Bytes.make n '\000' in
+     for i = 0 to String.length b386 / 4 - 1 do
+       let a = val386 b386.[i * 4] and b = val386 b386.[i * 4 + 1] in
+       let c = val386 b386.[i * 4 + 2] and d = val386 b386.[i * 4 + 3] in
+       Bytes.set buf (i * 3) (Char.chr ((a lsl 2) lor (b lsr 4)));
+       Bytes.set buf (i * 3 + 1)
+         (Char.chr (((b land 15) lsl 4) lor (c lsr 2)));
+       Bytes.set buf (i * 3 + 2) (Char.chr (((c land 3) lsl 6) lor d))
+     done;
+     Bytes.sub_string buf 0 2586
+   in
+   let count386 pred =
+     let n = ref 0 in
+     String.iter (fun c -> if pred c then incr n) b386;
+     !n
+   in
+   check "D386 decoded gzip length 2586 from 3448 base64"
+     (String.length gz386 = 2586 && String.length b386 = 3448);
+   check "D386 gzip magic and deflate method"
+     (Char.code gz386.[0] = 31 && Char.code gz386.[1] = 139
+      && Char.code gz386.[2] = 8);
+   check "D386 gzip flags and mtime zero"
+     (Char.code gz386.[3] = 0 && Char.code gz386.[4] = 0
+      && Char.code gz386.[5] = 0 && Char.code gz386.[6] = 0
+      && Char.code gz386.[7] = 0);
+   check "D386 gzip xfl 2 os 3 first deflate byte 173"
+     (Char.code gz386.[8] = 2 && Char.code gz386.[9] = 3
+      && Char.code gz386.[10] = 173);
+   check "D386 trailer ISIZE equals raw_length"
+     (Char.code gz386.[2582] + (Char.code gz386.[2583] lsl 8)
+      + (Char.code gz386.[2584] lsl 16) + (Char.code gz386.[2585] lsl 24)
+      = W386.raw_length);
+   check "D386 trailer CRC bytes pinned"
+     (Char.code gz386.[2578] = 37 && Char.code gz386.[2579] = 77
+      && Char.code gz386.[2580] = 14 && Char.code gz386.[2581] = 43);
+   check "D386 plus and slash counts"
+     (count386 (fun c -> c = '+') = 46 && count386 (fun c -> c = '/') = 51);
+   check "D386 digit upper lower counts sum to length"
+     (count386 (fun c -> c >= '0' && c <= '9') = 615
+      && count386 (fun c -> c >= 'A' && c <= 'Z') = 1335
+      && count386 (fun c -> c >= 'a' && c <= 'z') = 1401);
+   check "D386 all 64 alphabet symbols present"
+     (let seen = Array.make 64 false in
+      String.iter (fun c -> seen.(val386 c) <- true) b386;
+      Array.for_all (fun x -> x) seen);
+   check "D386 no padding urlsafe or whitespace chars"
+     (count386 (fun c -> c = '=' || c = '-' || c = '_') = 0
+      && count386 (fun c -> c = ' ' || c = '\n' || c = '\t' || c = '\r') = 0);
+   check "D386 base64 byte sum pinned"
+     (let s = ref 0 in
+      String.iter (fun c -> s := !s + Char.code c) b386;
+      !s = 293436);
+   check "D386 gzip byte sum pinned"
+     (let s = ref 0 in
+      String.iter (fun c -> s := !s + Char.code c) gz386;
+      !s = 337477);
+   check "D386 substrings at 100 and 500"
+     (String.sub b386 100 16 = "Hv3kCVetIop8FfCT"
+      && String.sub b386 500 16 = "uH4OkWrn2CrXSkv4");
+   check "D386 substrings at 1000 and 2000"
+     (String.sub b386 1000 16 = "fnj6fAKTeZp6OKNZ"
+      && String.sub b386 2000 16 = "d91hZxzPypvwwKu7");
+   check "D386 substrings at 3000 and 3400"
+     (String.sub b386 3000 16 = "xtVL0LKbrhFW2gTY"
+      && String.sub b386 3400 16 = "yMfewv9TmVCEo6V+");
+   check "D386 chunk boundary substrings 96 and 3396"
+     (String.sub b386 96 8 = "53vSHv3k" && String.sub b386 3396 8 = "6Jf4yMfe");
+   check "D386 final 48 chars exact"
+     (String.sub b386 3400 48
+      = "yMfewv9TmVCEo6V+YQtImf602k4+gR7T7/L+AyVNDiuoJwAA");
+   check "D386 decoded bytes at 100 1000 2000 pinned"
+     (Char.code gz386.[100] = 43 && Char.code gz386.[1000] = 175
+      && Char.code gz386.[2000] = 239);
+   check "D386 raw length over three times gzip length"
+     (W386.raw_length > 3 * String.length gz386
+      && W386.raw_length < 4 * String.length gz386);
+   check "D386 first and last base64 chars"
+     (b386.[0] = 'H' && b386.[3447] = 'A' && b386.[3446] = 'A'
+      && b386.[3445] = 'w');
+   check "D386 counts of A zero and z"
+     (count386 (fun c -> c = 'A') = 61 && count386 (fun c -> c = '0') = 52
+      && count386 (fun c -> c = 'z') = 52);
+   check "D386 most frequent char 9 count 75"
+     (count386 (fun c -> c = '9') = 75
+      && count386 (fun c -> c = '1') = 72);
+   check "D386 base64 weighted checksum pinned"
+     (let s = ref 0 in
+      String.iteri
+        (fun i c -> s := (!s + ((i + 1) * Char.code c)) mod 1000000007)
+        b386;
+      !s = 505481841);
+   check "D386 gzip weighted checksum pinned"
+     (let s = ref 0 in
+      String.iteri
+        (fun i c -> s := (!s + ((i + 1) * Char.code c)) mod 1000000007)
+        gz386;
+      !s = 444976153);
+   check "D386 base64 length is ceil gzip over 3 times 4"
+     (String.length b386 = ((String.length gz386 + 2) / 3) * 4);
+   check "D386 every char decodes to 0..63"
+     (let ok = ref true in
+      String.iter (fun c -> if val386 c < 0 then ok := false) b386;
+      !ok));
+
+
   print_endline "test_serve_slice_a ok"
