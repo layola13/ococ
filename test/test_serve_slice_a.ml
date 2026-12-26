@@ -103765,4 +103765,100 @@ None, None ));
      (T.compose_lines r "app" [ "HOST" ]
       = [ "b1"; "b2"; "w1"; "w2"; "a1" ]
       && T.compose_inline r "app" [ "HOST" ] = "b1  b2  w1  w2  a1"));
+  (* D325 Oauth_page deep boundary (self-select): D112 pinned the
+     main success/error/cancelled/bootstrap surface; this pins the
+     remainder -- double-escape, unicode/control passthrough,
+     detail trim set limits (VT/FF/NBSP survive), raw status,
+     empty-provider messages, bootstrap provider escaping split,
+     script_string beyond the less-than case, token_path
+     escaping, raw body/empty script, and page constants.
+     Pure, no IO. Residuals pinned as-is: status and message are
+     inserted raw, detail trim covers only space/tab/LF/CR. *)
+  (let module O = Oauth_page in
+   check "D325 escape double-escape"
+     (O.escape_html "&amp;&lt;" = "&amp;amp;&amp;lt;");
+   check "D325 escape unicode ctrl passthrough"
+     (O.escape_html "\xc3\xa9\xe2\x82\xac\x01\x7f\t\n"
+      = "\xc3\xa9\xe2\x82\xac\x01\x7f\t\n");
+   check "D325 escape non-set punctuation raw"
+     (O.escape_html "/`=!@$%^*()[]{}|;:,.<>?"
+      = "/`=!@$%^*()[]{}|;:,.&lt;&gt;?");
+   let card detail =
+     O.render_card ~status:"error" ~headline:"H" ~message:"M" ~detail
+       ~footnote:"F" ()
+   in
+   check "D325 detail VT FF not trimmed"
+     (contains (card "\x0b") "oc-detail\">\x0b</pre>"
+      && contains (card "\x0c") "oc-detail\">\x0c</pre>");
+   check "D325 detail NBSP and VT edges kept"
+     (contains (card "\xc2\xa0") "oc-detail\">\xc2\xa0</pre>"
+      && contains (card " \x0bx\x0b ") "oc-detail\">\x0bx\x0b</pre>");
+   check "D325 detail trim set internal kept"
+     (contains (card "\r\n\t x \t\r\n") "oc-detail\">x</pre>"
+      && contains (card " a  b\n c ") "oc-detail\">a  b\n c</pre>");
+   check "D325 status raw unescaped"
+     (contains
+        (O.render_card ~status:"x\"><b>" ~headline:"H" ~message:"M"
+           ~footnote:"F" ())
+        "data-status=\"x\"><b>\"");
+   check "D325 status and headline empty"
+     (contains
+        (O.render_card ~status:"" ~headline:"" ~message:"M" ~footnote:"F"
+           ())
+        "data-status=\"\""
+      && contains
+           (O.render_card ~status:"" ~headline:"" ~message:"M"
+              ~footnote:"F" ())
+           "id=\"oc-headline\"></h1>");
+   check "D325 success empty provider"
+     (contains (O.success ~provider:"" ()) "connected to .");
+   check "D325 error empty provider"
+     (contains (O.error ~provider:"" "d") "connecting to .");
+   check "D325 cancelled provider empty and escaped"
+     (contains (O.cancelled ~provider:"" ()) "connect OpenCode to ."
+      && contains (O.cancelled ~provider:"A<B" ())
+           "connect OpenCode to A&lt;B.");
+   check "D325 bootstrap empty provider message"
+     (contains (O.bootstrap ~token_path:"/t" ~provider:"" ())
+        "Completing your  authorization.");
+   check "D325 bootstrap provider escape split"
+     (contains (O.bootstrap ~token_path:"/t" ~provider:"A<B" ())
+        "Completing your A&lt;B authorization."
+      && contains (O.bootstrap ~token_path:"/t" ~provider:"A<B" ())
+           "var PROVIDER=\"A\\u003cB\";");
+   check "D325 script_string gt amp apos raw"
+     (O.script_string "a>b&c'd" = "\"a>b&c'd\"");
+   check "D325 script_string close script neutralized"
+     (O.script_string "</script>" = "\"\\u003c/script>\"");
+   check "D325 script_string ws backslash"
+     (O.script_string "a\nb\tc\rd" = "\"a\\nb\\tc\\rd\""
+      && O.script_string "a\\b" = "\"a\\\\b\"");
+   check "D325 script_string ctrl unicode empty"
+     (O.script_string "a\x01\x1fb" = "\"a\\u0001\\u001fb\""
+      && O.script_string "\xc3\xa9\xe2\x82\xac"
+         = "\"\xc3\xa9\xe2\x82\xac\""
+      && O.script_string "" = "\"\"");
+   check "D325 token path escaping"
+     (contains (O.bootstrap ~token_path:"/t\"x" ()) "new URL(\"/t\\\"x\""
+      && contains (O.bootstrap ~token_path:"/t<x" ())
+           "new URL(\"/t\\u003cx\""
+      && contains (O.bootstrap ~token_path:"/t\\x" ())
+           "new URL(\"/t\\\\x\"");
+   check "D325 document raw body empty script title"
+     (contains (O.render_document ~title:"T" ~body:"<b>raw</b>" ())
+        "<b>raw</b>"
+      && contains (O.render_document ~title:"T" ~body:"B" ~script:"" ())
+           "<script></script>"
+      && contains (O.render_document ~title:"" ~body:"B" ())
+           "<title> \\xc2\\xb7");
+   check "D325 constants and no-script pages"
+     (contains O.light_vars "--oc-bg: #f8f8f8;"
+      && contains O.dark_vars "--oc-bg: #101010;"
+      && contains O.wordmark "aria-label=\"OpenCode\""
+      && contains O.icon_check "m8.5 12.5"
+      && contains O.styles "@keyframes oc-spin"
+      && O.auto_close_script
+         = "setTimeout(function(){try{window.close()}catch(e){}},2500)"
+      && not (contains (O.error "d") "<script>")
+      && not (contains (O.cancelled ()) "<script>")));;
   print_endline "test_serve_slice_a ok"
