@@ -422,3 +422,4 @@
   S295 service get/set unknown-key probe on new seg295 carrier (seg144 frozen at 302 cases), zero-increment coverage.
   S296 auth import array (zero-increment) + session import array SchemaError fix on seg295 carrier.
   S297 session import string/number SchemaError probe on seg295 carrier, zero-increment coverage.
+  S298 auth import string/number probe on seg295 carrier, zero-increment coverage.
