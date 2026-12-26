@@ -114408,4 +114408,421 @@ None, None ));
       s.time_created = created && s.time_updated > 1700000000456L
       && S.count s = 0));
 
+  (* D379 (no new muse message, lion97033 recorded, self-select,
+     codemode skipped): Identity_wire deep boundary. D134 pinned
+     the configured/providers/shared/register/mcp main paths; this
+     pins the deep remainder: provider_headers (previously
+     untested) token/header error short-circuit and the
+     filled-vs-original header selection, configured/providers
+     replacement edges (later invalid or identity-less entries
+     keep earlier mappings, duplicate ids move to the later slot,
+     empty ids kept, decode drops), register_connect call
+     discipline and empty-name override, shared_groups
+     redefinition and id-token status, and mcp identity/oauth
+     precedence. Residuals pinned as-is: without a self
+     {identity:<id>} placeholder the original headers are
+     discarded and only the service-filled list (default empty)
+     plus Authorization is sent, so malformed placeholders lose
+     their header entirely; with a self placeholder a filled
+     None yields Ok [] losing every header; a later invalid
+     identity document silently keeps the earlier valid one and
+     a later identity-less provider keeps the earlier mapping;
+     an empty configured provider name overrides the integration
+     name to empty; empty identity ids register as identity:. *)
+  (let module IW = Identity_wire in
+   let oidc379 ?(extra = []) name =
+     Json.Object
+       ([ ("type", Json.String "oidc"); ("name", Json.String name);
+          ("issuer", Json.String "https://idp.example.com");
+          ("client_id", Json.String "client-1") ] @ extra)
+   in
+   let cmd379 name =
+     Json.Object
+       [ ("type", Json.String "command"); ("name", Json.String name);
+         ("command", Json.Array [ Json.String "tok" ]) ]
+   in
+   let provider379 ?name ?identity () : Config.provider =
+     { Config.canonical = None; name; env = None; package = None;
+       settings = None; headers = None; body = None; identity;
+       discovery = None; models = None; compatibility = None }
+   in
+   let entry379 ?identities ?providers () : Config.t =
+     { Config.empty with identities; providers }
+   in
+   let names379 entries =
+     List.map
+       (fun (id, info) -> (id, Identity.name_of info))
+       (IW.configured entries)
+   in
+   let svc379 ?(tok = Ok "TOK") ?(hdr = Ok None) counter :
+       Identity.service =
+     { get = (fun _ -> None); token = (fun _ -> tok);
+       headers = (fun _ -> incr counter; hdr) }
+   in
+   let ph379 service headers =
+     IW.provider_headers service ~identity:"corp" ~headers
+   in
+   check "D379 provider_headers token error short-circuits"
+     (let calls = ref 0 in
+      ph379
+        (svc379 ~tok:(Error (Identity.Not_found "corp")) calls)
+        (Some [ ("X-T", "{identity:corp}") ])
+      = Error (Identity.Not_found "corp")
+      && !calls = 0);
+   check "D379 provider_headers header error propagates"
+     (let calls = ref 0 in
+      let result =
+        ph379
+          (svc379 ~hdr:(Error (Identity.Not_found "other")) calls)
+          None
+      in
+      result = Error (Identity.Not_found "other") && !calls = 1);
+   check "D379 provider_headers none and empty bearer only"
+     (ph379 (svc379 (ref 0)) None
+      = Ok [ ("Authorization", "Bearer TOK") ]
+      && ph379 (svc379 (ref 0)) (Some [])
+         = Ok [ ("Authorization", "Bearer TOK") ]
+      && ph379 (svc379 ~tok:(Ok "") (ref 0)) (Some [])
+         = Ok [ ("Authorization", "Bearer ") ]);
+   check "D379 provider_headers no placeholder uses filled only"
+     (ph379
+        (svc379 ~hdr:(Ok (Some [ ("X-Filled", "1") ])) (ref 0))
+        (Some
+           [ ("authorization", "old"); ("X-A", "1");
+             ("AUTHORIZATION", "older") ])
+      = Ok [ ("X-Filled", "1"); ("Authorization", "Bearer TOK") ]);
+   check "D379 provider_headers filled authorization replaced"
+     (ph379
+        (svc379
+           ~hdr:
+             (Ok
+                (Some
+                   [ ("Authorization", "stale"); ("X-A", "1");
+                     ("authorization", "staler") ]))
+           (ref 0))
+        (Some [ ("X-B", "2") ])
+      = Ok [ ("X-A", "1"); ("Authorization", "Bearer TOK") ]);
+   check "D379 provider_headers self placeholder filled verbatim"
+     (ph379
+        (svc379 ~hdr:(Ok (Some [ ("X-T", "TOK") ])) (ref 0))
+        (Some [ ("X-T", "pre {identity:corp} post") ])
+      = Ok [ ("X-T", "TOK") ]);
+   check "D379 provider_headers self placeholder filled none empty"
+     (ph379 (svc379 ~hdr:(Ok None) (ref 0))
+        (Some [ ("X-T", "{identity:corp}"); ("X-A", "1") ])
+      = Ok []);
+   check "D379 provider_headers other placeholder bearer appended"
+     (ph379
+        (svc379 ~hdr:(Ok (Some [ ("X-T", "OTHER") ])) (ref 0))
+        (Some [ ("X-T", "{identity:other}") ])
+      = Ok [ ("X-T", "OTHER"); ("Authorization", "Bearer TOK") ]);
+   check "D379 provider_headers malformed placeholder dropped"
+     (ph379 (svc379 (ref 0)) (Some [ ("X-T", "{identity:}") ])
+      = Ok [ ("Authorization", "Bearer TOK") ]
+      && ph379 (svc379 (ref 0))
+           (Some [ ("X-T", "{identity:corp") ])
+         = Ok [ ("Authorization", "Bearer TOK") ]
+      && ph379 (svc379 (ref 0))
+           (Some [ ("X-T", "{identity:corp2}") ])
+         = Ok [ ("Authorization", "Bearer TOK") ]);
+   check "D379 configured later invalid keeps earlier"
+     (names379
+        [ entry379 ~identities:[ ("corp", oidc379 "Acme") ] ();
+          entry379
+            ~identities:
+              [ ("corp", Json.Object [ ("type", Json.String "wat") ]) ]
+            () ]
+      = [ ("corp", "Acme") ]);
+   check "D379 configured duplicate id later wins moves slot"
+     (names379
+        [ entry379
+            ~identities:
+              [ ("a", oidc379 "A1"); ("b", oidc379 "B");
+                ("a", oidc379 "A2") ]
+            () ]
+      = [ ("b", "B"); ("a", "A2") ]);
+   check "D379 providers later identity-less keeps mapping"
+     (IW.providers
+        [ entry379
+            ~providers:
+              [ ("p1", provider379 ~name:"One" ~identity:"corp" ()) ]
+            ();
+          entry379 ~providers:[ ("p1", provider379 ()) ] () ]
+      = [ ("p1", ("corp", Some "One")) ]);
+   check "D379 providers duplicate later wins empty name kept"
+     (IW.providers
+        [ entry379
+            ~providers:
+              [ ("p1", provider379 ~identity:"a" ());
+                ("p2", provider379 ~identity:"b" ());
+                ("p1", provider379 ~name:"" ~identity:"c" ()) ]
+            () ]
+      = [ ("p2", ("b", None)); ("p1", ("c", Some "")) ]);
+   check "D379 empty ids and names kept"
+     (names379 [ entry379 ~identities:[ ("", oidc379 "") ] () ]
+      = [ ("", "") ]
+      && IW.providers
+           [ entry379
+               ~providers:[ ("", provider379 ~identity:"" ()) ] () ]
+         = [ ("", ("", None)) ]);
+   check "D379 configured decode drops case and mixed argv"
+     (names379
+        [ entry379
+            ~identities:
+              [ ( "upper",
+                  Json.Object
+                    [ ("type", Json.String "OIDC");
+                      ("name", Json.String "U");
+                      ("issuer", Json.String "i");
+                      ("client_id", Json.String "c") ] );
+                ( "cmdmix",
+                  Json.Object
+                    [ ("type", Json.String "command");
+                      ("name", Json.String "C");
+                      ( "command",
+                        Json.Array [ Json.String "tok"; Json.Number "1" ] )
+                    ] );
+                ( "dupkey",
+                  Json.Object
+                    [ ("type", Json.String "oidc");
+                      ("name", Json.String "First");
+                      ("name", Json.String "Second");
+                      ("issuer", Json.String "i");
+                      ("client_id", Json.String "c") ] ) ]
+            () ]
+      = [ ("dupkey", "First") ]);
+   check "D379 configured oidc optional fields sanitized"
+     (match
+        IW.configured
+          [ entry379
+              ~identities:
+                [ ( "x",
+                    oidc379
+                      ~extra:
+                        [ ("token", Json.String "bogus");
+                          ("callback_port", Json.Number "70000");
+                          ("scope", Json.Number "3");
+                          ("unknown", Json.Bool true) ]
+                      "X" ) ]
+              () ]
+      with
+      | [ (_, Identity.Oidc o) ] ->
+          o.token = None && o.callback_port = None && o.scope = None
+          && o.client_secret = None && o.redirect_uri = None
+      | _ -> false);
+   let entries379 =
+     [ entry379
+         ~identities:
+           [ ("corp", oidc379 "Acme"); ("cmd", cmd379 "Cmd") ]
+         ~providers:
+           [ ("p1", provider379 ~name:"" ~identity:"corp" ());
+             ("p3", provider379 ~name:"Three" ~identity:"cmd" ());
+             ("p4", provider379 ~identity:"ghost" ()) ]
+         () ]
+   in
+   let item379 id name : Connect.integration =
+     { Connect.id; name; metadata_source = None;
+       methods = [ Auth_login.Key_method { label = None; form = None } ];
+       connections =
+         [ Auth_models.Env_connection { name = "P_KEY"; status = None } ];
+       experimental_status =
+         Some { Auth_models.message = "keep"; url = Some "u" } }
+   in
+   check "D379 register empty provider name overrides duplicates"
+     (let calls = ref [] in
+      let registered =
+        IW.register_connect ~entries:entries379 ~required:true
+          ~credentials:
+            (fun id -> calls := ("cred:" ^ id) :: !calls; None)
+          ~credential_entries:
+            (fun id -> calls := ("entries:" ^ id) :: !calls; [])
+          [ item379 "p1" "Orig"; item379 "p1" "Orig2" ]
+      in
+      List.map
+        (fun (it : Connect.integration) ->
+          ( it.name, List.length it.methods,
+            match it.experimental_status with
+            | Some s -> s.message
+            | None -> "none" ))
+        registered
+      = [ ("", 1, "Sign in with Acme"); ("", 1, "Sign in with Acme") ]
+      && List.rev !calls
+         = [ "cred:identity:corp"; "entries:identity:corp";
+             "cred:identity:corp"; "entries:identity:corp" ]);
+   check "D379 register command unknown no credential calls"
+     (let calls = ref 0 in
+      let registered =
+        IW.register_connect ~entries:entries379 ~required:true
+          ~credentials:(fun _ -> incr calls; None)
+          ~credential_entries:(fun _ -> incr calls; [])
+          [ item379 "p3" "P3"; item379 "p4" "P4"; item379 "zz" "ZZ" ]
+      in
+      !calls = 0
+      && (match registered with
+          | [ cmd_item; ghost_item; other_item ] ->
+              cmd_item.methods = [] && cmd_item.name = "P3"
+              && cmd_item.connections = (item379 "p3" "P3").connections
+              && cmd_item.experimental_status
+                 = (item379 "p3" "P3").experimental_status
+              && ghost_item = item379 "p4" "P4"
+              && other_item = item379 "zz" "ZZ"
+          | _ -> false));
+   check "D379 register shared entries beat saved credential"
+     (let key = Credential.Key { key = "k"; metadata = None } in
+      let centry : Credential.entry =
+        { Credential.id = "c1"; integration_id = "identity:corp";
+          label = "c1"; active = true; value = key }
+      in
+      match
+        IW.register_connect ~entries:entries379 ~required:true
+          ~credentials:(fun _ -> Some key)
+          ~credential_entries:(fun _ -> [ centry ])
+          [ item379 "p1" "Orig" ]
+      with
+      | [ it ] ->
+          it.experimental_status
+          = Some { Auth_models.message = "keep"; url = Some "u" }
+          && (match it.connections with
+              | Auth_models.Credential_connection conn
+                :: Auth_models.Env_connection env :: [] ->
+                  conn.id = "c1" && conn.label = "Acme"
+                  && conn.method_name = "key" && env.name = "P_KEY"
+              | _ -> false)
+      | _ -> false);
+   check "D379 shared groups redefinition and provider move"
+     (IW.shared_groups ~provider_id:"p1"
+        ~entries:
+          [ entry379 ~identities:[ ("corp", oidc379 "Acme") ]
+              ~providers:[ ("p1", provider379 ~identity:"corp" ()) ]
+              ();
+            entry379 ~identities:[ ("corp", cmd379 "Cmd") ] () ]
+      = []
+      && (match
+            IW.shared_groups ~provider_id:"p1"
+              ~entries:
+                [ entry379
+                    ~identities:
+                      [ ("corp", oidc379 "Acme");
+                        ("other", oidc379 "Other") ]
+                    ~providers:
+                      [ ("p1", provider379 ~identity:"corp" ()) ] ();
+                  entry379
+                    ~providers:
+                      [ ("p1", provider379 ~identity:"other" ()) ] () ]
+          with
+          | [ group ] ->
+              group.Auth_models.identity_name = "Other"
+              && group.shared_integration_id = "identity:other"
+          | _ -> false));
+   check "D379 shared group id-token status"
+     (let owned ?id_token () =
+        Credential.OAuth
+          { method_id = "oidc"; refresh = "r"; access = "a";
+            expires = 0;
+            metadata =
+              Some
+                ([ ("issuer", Json.String "https://idp.example.com");
+                   ("client_id", Json.String "client-1") ]
+                 @ (match id_token with
+                    | Some t -> [ ("idToken", Json.String t) ]
+                    | None -> [])) }
+      in
+      match
+        IW.shared_groups ~provider_id:"p1"
+          ~entries:
+            [ entry379
+                ~identities:
+                  [ ( "corp",
+                      oidc379
+                        ~extra:[ ("token", Json.String "id") ] "Acme" )
+                  ]
+                ~providers:
+                  [ ("p1", provider379 ~identity:"corp" ()) ] () ]
+      with
+      | [ group ] ->
+          group.Auth_models.status_of (owned ())
+          = Some
+              { Auth_models.message =
+                  "The identity provider returned no ID token";
+                url = None }
+          && group.status_of (owned ~id_token:"h.e30.s" ()) = None
+      | _ -> false);
+   let remote379 ?identity ?(oauth = Mcp.Oauth_default) url :
+       Mcp.server_config =
+     Mcp.Remote
+       { Mcp.url; headers = None; oauth; identity; disabled = None;
+         codemode = None; timeout = None; protocol = None; pool = None }
+   in
+   check "D379 mcp oidc identity beats oauth disabled"
+     (IW.mcp_credentials_integration ~name:"srv"
+        (remote379 ~identity:"corp" ~oauth:Mcp.Oauth_disabled
+           "https://example.com/mcp")
+      = Some "identity:corp"
+      && (match
+            IW.mcp_registration ~entries:entries379 ~name:"srv"
+              (remote379 ~identity:"corp" ~oauth:Mcp.Oauth_disabled
+                 "https://example.com/mcp")
+          with
+          | Some reg ->
+              reg.IW.integration_id = "mcp_fe64838d80356515"
+              && reg.identity = Some "corp"
+          | None -> false));
+   check "D379 mcp plain oauth config empty name label"
+     (match
+        IW.mcp_registration ~entries:entries379 ~name:""
+          (remote379
+             ~oauth:
+               (Mcp.Oauth_config
+                  { Mcp.client_id = None; client_secret = None;
+                    scope = None; callback_port = None;
+                    redirect_uri = None;
+                    auth_server_metadata_url = None })
+             "https://x.test/")
+      with
+      | Some reg ->
+          reg.IW.integration_id = "mcp_b70aca54c3bac7ed"
+          && reg.identity = None
+          && reg.method_
+             = Auth_login.OAuth_method
+                 { id = "mcp_b70aca54c3bac7ed"; label = "";
+                   form = None }
+      | None -> false);
+   check "D379 mcp integration id name and url sensitive"
+     (let reg_id name url =
+        match
+          IW.mcp_registration ~entries:entries379 ~name
+            (remote379 url)
+        with
+        | Some reg -> reg.IW.integration_id
+        | None -> "none"
+      in
+      reg_id "a" "https://x.test/" = "mcp_ad6080d77f081ecc"
+      && reg_id "b" "https://x.test/" = "mcp_c829cb5b4ecb36c4"
+      && reg_id "a" "https://x.test" = "mcp_829ff0aa6e9e656f");
+   check "D379 mcp empty identity registers identity colon"
+     (IW.mcp_credentials_integration ~name:"srv"
+        (remote379 ~identity:"" "https://x.test/")
+      = Some "identity:"
+      && (match
+            IW.mcp_registration
+              ~entries:
+                [ entry379 ~identities:[ ("", oidc379 "Empty") ] () ]
+              ~name:"srv" (remote379 ~identity:"" "https://x.test/")
+          with
+          | Some reg ->
+              reg.IW.integration_id = "mcp_f22e87ce31b530d2"
+              && reg.identity = Some ""
+              && reg.method_
+                 = Auth_login.OAuth_method
+                     { id = "identity:"; label = "Sign in with Empty";
+                       form = None }
+          | None -> false));
+   check "D379 sign in method empty id and name"
+     (IW.sign_in_method ~id:""
+        { Identity.name = ""; issuer = "i"; client_id = "c";
+          client_secret = None; scope = None; token = None;
+          callback_port = None; redirect_uri = None }
+      = Auth_login.OAuth_method
+          { id = "identity:"; label = "Sign in with "; form = None }));
+
   print_endline "test_serve_slice_a ok"
