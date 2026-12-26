@@ -154455,4 +154455,930 @@ None, None ));
      && req496 ~shell:"pwsh" ~cwd:"C:/Users/u/proj" ~deny:false "ls -la"
         = [ ("shell", [ "ls -la" ], Some [ "ls *" ], None) ])
   ;
+  (* D497 Tool_hooks deep boundary remainder (self-select): the
+     D192 face pinned Skill to_model_output/prepare/permission/
+     execute basics, Wait offered/elapsed/labels/interrupt/extract/
+     cap/render/execute basics, Cancel dedupe, Env_secret name/
+     scope/find_effective/settled/execute flows and redactor
+     variants, Websearch providers/selection/date/cooldown/
+     failover/query/extract/mcp/exa/hosted basics. This remainder
+     pins Skill description wording, to_model_output empty/quote
+     shapes, prepare sample-10 and files-list SKILL.md inclusion,
+     permission origin-version gating, execute_typed failure
+     types; Wait elapsed rounding table, collapse/slice/label
+     degenerates, interrupt ordering and metadata shapes, extract
+     tag-boundary variants, cap existing-path/notice-tail/char
+     edges, render timeout/unclaimed shapes, execute claim by
+     childID, claim-race-lost and unclaimed get shapes; Cancel
+     empty/empty-id; Env_secret reserved table, fallback wording,
+     settled metadata, execute_with_metadata last_error_metadata
+     lifecycle, base64/url/uri/json encoders, variants table,
+     redactor overlap/retired/duplicate/value shapes; Websearch
+     sort stability, selection config/json laxity, service kv
+     junk removal and configured-unknown fallback, default
+     provider affinity, date offset/fraction/rollover edges, cooldown/failover table, query explicit/disabled/fixed vs
+     random failover, random_provider pruning, extract_result
+     SSE/error shapes, mcp_call status/size/isError, and the
+     tavily/exa/parallel/firecrawl/tinyfish/hosted provider
+     execution shapes over a fake transport.
+     Residuals pinned as-is for muse ruling: an unknown Wait job
+     kind (including "audio", "" and "SHELL") labels as video;
+     extract_background_body accepts a prefix with no tag
+     boundary ("<background-resultx>"); a Wait claim race lost
+     (cancel_inbox false) drops the job from the watch set, so
+     execute reports no background jobs while it still runs;
+     claimed/unclaimed jobs still appear in the still-running
+     list from the jobs snapshot; parse_date_ms rolls month 13,
+     month 0, day 0, Feb 30, hour 25 and minute 60 over instead
+     of rejecting, accepts a space separator and trailing junk
+     after a bare date, and truncates fractional seconds past
+     millis; selection_of_config/json accept an empty provider
+     id; hosted results without a time object are invalid;
+     firecrawl/tinyfish one bad item empties the whole response
+     while tavily/parallel/exa fail the call; a sub-6-char
+     secret still activates the redactor through its
+     base64-with-newline variant while the raw value itself is
+     never redacted. *)
+  (let module H497 = Tool_hooks in
+   let module W497 = H497.Websearch in
+   let contains497 haystack needle = let rec go i =
+       i + String.length needle <= String.length haystack && (String.sub haystack i (String.length needle) = needle
+          || go (i + 1))
+     in
+     go 0
+   in
+   check "D497 skill wording and to_model edges"
+     (H497.Skill.description
+      = "Load a specialized skill's instructions and resources into the \
+         current conversation when the task at hand matches its description.\n\n\
+         The skill ID must match an available skill or a skill explicitly \
+         referenced by the user." && H497.Skill.input_description
+         = "The ID of an available skill or a skill explicitly referenced by \
+            the user" && H497.Skill.ignored_directories
+         = [ "node_modules"; ".git"; ".venv"; "venv"; "__pycache__" ]
+      && H497.Skill.unable_to_load "" = "Unable to load skill "
+      && H497.Skill.to_model_output ~name:"n" ~content:"  c\n"
+           ~directory:"/d" []
+         = "<skill_content name=\"n\">\n# Skill: n\n\nc\n\nBase directory \
+            for this skill: /d\nRelative paths in this skill (e.g., \
+            scripts/, reference/) are relative to this base directory.\n\
+            Note: file list is sampled.\n\n<skill_files>\n</skill_files>\n\
+            </skill_content>" && contains497
+           (H497.Skill.to_model_output ~name:"a\"b" ~content:""
+              ~directory:"" [ "x"; "y" ])
+           "<skill_content name=\"a\"b\">\n# Skill: a\"b\n\n\n\nBase \
+            directory for this skill: \n" && contains497
+           (H497.Skill.to_model_output ~name:"a\"b" ~content:""
+              ~directory:"" [ "x"; "y" ])
+           "<skill_files>\n<file>x</file>\n<file>y</file>\n</skill_files>");
+   check "D497 skill prepare sample and shapes"
+     (let skill497 ?(files = []) ?origin_server path : Instructions.skill = { id = "sk497";
+          name = "Sk";
+          description = None;
+          autoinvoke = None;
+          path;
+          content = "body";
+          files;
+          origin_server;
+        }
+      in
+      H497.Skill.prepare_files
+        (skill497
+           ~files:
+             (List.init 12 (fun i -> (Printf.sprintf "f%02d.md" i, ""))
+             @ [ ("SKILL.md", "") ])
+           "skill://sk497")
+      = List.init 10 (fun i -> Printf.sprintf "skill://sk497/f%02d.md" i) && H497.Skill.prepare_files
+           (skill497 ~files:[ ("z.md", ""); ("SKILL.md", ""); ("a.md", "") ]
+              "/home/u/sk/SKILL.md")
+         = [ "/home/u/sk/SKILL.md"; "/home/u/sk/a.md"; "/home/u/sk/z.md" ]
+      && H497.Skill.prepare_files (skill497 "/home/u/sk/README.md") = []
+      && H497.Skill.prepare_files (skill497 "skill://sk497") = []);
+   check "D497 skill permission origin and execute types"
+     (let skill497 ?origin_server () : Instructions.skill = { id = "sk497";
+          name = "Sk";
+          description = None;
+          autoinvoke = None;
+          path = "/x/SKILL.md";
+          content = "body";
+          files = [];
+          origin_server;
+        }
+      in
+      let plain = H497.Skill.permission_request (skill497 ()) in
+      plain.H497.action = "skill" && plain.H497.resources = [ "sk497" ]
+      && plain.H497.save = Some [ "sk497" ] && (Instructions.register_origin_version "sk497" "v2";
+          let origin = H497.Skill.permission_request (skill497 ~origin_server:"srv" ())
+          in
+          origin.H497.resources = [ "sk497"; "sk497@v2" ] && origin.H497.save = Some [ "sk497@v2" ]
+          && (H497.Skill.permission_request (skill497 ())).H497.resources
+             = [ "sk497" ]) && (match
+            H497.Skill.execute_typed ~authorize:(fun _ -> true)
+              ~resolve:(fun _ -> Error "boom") { H497.Skill.id = "sk497" }
+          with
+          | Error f -> f.Tool_task.message = "Unable to load skill sk497" && f.Tool_task.type_ = "unknown"
+          | Ok _ -> false) && (match
+            H497.Skill.execute_typed ~authorize:(fun _ -> true)
+              ~resolve:(fun _ -> Ok None) { H497.Skill.id = "sk497" }
+          with
+          | Error f -> f.Tool_task.type_ = "tool.execution"
+          | Ok _ -> false) && (match
+            H497.Skill.execute_typed ~authorize:(fun _ -> false)
+              ~resolve:(fun _ -> Ok (Some (skill497 ())))
+              { H497.Skill.id = "sk497" }
+          with
+          | Error f -> f.Tool_task.type_ = "permission.rejected"
+          | Ok _ -> false));
+   check "D497 wait elapsed rounding table"
+     (List.map H497.Wait.format_elapsed
+        [ -1500; -499; 0; 499; 500; 1499; 1500; 59499; 59500; 59999; 60000;
+          61000; 119500; 120000; 3599000; 3600000; 86400000 ]
+      = [ "0s"; "0s"; "0s"; "0s"; "1s"; "1s"; "2s"; "59s"; "1m"; "1m";
+          "1m"; "1m 1s"; "2m"; "2m"; "59m 59s"; "60m"; "1440m" ] && H497.Wait.max_wait_ms = 270_000
+      && H497.Wait.inline_max_chars = 8_000 && H497.Wait.inline_max_lines = 150
+      && H497.Wait.inline_kinds = [ "codemode"; "shell"; "image"; "video" ]);
+   check "D497 wait collapse slice labels"
+     (H497.Wait.collapse_whitespace "  a\t b\n\nc  " = "a b c" && H497.Wait.collapse_whitespace " \t\n" = ""
+      && H497.Wait.collapse_whitespace "a\xc2\xa0b" = "a\xc2\xa0b"
+      && H497.Wait.slice60 (String.make 61 'x') = String.make 60 'x'
+      && H497.Wait.slice60 (String.make 60 'x') = String.make 60 'x' && (let job kind =
+            H497.Wait.job ~id:"j" ~session_id:"s" ~kind ~status:"running"
+              ~started_ms:0 ()
+          in
+          List.map (fun k -> H497.Wait.job_label (job k))
+            [ "codemode"; "shell"; "subagent"; "image"; "video"; "audio";
+              ""; "SHELL" ]
+          = [ "Code Mode script"; "shell: "; "subagent (): "; "image: ";
+              "video: "; "video: "; "video: "; "video: " ]) && H497.Wait.job_label
+           (H497.Wait.job ~id:"j" ~session_id:"s" ~kind:"shell"
+              ~status:"running" ~started_ms:0
+              ~command:(String.make 100 'c') ())
+         = "shell: " ^ String.make 60 'c');
+   check "D497 wait interrupt ordering shapes"
+     (let item id kind delivery meta : H497.Wait.inbox_item = { id; kind; delivery; text = ""; metadata = meta }
+      in
+      let auto = [ ("source", Json.String "automation") ] in
+      H497.Wait.interrupt [ item "1" "user" "queue" [] ] = None
+      && H497.Wait.interrupt [ item "1" "synthetic" "steer" [] ] = None && H497.Wait.interrupt
+           [ item "1" "synthetic" "steer" [ ("source", Json.String "x") ] ]
+         = None && H497.Wait.interrupt
+           [ item "1" "synthetic" "steer" auto; item "2" "user" "steer" [] ]
+         = Some H497.Wait.Automation && H497.Wait.interrupt
+           [ item "1" "user" "steer" []; item "2" "synthetic" "steer" auto ]
+         = Some H497.Wait.User_message && H497.Wait.interrupt [ item "1" "system" "steer" [] ] = None
+      && H497.Wait.interrupt [ item "1" "user" "Steer" [] ] = None && H497.Wait.interrupt [] = None);
+   check "D497 wait extract tag variants"
+     (List.map H497.Wait.extract_background_body
+        [ "<background-result>body</background-result>";
+          "<background-result id=\"x\">\nbody\n</background-result>";
+          "  <background-result>body</background-result>  ";
+          "<background-resultx>body</background-result>";
+          "<background-result>body"; "body</background-result>";
+          "<background-result></background-result>";
+          "<background-result>\n\nbody\n\n</background-result>";
+          "<background-result>a>b</background-result>";
+          "</background-result>"; "<background-result</background-result>" ]
+      = [ "body"; "body"; "body"; "body"; "<background-result>body";
+          "body</background-result>"; ""; "\nbody\n"; "a>b";
+          "</background-result>"; "<background-result</background-result>" ]);
+   check "D497 wait cap path notice char edges"
+     (let many n = String.concat "\n" (List.init n (fun i -> "L" ^ string_of_int i))
+      in
+      let save_none _ = None in
+      let save_path _ = Some "/tmp/full" in
+      H497.Wait.cap_inline_output ~save:save_none (many 150) None = many 150 && contains497
+           (H497.Wait.cap_inline_output ~save:save_none (many 151) None)
+           "L149\n\n[output truncated to preview]" && contains497
+           (H497.Wait.cap_inline_output ~save:save_path
+              (many 151 ^ "\n[full output saved to /old/path]") None)
+           "full output saved to /old/path]" && (let body = many 200 in
+          let text = body ^ "\n\n[shell notice]" in
+          contains497
+            (H497.Wait.cap_inline_output ~save:save_none text
+               (Some (String.length body)))
+            "[output truncated to preview]\n\n[shell notice]" && not
+               (contains497
+                  (H497.Wait.cap_inline_output ~save:save_none text (Some 3))
+                  "[shell notice]")) && String.length
+           (H497.Wait.cap_inline_output ~save:save_none
+              (String.make 8000 'a') None)
+         = 8000 && contains497
+           (H497.Wait.cap_inline_output ~save:save_path
+              (String.make 8001 'a') None)
+           "[output truncated to preview; full output saved to /tmp/full]");
+   check "D497 wait render timeout unclaimed shapes"
+     (let fin id status dur body : H497.Wait.finished = { id; status; duration_ms = dur; body; output_length = None }
+      in
+      let render woke finished unclaimed running = H497.Wait.render ~save:(fun _ -> None) ~woke_by:woke
+          ~timeout_ms:270000 ~finished ~unclaimed ~running ~now_ms:120000
+      in
+      render H497.Wait.Job_wake [] [] []
+      = "No background jobs are currently running." && render H497.Wait.Timeout [] [] []
+         = "Wait timed out after 4m 30s with no jobs finished." && render H497.Wait.Timeout
+           [ fin "a" "completed" (Some 61000) (Some "out") ] [] []
+         = "Job a (completed, took 1m 1s):\nout" && render (H497.Wait.Steer H497.Wait.Automation)
+           [ fin "a" "error" None (Some "  ") ]
+           [ fin "b" "completed" (Some 0) None ]
+           [ H497.Wait.job ~id:"j" ~session_id:"s" ~kind:"shell"
+               ~status:"running" ~started_ms:0 () ]
+         = "Wait ended early because an automation arrived.\n\nJob a \
+            (error):\n(no output)\n\nJob b (completed, took 0s): its result \
+            arrives as a <background-result> message.\n\nStill running:\n- \
+            j (shell: , running for 2m)" && H497.Wait.format_running_list [] 0 = None);
+   check "D497 wait execute interrupt and claim"
+     (let job id kind : H497.Wait.job = H497.Wait.job ~id ~session_id:"s" ~kind ~status:"running"
+          ~started_ms:0 ()
+      in
+      let item id kind delivery text meta : H497.Wait.inbox_item = { id; kind; delivery; text; metadata = meta }
+      in
+      let exec497 ~jobs ~inbox ~cancel_inbox = H497.Wait.execute ~session_id:"s" ~cap_ms:60000
+          ~now_ms:(fun () -> 120000) ~jobs:(fun () -> jobs)
+          ~inbox:(fun () -> inbox) ~cancel_inbox
+          ~collect:(fun _ _ _ _ -> (H497.Wait.Timeout, []))
+          ~get:(fun _ -> None) ~save:(fun _ -> None)
+      in
+      exec497 ~jobs:[ job "a" "shell" ]
+        ~inbox:[ item "i1" "user" "steer" "hi" [] ]
+        ~cancel_inbox:(fun _ -> true)
+      = "Wait ended early because a user message arrived.\n\nStill \
+         running:\n- a (shell: , running for 2m)" && exec497 ~jobs:[ job "a" "subagent" ]
+           ~inbox:
+             [ item "i1" "synthetic" "queue"
+                 "<background-result>done</background-result>"
+                 [ ("childID", Json.String "a");
+                   ("state", Json.String "error") ] ]
+           ~cancel_inbox:(fun _ -> true)
+         = "Job a (error):\ndone\n\nStill running:\n- a (subagent (): , \
+            running for 2m)" && exec497 ~jobs:[ job "a" "shell" ]
+           ~inbox:
+             [ item "i1" "synthetic" "queue"
+                 "<background-result>body\n\n[notice]</background-result>"
+                 [ ("jobID", Json.String "a");
+                   ("source", Json.String "shell");
+                   ("outputLength", Json.Number "4") ] ]
+           ~cancel_inbox:(fun _ -> true)
+         = "Job a (completed):\nbody\n\n[notice]\n\nStill running:\n- a \
+            (shell: , running for 2m)");
+   check "D497 wait execute race lost and unclaimed"
+     (let job id kind : H497.Wait.job = H497.Wait.job ~id ~session_id:"s" ~kind ~status:"running"
+          ~started_ms:0 ()
+      in
+      H497.Wait.execute ~session_id:"s" ~cap_ms:60000
+        ~now_ms:(fun () -> 120000)
+        ~jobs:(fun () -> [ job "a" "shell" ])
+        ~inbox:
+          (fun () -> [ { H497.Wait.id = "i1"; kind = "synthetic"; delivery = "queue";
+                text = "<background-result>done</background-result>";
+                metadata = [ ("jobID", Json.String "a") ] } ])
+        ~cancel_inbox:(fun _ -> false)
+        ~collect:(fun _ _ _ _ -> (H497.Wait.Timeout, []))
+        ~get:(fun _ -> None) ~save:(fun _ -> None)
+      = "No background jobs are currently running." && H497.Wait.execute ~session_id:"s" ~cap_ms:60000
+           ~now_ms:(fun () -> 120000)
+           ~jobs:(fun () -> [ job "a" "subagent"; job "b" "shell" ])
+           ~inbox:(fun () -> []) ~cancel_inbox:(fun _ -> true)
+           ~collect:
+             (fun claimable running cap wake ->
+               if claimable = [ "b" ] && running = [ "a"; "b" ] && cap = 60000 && wake () = H497.Wait.Job_wake
+               then
+                 ( H497.Wait.Job_wake, [ { H497.Wait.id = "b"; status = "completed";
+                       duration_ms = Some 5000; body = Some "out";
+                       output_length = None } ] )
+               else (H497.Wait.Timeout, []))
+           ~get:
+             (fun id -> if id = "a" then
+                 Some
+                   (H497.Wait.job ~id:"a" ~session_id:"s" ~kind:"subagent"
+                      ~status:"completed" ~started_ms:1000
+                      ~completed_ms:61000 ())
+               else None)
+           ~save:(fun _ -> None)
+         = "Job b (completed, took 5s):\nout\n\nJob a (completed, took \
+            1m): its result arrives as a <background-result> message.\n\n\
+            Still running:\n- a (subagent (): , running for 2m)\n- b \
+            (shell: , running for 2m)" && contains497
+           (H497.Wait.execute ~session_id:"s" ~cap_ms:60000
+              ~now_ms:(fun () -> 120000)
+              ~jobs:(fun () -> [ job "a" "subagent" ])
+              ~inbox:(fun () -> []) ~cancel_inbox:(fun _ -> true)
+              ~collect:(fun _ _ _ _ -> (H497.Wait.Timeout, []))
+              ~get:(fun _ -> None) ~save:(fun _ -> None))
+           "Job a (completed): its result arrives");
+   check "D497 cancel empty and wording"
+     (H497.Cancel.execute ~outcome:(fun _ -> H497.Cancel.Cancelled) [] = "" && H497.Cancel.execute
+           ~outcome:
+             (fun id -> if id = "" then H497.Cancel.Missing else H497.Cancel.Finished)
+           [ ""; ""; "x"; "x" ]
+         = "No running background work with id .\nx had already finished."
+      && H497.Cancel.line H497.Cancel.Cancelled "a" = "Cancelled a." && H497.Cancel.name = "cancel"
+      && H497.Cancel.id = "opencode.tool.cancel" && not H497.Cancel.codemode && contains497 H497.Cancel.description
+           "A cancelled job sends no <background-result>");
+   check "D497 env reserved fallback permission"
+     (H497.Env_secret.reserved_names
+      = [ "PATH"; "HOME"; "USER"; "SHELL"; "IFS"; "LD_PRELOAD";
+          "LD_LIBRARY_PATH"; "DYLD_INSERT_LIBRARIES"; "DYLD_LIBRARY_PATH";
+          "NODE_OPTIONS"; "BUN_OPTIONS"; "OPENCODE_SESSION_ID";
+          "OPENCODE_PASSWORD"; "OPENCODE_FLAGS"; "OPENCODE_CONFIG" ] && List.map H497.Env_secret.valid_name
+           [ ""; "_"; "A"; "a"; "1A"; "A-1"; "A B"; String.make 128 'A';
+             String.make 129 'A'; "_9Z" ]
+         = [ false; true; true; false; false; false; false; true; false;
+             true ] && H497.Env_secret.scope_of_string "project"
+         = Some H497.Env_secret.Project && H497.Env_secret.scope_of_string "Project" = None
+      && H497.Env_secret.scope_to_string H497.Env_secret.Global = "global" && (let pr =
+            H497.Env_secret.permission_request
+              { H497.Env_secret.name = "K"; reason = None; scope = None }
+          in
+          pr.H497.action = "request_secret" && pr.H497.resources = [ "K" ] && pr.H497.save = Some [ "*" ])
+      && contains497 (H497.Env_secret.fallback_message "MY_KEY" None)
+           "Add MY_KEY in OpenCode Secrets" && contains497
+           (H497.Env_secret.fallback_message "MY_KEY" (Some "need it"))
+           "need it\n\nAdd MY_KEY" && contains497 (H497.Env_secret.fallback_message "MY_KEY" (Some ""))
+           "\n\nAdd MY_KEY");
+   check "D497 env settled and execute metadata lifecycle"
+     (let settled = H497.Env_secret.settled
+          { H497.Env_secret.name = "K"; scope = H497.Env_secret.Global }
+          "weird"
+      in
+      settled.H497.Env_secret.content
+      = "K is now set (global scope) and available in shell commands."
+      && Json.to_string settled.H497.Env_secret.metadata
+         = "{\"name\":\"K\",\"scope\":\"global\",\"status\":\"weird\"}" && (let run497 ~authorize ~list ~ask name =
+            H497.Env_secret.last_error_metadata := Some (Json.String "stale");
+            let outcome = H497.Env_secret.execute_with_metadata ~authorize ~list ~ask
+                { H497.Env_secret.name; reason = None; scope = None }
+            in
+            (outcome, !H497.Env_secret.last_error_metadata)
+          in
+          (match
+             run497 ~authorize:(fun _ -> true) ~list:(fun () -> [])
+               ~ask:(fun _ -> H497.Env_secret.Cancelled None) "lower"
+           with
+           | Error ("Invalid secret name: lower", None), None -> true
+           | _ -> false) && (match
+                run497 ~authorize:(fun _ -> false) ~list:(fun () -> [])
+                  ~ask:(fun _ -> H497.Env_secret.Cancelled None) "MY_KEY"
+              with
+              | Error ("Permission denied: request_secret", None), None -> true
+              | _ -> false) && (match
+                run497 ~authorize:(fun _ -> true)
+                  ~list:
+                    (fun () -> [ { H497.Env_secret.name = "MY_KEY";
+                          scope = H497.Env_secret.Global };
+                        { H497.Env_secret.name = "MY_KEY";
+                          scope = H497.Env_secret.Project } ])
+                  ~ask:(fun _ -> H497.Env_secret.Cancelled None) "MY_KEY"
+              with
+              | Ok r, None -> r.H497.Env_secret.output.H497.Env_secret.scope
+                  = H497.Env_secret.Project && contains497 r.H497.Env_secret.content "already set"
+              | _ -> false)));
+   check "D497 env cancelled skipped answered flows"
+     (let run497 ~list ~ask = H497.Env_secret.execute_with_metadata ~authorize:(fun _ -> true)
+          ~list ~ask
+          { H497.Env_secret.name = "MY_KEY"; reason = None; scope = None }
+      in
+      (match
+         run497 ~list:(fun () -> [])
+           ~ask:
+             (fun req -> if req.H497.Env_secret.title = "Provide MY_KEY" && req.H497.Env_secret.default_scope
+                     = H497.Env_secret.Project
+               then H497.Env_secret.Cancelled (Some "no thanks")
+               else H497.Env_secret.Cancelled None)
+       with
+       | Error ("no thanks", Some meta) -> Json.to_string meta = "{\"name\":\"MY_KEY\",\"cancelled\":true}"
+           && !H497.Env_secret.last_error_metadata = Some meta
+       | _ -> false) && (match
+            run497 ~list:(fun () -> [])
+              ~ask:
+                (fun _ -> H497.Env_secret.Answered
+                    { status = "skipped"; scope = Some H497.Env_secret.Global })
+          with
+          | Error (msg, Some meta) -> msg = "The user chose not to provide MY_KEY now." && Json.to_string meta
+                 = "{\"name\":\"MY_KEY\",\"skipped\":true}"
+          | _ -> false) && (let store = ref [] in
+          match
+            run497 ~list:(fun () -> !store)
+              ~ask:
+                (fun _ -> store := [ { H497.Env_secret.name = "MY_KEY";
+                        scope = H497.Env_secret.Global } ];
+                  H497.Env_secret.Answered
+                    { status = "saved"; scope = Some H497.Env_secret.Project })
+          with
+          | Ok r -> r.H497.Env_secret.output.H497.Env_secret.scope
+              = H497.Env_secret.Global && !H497.Env_secret.last_error_metadata = None
+          | _ -> false) && (match
+            run497 ~list:(fun () -> [])
+              ~ask:
+                (fun _ -> H497.Env_secret.Answered { status = "saved"; scope = None })
+          with
+          | Error (msg, None) -> contains497 msg "is still not set"
+          | _ -> false));
+   check "D497 env encoders base64 uri json"
+     (List.map
+        (fun s -> (H497.Env_secret.base64 s, H497.Env_secret.base64 ~url:true s))
+        [ ""; "f"; "fo"; "foo"; "foob"; "\xfb\xff"; "hello world" ]
+      = [ ("", ""); ("Zg==", "Zg"); ("Zm8=", "Zm8"); ("Zm9v", "Zm9v");
+          ("Zm9vYg==", "Zm9vYg"); ("+/8=", "-_8");
+          ("aGVsbG8gd29ybGQ=", "aGVsbG8gd29ybGQ") ] && List.map H497.Env_secret.uri_encoded
+           [ "abc-_.~!'()*"; "a b+c/d=e&f"; "\xc3\xa9"; "%20" ]
+         = [ "abc-_.~!'()*"; "a%20b%2Bc%2Fd%3De%26f"; "%C3%A9"; "%2520" ] && List.map H497.Env_secret.json_escaped
+           [ "plain"; "a\"b"; "a\\b"; "a\nb"; "\x01\x1f" ]
+         = [ "plain"; "a\\\"b"; "a\\\\b"; "a\\nb"; "\\u0001\\u001f" ]);
+   check "D497 env variants table"
+     (H497.Env_secret.variants "secret123"
+      = [ "secret123"; "c2VjcmV0MTIz"; "c2VjcmV0MTIzCg==" ] && H497.Env_secret.variants "  secret123  "
+         = [ "  secret123  "; "secret123"; "ICBzZWNyZXQxMjMgIA==";
+             "ICBzZWNyZXQxMjMgIA"; "ICBzZWNyZXQxMjMgIAo=";
+             "%20%20secret123%20%20" ] && H497.Env_secret.variants "abc" = [ "YWJjCg==" ]
+      && H497.Env_secret.variants "a b/c+d=e"
+         = [ "a b/c+d=e"; "YSBiL2MrZD1l"; "YSBiL2MrZD1lCg==";
+             "a%20b%2Fc%2Bd%3De"; "a%20b%2fc%2bd%3de" ] && H497.Env_secret.min_secret_length = 6);
+   check "D497 env redactor overlap retired value"
+     (let r = H497.Env_secret.create_redactor
+          [ ("A", "secret123"); ("B", "secret1234") ] []
+      in
+      r.H497.Env_secret.active && r.H497.Env_secret.max_needle_length = 16
+      && r.H497.Env_secret.text "x secret1234 y secret123 z"
+         = "x [REDACTED:B] y [REDACTED:A] z" && r.H497.Env_secret.text "sec" = "sec" && Json.to_string
+           (r.H497.Env_secret.value
+              (Json.Object
+                 [ ( "secret123", Json.Array
+                       [ Json.String "secret123"; Json.Number "1";
+                         Json.Bool true; Json.Null ] ) ]))
+         = "{\"[REDACTED:A]\":[\"[REDACTED:A]\",1,true,null]}"
+      && (H497.Env_secret.create_redactor [] [ ("OLD", "oldsecret") ])
+           .H497.Env_secret.text "oldsecret here"
+         = "[REDACTED:OLD] here" && (H497.Env_secret.create_redactor
+            [ ("A", "samevalue"); ("B", "samevalue") ] [])
+           .H497.Env_secret.text "samevalue!"
+         = "[REDACTED:A]!" && (let empty = H497.Env_secret.create_redactor [] [] in
+          not empty.H497.Env_secret.active && empty.H497.Env_secret.max_needle_length = 0
+          && empty.H497.Env_secret.text "anything" = "anything"));
+   check "D497 websearch sort selection laxity"
+     (List.map (fun (p : W497.provider) -> p.W497.id) W497.providers_sorted
+      = [ "exa"; "firecrawl"; "parallel"; "tavily"; "tinyfish" ] && List.map (fun (p : W497.provider) -> p.W497.id)
+           (W497.sort_providers
+              [ { W497.id = "z"; name = "Same"; env = "" };
+                { W497.id = "a"; name = "Same"; env = "" };
+                { W497.id = "m"; name = "Alpha"; env = "" } ])
+         = [ "m"; "z"; "a" ] && W497.provider_key = "websearch:provider"
+      && W497.hosted_provider.W497.id = "opencode" && W497.selection_of_config (Json.Bool true) = None
+      && W497.selection_of_config (Json.String "exa") = None && W497.selection_of_config (Json.Object []) = None
+      && W497.selection_of_config
+           (Json.Object [ ("provider", Json.Number "1") ])
+         = None && W497.selection_of_config
+           (Json.Object [ ("provider", Json.String "") ])
+         = Some (W497.Provider "") && W497.selection_of_json (Json.Bool true) = None
+      && W497.selection_of_json (Json.String "") = Some (W497.Provider "") && W497.selection_of_json Json.Null = None
+      && W497.selection_to_json W497.Disabled = Json.Bool false && W497.known "exa" && not (W497.known "opencode")
+      && not (W497.known ""));
+   check "D497 websearch service selection kv"
+     (let svc497 ?(configured = None) ?(kv = None) () = let store = ref kv in
+        let removed = ref 0 in
+        let s = W497.make_service ~configured ~kv_get:(fun () -> !store)
+            ~kv_set:(fun v -> store := Some v)
+            ~kv_remove:
+              (fun () -> incr removed;
+                store := None)
+            ~execute:(fun _ ~query:_ -> Ok [])
+            ~now_ms:(fun () -> 1000000) ~random:(fun () -> 0.) ()
+        in
+        (s, store, removed)
+      in
+      (let s, _, _ = svc497 ~configured:(Some (W497.Provider "nope"))
+           ~kv:(Some (Json.String "exa")) ()
+       in
+       W497.selection s = Some (W497.Provider "exa")) && (let s, _, removed = svc497 ~kv:(Some (Json.Bool true)) () in
+          W497.selection s = None && !removed = 1) && (let s, _, _ = svc497 ~configured:(Some W497.Disabled)
+              ~kv:(Some (Json.String "exa")) ()
+          in
+          W497.selection s = Some W497.Disabled && not (W497.available s)) && (let s, store, _ = svc497 () in
+          W497.select s (W497.Provider "tavily");
+          !store = Some (Json.String "tavily") && (W497.select s W497.Disabled; !store = Some (Json.Bool false))));
+   check "D497 websearch default provider affinity"
+     (let svc497 ?(configured = None) ?providers () = W497.make_service ~configured ~kv_get:(fun () -> None)
+          ~kv_set:(fun _ -> ()) ~kv_remove:(fun () -> ())
+          ~execute:(fun _ ~query:_ -> Ok []) ?providers
+          ~now_ms:(fun () -> 1000000) ~random:(fun () -> 0.) ()
+      in
+      let dp s = match W497.default_provider s with
+        | Error Tool_web.Websearch.Disabled -> "err disabled"
+        | Error _ -> "err other"
+        | Ok None -> "none"
+        | Ok (Some p) -> p.W497.id
+      in
+      dp (svc497 ()) = "none" && dp (svc497 ~configured:(Some W497.Disabled) ()) = "err disabled"
+      && dp (svc497 ~configured:(Some (W497.Provider "exa")) ()) = "exa"
+      && (let s = svc497 ~configured:(Some W497.Random) () in
+          dp s = "exa" && (Hashtbl.replace s.W497.preferred None (ref (Some "tavily"));
+              dp s = "tavily") && (Hashtbl.replace s.W497.preferred None (ref (Some "nope"));
+              dp s = "exa")) && dp (svc497 ~configured:(Some W497.Random) ~providers:[] ()) = "none");
+   check "D497 websearch date edges"
+     (List.map W497.parse_date_ms
+        [ "1970-01-01"; "1970-01-01T01:00:00+01:00";
+          "1970-01-01T00:00:00-01:30"; "2024-02-29T12:00:00.5Z";
+          "2024-02-29T12:00:00.123456Z"; "2024-02-29 12:00"; "2024-13-01";
+          "2024-02-30"; "2024-00-10"; "2024-01-00"; "0001-01-01";
+          "9999-12-31"; "2024-1-01"; "2024/01/01"; " 2024-01-01 "; "";
+          "2024-01-01T25:00:00Z"; "2024-01-01T12:60:00Z";
+          "2024-01-01T12:00:00+0100"; "2024-01-01T12:00:00+01";
+          "2024-01-01T12:00Z"; "2024-01-01junk" ]
+      = [ Some 0.; Some 0.; Some 5400000.; Some 1709208000500.;
+          Some 1709208000123.; Some 1709208000000.; Some 1735689600000.;
+          Some 1709251200000.; Some 1702166400000.; Some 1703980800000.;
+          Some (-62135596800000.); Some 253402214400000.; None; None;
+          Some 1704067200000.; None; Some 1704157200000.;
+          Some 1704114000000.; Some 1704106800000.; Some 1704106800000.;
+          Some 1704110400000.; Some 1704067200000. ]);
+   check "D497 websearch cooldown failover table"
+     (List.map (fun (v, now) -> W497.cooldown_millis v now)
+        [ (None, 0); (Some "", 0); (Some "  ", 0); (Some "0", 0);
+          (Some "1.5", 0); (Some "-5", 0); (Some "abc", 0);
+          (Some "1970-01-01T00:01:00Z", 0);
+          (Some "1970-01-01T00:01:00Z", 120000); (Some "1e3", 0);
+          (Some "nan", 0) ]
+      = [ 60000; 60000; 60000; 0; 1500; 60000; 60000; 60000; 0; 1000000;
+          60000 ] && W497.quota_cooldown_ms = 900000
+      && W497.failover_until (W497.execute_error ~mcp_message:"x" "m") 1000
+         = Some 901000 && W497.failover_until
+           (W497.execute_error ~status:429 ~retry_after:"2" "m") 1000
+         = Some 3000 && W497.failover_until (W497.execute_error ~status:402 "m") 1000
+         = Some 901000 && W497.failover_until (W497.execute_error ~status:432 "m") 1000
+         = Some 901000 && W497.failover_until (W497.execute_error ~status:500 "m") 1000
+         = None && W497.failover_until (W497.execute_error "m") 1000 = None && W497.failover_until
+           (W497.execute_error ~status:500 ~mcp_message:"x" "m") 1000
+         = Some 901000);
+   check "D497 websearch query explicit disabled fixed"
+     (let result497 : W497.search_result = { Tool_web.Websearch.url = "http://r"; title = None; content = None;
+          published = None }
+      in
+      let svc497 ?(configured = None) execute = W497.make_service ~configured ~kv_get:(fun () -> None)
+          ~kv_set:(fun _ -> ()) ~kv_remove:(fun () -> ()) ~execute
+          ~now_ms:(fun () -> 1000000) ~random:(fun () -> 0.) ()
+      in
+      (match
+         W497.query (svc497 (fun _ ~query:_ -> Ok [ result497 ]))
+           ~query:"q" ()
+       with
+       | Error Tool_web.Websearch.Provider_required -> true
+       | _ -> false) && (match
+            W497.query
+              (svc497 ~configured:(Some W497.Disabled)
+                 (fun _ ~query:_ -> Ok [ result497 ]))
+              ~query:"q" ()
+          with
+          | Error Tool_web.Websearch.Disabled -> true
+          | _ -> false) && (match
+            W497.query
+              (svc497 ~configured:(Some W497.Disabled)
+                 (fun _ ~query:_ -> Ok [ result497 ]))
+              ~provider_id:"exa" ~query:"q" ()
+          with
+          | Ok r -> r.Tool_web.Websearch.provider_id = "exa"
+          | _ -> false) && (match
+            W497.query (svc497 (fun _ ~query:_ -> Ok [])) ~provider_id:"nope"
+              ~query:"q" ()
+          with
+          | Error (Tool_web.Websearch.Provider_not_found "nope") -> true
+          | _ -> false) && (let calls = ref [] in
+          let s = svc497 ~configured:(Some (W497.Provider "exa"))
+              (fun p ~query:_ -> calls := p.W497.id :: !calls;
+                Error
+                  (W497.execute_error ~status:429 ~retry_after:"60" "slow"))
+          in
+          (match W497.query s ~query:"q" () with
+           | Error (Tool_web.Websearch.Request r) -> r.provider_id = "exa" && r.status = Some 429
+           | _ -> false) && !calls = [ "exa" ] && Hashtbl.length s.W497.cooldowns = 0));
+   check "D497 websearch query random failover prune"
+     (let svc497 ~random execute = W497.make_service ~configured:(Some W497.Random)
+          ~kv_get:(fun () -> None) ~kv_set:(fun _ -> ())
+          ~kv_remove:(fun () -> ()) ~execute ~now_ms:(fun () -> 1000000)
+          ~random ()
+      in
+      (let calls = ref [] in
+       let s = svc497 ~random:(fun () -> 0.99) (fun p ~query:_ -> calls := p.W497.id :: !calls;
+             Error (W497.execute_error ~status:429 ~retry_after:"60" "slow"))
+       in
+       (match W497.query s ~session_id:"sess" ~query:"q" () with
+        | Error (Tool_web.Websearch.Request r) -> r.status = Some 429
+        | _ -> false) && List.length !calls = 5 && List.sort String.compare !calls
+          = [ "exa"; "firecrawl"; "parallel"; "tavily"; "tinyfish" ] && Hashtbl.length s.W497.cooldowns = 5)
+      && (let seen = ref [] in
+          let s = svc497 ~random:(fun () -> 0.) (fun p ~query:_ -> if p.W497.id = "exa" then
+                  Error (W497.execute_error ~status:402 "quota")
+                else
+                  Ok
+                    [ { Tool_web.Websearch.url = "http://ok"; title = None;
+                        content = None; published = None } ])
+          in
+          (match
+             W497.query s ~on_provider:(fun id -> seen := id :: !seen)
+               ~query:"q" ()
+           with
+           | Ok r -> r.Tool_web.Websearch.provider_id = "firecrawl"
+           | _ -> false) && List.rev !seen = [ "exa"; "firecrawl" ])
+      && (let s = svc497 ~random:(fun () -> 0.5) (fun _ ~query:_ -> Ok []) in
+          let aff = ref None in
+          (match W497.random_provider s aff [] with
+           | Some p -> p.W497.id = "parallel" && !aff = Some "parallel"
+           | None -> false)
+          && (Hashtbl.replace s.W497.cooldowns "exa"
+                (2000000, Tool_web.Websearch.Disabled);
+              Hashtbl.replace s.W497.cooldowns "ghost"
+                (2000000, Tool_web.Websearch.Disabled);
+              Hashtbl.replace s.W497.cooldowns "tavily"
+                (500, Tool_web.Websearch.Disabled);
+              true) &&
+             (match W497.random_provider s (ref (Some "exa")) [] with
+              | Some p -> p.W497.id = "tavily"
+              | None -> false) && Hashtbl.length s.W497.cooldowns = 1 && not (Hashtbl.mem s.W497.cooldowns "ghost")));
+   check "D497 websearch extract header exa shapes"
+     (W497.header_value [ ("Retry-After", "5"); ("retry-after", "9") ]
+        "retry-after"
+      = Some "5" && W497.header_value [] "x" = None
+      && (match W497.extract_result "{\"id\":1,\"result\":{\"a\":1}}" with
+          | Some (Ok j) -> Json.to_string j = "{\"a\":1}"
+          | _ -> false) && W497.extract_result "{\"id\":1,\"method\":\"x\",\"result\":{}}"
+         = None && W497.extract_result "{\"result\":{}}" = None
+      && W497.extract_result "{\"id\":1,\"error\":{\"message\":\"boom\"}}"
+         = Some (Error "boom") && W497.extract_result "{\"id\":1,\"error\":{}}"
+         = Some (Error "MCP request failed") && (match
+            W497.extract_result "{\"id\":1,\"error\":\"boom\",\"result\":2}"
+          with
+          | Some (Ok (Json.Number "2")) -> true
+          | _ -> false) && (match
+            W497.extract_result "event: message\ndata: {\"id\":1,\"result\":3}\n\n"
+          with
+          | Some (Ok (Json.Number "3")) -> true
+          | _ -> false) && W497.extract_result "[1,2]" = None && W497.extract_result "" = None && W497.text_content
+           (Json.Object
+              [ ( "content", Json.Array
+                    [ Json.Object
+                        [ ("type", Json.String "image");
+                          ("text", Json.String "") ];
+                      Json.Object [ ("text", Json.String "hi") ] ] ) ])
+         = Some "hi" && W497.field_line "URL: http://x\nTitle: T" "URL" = Some "http://x"
+      && W497.field_line "URLs: http://x" "URL" = None && W497.field_line "url: http://x" "URL" = None && (let rs =
+            W497.parse_exa_results
+              "Title: T1\nURL: http://a\nPublished: 2024-01-01\nHighlights: \
+               hi there\n\n---\n\nTitle: N/A\nURL: http://b\nText:\nbody \
+               text\n\n---\n\nNo URL here"
+          in
+          List.length rs = 2 && (List.nth rs 0).Tool_web.Websearch.title = Some "T1"
+          && (List.nth rs 0).Tool_web.Websearch.content = Some "hi there"
+          && (List.nth rs 0).Tool_web.Websearch.published
+             = Some 1704067200000. && (List.nth rs 1).Tool_web.Websearch.title = None
+          && (List.nth rs 1).Tool_web.Websearch.content = Some "body text") && W497.parse_exa_results "" = []
+      && W497.parse_exa_results "URL: \nTitle: T" = []);
+   check "D497 websearch mcp call shapes"
+     (let mcp497 transport = W497.mcp_call transport ~url:"http://x" ~tool:"t"
+          ~arguments:(Json.Object []) ~headers:[]
+      in
+      (match
+         mcp497 (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Error "net down")
+       with
+       | Error e -> e.W497.message = "net down" && e.W497.status = None
+       | _ -> false) && (match
+            mcp497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (500, [ ("Retry-After", "7") ], "oops"))
+          with
+          | Error e -> e.W497.status = Some 500 && e.W497.retry_after = Some "7"
+              && e.W497.message = "t request failed (HTTP 500)"
+          | _ -> false) && mcp497 (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (201, [], "{}"))
+         = Ok None && (match
+            mcp497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok
+                  ( 200, [], "{\"id\":1,\"result\":{\"isError\":true,\"content\":[{\
+                     \"type\":\"text\",\"text\":\"bad\"},{\"type\":\"text\",\
+                     \"text\":\"\"},{\"type\":\"text\",\"text\":\"worse\"}]}}" ))
+          with
+          | Error e -> e.W497.mcp_message = Some "bad\nworse" && e.W497.message = "bad\nworse"
+          | _ -> false) && (match
+            mcp497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (200, [], "{\"id\":1,\"result\":{\"isError\":true}}"))
+          with
+          | Error e -> e.W497.message = "t returned an error"
+          | _ -> false) && W497.max_response_bytes = 262144 && (match
+            mcp497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (200, [], String.make (W497.max_response_bytes + 1) 'x'))
+          with
+          | Error e -> e.W497.message = "t response exceeded 262144 bytes"
+          | _ -> false) && mcp497
+           (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (200, [], String.make W497.max_response_bytes 'x'))
+         = Ok None);
+   check "D497 websearch provider tavily exa"
+     (let capture = ref "" in
+      let ep497 transport ?credential id = W497.execute_provider transport ~user_agent:"ua" ~credential
+          { W497.id; name = id; env = "" } ~query:"qq"
+      in
+      let tavily_ok ~url ~accept:_ ~headers ~body = capture := url ^ " | "
+          ^ String.concat ","
+              (List.map (fun (k, v) -> k ^ "=" ^ v) headers)
+          ^ " | " ^ Json.to_string body;
+        Ok
+          ( 200, [], "{\"results\":[{\"url\":\"http://a\",\"title\":\"T\",\"content\":\
+             \"\"},{\"url\":\"http://b\",\"title\":\"\",\"content\":\"C\"}]}" )
+      in
+      (match ep497 tavily_ok "tavily" with
+       | Ok rs -> List.length rs = 2 && (List.nth rs 0).Tool_web.Websearch.content = None
+           && (List.nth rs 1).Tool_web.Websearch.title = Some ""
+           && contains497 !capture "X-Tavily-Access-Mode=keyless" && contains497 !capture "\"search_depth\":\"basic\""
+       | _ -> false) && (match ep497 tavily_ok ~credential:"KEY" "tavily" with
+          | Ok _ -> contains497 !capture "Authorization=Bearer KEY"
+          | _ -> false) && (match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ ->
+                Ok (200, [], "{\"results\":[{\"url\":\"http://a\",\"title\":\"T\"}]}"))
+              "tavily"
+          with
+          | Error e -> e.W497.message = "Tavily web search response was invalid"
+          | _ -> false) && (match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (403, [ ("retry-after", "3") ], ""))
+              "tavily"
+          with
+          | Error e -> e.W497.status = Some 403 && e.W497.retry_after = Some "3"
+          | _ -> false) && (match
+            ep497
+              (fun ~url ~accept:_ ~headers:_ ~body:_ -> capture := url;
+                Ok
+                  ( 200, [], "{\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\
+                     \"text\":\"Title: T\\nURL: http://a\\nHighlights: \
+                     hi\"}]}}" ))
+              ~credential:"k e/y" "exa"
+          with
+          | Ok rs -> List.length rs = 1 && !capture = "https://mcp.exa.ai/mcp?exaApiKey=k%20e%2Fy"
+          | _ -> false) && ep497 (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (200, [], "{}"))
+           "exa"
+         = Ok [] && (match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok
+                  ( 200, [], "{\"id\":1,\"result\":{\"content\":[{\"type\":\"image\",\
+                     \"text\":\"x\"}]}}" ))
+              "exa"
+          with
+          | Error e -> e.W497.message = "Exa web search response was invalid"
+          | _ -> false));
+   check "D497 websearch provider parallel firecrawl tinyfish"
+     (let ep497 transport ?credential id = W497.execute_provider transport ~user_agent:"ua" ~credential
+          { W497.id; name = id; env = "" } ~query:"qq"
+      in
+      let wrap497 inner = "{\"id\":1,\"result\":" ^ inner ^ "}" in
+      (match
+         ep497
+           (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok
+               ( 200, [], wrap497
+                   "{\"content\":[{\"type\":\"text\",\"text\":\"x\"}],\
+                    \"structuredContent\":{\"results\":[{\"url\":\"http://a\",\
+                    \"title\":null,\"publish_date\":\"2024-01-01\",\"excerpts\":\
+                    [\"e1\",\"\",\"e2\"]}]}}" ))
+           "parallel"
+       with
+       | Ok [ r ] -> r.Tool_web.Websearch.title = None && r.Tool_web.Websearch.content = Some "e1\n\n\n\ne2"
+           && r.Tool_web.Websearch.published = Some 1704067200000.
+       | _ -> false) && (match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok
+                  ( 200, [], wrap497
+                      "{\"content\":[{\"type\":\"text\",\"text\":\"x\"}],\
+                       \"structuredContent\":{\"results\":[{\"url\":\
+                       \"http://a\",\"excerpts\":[1]}]}}" ))
+              "parallel"
+          with
+          | Error e -> e.W497.message = "Parallel web search response was invalid"
+          | _ -> false) && (match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok
+                  ( 200, [], wrap497
+                      "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"data\\\":\
+                       {\\\"web\\\":[{\\\"url\\\":\\\"http://a\\\",\\\"title\\\":\
+                       null,\\\"description\\\":\\\"d\\\"}]}}\"}]}" ))
+              "firecrawl"
+          with
+          | Ok [ r ] -> r.Tool_web.Websearch.content = Some "d"
+          | _ -> false) && ep497
+           (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok
+               ( 200, [], wrap497
+                   "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"data\\\":\
+                    {\\\"web\\\":[{\\\"url\\\":\\\"http://a\\\"},{\\\"title\\\":\
+                    \\\"t\\\"}]}}\"}]}" ))
+           "firecrawl"
+         = Ok [] && (let headers_seen = ref [] in
+          match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers ~body:_ -> headers_seen := List.map fst headers;
+                Ok
+                  ( 200, [], wrap497
+                      "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"results\\\":\
+                       [{\\\"url\\\":\\\"http://a\\\",\\\"title\\\":\\\"T\\\",\
+                       \\\"snippet\\\":\\\"S\\\"}]}\"}]}" ))
+              "tinyfish"
+          with
+          | Ok [ r ] ->
+              r.Tool_web.Websearch.content = Some "S" && !headers_seen = [ "User-Agent"; "X-TinyFish-Access-Mode" ]
+          | _ -> false) && (match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (200, [], "{}"))
+              ~credential:"KEY" "tinyfish"
+          with
+          | Error e -> e.W497.message
+              = "TinyFish MCP initialize did not return an Mcp-Session-Id \
+                 header"
+          | _ -> false) && (let step = ref 0 in
+          let notif_headers = ref [] in
+          match
+            ep497
+              (fun ~url:_ ~accept:_ ~headers ~body:_ -> incr step;
+                if !step = 1 then
+                  Ok (200, [ ("Mcp-Session-Id", "sess1") ], "{}")
+                else if !step = 2 then ( notif_headers := headers;
+                  Ok (200, [], "{}"))
+                else
+                  Ok
+                    ( 200, [], wrap497
+                        "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"results\\\":[]}\"}]}" ))
+              ~credential:"KEY" "tinyfish"
+          with
+          | Ok [] -> !step = 3 && List.assoc_opt "Mcp-Session-Id" !notif_headers
+                 = Some "sess1" && List.assoc_opt "X-API-Key" !notif_headers = Some "KEY"
+          | _ -> false));
+   check "D497 websearch hosted and credential routing"
+     (let capture = ref "" in
+      (match
+         W497.execute_hosted
+           (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (200, [], "{}"))
+           ~credential:
+             (Some
+                (Credential.External { method_id = "m"; metadata = None }))
+           ~query:"qq"
+       with
+       | Error e -> e.W497.message = "OpenCode Console is not connected"
+       | _ -> false) && (match
+            W497.execute_hosted
+              (fun ~url ~accept:_ ~headers ~body -> capture := url ^ " | "
+                  ^ String.concat ","
+                      (List.map (fun (k, v) -> k ^ "=" ^ v) headers)
+                  ^ " | " ^ Json.to_string body;
+                Ok
+                  ( 200, [], "{\"providerID\":\"opencode\",\"results\":[{\"url\":\
+                     \"http://a\",\"title\":\"T\",\"content\":\"C\",\"time\":\
+                     {\"published\":1704067200000}}]}" ))
+              ~credential:
+                (Some
+                   (Credential.Key
+                      { key = "K";
+                        metadata = Some [ ("orgID", Json.String "org1") ] }))
+              ~query:"qq"
+          with
+          | Ok [ r ] -> r.Tool_web.Websearch.published = Some 1704067200000. && contains497 !capture
+                   "https://opencode.ai/console/api/websearch" && contains497 !capture "x-org-id=org1"
+              && contains497 !capture "\"providerID\":\"opencode\""
+          | _ -> false) && (match
+            W497.execute_hosted
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok (200, [], "{\"providerID\":\"other\",\"results\":[]}"))
+              ~credential:(Some (Credential.Key { key = "K"; metadata = None }))
+              ~query:"qq"
+          with
+          | Error e -> e.W497.message
+              = "OpenCode web search returned provider other instead of \
+                 opencode"
+          | _ -> false) && (match
+            W497.execute_hosted
+              (fun ~url:_ ~accept:_ ~headers:_ ~body:_ -> Ok
+                  ( 200, [], "{\"providerID\":\"opencode\",\"results\":[{\"url\":\
+                     \"http://a\"}]}" ))
+              ~credential:(Some (Credential.Key { key = "K"; metadata = None }))
+              ~query:"qq"
+          with
+          | Error e -> e.W497.message = "OpenCode web search returned an invalid response"
+          | _ -> false) && (match
+            W497.execute_hosted
+              (fun ~url ~accept:_ ~headers:_ ~body:_ -> capture := url;
+                Ok (200, [], "{\"providerID\":\"opencode\",\"results\":[]}"))
+              ~credential:
+                (Some
+                   (Credential.OAuth
+                      { method_id = "device"; refresh = "r"; access = "ACC";
+                        expires = 0;
+                        metadata = Some
+                            [ ( "server", Json.String "https://console.opencode.ai/x" ) ]
+                      }))
+              ~query:"qq"
+          with
+          | Ok [] -> !capture = "https://opencode.ai/console/x/api/websearch"
+          | _ -> false) && (let headers_seen = ref [] in
+          match
+            W497.execute_provider_credential
+              (fun ~url:_ ~accept:_ ~headers ~body:_ -> headers_seen := List.map fst headers;
+                Ok (200, [], "{\"results\":[]}"))
+              ~user_agent:"ua"
+              ~credential:
+                (Some
+                   (Credential.OAuth
+                      { method_id = "d"; refresh = "r"; access = "ACC";
+                        expires = 0; metadata = None }))
+              { W497.id = "tavily"; name = "Tavily"; env = "" } ~query:"q"
+          with
+          | Ok [] -> List.mem "X-Tavily-Access-Mode" !headers_seen && not (List.mem "Authorization" !headers_seen)
+          | _ -> false)))
+  ;
   print_endline "test_serve_slice_a ok"
