@@ -141439,4 +141439,921 @@ None, None ));
               type_ = "permission.rejected";
               provider = None;
             });
+
+  (* D477 (self-select): Tui_input deep boundary remainder; no prior
+     own deep face (git log pin list and test deep-face comments
+     double-checked; only incidental file_chip/history_entry
+     references near D266). Explore-first against the verbatim lib
+     closure (tui_util, fuzzy_accents, fuzzy, tui_input).
+     Residuals pinned as-is for muse ruling: utf16_length and
+     cp_at raise Invalid_argument on truncated or invalid UTF-8
+     instead of substituting, while cp_count silently counts a
+     truncated or invalid sequence as one codepoint (next_cp
+     clamps to the string end), prev_cp at 0 is -1, grapheme steps
+     clamp out-of-range offsets but still step one cluster;
+     cp_width is a fixed range table (tab and control chars 1,
+     0x1160 and 0xFF61 and astral above 0x2FFFD narrow), every
+     codepoint at or above 0x80 is a word char, vertical tab is
+     neither space nor word; word movement treats punctuation runs
+     as words and skips spaces first in both directions; create
+     clamps width to at least 1, replace drops chips overlapping
+     the edit (a chip ending exactly at the edit start or starting
+     at its end survives shifted), an empty delete_range pushes
+     no undo snapshot; history caps at 50 dropping oldest, a
+     consecutive duplicate is suppressed only when text, mode,
+     pasted, mentions and files all match; history recall refuses
+     to move off an edited entry but an emptied entry may move,
+     the draft (with mode and chips) is saved on first recall and
+     restored with cursor at end; visual rows wrap so a cursor at
+     a row boundary belongs to the next row; strip_ansi swallows
+     unclosed CSI/OSC/DCS/APC to end of string and a lone ESC,
+     ESC x drops both bytes; paste folds at 3 lines or utf16
+     length over 150 (astral counts 2) after trimming, the label
+     counts trimmed lines, paste_full and short pastes insert the
+     untrimmed normalized text, re-pasting identical folded text
+     adjacent to its chip (stop or stop+1 at cursor) expands it
+     in place leaving the trailing space, expanded_text applies
+     overlapping chips right-to-left and silently skips
+     out-of-bounds chips; mention_trigger needs whitespace or
+     start before the last @ and no whitespace after it (@@foo
+     fails), slash_trigger scans back past non-trigger slashes
+     but an inner slash or whitespace in the last candidate
+     kills it; trim_end strips only space and tab, not newline;
+     fuzzy_score is None for empty query and no match, exact and
+     case-folded matches score 1; filter_options searches
+     description only for commands, an alias match rewrites the
+     display to /alias padded with spaces to the old display
+     length (never when the display already starts with /query);
+     mention_search_base strips a complete #range and one bare
+     trailing # only when something precedes it; rank_files caps
+     empty query at 20 and excludes OReference entries;
+     with_line_range appends #start- for an open range, #start
+     for a single line, and never touches directories; refresh
+     opens command completion only for a slash at offset 0,
+     empty-query option lists are uncapped while queried lists
+     cap at 10, a dismissed value suppresses only the exact same
+     text, a visible popup keeps completing across @ and / in the
+     span (query grows) but hides on whitespace or cursor at or
+     before the trigger; an exact @alias lists only that
+     reference, @alias/ lists direct OReference file entries
+     only (leaf substring case-insensitive, subdirectories need
+     the full parent path) with the line range applied; select
+     of an attached skill closes the popup leaving the typed
+     query, a file/reference re-select moves the existing chip,
+     negative or out-of-range selected is a no-op keeping the
+     popup open, mention_kind_of_option maps OCommand to File;
+     command select runs at once (command_id wins over value)
+     unless queueable or takes_arguments, which insert /name ;
+     directory complete normalizes a trailing backslash to / and
+     keeps the popup with the stale query; hide with remove_token
+     deletes the token only for commands and records the
+     post-delete text as dismissed; normalize_editor_content
+     strips one trailing newline only from single-line content
+     (a lone newline becomes empty, CR alone stays);
+     apply_editor_result drops pasted chips, realigns mentions
+     left-to-right to successive occurrences, drops unmatched
+     mentions, and empty/None results keep the prompt; submit is
+     blocked while autocomplete is open, exit words are exact
+     lowercase after trim (EXIT submits as text), a shell submit
+     returns to Normal while clear_prompt and reset_composer keep
+     Shell; clear retains drafts at utf16 trimmed length 20
+     (10 astral chars qualify) or with pasted/files/file, agent
+     or reference mentions, but not a skill-only mention; step
+     enters Shell only on ! in an empty Normal buffer (in Shell
+     it types), Escape and empty-buffer Ctrl_c leave Shell,
+     Backspace at Shell offset 0 leaves Shell instead of
+     deleting, Left/Right collapse a selection to its near end,
+     Delete_line on the last line eats the preceding newline,
+     undo/redo restore chips with the text and a fresh edit
+     clears redo, Tab/Ctrl_p/Ctrl_n/Other are no-ops without a
+     popup; step_with_candidates refreshes only after
+     text-changing keys. *)
+  let module T477 = Tui_input in
+  let st477 = T477.of_text in
+  let opt477 ?description ?(is_directory = false) ?(aliases = [])
+      ?(queueable = false) ?(takes_arguments = false) ?command_id ~kind
+      ~display value =
+    T477.completion_option ?description ~is_directory ~aliases ~queueable
+      ~takes_arguments ?command_id ~kind ~display value
+  in
+  let displays477 options =
+    List.map (fun (o : T477.completion_option) -> o.display) options
+  in
+  let ac_options477 state =
+    match state.T477.autocomplete with
+    | None -> []
+    | Some ac -> displays477 ac.options
+  in
+  let entry477 text : T477.history_entry =
+    { text; mode = T477.Normal; pasted = []; mentions = []; files = [] }
+  in
+  check "D477 utf8 count utf16 and invalid raises"
+    (List.map
+       (fun s -> (T477.cp_count s, T477.utf16_length s))
+       [ ""; "abc"; "\xc3\xa9"; "\xf0\x9f\x98\x80"; "\xe4\xb8\xad" ]
+     = [ (0, 0); (3, 3); (1, 1); (1, 2); (1, 1) ]
+     && T477.cp_count "\xff\xfe" = 1
+     && T477.cp_count "\xc3" = 1
+     && (try
+           ignore (T477.utf16_length "\xc3");
+           false
+         with Invalid_argument _ -> true)
+     && (try
+           ignore (T477.cp_at "\xff\x80" 0);
+           false
+         with Invalid_argument _ -> true)
+     && T477.cp_len "\xc0\x80" 0 = 2
+     && T477.next_cp "\xf0\x9f" 0 = 2);
+  check "D477 cp and grapheme step residuals"
+    (T477.prev_cp "a\x80\x80" 3 = 0
+     && T477.prev_cp "abc" 0 = -1
+     && T477.prev_grapheme "ab" 99 = 1
+     && T477.next_grapheme "ab" (-5) = 1
+     && T477.prev_grapheme "e\xcc\x81x" 3 = 0
+     && T477.next_grapheme "\xf0\x9f\x87\xa8\xf0\x9f\x87\xb3x" 0 = 8
+     && T477.prev_grapheme "" 0 = 0
+     && T477.next_grapheme "ab" 2 = 2);
+  check "D477 cp width word and space tables"
+    (List.map T477.cp_width
+       [ 0x09; 0x0B; 0x20; 0x7F; 0x1100; 0x115F; 0x1160; 0xFF60; 0xFF61;
+         0x20000; 0x30000 ]
+     = [ 1; 1; 1; 1; 2; 2; 1; 2; 1; 2; 1 ]
+     && List.map T477.is_word_cp [ 0x5F; 0x2D; 0x80; 0x0B; 0x39 ]
+        = [ true; false; true; false; true ]
+     && List.map T477.is_space_cp [ 0x20; 0x09; 0x0A; 0x0D; 0x0B ]
+        = [ true; true; true; true; false ]
+     && T477.text_width_range "a\t\xe4\xb8\xadb" 0 6 = 5);
+  check "D477 word movement punctuation residuals"
+    (List.map
+       (fun (s, i) -> (T477.word_forward s i, T477.word_backward s i))
+       [
+         ("foo bar", 0);
+         ("foo bar", 3);
+         ("foo  --bar", 3);
+         ("-- foo", 0);
+         ("foo--bar", 3);
+         ("  ", 0);
+         ("a_b c", 0);
+         ("\xc3\xa9\xc3\xa9 x", 0);
+         ("foo.bar", 7);
+         ("foo.bar", 4);
+       ]
+     = [
+         (3, 0); (7, 0); (7, 0); (2, 0); (5, 0); (2, 0); (3, 0); (4, 0);
+         (7, 4); (7, 3);
+       ]);
+  check "D477 create replace selection and chip adjust"
+    ((T477.create ~width:0 ()).width = 1
+     && (T477.create ~width:(-3) ()).width = 1
+     && (let base =
+           {
+             (st477 "0123456789") with
+             pasted =
+               [ { T477.text = "P"; label = "L"; start = 2; stop = 4 } ];
+             mentions =
+               [
+                 {
+                   T477.kind = T477.File;
+                   name = "m";
+                   start = 6;
+                   stop = 8;
+                   text = "@m";
+                 };
+               ];
+           }
+         in
+         let kept = T477.replace base 4 6 "XX" in
+         let dropped = T477.replace base 3 5 "Y" in
+         let exact = T477.replace base 2 4 "ZZZ" in
+         kept.text = "0123XX6789"
+         && List.length kept.pasted = 1
+         && (List.hd kept.mentions).start = 6
+         && dropped.text = "012Y56789" && dropped.pasted = []
+         && (List.hd dropped.mentions).start = 5
+         && exact.pasted = []
+         && (List.hd exact.mentions).start = 7
+         && List.length kept.undo = 1)
+     && T477.selected_text
+          { (st477 "abcdef") with cursor = 2; anchor = Some 5 }
+        = "cde"
+     && (let s =
+           T477.insert_text
+             { (st477 "abcdef") with cursor = 2; anchor = Some 5 }
+             "X"
+         in
+         s.text = "abXf" && s.cursor = 3 && s.anchor = None)
+     && T477.selection_range { (st477 "abc") with cursor = 1; anchor = Some 1 }
+        = None
+     && (T477.delete_range (st477 "abc") 1 1).undo = []);
+  check "D477 history cap and duplicate suppression"
+    (let h =
+       List.fold_left
+         (fun s i -> T477.append_history s (entry477 (string_of_int i)))
+         (T477.create ()) (List.init 55 (fun i -> i))
+     in
+     List.length h.history = 50
+     && (List.hd h.history).text = "5"
+     && (List.nth h.history 49).text = "54"
+     && List.length (T477.append_history h (entry477 "54")).history = 50
+     && (let h3 =
+           T477.append_history h { (entry477 "54") with mode = T477.Shell }
+         in
+         List.length h3.history = 50
+         && (List.nth h3.history 49).mode = T477.Shell
+         && (List.hd h3.history).text = "6"));
+  check "D477 history move draft edited and emptied"
+    (let hs =
+       { (st477 "draft") with cursor = 0; history = [ entry477 "one"; entry477 "two" ] }
+     in
+     let up1 = T477.history_previous hs in
+     let up2 = T477.history_previous up1 in
+     let up3 = T477.history_previous up2 in
+     let dn1 =
+       T477.history_next { up2 with cursor = String.length up2.text }
+     in
+     let dn2 =
+       T477.history_next { dn1 with cursor = String.length dn1.text }
+     in
+     up1.text = "two" && up1.history_index = -1 && up1.cursor = 0
+     && (match up1.draft with Some d -> d.text = "draft" | None -> false)
+     && up2.text = "one" && up2.history_index = -2
+     && up3.text = "one" && up3.history_index = -2
+     && dn1.text = "two" && dn1.cursor = 3
+     && dn2.text = "draft" && dn2.history_index = 0 && dn2.cursor = 5
+     && dn2.draft = None
+     && (let blocked =
+           T477.history_previous { up1 with text = "twoX"; cursor = 0 }
+         in
+         blocked.text = "twoX" && blocked.history_index = -1)
+     && (let moved =
+           T477.history_previous { up1 with text = ""; cursor = 0 }
+         in
+         moved.text = "one" && moved.history_index = -2));
+  check "D477 visual rows and up down movement"
+    (let vs = T477.of_text ~width:5 "hello world foo" in
+     T477.visual_rows vs = [ (0, 5); (5, 6); (6, 11); (11, 15) ]
+     && List.map (T477.visual_row_index vs) [ 0; 5; 6; 11; 15 ]
+        = [ 0; 1; 2; 3; 3 ]
+     && List.map (T477.visual_col vs) [ 0; 5; 6; 15 ] = [ 0; 0; 0; 4 ]
+     && (T477.history_previous { vs with cursor = 8 }).cursor = 6
+     && (T477.history_previous { vs with cursor = 3 }).cursor = 0
+     && (T477.history_next { vs with cursor = 3 }).cursor = 6
+     && (T477.history_next { vs with cursor = 13 }).cursor = 15
+     && (let ws = T477.of_text ~width:10 "a\xe4\xb8\xadb" in
+         List.map (T477.offset_at_visual_col ws 0 5) [ 0; 1; 2; 3; 4; 9 ]
+         = [ 0; 1; 1; 4; 5; 5 ]));
+  check "D477 strip ansi sequence residuals"
+    (List.map T477.strip_ansi
+       [
+         "\027[31mred\027[0m";
+         "\027]8;;http://x\007link\027]8;;\007";
+         "\027]title\027\\ok";
+         "\027Pdata\027\\ok";
+         "\027(Babc";
+         "\027=abc";
+         "\027";
+         "\027[";
+         "\027[31";
+         "a\027xb";
+         "\027[?25lhi";
+         "\027_foo\027\\bar";
+         "\027]unclosed";
+         "\027Punclosed";
+       ]
+     = [
+         "red"; "link"; "ok"; "ok"; "abc"; "abc"; ""; ""; ""; "ab"; "hi";
+         "bar"; ""; "";
+       ]);
+  check "D477 normalize newlines and count lines"
+    (List.map T477.normalize_newlines [ "a\r\nb\rc\n"; "\r\r\n"; "a\r" ]
+     = [ "a\nb\nc\n"; "\n\n"; "a\n" ]
+     && List.map T477.count_lines [ ""; "a"; "a\n"; "\n\n" ] = [ 1; 1; 2; 3 ]);
+  check "D477 paste fold thresholds"
+    (let paste_text state raw = (T477.paste state raw).text in
+     paste_text (T477.create ()) "a\nb" = "a\nb"
+     && (let s = T477.paste (T477.create ()) "a\nb\nc" in
+         s.text = "[Pasted ~3 lines] " && s.cursor = 18
+         && (List.hd s.pasted).text = "a\nb\nc"
+         && (List.hd s.pasted).start = 0 && (List.hd s.pasted).stop = 17)
+     && paste_text (T477.create ()) (String.make 150 'x')
+        = String.make 150 'x'
+     && (let s = T477.paste (T477.create ()) (String.make 151 'x') in
+         s.text = "[Pasted ~1 lines] "
+         && String.length (List.hd s.pasted).text = 151)
+     && (let astral =
+           String.concat "" (List.init 76 (fun _ -> "\xf0\x9f\x98\x80"))
+         in
+         (T477.paste (T477.create ()) astral).text = "[Pasted ~1 lines] ")
+     && (let s = T477.paste (T477.create ()) "  a\nb\nc  " in
+         (List.hd s.pasted).text = "a\nb\nc")
+     && paste_text (T477.create ~paste_full:true ()) "a\nb\nc" = "a\nb\nc"
+     && paste_text (T477.create ()) "\027[31ma\r\nb\027[0m" = "a\nb"
+     && paste_text (st477 "xy") "" = "xy"
+     && paste_text (T477.create ()) "   " = "   ");
+  check "D477 paste expand chips and expanded text"
+    (let folded = T477.paste (T477.create ()) "a\nb\nc" in
+     let expanded = T477.paste folded "a\nb\nc" in
+     expanded.text = "a\nb\nc " && expanded.cursor = 5
+     && expanded.pasted = []
+     && T477.expanded_text folded = "a\nb\nc "
+     && (let far =
+           T477.paste
+             {
+               folded with
+               text = folded.text ^ "zz";
+               cursor = String.length folded.text + 2;
+             }
+             "a\nb\nc"
+         in
+         List.length far.pasted = 2 && far.cursor = 38)
+     && T477.expanded_text
+          {
+            (st477 "0123456789") with
+            pasted =
+              [
+                { T477.text = "AA"; label = "l"; start = 2; stop = 5 };
+                { T477.text = "BB"; label = "l"; start = 4; stop = 7 };
+              ];
+          }
+        = "01AAB789"
+     && T477.expanded_text
+          {
+            (st477 "abc") with
+            pasted =
+              [
+                { T477.text = "X"; label = "l"; start = 2; stop = 99 };
+                { T477.text = "Y"; label = "l"; start = -1; stop = 2 };
+              ];
+          }
+        = "abc"
+     && (let chip =
+           T477.insert_file_chip (st477 "hi ") ~uri:"file:///x" ~name:None
+             ~path:(Some "/x") ~label:"[Image 1]"
+         in
+         chip.text = "hi [Image 1] " && chip.cursor = 13
+         && (List.hd chip.files).start = 3
+         && (List.hd chip.files).stop = 12)
+     && (let svg =
+           T477.insert_pasted_chip (T477.create ()) ~text:"<svg/>"
+             ~label:"[SVG: a]"
+         in
+         svg.text = "[SVG: a] " && T477.expanded_text svg = "<svg/> "));
+  check "D477 mention and slash trigger residuals"
+    (List.map
+       (fun (s, c) -> (T477.mention_trigger s c, T477.slash_trigger s c))
+       [
+         ("@foo", 4);
+         ("x @foo", 6);
+         ("x@foo", 5);
+         ("@foo bar", 8);
+         ("@@foo", 5);
+         ("@", 1);
+         ("a@b @c", 6);
+         ("/cmd", 4);
+         ("x /cmd", 6);
+         ("/a/b", 4);
+         ("/cmd arg", 8);
+         ("//", 2);
+         ("a/b /c", 6);
+         ("/a /b", 5);
+         ("", 0);
+       ]
+     = [
+         (Some 0, None);
+         (Some 2, None);
+         (None, None);
+         (None, None);
+         (None, None);
+         (Some 0, None);
+         (Some 4, None);
+         (None, Some 0);
+         (None, Some 2);
+         (None, None);
+         (None, None);
+         (None, None);
+         (None, Some 4);
+         (None, Some 3);
+         (None, None);
+       ]);
+  check "D477 trim fuzzy and filter options"
+    (T477.trim_end "ab \t\n " = "ab \t\n"
+     && T477.fuzzy_score "abc" "abc" = Some 1.0
+     && T477.fuzzy_score "ABC" "abc" = Some 1.0
+     && T477.fuzzy_score "" "abc" = None
+     && T477.fuzzy_score "xyz" "abc" = None
+     && (let cmds =
+           [
+             opt477 ~kind:T477.OCommand ~display:"/help" "help";
+             opt477 ~description:"quit app" ~kind:T477.OCommand
+               ~display:"/exit" "exit";
+             opt477 ~aliases:[ "h" ] ~kind:T477.OCommand ~display:"/hello"
+               "hello";
+           ]
+         in
+         displays477 (T477.filter_options T477.Command "" cmds)
+         = [ "/help"; "/exit"; "/hello" ]
+         && displays477 (T477.filter_options T477.Command "he" cmds)
+            = [ "/help"; "/hello" ]
+         && displays477 (T477.filter_options T477.Command "h" cmds)
+            = [ "/hello"; "/help" ]
+         && displays477 (T477.filter_options T477.Command "quit" cmds)
+            = [ "/exit" ])
+     && displays477
+          (T477.filter_options T477.Reference "quit"
+             [
+               opt477 ~description:"quit" ~kind:T477.OAgent
+                 ~display:"@agent" "agent";
+             ])
+        = []
+     && (let o =
+           opt477 ~aliases:[ "hi" ] ~kind:T477.OCommand ~display:"/hello"
+             "hello"
+         in
+         displays477 (T477.filter_options T477.Command "hi" [ o ])
+         = [ "/hi   " ]
+         && T477.matched_alias "hi" o = Some "hi"
+         && T477.matched_alias "he" o = None));
+  check "D477 search base rank files and line range"
+    (List.map T477.mention_search_base
+       [ "foo#10"; "foo#10-20"; "foo#"; "#"; "foo#x"; "a#b#10" ]
+     = [ "foo"; "foo"; "foo"; "#"; "foo#x"; "a#b" ]
+     && (let files =
+           List.init 25 (fun i ->
+               opt477 ~kind:T477.OFile
+                 ~display:(Printf.sprintf "f%d.ml" i)
+                 (Printf.sprintf "f%d.ml" i))
+         in
+         List.length (T477.rank_files "" files) = 20
+         && displays477 (T477.rank_files "f1" files)
+            = [
+                "f1.ml"; "f10.ml"; "f11.ml"; "f15.ml"; "f13.ml"; "f18.ml";
+                "f19.ml"; "f14.ml"; "f17.ml"; "f16.ml"; "f12.ml"; "f21.ml";
+              ]
+         && List.length
+              (T477.rank_files ""
+                 (opt477 ~kind:T477.OReference ~display:"ref" "ref" :: files))
+            = 20)
+     && displays477
+          (T477.with_line_range "x#3-5"
+             [
+               opt477 ~kind:T477.OFile ~display:"a.ml" "a.ml";
+               opt477 ~is_directory:true ~kind:T477.OFile ~display:"dir"
+                 "dir";
+             ])
+        = [ "a.ml#3-5"; "dir" ]
+     && displays477
+          (T477.with_line_range "x#3"
+             [ opt477 ~kind:T477.OFile ~display:"a.ml" "a.ml" ])
+        = [ "a.ml#3" ]
+     && displays477
+          (T477.with_line_range "x#3-3"
+             [ opt477 ~kind:T477.OFile ~display:"a.ml" "a.ml" ])
+        = [ "a.ml#3" ]
+     && displays477
+          (T477.with_line_range "x"
+             [ opt477 ~kind:T477.OFile ~display:"a.ml" "a.ml" ])
+        = [ "a.ml" ]);
+  check "D477 refresh triggers caps dismissed and visible"
+    (let cmds =
+       [
+         opt477 ~kind:T477.OCommand ~display:"/help" "help";
+         opt477 ~description:"quit app" ~kind:T477.OCommand ~display:"/exit"
+           "exit";
+         opt477 ~aliases:[ "h" ] ~kind:T477.OCommand ~display:"/hello"
+           "hello";
+       ]
+     in
+     let cand =
+       {
+         T477.no_candidates with
+         commands = cmds;
+         agents = [ opt477 ~kind:T477.OAgent ~display:"@agent" "agent" ];
+         files = [ opt477 ~kind:T477.OFile ~display:"main.ml" "main.ml" ];
+       }
+     in
+     let refresh state = T477.refresh_autocomplete state cand in
+     ac_options477 (refresh (st477 "/he")) = [ "/help"; "/hello" ]
+     && ac_options477 (refresh (st477 "/")) = [ "/exit"; "/hello"; "/help" ]
+     && ac_options477 (refresh (st477 "hi @ag")) = [ "@agent" ]
+     && (refresh (st477 "hello")).autocomplete = None
+     && (refresh (T477.create ())).autocomplete = None
+     && (let s = refresh { (st477 "/he") with dismissed = Some "/he" } in
+         s.autocomplete = None && s.dismissed = Some "/he")
+     && ac_options477
+          (refresh { (st477 "/hel") with dismissed = Some "/he" })
+        = [ "/help"; "/hello" ]
+     && (let visible =
+           {
+             (st477 "@a@b") with
+             autocomplete =
+               Some
+                 {
+                   T477.mode = T477.Reference;
+                   index = 0;
+                   query = "a";
+                   options = [];
+                   selected = 3;
+                 };
+           }
+         in
+         match (refresh visible).autocomplete with
+         | Some ac -> ac.query = "a@b" && ac.selected = 0
+         | None -> false)
+     && (refresh
+           {
+             (st477 "@a b") with
+             autocomplete =
+               Some
+                 {
+                   T477.mode = T477.Reference;
+                   index = 0;
+                   query = "a";
+                   options = [];
+                   selected = 0;
+                 };
+           })
+          .autocomplete
+        = None
+     && (let many =
+           List.init 15 (fun i ->
+               opt477 ~kind:T477.OCommand
+                 ~display:(Printf.sprintf "/cmd%02d" i)
+                 (Printf.sprintf "cmd%02d" i))
+         in
+         let cand2 = { T477.no_candidates with commands = many } in
+         List.length
+           (ac_options477 (T477.refresh_autocomplete (st477 "/") cand2))
+         = 15
+         && List.length
+              (ac_options477
+                 (T477.refresh_autocomplete (st477 "/cmd") cand2))
+            = 10));
+  check "D477 refresh exact and nested reference"
+    (let cand =
+       {
+         T477.no_candidates with
+         references =
+           [ opt477 ~kind:T477.OReference ~display:"@docs" "docs" ];
+         files =
+           [
+             opt477 ~kind:T477.OReference ~display:"docs/a.md" "docs/a.md";
+             opt477 ~kind:T477.OReference ~display:"docs/sub/b.md"
+               "docs/sub/b.md";
+             opt477 ~kind:T477.OReference ~display:"docs/AB.txt" "docs/AB.txt";
+             opt477 ~kind:T477.OFile ~display:"main.ml" "main.ml";
+           ];
+       }
+     in
+     let refresh s = ac_options477 (T477.refresh_autocomplete (st477 s) cand) in
+     refresh "@docs" = [ "@docs" ]
+     && refresh "@docs/" = [ "docs/a.md"; "docs/AB.txt" ]
+     && refresh "@docs/a" = [ "docs/a.md"; "docs/AB.txt" ]
+     && refresh "@docs/sub/" = [ "docs/sub/b.md" ]
+     && refresh "@docs/a#3-5" = [ "docs/a.md#3-5"; "docs/AB.txt#3-5" ]);
+  check "D477 autocomplete move and reference select"
+    (let refs =
+       [
+         opt477 ~kind:T477.OAgent ~display:"@agent" "agent";
+         opt477 ~kind:T477.OSkill ~display:"@skill" "skill";
+       ]
+     in
+     let ac_state selected options =
+       {
+         (st477 "@x") with
+         autocomplete =
+           Some
+             {
+               T477.mode = T477.Reference;
+               index = 0;
+               query = "x";
+               options;
+               selected;
+             };
+       }
+     in
+     (match (T477.autocomplete_move (ac_state 0 refs) (-1)).autocomplete with
+      | Some ac -> ac.selected = 1
+      | None -> false)
+     && (match (T477.autocomplete_move (ac_state 0 []) 1).autocomplete with
+         | Some ac -> ac.selected = 0
+         | None -> false)
+     && T477.autocomplete_empty_message T477.Command
+        = "No matching commands"
+     && T477.autocomplete_empty_message T477.Reference
+        = "No matching files, agents, or references"
+     && T477.mention_kind_of_option T477.OCommand = T477.File
+     && (let s, a =
+           T477.autocomplete_select
+             (ac_state 0 [ opt477 ~kind:T477.OAgent ~display:"@agent" "agent" ])
+         in
+         s.text = "@agent " && s.cursor = 7 && a = T477.Continue
+         && List.length s.mentions = 1
+         && (List.hd s.mentions).start = 0
+         && (List.hd s.mentions).stop = 6)
+     && (let s, _ =
+           T477.autocomplete_select
+             {
+               (st477 "@x Y") with
+               cursor = 2;
+               autocomplete =
+                 Some
+                   {
+                     T477.mode = T477.Reference;
+                     index = 0;
+                     query = "x";
+                     options =
+                       [ opt477 ~kind:T477.OAgent ~display:"@agent" "agent" ];
+                     selected = 0;
+                   };
+             }
+         in
+         s.text = "@agent Y" && s.cursor = 6)
+     && (let s, _ =
+           T477.autocomplete_select
+             {
+               (ac_state 0
+                  [ opt477 ~kind:T477.OSkill ~display:"@skill" "skill" ])
+               with
+               mentions =
+                 [
+                   {
+                     T477.kind = T477.Skill;
+                     name = "skill";
+                     start = 0;
+                     stop = 6;
+                     text = "@skill";
+                   };
+                 ];
+             }
+         in
+         s.text = "@x" && s.autocomplete = None
+         && List.length s.mentions = 1)
+     && (let s, _ =
+           T477.autocomplete_select
+             {
+               (ac_state 0 [ opt477 ~kind:T477.OFile ~display:"a.ml" "a.ml" ])
+               with
+               mentions =
+                 [
+                   {
+                     T477.kind = T477.File;
+                     name = "a.ml";
+                     start = 9;
+                     stop = 14;
+                     text = "@a.ml";
+                   };
+                 ];
+             }
+         in
+         s.text = "@a.ml " && List.length s.mentions = 1
+         && (List.hd s.mentions).start = 0)
+     && (let s, a = T477.autocomplete_select (ac_state (-1) refs) in
+         s.text = "@x" && a = T477.Continue && s.autocomplete <> None)
+     && (let s, a = T477.autocomplete_select (ac_state 9 refs) in
+         s.text = "@x" && a = T477.Continue && s.autocomplete <> None));
+  check "D477 autocomplete command complete and hide"
+    (let cmd_state option =
+       {
+         (st477 "/he") with
+         autocomplete =
+           Some
+             {
+               T477.mode = T477.Command;
+               index = 0;
+               query = "he";
+               options = [ option ];
+               selected = 0;
+             };
+       }
+     in
+     let help = opt477 ~kind:T477.OCommand ~display:"/help" "help" in
+     (let s, a = T477.autocomplete_select (cmd_state help) in
+      s.text = "" && a = T477.Run_command "help")
+     && (let s, a =
+           T477.autocomplete_select
+             (cmd_state
+                (opt477 ~command_id:"key.help" ~kind:T477.OCommand
+                   ~display:"/help" "help"))
+         in
+         s.text = "" && a = T477.Run_command "key.help")
+     && (let s, a =
+           T477.autocomplete_select
+             (cmd_state
+                (opt477 ~queueable:true ~kind:T477.OCommand ~display:"/help"
+                   "help"))
+         in
+         s.text = "/help " && a = T477.Continue)
+     && (let s, a =
+           T477.autocomplete_select
+             (cmd_state
+                (opt477 ~takes_arguments:true ~kind:T477.OCommand
+                   ~display:"/help" "help"))
+         in
+         s.text = "/help " && a = T477.Continue)
+     && (let dir_state value =
+           {
+             (st477 "@x") with
+             autocomplete =
+               Some
+                 {
+                   T477.mode = T477.Reference;
+                   index = 0;
+                   query = "x";
+                   options =
+                     [
+                       opt477 ~is_directory:true ~kind:T477.OFile
+                         ~display:value value;
+                     ];
+                   selected = 0;
+                 };
+           }
+         in
+         List.for_all
+           (fun value ->
+             let s, a = T477.autocomplete_complete (dir_state value) in
+             s.text = "@src/" && s.cursor = 5 && a = T477.Continue
+             && (match s.autocomplete with
+                 | Some ac -> ac.query = "x" && ac.selected = 0
+                 | None -> false))
+           [ "src"; "src/"; "src\\" ])
+     && (let s = T477.autocomplete_hide (cmd_state help) true in
+         s.text = "" && s.dismissed = Some "" && s.autocomplete = None)
+     && (let s =
+           T477.autocomplete_hide
+             {
+               (st477 "@x") with
+               autocomplete =
+                 Some
+                   {
+                     T477.mode = T477.Reference;
+                     index = 0;
+                     query = "x";
+                     options = [];
+                     selected = 0;
+                   };
+             }
+             true
+         in
+         s.text = "@x" && s.dismissed = Some "@x")
+     && (T477.autocomplete_hide (st477 "hi") true).dismissed = None
+     && (T477.insert_slash (st477 "line1\nline2") "help").text = "/help ");
+  check "D477 editor submit clear and step keys"
+    (List.map T477.normalize_editor_content
+       [ "abc\n"; "abc\r\n"; "a\nb\n"; "abc\n\n"; "abc"; "\n"; "a\rb\n"; "abc\r" ]
+     = [ "abc"; "abc"; "a\nb\n"; "abc\n\n"; "abc"; ""; "a\rb\n"; "abc\r" ]
+     && (let es =
+           {
+             (st477 "@agent hi @agent") with
+             mentions =
+               [
+                 {
+                   T477.kind = T477.Agent;
+                   name = "agent";
+                   start = 0;
+                   stop = 6;
+                   text = "@agent";
+                 };
+                 {
+                   T477.kind = T477.Agent;
+                   name = "agent";
+                   start = 10;
+                   stop = 16;
+                   text = "@agent";
+                 };
+                 {
+                   T477.kind = T477.File;
+                   name = "gone";
+                   start = 0;
+                   stop = 5;
+                   text = "@gone";
+                 };
+               ];
+             pasted = [ { T477.text = "P"; label = "L"; start = 0; stop = 1 } ];
+           }
+         in
+         let applied =
+           T477.apply_editor_result es (Some "x @agent y @agent z\n")
+         in
+         applied.text = "x @agent y @agent z" && applied.cursor = 19
+         && applied.pasted = []
+         && List.map
+              (fun (m : T477.mention) -> (m.start, m.stop))
+              applied.mentions
+            = [ (2, 8); (11, 17) ]
+         && (T477.apply_editor_result es (Some "")).text = es.text
+         && (T477.apply_editor_result es None).text = es.text)
+     && (let s, a = T477.submit (st477 " exit ") in
+         s.text = " exit " && a = T477.Exit && s.history = [])
+     && (let s, a = T477.submit (st477 "EXIT") in
+         s.text = ""
+         && (match a with
+             | T477.Submit r -> r.text = "EXIT" && r.mode = T477.Normal
+             | _ -> false)
+         && List.length s.history = 1)
+     && (let s, a = T477.submit { (st477 "ls -la") with mode = T477.Shell } in
+         s.mode = T477.Normal
+         && (match a with
+             | T477.Submit r -> r.text = "ls -la" && r.mode = T477.Shell
+             | _ -> false))
+     && (let s, a =
+           T477.submit
+             {
+               (st477 "@x") with
+               autocomplete =
+                 Some
+                   {
+                     T477.mode = T477.Reference;
+                     index = 0;
+                     query = "x";
+                     options = [];
+                     selected = 0;
+                   };
+             }
+         in
+         s.text = "@x" && a = T477.Continue)
+     && List.length (T477.clear_prompt (st477 (String.make 19 'x'))).history
+        = 0
+     && List.length (T477.clear_prompt (st477 (String.make 20 'x'))).history
+        = 1
+     && List.length
+          (T477.clear_prompt
+             (st477
+                (String.concat ""
+                   (List.init 10 (fun _ -> "\xf0\x9f\x98\x80")))))
+            .history
+        = 1
+     && (T477.clear_prompt
+           {
+             (st477 "hi") with
+             mentions =
+               [
+                 {
+                   T477.kind = T477.Skill;
+                   name = "s";
+                   start = 0;
+                   stop = 2;
+                   text = "@s";
+                 };
+               ];
+           })
+          .history
+        = []
+     && (T477.clear_prompt { (st477 "ls") with mode = T477.Shell }).mode
+        = T477.Shell
+     && (let s, a = T477.step (T477.create ()) (T477.Char "!") in
+         s.mode = T477.Shell && s.text = "" && a = T477.Continue)
+     && (let s, _ =
+           T477.step { (T477.create ()) with mode = T477.Shell } (T477.Char "!")
+         in
+         s.text = "!" && s.mode = T477.Shell)
+     && (let s, _ =
+           T477.step { (T477.create ()) with mode = T477.Shell } T477.Backspace
+         in
+         s.mode = T477.Normal)
+     && (let s, _ =
+           T477.step { (st477 "abc") with cursor = 2; anchor = Some 0 }
+             T477.Left
+         in
+         s.cursor = 0 && s.anchor = None)
+     && (let s, _ = T477.step (st477 "one\ntwo") T477.Delete_line in
+         s.text = "one" && s.cursor = 3)
+     && (let u1 = T477.insert_text (T477.create ()) "a" in
+         let u2 = T477.insert_text u1 "b" in
+         let u3, _ = T477.step u2 T477.Undo in
+         let u4, _ = T477.step u3 T477.Redo in
+         let u5, _ = T477.step u4 T477.Undo in
+         let u6 = T477.insert_text u5 "z" in
+         u3.text = "a" && u4.text = "ab" && u6.text = "az" && u6.redo = [])
+     && (let s, a = T477.step (st477 "abc") T477.Tab in
+         s.text = "abc" && a = T477.Continue)
+     && (let cand =
+           {
+             T477.no_candidates with
+             commands =
+               [ opt477 ~kind:T477.OCommand ~display:"/help" "help" ];
+           }
+         in
+         let s, _ =
+           T477.step_with_candidates (T477.create ()) cand (T477.Char "/")
+         in
+         ac_options477 s = [ "/help" ]
+         && (let s2, _ =
+               T477.step_with_candidates
+                 {
+                   (st477 "@x") with
+                   autocomplete =
+                     Some
+                       {
+                         T477.mode = T477.Reference;
+                         index = 0;
+                         query = "x";
+                         options = [];
+                         selected = 0;
+                       };
+                 }
+                 cand T477.Left
+             in
+             match s2.autocomplete with
+             | Some ac -> ac.query = "x"
+             | None -> false)));
   print_endline "test_serve_slice_a ok"
