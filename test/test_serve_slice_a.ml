@@ -89120,4 +89120,944 @@ None, None ));
              ~tools:[] ())
           (req300 ())
         = "Error type=provider.no-route msg=No model is available for session ses_300 status=None retryMs=None retryable=false code=None raw=None");
+  (* D301 Tui_pixel deep boundary (self-select): cell-exact notty
+     rendering for the dialog surfaces -- attribute/primitive
+     geometry (fill/blank/text truncation/exact crop-pad/row/
+     vcat_exact/overlay preserving base cells), backdrop dimming,
+     scrollbar geometry and image, word/hard wrapping, dialog
+     box width, header/buttons/footer-band/legacy-footer/button
+     rows, dialog tight/top placement and the dialog shell,
+     pair two-column and update dialogs, toast box/overlay,
+     image fit/sample/halfblock/uri bytes/graphics gating and
+     preview, spans and styled paragraphs, scroll/gap rows,
+     help/status/debug/usage/highlights surfaces, go logo
+     mix/ease/art/upsell, alert/export-result/panel, prompt
+     layout/cursor/image, connect link/description/oauth
+     geometry and hit tests, media transport/failure, usage
+     model/view and goal. test_serve_slice_a had zero Tui_pixel
+     mentions; unmentioned faces left are the codemode pair
+     (skipped per muse) and tui_wiring, so Tui_pixel
+     (lib/tui_pixel.ml, 4153 lines) is taken with a probe-only
+     faithful cell-grid Notty/Notty_unix stub (external notty
+     absent from the 5.3.0 switch; stub never enters the repo,
+     native rerun uses real notty). Residuals pinned for muse
+     ruling: text of an empty/truncated-away string is a 0x1
+     image, not width-wide; overlay clamps negative x/y to 0
+     instead of cropping the top image; scrollbar_geometry
+     returns (0,height) whenever view>=total or total<=0, so a
+     full-view scrollbar is all thumb; hard_wrap at width<=0
+     returns the whole string as one line and an empty string
+     wraps to one empty line; box_width floors at 1 even for
+     width 0; header description renders only under
+     new_designs; buttons_image with active out of range
+     highlights nothing; legacy_footer_image defaults
+     terminal_width to the row width, so a row narrower than
+     60 stacks secondary actions even on a wide terminal;
+     pair_body_image for Pair_loaded is a width x 0 blank
+     (loaded content lives in pair_content_image); update
+     checking/failed still offer a Skip button; toast needs
+     width>=14 (max_width>=8) and pending queue adds a
+     "+N more" row inside the box; image_fit of a square into
+     a square cell box is half height (cells are 1:2);
+     sample_pixels of empty pixels returns the bg color;
+     image_bytes_of_uri accepts only data:...;base64 (plain
+     data: text is None) and refuses media:/http(s):;
+     image preview of an empty list titles "Image 1 of 0";
+     styled_paragraph at width<=0 is 0x1 and empty spans are
+     one blank row; gap_rows of no images is 0x0; debug entry
+     labels longer than 10 cells are truncated by the label
+     column; prompt_cursor clamps the column to inner-1 so a
+     long value pins the cursor at the right edge;
+     connect_description_image with no parts is 0x0. *)
+  let module A301 = Tui_pixel in
+  let theme301 = Tui_theme.default in
+  let bg301 = theme301.Tui_theme.dialog_background_base in
+  let wh301 img =
+    Printf.sprintf "%dx%d" (Notty.I.width img) (Notty.I.height img)
+  in
+  let rtrim301 s =
+    let rec go i =
+      if i > 0 && s.[i - 1] = ' ' then go (i - 1) else String.sub s 0 i
+    in
+    go (String.length s)
+  in
+  let lines301 ~width ~height img =
+    Tui_notty.render_to_string ~width ~height img
+    |> String.split_on_char '\n' |> List.map rtrim301
+  in
+  let line301 ~width ~height img index =
+    match List.nth_opt (lines301 ~width ~height img) index with
+    | Some line -> line
+    | None -> "<missing>"
+  in
+  let has301 ~width ~height img needle =
+    contains (Tui_notty.render_to_string ~width ~height img) needle
+  in
+  let col301 c =
+    Printf.sprintf "(%d,%d,%d,%d)" c.Tui_theme.r c.g c.b c.a
+  in
+  check "D301 primitives dim overlay"
+    (A301.repeat_str "ab" 3 = "ababab"
+     && A301.repeat_str "x" 0 = ""
+     && A301.repeat_str "x" (-2) = ""
+     && A301.backdrop_alpha = 150
+     && A301.dim_channel 0 = 0
+     && A301.dim_channel 255 = 105
+     && A301.dim_channel 100 = 41
+     && A301.dim_channel (-5) = 0
+     && A301.dim_channel 999 = 105
+     && col301 (A301.dim_color (Tui_theme.rgb 255 128 0)) = "(105,52,0,255)"
+     && wh301 (A301.fill ~width:5 ~height:2 bg301) = "5x2"
+     && wh301 (A301.fill ~width:0 ~height:3 bg301) = "0x3"
+     && wh301 (A301.fill ~width:(-2) ~height:3 bg301) = "0x3"
+     && wh301 (A301.blank ~width:(-1) ~height:2) = "0x2"
+     && wh301 (A301.blank ~width:4 ~height:0) = "4x0"
+     && line301 ~width:10 ~height:1 (A301.text ~width:5 "hello world") 0
+        = "hello"
+     && wh301 (A301.text ~width:5 "hello world") = "5x1"
+     && wh301 (A301.text ~width:5 "") = "0x1"
+     && wh301 (A301.text ~width:0 "abc") = "0x1"
+     && wh301 (A301.text ~width:(-3) "abc") = "0x1"
+     && wh301 (A301.text ~width:10 "hi") = "2x1"
+     && line301 ~width:4 ~height:2
+          (A301.exact ~width:4 ~height:2 (A301.text ~width:10 "abcdefghij"))
+          0
+        = "abcd"
+     && wh301
+          (A301.exact ~width:4 ~height:2 (A301.text ~width:10 "abcdefghij"))
+        = "4x2"
+     && line301 ~width:8 ~height:3
+          (A301.exact ~width:8 ~height:3 (A301.text ~width:2 "hi")) 0
+        = "hi"
+     && wh301 (A301.exact ~bg:bg301 ~width:8 ~height:2 (A301.text ~width:2 "hi"))
+        = "8x2"
+     && wh301 (A301.exact ~width:(-1) ~height:(-2) (A301.text ~width:2 "hi"))
+        = "0x0"
+     && wh301 (A301.row ~width:6 (A301.text ~width:2 "hi")) = "6x1"
+     && wh301
+          (A301.vcat_exact ~width:6
+             [ A301.text ~width:2 "hi"; A301.text ~width:9 "longertext";
+               A301.blank ~width:1 ~height:1 ])
+        = "6x3"
+     && line301 ~width:6 ~height:3
+          (A301.vcat_exact ~width:6
+             [ A301.text ~width:2 "hi"; A301.text ~width:9 "longertext";
+               A301.blank ~width:1 ~height:1 ])
+          1
+        = "longer"
+     && wh301 (A301.vcat_exact ~width:6 []) = "6x0"
+     && (let base =
+           A301.exact ~width:10 ~height:3 (A301.text ~width:10 "0123456789")
+         in
+         line301 ~width:10 ~height:3
+           (A301.overlay ~x:3 ~y:1 (A301.text ~width:2 "XY") base) 0
+         = "0123456789"
+         && line301 ~width:10 ~height:3
+              (A301.overlay ~x:3 ~y:1 (A301.text ~width:2 "XY") base) 1
+            = "   XY"
+         && line301 ~width:10 ~height:3
+              (A301.overlay ~x:(-2) ~y:(-1) (A301.text ~width:2 "XY") base) 0
+            = "XY23456789"
+         && line301 ~width:10 ~height:3
+              (A301.overlay ~x:9 ~y:2 (A301.text ~width:5 "XYZAB") base) 2
+            = "         X"
+         && wh301 (A301.overlay ~x:9 ~y:2 (A301.text ~width:5 "XYZAB") base)
+            = "10x3"));
+  check "D301 scrollbar wrap header"
+    (A301.scrollbar_geometry ~height:10 ~total:100 ~view:10 ~offset:0
+     = (0, 1)
+     && A301.scrollbar_geometry ~height:10 ~total:100 ~view:10 ~offset:90
+        = (9, 1)
+     && A301.scrollbar_geometry ~height:10 ~total:100 ~view:10 ~offset:45
+        = (4, 1)
+     && A301.scrollbar_geometry ~height:10 ~total:100 ~view:10 ~offset:999
+        = (9, 1)
+     && A301.scrollbar_geometry ~height:10 ~total:100 ~view:10 ~offset:(-5)
+        = (0, 1)
+     && A301.scrollbar_geometry ~height:10 ~total:10 ~view:10 ~offset:0
+        = (0, 10)
+     && A301.scrollbar_geometry ~height:10 ~total:5 ~view:10 ~offset:0
+        = (0, 10)
+     && A301.scrollbar_geometry ~height:0 ~total:100 ~view:10 ~offset:0
+        = (0, 0)
+     && A301.scrollbar_geometry ~height:10 ~total:0 ~view:0 ~offset:0
+        = (0, 10)
+     && A301.scrollbar_geometry ~height:1 ~total:100 ~view:1 ~offset:50
+        = (0, 1)
+     && A301.scrollbar_geometry ~height:10 ~total:11 ~view:10 ~offset:1
+        = (1, 9)
+     && A301.scrollbar_geometry ~height:10 ~total:11 ~view:10 ~offset:0
+        = (0, 9)
+     && line301 ~width:1 ~height:10
+          (A301.scrollbar_image ~theme:theme301 ~height:10 ~total:100
+             ~view:10 ~offset:45)
+          4
+        = "█"
+     && wh301
+          (A301.scrollbar_image ~theme:theme301 ~height:5 ~total:5 ~view:5
+             ~offset:0)
+        = "1x5"
+     && wh301 (A301.paragraph ~width:10 "the quick brown fox jumps") = "10x3"
+     && lines301 ~width:10 ~height:3
+          (A301.paragraph ~width:10 "the quick brown fox jumps")
+        = [ "the quick"; "brown fox"; "jumps" ]
+     && wh301 (A301.paragraph ~width:10 "") = "10x1"
+     && A301.hard_wrap ~width:4 "abcdefghij" = [ "abcd"; "efgh"; "ij" ]
+     && A301.hard_wrap ~width:0 "abc" = [ "abc" ]
+     && A301.hard_wrap ~width:(-1) "abc" = [ "abc" ]
+     && A301.hard_wrap ~width:3 "abcdef" = [ "abc"; "def" ]
+     && A301.hard_wrap ~width:3 "" = [ "" ]
+     && wh301 (A301.hard_paragraph ~width:4 "abcdefgh") = "4x2"
+     && A301.inset = 3
+     && A301.box_width ~width:80 Tui_dialog.Medium = 60
+     && A301.box_width ~width:40 Tui_dialog.Medium = 38
+     && A301.box_width ~width:120 Tui_dialog.Large = 88
+     && A301.box_width ~width:80 Tui_dialog.Large = 78
+     && A301.box_width ~width:200 Tui_dialog.Xlarge = 116
+     && A301.box_width ~width:10 Tui_dialog.Xlarge = 8
+     && A301.box_width ~width:2 Tui_dialog.Medium = 1
+     && A301.box_width ~width:0 Tui_dialog.Medium = 1
+     && line301 ~width:30 ~height:1
+          (A301.header_image ~theme:theme301 ~width:30 "Title") 0
+        = "Title                      esc"
+     && wh301
+          (A301.header_image ~theme:theme301 ~width:30
+             ~description:"some description here ok" "Title")
+        = "30x2"
+     && line301 ~width:30 ~height:2
+          (A301.header_image ~theme:theme301 ~width:30
+             ~description:"some description here ok" "Title")
+          1
+        = "some description here ok"
+     && wh301
+          (A301.header_image ~new_designs:false ~theme:theme301 ~width:30
+             ~description:"hidden desc" "Title")
+        = "30x1"
+     && line301 ~width:12 ~height:1
+          (A301.header_image ~theme:theme301 ~width:12
+             "A very long title here")
+          0
+        = "A very l esc"
+     && line301 ~width:30 ~height:1
+          (A301.header_image ~theme:theme301 ~width:30
+             ~extra:("tab", theme301.text_muted) ~title_prefix:"› " "Title")
+          0
+        = "› Title                tab esc");
+  check "D301 buttons footers legacy"
+    (line301 ~width:30 ~height:1
+       (A301.buttons_image ~theme:theme301 ~width:30 ~active:1
+          [ "Skip"; "Update" ])
+       0
+     = "                 Skip  Update"
+     && line301 ~width:40 ~height:1
+          (A301.buttons_image ~theme:theme301 ~width:40
+             ~hints:[ ("select", "enter"); ("cancel", "esc") ] ~active:0
+             [ "OK" ])
+          0
+        = "select enter  cancel esc             OK"
+     && wh301 (A301.buttons_image ~theme:theme301 ~width:20 ~active:0 [])
+        = "20x1"
+     && line301 ~width:20 ~height:1
+          (A301.buttons_image ~theme:theme301 ~width:20 ~active:5
+             [ "A"; "B" ])
+          0
+        = "               A  B"
+     && (let fa =
+           A301.footer_action ~color:(Tui_theme.rgb 1 2 3) "copy" "c"
+         in
+         fa.A301.action_title = "copy" && fa.action_key = "c"
+         && (match fa.action_color with
+             | Some c -> col301 c = "(1,2,3,255)"
+             | None -> false))
+     && wh301
+          (A301.footer_band_image ~theme:theme301 ~box_width:40
+             ~secondary:[ ("help", "?") ]
+             ~primary:[ ("copy", "c"); ("open link", "enter") ] ())
+        = "40x3"
+     && line301 ~width:40 ~height:3
+          (A301.footer_band_image ~theme:theme301 ~box_width:40
+             ~secondary:[ ("help", "?") ]
+             ~primary:[ ("copy", "c"); ("open link", "enter") ] ())
+          1
+        = "   help ?    copy c   open link enter"
+     && wh301 (A301.footer_band_image ~theme:theme301 ~box_width:40 ())
+        = "40x3"
+     && wh301
+          (A301.legacy_footer_image ~theme:theme301 ~width:40
+             ~secondary:[ ("open", "o"); ("copy", "c") ]
+             ~primary:[ ("submit", "enter") ] ())
+        = "40x3"
+     && lines301 ~width:40 ~height:3
+          (A301.legacy_footer_image ~theme:theme301 ~width:40
+             ~secondary:[ ("open", "o"); ("copy", "c") ]
+             ~primary:[ ("submit", "enter") ] ())
+        = [ "open o"; "copy c"; "submit enter" ]
+     && wh301
+          (A301.legacy_footer_image ~theme:theme301 ~width:70
+             ~secondary:[ ("open", "o") ] ~primary:[ ("submit", "enter") ]
+             ())
+        = "70x1"
+     && line301 ~width:10 ~height:1
+          (A301.legacy_button ~theme:theme301 ~padding:2 ~active:true "yes")
+          0
+        = "  yes"
+     && wh301 (A301.legacy_button ~theme:theme301 ~padding:2 ~active:true "yes")
+        = "7x1"
+     && line301 ~width:30 ~height:1
+          (A301.legacy_buttons_row ~theme:theme301 ~width:30 ~gap:2
+             [ A301.legacy_button ~theme:theme301 ~padding:2 ~active:false
+                 "no";
+               A301.legacy_button ~theme:theme301 ~padding:2 ~active:true
+                 "yes" ])
+          0
+        = "                 no      yes");
+  check "D301 dialog shell placement"
+    (A301.dialog_tight ~fit:true ~height:10 ~content_height:11
+     && not (A301.dialog_tight ~fit:true ~height:10 ~content_height:10)
+     && not (A301.dialog_tight ~fit:false ~height:10 ~content_height:99)
+     && A301.dialog_top ~fit:false ~centered:false ~height:40
+          ~content_height:10 ~tight:false
+        = 10
+     && A301.dialog_top ~fit:false ~centered:true ~height:40
+          ~content_height:10 ~tight:false
+        = 15
+     && A301.dialog_top ~fit:false ~centered:true ~height:41
+          ~content_height:10 ~tight:false
+        = 15
+     && A301.dialog_top ~fit:false ~centered:true ~height:10
+          ~content_height:20 ~tight:false
+        = 0
+     && A301.dialog_top ~fit:true ~centered:false ~height:20
+          ~content_height:19 ~tight:false
+        = 2
+     && A301.dialog_top ~fit:true ~centered:false ~height:20
+          ~content_height:19 ~tight:true
+        = 1
+     && A301.dialog_top ~fit:true ~centered:false ~height:20
+          ~content_height:30 ~tight:true
+        = 0
+     && A301.dialog_top ~fit:false ~centered:false ~height:41
+          ~content_height:10 ~tight:false
+        = 11
+     && A301.dialog_top ~fit:false ~centered:false ~height:0
+          ~content_height:10 ~tight:false
+        = 0
+     && (let body = A301.paragraph ~width:54 "body text here" in
+         let img =
+           A301.dialog_image ~theme:theme301 ~width:80 ~height:24
+             ~size:Tui_dialog.Medium ~centered:false ~title:"Hello" ~body
+             ~buttons:
+               (A301.buttons_image ~theme:theme301 ~width:54 ~active:0
+                  [ "OK" ])
+             ()
+         in
+         wh301 img = "80x24"
+         && line301 ~width:80 ~height:24 img 7
+            = "             Hello                                              esc"
+         && line301 ~width:80 ~height:24 img 9 = "             body text here"
+         && line301 ~width:80 ~height:24 img 11
+            = "                                                                OK")
+     && (let body = A301.paragraph ~width:54 "body text here" in
+         let img =
+           A301.dialog_image ~theme:theme301 ~width:80 ~height:24
+             ~size:Tui_dialog.Medium ~centered:true ~title:"Hello" ~body
+             ~footer:
+               (A301.footer_band_image ~theme:theme301 ~box_width:60
+                  ~primary:[ ("ok", "enter") ] ())
+             ()
+         in
+         wh301 img = "80x24"
+         && line301 ~width:80 ~height:24 img 9
+            = "             Hello                                              esc"
+         && has301 ~width:80 ~height:24 img "ok enter"));
+  check "D301 pair update"
+    (not (A301.pair_horizontal ~width:95)
+     && A301.pair_horizontal ~width:96
+     && A301.pair_left_width = 29
+     && line301 ~width:40 ~height:1
+          (A301.pair_body_image ~theme:theme301 ~width:40 ~height:10
+             Tui_screens.Pair_loading)
+          0
+        = "Loading server information…"
+     && lines301 ~width:40 ~height:3
+          (A301.pair_body_image ~theme:theme301 ~width:40 ~height:10
+             (Tui_screens.Pair_failed "boom happened"))
+        = [ "Could not load server information"; "boom happened";
+            "Close and reopen Pair to try again." ]
+     && wh301
+          (A301.pair_body_image ~theme:theme301 ~width:40 ~height:10
+             (Tui_screens.Pair_loaded
+                (Tui_screens.pair_info_of ~urls:[ "http://x" ] ~code:"c"
+                   ~expires_in:60)))
+        = "40x0"
+     && (let info =
+           Tui_screens.pair_info_of ~urls:[ "http://192.168.1.5:4096" ]
+             ~code:"abc123" ~expires_in:300
+         in
+         info.Tui_screens.links
+         = [ "http://192.168.1.5:4096/auth/connect/abc123" ]
+         && info.localhost
+            = Some "http://localhost:4096/auth/connect/abc123"
+         && info.minutes = 5 && not info.loopback
+         && wh301
+              (A301.pair_image ~theme:theme301 ~width:120 ~height:40
+                 (Tui_screens.Pair_loaded info))
+            = "120x40"
+         && has301 ~width:120 ~height:40
+              (A301.pair_image ~theme:theme301 ~width:120 ~height:40
+                 (Tui_screens.Pair_loaded info))
+              "Open a link to connect. Links"
+         && has301 ~width:120 ~height:40
+              (A301.pair_image ~theme:theme301 ~width:120 ~height:40
+                 (Tui_screens.Pair_loaded info))
+              "█"
+         && wh301
+              (A301.pair_image ~theme:theme301 ~width:80 ~height:40
+                 (Tui_screens.Pair_loaded info))
+            = "80x40"
+         && has301 ~width:80 ~height:40
+              (A301.pair_image ~theme:theme301 ~width:80 ~height:40
+                 (Tui_screens.Pair_loaded info))
+              "expire in 5 minutes.")
+     && has301 ~width:80 ~height:24
+          (A301.update_image ~theme:theme301 ~width:80 ~height:24 ~active:1
+             Tui_screens.Update_available)
+          "Update available"
+     && has301 ~width:80 ~height:24
+          (A301.update_image ~theme:theme301 ~width:80 ~height:24 ~active:1
+             Tui_screens.Update_available)
+          "Skip  Update"
+     && has301 ~width:80 ~height:24
+          (A301.update_image ~theme:theme301 ~width:80 ~height:24 ~active:0
+             Tui_screens.Update_checking)
+          "Checking for updates…"
+     && has301 ~width:80 ~height:24
+          (A301.update_image ~theme:theme301 ~width:80 ~height:24 ~active:0
+             (Tui_screens.Update_failed "net down"))
+          "net down");
+  check "D301 toast overlay box"
+    (let toast_state ?title ?action_label ?(queue = []) message =
+       { Tui_screens.current =
+           Some
+             (Tui_screens.toast_make ?title ?action_label
+                ~variant:Tui_screens.Toast_info message);
+         queue; paused = false; remaining_ms = 5000; started_at_ms = 0.0 }
+     in
+     (match A301.toast_image ~theme:theme301 ~width:80 (toast_state "Saved") with
+      | Some img ->
+          wh301 img = "14x3"
+          && lines301 ~width:14 ~height:3 img
+             = [ "┃            ┃"; "┃  Saved  x  ┃"; "┃            ┃" ]
+      | None -> false)
+     && (match
+           A301.toast_image ~theme:theme301 ~width:80
+             (toast_state ~title:"Done" ~action_label:"open" "File saved ok")
+         with
+         | Some img ->
+             wh301 img = "19x5"
+             && line301 ~width:19 ~height:5 img 1 = "┃  Done   › open  ┃"
+             && line301 ~width:19 ~height:5 img 3 = "┃  File saved ok  ┃"
+         | None -> false)
+     && A301.toast_image ~theme:theme301 ~width:80 Tui_screens.toast_empty
+        = None
+     && A301.toast_image ~theme:theme301 ~width:13 (toast_state "hi") = None
+     && A301.toast_image ~theme:theme301 ~width:14 (toast_state "hi") <> None
+     && (match
+           A301.toast_image ~theme:theme301 ~width:80
+             (toast_state
+                ~queue:
+                  [ Tui_screens.toast_error "e1";
+                    Tui_screens.toast_error "e2" ]
+                "Saved")
+         with
+         | Some img ->
+             wh301 img = "14x5"
+             && line301 ~width:14 ~height:5 img 3 = "┃  +2 more   ┃"
+         | None -> false)
+     && (match
+           A301.toast_image ~theme:theme301 ~width:40
+             (toast_state
+                "a very long toast message that should wrap inside the box \
+                 surely")
+         with
+         | Some img ->
+             wh301 img = "34x5"
+             && line301 ~width:34 ~height:5 img 1
+                = "┃  a very long toast message  x  ┃"
+         | None -> false)
+     && A301.toast_box ~theme:theme301 ~width:80 (toast_state "Saved")
+        = Some (64, 1, 14, 3)
+     && A301.toast_box ~theme:theme301 ~width:80 Tui_screens.toast_empty
+        = None
+     && (let base =
+           A301.exact ~width:40 ~height:6
+             (A301.vcat_exact ~width:20
+                [ A301.text ~width:20 "base row zero padding";
+                  A301.text ~width:20 "base row one padding!";
+                  A301.text ~width:20 "base row two padding!" ])
+         in
+         let img =
+           A301.overlay_toast_image ~theme:theme301 ~width:40 ~height:6
+             (toast_state "Saved") base
+         in
+         wh301 img = "40x6"
+         && line301 ~width:40 ~height:6 img 0 = "base row zero paddin"
+         && has301 ~width:40 ~height:6 img "Saved"
+         && line301 ~width:40 ~height:6
+              (A301.overlay_toast_image ~theme:theme301 ~width:40 ~height:6
+                 Tui_screens.toast_empty base)
+              1
+            = "base row one padding"));
+  check "D301 image fit sample uri"
+    (A301.image_fit ~width:10 ~height:10 ~src_width:100 ~src_height:100
+     = (10, 5)
+     && A301.image_fit ~width:10 ~height:10 ~src_width:200 ~src_height:100
+        = (10, 3)
+     && A301.image_fit ~width:10 ~height:10 ~src_width:100 ~src_height:200
+        = (10, 10)
+     && A301.image_fit ~width:0 ~height:10 ~src_width:100 ~src_height:100
+        = (0, 0)
+     && A301.image_fit ~width:10 ~height:0 ~src_width:100 ~src_height:100
+        = (0, 0)
+     && A301.image_fit ~width:10 ~height:10 ~src_width:0 ~src_height:100
+        = (0, 0)
+     && A301.image_fit ~width:10 ~height:10 ~src_width:100 ~src_height:0
+        = (0, 0)
+     && A301.image_fit ~width:10 ~height:10 ~src_width:(-5) ~src_height:100
+        = (0, 0)
+     && A301.image_fit ~width:1 ~height:1 ~src_width:1000 ~src_height:1000
+        = (1, 1)
+     && A301.image_fit ~width:80 ~height:20 ~src_width:16 ~src_height:16
+        = (40, 20)
+     && A301.image_fit ~width:3 ~height:3 ~src_width:7 ~src_height:5
+        = (3, 1)
+     && (let px = String.init 16 (fun i -> Char.chr (i * 16)) in
+         let samples =
+           A301.sample_pixels ~bg:(Tui_theme.rgb 0 0 0) ~src_width:2
+             ~src_height:2 ~cols:1 ~rows:1 px
+         in
+         samples.(0).(0) = (14, 19, 24) && samples.(1).(0) = (134, 147, 160))
+     && (let opaque = "\255\000\000\255" ^ "\000\255\000\255" in
+         let samples =
+           A301.sample_pixels ~bg:(Tui_theme.rgb 10 20 30) ~src_width:2
+             ~src_height:1 ~cols:2 ~rows:1 opaque
+         in
+         samples.(0).(0) = (255, 0, 0) && samples.(0).(1) = (0, 255, 0)
+         && wh301
+              (A301.halfblock_image ~bg:(Tui_theme.rgb 0 0 0) ~src_width:2
+                 ~src_height:2 ~width:4 ~height:2 opaque)
+            = "4x2"
+         && line301 ~width:4 ~height:2
+              (A301.halfblock_image ~bg:(Tui_theme.rgb 0 0 0) ~src_width:2
+                 ~src_height:2 ~width:4 ~height:2 opaque)
+              0
+            = "▀▀▀▀")
+     && (A301.sample_pixels ~bg:(Tui_theme.rgb 10 20 30) ~src_width:2
+           ~src_height:1 ~cols:1 ~rows:1 "")
+          .(0).(0)
+        = (10, 20, 30)
+     && wh301
+          (A301.halfblock_image ~bg:(Tui_theme.rgb 0 0 0) ~src_width:0
+             ~src_height:0 ~width:4 ~height:2 "")
+        = "4x2"
+     && A301.image_bytes_of_uri "data:image/png;base64,aGVsbG8="
+        = Some "hello"
+     && A301.image_bytes_of_uri "data:text/plain,hello" = None
+     && A301.image_bytes_of_uri "data:;base64" = None
+     && A301.image_bytes_of_uri "media:abc" = None
+     && A301.image_bytes_of_uri "http://x/y.png" = None
+     && A301.image_bytes_of_uri "https://x/y.png" = None
+     && A301.image_bytes_of_uri "/nonexistent-301.png" = None
+     && A301.kitty_image_id = 4242
+     && A301.image_preview_graphics ~protocol:Tui_graphics.Blocks ~width:80
+          ~height:24 ~failed:false ~index:0
+          [ { Tui_screens.uri = "data:image/png;base64,aGVsbG8=";
+              mention = None } ]
+        = None
+     && A301.image_preview_graphics ~protocol:Tui_graphics.Kitty ~width:80
+          ~height:24 ~failed:true ~index:0
+          [ { Tui_screens.uri = "data:image/png;base64,aGVsbG8=";
+              mention = None } ]
+        = None
+     && A301.image_preview_graphics ~protocol:Tui_graphics.Kitty ~width:80
+          ~height:24 ~failed:false ~index:0 []
+        = None
+     && has301 ~width:120 ~height:40
+          (A301.image_preview_image ~theme:theme301 ~width:120 ~height:40
+             ~failed:true ~index:0
+             [ { Tui_screens.uri = "media:x"; mention = Some "shot.png" } ])
+          "Image 1 of 1"
+     && has301 ~width:120 ~height:40
+          (A301.image_preview_image ~theme:theme301 ~width:120 ~height:40
+             ~failed:true ~index:0
+             [ { Tui_screens.uri = "media:x"; mention = Some "shot.png" } ])
+          "No preview"
+     && has301 ~width:120 ~height:40
+          (A301.image_preview_image ~theme:theme301 ~width:120 ~height:40
+             ~failed:false ~index:5 [])
+          "Image 1 of 0");
+  check "D301 spans styled scroll gap"
+    ((let sp = A301.span ~bold:true theme301.text_base "hi there" in
+      sp.A301.span_text = "hi there" && sp.span_bold)
+     && List.map
+          (fun (t, s, _) -> (t, s))
+          (A301.span_tokens
+             [ A301.span theme301.text_base "hi  there ";
+               A301.span theme301.text_muted "you" ])
+        = [ ("hi", false); ("  ", true); ("there", false); (" ", true);
+            ("you", false) ]
+     && A301.span_tokens [] = []
+     && lines301 ~width:12 ~height:2
+          (A301.styled_paragraph ~bg:bg301 ~width:12
+             [ A301.span ~bold:true theme301.text_base "hello ";
+               A301.span theme301.text_muted "brave new world" ])
+        = [ "hello brave"; "new world" ]
+     && lines301 ~width:5 ~height:3
+          (A301.styled_paragraph ~bg:bg301 ~width:5
+             [ A301.span theme301.text_base "abcdefghij kl" ])
+        = [ "abcde"; "fghij"; "kl" ]
+     && wh301
+          (A301.styled_paragraph ~bg:bg301 ~width:0
+             [ A301.span theme301.text_base "x" ])
+        = "0x1"
+     && wh301 (A301.styled_paragraph ~bg:bg301 ~width:10 []) = "10x1"
+     && (let body =
+           A301.vcat_exact ~width:6
+             (List.init 5 (fun i ->
+                  A301.text ~width:6 ("row" ^ string_of_int i)))
+         in
+         lines301 ~width:6 ~height:2
+           (A301.scroll_image ~bg:bg301 ~width:6 ~view_height:2 ~offset:2
+              body)
+         = [ "row2"; "row3" ]
+         && lines301 ~width:6 ~height:2
+              (A301.scroll_image ~bg:bg301 ~width:6 ~view_height:2
+                 ~offset:99 body)
+            = [ "row3"; "row4" ]
+         && lines301 ~width:6 ~height:2
+              (A301.scroll_image ~bg:bg301 ~width:6 ~view_height:2
+                 ~offset:(-3) body)
+            = [ "row0"; "row1" ]
+         && wh301
+              (A301.scroll_image ~bg:bg301 ~width:6 ~view_height:0 ~offset:0
+                 body)
+            = "6x0"
+         && wh301
+              (A301.scroll_image ~bg:bg301 ~width:6 ~view_height:9 ~offset:0
+                 body)
+            = "6x9")
+     && wh301
+          (A301.gap_rows ~bg:bg301 ~width:6
+             [ A301.text ~width:3 "one"; A301.text ~width:3 "two";
+               A301.text ~width:5 "three" ])
+        = "6x5"
+     && line301 ~width:6 ~height:5
+          (A301.gap_rows ~bg:bg301 ~width:6
+             [ A301.text ~width:3 "one"; A301.text ~width:3 "two";
+               A301.text ~width:5 "three" ])
+          4
+        = "three"
+     && wh301 (A301.gap_rows ~bg:bg301 ~width:6 []) = "0x0"
+     && wh301 (A301.gap_rows ~bg:bg301 ~width:6 [ A301.text ~width:3 "one" ])
+        = "3x1"
+     && wh301 (A301.legacy_ok_button ~theme:theme301) = "8x1"
+     && line301 ~width:8 ~height:1 (A301.legacy_ok_button ~theme:theme301) 0
+        = "   ok");
+  check "D301 help status debug usage"
+    (has301 ~width:80 ~height:30
+       (A301.help_image ~theme:theme301 ~width:80 ~height:30 "ctrl+p")
+       "Help"
+     && has301 ~width:80 ~height:30
+          (A301.help_image ~theme:theme301 ~width:80 ~height:30 "ctrl+p")
+          "Press ctrl+p to see all available actions"
+     && has301 ~width:80 ~height:30
+          (A301.help_image ~theme:theme301 ~width:80 ~height:30 "ctrl+p")
+          "ok enter"
+     && has301 ~width:80 ~height:24
+          (A301.status_image ~theme:theme301 ~width:80 ~height:24 [])
+          "No MCP servers"
+     && (let srv name status error : Tui_dialogs.mcp_server =
+           { name; status; error; integration_id = None }
+         in
+         let img =
+           A301.status_image ~theme:theme301 ~width:80 ~height:24
+             [ srv "alpha" "connected" None; srv "beta" "failed" (Some "boom");
+               srv "gamma" "disabled" None;
+               srv "delta" "needs_auth" (Some "login");
+               srv "eps" "pending" None ]
+         in
+         has301 ~width:80 ~height:24 img "5 MCP servers"
+         && has301 ~width:80 ~height:24 img "• alpha Connected"
+         && has301 ~width:80 ~height:24 img "• beta boom"
+         && has301 ~width:80 ~height:24 img "• gamma Disabled in configuration"
+         && has301 ~width:80 ~height:24 img
+              "• delta Needs authentication: login"
+         && has301 ~width:80 ~height:24 img "• eps pending")
+     && has301 ~width:100 ~height:24
+          (A301.debug_image ~theme:theme301 ~width:100 ~height:24
+             ~copied:false
+             [ { Tui_dialogs.label = "Version"; value = "1.2.3" };
+               { label = "LongerLabelHere"; value = "x" } ])
+          "Version    1.2.3"
+     && has301 ~width:100 ~height:24
+          (A301.debug_image ~theme:theme301 ~width:100 ~height:24
+             ~copied:false
+             [ { Tui_dialogs.label = "Version"; value = "1.2.3" };
+               { label = "LongerLabelHere"; value = "x" } ])
+          "LongerLabe x"
+     && has301 ~width:100 ~height:24
+          (A301.debug_image ~theme:theme301 ~width:100 ~height:24
+             ~copied:true [ { Tui_dialogs.label = "Version"; value = "1.2.3" } ])
+          "✓ copied c"
+     && has301 ~width:80 ~height:24
+          (A301.usage_image ~theme:theme301 ~width:80 ~height:24
+             [ "workspace: acme"; "model row"; "" ])
+          "workspace: acme"
+     && wh301 (A301.usage_image ~theme:theme301 ~width:80 ~height:24 [])
+        = "80x24"
+     && lines301 ~width:60 ~height:2
+          (A301.highlights_body_image ~theme:theme301 ~width:60
+             [ { Tui_screens.highlight_title = "Fast";
+                 body = "it is `quick` now" } ])
+        = [ "   Fast"; "   it is quick now" ]
+     && has301 ~width:80 ~height:30
+          (A301.highlights_image ~theme:theme301 ~width:80 ~height:30
+             ~version:"2.0"
+             [ { Tui_screens.highlight_title = "Fast"; body = "quick" } ])
+          "What's new in 2.0");
+  check "D301 go alert export panel"
+    (A301.go_logo_lines
+     = [ "     "; "█▀▀▀ █▀▀█"; "█_^█ █__█"; "▀▀▀▀ ▀▀▀▀" ]
+     && col301
+          (A301.go_mix (Tui_theme.rgb 0 0 0) (Tui_theme.rgb 100 200 255) 0.5)
+        = "(50,100,128,255)"
+     && col301
+          (A301.go_mix (Tui_theme.rgb 0 0 0) (Tui_theme.rgb 100 200 255)
+             (-1.))
+        = "(0,0,0,255)"
+     && col301
+          (A301.go_mix (Tui_theme.rgb 0 0 0) (Tui_theme.rgb 100 200 255) 2.)
+        = "(100,200,255,255)"
+     && A301.go_ease 0. = 0.
+     && A301.go_ease 0.5 = 1.
+     && A301.go_ease 1. >= 0. && A301.go_ease 1. < 0.001
+     && A301.go_ease 0.25 > 0.999 && A301.go_ease 0.25 < 1.001
+     && col301
+          (A301.go_art_pulse ~theme:theme301 ~width:40 ~height:10
+             ~time:2300. 20 5)
+        = "(17,15,13,255)"
+     && (let tint, peak, base =
+           A301.go_logo_tint ~theme:theme301 ~time:2300. 0 1 0
+         in
+         col301 tint = "(179,168,160,255)" && peak > 0.04 && peak < 0.05
+         && col301 base = "(161,161,161,255)")
+     && line301 ~width:20 ~height:1
+          (A301.go_art_row ~theme:theme301 ~width:20 ~height:9 ~time:2300.
+             ~logo_x:5 ~logo_y:0 1)
+          0
+        = "     ▀▀▀▀ ▀▀▀▀"
+     && has301 ~width:80 ~height:30
+          (A301.go_upsell_image ~theme:theme301 ~width:80 ~height:30 ())
+          "Free limit reached"
+     && has301 ~width:80 ~height:30
+          (A301.go_upsell_image ~theme:theme301 ~width:80 ~height:30 ())
+          "https://opencode.ai/go"
+     && has301 ~width:80 ~height:30
+          (A301.go_upsell_image ~theme:theme301 ~width:80 ~height:30 ())
+          "don't show again"
+     && has301 ~width:40 ~height:30
+          (A301.go_upsell_image ~theme:theme301 ~width:40 ~height:30 ())
+          "subscribe"
+     && has301 ~width:80 ~height:24
+          (A301.alert_image ~theme:theme301 ~width:80 ~height:24
+             ~title:"Careful" ~message:"something happened" ())
+          "Careful"
+     && has301 ~width:80 ~height:24
+          (A301.alert_image ~theme:theme301 ~width:80 ~height:24
+             ~title:"Careful" ~message:"something happened" ())
+          "ok enter"
+     && has301 ~width:80 ~height:24
+          (A301.export_result_image ~theme:theme301 ~width:80 ~height:24
+             ~copied:false ~path:"/tmp/x.md" ())
+          "Saved to /tmp/x.md"
+     && has301 ~width:80 ~height:24
+          (A301.export_result_image ~theme:theme301 ~width:80 ~height:24
+             ~copied:false ~path:"/tmp/x.md" ())
+          "copy path c"
+     && has301 ~width:80 ~height:24
+          (A301.export_result_image ~theme:theme301 ~width:80 ~height:24
+             ~copied:true ~path:"/tmp/x.md" ())
+          "copied ✓"
+     && (let panel : Tui_dialogs.panel =
+           { title = "Info"; close_label = "esc";
+             lines = [ "line one"; "line two" ]; muted_lines = [ 1 ];
+             footer_actions = [ ("ok", "enter") ]; footer_secondary = 0;
+             size = Tui_dialog.Medium; new_designs = true; theme = theme301;
+             color_enabled = true }
+         in
+         has301 ~width:80 ~height:24
+           (A301.panel_image ~theme:theme301 ~width:80 ~height:24 panel)
+           "line two"
+         && wh301
+              (A301.panel_image ~theme:theme301 ~width:80 ~height:24
+                 { panel with lines = []; footer_actions = [] })
+            = "80x24"));
+  check "D301 prompt connect oauth"
+    ((let lay = A301.prompt_layout ~width:80 ~height:24 () in
+      lay.A301.prompt_box_x = 10 && lay.prompt_box_y = 6
+      && lay.prompt_box_width = 60 && lay.prompt_input_y = 9
+      && lay.prompt_button_y = 11 && lay.prompt_button_x = 59
+      && lay.prompt_button_width = 8)
+     && (A301.prompt_layout ~width:80 ~height:24 ~busy:true ())
+          .prompt_button_y
+        = 13
+     && (let lay = A301.prompt_layout ~width:40 ~height:10 () in
+         lay.prompt_box_x = 1 && lay.prompt_box_y = 3
+         && lay.prompt_box_width = 38 && lay.prompt_button_x = 28)
+     && A301.prompt_cursor ~width:80 ~height:24 ~value:"" ~cursor:0
+        = (13, 9)
+     && A301.prompt_cursor ~width:80 ~height:24 ~value:"hello" ~cursor:5
+        = (18, 9)
+     && A301.prompt_cursor ~width:80 ~height:24 ~value:"hello" ~cursor:99
+        = (18, 9)
+     && A301.prompt_cursor ~width:80 ~height:24 ~value:"hello" ~cursor:(-1)
+        = (13, 9)
+     && A301.prompt_cursor ~width:80 ~height:24
+          ~value:(String.make 100 'a') ~cursor:100
+        = (66, 9)
+     && A301.prompt_cursor ~width:80 ~height:24
+          ~value:(String.make 100 'a') ~cursor:50
+        = (63, 9)
+     && has301 ~width:80 ~height:24
+          (A301.prompt_image ~theme:theme301 ~width:80 ~height:24
+             ~title:"Rename" ~placeholder:"type here" ~value:"" ~cursor:0 ())
+          "type here"
+     && has301 ~width:80 ~height:24
+          (A301.prompt_image ~theme:theme301 ~width:80 ~height:24
+             ~title:"Rename" ~placeholder:"type here" ~value:"my session"
+             ~cursor:10 ~busy:true ())
+          "Working…"
+     && lines301 ~width:30 ~height:2
+          (A301.connect_link_rows_image ~theme:theme301 ~width:30
+             "https://example.com/some/long/path/here")
+        = [ "https://example.com/some/long/"; "path/here" ]
+     && wh301
+          (A301.connect_description_image ~theme:theme301 ~width:40
+             ~instructions:"do the thing" ~notice:"note this"
+             ~error:"bad thing" ())
+        = "40x5"
+     && wh301 (A301.connect_description_image ~theme:theme301 ~width:40 ())
+        = "0x0"
+     && (let attempt : Connect.attempt =
+           { attempt_id = "a1"; url = "https://example.com/auth";
+             instructions = "enter code"; notice = None; mode = `Auto;
+             paste = false; expires_ms = 0 }
+         in
+         let bx, by, bw, fx, fy, widths, ly, lr =
+           A301.connect_oauth_geometry ~theme:theme301 ~width:80 ~height:24
+             ~attempt ~message:"waiting"
+         in
+         (bx, by, bw, fx, fy) = (10, 6, 60, 37, 16)
+         && widths = [ 13; 17 ] && ly = 9 && lr = 1
+         && A301.connect_oauth_footer_at ~theme:theme301 ~width:80
+              ~height:24 ~attempt ~message:"waiting" ~x:fx ~y:fy
+            = Some 0
+         && A301.connect_oauth_footer_at ~theme:theme301 ~width:80
+              ~height:24 ~attempt ~message:"waiting" ~x:(fx + 14) ~y:fy
+            = Some 1
+         && A301.connect_oauth_footer_at ~theme:theme301 ~width:80
+              ~height:24 ~attempt ~message:"waiting" ~x:fx ~y:(fy + 1)
+            = None
+         && A301.connect_oauth_link_at ~theme:theme301 ~width:80 ~height:24
+              ~attempt ~message:"waiting" ~x:(bx + 3) ~y:ly
+         && not
+              (A301.connect_oauth_link_at ~theme:theme301 ~width:80
+                 ~height:24 ~attempt ~message:"waiting" ~x:bx ~y:ly)
+         && not
+              (A301.connect_oauth_link_at ~theme:theme301 ~width:80
+                 ~height:24 ~attempt ~message:"waiting" ~x:(bx + 3)
+                 ~y:(ly + lr))));
+  check "D301 media usage goal"
+    (wh301
+       (A301.media_transport_row ~theme:theme301 ~bg:bg301 ~width:50 ~gap:2
+          ~playing:true ~position:65. ~duration:200. ~muted:false ~loop:true
+          ~has_audio:true)
+     = "50x1"
+     && has301 ~width:50 ~height:1
+          (A301.media_transport_row ~theme:theme301 ~bg:bg301 ~width:50
+             ~gap:2 ~playing:true ~position:65. ~duration:200. ~muted:false
+             ~loop:true ~has_audio:true)
+          "1:05"
+     && has301 ~width:50 ~height:1
+          (A301.media_transport_row ~theme:theme301 ~bg:bg301 ~width:50
+             ~gap:2 ~playing:true ~position:65. ~duration:200. ~muted:false
+             ~loop:true ~has_audio:true)
+          "3:20"
+     && has301 ~width:50 ~height:1
+          (A301.media_transport_row ~theme:theme301 ~bg:bg301 ~width:50
+             ~gap:2 ~playing:false ~position:0. ~duration:0. ~muted:true
+             ~loop:false ~has_audio:false)
+          "0:00"
+     && wh301
+          (A301.media_failure_box ~theme:theme301 ~bg:bg301 ~width:60
+             ~height:10 [ "No preview for this file"; "" ])
+        = "60x10"
+     && line301 ~width:60 ~height:10
+          (A301.media_failure_box ~theme:theme301 ~bg:bg301 ~width:60
+             ~height:10 [ "No preview for this file"; "" ])
+          1
+        = "╭──────────────────────────────────────────────────────────╮"
+     && has301 ~width:60 ~height:10
+          (A301.media_failure_box ~theme:theme301 ~bg:bg301 ~width:60
+             ~height:10 [ "No preview for this file"; "" ])
+          "No preview for this file"
+     && has301 ~width:80 ~height:24
+          (A301.usage_model_image ~theme:theme301 ~width:80 ~height:24
+             { Tui_dialogs.model_name = "gpt-x"; left = Some "$5";
+               resets = Some "tomorrow"; short = false; reached = false;
+               limits = [ ("$1", "$10", "daily") ] })
+          "Usage › gpt-x"
+     && has301 ~width:80 ~height:24
+          (A301.usage_model_image ~theme:theme301 ~width:80 ~height:24
+             { Tui_dialogs.model_name = "gpt-x"; left = Some "$5";
+               resets = Some "tomorrow"; short = false; reached = false;
+               limits = [ ("$1", "$10", "daily") ] })
+          "$5 remaining"
+     && has301 ~width:80 ~height:24
+          (A301.usage_model_image ~theme:theme301 ~width:80 ~height:24
+             { Tui_dialogs.model_name = "gpt-x"; left = Some "$5";
+               resets = Some "tomorrow"; short = false; reached = false;
+               limits = [ ("$1", "$10", "daily") ] })
+          "• $1 used of $10"
+     && has301 ~width:80 ~height:24
+          (A301.usage_model_image ~theme:theme301 ~width:80 ~height:24
+             { Tui_dialogs.model_name = "gpt-x"; left = None; resets = None;
+               short = true; reached = true; limits = [] })
+          "No limits apply to gpt-x."
+     && has301 ~width:80 ~height:24
+          (A301.usage_view_image ~theme:theme301 ~width:80 ~height:24
+             Tui_dialogs.Usage_loading_view)
+          "Loading…"
+     && has301 ~width:80 ~height:24
+          (A301.usage_view_image ~theme:theme301 ~width:80 ~height:24
+             Tui_dialogs.Usage_signed_out_view)
+          "Sign in to OpenCode Console"
+     && has301 ~width:80 ~height:24
+          (A301.goal_image ~theme:theme301 ~width:80 ~height:24
+             { Tui_screens.goal_objective = "ship it";
+               goal_status = Tui_screens.Goal_active;
+               goal_reason = Some "because" })
+          "ship it"
+     && has301 ~width:80 ~height:24
+          (A301.goal_image ~theme:theme301 ~width:80 ~height:24
+             { Tui_screens.goal_objective = "ship it";
+               goal_status = Tui_screens.Goal_active;
+               goal_reason = Some "because" })
+          "◎ Active"
+     && has301 ~width:80 ~height:24
+          (A301.goal_image ~theme:theme301 ~width:80 ~height:24
+             { Tui_screens.goal_objective = "ship it";
+               goal_status = Tui_screens.Goal_active;
+               goal_reason = Some "because" })
+          "pause p");
   print_endline "test_serve_slice_a ok"
