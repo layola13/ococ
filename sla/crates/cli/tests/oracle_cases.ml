@@ -1330,6 +1330,9 @@ let setups : (string * setup) list = [
 
   ("ab7-auth-logout-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-logout-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-service-get-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-set-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5815,5 +5818,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-logout-envcfg-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "logout"; "openai"]))
+  );
+  ("ab7-service-get-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "get"; "theme"]))
+  );
+  ("ab7-service-set-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "theme"; "dark"]))
   );
 ]
