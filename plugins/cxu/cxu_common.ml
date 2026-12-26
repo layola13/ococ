@@ -13406,16 +13406,23 @@ let relay_setall_command store action provider_group =
   | _ ->
       Error "usage: /cxu-relay-setall on|off|status [provider group]"
 
-(* info-bar icons for clients currently on *)
+(* info-bar icons for clients currently on; capped so all 14
+   clients on cannot crowd out the memory/savmtool/savm-safe/
+   priten indicators sharing the same footer row *)
 let relay_clients_indicator () =
   let state = relay_clients_state () in
-  relay_clients
-  |> List.filter_map (fun client ->
-         match get client.rc_id state with
-         | Some entry when get_bool "on" entry = Some true ->
-             Some client.rc_icon
-         | _ -> None)
-  |> String.concat " "
+  let icons =
+    relay_clients
+    |> List.filter_map (fun client ->
+           match get client.rc_id state with
+           | Some entry when get_bool "on" entry = Some true ->
+               Some client.rc_icon
+           | _ -> None)
+  in
+  let shown = List.filteri (fun i _ -> i < 6) icons in
+  let extra = List.length icons - List.length shown in
+  String.concat " " shown
+  ^ if extra > 0 then " +" ^ string_of_int extra else ""
 
 
 (* ---- display ---- *)

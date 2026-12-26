@@ -36,7 +36,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.203)";
+      "  OpenCode command line interface (opencode-fast 0.1.204)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -10196,11 +10196,18 @@ None
               ~name:"experimental.step" -> (
          let event =
            Json.Object
-             [
-               ("sessionID", Json.String session.Session.id);
-               ("first", Json.Bool (step = 1));
-               ("messages", Json.Array []);
-             ]
+             ([
+                ("sessionID", Json.String session.Session.id);
+                ("first", Json.Bool (step = 1));
+                ("messages", Json.Array []);
+              ]
+             (* generic: child sessions (subagent/swarm worker)
+                name their parent so per-conversation plugins
+                can tell a worker step from a main-session step *)
+             @
+             match session.Session.parentID with
+             | Some parent -> [ ("parentID", Json.String parent) ]
+             | None -> [])
          in
          match
            Lite_stub.Plugin_wiring.trigger wiring ~domain:"session"
@@ -15448,62 +15455,89 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      (a send is already intended). Model selection before that
      rides the config/recent/preferred-free fallback above. *)
   let catalog_wanted = ref false in
-  ignore
-    (Thread.create
-       (fun () ->
-         if prompt <> None || not (Gc_policy.tight ()) then
-           ensure_catalog ctx;
-         run_deferred_plugins ctx;
-         (match !tui_plugin_startup_hook with
-          | Some start -> (try start ctx with _ -> ())
-          | None -> ());
-         (* trim startup churn promptly; the full-build wait below
-            must not delay the idle compaction that returns those
-            pages (measured: deferring it left RSS ~4 MiB higher
-            at t=5 s) *)
-         Gc_policy.request_compact ();
-         (* lite stage3: the full build (skills/references/git
-            scans/workspace inventory/update fetch) waits for an
-            idle window instead of stacking on the first frames
-            and the user's first keystrokes; a catalog request or
-            the 60 s cap ends the wait, and any dialog refresh in
-            the meantime builds full data on demand *)
-         let wait_deadline = Unix.gettimeofday () +. 60. in
-         while
-           (not !catalog_wanted)
-           && Gc_policy.idle_for_now () < 4.0
-           && Unix.gettimeofday () < wait_deadline
-         do
-           Thread.delay 0.1
-         done;
-         push_startup_data ();
-         (* wait for the MCP connect + update check started by
-            the light first-frame build, bounded so a hung server
-            still lands plugin state *)
-         let deadline = Unix.gettimeofday () +. 10. in
-         let was_pending =
-           (not !mcp_connected) || Tui_data.update_pending ()
-         in
-         while
-           (not !mcp_connected || Tui_data.update_pending ())
-           && Unix.gettimeofday () < deadline
-         do
-           Thread.delay 0.05
-         done;
-         (* already settled before the wait: the push above
-            already carries MCP/update state; a third full
-            build_data was pure startup CPU/heap churn *)
-         if was_pending then push_startup_data ();
-         (* Startup churn (config/plugin/build_data) faulted in
-            init-only text and heap pages. The catalog burst used
-            to request the idle compaction that trims them; with
-            the catalog lazy, request it here instead. idle_tick
-            runs it only once the user has been quiet, so the
-            pause never lands mid-keystroke. *)
-         Gc_policy.request_compact ())
-       ());
+  let start_lazy_startup () =
+    ignore
+      (Thread.create
+         (fun () ->
+           (* Settle delay first (a startup prompt still gets its
+              catalog immediately): catalog decode is CPU-heavy
+              and contended the first frame/composer when it ran
+              ahead of the delay, which exists exactly to keep
+              first frames and early keystrokes uncontended. *)
+           let delay_ms =
+             match Sys.getenv_opt "OPENCODE_PLUGIN_LAZY_DELAY_MS" with
+             | Some text -> (
+                 match int_of_string_opt (String.trim text) with
+                 | Some ms when ms >= 0 -> ms
+                 | _ -> 250)
+             | None -> 250
+           in
+           if prompt = None && delay_ms > 0 then
+             Thread.delay (float_of_int delay_ms /. 1000.);
+           if prompt <> None || not (Gc_policy.tight ()) then
+             ensure_catalog ctx;
+           if prompt <> None && delay_ms > 0 then
+             Thread.delay (float_of_int delay_ms /. 1000.);
+           let started = Unix.gettimeofday () in
+           (match !tui_plugin_startup_hook with
+            | Some start -> (try start ctx with _ -> ())
+            | None -> ());
+           Tui_wiring.timing_log "plugins.tui_lazy_load" started;
+           run_deferred_plugins ctx;
+           (* package TUI plugins whose entrypoints only exist
+              after deferred install; idempotent per id *)
+           (match !tui_plugin_startup_hook with
+            | Some start -> (try start ctx with _ -> ())
+            | None -> ());
+           (* trim startup churn promptly; the full-build wait below
+              must not delay the idle compaction that returns those
+              pages (measured: deferring it left RSS ~4 MiB higher
+              at t=5 s) *)
+           Gc_policy.request_compact ();
+           (* lite stage3: the full build (skills/references/git
+              scans/workspace inventory/update fetch) waits for an
+              idle window instead of stacking on the first frames
+              and the user's first keystrokes; a catalog request or
+              the 60 s cap ends the wait, and any dialog refresh in
+              the meantime builds full data on demand *)
+           let wait_deadline = Unix.gettimeofday () +. 60. in
+           while
+             (not !catalog_wanted)
+             && Gc_policy.idle_for_now () < 4.0
+             && Unix.gettimeofday () < wait_deadline
+           do
+             Thread.delay 0.1
+           done;
+           push_startup_data ();
+           (* wait for the MCP connect + update check started by
+              the light first-frame build, bounded so a hung server
+              still lands plugin state *)
+           let deadline = Unix.gettimeofday () +. 10. in
+           let was_pending =
+             (not !mcp_connected) || Tui_data.update_pending ()
+           in
+           while
+             (not !mcp_connected || Tui_data.update_pending ())
+             && Unix.gettimeofday () < deadline
+           do
+             Thread.delay 0.05
+           done;
+           (* already settled before the wait: the push above
+              already carries MCP/update state; a third full
+              build_data was pure startup CPU/heap churn *)
+           if was_pending then push_startup_data ();
+           (* Startup churn (config/plugin/build_data) faulted in
+              init-only text and heap pages. The catalog burst used
+              to request the idle compaction that trims them; with
+              the catalog lazy, request it here instead. idle_tick
+              runs it only once the user has been quiet, so the
+              pause never lands mid-keystroke. *)
+           Gc_policy.request_compact ())
+         ())
+  in
   Debug_log.log "root_tui: building light data";
   let light_data = build_data ~light:true () in
+  start_lazy_startup ();
   Tui_app.set_memory_indicator (home_memory_enabled ctx);
   Debug_log.log "root_tui: entering Tui_wiring.run";
   let code =

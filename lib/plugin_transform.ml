@@ -673,7 +673,11 @@ module State = struct
     initial : unit -> 'state;
     editor : 'state -> 'editor;
     notify_state : ('state -> unit) option;
-    mutable value : 'state;
+    (* None until the first [get] rebuild: [initial] may parse a
+       whole-catalog seed, and a registry whose domains are never
+       read (every plugin needs_state=false, empty transforms)
+       must not pay for it at load. *)
+    mutable value : 'state option;
     mutable transforms : transform list;
     mutable dirty : bool;
     mutable closed : bool;
@@ -692,9 +696,9 @@ module State = struct
       initial;
       editor;
       notify_state = notify;
-      value = initial ();
+      value = None;
       transforms = [];
-      dirty = false;
+      dirty = true;
       closed = false;
       version = 0;
       notify_thunk = None;
@@ -707,8 +711,15 @@ module State = struct
   let revision state = state.version
 
   let rec get state =
-    if state.closed || not state.dirty then state.value
-    else begin
+    match state.value with
+    | Some value when state.closed || not state.dirty -> value
+    | None when state.closed ->
+        (* closed before the first read: the pre-lazy value was
+           the bare initial state, transforms never applied *)
+        let value = state.initial () in
+        state.value <- Some value;
+        value
+    | _ -> begin
       let started = state.version in
       let next = state.initial () in
       let editor = state.editor next in
@@ -727,9 +738,9 @@ module State = struct
       apply state.transforms;
       if state.version <> started then get state
       else begin
-        state.value <- next;
+        state.value <- Some next;
         state.dirty <- false;
-        state.value
+        next
       end
     end
 
@@ -813,6 +824,22 @@ end
    publishes the domain *.updated event through State.changes
    where the original does (agent/command/skill), provider/model
    notify directly. *)
+(* Per-domain seed builders, evaluated only if that domain is
+   read. [skill] defaults to the empty object: the host seed
+   carries no skills, only plugin transforms add them. *)
+type seed_thunks = {
+  agent_seed : unit -> Json.t;
+  command_seed : unit -> Json.t;
+  skill_seed : unit -> Json.t;
+  provider_seed : unit -> Json.t;
+  model_seed : unit -> Json.t;
+}
+
+let empty_seed_thunks =
+  let empty () = Json.Object [] in
+  { agent_seed = empty; command_seed = empty; skill_seed = empty;
+    provider_seed = empty; model_seed = empty }
+
 type domain_registry = {
   agents : (agent_state ref, agent_editor) State.t;
   commands : (command_state ref, command_editor) State.t;
@@ -975,24 +1002,29 @@ let model_editor_ref cell =
     model_provider_get = editor.model_provider_get;
   }
 
-let create_registry ?(seed = Json.Object []) ?on_event () =
+(* Per-domain seed thunks: each domain parses its slice only on
+   first read (State initial is lazy), so a registry nobody reads
+   -- every plugin needs_state=false with empty transforms --
+   never builds or parses the whole-catalog seed. Parsed slices
+   are memoized; rebuilds share them exactly as the eager seed
+   did. *)
+let create_registry_lazy ?(seed = empty_seed_thunks) ?on_event () =
   let events = ref [] in
   let publish event =
     events := !events @ [ event ];
     Option.iter (fun on_event -> on_event event) on_event
   in
-  let seed_field name =
-    Option.value (field name seed) ~default:(Json.Object [])
+  let agent_seed = lazy (agent_state_of_json (seed.agent_seed ())) in
+  let command_seed = lazy (command_state_of_json (seed.command_seed ())) in
+  let skill_seed = lazy (skill_state_of_json (seed.skill_seed ())) in
+  let provider_seed = lazy (provider_state_of_json (seed.provider_seed ())) in
+  let model_seed =
+    lazy (model_state_of_json (Lazy.force provider_seed) (seed.model_seed ()))
   in
-  let agent_seed = agent_state_of_json (seed_field "agent") in
-  let command_seed = command_state_of_json (seed_field "command") in
-  let skill_seed = skill_state_of_json (seed_field "skill") in
-  let provider_seed = provider_state_of_json (seed_field "provider") in
-  let model_seed = model_state_of_json provider_seed (seed_field "model") in
   {
     agents =
       State.create ~name:"agent"
-        ~initial:(fun () -> ref agent_seed)
+        ~initial:(fun () -> ref (Lazy.force agent_seed))
         ~editor:agent_editor_ref
         ~notify:
           (State.changes
@@ -1001,7 +1033,7 @@ let create_registry ?(seed = Json.Object []) ?on_event () =
         ();
     commands =
       State.create ~name:"command"
-        ~initial:(fun () -> ref command_seed)
+        ~initial:(fun () -> ref (Lazy.force command_seed))
         ~editor:command_editor_ref
         ~notify:
           (State.changes
@@ -1010,7 +1042,7 @@ let create_registry ?(seed = Json.Object []) ?on_event () =
         ();
     skills =
       State.create ~name:"skill"
-        ~initial:(fun () -> ref skill_seed)
+        ~initial:(fun () -> ref (Lazy.force skill_seed))
         ~editor:skill_editor_ref
         ~notify:
           (State.changes
@@ -1019,18 +1051,33 @@ let create_registry ?(seed = Json.Object []) ?on_event () =
         ();
     providers =
       State.create ~name:"provider"
-        ~initial:(fun () -> ref provider_seed)
+        ~initial:(fun () -> ref (Lazy.force provider_seed))
         ~editor:provider_editor_ref
         ~notify:(fun _ -> publish "provider.updated")
         ();
     models =
       State.create ~name:"model"
-        ~initial:(fun () -> ref model_seed)
+        ~initial:(fun () -> ref (Lazy.force model_seed))
         ~editor:model_editor_ref
         ~notify:(fun _ -> publish "model.updated")
         ();
     events;
   }
+
+let create_registry ?(seed = Json.Object []) ?on_event () =
+  let seed_field name =
+    Option.value (field name seed) ~default:(Json.Object [])
+  in
+  create_registry_lazy
+    ~seed:
+      {
+        agent_seed = (fun () -> seed_field "agent");
+        command_seed = (fun () -> seed_field "command");
+        skill_seed = (fun () -> seed_field "skill");
+        provider_seed = (fun () -> seed_field "provider");
+        model_seed = (fun () -> seed_field "model");
+      }
+    ?on_event ()
 
 let registry_agents registry = !(State.get registry.agents)
 let registry_commands registry = !(State.get registry.commands)

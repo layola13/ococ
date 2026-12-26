@@ -950,6 +950,56 @@ let source_of (item : plan_item) =
 let installed item ~directory ~name =
   { item with target = directory; name }
 
+(* Plugin revision: digest of the entrypoint bytes + options.
+   Reading and hashing a multi-MB binary on every load/reload
+   check is pure waste when the file is unchanged, so cache by
+   (path, mtime, size, options); a rebuilt binary changes at
+   least one of them. *)
+let revision_cache :
+    (string * float * int * string, string) Hashtbl.t =
+  Hashtbl.create 16
+
+let revision_of_item (item : plan_item) =
+  match entrypoint_of item with
+  | Error _ -> ""
+  | Ok path -> (
+      let options = Json.to_string (Json.Object item.options) in
+      let stamp =
+        match Unix.stat path with
+        | exception Unix.Unix_error _ -> None
+        | stat -> Some (stat.Unix.st_mtime, stat.Unix.st_size)
+      in
+      match stamp with
+      | Some (mtime, size) -> (
+          match
+            Hashtbl.find_opt revision_cache (path, mtime, size, options)
+          with
+          | Some revision -> revision
+          | None ->
+              (* Digest.file streams in C: no whole-binary string
+                 plus concat copy just to hash it. The revision
+                 is only compared inside this process. *)
+              let file_digest =
+                match Digest.file path with
+                | exception Sys_error _ -> Digest.string ""
+                | digest -> digest
+              in
+              let revision =
+                Digest.to_hex
+                  (Digest.string (Digest.to_hex file_digest ^ options))
+              in
+              Hashtbl.replace revision_cache
+                (path, mtime, size, options) revision;
+              revision)
+      | None ->
+          let file_digest =
+            match Digest.file path with
+            | exception Sys_error _ -> Digest.string ""
+            | digest -> digest
+          in
+          Digest.to_hex
+            (Digest.string (Digest.to_hex file_digest ^ options)))
+
 (* Load every planned plugin: each OCaml plugin spawns its own
    process; JS entries fail in [entrypoint_of] with a migration
    error. One plugin's failure is its own failed state; the
@@ -961,7 +1011,7 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
     match given_registry with
     | Some registry -> registry
     | None ->
-        Plugin_transform.create_registry ?seed:registry_seed
+        Plugin_transform.create_registry_lazy ?seed:registry_seed
           ?on_event:on_registry_event ()
   in
   (* Explicit [state] wins for every plugin; otherwise each plugin
@@ -976,6 +1026,8 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
   let plugins =
     List.map
       (fun (item : plan_item) ->
+        let load_started = Unix.gettimeofday () in
+        let plugin =
         let base_info =
           {
             Plugin.id = None;
@@ -984,22 +1036,15 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
             state = Plugin.Active;
           }
         in
-        let revision =
-          match entrypoint_of item with
-          | Ok path ->
-              let bytes =
-                match open_in_bin path with
-                | exception Sys_error _ -> ""
-                | channel ->
-                    Fun.protect
-                      ~finally:(fun () -> close_in_noerr channel)
-                      (fun () -> In_channel.input_all channel)
-              in
-              Digest.to_hex
-                (Digest.string
-                   (bytes ^ Json.to_string (Json.Object item.options)))
-          | Error _ -> ""
-        in
+        Tui_util.timing_log
+          ("plugins.server_features " ^ Filename.basename item.target)
+          load_started;
+        let revision_started = Unix.gettimeofday () in
+        let revision = revision_of_item item in
+        Tui_util.timing_log
+          ("plugins.server_revision " ^ Filename.basename item.target)
+          revision_started;
+        let spawn_started = Unix.gettimeofday () in
         let failed error =
           {
             info = { base_info with state = Plugin.failed_state error };
@@ -1022,13 +1067,24 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
               | Plugin_ocaml.Ocaml_source ->
                   Error (Plugin_ocaml.source_error path)
             in
+            Tui_util.timing_log
+              ("plugins.server_spawn " ^ Filename.basename item.target)
+              spawn_started;
+            let handshake_started = Unix.gettimeofday () in
             match host_result with
             | Error message -> failed message
             | Ok host -> (
-                match
-                  Plugin_js.load ?timeout_ms ~state:(state_of ())
+                let load_result =
+                  Plugin_js.load ?timeout_ms ~state:state_of
                     ~options:(Json.Object item.options) ~location host ~path
-                with
+                in
+                Tui_util.timing_log
+                  ("plugins.server_handshake "
+                   ^ Filename.basename item.target)
+                  handshake_started;
+                let post_started = Unix.gettimeofday () in
+                let result =
+                match load_result with
                 | Error message ->
                     shutdown_host host;
                     failed message
@@ -1052,7 +1108,17 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
                       plugin_target = item.target;
                       plugin_revision = revision;
                       dispose_transforms;
-                    })))
+                    }
+                in
+                Tui_util.timing_log
+                  ("plugins.server_post " ^ Filename.basename item.target)
+                  post_started;
+                result))
+        in
+        Tui_util.timing_log
+          ("plugins.server_load_one " ^ Filename.basename item.target)
+          load_started;
+        plugin)
       plan.items
   in
   { plugins; diagnostics = plan.diagnostics; registry;
@@ -1501,11 +1567,53 @@ let normalize_result (result : Json.t) :
   | other ->
       (text_part (Json.to_string other), Some (message_of_json other))
 
+(* Permission resources for a plugin tool call: a multiplexed
+   tool (one name, many sub-operations selected by an [action]
+   field, optionally batched under [parallel]) asserts each
+   sub-action as its resource, so a user rule can ask/deny the
+   risky sub-actions without asking on every call; a plain tool
+   asserts the whole-tool resource. Without this assert the
+   whole-tool permission only filtered the model surface on
+   deny, and ask rules (e.g. a permission preset that asks
+   before shell) never applied to plugin tools that subsume
+   shell/write, while a denied name the model called anyway
+   still executed. *)
+let permission_resources (input : Message.json) =
+  let action_of = function
+    | Message.Object fields -> (
+        match List.assoc_opt "action" fields with
+        | Some (Message.String action) when action <> "" -> Some action
+        | _ -> None)
+    | _ -> None
+  in
+  let actions =
+    match input with
+    | Message.Object fields -> (
+        match List.assoc_opt "parallel" fields with
+        | Some (Message.Array items) ->
+            List.filter_map action_of items
+        | _ -> (
+            match action_of input with
+            | Some action -> [ action ]
+            | None -> []))
+    | _ -> []
+  in
+  match actions with
+  | [] -> [ "*" ]
+  | _ ->
+      List.fold_left
+        (fun acc action ->
+          if List.mem action acc then acc else acc @ [ action ])
+        [] actions
+
 (* Run a plugin-registered tool in its host process, without the
    execute.before/after hooks (the Code Mode runtime fires those
    itself for inner calls). [None] when no plugin tool claims the
    name, so the caller falls through to the built-ins. A plugin
-   tool shadowing a built-in name claims it (commit replacement). *)
+   tool shadowing a built-in name claims it (commit replacement).
+   The whole-tool permission assert runs here, after the
+   execute.before hooks (a hook rejection never asks) and before
+   the host call, settling deny/decline like a built-in leaf. *)
 let execute_plugin_tool ?timeout_ms wiring (context : Tool_loop.context)
     (call : Tool_loop.call) : Tool_loop.settled option =
   match find_plugin_tool wiring call.name with
@@ -1525,6 +1633,35 @@ let execute_plugin_tool ?timeout_ms wiring (context : Tool_loop.context)
                Tool_loop.failed call "tool.execution"
                  "Plugin host is not running"
            | Some host -> (
+               match
+                 let resources = permission_resources call.input in
+                 try
+                   ignore
+                     (Tool_loop.authorize context call
+                        ~action:
+                          (Option.value tool.info.permission
+                             ~default:tool.info.name)
+                        ~resources ~save:(Some resources));
+                   None
+                 with
+                 | Tool_loop.Blocked_call blocked ->
+                     Some
+                       (Tool_loop.failed call "permission.rejected"
+                          (Permission.blocked_message blocked))
+                 | Tool_loop.Corrected_call feedback ->
+                     Some
+                       (Tool_loop.failed call "permission.rejected"
+                          feedback)
+                 | Tool_loop.Declined_call ->
+                     Some (Tool_loop.settle call Tool_loop.Declined)
+                 | Tool_loop.Interrupted_call ->
+                     Some
+                       (Tool_loop.settle call
+                          (Tool_loop.Failed
+                             Tool_loop.tools_interrupted))
+               with
+               | Some settled -> settled
+               | None ->
                let tool_context =
                  Json.Object
                    [
@@ -2145,21 +2282,7 @@ let registry_slots registry = registry.slots
    keeps the previously running plugin with a failed info. *)
 let reload ?timeout_ms ?(location = Json.Object []) (previous : t)
     (plan : plan) : t =
-  let revision_of (item : plan_item) =
-    match entrypoint_of item with
-    | Ok path ->
-        let bytes =
-          match open_in_bin path with
-          | exception Sys_error _ -> ""
-          | channel ->
-              Fun.protect
-                ~finally:(fun () -> close_in_noerr channel)
-                (fun () -> In_channel.input_all channel)
-        in
-        Digest.to_hex
-          (Digest.string (bytes ^ Json.to_string (Json.Object item.options)))
-    | Error _ -> ""
-  in
+  let revision_of = revision_of_item in
   let wanted =
     List.map (fun (item : plan_item) -> (item.target, revision_of item)) plan.items
   in
