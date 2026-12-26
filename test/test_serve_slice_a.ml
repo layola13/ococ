@@ -121738,4 +121738,139 @@ None, None ));
      (not (Bun_path.present ~path:broken ~getenv:noenv ())));
 
 
+  (* D411 (self-select, serve P0, codemode skipped): Provider_env
+     deep boundary remainder. D88 pinned field constants, most of
+     the known table, unknown/case/empty ids, configured replace,
+     credential fallback, lookup/present edges and configured_model
+     variant/error. This deepens the remainder: near-miss provider
+     ids (whitespace, prefix, underscore and suffix spellings) stay
+     unknown, configured and catalog lists pass through verbatim
+     with duplicates and empty names, lookup queries in order and
+     short-circuits on the first hit, getenv raising propagates
+     from lookup and present_names with later names unqueried,
+     present_names queries every name, stateful getenv is re-asked
+     per duplicate, values and empty names pass verbatim, lookup
+     scales, configured_model hash/slash/whitespace spellings, and
+     the real getenv wrapper. Probe-verified against verbatim
+     lib/provider_env.ml and lib/model_ref.ml; native deferred.
+     Residual pinned as-is for muse ruling: no trimming or case
+     folding anywhere, so a whitespace provider id or env name is
+     simply a different, unknown name. *)
+  (let module PE = Provider_env in
+   check "D411 near-miss provider ids stay unknown"
+     (PE.known_env_names " anthropic" = None
+      && PE.known_env_names "anthropic " = None
+      && PE.known_env_names "anthropic2" = None
+      && PE.known_env_names "google_vertex" = None
+      && PE.known_env_names "GOOGLE" = None
+      && PE.known_env_names "github_copilot" = None
+      && PE.known_env_names "cloudflare" = None
+      && PE.known_env_names "azure-openai" = None
+      && PE.env_names " anthropic" = []);
+   check "D411 env_names google and azure full order"
+     (PE.env_names "google"
+      = [ "GOOGLE_API_KEY"; "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY" ]
+      && PE.env_names "azure"
+         = [ "AZURE_API_KEY"; "AZURE_COGNITIVE_SERVICES_API_KEY";
+             "AZURE_OPENAI_API_KEY" ]);
+   check "D411 configured list verbatim duplicates and empties"
+     (PE.env_names ~configured:[ ""; "A"; "A"; " " ] "anthropic"
+      = [ ""; "A"; "A"; " " ]
+      && PE.env_names ~configured:[ "B" ] "no-such-provider" = [ "B" ]);
+   check "D411 credential catalog verbatim and known wins empty catalog"
+     (PE.credential_env_names "no-such-provider" [ ""; "X"; "X" ]
+      = [ ""; "X"; "X" ]
+      && PE.credential_env_names "meta" [] = [ "META_API_KEY" ]
+      && PE.credential_env_names "Meta" [ "CAT" ] = [ "CAT" ]);
+   let calls411 = ref [] in
+   let getenv411 name =
+     calls411 := name :: !calls411;
+     match name with "B" -> Some "vb" | "C" -> Some "vc" | _ -> None
+   in
+   check "D411 lookup order short-circuits after first hit"
+     (PE.lookup ~getenv:getenv411 [ "A"; "B"; "C" ] = Some ("B", "vb")
+      && List.rev !calls411 = [ "A"; "B" ]);
+   calls411 := [];
+   let raising411 name =
+     calls411 := name :: !calls411;
+     if name = "B" then failwith "boom411" else None
+   in
+   check "D411 lookup getenv raising propagates later unqueried"
+     ((try
+         ignore (PE.lookup ~getenv:raising411 [ "A"; "B"; "C" ]);
+         false
+       with Failure msg -> msg = "boom411")
+      && List.rev !calls411 = [ "A"; "B" ]);
+   calls411 := [];
+   check "D411 present_names queries every name no short-circuit"
+     (PE.present_names ~getenv:getenv411 [ "B"; "A"; "C" ] = [ "B"; "C" ]
+      && List.rev !calls411 = [ "B"; "A"; "C" ]);
+   calls411 := [];
+   check "D411 present_names getenv raising propagates"
+     ((try
+         ignore (PE.present_names ~getenv:raising411 [ "A"; "B"; "C" ]);
+         false
+       with Failure msg -> msg = "boom411")
+      && List.rev !calls411 = [ "A"; "B" ]);
+   let seen411 = ref 0 in
+   let stateful411 _ =
+     incr seen411;
+     if !seen411 = 1 then Some "" else Some "second"
+   in
+   check "D411 lookup duplicate name re-asked stateful getenv"
+     (PE.lookup ~getenv:stateful411 [ "A"; "A" ] = Some ("A", "second")
+      && !seen411 = 2);
+   seen411 := 0;
+   check "D411 present_names duplicate judged per call"
+     (PE.present_names ~getenv:stateful411 [ "A"; "A" ] = [ "A" ]
+      && !seen411 = 2);
+   check "D411 lookup value and empty name verbatim"
+     (PE.lookup
+        ~getenv:(function "" -> Some " v " | _ -> None)
+        [ "Z"; "" ]
+      = Some ("", " v ")
+      && PE.present_names
+           ~getenv:(function "" -> Some "x" | _ -> None)
+           [ ""; "Z" ]
+         = [ "" ]);
+   let many411 = List.init 200 (fun i -> "N" ^ string_of_int i) in
+   check "D411 lookup scale last of 200 hits"
+     (PE.lookup
+        ~getenv:(function "N199" -> Some "last" | _ -> None)
+        many411
+      = Some ("N199", "last")
+      && PE.present_names ~getenv:(fun _ -> None) many411 = []);
+   check "D411 configured_model variant may contain slash"
+     (match PE.configured_model (Some "a/b/c#v/w") with
+      | Ok (Some ref) ->
+          ref.Model_ref.provider_id = "a"
+          && ref.Model_ref.model_id = "b/c"
+          && ref.Model_ref.variant = Some "v/w"
+      | _ -> false);
+   check "D411 configured_model hash spellings rejected"
+     (PE.configured_model (Some "a/b#")
+      = Error "Invalid model reference: a/b#"
+      && PE.configured_model (Some "a/#v")
+         = Error "Invalid model reference: a/#v"
+      && PE.configured_model (Some "#a/b")
+         = Error "Invalid model reference: #a/b"
+      && PE.configured_model (Some "a/b#v#w")
+         = Error "Invalid model reference: a/b#v#w");
+   check "D411 configured_model slash and whitespace spellings"
+     (PE.configured_model (Some "/b") = Error "Invalid model reference: /b"
+      && PE.configured_model (Some "a/") = Error "Invalid model reference: a/"
+      && (match PE.configured_model (Some " a/b ") with
+          | Ok (Some ref) ->
+              ref.Model_ref.provider_id = " a"
+              && ref.Model_ref.model_id = "b "
+              && ref.Model_ref.variant = None
+          | _ -> false));
+   Unix.putenv "XHJ_D411_PROBE_ENV" "present411";
+   check "D411 real getenv wrapper reads process env"
+     (PE.getenv "XHJ_D411_PROBE_ENV" = Some "present411"
+      && PE.getenv "XHJ_D411_PROBE_ENV_ABSENT_XYZ" = None
+      && PE.lookup ~getenv:PE.getenv [ "XHJ_D411_PROBE_ENV" ]
+         = Some ("XHJ_D411_PROBE_ENV", "present411")));
+
+
   print_endline "test_serve_slice_a ok"
