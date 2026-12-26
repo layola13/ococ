@@ -834,22 +834,72 @@ let yaml_number raw =
     && String.for_all yaml_is_digit body
   then of_base 8 body
   else if String.contains body ':' then
-    (* Sexagesimal: 1:30, 1:2:3.5 *)
-    let parts = String.split_on_char ':' body in
-    if
-      List.length parts >= 2
-      && List.for_all
-           (fun part ->
-             part <> ""
-             && String.for_all (fun c -> yaml_is_digit c || c = '.') part)
-           parts
-    then
-      Some
-        (sign
-        *. List.fold_left
-             (fun acc part -> (acc *. 60.) +. float_of_string part)
-             0. parts)
-    else None
+    (* Sexagesimal, validated on the raw text (underscores belong
+       only to the first group and the fraction): the int type's
+       form is [-+]?[1-9][0-9_]*(:[0-5]?[0-9])+, the float
+       type's [-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*, so
+       each base-60 group after the first is below 60 and a
+       zero first group needs the fraction dot. 1:60, 1:99,
+       1:2:60, 1:60.5 and 0:30 resolve as neither and stay
+       plain strings untagged; an explicit !!int tag on them
+       is the par730 explicit-tag error (par739). *)
+    let raw_body =
+      if String.length raw > 1 && (raw.[0] = '-' || raw.[0] = '+') then
+        String.sub raw 1 (String.length raw - 1)
+      else raw
+    in
+    let group part =
+      (* [0-5]?[0-9] *)
+      String.length part = 1 && yaml_is_digit part.[0]
+      || String.length part = 2
+         && part.[0] >= '0' && part.[0] <= '5'
+         && yaml_is_digit part.[1]
+    in
+    match String.split_on_char ':' raw_body with
+    | first :: (_ :: _ as groups) -> (
+        let last = List.hd (List.rev groups) in
+        let middle = List.rev (List.tl (List.rev groups)) in
+        (* The last group may carry the fraction: group, dot,
+           then digits/underscores (possibly none). *)
+        let last_group, fraction =
+          match String.index_opt last '.' with
+          | Some dot ->
+              ( String.sub last 0 dot,
+                String.sub last (dot + 1)
+                  (String.length last - dot - 1) )
+          | None -> (last, "")
+        in
+        let has_fraction = String.contains last '.' in
+        if
+          first <> "" && yaml_is_digit first.[0]
+          && (has_fraction || first.[0] <> '0')
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               first
+          && List.for_all group middle
+          && group last_group
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               fraction
+          && raw.[String.length raw - 1] <> '_'
+        then
+          let strip part =
+            String.concat "" (String.split_on_char '_' part)
+          in
+          Some
+            (sign
+            *. List.fold_left
+                 (fun acc part -> (acc *. 60.) +. part)
+                 (float_of_string (strip first))
+                 (List.map float_of_string middle
+                 @ [
+                     float_of_string
+                       (if has_fraction then
+                          strip last_group ^ "." ^ strip fraction
+                        else last_group);
+                   ]))
+        else None)
+    | _ -> None
   else
     match float_of_string_opt text with
     | Some number
@@ -862,37 +912,257 @@ let yaml_number raw =
         Some number
     | _ -> None
 
+(* The js-yaml !!float type resolves decimal float text only:
+   no 0x/0b prefix, and a leading zero is decimal, not octal, so
+   !!float 010 constructs 10 and !!float 0x10 / !!float 0b101 do
+   not resolve at all (par733). .nan resolves here too. Its
+   sexagesimal form is [-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*:
+   the fraction dot is required and each base-60 group after
+   the first is below 60, so !!float 1:30 and !!float 1:60.5 do
+   not resolve, even though yaml_number's sexagesimal branch
+   (the int type's form, which the untagged scalar uses)
+   constructs 1:30 (par738/par739). The remaining forms (.inf,
+   exponent) are the ones yaml_number already constructs. *)
+let yaml_float_number raw =
+  let text = String.concat "" (String.split_on_char '_' raw) in
+  let body =
+    if String.length text > 1 && (text.[0] = '-' || text.[0] = '+') then
+      String.sub text 1 (String.length text - 1)
+    else text
+  in
+  if List.mem text [ ".nan"; ".NaN"; ".NAN" ] then Some nan
+  else if
+    String.length body > 2
+    && (String.sub body 0 2 = "0x" || String.sub body 0 2 = "0b")
+  then None
+  else if String.contains raw ':' then
+    (* Sexagesimal float, validated on the raw text: underscores
+       belong only to the first group and the fraction. *)
+    let sign, body =
+      if String.length raw > 1 && raw.[0] = '-' then
+        (-1., String.sub raw 1 (String.length raw - 1))
+      else if String.length raw > 1 && raw.[0] = '+' then
+        (1., String.sub raw 1 (String.length raw - 1))
+      else (1., raw)
+    in
+    let group part =
+      (* [0-5]?[0-9] *)
+      String.length part = 1 && yaml_is_digit part.[0]
+      || String.length part = 2
+         && part.[0] >= '0' && part.[0] <= '5'
+         && yaml_is_digit part.[1]
+    in
+    match List.rev (String.split_on_char ':' body) with
+    | last :: (_ :: _ as rest) -> (
+        let first = List.hd (List.rev rest) in
+        let middle = List.tl (List.rev rest) in
+        (* The last group carries the fraction: group, dot, then
+           digits/underscores (possibly none). *)
+        let last_group, fraction =
+          match String.index_opt last '.' with
+          | Some dot ->
+              ( String.sub last 0 dot,
+                String.sub last (dot + 1)
+                  (String.length last - dot - 1) )
+          | None -> (last, "")
+        in
+        if
+          String.contains last '.'
+          && first <> "" && yaml_is_digit first.[0]
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               first
+          && List.for_all group middle
+          && group last_group
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               fraction
+          && raw.[String.length raw - 1] <> '_'
+        then
+          let strip part =
+            String.concat "" (String.split_on_char '_' part)
+          in
+          Some
+            (sign
+            *. List.fold_left
+                 (fun acc part -> (acc *. 60.) +. part)
+                 (float_of_string (strip first))
+                 (List.map float_of_string middle
+                 @ [
+                     float_of_string
+                       (strip last_group ^ "." ^ strip fraction);
+                   ]))
+        else None)
+    | _ -> None
+  else if body <> "" && String.for_all yaml_is_digit body then
+    float_of_string_opt text
+  else yaml_number raw
+
+(* js-yaml 3.x type/timestamp (gray-matter's parser, config/
+   markdown.ts): a bare YYYY-MM-DD (two-digit month/day) or
+   YYYY-M-D[Tt or spaces]H:MM:SS[.fraction][spaces Z|+H[:MM]|-H[:MM]]
+   with one-or-two-digit month/day/hour and timezone hour. The
+   value is a Date built with Date.UTC, so a missing timezone is
+   UTC, an explicit offset is subtracted, the fraction truncates
+   to milliseconds, out-of-range fields roll over (month 13 is
+   next January, hour 25 is tomorrow 01:00), and a year of 0-99
+   lands in 1900-1999. Serialized here as the Date's ISO string,
+   which is how it surfaces in JSON. Anything else is not a
+   timestamp and stays a plain string. *)
 let yaml_timestamp raw =
   let length = String.length raw in
   let digit_at i = i < length && yaml_is_digit raw.[i] in
-  if
-    length >= 10 && digit_at 0 && digit_at 1 && digit_at 2 && digit_at 3
-    && raw.[4] = '-' && digit_at 5 && digit_at 6 && raw.[7] = '-'
-    && digit_at 8 && digit_at 9
-  then
-    let date = String.sub raw 0 10 in
-    if length = 10 then Some (date ^ "T00:00:00.000Z")
-    else if
-      (raw.[10] = 'T' || raw.[10] = 't' || raw.[10] = ' ')
-      && digit_at 11 && digit_at 12 && length > 13 && raw.[13] = ':'
-    then
-      let time = String.sub raw 11 (length - 11) in
-      let time =
-        if String.length time = 5 then time ^ ":00" else time
-      in
-      let time =
-        if
-          String.length time = 8
-          || (String.length time > 8 && time.[8] = '.')
-        then
-          if String.contains time 'Z' || String.contains time '+' then time
-          else if String.length time = 8 then time ^ ".000Z"
-          else time
-        else time
-      in
-      Some (date ^ "T" ^ time)
+  let number_at i count = int_of_string (String.sub raw i count) in
+  (* Civil date <-> ordinal (Howard Hinnant's algorithms), ordinal
+     0 = 1970-01-01, matching Date.UTC(...)/86_400_000. *)
+  let days_from_civil y m d =
+    let y = if m <= 2 then y - 1 else y in
+    let era = (if y >= 0 then y else y - 399) / 400 in
+    let yoe = y - (era * 400) in
+    let mp = (m + 9) mod 12 in
+    let doy = ((153 * mp) + 2) / 5 + d - 1 in
+    let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
+    (era * 146097) + doe - 719468
+  in
+  let civil_from_days z =
+    let z = z + 719468 in
+    let era = (if z >= 0 then z else z - 146096) / 146097 in
+    let doe = z - (era * 146097) in
+    let yoe = (doe - (doe / 1460) + (doe / 36524) - (doe / 146096)) / 365 in
+    let y = yoe + (era * 400) in
+    let doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)) in
+    let mp = ((5 * doy) + 2) / 153 in
+    let d = doy - (((153 * mp) + 2) / 5) + 1 in
+    let m = if mp < 10 then mp + 3 else mp - 9 in
+    ((if m <= 2 then y + 1 else y), m, d)
+  in
+  let floor_div a b =
+    if a >= 0 then a / b else - ((-a + b - 1) / b)
+  in
+  let iso ~year ~month ~day ~hour ~minute ~second ~millis ~offset_minutes =
+    let year = if year <= 99 then year + 1900 else year in
+    let months = (year * 12) + month - 1 in
+    let year = floor_div months 12 in
+    let month = months - (year * 12) + 1 in
+    let days = days_from_civil year month 1 + day - 1 in
+    let epoch_ms =
+      ((((((days * 24) + hour) * 60 + minute) * 60) + second) * 1000)
+      + millis - (offset_minutes * 60_000)
+    in
+    let days = floor_div epoch_ms 86_400_000 in
+    let rest = epoch_ms - (days * 86_400_000) in
+    let year, month, day = civil_from_days days in
+    let year_text =
+      if year >= 0 && year <= 9999 then Printf.sprintf "%04d" year
+      else Printf.sprintf "%+07d" year
+    in
+    Printf.sprintf "%s-%02d-%02dT%02d:%02d:%02d.%03dZ" year_text month day
+      (rest / 3_600_000)
+      (rest mod 3_600_000 / 60_000)
+      (rest mod 60_000 / 1000)
+      (rest mod 1000)
+  in
+  (* One-or-two-digit field at [i]: (value, next index). *)
+  let field i =
+    if not (digit_at i) then None
+    else if digit_at (i + 1) then Some (number_at i 2, i + 2)
+    else Some (number_at i 1, i + 1)
+  in
+  let fixed2 i =
+    if digit_at i && digit_at (i + 1) then Some (number_at i 2, i + 2)
     else None
-  else None
+  in
+  let expect i char =
+    if i < length && raw.[i] = char then Some (i + 1) else None
+  in
+  if
+    not
+      (digit_at 0 && digit_at 1 && digit_at 2 && digit_at 3
+      && length > 4 && raw.[4] = '-')
+  then None
+  else
+    let year = number_at 0 4 in
+    match
+      (* Date-only form: month and day are exactly two digits. *)
+      if length = 10 then
+        match (fixed2 5, expect 7 '-', fixed2 8) with
+        | Some (month, _), Some _, Some (day, _) ->
+            Some
+              (iso ~year ~month ~day ~hour:0 ~minute:0 ~second:0 ~millis:0
+                 ~offset_minutes:0)
+        | _ -> None
+      else None
+    with
+    | Some _ as date -> date
+    | None -> (
+        let ( >>= ) value next = Option.bind value next in
+        field 5 >>= fun (month, i) ->
+        expect i '-' >>= fun i ->
+        field i >>= fun (day, i) ->
+        (* Separator: T, t, or a run of spaces/tabs. *)
+        (if i < length && (raw.[i] = 'T' || raw.[i] = 't') then Some (i + 1)
+         else if i < length && (raw.[i] = ' ' || raw.[i] = '\t') then
+           let rec skip j =
+             if j < length && (raw.[j] = ' ' || raw.[j] = '\t') then
+               skip (j + 1)
+             else j
+           in
+           Some (skip i)
+         else None)
+        >>= fun i ->
+        field i >>= fun (hour, i) ->
+        expect i ':' >>= fun i ->
+        fixed2 i >>= fun (minute, i) ->
+        expect i ':' >>= fun i ->
+        fixed2 i >>= fun (second, i) ->
+        (* Fraction: a dot and any run of digits (possibly empty),
+           truncated/right-padded to milliseconds. *)
+        let millis, i =
+          if i < length && raw.[i] = '.' then
+            let rec scan j =
+              if digit_at j then scan (j + 1) else j
+            in
+            let stop = scan (i + 1) in
+            let digits = String.sub raw (i + 1) (stop - i - 1) in
+            let padded =
+              if String.length digits >= 3 then String.sub digits 0 3
+              else digits ^ String.make (3 - String.length digits) '0'
+            in
+            (int_of_string padded, stop)
+          else (0, i)
+        in
+        (* Optional timezone after optional spaces/tabs: Z, or a
+           signed one-or-two-digit hour with optional :MM. *)
+        let rec skip_spaces j =
+          if j < length && (raw.[j] = ' ' || raw.[j] = '\t') then
+            skip_spaces (j + 1)
+          else j
+        in
+        let i = skip_spaces i in
+        if i = length then
+          Some
+            (iso ~year ~month ~day ~hour ~minute ~second ~millis
+               ~offset_minutes:0)
+        else if raw.[i] = 'Z' && i + 1 = length then
+          Some
+            (iso ~year ~month ~day ~hour ~minute ~second ~millis
+               ~offset_minutes:0)
+        else if raw.[i] = '+' || raw.[i] = '-' then
+          let sign = if raw.[i] = '-' then -1 else 1 in
+          field (i + 1) >>= fun (tz_hour, i) ->
+          let tz_minute, i =
+            if i < length && raw.[i] = ':' then
+              match fixed2 (i + 1) with
+              | Some (minute, next) -> (minute, next)
+              | None -> (-1, i)
+            else (0, i)
+          in
+          if tz_minute >= 0 && i = length then
+            Some
+              (iso ~year ~month ~day ~hour ~minute ~second ~millis
+                 ~offset_minutes:(sign * ((tz_hour * 60) + tz_minute)))
+          else None
+        else None)
 
 let yaml_resolve_plain raw =
   if raw = "" || raw = "~" || List.mem raw [ "null"; "Null"; "NULL" ] then
@@ -953,49 +1223,218 @@ let yaml_verbatim_known token =
        [ "str"; "int"; "float"; "bool"; "null"; "timestamp"; "binary";
          "seq"; "map"; "set"; "omap"; "pairs" ]
 
-let yaml_apply_tag tag value =
-  let tag =
-    match tag with
-    | Some token when yaml_verbatim_known token ->
-        let prefix = "!<tag:yaml.org,2002:" in
-        Some
-          ("!!"
-          ^ String.sub token (String.length prefix)
-              (String.length token - String.length prefix - 1))
-    | other -> other
+(* A known verbatim tag normalizes to its !! shorthand. *)
+let yaml_normalize_tag tag =
+  match tag with
+  | Some token when yaml_verbatim_known token ->
+      let prefix = "!<tag:yaml.org,2002:" in
+      Some
+        ("!!"
+        ^ String.sub token (String.length prefix)
+            (String.length token - String.length prefix - 1))
+  | other -> other
+
+(* The js-yaml !!binary type resolves only canonical base64:
+   groups of four alphabet characters, the last group optionally
+   two characters and "==" or three and "=", with line breaks
+   (only) removed first; an empty node resolves as an empty
+   Buffer. Anything else is the explicit-tag parse error of
+   par730, not a Buffer of whatever text was given (par731). *)
+let yaml_binary_resolves text =
+  let text =
+    String.concat ""
+      (String.split_on_char '\n' text
+      |> List.map (fun part ->
+             String.concat "" (String.split_on_char '\r' part)))
   in
+  let length = String.length text in
+  let alphabet char =
+    (char >= 'A' && char <= 'Z')
+    || (char >= 'a' && char <= 'z')
+    || (char >= '0' && char <= '9')
+    || char = '+' || char = '/'
+  in
+  length mod 4 = 0
+  &&
+  let padding =
+    if length >= 2 && String.sub text (length - 2) 2 = "==" then 2
+    else if length >= 1 && text.[length - 1] = '=' then 1
+    else 0
+  in
+  let rec data index =
+    if index >= length - padding then true
+    else if alphabet text.[index] then data (index + 1)
+    else false
+  in
+  data 0
+
+let yaml_apply_tag tag value =
+  let tag = yaml_normalize_tag tag in
   match (tag, value) with
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YString _ -> value
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YBool b ->
+  | Some
+      ("!!str" | "!!int" | "!!float" | "!!bool" | "!!null" | "!!timestamp"
+      | "!!binary"),
+    (YList _ | YMap _) ->
+      (* The js-yaml loader rejects a node whose kind does not
+         match the explicit tag's kind, so a scalar tag on a
+         sequence/mapping node is a parse error (par729). The
+         markdown.ts sanitize recovery for a top-level line
+         whose value contains a colon lives in parse_value. *)
+      YInvalid
+  (* The non-specific tag ! resolves by node kind: a scalar is a
+     string, a sequence/mapping keeps its kind (par730). The
+     scalar paths keep the raw text in yaml_scalar, like !!str;
+     here (flow items, block nodes) the parsed value is rendered. *)
+  | Some "!", (YList _ | YMap _) -> value
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YString _ -> value
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YBool b ->
       YString (string_of_bool b)
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YNumber n ->
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YNumber n ->
       YString
         (if Float.is_integer n then string_of_int (int_of_float n)
          else Printf.sprintf "%g" n)
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YNull -> YString "null"
-  | Some ("!!int" | "!!float"), YString text -> (
-      match yaml_number text with
-      | Some number -> YNumber number
-      | None -> YInvalid)
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YNull ->
+      YString "null"
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YDate iso ->
+      YString iso
+  (* An explicit scalar tag whose type cannot resolve the scalar
+     text is a js-yaml parse error ("cannot resolve a node with
+     !<...> explicit tag"), whatever other type the text would
+     resolve as untagged (par730): !!null hello, !!int true,
+     !!bool 1 and an empty !!int node all error, they do not keep
+     the untagged value. markdown.ts sanitize recovery for a
+     top-level line whose value contains a colon lives in
+     parse_value. *)
+  | Some ("!!int" | "!!float" as tag), YString text -> (
+      (* !!float resolves on the float type's own text rules
+         (par733), not yaml_number's hex/binary/octal forms. *)
+      match
+        (if tag = "!!float" then yaml_float_number text
+         else yaml_number text)
+      with
+      | Some number
+        when tag = "!!float"
+             || (Float.is_finite number && Float.is_integer number
+                 && not (String.contains text '.')
+                 && not
+                      (String.exists
+                         (fun c -> c = 'e' || c = 'E')
+                         text
+                      && not
+                           (String.length text > 2
+                            && (String.sub text 0 2 = "0x"
+                                || String.sub text 0 3 = "-0x"
+                                || String.sub text 0 3 = "+0x")))) ->
+          YNumber number
+      | _ -> YInvalid)
+  (* Plain, quoted and block scalar text reaches the YString
+     branch above (par732/par733 route plain !!int/!!float text
+     there); a YNumber here is an aliased value or parse_value
+     re-applying the tag to the already-resolved scalar. *)
+  | Some ("!!int" | "!!float" as tag), YNumber number ->
+      if
+        tag = "!!float"
+        || (Float.is_finite number && Float.is_integer number)
+      then value
+      else YInvalid
+  | Some ("!!int" | "!!float"), _ -> YInvalid
+  | Some "!!bool", YBool _ -> value
   | Some "!!bool", YString text -> (
       match yaml_resolve_plain text with
       | YBool _ as value -> value
       | _ -> YInvalid)
-  | Some "!!null", _ -> YNull
-  | Some ("!!str" | "!<tag:yaml.org,2002:str>"), YDate iso -> YString iso
-  | Some "!!binary", _ ->
-      (* js-yaml returns a Buffer, never a string (par171). *)
+  | Some "!!bool", _ -> YInvalid
+  | Some "!!null", YNull -> YNull
+  | Some "!!null", YString text ->
+      (* js-yaml's resolveYamlNull accepts an empty node (the
+         YNull above) and otherwise only "~", "null", "Null"
+         and "NULL" as scalar text: an empty string, quoted or
+         from an empty block scalar, is not null text and fails
+         the explicit-tag resolve (par735). *)
+      if List.mem text [ "~"; "null"; "Null"; "NULL" ] then YNull
+      else YInvalid
+  | Some "!!null", _ -> YInvalid
+  | Some "!!binary", YString text ->
+      (* js-yaml returns a Buffer, never a string (par171), and
+         only for text the binary type resolves (par731): a
+         block scalar or an aliased/quoted string that is not
+         canonical base64 is a parse error. The plain/quoted
+         scalar paths check the raw text in yaml_scalar, since
+         the parsed value has already lost it (false, 0012, ~). *)
+      if yaml_binary_resolves text then YOther else YInvalid
+  | Some "!!binary", (YNull | YOther) ->
+      (* An empty node is an empty Buffer; YOther is the value
+         yaml_scalar already resolved, re-applied by parse_value. *)
       YOther
+  | Some "!!binary", YBool bool ->
+      (* An aliased bool reaches here already parsed:
+         true is four base64 characters, false is five. *)
+      if yaml_binary_resolves (string_of_bool bool) then YOther
+      else YInvalid
+  | Some "!!binary", YNumber number ->
+      if
+        yaml_binary_resolves
+          (if Float.is_integer number then
+             string_of_int (int_of_float number)
+           else Printf.sprintf "%g" number)
+      then YOther
+      else YInvalid
+  | Some "!!binary", _ -> YInvalid
   | Some "!!timestamp", YDate _ -> value
+  | Some "!!timestamp", YString text -> (
+      (* An explicit tag constructs the Date even from a quoted
+         scalar; text the timestamp type cannot resolve is a
+         js-yaml parse error. *)
+      match yaml_timestamp text with
+      | Some iso -> YDate iso
+      | None -> YInvalid)
   | Some "!!timestamp", _ -> YInvalid
+  (* Collection tags (js-yaml type/seq,map,set,omap,pairs in the
+     default schema gray-matter loads with): resolve runs on the
+     constructed data, whatever node kind carried the tag, and a
+     failed resolve is a parse error. An empty (null) node
+     constructs the empty collection; seq keeps only arrays, map
+     keeps any object (an array or Date included), set keeps an
+     object whose values are all null, and omap/pairs keep an
+     array of single-key mappings (omap also rejects a repeated
+     key, pairs allows it). par728: set/omap/pairs used to drop
+     to YOther (JSON null) and an empty seq/map node errored. *)
+  | Some "!!seq", YNull -> YList []
   | Some "!!seq", YList _ -> value
   | Some "!!seq", _ -> YInvalid
-  | Some "!!map", YMap _ -> value
+  | Some "!!map", YNull -> YMap []
+  | Some "!!map", (YMap _ | YList _ | YDate _) -> value
   | Some "!!map", _ -> YInvalid
-  | Some ("!!set" | "!!omap" | "!!pairs"), _ -> YOther
-  | Some ("!" | "!!int" | "!!float" | "!!bool" | "!!str"
-         | "!<tag:yaml.org,2002:str>"), _ ->
+  | Some "!!set", YNull -> YMap []
+  | Some "!!set", YMap entries ->
+      if List.for_all (fun (_, entry) -> entry = YNull) entries then value
+      else YInvalid
+  | Some "!!set", YList items ->
+      (* An array is an object whose keys are its indices. *)
+      if List.for_all (fun entry -> entry = YNull) items then value
+      else YInvalid
+  | Some "!!set", YDate _ ->
+      (* A Date has no own keys, so the all-null check passes. *)
       value
+  | Some "!!set", _ -> YInvalid
+  | Some ("!!omap" | "!!pairs" as tag), YNull ->
+      ignore tag;
+      YList []
+  | Some ("!!omap" | "!!pairs" as tag), YList items ->
+      let keys =
+        List.map
+          (function YMap [ (key, _) ] -> Some key | _ -> None)
+          items
+      in
+      if List.mem None keys then YInvalid
+      else if
+        tag = "!!omap"
+        && List.length (List.sort_uniq String.compare (List.filter_map Fun.id keys))
+           <> List.length keys
+      then YInvalid
+      else value
+  | Some ("!!omap" | "!!pairs"), _ -> YInvalid
+  | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!"), _ -> value
   | Some _, _ ->
       (* An unknown tag is a js-yaml parse error (par160 dual-serve);
          an unknown verbatim tag recovers as a literal string in
@@ -1719,11 +2158,20 @@ let parse_flow ?(js = false) text =
           | Some value -> Some value
           | None -> if quote = '"' then None else Some raw
   in
-  let plain stop_chars =
+  (* A colon inside a flow plain scalar value is part of the
+     scalar when what follows is not blank or a flow indicator
+     (js-yaml readPlainScalar, par734): 2020-01-01T10:00:00Z,
+     a sexagesimal 1:30 and http://host are single scalars in
+     flow, while a colon followed by a space still ends the
+     scalar (a mapping separator). Mapping keys keep stopping
+     at every colon, as before. *)
+  let plain ?(colon = false) stop_chars =
     let start = !pos in
     while
       !pos < length
-      && (not (String.contains stop_chars text.[!pos]))
+      && (not (String.contains stop_chars text.[!pos])
+          || colon && text.[!pos] = ':' && !pos + 1 < length
+             && not (String.contains " \t\n,]}" text.[!pos + 1]))
       && not
            (text.[!pos] = '#'
            && !pos > start
@@ -1766,18 +2214,74 @@ let parse_flow ?(js = false) text =
           incr pos
         done;
       let token = String.sub text start (!pos - start) in
-      match value () with
-      | None -> None
-      | Some parsed ->
-          let parsed =
-            if token.[0] = '!' then yaml_apply_tag (Some token) parsed
-            else parsed
-          in
-          if token.[0] = '&' then
-            Hashtbl.replace yaml_anchors
-              (String.sub token 1 (String.length token - 1))
-              parsed;
-          Some parsed
+      (* !!int, !!float and !!binary resolve on the plain scalar
+         text itself (par732/par733/par736), as in yaml_scalar:
+         [!!int 1.0] and [!!float 0x10] are parse errors even
+         though the untagged scalars are numbers, and
+         [!!binary ~] / [!!binary 1e3] do not resolve while
+         [!!binary 0012] constructs a Buffer. Capture the raw
+         text (and an anchor after the tag) before the untagged
+         resolution loses it; quoted, aliased and collection
+         nodes keep the yaml_apply_tag path. *)
+      let flow_anchor = ref None in
+      let plain_text =
+        if
+          (not js) && token.[0] = '!'
+          && List.mem (yaml_normalize_tag (Some token))
+               [ Some "!!int"; Some "!!float"; Some "!!binary" ]
+        then begin
+          skip_space ();
+          if !pos < length && text.[!pos] = '&' then begin
+            let anchor_start = !pos in
+            while
+              !pos < length
+              && not (String.contains " \t\n[{,]}" text.[!pos])
+            do
+              incr pos
+            done;
+            flow_anchor :=
+              Some
+                (String.sub text (anchor_start + 1)
+                   (!pos - anchor_start - 1));
+            skip_space ()
+          end;
+          if
+            !pos < length
+            && not (String.contains "[{\"'*&!]},#" text.[!pos])
+          then Some (plain ~colon:true ",]}:")
+          else None
+        end
+        else None
+      in
+      match plain_text with
+      | Some raw ->
+          if yaml_plain_invalid raw then None
+          else
+            let parsed = yaml_apply_tag (Some token) (YString raw) in
+            (match !flow_anchor with
+             | Some name -> Hashtbl.replace yaml_anchors name parsed
+             | None -> ());
+            if parsed = YInvalid then None else Some parsed
+      | None -> (
+          match value () with
+          | None -> None
+          | Some parsed ->
+              let parsed =
+                if token.[0] = '!' then yaml_apply_tag (Some token) parsed
+                else parsed
+              in
+              if token.[0] = '&' then
+                Hashtbl.replace yaml_anchors
+                  (String.sub token 1 (String.length token - 1))
+                  parsed;
+              (match !flow_anchor with
+               | Some name -> Hashtbl.replace yaml_anchors name parsed
+               | None -> ());
+              (* A nested tag that cannot resolve its node fails
+                 the whole flow collection, as js-yaml errors
+                 (par728); the js engine keeps YInvalid for
+                 undefined. *)
+              if (not js) && parsed = YInvalid then None else Some parsed)
     end
     else
       match text.[!pos] with
@@ -1792,7 +2296,7 @@ let parse_flow ?(js = false) text =
           | Some text_value -> Some (YString text_value)
           | None -> None)
       | _ ->
-          let raw = plain ",]}:" in
+          let raw = plain ~colon:(not js) ",]}:" in
           if js then
             if raw = "undefined" then Some YInvalid
             else if raw = "NaN" then Some (YNumber nan)
@@ -2004,7 +2508,7 @@ let yaml_scalar raw =
          by the block parser; alone it is null, except !!str, which
          is the empty string (par171). *)
       (match tag with
-       | Some ("!!str" | "!<tag:yaml.org,2002:str>") -> YString ""
+       | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!") -> YString ""
        | _ -> YNull)
     else if value.[0] = '#' then YNull
     else if yaml_plain_invalid value then YInvalid
@@ -2064,11 +2568,47 @@ let yaml_scalar raw =
            && String.contains token ':'
            && not (yaml_verbatim_known token) ->
         parsed
-    | Some ("!!str" | "!<tag:yaml.org,2002:str>")
-      when value <> "" && value.[0] <> '"' && value.[0] <> '\''
+    | Some token
+      when (yaml_normalize_tag (Some token) = Some "!!binary"
+           || yaml_normalize_tag (Some token) = Some "!!int"
+           || yaml_normalize_tag (Some token) = Some "!!float")
+           && value <> ""
+           && (not (List.mem value.[0] [ '['; '{'; '*'; '#' ]))
            && parsed <> YInvalid ->
+        (* !!binary, !!int and !!float resolve on the scalar text
+           itself (par731/par732/par733), which the parsed value
+           no longer carries: !!binary ~ and !!binary false do
+           not resolve, !!binary null and !!binary 0012 do,
+           !!int 1.0 / !!int 1e3 do not resolve even though the
+           untagged plain scalar is integer-valued, and
+           !!float 0x10 does not resolve while !!float 010
+           constructs decimal 10. A quoted scalar resolves on
+           its unquoted text. A collection node falls through to
+           yaml_apply_tag, which rejects it (par729); an alias
+           resolves on the aliased value there. *)
+        let text =
+          match parsed with
+          | YString text when value.[0] = '"' || value.[0] = '\'' -> text
+          | _ ->
+              let rec find index =
+                if index + 1 >= String.length value then value
+                else if value.[index] = ' ' && value.[index + 1] = '#'
+                then trim (String.sub value 0 index)
+                else find (index + 1)
+              in
+              find 0
+        in
+        if yaml_normalize_tag (Some token) = Some "!!binary" then
+          if yaml_binary_resolves text then YOther else YInvalid
+        else yaml_apply_tag tag (YString text)
+    | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!")
+      when value <> "" && value.[0] <> '"' && value.[0] <> '\''
+           && parsed <> YInvalid
+           && (match parsed with YList _ | YMap _ -> false | _ -> true) ->
         (* !!str keeps the raw scalar text: !!str ~ is "~", not
-           "null" (par171). A trailing comment still ends it. *)
+           "null" (par171). A trailing comment still ends it. A
+           collection node is not a scalar: it falls through to
+           yaml_apply_tag, which rejects it (par729). *)
         let rec find index =
           if index + 1 >= String.length value then value
           else if value.[index] = ' ' && value.[index + 1] = '#' then
@@ -2597,7 +3137,10 @@ let parse_markdown content =
                               String.sub trimmed 2
                                 (String.length trimmed - 2)
                           in
-                          (match parse_value indent (trim raw_value) with
+                          (match
+                             parse_value ~sanitize:false indent
+                               (trim raw_value)
+                           with
                            | None -> None
                            | Some value -> entries ((key, value) :: acc))
                       | None -> entries ((key, YNull) :: acc)
@@ -2607,7 +3150,27 @@ let parse_markdown content =
                       | None -> None
                       | Some (key, raw_value) -> (
                           advance ();
-                          match parse_value indent (trim raw_value) with
+                          (* markdown.ts sanitize only rewrites a
+                             top-level line whose key matches
+                             [a-zA-Z_][a-zA-Z0-9_]* (par729). *)
+                          let sanitize =
+                            indent = 0
+                            && key <> ""
+                            && (let first = key.[0] in
+                                first = '_'
+                                || first >= 'a' && first <= 'z'
+                                || first >= 'A' && first <= 'Z')
+                            && String.for_all
+                                 (fun c ->
+                                   c = '_'
+                                   || c >= 'a' && c <= 'z'
+                                   || c >= 'A' && c <= 'Z'
+                                   || c >= '0' && c <= '9')
+                                 key
+                          in
+                          match
+                            parse_value ~sanitize indent (trim raw_value)
+                          with
                           | None -> None
                           | Some value -> entries ((key, value) :: acc))
             in
@@ -2642,20 +3205,48 @@ let parse_markdown content =
                     let item_indent = indent + 2 in
                     match
                       if item_text = "" then parse_node (indent + 1)
-                      else if entry_of item_text <> None then begin
+                      else if
+                        (* An anchored/tagged flow collection is
+                           one node, not a mapping whose key is
+                           the prefix text (par729). *)
+                        (let anchor, tag, bare =
+                           yaml_split_prefix item_text
+                         in
+                         (anchor <> None || tag <> None)
+                         && bare <> ""
+                         && (bare.[0] = '[' || bare.[0] = '{'))
+                        || entry_of item_text = None
+                      then parse_value ~sanitize:false indent item_text
+                      else begin
                         lines :=
                           (String.make item_indent ' ' ^ item_text) :: !lines;
                         parse_mapping item_indent
                       end
-                      else parse_value indent item_text
                     with
                     | None -> None
                     | Some value -> items (value :: acc)
                   end
             in
             items []
-          and parse_value indent raw =
+          and parse_value ~sanitize indent raw =
             let anchor, tag, bare = yaml_split_prefix raw in
+            (* A scalar tag on a flow collection fails the js-yaml
+               kind check, and a scalar tag that cannot resolve its
+               scalar text fails the explicit-tag resolve (par730);
+               on a sanitize-eligible top-level line whose value
+               contains a colon, markdown.ts retries the value as
+               a block scalar, i.e. the literal text (par729). *)
+            let sanitize_literal =
+              sanitize
+              && (match yaml_normalize_tag tag with
+                  | Some
+                      ("!!str" | "!!int" | "!!float" | "!!bool" | "!!null"
+                      | "!!timestamp" | "!!binary") ->
+                      true
+                  | _ -> false)
+              && bare <> ""
+              && String.contains raw ':'
+            in
             let finish value =
               let value =
                 match tag with
@@ -2670,19 +3261,101 @@ let parse_markdown content =
               (match anchor with
                | Some name -> Hashtbl.replace yaml_anchors name value
                | None -> ());
-              Some value
+              (* A tag that cannot resolve its block node is a
+                 js-yaml parse error for the whole frontmatter,
+                 like the scalar/flow paths (par728). *)
+              if value = YInvalid then None else Some value
             in
-            if bare = "" then
-              (* Empty, or a bare anchor/tag whose node follows. *)
+            if
+              bare = ""
+              || bare.[0] = '#'
+                 && (tag = None || not (String.contains raw ':'))
+            then
+              (* Empty, a comment-only value, or a bare anchor/tag
+                 whose node follows. A tag followed by a comment
+                 containing a colon keeps the plain path below:
+                 its markdown sanitize literal recovery is the
+                 verbatim residual. *)
               match peek () with
               | Some line when indent_of line > indent -> (
-                  match parse_node (indent_of line) with
-                  | Some value -> finish value
-                  | None -> None)
+                  let line_indent = indent_of line in
+                  let text =
+                    trim
+                      (String.sub line line_indent
+                         (String.length line - line_indent))
+                  in
+                  (* A scalar node on the following indented line is
+                     the value, and a bare tag on the key line
+                     resolves on that scalar's text, exactly as on
+                     the same line (par730-par736): !!int over 1.0
+                     on the next line is the explicit-tag error,
+                     !!str over ~ is "~", !!binary over 0012 is a
+                     Buffer (par737). Collections keep the
+                     parse_node path; an unknown tag keeps failing
+                     here (its sanitize literal recovery is the
+                     verbatim residual). The scalar is parsed at
+                     the key's indent so plain continuation lines
+                     at the scalar's own indent fold in, while
+                     sibling keys stop it. *)
+                  let scalar_line =
+                    text <> ""
+                    && text.[0] <> '[' && text.[0] <> '{'
+                    && not
+                         (text = "-"
+                         || String.length text >= 2
+                            && String.sub text 0 2 = "- ")
+                    && not
+                         (text = "?"
+                         || String.length text >= 2
+                            && String.sub text 0 2 = "? ")
+                    && entry_of text = None
+                    &&
+                    match yaml_normalize_tag tag with
+                    | None -> true
+                    | Some
+                        ("!" | "!!str" | "!!int" | "!!float" | "!!bool"
+                        | "!!null" | "!!timestamp" | "!!binary" | "!!seq"
+                        | "!!map" | "!!set" | "!!omap" | "!!pairs") ->
+                        true
+                    | Some _ -> false
+                  in
+                  if scalar_line then begin
+                    let inner_anchor, inner_tag, _ =
+                      yaml_split_prefix text
+                    in
+                    (* Anchor and tag may split across the two
+                       lines, but a duplicated property is a
+                       js-yaml parse error. *)
+                    if
+                      (anchor <> None && inner_anchor <> None)
+                      || (tag <> None && inner_tag <> None)
+                    then None
+                    else begin
+                      advance ();
+                      (* Re-attach the key-line properties to the
+                         scalar line so the tag resolves on the
+                         scalar text through the same-line paths,
+                         not on the already-resolved value. *)
+                      let prefix =
+                        (match anchor with
+                         | Some name -> "&" ^ name ^ " "
+                         | None -> "")
+                        ^
+                        match tag with
+                        | Some token -> token ^ " "
+                        | None -> ""
+                      in
+                      parse_value ~sanitize:false indent (prefix ^ text)
+                    end
+                  end
+                  else
+                    match parse_node line_indent with
+                    | Some value -> finish value
+                    | None -> None)
               | _ ->
                   finish
                     (match tag with
-                     | Some ("!!str" | "!<tag:yaml.org,2002:str>") ->
+                     | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!") ->
                          YString ""
                      | _ -> YNull)
             else if bare.[0] = '|' || bare.[0] = '>' then
@@ -2754,9 +3427,23 @@ let parse_markdown content =
                       join ()
               in
               join ();
-              match yaml_scalar !joined with
-              | YInvalid -> None
-              | value -> finish value
+              (* A quoted scalar with a trailing comment is not
+                 unquotable as a whole, so it lands here even on
+                 one line; when no following line was consumed,
+                 a failed explicit-tag resolve still gets the
+                 sanitize literal recovery of the plain path
+                 (par735: !!null "" with a colon in the comment). *)
+              let single_line = !joined = bare in
+              (match yaml_scalar !joined with
+               | YInvalid ->
+                   if sanitize_literal && single_line then
+                     Some (YString (trim raw))
+                   else None
+               | value -> (
+                   match finish value with
+                   | None when sanitize_literal && single_line ->
+                       Some (YString (trim raw))
+                   | result -> result))
             end
             else begin
               (* Plain scalar, possibly continued on more-indented
@@ -2802,7 +3489,9 @@ let parse_markdown content =
                      ""
               in
               match yaml_scalar text with
-              | YInvalid -> None
+              | YInvalid ->
+                  if sanitize_literal then Some (YString (trim raw))
+                  else None
               | value -> finish value
             end
           in

@@ -36,7 +36,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.199)";
+      "  OpenCode command line interface (opencode-fast 0.1.200)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -13863,7 +13863,10 @@ let server_connection_error ?(handler_frames = true) ~handler ~chunk
                  (/$bunfs/root/chunk-yskkk1tv.js:2:1215) {\n    \
                  [cause]: Error: {\"status\":" ^ status ^ "}\n  }"
           | _ ->
-              if encoded = "ClientError: UnsupportedContentType" then
+              if
+                String.starts_with
+                  ~prefix:"ClientError: UnsupportedContentType" encoded
+              then
                 encoded
                 ^ "\n      at v \
                    (/$bunfs/root/chunk-yskkk1tv.js:13:41698)\n      \
