@@ -108193,4 +108193,108 @@ None, None ));
       | _ -> false));
 
 
+  (* D353 (self-select, D352 sent 96767 awaiting booking, codemode
+     skipped): Session_view deep boundary. ut_core17/audit8 pin the
+     basic view watermark and same-ms advance; this pins the
+     remainder: empty/view-without-idle identity, stale view still
+     recording the lower watermark, future view ignored wholesale,
+     viewed never regressing, the full unread matrix, terminal
+     transitions preserving viewed/updated, only the exact reason
+     shutdown suppressing interrupted (capitalised/empty/unknown
+     reasons all interrupt), apply_view touching only time_viewed,
+     apply_execution advancing previous+1 when now is earlier or
+     equal, exact now when later, unknown outcome falling through
+     to interrupted, and shutdown with no previous idle leaving
+     both fields untouched. Residuals pinned as-is: an unknown
+     outcome string is silently treated as interrupted, and with
+     reason shutdown it still advances idle by one because the
+     no-advance guard only matches the literal interrupted. *)
+  (let module SV = Session_view in
+   let a = SV.empty ~updated:100L in
+   check "D353 empty fields"
+     (a.SV.idle = None && a.SV.viewed = None && a.SV.outcome = None
+     && a.SV.updated = 100L && not (SV.unread a));
+   check "D353 view without idle identity"
+     (SV.view a ~idle:0L = a && SV.view a ~idle:(-5L) = a);
+   let a = SV.execution_succeeded a ~now:300L in
+   let seen = SV.view a ~idle:300L in
+   check "D353 view exact copies only viewed"
+     (seen.SV.viewed = Some 300L && seen.SV.idle = Some 300L
+     && seen.SV.outcome = Some "succeeded" && seen.SV.updated = 100L
+     && not (SV.unread seen));
+   let stale = SV.view a ~idle:200L in
+   check "D353 stale view records lower watermark"
+     (stale.SV.viewed = Some 200L && SV.unread stale);
+   check "D353 future view ignored wholesale"
+     (SV.view a ~idle:301L = a && SV.view seen ~idle:999L = seen);
+   let mid = SV.view a ~idle:250L in
+   check "D353 viewed never regresses"
+     ((SV.view mid ~idle:200L).SV.viewed = Some 250L
+     && (SV.view mid ~idle:250L).SV.viewed = Some 250L
+     && (SV.view mid ~idle:275L).SV.viewed = Some 275L);
+   let mk idle viewed =
+     { SV.idle; viewed; outcome = None; updated = 0L }
+   in
+   check "D353 unread matrix"
+     (SV.unread (mk (Some 10L) (Some 9L))
+     && not (SV.unread (mk (Some 10L) (Some 10L)))
+     && not (SV.unread (mk (Some 9L) (Some 10L)))
+     && SV.unread (mk (Some 10L) None)
+     && not (SV.unread (mk None (Some 10L)))
+     && not (SV.unread (mk None None)));
+   let b = SV.execution_failed seen ~now:400L in
+   check "D353 failed preserves viewed and updated"
+     (b.SV.idle = Some 400L && b.SV.outcome = Some "failed"
+     && b.SV.viewed = Some 300L && b.SV.updated = 100L && SV.unread b);
+   check "D353 only exact shutdown suppresses interrupted"
+     (SV.execution_interrupted b ~now:500L ~reason:"shutdown" = b
+     && (SV.execution_interrupted b ~now:500L ~reason:"Shutdown").SV.outcome
+        = Some "interrupted"
+     && (SV.execution_interrupted b ~now:500L ~reason:"").SV.idle = Some 500L
+     && (SV.execution_interrupted b ~now:500L ~reason:"user").SV.outcome
+        = Some "interrupted");
+   let s = Session.create "d353" in
+   s.Session.time_idle <- Some 1000L;
+   s.Session.outcome <- Some "failed";
+   let upd = s.Session.time_updated in
+   SV.apply_view s ~idle:1001L;
+   check "D353 apply_view future ignored"
+     (s.Session.time_viewed = None && s.Session.time_idle = Some 1000L);
+   SV.apply_view s ~idle:1000L;
+   check "D353 apply_view touches only viewed"
+     (s.Session.time_viewed = Some 1000L
+     && s.Session.time_idle = Some 1000L
+     && s.Session.outcome = Some "failed" && s.Session.time_updated = upd);
+   SV.apply_execution s ~now:500L ~outcome:"succeeded" ~reason:"user";
+   check "D353 apply_execution earlier now advances previous plus one"
+     (s.Session.time_idle = Some 1001L
+     && s.Session.outcome = Some "succeeded"
+     && s.Session.time_viewed = Some 1000L);
+   SV.apply_execution s ~now:1001L ~outcome:"failed" ~reason:"user";
+   check "D353 apply_execution same ms advances"
+     (s.Session.time_idle = Some 1002L
+     && s.Session.outcome = Some "failed");
+   SV.apply_execution s ~now:2000L ~outcome:"succeeded" ~reason:"user";
+   check "D353 apply_execution later now exact"
+     (s.Session.time_idle = Some 2000L
+     && s.Session.outcome = Some "succeeded");
+   SV.apply_execution s ~now:3000L ~outcome:"mystery" ~reason:"user";
+   check "D353 unknown outcome falls to interrupted"
+     (s.Session.time_idle = Some 3000L
+     && s.Session.outcome = Some "interrupted");
+   SV.apply_execution s ~now:4000L ~outcome:"mystery" ~reason:"shutdown";
+   check "D353 unknown outcome shutdown still advances idle"
+     (s.Session.time_idle = Some 3001L
+     && s.Session.outcome = Some "interrupted");
+   let fresh = Session.create "d353fresh" in
+   SV.apply_execution fresh ~now:700L ~outcome:"interrupted"
+     ~reason:"shutdown";
+   check "D353 shutdown without previous idle untouched"
+     (fresh.Session.time_idle = None && fresh.Session.outcome = None);
+   SV.apply_execution fresh ~now:0L ~outcome:"succeeded" ~reason:"user";
+   check "D353 first terminal sets exact now"
+     (fresh.Session.time_idle = Some 0L
+     && fresh.Session.outcome = Some "succeeded"));
+
+
   print_endline "test_serve_slice_a ok"
