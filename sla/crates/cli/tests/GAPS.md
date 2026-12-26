@@ -461,3 +461,4 @@
   S334 session/auth import tilde-path probe on seg295 carrier, all green, not numbered per Muse ruling.
   S335 session/auth import broken-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
   S336 session/auth import dir-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
+  S337 session/auth import loop-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.

@@ -1456,6 +1456,9 @@ let setups : (string * setup) list = [
 
   ("ab7-session-import-dir-symlink-probe", { env = []; dirs = ["cwd"; "cwd/realdir"; "home"; "tmp"]; files = [("cwd/realdir/sess.json", "{}\n")]; links = [("cwd/linkdir", "realdir")]; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-dir-symlink-probe", { env = []; dirs = ["cwd"; "cwd/realdir"; "home"; "tmp"]; files = [("cwd/realdir/creds.json", "[]\n")]; links = [("cwd/linkdir", "realdir")]; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-loop-symlink-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/link.json", "link.json")]; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-loop-symlink-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/linkcreds.json", "linkcreds.json")]; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6193,5 +6196,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-import-dir-symlink-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "linkdir/creds.json"]))
+  );
+  ("ab7-session-import-loop-symlink-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "link.json"]))
+  );
+  ("ab7-auth-import-loop-symlink-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "linkcreds.json"]))
   );
 ]
