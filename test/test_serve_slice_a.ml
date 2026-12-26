@@ -143607,4 +143607,852 @@ None, None ));
               S480.fingerprint fs = "0|0|T|||1.5|"
               && (Session.add_user fs "hello world hello";
                   S480.estimate_bytes fs > 0)))));
+  (* D481 (self-select): Mcp deep boundary remainder; no prior own
+     deep face (git log pin list has Mcp_remote/Mcp_resilience pins
+     but no Mcp pin, only the original sla port; test deep-face
+     comments double-checked, the Mcp.* references near the slice
+     cases are incidental). Larger unpinned candidates are hubs
+     with far wider closures (Cli/Tui_app/Server_gap), already deep
+     in a combined face (Catalog_snapshot D254), need the
+     pty_stubs.c C stub (Pty external spawn_native/resize_native,
+     not standalone ocamlc), or are codemode (skipped), so this
+     takes the 3963-line Mcp, whose verbatim closure is 26 modules
+     with no notty and no C stub. Explore-first against the
+     verbatim lib copy. Residuals pinned as-is for muse ruling:
+     base64_decode accepts padding anywhere (YQ=A, ====, ===Y,
+     Y===, non-canonical YR==, concatenated quads) and only
+     rejects bad length or non-alphabet bytes; iso8601 accepts
+     Feb 31 and minute/second 99, checks no timezone, and needs
+     length >= 20 so a bare 19-char timestamp fails; matcher
+     treats a non-object non-bool schema as accept-all, ignores
+     additionalProperties:false when no properties are named,
+     ignores a non-array enum, ignores items for non-array values,
+     and enum 1 does not match 1.0 (raw number equality);
+     decode_config silently drops direct legacy servers named
+     timeout or servers, accepts an empty local command, and
+     keeps a server whose environment/protocol/pool fields are
+     ill-typed (those fields read None); oauth true/string/null
+     read as default, and a bad camelCase callbackPort blocks the
+     snake_case fallback; resolve_timeout keeps zero/negative
+     server values; add_server counts an empty --env/--header
+     list as provided and url_can_parse accepts a:b c and http:/;
+     machine_title only suppresses with/in suffixes, so boolean
+     value and number of items are real titles; elicitation with
+     an empty or non-object schema accepts unasked, an unknown
+     mode falls into form mode, and URL accept returns no content;
+     param_headers leaves a base64 sentinel prefix without the
+     suffix plain and drops integers beyond 2^53-1 and 1e400;
+     header_params reports an items-nested annotation at the
+     property path, not the items path; app_view lets an invalid
+     ui.resourceUri block the legacy ui/resourceUri fallback;
+     decode_skill accepts a negative file size, verify_skill_file
+     treats an undecodable blob as raw bytes, text wins over blob,
+     and dynamic skills verify unlisted files Ok; decode_content
+     drops video blocks and falls back to Text(uri) for a resource
+     blob without mimeType; decode_resource accepts empty
+     name/uri while decode_tool/decode_prompt reject empty names;
+     resolve_cwd treats ~/ and ~other as relative paths and an
+     empty cwd as directory/; set_field replaces every duplicate
+     key and keeps the duplicates; add_to_config_text silently
+     replaces an invalid or non-object document with a fresh one;
+     file_uri does no percent-encoding. *)
+  (let module M481 = Mcp in
+   let parse481 s =
+     match Json.parse s with Ok v -> v | Error _ -> Json.Null
+   in
+   let dec481 s = M481.decode_config (parse481 s) in
+   let names481 c = List.map fst c.M481.servers in
+   let srv481 c n = List.assoc_opt n c.M481.servers in
+   let js481 = Json.to_string in
+   check "D481 constants protocol resolve_timeout"
+     (M481.default_startup_timeout = 30_000
+      && M481.default_catalog_timeout = 30_000
+      && M481.default_execution_timeout = 43_200_000
+      && M481.modern_protocol_version = "2026-07-28"
+      && M481.legacy_protocol_version = "2025-11-25"
+      && M481.probe_timeout_ms = 5_000
+      && M481.max_frame_bytes = 16_777_216
+      && M481.header_mismatch_code = -32020
+      && M481.protocol_of_string "legacy" = Some M481.Legacy
+      && M481.protocol_of_string "LEGACY" = None
+      && M481.protocol_of_string " legacy" = None
+      && M481.protocol_of_string "2026-07-28" = Some M481.V2026_07_28
+      && M481.protocol_to_string M481.Auto = "auto"
+      && M481.resolve_timeout None None
+         = { M481.startup = Some 30_000; catalog = Some 30_000;
+             execution = Some 43_200_000 }
+      && M481.resolve_timeout
+           (Some { M481.startup = Some 1; catalog = Some 2;
+                   execution = Some 3 })
+           (Some { M481.startup = None; catalog = Some 20;
+                   execution = None })
+         = { M481.startup = Some 1; catalog = Some 20;
+             execution = Some 3 }
+      && M481.resolve_timeout None
+           (Some { M481.startup = Some 0; catalog = Some (-5);
+                   execution = None })
+         = { M481.startup = Some 0; catalog = Some (-5);
+             execution = Some 43_200_000 });
+   check "D481 decode_timeout"
+     (M481.decode_timeout (parse481 "5")
+      = Some { M481.startup = Some 5; catalog = Some 5;
+               execution = Some 5 }
+      && M481.decode_timeout (parse481 "0") = None
+      && M481.decode_timeout (parse481 "-5") = None
+      && M481.decode_timeout (parse481 "1.5") = None
+      && M481.decode_timeout (parse481 "\"5\"") = None
+      && M481.decode_timeout (parse481 "{}")
+         = Some { M481.startup = None; catalog = None;
+                  execution = None }
+      && M481.decode_timeout
+           (parse481 "{\"startup\":0,\"catalog\":\"x\",\"execution\":7}")
+         = Some { M481.startup = None; catalog = None;
+                  execution = Some 7 }
+      && M481.decode_timeout (parse481 "{\"startup\":1.0}")
+         = Some { M481.startup = Some 1; catalog = None;
+                  execution = None }
+      && M481.decode_timeout (parse481 "null") = None
+      && M481.decode_timeout (parse481 "[]") = None);
+   check "D481 decode_config native legacy clash"
+     (names481 (dec481 "{}") = []
+      && names481
+           (dec481
+              "{\"servers\":{\"a\":{\"type\":\"remote\",\"url\":\"https://e\"}},\"a\":{\"type\":\"local\",\"command\":[\"y\"]}}")
+         = [ "a" ]
+      && (match
+            srv481
+              (dec481
+                 "{\"servers\":{\"a\":{\"type\":\"remote\",\"url\":\"https://e\"}},\"a\":{\"type\":\"local\",\"command\":[\"y\"]}}")
+              "a"
+          with
+          | Some (M481.Remote _) -> true
+          | _ -> false)
+      && names481
+           (dec481
+              "{\"b\":{\"type\":\"local\",\"command\":[\"y\"]},\"servers\":{\"a\":{\"type\":\"remote\",\"url\":\"https://e\"}}}")
+         = [ "b"; "a" ]
+      && names481 (dec481 "{\"a\":{\"enabled\":true}}") = []
+      && names481
+           (dec481 "{\"timeout\":{\"type\":\"local\",\"command\":[\"x\"]}}")
+         = []
+      && names481
+           (dec481 "{\"servers\":{\"type\":\"local\",\"command\":[\"x\"]}}")
+         = []
+      && (dec481
+            "{\"timeout\":5000,\"servers\":{\"a\":{\"type\":\"local\",\"command\":[\"x\"]}}}")
+           .M481.timeout
+         = Some { M481.startup = Some 5000; catalog = Some 5000;
+                  execution = Some 5000 }
+      && names481 (dec481 "[]") = []
+      && names481 (dec481 "null") = []);
+   check "D481 decode_server field boundaries"
+     (names481 (dec481 "{\"a\":{\"type\":\"local\",\"command\":[]}}")
+      = [ "a" ]
+      && names481
+           (dec481 "{\"a\":{\"type\":\"local\",\"command\":[\"x\",1]}}")
+         = []
+      && names481
+           (dec481 "{\"a\":{\"type\":\"LOCAL\",\"command\":[\"x\"]}}")
+         = []
+      && names481 (dec481 "{\"a\":{\"type\":\"remote\"}}") = []
+      && names481 (dec481 "{\"a\":{\"type\":\"remote\",\"url\":5}}")
+         = []
+      && (match
+            srv481
+              (dec481
+                 "{\"a\":{\"type\":\"local\",\"command\":[\"x\"],\"enabled\":false,\"disabled\":true,\"environment\":{\"K\":\"V\",\"N\":1},\"protocol\":\"bogus\",\"pool\":\"yes\"}}")
+              "a"
+          with
+          | Some (M481.Local l) ->
+              l.M481.disabled = Some true
+              && l.M481.environment = None && l.M481.protocol = None
+              && l.M481.pool = None
+          | _ -> false)
+      && (match
+            srv481
+              (dec481
+                 "{\"a\":{\"type\":\"local\",\"command\":[\"x\"],\"enabled\":false}}")
+              "a"
+          with
+          | Some (M481.Local l) -> l.M481.disabled = Some true
+          | _ -> false));
+   check "D481 oauth decoding"
+     (let oauth_of s =
+        match
+          srv481
+            (dec481
+               ("{\"a\":{\"type\":\"remote\",\"url\":\"https://e\",\"oauth\":"
+               ^ s ^ "}}"))
+            "a"
+        with
+        | Some (M481.Remote r) -> Some r.M481.oauth
+        | _ -> None
+      in
+      oauth_of "false" = Some M481.Oauth_disabled
+      && oauth_of "true" = Some M481.Oauth_default
+      && oauth_of "\"x\"" = Some M481.Oauth_default
+      && oauth_of "null" = Some M481.Oauth_default
+      && (match
+            oauth_of
+              "{\"client_id\":\"snake\",\"clientId\":\"camel\",\"callback_port\":1111,\"callbackPort\":2222,\"redirect_uri\":\"s\",\"redirectUri\":\"c\"}"
+          with
+          | Some (M481.Oauth_config o) ->
+              o.M481.client_id = Some "camel"
+              && o.M481.callback_port = Some 2222
+              && o.M481.redirect_uri = Some "c"
+          | _ -> false)
+      && (match oauth_of "{\"callbackPort\":65535}" with
+          | Some (M481.Oauth_config o) ->
+              o.M481.callback_port = Some 65535
+          | _ -> false)
+      && (match oauth_of "{\"callbackPort\":65536}" with
+          | Some (M481.Oauth_config o) -> o.M481.callback_port = None
+          | _ -> false)
+      && (match
+            oauth_of "{\"callbackPort\":\"bad\",\"callback_port\":3333}"
+          with
+          | Some (M481.Oauth_config o) -> o.M481.callback_port = None
+          | _ -> false));
+   check "D481 server_to_json render_list status"
+     (js481
+        (M481.server_to_json
+           (M481.Local
+              { M481.command = [ "x"; "y" ]; cwd = Some "/d";
+                environment = Some [ ("K", "V") ];
+                disabled = Some false; codemode = None;
+                timeout =
+                  Some { M481.startup = Some 1; catalog = None;
+                         execution = Some 3 };
+                protocol = Some M481.Auto; pool = Some true }))
+      = "{\"type\":\"local\",\"command\":[\"x\",\"y\"],\"cwd\":\"/d\",\"environment\":{\"K\":\"V\"},\"disabled\":false,\"pool\":true,\"timeout\":{\"startup\":1,\"execution\":3},\"protocol\":\"auto\"}"
+      && js481
+           (M481.server_to_json
+              (M481.Remote
+                 { M481.url = "https://e";
+                   headers = Some [ ("H", "v") ];
+                   oauth =
+                     M481.Oauth_config
+                       { M481.client_id = Some "id";
+                         client_secret = None; scope = None;
+                         callback_port = Some 8080;
+                         redirect_uri = None;
+                         auth_server_metadata_url = None };
+                   identity = Some "me"; disabled = None;
+                   codemode = Some false; timeout = None;
+                   protocol = None; pool = None }))
+         = "{\"type\":\"remote\",\"url\":\"https://e\",\"headers\":{\"H\":\"v\"},\"oauth\":{\"client_id\":\"id\",\"callback_port\":8080},\"identity\":\"me\",\"codemode\":false}"
+      && M481.render_list [] = "No MCP servers configured\n"
+      && M481.render_list
+           [ { M481.name = "bb"; status = M481.Failed "boom";
+               title = Some "T" };
+             { M481.name = "a"; status = M481.Connected; title = None };
+             { M481.name = "ccc"; status = M481.Needs_auth "x";
+               title = None };
+             { M481.name = "d"; status = M481.Pending; title = None };
+             { M481.name = "e"; status = M481.Disabled; title = None } ]
+         = "\xe2\x9c\x93 a    connected\n\xe2\x9c\x97 bb   failed: boom\n\xe2\x9a\xa0 ccc  needs authentication\n\xe2\x97\x8b d    pending\n\xe2\x97\x8b e    disabled\n"
+      && List.map M481.status_to_string
+           [ M481.Connected; M481.Pending; M481.Disabled;
+             M481.Failed "x"; M481.Needs_auth "y" ]
+         = [ "connected"; "pending"; "disabled"; "failed";
+             "needs_auth" ]);
+   check "D481 add_server url config text"
+     (let add ?(command = []) ?url ?headers ?environment () =
+        M481.add_server
+          { M481.name = "n"; command; url; headers; environment;
+            global = false }
+      in
+      add ~command:[ "x" ] ~url:"::" ()
+      = Error "Provide either --url <url> or a command after --, not both"
+      && add () = Error "Provide either --url <url> or a command after --"
+      && (match add ~command:[ "x" ] ~url:"" () with
+          | Ok (M481.Local _) -> true
+          | _ -> false)
+      && add ~url:"https://e" ~environment:[] ()
+         = Error "--env is only valid for local MCP servers"
+      && add ~command:[ "x" ] ~headers:[] ()
+         = Error "--header is only valid for remote MCP servers"
+      && M481.url_can_parse "a:b" && M481.url_can_parse "a:b c"
+      && M481.url_can_parse "http:/" && M481.url_can_parse "a+b-c.d:x"
+      && not (M481.url_can_parse "a:")
+      && not (M481.url_can_parse "1http://e")
+      && not (M481.url_can_parse "+http://e")
+      && not (M481.url_can_parse "ht tp://e")
+      && M481.config_candidates "/proj"
+         = [ "/proj/opencode.json"; "/proj/opencode.jsonc";
+             "/proj/.opencode/opencode.json";
+             "/proj/.opencode/opencode.jsonc" ]
+      && js481
+           (Json.Object
+              (M481.set_field
+                 [ ("a", Json.Number "1"); ("b", Json.Number "2");
+                   ("a", Json.Number "3") ]
+                 "a" (Json.Number "9")))
+         = "{\"a\":9,\"b\":2,\"a\":9}"
+      && (let local1 =
+            M481.Local
+              { M481.command = [ "x" ]; cwd = None; environment = None;
+                disabled = None; codemode = None; timeout = None;
+                protocol = None; pool = None }
+          in
+          M481.add_to_config_text "{oops" "srv" local1
+          = M481.add_to_config_text "" "srv" local1
+          && M481.add_to_config_text "[]" "srv" local1
+             = M481.add_to_config_text "" "srv" local1
+          && M481.added_message "srv" "/p/opencode.json"
+             = "MCP server \"srv\" added to /p/opencode.json\n"));
+   check "D481 naming permission capabilities cwd stream"
+     (M481.normalized_name "a.b/c d_e-f\xc3\xa9" = "a_b_c_d_e-f__"
+      && M481.tool_name "my.server" "do.thing now"
+         = "my_server_do_thing_now"
+      && M481.tool_name "" "" = "_"
+      && (let pr =
+            M481.permission_request ~server:"s.x" ~tool:"t"
+              ~input:(parse481 "{\"a\":1}")
+          in
+          pr.M481.action = "s_x_t" && pr.M481.resources = [ "*" ]
+          && pr.M481.save = [ "*" ])
+      && M481.machine_title "String with stuff"
+      && M481.machine_title "string in json"
+      && not (M481.machine_title "boolean value")
+      && not (M481.machine_title "number of items")
+      && not (M481.machine_title "stringy")
+      && js481 (M481.client_capabilities ~elicitation:true ~roots:true ())
+         = "{\"elicitation\":{\"form\":{},\"url\":{}},\"roots\":{},\"extensions\":{\"io.modelcontextprotocol/events\":{},\"io.modelcontextprotocol/skills\":{}}}"
+      && js481
+           (M481.client_capabilities ~events:false ~skills:false
+              ~elicitation:false ~roots:false ())
+         = "{}"
+      && M481.extension_offered
+           (Some (parse481 "{\"extensions\":{\"x\":{}}}")) "x"
+      && not (M481.extension_offered None "x")
+      && M481.extension_settings
+           (Some (parse481 "{\"extensions\":{\"x\":{\"a\":1}}}")) "x"
+         = Some (parse481 "{\"a\":1}")
+      && (let old_home = Sys.getenv_opt "HOME" in
+          Unix.putenv "HOME" "/home/tester";
+          let ok =
+            M481.resolve_cwd "/work" (Some "~") = "/home/tester"
+            && M481.resolve_cwd "/work" (Some "~/proj")
+               = "/home/tester/proj"
+            && M481.resolve_cwd "/work" (Some "~/") = "/work/~/"
+            && M481.resolve_cwd "/work" (Some "~other") = "/work/~other"
+            && M481.resolve_cwd "/work" (Some "") = "/work/"
+            && M481.resolve_cwd "/work" None = "/work"
+          in
+          (match old_home with
+           | Some home -> Unix.putenv "HOME" home
+           | None -> Unix.putenv "HOME" "");
+          ok)
+      && M481.file_uri "/tmp/a b#c" = "file:///tmp/a b#c"
+      && (let stream = M481.create_event_stream "ev" in
+          M481.deliver_event stream
+            (M481.Event_heartbeat { cursor = Some "c1" });
+          M481.deliver_event stream
+            (M481.Event_active { cursor = None; truncated = true });
+          stream.M481.silence_ms = 90_000
+          && Queue.length stream.M481.queue = 2
+          && (match Queue.pop stream.M481.queue with
+              | M481.Event_heartbeat { cursor = Some "c1" } -> true
+              | _ -> false)
+          && (match Queue.pop stream.M481.queue with
+              | M481.Event_active { truncated = true; _ } -> true
+              | _ -> false)));
+   check "D481 elicitation field mapping"
+     (let field key prop req = M481.to_elicitation_field key (parse481 prop) req in
+      let f =
+        field "name"
+          "{\"type\":\"string\",\"title\":\"string\",\"description\":\"Your name\"}"
+          false
+      in
+      f.Auth_login.title = Some "Your name"
+      && f.Auth_login.description = None
+      && (let f =
+            field "name"
+              "{\"type\":\"string\",\"title\":\"String with stuff\"}" false
+          in
+          f.Auth_login.title = Some "name")
+      && (let f =
+            field "c"
+              "{\"type\":\"string\",\"enum\":[\"a\",\"b\",\"c\"],\"enumNames\":[\"A\"]}"
+              false
+          in
+          f.Auth_login.options = [ ("a", "A"); ("b", "b"); ("c", "c") ])
+      && (let f =
+            field "c"
+              "{\"type\":\"string\",\"oneOf\":[{\"const\":\"a\"},{\"const\":\"b\",\"title\":\"B\"}]}"
+              false
+          in
+          f.Auth_login.options = [ ("b", "B") ])
+      && (let f =
+            field "c"
+              "{\"type\":\"array\",\"items\":{\"anyOf\":[{\"const\":\"a\",\"title\":\"A\"},{\"const\":\"b\"}]},\"minItems\":1}"
+              false
+          in
+          f.Auth_login.field_type = "multiselect"
+          && f.Auth_login.options = [ ("a", "A") ]
+          && f.Auth_login.min_items = Some 1 && not f.Auth_login.custom)
+      && (let f =
+            field "n"
+              "{\"type\":\"integer\",\"minimum\":1.5,\"maximum\":\"x\",\"default\":3}"
+              false
+          in
+          f.Auth_login.field_type = "integer"
+          && f.Auth_login.minimum = Some 1.5
+          && f.Auth_login.maximum = None
+          && f.Auth_login.default = Some (Json.Number "3"))
+      && (let f =
+            field "u" "{\"type\":\"funky\",\"format\":\"date\",\"minLength\":2}"
+              false
+          in
+          f.Auth_login.field_type = "string"
+          && f.Auth_login.format = Some "date"
+          && f.Auth_login.min_length = Some 2));
+   check "D481 handle_elicitation modes"
+     (let asked = ref [] in
+      let handler state =
+        { M481.ask =
+            (fun req ->
+              asked := req :: !asked;
+              state);
+          complete = (fun ~server:_ ~elicitation_id:_ -> ());
+          new_form_id = (fun () -> "form-1") }
+      in
+      js481
+        (M481.handle_elicitation ~server:"srv"
+           (handler M481.Not_answered) (parse481 "{\"message\":\"hi\"}"))
+      = "{\"action\":\"accept\",\"content\":{}}"
+      && !asked = []
+      && js481
+           (M481.handle_elicitation ~server:"srv"
+              (handler (M481.Answered [ ("x", Json.String "y") ]))
+              (parse481
+                 "{\"mode\":\"url\",\"url\":\"https://e\",\"elicitationId\":\"e1\",\"message\":\"go\"}"))
+         = "{\"action\":\"accept\"}"
+      && (match !asked with
+          | [ req ] ->
+              req.M481.id = Some "form-1"
+              && req.M481.session_id = "global"
+              && req.M481.title = "srv is requesting input"
+          | _ -> false)
+      && js481
+           (M481.handle_elicitation ~server:"srv"
+              (handler M481.Not_answered)
+              (parse481 "{\"mode\":\"url\"}"))
+         = "{\"action\":\"cancel\"}"
+      && js481
+           (M481.handle_elicitation ~server:"srv"
+              (handler (M481.Answered [ ("name", Json.String "bob") ]))
+              (parse481
+                 "{\"mode\":\"weird\",\"message\":\"m\",\"requestedSchema\":{\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\",\"ghost\"]}}"))
+         = "{\"action\":\"accept\",\"content\":{\"name\":\"bob\"}}"
+      && js481
+           (M481.handle_elicitation ~server:"srv"
+              (handler M481.Not_answered) (parse481 "[]"))
+         = "{\"action\":\"accept\",\"content\":{}}");
+   check "D481 base64 lenient decode"
+     (M481.base64_encode "" = "" && M481.base64_encode "a" = "YQ=="
+      && M481.base64_encode "ab" = "YWI="
+      && M481.base64_encode "abc" = "YWJj"
+      && M481.base64_encode "\xff\xfe" = "//4="
+      && M481.base64_decode "YQ==" = Some "a"
+      && M481.base64_decode "YQ" = None
+      && M481.base64_decode "YQ=A" = Some "a\x00\x00"
+      && M481.base64_decode "====" = Some "\x00"
+      && M481.base64_decode "===Y" = Some "\x00\x00\x18"
+      && M481.base64_decode "Y===" = Some "`"
+      && M481.base64_decode "YR==" = Some "a"
+      && M481.base64_decode "YQ==YQ==" = Some "aa"
+      && M481.base64_decode "Y Q==" = None
+      && M481.base64_decode "" = Some "");
+   check "D481 header_params"
+     (let hp s = M481.header_params (parse481 s) in
+      hp "{\"x-mcp-header\":\"X-A\",\"type\":\"string\"}"
+      = Error
+          "<root>: x-mcp-header is only allowed on a property reached through properties"
+      && (match
+            hp
+              "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"integer\",\"x-mcp-header\":\"X-B\"}}},\"c\":{\"type\":\"boolean\",\"x-mcp-header\":\"X-C\"}}}"
+          with
+          | Ok [ p1; p2 ] ->
+              p1.M481.path = [ "a"; "b" ] && p1.M481.header = "X-B"
+              && p2.M481.path = [ "c" ] && p2.M481.header = "X-C"
+          | _ -> false)
+      && hp
+           "{\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"X-A\"},\"b\":{\"type\":\"string\",\"x-mcp-header\":\"x-a\"}}}"
+         = Error "b: x-mcp-header x-a is declared twice"
+      && hp "{\"properties\":{\"a\":{\"type\":\"number\",\"x-mcp-header\":\"X-A\"}}}"
+         = Error "a: x-mcp-header needs a string, integer or boolean type"
+      && hp "{\"properties\":{\"a\":{\"x-mcp-header\":\"X-A\"}}}"
+         = Error "a: x-mcp-header needs a string, integer or boolean type"
+      && hp
+           "{\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"bad header\"}}}"
+         = Error "a: x-mcp-header is not a valid header name"
+      && hp
+           "{\"properties\":{\"a\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"x-mcp-header\":\"X-A\"}}}}"
+         = Error
+             "a: x-mcp-header is only allowed on a property reached through properties"
+      && hp
+           "{\"patternProperties\":{\"^x\":{\"type\":\"string\",\"x-mcp-header\":\"X-A\"}}}"
+         = Error
+             "<root>: x-mcp-header is only allowed on a property reached through properties"
+      && M481.header_token "X-Test" && M481.header_token "a`b"
+      && not (M481.header_token "") && not (M481.header_token "a:b"));
+   check "D481 param_headers"
+     (let params =
+        match
+          M481.header_params
+            (parse481
+               "{\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"X-A\"},\"n\":{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"string\",\"x-mcp-header\":\"X-B\"}}}}}")
+        with
+        | Ok ps -> ps
+        | Error _ -> []
+      in
+      let ph args = M481.param_headers params (parse481 args) in
+      ph "{\"a\":\"plain\",\"n\":{\"b\":true}}"
+      = [ ("Mcp-Param-X-A", "plain"); ("Mcp-Param-X-B", "true") ]
+      && ph "{\"a\":\" spaced \"}"
+         = [ ("Mcp-Param-X-A", "=?base64?IHNwYWNlZCA=?=") ]
+      && ph "{\"a\":\"\"}" = [ ("Mcp-Param-X-A", "=?base64??=") ]
+      && ph "{\"a\":\"tab\\there\"}" = [ ("Mcp-Param-X-A", "tab\there") ]
+      && ph "{\"a\":\"caf\xc3\xa9\"}"
+         = [ ("Mcp-Param-X-A", "=?base64?Y2Fmw6k=?=") ]
+      && ph "{\"a\":\"=?base64?YQ==?=\"}"
+         = [ ("Mcp-Param-X-A", "=?base64?PT9iYXNlNjQ/WVE9PT89?=") ]
+      && ph "{\"a\":\"=?base64?not\"}"
+         = [ ("Mcp-Param-X-A", "=?base64?not") ]
+      && ph "{\"a\":42}" = [ ("Mcp-Param-X-A", "42") ]
+      && ph "{\"a\":4.50}" = [ ("Mcp-Param-X-A", "4.50") ]
+      && ph "{\"a\":1e3}" = [ ("Mcp-Param-X-A", "1000") ]
+      && ph "{\"a\":9007199254740993}" = []
+      && ph "{\"a\":1e400}" = [] && ph "{\"a\":null}" = []
+      && ph "{\"n\":[]}" = [] && ph "{}" = []);
+   check "D481 matcher core"
+     (let mt schema value =
+        match M481.matcher (parse481 schema) with
+        | None -> None
+        | Some f -> Some (f (parse481 value))
+      in
+      mt "{\"$ref\":\"#\"}" "1" = None
+      && mt "{\"properties\":{\"a\":{\"$ref\":\"#\"}}}" "{\"a\":1}" = None
+      && mt "false" "1" = Some false && mt "true" "1" = Some true
+      && mt "\"x\"" "1" = Some true && mt "5" "1" = Some true
+      && mt "{\"type\":[\"string\",\"null\"]}" "null" = Some true
+      && mt "{\"type\":[\"string\",\"null\"]}" "5" = Some false
+      && mt "{\"type\":\"funky\"}" "\"x\"" = Some false
+      && mt "{\"type\":\"integer\"}" "1.0" = Some true
+      && mt "{\"type\":\"integer\"}" "1.5" = Some false
+      && mt "{\"enum\":[1,\"a\"]}" "1.0" = Some false
+      && mt "{\"const\":{\"a\":1}}" "{\"a\":1}" = Some true
+      && mt "{\"enum\":\"x\"}" "1" = Some true);
+   check "D481 matcher combinators excess"
+     (let mt schema value =
+        match M481.matcher (parse481 schema) with
+        | None -> None
+        | Some f -> Some (f (parse481 value))
+      in
+      mt "{\"oneOf\":[{\"type\":\"number\"},{\"type\":\"integer\"}]}" "2"
+      = Some false
+      && mt "{\"oneOf\":[{\"type\":\"number\"},{\"type\":\"integer\"}]}" "2.5"
+         = Some true
+      && mt "{\"not\":{\"type\":\"string\"}}" "5" = Some true
+      && mt "{\"allOf\":[]}" "1" = Some true
+      && mt "{\"anyOf\":[]}" "1" = Some false
+      && mt "{\"oneOf\":[]}" "1" = Some false
+      && mt "{\"properties\":{\"a\":{\"type\":\"string\"}}}"
+           "{\"a\":\"x\",\"b\":1}"
+         = Some false
+      && mt
+           "{\"properties\":{\"a\":{\"type\":\"string\"}},\"additionalProperties\":true}"
+           "{\"a\":\"x\",\"b\":1}"
+         = Some true
+      && mt
+           "{\"properties\":{\"a\":{\"type\":\"string\"}},\"additionalProperties\":{\"type\":\"number\"}}"
+           "{\"a\":\"x\",\"b\":\"y\"}"
+         = Some false
+      && mt "{\"additionalProperties\":false}" "{\"b\":1}" = Some true
+      && mt "{\"required\":[\"a\"],\"properties\":{\"a\":{}}}" "{}"
+         = Some false
+      && mt "{\"items\":{\"type\":\"string\"}}" "[\"a\",1]" = Some false
+      && mt "{\"items\":{\"type\":\"string\"}}" "\"notarray\"" = Some true);
+   check "D481 event type known iso8601"
+     (M481.decode_event_type
+        (parse481
+           "{\"name\":\"e\",\"delivery\":[],\"inputSchema\":{},\"payloadSchema\":{}}")
+      = None
+      && M481.decode_event_type
+           (parse481
+              "{\"name\":\"e\",\"delivery\":[\"push\",1],\"inputSchema\":{},\"payloadSchema\":{}}")
+         = None
+      && M481.decode_event_type
+           (parse481
+              "{\"name\":\"e\",\"delivery\":[\"push\"],\"inputSchema\":[],\"payloadSchema\":{}}")
+         = None
+      && (match
+            M481.decode_event_type
+              (parse481
+                 "{\"name\":\"e\",\"delivery\":[\"push\"],\"inputSchema\":{\"properties\":{\"a\":{\"type\":\"string\",\"x-mcp-header\":\"X-A\"}}},\"payloadSchema\":{}}")
+          with
+          | Some e -> (
+              match M481.known_event_of e with
+              | Some k -> List.length k.M481.headers = 1
+              | None -> false)
+          | None -> false)
+      && (match
+            M481.decode_event_type
+              (parse481
+                 "{\"name\":\"e\",\"delivery\":[\"push\"],\"inputSchema\":{\"$ref\":\"#\"},\"payloadSchema\":{}}")
+          with
+          | Some e -> M481.known_event_of e = None
+          | None -> false)
+      && M481.iso8601 "2026-01-02T03:04:05Z"
+      && M481.iso8601 "2026-02-31T03:04:05Z"
+      && M481.iso8601 "2026-01-02T03:99:99Z"
+      && not (M481.iso8601 "2026-13-02T03:04:05Z")
+      && not (M481.iso8601 "2026-01-02T24:04:05Z")
+      && not (M481.iso8601 "2026-01-02T03:04")
+      && not (M481.iso8601 "2026-01-02 03:04:05Z"));
+   check "D481 decode_event_notification"
+     (let meta id =
+        "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":" ^ id
+        ^ "}"
+      in
+      let notif meth s = M481.decode_event_notification meth (parse481 s) in
+      (match
+         notif "notifications/events/active"
+           (meta "\"s1\""
+           ^ ",\"heartbeatMs\":1000,\"cursor\":\"c\",\"truncated\":true}")
+       with
+       | Some
+           ( "s1",
+             `Message
+               ( M481.Event_active { cursor = Some "c"; truncated = true },
+                 Some 1000 ) ) ->
+           true
+       | _ -> false)
+      && notif "notifications/events/active"
+           (meta "\"s1\"" ^ ",\"heartbeatMs\":0}")
+         = None
+      && notif "notifications/events/active" (meta "\"s1\"" ^ "}") = None
+      && (match
+            notif "notifications/events/heartbeat" (meta "42" ^ "}")
+          with
+          | Some ("42", `Message (M481.Event_heartbeat _, None)) -> true
+          | _ -> false)
+      && notif "notifications/events/heartbeat" (meta "4.5" ^ "}") = None
+      && notif "notifications/events/heartbeat" "{}" = None
+      && (match
+            notif "notifications/events/event"
+              (meta "\"s\""
+              ^ ",\"eventId\":\"e1\",\"name\":\"n\",\"timestamp\":\"2026-01-02T03:04:05Z\",\"data\":{\"a\":1}}")
+          with
+          | Some
+              ( "s",
+                `Message
+                  ( M481.Event_event
+                      { event_id = "e1"; name = "n"; _ },
+                    None ) ) ->
+              true
+          | _ -> false)
+      && notif "notifications/events/event"
+           (meta "\"s\""
+           ^ ",\"eventId\":\"e1\",\"name\":\"n\",\"timestamp\":\"2026-01-02T03:04:05Z\",\"data\":[]}")
+         = None
+      && notif "notifications/events/heartbeat"
+           (meta "\"s\"" ^ ",\"cursor\":5}")
+         = None
+      && (match
+            notif "notifications/events/terminated"
+              (meta "\"s\""
+              ^ ",\"error\":{\"code\":2,\"message\":\"gone\"}}")
+          with
+          | Some ("s", `Terminated e) ->
+              e.M481.code = 2 && e.M481.message = "gone"
+              && e.M481.data = None
+          | _ -> false)
+      && notif "notifications/events/error"
+           (meta "\"s\""
+           ^ ",\"error\":{\"code\":1.5,\"message\":\"bad\"}}")
+         = None
+      && notif "notifications/events/what" (meta "\"s\"" ^ "}") = None);
+   check "D481 app_view skill decode"
+     (let tool meta =
+        { M481.server = "s"; name = "t"; title = None;
+          description = None; input_schema = parse481 "{}";
+          output_schema = None; annotations = None; meta;
+          codemode = true }
+      in
+      let av s = M481.app_view (tool (Some (parse481 s))) in
+      (av "{\"ui\":{\"resourceUri\":\"ui://app\",\"visibility\":[\"model\"]}}")
+        .M481.resource_uri
+      = Some "ui://app"
+      && (av "{\"ui/resourceUri\":\"ui://legacy\"}").M481.resource_uri
+         = Some "ui://legacy"
+      && (av
+            "{\"ui\":{\"resourceUri\":\"https://x\"},\"ui/resourceUri\":\"ui://legacy\"}")
+           .M481.resource_uri
+         = None
+      && (av "{\"ui\":{\"resourceUri\":\"UI://app\"}}").M481.resource_uri
+         = None
+      && (av "{\"ui\":{\"visibility\":\"model\"}}").M481.visibility
+         = [ "model"; "app" ]
+      && (av "{\"ui\":{\"visibility\":[]}}").M481.visibility = []
+      && (M481.app_view (tool None)).M481.visibility = [ "model"; "app" ]
+      && M481.decode_skill
+           (parse481
+              "{\"uri\":\"skills/a/SKILL.md\",\"frontmatter\":{\"name\":\"a\"},\"resources\":\"dynamic\"}")
+         = None
+      && (match
+            M481.decode_skill
+              (parse481
+                 "{\"uri\":\"skills/a/SKILL.md\",\"frontmatter\":{\"name\":\"a\",\"description\":\"d\"},\"resources\":[{\"uri\":\"u\",\"digest\":\"d\",\"size\":-1}]}")
+          with
+          | Some sk ->
+              M481.skill_name sk = Some "a"
+              && (match sk.M481.resources with
+                  | `Files [ f ] -> f.M481.size = -1
+                  | _ -> false)
+              && M481.skill_file_uri sk None = "skills/a/SKILL.md"
+              && M481.skill_file_uri sk (Some "x/y.txt")
+                 = "skills/a/x/y.txt"
+          | None -> false)
+      && M481.skill_file_uri
+           { M481.uri = "SKILL.md"; frontmatter = Json.Null;
+             resources = `Dynamic; raw = Json.Null }
+           (Some "x.txt")
+         = "SKILL.md/x.txt");
+   check "D481 verify_skill_file"
+     (let mk_skill resources =
+        { M481.uri = "skills/a/SKILL.md";
+          frontmatter = parse481 "{\"name\":\"a\",\"description\":\"d\"}";
+          resources; raw = Json.Null }
+      in
+      let body = "name: a\ndescription: d\nhello\n" in
+      let files =
+        `Files
+          [ { M481.uri = "skills/a/SKILL.md";
+              digest = "sha256:" ^ Provider_bedrock.sha256_hex body;
+              size = String.length body };
+            { M481.uri = "skills/a/x.txt";
+              digest = "sha256:" ^ Provider_bedrock.sha256_hex "xyz";
+              size = 3 } ]
+      in
+      let verify sk uri content =
+        match M481.verify_skill_file sk ~uri content with
+        | Ok _ -> `Ok
+        | Error e -> (e.M481.check :> [ `Ok | `Digest | `Frontmatter | `Size | `Unlisted ])
+      in
+      verify (mk_skill files) "skills/a/SKILL.md"
+        { M481.uri = "skills/a/SKILL.md"; text = Some body; blob = None }
+      = `Ok
+      && verify (mk_skill `Dynamic) "whatever"
+           { M481.uri = "w"; text = Some "x"; blob = None }
+         = `Ok
+      && verify (mk_skill files) "skills/a/nope"
+           { M481.uri = "n"; text = Some "x"; blob = None }
+         = `Unlisted
+      && verify (mk_skill files) "skills/a/x.txt"
+           { M481.uri = "x"; text = Some "xy"; blob = None }
+         = `Size
+      && verify (mk_skill files) "skills/a/x.txt"
+           { M481.uri = "x"; text = Some "abc"; blob = None }
+         = `Digest
+      && verify (mk_skill files) "skills/a/x.txt"
+           { M481.uri = "x"; text = None;
+             blob = Some (M481.base64_encode "xyz") }
+         = `Ok
+      && verify (mk_skill files) "skills/a/x.txt"
+           { M481.uri = "x"; text = None; blob = Some "xyz!" }
+         = `Size
+      && verify (mk_skill files) "skills/a/x.txt"
+           { M481.uri = "x"; text = Some "xyz"; blob = Some "AAAA" }
+         = `Ok
+      && (let badfm = "name: b\ndescription: d\nhello\n" in
+          verify
+            (mk_skill
+               (`Files
+                 [ { M481.uri = "skills/a/SKILL.md";
+                     digest =
+                       "sha256:" ^ Provider_bedrock.sha256_hex badfm;
+                     size = String.length badfm } ]))
+            "skills/a/SKILL.md"
+            { M481.uri = "s"; text = Some badfm; blob = None }
+          = `Frontmatter));
+   check "D481 catalog decoders content"
+     (let dt s = M481.decode_tool ~server:"srv" ~codemode:false (parse481 s) in
+      (match
+         dt
+           "{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"a\":{}},\"required\":[\"a\"],\"extra\":1},\"title\":\"T\"}"
+       with
+       | Some t ->
+           js481 t.M481.input_schema
+           = "{\"type\":\"object\",\"properties\":{\"a\":{}},\"required\":[\"a\"],\"extra\":1}"
+           && t.M481.title = Some "T" && not t.M481.codemode
+       | None -> false)
+      && (match dt "{\"name\":\"t\",\"inputSchema\":{}}" with
+          | Some t -> js481 t.M481.input_schema = "{\"type\":\"object\"}"
+          | None -> false)
+      && dt "{\"name\":\"t\",\"inputSchema\":{\"type\":\"array\"}}" = None
+      && dt "{\"name\":\"\",\"inputSchema\":{}}" = None
+      && (match
+            dt
+              "{\"name\":\"t\",\"inputSchema\":{\"properties\":\"x\",\"required\":[\"a\",1]}}"
+          with
+          | Some t -> js481 t.M481.input_schema = "{\"type\":\"object\"}"
+          | None -> false)
+      && M481.decode_content
+           (match
+              parse481
+                "[{\"type\":\"text\",\"text\":\"hi\"},{\"type\":\"text\"},{\"type\":\"image\",\"data\":\"AA\",\"mimeType\":\"image/png\"},{\"type\":\"audio\",\"data\":\"BB\"},{\"type\":\"resource_link\",\"uri\":\"file:///x\"},{\"type\":\"video\",\"data\":\"AA\",\"mimeType\":\"video/mp4\"},5]"
+            with
+            | Json.Array items -> items
+            | _ -> [])
+         = [ M481.Text "hi";
+             M481.Media { data = "AA"; mime_type = "image/png";
+                          uri = None };
+             M481.Text "file:///x" ]
+      && M481.decode_content
+           (match
+              parse481
+                "[{\"type\":\"resource\",\"resource\":{\"blob\":\"AA\",\"uri\":\"file:///x\"}},{\"type\":\"resource\",\"resource\":{\"text\":\"body\",\"blob\":\"AA\",\"uri\":\"file:///y\"}}]"
+            with
+            | Json.Array items -> items
+            | _ -> [])
+         = [ M481.Text "file:///x"; M481.Text "body" ]
+      && (match
+            M481.decode_prompt ~server:"srv"
+              (parse481
+                 "{\"name\":\"p\",\"arguments\":[{\"name\":\"a\",\"required\":true},{\"title\":\"x\"},5]}")
+          with
+          | Some pr ->
+              List.map (fun (a : M481.prompt_argument) -> a.M481.name)
+                pr.M481.arguments
+              = [ "a" ]
+          | None -> false)
+      && M481.decode_prompt ~server:"srv" (parse481 "{\"name\":\"\"}")
+         = None
+      && (match
+            M481.decode_resource ~server:"s"
+              (parse481 "{\"name\":\"\",\"uri\":\"\"}")
+          with
+          | Some r -> r.M481.name = "" && r.M481.uri = ""
+          | None -> false)
+      && M481.decode_resource_template ~server:"s"
+           (parse481 "{\"name\":\"n\",\"uri\":\"file:///x\"}")
+         = None
+      && (match
+            M481.decode_resource_part
+              (parse481
+                 "{\"uri\":\"u\",\"text\":\"t\",\"blob\":\"AA\",\"_meta\":\"x\"}")
+          with
+          | Some (M481.Resource_text { text = "t"; meta = None; _ }) ->
+              true
+          | _ -> false)
+      && M481.prompt_message_text
+           (parse481 "{\"type\":\"resource\",\"resource\":{\"text\":\"body\"}}")
+         = "body"
+      && M481.prompt_message_text
+           (parse481 "{\"type\":\"resource\",\"resource\":{\"blob\":\"AA\"}}")
+         = ""
+      && M481.prompt_message_text (parse481 "\"x\"") = ""));
   print_endline "test_serve_slice_a ok"
