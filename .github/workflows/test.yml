@@ -13,6 +13,7 @@ jobs:
       # darwin-arm64 full asset class of defect).
       - run: bash release/test_check_release_assets.sh
       - run: bash release/test_harvest_assets.sh
+      - run: bash release/test_install_checksum.sh
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg sqlite3 ripgrep
       - uses: ocaml/setup-ocaml@v3
         with:
