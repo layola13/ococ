@@ -9821,3 +9821,31 @@ Oracle segmented splice (S114 oracle +
 S115 probe increment), no fresh full
 oracle double-run. Coverage-only,
 no SLA source gap.
+
+AE12-S116 run --server generic-env residual 48
+deterministic subset (8 new cases,
+1966 total): SBT_OPTS=1,
+MAVEN_OPTS=1, ANDROID_HOME=1,
+FLUTTER_ROOT=1, BUNDLE_PATH=1,
+SDKMAN_DIR=1, NVM_DIR=1,
+PYENV_ROOT=1 (each set to 1 in harness/oracle env)
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
+Oracle segmented splice (S115 oracle +
+S116 probe increment), no fresh full
+oracle double-run. Coverage-only,
+no SLA source gap.
