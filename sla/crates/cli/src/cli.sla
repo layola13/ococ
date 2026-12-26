@@ -4384,11 +4384,11 @@ fn cl_auth_import_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
     let text: Str = cl_s("");
     if parsed.positionals.len() as i64 == 1 {
         let path: Str = parsed.positionals[0];
-        let full: Str = if cl_starts_with(path, cl_s("/")) {
+        let full: Str = cl_normalize_path(if cl_starts_with(path, cl_s("/")) {
             path
         } else {
             cl_cat3(st.cwd, cl_s("/"), path)
-        };
+        });
         if cl_fs_is_dir(st, full) {
             let frames: Vec<Str> = Vec::new();
             frames.push(cl_s(
@@ -4846,7 +4846,17 @@ fn cl_normalize_path(path: Str) -> Str {
     while i <= cl_len(path) {
         if i == cl_len(path) || cl_byte(path, i) == 47 {
             let part: Str = cl_sub(path, start, i - start);
-            if cl_len(part) > 0 && !cl_eq(part, cl_s(".")) {
+            if cl_eq(part, cl_s("..")) {
+                if parts.len() as i64 > 0 {
+                    let kept: Vec<Str> = Vec::new();
+                    let k: i64 = 0;
+                    while k + 1 < parts.len() as i64 {
+                        kept.push(parts[k]);
+                        k = k + 1;
+                    }
+                    parts = kept;
+                };
+            } else if cl_len(part) > 0 && !cl_eq(part, cl_s(".")) {
                 parts.push(part);
             };
             start = i + 1;

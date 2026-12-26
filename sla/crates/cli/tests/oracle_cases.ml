@@ -1429,6 +1429,9 @@ let setups : (string * setup) list = [
 
   ("ab7-session-import-nested-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sub/sess.json", "{}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-nested-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sub/creds.json", "[]\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-dotdot-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("home/sess.json", "{}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-dotdot-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("home/creds.json", "[]\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6112,5 +6115,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-import-nested-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "sub/creds.json"]))
+  );
+  ("ab7-session-import-dotdot-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "../home/sess.json"]))
+  );
+  ("ab7-auth-import-dotdot-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "../home/creds.json"]))
   );
 ]
