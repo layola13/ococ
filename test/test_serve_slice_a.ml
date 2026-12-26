@@ -122057,4 +122057,223 @@ None, None ));
           "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
         ]));
 
+  (* D413 (self-select, muse 97554 user order noted: perf problems
+     switch to a C hot kernel, no grinding in the OCaml layer; this
+     face is correctness pinning only, no perf work): Ai_llm_request
+     deep boundary remainder. D63 pinned the happy paths; this pins
+     the tolerant decoder edges (unknown/mistyped type falls back to
+     Tool, duplicate fields first-wins, wrong-typed fields default,
+     inputSchema preserved verbatim whatever its shape, extra keys
+     dropped on roundtrip), tool-choice error quoting, explicit
+     result_type winning even when empty or mismatched, empty
+     cache/system/prompt still materializing, and make_request
+     carrying http/model_compatibility/tools verbatim. Residual
+     pinned as-is: a namespace is recognized only by the exact
+     lowercase type string, and async accepts only a JSON bool. *)
+  (let module R = Ai_llm_request in
+   let tool413 name description input_schema async_ =
+     R.Tool { name; description; input_schema; async_ }
+   in
+   check "D413 of_json unknown or mistyped type falls back to tool"
+     (R.tool_entry_of_json
+        (Json.Object
+           [ ("type", Json.String "widget"); ("name", Json.String "w") ])
+      = tool413 "w" "" (Json.Object []) None
+      && R.tool_entry_of_json
+           (Json.Object
+              [ ("type", Json.Number "3"); ("name", Json.String "n") ])
+         = tool413 "n" "" (Json.Object []) None
+      && R.tool_entry_of_json
+           (Json.Object
+              [ ("type", Json.String "Namespace");
+                ("name", Json.String "cap") ])
+         = tool413 "cap" "" (Json.Object []) None
+      && R.tool_entry_of_json
+           (Json.Object
+              [ ("type", Json.String "tool"); ("name", Json.String "t") ])
+         = tool413 "t" "" (Json.Object []) None);
+   check "D413 of_json duplicate fields first wins"
+     (R.tool_entry_of_json
+        (Json.Object
+           [ ("type", Json.String "namespace");
+             ("type", Json.String "tool"); ("name", Json.String "first");
+             ("name", Json.String "second") ])
+      = R.Namespace
+          { name = "first"; description = None; tools = [] }
+      && R.tool_entry_of_json
+           (Json.Object
+              [ ("name", Json.String "first");
+                ("name", Json.String "second");
+                ("async", Json.Bool true); ("async", Json.Bool false) ])
+         = tool413 "first" "" (Json.Object []) (Some true));
+   check "D413 of_json wrong typed tool fields default"
+     (R.tool_entry_of_json
+        (Json.Object
+           [ ("name", Json.Number "7"); ("description", Json.Bool true);
+             ("async", Json.String "true") ])
+      = tool413 "" "" (Json.Object []) None
+      && R.tool_entry_of_json
+           (Json.Object
+              [ ("name", Json.Null); ("description", Json.Array []);
+                ("async", Json.Null) ])
+         = tool413 "" "" (Json.Object []) None
+      && R.tool_entry_of_json
+           (Json.Object [ ("async", Json.Number "1") ])
+         = tool413 "" "" (Json.Object []) None);
+   check "D413 of_json inputSchema preserved verbatim any shape"
+     (R.tool_entry_of_json
+        (Json.Object [ ("inputSchema", Json.String "raw") ])
+      = tool413 "" "" (Json.String "raw") None
+      && R.tool_entry_of_json (Json.Object [ ("inputSchema", Json.Null) ])
+         = tool413 "" "" Json.Null None
+      && R.tool_entry_of_json
+           (Json.Object
+              [ ("inputSchema", Json.Array [ Json.Number "1" ]) ])
+         = tool413 "" "" (Json.Array [ Json.Number "1" ]) None);
+   check "D413 of_json namespace wrong typed fields default"
+     (R.tool_entry_of_json
+        (Json.Object
+           [ ("type", Json.String "namespace");
+             ("name", Json.Number "1");
+             ("description", Json.Number "2");
+             ("tools", Json.Object []) ])
+      = R.Namespace { name = ""; description = None; tools = [] }
+      && R.tool_entry_of_json
+           (Json.Object
+              [ ("type", Json.String "namespace");
+                ("description", Json.Null); ("tools", Json.String "x") ])
+         = R.Namespace { name = ""; description = None; tools = [] });
+   check "D413 of_json namespace non-object tools become default tools"
+     (R.tool_entry_of_json
+        (Json.Object
+           [ ("type", Json.String "namespace");
+             ("name", Json.String "ns");
+             ( "tools",
+               Json.Array
+                 [ Json.String "junk"; Json.Null;
+                   Json.Object [ ("name", Json.String "real") ] ] ) ])
+      = R.Namespace
+          { name = "ns"; description = None;
+            tools =
+              [ tool413 "" "" (Json.Object []) None;
+                tool413 "" "" (Json.Object []) None;
+                tool413 "real" "" (Json.Object []) None ] });
+   check "D413 roundtrip drops extra keys canonical key order"
+     (R.tool_entry_to_json
+        (R.tool_entry_of_json
+           (Json.Object
+              [ ("extra", Json.Number "1"); ("async", Json.Bool false);
+                ("name", Json.String "x"); ("type", Json.String "tool");
+                ("description", Json.String "d");
+                ("inputSchema", Json.Object []) ]))
+      = Json.Object
+          [ ("type", Json.String "tool"); ("name", Json.String "x");
+            ("description", Json.String "d");
+            ("inputSchema", Json.Object []); ("async", Json.Bool false) ]
+      && R.tool_entry_to_json
+           (R.tool_entry_of_json
+              (Json.Object
+                 [ ("tools", Json.Array []); ("bogus", Json.Bool true);
+                   ("type", Json.String "namespace");
+                   ("name", Json.String "ns") ]))
+         = Json.Object
+             [ ("type", Json.String "namespace");
+               ("name", Json.String "ns"); ("tools", Json.Array []) ]);
+   check "D413 namespace json empty description and tools kept"
+     (R.tool_entry_to_json
+        (R.Namespace
+           { name = ""; description = Some ""; tools = [] })
+      = Json.Object
+          [ ("type", Json.String "namespace"); ("name", Json.String "");
+            ("description", Json.String ""); ("tools", Json.Array []) ]);
+   check "D413 deep nesting three levels roundtrip"
+     (let e =
+        R.Namespace
+          { name = "a"; description = None;
+            tools =
+              [ R.Namespace
+                  { name = "b"; description = Some "";
+                    tools =
+                      [ R.Namespace
+                          { name = "c"; description = None;
+                            tools =
+                              [ tool413 "leaf" "" Json.Null (Some false) ]
+                          } ] } ] }
+      in
+      R.tool_entry_of_json (R.tool_entry_to_json e) = e);
+   check "D413 tool choice string case and space rejected quoted"
+     (R.tool_choice_of_string "Auto"
+      = Error "force a tool with { type: \"tool\", name: \"Auto\" }"
+      && R.tool_choice_of_string " auto"
+         = Error "force a tool with { type: \"tool\", name: \" auto\" }"
+      && R.tool_choice_of_string ""
+         = Error "force a tool with { type: \"tool\", name: \"\" }"
+      && R.tool_choice_of_string "a\"b\\c"
+         = Error
+             "force a tool with { type: \"tool\", name: \"a\\\"b\\\\c\" }");
+   check "D413 tool result value non-string shapes are json"
+     (List.for_all
+        (fun v ->
+          R.tool_result_value v
+          = Json.Object [ ("type", Json.String "json"); ("value", v) ])
+        [ Json.Number "1"; Json.Bool false; Json.Null; Json.Array [] ]
+      && R.tool_result_value (Json.String "")
+         = Json.Object
+             [ ("type", Json.String "text"); ("value", Json.String "") ]);
+   check "D413 explicit result_type wins empty or mismatched"
+     (R.tool_result_value ~result_type:"" (Json.String "hi")
+      = Json.Object [ ("type", Json.String ""); ("value", Json.String "hi") ]
+      && R.tool_result_value ~result_type:"text" (Json.Object [])
+         = Json.Object
+             [ ("type", Json.String "text"); ("value", Json.Object []) ]
+      && R.tool_result_part ~id:"" ~name:"" ~result_type:"error"
+           (Json.String "boom")
+         = Json.Object
+             [ ("type", Json.String "tool-result"); ("id", Json.String "");
+               ("name", Json.String "");
+               ( "result",
+                 Json.Object
+                   [ ("type", Json.String "error");
+                     ("value", Json.String "boom") ] ) ]);
+   check "D413 text part empty cache kept empty text kept"
+     (R.text_part ~cache:"" ""
+      = Json.Object
+          [ ("type", Json.String "text"); ("text", Json.String "");
+            ("cache", Json.Object [ ("type", Json.String "") ]) ]
+      && R.text_part ""
+         = Json.Object
+             [ ("type", Json.String "text"); ("text", Json.String "") ]);
+   check "D413 message constructors preserve parts verbatim"
+     (let parts = [ Json.String "raw"; R.text_part "t" ] in
+      (R.system_message parts).Ai_llm_request.content = parts
+      && (R.tool_message parts).Ai_llm_request.content = parts
+      && (R.user_message "").Ai_llm_request.content = [ R.text_part "" ]
+      && (R.assistant_message "").Ai_llm_request.role = "assistant");
+   check "D413 make_request empty system and prompt materialize"
+     (let r =
+        R.make_request ~model_id:"" ~provider:"" ~system:"" ~prompt:"" ()
+      in
+      r.Ai_llm_request.system = [ R.text_part "" ]
+      && List.map (fun m -> m.Ai_llm_request.role) r.Ai_llm_request.messages = [ "user" ]
+      && (List.hd r.Ai_llm_request.messages).Ai_llm_request.content = [ R.text_part "" ]
+      && r.Ai_llm_request.model_id = "" && r.Ai_llm_request.provider = "");
+   check "D413 make_request carries tools http compat verbatim"
+     (let tools = [ tool413 "x" "" (Json.Object []) None ] in
+      let r =
+        R.make_request ~model_id:"m" ~provider:"p" ~tools
+          ~messages:[ R.user_message "a"; R.assistant_message "b" ]
+          ~prompt:"c" ~max_tokens:0 ~temperature:0.0
+          ~http:(Json.Object [ ("h", Json.Number "1") ])
+          ~model_compatibility:(Json.String "compat") ()
+      in
+      r.Ai_llm_request.tools = tools
+      && List.map (fun m -> m.Ai_llm_request.role) r.Ai_llm_request.messages
+         = [ "user"; "assistant"; "user" ]
+      && r.Ai_llm_request.max_tokens = Some 0 && r.Ai_llm_request.temperature = Some 0.0
+      && r.Ai_llm_request.http = Some (Json.Object [ ("h", Json.Number "1") ])
+      && r.Ai_llm_request.model_compatibility = Some (Json.String "compat")
+      && List.length R.generation_option_fields = 8
+      && List.sort_uniq String.compare R.generation_option_fields
+         |> List.length = 8));
+
   print_endline "test_serve_slice_a ok"
