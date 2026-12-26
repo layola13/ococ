@@ -143085,4 +143085,526 @@ None, None ));
          = rep 99 "a" ^ "\xe4\xb8"
       && M479.truncate_title (rep 101 "\xc3\xa9")
          = rep 97 "\xc3\xa9" ^ "..."));
+  (* D480 (self-select): Session_store deep boundary remainder; no
+     prior own deep face (git log pin list has no Session_store pin,
+     only the original sla port commit; test deep-face comments
+     double-checked, the Session_store.* references near the slice
+     cases are incidental). Larger unpinned candidates cascade far
+     wider (Session_runner 58-module closure, Provider_transport
+     17, Connect/Plugin/Mini/Web_bundle/Provider_plugins hub or
+     already deep) or need uninstalled notty.unix via Tui
+     (Tui/Tui_dialog/Tui_dialogs/Tui_screens/Tui_notty), so this
+     takes the 746-line Session_store, whose verbatim closure is
+     12 modules with no notty. Explore-first against the verbatim
+     lib copy. Residuals pinned as-is for muse ruling: create with
+     a duplicate id silently returns the recorded session ignoring
+     every new field; a child inherits project/location/subpath/
+     metadata/permissions from parent metadata but not agent/title;
+     search wraps the pattern in %...% so "_" and "%" still exclude
+     untitled sessions and "_" is a wildcard, never a literal;
+     title_matches case folding is asymmetric (pattern ı matches
+     I but i does not match ı, ſ matches neither s nor S as text,
+     ß never matches SS/ss, µ matches Μ but μ does not match µ,
+     ς matches Σ but σ does not match ς, ﬀ never matches ff/FF);
+     list limit <= 0 and messages limit <= 0 read as empty, not
+     unlimited; archive stamps once and keeps the first stamp;
+     remove tolerates self-parent and two-cycles via its seen set;
+     backend list/metadata/load_uncached never populate the cache
+     and create of a child of an unloaded parent still spends one
+     backend load on the new id existence check; clean eviction
+     never calls save, drafts are never evicted until
+     mark_persisted, and a dirty save failure keeps that history
+     resident while the next candidate is evicted instead. Not
+     pinned (would hang the rerun): cap 1 with a persistently
+     failing save loops forever in evict_if_needed_locked, since
+     the only candidate fails, is touched, and is retried --
+     observed as explore timeout; recorded for muse ruling. *)
+  (let module S480 = Session_store in
+   let ids480 l = List.map Session.id l in
+   let mk480 id ?parentID ?title ?(upd = 0L) ?arch () =
+     Session.create ?parentID ?title ~time_updated:upd
+       ?time_archived:arch
+       ~location:{ Session.directory = "/d"; workspaceID = None }
+       id
+   in
+   let err480 = function
+     | Error (S480.Not_found id) -> Some id
+     | Ok _ -> None
+   in
+   check "D480 defaults create duplicate orphan"
+     (S480.default_max_hydrated = 32
+      && S480.default_max_hydrated_bytes = 96 * 1024 * 1024
+      && (let st = S480.create_store () in
+          (match S480.create st ~id:"a" ~title:"Alpha" () with
+           | Ok s -> Session.id s = "a"
+           | Error _ -> false)
+          && (match S480.create st ~id:"a" ~title:"Other" () with
+              | Ok s -> s.Session.title = Some "Alpha"
+              | Error _ -> false)
+          && err480 (S480.create st ~id:"o" ~parentID:"ghost" ())
+             = Some "ghost"
+          && S480.get st "o" = None
+          && S480.cached_count st = 1));
+   check "D480 child inheritance"
+     (let st = S480.create_store () in
+      let parent =
+        Session.create ~projectID:"proj" ~title:"P" ~agent:"plan"
+          ~location:
+            { Session.directory = "/pd"; workspaceID = Some "ws" }
+          ~subpath:"sub" ~metadata:[ ("k", Json.String "v") ]
+          ~permissions:(Json.String "perm") "par"
+      in
+      ignore (S480.put st parent);
+      match S480.create st ~id:"kid" ~parentID:"par" () with
+      | Ok s ->
+          s.Session.projectID = "proj"
+          && s.Session.location.directory = "/pd"
+          && s.Session.location.workspaceID = Some "ws"
+          && s.Session.subpath = Some "sub"
+          && s.Session.metadata = Some [ ("k", Json.String "v") ]
+          && s.Session.permissions = Some (Json.String "perm")
+          && s.Session.agent = None && s.Session.title = None
+          && s.Session.parentID = Some "par"
+      | Error _ -> false);
+   check "D480 child explicit overrides and auto id"
+     (let st = S480.create_store () in
+      ignore
+        (S480.put st
+           (Session.create ~projectID:"proj" ~subpath:"sub"
+              ~metadata:[ ("k", Json.String "v") ]
+              ~permissions:(Json.String "perm")
+              ~location:
+                { Session.directory = "/pd"; workspaceID = None }
+              "par"));
+      (match
+         S480.create st ~id:"kid2" ~parentID:"par" ~projectID:"own"
+           ~location:
+             { Session.directory = "/own"; workspaceID = None }
+           ~subpath:"ownsub" ~metadata:[] ~permissions:Json.Null ()
+       with
+       | Ok s ->
+           s.Session.projectID = "own"
+           && s.Session.location.directory = "/own"
+           && s.Session.subpath = Some "ownsub"
+           && s.Session.metadata = Some []
+           && s.Session.permissions = Some Json.Null
+       | Error _ -> false)
+      && (match S480.create st () with
+          | Ok s ->
+              String.length (Session.id s) = 30
+              && String.sub (Session.id s) 0 4 = "ses_"
+          | Error _ -> false));
+   check "D480 list order and limit"
+     (let st = S480.create_store () in
+      List.iter
+        (fun s -> ignore (S480.put st s))
+        [ mk480 "b" ~upd:10L ~title:"Beta" ();
+          mk480 "a" ~upd:10L ~title:"alpha" ();
+          mk480 "c" ~upd:5L ~title:"Gamma_100%" ();
+          mk480 "d" ~upd:20L ~parentID:"a" ~title:"delta" ();
+          mk480 "e" ~upd:1L ~arch:99L () ];
+      ids480 (S480.list st ()) = [ "d"; "b"; "a"; "c"; "e" ]
+      && ids480 (S480.list st ~order:S480.Asc ())
+         = [ "e"; "c"; "a"; "b"; "d" ]
+      && ids480 (S480.list st ~limit:2 ()) = [ "d"; "b" ]
+      && S480.list st ~limit:0 () = []
+      && S480.list st ~limit:(-3) () = []
+      && ids480 (S480.list st ~limit:100 ())
+         = [ "d"; "b"; "a"; "c"; "e" ]);
+   check "D480 parent root children filters"
+     (let st = S480.create_store () in
+      List.iter
+        (fun s -> ignore (S480.put st s))
+        [ mk480 "b" ~upd:10L (); mk480 "a" ~upd:10L ();
+          mk480 "d" ~upd:20L ~parentID:"a" ();
+          mk480 "e" ~upd:1L () ];
+      ids480 (S480.list st ~parent:S480.Root ()) = [ "b"; "a"; "e" ]
+      && ids480 (S480.list st ~parent:(S480.Parent "a") ()) = [ "d" ]
+      && ids480 (S480.children st "a") = [ "d" ]
+      && S480.children st "ghost" = []);
+   check "D480 search wildcards case untitled"
+     (let st = S480.create_store () in
+      List.iter
+        (fun s -> ignore (S480.put st s))
+        [ mk480 "b" ~upd:10L ~title:"Beta" ();
+          mk480 "a" ~upd:10L ~title:"alpha" ();
+          mk480 "c" ~upd:5L ~title:"Gamma_100%" ();
+          mk480 "d" ~upd:20L ~title:"delta" ();
+          mk480 "e" ~upd:1L () ];
+      ids480 (S480.list st ~search:"ALPH" ()) = [ "a" ]
+      && ids480 (S480.list st ~search:"" ())
+         = [ "d"; "b"; "a"; "c"; "e" ]
+      && ids480 (S480.list st ~search:"_" ()) = [ "d"; "b"; "a"; "c" ]
+      && ids480 (S480.list st ~search:"%" ()) = [ "d"; "b"; "a"; "c" ]
+      && ids480 (S480.list st ~search:"100%" ()) = [ "c" ]
+      && S480.list st ~search:"a_a" () = []
+      && S480.list st ~search:"x" () = []);
+   check "D480 archived directory project subpath filters"
+     (let st = S480.create_store () in
+      List.iter
+        (fun s -> ignore (S480.put st s))
+        [ mk480 "a" ~upd:10L (); mk480 "e" ~upd:1L ~arch:99L () ];
+      ids480 (S480.list st ~archived:true ()) = [ "e" ]
+      && ids480 (S480.list st ~archived:false ()) = [ "a" ]
+      && ids480 (S480.list st ~directory:"/d" ()) = [ "a"; "e" ]
+      && S480.list st ~directory:"/no" () = []
+      && ids480 (S480.list st ~project_id:"global" ()) = [ "a"; "e" ]
+      && S480.list st ~project_id:"proj" () = []
+      && S480.list st ~subpath:"sub" () = []);
+   check "D480 title_matches wildcards"
+     (S480.title_matches "" "" && not (S480.title_matches "" "x")
+      && S480.title_matches "%" "" && not (S480.title_matches "_" "")
+      && S480.title_matches "_" "\xc3\xa9"
+      && S480.title_matches "__" "\xc3\xa9x"
+      && S480.title_matches "a%c" "abc"
+      && S480.title_matches "a%c" "ac"
+      && not (S480.title_matches "a%c" "ab")
+      && S480.title_matches "%a%a%" "aa"
+      && not (S480.title_matches "%a%a%" "a")
+      && S480.title_matches "100%" "100% done"
+      && not (S480.title_matches "100" "100% done"));
+   check "D480 title_matches case asymmetries"
+     (S480.title_matches "\xc3\x9f" "\xc3\x9f"
+      && not (S480.title_matches "\xc3\x9f" "SS")
+      && not (S480.title_matches "ss" "\xc3\x9f")
+      && not (S480.title_matches "\xc5\xbf" "s")
+      && not (S480.title_matches "s" "\xc5\xbf")
+      && S480.title_matches "\xc4\xb1" "I"
+      && not (S480.title_matches "i" "\xc4\xb1")
+      && S480.title_matches "\xc3\xbf" "\xc5\xb8"
+      && S480.title_matches "\xc5\xb8" "\xc3\xbf"
+      && S480.title_matches "\xc2\xb5" "\xce\x9c"
+      && not (S480.title_matches "\xce\xbc" "\xc2\xb5")
+      && S480.title_matches "\xcf\x82" "\xce\xa3"
+      && not (S480.title_matches "\xcf\x83" "\xcf\x82")
+      && not (S480.title_matches "\xef\xac\x80" "ff")
+      && not (S480.title_matches "\xef\xac\x80" "FF")
+      && S480.title_matches "\xef\xbc\xa1" "\xef\xbd\x81"
+      && S480.title_matches "\xef\xbd\x81" "\xef\xbc\xa1");
+   check "D480 uppercase_cp and variants"
+     (S480.uppercase_cp 0x61 = [ 0x41 ]
+      && S480.uppercase_cp 0xDF = [ 0x53; 0x53 ]
+      && S480.title_case_variants 0xDF = [ 0xDF ]
+      && S480.title_case_variants 0x17F = [ 0x17F; 0x53 ]
+      && S480.title_case_variants 0x130 = [ 0x130 ]
+      && S480.title_case_variants 0x212A = [ 0x212A; 0x6B ]
+      && S480.title_case_variants 0x41 = [ 0x41; 0x61 ]
+      && S480.title_case_variants 0x30 = [ 0x30 ]);
+   check "D480 take and compare_sessions"
+     (S480.take 2 [ 1; 2; 3 ] = [ 1; 2 ] && S480.take 0 [ 1 ] = []
+      && S480.take (-1) [ 1; 2 ] = [] && S480.take 5 [ 1 ] = [ 1 ]
+      && (let a = mk480 "a" ~upd:10L () and b = mk480 "b" ~upd:10L () in
+          S480.compare_sessions S480.Asc a b < 0
+          && S480.compare_sessions S480.Desc a b > 0
+          && S480.compare_sessions S480.Asc a a = 0
+          && S480.compare_sessions S480.Desc
+               (mk480 "z" ~upd:1L ()) a > 0));
+   check "D480 messages order limit type errors"
+     (let st = S480.create_store () in
+      ignore (S480.create st ~id:"m" ());
+      let mids = function
+        | Ok l -> List.map Message.id l
+        | Error _ -> [ "ERR" ]
+      in
+      (match S480.append_message st "m" (Message.user ~id:"u1" "one") with
+       | Ok msg -> Message.id msg = "u1"
+       | Error _ -> false)
+      && (ignore
+            (S480.append_message st "m"
+               (Message.assistant_text ~agent:"a"
+                  ~model:
+                    { Message.providerID = "p"; id = "i"; variant = None }
+                  "two"));
+          ignore
+            (S480.append_message st "m" (Message.user ~id:"u2" "three"));
+          let desc = mids (S480.messages st "m" ()) in
+          List.length desc = 3 && List.hd desc = "u2"
+          && List.nth desc 2 = "u1"
+          && mids (S480.messages st "m" ~order:S480.Asc ())
+             = List.rev desc
+          && mids (S480.messages st "m" ~limit:1 ()) = [ "u2" ]
+          && mids (S480.messages st "m" ~limit:0 ()) = []
+          && mids (S480.messages st "m" ~limit:(-1) ()) = []
+          && mids (S480.messages st "m" ~type_:"user" ()) = [ "u2"; "u1" ]
+          && mids (S480.messages st "m" ~type_:"bogus" ()) = []
+          && err480 (S480.messages st "ghost" ()) = Some "ghost"
+          && err480
+               (S480.append_message st "ghost" (Message.user ~id:"x" "y"))
+             = Some "ghost"));
+   check "D480 update archive stamp once"
+     (let st = S480.create_store () in
+      ignore (S480.create st ~id:"m" ());
+      err480 (S480.update st "ghost" ~title:"T" ()) = Some "ghost"
+      && (match S480.update st "m" ~title:"New" ~archived:true () with
+          | Ok s ->
+              s.Session.title = Some "New"
+              && s.Session.time_archived <> None
+              && (let first = s.Session.time_archived in
+                  ignore (S480.update st "m" ~archived:true ());
+                  s.Session.time_archived = first
+                  && (ignore (S480.unarchive st "m");
+                      s.Session.time_archived = None
+                      && (ignore (S480.archive st "m");
+                          s.Session.time_archived <> None)))
+          | Error _ -> false));
+   check "D480 find_message_owner cache"
+     (let st = S480.create_store () in
+      ignore (S480.create st ~id:"m" ());
+      ignore (S480.append_message st "m" (Message.user ~id:"u2" "x"));
+      (match S480.find_message_owner st "u2" with
+       | Some (sid, msg) -> sid = "m" && Message.id msg = "u2"
+       | None -> false)
+      && S480.find_message_owner st "nope" = None);
+   check "D480 remove recursive ghost cycles"
+     (let st = S480.create_store () in
+      List.iter
+        (fun s -> ignore (S480.put st s))
+        [ mk480 "r" (); mk480 "k1" ~parentID:"r" ();
+          mk480 "k2" ~parentID:"k1" (); mk480 "sib" () ];
+      err480 (S480.remove st "ghost") = Some "ghost"
+      && S480.remove st "r" = Ok ()
+      && ids480 (S480.list st ~limit:100 ()) = [ "sib" ]
+      && S480.cached_count st = 1
+      && (let st2 = S480.create_store () in
+          ignore (S480.put st2 (mk480 "self" ~parentID:"self" ()));
+          ignore (S480.put st2 (mk480 "x" ~parentID:"y" ()));
+          ignore (S480.put st2 (mk480 "y" ~parentID:"x" ()));
+          S480.remove st2 "self" = Ok ()
+          && S480.remove st2 "x" = Ok ()
+          && S480.cached_count st2 = 0));
+   check "D480 put forget cached views"
+     (let st = S480.create_store () in
+      let s1 = mk480 "p" ~title:"one" () in
+      S480.put st s1 == s1
+      && (let s2 = mk480 "p" ~title:"two" () in
+          ignore (S480.put st s2);
+          (match S480.get st "p" with
+           | Some s -> s == s2
+           | None -> false)
+          && S480.cached_count st = 1
+          && List.sort compare (S480.cached_ids st) = [ "p" ]
+          && S480.is_cached st "p" && S480.cached st "ghost" = None
+          && (S480.forget st "p";
+              not (S480.is_cached st "p")
+              && (S480.forget st "p";
+                  S480.get_metadata st "ghost" = None
+                  && S480.load_uncached st "ghost" = None
+                  && S480.hydrated_count st = 0
+                  && S480.hydrated_bytes st = 0))));
+   check "D480 backend list metadata load_uncached uncached"
+     (let loads = ref 0 in
+      let table = Hashtbl.create 8 in
+      let add id ?parentID ?title ?(upd = 0L) () =
+        let s = mk480 id ?parentID ?title ~upd () in
+        Session.add_user s ("hello " ^ id);
+        Hashtbl.replace table id s
+      in
+      add "b1" ~title:"Backend One" ~upd:30L ();
+      add "b2" ~parentID:"b1" ~title:"Backend Two" ~upd:40L ();
+      let meta s =
+        Session.create ?parentID:s.Session.parentID
+          ?title:s.Session.title ~time_updated:s.Session.time_updated
+          ~location:s.Session.location (Session.id s)
+      in
+      let backend : S480.backend =
+        { load =
+            (fun id -> incr loads; Hashtbl.find_opt table id);
+          load_metadata =
+            (fun id -> Option.map meta (Hashtbl.find_opt table id));
+          list =
+            (fun ~order:_ ~parent:_ ~search:_ ~directory:_ ~project_id:_
+                 ~subpath:_ ~archived:_ ~limit ->
+              Hashtbl.fold (fun _ s acc -> meta s :: acc) table []
+              |> S480.take limit);
+          save = (fun _ -> true);
+          remove = (fun id -> Hashtbl.remove table id);
+          message_owner =
+            (fun _ -> Some ("backend-owner", Message.user ~id:"bm" "x")) }
+      in
+      let st = S480.create_store () in
+      S480.set_backend st backend;
+      ids480 (S480.list st ()) = [ "b2"; "b1" ]
+      && S480.cached_count st = 0 && !loads = 0
+      && (match S480.get_metadata st "b1" with
+          | Some s -> Session.count s = 0
+          | None -> false)
+      && S480.cached_count st = 0
+      && (match S480.load_uncached st "b1" with
+          | Some s -> Session.count s = 1
+          | None -> false)
+      && S480.cached_count st = 0 && !loads = 1);
+   check "D480 backend get identity child owner remove"
+     (let loads = ref 0 and removes = ref [] in
+      let table = Hashtbl.create 8 in
+      let add id ?parentID ?title ?(upd = 0L) () =
+        let s = mk480 id ?parentID ?title ~upd () in
+        Session.add_user s ("hello " ^ id);
+        Hashtbl.replace table id s
+      in
+      add "b1" ~title:"Backend One" ~upd:30L ();
+      add "b2" ~parentID:"b1" ~title:"Backend Two" ~upd:40L ();
+      let meta s =
+        Session.create ?parentID:s.Session.parentID
+          ?title:s.Session.title ~time_updated:s.Session.time_updated
+          ~location:s.Session.location (Session.id s)
+      in
+      let backend : S480.backend =
+        { load =
+            (fun id -> incr loads; Hashtbl.find_opt table id);
+          load_metadata =
+            (fun id -> Option.map meta (Hashtbl.find_opt table id));
+          list =
+            (fun ~order:_ ~parent:_ ~search:_ ~directory:_ ~project_id:_
+                 ~subpath:_ ~archived:_ ~limit ->
+              Hashtbl.fold (fun _ s acc -> meta s :: acc) table []
+              |> S480.take limit);
+          save = (fun _ -> true);
+          remove =
+            (fun id ->
+              removes := id :: !removes;
+              Hashtbl.remove table id);
+          message_owner =
+            (fun _ -> Some ("backend-owner", Message.user ~id:"bm" "x")) }
+      in
+      let st = S480.create_store () in
+      S480.set_backend st backend;
+      (match S480.get st "b1" with
+       | Some s -> Session.count s = 1
+       | None -> false)
+      && S480.cached_count st = 1
+      && (let before = !loads in
+          ignore (S480.get st "b1");
+          !loads = before)
+      && (match (S480.get st "b1", S480.load_uncached st "b1") with
+          | Some a, Some b -> a == b
+          | _ -> false)
+      && S480.get st "ghost" = None
+      && (let before = !loads in
+          (match S480.create st ~id:"nb" ~parentID:"b2" () with
+           | Ok s -> Session.id s = "nb"
+           | Error _ -> false)
+          && !loads = before + 1 && not (S480.is_cached st "b2"))
+      && (match S480.find_message_owner st "whatever" with
+          | Some (sid, _) -> sid = "backend-owner"
+          | None -> false)
+      && S480.remove st "b1" = Ok () && !removes = [ "b1" ]
+      && S480.get st "b1" = None
+      && ids480 (S480.list st ()) = [ "b2" ]
+      && not (S480.is_cached st "nb"));
+   check "D480 lru evict refill draft mark_persisted"
+     (let table = Hashtbl.create 8 in
+      List.iter
+        (fun id ->
+          let s = mk480 id () in
+          Session.add_user s ("hist " ^ id);
+          Hashtbl.replace table id s)
+        [ "e1"; "e2"; "e3" ];
+      let saves = ref 0 in
+      let backend : S480.backend =
+        { load =
+            (fun id ->
+              Option.map
+                (fun _ ->
+                  let c = mk480 id () in
+                  Session.add_user c ("hist " ^ id);
+                  c)
+                (Hashtbl.find_opt table id));
+          load_metadata =
+            (fun id ->
+              Option.map (fun _ -> mk480 id ())
+                (Hashtbl.find_opt table id));
+          list =
+            (fun ~order:_ ~parent:_ ~search:_ ~directory:_ ~project_id:_
+                 ~subpath:_ ~archived:_ ~limit:_ -> []);
+          save = (fun _ -> incr saves; true);
+          remove = (fun _ -> ());
+          message_owner = (fun _ -> None) }
+      in
+      let st = S480.create_store () in
+      S480.set_backend st backend;
+      S480.set_cache_limits st ~max_hydrated:2
+        ~max_hydrated_bytes:max_int;
+      ignore (S480.get st "e1");
+      ignore (S480.get st "e2");
+      S480.hydrated_count st = 2
+      && (ignore (S480.get st "e3");
+          S480.hydrated_count st = 2 && !saves = 0
+          && (match S480.cached st "e1" with
+              | Some s -> Session.count s = 0
+              | None -> false)
+          && (match S480.get st "e1" with
+              | Some s -> Session.count s = 1
+              | None -> false)
+          && S480.hydrated_count st = 2)
+      && (let st2 = S480.create_store () in
+          S480.set_backend st2 backend;
+          S480.set_cache_limits st2 ~max_hydrated:1
+            ~max_hydrated_bytes:max_int;
+          ignore (S480.create st2 ~id:"draft" ());
+          ignore
+            (S480.append_message st2 "draft"
+               (Message.user ~id:"d1" "keep"));
+          ignore (S480.get st2 "e1");
+          ignore (S480.get st2 "e2");
+          S480.hydrated_count st2 = 2
+          && (match S480.cached st2 "draft" with
+              | Some s -> Session.count s = 1
+              | None -> false)
+          && (S480.mark_persisted st2 "draft";
+              ignore (S480.get st2 "e3");
+              (match S480.cached st2 "draft" with
+               | Some s -> Session.count s = 0
+               | None -> false)
+              && S480.hydrated_count st2 = 1)));
+   check "D480 save failure fingerprint estimate"
+     (let table = Hashtbl.create 8 in
+      List.iter
+        (fun id ->
+          let s = mk480 id () in
+          Session.add_user s ("hist " ^ id);
+          Hashtbl.replace table id s)
+        [ "e1"; "e2"; "e3" ];
+      let backend : S480.backend =
+        { load =
+            (fun id ->
+              Option.map
+                (fun _ ->
+                  let c = mk480 id () in
+                  Session.add_user c ("hist " ^ id);
+                  c)
+                (Hashtbl.find_opt table id));
+          load_metadata =
+            (fun id ->
+              Option.map (fun _ -> mk480 id ())
+                (Hashtbl.find_opt table id));
+          list =
+            (fun ~order:_ ~parent:_ ~search:_ ~directory:_ ~project_id:_
+                 ~subpath:_ ~archived:_ ~limit:_ -> []);
+          save = (fun _ -> false);
+          remove = (fun _ -> ());
+          message_owner = (fun _ -> None) }
+      in
+      let st = S480.create_store () in
+      S480.set_backend st backend;
+      S480.set_cache_limits st ~max_hydrated:2
+        ~max_hydrated_bytes:max_int;
+      (match S480.get st "e1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      ignore (S480.get st "e2");
+      ignore (S480.get st "e3");
+      S480.hydrated_count st = 2
+      && (match S480.cached st "e1" with
+          | Some s -> Session.count s = 1
+          | None -> false)
+      && (match S480.cached st "e2" with
+          | Some s -> Session.count s = 0
+          | None -> false)
+      && (let fs = mk480 "f" ~title:"T" () in
+          S480.fingerprint fs = "0|0|T|||0|"
+          && S480.estimate_bytes fs = 0
+          && (fs.Session.cost <- 1.5;
+              S480.fingerprint fs = "0|0|T|||1.5|"
+              && (Session.add_user fs "hello world hello";
+                  S480.estimate_bytes fs > 0)))));
   print_endline "test_serve_slice_a ok"
