@@ -107472,4 +107472,122 @@ None, None ));
      (Sys.file_exists (Filename.concat data2 "shell")));
 
 
+  (* D348 (self-select, D347 sent 96723 awaiting booking):
+     Ai_request_transport deep remainder boundary. D62 pinned fetch
+     choice, merge precedence basics, URL render, api_with/resolve
+     layering and chunk splitting. This face pins the remainder:
+     duplicate keys inside base and overlay for headers and query,
+     empty and whitespace header names, empty query value lists,
+     explicit empty api_with fields, base_url/max_values replace
+     vs omitted keep, case-sensitive query chaining, base thunk
+     read late and re-read per resolve, resolve without base, and
+     embedding cap edges (negative, one, exact multiple, over-long,
+     empty input, picker argument). Codemode skipped. Residuals
+     pinned as-is: duplicate overlay keys are both kept (no
+     dedup), and explicit empty query/headers in api_with do not
+     clear what was set before. *)
+  (let module T = Ai_request_transport in
+   check "D348 merge_headers duplicate base dropped overlay kept"
+     (T.merge_headers [ ("X-A", "1"); ("x-a", "2"); ("B", "3") ]
+        [ ("X-a", "c1"); ("x-A", "c2") ]
+      = [ ("B", "3"); ("X-a", "c1"); ("x-A", "c2") ]);
+   check "D348 merge_headers empty key matches empty key"
+     (T.merge_headers [ ("", "base"); ("A", "1") ] [ ("", "call") ]
+      = [ ("A", "1"); ("", "call") ]);
+   check "D348 header empty name found whitespace not trimmed"
+     (T.header [ ("", "e"); (" A", "sp") ] "" = Some "e"
+      && T.header [ ("A", "1") ] " A" = None
+      && T.header [ (" A", "sp") ] "A" = None);
+   check "D348 merge_query duplicate base dropped overlay kept"
+     (T.merge_query [ ("a", [ "1" ]); ("a", [ "x" ]); ("b", [ "2" ]) ]
+        [ ("a", [ "c1" ]); ("a", [ "c2" ]) ]
+      = [ ("b", [ "2" ]); ("a", [ "c1" ]); ("a", [ "c2" ]) ]);
+   check "D348 merge_query empty value list replaces"
+     (T.merge_query [ ("a", [ "1" ]); ("b", [ "2" ]) ] [ ("a", []) ]
+      = [ ("b", [ "2" ]); ("a", []) ]);
+   let api =
+     T.api_with T.empty_api ~query:[ ("a", [ "1" ]) ]
+       ~headers:[ ("X", "1") ] ()
+   in
+   let api2 = T.api_with api ~query:[] ~headers:[] () in
+   check "D348 api_with explicit empty does not clear"
+     (api2.T.query = [ ("a", [ "1" ]) ] && api2.T.headers = [ ("X", "1") ]);
+   let api3 =
+     T.api_with api ~base_url:(fun () -> "https://one.example")
+       ~max_values:(fun _ -> Some 3) ()
+   in
+   let api4 = T.api_with api3 ~query:[ ("b", [ "2" ]) ] () in
+   check "D348 api_with omitted base and max_values kept"
+     ((match api4.T.base_url with
+       | Some thunk -> thunk () = "https://one.example"
+       | None -> false)
+      && (match api4.T.max_values with
+          | Some pick -> pick "m" = Some 3
+          | None -> false));
+   let api5 =
+     T.api_with api4 ~base_url:(fun () -> "https://two.example")
+       ~max_values:(fun _ -> Some 7) ()
+   in
+   check "D348 api_with base and max_values replaced"
+     ((match api5.T.base_url with
+       | Some thunk -> thunk () = "https://two.example"
+       | None -> false)
+      && (match api5.T.max_values with
+          | Some pick -> pick "m" = Some 7
+          | None -> false));
+   check "D348 api_with query keys case sensitive chain"
+     ((T.api_with api ~query:[ ("A", [ "up" ]) ] ()).T.query
+      = [ ("a", [ "1" ]); ("A", [ "up" ]) ]);
+   let cell = ref "https://one.example" in
+   let late = T.api_with T.empty_api ~base_url:(fun () -> !cell) () in
+   cell := "https://two.example";
+   let first = T.resolve_api late ~path:"/v1/x" () in
+   cell := "https://three.example";
+   let second = T.resolve_api late ~path:"/v1/x" () in
+   check "D348 resolve thunk read late and re-read"
+     (first = (Ok "https://two.example/v1/x", [])
+      && second = (Ok "https://three.example/v1/x", []));
+   check "D348 resolve without base errors headers still merged"
+     (T.resolve_api api ~path:"/v1/x" ~headers:[ ("x", "call") ] ()
+      = ( Error "InvalidRequest: Invalid request URL: /v1/x",
+          [ ("x", "call") ] ));
+   let based =
+     T.api_with api ~base_url:(fun () -> "https://api.example.com") ()
+   in
+   check "D348 resolve empty call query headers keep api layer"
+     (T.resolve_api based ~path:"/v1/x" ~query:[] ~headers:[] ()
+      = (Ok "https://api.example.com/v1/x?a=1", [ ("X", "1") ]));
+   check "D348 embedding cap negative one exact multiple"
+     (T.embedding_chunks ~max_values:(Some (fun _ -> Some (-2)))
+        ~model_id:"m" [ 1; 2 ]
+      = [ [ 1; 2 ] ]
+      && T.embedding_chunks ~max_values:(Some (fun _ -> Some 1))
+           ~model_id:"m" [ 1; 2 ]
+         = [ [ 1 ]; [ 2 ] ]
+      && T.embedding_chunks ~max_values:(Some (fun _ -> Some 2))
+           ~model_id:"m" [ 1; 2; 3; 4 ]
+         = [ [ 1; 2 ]; [ 3; 4 ] ]);
+   check "D348 embedding overlong cap and empty input shapes"
+     (T.embedding_chunks ~max_values:(Some (fun _ -> Some 9))
+        ~model_id:"m" [ 1 ]
+      = [ [ 1 ] ]
+      && T.embedding_chunks ~max_values:None ~model_id:"m" ([] : int list)
+         = [ [] ]
+      && T.embedding_chunks ~max_values:(Some (fun _ -> None))
+           ~model_id:"m" ([] : int list)
+         = [ [] ]);
+   let seen = ref [] in
+   let chunks =
+     T.embedding_chunks
+       ~max_values:
+         (Some
+            (fun id ->
+              seen := id :: !seen;
+              Some 2))
+       ~model_id:"model-xyz" [ 1; 2; 3 ]
+   in
+   check "D348 embedding picker gets exact model id once"
+     (chunks = [ [ 1; 2 ]; [ 3 ] ] && !seen = [ "model-xyz" ]));
+
+
   print_endline "test_serve_slice_a ok"
