@@ -27,16 +27,25 @@
 #     checksums.txt, the release/build.sh output name, is also
 #     accepted) whose entries cover every payload asset present.
 #
-# Asset naming: linux-x64 release assets are renamed on harvest
-# (opencode-linux-x64*.tar.gz) while windows keeps the CI
-# artifact name (special-opencode-fast-windows-x64*.zip, see
-# docs/WINDOWS.md) and android ships
-# opencode-fast-android-termux-musl-arm64*.tar.gz (docs/ANDROID.md).
-# The darwin-arm64 / linux-arm64 release-side names are not
-# recorded in the repo, so each platform slot accepts either the
-# opencode-<platform> release shape or the
-# special-opencode-fast-<platform> CI artifact shape; the slot
-# is what must be present, under either name.
+# Asset naming (verified 2026-12-27 against the real GitHub
+# Release asset lists, after the first version of this gate
+# false-positived on them): 0.1.204 linux-x64 assets are
+# opencode-linux-x64*.tar.gz; the 0.1.194 five-platform assets
+# are opencode-fast-<platform>* for every platform (incl.
+# windows .zip and android termux), plus a cxu plugin tgz and
+# an opencode-fast-linux-x64-nopie.tar.gz extra.  CI artifacts
+# are special-opencode-fast-<platform>*.  Each platform slot
+# therefore accepts all three prefixes; the slot is what must
+# be present, under any of those names.
+#
+# Checksums: neither the 0.1.194 nor the 0.1.204 Release
+# actually uploaded a checksums manifest (it existed only in
+# the local dist dir), so the default requirement below is a
+# forward-looking release-process rule: upload
+# checksums-<version>.txt with the assets.  Auditing a
+# historical release that predates the rule needs
+# --allow-no-checksums, which downgrades the missing manifest
+# to a note; payload completeness is still enforced.
 #
 # Usage:
 #   release/check_release_assets.sh --version 0.1.204 \
@@ -44,6 +53,8 @@
 #   release/check_release_assets.sh --version 0.1.194 \
 #       --mode five-platform <asset-dir|asset-list-file>
 #   Options: --with-plugins (five-platform only),
+#            --allow-no-checksums (historical audit: missing
+#              manifest is a note, not a failure),
 #            --checksums <file> (manifest to verify entries in;
 #              default: found inside the asset dir),
 #            --strict (extra files also fail; default report only,
@@ -59,6 +70,7 @@ MODE=""
 WITH_PLUGINS=0
 STRICT=0
 CHECKSUMS=""
+ALLOW_NO_CHECKSUMS=0
 TARGET=""
 
 usage() {
@@ -71,6 +83,7 @@ while [ $# -gt 0 ]; do
         --mode) MODE="${2:-}"; shift 2 ;;
         --with-plugins) WITH_PLUGINS=1; shift ;;
         --strict) STRICT=1; shift ;;
+        --allow-no-checksums) ALLOW_NO_CHECKSUMS=1; shift ;;
         --checksums) CHECKSUMS="${2:-}"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         --) shift; TARGET="${1:-}"; shift ;;
@@ -80,7 +93,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$VERSION" ] || [ -z "$MODE" ] || [ -z "$TARGET" ]; then
-    echo "usage: $0 --version <ver> --mode <linux-x64|five-platform> [--with-plugins] [--strict] [--checksums <file>] <dir|list-file>" >&2
+    echo "usage: $0 --version <ver> --mode <linux-x64|five-platform> [--with-plugins] [--strict] [--allow-no-checksums] [--checksums <file>] <dir|list-file>" >&2
     exit 2
 fi
 case "$MODE" in
@@ -119,16 +132,27 @@ add_slot() { SLOTS="$SLOTS
 $1"; }
 
 platform_slots() {
-    # $1 platform key, $2 archive ext, $3 release prefix, $4 artifact prefix
-    add_slot "$1 full|$3.tar.$2|$4.tar.$2"
-    add_slot "$1 lite16m|$3-lite16m.tar.$2|$4-lite16m.tar.$2"
-    add_slot "$1 lite10m|$3-lite10m.tar.$2|$4-lite10m.tar.$2"
+    # $1 platform key, $2 archive ext.  Prefixes seen in the
+    # wild: opencode-<p> (0.1.204 linux-x64), opencode-fast-<p>
+    # (0.1.194 five-platform), special-opencode-fast-<p> (CI
+    # artifact name, pre-rename harvest).
+    for suffix in "" "-lite16m" "-lite10m"; do
+        case "$suffix" in
+            "") label="$1 full" ;;
+            *) label="$1 ${suffix#-}" ;;
+        esac
+        add_slot "$label|opencode-$1$suffix.tar.$2|opencode-fast-$1$suffix.tar.$2|special-opencode-fast-$1$suffix.tar.$2"
+    done
 }
 # windows/android names do not fit the .tar.<ext> shape; spell out.
 windows_slots() {
-    add_slot "windows-x64 full|special-opencode-fast-windows-x64.zip|opencode-windows-x64.zip"
-    add_slot "windows-x64 lite16m|special-opencode-fast-windows-x64-lite16m.zip|opencode-windows-x64-lite16m.zip"
-    add_slot "windows-x64 lite10m|special-opencode-fast-windows-x64-lite10m.zip|opencode-windows-x64-lite10m.zip"
+    for suffix in "" "-lite16m" "-lite10m"; do
+        case "$suffix" in
+            "") label="windows-x64 full" ;;
+            *) label="windows-x64 ${suffix#-}" ;;
+        esac
+        add_slot "$label|opencode-windows-x64$suffix.zip|opencode-fast-windows-x64$suffix.zip|special-opencode-fast-windows-x64$suffix.zip"
+    done
 }
 android_slots() {
     add_slot "android-termux-musl-arm64 full|opencode-fast-android-termux-musl-arm64.tar.gz|special-opencode-fast-android-termux-musl-arm64.tar.gz"
@@ -142,12 +166,12 @@ plugin_slots() {
 }
 
 if [ "$MODE" = "linux-x64" ]; then
-    platform_slots "linux-x64" "gz" "opencode-linux-x64" "special-opencode-fast-linux-x64"
+    platform_slots "linux-x64" "gz"
     plugin_slots
 else
-    platform_slots "linux-x64" "gz" "opencode-linux-x64" "special-opencode-fast-linux-x64"
-    platform_slots "linux-arm64" "gz" "opencode-linux-arm64" "special-opencode-fast-linux-arm64"
-    platform_slots "darwin-arm64" "gz" "opencode-darwin-arm64" "special-opencode-fast-darwin-arm64"
+    platform_slots "linux-x64" "gz"
+    platform_slots "linux-arm64" "gz"
+    platform_slots "darwin-arm64" "gz"
     windows_slots
     android_slots
     [ "$WITH_PLUGINS" -eq 1 ] && plugin_slots
@@ -195,9 +219,11 @@ elif has "checksums-$VERSION.txt"; then
 elif has "checksums.txt"; then
     [ "$IS_DIR" -eq 1 ] && MANIFEST="$TARGET/checksums.txt"
     echo "ok      checksums manifest: checksums.txt"
+elif [ "$ALLOW_NO_CHECKSUMS" -eq 1 ]; then
+    echo "note    no checksums manifest (allowed by --allow-no-checksums; historical releases 0.1.194/0.1.204 uploaded none)"
 else
     FAIL=1
-    echo "MISSING checksums manifest (expected one of: checksums-$VERSION.txt checksums.txt)"
+    echo "MISSING checksums manifest (expected one of: checksums-$VERSION.txt checksums.txt; upload it with the assets, or --allow-no-checksums for a historical audit)"
 fi
 
 if [ -n "$MANIFEST" ]; then

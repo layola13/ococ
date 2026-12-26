@@ -120,6 +120,50 @@ expect "list-file input passes" 0 "PASS" \
 expect "bad mode is a usage error" 2 "" \
     bash "$CHECK" --version 0.1.204 --mode darwin "$TMP/linux204"
 
+# 9. Real 0.1.194 Release asset list (fetched 2026-12-27):
+#    opencode-fast-<platform> naming, cxu plugin + nopie extras,
+#    no checksums manifest uploaded, darwin-arm64 full absent.
+#    The gate must report payload 14/15 and miss ONLY that slot
+#    (the first version of the gate said 3/15 on this list).
+cat > "$TMP/real194.list" <<'EOF'
+cxu-plugin-0.1.194-linux-x64.tgz
+opencode-fast-android-termux-musl-arm64-lite10m.tar.gz
+opencode-fast-android-termux-musl-arm64-lite16m.tar.gz
+opencode-fast-android-termux-musl-arm64.tar.gz
+opencode-fast-darwin-arm64-lite10m.tar.gz
+opencode-fast-darwin-arm64-lite16m.tar.gz
+opencode-fast-linux-arm64-lite10m.tar.gz
+opencode-fast-linux-arm64-lite16m.tar.gz
+opencode-fast-linux-arm64.tar.gz
+opencode-fast-linux-x64-lite10m.tar.gz
+opencode-fast-linux-x64-lite16m.tar.gz
+opencode-fast-linux-x64-nopie.tar.gz
+opencode-fast-linux-x64.tar.gz
+opencode-fast-windows-x64-lite10m.zip
+opencode-fast-windows-x64-lite16m.zip
+opencode-fast-windows-x64.zip
+EOF
+expect "real 0.1.194 list misses only darwin-arm64 full (14/15)" 1 \
+    "payload 14/15" \
+    bash "$CHECK" --version 0.1.194 --mode five-platform \
+        --allow-no-checksums "$TMP/real194.list"
+expect "real 0.1.194 list names the missing slot" 1 \
+    "MISSING darwin-arm64 full" \
+    bash "$CHECK" --version 0.1.194 --mode five-platform \
+        --allow-no-checksums "$TMP/real194.list"
+
+# 10. Real 0.1.204 Release asset list: 8 payloads, no checksums
+#     manifest uploaded.  Default gate fails on the manifest
+#     only; --allow-no-checksums (historical audit) passes 8/8.
+printf '%s\n' "$LINUX204" > "$TMP/real204.list"
+expect "real 0.1.204 list fails default gate on checksums only" 1 \
+    "MISSING checksums manifest" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/real204.list"
+expect "real 0.1.204 list passes historical audit 8/8" 0 \
+    "payload 8/8" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 \
+        --allow-no-checksums "$TMP/real204.list"
+
 echo "----"
 echo "test_check_release_assets: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
