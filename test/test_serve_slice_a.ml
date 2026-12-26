@@ -96399,4 +96399,557 @@ None, None ));
                    save = Some [ "s" ]; message = Some "m";
                    required = true })
             = "{\"id\":\"per_1\",\"sessionID\":\"ses_1\",\"action\":\"edit\",\"resources\":[\"/x\",\"/y\"],\"save\":[\"s\"],\"message\":\"m\",\"metadata\":{\"required\":true}}"));
+  (* D307 Service deep boundary (self-select): the pure / in-memory
+     boundary of the background-service lifecycle -- base64/base64url
+     and SHA-1 (channel port and legacy filename), channel filename
+     sanitization, service config JSON encode/decode with its error
+     wording and legacy boolean remote form, registration info JSON
+     laxity, same/owns identity, Basic auth header, probe URL parsing,
+     version matching and the reuse/wait/replace/fail decision,
+     timing and contender failure wording, config keys, CORS origin
+     validation and allowance, connection URL expansion, request
+     pathname/site rejection, the CORS handler decorator, serve
+     option validation and server-options decode, env password
+     precedence, serve resolution against a nonexistent scratch
+     config (read-only), service URL shaping, loopback and server
+     URL parse/infer, random credential shapes, and read-only
+     service_get defaults.  No network, no real files written. *)
+  (let module S = Service in
+   let parse307 s =
+     match Json.parse s with Ok j -> j | Error _ -> Json.Null
+   in
+   let cfg_err307 s =
+     match S.config_of_json (parse307 s) with
+     | Ok _ -> "Ok"
+     | Error e -> e
+   in
+   let paths307 : Global_paths.t =
+     { home = "/h"; data = "/d"; cache = "/c"; config = "/cfg/";
+       state = "/st"; tmp = "/t"; bin = "/b"; log = "/l"; repos = "/r";
+       db = "/db" }
+   in
+   check "D307 helpers base64 sha1"
+     (S.starts_with "" "abc" && not (S.starts_with "abcd" "abc")
+      && S.ends_with "" "abc" && S.trim " \t hi \r\n" = "hi \r\n"
+      && S.base64url_encode "" = "" && S.base64url_encode "f" = "Zg"
+      && S.base64url_encode "fo" = "Zm8"
+      && S.base64url_encode "foobar" = "Zm9vYmFy"
+      && S.base64url_encode "\251\255\254" = "-__-"
+      && S.base64url_encode "\000\001" = "AAE"
+      && S.base64_encode "f" = "Zg==" && S.base64_encode "fo" = "Zm8="
+      && S.base64_encode "\251\255\254" = "+//+"
+      && S.sha1_hex "" = "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+      && S.sha1_hex "abc" = "a9993e364706816aba3e25717850c26c9cd0d89d"
+      && S.sha1_hex (String.make 56 'a')
+         = "c2db330f6083854c99d4b5bfb6e8f29f201be699"
+      && S.sha1_hex (String.make 64 'a')
+         = "0098ba824b5c16427bd7a1122a5a442a25ec644d"
+      && S.sha1_hex "The quick brown fox jumps over the lazy dog"
+         = "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12");
+   check "D307 channel filename and port"
+     (S.filename ~channel:"latest" () = "service.json"
+      && S.filename ~channel:"dev" () = "service.json"
+      && S.filename ~channel:"local" () = "service-local.json"
+      && S.filename ~channel:"" () = "service-.json"
+      && S.filename ~channel:"a/b c:d" () = "service-a-b-c-d.json"
+      && S.filename ~channel:"UP_1.2-3" () = "service-UP_1.2-3.json"
+      && S.filename ~channel:"caf\195\169" () = "service-caf--.json"
+      && S.legacy_filename ~channel:"latest" () = None
+      && S.legacy_filename ~channel:"local" () = None
+      && S.legacy_filename ~channel:"dev" ()
+         = Some "service-34c6fceca75e456f25e7e99531e2425c6c1de443.json"
+      && S.legacy_filename ~channel:"" ()
+         = Some "service-da39a3ee5e6b4b0d3255bfef95601890afd80709.json"
+      && S.channel_port "latest" = 49374 && S.channel_port "local" = 49375
+      && S.channel_port "" = 20606 && S.channel_port "foo" = 58069
+      && S.default_port ~channel:"latest" ~platform:"win32" () = 28894
+      && S.default_port ~channel:"local" ~platform:"win32" () = 28895
+      && S.default_port ~channel:"foo" ~platform:"win32" () = 29397
+      && S.default_port ~channel:"foo" () = 58069
+      && S.registration_file paths307 () = "/st/service-local.json"
+      && S.config_file paths307 ~channel:"dev" () = "/cfg/service.json");
+   check "D307 config json encode"
+     (Json.to_string (S.config_to_json S.empty_config) = "{}"
+      && Json.to_string
+           (S.config_to_json
+              { S.disabled = Some true; remote_route = Some "r1";
+                remote_accepted = true; hostname = Some "h";
+                port = Some 4096; password = Some "pw";
+                cors = Some [ "https://a.example" ];
+                env = Some [ ("K", "V"); ("XDG_STATE_HOME", "/x") ] })
+         = "{\"disabled\":true,\"remote\":{\"route\":\"r1\"},\"remoteAccepted\":true,\"hostname\":\"h\",\"port\":4096,\"password\":\"pw\",\"cors\":[\"https://a.example\"],\"env\":{\"K\":\"V\",\"XDG_STATE_HOME\":\"/x\"}}"
+      && S.process_env
+           { S.empty_config with
+             env = Some [ ("K", "V"); ("XDG_STATE_HOME", "/x") ] }
+         = [ ("K", "V") ]
+      && S.process_env S.empty_config = []);
+   check "D307 config json decode errors"
+     (cfg_err307 "{}" = "Ok"
+      && cfg_err307 "[]" = "service config must be a JSON object"
+      && cfg_err307 "{\"disabled\":1}" = "disabled must be a boolean"
+      && cfg_err307 "{\"remoteAccepted\":false}"
+         = "remoteAccepted must be true"
+      && cfg_err307 "{\"remoteAccepted\":true}" = "Ok"
+      && cfg_err307 "{\"hostname\":1}" = "hostname must be a string"
+      && cfg_err307 "{\"password\":null}" = "password must be a string"
+      && cfg_err307 "{\"port\":0}"
+         = "port must be an integer between 1 and 65535"
+      && cfg_err307 "{\"port\":65536}"
+         = "port must be an integer between 1 and 65535"
+      && cfg_err307 "{\"port\":1.5}"
+         = "port must be an integer between 1 and 65535"
+      && cfg_err307 "{\"port\":\"80\"}"
+         = "port must be an integer between 1 and 65535"
+      && cfg_err307 "{\"port\":65535}" = "Ok"
+      && cfg_err307 "{\"cors\":\"x\"}" = "cors must be an array of strings"
+      && cfg_err307 "{\"cors\":[\"a\",1]}"
+         = "cors must be an array of strings"
+      && cfg_err307 "{\"env\":[]}" = "env must be a record of strings"
+      && cfg_err307 "{\"env\":{\"K\":1}}" = "env must be a record of strings"
+      && cfg_err307 "{\"remote\":{}}" = "remote.route must be a string"
+      && cfg_err307 "{\"remote\":{\"route\":1}}"
+         = "remote.route must be a string"
+      && cfg_err307 "{\"remote\":\"x\"}"
+         = "remote must be an object with a route"
+      && cfg_err307 "{\"unknown\":1,\"port\":80}" = "Ok"
+      && (match
+            S.config_of_json
+              (parse307 "{\"remote\":true,\"disabled\":true}")
+          with
+          | Ok (c, legacy) ->
+              legacy = Some true && c.remote_route = None
+              && c.disabled = Some true
+          | Error _ -> false)
+      && (match S.config_of_json (parse307 "{\"remote\":false}") with
+          | Ok (_, legacy) -> legacy = Some false
+          | Error _ -> false));
+   check "D307 info json identity auth"
+     (let info : S.info =
+        { id = Some "i1"; version = Some "1.2";
+          url = "http://127.0.0.1:9"; pid = 42; password = Some "pw" }
+      in
+      Json.to_string (S.info_to_json info)
+      = "{\"id\":\"i1\",\"version\":\"1.2\",\"url\":\"http://127.0.0.1:9\",\"pid\":42,\"password\":\"pw\"}"
+      && Json.to_string
+           (S.info_to_json
+              { info with id = None; version = None; password = None })
+         = "{\"url\":\"http://127.0.0.1:9\",\"pid\":42}"
+      && S.info_of_json (parse307 "{\"url\":\"u\",\"pid\":1}")
+         = Some
+             { S.id = None; version = None; url = "u"; pid = 1;
+               password = None }
+      && S.info_of_json (parse307 "{\"url\":\"u\",\"pid\":0}") = None
+      && S.info_of_json (parse307 "{\"url\":\"u\",\"pid\":-3}") = None
+      && S.info_of_json (parse307 "{\"url\":\"u\",\"pid\":1.5}") = None
+      && S.info_of_json (parse307 "{\"url\":\"u\",\"pid\":\"1\"}") = None
+      && S.info_of_json (parse307 "{\"pid\":1}") = None
+      && S.info_of_json
+           (parse307
+              "{\"url\":\"u\",\"pid\":1,\"id\":2,\"version\":null,\"password\":3,\"extra\":1}")
+         = Some
+             { S.id = None; version = None; url = "u"; pid = 1;
+               password = None }
+      && S.same_info info { info with password = Some "other" }
+      && not (S.owns_info info { info with password = Some "other" })
+      && S.owns_info info info
+      && S.auth_headers { S.url = "u"; password = None } = []
+      && S.auth_headers { S.url = "u"; password = Some "pw" }
+         = [ ("authorization", "Basic b3BlbmNvZGU6cHc=") ]
+      && S.endpoint_of_info info
+         = { S.url = "http://127.0.0.1:9"; password = Some "pw" });
+   check "D307 probe url parse"
+     (S.parse_http_url "http://127.0.0.1:4096/api"
+      = Some ("127.0.0.1", 4096, "/api")
+      && S.parse_http_url "http://localhost" = Some ("localhost", 80, "")
+      && S.parse_http_url "http://localhost/" = Some ("localhost", 80, "/")
+      && S.parse_http_url "https://localhost" = None
+      && S.parse_http_url "http://[::1]:8080/x" = Some ("::1", 8080, "/x")
+      && S.parse_http_url "http://[::1]" = Some ("::1", 80, "")
+      && S.parse_http_url "http://[::1]junk" = Some ("::1", 80, "")
+      && S.parse_http_url "http://[::1" = None
+      && S.parse_http_url "http://host:0" = None
+      && S.parse_http_url "http://host:65536" = None
+      && S.parse_http_url "http://host:abc" = None
+      && S.parse_http_url "http://host:" = None
+      && S.parse_http_url "http://:8080" = None
+      && S.parse_http_url "http://" = None
+      && S.parse_http_url "http://user@host:80/p"
+         = Some ("user@host", 80, "/p")
+      && S.parse_http_url "http://a:b:c" = None
+      && S.parse_http_url "http://host:80:90" = Some ("host:80", 90, "")
+      && S.parse_http_url "HTTP://host" = None
+      && S.parse_http_url "http://host:080/p?q=1"
+         = Some ("host", 80, "/p?q=1"));
+   check "D307 decide and timing"
+     (let info : S.info =
+        { id = None; version = Some "1"; url = "u"; pid = 1;
+          password = None }
+      in
+      let probed state compatible version : S.probed =
+        { info; endpoint = S.endpoint_of_info info; version; state;
+          compatible }
+      in
+      S.matches_version None None && S.matches_version (Some "1") None
+      && not (S.matches_version None (Some "1"))
+      && S.decide (probed S.Ready true (Some "1")) () = S.Reuse
+      && S.decide (probed S.Waiting true (Some "1")) () = S.Wait
+      && S.decide (probed S.Failed true (Some "1")) ()
+         = S.Fail "Background service failed to start"
+      && S.decide (probed S.Ready false (Some "1")) ()
+         = S.Fail
+             "Background service uses an incompatible health protocol. Update this client or explicitly restart the service."
+      && S.decide (probed S.Ready true (Some "1")) ~version:"2" ()
+         = S.Replace `Handoff
+      && S.decide (probed S.Waiting true (Some "1")) ~version:"2" ()
+         = S.Replace `Clear
+      && S.decide (probed S.Ready false (Some "1")) ~version:"2" ()
+         = S.Replace `Handoff
+      && S.decide (probed S.Ready true None) ~version:"2" ()
+         = S.Replace `Handoff
+      && S.default_timing.stop_poll_attempts = 230
+      && S.shutdown_deadline_ms = 10_000
+      && S.signal_name Sys.sigkill = "SIGKILL"
+      && S.signal_name Sys.sigterm = "SIGTERM"
+      && S.signal_name 999 = "signal 999"
+      && (let contender exited : S.contender =
+            { pid = 1; stderr_file = "/nonexistent-d307/x.stderr"; exited }
+          in
+          S.contender_failure (contender None) = None
+          && S.contender_failure (contender (Some (Ok 0))) = None
+          && S.contender_failure (contender (Some (Ok 3)))
+             = Some "Server process exited with code 3"
+          && S.contender_failure (contender (Some (Error Sys.sigkill)))
+             = Some "Server process terminated by SIGKILL"
+          && S.contender_failure (contender (Some (Error 999)))
+             = Some "Server process terminated by signal 999"));
+   check "D307 config key and cors origin"
+     (S.config_key "disabled" = Ok "disabled"
+      && S.config_key "env" = Ok "env"
+      && S.config_key "remoteAccepted"
+         = Error "Unknown service config key: remoteAccepted"
+      && S.config_key "PORT" = Error "Unknown service config key: PORT"
+      && S.valid_cors_origin "http://localhost:3000"
+      && S.valid_cors_origin "http://localhost"
+      && S.valid_cors_origin "https://example.com"
+      && not (S.valid_cors_origin "https://example.com:443")
+      && not (S.valid_cors_origin "http://example.com:80")
+      && S.valid_cors_origin "http://example.com:8080"
+      && not (S.valid_cors_origin "http://example.com/")
+      && not (S.valid_cors_origin "http://user@example.com")
+      && not (S.valid_cors_origin "http://EXAMPLE.com")
+      && not (S.valid_cors_origin "http://exa_mple.com")
+      && S.valid_cors_origin "http://[::1]:8080"
+      && S.valid_cors_origin "http://[::1]"
+      && not (S.valid_cors_origin "http://[::1]junk")
+      && not (S.valid_cors_origin "http://example.com:080")
+      && not (S.valid_cors_origin "http://example.com:0")
+      && not (S.valid_cors_origin "ftp://example.com")
+      && S.valid_cors_origin "http://-bad-.com");
+   check "D307 cors allowance"
+     (S.is_opencode_origin "https://opencode.ai"
+      && S.is_opencode_origin "https://app.opencode.ai"
+      && not (S.is_opencode_origin "http://app.opencode.ai")
+      && not (S.is_opencode_origin "https://opencode.ai.evil.com")
+      && not (S.is_opencode_origin "https://evilopencode.ai")
+      && not (S.is_opencode_origin "https://APP.opencode.ai")
+      && not (S.is_opencode_origin "https://app.opencode.ai:443")
+      && S.is_opencode_origin "https://.opencode.ai"
+      && S.is_allowed_cors_origin None
+      && S.is_allowed_cors_origin (Some "http://localhost:3000/path")
+      && not (S.is_allowed_cors_origin (Some "http://localhost.evil.com"))
+      && S.is_allowed_cors_origin (Some "http://127.0.0.1:9")
+      && S.is_allowed_cors_origin (Some "oc://rendererXYZ")
+      && S.is_allowed_cors_origin (Some "tauri://localhost")
+      && S.is_allowed_cors_origin (Some "https://tauri.localhost")
+      && not (S.is_allowed_cors_origin (Some "https://example.com"))
+      && S.is_allowed_cors_origin ~cors:[ "https://example.com" ]
+           (Some "https://example.com")
+      && S.is_allowed_request_origin None None
+      && S.is_allowed_request_origin
+           (Some "http://example.com:8080/path")
+           (Some "example.com:8080")
+      && not
+           (S.is_allowed_request_origin (Some "http://example.com")
+              (Some "example.com:80"))
+      && not
+           (S.is_allowed_request_origin (Some "example.com")
+              (Some "example.com")));
+   check "D307 connection urls"
+     (let entry address family internal : S.interface_entry =
+        { address; family; internal }
+      in
+      let ifs entries () = [ ("eth0", entries) ] in
+      S.connection_urls "http://127.0.0.1:4096"
+        ~interfaces:(ifs []) ()
+      = [ "http://127.0.0.1:4096" ]
+      && S.connection_urls "http://0.0.0.0:4096/"
+           ~interfaces:
+             (ifs
+                [ entry "192.168.1.5" "IPv4" false;
+                  entry "10.0.0.2" "IPv4" true;
+                  entry "fe80::1" "IPv6" false;
+                  entry "192.168.1.5" "IPv4" false;
+                  entry "127.0.0.1" "IPv4" false ])
+           ()
+         = [ "http://127.0.0.1:4096"; "http://192.168.1.5:4096" ]
+      && S.connection_urls "http://[::]:4096/base/"
+           ~interfaces:
+             (ifs
+                [ entry "fe80::1" "IPv6" false;
+                  entry "192.168.1.5" "IPv4" false ])
+           ()
+         = [ "http://[::1]:4096/base"; "http://[fe80::1]:4096/base" ]
+      && S.connection_urls "http://127.0.0.1:4096"
+           ~requested_hostname:"0.0.0.0"
+           ~interfaces:(ifs [ entry "192.168.1.5" "IPv4" false ]) ()
+         = [ "http://127.0.0.1:4096"; "http://192.168.1.5:4096" ]
+      && S.connection_urls "http://0.0.0.0:4096"
+           ~requested_hostname:"example.com" ~interfaces:(ifs []) ()
+         = [ "http://0.0.0.0:4096" ]
+      && S.connection_urls "http://0.0.0.0:4096"
+           ~interfaces:(fun () -> failwith "x") ()
+         = [ "http://127.0.0.1:4096" ]);
+   check "D307 request pathname and site"
+     (S.request_pathname "/api/info" = "/api/info"
+      && S.request_pathname "http://host:80/api//info?x=1" = "/api/info"
+      && S.request_pathname "http://host" = ""
+      && S.request_pathname "/a%20b/%2F" = "/a b/"
+      && S.request_pathname "/a%zz/%2" = "/a%zz/%2"
+      && S.request_pathname "/a;b/c#d" = "/a"
+      && S.request_pathname "relative/path" = "relative/path"
+      && S.request_pathname "//double//slash" = "/double/slash"
+      && not (S.request_site_rejected ~url:"/api/info" ~headers:[] ())
+      && not
+           (S.request_site_rejected ~url:"/api/info"
+              ~headers:[ ("sec-fetch-site", "same-origin") ] ())
+      && not
+           (S.request_site_rejected ~url:"/other"
+              ~headers:[ ("sec-fetch-site", "cross-site") ] ())
+      && not
+           (S.request_site_rejected ~url:"/api/info"
+              ~headers:[ ("sec-fetch-site", "cross-site") ] ())
+      && S.request_site_rejected ~url:"/api/info"
+           ~headers:
+             [ ("sec-fetch-site", "cross-site");
+               ("sec-fetch-mode", "navigate") ]
+           ()
+      && S.request_site_rejected ~url:"/api/info"
+           ~headers:
+             [ ("sec-fetch-site", "cross-site");
+               ("origin", "https://evil.example");
+               ("host", "127.0.0.1:4096") ]
+           ()
+      && not
+           (S.request_site_rejected ~url:"/api/info"
+              ~headers:
+                [ ("sec-fetch-site", "cross-site");
+                  ("origin", "http://127.0.0.1:4096");
+                  ("host", "127.0.0.1:4096") ]
+              ())
+      && not
+           (S.request_site_rejected
+              ~url:"/api/experimental/artifacts/abc/view"
+              ~headers:
+                [ ("sec-fetch-site", "cross-site");
+                  ("sec-fetch-mode", "navigate") ]
+              ())
+      && S.request_site_rejected
+           ~url:"/api/experimental/artifacts//view"
+           ~headers:
+             [ ("sec-fetch-site", "cross-site");
+               ("sec-fetch-mode", "navigate") ]
+           ()
+      && S.request_site_rejected ~url:"/API/INFO"
+           ~headers:
+             [ ("sec-fetch-site", "same-site");
+               ("sec-fetch-mode", "navigate") ]
+           ()
+      && not
+           (S.request_site_rejected ~url:"/apix"
+              ~headers:
+                [ ("sec-fetch-site", "cross-site");
+                  ("sec-fetch-mode", "navigate") ]
+              ()));
+   check "D307 cors handler"
+     (let route : Protocol.route =
+        { group = "g"; method_ = "GET"; operation = "op"; path = "/api";
+          experimental = false }
+      in
+      let handler _ _ _ =
+        Some
+          { Http_server.status = 200; headers = [ ("x-a", "1") ];
+            body = "ok" }
+      in
+      let req meth headers : Http_server.request =
+        { method_ = meth; path = "/api"; query = []; headers; body = "" }
+      in
+      S.cors_handler handler
+        (req "GET" [ ("origin", "http://localhost:3000") ]) route []
+      = Some
+          { Http_server.status = 200;
+            headers =
+              [ ("access-control-allow-origin", "http://localhost:3000");
+                ("vary", "Origin"); ("x-a", "1") ];
+            body = "ok" }
+      && S.cors_handler handler
+           (req "GET" [ ("origin", "https://evil.example") ]) route []
+         = Some
+             { Http_server.status = 200; headers = [ ("x-a", "1") ];
+               body = "ok" }
+      && S.cors_handler handler (req "GET" []) route []
+         = Some
+             { Http_server.status = 200; headers = [ ("x-a", "1") ];
+               body = "ok" }
+      && S.cors_handler handler
+           (req "OPTIONS"
+              [ ("origin", "http://localhost:3000");
+                ("access-control-request-headers", "x-foo") ])
+           route []
+         = Some
+             { Http_server.status = 204;
+               headers =
+                 [ ("access-control-allow-origin",
+                    "http://localhost:3000");
+                   ("vary", "Origin");
+                   ("access-control-allow-methods",
+                    "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+                   ("access-control-max-age", "86400");
+                   ("access-control-allow-headers", "x-foo") ];
+               body = "" }
+      && S.cors_handler handler
+           (req "OPTIONS" [ ("origin", "https://evil.example") ]) route []
+         = Some { Http_server.status = 204; headers = []; body = "" }
+      && S.cors_handler handler (req "OPTIONS" []) route []
+         = Some
+             { Http_server.status = 200; headers = [ ("x-a", "1") ];
+               body = "ok" }
+      && S.cors_handler (fun _ _ _ -> None)
+           (req "GET" [ ("origin", "http://localhost:3000") ]) route []
+         = None);
+   check "D307 serve options decode resolve"
+     (let opts = S.default_serve_options in
+      S.validate_serve_options opts = Ok ()
+      && S.validate_serve_options { opts with service = true; stdio = true }
+         = Error "--service and --stdio cannot be combined"
+      && S.validate_serve_options { opts with port = Some (-1) }
+         = Error
+             "Invalid value for flag --port: \"-1\". Expected: Schema validation failed: Expected a value between 0 and 65535"
+      && S.validate_serve_options { opts with port = Some 0 } = Ok ()
+      && S.validate_serve_options { opts with cors = [ "" ] }
+         = Error "cors origin must not be empty"
+      && S.serve_mode { opts with service = true; stdio = true }
+         = S.Service_mode
+      && (match S.decode_server_options (parse307 "{}") with
+          | Ok o ->
+              o.port = None && o.cors = None && o.app_name = None
+              && o.events_persist = None
+          | Error _ -> false)
+      && S.decode_server_options (parse307 "{\"port\":65536}")
+         = Error "port must be between 0 and 65535"
+      && S.decode_server_options (parse307 "{\"cors\":[\"a\",1]}")
+         = Error "cors must be an array of strings"
+      && S.decode_server_options
+           (parse307 "{\"port\":-1,\"cors\":\"a\"}")
+         = Error "port must be between 0 and 65535"
+      && (match
+            S.decode_server_options
+              (parse307
+                 "{\"app\":{\"name\":\"n\",\"version\":1},\"events\":{\"persist\":true}}")
+          with
+          | Ok o ->
+              o.app_name = Some "n" && o.app_version = None
+              && o.events_persist = Some true
+          | Error _ -> false)
+      && (match S.decode_server_options (parse307 "[]") with
+          | Ok o -> o.port = None && o.cors = None
+          | Error _ -> false)
+      && S.env_password (fun _ -> None) = None
+      && S.env_password
+           (fun n ->
+             List.assoc_opt n
+               [ ("OPENCODE_PASSWORD", "");
+                 ("OPENCODE_SERVER_PASSWORD", "b") ])
+         = Some "b"
+      && (let scratch =
+            { paths307 with config = "/nonexistent-d307/cfg";
+              state = "/nonexistent-d307/st" }
+          in
+          (match
+             S.resolve_serve
+               ~env:(fun n ->
+                 List.assoc_opt n [ ("OPENCODE_PASSWORD", "secret1") ])
+               scratch opts
+           with
+           | Ok x ->
+               x.mode = S.Default && x.hostname = "127.0.0.1"
+               && x.port = None && x.cors = [] && x.password = "secret1"
+               && x.environment_password
+           | Error _ -> false)
+          && (match S.resolve_serve ~env:(fun _ -> None) scratch opts with
+              | Ok x ->
+                  String.length x.password = 43
+                  && not x.environment_password
+              | Error _ -> false)
+          && (match
+                S.resolve_serve
+                  ~env:(fun n ->
+                    List.assoc_opt n [ ("OPENCODE_PASSWORD", "secret1") ])
+                  scratch { opts with service = true }
+              with
+              | Ok x ->
+                  x.mode = S.Service_mode && x.port = Some 49375
+                  && String.length x.password = 43
+                  && x.environment_password
+              | Error _ -> false)
+          && S.resolve_serve ~env:(fun _ -> None) scratch
+               { opts with service = true; stdio = true }
+             = Error "--service and --stdio cannot be combined"));
+   check "D307 server url loopback random get"
+     (S.service_url "127.0.0.1" 4096 = "http://127.0.0.1:4096"
+      && S.service_url "::1" 4096 = "http://[::1]:4096"
+      && S.service_url "[::1]" 4096 = "http://[[::1]]:4096"
+      && S.is_loopback "localhost" && S.is_loopback "app.localhost."
+      && not (S.is_loopback "notlocalhost")
+      && not (S.is_loopback "localhost.evil.com")
+      && S.is_loopback "[::1]" && S.is_loopback "127.evil.com"
+      && not (S.is_loopback "128.0.0.1")
+      && not (S.is_loopback "LOCALHOST")
+      && S.split_url "http://host:80/p?q" = Some ("http", "host:80", "/p?q")
+      && S.split_url "://host" = Some ("", "host", "")
+      && S.split_url "host/p" = None
+      && S.parse_server_url "http://host:80///" = Ok "http://host:80"
+      && S.parse_server_url "http://host/p/" = Ok "http://host/p"
+      && S.parse_server_url "ftp://host" = Error "Invalid server URL"
+      && S.parse_server_url "http://user@host" = Error "Invalid server URL"
+      && S.parse_server_url "http://host/?q" = Error "Invalid server URL"
+      && S.infer_server_url "localhost:4096"
+         = Ok "http://localhost:4096"
+      && S.infer_server_url "example.com" = Ok "https://example.com"
+      && S.infer_server_url "[::1]:4096" = Ok "http://[::1]:4096"
+      && S.infer_server_url "192.168.1.5:4096"
+         = Ok "https://192.168.1.5:4096"
+      && S.infer_server_url "https://example.com/p?q=1"
+         = Ok "https://example.com/p?q=1"
+      && S.infer_server_url "ftp://example.com"
+         = Error "Invalid server URL"
+      && S.infer_server_url "" = Error "Invalid server URL"
+      && String.length (S.random_password ()) = 43
+      && String.length (S.random_route ()) = 16
+      && (let uuid = S.random_uuid () in
+          String.length uuid = 36 && uuid.[14] = '4'
+          && List.mem uuid.[19] [ '8'; '9'; 'a'; 'b' ])
+      && (let scratch =
+            { paths307 with config = "/nonexistent-d307/cfg";
+              state = "/nonexistent-d307/st" }
+          in
+          S.service_get scratch () = Ok "{}"
+          && S.service_get scratch ~key:"disabled" () = Ok "false"
+          && S.service_get scratch ~key:"remote" () = Ok "false"
+          && S.service_get scratch ~key:"hostname" () = Ok ""
+          && S.service_get scratch ~key:"cors" () = Ok "[]"
+          && S.service_get scratch ~key:"env" ~name:"K" () = Ok ""
+          && S.service_get scratch ~key:"nope" ()
+             = Error "Unknown service config key: nope"
+          && S.service_get scratch ~key:"port" ~name:"x" ()
+             = Error "Usage: opencode service get port")));
   print_endline "test_serve_slice_a ok"
