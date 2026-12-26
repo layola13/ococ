@@ -148160,4 +148160,845 @@ None, None ));
          with
          | Error e -> e.T488.problem = "invalid-request"
          | Ok _ -> false));
+  (* D489 (self-select): Provider_openai deep boundary remainder;
+     no prior own deep face (git log pin list has no
+     Provider_openai pin; test deep-face comments double-checked
+     with no Provider_openai deep face). Larger unpinned
+     candidates are hubs with far wider closures
+     (Cli/Tui_app/Server_gap/Tool_namespace_wire/Tool_hooks via
+     Tool_web+Mcp_wiring/Tool_loop/Server_events), already deep in
+     combined or split faces (Catalog_snapshot/Stats_debug/
+     Tui_util/Machine_link/Config_load/Instructions), need notty
+     (Tui_notty/Tui_dialog/Tui_screens/Mini via Tui), codemode
+     (skipped), or need a C stub (Pty), so this takes the
+     2004-line Provider_openai, whose verbatim closure is 11
+     modules with no notty module and no C stub. Explore-first
+     against the verbatim lib copy (explore.out/explore2.out).
+     Residuals pinned as-is for muse ruling: json_to_string emits
+     bare nan/inf literals and %.1f for integral floats;
+     message_of_json maps a junk number to Float 0. and 01 to
+     Int 1; audio_format keeps parameters (ogg; codecs=opus),
+     is case-sensitive (X-WAV stays) and x- alone yields empty;
+     media Failure messages carry literal multi-space runs from
+     line continuations; max_tokens_field/support detection is
+     substring-based (deepseek.com in a proxy path, azure suffix
+     trick evil.openai.azure.com.evil.com both hit);
+     explicit_of_request openrouter with model openai/gpt-4
+     derives No_explicit; body defaults store:false for openai
+     even when unset, drops tool_choice with no tools yet still
+     raises on a Function choice naming no tool, keeps stop:[]
+     and duplicate metadata keys, and passes negative max_tokens
+     and NaN temperature through; map_usage keeps negative token
+     counts (total -6), clamps nonCached at 0 while cached stays
+     30 over input 10, and only adds reasoning to output when
+     total equals input+completion+reasoning; classify caller
+     code is display fallback only (unknown problem kept);
+     with_http keeps the frame status over the HTTP status;
+     parse_sse: a string error field is invalid-output while
+     invalid JSON is unknown, a second finish_reason is ignored
+     (first wins), tool id/name renames mid-stream are ignored,
+     arguments before id/name buffer silently, negative and
+     fractional tool indexes are accepted, non-string content
+     is dropped, and [DONE] with no finish is incomplete-stream
+     even though the body ended cleanly. *)
+  (let module P489 = Provider_openai in
+   let js489 = P489.json_to_string in
+   let req489 ?(provider = "openai") ?(base_url = "") ?(model = "gpt-x")
+       msgs =
+     { (P489.default_request ~provider ~model msgs) with P489.base_url }
+   in
+   let evs489 ?require body =
+     match P489.parse_sse ?require_finish_reason:require body with
+     | Ok events ->
+         String.concat ","
+           (List.map
+              (fun e ->
+                match e with
+                | Turn.Finish { finish; usage; _ } ->
+                    "finish:"
+                    ^ Turn.finish_reason_to_string finish.Turn.reason
+                    ^ "/"
+                    ^ (match finish.Turn.raw with Some r -> r | None -> "-")
+                    ^ "/"
+                    ^ (match usage with
+                       | Some u -> (
+                           match u.Turn.totalTokens with
+                           | Some f -> string_of_float f
+                           | None -> "u-")
+                       | None -> "nou")
+                | Turn.Text_delta { text; _ } -> "text:" ^ text
+                | Turn.Reasoning_delta { text; _ } -> "reason:" ^ text
+                | Turn.Tool_call { id; name; input; _ } ->
+                    "call:" ^ id ^ "/" ^ name ^ "/" ^ js489 input
+                | Turn.Tool_input_delta { text; _ } -> "tdelta:" ^ text
+                | e -> Turn.event_type e)
+              events)
+     | Error e -> "Error:" ^ e.P489.problem ^ ":" ^ e.P489.message
+   in
+   check "D489 constants"
+     (P489.adapter = "openai-chat"
+      && P489.default_base_url = "https://api.openai.com/v1"
+      && P489.path = "/chat/completions");
+   check "D489 json_to_string floats"
+     (js489 (Message.Float 2.) = "2.0"
+      && js489 (Message.Float 2.5) = "2.5"
+      && js489 (Message.Float nan) = "nan"
+      && js489 (Message.Float infinity) = "inf"
+      && js489 (Message.Float 1e20) = "100000000000000000000.0"
+      && js489 (Message.Float 1e-7) = "1e-07"
+      && js489
+           (Message.Object
+              [ ("a", Message.Array [ Message.Int 1; Message.String "x\"y" ]) ])
+         = "{\"a\":[1,\"x\\\"y\"]}");
+   check "D489 message_of_json numbers"
+     (js489 (P489.message_of_json (Json.Number "1e3")) = "1000.0"
+      && js489 (P489.message_of_json (Json.Number "01")) = "1"
+      && js489 (P489.message_of_json (Json.Number "junk")) = "0.0"
+      && js489 (P489.message_of_json (Json.Number "-0")) = "0"
+      && Json.to_string (P489.json_of_message (Message.Float 2.)) = "2");
+   check "D489 field helpers"
+     (P489.int_field "n" (Message.Object [ ("n", Message.Float (-2.9)) ])
+      = Some (-2)
+      && P489.float_field "n" (Message.Object [ ("n", Message.String "3") ])
+         = None
+      && P489.field "a"
+           (Message.Object [ ("a", Message.Int 1); ("a", Message.Int 2) ])
+         = Some (Message.Int 1)
+      && (match
+            P489.native_header
+              (Some
+                 [
+                   ("k", Message.Object [ ("header", Message.Int 3) ]);
+                   ("k2", Message.Object [ ("header", Message.String "H") ]);
+                 ])
+          with
+          | Some j -> Json.to_string j = "\"H\""
+          | None -> false));
+   check "D489 audio_format"
+     (P489.audio_format "audio/mpeg" = "mp3"
+      && P489.audio_format "audio/x-wav" = "wav"
+      && P489.audio_format "audio/wave" = "wav"
+      && P489.audio_format "audio/vnd.wave" = "wav"
+      && P489.audio_format "audio/ogg; codecs=opus" = "ogg; codecs=opus"
+      && P489.audio_format "mpeg" = "mp3"
+      && P489.audio_format "a/b/c" = "a/b/c"
+      && P489.audio_format "audio/X-WAV" = "X-WAV"
+      && P489.audio_format "audio/x-" = "");
+   check "D489 wrap_system_update"
+     (P489.wrap_system_update "a<&>\"'&lt;"
+      = "<system-update>\na&lt;&amp;&gt;\"'&amp;lt;\n</system-update>");
+   check "D489 lower assistant variants"
+     (js489
+        (P489.lower_message
+           (P489.Assistant
+              {
+                text = "";
+                reasoning = None;
+                reasoning_parts = [];
+                tool_calls =
+                  [
+                    {
+                      P489.id = "c1";
+                      name = "f";
+                      input = Message.Object [ ("x", Message.Float 2.) ];
+                      native = None;
+                    };
+                  ];
+              }))
+      = "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":2.0}\"}}]}"
+      && js489
+           (P489.lower_message
+              (P489.Assistant
+                 {
+                   text = "";
+                   reasoning = Some "r";
+                   reasoning_parts = [];
+                   tool_calls = [];
+                 }))
+         = "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r\"}"
+      && js489
+           (P489.lower_message ~groq:true
+              (P489.Assistant
+                 {
+                   text = "t";
+                   reasoning = Some "r";
+                   reasoning_parts = [];
+                   tool_calls = [];
+                 }))
+         = "{\"role\":\"assistant\",\"content\":\"t\",\"reasoning\":\"r\"}");
+   check "D489 lower rejects and empties"
+     ((try
+         ignore (P489.lower_message (P489.Effort_update None));
+         false
+       with Failure m -> m = "OpenAI Chat does not support effort updates")
+      && (try
+            ignore
+              (P489.lower_message
+                 (P489.Assistant_compaction
+                    {
+                      provider = "p";
+                      id = None;
+                      encrypted = None;
+                      text = Some "s";
+                    }));
+            false
+          with
+          | Failure m ->
+              m
+              = "OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now")
+      && js489 (P489.lower_message (P489.User_content []))
+         = "{\"role\":\"user\",\"content\":\"\"}"
+      && js489
+           (P489.lower_message
+              (P489.Tool_result_content
+                 {
+                   id = "i";
+                   content =
+                     [
+                       Ai_core.Content_part.Media
+                         {
+                           asset =
+                             {
+                               Ai_core.Media.source =
+                                 Ai_core.Media.Url
+                                   {
+                                     url = "http://x/y.png";
+                                     media_type = None;
+                                     expires_at = None;
+                                   };
+                               media_type = "image/png";
+                             };
+                           filename = None;
+                           native = None;
+                         };
+                     ];
+                 }))
+         = "{\"role\":\"tool\",\"tool_call_id\":\"i\",\"content\":\"\"}");
+   check "D489 lower media"
+     (let asset src mt : Ai_core.Media.asset =
+        { source = src; media_type = mt }
+      in
+      js489
+        (P489.lower_media_part
+           (asset
+              (Ai_core.Media.Url
+                 { url = "http://x"; media_type = None; expires_at = None })
+              "image/png")
+           None)
+      = "{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}}"
+      && js489
+           (P489.lower_media_part
+              (asset
+                 (Ai_core.Media.Bytes
+                    { data = "abc"; media_type = "application/pdf" })
+                 "application/pdf")
+              None)
+         = "{\"type\":\"file\",\"file\":{\"filename\":\"document.pdf\",\"file_data\":\"data:application/pdf;base64,YWJj\"}}"
+      && js489
+           (P489.lower_media_part
+              (asset
+                 (Ai_core.Media.Bytes { data = "abc"; media_type = "video/mp4" })
+                 "video/mp4")
+              None)
+         = "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mp4;base64,YWJj\"}}"
+      && (try
+            ignore
+              (P489.lower_media_part
+                 (asset
+                    (Ai_core.Media.Ref
+                       { provider = "p"; id = "i"; media_type = None })
+                    "image/png")
+                 None);
+            false
+          with
+          | Failure m ->
+              String.length m > 60
+              && String.sub m 0 45
+                 = "OpenAI Chat requires inline media (bytes or b")
+      && (try
+            ignore
+              (P489.lower_media_part
+                 (asset
+                    (Ai_core.Media.Bytes
+                       { data = "abc"; media_type = "text/plain" })
+                    "text/plain")
+                 None);
+            false
+          with
+          | Failure m ->
+              m = "OpenAI Chat does not support media type text/plain"));
+   check "D489 detection substring"
+     (P489.max_tokens_field
+        (req489 ~provider:"other"
+           ~base_url:"https://proxy.example/deepseek.com/v1" [])
+      = "max_tokens"
+      && P489.max_tokens_field (req489 ~provider:"DeepSeek" []) = "max_tokens"
+      && P489.max_tokens_field
+           (req489 ~provider:"x" ~base_url:"https://api.together.xyz/v1" [])
+         = "max_tokens"
+      && P489.supports_store
+           (req489 ~provider:"x"
+              ~base_url:"https://evil.openai.azure.com.evil.com/" [])
+      && P489.supports_store (req489 ~provider:"OPENAI" [])
+      && not
+           (P489.supports_strict_mode
+              (req489 ~provider:"x"
+                 ~base_url:"https://dashscope.aliyuncs.com/v1" []))
+      && not (P489.supports_strict_mode (req489 ~provider:"together" [])));
+   check "D489 explicit_of_request"
+     (let expl r =
+        match P489.explicit_of_request r with
+        | Ai_core.Cache_policy.No_explicit -> "none"
+        | Ai_core.Cache_policy.Explicit_all -> "all"
+        | _ -> "other"
+      in
+      expl (req489 ~provider:"alibaba" ~model:"Qwen3" []) = "other"
+      && expl (req489 ~provider:"alibaba" ~model:"llama" []) = "none"
+      && expl
+           (req489 ~provider:"x" ~base_url:"https://inference.do-ai.run/v1" [])
+         = "all"
+      && expl (req489 ~provider:"openrouter" ~model:"openai/gpt-4" [])
+         = "none");
+   check "D489 split and contains"
+     (let sys, off, rest =
+        P489.split_system
+          [ P489.System "a"; P489.System "b"; P489.User "u"; P489.System "c" ]
+      in
+      sys = [ "a"; "b" ] && off = 2 && List.length rest = 2
+      && P489.contains_sub "abc" ""
+      && not (P489.contains_sub "ab" "abc")
+      && P489.contains_ci "AbC" "bC"
+      && P489.contains_ci "abc" ""
+      && not
+           (P489.has_tool_history
+              [
+                P489.Assistant
+                  {
+                    text = "a";
+                    reasoning = None;
+                    reasoning_parts = [];
+                    tool_calls = [];
+                  };
+              ]));
+   check "D489 body minimal store default"
+     (js489 (P489.body (req489 [ P489.User "hi" ]))
+      = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      && js489
+           (P489.body
+              {
+                (req489 ~provider:"other" [ P489.User "hi" ]) with
+                P489.store = Some true;
+              })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+      && js489
+           (P489.body
+              { (req489 [ P489.User "hi" ]) with P489.stream_usage = false })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"store\":false}");
+   check "D489 body tool_choice gates"
+     (js489
+        (P489.body
+           { (req489 [ P489.User "hi" ]) with P489.tool_choice = Some P489.Auto })
+      = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      && (try
+            ignore
+              (P489.body
+                 {
+                   (req489 [ P489.User "hi" ]) with
+                   P489.tool_choice = Some (P489.Function "nope");
+                 });
+            false
+          with
+          | Failure m ->
+              m
+              = "Tool choice names \"nope\", which is not one of the request's tools")
+      && js489
+           (P489.body
+              (req489 [ P489.Tool_result { id = "i"; content = "c" } ]))
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"i\",\"content\":\"c\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      && js489
+           (P489.body
+              {
+                (req489 [ P489.User "hi" ]) with
+                P489.parallel_tool_calls = Some true;
+              })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}");
+   check "D489 body passthrough quirks"
+     (js489
+        (P489.body { (req489 [ P489.User "hi" ]) with P489.stop = Some [] })
+      = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"stop\":[],\"store\":false}"
+      && js489
+           (P489.body
+              {
+                (req489 ~provider:"deepseek" [ P489.User "hi" ]) with
+                P489.max_tokens = Some (-5);
+              })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":-5}"
+      && js489
+           (P489.body
+              { (req489 [ P489.User "hi" ]) with P489.temperature = Some nan })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":nan,\"store\":false}"
+      && js489
+           (P489.body
+              {
+                (req489 [ P489.User "hi" ]) with
+                P489.metadata = Some [ ("k", "1"); ("k", "2") ];
+              })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"metadata\":{\"k\":\"1\",\"k\":\"2\"}}");
+   check "D489 body groq reasoning format"
+     (js489
+        (P489.body
+           {
+             (req489 ~provider:"groq" ~model:"llama" [ P489.User "hi" ]) with
+             P489.groq = true;
+           })
+      = "{\"model\":\"llama\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}"
+      && js489
+           (P489.body
+              {
+                (req489 ~provider:"groq" ~model:"openai/gpt-oss-120b"
+                   [ P489.User "hi" ])
+                with
+                P489.groq = true;
+              })
+         = "{\"model\":\"openai/gpt-oss-120b\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+      && js489
+           (P489.body
+              {
+                (req489 ~provider:"groq" ~model:"llama" [ P489.User "hi" ])
+                with
+                P489.groq = true;
+                include_reasoning = Some false;
+              })
+         = "{\"model\":\"llama\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"include_reasoning\":false}");
+   check "D489 body system update merge"
+     (js489
+        (P489.body
+           (req489
+              [ P489.User "u1"; P489.System_update "note"; P489.User "u2" ]))
+      = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"u1\\n<system-update>\\nnote\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u2\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      && js489
+           (P489.body
+              (req489 [ P489.System_update "note"; P489.User "u" ]))
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nnote\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      && js489
+           (P489.body
+              (req489
+                 [
+                   P489.Assistant
+                     {
+                       text = "a";
+                       reasoning = None;
+                       reasoning_parts = [];
+                       tool_calls = [];
+                     };
+                   P489.System_update "note";
+                 ]))
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"assistant\",\"content\":\"a\"},{\"role\":\"user\",\"content\":\"<system-update>\\nnote\\n</system-update>\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}");
+   check "D489 body tool strict and cache"
+     (let tool489 =
+        P489.make_tool ~name:"f" ~description:"d"
+          ~input_schema:(Message.Object []) ()
+      in
+      js489
+        (P489.body { (req489 [ P489.User "hi" ]) with P489.tools = [ tool489 ] })
+      = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      && js489
+           (P489.body
+              {
+                (req489 ~provider:"groq" [ P489.User "hi" ]) with
+                P489.groq = true;
+                tools = [ tool489 ];
+              })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}"
+      && js489
+           (P489.body
+              {
+                (req489 ~provider:"digitalocean"
+                   [ P489.System "s"; P489.User "u" ])
+                with
+                P489.cache = Some Ai_core.Cache_policy.Auto;
+              })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+      && js489
+           (P489.body
+              {
+                (req489 ~provider:"digitalocean"
+                   [ P489.System "s"; P489.User "u" ])
+                with
+                P489.cache = Some Ai_core.Cache_policy.Auto;
+                cache_marker_writer = Some false;
+              })
+         = "{\"model\":\"gpt-x\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}");
+   check "D489 cache marker placement"
+     (js489
+        (P489.lower_user_content
+           (Some (Message.Object [ ("type", Message.String "ephemeral") ]))
+           [
+             Ai_core.Content_part.Media
+               {
+                 asset =
+                   {
+                     Ai_core.Media.source =
+                       Ai_core.Media.Url
+                         {
+                           url = "http://x";
+                           media_type = None;
+                           expires_at = None;
+                         };
+                     media_type = "image/png";
+                   };
+                 filename = None;
+                 native = None;
+               };
+             Ai_core.Content_part.Text "a";
+             Ai_core.Content_part.Text "b";
+           ])
+      = "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://x\"}},{\"type\":\"text\",\"text\":\"a\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b\"}]"
+      && js489
+           (P489.lower_message_cached
+              (Some (Message.Object [ ("type", Message.String "ephemeral") ]))
+              (P489.Assistant
+                 {
+                   text = "";
+                   reasoning = None;
+                   reasoning_parts = [];
+                   tool_calls =
+                     [
+                       {
+                         P489.id = "c";
+                         name = "f";
+                         input = Message.Object [];
+                         native = None;
+                       };
+                     ];
+                 }))
+         = "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"tool_calls\":[{\"id\":\"c\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}"
+      && (let a = P489.abstract_message (P489.Effort_update None) in
+          a.Ai_core.Cache_policy.role = "system"
+          && List.map
+               (fun (p : Ai_core.Cache_policy.part) -> p.kind)
+               a.Ai_core.Cache_policy.content
+             = [ "effort" ])
+      && P489.custom_tools
+           [
+             P489.make_tool ~name:"f" ~description:"d"
+               ~input_schema:(Message.Object [])
+               ~freeform:(Ai_freeform.Lark { grammar = "start: x"; field = None })
+               ();
+           ]
+           []
+         = []);
+   check "D489 map_finish_reason"
+     (let fr s =
+        match P489.map_finish_reason s with
+        | Ok r -> Turn.finish_reason_to_string r
+        | Error e -> "Error:" ^ e.P489.problem ^ ":" ^ e.P489.message
+      in
+      fr "stop" = "stop" && fr "end" = "stop" && fr "length" = "length"
+      && fr "model_context_window_exceeded" = "length"
+      && fr "content_filter" = "content-filter"
+      && fr "sensitive" = "content-filter"
+      && fr "function_call" = "tool-calls" && fr "tool_calls" = "tool-calls"
+      && fr "error"
+         = "Error:unknown:Provider reported an error (finish_reason: error)"
+      && fr "network_error"
+         = "Error:internal:Provider reported a network error (finish_reason: network_error)"
+      && fr "STOP" = "unknown" && fr "" = "unknown" && fr "abort" = "unknown");
+   check "D489 map_usage basics"
+     (let usage j =
+        match P489.map_usage j with
+        | None -> "none"
+        | Some u ->
+            Printf.sprintf "in=%s out=%s noncached=%s cached=%s write=%s reasoning=%s total=%s cost=%s"
+              (match u.Turn.inputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.outputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.nonCachedInputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.cacheReadInputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.cacheWriteInputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.reasoningTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.totalTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.cost_usd with
+               | Some f -> string_of_float f
+               | None -> "-")
+      in
+      usage (Some Message.Null) = "none"
+      && usage (Some (Message.Object []))
+         = "in=- out=- noncached=- cached=- write=- reasoning=- total=- cost=-"
+      && usage
+           (Some
+              (Message.Object
+                 [
+                   ("prompt_tokens", Message.Int 100);
+                   ("completion_tokens", Message.Int 20);
+                 ]))
+         = "in=100. out=20. noncached=100. cached=- write=- reasoning=- total=120. cost=-"
+      && usage
+           (Some
+              (Message.Object
+                 [ ("prompt_tokens", Message.String "100") ]))
+         = "in=- out=- noncached=- cached=- write=- reasoning=- total=- cost=-"
+      && P489.sum_tokens [ None; None ] = None
+      && P489.sum_tokens [ Some 1.5; None; Some 2. ] = Some 3.5);
+   check "D489 map_usage quirks"
+     (let usage j =
+        match P489.map_usage j with
+        | None -> "none"
+        | Some u ->
+            Printf.sprintf "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s"
+              (match u.Turn.inputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.outputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.nonCachedInputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.cacheReadInputTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.reasoningTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+              (match u.Turn.totalTokens with
+               | Some f -> string_of_float f
+               | None -> "-")
+      in
+      usage
+        (Some
+           (Message.Object
+              [
+                ("prompt_tokens", Message.Int 10);
+                ("completion_tokens", Message.Int 5);
+                ( "prompt_tokens_details",
+                  Message.Object [ ("cached_tokens", Message.Int 30) ] );
+              ]))
+      = "in=10. out=5. noncached=0. cached=30. reasoning=- total=15."
+      && usage
+           (Some
+              (Message.Object
+                 [
+                   ("prompt_tokens", Message.Int 100);
+                   ("completion_tokens", Message.Int 20);
+                   ("total_tokens", Message.Int 130);
+                   ( "completion_tokens_details",
+                     Message.Object [ ("reasoning_tokens", Message.Int 10) ] );
+                 ]))
+         = "in=100. out=30. noncached=100. cached=- reasoning=10. total=130."
+      && usage
+           (Some
+              (Message.Object
+                 [
+                   ("prompt_tokens", Message.Int 100);
+                   ("completion_tokens", Message.Int 20);
+                   ("total_tokens", Message.Int 120);
+                   ( "completion_tokens_details",
+                     Message.Object [ ("reasoning_tokens", Message.Int 10) ] );
+                 ]))
+         = "in=100. out=20. noncached=100. cached=- reasoning=10. total=120."
+      && usage
+           (Some
+              (Message.Object
+                 [
+                   ("prompt_tokens", Message.Int (-5));
+                   ("completion_tokens", Message.Int (-1));
+                 ]))
+         = "in=-5. out=-1. noncached=0. cached=- reasoning=- total=-6.");
+   check "D489 reasoning delta and details"
+     (let rd j =
+        match P489.reasoning_delta j with
+        | Some (k, v) -> k ^ "=" ^ v
+        | None -> "none"
+      in
+      let rdt hide j =
+        match P489.reasoning_detail_text j ~hide_summary:hide with
+        | Some s -> s
+        | None -> "none"
+      in
+      let details =
+        Message.Object
+          [
+            ( "reasoning_details",
+              Message.Array
+                [
+                  Message.Object
+                    [
+                      ("type", Message.String "summary");
+                      ("summary", Message.String "S");
+                    ];
+                  Message.Object
+                    [
+                      ("type", Message.String "reasoning.text");
+                      ("text", Message.String "T");
+                    ];
+                  Message.Object
+                    [
+                      ("type", Message.String "reasoning.summary");
+                      ("summary", Message.String "RS");
+                    ];
+                  Message.Object
+                    [
+                      ("type", Message.String "other");
+                      ("text", Message.String "X");
+                    ];
+                ] );
+          ]
+      in
+      rd
+        (Message.Object
+           [
+             ("reasoning_content", Message.String "");
+             ("reasoning", Message.String "r");
+           ])
+      = "reasoning=r"
+      && rd
+           (Message.Object
+              [
+                ("reasoning", Message.String "r");
+                ("reasoning_text", Message.String "t");
+              ])
+         = "reasoning=r"
+      && rdt true details = "TRS" && rdt false details = "STRS"
+      && rdt false
+           (Message.Object [ ("reasoning_details", Message.String "x") ])
+         = "none");
+   check "D489 classify and with_http"
+     (let cls e =
+        e.P489.problem ^ "|"
+        ^ (match e.P489.status with Some i -> string_of_int i | None -> "-")
+        ^ "|"
+        ^ (match e.P489.code with Some c -> c | None -> "-")
+        ^ "|"
+        ^ (match e.P489.retry_after_ms with
+           | Some i -> string_of_int i
+           | None -> "-")
+      in
+      cls (P489.classify ~message:"rate limited" ~status:429 ())
+      = "rate-limit|429|-|-"
+      && cls (P489.classify ~message:"boom" ~code:"my_code" ())
+         = "unknown|-|my_code|-"
+      && cls (P489.framing_error "bad frame") = "invalid-output|-|-|-"
+      && (let e0 =
+            P489.classify ~message:"x" ~status:500
+              ~headers:[ ("X-Test", "V") ] ~url:"http://u" ()
+          in
+          (match e0.P489.http with
+           | Some h ->
+               List.map
+                 (fun (k, v) -> k ^ "=" ^ v)
+                 h.Provider_error.headers
+               = [ "x-test=V" ]
+           | None -> false)
+          && cls
+               (P489.with_http e0 ~url:"http://v" ~status:503
+                  ~headers:[ ("Retry-After", "5") ])
+             = "internal|500|-|-"));
+   check "D489 sse text and finish gates"
+     (evs489
+        "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+      = "text-start,text:hi,text-end,finish:stop/stop/nou"
+      && evs489 "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"
+         = "Error:incomplete-stream:OpenAI Chat stream ended without finish_reason"
+      && evs489 ~require:false
+           "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"
+         = "text-start,text:hi,text-end,finish:stop/-/nou"
+      && evs489 "" = "Error:incomplete-stream:OpenAI Chat stream ended without finish_reason"
+      && evs489 "data: [DONE]\n\n"
+         = "Error:incomplete-stream:OpenAI Chat stream ended without finish_reason"
+      && evs489 "data: {\"choices\":[]}\n\ndata: [DONE]\n\n"
+         = "Error:incomplete-stream:OpenAI Chat stream ended without finish_reason");
+   check "D489 sse error frames"
+     (evs489 "data: {oops}\n\n"
+      = "Error:unknown:Invalid openai-chat stream event"
+      && evs489 "data: {\"error\":\"boom\"}\n\n"
+         = "Error:invalid-output:Invalid openai-chat stream event"
+      && evs489 "data: {\"error\":{\"message\":\"slow down\",\"code\":429}}\n\n"
+         = "Error:rate-limit:slow down"
+      && evs489 "data: {\"error\":{\"message\":\"slow\",\"code\":429.9}}\n\n"
+         = "Error:rate-limit:slow"
+      && evs489 "data: {\"error\":{}}\n\n" = "Error:unknown:");
+   check "D489 sse refusal and raw finish"
+     (evs489
+        "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+      = "text-start,text:no,text-end,finish:content-filter/refusal/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"native_finish_reason\":\"eos\"}]}\n\ndata: [DONE]\n\n"
+         = "finish:stop/eos/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+         = "finish:length/length/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+         = "finish:stop/stop/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+         = "finish:stop/stop/nou");
+   check "D489 sse tool calls"
+     (evs489
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+      = "tool-input-start,tdelta:{\"x\":1},tool-input-end,call:c1/f/{\"x\":1},finish:tool-calls/tool_calls/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{oops\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+         = "tool-input-start,tdelta:{oops,tool-input-end,tool-input-error,finish:tool-calls/tool_calls/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+         = "tool-input-start,tdelta:{},tool-input-end,call:c1/f/{},finish:tool-calls/stop/nou");
+   check "D489 sse tool identity quirks"
+     (evs489
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"x\\\":\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+      = "tool-input-start,tdelta:1},tool-input-end,call:c1/f/{\"x\":1},finish:tool-calls/tool_calls/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+         = "tool-input-start,tdelta:{},tool-input-end,call:c1/f/{},finish:tool-calls/tool_calls/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+         = "tool-input-start,tdelta:{\"x\":,tdelta:1},tool-input-end,call:c1/f/{\"x\":1},finish:tool-calls/tool_calls/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+         = "tool-input-start,tdelta:{},tool-input-end,call:c1/f/{},finish:tool-calls/tool_calls/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1.9,\"id\":\"c1\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+         = "tool-input-start,tdelta:{},tool-input-end,call:c1/f/{},finish:tool-calls/tool_calls/nou");
+   check "D489 sse pending tools and after finish"
+     (evs489
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+      = "Error:invalid-output:OpenAI Chat tool call delta is missing id or name"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"
+         = "finish:length/length/nou"
+      && evs489
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n"
+         = "Error:invalid-output:OpenAI Chat received content after the finish reason");
+   check "D489 sse reasoning usage raw"
+     (evs489
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"scalar\",\"reasoning_details\":[{\"type\":\"summary\",\"summary\":\"SUM\"},{\"type\":\"reasoning.text\",\"text\":\"DET\"}]},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+      = "reasoning-start,reason:DET,reasoning-end,finish:stop/stop/nou"
+      && evs489
+           "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+         = "finish:stop/stop/12."
+      && evs489
+           "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4}}]}\n\ndata: [DONE]\n\n"
+         = "finish:stop/stop/7."
+      && (match
+            P489.parse_sse ~include_raw:true
+              "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+          with
+          | Ok events ->
+              String.concat "," (List.map Turn.event_type events)
+              = "raw,text-start,text-delta,raw,text-end,finish"
+          | Error _ -> false)));
   print_endline "test_serve_slice_a ok"
