@@ -8,15 +8,23 @@ open Plugin_sdk
 let opt ?description ?category ?(disabled = false) title =
   dialog_option ?description ?category ~disabled title
 
+(* Multi-line status via dialog_alert: each Ok line becomes
+   its own host toast, so only the last line was visible
+   (pty scan 2026-12-26). *)
+let show_status lines =
+  dialog_alert ~title:"savm-safe status"
+    ~message:(String.concat "\n" lines) ();
+  Ok []
+
 let savm_safe_command args =
   let cfg = Safe_common.load_config () in
   match String.trim (String.lowercase_ascii args) with
-  | "" | "status" -> Ok (Safe_common.status_lines cfg)
+  | "" | "status" -> show_status (Safe_common.status_lines cfg)
   | "on" -> (
       match Safe_common.save_config { cfg with enabled = true } with
       | Error message -> Error message
       | Ok () ->
-          Ok
+          show_status
             (Safe_common.status_lines { cfg with enabled = true }
             @ [
                 "checked categories block immediately; \

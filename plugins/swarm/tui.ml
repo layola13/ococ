@@ -105,7 +105,11 @@ let load_snapshot () : snapshot =
 
 (* Async load: None = Esc cancelled the wait. *)
 let load_async () =
-  dialog_loading ~title:"swarm" ~grace_ms:0 ~message:"Loading swarm state…\nEsc to cancel"
+  (* default 80ms grace: the local snapshot read settles
+     inside it, so no Loading dialog flash + dialog
+     round-trip on every panel open (grace_ms:0 forced
+     one; Esc then raced the panel appearing) *)
+  dialog_loading ~title:"swarm" ~message:"Loading swarm state…\nEsc to cancel"
     load_snapshot
 
 let call_action fields =

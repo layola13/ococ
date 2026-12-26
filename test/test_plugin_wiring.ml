@@ -284,8 +284,14 @@ let () =
              definition.name = name)
            definitions)
        Tool_loop.names);
+  let allow_all =
+    Permission.from_rules
+      [ [ { Permission.action = "*"; resource = "*";
+            effect = Permission.Allow } ] ]
+  in
   let context =
-    Tool_loop.make_context ~cwd:root ~session_id:"ses_test" ()
+    Tool_loop.make_context ~cwd:root ~session_id:"ses_test"
+      ~policy:allow_all ()
   in
   (* plugin tool executes through the loop, before-hook mutates input *)
   let settled =
@@ -445,5 +451,82 @@ let () =
            check "shadow executes plugin" (text = "plugin-glob")
        | _ -> failwith "shadow glob should complete")
    | None -> failwith "shadow glob should claim the call");
+  (* whole-tool permission assert: a multiplexed plugin tool
+     asserts its sub-action as the resource, so an ask/deny rule
+     for the risky sub-action applies while other sub-actions
+     keep the default allow (cxu-access preset vs sa_vm_run /
+     swarm coexistence) *)
+  let rule action resource effect : Permission.rule =
+    { Permission.action; resource; effect }
+  in
+  let echo_call id action =
+    Tool_loop.call ~id ~name:"echo"
+      (Message.Object
+         [ ("action", Message.String action);
+           ("text", Message.String "x") ])
+  in
+  let deny_context =
+    Tool_loop.make_context ~cwd:root ~session_id:"ses_test"
+      ~policy:
+        (Permission.from_rules
+           [ [ rule "*" "*" Permission.Allow;
+               rule "echo" "run_host" Permission.Deny ] ])
+      ()
+  in
+  (match
+     (Plugin_wiring.execute_call wiring deny_context
+        (echo_call "call_perm_deny" "run_host"))
+       .outcome
+   with
+   | Tool_loop.Failed error ->
+       check "sub-action deny settles permission.rejected"
+         (error.type_ = "permission.rejected")
+   | _ -> failwith "denied sub-action should not execute");
+  (match
+     (Plugin_wiring.execute_call wiring deny_context
+        (echo_call "call_perm_allow" "read_file"))
+       .outcome
+   with
+   | Tool_loop.Completed _ -> ()
+   | _ -> failwith "allowed sub-action should execute");
+  let asked = ref [] in
+  let ask_context =
+    Tool_loop.make_context ~cwd:root ~session_id:"ses_test"
+      ~policy:
+        (Permission.from_rules
+           [ [ rule "*" "*" Permission.Allow;
+               rule "echo" "run_host" Permission.Ask ] ])
+      ~ask:(fun request ->
+        asked := request.Permission.resources :: !asked;
+        (Permission.Once, None))
+      ()
+  in
+  (match
+     (Plugin_wiring.execute_call wiring ask_context
+        (echo_call "call_perm_ask" "run_host"))
+       .outcome
+   with
+   | Tool_loop.Completed _ ->
+       check "ask resource is the sub-action" (!asked = [ [ "run_host" ] ])
+   | _ -> failwith "approved sub-action should execute");
+  (* batched sub-actions assert together: one denied member
+     blocks the batch *)
+  (match
+     (Plugin_wiring.execute_call wiring deny_context
+        (Tool_loop.call ~id:"call_perm_batch" ~name:"echo"
+           (Message.Object
+              [ ( "parallel",
+                  Message.Array
+                    [ Message.Object
+                        [ ("action", Message.String "read_file") ];
+                      Message.Object
+                        [ ("action", Message.String "run_host") ] ] );
+                ("text", Message.String "x") ])))
+       .outcome
+   with
+   | Tool_loop.Failed error ->
+       check "batch deny settles permission.rejected"
+         (error.type_ = "permission.rejected")
+   | _ -> failwith "batch with denied member should not execute");
   Plugin_wiring.shutdown wiring;
   print_endline "test_plugin_wiring ok"

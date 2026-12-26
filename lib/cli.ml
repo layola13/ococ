@@ -52,7 +52,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.203)";
+      "  OpenCode command line interface (opencode-fast 0.1.204)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -11331,11 +11331,18 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
               ~name:"experimental.step" -> (
          let event =
            Json.Object
-             [
-               ("sessionID", Json.String session.Session.id);
-               ("first", Json.Bool (step = 1));
-               ("messages", Json.Array []);
-             ]
+             ([
+                ("sessionID", Json.String session.Session.id);
+                ("first", Json.Bool (step = 1));
+                ("messages", Json.Array []);
+              ]
+             (* generic: child sessions (subagent/swarm worker)
+                name their parent so per-conversation plugins
+                can tell a worker step from a main-session step *)
+             @
+             match session.Session.parentID with
+             | Some parent -> [ ("parentID", Json.String parent) ]
+             | None -> [])
          in
          match
            Plugin_wiring.trigger wiring ~domain:"session"
@@ -20216,8 +20223,11 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     ignore
       (Thread.create
          (fun () ->
-           if prompt <> None || not (Gc_policy.tight ()) then
-             ensure_catalog ctx;
+           (* Settle delay first (a startup prompt still gets its
+              catalog immediately): catalog decode is CPU-heavy
+              and contended the first frame/composer when it ran
+              ahead of the delay, which exists exactly to keep
+              first frames and early keystrokes uncontended. *)
            let delay_ms =
              match Sys.getenv_opt "OPENCODE_PLUGIN_LAZY_DELAY_MS" with
              | Some text -> (
@@ -20226,7 +20236,11 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                  | _ -> 250)
              | None -> 250
            in
-           if delay_ms > 0 then
+           if prompt = None && delay_ms > 0 then
+             Thread.delay (float_of_int delay_ms /. 1000.);
+           if prompt <> None || not (Gc_policy.tight ()) then
+             ensure_catalog ctx;
+           if prompt <> None && delay_ms > 0 then
              Thread.delay (float_of_int delay_ms /. 1000.);
            let started = Unix.gettimeofday () in
            (match !tui_plugin_startup_hook with
@@ -27755,26 +27769,24 @@ let tui_plugin_ordered_hosts () =
    and spawn duplicate plugin processes. *)
 let tui_plugin_load_mutex = Mutex.create ()
 
+let tui_plugin_entry_of_info (info : Plugin.info) =
+  match info.source with
+  | Plugin.Local path -> Some path
+  | Plugin.Package { target; _ } ->
+      let paths = Platform.Paths.current () in
+      let dir = plugin_install_dir paths target in
+      let name =
+        match plugin_target_kind target with
+        | `Registry name -> name
+        | _ -> target
+      in
+      Some (Filename.concat (Filename.concat dir "node_modules") name)
+  | Plugin.Builtin | Plugin.Sdk -> None
+
 let tui_plugin_entry_of_id ctx id =
   List.find_map
     (fun (info : Plugin.info) ->
-      if info.id = Some id then
-        match info.source with
-        | Plugin.Local path -> Some path
-        | Plugin.Package { target; _ } ->
-            let paths = Platform.Paths.current () in
-            let dir = plugin_install_dir paths target in
-            let name =
-              match plugin_target_kind target with
-              | `Registry name -> name
-              | _ -> target
-            in
-            Some
-              (Filename.concat
-                 (Filename.concat dir "node_modules")
-                 name)
-        | Plugin.Builtin | Plugin.Sdk -> None
-      else None)
+      if info.id = Some id then tui_plugin_entry_of_info info else None)
     (plugins_of_ctx ctx)
 
 let () =
@@ -27786,12 +27798,17 @@ let () =
         Fun.protect
           ~finally:(fun () -> Mutex.unlock tui_plugin_load_mutex)
           (fun () ->
+            (* One inventory scan + one cli.json read for the
+               whole batch: entry_of_id/enabled per plugin
+               rescanned the plugin directories and re-read the
+               config for every plugin. *)
+            let targets = tui_config_targets (Platform.Paths.current ()) in
             List.iter
               (fun (info : Plugin.info) ->
                 match (info.id, info.state) with
                 | Some id, Plugin.Active
                   when info.features.tui
-                       && tui_plugin_enabled (Platform.Paths.current ()) id
+                       && Plugin.tui_enabled_of_targets targets id
                        && not (Hashtbl.mem tui_plugin_hosts id) -> (
                     let already_inactive =
                       match Hashtbl.find_opt tui_plugin_registrations id with
@@ -27799,10 +27816,17 @@ let () =
                       | None -> false
                     in
                     if not already_inactive then
-                      match tui_plugin_entry_of_id ctx id with
+                      match tui_plugin_entry_of_info info with
                       | None -> ()
                       | Some entry -> (
-                          match Tui_plugin_js.load ~on_reverse:Plugin_wiring.on_reverse entry with
+                          let load_started = Unix.gettimeofday () in
+                          let result =
+                            Tui_plugin_js.load
+                              ~on_reverse:Plugin_wiring.on_reverse entry
+                          in
+                          Tui_util.timing_log
+                            ("plugins.tui_load_one " ^ id) load_started;
+                          match result with
                           | Ok loaded ->
                               Hashtbl.remove tui_plugin_failed id;
                               Hashtbl.replace tui_plugin_hosts id loaded;

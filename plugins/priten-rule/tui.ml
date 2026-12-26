@@ -6,24 +6,45 @@ open Plugin_sdk
 
 let opt ?description title = dialog_option ?description title
 
+(* Multi-line results must go through dialog_alert: the host
+   turns each Ok line into its own toast, so a status list
+   showed only its last line (config path) and the actual
+   threshold/model/on-off state was invisible (pty scan
+   2026-12-26). Single-line confirmations stay toasts. *)
+let show_status cfg =
+  dialog_alert ~title:"priten-rule status"
+    ~message:(String.concat "\n" (Priten_common.status_lines cfg))
+    ();
+  Ok []
+
 let save cfg =
   match Priten_common.save_config cfg with
-  | Ok () -> Ok (Priten_common.status_lines cfg)
+  | Ok () -> show_status cfg
   | Error message -> Error message
+
+let word_arg word lower =
+  lower = word
+  || Priten_common.starts_with (word ^ " ") lower
+  || Priten_common.starts_with (word ^ "\t") lower
 
 let command args =
   let cfg = Priten_common.load_config () in
   let args = String.trim args in
   let lower = String.lowercase_ascii args in
-  if lower = "" || lower = "status" then
-    Ok (Priten_common.status_lines cfg)
+  if lower = "" || lower = "status" then show_status cfg
   else if lower = "on" then save { cfg with enabled = true }
   else if lower = "off" then
-    save { cfg with enabled = false }
-    |> Result.map (fun _ -> [ "priten-rule: off (zero impact)" ])
+    match Priten_common.save_config { cfg with enabled = false } with
+    | Ok () -> Ok [ "priten-rule: off (zero impact)" ]
+    | Error message -> Error message
   else if lower = "agents" then
-    Result.map fst (Priten_common.generate_agents ())
-  else if Priten_common.starts_with "threshold" lower then
+    match Priten_common.generate_agents () with
+    | Ok (lines, _source) ->
+        dialog_alert ~title:"priten-rule AGENTS.md"
+          ~message:(String.concat "\n" lines) ();
+        Ok []
+    | Error message -> Error message
+  else if word_arg "threshold" lower then
     let rest =
       String.trim
         (String.sub args 9 (String.length args - 9))
@@ -36,7 +57,7 @@ let command args =
             threshold = Priten_common.clamp_threshold n;
           }
     | None -> Error "usage: /priten-rule threshold <10..95>"
-  else if Priten_common.starts_with "model" lower then
+  else if word_arg "model" lower then
     let rest =
       String.trim (String.sub args 5 (String.length args - 5))
     in
@@ -120,7 +141,12 @@ let panel () =
                      });
                 dialog_toast "saved";
                 loop ~current:2 ()
-            | None -> loop ~current:2 ())
+            | None ->
+                dialog_alert ~title:"priten-rule threshold"
+                  ~message:
+                    "threshold must be an integer in 10..95"
+                  ();
+                loop ~current:2 ())
         | None -> loop ~current:2 ())
     | Some 3 ->
         ignore
