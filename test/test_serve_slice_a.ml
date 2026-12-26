@@ -91291,4 +91291,1957 @@ None, None ));
     (fun (name, value) ->
       Unix.putenv name (Option.value value ~default:""))
     saved_env302;
+  (* D303 Acp deep boundary (self-select): the ACP (Agent Client
+     Protocol) wire layer -- rpc error constructors and error_json
+     (Null data omitted), client capability parsing, initialize
+     (terminal-auth truthiness ladder, terminal-auth meta) and
+     authenticate, directory resolution/dedupe and additional
+     directory glob rejection, supported mcpServers gate, slash
+     detection, prepare_prompt (audience synthetic/user, image
+     data/uri, resource text/blob, resource_link file/zed/http
+     degradation), session/update chunk builders, usage_update /
+     usage_json / tokens_total, stop_reason precedence and
+     prompt_response, canonical tool names and permission kinds,
+     json_of_message float rendering, unified patch
+     parse/apply/reverse/ranges, file-diff decoding (all-or-
+     nothing), permission previews/titles/locations against real
+     temp files, child session meta/projection, permission_params
+     options/title/rawInput, pending/running/completed/error tool
+     updates, read_display_text envelopes, tool_content_json,
+     with_completed_diffs reverse-patch reconstruction, child
+     update events, replay file chunks / compaction updates /
+     history updates and 200-message paging, catalog readiness,
+     catalog_for poll/cache/reload, config_options_of sorting and
+     variant selection, the session lifecycle (new/load/resume/
+     fork/list/delete/close, set_mode, set_config_option model/
+     effort/mode with variant suffix parsing), prompt turn seam
+     with concurrent-claim rejection and cancelled settle, steer
+     outcomes, JSON-RPC handle/handle_line framing (parse error,
+     method not found, notifications ignored, after-response
+     commands update), emit routing (background writer, child
+     live fallback, title only when attached), permission reply
+     decoding, elicit/request_permission channel gates.
+     test_serve_slice_a had one Acp mention and no deep pin;
+     lib/acp.ml is 3536 lines. serve_stdio stdio loop is not
+     exercised (it owns stdin/stdout); everything else runs
+     against injected catalog/turn seams. All filesystem state
+     lives under a fresh temp HOME with XDG roots redirected, so
+     no real user files are read or written and no external
+     service is touched.
+     Residuals pinned for muse ruling: iso_of_ms of a negative
+     timestamp renders "1970-01-01T00:00:00.-01Z"; a failed
+     model selection reports data.modelId as the whole submitted
+     value ("alpha/nope", and providerId=modelId="justmodel"
+     with no slash); a non-string config value is reported as
+     unknown config option; replay_file_chunk of an empty or
+     non-object file still yields an octet-stream blob resource
+     with empty data, and undecodable base64 text decodes to "";
+     with_completed_diffs skips tool_name "execute" but not
+     "bash" (canonical shell), and a recorded patch whose old
+     side never existed still reconstructs that old text by
+     reverse-applying against the current file; effort
+     currentValue falls back to the first variant ("high") when
+     the model has variants but no "default"; fork copies only
+     settled history (an assistant message with finish but no
+     completion time is dropped, boundary through the last
+     settled message); resolve_directory makes relative paths
+     absolute by rooting them ("" -> "/"); detect_slash accepts
+     "//double" as command "/double"; usage_json keeps negative
+     input tokens and a negative total; usage_update renders a
+     large cost in %g exponent form; apply_patch fails (None)
+     on a second hunk after a size-changing first hunk (the
+     running offset is added to the source index), while
+     same-size multi-hunk patches apply; load/resume re-attach
+     resets the prompted flag, so closing a previously prompted
+     but re-attached empty session discards it. *)
+  let module A303 = Acp in
+  let root303 = Filename.temp_file "d303-home" "" in
+  Sys.remove root303;
+  Unix.mkdir root303 0o755;
+  let saved_env303 =
+    List.map
+      (fun name -> (name, Sys.getenv_opt name))
+      [ "HOME"; "XDG_STATE_HOME"; "XDG_CONFIG_HOME"; "XDG_DATA_HOME" ]
+  in
+  Unix.putenv "HOME" root303;
+  Unix.putenv "XDG_STATE_HOME" (root303 ^ "/state");
+  Unix.putenv "XDG_CONFIG_HOME" (root303 ^ "/config");
+  Unix.putenv "XDG_DATA_HOME" (root303 ^ "/data");
+  let cwd303 = root303 ^ "/proj" in
+  Unix.mkdir cwd303 0o755;
+  let write303 path text =
+    let channel = open_out_bin path in
+    output_string channel text;
+    close_out channel
+  in
+  write303 (cwd303 ^ "/a.txt") "one\ntwo\nthree\n";
+  write303 (cwd303 ^ "/b.txt") "bee\n";
+  write303 (cwd303 ^ "/note.txt") "note body\n";
+  let obj303 = A303.obj in
+  let str303 = A303.str in
+  let json303 value = Json.to_string value in
+  let err303 = function
+    | Ok _ -> "Ok"
+    | Error (error : A303.rpc_error) -> json303 (A303.error_json error)
+  in
+  let ok303 = function Ok value -> json303 value | Error _ -> "Error" in
+  (* --- 1: rpc errors --- *)
+  check "D303 rpc errors"
+    (A303.protocol_version = 1
+     && A303.auth_method_id = "opencode-login"
+     && A303.child_session_updates_meta = "opencode/child-session-updates"
+     && A303.default_version = "2.5.1"
+     && A303.child_update_method = "opencode/session/child_update"
+     && A303.child_meta_key = "opencode/child-session"
+     && json303 (A303.error_json (A303.invalid_params "x"))
+        = {|{"code":-32602,"message":"Invalid params: x","data":{}}|}
+     && json303 (A303.error_json (A303.internal_error "x"))
+        = {|{"code":-32603,"message":"Internal error: x","data":{}}|}
+     && json303 (A303.error_json (A303.session_not_found "ses_1"))
+        = {|{"code":-32602,"message":"Invalid params: session not found: ses_1","data":{"sessionId":"ses_1"}}|}
+     && json303
+          (A303.error_json
+             (A303.session_directory_mismatch ~session_id:"ses_1" ~cwd:"/a"
+                ~directory:"/b"))
+        = {|{"code":-32602,"message":"Invalid params: session ses_1 does not belong to cwd: /a","data":{"sessionId":"ses_1","cwd":"/a","directory":"/b"}}|}
+     && json303 (A303.error_json (A303.unknown_config_option "zz"))
+        = {|{"code":-32602,"message":"Invalid params: unknown config option: zz","data":{"configId":"zz"}}|}
+     && json303 (A303.error_json (A303.model_not_found "m1"))
+        = {|{"code":-32602,"message":"Invalid params: model not found: m1","data":{"modelId":"m1"}}|}
+     && json303
+          (A303.error_json (A303.model_not_found ~provider_id:"p1" "m1"))
+        = {|{"code":-32602,"message":"Invalid params: model not found: m1","data":{"modelId":"m1","providerId":"p1"}}|}
+     && json303 (A303.error_json (A303.effort_not_found "high"))
+        = {|{"code":-32602,"message":"Invalid params: effort not found: high","data":{"effort":"high"}}|}
+     && json303 (A303.error_json (A303.mode_not_found "plan"))
+        = {|{"code":-32602,"message":"Invalid params: mode not found: plan","data":{"mode":"plan"}}|}
+     && json303 (A303.error_json (A303.invalid_additional_directory "rel/*"))
+        = {|{"code":-32602,"message":"Invalid params: additional directory must be an absolute path without glob characters: rel/*","data":{"additionalDirectory":"rel/*"}}|}
+     && json303 (A303.error_json A303.auth_required)
+        = {|{"code":-32000,"message":"Authentication required: provider authentication required","data":{}}|}
+     && json303 (A303.error_json (A303.unknown_auth_method "x"))
+        = {|{"code":-32602,"message":"Invalid params: unknown auth method: x","data":{"methodId":"x"}}|}
+     && json303 (A303.error_json (A303.invalid_request "msg"))
+        = {|{"code":-32602,"message":"Invalid params: msg","data":{}}|}
+     && json303 (A303.error_json (A303.invalid_request ~field:"cwd" "msg"))
+        = {|{"code":-32602,"message":"Invalid params: msg","data":{"field":"cwd"}}|}
+     && json303 (A303.error_json (A303.service_failure "boom"))
+        = {|{"code":-32603,"message":"Internal error: boom","data":{}}|}
+     && json303
+          (A303.error_json
+             (A303.service_failure ~service:"s" ~error_name:"E" ~status:503
+                ~retry_after_ms:250 "boom"))
+        = {|{"code":-32603,"message":"Internal error: boom","data":{"service":"s","errorName":"E","status":503,"retryAfterMs":250}}|}
+     && json303 (A303.error_json A303.server_unavailable)
+        = {|{"code":-32603,"message":"Internal error: OpenCode server is unavailable","data":{"errorName":"ServerUnavailable"}}|}
+     && json303 (A303.error_json (A303.catalog_not_ready A303.Models))
+        = {|{"code":-32603,"message":"Internal error: No models are available","data":{"errorName":"CatalogNotReady"}}|}
+     && json303 (A303.error_json (A303.catalog_not_ready A303.Agents))
+        = {|{"code":-32603,"message":"Internal error: No primary agents are available","data":{"errorName":"CatalogNotReady"}}|}
+     && json303 (A303.error_json (A303.from_unknown ()))
+        = {|{"code":-32603,"message":"Internal error: Internal service failure","data":{}}|}
+     && json303 (A303.error_json (A303.method_not_found "foo/bar"))
+        = {|{"code":-32601,"message":"\"Method not found\": foo/bar","data":{"method":"foo/bar"}}|}
+     && json303
+          (A303.error_json (A303.invalid_model ~provider_id:"p" ~model_id:"m"))
+        = {|{"code":-32602,"message":"Invalid params: model not found: m","data":{"providerId":"p","modelId":"m"}}|}
+     && json303 (A303.error_json (A303.invalid_effort "x"))
+        = {|{"code":-32602,"message":"Invalid params: effort not found: x","data":{"effort":"x"}}|}
+     && json303 (A303.error_json (A303.invalid_mode "x"))
+        = {|{"code":-32602,"message":"Invalid params: mode not found: x","data":{"mode":"x"}}|}
+     && A303.is_catalog_not_ready (A303.catalog_not_ready A303.Models)
+     && not (A303.is_catalog_not_ready A303.server_unavailable)
+     && not
+          (A303.is_catalog_not_ready
+             { A303.code = -32603; message = "x"; data = Json.Null })
+     && json303
+          (A303.error_json
+             { A303.code = -32700; message = "Parse error"; data = Json.Null })
+        = {|{"code":-32700,"message":"Parse error"}|}
+     && json303 (A303.result_response (A303.int 7) (obj303 []))
+        = {|{"jsonrpc":"2.0","id":7,"result":{}}|}
+     && json303
+          (A303.error_response (str303 "abc") (A303.method_not_found "m"))
+        = {|{"jsonrpc":"2.0","id":"abc","error":{"code":-32601,"message":"\"Method not found\": m","data":{"method":"m"}}}|});
+  (* --- 2: capabilities / initialize / authenticate --- *)
+  let cap303 client =
+    let caps = A303.parse_capabilities client in
+    ( caps.A303.child_session_updates,
+      caps.A303.form_elicitation,
+      caps.A303.compaction )
+  in
+  let init_method303 params =
+    match Json.find "authMethods" (A303.initialize_result params) with
+    | Some (Json.Array [ method_ ]) -> json303 method_
+    | _ -> "?"
+  in
+  let term303 value =
+    init_method303
+      (obj303
+         [ ( "clientCapabilities",
+             obj303 [ ("auth", obj303 [ ("terminal", value) ]) ] ) ])
+  in
+  let plain_method303 =
+    {|{"description":"Run `opencode auth login` in the terminal","name":"Login with opencode","id":"opencode-login"}|}
+  in
+  let terminal_method303 =
+    {|{"description":"Run `opencode auth login` in the terminal","name":"Login with opencode","id":"opencode-login","type":"terminal","args":["--login"]}|}
+  in
+  check "D303 capabilities initialize authenticate"
+    (cap303 None = (false, false, false)
+     && cap303 (Some (obj303 [])) = (false, false, false)
+     && cap303
+          (Some
+             (obj303
+                [ ( "_meta",
+                    obj303
+                      [ (A303.child_session_updates_meta, Json.Bool true) ] );
+                  ("elicitation", obj303 [ ("form", obj303 []) ]);
+                  ("session", obj303 [ ("compaction", Json.Bool false) ]) ]))
+        = (true, true, true)
+     && cap303
+          (Some
+             (obj303
+                [ ( "_meta",
+                    obj303
+                      [ (A303.child_session_updates_meta, str303 "true") ] );
+                  ("elicitation", obj303 [ ("form", Json.Null) ]);
+                  ("session", obj303 [ ("compaction", Json.Null) ]) ]))
+        = (false, false, false)
+     && cap303 (Some (str303 "junk")) = (false, false, false)
+     && A303.no_capabilities = A303.parse_capabilities None
+     && json303 (A303.initialize_result (obj303 []))
+        = {|{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true,"sse":false},"promptCapabilities":{"embeddedContext":true,"image":true},"sessionCapabilities":{"additionalDirectories":{},"close":{},"delete":{},"fork":{},"list":{},"resume":{}},"_meta":{"opencode/child-session-updates":true}},"authMethods":[{"description":"Run `opencode auth login` in the terminal","name":"Login with opencode","id":"opencode-login"}],"_meta":{"steering":{"supported":true}},"agentInfo":{"name":"OpenCode","version":"2.5.1"}}|}
+     && term303 (Json.Bool true) = terminal_method303
+     && term303 (Json.Bool false) = plain_method303
+     && term303 Json.Null = plain_method303
+     && term303 (A303.int 0) = plain_method303
+     && term303 (str303 "") = plain_method303
+     && term303 (str303 "yes") = terminal_method303
+     && term303 (Json.Number "0.0") = plain_method303
+     && term303 (Json.Number "0.5") = terminal_method303
+     && term303 (Json.Number "-1") = terminal_method303
+     && term303 (obj303 []) = terminal_method303
+     && term303 (Json.Array []) = terminal_method303
+     && init_method303
+          (obj303
+             [ ( "clientCapabilities",
+                 obj303
+                   [ ( "_meta",
+                       obj303 [ ("terminal-auth", Json.Bool true) ] ) ] ) ])
+        = {|{"description":"Run `opencode auth login` in the terminal","name":"Login with opencode","id":"opencode-login","_meta":{"terminal-auth":{"command":"opencode","args":["auth","login"],"label":"OpenCode Login"}}}|}
+     && contains
+          (json303 (A303.initialize_result ~version:"9.9" (obj303 [])))
+          {|"agentInfo":{"name":"OpenCode","version":"9.9"}|}
+     && ok303 (A303.authenticate (obj303 [ ("methodId", str303 A303.auth_method_id) ]))
+        = "{}"
+     && err303 (A303.authenticate (obj303 [ ("methodId", str303 "other") ]))
+        = {|{"code":-32602,"message":"Invalid params: unknown auth method: other","data":{"methodId":"other"}}|}
+     && err303 (A303.authenticate (obj303 []))
+        = {|{"code":-32602,"message":"Invalid params: methodId is required","data":{"field":"methodId"}}|}
+     && err303 (A303.authenticate (obj303 [ ("methodId", A303.int 3) ]))
+        = {|{"code":-32602,"message":"Invalid params: methodId is required","data":{"field":"methodId"}}|});
+  (* --- 3: directories / mcp / slash --- *)
+  let dirs303 cwd additional =
+    match A303.parse_directories ~cwd additional with
+    | Ok dirs -> String.concat ";" dirs
+    | Error error -> "ERR:" ^ json303 (A303.error_json error)
+  in
+  let mcp303 params =
+    match A303.supported_mcp_servers params with
+    | Ok servers -> "ok:" ^ string_of_int (List.length servers)
+    | Error error -> "ERR:" ^ json303 (A303.error_json error)
+  in
+  let mcp_err303 =
+    {|ERR:{"code":-32602,"message":"Invalid params: Only stdio and HTTP MCP servers are supported","data":{"field":"mcpServers"}}|}
+  in
+  check "D303 directories mcp slash"
+    (A303.is_absolute "/x" && not (A303.is_absolute "x")
+     && not (A303.is_absolute "")
+     && A303.has_glob "/a/*" && A303.has_glob "/a?" && not (A303.has_glob "/a/b")
+     && A303.resolve_directory "/" = "/"
+     && A303.resolve_directory "/a/b/" = "/a/b"
+     && A303.resolve_directory "/a/./b" = "/a/b"
+     && A303.resolve_directory "/a/b/../c" = "/a/c"
+     && A303.resolve_directory "/../a" = "/a"
+     && A303.resolve_directory "rel/path" = "/rel/path"
+     && A303.resolve_directory "" = "/"
+     && A303.resolve_directory "/a//b///" = "/a/b"
+     && A303.resolve_directory "/a/.." = "/"
+     && A303.resolve_directory "/a/../.." = "/"
+     && A303.resolve_directory "/." = "/"
+     && A303.resolve_directory "/a/b/../../.." = "/"
+     && dirs303 "/a/b" [] = ""
+     && dirs303 "/a/b" [ "/a/b"; "/a/b/"; "/c"; "/c/"; "/a/./d"; "/x/../y" ]
+        = "/c;/a/d;/y"
+     && dirs303 "/" [ "/" ] = ""
+     && dirs303 "rel" [ "/c" ]
+        = {|ERR:{"code":-32602,"message":"Invalid params: cwd must be an absolute path: rel","data":{"field":"cwd"}}|}
+     && dirs303 "/a" [ "rel" ]
+        = {|ERR:{"code":-32602,"message":"Invalid params: additional directory must be an absolute path without glob characters: rel","data":{"additionalDirectory":"rel"}}|}
+     && dirs303 "/a" [ "/c/*" ]
+        = {|ERR:{"code":-32602,"message":"Invalid params: additional directory must be an absolute path without glob characters: /c/*","data":{"additionalDirectory":"/c/*"}}|}
+     && dirs303 "/a" [ "/c?" ]
+        = {|ERR:{"code":-32602,"message":"Invalid params: additional directory must be an absolute path without glob characters: /c?","data":{"additionalDirectory":"/c?"}}|}
+     && A303.parse_cwd "/x" = Ok "/x"
+     && (match A303.parse_cwd "" with
+         | Error error ->
+             json303 (A303.error_json error)
+             = {|{"code":-32602,"message":"Invalid params: cwd must be an absolute path: ","data":{"field":"cwd"}}|}
+         | Ok _ -> false)
+     && mcp303 (obj303 []) = "ok:0"
+     && mcp303 (obj303 [ ("mcpServers", Json.Array []) ]) = "ok:0"
+     && mcp303
+          (obj303
+             [ ( "mcpServers",
+                 Json.Array
+                   [ obj303 [ ("name", str303 "a") ];
+                     obj303 [ ("type", str303 "http") ] ] ) ])
+        = "ok:2"
+     && mcp303
+          (obj303
+             [ ( "mcpServers",
+                 Json.Array [ obj303 [ ("type", str303 "sse") ] ] ) ])
+        = mcp_err303
+     && mcp303
+          (obj303
+             [ ( "mcpServers",
+                 Json.Array [ obj303 [ ("type", str303 "acp") ] ] ) ])
+        = mcp_err303
+     && mcp303
+          (obj303
+             [ ("mcpServers", Json.Array [ obj303 [ ("type", Json.Null) ] ]) ])
+        = mcp_err303
+     && mcp303
+          (obj303
+             [ ( "mcpServers",
+                 Json.Array [ obj303 [ ("type", A303.int 1) ] ] ) ])
+        = mcp_err303
+     && mcp303
+          (obj303
+             [ ( "mcpServers",
+                 Json.Array [ obj303 [ ("type", str303 "HTTP") ] ] ) ])
+        = mcp_err303
+     && mcp303 (obj303 [ ("mcpServers", obj303 []) ]) = mcp_err303
+     && mcp303 (obj303 [ ("mcpServers", Json.Array [ str303 "x" ]) ])
+        = mcp_err303
+     && A303.detect_slash "" = None
+     && A303.detect_slash "hello" = None
+     && A303.detect_slash "/compact" = Some ("compact", "")
+     && A303.detect_slash "/compact now please"
+        = Some ("compact", "now please")
+     && A303.detect_slash "  /plan  a  b " = Some ("plan", "a b")
+     && A303.detect_slash "/ name" = None
+     && A303.detect_slash "/" = None
+     && A303.detect_slash "/\tname x" = None
+     && A303.detect_slash "/cmd\ta\nb" = Some ("cmd", "a b")
+     && A303.detect_slash "x /cmd" = None
+     && A303.detect_slash "/cmd " = Some ("cmd", "")
+     && A303.detect_slash "//double x" = Some ("/double", "x")
+     && A303.detect_slash "/cmd\ra" = Some ("cmd", "a"));
+  (* --- 4: prepare_prompt --- *)
+  let prep303 blocks =
+    match A303.prepare_prompt blocks with
+    | Ok prompt ->
+        prompt.A303.text ^ "\x01"
+        ^ String.concat ";"
+            (List.map
+               (fun (uri, name) ->
+                 uri ^ "|" ^ Option.value name ~default:"-")
+               prompt.A303.files)
+        ^ "\x01" ^ String.concat ";" prompt.A303.synthetic ^ "\x01"
+        ^ (match prompt.A303.slash with
+           | None -> "None"
+           | Some (name, args) -> name ^ "/" ^ args)
+    | Error error -> "ERR:" ^ json303 (A303.error_json error)
+  in
+  let text303 text =
+    obj303 [ ("type", str303 "text"); ("text", str303 text) ]
+  in
+  let aud303 text audience =
+    obj303
+      [ ("type", str303 "text"); ("text", str303 text);
+        ( "annotations",
+          obj303
+            [ ( "audience",
+                Json.Array (List.map str303 audience) ) ] ) ]
+  in
+  let link303 uri name =
+    obj303
+      ([ ("type", str303 "resource_link"); ("uri", str303 uri) ]
+       @ match name with
+         | Some name -> [ ("name", str303 name) ]
+         | None -> [])
+  in
+  check "D303 prepare prompt"
+    (prep303 [] = "\x01\x01\x01None"
+     && prep303 [ text303 "hello"; text303 "world" ]
+        = "hello\nworld\x01\x01\x01None"
+     && prep303
+          [ aud303 "hidden" [ "assistant" ]; aud303 "gone" [ "user" ];
+            aud303 "both" [ "assistant"; "user" ];
+            obj303 [ ("type", str303 "text") ];
+            obj303 [ ("type", str303 "unknown"); ("text", str303 "zzz") ] ]
+        = "both\x01\x01hidden\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "image"); ("data", str303 "QUJD");
+                ("mimeType", str303 "image/jpeg") ] ]
+        = "\x01data:image/jpeg;base64,QUJD|image\x01\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "image"); ("data", str303 "QUJD");
+                ("uri", str303 "file:///x/pic.png?w=1#f") ] ]
+        = "\x01data:image/png;base64,QUJD|pic.png\x01\x01None"
+     && prep303 [ obj303 [ ("type", str303 "image") ] ]
+        = {|ERR:{"code":-32602,"message":"Invalid params: image content has no data or uri","data":{"field":"prompt"}}|}
+     && prep303
+          [ obj303
+              [ ("type", str303 "image"); ("data", str303 "");
+                ("uri", str303 "") ] ]
+        = {|ERR:{"code":-32602,"message":"Invalid params: image content has no data or uri","data":{"field":"prompt"}}|}
+     && prep303
+          [ obj303
+              [ ("type", str303 "image");
+                ("uri", str303 "https://h/a/b.gif") ] ]
+        = "[b.gif](https://h/a/b.gif)\x01\x01\x01None"
+     && prep303 [ link303 ("file://" ^ cwd303 ^ "/note.txt") None ]
+        = "\x01file://" ^ cwd303 ^ "/note.txt|note.txt\x01\x01None"
+     && prep303
+          [ link303 ("file://" ^ cwd303 ^ "/note.txt") (Some "My Note") ]
+        = "\x01file://" ^ cwd303 ^ "/note.txt|My Note\x01\x01None"
+     && prep303 [ link303 "file:///nope/missing.txt" (Some "Miss") ]
+        = "[Miss](file:///nope/missing.txt)\x01\x01\x01None"
+     && prep303 [ link303 "file:///nope/missing.txt" None ]
+        = "file:///nope/missing.txt\x01\x01\x01None"
+     && prep303 [ link303 ("file:" ^ cwd303 ^ "/note.txt") None ]
+        = "\x01file://" ^ cwd303 ^ "/note.txt|note.txt\x01\x01None"
+     && prep303 [ link303 "https://example.com/x" (Some "Ex") ]
+        = "[Ex](https://example.com/x)\x01\x01\x01None"
+     && prep303 [ link303 "https://example.com/x" None ]
+        = "https://example.com/x\x01\x01\x01None"
+     && prep303 [ link303 "zed://agent?path=/tmp/z.txt&x=1" None ]
+        = "\x01file:///tmp/z.txt|z.txt\x01\x01None"
+     && prep303 [ link303 "zed://agent" None ]
+        = "zed://agent\x01\x01\x01None"
+     && prep303 [ obj303 [ ("type", str303 "resource_link") ] ]
+        = "\x01\x01\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "resource");
+                ( "resource",
+                  obj303
+                    [ ("uri", str303 "file:///a/b.txt#L12x");
+                      ("text", str303 "body") ] ) ] ]
+        = "[/a/b.txt:12]\nbody\x01\x01\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "resource");
+                ( "resource",
+                  obj303
+                    [ ("uri", str303 "file:///a/b.txt#frag");
+                      ("text", str303 "body") ] ) ] ]
+        = "[/a/b.txt]\nbody\x01\x01\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "resource");
+                ( "resource",
+                  obj303
+                    [ ("uri", str303 "https://h/x");
+                      ("text", str303 "body") ] ) ] ]
+        = "[https://h/x]\nbody\x01\x01\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "resource");
+                ( "resource",
+                  obj303
+                    [ ("uri", str303 "file:///a/data.bin");
+                      ("blob", str303 "AA==");
+                      ("mimeType", str303 "application/x") ] ) ] ]
+        = "\x01data:application/x;base64,AA==|data.bin\x01\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "resource");
+                ( "resource",
+                  obj303
+                    [ ("uri", str303 "data:text/plain;base64,SGk=");
+                      ("blob", str303 "SGk=") ] ) ] ]
+        = "\x01data:text/plain;base64,SGk=|file\x01\x01None"
+     && prep303
+          [ obj303
+              [ ("type", str303 "resource");
+                ( "resource",
+                  obj303 [ ("uri", str303 "file:///a") ] ) ] ]
+        = "\x01\x01\x01None"
+     && prep303 [ text303 "/compact all" ]
+        = "/compact all\x01\x01\x01compact/all");
+  (* --- 5: chunks / usage / stop --- *)
+  let usage303 i o r cr cw =
+    { A303.input_tokens = i; output_tokens = o; reasoning_tokens = r;
+      cache_read_tokens = cr; cache_write_tokens = cw }
+  in
+  check "D303 chunks usage stop"
+    (json303 (A303.text_content "hi") = {|{"type":"text","text":"hi"}|}
+     && json303
+          (A303.update_notification ~session_id:"ses_1"
+             (A303.agent_message_chunk ~message_id:"m1" "hi"))
+        = {|{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses_1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"hi"}}}}|}
+     && json303 (A303.user_message_chunk ~message_id:"m1" "yo")
+        = {|{"sessionUpdate":"user_message_chunk","messageId":"m1","content":{"type":"text","text":"yo"}}|}
+     && A303.reasoning_message_id "m1" 2 = "m1:reasoning:2"
+     && json303 (A303.agent_thought_chunk ~message_id:"m1" ~ordinal:0 "think")
+        = {|{"sessionUpdate":"agent_thought_chunk","messageId":"m1:reasoning:0","content":{"type":"text","text":"think"}}|}
+     && json303 (A303.tool_call ~tool_call_id:"t1" ~title:"Read" ())
+        = {|{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Read"}|}
+     && json303
+          (A303.tool_call ~tool_call_id:"t1" ~title:"Read" ~kind:"read"
+             ~status:"pending"
+             ~raw_input:(obj303 [ ("path", str303 "/x") ]) ())
+        = {|{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Read","kind":"read","status":"pending","rawInput":{"path":"/x"}}|}
+     && json303 (A303.tool_call_update ~tool_call_id:"t1" ())
+        = {|{"sessionUpdate":"tool_call_update","toolCallId":"t1"}|}
+     && json303
+          (A303.tool_call_update ~tool_call_id:"t1" ~status:"completed"
+             ~content:(Json.Array []) ~raw_output:(obj303 []) ())
+        = {|{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","content":[],"rawOutput":{}}|}
+     && json303 (A303.session_info_update ())
+        = {|{"sessionUpdate":"session_info_update"}|}
+     && json303
+          (A303.session_info_update ~title:"T"
+             ~meta:(obj303 [ ("k", A303.int 1) ]) ())
+        = {|{"sessionUpdate":"session_info_update","title":"T","_meta":{"k":1}}|}
+     && json303 (A303.usage_update ~used:100 ~size:2000 ~cost:0.5)
+        = {|{"sessionUpdate":"usage_update","used":100,"size":2000,"cost":{"amount":0.5,"currency":"USD"}}|}
+     && json303 (A303.usage_update ~used:0 ~size:0 ~cost:0.)
+        = {|{"sessionUpdate":"usage_update","used":0,"size":0,"cost":{"amount":0,"currency":"USD"}}|}
+     && json303 (A303.usage_update ~used:1 ~size:2 ~cost:1234567.891)
+        = {|{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":1.23457e+06,"currency":"USD"}}|}
+     && A303.tokens_total
+          { Message.input = 1.5; output = 2.; reasoning = 0.5;
+            cache_read = 3.; cache_write = 4. }
+        = 11.
+     && json303 (A303.usage_json (usage303 0 0 0 0 0))
+        = {|{"inputTokens":0,"outputTokens":0,"totalTokens":0}|}
+     && json303 (A303.usage_json (usage303 10 5 3 2 1))
+        = {|{"inputTokens":10,"outputTokens":5,"totalTokens":21,"thoughtTokens":3,"cachedReadTokens":2,"cachedWriteTokens":1}|}
+     && json303 (A303.usage_json (usage303 (-5) 5 (-1) 0 0))
+        = {|{"inputTokens":-5,"outputTokens":5,"totalTokens":-1}|}
+     && A303.stop_reason ~terminal:A303.Succeeded () = "end_turn"
+     && A303.stop_reason ~terminal:A303.Interrupted ~finish:"length" ()
+        = "cancelled"
+     && A303.stop_reason ~terminal:A303.Succeeded ~error:"aborted" ()
+        = "cancelled"
+     && A303.stop_reason ~terminal:A303.Succeeded ~finish:"length" ()
+        = "max_tokens"
+     && A303.stop_reason ~terminal:A303.Succeeded
+          ~finish:"content-filter" ()
+        = "refusal"
+     && A303.stop_reason ~terminal:A303.Succeeded
+          ~error:"provider.content-filter" ()
+        = "refusal"
+     && A303.stop_reason ~terminal:A303.Failed ~finish:"stop" ~error:"boom"
+          ()
+        = "end_turn"
+     && A303.stop_reason ~terminal:A303.Failed ~finish:"length"
+          ~error:"aborted" ()
+        = "cancelled"
+     && json303 (A303.prompt_response ~terminal:A303.Succeeded ())
+        = {|{"stopReason":"end_turn","_meta":{}}|}
+     && json303
+          (A303.prompt_response ~terminal:A303.Succeeded ~finish:"length"
+             ~usage:(usage303 1 2 0 0 0) ())
+        = {|{"stopReason":"max_tokens","usage":{"inputTokens":1,"outputTokens":2,"totalTokens":3},"_meta":{}}|});
+  (* --- 6: canonical / json_of_message / patch --- *)
+  let patch303 = "@@ -1,2 +1,2 @@\n ctx\n-old\n+new\n" in
+  let apply303 text patch =
+    match A303.parse_patch patch with
+    | None -> "noparse"
+    | Some hunks -> (
+        match A303.apply_patch text hunks with
+        | Some result -> result
+        | None -> "None")
+  in
+  let ranges303 patch =
+    match A303.parse_patch patch with
+    | None -> "None"
+    | Some hunks -> A303.patch_ranges hunks
+  in
+  check "D303 canonical json patch"
+    (List.map
+       (fun name -> (A303.canonical_name name, A303.permission_kind name))
+       [ "bash"; "BASH"; "task"; "apply_patch"; "webfetch"; "edit"; "patch";
+         "write"; "grep"; "glob"; "context"; "context7_resolve_library_id";
+         "context7_get_library_docs"; "read"; "subagent"; "shell";
+         "unknown_tool"; "" ]
+     = [ ("shell", "execute"); ("shell", "execute"); ("subagent", "think");
+         ("patch", "edit"); ("webfetch", "fetch"); ("edit", "edit");
+         ("patch", "edit"); ("write", "edit"); ("grep", "search");
+         ("glob", "search"); ("context", "search");
+         ("context7_resolve_library_id", "search");
+         ("context7_get_library_docs", "search"); ("read", "read");
+         ("subagent", "think"); ("shell", "execute");
+         ("unknown_tool", "other"); ("", "other") ]
+     && json303 (A303.json_of_message Message.Null) = "null"
+     && json303 (A303.json_of_message (Message.Bool true)) = "true"
+     && json303 (A303.json_of_message (Message.Int (-3))) = "-3"
+     && json303 (A303.json_of_message (Message.Float 42.)) = "42"
+     && json303 (A303.json_of_message (Message.Float 1.5)) = "1.5"
+     && json303 (A303.json_of_message (Message.Float 1e16)) = "1e+16"
+     && json303 (A303.json_of_message (Message.Float (-0.))) = "-0"
+     && json303 (A303.json_of_message (Message.String "s")) = {|"s"|}
+     && json303
+          (A303.json_of_message
+             (Message.Array [ Message.Int 1; Message.String "x" ]))
+        = {|[1,"x"]|}
+     && json303
+          (A303.json_of_message
+             (Message.Object
+                [ ("a", Message.Float 2.); ("b", Message.Null) ]))
+        = {|{"a":2,"b":null}|}
+     && A303.input_string
+          (Some
+             (Message.Object
+                [ ("path", Message.String "/x"); ("n", Message.Int 3) ]))
+          "path"
+        = Some "/x"
+     && A303.input_string
+          (Some (Message.Object [ ("n", Message.Int 3) ])) "n"
+        = None
+     && A303.input_string None "path" = None
+     && A303.absolute_path ~cwd:"/a/b" "c/d" = "/a/b/c/d"
+     && A303.absolute_path ~cwd:"/a/b" "/x" = "/x"
+     && json303
+          (A303.diff_json
+             { A303.path = "/x"; old_text = None; new_text = "new" })
+        = {|{"type":"diff","path":"/x","oldText":null,"newText":"new"}|}
+     && json303
+          (A303.diff_json
+             { A303.path = "/x"; old_text = Some "old"; new_text = "" })
+        = {|{"type":"diff","path":"/x","oldText":"old","newText":""}|}
+     && ranges303 patch303 = "1,2,1,2"
+     && ranges303 "" = "None"
+     && ranges303 "just text\n+plus\n" = "None"
+     && ranges303 "@@ -1 +1 @@\n-a\n+b\n" = "1,1,1,1"
+     && ranges303 "@@ -1,2 +1,2 @@ func name\n a\n-b\n+c\n" = "1,2,1,2"
+     && ranges303 "@@ -x +1 @@\n-a\n" = "None"
+     && ranges303 "@@ -1,3 +1,3 @@\n a\n\n b\n" = "1,3,1,3"
+     && ranges303
+          "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\ngarbage\n"
+        = "1,1,1,1"
+     && ranges303 "@@ -1 +1 @@\n-a\n+b\n@@ -5 +5 @@\n-e\n+f\n"
+        = "1,1,1,1 5,1,5,1"
+     && apply303 "ctx\nold\ntail\n" patch303 = "ctx\nnew\ntail\n"
+     && apply303 "ctx\nWRONG\ntail\n" patch303 = "None"
+     && apply303 "ctx\n" patch303 = "None"
+     && apply303 "a\nb\n" "@@ -1,0 +2 @@\n+mid\n" = "a\nmid\nb\n"
+     && apply303 "a\n" "@@ -0,0 +1 @@\n+first\n" = "first\na\n"
+     && apply303 "a\n" "@@ -1 +0,0 @@\n-a\n" = ""
+     && apply303 "a\nb\n" "@@ -1,5 +1 @@\n a\n" = "None"
+     && apply303 "a"
+          "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n"
+        = "b"
+     && apply303 "1\n2\n3\n4\n5\n"
+          "@@ -1 +1,2 @@\n-1\n+one\n+uno\n@@ -5 +6 @@\n-5\n+five\n"
+        = "None"
+     && apply303 "1\n2\n3\n4\n5\n"
+          "@@ -1 +1 @@\n-1\n+one\n@@ -5 +5 @@\n-5\n+five\n"
+        = "one\n2\n3\n4\nfive\n"
+     && apply303 "a\nb\n" "@@ -2 +2 @@\n-b\n+B\n@@ -1 +1 @@\n-a\n+A\n"
+        = "None"
+     && (match A303.parse_patch patch303 with
+         | Some hunks ->
+             A303.patch_ranges (A303.reverse_patch hunks) = "1,2,1,2"
+             && (match A303.apply_patch "ctx\nold\ntail\n" hunks with
+                 | Some applied ->
+                     A303.apply_patch applied (A303.reverse_patch hunks)
+                     = Some "ctx\nold\ntail\n"
+                 | None -> false)
+         | None -> false)
+     && A303.split_text_lines "a\nb" = [ ("a", true); ("b", false) ]
+     && A303.split_text_lines "" = []
+     && A303.split_text_lines "\n" = [ ("", true) ]
+     && A303.join_text_lines [ ("a", true); ("b", false) ] = "a\nb"
+     && A303.join_text_lines (A303.split_text_lines "x\ny\nz") = "x\ny\nz");
+  (* --- 7: file diffs / previews / titles / locations --- *)
+  let fd303 file patch additions deletions status =
+    Message.Object
+      [ ("file", Message.String file); ("patch", Message.String patch);
+        ("additions", Message.Int additions);
+        ("deletions", Message.Int deletions);
+        ("status", Message.String status) ]
+  in
+  let show_fd303 value =
+    String.concat ";"
+      (List.map
+         (fun (diff : A303.file_diff) ->
+           Printf.sprintf "%s+%d-%d:%s" diff.A303.file diff.A303.additions
+             diff.A303.deletions diff.A303.status)
+         (A303.decode_file_diffs value))
+  in
+  let previews303 tool input files =
+    String.concat ";"
+      (List.map
+         (fun (preview : A303.preview) ->
+           preview.A303.path ^ "|"
+           ^ (match preview.A303.old_text with
+              | None -> "null"
+              | Some text -> text)
+           ^ "|" ^ preview.A303.new_text)
+         (A303.permission_previews ~cwd:cwd303 tool input files))
+  in
+  let patch_text303 =
+    "*** Begin Patch\n*** Add File: added.txt\n+hello\n+world\n\
+     *** Update File: a.txt\n@@\n one\n-two\n+TWO\n three\n\
+     *** Delete File: b.txt\n*** End Patch\n"
+  in
+  let prev1_303 =
+    [ { A303.path = cwd303 ^ "/a.txt"; old_text = Some "x"; new_text = "y" } ]
+  in
+  let req303 ?tool_name ?tool_input ?save ?files ~action ~resources () =
+    Permission.make_request ~id:"per_1" ~session_id:"ses_1" ~action
+      ~resources ?tool_name ?tool_input ?save ?files ()
+  in
+  let locs303 tool input request =
+    json303
+      (Json.Array
+         (A303.permission_locations ~cwd:cwd303 tool input request))
+  in
+  check "D303 diffs previews titles locations"
+    (show_fd303 None = ""
+     && show_fd303 (Some (Message.String "x")) = ""
+     && show_fd303
+          (Some
+             (Message.Array
+                [ fd303 "a.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified";
+                  fd303 "new.txt" "@@ -0,0 +1 @@\n+hi\n" 1 0 "added" ]))
+        = "a.txt+1-1:modified;new.txt+1-0:added"
+     && show_fd303
+          (Some (Message.Array [ fd303 "a.txt" "p" 1 1 "renamed" ]))
+        = ""
+     && show_fd303
+          (Some (Message.Array [ fd303 "a.txt" "p" (-1) 0 "added" ]))
+        = ""
+     && show_fd303
+          (Some
+             (Message.Array
+                [ fd303 "a.txt" "p" 1 1 "modified"; Message.Int 3 ]))
+        = ""
+     && show_fd303 (Some (Message.Array [])) = ""
+     && previews303 "edit" None
+          (Some
+             (Message.Array
+                [ fd303 "a.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified" ]))
+        = cwd303 ^ "/a.txt|one\ntwo\nthree\n|ONE\ntwo\nthree\n"
+     && previews303 "edit" None
+          (Some
+             (Message.Array
+                [ fd303 "new.txt" "@@ -0,0 +1 @@\n+hi\n" 1 0 "added" ]))
+        = cwd303 ^ "/new.txt|null|hi\n"
+     && previews303 "edit" None
+          (Some
+             (Message.Array
+                [ fd303 "nope.txt" "@@ -1 +1 @@\n-x\n+y\n" 1 1 "modified" ]))
+        = ""
+     && previews303 "edit" None
+          (Some
+             (Message.Array [ fd303 "a.txt" "not a patch" 1 1 "modified" ]))
+        = ""
+     && previews303 "edit" None
+          (Some
+             (Message.Array
+                [ fd303 "a.txt" "@@ -1 +1 @@\n-WRONG\n+y\n" 1 1 "modified" ]))
+        = ""
+     && previews303 "edit" None
+          (Some
+             (Message.Array
+                [ fd303 "a.txt" "@@ -1,3 +0,0 @@\n-one\n-two\n-three\n" 0 3
+                    "deleted" ]))
+        = cwd303 ^ "/a.txt|one\ntwo\nthree\n|"
+     && previews303 "edit" None None = ""
+     && previews303 "apply_patch"
+          (Some
+             (Message.Object [ ("patchText", Message.String patch_text303) ]))
+          None
+        = cwd303 ^ "/added.txt|null|hello\nworld\n;" ^ cwd303
+          ^ "/a.txt|one\ntwo\nthree\n|one\nTWO\nthree\n;" ^ cwd303
+          ^ "/b.txt|bee\n|"
+     && previews303 "patch"
+          (Some (Message.Object [ ("patchText", Message.String "junk") ]))
+          None
+        = ""
+     && previews303 "patch" None None = ""
+     && A303.permission_title "edit" None (prev1_303 @ prev1_303)
+        = Some "2 files"
+     && A303.permission_title "external_directory"
+          (Some
+             (Message.Object
+                [ ("description", Message.String "D");
+                  ("command", Message.String "C") ]))
+          []
+        = Some "D"
+     && A303.permission_title "external_directory"
+          (Some
+             (Message.Object
+                [ ("command", Message.String "C");
+                  ("parentDir", Message.String "P") ]))
+          []
+        = Some "C"
+     && A303.permission_title "external_directory"
+          (Some (Message.Object [ ("parentDir", Message.String "P") ])) []
+        = Some "P"
+     && A303.permission_title "webfetch"
+          (Some (Message.Object [ ("url", Message.String "https://x") ])) []
+        = Some "https://x"
+     && A303.permission_title "websearch"
+          (Some (Message.Object [ ("query", Message.String "q") ])) []
+        = Some "q"
+     && A303.permission_title "grep"
+          (Some (Message.Object [ ("pattern", Message.String "pat") ])) []
+        = Some "pat"
+     && A303.permission_title "read"
+          (Some (Message.Object [ ("path", Message.String "/p") ])) prev1_303
+        = Some "/p"
+     && A303.permission_title "read"
+          (Some (Message.Object [ ("filePath", Message.String "/fp") ]))
+          prev1_303
+        = Some "/fp"
+     && A303.permission_title "read" None prev1_303
+        = Some (cwd303 ^ "/a.txt")
+     && A303.permission_title "read" None [] = None
+     && A303.permission_title "frobnicate"
+          (Some (Message.Object [ ("path", Message.String "/p") ])) []
+        = None
+     && locs303 "bash"
+          (Some (Message.Object [ ("command", Message.String "ls") ]))
+          (req303 ~action:"bash" ~resources:[] ())
+        = "[{\"path\":\"" ^ cwd303 ^ "\"}]"
+     && locs303 "bash"
+          (Some (Message.Object [ ("workdir", Message.String "sub") ]))
+          (req303 ~action:"bash" ~resources:[] ())
+        = "[{\"path\":\"" ^ cwd303 ^ "/sub\"}]"
+     && locs303 "bash"
+          (Some (Message.Object [ ("cwd", Message.String "/else") ]))
+          (req303 ~action:"bash" ~resources:[] ())
+        = {|[{"path":"/else"}]|}
+     && locs303 "read"
+          (Some (Message.Object [ ("path", Message.String "a.txt") ]))
+          (req303 ~action:"read" ~resources:[] ())
+        = "[{\"path\":\"" ^ cwd303 ^ "/a.txt\"}]"
+     && locs303 "read" None
+          (req303 ~action:"read"
+             ~resources:
+               [ cwd303 ^ "/x/*"; "/tmp/y"; "/tmp/*.txt"; ""; "/tmp/z?" ] ())
+        = "[{\"path\":\"" ^ cwd303 ^ "/x\"},{\"path\":\"/tmp/y\"}]"
+     && locs303 "edit" None
+          (req303 ~action:"edit" ~resources:[ "rel.txt" ] ())
+        = "[{\"path\":\"" ^ cwd303 ^ "/rel.txt\"}]"
+     && locs303 "grep"
+          (Some (Message.Object [ ("path", Message.String "src") ]))
+          (req303 ~action:"grep" ~resources:[] ())
+        = "[{\"path\":\"" ^ cwd303 ^ "/src\"}]"
+     && locs303 "grep" None (req303 ~action:"grep" ~resources:[ "/x" ] ())
+        = "[]"
+     && locs303 "external_directory"
+          (Some (Message.Object [ ("filepath", Message.String "/out/f.txt") ]))
+          (req303 ~action:"external_directory" ~resources:[] ())
+        = {|[{"path":"/out/f.txt"}]|}
+     && locs303 "patch"
+          (Some
+             (Message.Object [ ("patchText", Message.String patch_text303) ]))
+          (req303 ~action:"patch" ~resources:[] ())
+        = "[{\"path\":\"" ^ cwd303 ^ "/a.txt\"},{\"path\":\"" ^ cwd303
+          ^ "/added.txt\"},{\"path\":\"" ^ cwd303 ^ "/b.txt\"}]"
+     && json303
+          (Json.Array
+             (A303.locations_of_paths ~cwd:cwd303
+                [ Some "b.txt"; Some "a.txt"; Some "b.txt"; None; Some "";
+                  Some "/abs.txt" ]))
+        = "[{\"path\":\"/abs.txt\"},{\"path\":\"" ^ cwd303
+          ^ "/a.txt\"},{\"path\":\"" ^ cwd303 ^ "/b.txt\"}]");
+  (* --- 8: child / permission_params --- *)
+  let child303 =
+    { A303.child_id = "ses_child"; parent_id = "ses_root"; depth = 2;
+      child_title = Some "Kid" }
+  in
+  let child_notitle303 = { child303 with A303.child_title = None } in
+  check "D303 child permission params"
+    (json303 (A303.child_meta child303)
+     = {|{"opencode/child-session":{"id":"ses_child","parentID":"ses_root","depth":2,"title":"Kid"}}|}
+     && json303 (A303.child_meta child_notitle303)
+        = {|{"opencode/child-session":{"id":"ses_child","parentID":"ses_root","depth":2}}|}
+     && A303.child_tool_call_id (Some child303) "t1" = "ses_child:t1"
+     && A303.child_tool_call_id None "t1" = "t1"
+     && A303.child_prefix_title (Some child303) "Read" = "Kid: Read"
+     && A303.child_prefix_title (Some child_notitle303) "Read" = "Read"
+     && A303.child_prefix_title None "Read" = "Read"
+     && json303
+          (A303.child_project child303
+             (A303.tool_call ~tool_call_id:"t1" ~title:"Read" ()))
+        = {|{"sessionUpdate":"tool_call","toolCallId":"ses_child:t1","title":"Kid: Read","_meta":{"opencode/child-session":{"id":"ses_child","parentID":"ses_root","depth":2,"title":"Kid"}}}|}
+     && json303
+          (A303.child_project child303
+             (obj303
+                [ ("sessionUpdate", str303 "agent_message_chunk");
+                  ("_meta", obj303 [ ("keep", A303.int 1) ]) ]))
+        = {|{"sessionUpdate":"agent_message_chunk","_meta":{"keep":1,"opencode/child-session":{"id":"ses_child","parentID":"ses_root","depth":2,"title":"Kid"}}}|}
+     && json303
+          (A303.child_project child303
+             (obj303
+                [ ("sessionUpdate", str303 "x"); ("_meta", str303 "junk") ]))
+        = {|{"sessionUpdate":"x","_meta":{"opencode/child-session":{"id":"ses_child","parentID":"ses_root","depth":2,"title":"Kid"}}}|}
+     && json303 (A303.child_project child303 (str303 "plain")) = {|"plain"|}
+     && json303
+          (A303.permission_params ~cwd:cwd303
+             (req303 ~action:"bash" ~resources:[] ~tool_name:"bash"
+                ~tool_input:
+                  (Message.Object [ ("command", Message.String "ls -la") ])
+                ()))
+        = "{\"sessionId\":\"ses_1\",\"toolCall\":{\"toolCallId\":\"per_1\",\"name\":\"bash\",\"title\":\"ls -la\",\"kind\":\"execute\",\"status\":\"pending\",\"locations\":[{\"path\":\""
+          ^ cwd303 ^ "\"}],\"rawInput\":{\"command\":\"ls -la\",\"cwd\":\""
+          ^ cwd303
+          ^ "\"}},\"options\":[{\"optionId\":\"once\",\"kind\":\"allow_once\",\"name\":\"Allow once\"},{\"optionId\":\"reject\",\"kind\":\"reject_once\",\"name\":\"Reject\"}]}"
+     && contains
+          (json303
+             (A303.permission_params ~cwd:cwd303
+                (req303 ~action:"bash" ~resources:[] ~tool_name:"bash"
+                   ~save:[ "ls *" ]
+                   ~tool_input:
+                     (Message.Object
+                        [ ("command", Message.String "ls");
+                          ("cwd", Message.String "/w") ])
+                   ())))
+          {|"optionId":"always","kind":"allow_always","name":"Always allow"|}
+     && not
+          (contains
+             (json303
+                (A303.permission_params ~cwd:cwd303
+                   (req303 ~action:"read" ~resources:[ cwd303 ^ "/a.txt" ]
+                      ~save:[] ())))
+             "always")
+     && contains
+          (json303
+             (A303.permission_params ~cwd:cwd303
+                (req303 ~action:"edit" ~resources:[] ~tool_name:"edit"
+                   ~tool_input:
+                     (Message.Object [ ("path", Message.String "a.txt") ])
+                   ~files:
+                     (Message.Array
+                        [ fd303 "a.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1
+                            "modified" ])
+                   ())))
+          "\"type\":\"diff\",\"path\":\""
+     && json303
+          (A303.permission_params ~child:child303 ~cwd:cwd303
+             (req303 ~action:"read" ~resources:[ "/x" ] ~tool_name:"read"
+                ~tool_input:
+                  (Message.Object [ ("path", Message.String "/x") ])
+                ()))
+        = {|{"sessionId":"ses_1","toolCall":{"toolCallId":"ses_child:per_1","name":"read","title":"Kid: /x","kind":"read","status":"pending","locations":[{"path":"/x"}],"rawInput":{"path":"/x"},"_meta":{"opencode/child-session":{"id":"ses_child","parentID":"ses_root","depth":2,"title":"Kid"}}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}|}
+     && json303
+          (A303.permission_params ~cwd:cwd303
+             (req303 ~action:"webfetch" ~resources:[] ()))
+        = {|{"sessionId":"ses_1","toolCall":{"toolCallId":"per_1","title":"webfetch","kind":"fetch","status":"pending","locations":[]},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}|});
+  (* --- 9: tool updates / read display / content --- *)
+  let shell_input303 =
+    Some (Message.Object [ ("command", Message.String "make test") ])
+  in
+  check "D303 tool updates"
+    (json303
+       (A303.pending_tool_call ~cwd:cwd303 ~tool_call_id:"t1"
+          ~tool_name:"bash" ~input:shell_input303)
+     = "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t1\",\"name\":\"bash\",\"title\":\"make test\",\"kind\":\"execute\",\"status\":\"pending\",\"locations\":[{\"path\":\""
+       ^ cwd303 ^ "\"}],\"rawInput\":{\"command\":\"make test\",\"cwd\":\""
+       ^ cwd303 ^ "\"}}"
+     && json303
+          (A303.pending_tool_call ~cwd:cwd303 ~tool_call_id:"t2"
+             ~tool_name:"read"
+             ~input:
+               (Some (Message.Object [ ("path", Message.String "a.txt") ])))
+        = "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t2\",\"name\":\"read\",\"title\":\"read\",\"kind\":\"read\",\"status\":\"pending\",\"locations\":[{\"path\":\""
+          ^ cwd303 ^ "/a.txt\"}],\"rawInput\":{\"path\":\"a.txt\"}}"
+     && json303
+          (A303.pending_tool_call ~cwd:cwd303 ~tool_call_id:"t3"
+             ~tool_name:"mystery" ~input:None)
+        = {|{"sessionUpdate":"tool_call","toolCallId":"t3","name":"mystery","title":"mystery","kind":"other","status":"pending","locations":[],"rawInput":{}}|}
+     && json303
+          (A303.running_tool_update ~cwd:cwd303 ~tool_call_id:"t1"
+             ~tool_name:"bash" ~input:shell_input303)
+        = "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t1\",\"status\":\"in_progress\",\"kind\":\"execute\",\"title\":\"make test\",\"locations\":[{\"path\":\""
+          ^ cwd303 ^ "\"}],\"rawInput\":{\"command\":\"make test\",\"cwd\":\""
+          ^ cwd303 ^ "\"}}"
+     && A303.tool_title "bash"
+          (Some (Message.Object [ ("cmd", Message.String "pwd") ]))
+        = Some "pwd"
+     && A303.tool_title "bash" None = Some "bash"
+     && A303.tool_title "read" shell_input303 = Some "read"
+     && json303 (A303.raw_input_json ~cwd:cwd303 "bash" shell_input303)
+        = "{\"command\":\"make test\",\"cwd\":\"" ^ cwd303 ^ "\"}"
+     && json303
+          (A303.raw_input_json ~cwd:cwd303 "bash"
+             (Some
+                (Message.Object
+                   [ ("command", Message.String "ls");
+                     ("workdir", Message.String "/w") ])))
+        = {|{"command":"ls","workdir":"/w"}|}
+     && json303 (A303.raw_input_json ~cwd:cwd303 "read" None) = "{}"
+     && json303
+          (A303.raw_input_json ~cwd:cwd303 "read" (Some (Message.String "x")))
+        = {|"x"|}
+     && A303.read_display_text "" = None
+     && A303.read_display_text "plain" = None
+     && A303.read_display_text "{bad json" = None
+     && A303.read_display_text
+          {|{"type":"text-page","content":"page body"}|}
+        = Some "page body"
+     && A303.read_display_text {|{"encoding":"utf8","content":"utf body"}|}
+        = Some "utf body"
+     && A303.read_display_text {|{"content":"no markers"}|} = None
+     && A303.read_display_text
+          {|{"entries":["a.txt",{"path":"b.txt"},{"no":1},42]}|}
+        = Some "a.txt\nb.txt"
+     && A303.read_display_text {|{"entries":[]}|} = Some ""
+     && A303.read_display_text
+          {| {"type":"text-page","content":"spaced"}|}
+        = None
+     && json303
+          (Json.Array
+             (A303.tool_content_json
+                [ Message.ToolText { text = "hello" };
+                  Message.ToolFile
+                    { uri = "data:image/png;base64,QUJD"; mime = "image/png";
+                      name = None };
+                  Message.ToolFile
+                    { uri = "data:text/plain;base64,SGk=";
+                      mime = "text/plain"; name = None };
+                  Message.ToolFile
+                    { uri = "file:///x.png"; mime = "image/png"; name = None };
+                  Message.ToolFile
+                    { uri = "data:image/png"; mime = "image/png"; name = None }
+                ]))
+        = {|[{"type":"content","content":{"type":"text","text":"hello"}},{"type":"content","content":{"type":"image","mimeType":"image/png","data":"QUJD"}}]|}
+     && json303
+          (A303.completed_tool_update ~cwd:cwd303 ~tool_call_id:"t1"
+             ~tool_name:"bash" ~input:shell_input303
+             ~metadata:(Some [ ("exit", Message.Int 0) ])
+             ~content:[ Message.ToolText { text = "done" } ])
+        = "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t1\",\"status\":\"completed\",\"locations\":[{\"path\":\""
+          ^ cwd303
+          ^ "\"}],\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"done\"}}],\"rawOutput\":{\"metadata\":{\"exit\":0}}}"
+     && json303
+          (A303.completed_tool_update ~cwd:cwd303 ~tool_call_id:"t2"
+             ~tool_name:"read"
+             ~input:
+               (Some (Message.Object [ ("path", Message.String "a.txt") ]))
+             ~metadata:None
+             ~content:
+               [ Message.ToolText
+                   { text = {|{"type":"text-page","content":"file body"}|} };
+                 Message.ToolFile
+                   { uri = "data:image/png;base64,QUJD"; mime = "image/png";
+                     name = None } ])
+        = "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t2\",\"status\":\"completed\",\"locations\":[{\"path\":\""
+          ^ cwd303
+          ^ "/a.txt\"}],\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"file body\"}},{\"type\":\"content\",\"content\":{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}}],\"rawOutput\":{}}"
+     && json303
+          (A303.error_tool_update ~cwd:cwd303 ~tool_call_id:"t1"
+             ~tool_name:"bash" ~input:shell_input303
+             ~metadata:(Some [ ("k", Message.String "v") ])
+             ~content:[ Message.ToolText { text = "partial" } ] ~error:"boom")
+        = "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t1\",\"status\":\"failed\",\"kind\":\"execute\",\"title\":\"make test\",\"locations\":[{\"path\":\""
+          ^ cwd303
+          ^ "\"}],\"rawInput\":{\"command\":\"make test\",\"cwd\":\"" ^ cwd303
+          ^ "\"},\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"partial\"}},{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"boom\"}}],\"rawOutput\":{\"metadata\":{\"k\":\"v\"},\"error\":\"boom\"}}"
+     && (match A303.metadata_json (Some [ ("a", Message.Float 1.5) ]) with
+         | Some value -> json303 value = {|{"a":1.5}|}
+         | None -> false)
+     && A303.metadata_json None = None);
+  (* --- 10: completed diffs / child events --- *)
+  write303 (cwd303 ^ "/c.txt") "ONE\ntwo\n";
+  let completed303 =
+    A303.completed_tool_update ~cwd:cwd303 ~tool_call_id:"t9"
+      ~tool_name:"edit"
+      ~input:(Some (Message.Object [ ("path", Message.String "c.txt") ]))
+      ~metadata:None ~content:[ Message.ToolText { text = "ok" } ]
+  in
+  let src303 tool files =
+    { A303.tool_name = tool; input = None;
+      metadata = Some [ ("files", Message.Array files) ] }
+  in
+  let wcd303 tool files =
+    json303
+      (A303.with_completed_diffs ~cwd:cwd303 (src303 tool files) completed303)
+  in
+  check "D303 completed diffs child events"
+    (contains
+       (wcd303 "edit"
+          [ fd303 "c.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified" ])
+       "\"type\":\"diff\",\"path\":\""
+     && contains
+          (wcd303 "edit"
+             [ fd303 "c.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified" ])
+          {|"oldText":"one\ntwo\n","newText":"ONE\ntwo\n"|}
+     && contains
+          (wcd303 "edit"
+             [ fd303 "c.txt" "@@ -0,0 +1,2 @@\n+ONE\n+two\n" 2 0 "added" ])
+          {|"oldText":null,"newText":"ONE\ntwo\n"|}
+     && contains
+          (wcd303 "edit"
+             [ fd303 "gone.txt" "@@ -1 +0,0 @@\n-old\n" 0 1 "deleted" ])
+          {|"oldText":"old\n","newText":""|}
+     && not
+          (contains
+             (wcd303 "execute"
+                [ fd303 "c.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified" ])
+             "\"type\":\"diff\"")
+     && contains
+          (wcd303 "bash"
+             [ fd303 "c.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified" ])
+          "\"type\":\"diff\""
+     && contains
+          (wcd303 "edit"
+             [ fd303 "c.txt" "@@ -1 +1 @@\n-WRONG\n+ONE\n" 1 1 "modified" ])
+          {|"oldText":"WRONG\ntwo\n"|}
+     && json303
+          (A303.with_completed_diffs ~cwd:cwd303
+             (src303 "edit"
+                [ fd303 "c.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified" ])
+             (A303.agent_message_chunk ~message_id:"m" "hi"))
+        = json303 (A303.agent_message_chunk ~message_id:"m" "hi")
+     && contains
+          (json303
+             (A303.with_completed_diffs ~cwd:cwd303
+                (src303 "edit"
+                   [ fd303 "c.txt" "@@ -1 +1 @@\n-one\n+ONE\n" 1 1 "modified" ])
+                (obj303
+                   [ ("sessionUpdate", str303 "tool_call_update");
+                     ("toolCallId", str303 "t9") ])))
+          "\"content\":[{\"type\":\"diff\""
+     && json303
+          (A303.child_update_notification ~root_session_id:"ses_root" child303
+             (A303.Child_update
+                (A303.agent_message_chunk ~message_id:"m1" "hi")))
+        = {|{"jsonrpc":"2.0","method":"opencode/session/child_update","params":{"rootSessionId":"ses_root","childSessionId":"ses_child","parentSessionId":"ses_root","depth":2,"title":"Kid","type":"update","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"hi"}}}}|}
+     && json303
+          (A303.child_update_notification ~root_session_id:"ses_root"
+             child_notitle303
+             (A303.Child_status
+                { status = "failed";
+                  error = Some ("provider.auth", "no key") }))
+        = {|{"jsonrpc":"2.0","method":"opencode/session/child_update","params":{"rootSessionId":"ses_root","childSessionId":"ses_child","parentSessionId":"ses_root","depth":2,"type":"status","status":"failed","error":{"type":"provider.auth","message":"no key"}}}|}
+     && json303
+          (A303.child_update_params ~root_session_id:"ses_root" child303
+             (A303.Child_status { status = "completed"; error = None }))
+        = {|{"rootSessionId":"ses_root","childSessionId":"ses_child","parentSessionId":"ses_root","depth":2,"title":"Kid","type":"status","status":"completed"}|});
+  (* --- 11: replay --- *)
+  let base303 id =
+    Message.base ~id ~time_created:1700000000000L ()
+  in
+  let chunk303 file =
+    match A303.replay_file_chunk ~message_id:"m1" file with
+    | Some value -> json303 value
+    | None -> "None"
+  in
+  let file303 fields = Message.Object fields in
+  let err_msg303 type_ message =
+    { Message.type_; message; status = None; retryAfterMs = None }
+  in
+  let comp303 standard status =
+    json303
+      (Json.Array
+         (A303.replay_compaction ~standard ~message_id:"m9" ~reason:"auto"
+            status))
+  in
+  let completed_comp303 summary =
+    Message.Compaction_completed
+      { model = None; credentialID = None; native_messages = None;
+        native_extra = []; summary; cost = None; tokens = None }
+  in
+  let model303 =
+    { Message.id = "m1"; providerID = "p1"; variant = None }
+  in
+  let assistant303 content =
+    Message.Assistant
+      { base = base303 "msg_a"; agent = "build"; model = model303;
+        credentialID = None; content; snapshot = None; finish = Some "stop";
+        rawFinish = None; native = None; cost = None; tokens = None;
+        error = None; retry = None; time_first_token = None;
+        time_streamed = None; time_completed = None }
+  in
+  let tool303 id name state =
+    Message.Tool
+      { id; name; executed = None; native = None; state;
+        time_created = 1700000000000L; time_ran = None; time_completed = None }
+  in
+  let big303 =
+    Session.create
+      ~location:{ Session.directory = cwd303; workspaceID = None } "ses_big"
+  in
+  for i = 1 to 201 do
+    ignore
+      (Session.add_message big303
+         (Message.User
+            { base = base303 (Printf.sprintf "msg_%d" i); text = "t";
+              files = None; agents = None; skills = None }))
+  done;
+  check "D303 replay"
+    (chunk303
+       (file303
+          [ ("mime", Message.String "text/plain");
+            ("name", Message.String "a.txt");
+            ( "source",
+              Message.Object
+                [ ("type", Message.String "uri");
+                  ("uri", Message.String "file:///x/a.txt") ] ) ])
+     = {|{"sessionUpdate":"user_message_chunk","messageId":"m1","content":{"type":"resource_link","uri":"file:///x/a.txt","name":"a.txt","mimeType":"text/plain"}}|}
+     && chunk303
+          (file303
+             [ ( "source",
+                 Message.Object
+                   [ ("type", Message.String "uri");
+                     ("uri", Message.String "file:///x/a.txt") ] ) ])
+        = {|{"sessionUpdate":"user_message_chunk","messageId":"m1","content":{"type":"resource_link","uri":"file:///x/a.txt","name":"file","mimeType":"application/octet-stream"}}|}
+     && chunk303
+          (file303
+             [ ("mime", Message.String "image/png");
+               ("name", Message.String "pic.png");
+               ("data", Message.String "QUJD") ])
+        = "{\"sessionUpdate\":\"user_message_chunk\",\"messageId\":\"m1\",\"content\":{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\",\"uri\":\"file://"
+          ^ Sys.getcwd () ^ "/pic.png\"}}"
+     && chunk303
+          (file303
+             [ ("mime", Message.String "text/plain");
+               ("name", Message.String "n.txt");
+               ("data", Message.String "aGVsbG8=") ])
+        = "{\"sessionUpdate\":\"user_message_chunk\",\"messageId\":\"m1\",\"content\":{\"type\":\"resource\",\"resource\":{\"uri\":\"file://"
+          ^ Sys.getcwd ()
+          ^ "/n.txt\",\"mimeType\":\"text/plain\",\"text\":\"hello\"}}}"
+     && contains
+          (chunk303
+             (file303
+                [ ("mime", Message.String "application/json");
+                  ("data", Message.String "e30=") ]))
+          {|"mimeType":"application/json","text":"{}"|}
+     && contains
+          (chunk303
+             (file303
+                [ ("mime", Message.String "application/pdf");
+                  ("name", Message.String "d.pdf");
+                  ("data", Message.String "QUJD") ]))
+          {|"mimeType":"application/pdf","blob":"QUJD"|}
+     && contains
+          (chunk303
+             (file303
+                [ ("mime", Message.String "text/plain");
+                  ("data", Message.String "!!!") ]))
+          {|"mimeType":"text/plain","text":""|}
+     && chunk303
+          (file303
+             [ ( "source",
+                 Message.Object
+                   [ ("type", Message.String "uri");
+                     ("uri", Message.String "https://h/x.txt") ] ) ])
+        = "None"
+     && contains (chunk303 (file303 []))
+          {|"mimeType":"application/octet-stream","blob":""|}
+     && contains (chunk303 (Message.String "x"))
+          {|"mimeType":"application/octet-stream","blob":""|}
+     && chunk303
+          (file303
+             [ ( "source",
+                 Message.Object
+                   [ ("type", Message.String "uri");
+                     ("uri", Message.String "data:image/png") ] ) ])
+        = "None"
+     && comp303 true (Message.Compaction_running { summary = "s" }) = "[]"
+     && comp303 false (Message.Compaction_running { summary = "s" }) = "[]"
+     && comp303 true (completed_comp303 "sum")
+        = {|[{"sessionUpdate":"compaction_update","compactionId":"m9","status":"completed","summary":[{"type":"text","text":"sum"}]}]|}
+     && comp303 true (completed_comp303 "")
+        = {|[{"sessionUpdate":"compaction_update","compactionId":"m9","status":"completed","summary":null}]|}
+     && comp303 false (completed_comp303 "sum")
+        = {|[{"sessionUpdate":"session_info_update","_meta":{"opencode/compaction":{"status":"completed","messageId":"m9","reason":"auto"}}}]|}
+     && comp303 true
+          (Message.Compaction_failed
+             { error = err_msg303 "provider.auth" "no key"; cost = None;
+               tokens = None })
+        = {|[{"sessionUpdate":"compaction_update","compactionId":"m9","status":"failed","summary":null,"error":"no key"}]|}
+     && comp303 true
+          (Message.Compaction_failed
+             { error = err_msg303 "aborted" "stop"; cost = None;
+               tokens = None })
+        = {|[{"sessionUpdate":"compaction_update","compactionId":"m9","status":"cancelled","summary":null}]|}
+     && comp303 true
+          (Message.Compaction_failed
+             { error = err_msg303 "compaction.interrupted" "x"; cost = None;
+               tokens = None })
+        = {|[{"sessionUpdate":"compaction_update","compactionId":"m9","status":"cancelled","summary":null}]|}
+     && comp303 true
+          (Message.Compaction_failed
+             { error = err_msg303 "x" ""; cost = None; tokens = None })
+        = {|[{"sessionUpdate":"compaction_update","compactionId":"m9","status":"failed","summary":null,"error":"Compaction failed"}]|}
+     && comp303 true
+          (Message.Compaction_failed
+             { error = err_msg303 "compaction.failed" "line1\nline2";
+               cost = None; tokens = None })
+        = {|[{"sessionUpdate":"compaction_update","compactionId":"m9","status":"failed","summary":null,"error":"Compaction failed"}]|}
+     && comp303 false
+          (Message.Compaction_failed
+             { error = err_msg303 "provider.auth" "no key"; cost = None;
+               tokens = None })
+        = {|[{"sessionUpdate":"session_info_update","_meta":{"opencode/compaction":{"status":"failed","messageId":"m9","reason":"auto","error":{"type":"provider.auth","message":"no key"}}}}]|}
+     && json303
+          (Json.Array
+             (A303.replay_updates ~cwd:cwd303
+                (Message.User
+                   { base = base303 "msg_u"; text = "hello"; files = None;
+                     agents = None; skills = None })))
+        = {|[{"sessionUpdate":"user_message_chunk","messageId":"msg_u","content":{"type":"text","text":"hello"}}]|}
+     && json303
+          (Json.Array
+             (A303.replay_updates ~cwd:cwd303
+                (assistant303
+                   [ Message.Text { text = "hi"; native = None };
+                     Message.Reasoning
+                       { text = "think1"; native = None; time_created = None;
+                         time_completed = None };
+                     Message.Text { text = "more"; native = None };
+                     Message.Reasoning
+                       { text = "think2"; native = None; time_created = None;
+                         time_completed = None };
+                     Message.Compaction_part
+                       { provider = "p"; id = None; encrypted = None;
+                         text = None } ])))
+        = {|[{"sessionUpdate":"agent_message_chunk","messageId":"msg_a","content":{"type":"text","text":"hi"}},{"sessionUpdate":"agent_thought_chunk","messageId":"msg_a:reasoning:0","content":{"type":"text","text":"think1"}},{"sessionUpdate":"agent_message_chunk","messageId":"msg_a","content":{"type":"text","text":"more"}},{"sessionUpdate":"agent_thought_chunk","messageId":"msg_a:reasoning:1","content":{"type":"text","text":"think2"}}]|}
+     && (let updates =
+           A303.replay_updates ~cwd:cwd303
+             (assistant303
+                [ tool303 "t1" "read"
+                    (Message.Streaming { input = "{\"path\"" });
+                  tool303 "t2" "bash"
+                    (Message.Running
+                       { input = [ ("command", Message.String "ls") ];
+                         metadata = []; data = None });
+                  tool303 "t3" "bash"
+                    (Message.Completed
+                       { input = [ ("command", Message.String "ls") ];
+                         content = [ Message.ToolText { text = "out" } ];
+                         metadata = None });
+                  tool303 "t4" "bash"
+                    (Message.Error
+                       { input = [ ("command", Message.String "bad") ];
+                         error = err_msg303 "tool.failed" "exit 1";
+                         content = None; metadata = None }) ])
+         in
+         List.length updates = 7
+         && contains (json303 (Json.Array updates))
+              {|"toolCallId":"t1","name":"read","title":"read","kind":"read","status":"pending","locations":[],"rawInput":{}|}
+         && contains (json303 (Json.Array updates)) {|"status":"in_progress"|}
+         && contains (json303 (Json.Array updates)) {|"status":"completed"|}
+         && contains (json303 (Json.Array updates))
+              {|"status":"failed"|})
+     && A303.replay_updates ~cwd:cwd303
+          (Message.System
+             { base = base303 "msg_s"; text = "sys"; description = None })
+        = []
+     && A303.replay_updates ~cwd:cwd303
+          (Message.Compaction
+             { base = base303 "msg_c"; reason = "manual";
+               status = Message.Compaction_running { summary = "" } })
+        = []
+     && A303.replay_page_size = 200
+     && List.map List.length (A303.replay_pages ~cwd:cwd303 big303)
+        = [ 200; 1 ]
+     && List.length (A303.replay_history ~cwd:cwd303 big303) = 201);
+  (* --- 12: catalog / config options --- *)
+  let cat_model303 pid pname mid mname variants =
+    { A303.provider_id = pid; provider_name = pname; model_id = mid;
+      model_name = mname; variants }
+  in
+  let catalog303 =
+    { A303.models =
+        [ cat_model303 "zeta" "Zeta" "z1" "Zed One" [ "high"; "low" ];
+          cat_model303 "alpha" "Alpha" "a2" "Beta" [];
+          cat_model303 "alpha" "Alpha" "a1" "Alpha One"
+            [ "x_high"; "default" ] ];
+      modes =
+        [ { A303.mode_id = "build"; mode_name = "Build";
+            mode_description = Some "does things" };
+          { A303.mode_id = "plan"; mode_name = "Plan";
+            mode_description = Some "" };
+          { A303.mode_id = "ask"; mode_name = "Ask";
+            mode_description = None } ];
+      default_model = Some ("alpha", "a1"); default_mode = Some "plan";
+      commands = [ ("review", "Review code") ];
+      skills = [ ("deploy", "Deploy it") ] }
+  in
+  let persisted303 = ref [] in
+  let turn303 ~session_id:_ ~prompt ~emit =
+    emit
+      (A303.agent_message_chunk ~message_id:"msg_turn"
+         ("echo: " ^ prompt.A303.text));
+    Ok
+      (A303.prompt_response ~terminal:A303.Succeeded
+         ~usage:(usage303 3 4 0 0 0) ())
+  in
+  let server303 =
+    A303.create_server ~catalog:(fun () -> catalog303)
+      ~persist:(fun session -> persisted303 := session.Session.id :: !persisted303)
+      ~turn:turn303 ()
+  in
+  let config_opts303 =
+    {|[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"alpha/a1","options":[{"value":"alpha/a1","name":"Alpha / Alpha One"},{"value":"alpha/a2","name":"Alpha / Beta"},{"value":"zeta/z1","name":"Zeta / Zed One"}]},{"id":"effort","name":"Effort","description":"Available effort levels for this model","category":"thought_level","type":"select","currentValue":"default","options":[{"value":"x_high","name":"X High"},{"value":"default","name":"Default"}]},{"id":"mode","name":"Session Mode","category":"mode","type":"select","currentValue":"plan","options":[{"value":"build","name":"Build","description":"does things"},{"value":"plan","name":"Plan"},{"value":"ask","name":"Ask"}]}]|}
+  in
+  check "D303 catalog config options"
+    ((match A303.catalog_ready A303.empty_catalog with
+      | Error error ->
+          json303 (A303.error_json error)
+          = {|{"code":-32603,"message":"Internal error: No models are available","data":{"errorName":"CatalogNotReady"}}|}
+      | Ok _ -> false)
+     && (match A303.catalog_ready { catalog303 with A303.modes = [] } with
+         | Error error ->
+             json303 (A303.error_json error)
+             = {|{"code":-32603,"message":"Internal error: No primary agents are available","data":{"errorName":"CatalogNotReady"}}|}
+         | Ok _ -> false)
+     && (match A303.catalog_ready catalog303 with
+         | Ok catalog -> catalog == catalog303
+         | Error _ -> false)
+     && A303.empty_catalog.A303.models = []
+     && A303.empty_catalog.A303.default_model = None
+     && (match A303.get_catalog server303 "/anywhere" with
+         | Ok catalog -> List.length catalog.A303.models = 3
+         | Error _ -> false)
+     && (match A303.load_catalog server303 "/anywhere" with
+         | Ok catalog -> List.length catalog.A303.modes = 3
+         | Error _ -> false)
+     && (match A303.reload_catalog server303 "/anywhere" with
+         | Ok catalog -> List.length catalog.A303.models = 3
+         | Error _ -> false));
+  (* --- 13: session lifecycle --- *)
+  let sid_of303 = function
+    | Ok value -> (
+        match Json.find "sessionId" value with
+        | Some (Json.String sid) -> sid
+        | _ -> "?")
+    | Error _ -> "?"
+  in
+  let new303 =
+    A303.new_session server303
+      (obj303
+         [ ("cwd", str303 cwd303);
+           ( "additionalDirectories",
+             Json.Array [ str303 (root303 ^ "/other"); str303 cwd303; A303.int 7 ] )
+         ])
+  in
+  let sid303 = sid_of303 new303 in
+  let after303 = server303.A303.after_response in
+  server303.A303.after_response <- [];
+  let set_cfg303 config_id value =
+    A303.set_config_option server303
+      (obj303
+         [ ("sessionId", str303 sid303); ("configId", str303 config_id);
+           ("value", value) ])
+  in
+  let emitted303 = ref [] in
+  let prompt303 =
+    A303.prompt server303
+      ~emit:(fun update -> emitted303 := update :: !emitted303)
+      (obj303
+         [ ("sessionId", str303 sid303);
+           ( "prompt",
+             Json.Array
+               [ obj303
+                   [ ("type", str303 "text"); ("text", str303 "hello acp") ] ]
+           ) ])
+  in
+  let list303 = A303.list_sessions server303 (obj303 []) in
+  let load_emitted303 = ref [] in
+  let fork303 =
+    A303.fork_session server303
+      (obj303 [ ("sessionId", str303 sid303); ("cwd", str303 cwd303) ])
+  in
+  let fork_id303 = sid_of303 fork303 in
+  check "D303 session lifecycle"
+    (err303 (A303.new_session server303 (obj303 [ ("cwd", str303 "rel") ]))
+     = {|{"code":-32602,"message":"Invalid params: cwd must be an absolute path: rel","data":{"field":"cwd"}}|}
+     && err303
+          (A303.new_session server303
+             (obj303
+                [ ("cwd", str303 cwd303);
+                  ( "mcpServers",
+                    Json.Array [ obj303 [ ("type", str303 "sse") ] ] ) ]))
+        = {|{"code":-32602,"message":"Invalid params: Only stdio and HTTP MCP servers are supported","data":{"field":"mcpServers"}}|}
+     && String.length sid303 > 3 && String.sub sid303 0 3 = "ses"
+     && contains (ok303 new303) ("\"configOptions\":" ^ config_opts303)
+     && List.mem sid303 !persisted303
+     && List.length !persisted303 >= 2
+     && List.length after303 = 1
+     && contains (json303 (Json.Array after303))
+          {|"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review code"},{"name":"compact","description":"Compact the session"},{"name":"deploy","description":"Deploy it"}]|}
+     && (match A303.require_attached server303 sid303 with
+         | Ok attached ->
+             attached.A303.cwd = cwd303
+             && attached.A303.additional_directories = [ root303 ^ "/other" ]
+             && json303
+                  (Json.Array
+                     (A303.config_options_of server303 attached catalog303))
+                = config_opts303
+         | Error _ -> false)
+     && err303
+          (match A303.require_attached server303 "ses_nope" with
+           | Ok _ -> Ok (str303 "ok")
+           | Error error -> Error error)
+        = {|{"code":-32602,"message":"Invalid params: session not found: ses_nope","data":{"sessionId":"ses_nope"}}|}
+     && ok303
+          (A303.set_mode server303
+             (obj303
+                [ ("sessionId", str303 sid303); ("modeId", str303 "plan") ]))
+        = "{}"
+     && err303
+          (A303.set_mode server303
+             (obj303
+                [ ("sessionId", str303 sid303); ("modeId", str303 "nope") ]))
+        = {|{"code":-32602,"message":"Invalid params: mode not found: nope","data":{"mode":"nope"}}|}
+     && err303
+          (A303.set_mode server303 (obj303 [ ("sessionId", str303 sid303) ]))
+        = {|{"code":-32602,"message":"Invalid params: modeId is required","data":{"field":"modeId"}}|}
+     && err303
+          (A303.set_mode server303
+             (obj303
+                [ ("sessionId", str303 "ses_x"); ("modeId", str303 "plan") ]))
+        = {|{"code":-32602,"message":"Invalid params: session not found: ses_x","data":{"sessionId":"ses_x"}}|}
+     && contains (ok303 (set_cfg303 "model" (str303 "zeta/z1")))
+          {|"currentValue":"zeta/z1"|}
+     && contains (ok303 (set_cfg303 "model" (str303 "zeta/z1")))
+          {|"id":"effort","name":"Effort","description":"Available effort levels for this model","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"high","name":"High"},{"value":"low","name":"Low"},{"value":"default","name":"Default"}]|}
+     && contains (ok303 (set_cfg303 "effort" (str303 "high")))
+          {|"currentValue":"high"|}
+     && err303 (set_cfg303 "effort" (str303 "medium"))
+        = {|{"code":-32602,"message":"Invalid params: effort not found: medium","data":{"effort":"medium"}}|}
+     && contains (ok303 (set_cfg303 "model" (str303 "alpha/a1/x_high")))
+          {|"currentValue":"x_high"|}
+     && err303 (set_cfg303 "model" (str303 "alpha/nope"))
+        = {|{"code":-32602,"message":"Invalid params: model not found: alpha/nope","data":{"providerId":"alpha","modelId":"alpha/nope"}}|}
+     && err303 (set_cfg303 "model" (str303 "justmodel"))
+        = {|{"code":-32602,"message":"Invalid params: model not found: justmodel","data":{"providerId":"justmodel","modelId":"justmodel"}}|}
+     && contains (ok303 (set_cfg303 "mode" (str303 "ask")))
+          {|"id":"mode","name":"Session Mode","category":"mode","type":"select","currentValue":"ask"|}
+     && err303 (set_cfg303 "mode" (str303 "nope"))
+        = {|{"code":-32602,"message":"Invalid params: mode not found: nope","data":{"mode":"nope"}}|}
+     && err303 (set_cfg303 "bogus" (str303 "x"))
+        = {|{"code":-32602,"message":"Invalid params: unknown config option: bogus","data":{"configId":"bogus"}}|}
+     && err303 (set_cfg303 "model" (A303.int 3))
+        = {|{"code":-32602,"message":"Invalid params: unknown config option: model","data":{"configId":"model"}}|}
+     && ok303 prompt303
+        = {|{"stopReason":"end_turn","usage":{"inputTokens":3,"outputTokens":4,"totalTokens":7},"_meta":{}}|}
+     && List.map json303 (List.rev !emitted303)
+        = [ {|{"sessionUpdate":"agent_message_chunk","messageId":"msg_turn","content":{"type":"text","text":"echo: hello acp"}}|} ]
+     && err303
+          (A303.prompt server303 ~emit:(fun _ -> ())
+             (obj303
+                [ ("sessionId", str303 "ses_nope");
+                  ("prompt", Json.Array []) ]))
+        = {|{"code":-32602,"message":"Invalid params: session not found: ses_nope","data":{"sessionId":"ses_nope"}}|}
+     && err303
+          (A303.prompt server303 ~emit:(fun _ -> ())
+             (obj303
+                [ ("sessionId", str303 sid303);
+                  ( "prompt",
+                    Json.Array [ obj303 [ ("type", str303 "image") ] ] ) ]))
+        = {|{"code":-32602,"message":"Invalid params: image content has no data or uri","data":{"field":"prompt"}}|}
+     && contains (ok303 list303) ("\"sessionId\":\"" ^ sid303 ^ "\"")
+     && contains (ok303 list303)
+          ("\"additionalDirectories\":[\"" ^ root303 ^ "/other\"]")
+     && contains (ok303 list303) {|"title":"New session - |}
+     && contains
+          (ok303
+             (A303.list_sessions server303
+                (obj303 [ ("cwd", str303 cwd303) ])))
+          sid303
+     && ok303
+          (A303.list_sessions server303
+             (obj303 [ ("cwd", str303 "/elsewhere") ]))
+        = {|{"sessions":[]}|}
+     && err303
+          (A303.list_sessions server303 (obj303 [ ("cwd", str303 "rel") ]))
+        = {|{"code":-32602,"message":"Invalid params: cwd must be an absolute path: rel","data":{"field":"cwd"}}|}
+     && contains
+          (ok303
+             (A303.load_session server303
+                ~emit:(fun update -> load_emitted303 := update :: !load_emitted303)
+                (obj303
+                   [ ("sessionId", str303 sid303); ("cwd", str303 cwd303) ])))
+          "\"configOptions\":"
+     && !load_emitted303 = []
+     && err303
+          (A303.load_session server303 ~emit:(fun _ -> ())
+             (obj303
+                [ ("sessionId", str303 "xyz"); ("cwd", str303 cwd303) ]))
+        = {|{"code":-32602,"message":"Invalid params: Invalid session ID","data":{"field":"sessionID"}}|}
+     && err303
+          (A303.load_session server303 ~emit:(fun _ -> ())
+             (obj303
+                [ ("sessionId", str303 "ses_missing");
+                  ("cwd", str303 cwd303) ]))
+        = {|{"code":-32602,"message":"Invalid params: session not found: ses_missing","data":{"sessionId":"ses_missing"}}|}
+     && contains
+          (err303
+             (A303.load_session server303 ~emit:(fun _ -> ())
+                (obj303
+                   [ ("sessionId", str303 sid303);
+                     ("cwd", str303 "/elsewhere") ])))
+          "does not belong to cwd: /elsewhere"
+     && contains
+          (ok303
+             (A303.resume_session server303
+                (obj303
+                   [ ("sessionId", str303 sid303);
+                     ("cwd", str303 (cwd303 ^ "/")) ])))
+          "\"configOptions\":"
+     && fork_id303 <> sid303 && String.sub fork_id303 0 3 = "ses"
+     && contains
+          (ok303 (A303.list_sessions server303 (obj303 []))) fork_id303
+     && ok303
+          (A303.steer server303
+             (obj303
+                [ ("sessionId", str303 sid303);
+                  ( "prompt",
+                    Json.Array [ text303 "go" ] ) ]))
+        = {|{"outcome":"promptRequired","reason":"noRunningTurn"}|}
+     && (server303.A303.steer_handler <- Some (fun _ _ -> true);
+         ok303
+           (A303.steer server303
+              (obj303
+                 [ ("sessionId", str303 sid303);
+                   ("prompt", Json.Array [ text303 "go" ]) ]))
+         = {|{"outcome":"injected"}|})
+     && err303
+          (A303.steer server303 (obj303 [ ("sessionId", str303 sid303) ]))
+        = {|{"code":-32602,"message":"Invalid params: Invalid steering request","data":{"details":"sessionId and prompt are required"}}|}
+     && ok303
+          (A303.close_session server303
+             (obj303 [ ("sessionId", str303 sid303) ]))
+        = "{}"
+     && ok303
+          (A303.close_session server303
+             (obj303 [ ("sessionId", str303 "ses_nope") ]))
+        = "{}"
+     && not
+          (contains
+             (ok303 (A303.list_sessions server303 (obj303 [])))
+             ("\"" ^ sid303 ^ "\""))
+     && ok303
+          (A303.delete_session server303
+             (obj303 [ ("sessionId", str303 sid303) ]))
+        = "{}"
+     && not
+          (contains
+             (ok303 (A303.list_sessions server303 (obj303 [])))
+             ("\"" ^ sid303 ^ "\""))
+     && A303.iso_of_ms 0L = "1970-01-01T00:00:00.000Z"
+     && A303.iso_of_ms 1700000000123L = "2023-11-14T22:13:20.123Z"
+     && A303.iso_of_ms (-1L) = "1970-01-01T00:00:00.-01Z");
+  (* --- 14: catalog_for / handle / emit / permission channel --- *)
+  let small_catalog303 =
+    { A303.models =
+        [ cat_model303 "alpha" "Alpha" "a1" "Alpha One" [] ];
+      modes =
+        [ { A303.mode_id = "build"; mode_name = "Build";
+            mode_description = None } ];
+      default_model = Some ("alpha", "a1"); default_mode = Some "build";
+      commands = []; skills = [] }
+  in
+  let calls303 = ref 0 in
+  let mode303 = ref `Flaky in
+  let catalog_for303 ~cwd:_ =
+    incr calls303;
+    match !mode303 with
+    | `Flaky -> if !calls303 < 3 then Ok A303.empty_catalog else Ok small_catalog303
+    | `Fail -> Error A303.server_unavailable
+    | `NotReady -> Ok A303.empty_catalog
+  in
+  let plain_turn303 ~session_id:_ ~prompt:_ ~emit:_ =
+    Ok (A303.prompt_response ~terminal:A303.Succeeded ())
+  in
+  let server_cf303 =
+    A303.create_server ~catalog_for:catalog_for303
+      ~catalog_poll:(0.001, 1.0) ~turn:plain_turn303 ()
+  in
+  let flaky303 =
+    A303.new_session server_cf303 (obj303 [ ("cwd", str303 cwd303) ])
+  in
+  let calls_flaky303 = !calls303 in
+  mode303 := `Fail;
+  let cached303 =
+    A303.new_session server_cf303 (obj303 [ ("cwd", str303 (cwd303 ^ "/")) ])
+  in
+  let calls_cached303 = !calls303 in
+  let other303 =
+    A303.new_session server_cf303
+      (obj303 [ ("cwd", str303 (root303 ^ "/other")) ])
+  in
+  let reload_keep303 = A303.reload_catalog server_cf303 cwd303 in
+  let reload_never303 = A303.reload_catalog server_cf303 (root303 ^ "/never") in
+  mode303 := `NotReady;
+  let server_nr303 =
+    A303.create_server ~catalog_for:catalog_for303
+      ~catalog_poll:(0.001, 0.01) ~turn:plain_turn303 ()
+  in
+  let notready303 =
+    A303.new_session server_nr303 (obj303 [ ("cwd", str303 cwd303) ])
+  in
+  let server_fb303 =
+    A303.create_server
+      ~config_options:(fun _ -> [ obj303 [ ("id", str303 "custom") ] ])
+      ~turn:plain_turn303 ()
+  in
+  let fb_new303 =
+    A303.new_session server_fb303 (obj303 [ ("cwd", str303 cwd303) ])
+  in
+  let fb_sid303 = sid_of303 fb_new303 in
+  let server_h303 =
+    A303.create_server ~catalog:(fun () -> catalog303) ~turn:turn303 ()
+  in
+  let written303 = ref [] in
+  let server_e303 =
+    A303.create_server ~catalog:(fun () -> catalog303) ~turn:plain_turn303 ()
+  in
+  A303.emit_session_update server_e303 ~session_id:"ses_1"
+    (A303.agent_message_chunk ~message_id:"m" "dropped");
+  let dropped303 = !written303 in
+  server_e303.A303.background_write <-
+    Some (fun notification -> written303 := notification :: !written303);
+  A303.emit_session_update server_e303 ~session_id:"ses_1"
+    (A303.agent_message_chunk ~message_id:"m" "live");
+  A303.emit_child_live server_e303 ~root_session_id:"ses_1" child303
+    (A303.Child_update (A303.tool_call ~tool_call_id:"t1" ~title:"Read" ()));
+  A303.emit_child_live server_e303 ~root_session_id:"ses_1" child303
+    (A303.Child_status { status = "completed"; error = None });
+  server_e303.A303.capabilities <-
+    { A303.no_capabilities with A303.child_session_updates = true };
+  A303.emit_child_live server_e303 ~root_session_id:"ses_1" child303
+    (A303.Child_status { status = "completed"; error = None });
+  A303.emit_title_update server_e303 ~session_id:"ses_unattached"
+    ~title:"Nope";
+  let server6_303 = ref None in
+  let inner303 = ref None in
+  let turn6_303 ~session_id ~prompt:_ ~emit:_ =
+    (match !server6_303 with
+     | Some server ->
+         inner303 :=
+           Some
+             (A303.prompt server ~emit:(fun _ -> ())
+                (obj303
+                   [ ("sessionId", str303 session_id);
+                     ("prompt", Json.Array [ text303 "again" ]) ]));
+         A303.cancel server (obj303 [ ("sessionId", str303 session_id) ])
+     | None -> ());
+    Ok (A303.prompt_response ~terminal:A303.Succeeded ())
+  in
+  let server_c303 =
+    A303.create_server ~catalog:(fun () -> small_catalog303)
+      ~turn:turn6_303 ()
+  in
+  server6_303 := Some server_c303;
+  let sid_c303 =
+    sid_of303
+      (A303.new_session server_c303 (obj303 [ ("cwd", str303 cwd303) ]))
+  in
+  let cancelled303 =
+    A303.prompt server_c303 ~emit:(fun _ -> ())
+      (obj303
+         [ ("sessionId", str303 sid_c303);
+           ("prompt", Json.Array [ text303 "hi" ]) ])
+  in
+  let server_close303 =
+    A303.create_server ~catalog:(fun () -> small_catalog303)
+      ~turn:plain_turn303 ()
+  in
+  let sid_close303 =
+    sid_of303
+      (A303.new_session server_close303 (obj303 [ ("cwd", str303 cwd303) ]))
+  in
+  ignore
+    (A303.close_session server_close303
+       (obj303 [ ("sessionId", str303 sid_close303) ]));
+  let server_fork303 =
+    A303.create_server ~catalog:(fun () -> small_catalog303)
+      ~turn:plain_turn303 ()
+  in
+  let sid_fork303 =
+    sid_of303
+      (A303.new_session server_fork303 (obj303 [ ("cwd", str303 cwd303) ]))
+  in
+  (match Session_store.get server_fork303.A303.store sid_fork303 with
+   | Some session ->
+       session.Session.title <- Some "Original Title";
+       ignore
+         (Session.add_message session
+            (Message.User
+               { base = base303 "msg_1"; text = "first"; files = None;
+                 agents = None; skills = None }));
+       ignore
+         (Session.add_message session
+            (Message.Assistant
+               { base = base303 "msg_2"; agent = "build";
+                 model =
+                   { Message.id = "a1"; providerID = "alpha"; variant = None };
+                 credentialID = None;
+                 content = [ Message.Text { text = "reply"; native = None } ];
+                 snapshot = None; finish = Some "stop"; rawFinish = None;
+                 native = None; cost = None; tokens = None; error = None;
+                 retry = None; time_first_token = None; time_streamed = None;
+                 time_completed = None }))
+   | None -> ());
+  let fork_hist303 =
+    A303.fork_session server_fork303
+      (obj303 [ ("sessionId", str303 sid_fork303); ("cwd", str303 cwd303) ])
+  in
+  let fork_hist_id303 = sid_of303 fork_hist303 in
+  let perm_req303 =
+    Permission.make_request ~id:"per_9" ~session_id:"ses_1" ~action:"read"
+      ~resources:[ "/x" ] ()
+  in
+  check "D303 catalog-for handle emit channel"
+    (String.sub (sid_of303 flaky303) 0 3 = "ses" && calls_flaky303 = 3
+     && String.sub (sid_of303 cached303) 0 3 = "ses"
+     && calls_cached303 = 3
+     && err303 other303
+        = {|{"code":-32603,"message":"Internal error: OpenCode server is unavailable","data":{"errorName":"ServerUnavailable"}}|}
+     && (match reload_keep303 with
+         | Ok catalog -> List.length catalog.A303.models = 1
+         | Error _ -> false)
+     && err303
+          (match reload_never303 with
+           | Ok _ -> Ok (str303 "ok")
+           | Error error -> Error error)
+        = {|{"code":-32603,"message":"Internal error: OpenCode server is unavailable","data":{"errorName":"ServerUnavailable"}}|}
+     && err303 notready303
+        = {|{"code":-32603,"message":"Internal error: No models are available","data":{"errorName":"CatalogNotReady"}}|}
+     && contains (ok303 fb_new303) {|"configOptions":[{"id":"custom"}]|}
+     && ok303
+          (A303.set_config_option server_fb303
+             (obj303
+                [ ("sessionId", str303 fb_sid303);
+                  ("configId", str303 "anything"); ("value", str303 "x") ]))
+        = {|{"configOptions":[{"id":"custom"}]}|}
+     && ok303
+          (A303.set_mode server_fb303
+             (obj303
+                [ ("sessionId", str303 fb_sid303);
+                  ("modeId", str303 "whatever") ]))
+        = "{}"
+     && List.map json303
+          (A303.handle_line server_h303
+             {|{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientCapabilities":{}}}|})
+        = [ {|{"jsonrpc":"2.0","id":1,"result":|}
+            ^ json303 (A303.initialize_result (obj303 [])) ^ "}" ]
+     && List.map json303
+          (A303.handle_line server_h303
+             {|{"jsonrpc":"2.0","id":"abc","method":"bogus/method","params":{}}|})
+        = [ {|{"jsonrpc":"2.0","id":"abc","error":{"code":-32601,"message":"\"Method not found\": bogus/method","data":{"method":"bogus/method"}}}|} ]
+     && List.map json303
+          (A303.handle_line server_h303
+             {|{"jsonrpc":"2.0","id":2,"params":{}}|})
+        = [ {|{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"Invalid Request","data":{}}}|} ]
+     && A303.handle_line server_h303
+          {|{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"ses_x"}}|}
+        = []
+     && A303.handle_line server_h303
+          {|{"jsonrpc":"2.0","method":"whatever","params":{}}|}
+        = []
+     && List.map json303 (A303.handle_line server_h303 "{not json")
+        = [ {|{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}|} ]
+     && A303.handle_line server_h303 "   " = []
+     && (let lines =
+           A303.handle_line server_h303
+             (Printf.sprintf
+                {|{"jsonrpc":"2.0","id":3,"method":"session/new","params":{"cwd":%S}}|}
+                cwd303)
+         in
+         List.length lines = 2
+         && contains (json303 (Json.Array lines))
+              {|"available_commands_update"|})
+     && dropped303 = []
+     && List.length !written303 = 3
+     && contains (json303 (Json.Array (List.rev !written303)))
+          {|"text":"live"|}
+     && contains (json303 (Json.Array (List.rev !written303)))
+          {|"toolCallId":"ses_child:t1","title":"Kid: Read"|}
+     && contains (json303 (Json.Array (List.rev !written303)))
+          {|"method":"opencode/session/child_update"|}
+     && not (contains (json303 (Json.Array !written303)) "Nope")
+     && ok303 cancelled303 = {|{"stopReason":"cancelled","_meta":{}}|}
+     && (match !inner303 with
+         | Some result ->
+             contains (err303 result)
+               "Session already has an active ACP prompt"
+         | None -> false)
+     && ok303 (A303.list_sessions server_close303 (obj303 []))
+        = {|{"sessions":[]}|}
+     && (match Session_store.get server_fork303.A303.store fork_hist_id303 with
+         | Some forked ->
+             forked.Session.title = Some "Original Title (fork #1)"
+             && Session.count forked = 1
+             && (match forked.Session.fork with
+                 | Some fork ->
+                     fork.Session.sessionID = sid_fork303
+                     && fork.Session.boundary_type = "through"
+                     && fork.Session.boundary_messageID = "msg_1"
+                 | None -> false)
+         | None -> false)
+     && A303.permission_reply_of_response
+          (obj303
+             [ ( "outcome",
+                 obj303
+                   [ ("outcome", str303 "selected");
+                     ("optionId", str303 "once") ] ) ])
+        = Permission.Once
+     && A303.permission_reply_of_response
+          (obj303
+             [ ( "outcome",
+                 obj303
+                   [ ("outcome", str303 "selected");
+                     ("optionId", str303 "always") ] ) ])
+        = Permission.Always
+     && A303.permission_reply_of_response
+          (obj303
+             [ ( "outcome",
+                 obj303
+                   [ ("outcome", str303 "selected");
+                     ("optionId", str303 "reject") ] ) ])
+        = Permission.Reject
+     && A303.permission_reply_of_response
+          (obj303 [ ("outcome", obj303 [ ("outcome", str303 "cancelled") ]) ])
+        = Permission.Reject
+     && A303.permission_reply_of_response (obj303 []) = Permission.Reject
+     && err303 (A303.elicit server_h303 (obj303 []))
+        = {|{"code":-32603,"message":"Internal error: form elicitation not supported by client","data":{}}|}
+     && (server_h303.A303.capabilities <-
+           { A303.no_capabilities with A303.form_elicitation = true };
+         err303 (A303.elicit server_h303 (obj303 []))
+         = {|{"code":-32603,"message":"Internal error: no ACP client channel","data":{}}|})
+     && err303
+          (match A303.request_permission server_h303 ~cwd:cwd303 perm_req303 with
+           | Ok _ -> Ok (str303 "ok")
+           | Error error -> Error error)
+        = {|{"code":-32603,"message":"Internal error: no ACP client channel","data":{}}|}
+     && (server_h303.A303.request_client <-
+           Some
+             (fun method_ _params ->
+               Ok
+                 (obj303
+                    [ ( "outcome",
+                        obj303
+                          [ ("outcome", str303 "selected");
+                            ("optionId", str303 "always") ] );
+                      ("method", str303 method_) ]));
+         (match A303.request_permission server_h303 ~cwd:cwd303 perm_req303 with
+          | Ok reply -> reply = Permission.Always
+          | Error _ -> false)
+         && ok303 (A303.elicit server_h303 (obj303 [ ("message", str303 "hi") ]))
+            = {|{"outcome":{"outcome":"selected","optionId":"always"},"method":"elicitation/create"}|}));
+  List.iter
+    (fun (name, value) ->
+      Unix.putenv name (Option.value value ~default:""))
+    saved_env303;
   print_endline "test_serve_slice_a ok"
