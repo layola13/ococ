@@ -110111,4 +110111,156 @@ None, None ));
       = Sys.getcwd () ^ "/a/c"
      && F.path_resolve "a" = Sys.getcwd () ^ "/a"));
 
+  (* D362 (self-select, D361 sent 96845 awaiting booking, codemode
+     skipped): Which_util deep boundary. D73 pinned alias-always-
+     false basics, is_executable kind/permission/symlink basics,
+     slash commands verbatim, Path casing fallback, duplicate env
+     first-wins, directory candidates skipped, empty command and
+     empty PATH segment meaning dot. This pins the deep remainder:
+     alias for any spelling, is_executable on fifo / dir-symlink /
+     symlink loop / empty path / trailing-slash file and bare
+     execute bits, relative slash commands, backslash / colon /
+     space command names taken as literal filenames, dot commands,
+     PATHEXT never applied, present PATH blocking Path even on a
+     miss and regardless of env list order, env key case exactness
+     with system-PATH fallback when the supplied env has no PATH,
+     bin colon-splitting / trailing-slash spelling / empty-base and
+     Path-derived-base ordering, PATH segment spelling kept
+     verbatim, empty-segment ordering, symlink candidate spelling
+     not canonicalized, and non-executable earlier candidates
+     skipped. Residual pinned as-is: a supplied env without PATH
+     or Path falls back to the process PATH, so an empty env does
+     not isolate the search from the host. *)
+  check "D362 alias false for any spelling"
+    (not (Which_util.is_app_execution_alias "C:\\Apps\\foo362.exe")
+     && not (Which_util.is_app_execution_alias "foo362.EXE")
+     && not (Which_util.is_app_execution_alias " ")
+     && not (Which_util.is_app_execution_alias "/usr/bin/foo362"));
+  (let root = Filename.temp_file "d362-which" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let mk dir name exec =
+     let path = Filename.concat dir name in
+     let oc = open_out path in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod path (if exec then 0o755 else 0o644);
+     path
+   in
+   let a = Filename.concat root "a" in
+   let b = Filename.concat root "b" in
+   Unix.mkdir a 0o755;
+   Unix.mkdir b 0o755;
+   let cmd_a = mk a "cmd362" true in
+   let cmd_b = mk b "cmd362" true in
+   Unix.mkfifo (Filename.concat a "fifo362") 0o755;
+   Unix.symlink a (Filename.concat b "dirlink362");
+   Unix.symlink "loop362" (Filename.concat b "loop362");
+   check "D362 is_executable fifo dirlink loop empty trailing slash"
+     (not (Which_util.is_executable (Filename.concat a "fifo362"))
+      && not (Which_util.is_executable (Filename.concat b "dirlink362"))
+      && not (Which_util.is_executable (Filename.concat b "loop362"))
+      && not (Which_util.is_executable "")
+      && not (Which_util.is_executable (cmd_a ^ "/")));
+   let bits = mk a "bits362" false in
+   Unix.chmod bits 0o111;
+   let nobits = mk a "nobits362" false in
+   Unix.chmod nobits 0o000;
+   Unix.symlink nobits (Filename.concat b "nobitslink362");
+   check "D362 is_executable bare execute bits"
+     (Which_util.is_executable bits
+      && not (Which_util.is_executable nobits)
+      && not (Which_util.is_executable (Filename.concat b "nobitslink362")));
+   let cwd = Sys.getcwd () in
+   Sys.chdir root;
+   let rel_slash = Which_util.which ~env:[ ("PATH", b) ] "a/cmd362" in
+   let dot_slash =
+     Sys.chdir a;
+     let r = Which_util.which ~env:[ ("PATH", b) ] "./cmd362" in
+     Sys.chdir root;
+     r
+   in
+   let missing_slash = Which_util.which ~env:[ ("PATH", a) ] "b/cmd362x" in
+   Sys.chdir cwd;
+   check "D362 relative slash commands verbatim"
+     (rel_slash = Some "a/cmd362" && dot_slash = Some "./cmd362"
+      && missing_slash = None);
+   ignore (mk a "back\\slash362" true);
+   ignore (mk a "colon:cmd362" true);
+   ignore (mk a "space cmd362" true);
+   check "D362 backslash colon space names literal"
+     (Which_util.which ~env:[ ("PATH", a) ] "back\\slash362"
+      = Some (Filename.concat a "back\\slash362")
+      && Which_util.which ~env:[ ("PATH", a) ] "colon:cmd362"
+         = Some (Filename.concat a "colon:cmd362")
+      && Which_util.which ~env:[ ("PATH", a) ] "space cmd362"
+         = Some (Filename.concat a "space cmd362"));
+   ignore (mk a "..." true);
+   check "D362 dot commands"
+     (Which_util.which ~env:[ ("PATH", a) ] "." = None
+      && Which_util.which ~env:[ ("PATH", a) ] ".." = None
+      && Which_util.which ~env:[ ("PATH", a) ] "..."
+         = Some (Filename.concat a "..."));
+   ignore (mk a "pathext362.exe" true);
+   check "D362 pathext never applied"
+     (Which_util.which ~env:[ ("PATH", a) ] "pathext362" = None
+      && Which_util.which ~env:[ ("PATH", a) ] "pathext362.exe"
+         = Some (Filename.concat a "pathext362.exe"));
+   ignore (mk a "onlya362" true);
+   check "D362 present PATH blocks Path on miss any env order"
+     (Which_util.which ~env:[ ("PATH", b); ("Path", a) ] "onlya362" = None
+      && Which_util.which ~env:[ ("Path", a); ("PATH", b) ] "onlya362" = None
+      && Which_util.which ~env:[ ("PATH", a); ("Path", b) ] "cmd362"
+         = Some cmd_a);
+   ignore (mk b "binonly362" true);
+   check "D362 env key case exact, empty env falls back to host PATH"
+     (Which_util.which
+        ~env:[ ("path", a); ("PATH ", a); (" Path", a) ]
+        "onlya362"
+      = None
+      && Which_util.which ~env:[] ~bin:b "binonly362"
+         = Some (Filename.concat b "binonly362")
+      && Which_util.which ~env:[ ("OTHER362", a) ] ~bin:b "binonly362"
+         = Some (Filename.concat b "binonly362"));
+   check "D362 bin colon split and trailing slash spelling"
+     (Which_util.which ~env:[ ("PATH", root) ] ~bin:(b ^ ":" ^ a) "onlya362"
+      = Some (Filename.concat a "onlya362")
+      && Which_util.which ~env:[ ("PATH", root) ] ~bin:(a ^ "/") "onlya362"
+         = Some (Filename.concat a "onlya362"));
+   check "D362 bin empty base and Path-derived base ordering"
+     (Which_util.which ~env:[ ("PATH", "") ] ~bin:b "cmd362" = Some cmd_b
+      && Which_util.which ~env:[ ("Path", b) ] ~bin:a "cmd362" = Some cmd_b
+      && Which_util.which ~env:[ ("PATH", a) ] ~bin:b "cmd362" = Some cmd_a);
+   Sys.chdir b;
+   let seg_dotdot =
+     Which_util.which ~env:[ ("PATH", "../a") ] "cmd362"
+   in
+   let seg_dot = Which_util.which ~env:[ ("PATH", ".") ] "cmd362" in
+   Sys.chdir cwd;
+   check "D362 segment spelling verbatim"
+     (Which_util.which ~env:[ ("PATH", a ^ "/./") ] "cmd362"
+      = Some (a ^ "/./cmd362")
+      && seg_dotdot = Some "../a/cmd362" && seg_dot = Some "./cmd362");
+   Sys.chdir a;
+   let empty_first = Which_util.which ~env:[ ("PATH", ":" ^ b) ] "cmd362" in
+   Sys.chdir cwd;
+   check "D362 empty segment ordering"
+     (empty_first = Some "./cmd362"
+      && Which_util.which ~env:[ ("PATH", b ^ "::" ^ a) ] "cmd362"
+         = Some cmd_b);
+   Unix.symlink cmd_a (Filename.concat b "link362");
+   check "D362 symlink candidate spelling not canonicalized"
+     (Which_util.which ~env:[ ("PATH", b) ] "link362"
+      = Some (Filename.concat b "link362"));
+   ignore (mk a "skip362" false);
+   let skip_b = mk b "skip362" true in
+   check "D362 non-executable earlier candidate skipped"
+     (Which_util.which ~env:[ ("PATH", a ^ ":" ^ b) ] "skip362"
+      = Some skip_b);
+   check "D362 root and trailing slash commands never match"
+     (Which_util.which ~env:[ ("PATH", a) ] ~bin:b "/" = None
+      && Which_util.which ~env:[ ("PATH", a) ] "a/" = None
+      && Which_util.which ~env:[ ("PATH", a) ] ~bin:b "" = None));
+
+
   print_endline "test_serve_slice_a ok"
