@@ -87,6 +87,75 @@ let split_context_menu () =
       ("cxu.split-scroll-down", "splitView.scrollDown", "Scroll other pane down", "scroll-down");
     ]
 
+(* /cxu-relay-<cli> on|off|status (user 2026-12-26): one
+   command per CLI the original cxu supports (opencode
+   itself is /cxu-replay, no duplicate). on writes that
+   CLI's config pointing at the cxu gateway + current
+   relay, off restores the original, status explains.
+   Info-bar icon per client while on. *)
+let relay_client_command (client : Cxu_common.relay_client) =
+  let slash = "cxu-relay-" ^ client.rc_id in
+  {
+    (default_tui_command ~key:slash) with
+    id = Some slash;
+    title = Some (client.rc_icon ^ " cxu relay " ^ client.rc_label);
+    description =
+      Some
+        (client.rc_icon ^ " " ^ client.rc_label
+       ^ " via cxu gateway: on|off|status");
+    slash_name = Some slash;
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try
+          let args =
+            String.split_on_char ' '
+              (String.trim (Option.value input ~default:""))
+            |> List.filter (fun part -> part <> "")
+          in
+          let action, rest =
+            match args with
+            | [] -> ("status", [])
+            | action :: rest -> (action, rest)
+          in
+          (match
+             dialog_loading
+               ~title:("/" ^ slash ^ " " ^ action)
+               (fun () ->
+                 Cxu_common.exec_args "cxu-relay-client"
+                   (client.rc_id :: action :: rest))
+           with
+           | Some (Ok lines) ->
+               let message = String.concat "\n" lines in
+               if action = "status" || String.length message > 160
+               then
+                 dialog_alert
+                   ~title:(client.rc_icon ^ " " ^ client.rc_label)
+                   ~message ()
+               else
+                 dialog_toast
+                   ~title:(client.rc_icon ^ " " ^ client.rc_label)
+                   message
+           | Some (Error message) ->
+               dialog_alert
+                 ~title:(client.rc_icon ^ " " ^ client.rc_label)
+                 ~message ()
+           | None -> ());
+          Ok []
+        with exn ->
+          dialog_alert ~title:(slash ^ " failed")
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
+  }
+
+let relay_client_commands () =
+  Cxu_common.relay_clients
+  |> List.filter (fun (client : Cxu_common.relay_client) ->
+         not
+           (String.length client.rc_id > 8
+           && String.sub client.rc_id 0 8 = "generic-"))
+  |> List.map relay_client_command
+
 let panel_commands () =
   [
     command ~slash:"cxu-replay" ~title:"cxu replay"
@@ -131,6 +200,7 @@ let panel_commands () =
         request)
       Cxu_panels.access_panel;
   ]
+  @ relay_client_commands ()
   @ split_context_menu ()
 
 let () =
