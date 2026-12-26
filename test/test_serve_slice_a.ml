@@ -136343,4 +136343,363 @@ None, None ));
     && w466c.snapshot.Snapshot.directory = ""
     && w466c.snapshot.project_id = "" && w466c.directory = "");
 
+  (* D467: Runner_multistep deep boundary remainder beyond D141.
+     Stop-reason matching is exact (case/space/empty sensitive)
+     with cancelled over length over refusal; ask events carry
+     the request verbatim before the delegate runs and delegate
+     replies pass through untouched; entries_of preserves
+     history order including system rows; manual/overflow/auto-
+     due compaction proceeds with started/completed events,
+     prompt capture, last_compaction and stats, while a None
+     summary settles Failed and a raising summarizer propagates
+     after started only; auto-off skips auto and overflow but
+     manual still proceeds; stats is the live aliased record
+     and instances are independent; prompt/run/acp/tui success
+     paths count steps and titles, compaction runs before the
+     step, queue admission is pending-only and drain promotes
+     one queued prompt at a time (reach_queue false leaves it). *)
+  (let module RM = Runner_multistep in
+   check "D467 acp stop reason exact match sensitivity"
+     (RM.acp_stop_reason Session_runner.Succeeded ~finish:"Length" ()
+      = "end_turn"
+     && RM.acp_stop_reason Session_runner.Succeeded ~finish:" length" ()
+        = "end_turn"
+     && RM.acp_stop_reason Session_runner.Succeeded ~finish:"" ()
+        = "end_turn"
+     && RM.acp_stop_reason Session_runner.Succeeded ~error:"Aborted" ()
+        = "end_turn"
+     && RM.acp_stop_reason Session_runner.Succeeded
+          ~error:"provider.content-filter " ()
+        = "end_turn");
+   check "D467 acp stop reason precedence cancelled length refusal"
+     (RM.acp_stop_reason Session_runner.Succeeded ~finish:"length"
+        ~error:"provider.content-filter" ()
+      = "max_tokens"
+     && RM.acp_stop_reason Session_runner.Succeeded
+          ~finish:"content-filter" ~error:"aborted" ()
+        = "cancelled"
+     && RM.acp_stop_reason Session_runner.Interrupted
+          ~finish:"content-filter" ()
+        = "cancelled");
+   let request467 : Permission.request =
+     {
+       Permission.id = "per_d467";
+       session_id = "ses_d467";
+       action = "bash";
+       resources = [ "ls"; "pwd" ];
+       save = Some [ "ls" ];
+       source = None;
+       message = Some "run467";
+       required = true;
+       metadata = [ ("k467", "v467") ];
+       metadata_json = None;
+       tool_name = Some "bash";
+       tool_input = None;
+       scope = None;
+       files = None;
+     }
+   in
+   let asked467 = ref [] in
+   let on_event467 = function
+     | RM.Permission_asked request -> asked467 := request :: !asked467
+     | _ -> ()
+   in
+   let seen_at_delegate467 = ref (-1) in
+   let interactive467 =
+     RM.ask_of_mode on_event467
+       (RM.Interactive
+          (fun _request ->
+            seen_at_delegate467 := List.length !asked467;
+            (Permission.Reject, Some "")))
+   in
+   check "D467 ask event verbatim before delegate reply passthrough"
+     (interactive467 request467 = (Permission.Reject, Some "")
+     && !seen_at_delegate467 = 1
+     && (match !asked467 with
+         | [ request ] ->
+             request.Permission.id = "per_d467"
+             && request.action = "bash"
+             && request.resources = [ "ls"; "pwd" ]
+             && request.required
+         | _ -> false));
+   let autoaccept467 =
+     RM.ask_of_mode on_event467
+       (RM.Autoaccept
+          { ask = (fun _request -> (Permission.Always, None)) })
+   in
+   check "D467 autoaccept required delegate always none passthrough"
+     (autoaccept467 request467 = (Permission.Always, None)
+     && List.length !asked467 = 2);
+   let store467 = Session_store.create_store () in
+   let agents467 =
+     Agent.registry_of [ Agent.default_info "build" ]
+   in
+   let events467 = ref [] in
+   let make467 ?compaction ?title_provider () =
+     RM.create ~surface:RM.Tui ~store:store467 ~agents:agents467
+       ~cwd:(make_dir ())
+       ~provider:(fun _request -> Ok (text_turn "reply467"))
+       ?title_provider ~sleep_ms:(fun _ -> ())
+       ~on_event:(fun event -> events467 := event :: !events467)
+       ?compaction
+       ~permission_mode:(RM.Noninteractive { auto = false })
+       ()
+   in
+   let session467 = new_session store467 in
+   let sid467 = Session.id session467 in
+   Session.add_system session467 "sys467";
+   Session.add_user session467 "first467";
+   Session.add_assistant session467 "answer467";
+   Session.add_user session467 "second467";
+   check "D467 entries of preserves order and kinds"
+     (List.map
+        (function
+          | Compaction.Message message -> Message.type_name message
+          | _ -> "other467")
+        (RM.entries_of session467)
+      = [ "system"; "user"; "assistant"; "user" ]);
+   let prompts467 = ref [] in
+   let summary467 = ref (Some "sum467") in
+   let config467 : RM.compaction_config =
+     {
+       RM.settings = Compaction.default_settings;
+       limit = { Compaction.context = 200_000; input = 0; output = 0 };
+       summarize =
+         (fun ~prompt ->
+           prompts467 := prompt :: !prompts467;
+           !summary467);
+     }
+   in
+   let runner467c = make467 ~compaction:config467 () in
+   check "D467 manual compact proceeds events prompt last stats"
+     (RM.compact_now runner467c ~session_id:sid467
+      = `Compacted "sum467"
+     && List.rev !events467
+        = [
+            RM.Compaction_started
+              { session_id = sid467; reason = "manual" };
+            RM.Compaction_completed
+              { session_id = sid467; summary = "sum467" };
+          ]
+     && (match !prompts467 with
+         | [ prompt ] -> contains prompt "MUST summarize"
+         | _ -> false)
+     && RM.last_compaction runner467c = Some (sid467, "sum467")
+     && (RM.stats runner467c).RM.compactions = 1
+     && (RM.stats runner467c).RM.steps = 0);
+   summary467 := None;
+   events467 := [];
+   check "D467 compact none summary failed started only last kept"
+     (RM.compact_now runner467c ~session_id:sid467 = `Failed
+     && List.rev !events467
+        = [
+            RM.Compaction_started
+              { session_id = sid467; reason = "manual" };
+          ]
+     && RM.last_compaction runner467c = Some (sid467, "sum467")
+     && (RM.stats runner467c).RM.compactions = 1);
+   summary467 := Some "";
+   events467 := [];
+   check "D467 compact empty summary counts and overwrites last"
+     (RM.maybe_compact runner467c ~session_id:sid467
+        ~reason:Compaction.Overflow_trigger
+      = `Compacted ""
+     && List.rev !events467
+        = [
+            RM.Compaction_started
+              { session_id = sid467; reason = "overflow" };
+            RM.Compaction_completed
+              { session_id = sid467; summary = "" };
+          ]
+     && RM.last_compaction runner467c = Some (sid467, "")
+     && (RM.stats runner467c).RM.compactions = 2);
+   let config467off : RM.compaction_config =
+     {
+       config467 with
+       RM.settings =
+         { Compaction.default_settings with auto = false };
+     }
+   in
+   summary467 := Some "manual467";
+   let runner467off = make467 ~compaction:config467off () in
+   events467 := [];
+   check "D467 auto off skips auto and overflow manual proceeds"
+     (RM.maybe_compact runner467off ~session_id:sid467
+        ~reason:Compaction.Auto_trigger
+      = `Skipped
+     && RM.maybe_compact runner467off ~session_id:sid467
+          ~reason:Compaction.Overflow_trigger
+        = `Skipped
+     && RM.compact_now runner467off ~session_id:sid467
+        = `Compacted "manual467"
+     && List.rev !events467
+        = [
+            RM.Compaction_skipped { session_id = sid467 };
+            RM.Compaction_skipped { session_id = sid467 };
+            RM.Compaction_started
+              { session_id = sid467; reason = "manual" };
+            RM.Compaction_completed
+              { session_id = sid467; summary = "manual467" };
+          ]);
+   let session467big = new_session store467 in
+   let sid467big = Session.id session467big in
+   Session.add_user session467big (String.make 800 'x');
+   let config467tiny : RM.compaction_config =
+     {
+       config467 with
+       limit = { Compaction.context = 100; input = 0; output = 0 };
+     }
+   in
+   summary467 := Some "auto467";
+   let runner467tiny = make467 ~compaction:config467tiny () in
+   events467 := [];
+   check "D467 auto compact due at tiny ceiling reason auto"
+     (RM.maybe_compact runner467tiny ~session_id:sid467big
+        ~reason:Compaction.Auto_trigger
+      = `Compacted "auto467"
+     && List.rev !events467
+        = [
+            RM.Compaction_started
+              { session_id = sid467big; reason = "auto" };
+            RM.Compaction_completed
+              { session_id = sid467big; summary = "auto467" };
+          ]);
+   let config467raise : RM.compaction_config =
+     {
+       config467 with
+       summarize = (fun ~prompt:_ -> failwith "summarize467");
+     }
+   in
+   let runner467raise = make467 ~compaction:config467raise () in
+   events467 := [];
+   check "D467 raising summarizer propagates started only"
+     ((try
+         ignore (RM.compact_now runner467raise ~session_id:sid467);
+         false
+       with Failure message -> message = "summarize467")
+     && List.rev !events467
+        = [
+            RM.Compaction_started
+              { session_id = sid467; reason = "manual" };
+          ]
+     && RM.last_compaction runner467raise = None
+     && (RM.stats runner467raise).RM.compactions = 0);
+   let runner467a = make467 () in
+   let runner467b = make467 () in
+   (RM.stats runner467a).RM.steps <- 7;
+   check "D467 stats aliased live record instances independent"
+     (RM.stats runner467a == RM.stats runner467a
+     && (RM.stats runner467a).RM.steps = 7
+     && (RM.stats runner467b).RM.steps = 0
+     && not (RM.stats runner467a == RM.stats runner467b));
+   let session467run = new_session store467 in
+   let sid467run = Session.id session467run in
+   events467 := [];
+   check "D467 run prompt success exit zero steps counted"
+     (RM.run_prompt runner467b ~session_id:sid467run "hi467"
+      = (0, Ok Session_runner.Succeeded)
+     && (RM.stats runner467b).RM.steps = 1
+     && (RM.stats runner467b).RM.titles = 0
+     && (RM.stats runner467b).RM.permission_asks = 0
+     && List.exists
+          (function
+            | RM.Runner
+                (Session_runner.Step_started { session_id; step; _ }) ->
+                session_id = sid467run && step = 1
+            | _ -> false)
+          !events467);
+   check "D467 drain after success no work steps unchanged idle"
+     (RM.drain runner467b ~session_id:sid467run ()
+      = Ok Session_runner.No_work
+     && (RM.stats runner467b).RM.steps = 1
+     && RM.pending runner467b sid467run = []
+     && not (RM.is_active runner467b sid467run)
+     && not (RM.interrupt runner467b sid467run));
+   let session467title = new_session store467 in
+   let sid467title = Session.id session467title in
+   let runner467title =
+     make467 ~title_provider:(fun _ -> Some "  Title467  ") ()
+   in
+   events467 := [];
+   check "D467 title provider trimmed counted once across prompts"
+     (RM.prompt runner467title ~session_id:sid467title "one467"
+      = Ok Session_runner.Succeeded
+     && RM.prompt runner467title ~session_id:sid467title "two467"
+        = Ok Session_runner.Succeeded
+     && (RM.stats runner467title).RM.titles = 1
+     && (RM.stats runner467title).RM.steps = 2
+     && List.filter
+          (function
+            | RM.Runner
+                (Session_runner.Title_generated { title; _ }) ->
+                title = "Title467"
+            | _ -> false)
+          !events467
+        |> List.length = 1);
+   let session467q = new_session store467 in
+   let sid467q = Session.id session467q in
+   let runner467q = make467 () in
+   events467 := [];
+   check "D467 tui queue pending only duplicate id idempotent"
+     (match
+        ( RM.tui_queue runner467q ~session_id:sid467q "q1-467",
+          RM.tui_queue runner467q ~session_id:sid467q "q2-467" )
+      with
+      | Ok _, Ok _ ->
+          List.length (RM.pending runner467q sid467q) = 2
+          && (RM.stats runner467q).RM.steps = 0
+      | _ -> false);
+   check "D467 drain reach queue false leaves queued no work"
+     (RM.drain runner467q ~session_id:sid467q ~reach_queue:false ()
+      = Ok Session_runner.No_work
+     && List.length (RM.pending runner467q sid467q) = 2
+     && (RM.stats runner467q).RM.steps = 0);
+   check "D467 drain promotes one queued prompt at a time"
+     (RM.drain runner467q ~session_id:sid467q ()
+      = Ok Session_runner.Succeeded
+     && List.length (RM.pending runner467q sid467q) = 1
+     && (RM.stats runner467q).RM.steps = 1
+     && RM.drain runner467q ~session_id:sid467q ()
+        = Ok Session_runner.Succeeded
+     && RM.pending runner467q sid467q = []
+     && (RM.stats runner467q).RM.steps = 2);
+   let session467acp = new_session store467 in
+   let sid467acp = Session.id session467acp in
+   check "D467 acp and tui submit success outcome mapping"
+     (RM.acp_prompt runner467q ~session_id:sid467acp "acp467"
+      = Ok (Session_runner.Succeeded, "end_turn")
+     && RM.tui_submit runner467q ~session_id:sid467acp "tui467"
+        = Ok Session_runner.Succeeded);
+   summary467 := Some "pre467";
+   let runner467pre = make467 ~compaction:config467tiny () in
+   events467 := [];
+   check "D467 prompt compacts before step event order"
+     (RM.prompt runner467pre ~session_id:sid467big "again467"
+      = Ok Session_runner.Succeeded
+     && (let ordered = List.rev !events467 in
+         let index_of pred =
+           let rec go i = function
+             | [] -> -1
+             | event :: rest -> if pred event then i else go (i + 1) rest
+           in
+           go 0 ordered
+         in
+         let started =
+           index_of (function
+             | RM.Compaction_started { reason = "auto"; _ } -> true
+             | _ -> false)
+         in
+         let completed =
+           index_of (function
+             | RM.Compaction_completed _ -> true
+             | _ -> false)
+         in
+         let step =
+           index_of (function
+             | RM.Runner (Session_runner.Step_started _) -> true
+             | _ -> false)
+         in
+         started >= 0 && completed > started && step > completed)
+     && RM.last_compaction runner467pre = Some (sid467big, "pre467")));
+
   print_endline "test_serve_slice_a ok"
