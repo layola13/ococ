@@ -137,6 +137,15 @@ let jint name json =
   | Some value -> Json.as_int value
   | None -> None
 
+(* Float field access: quota used/limit are USD amounts
+   (1.25 / 1.00), so they must never go through [jint] --
+   Json.as_int rejects non-integers, which read an
+   exhausted 1.25 >= 1.00 as "no numbers" (audit P1). *)
+let jfloat name json =
+  match Json.find name json with
+  | Some value -> Json.as_float value
+  | None -> None
+
 let jbool name json =
   match Json.find name json with
   | Some (Json.Bool value) -> Some value
@@ -188,6 +197,17 @@ type worker = {
   mutable role : string;
   mutable model : string;
   mutable model_rule : string;
+    (* display string for the rule that fired; scheduling
+       decisions must use [model_source], never this text
+       (the panel used to write "explicit (panel)" here and
+       the scheduler only recognised exact "explicit", so a
+       panel-picked model was silently re-allocated away) *)
+  mutable model_source : string;
+    (* unified allocation source, JSON "modelSource":
+       "explicit" (tool/dispatch model) | "panel" (picked in
+       the /swarm panel) | "tier" (explicit cost tier) |
+       "auto" (auto-tier / role default) | "" (none recorded).
+       explicit/panel/tier assignments stick across runs. *)
   mutable tier : string;
   mutable task_kind : string;
   mutable agent : string;
@@ -377,12 +397,28 @@ let config_to_json (cfg : config) =
      ]
     @ cfg.config_extras)
 
+(* Legacy state has no modelSource: derive it once from
+   the old display rule so pre-fix assignments keep their
+   meaning -- in particular "explicit (panel)" (written by
+   the panel) is a fixed manual pick, exactly like
+   "explicit". The derived value is written back on the
+   next save, so the display string is only read here. *)
+let model_source_of_rule = function
+  | "" -> ""
+  | "explicit" -> "explicit"
+  | "explicit (panel)" -> "panel"
+  | rule
+    when String.length rule > 5 && String.sub rule 0 5 = "tier:" ->
+      "tier"
+  | _ -> "auto"
+
 let worker_known =
   [
     "name";
     "role";
     "model";
     "modelRule";
+    "modelSource";
     "tier";
     "taskKind";
     "agent";
@@ -424,6 +460,10 @@ let worker_of_json json =
           role = (match jstr "role" json with Some r -> r | None -> "worker");
           model = text "model";
           model_rule = text "modelRule";
+          model_source =
+            (match jstr "modelSource" json with
+             | Some source -> source
+             | None -> model_source_of_rule (text "modelRule"));
           tier = text "tier";
           task_kind = text "taskKind";
           agent = text "agent";
@@ -465,6 +505,7 @@ let worker_to_json (w : worker) =
        ("role", str w.role);
        ("model", str w.model);
        ("modelRule", str w.model_rule);
+       ("modelSource", str w.model_source);
        ("tier", str w.tier);
        ("taskKind", str w.task_kind);
        ("agent", str w.agent);
@@ -792,13 +833,15 @@ let append_board st ~channel ~kind ~text ~from_ ~to_ ~task_id ~claim_ref
       (explicit tier unconfigured falls through
        to the role default, rule says so)
    3. automatic tier suggestion, ONLY when
-      quota is known "ok": test/lint/format/
-      rename/simple keywords -> cheap tier,
+      the quota of the tier model's own provider
+      is known "ok" (per-provider, never a blanket
+      aggregate over all providers): test/lint/
+      format/rename/simple keywords -> cheap tier,
       complex/architecture/refactor/security
       keywords -> strong tier, when that tier
       model is configured                    -> "auto-tier:<tier>"
-      Quota unknown/exhausted never auto-upgrades:
-      the role default is used.
+      Quota unknown/exhausted for that provider
+      never auto-upgrades: the role default is used.
    4. task kind -> role model: plan ->
       coordinator, review -> reviewer,
       code/test -> worker. Kind is explicit
@@ -809,15 +852,18 @@ let append_board st ~channel ~kind ~text ~from_ ~to_ ~task_id ~claim_ref
       (no --model passed), rule says so. *)
 let allocation_rules =
   [
-    "1. explicit per-worker/task model wins (rule: explicit)";
+    "1. explicit per-worker/task model wins (rule: explicit, \
+     modelSource: explicit; a model picked in the panel records \
+     modelSource: panel and sticks the same way)";
     "2. explicit cost tier cheap/standard/strong maps to the configured \
-     tier model (rule: tier:<tier>); unconfigured tier falls back to \
-     the role default";
-    "3. automatic tier suggestion only when quota is known ok: \
+     tier model (rule: tier:<tier>, modelSource: tier); unconfigured \
+     tier falls back to the role default";
+    "3. automatic tier suggestion only when the quota of the tier \
+     model's own provider is known ok: \
      test/lint/format/rename/simple -> cheap, \
      complex/architecture/refactor/security -> strong (rule: \
-     auto-tier:<tier>); quota unknown or exhausted uses the role \
-     default, never an auto-upgrade";
+     auto-tier:<tier>); that provider's quota unknown or exhausted \
+     uses the role default, never an auto-upgrade";
     "4. task kind maps to role model: plan->coordinator, \
      review->reviewer, code/test->worker (rule: \
      kind:<kind>->role:<role>); kind is explicit, else \
@@ -918,23 +964,31 @@ let tier_model (cfg : config) = function
 type allocation = {
   alloc_model : string;
   alloc_rule : string;
+  alloc_source : string;
+    (* explicit | panel | tier | auto -- see worker.model_source *)
   alloc_role : string;
   alloc_kind : string;
   alloc_tier : string;
   alloc_quota : string;
+    (* quota status of the relevant model's provider:
+       the auto-tier target when one was considered, else
+       the chosen model's provider *)
 }
 
+(* [quota_for_model] answers the quota status for one
+   model's provider ("ok" | "unknown" | "exhausted"); it
+   is consulted per target model, never as one blanket
+   aggregate across providers (audit P1). *)
 let allocate (cfg : config) ~explicit_model ~tier ~role ~kind ~task_text
-    ~quota =
-  let quota =
-    match quota with
-    | Some ("ok" | "unknown" | "exhausted" as value) -> value
-    | Some other ->
+    ~quota_for_model =
+  let quota_of model =
+    match quota_for_model model with
+    | "ok" | "unknown" | "exhausted" as value -> value
+    | other ->
         fail
           "swarm: unknown quota state %S (expected ok, unknown or \
            exhausted)"
           other
-    | None -> "unknown"
   in
   let inferred_kind =
     if any_keyword task_text review_keywords then Some "review"
@@ -971,42 +1025,66 @@ let allocate (cfg : config) ~explicit_model ~tier ~role ~kind ~task_text
     if role_model cfg role = "" then base ^ " (opencode default)"
     else base
   in
-  let model, rule, tier_used =
+  let quota_prefix = function
+    | "unknown" -> "quota-unknown:role-default:"
+    | "exhausted" -> "quota-exhausted:role-default:"
+    | _ -> ""
+  in
+  let model, rule, source, tier_used, quota =
     match explicit_model with
-    | Some model -> (model, "explicit", Option.value tier ~default:"")
+    | Some model ->
+        ( model,
+          "explicit",
+          "explicit",
+          Option.value tier ~default:"",
+          quota_of model )
     | None -> (
         match tier with
         | Some tier when tier_model cfg tier <> "" ->
-            (tier_model cfg tier, "tier:" ^ tier, tier)
+            let model = tier_model cfg tier in
+            (model, "tier:" ^ tier, "tier", tier, quota_of model)
         | Some tier ->
-            ( role_model cfg role,
+            let model = role_model cfg role in
+            ( model,
               role_default_rule
                 (Printf.sprintf "tier:%s-unconfigured:" tier),
-              tier )
+              "tier",
+              tier,
+              quota_of model )
         | None ->
             let auto_tier =
-              if quota <> "ok" then None
-              else if any_keyword task_text strong_keywords then
-                Some "strong"
+              if any_keyword task_text strong_keywords then Some "strong"
               else if any_keyword task_text cheap_keywords then
                 Some "cheap"
               else None
             in
             match auto_tier with
             | Some tier when tier_model cfg tier <> "" ->
-                (tier_model cfg tier, "auto-tier:" ^ tier, tier)
+                (* Judge the quota of the model we would
+                   upgrade TO, by its own provider only. *)
+                let target = tier_model cfg tier in
+                let quota = quota_of target in
+                if quota = "ok" then
+                  (target, "auto-tier:" ^ tier, "auto", tier, quota)
+                else
+                  ( role_model cfg role,
+                    role_default_rule (quota_prefix quota),
+                    "auto",
+                    "",
+                    quota )
             | _ ->
-                let prefix =
-                  if quota = "unknown" then "quota-unknown:role-default:"
-                  else if quota = "exhausted" then
-                    "quota-exhausted:role-default:"
-                  else ""
-                in
-                (role_model cfg role, role_default_rule prefix, ""))
+                let model = role_model cfg role in
+                let quota = quota_of model in
+                ( model,
+                  role_default_rule (quota_prefix quota),
+                  "auto",
+                  "",
+                  quota ))
   in
   {
     alloc_model = model;
     alloc_rule = rule;
+    alloc_source = source;
     alloc_role = role;
     alloc_kind = kind;
     alloc_tier = tier_used;
@@ -1018,6 +1096,10 @@ let allocation_json (alloc : allocation) =
     [
       ("model", str alloc.alloc_model);
       ("modelRule", str alloc.alloc_rule);
+      (* "rule" alias: the panel history reader and older
+         panel-written entries use this key *)
+      ("rule", str alloc.alloc_rule);
+      ("modelSource", str alloc.alloc_source);
       ("role", str alloc.alloc_role);
       ("taskKind", str alloc.alloc_kind);
       ("tier", str alloc.alloc_tier);
@@ -1029,6 +1111,7 @@ let apply_allocation (w : worker) (alloc : allocation) =
   w.role <- alloc.alloc_role;
   w.model <- alloc.alloc_model;
   w.model_rule <- alloc.alloc_rule;
+  w.model_source <- alloc.alloc_source;
   w.tier <- alloc.alloc_tier;
   w.task_kind <- alloc.alloc_kind;
   w.allocations <- w.allocations @ [ allocation_json alloc ];
@@ -1560,26 +1643,122 @@ let sleep_ms ms = Unix.sleepf (float_of_int ms /. 1000.0)
 
 (* ---------- pool create / run / kill ---------- *)
 
-let quota_status_of_state st =
-  match st.last_quota with
-  | Some json -> (
-      match jstr "quotaStatus" json with
-      | Some status -> status
-      | None -> "unknown")
+(* ---------- quota judgement (per provider) ---------- *)
+
+(* One host quota entry [{providerID, used, limit, source}]
+   -> "ok" | "unknown" | "exhausted". used/limit are
+   floats (USD): compare as floats, never via jint or
+   string order. Unknown stays unknown: a source:"unknown"
+   entry, a usage-only entry with null numbers, or any
+   missing/non-finite number is NOT ok (audit P1 -- these
+   used to fall through to "ok" and auto-upgrade models).
+   The one known-unlimited case mirrors cxu's own
+   quota_exceeded semantics: source:"cxu" with an absent
+   or negative limit is unlimited, and an absent used
+   counts as 0 against a set limit. *)
+let quota_status_of_entry item =
+  let source = jstr "source" item in
+  if source = Some "unknown" then "unknown"
+  else
+    match (jfloat "used" item, jfloat "limit" item) with
+    | Some used, Some limit
+      when Float.is_finite used && Float.is_finite limit ->
+        if limit < 0.0 then
+          if source = Some "cxu" then "ok" else "unknown"
+        else if used >= limit then "exhausted"
+        else "ok"
+    | _, None when source = Some "cxu" -> "ok" (* unlimited *)
+    | None, Some limit
+      when source = Some "cxu" && Float.is_finite limit && limit >= 0.0 ->
+        if 0.0 >= limit then "exhausted" else "ok"
+    | _ -> "unknown"
+
+(* Worst-of combine for duplicate entries of one provider:
+   exhausted beats unknown beats ok; no entries = unknown. *)
+let combine_quota_statuses = function
+  | [] -> "unknown"
+  | statuses ->
+      if List.mem "exhausted" statuses then "exhausted"
+      else if List.mem "unknown" statuses then "unknown"
+      else "ok"
+
+(* Informational summary over a whole report (panel /
+   quota action headline). Allocation never uses this:
+   it judges the target model's provider only. An empty
+   report is unknown, not ok. *)
+let quota_status_of_providers providers =
+  combine_quota_statuses (List.map quota_status_of_entry providers)
+
+(* Status for one provider id. Exact providerID match
+   wins; otherwise the cxu sync naming is bridged both
+   ways (quota ids are the bare cxu provider id, models
+   use "cxu-<id>/..." -- the host quota.query filter
+   accepts the same bridge). A provider absent from the
+   report is unknown, whatever other providers say. *)
+let quota_status_for_provider providers provider =
+  let entries_matching matches =
+    List.filter_map
+      (fun item ->
+        match jstr "providerID" item with
+        | Some id when matches id -> Some (quota_status_of_entry item)
+        | _ -> None)
+      providers
+  in
+  match entries_matching (fun id -> id = provider) with
+  | [] ->
+      combine_quota_statuses
+        (entries_matching (fun id ->
+             "cxu-" ^ id = provider || id = "cxu-" ^ provider))
+  | statuses -> combine_quota_statuses statuses
+
+let provider_of_model model =
+  match String.index_opt model '/' with
+  | Some slash when slash > 0 && slash < String.length model - 1 ->
+      Some (String.sub model 0 slash)
+  | _ -> None
+
+let quota_status_for_model providers model =
+  match provider_of_model model with
+  | Some provider -> quota_status_for_provider providers provider
   | None -> "unknown"
 
+(* Stamp each entry with its judged status so the panel
+   and tool callers see the same per-provider verdict
+   allocation used. *)
+let annotate_quota_entry item =
+  match item with
+  | Json.Object fields ->
+      Json.Object
+        (List.filter (fun (key, _) -> key <> "quotaStatus") fields
+        @ [ ("quotaStatus", str (quota_status_of_entry item)) ])
+  | other -> other
+
+let quota_providers_of_state st =
+  match st.last_quota with
+  | Some json -> Option.value (jarr "providers" json) ~default:[]
+  | None -> []
+
 let allocation_of_input (cfg : config) st input ~task_text =
+  (* An explicit quota/quotaState in the dispatch is the
+     caller's assertion and applies as given; otherwise
+     judge each candidate model by its own provider from
+     the last quota report. A stored blanket quotaStatus
+     from an old state file is never trusted on its own:
+     without per-provider entries the answer is unknown. *)
+  let quota_for_model =
+    match jstr_any [ "quota"; "quotaState" ] input with
+    | Some value -> fun _model -> value
+    | None ->
+        let providers = quota_providers_of_state st in
+        fun model -> quota_status_for_model providers model
+  in
   allocate cfg
     ~explicit_model:(jstr "model" input)
     ~tier:(normalize_tier (jstr "tier" input))
     ~role:(normalize_role (jstr "role" input))
     ~kind:
       (normalize_kind (jstr_any [ "kind"; "taskKind" ] input))
-    ~task_text
-    ~quota:
-      (match jstr_any [ "quota"; "quotaState" ] input with
-       | Some value -> Some value
-       | None -> Some (quota_status_of_state st))
+    ~task_text ~quota_for_model
 
 (* Create a pool member: reserve the name, make the
    worktree, land idle. A worktree failure removes the
@@ -1634,6 +1813,7 @@ let create_worker input context =
             role = alloc.alloc_role;
             model = alloc.alloc_model;
             model_rule = alloc.alloc_rule;
+            model_source = alloc.alloc_source;
             tier = alloc.alloc_tier;
             task_kind = alloc.alloc_kind;
             agent;
@@ -1817,18 +1997,20 @@ let worker_brief prompt =
    time, or promotion spawns with the pool's stale
    assignment (audit R4). *)
 let apply_run_input st (w : worker) input task_prompt =
-  (* explicit/tier pool assignments stick; otherwise
-     the run's task text re-infers kind/role so a
-     review task in a wave gets the reviewer model *)
+  (* Fixed assignments stick: explicit dispatch model,
+     panel-picked model, and explicit tier. Judged by the
+     structured model_source, never the model_rule display
+     string (legacy "explicit (panel)" state is normalised
+     to source "panel" at load). Otherwise the run's task
+     text re-infers kind/role so a review task in a wave
+     gets the reviewer model. *)
   let sticky =
-    w.model_rule = "explicit"
-    || (String.length w.model_rule > 5
-        && String.sub w.model_rule 0 5 = "tier:")
+    List.mem w.model_source [ "explicit"; "panel"; "tier" ]
   in
   let reallocates =
     List.exists
       (fun field -> Json.find field input <> None)
-      [ "model"; "tier"; "role"; "kind"; "taskKind"; "quota" ]
+      [ "model"; "tier"; "role"; "kind"; "taskKind"; "quota"; "quotaState" ]
     || not sticky
   in
   if reallocates then
@@ -3206,9 +3388,14 @@ let config_set input =
 
 (* Quota: ask the host (generic quota.query reverse RPC,
    docs/SWARM-HOOKS.md). Unknown is explicit, never
-   invented numbers; allocation treats unknown/exhausted
-   as "use the role default". OPENCODE_SWARM_QUOTA_HOST=0
-   skips the host call (offline tests). *)
+   invented numbers and never relabelled "ok"; allocation
+   judges the target model's provider from the recorded
+   per-provider entries (quota_status_for_model) and
+   treats unknown/exhausted as "use the role default".
+   The headline quotaStatus here is that provider's
+   status when one was requested, else a worst-of summary
+   for display only. OPENCODE_SWARM_QUOTA_HOST=0 skips
+   the host call (offline tests). *)
 let quota_action input =
   let provider = jstr "providerID" input in
   let host_result =
@@ -3223,27 +3410,27 @@ let quota_action input =
               | None -> []))
       with exn -> Error (Printexc.to_string exn)
   in
-  let providers, source, quota_status, host_error =
+  let providers, source, host_error =
     match host_result with
     | Ok (Json.Array items) ->
-        let exhausted =
-          List.exists
-            (fun item ->
-              match (jint "used" item, jint "limit" item) with
-              | Some used, Some limit -> limit > 0 && used >= limit
-              | _ -> false)
-            items
-        in
         ( items,
           "host",
-          (if exhausted then "exhausted" else "ok"),
-          "" )
+          if items = [] then "host returned no providers" else "" )
     | Ok (Json.Object _ as json) -> (
         match jarr "providers" json with
-        | Some items -> (items, "host", "ok", "")
-        | None -> ([], "unknown", "unknown", "host returned no providers"))
-    | Ok _ -> ([], "unknown", "unknown", "host returned unexpected shape")
-    | Error message -> ([], "unknown", "unknown", message)
+        | Some items ->
+            ( items,
+              "host",
+              if items = [] then "host returned no providers" else "" )
+        | None -> ([], "unknown", "host returned no providers"))
+    | Ok _ -> ([], "unknown", "host returned unexpected shape")
+    | Error message -> ([], "unknown", message)
+  in
+  let providers = List.map annotate_quota_entry providers in
+  let quota_status =
+    match provider with
+    | Some provider -> quota_status_for_provider providers provider
+    | None -> quota_status_of_providers providers
   in
   let summary =
     transact (fun st ->
@@ -3252,6 +3439,7 @@ let quota_action input =
           Json.Object
             [
               ("source", str source);
+              ("providerID", opt_str provider);
               ("quotaStatus", str quota_status);
               ("providers", Json.Array providers);
               ("hostError", str host_error);
@@ -3264,6 +3452,7 @@ let quota_action input =
             [
               ("ok", Json.Bool true);
               ("source", str source);
+              ("providerID", opt_str provider);
               ("quotaStatus", str quota_status);
               ("providers", Json.Array providers);
               ("hostError", str host_error);
