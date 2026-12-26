@@ -99798,4 +99798,458 @@ None, None ));
       ok && denied && ok2))
 
 ;
+  (* D315 Server_seed deep boundary (self-select): the serve
+     list-endpoint seeding mirroring the protocol list handlers
+     and schema Info shapes -- builtin/config/markdown/MCP/plugin
+     command merge with replace-by-name, markdown command decode
+     (legacy model#variant join, subtask fallback, template
+     override dropped), template evaluation ($ARGUMENTS, $n with
+     last-placeholder remainder, bare-input append, shell
+     interpolation through the injected runner), reference
+     alias/local/git resolution with editor replace, skill/MCP/
+     integration/form/method/connection JSON shapes, saved
+     permissions, policy normalization (legacy integration.use
+     prefix conversion, org message) and evaluation order, flag
+     resolution (env override, config experimental, opt-in-only,
+     local-only) and the seed fan-out into Server_gap collections.
+     Temp files only, cleaned up, no network. *)
+  (let module S = Server_seed in
+   let js315 j = Json.to_string j in
+   let jsl315 l = "[" ^ String.concat "," (List.map js315 l) ^ "]" in
+   check "D315 builtin commands and command_info"
+     (S.builtin_commands
+      = [ ("init", Some "guided AGENTS.md setup");
+          ( "review",
+            Some "review changes [commit|branch|pr], defaults to uncommitted" );
+          ( "goal",
+            Some "keep working until an objective is met [pause|resume|clear]" );
+          ( "automation",
+            Some
+              "create an automation, or list, pause, resume and delete this \
+               project's automations" ) ]
+      && js315 (S.command_info "x" None) = {|{"name":"x"}|}
+      && js315 (S.command_info "x" (Some "d"))
+         = {|{"name":"x","description":"d"}|});
+   let dec315 name content =
+     match S.decode_markdown_command ~name content with
+     | None -> "None"
+     | Some c ->
+         Printf.sprintf "name=%s desc=%s tmpl=%S agent=%s model=%s sub=%s info=%s"
+           c.S.name
+           (Option.value c.S.description ~default:"-")
+           c.S.template
+           (Option.value c.S.agent ~default:"-")
+           (Option.value c.S.model ~default:"-")
+           (match c.S.subagent with
+            | Some b -> string_of_bool b
+            | None -> "-")
+           (js315 c.S.info)
+   in
+   check "D315 markdown command decode"
+     (dec315 "foo"
+        "---\ndescription: hi there\nagent: build\nmodel: prov/mod\nvariant: \
+         fast\nsubagent: true\n---\n  Do $1 thing  \n"
+      = {|name=foo desc=hi there tmpl="Do $1 thing" agent=build model=prov/mod#fast sub=true info={"description":"hi there","agent":"build","model":"prov/mod#fast","variant":"fast","subagent":true,"template":"Do $1 thing"}|}
+      && dec315 "bar" "---\nsubtask: true\ntemplate: overridden\n---\nbody text\n"
+         = {|name=bar desc=- tmpl="body text" agent=- model=- sub=true info={"subtask":true,"template":"body text"}|}
+      && dec315 "baz" "no frontmatter body"
+         = {|name=baz desc=- tmpl="no frontmatter body" agent=- model=- sub=- info={"template":"no frontmatter body"}|}
+      && dec315 "bad" "---\ndescription: 42\n---\nbody\n" = "None"
+      && dec315 "bad2" "---\nsubagent: yes-please\n---\nbody\n" = "None"
+      && dec315 "m" "---\nmodel: a#b\nvariant: v\n---\nx\n"
+         = {|name=m desc=- tmpl="x" agent=- model=a#b sub=- info={"model":"a#b","variant":"v","template":"x"}|}
+      && dec315 "m2" "---\nmodel: a\nvariant: ''\n---\nx\n"
+         = {|name=m2 desc=- tmpl="x" agent=- model=a sub=- info={"model":"a","variant":"","template":"x"}|});
+   let root315 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("d315-seed-" ^ string_of_int (Unix.getpid ()))
+   in
+   let write315 path content =
+     let channel = open_out_bin path in
+     output_string channel content;
+     close_out channel
+   in
+   Unix.mkdir root315 0o755;
+   Unix.mkdir (root315 ^ "/command") 0o755;
+   Unix.mkdir (root315 ^ "/command/sub") 0o755;
+   Unix.mkdir (root315 ^ "/commands") 0o755;
+   write315 (root315 ^ "/command/zeta.md") "---\ndescription: zed\n---\nZ\n";
+   write315 (root315 ^ "/command/sub/deep.md") "deep body\n";
+   write315 (root315 ^ "/command/bad.md") "---\ndescription: 42\n---\nB\n";
+   write315 (root315 ^ "/command/skip.txt") "not markdown\n";
+   write315 (root315 ^ "/commands/alpha.md") "---\ndescription: ay\n---\nA\n";
+   let scanned315 =
+     S.scan_markdown_commands root315
+     |> List.map (fun (c : S.markdown_command) ->
+            c.S.name ^ ":" ^ Option.value c.S.description ~default:"-")
+     |> String.concat ","
+   in
+   List.iter Sys.remove
+     [ root315 ^ "/command/zeta.md"; root315 ^ "/command/sub/deep.md";
+       root315 ^ "/command/bad.md"; root315 ^ "/command/skip.txt";
+       root315 ^ "/commands/alpha.md" ];
+   Unix.rmdir (root315 ^ "/command/sub");
+   Unix.rmdir (root315 ^ "/command");
+   Unix.rmdir (root315 ^ "/commands");
+   Unix.rmdir root315;
+   check "D315 scan markdown commands temp tree"
+     (scanned315 = "sub/deep:-,zeta:zed,alpha:ay"
+      && S.scan_markdown_commands "/nonexistent-d315-dir" = []);
+   let ev315 ?(shell = fun s -> Ok ("<out:" ^ s ^ ">")) template input =
+     match S.evaluate_template ~run_shell:shell template input with
+     | Ok s -> "Ok " ^ Printf.sprintf "%S" s
+     | Error e -> "Err " ^ Printf.sprintf "%S" e
+   in
+   check "D315 evaluate template placeholders"
+     (ev315 "hi $ARGUMENTS !" "a b" = {|Ok "hi a b !"|}
+      && ev315 "$1 and $2" "a b c" = {|Ok "a and b c"|}
+      && ev315 "$2 only" "a b c" = {|Ok "b c only"|}
+      && ev315 "$1 $9" "a b" = {|Ok "a"|}
+      && ev315 "$0 $x $$ $ARGUMENTSX" "a" = {|Ok "$0 $x $$ aX"|}
+      && ev315 "$1" "\"quoted arg\" rest" = {|Ok "quoted arg rest"|});
+   check "D315 evaluate template append and shell"
+     (ev315 "plain" "extra args" = {|Ok "plain\n\nextra args"|}
+      && ev315 "plain" "  " = {|Ok "plain"|}
+      && ev315 "run !`ls -la` done" "" = {|Ok "run <out:ls -la> done"|}
+      && ev315 "empty !`` tick" "" = {|Ok "empty !`` tick"|}
+      && ev315 ~shell:(fun s -> Error ("no " ^ s)) "run !`bad` and !`worse`" ""
+         = {|Err "Shell interpolation failed for \"bad\": no bad"|});
+   let cfg315 =
+     { Config.empty with
+       Config.commands =
+         Some
+           [ ( "init",
+               Json.Object [ ("description", Json.String "custom init") ] );
+             ("mine", Json.Object []) ] }
+   in
+   let prompt315 : Mcp.prompt =
+     { server = "my srv"; name = "do it"; title = None;
+       description = Some "pd"; arguments = []; raw = Json.Null }
+   in
+   check "D315 commands merge order and replace"
+     (jsl315 (S.commands Config.empty)
+      = {|[{"name":"init","description":"guided AGENTS.md setup"},{"name":"review","description":"review changes [commit|branch|pr], defaults to uncommitted"},{"name":"goal","description":"keep working until an objective is met [pause|resume|clear]"},{"name":"automation","description":"create an automation, or list, pause, resume and delete this project's automations"}]|}
+      && jsl315 (S.commands cfg315)
+         = {|[{"name":"init","description":"custom init"},{"name":"review","description":"review changes [commit|branch|pr], defaults to uncommitted"},{"name":"goal","description":"keep working until an objective is met [pause|resume|clear]"},{"name":"automation","description":"create an automation, or list, pause, resume and delete this project's automations"},{"name":"mine"}]|}
+      && jsl315
+           (S.commands_with ~entries:[] ~mcp_prompts:[ prompt315 ]
+              ~plugin_commands:[ ("plug", Some "pd2"); ("review", None) ]
+              Config.empty)
+         = {|[{"name":"init","description":"guided AGENTS.md setup"},{"name":"review"},{"name":"goal","description":"keep working until an objective is met [pause|resume|clear]"},{"name":"automation","description":"create an automation, or list, pause, resume and delete this project's automations"},{"name":"my_srv:do_it","description":"pd"},{"name":"plug","description":"pd2"}]|});
+   check "D315 alias local entry and local path"
+     (List.map (S.valid_alias) [ "ok"; ""; "a/b"; "a b"; "a,b"; "a`b"; "a:b" ]
+      = [ true; false; false; false; false; false; true ]
+      && List.map S.is_local_entry
+           [ Json.String "./x"; Json.String "/x"; Json.String "~/x";
+             Json.String "x"; Json.String "";
+             Json.Object [ ("path", Json.String "y") ];
+             Json.Object [ ("repository", Json.String "y") ]; Json.Number "3" ]
+         = [ true; true; true; false; false; true; false; false ]
+      && S.local_path ~directory:"/proj" ~home:"/home/u" "~/docs"
+         = "/home/u/docs"
+      && S.local_path ~directory:"/proj/sub" ~home:"/home/u" "../up"
+         = "/proj/up"
+      && S.local_path ~directory:"/proj" ~home:"/home/u" "./a/./b"
+         = "/proj/a/b"
+      && S.local_path ~directory:"/proj" ~home:"/home/u" "/abs/path"
+         = "/abs/path"
+      && S.local_path ~directory:"/proj" ~home:"/home/u" "~" = "/proj/~"
+      && S.local_path ~directory:"/proj" ~home:"/home/u" "../../root" = "/root"
+      && S.repository_cache_path ~repos:"/repos" "github:owner/repo" None
+         = Some "/repos/github.com/owner/repo"
+      && S.repository_cache_path ~repos:"/repos" "github:owner/repo"
+           (Some "feat/x")
+         = Some "/repos/github.com/owner/repo@feat%2Fx"
+      && S.repository_cache_path ~repos:"/repos" "./local" None = None
+      && S.repository_cache_path ~repos:"/repos" "" None = None);
+   let refcfg315 extra = { Config.empty with Config.extra = extra } in
+   let refs315 =
+     Json.Object
+       [ ("docs", Json.String "./docs");
+         ("home_ref", Json.String "~/refs");
+         ( "obj_local",
+           Json.Object
+             [ ("path", Json.String "sub/dir");
+               ("description", Json.String "d1"); ("hidden", Json.Bool true) ]
+         );
+         ( "gh",
+           Json.Object
+             [ ("repository", Json.String "github:o/r");
+               ("branch", Json.String "dev") ] );
+         ("gh_str", Json.String "github:o2/r2");
+         ("bad/name", Json.String "./x");
+         ("localish", Json.String "plainword"); ("num", Json.Number "5") ]
+   in
+   let entry315 =
+     Config_load.Document
+       { path = Some "/proj/opencode.json";
+         info = refcfg315 [ ("references", refs315) ] }
+   in
+   check "D315 references local git and dropped"
+     (jsl315
+        (S.references ~directory:"/elsewhere" ~home:"/home/u" ~repos:"/repos"
+           [ entry315 ])
+      = {|[{"name":"docs","path":"/proj/docs","source":{"type":"local","path":"/proj/docs"}},{"name":"home_ref","path":"/home/u/refs","source":{"type":"local","path":"/home/u/refs"}},{"name":"obj_local","path":"/proj/sub/dir","description":"d1","hidden":true,"source":{"type":"local","path":"/proj/sub/dir","description":"d1","hidden":true}},{"name":"gh","path":"/repos/github.com/o/r@dev","source":{"type":"git","repository":"github:o/r","branch":"dev"}},{"name":"gh_str","path":"/repos/github.com/o2/r2","source":{"type":"git","repository":"github:o2/r2"}}]|}
+      && jsl315
+           (S.references ~directory:"/base" ~home:"/home/u" ~repos:"/repos"
+              [ Config_load.Wellknown
+                  { integration_id = "https://x";
+                    info =
+                      refcfg315
+                        [ ( "references",
+                            Json.Object [ ("w", Json.String "./w") ] ) ] } ])
+         = {|[{"name":"w","path":"/base/w","source":{"type":"local","path":"/base/w"}}]|}
+      && S.references ~directory:"/base" ~home:"/home/u" ~repos:"/repos"
+           [ Config_load.Directory "/d" ]
+         = []);
+   let skill315 : Instructions.skill =
+     { id = "s1"; name = "Skill One"; description = Some "desc";
+       autoinvoke = Some false; path = "/p/SKILL.md"; content = "body";
+       files = []; origin_server = None }
+   in
+   check "D315 skill and mcp server shapes"
+     (js315 (S.skill_info skill315)
+      = {|{"id":"s1","name":"Skill One","description":"desc","autoinvoke":false,"path":"/p/SKILL.md","content":"body"}|}
+      && jsl315 (S.skills [ skill315 ]) = "[" ^ js315 (S.skill_info skill315) ^ "]"
+      && jsl315
+           (S.mcp_servers
+              [ ( { Mcp.name = "zeta"; status = Mcp.Failed "boom"; title = None },
+                  None );
+                ( { Mcp.name = "alpha"; status = Mcp.Connected;
+                    title = Some "A" },
+                  Some "int1" );
+                ( { Mcp.name = "mid"; status = Mcp.Needs_auth "login";
+                    title = None },
+                  None );
+                ({ Mcp.name = "pend"; status = Mcp.Pending; title = None }, None);
+                ( { Mcp.name = "dis"; status = Mcp.Disabled; title = None },
+                  None ) ])
+         = {|[{"name":"alpha","status":{"status":"connected"},"title":"A","integrationID":"int1"},{"name":"dis","status":{"status":"disabled"}},{"name":"mid","status":{"status":"needs_auth","error":"login"}},{"name":"pend","status":{"status":"pending"}},{"name":"zeta","status":{"status":"failed","error":"boom"}}]|}
+      && S.plugins [] = []);
+   let field315 =
+     Auth_login.form_field ~key:"api_key" "string" ~title:"API Key"
+       ~required:true ~min_length:3 ~max_length:64 ~pattern:"^sk-"
+       ~placeholder:"sk-..."
+       ~when_:[ ("mode", "eq", Json.String "key") ]
+   in
+   let field315b =
+     Auth_login.form_field ~key:"choice" "multiselect" ~custom:true
+       ~options:[ ("a", "A"); ("b", "B") ]
+       ~option_descriptions:[ ("a", "first") ] ~minimum:1.5 ~maximum:9.0
+       ~min_items:1 ~max_items:3 ~default:(Json.String "a")
+   in
+   let field315c =
+     Auth_login.form_field ~key:"ext" "external" ~custom:true
+       ~url:"https://example.com" ~hidden:true
+   in
+   check "D315 form field shapes"
+     (js315 (S.form_field_json field315)
+      = {|{"key":"api_key","title":"API Key","required":true,"when":[{"key":"mode","op":"eq","value":"key"}],"type":"string","minLength":3,"maxLength":64,"pattern":"^sk-","placeholder":"sk-..."}|}
+      && js315 (S.form_field_json field315b)
+         = {|{"key":"choice","type":"multiselect","minimum":1.5,"maximum":9.,"minItems":1,"maxItems":3,"default":"a","options":[{"value":"a","label":"A","description":"first"},{"value":"b","label":"B"}],"custom":true}|}
+      && js315 (S.form_field_json field315c)
+         = {|{"key":"ext","hidden":true,"type":"external","options":[],"custom":true,"url":"https://example.com"}|});
+   check "D315 method connection integration shapes"
+     (jsl315
+        (List.map S.method_json
+           [ Auth_login.Key_method { label = None; form = None };
+             Auth_login.Key_method
+               { label = Some "Key"; form = Some [ field315 ] };
+             Auth_login.OAuth_method
+               { id = "browser"; label = "Browser"; form = None };
+             Auth_login.Command_method
+               { id = "cmd"; label = "Cmd"; command = [ "op"; "auth" ] };
+             Auth_login.External_method
+               { id = "ext"; label = "Ext"; form = Some [] };
+             Auth_login.Env_method { names = [ "A_KEY"; "B_KEY" ] } ])
+      = {|[{"type":"key"},{"type":"key","label":"Key","form":[{"key":"api_key","title":"API Key","required":true,"when":[{"key":"mode","op":"eq","value":"key"}],"type":"string","minLength":3,"maxLength":64,"pattern":"^sk-","placeholder":"sk-..."}]},{"id":"browser","type":"oauth","label":"Browser"},{"id":"cmd","type":"command","label":"Cmd","command":["op","auth"]},{"id":"ext","type":"external","label":"Ext","form":[]},{"type":"env","names":["A_KEY","B_KEY"]}]|}
+      && jsl315
+           (List.map S.connection_json
+              [ Auth_models.Credential_connection
+                  { id = "c1"; label = "Main"; method_name = "oauth";
+                    status =
+                      Some
+                        { Auth_models.message = "expired";
+                          url = Some "https://login" };
+                    identity = Some "team" };
+                Auth_models.Credential_connection
+                  { id = "c2"; label = "Alt"; method_name = "key";
+                    status = None; identity = None };
+                Auth_models.Env_connection
+                  { name = "API_KEY";
+                    status =
+                      Some { Auth_models.message = "missing"; url = None } } ])
+         = {|[{"type":"credential","id":"c1","label":"Main","method":"oauth","status":{"status":"needs_auth","message":"expired","url":"https://login"},"experimental":{"identity":"team"}},{"type":"credential","id":"c2","label":"Alt","method":"key"},{"type":"env","name":"API_KEY","status":{"status":"needs_auth","message":"missing"}}]|});
+   let integ315 : Auth_login.integration =
+     { id = "prov"; name = "Provider"; metadata_source = Some "wellknown";
+       methods = [ Auth_login.Env_method { names = [ "P_KEY" ] } ];
+       connections =
+         [ Auth_models.Env_connection { name = "P_KEY"; status = None } ];
+       experimental_status =
+         Some { Auth_models.message = "beta"; url = None } }
+   in
+   check "D315 integration and saved permission shapes"
+     (js315 (S.integration_info integ315)
+      = {|{"id":"prov","name":"Provider","metadata":{"source":"wellknown"},"methods":[{"type":"env","names":["P_KEY"]}],"connections":[{"type":"env","name":"P_KEY"}],"experimental":{"status":{"status":"needs_auth","message":"beta"}}}|}
+      && jsl315 (S.integrations [ integ315 ])
+         = "[" ^ js315 (S.integration_info integ315) ^ "]"
+      && jsl315
+           (S.permission_saved ~project_id:"prj_1"
+              [ ("edit", "src/**"); ("bash", "ls *") ])
+         = {|[{"id":"psv_1","projectID":"prj_1","action":"edit","resource":"src/**","time":{"created":0,"updated":0}},{"id":"psv_2","projectID":"prj_1","action":"bash","resource":"ls *","time":{"created":0,"updated":0}}]|}
+      && S.git_worktrees "/nonexistent-d315-dir" = []);
+   let pol315 a r e =
+     Json.Object
+       [ ("action", Json.String a); ("resource", Json.String r);
+         ("effect", Json.String e) ]
+   in
+   let norm315 ?message j =
+     match S.normalize_policy ?message j with
+     | Some x -> js315 x
+     | None -> "None"
+   in
+   check "D315 policy normalization"
+     (norm315 (pol315 "tool.use" "bash" "deny")
+      = {|{"action":"tool.use","resource":"bash","effect":"deny"}|}
+      && norm315 (pol315 "integration.use" "mcp:server1" "allow")
+         = {|{"action":"mcp.use","resource":"server1","effect":"allow"}|}
+      && norm315 (pol315 "integration.use" "skill:s1" "deny")
+         = {|{"action":"skill.use","resource":"s1","effect":"deny"}|}
+      && norm315 (pol315 "integration.use" "plugin:p1" "allow")
+         = {|{"action":"plugin.use","resource":"p1","effect":"allow"}|}
+      && norm315 (pol315 "integration.use" "other:x" "allow")
+         = {|{"action":"integration.use","resource":"other:x","effect":"allow"}|}
+      && norm315 (pol315 "integration.use" "nocolon" "deny")
+         = {|{"action":"integration.use","resource":"nocolon","effect":"deny"}|}
+      && norm315 (pol315 "unknown.action" "x" "allow") = "None"
+      && norm315 (pol315 "tool.use" "x" "ask") = "None"
+      && norm315 ~message:"org msg"
+           (Json.Object
+              [ ("action", Json.String "skill.use");
+                ("resource", Json.String "s"); ("effect", Json.String "deny");
+                ("message", Json.String "own msg") ])
+         = {|{"action":"skill.use","resource":"s","effect":"deny","message":"own msg"}|}
+      && norm315 ~message:"org msg" (pol315 "skill.use" "s" "deny")
+         = {|{"action":"skill.use","resource":"s","effect":"deny","message":"org msg"}|});
+   let pol_entry315 org =
+     Config_load.Integration
+       { integration_id = "i1"; organization = org;
+         info =
+           { Config.empty with
+             Config.policies =
+               Some [ pol315 "tool.use" "a" "deny"; pol315 "tool.use" "b" "allow" ] } }
+   in
+   let doc_entry315 =
+     Config_load.Document
+       { path = None;
+         info =
+           { Config.empty with
+             Config.policies = Some [ pol315 "mcp.use" "c" "allow" ] } }
+   in
+   check "D315 policies order and evaluation order"
+     (jsl315
+        (S.policies
+           [ pol_entry315 (Some "Acme"); doc_entry315;
+             Config_load.Directory "/d" ])
+      = {|[{"action":"tool.use","resource":"a","effect":"deny","message":"Blocked by Acme's policy"},{"action":"tool.use","resource":"b","effect":"allow","message":"Blocked by Acme's policy"},{"action":"mcp.use","resource":"c","effect":"allow"}]|}
+      && jsl315 (S.policies_evaluation [ pol_entry315 None; doc_entry315 ])
+         = {|[{"action":"tool.use","resource":"b","effect":"allow","message":"Blocked by your organization's policy"},{"action":"tool.use","resource":"a","effect":"deny","message":"Blocked by your organization's policy"},{"action":"mcp.use","resource":"c","effect":"allow"}]|});
+   let flags315 ?env ~channel entries =
+     S.resolve_flags ~getenv:(fun _ -> env) ~channel entries
+     |> List.filter (fun (k, _) ->
+            List.mem k
+              [ "todo"; "full_codemode"; "opencode_api"; "env_secrets";
+                "machines" ])
+     |> List.map (fun (k, (s : S.flag_state)) ->
+            k ^ "=" ^ string_of_bool s.S.enabled ^ "/" ^ s.S.source)
+     |> String.concat ","
+   in
+   let exp_entry315 =
+     Config_load.Document
+       { path = None;
+         info =
+           refcfg315
+             [ ( "experimental",
+                 Json.Object
+                   [ ("todo", Json.Bool true);
+                     ("full_codemode", Json.Bool false) ] ) ] }
+   in
+   let all_entry315 =
+     Config_load.Document
+       { path = None;
+         info =
+           refcfg315
+             [ ( "experimental",
+                 Json.Object [ ("all_flags", Json.Bool true) ] ) ] }
+   in
+   check "D315 flag resolution env config default"
+     (List.length S.flag_registry = 30
+      && S.flag_ui = [ "full_codemode"; "mcp_apps"; "env_secrets" ]
+      && flags315 ~channel:"local" []
+         = "todo=false/default,full_codemode=true/default,machines=true/default,opencode_api=true/default,env_secrets=false/default"
+      && flags315 ~channel:"prod" []
+         = "todo=false/default,full_codemode=false/default,machines=false/default,opencode_api=false/default,env_secrets=false/default"
+      && flags315 ~env:"todo, -full_codemode , machines" ~channel:"prod" []
+         = "todo=true/env,full_codemode=false/env,machines=true/env,opencode_api=false/default,env_secrets=false/default"
+      && flags315 ~env:"all" ~channel:"prod" []
+         = "todo=false/default,full_codemode=true/env,machines=true/env,opencode_api=false/default,env_secrets=false/default"
+      && flags315 ~env:"todo,-todo" ~channel:"prod" []
+         = "todo=false/env,full_codemode=false/default,machines=false/default,opencode_api=false/default,env_secrets=false/default"
+      && flags315 ~env:"-todo,todo" ~channel:"prod" []
+         = "todo=true/env,full_codemode=false/default,machines=false/default,opencode_api=false/default,env_secrets=false/default"
+      && flags315 ~channel:"prod" [ exp_entry315 ]
+         = "todo=true/config,full_codemode=false/config,machines=false/default,opencode_api=false/default,env_secrets=false/default"
+      && flags315 ~env:"-todo" ~channel:"prod" [ exp_entry315 ]
+         = "todo=false/env,full_codemode=false/config,machines=false/default,opencode_api=false/default,env_secrets=false/default"
+      && flags315 ~channel:"prod" [ all_entry315 ]
+         = "todo=false/default,full_codemode=true/config,machines=true/config,opencode_api=false/default,env_secrets=false/default"
+      && js315
+           (S.flag_ui_json
+              (S.resolve_flags ~getenv:(fun _ -> Some "full_codemode")
+                 ~channel:"prod" []))
+         = {|{"full_codemode":true,"mcp_apps":false,"env_secrets":false}|});
+   check "D315 entry json shapes"
+     (jsl315
+        (S.entries_json
+           [ Config_load.Document
+               { path = Some "/p/c.json"; info = Config.empty };
+             Config_load.Directory "/p/.opencode";
+             Config_load.Integration
+               { integration_id = "i"; organization = Some "Acme";
+                 info = Config.empty };
+             Config_load.Wellknown
+               { integration_id = "w"; info = Config.empty } ])
+      = {|[{"type":"document","path":"/p/c.json","info":{}},{"type":"directory","path":"/p/.opencode"},{"type":"document","info":{}},{"type":"document","info":{}}]|});
+   let state315 = Server_gap.make_state () in
+   let input315 : S.input =
+     { config = Config.empty; entries = [ doc_entry315 ];
+       directory = "/nonexistent-d315-dir"; home = "/home/u"; repos = "/repos";
+       project_id = "prj_9"; channel = "prod"; skills = [ skill315 ];
+       mcp_statuses =
+         [ ({ Mcp.name = "a"; status = Mcp.Connected; title = None }, None) ];
+       plugin_infos = []; integrations = [ integ315 ];
+       permission_saved = [ ("edit", "x") ];
+       permission_requests = [ Json.Object [ ("id", Json.String "per_1") ] ];
+       forms = []; shells = []; ptys = [] }
+   in
+   S.seed state315 input315;
+   let coll315 name = jsl315 !(Server_gap.collection state315 name) in
+   check "D315 seed fan-out into server_gap"
+     (coll315 "command" = jsl315 (S.commands Config.empty)
+      && coll315 "reference" = "[]"
+      && coll315 "skill"
+         = {|[{"id":"s1","name":"Skill One","description":"desc","autoinvoke":false,"path":"/p/SKILL.md","content":"body"}]|}
+      && coll315 "mcp" = {|[{"name":"a","status":{"status":"connected"}}]|}
+      && coll315 "plugin" = "[]" && coll315 "worktree" = "[]"
+      && coll315 "permission" = {|[{"id":"per_1"}]|}
+      && coll315 "permission_saved"
+         = {|[{"id":"psv_1","projectID":"prj_9","action":"edit","resource":"x","time":{"created":0,"updated":0}}]|}
+      && coll315 "integration"
+         = "[" ^ js315 (S.integration_info integ315) ^ "]"
+      && state315.Server_gap.project_id = "prj_9"
+      && jsl315 state315.Server_gap.policies
+         = {|[{"action":"mcp.use","resource":"c","effect":"allow"}]|}
+      && js315 state315.Server_gap.flags
+         = {|{"todo":false,"media_blob":false,"session_asset":false,"artifacts":false,"console_watches":false,"model_promotions":false,"model_speeds":false,"full_codemode":false,"codemode_wait":false,"subagent_join":false,"codemode_repl":false,"codemode_shell_timeout":false,"codemode_agents":false,"machines":false,"home_memory":false,"project_overlay":false,"opencode_api":false,"idle_compaction":false,"compaction_jobs":false,"sqlite_fts":false,"portkey":false,"bifrost":false,"gateway_discovery":false,"identity_status":false,"browser_stream_tunnel":false,"rich_media":false,"mcp_apps":false,"no_project":false,"sidebar_multi_select":false,"env_secrets":false,"automations":true}|}))
+;
   print_endline "test_serve_slice_a ok"
