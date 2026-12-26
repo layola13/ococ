@@ -111075,4 +111075,151 @@ None, None ));
       && App.make () = App.make ()));
 
 
+
+  (* D368 (self-select, muse96907 booked D367 and directed D368
+     continue, codemode skipped as a line): Session_environment
+     deep boundary. D100 pinned missing ids, order/duplicates,
+     empty snapshot, instance isolation, clear and global. This
+     pins the deep remainder: copy/aliasing semantics of set and
+     get, whole-snapshot replacement, id byte-sensitivity, scale,
+     churn, verbatim keys/values and empty-versus-cleared.
+     Residuals pinned as-is: get hands back the stored list
+     itself (physically identical across calls) and set shares
+     the caller's pair tuples, so only the list spine is copied;
+     duplicate keys are kept with no lookup/dedup helper; ids are
+     unvalidated (empty, whitespace and control bytes accepted). *)
+  (let module E = Session_environment in
+   check "D368 set copies list spine not pair tuples"
+     (let t = E.create () in
+      let input = [ ("A", "1"); ("B", "2") ] in
+      E.set t "s" input;
+      match E.get t "s" with
+      | Some stored ->
+          stored = input && not (stored == input)
+          && List.hd stored == List.hd input
+      | None -> false);
+   check "D368 get returns stored list physically identical"
+     (let t = E.create () in
+      E.set t "s" [ ("A", "1") ];
+      match (E.get t "s", E.get t "s") with
+      | Some x, Some y -> x == y && x = [ ("A", "1") ]
+      | _ -> false);
+   check "D368 replacement drops old keys whole snapshot"
+     (let t = E.create () in
+      E.set t "s" [ ("OLD1", "1"); ("OLD2", "2") ];
+      E.set t "s" [ ("NEW", "3") ];
+      E.get t "s" = Some [ ("NEW", "3") ]);
+   check "D368 empty snapshot distinct from cleared and missing"
+     (let t = E.create () in
+      E.set t "e" [];
+      let empty_is_some = E.get t "e" = Some [] in
+      E.clear t "e";
+      empty_is_some && E.get t "e" = None && E.get t "never" = None);
+   check "D368 id case and whitespace sensitive no trim"
+     (let t = E.create () in
+      E.set t "S1" [ ("A", "upper") ];
+      E.set t "s1" [ ("A", "lower") ];
+      E.set t " s1 " [ ("A", "spaced") ];
+      E.get t "S1" = Some [ ("A", "upper") ]
+      && E.get t "s1" = Some [ ("A", "lower") ]
+      && E.get t " s1 " = Some [ ("A", "spaced") ]
+      && E.get t "s1 " = None);
+   check "D368 control and utf8 ids verbatim distinct"
+     (let t = E.create () in
+      E.set t "a\000b" [ ("K", "nul") ];
+      E.set t "a\nb" [ ("K", "nl") ];
+      E.set t "\xe4\xb8\xad" [ ("K", "zh") ];
+      E.get t "a\000b" = Some [ ("K", "nul") ]
+      && E.get t "a\nb" = Some [ ("K", "nl") ]
+      && E.get t "\xe4\xb8\xad" = Some [ ("K", "zh") ]
+      && E.get t "a b" = None);
+   check "D368 long id and long value preserved whole"
+     (let t = E.create () in
+      let id = String.make 1000 'i' and v = String.make 2000 'v' in
+      E.set t id [ ("K", v) ];
+      E.get t id = Some [ ("K", v) ]
+      && E.get t (String.make 999 'i') = None);
+   check "D368 many sessions independent scale"
+     (let t = E.create () in
+      for i = 0 to 999 do
+        E.set t (Printf.sprintf "s%d" i) [ ("N", string_of_int i) ]
+      done;
+      E.get t "s0" = Some [ ("N", "0") ]
+      && E.get t "s500" = Some [ ("N", "500") ]
+      && E.get t "s999" = Some [ ("N", "999") ]
+      && E.get t "s1000" = None);
+   check "D368 large snapshot order and length preserved"
+     (let t = E.create () in
+      let vars =
+        List.init 500 (fun i -> (Printf.sprintf "K%d" i, string_of_int i))
+      in
+      E.set t "big" vars;
+      match E.get t "big" with
+      | Some stored ->
+          List.length stored = 500 && stored = vars
+          && List.hd stored = ("K0", "0")
+          && List.nth stored 499 = ("K499", "499")
+      | None -> false);
+   check "D368 churn set clear reset same id"
+     (let t = E.create () in
+      let ok = ref true in
+      for i = 1 to 100 do
+        E.set t "s" [ ("I", string_of_int i) ];
+        if E.get t "s" <> Some [ ("I", string_of_int i) ] then ok := false;
+        E.clear t "s";
+        if E.get t "s" <> None then ok := false
+      done;
+      E.set t "s" [ ("I", "final") ];
+      !ok && E.get t "s" = Some [ ("I", "final") ]);
+   check "D368 clear one leaves neighbours intact"
+     (let t = E.create () in
+      E.set t "a" [ ("K", "a") ];
+      E.set t "b" [ ("K", "b") ];
+      E.set t "c" [ ("K", "c") ];
+      E.clear t "b";
+      E.get t "a" = Some [ ("K", "a") ] && E.get t "b" = None
+      && E.get t "c" = Some [ ("K", "c") ]);
+   check "D368 keys values verbatim equals newline empty"
+     (let t = E.create () in
+      let vars =
+        [ ("A=B", "x=y=z"); ("", "empty-key"); ("EMPTY", "");
+          ("NL", "line1\nline2"); ("SP", "  padded  ") ]
+      in
+      E.set t "s" vars;
+      E.get t "s" = Some vars);
+   check "D368 duplicate keys kept no dedup first last both"
+     (let t = E.create () in
+      E.set t "s" [ ("A", "first"); ("B", "mid"); ("A", "last") ];
+      match E.get t "s" with
+      | Some stored ->
+          List.length stored = 3
+          && List.filter (fun (k, _) -> k = "A") stored
+             = [ ("A", "first"); ("A", "last") ]
+      | None -> false);
+   check "D368 instances same id fully independent"
+     (let a = E.create () and b = E.create () in
+      E.set a "s" [ ("K", "a") ];
+      E.set b "s" [ ("K", "b") ];
+      E.clear a "s";
+      E.get a "s" = None && E.get b "s" = Some [ ("K", "b") ]);
+   check "D368 global deep isolation and cleanup"
+     (let t = E.create () in
+      E.set E.global "d368-serve-slice-xhj1541" [ ("G", "1") ];
+      let isolated =
+        E.get E.global "d368-serve-slice-xhj1541" = Some [ ("G", "1") ]
+        && E.get t "d368-serve-slice-xhj1541" = None
+      in
+      E.set t "d368-serve-slice-xhj1541" [ ("G", "local") ];
+      E.clear E.global "d368-serve-slice-xhj1541";
+      isolated
+      && E.get E.global "d368-serve-slice-xhj1541" = None
+      && E.get t "d368-serve-slice-xhj1541" = Some [ ("G", "local") ]);
+   check "D368 deterministic repeated set get"
+     (let t = E.create () in
+      E.set t "s" [ ("A", "1"); ("B", "2") ];
+      let first = E.get t "s" in
+      E.set t "s" [ ("A", "1"); ("B", "2") ];
+      first = E.get t "s" && E.get t "s" = Some [ ("A", "1"); ("B", "2") ]));
+
+
   print_endline "test_serve_slice_a ok"
