@@ -458,3 +458,4 @@
   S331 session/auth import trailing-slash-dir probe on seg295 carrier, zero-increment coverage.
   S332 session/auth import double-slash-path probe on seg295 carrier, zero-increment coverage.
   S333 session/auth import symlink-path probe on seg295 carrier, all green, not numbered per Muse ruling.
+  S334 session/auth import tilde-path probe on seg295 carrier, all green, not numbered per Muse ruling.
