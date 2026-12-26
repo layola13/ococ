@@ -133728,4 +133728,364 @@ None, None ));
       && contains456 (I456.render_initial day2_456) "\n\nHere is some"))
 ;
 
+  (* D457 (self-select, serve P0, codemode skipped):
+     Plugin_ocaml deep boundary remainder. Prior D faces
+     D85/D373 only (git log --grep Plugin_ocaml), D400-D456
+     untouched; 90 lines, pure stdlib plus Unix stat/access,
+     no lib dependency. Pins the exhaustive remainder:
+     extension-table shape, has_js_extension over every
+     string of length <= 4 on a six-symbol alphabet vs an
+     independent suffix model, hostile bytes, classify name
+     matrix and name x mode cross, permission-mode sweep vs
+     stat+access oracle, socket/dir/fifo/device kinds,
+     symlink name-vs-target matrix, hardlink/chmod state,
+     resolve_entry 27 states x 6 orders, resolve_server 27
+     states, server/tui independence, directory/base
+     spelling, long candidate lists, error length formulae
+     and decomposition over hostile paths, kind coverage,
+     hostile paths, has_js/classify consistency, and
+     resolve-vs-classify integration. Probed first against a
+     verbatim lib copy (md5 matched); native deferred.
+     Residuals as-is: JS suffix ASCII-lowercased and never
+     statted (missing/dir hook.js is Js_entry, backslash an
+     ordinary byte); .ml case-sensitive; executable follows
+     symlinks via access(X_OK) (root: any exec bit suffices,
+     no exec bit always fails); resolve_entry does not
+     classify (hook.js/main.ml resolve explicitly, never as
+     server/tui; dotdot escapes); errors interpolate the
+     path verbatim, no escaping. *)
+  (let module P457 = Plugin_ocaml in let base457 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d457-xhj0024-%d" (Unix.getpid ()))
+   in let rec rm_rf457 p457 = match (Unix.lstat p457).Unix.st_kind with
+     | Unix.S_DIR -> Array.iter
+           (fun n457 -> rm_rf457 (Filename.concat p457 n457))
+           (Sys.readdir p457); Unix.rmdir p457
+     | _ -> Sys.remove p457
+   in (try rm_rf457 base457 with Unix.Unix_error _ -> ()); Unix.mkdir base457 0o755;
+   let write457 name457 mode457 = let path457 = Filename.concat base457 name457 in
+     let oc457 = open_out_bin path457 in output_string oc457 "x"; close_out oc457;
+     Unix.chmod path457 mode457; path457
+   in let contains457 hay457 needle457 = let rec go457 i457 =
+       i457 + String.length needle457 <= String.length hay457
+       && (String.sub hay457 i457 (String.length needle457)
+           = needle457 || go457 (i457 + 1))
+     in go457 0
+   in
+   check "D457 extension table shape lengths pairwise non-suffix"
+     (List.length P457.js_extensions = 8 && List.length
+           (List.filter
+              (fun e457 -> String.length e457 = 3)
+              P457.js_extensions)
+         = 2 && List.length
+           (List.filter
+              (fun e457 -> String.length e457 = 4)
+              P457.js_extensions)
+         = 6 && List.for_all
+           (fun e457 -> e457.[0] = '.' && String.for_all
+                  (fun c457 -> c457 >= 'a' && c457 <= 'z')
+                  (String.sub e457 1 (String.length e457 - 1)))
+           P457.js_extensions && List.for_all
+           (fun a457 -> List.for_all
+               (fun b457 -> a457 = b457 || not (String.ends_with ~suffix:a457 b457))
+               P457.js_extensions)
+           P457.js_extensions);
+   check "D457 has_js exhaustive length<=4 alphabet vs model"
+     (let alphabet457 = [ '.'; 'j'; 's'; 'J'; 't'; 'm' ] in let rec strings457 n457 =
+        if n457 = 0 then [ "" ]
+        else List.concat_map
+            (fun c457 -> List.map
+                (fun s457 -> String.make 1 c457 ^ s457)
+                (strings457 (n457 - 1)))
+            alphabet457
+      in let all457 = strings457 0 @ strings457 1 @ strings457 2 @ strings457 3
+        @ strings457 4
+      in let model457 s457 = let lower457 = String.lowercase_ascii s457 in List.exists
+          (fun e457 -> let elen457 = String.length e457 in String.length lower457 >= elen457
+            && String.sub lower457
+                 (String.length lower457 - elen457) elen457
+               = e457)
+          P457.js_extensions
+      in List.length all457 = 1555 && List.for_all
+           (fun s457 -> P457.has_js_extension s457 = model457 s457)
+           all457);
+   check "D457 has_js hostile bytes nul ff utf8 cr backslash"
+     (P457.has_js_extension "\000.js" && not (P457.has_js_extension "x.js\000")
+      && not (P457.has_js_extension "x.\255js") && not (P457.has_js_extension "x.j\255s")
+      && P457.has_js_extension "x\xc3\xa9.JS" && not (P457.has_js_extension "x.js\r")
+      && not (P457.has_js_extension "x.js\t") && not (P457.has_js_extension "x.js\\")
+      && P457.has_js_extension "x\\.js" && P457.has_js_extension "C:\\plug\\hook.TSX"
+      && P457.has_js_extension " x.js" && not (P457.has_js_extension "x.js ")
+      && not (P457.has_js_extension "x.j s")
+      && P457.has_js_extension (String.make 5000 'a' ^ ".mts"));
+   check "D457 classify name matrix stacked and case"
+     (List.for_all
+        (fun (name457, want457) -> P457.classify name457 = want457)
+        [ ("gone.js", P457.Js_entry); ("gone.JS", P457.Js_entry);
+          ("gone.ml", P457.Ocaml_source); ("gone.Ml", P457.Other); ("gone.mL", P457.Other);
+          ("gone.ML", P457.Other); ("gone.txt", P457.Other);
+          ("gone", P457.Other); (".ml", P457.Ocaml_source);
+          ("..ml", P457.Ocaml_source); ("x..ml", P457.Ocaml_source);
+          ("x.ml/", P457.Other); ("x.js/", P457.Other); ("x.ml.js", P457.Js_entry);
+          ("x.js.ml", P457.Ocaml_source); ("x.ML.js", P457.Js_entry); ("x.js.ML", P457.Other);
+          ("/.ml", P457.Ocaml_source); ("ml", P457.Other);
+          (".mlx", P457.Other); ("x.mml", P457.Other);
+          ("./x.js", P457.Js_entry); ("x.js/..", P457.Other);
+          (".", P457.Other); ("..", P457.Other); ("/", P457.Other); ("", P457.Other) ]);
+   check "D457 classify name by mode filesystem cross"
+     (List.for_all
+        (fun (name457, mode457, want457) -> let path457 = write457 name457 mode457 in
+          P457.classify path457 = want457)
+        [ ("cross-plain-exe", 0o755, P457.Ocaml_executable);
+          ("cross-plain-plain", 0o644, P457.Other); ("cross.js", 0o755, P457.Js_entry);
+          ("cross2.js", 0o644, P457.Js_entry); ("cross.ml", 0o755, P457.Ocaml_source);
+          ("cross2.ml", 0o644, P457.Ocaml_source); ("cross.ML", 0o755, P457.Ocaml_executable);
+          ("cross2.ML", 0o644, P457.Other) ]);
+   check "D457 mode sweep vs stat access oracle special bits"
+     (let modes457 = [ 0o000; 0o111; 0o100; 0o010; 0o001; 0o444; 0o222; 0o666;
+          0o777; 0o4755; 0o2755; 0o1755; 0o4644; 0o2644; 0o1644;
+          0o644; 0o755; 0o700; 0o070; 0o007; 0o400; 0o040; 0o004 ]
+      in List.for_all
+        (fun mode457 -> let path457 = write457 (Printf.sprintf "mode%o" mode457) mode457
+          in let oracle457 = (Unix.stat path457).Unix.st_kind = Unix.S_REG && (try
+                  Unix.access path457 [ Unix.X_OK ]; true
+                with Unix.Unix_error _ -> false)
+          in P457.is_executable_file path457 = oracle457
+          && (mode457 land 0o111 <> 0 || not oracle457)
+          && (mode457 land 0o100 = 0 || oracle457))
+        modes457);
+   check "D457 kinds dir fifo socket device and links to each"
+     (let dir457 = Filename.concat base457 "kind-dir" in Unix.mkdir dir457 0o755;
+      Unix.chmod dir457 0o777; let fifo457 = Filename.concat base457 "kind-fifo" in
+      Unix.mkfifo fifo457 0o777; let sock457 = Filename.concat base457 "kind-sock" in
+      let sd457 = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      Unix.bind sd457 (Unix.ADDR_UNIX sock457); Unix.chmod sock457 0o777;
+      let targets457 = [ dir457; fifo457; sock457; "/dev/null" ] in let ok457 = List.for_all
+          (fun target457 -> not (P457.is_executable_file target457)
+            && P457.classify target457 = P457.Other)
+          targets457 && List.for_all
+             (fun (i457, target457) -> let link457 = Filename.concat base457
+                   (Printf.sprintf "kind-link%d" i457)
+               in Unix.symlink target457 link457; not (P457.is_executable_file link457)
+               && P457.classify link457 = P457.Other)
+             (List.mapi (fun i457 t457 -> (i457, t457)) targets457)
+      in Unix.close sd457; ok457);
+   check "D457 symlink name versus target matrix"
+     (let exe457 = write457 "target-exe" 0o755 in
+      let plain457 = write457 "target-plain" 0o644 in List.for_all
+        (fun (name457, target457, want457) -> let link457 = Filename.concat base457 name457 in
+          Unix.symlink target457 link457; P457.classify link457 = want457)
+        [ ("link-a.js", exe457, P457.Js_entry); ("link-b.js", plain457, P457.Js_entry);
+          ("link-a.ml", exe457, P457.Ocaml_source); ("link-b.ml", plain457, P457.Ocaml_source);
+          ("link-plain-exe", exe457, P457.Ocaml_executable);
+          ("link-plain-plain", plain457, P457.Other);
+          ("link.ML", exe457, P457.Ocaml_executable); ("link2.ML", plain457, P457.Other) ]);
+   check "D457 hardlink shares mode chmod transitions uncached"
+     (let orig457 = write457 "hard-orig" 0o755 in
+      let hard457 = Filename.concat base457 "hard-link" in Unix.link orig457 hard457;
+      let before457 = P457.is_executable_file orig457 && P457.is_executable_file hard457
+        && P457.classify hard457 = P457.Ocaml_executable
+      in Unix.chmod orig457 0o644; let dropped457 = not (P457.is_executable_file orig457)
+        && not (P457.is_executable_file hard457) && P457.classify hard457 = P457.Other
+      in Unix.chmod hard457 0o755; before457 && dropped457 && P457.is_executable_file orig457
+      && P457.classify orig457 = P457.Ocaml_executable);
+   check "D457 resolve_entry all states all orders vs model"
+     (let dir457 = Filename.concat base457 "resolve-all" in Unix.mkdir dir457 0o755;
+      let names457 = [ "cand-a"; "cand-b"; "cand-c" ] in let orders457 =
+        [ [ 0; 1; 2 ]; [ 0; 2; 1 ]; [ 1; 0; 2 ]; [ 1; 2; 0 ]; [ 2; 0; 1 ]; [ 2; 1; 0 ] ]
+      in let set_state457 name457 state457 = let path457 = Filename.concat dir457 name457 in
+        (try Sys.remove path457 with Sys_error _ -> ()); if state457 > 0 then begin
+          let oc457 = open_out_bin path457 in output_string oc457 "x"; close_out oc457;
+          Unix.chmod path457 (if state457 = 2 then 0o755 else 0o644)
+        end
+      in let combos457 = List.concat_map
+          (fun a457 -> List.concat_map
+              (fun b457 -> List.map (fun c457 -> [ a457; b457; c457 ])
+                  [ 0; 1; 2 ])
+              [ 0; 1; 2 ])
+          [ 0; 1; 2 ]
+      in List.length combos457 = 27 && List.for_all
+           (fun states457 -> List.iter2 set_state457 names457 states457; List.for_all
+               (fun order457 -> let bases457 = List.map (List.nth names457) order457
+                 in let want457 = List.find_map
+                     (fun i457 -> if List.nth states457 i457 = 2 then Some
+                           (Filename.concat dir457
+                              (List.nth names457 i457))
+                       else None)
+                     order457
+                 in P457.resolve_entry dir457 bases457 = want457)
+               orders457)
+           combos457);
+   check "D457 resolve_server all states vs priority model"
+     (let dir457 = Filename.concat base457 "resolve-server" in Unix.mkdir dir457 0o755;
+      let names457 = [ "server"; "index"; "plugin" ] in let set_state457 name457 state457 =
+        let path457 = Filename.concat dir457 name457 in
+        (try Sys.remove path457 with Sys_error _ -> ()); if state457 > 0 then begin
+          let oc457 = open_out_bin path457 in output_string oc457 "x"; close_out oc457;
+          Unix.chmod path457 (if state457 = 2 then 0o755 else 0o644)
+        end
+      in let combos457 = List.concat_map
+          (fun a457 -> List.concat_map
+              (fun b457 -> List.map (fun c457 -> [ a457; b457; c457 ])
+                  [ 0; 1; 2 ])
+              [ 0; 1; 2 ])
+          [ 0; 1; 2 ]
+      in List.for_all
+        (fun states457 -> List.iter2 set_state457 names457 states457; let want457 =
+            List.find_map
+              (fun (name457, state457) -> if state457 = 2 then
+                  Some (Filename.concat dir457 name457)
+                else None)
+              (List.combine names457 states457)
+          in P457.resolve_server_entry dir457 = want457)
+        combos457);
+   check "D457 server tui entries independent"
+     (let dir457 = Filename.concat base457 "resolve-indep" in Unix.mkdir dir457 0o755;
+      let put457 name457 mode457 = let path457 = Filename.concat dir457 name457 in
+        let oc457 = open_out_bin path457 in output_string oc457 "x"; close_out oc457;
+        Unix.chmod path457 mode457; path457
+      in let tui457 = put457 "tui" 0o755 in let only_tui457 =
+        P457.resolve_tui_entry dir457 = Some tui457 && P457.resolve_server_entry dir457 = None
+      in Sys.remove tui457; let server457 = put457 "server" 0o755 in
+      let index457 = put457 "index" 0o755 in only_tui457
+      && P457.resolve_server_entry dir457 = Some server457
+      && P457.resolve_tui_entry dir457 = None && Sys.file_exists index457);
+   check "D457 resolve directory spelling variants"
+     (let dir457 = Filename.concat base457 "spell" in Unix.mkdir dir457 0o755;
+      let exe457 = Filename.concat dir457 "server" in let oc457 = open_out_bin exe457 in
+      output_string oc457 "x"; close_out oc457; Unix.chmod exe457 0o755;
+      let plain457 = write457 "spell-plain" 0o644 in
+      let link457 = Filename.concat base457 "spell-link" in Unix.symlink dir457 link457;
+      let cwd457 = Unix.getcwd () in Unix.chdir base457; let relative457 =
+        ( P457.resolve_entry "spell" [ "server" ], P457.resolve_entry "./spell" [ "server" ],
+          P457.resolve_entry "" [ "spell/server" ], P457.resolve_entry "." [ "spell/server" ] )
+      in Unix.chdir cwd457; P457.resolve_entry dir457 [ "server" ] = Some exe457
+      && P457.resolve_entry (dir457 ^ "/") [ "server" ] = Some exe457
+      && P457.resolve_entry (dir457 ^ "//") [ "server" ]
+         = Some (dir457 ^ "//server") && P457.resolve_entry link457 [ "server" ]
+         = Some (Filename.concat link457 "server")
+      && P457.resolve_entry plain457 [ "server" ] = None && P457.resolve_entry
+           (Filename.concat base457 "spell-gone") [ "server" ]
+         = None && relative457
+         = ( Some "spell/server", Some "./spell/server",
+             Some "spell/server", Some "./spell/server" ));
+   check "D457 resolve base spelling variants"
+     (let dir457 = Filename.concat base457 "spell" in
+      let exe457 = Filename.concat dir457 "server" in
+      Unix.mkdir (Filename.concat dir457 "sub") 0o755;
+      P457.resolve_entry dir457 [ "gone/../server" ] = None
+      && P457.resolve_entry dir457 [ "./server" ]
+      = Some (dir457 ^ "/./server") && P457.resolve_entry dir457 [ "sub/../server" ]
+         = Some (dir457 ^ "/sub/../server") && P457.resolve_entry dir457 [ "server/." ] = None
+      && P457.resolve_entry dir457 [ "server/.." ] = None
+      && P457.resolve_entry dir457 [ ".." ] = None
+      && P457.resolve_entry dir457 [ "../spell/server" ]
+         = Some (dir457 ^ "/../spell/server")
+      && P457.resolve_entry dir457 [ "gone"; "./server" ]
+         = Some (dir457 ^ "/./server") && Sys.file_exists exe457);
+   check "D457 resolve long candidate list first exe wins"
+     (let dir457 = Filename.concat base457 "resolve-long" in Unix.mkdir dir457 0o755;
+      let put457 name457 mode457 = let path457 = Filename.concat dir457 name457 in
+        let oc457 = open_out_bin path457 in output_string oc457 "x"; close_out oc457;
+        Unix.chmod path457 mode457; path457
+      in let plain457 = put457 "plain" 0o644 in let exe457 = put457 "winner" 0o755 in
+      let many457 = List.init 100 (fun i457 -> Printf.sprintf "gone-%d" i457)
+      in P457.resolve_entry dir457 (many457 @ [ "plain"; "winner" ])
+      = Some exe457 && P457.resolve_entry dir457 ("winner" :: many457)
+         = Some exe457 && P457.resolve_entry dir457 (many457 @ [ "plain" ]) = None
+      && P457.resolve_entry dir457 [ "plain"; "plain"; "winner" ]
+         = Some exe457 && Sys.file_exists plain457);
+   check "D457 error length formula prefix path suffix hostile"
+     (let hostile457 = [ ""; "p"; "abc"; "\000"; "a\nb"; "%s%n"; "\"q\"";
+          "back\\slash"; "x\xc3\xa9.js"; String.make 5000 'y' ]
+      in List.for_all
+        (fun path457 -> String.length (P457.migration_error path457)
+          = 269 + String.length path457 && String.length (P457.tui_migration_error path457)
+             = 259 + String.length path457 && String.length (P457.source_error path457)
+             = 175 + String.length path457 && P457.migration_error path457
+             = "JS/TS plugin " ^ path457
+               ^ " is not supported: opencode-fast 0.1.13 removed \
+                  the Bun/Node plugin runtime. Migrate the plugin \
+                  to OCaml: ship a compiled OCaml executable named \
+                  \"server\" (and/or \"tui\") in the plugin directory \
+                  speaking the NDJSON plugin protocol (see \
+                  docs/PLUGIN-OCAML.md)." && P457.tui_migration_error path457
+             = "JS/TS TUI plugin " ^ path457
+               ^ " is not supported: opencode-fast 0.1.13 removed \
+                  the Bun/Node plugin runtime. Migrate the plugin \
+                  to OCaml: ship a compiled OCaml executable named \
+                  \"tui\" in the plugin directory speaking the \
+                  NDJSON TUI plugin protocol (see \
+                  docs/PLUGIN-OCAML.md)." && P457.source_error path457
+             = "OCaml plugin source " ^ path457
+               ^ " must be compiled first: build it with \
+                  ocamlopt/dune and ship the executable as \
+                  \"server\" (and/or \"tui\") in the plugin directory \
+                  (see docs/PLUGIN-OCAML.md).")
+        hostile457);
+   check "D457 errors distinct cross wording no escape hatch"
+     (List.for_all
+        (fun path457 -> let mig457 = P457.migration_error path457 in
+          let tui457 = P457.tui_migration_error path457 in
+          let src457 = P457.source_error path457 in
+          mig457 <> tui457 && mig457 <> src457 && tui457 <> src457
+          && contains457 mig457 "\"server\" (and/or \"tui\")"
+          && contains457 mig457 "NDJSON plugin protocol"
+          && not (contains457 mig457 "NDJSON TUI") && contains457 tui457 "named \"tui\""
+          && not (contains457 tui457 "\"server\"")
+          && contains457 tui457 "NDJSON TUI plugin protocol"
+          && contains457 src457 "\"server\" (and/or \"tui\")"
+          && not (contains457 src457 "Bun/Node")
+          && not (contains457 mig457 "OPENCODE_PLUGIN_RUNTIME")
+          && not (contains457 tui457 "OPENCODE_PLUGIN_RUNTIME")
+          && not (contains457 src457 "OPENCODE_PLUGIN_RUNTIME"))
+        [ "p"; ""; "/x/hook.js"; "/x/main.ml" ]);
+   check "D457 entry kinds distinct and all reachable"
+     (let tag457 = function
+        | P457.Ocaml_executable -> "exe"
+        | P457.Js_entry -> "js"
+        | P457.Ocaml_source -> "ml"
+        | P457.Other -> "other"
+      in let exe457 = write457 "kind-reach" 0o755 in List.sort compare
+        (List.map tag457
+           [ P457.classify exe457; P457.classify "x.js";
+             P457.classify "x.ml"; P457.classify "x.txt" ])
+      = [ "exe"; "js"; "ml"; "other" ] && P457.Ocaml_executable <> P457.Js_entry
+      && P457.Js_entry <> P457.Ocaml_source && P457.Ocaml_source <> P457.Other);
+   check "D457 hostile paths not executable"
+     (let plain457 = write457 "hostile-plain" 0o644 in List.for_all
+        (fun path457 -> not (P457.is_executable_file path457))
+        [ ""; "\000"; "a\000b"; "/"; "."; ".."; Filename.concat plain457 "child";
+          Filename.concat base457 (String.make 300 'a'); Filename.concat base457 "gone";
+          Filename.concat base457 "gone/server" ]
+      && P457.resolve_entry base457 [ "a\000b" ] = None && P457.classify "a\000b" = P457.Other);
+   check "D457 has_js classify consistency generated names"
+     (let stems457 = [ ""; "x"; "x.y"; "a/b"; ".hidden"; "UP" ] in let exts457 =
+        [ ""; ".js"; ".JS"; ".ml"; ".ML"; ".txt"; ".mts"; ".ml.js"; ".js.ml"; ".js "; ".jsx" ]
+      in List.for_all
+        (fun stem457 -> List.for_all
+            (fun ext457 -> let name457 = Filename.concat base457 ("gen-" ^ stem457 ^ ext457)
+              in let kind457 = P457.classify name457 in (P457.has_js_extension name457
+               = (kind457 = P457.Js_entry)) && (kind457 <> P457.Ocaml_source
+                  || (String.ends_with ~suffix:".ml" name457
+                      && not (P457.has_js_extension name457))))
+            exts457)
+        stems457);
+   check "D457 resolve explicit js ml case names entries ignore"
+     (let dir457 = Filename.concat base457 "resolve-explicit" in Unix.mkdir dir457 0o755;
+      let put457 name457 mode457 = let path457 = Filename.concat dir457 name457 in
+        let oc457 = open_out_bin path457 in output_string oc457 "x"; close_out oc457;
+        Unix.chmod path457 mode457; path457
+      in let js457 = put457 "hook.js" 0o755 in let ml457 = put457 "main.ml" 0o755 in
+      let upper457 = put457 "Server" 0o755 in let tui_upper457 = put457 "TUI" 0o755 in
+      ignore (put457 "server" 0o644); ignore (put457 "tui" 0o644);
+      P457.resolve_entry dir457 [ "hook.js" ] = Some js457
+      && P457.resolve_entry dir457 [ "main.ml" ] = Some ml457
+      && P457.resolve_entry dir457 [ "Server" ] = Some upper457
+      && P457.resolve_entry dir457 [ "TUI" ] = Some tui_upper457
+      && P457.resolve_server_entry dir457 = None && P457.resolve_tui_entry dir457 = None
+      && P457.classify js457 = P457.Js_entry && P457.classify ml457 = P457.Ocaml_source);
+   rm_rf457 base457)
+;
+
   print_endline "test_serve_slice_a ok"
