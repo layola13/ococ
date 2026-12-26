@@ -110601,5 +110601,248 @@ None, None ));
      && host_down364.Location.workspace_id = None
      && host_down364.Location.vcs = None);
 
+  (* D365 (self-select, no new muse message, D364 sent 96868
+     delivered awaiting booking, codemode skipped as a line):
+     Tool_wire deep boundary. D109 pinned the 11 names/order,
+     required/property sets for most tools, and a few numeric
+     bounds. This pins the deep remainder: top-level schema key
+     order for every tool, the full property-type map, question
+     nested items/options structure, description prefixes and
+     load-bearing phrases, exhaustive numeric bounds, enum and
+     default-field absence, recursive object-key uniqueness and
+     additionalProperties closure, and total property/required
+     counts. Residual pinned as-is: defaults live only in
+     description prose, never as schema default fields, read
+     offset carries no minimum while read limit does, question
+     options carries no minItems while questions does, and the
+     question description alone ends without a period. *)
+  (let ov365 = Tool_wire.overrides in
+   let field365 k = function
+     | Message.Object fields -> List.assoc_opt k fields
+     | _ -> None
+   in
+   let keys365 = function
+     | Message.Object fields -> List.map fst fields
+     | _ -> []
+   in
+   let props365 schema =
+     match field365 "properties" schema with
+     | Some (Message.Object fields) -> fields
+     | _ -> []
+   in
+   let schema365 name =
+     match List.find_opt (fun (n, _, _) -> n = name) ov365 with
+     | Some (_, _, s) -> s
+     | None -> Message.Null
+   in
+   let desc365 name =
+     match List.find_opt (fun (n, _, _) -> n = name) ov365 with
+     | Some (_, d, _) -> d
+     | None -> ""
+   in
+   let prop365 name k = List.assoc_opt k (props365 (schema365 name)) in
+   let pfield365 name k f =
+     match prop365 name k with Some p -> field365 f p | None -> None
+   in
+   let ptype365 name k =
+     match pfield365 name k "type" with
+     | Some (Message.String s) -> s
+     | _ -> "?"
+   in
+   let has365 hay needle =
+     let rec go i =
+       i + String.length needle <= String.length hay
+       && (String.sub hay i (String.length needle) = needle || go (i + 1))
+     in
+     go 0
+   in
+   let starts365 s prefix =
+     String.length s >= String.length prefix
+     && String.sub s 0 (String.length prefix) = prefix
+   in
+   check "D365 top schema key order every tool"
+     (List.for_all
+        (fun (_, _, schema) ->
+          keys365 schema
+          = [ "type"; "properties"; "required"; "additionalProperties" ])
+        ov365);
+   check "D365 property type map edit glob grep"
+     (List.map (ptype365 "edit")
+        [ "path"; "oldString"; "newString"; "replaceAll" ]
+      = [ "string"; "string"; "string"; "boolean" ]
+      && List.map (ptype365 "glob") [ "pattern"; "path"; "hidden"; "limit" ]
+         = [ "string"; "string"; "boolean"; "integer" ]
+      && List.map (ptype365 "grep")
+           [ "pattern"; "path"; "include"; "literal"; "caseSensitive";
+             "limit" ]
+         = [ "string"; "string"; "string"; "boolean"; "boolean";
+             "integer" ]);
+   check "D365 property type map read shell skill write execute"
+     (List.map (ptype365 "read") [ "path"; "offset"; "limit" ]
+      = [ "string"; "integer"; "integer" ]
+      && List.map (ptype365 "shell")
+           [ "command"; "workdir"; "timeout"; "background" ]
+         = [ "string"; "string"; "integer"; "boolean" ]
+      && ptype365 "skill" "id" = "string"
+      && List.map (ptype365 "write") [ "path"; "content" ]
+         = [ "string"; "string" ]
+      && ptype365 "execute" "code" = "string"
+      && ptype365 "question" "questions" = "array");
+   check "D365 webfetch timeout is number not integer, websearch string"
+     (List.map (ptype365 "webfetch") [ "url"; "format"; "timeout" ]
+      = [ "string"; "string"; "number" ]
+      && ptype365 "websearch" "query" = "string");
+   check "D365 question nested items structure"
+     (match pfield365 "question" "questions" "items" with
+      | Some items ->
+          keys365 items
+          = [ "type"; "properties"; "required"; "additionalProperties" ]
+          && field365 "type" items = Some (Message.String "object")
+          && List.map fst (props365 items)
+             = [ "question"; "header"; "options"; "multiple" ]
+          && field365 "additionalProperties" items
+             = Some (Message.Bool false)
+      | None -> false);
+   check "D365 question options nested structure"
+     (let items365 =
+        match pfield365 "question" "questions" "items" with
+        | Some items -> items
+        | None -> Message.Null
+      in
+      let options365 = List.assoc_opt "options" (props365 items365) in
+      match options365 with
+      | Some options ->
+          field365 "type" options = Some (Message.String "array")
+          && field365 "minItems" options = None
+          && field365 "description" options
+             = Some (Message.String "Available choices")
+          && (match field365 "items" options with
+              | Some opt_items ->
+                  field365 "type" opt_items
+                  = Some (Message.String "object")
+                  && List.map fst (props365 opt_items)
+                     = [ "label"; "description" ]
+                  && field365 "required" opt_items
+                     = Some
+                         (Message.Array
+                            [ Message.String "label";
+                              Message.String "description" ])
+                  && field365 "additionalProperties" opt_items
+                     = Some (Message.Bool false)
+              | None -> false)
+      | None -> false);
+   check "D365 description prefixes every tool"
+     (starts365 (desc365 "edit") "Edit the contents of a file"
+      && starts365 (desc365 "glob") "Search file paths using a glob"
+      && starts365 (desc365 "grep") "Search file contents using ripgrep"
+      && starts365 (desc365 "question") "Use this tool when you genuinely"
+      && starts365 (desc365 "read") "Read the contents of a file"
+      && starts365 (desc365 "shell") "Execute a shell command"
+      && starts365 (desc365 "skill") "Load a specialized skill"
+      && starts365 (desc365 "webfetch") "Fetch content from an HTTP"
+      && starts365 (desc365 "websearch") "Search the web using"
+      && starts365 (desc365 "write") "Writes a file to the local"
+      && starts365 (desc365 "execute") "Run OCaml in a confined");
+   check "D365 description load-bearing phrases"
+     (has365 (desc365 "edit") "UNIQUE location"
+      && has365 (desc365 "shell") "OPENCODE_SESSION_ID"
+      && has365 (desc365 "shell") "Background commands return immediately"
+      && has365 (desc365 "read") "1-based"
+      && has365 (desc365 "question") "(Recommended)"
+      && has365 (desc365 "webfetch") "Markdown is the default"
+      && has365 (desc365 "skill") "available skill");
+   check "D365 exhaustive numeric bounds present"
+     (pfield365 "glob" "limit" "exclusiveMinimum" = Some (Message.Int 0)
+      && pfield365 "grep" "limit" "exclusiveMinimum"
+         = Some (Message.Int 0)
+      && pfield365 "grep" "pattern" "minLength" = Some (Message.Int 1)
+      && pfield365 "read" "limit" "minimum" = Some (Message.Int 0)
+      && pfield365 "shell" "timeout" "minimum" = Some (Message.Int 0)
+      && pfield365 "webfetch" "timeout" "exclusiveMinimum"
+         = Some (Message.Int 0)
+      && pfield365 "webfetch" "timeout" "maximum"
+         = Some (Message.Int 120));
+   check "D365 read offset has no minimum, bounds absent elsewhere"
+     (pfield365 "read" "offset" "minimum" = None
+      && pfield365 "read" "offset" "exclusiveMinimum" = None
+      && pfield365 "glob" "limit" "minimum" = None
+      && pfield365 "shell" "timeout" "maximum" = None
+      && pfield365 "webfetch" "timeout" "minimum" = None);
+   check "D365 enum only on webfetch format"
+     (List.for_all
+        (fun (name, _, schema) ->
+          List.for_all
+            (fun (k, p) ->
+              (name = "webfetch" && k = "format")
+              || field365 "enum" p = None)
+            (props365 schema))
+        ov365);
+   check "D365 no schema default field anywhere recursive"
+     (let rec no_default365 = function
+        | Message.Object fields ->
+            not (List.mem_assoc "default" fields)
+            && List.for_all (fun (_, v) -> no_default365 v) fields
+        | Message.Array xs -> List.for_all no_default365 xs
+        | _ -> true
+      in
+      List.for_all (fun (_, _, schema) -> no_default365 schema) ov365);
+   check "D365 recursive object keys unique and closed"
+     (let rec ok365 = function
+        | Message.Object fields ->
+            let ks = List.map fst fields in
+            List.length (List.sort_uniq String.compare ks)
+            = List.length ks
+            && (match List.assoc_opt "type" fields with
+                | Some (Message.String "object") ->
+                    List.assoc_opt "additionalProperties" fields
+                    = Some (Message.Bool false)
+                | _ -> true)
+            && List.for_all (fun (_, v) -> ok365 v) fields
+        | Message.Array xs -> List.for_all ok365 xs
+        | _ -> true
+      in
+      List.for_all (fun (_, _, schema) -> ok365 schema) ov365);
+   check "D365 names lowercase alpha, descriptions trimmed period"
+     (List.for_all
+        (fun (name, d, _) ->
+          String.length name > 0
+          && (let ok = ref true in
+              String.iter
+                (fun c -> if c < 'a' || c > 'z' then ok := false)
+                name;
+              !ok)
+          && d.[0] <> ' '
+          && (d.[String.length d - 1] = '.'
+              || (name = "question"
+                  && String.sub d (String.length d - 5) 5 = "label"))
+          && not (has365 d "\000"))
+        ov365);
+   check "D365 total property and required counts"
+     (List.fold_left
+        (fun acc (_, _, schema) -> acc + List.length (props365 schema))
+        0 ov365
+      = 30
+      && List.fold_left
+           (fun acc (_, _, schema) ->
+             acc
+             + (match field365 "required" schema with
+                | Some (Message.Array xs) -> List.length xs
+                | _ -> 0))
+           0 ov365
+         = 14);
+   check "D365 property descriptions exact spot set"
+     (pfield365 "edit" "path" "description"
+      = Some (Message.String "File to edit")
+      && pfield365 "glob" "hidden" "description"
+         = Some
+             (Message.String
+                "Include hidden files and directories (default: false).")
+      && pfield365 "skill" "id" "description"
+         = Some (Message.String "The ID of an available skill or a skill explicitly referenced by the user")
+      && pfield365 "write" "content" "description"
+         = Some (Message.String "Content to write to the file")
+      && pfield365 "websearch" "query" "description"
+         = Some (Message.String "Websearch query")));
+
 
   print_endline "test_serve_slice_a ok"
