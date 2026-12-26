@@ -125810,4 +125810,179 @@ None, None ));
          List.map fst fields = [ "type"; "name"; "instructions" ]
      | _ -> false));
 
+  (* D434 (self-select, serve P0, codemode skipped): File_access
+     deep boundary remainder plus a windows_path drive fix.
+     D147 pinned the main forms, but its win32 expectations
+     ("/mnt/c/Users" = "C:/Users") never held: drive spliced
+     ":/" ahead of a rest already starting with the separator,
+     yielding "C://Users" (likewise cygdrive and /c:/ forms).
+     drive now emits "X:" plus the rest verbatim, "/" only for
+     a bare letter, so D147 holds as written. This face pins
+     the remainder: normalize_absolute empty/relative/dotted
+     names, split/is_absolute/resolve_lexical edges, dirname
+     trailing-slash and relative inputs, join dotdot/absolute
+     name/root star, relative from root/deep/case/normalized
+     inputs, contains dotdot-prefixed child and empty parent,
+     windows_path single-letter/digit/colon/backslash/bare-mnt
+     forms, resolve_path tilde-backslash gating, empty and
+     tilde-slash inputs, key colon environment, always empty
+     machine, parent of root, project_root at slash/nearest/
+     normalized directory, resolve dotdot and root-file
+     boundaries at "/*", working_directory outside the project
+     still internal, root worktree not internal while root
+     directory is, cold kind-known boundaries keeping saves,
+     type_following directory boundary, project-root save
+     widening, and real_prefix lexical fallback. Residuals
+     pinned as-is: a backslash drive rest keeps its backslash
+     ("C:\x"), contains "" treats the parent as root, and a
+     working_directory outside the project makes its children
+     internal with relative resources. *)
+  (let module FA = File_access in
+   check "D434 normalize empty relative dotted"
+     (FA.normalize_absolute "" = "/"
+     && FA.normalize_absolute "a/b" = "/a/b"
+     && FA.normalize_absolute "/a/.../..b/.c" = "/a/.../..b/.c"
+     && FA.normalize_absolute "/a/b/" = "/a/b");
+   check "D434 split is_absolute lexical empty"
+     (FA.split "/a//b/" = [ "a"; "b" ]
+     && FA.split "" = []
+     && not (FA.is_absolute "")
+     && FA.is_absolute "/"
+     && FA.resolve_lexical "/w434" "" = "/w434"
+     && FA.resolve_lexical "/w434" "/x" = "/x");
+   check "D434 dirname trailing and relative"
+     (FA.dirname "/a/b/" = "/a" && FA.dirname "a/b" = "/a"
+     && FA.dirname "a" = "/");
+   check "D434 join dotdot absolute root star"
+     (FA.join "/a" ".." = "/" && FA.join "/a" "/b" = "/a/b"
+     && FA.join "/" "x" = "/x" && FA.join "/" "*" = "/*");
+   check "D434 relative root deep case normalized"
+     (FA.relative "/" "/a/b" = "a/b"
+     && FA.relative "/a/b/c" "/x" = "../../../x"
+     && FA.relative "/A" "/a" = "../a"
+     && FA.relative "/a/../b" "/b/c" = "c");
+   check "D434 contains dotdot child empty parent case"
+     (FA.contains "/a" "/a/..x"
+     && not (FA.contains "/a" "/a/../b")
+     && FA.contains "" "/x"
+     && not (FA.contains "/A" "/a/b"));
+   check "D434 windows drive single slash fixed"
+     (FA.windows_path ~win32:true "/mnt/c/Users" = "C:/Users"
+     && FA.windows_path ~win32:true "/cygdrive/d/foo" = "D:/foo"
+     && FA.windows_path ~win32:true "/c:/foo" = "C:/foo"
+     && FA.windows_path ~win32:true "/mnt/Z/Users" = "Z:/Users");
+   check "D434 windows single letter and colon end"
+     (FA.windows_path ~win32:true "/mnt/c" = "C:/"
+     && FA.windows_path ~win32:true "/c" = "C:/"
+     && FA.windows_path ~win32:true "/c:" = "C:/");
+   check "D434 windows digit and bare mnt unchanged"
+     (FA.windows_path ~win32:true "/1/x" = "/1/x"
+     && FA.windows_path ~win32:true "/mnt/1/x" = "/mnt/1/x"
+     && FA.windows_path ~win32:true "/mnt" = "/mnt"
+     && FA.windows_path ~win32:true "/mnt/" = "/mnt/");
+   check "D434 windows colon forms and backslash rest"
+     (FA.windows_path ~win32:true "/cygdrive/C:/x" = "C:/x"
+     && FA.windows_path ~win32:true "/mnt/c:/x" = "C:/x"
+     && FA.windows_path ~win32:true "/c:\\x" = "C:\\x");
+   check "D434 resolve_path tilde backslash gating"
+     (FA.resolve_path ~home:"/h434" "/w434" "~\\x" = "/w434/~\\x"
+     && FA.resolve_path ~win32:true ~home:"/h434" "/w434" "~\\x"
+        = "/h434/x");
+   check "D434 resolve_path empty tilde slash dotdot"
+     (FA.resolve_path ~home:"/h434" "/w434" "" = "/w434"
+     && FA.resolve_path ~home:"/h434" "/w434" "~/" = "/h434"
+     && FA.resolve_path ~home:"/h434" "/w434" "~.." = "/w434/~.."
+     && FA.resolve_path ~home:"/h434/" "/w434" "~/x" = "/h434/x");
+   check "D434 key colon env and empty absolute"
+     (FA.key ~environment_id:"a:b" "/x" = "3:a:b:/x"
+     && FA.key ~environment_id:"e" "" = "1:e:");
+   let tgt434 machine absolute : FA.target =
+     {
+       absolute;
+       resource = absolute;
+       external_directory = None;
+       environment_id = "env434";
+       machine;
+     }
+   in
+   check "D434 always empty machine parent root"
+     (FA.always (tgt434 (Some "") "/x") = ":*"
+     && FA.parent (tgt434 None "/") = ("/", "env434"));
+   check "D434 project_root slash nearest normalized"
+     (FA.project_root ~exists:(fun p -> p = "/.git") "/a/b"
+      = Some "/"
+     && FA.project_root
+          ~exists:(fun p -> p = "/r434/.git" || p = "/r434/a/.hg")
+          "/r434/a/b"
+        = Some "/r434/a"
+     && FA.project_root
+          ~exists:(fun p -> p = "/r434/.git")
+          "/r434/x/../a"
+        = Some "/r434");
+   let ctx434 : FA.context =
+     {
+       directory = "/proj434";
+       project_directory = "/proj434";
+       home = "/h434";
+       environment_id = "env434";
+       type_following = (fun _ -> None);
+       exists = (fun _ -> false);
+       ready = true;
+     }
+   in
+   let ext434 (t : FA.target) =
+     match t.external_directory with
+     | Some e -> (e.directory, e.resource, e.save)
+     | None -> ("", "", None)
+   in
+   check "D434 resolve dotdot root boundary"
+     (let t = FA.resolve ctx434 ".." in
+      t.absolute = "/" && t.resource = "/"
+      && ext434 t = ("/", "/*", Some "/*"));
+   check "D434 resolve root file boundary"
+     (ext434 (FA.resolve ctx434 "/passwd434")
+      = ("/", "/*", Some "/*"));
+   check "D434 resolve wd outside project internal"
+     (let t =
+        FA.resolve ctx434 ~working_directory:"/else434" "x.ml"
+      in
+      t.absolute = "/else434/x.ml" && t.resource = "x.ml"
+      && t.external_directory = None);
+   check "D434 resolve root worktree external root dir internal"
+     ((FA.resolve
+         { ctx434 with project_directory = "/" }
+         "/other434/x")
+        .external_directory
+      <> None
+     && (let t =
+           FA.resolve
+             { ctx434 with directory = "/"; project_directory = "/" }
+             "/any434/x"
+         in
+         t.resource = "any434/x" && t.external_directory = None));
+   check "D434 resolve cold kind known keeps save"
+     (ext434
+        (FA.resolve { ctx434 with ready = false } ~kind:FA.File
+           "/etc434/passwd")
+      = ("/etc434", "/etc434/*", Some "/etc434/*")
+     && ext434
+          (FA.resolve { ctx434 with ready = false }
+             ~kind:FA.Directory "/opt434")
+        = ("/opt434", "/opt434/*", Some "/opt434/*"));
+   check "D434 resolve type following directory boundary"
+     (ext434
+        (FA.resolve
+           { ctx434 with type_following = (fun _ -> Some FA.Directory) }
+           "/opt434")
+      = ("/opt434", "/opt434/*", Some "/opt434/*"));
+   check "D434 resolve project root save widening"
+     (ext434
+        (FA.resolve
+           { ctx434 with exists = (fun p -> p = "/repo434/.git") }
+           "/repo434/sub/file.txt")
+      = ("/repo434/sub", "/repo434/sub/*", Some "/repo434/*"));
+   check "D434 real_prefix lexical fallback"
+     (FA.real_prefix "/no434/such/path" = "/no434/such/path"
+     && FA.real_prefix "/" = "/"));
+
   print_endline "test_serve_slice_a ok"

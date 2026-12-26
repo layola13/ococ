@@ -86,8 +86,10 @@ let windows_path ?(win32 = false) path =
         then
           Some
             (String.make 1 (Char.uppercase_ascii letter)
-            ^ ":/"
-            ^ String.sub rest 1 (String.length rest - 1))
+            ^ ":"
+            ^
+            if String.length rest = 1 then "/"
+            else String.sub rest 1 (String.length rest - 1))
         else None
       else None
     in
