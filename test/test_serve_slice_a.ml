@@ -126805,4 +126805,257 @@ None, None ));
              && bounds.M437.total_bytes = Some (window 100) | None -> false)
      && M437.session_bounds service "nobody" "rx" = None);
 
+  (* D438 (self-select, serve P0, codemode skipped): Tui_keybind
+     deep boundary remainder. D167 pinned the boundary (table
+     shape, value resolution, leader expansion, normalization,
+     direct vs leader matching); D412-D437 did not touch it and
+     tui_app only consumes keys_for/matches/key_equal. This face
+     pins the remainder: default-table census (binding totals,
+     collision groups, prefix census, description duplicates),
+     every default binding reachable through matches or the
+     leader layer, leader-suffix census, split_keys none-first /
+     duplicates / tab-trim, keystroke empty-name and duplicate
+     fields, keys_of_item bad-stroke asymmetry, keys_of_value
+     empty/nested shapes, resolve duplicate-override first-wins
+     and order, expand_leader overlap/case/utf8, normalize
+     unfolded spellings, matches leader-exact/x-prefixed/empty,
+     leader_commands alias/shift/empty suffixes, keys_for
+     duplicate first-wins, is_leader_key shift/missing. No lib
+     change: no true bug found. Residuals pinned as-is:
+     shift+G, SHIFT+? and ctrl+G do not fold to the canonical
+     spelling; a missing/empty leader still matches the empty
+     key; a binding object whose key stroke is malformed does
+     not fall back to its name field (unlike a non-object key);
+     duplicate override fields keep the first, silently. *)
+  let module K438 = Tui_keybind in
+  let cfg438 fields = Json.Object [ ("keybinds", Json.Object fields) ] in
+  let def438 = K438.resolve (Json.Object []) in
+  let pairs438 =
+    List.concat_map
+      (fun d ->
+        List.map (fun k -> (k, d.K438.name)) (K438.split_default d.K438.default))
+      K438.definitions
+  in
+  let collide438 key =
+    List.filter_map (fun (k, n) -> if k = key then Some n else None) pairs438
+  in
+  check "D438 default census bindings distinct leader-prefixed"
+    (List.length pairs438 = 260
+    && List.length (List.sort_uniq String.compare (List.map fst pairs438)) = 176
+    && List.length
+         (List.filter
+            (fun d ->
+              String.length d.K438.default >= 8
+              && String.sub d.K438.default 0 8 = "<leader>")
+            K438.definitions)
+       = 45);
+  check "D438 default collision groups ctrl-d down return"
+    (List.length (collide438 "ctrl+d") = 11
+    && List.hd (collide438 "ctrl+d") = "app.exit"
+    && List.length (collide438 "down") = 10
+    && List.length (collide438 "return") = 8
+    && collide438 "<leader>q" = [ "app.exit"; "session.queued_prompts" ]
+    && collide438 "ctrl+x" = [ "leader" ]);
+  check "D438 prefix census and description duplicates"
+    (let prefix d =
+       match String.index_opt d.K438.name '.' with
+       | Some i -> String.sub d.K438.name 0 i
+       | None -> d.K438.name
+     in
+     let count p =
+       List.length (List.filter (fun d -> prefix d = p) K438.definitions)
+     in
+     count "session" = 72 && count "input" = 36 && count "diff" = 26
+     && count "dialog" = 20 && count "leader" = 1
+     && List.length
+          (List.sort_uniq String.compare
+             (List.map (fun d -> d.K438.description) K438.definitions))
+        = 248);
+  check "D438 every default binding reachable"
+    (List.for_all
+       (fun d ->
+         List.for_all
+           (fun k ->
+             if String.length k >= 8 && String.sub k 0 8 = "<leader>" then
+               List.mem d.K438.name
+                 (K438.leader_commands def438
+                    (String.sub k 8 (String.length k - 8)))
+             else K438.matches def438 d.K438.name k)
+           (K438.split_default d.K438.default))
+       K438.definitions);
+  check "D438 leader suffix census"
+    (let suffixes =
+       List.concat_map
+         (fun d ->
+           List.filter_map
+             (fun k ->
+               if String.length k >= 8 && String.sub k 0 8 = "<leader>" then
+                 Some (String.sub k 8 (String.length k - 8))
+               else None)
+             (K438.split_default d.K438.default))
+         K438.definitions
+     in
+     List.length suffixes = 46
+     && List.sort_uniq String.compare suffixes
+        = [ "0"; "1"; "2"; "3"; "4"; "5"; "6"; "7"; "8"; "9"; "a"; "b";
+            "c"; "down"; "e"; "f"; "g"; "i"; "l"; "left"; "m"; "n"; "o";
+            "p"; "q"; "r"; "return"; "right"; "s"; "t"; "u"; "up"; "w";
+            "x"; "y" ]);
+  check "D438 split_keys none-first duplicates tab trim"
+    (K438.split_keys "none,ctrl+p" = [ "ctrl+p" ]
+    && K438.split_keys "ctrl+p,,ctrl+p" = [ "ctrl+p"; "ctrl+p" ]
+    && K438.split_keys "\tctrl+p\n,\rctrl+o " = [ "ctrl+p"; "ctrl+o" ]
+    && K438.split_keys "<leader>q,none" = [ "<leader>q" ]);
+  check "D438 keystroke empty name duplicate fields"
+    (K438.keystroke_key
+       (Json.Object
+          [ ("name", Json.String ""); ("ctrl", Json.Bool true) ])
+     = Some "ctrl+"
+    && K438.keystroke_key
+         (Json.Object
+            [ ("name", Json.String "a"); ("name", Json.String "b") ])
+       = Some "a"
+    && K438.keystroke_key
+         (Json.Object
+            [ ("name", Json.String "P"); ("ctrl", Json.Bool true);
+              ("ctrl", Json.Bool false) ])
+       = Some "ctrl+P");
+  check "D438 keys_of_item bad stroke no name fallback"
+    (K438.keys_of_item
+       (Json.Object
+          [ ("key", Json.Object [ ("name", Json.Number "3") ]);
+            ("name", Json.String "x") ])
+     = []
+    && K438.keys_of_item (Json.Object [ ("key", Json.String "") ]) = []
+    && K438.keys_of_item
+         (Json.Object
+            [ ("key", Json.Array [ Json.String "a" ]);
+              ("name", Json.String "x"); ("meta", Json.Bool true) ])
+       = [ "alt+x" ]);
+  check "D438 keys_of_value empty nested shapes"
+    (K438.keys_of_value (Json.Array []) = Some []
+    && K438.keys_of_value
+         (Json.Array [ Json.Array [ Json.String "a" ]; Json.String "b" ])
+       = Some [ "b" ]
+    && K438.keys_of_value (Json.Object []) = Some []
+    && K438.keys_of_value (Json.String "") = Some []);
+  check "D438 resolve duplicate override first wins order"
+    (let b =
+       K438.resolve
+         (cfg438
+            [ ("app.clear", Json.String "ctrl+y");
+              ("app.clear", Json.String "ctrl+z") ])
+     in
+     K438.keys_for b "app.clear" = [ "ctrl+y" ]
+     && fst (List.hd b) = "leader"
+     && fst (List.nth b 252) = "media.pip.close"
+     && List.map fst b = List.map (fun d -> d.K438.name) K438.definitions);
+  check "D438 resolve leader array and object overrides"
+    (K438.leader_of
+       (cfg438
+          [ ( "leader",
+              Json.Array
+                [ Json.Object
+                    [ ("name", Json.String "a"); ("ctrl", Json.Bool true) ];
+                  Json.String "ctrl+b" ] ) ])
+     = "ctrl+a"
+    && K438.leader_of (cfg438 [ ("leader", Json.Array []) ]) = ""
+    && K438.keys_for
+         (K438.resolve
+            (cfg438 [ ("app.exit", Json.Array [ Json.Bool false ]) ]))
+         "app.exit"
+       = []);
+  check "D438 expand_leader overlap case utf8"
+    (K438.expand_leader ~leader:"L" "<<leader>>" = "<L>"
+    && K438.expand_leader ~leader:"<leader>" "<leader>q" = "<leader>q"
+    && K438.expand_leader ~leader:"L" "<Leader>q" = "<Leader>q"
+    && K438.expand_leader ~leader:"L" "\xc3\xa9<leader>q" = "\xc3\xa9Lq"
+    && K438.expand_leader ~leader:"L" "<leader><leader>" = "LL");
+  check "D438 normalize unfolded spellings as-is"
+    (K438.normalize_key "shift+G" = "shift+G"
+    && K438.normalize_key "SHIFT+?" = "SHIFT+?"
+    && K438.normalize_key "ctrl+G" = "ctrl+G"
+    && not (K438.key_equal "shift+G" "G")
+    && not (K438.key_equal "ctrl+G" "ctrl+shift+g"));
+  check "D438 normalize alias edges"
+    (K438.normalize_key "++enter" = "++return"
+    && K438.normalize_key "ctrl+ESC" = "ctrl+escape"
+    && K438.normalize_key "shift+enterx" = "shift+enterx"
+    && K438.normalize_key "pgup+enter" = "pgup+return"
+    && K438.normalize_key "\xc3\x89" = "\xc3\x89");
+  check "D438 matches leader-exact x-prefixed empty"
+    (not (K438.matches [ ("c", [ "<leader>" ]) ] "c" "<leader>")
+    && K438.matches [ ("c", [ "x<leader>q" ]) ] "c" "x<leader>q"
+    && K438.matches [ ("c", [ "" ]) ] "c" ""
+    && not (K438.matches [ ("c", [ "<leader>q"; "ctrl+q" ]) ] "c" "q")
+    && K438.matches [ ("c", [ "<leader>q"; "ctrl+q" ]) ] "c" "ctrl+q");
+  check "D438 leader_commands alias shift empty suffixes"
+    (K438.leader_commands [ ("session.new", [ "<leader>enter" ]) ] "return"
+     = [ "session.new" ]
+    && K438.leader_commands [ ("session.new", [ "<leader>G" ]) ] "shift+g"
+       = [ "session.new" ]
+    && K438.leader_commands [ ("session.new", [ "<leader>G" ]) ] "g" = []
+    && K438.leader_commands [ ("session.new", [ "<leader>" ]) ] ""
+       = [ "session.new" ]);
+  check "D438 leader_commands definitions order not bindings order"
+    (K438.leader_commands
+       [ ("session.queued_prompts", [ "<leader>q" ]);
+         ("app.exit", [ "<leader>q" ]) ]
+       "q"
+     = [ "app.exit"; "session.queued_prompts" ]
+    && K438.leader_command
+         [ ("session.queued_prompts", [ "<leader>q" ]);
+           ("app.exit", [ "<leader>q" ]) ]
+         "q"
+       = Some "app.exit");
+  check "D438 keys_for duplicate first wins"
+    (K438.keys_for [ ("a", [ "1" ]); ("a", [ "2" ]) ] "a" = [ "1" ]
+    && K438.leader_key [ ("leader", [ "a" ]); ("leader", [ "b" ]) ] = "a"
+    && K438.matches [ ("a", [ "1" ]); ("a", [ "2" ]) ] "a" "1"
+    && not (K438.matches [ ("a", [ "1" ]); ("a", [ "2" ]) ] "a" "2"));
+  check "D438 is_leader_key shift and missing as-is"
+    (K438.is_leader_key [ ("leader", [ "G" ]) ] "shift+g"
+    && K438.is_leader_key [] ""
+    && not (K438.is_leader_key [] "ctrl+x")
+    && K438.is_leader_key [ ("leader", [ "shift+/" ]) ] "?");
+  check "D438 find table positions"
+    ((match K438.find "leader" with
+      | Some d -> d == List.hd K438.definitions
+      | None -> false)
+    && (match K438.find "app.exit" with
+        | Some d -> d.K438.default = "ctrl+c,ctrl+d,<leader>q"
+        | None -> false)
+    && (match K438.find "media.pip.close" with
+        | Some d -> d == List.nth K438.definitions 252
+        | None -> false));
+  check "D438 split_default keeps none items and spaces"
+    (K438.split_default "none,ctrl+p" = [ "none"; "ctrl+p" ]
+    && K438.split_default "" = [ "" ]
+    && K438.split_keys "" = []
+    && K438.split_default "a,,b" = [ "a"; ""; "b" ]);
+  check "D438 resolve unknown-only config equals defaults"
+    (K438.resolve (cfg438 [ ("no.such", Json.String "ctrl+q") ]) = def438
+    && K438.resolve
+         (Json.Object
+            [ ("keybinds", Json.Object [ ("app.clear", Json.String "ctrl+y") ]);
+              ("keybinds", Json.Object [ ("app.clear", Json.String "ctrl+z") ]) ])
+       |> (fun b -> K438.keys_for b "app.clear" = [ "ctrl+y" ]));
+  check "D438 custom leader suffix collisions first wins"
+    (let b =
+       K438.resolve
+         (cfg438
+            [ ("session.new", Json.String "<leader>q");
+              ("app.exit", Json.String "<leader>q") ])
+     in
+     K438.leader_commands b "q"
+     = [ "app.exit"; "session.new"; "session.queued_prompts" ]
+     && K438.leader_command b "q" = Some "app.exit");
+  check "D438 key_equal reflexivity over all defaults"
+    (List.for_all
+       (fun (k, _) -> K438.key_equal k k && K438.normalize_key k = K438.normalize_key k)
+       pairs438
+    && List.for_all
+         (fun d -> K438.find d.K438.name = Some d)
+         K438.definitions);
+
   print_endline "test_serve_slice_a ok"
