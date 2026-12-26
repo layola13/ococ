@@ -6,6 +6,15 @@ set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHECK="$ROOT/release/check_release_assets.sh"
+MAKE_SUMS="$ROOT/release/make_checksums.sh"
+
+# Fixture files are empty; the gate verifies hashes against the
+# files on disk, so entries must carry the real empty-file hash.
+if command -v sha256sum >/dev/null 2>&1; then
+    EMPTY_HASH="$(printf '' | sha256sum | awk '{print $1}')"
+else
+    EMPTY_HASH="$(printf '' | shasum -a 256 | awk '{print $1}')"
+fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 PASS=0
@@ -19,7 +28,7 @@ make_assets() {
     : > "$dir/checksums-$ver.txt"
     for name in "$@"; do
         : > "$dir/$name"
-        echo "0000000000000000000000000000000000000000000000000000000000000000  $name" \
+        echo "$EMPTY_HASH  $name" \
             >> "$dir/checksums-$ver.txt"
     done
 }
@@ -83,7 +92,7 @@ expect "five-platform missing darwin-arm64 full fails naming it" 1 \
 
 # 3. Same set with darwin-arm64 full present passes (alias name).
 : > "$TMP/five194/special-opencode-fast-darwin-arm64.tar.gz"
-echo "0000000000000000000000000000000000000000000000000000000000000000  special-opencode-fast-darwin-arm64.tar.gz" \
+echo "$EMPTY_HASH  special-opencode-fast-darwin-arm64.tar.gz" \
     >> "$TMP/five194/checksums-0.1.194.txt"
 expect "five-platform complete set passes" 0 "payload 15/15" \
     bash "$CHECK" --version 0.1.194 --mode five-platform "$TMP/five194"
@@ -163,6 +172,34 @@ expect "real 0.1.204 list passes historical audit 8/8" 0 \
     "payload 8/8" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 \
         --allow-no-checksums "$TMP/real204.list"
+
+# 11. make_checksums generates the manifest for a harvested
+#     directory (excluding stale manifests and itself), and the
+#     gate then passes with hashes verified.
+# shellcheck disable=SC2086
+make_assets "$TMP/harvest204" 0.1.204 $LINUX204
+rm "$TMP/harvest204/checksums-0.1.204.txt"
+echo "stale" > "$TMP/harvest204/checksums.txt"
+expect "make_checksums writes manifest for harvest dir" 0 \
+    "wrote $TMP/harvest204/checksums-0.1.204.txt (8 entries)" \
+    bash "$MAKE_SUMS" --version 0.1.204 "$TMP/harvest204"
+expect "gate passes on generated manifest, hashes verified" 0 \
+    "hash verified" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/harvest204"
+expect "make_checksums rerun is idempotent" 0 "(8 entries)" \
+    bash "$MAKE_SUMS" --version 0.1.204 "$TMP/harvest204"
+
+# 12. Asset replaced after the manifest was generated: entry
+#     names still cover it, but the hash no longer matches.
+echo "replaced" > "$TMP/harvest204/swarm-plugin-0.1.204-linux-x64.tgz"
+expect "checksum mismatch fails naming the asset" 1 \
+    "CHECKSUM MISMATCH for: swarm-plugin-0.1.204-linux-x64.tgz" \
+    bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/harvest204"
+
+# 13. make_checksums refuses an empty directory.
+mkdir -p "$TMP/emptydir"
+expect "make_checksums empty dir fails" 1 "no payload files" \
+    bash "$MAKE_SUMS" --version 0.1.204 "$TMP/emptydir"
 
 echo "----"
 echo "test_check_release_assets: $PASS passed, $FAIL failed"
