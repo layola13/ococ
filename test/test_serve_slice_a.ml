@@ -121552,4 +121552,190 @@ None, None ));
        ~real_path:(fun _ -> Fs_util.Failed (d409_f "NotFound" None)) ""
      = Sys.getcwd ());
 
+  (* D410 (self-select, serve P0, codemode skipped; user
+     main-session 2026-12-26 19:26 resume, pause does not
+     include xiaohuoji, muse notified sent 97504):
+     Bun_path deep boundary remainder. D74 pinned common_dirs
+     exact order, empty HOME/BUN_INSTALL, path_dirs splitting,
+     first PATH match, non-executable skip, symlink following,
+     directory-as-executable and present false; D346 pinned
+     trailing-slash and relative HOME/BUN_INSTALL shaping,
+     degenerate PATH spellings, in_dirs edges, symlink loops,
+     permission bits, fifo-as-executable, getenv call order,
+     empty PATH fallthrough and relative PATH dirs. This
+     deepens the remainder: whitespace and dot HOME/BUN_INSTALL
+     verbatim, duplicate common dirs preserved, getenv raising
+     propagation, path_dirs whitespace verbatim and scale,
+     in_dirs empty/dot/absolute names, broken and non-exec
+     symlink skip, find short-circuiting getenv on PATH hit,
+     BUN_INSTALL over HOME and home-dir priority order, and
+     empty PATH segment resolving to ./bun. Probe-verified
+     against verbatim lib/bun_path.ml; native deferred.
+     Residuals pinned as-is for muse ruling: an empty name
+     matches the directory itself (access X_OK only), and
+     whitespace HOME yields whitespace-prefixed candidate
+     dirs with no trimming. *)
+  check "D410 common_dirs whitespace HOME verbatim"
+    (Bun_path.common_dirs
+       ~getenv:(function "HOME" -> Some " " | _ -> None)
+       ()
+     = [ " /.bun/bin"; " /.local/bin"; "/usr/local/bin";
+         "/opt/homebrew/bin"; " /.opencode/bin" ]);
+  check "D410 common_dirs dot HOME and BUN_INSTALL"
+    (Bun_path.common_dirs
+       ~getenv:(function
+         | "HOME" -> Some "."
+         | "BUN_INSTALL" -> Some "."
+         | _ -> None)
+       ()
+     = [ "./bin"; "./.bun/bin"; "./.local/bin"; "/usr/local/bin";
+         "/opt/homebrew/bin"; "./.opencode/bin" ]);
+  check "D410 common_dirs double slash and dot segment verbatim"
+    (Bun_path.common_dirs
+       ~getenv:(function
+         | "HOME" -> Some "/h/."
+         | "BUN_INSTALL" -> Some "/opt//bun"
+         | _ -> None)
+       ()
+     = [ "/opt//bun/bin"; "/h/./.bun/bin"; "/h/./.local/bin";
+         "/usr/local/bin"; "/opt/homebrew/bin";
+         "/h/./.opencode/bin" ]);
+  check "D410 common_dirs duplicates preserved"
+    (Bun_path.common_dirs
+       ~getenv:(function
+         | "HOME" -> Some "/h"
+         | "BUN_INSTALL" -> Some "/h/.bun"
+         | _ -> None)
+       ()
+     = [ "/h/.bun/bin"; "/h/.bun/bin"; "/h/.local/bin";
+         "/usr/local/bin"; "/opt/homebrew/bin";
+         "/h/.opencode/bin" ]);
+  check "D410 common_dirs getenv raising propagates"
+    (let calls = ref [] in
+     (try
+        ignore
+          (Bun_path.common_dirs
+             ~getenv:(fun k ->
+               calls := k :: !calls;
+               raise (Failure "d410env"))
+             ());
+        false
+      with Failure m -> m = "d410env")
+     && !calls = [ "HOME" ]);
+  check "D410 path_dirs whitespace verbatim"
+    (Bun_path.path_dirs (Some " /a :\t/b\n")
+     = [ " /a "; "\t/b\n" ]
+     && Bun_path.path_dirs (Some "") = [ "" ]);
+  check "D410 path_dirs scale"
+    (List.length
+       (Bun_path.path_dirs
+          (Some
+             (String.concat ":"
+                (List.init 100 (fun i -> "/d" ^ string_of_int i)))))
+     = 100);
+  (let root = Filename.temp_file "d410-bun" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let mk dir perm =
+     ignore (Sys.command ("mkdir -p " ^ Filename.quote dir));
+     let p = Filename.concat dir "bun" in
+     let oc = open_out p in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod p perm;
+     p
+   in
+   let noenv = fun _ -> None in
+   let a = Filename.concat root "a" in
+   let bun_a = mk a 0o755 in
+   let b = Filename.concat root "b" in
+   let bun_b = mk b 0o755 in
+   check "D410 in_dirs first of two matches wins"
+     (Bun_path.in_dirs [ a; b ] "bun" = Some bun_a
+      && Bun_path.in_dirs [ b; a ] "bun" = Some bun_b);
+   check "D410 in_dirs empty name matches directory itself"
+     (Bun_path.in_dirs [ a ] "" = Some (a ^ "/"));
+   check "D410 in_dirs dot and dotdot names"
+     (Bun_path.in_dirs [ a ] "." = Some (a ^ "/.")
+      && Bun_path.in_dirs [ a ] ".." = Some (a ^ "/.."));
+   check "D410 in_dirs absolute name double slash verbatim"
+     (Bun_path.in_dirs [ root ] "/a/bun" = Some (root ^ "//a/bun"));
+   let broken = Filename.concat root "broken" in
+   ignore (Sys.command ("mkdir -p " ^ Filename.quote broken));
+   Unix.symlink "/nonexistent-d410/bun" (Filename.concat broken "bun");
+   check "D410 broken symlink skipped for later match"
+     (Bun_path.find ~path:(broken ^ ":" ^ a) ~getenv:noenv ()
+      = Some bun_a);
+   let noexec = Filename.concat root "noexec" in
+   let noexec_bun = mk noexec 0o644 in
+   let linkdir = Filename.concat root "linkdir" in
+   ignore (Sys.command ("mkdir -p " ^ Filename.quote linkdir));
+   Unix.symlink noexec_bun (Filename.concat linkdir "bun");
+   check "D410 symlink to non-executable skipped"
+     (Bun_path.find ~path:(linkdir ^ ":" ^ b) ~getenv:noenv ()
+      = Some bun_b);
+   let linkok = Filename.concat root "linkok" in
+   ignore (Sys.command ("mkdir -p " ^ Filename.quote linkok));
+   Unix.symlink bun_a (Filename.concat linkok "bun");
+   check "D410 symlink to executable returns link path verbatim"
+     (Bun_path.find ~path:linkok ~getenv:noenv ()
+      = Some (Filename.concat linkok "bun"));
+   check "D410 find PATH hit short-circuits getenv"
+     (let calls = ref [] in
+      Bun_path.find ~path:a
+        ~getenv:(fun k -> calls := k :: !calls; None)
+        ()
+      = Some bun_a
+      && !calls = []);
+   check "D410 find PATH miss queries getenv once each"
+     (let calls = ref [] in
+      ignore
+        (Bun_path.find ~path:broken
+           ~getenv:(fun k -> calls := k :: !calls; None)
+           ());
+      List.rev !calls = [ "HOME"; "BUN_INSTALL" ]);
+   let home = Filename.concat root "home" in
+   let home_bun = mk (Filename.concat home ".bun/bin") 0o755 in
+   let local_bun = mk (Filename.concat home ".local/bin") 0o755 in
+   let oc_bun = mk (Filename.concat home ".opencode/bin") 0o755 in
+   let install = Filename.concat root "install" in
+   let install_bun = mk (Filename.concat install "bin") 0o755 in
+   check "D410 BUN_INSTALL wins over HOME bun"
+     (Bun_path.find ~path:broken
+        ~getenv:(function
+          | "HOME" -> Some home
+          | "BUN_INSTALL" -> Some install
+          | _ -> None)
+        ()
+      = Some install_bun);
+   check "D410 HOME bun wins over local and opencode"
+     (Bun_path.find ~path:broken
+        ~getenv:(function "HOME" -> Some home | _ -> None)
+        ()
+      = Some home_bun);
+   Sys.remove home_bun;
+   check "D410 local wins over opencode"
+     (Bun_path.find ~path:broken
+        ~getenv:(function "HOME" -> Some home | _ -> None)
+        ()
+      = Some local_bun);
+   Sys.remove local_bun;
+   check "D410 opencode last home fallback"
+     (Bun_path.find ~path:broken
+        ~getenv:(function "HOME" -> Some home | _ -> None)
+        ()
+      = Some oc_bun);
+   let root_bun = mk root 0o755 in
+   ignore root_bun;
+   let cwd = Sys.getcwd () in
+   Sys.chdir root;
+   let empty_seg = Bun_path.find ~path:(":a") ~getenv:noenv () in
+   let empty_dir = Bun_path.in_dirs [ "" ] "bun" in
+   Sys.chdir cwd;
+   check "D410 empty PATH segment resolves dot bun"
+     (empty_seg = Some "./bun" && empty_dir = Some "./bun");
+   check "D410 present false with no match anywhere"
+     (not (Bun_path.present ~path:broken ~getenv:noenv ())));
+
+
   print_endline "test_serve_slice_a ok"
