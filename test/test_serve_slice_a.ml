@@ -145374,4 +145374,561 @@ None, None ));
               S482.close d;
               r = Ok None
           | Error _ -> false)));
+  (* D483 (self-select): Models_catalog deep boundary remainder; no
+     prior own deep face (git log pin list has no Models_catalog
+     pin, only the original sla port; test deep-face comments
+     double-checked, the Models_catalog.* references near the
+     Free_models and Catalog_fetch slice cases are incidental and
+     D193 explicitly leaves its delegates unpinned). Larger
+     unpinned candidates are hubs with far wider closures
+     (Cli/Tui_app/Server_gap), already deep in a combined face
+     (Catalog_snapshot), codemode (skipped), or need the
+     pty_stubs.c C stub (Pty external spawn_native/resize_native,
+     not standalone ocamlc), so this takes the 3425-line
+     Models_catalog, whose verbatim closure is 35 modules with no
+     notty module and no C stub. Explore-first against the
+     verbatim lib copy. Residuals pinned as-is for muse ruling:
+     json_number emits bare nan/inf (invalid JSON) and -0. as 0;
+     merge_headers with duplicate base keys duplicates the overlay
+     pair (A=9,A=9); released_ms rolls invalid dates over
+     (2023-02-29 is Mar 1, month 13 and month 0 wrap into the
+     neighbouring year) and garbage reads epoch 0; decode_cost
+     prices a missing/string-priced/non-token-unit cost as a
+     single zero tier rather than no cost; modality is
+     case-sensitive (TEXT/plain stays whole) and supports_text
+     accepts empty input/output and any text-prefixed word
+     (textual) but not Text; activation_of_string maps every
+     unknown string to Auto; headers_to_json keeps duplicate
+     keys; omit_settings removing every key yields Some {} not
+     None, and a scalar settings value passes through untouched;
+     provider_timeouts family match is case-sensitive (Gemini
+     gets the short header default), a 0.5ms chunk timeout clamps
+     up to 1, and zero/negative/string/true values drop to the
+     defaults while false disables; available_of_types with a
+     repeated type duplicates its models; prefer_free only
+     reorders when every model is opencode and none has a paid
+     input tier, so one paid model disables the preference;
+     cache_fresh is strict at the TTL boundary and a future
+     updated_at counts as fresh; most_common breaks ties toward
+     the later value; known_freeform_formats drops apply_patch,
+     keeping only text/lark/regex; field_string_list rejects a
+     mixed array wholesale and headers_of_json silently drops
+     non-string values. *)
+  (let module M483 = Models_catalog in
+   let parse483 s =
+     match Json.parse s with Ok v -> v | Error _ -> Json.Null
+   in
+   let js483 = Json.to_string in
+   let ids483 models =
+     List.map (fun (m : M483.model_info) -> m.id) models
+   in
+   let snap483 pid models env act : M483.snapshot =
+     {
+       provider = { (M483.empty_provider pid) with activation = act };
+       models;
+       environment = env;
+     }
+   in
+   check "D483 constants source path cache keys"
+     (M483.default_source = "https://models.opencode.ai"
+      && M483.model_types
+         = [ "chat"; "decision"; "image"; "video"; "realtime";
+             "embedding"; "transcription"; "speech" ]
+      && M483.catalog_path
+         = "/experimental/v2.0/api.json?type=chat,decision,image,\
+            video,realtime,embedding,transcription,speech&include=\
+            openai-codex,openai-chatgpt"
+      && M483.cache_ttl_ms = 300_000
+      && M483.cache_key M483.default_source = "models-dev:v8:catalog"
+      && M483.cache_key "https://x.example"
+         = "models-dev:v8:catalog:\
+            c55719e72de215dafe81437949af223c7ad440aa"
+      && M483.cache_key ""
+         = "models-dev:v8:catalog:\
+            da39a3ee5e6b4b0d3255bfef95601890afd80709"
+      && M483.cache_meta_key M483.default_source
+         = "models-dev:v8:catalog:meta"
+      && M483.preferred_free
+         = [ "big-pickle"; "deepseek-v4.1-flash-free";
+             "muse-spark-1.3-contributor-free" ]
+      && M483.provider_settings_keys
+         = [ "timeout"; "headerTimeout"; "chunkTimeout"; "compaction";
+             "cache"; "transport"; "encoding"; "tls" ]
+      && M483.model_settings_keys = [ "compaction"; "cache"; "encoding" ]
+      && List.length M483.bedrock_profile_only_ids = 19);
+   check "D483 empty provider model defaults"
+     (let p = M483.empty_provider "prov" in
+      let m = M483.empty_model "prov" "m1" in
+      p.id = "prov" && p.name = "prov" && p.canonical = None
+      && p.integration_id = None && p.package = ""
+      && p.activation = M483.Auto && p.settings = None
+      && m.id = "m1" && m.model_id = "m1" && m.provider_id = "prov"
+      && m.type_ = "chat" && m.name = "m1" && m.status = "active"
+      && m.enabled && m.limit_context = 200_000
+      && m.limit_output = 32_000 && m.limit_input = None
+      && m.released = 0. && m.cost = [] && m.variants = []
+      && m.capabilities.tools
+      && m.capabilities.input = [ "text"; "image" ]
+      && m.capabilities.output = [ "text" ]
+      && js483 (M483.provider_to_json p)
+         = {|{"id":"prov","integrationID":"prov","name":"prov","activation":"auto","package":""}|}
+      && js483 (M483.model_to_json m)
+         = {|{"id":"m1","modelID":"m1","providerID":"prov","type":"chat","name":"m1","capabilities":{"tools":true,"input":["text","image"],"output":["text"]},"variants":[],"time":{"released":0},"cost":[],"status":"active","enabled":true,"limit":{"context":200000,"output":32000}}|});
+   check "D483 supports_text prefix empty case"
+     (let base = M483.empty_model "prov" "m1" in
+      let with_caps i o =
+        {
+          base with
+          capabilities =
+            { base.capabilities with input = i; output = o };
+        }
+      in
+      M483.supports_text (with_caps [] [])
+      && M483.supports_text (with_caps [ "text/plain" ] [ "text" ])
+      && M483.supports_text (with_caps [ "textual" ] [ "text" ])
+      && not (M483.supports_text (with_caps [ "tex" ] [ "text" ]))
+      && not (M483.supports_text (with_caps [ "image" ] [ "text" ]))
+      && not (M483.supports_text (with_caps [ "Text" ] [ "text" ]))
+      && not (M483.supports_text (with_caps [ "text" ] [ "image" ])));
+   check "D483 field accessors strict types"
+     (let obj =
+        parse483
+          {|{"a":"x","b":true,"c":1.5,"d":2,"e":["x","y"],"f":["x",1]}|}
+      in
+      M483.field_string "a" obj = Some "x"
+      && M483.field_string "c" obj = None
+      && M483.field_string "missing" obj = None
+      && M483.field_bool "b" obj = Some true
+      && M483.field_bool "a" obj = None
+      && M483.field_float "c" obj = Some 1.5
+      && M483.field_int "d" obj = Some 2
+      && M483.field_int "c" obj = None
+      && M483.field_string_list "e" obj = Some [ "x"; "y" ]
+      && M483.field_string_list "f" obj = None
+      && M483.field_string_list "a" obj = None
+      && M483.headers_of_json (parse483 {|{"A":"1","B":2,"C":"3"}|})
+         = Some [ ("A", "1"); ("C", "3") ]
+      && M483.headers_of_json (parse483 {|["x"]|}) = None);
+   check "D483 json_number integer nan inf"
+     (js483 (M483.json_number 2.) = "2"
+      && js483 (M483.json_number 2.5) = "2.5"
+      && js483 (M483.json_number 1e16) = "1e+16"
+      && js483 (M483.json_number nan) = "nan"
+      && js483 (M483.json_number infinity) = "inf"
+      && js483 (M483.json_number (-0.)) = "0"
+      && js483 (M483.headers_to_json [ ("A", "1"); ("A", "2") ])
+         = {|{"A":"1","A":"2"}|});
+   check "D483 merge_json overlay recursion dup"
+     (js483
+        (M483.merge_json
+           (parse483 {|{"a":{"x":1,"y":2},"b":1}|})
+           (parse483 {|{"a":{"y":3,"z":4},"c":5}|}))
+      = {|{"a":{"x":1,"y":3,"z":4},"b":1,"c":5}|}
+      && js483 (M483.merge_json (parse483 {|{"a":1}|}) (parse483 {|"s"|}))
+         = {|"s"|}
+      && js483 (M483.merge_json (parse483 {|"s"|}) (parse483 {|{"a":1}|}))
+         = {|{"a":1}|}
+      && js483
+           (M483.merge_json (parse483 {|{"a":1,"a":2}|})
+              (parse483 {|{"a":3}|}))
+         = {|{"a":3}|}
+      && M483.merge_overlay None None = None
+      && Option.map js483
+           (M483.merge_overlay None (Some (parse483 {|{"a":1}|})))
+         = Some {|{"a":1}|});
+   check "D483 prompt cache compatibility settings"
+     (Option.map js483
+        (M483.with_prompt_cache_compatibility
+           (Some (parse483 {|{"x":1}|}))
+           (Some
+              (parse483
+                 {|{"supportsPromptCacheKey":true,"reasoningField":"r","unknown":"u"}|})))
+      = Some {|{"x":1,"supportsPromptCacheKey":true,"reasoningField":"r"}|}
+      && M483.with_prompt_cache_compatibility None
+           (Some (parse483 {|{"supportsPromptCacheKey":"yes"}|}))
+         = None
+      && M483.prompt_cache_compatibility
+           (Some (parse483 {|{"supportsPromptCacheKey":false}|}))
+         = Some false
+      && M483.without_prompt_cache_compatibility
+           (Some
+              (parse483
+                 {|{"supportsPromptCacheKey":true,"reasoningField":"r"}|}))
+         = None
+      && Option.map js483
+           (M483.without_prompt_cache_compatibility
+              (Some (parse483 {|"s"|})))
+         = Some {|"s"|}
+      && Option.map js483
+           (M483.order_settings
+              (Some (parse483 {|{"z":1,"apiKey":"k","a":2}|})))
+         = Some {|{"apiKey":"k","z":1,"a":2}|}
+      && Option.map js483
+           (M483.order_settings
+              (Some (parse483 {|{"apiKey":"1","x":0,"apiKey":"2"}|})))
+         = Some {|{"apiKey":"2","x":0}|});
+   check "D483 merge_headers case dup base"
+     (M483.merge_headers (Some [ ("X-A", "1"); ("b", "2") ])
+        (Some [ ("x-a", "9"); ("C", "3") ])
+      = Some [ ("x-a", "9"); ("b", "2"); ("C", "3") ]
+      && M483.merge_headers (Some [ ("A", "1"); ("a", "2") ])
+           (Some [ ("A", "9") ])
+         = Some [ ("A", "9"); ("A", "9") ]
+      && M483.merge_headers None (Some [ ("A", "1") ])
+         = Some [ ("A", "1") ]
+      && M483.merge_headers (Some [ ("A", "1") ]) None
+         = Some [ ("A", "1") ]);
+   check "D483 modality modalities case pdf"
+     (M483.modality "application/pdf" = "pdf"
+      && M483.modality "text/plain" = "text"
+      && M483.modality "image/png" = "image"
+      && M483.modality "audio/mp3" = "audio"
+      && M483.modality "video/mp4" = "video"
+      && M483.modality "application/json" = "application/json"
+      && M483.modality "text" = "text"
+      && M483.modality "/plain" = "/plain"
+      && M483.modality "TEXT/plain" = "TEXT/plain"
+      && M483.modality "" = ""
+      && M483.modalities
+           [ "text/plain"; "text/html"; "image/png"; "application/pdf";
+             "pdf" ]
+         = [ "text"; "image"; "pdf" ]);
+   check "D483 released_ms rollover garbage epoch"
+     (M483.released_ms "1970-01-01" = 0.
+      && M483.released_ms "1969-12-31" = -86_400_000.
+      && M483.released_ms "2024-02-29"
+         = M483.released_ms "2024-02-28" +. 86_400_000.
+      && M483.released_ms "2023-02-29" = M483.released_ms "2023-03-01"
+      && M483.released_ms "2024-13-01" = M483.released_ms "2025-01-01"
+      && M483.released_ms "2024-00-10" = M483.released_ms "2023-12-10"
+      && M483.released_ms "garbage" = 0.
+      && M483.released_ms "2024/01/01" = 0.
+      && M483.released_ms "2024-1-5" = M483.released_ms "2024-01-05"
+      && M483.utc_day_of_ms 0. = "1970-01-01"
+      && M483.utc_day_of_ms (-86_400_000.) = "1969-12-31"
+      && M483.next_day "2024-02-28" = Some "2024-02-29"
+      && M483.next_day "2023-02-28" = Some "2023-03-01"
+      && M483.next_day "2024-12-31" = Some "2025-01-01"
+      && M483.next_day "garbage" = None
+      && M483.next_day "1970-01-01" = Some "1970-01-02");
+   check "D483 matches_date bounds garbage today"
+     (M483.matches_date
+        { M483.lt = None; lte = Some "2024-12-31"; gt = None;
+          gte = Some "2024-01-01" }
+        "2024-06-01"
+      && not
+           (M483.matches_date
+              { M483.lt = Some "2024-01-01"; lte = None; gt = None;
+                gte = None }
+              "2024-01-01")
+      && M483.matches_date
+           { M483.lt = None; lte = None; gt = None; gte = None }
+           "garbage"
+      && M483.date_range_of_json (parse483 {|{"gte":"2024-01-01"}|})
+         = Some
+             { M483.lt = None; lte = None; gt = None;
+               gte = Some "2024-01-01" }
+      && M483.date_range_of_json (parse483 {|{"gte":1}|}) = None
+      && M483.date_range_of_json (parse483 {|"s"|}) = None);
+   check "D483 decode_cost zero fallback cache write"
+     (let zero = [ M483.zero_cost ] in
+      M483.decode_cost None = zero
+      && M483.decode_cost
+           (Some
+              (parse483
+                 {|{"text":{"input":{"price":1,"unit":"request"},"output":{"price":2}}}|}))
+         = zero
+      && M483.decode_cost
+           (Some (parse483 {|{"text":{"input":{"price":1}}}|}))
+         = zero
+      && M483.decode_cost
+           (Some
+              (parse483
+                 {|{"text":{"input":{"price":"1"},"output":{"price":2}}}|}))
+         = zero
+      && (match
+            M483.decode_cost
+              (Some
+                 (parse483
+                    {|{"text":{"input":{"price":1,"cache":{"read":0.1,"write":0.2}},"output":{"price":2}}}|}))
+          with
+          | [ c ] ->
+              c.M483.tier_size = None && c.input = 1. && c.output = 2.
+              && c.cache_read = 0.1 && c.cache_write = 0.2
+          | _ -> false)
+      && M483.cache_write_price (parse483 {|{"write":1.5}|}) = Some 1.5
+      && M483.cache_write_price (parse483 {|{"write":{"a":2.5,"b":3}}|})
+         = Some 2.5
+      && M483.cache_write_price (parse483 {|{"explicit":{"write":4.5}}|})
+         = Some 4.5
+      && M483.cache_write_price (parse483 {|{"write":{}}|}) = None);
+   check "D483 activation cost variant json codec"
+     (M483.activation_to_string M483.Auto = "auto"
+      && M483.activation_to_string M483.Enabled = "enabled"
+      && M483.activation_to_string M483.Disabled = "disabled"
+      && M483.activation_of_string "enabled" = M483.Enabled
+      && M483.activation_of_string "disabled" = M483.Disabled
+      && M483.activation_of_string "ENABLED" = M483.Auto
+      && M483.activation_of_string "" = M483.Auto
+      && js483 (M483.cost_to_json M483.zero_cost)
+         = {|{"input":0,"output":0,"cache":{"read":0,"write":0}}|}
+      && js483
+           (M483.cost_to_json
+              { M483.tier_size = Some 100; input = 1.5; output = 2.;
+                cache_read = 0.; cache_write = 0.25 })
+         = {|{"tier":{"type":"context","size":100},"input":1.5,"output":2,"cache":{"read":0,"write":0.25}}|}
+      && (match M483.cost_of_json (parse483 {|{"input":1,"output":2}|}) with
+          | Some c -> c.input = 1. && c.output = 2. && c.tier_size = None
+          | None -> false)
+      && M483.cost_of_json (parse483 {|{"input":"x"}|}) = None
+      && js483
+           (M483.variant_to_json
+              { M483.id = "v1"; settings = Some (parse483 {|{"x":1}|});
+                headers = Some [ ("A", "1") ]; body = None })
+         = {|{"id":"v1","settings":{"x":1},"headers":{"A":"1"}}|}
+      && (match M483.variant_of_json (parse483 {|{"id":"v1"}|}) with
+          | Some v -> v.id = "v1" && v.settings = None
+          | None -> false)
+      && M483.variant_of_json (parse483 {|{"settings":{}}|}) = None);
+   check "D483 availability env connected disabled"
+     (let auto = snap483 "prov" [] [ "PROV_KEY" ] M483.Auto in
+      let no_env _ = None in
+      not (M483.provider_available ~getenv:no_env ~connected_ids:[] auto)
+      && M483.provider_available
+           ~getenv:(fun n -> if n = "PROV_KEY" then Some "k" else None)
+           ~connected_ids:[] auto
+      && not
+           (M483.provider_available
+              ~getenv:(fun n -> if n = "PROV_KEY" then Some "" else None)
+              ~connected_ids:[] auto)
+      && M483.provider_available ~getenv:no_env
+           ~connected_ids:[ "prov" ] auto
+      && not
+           (M483.provider_available ~getenv:no_env
+              ~connected_ids:[ "prov" ]
+              (snap483 "prov" [] [] M483.Disabled))
+      && M483.provider_available ~getenv:no_env ~connected_ids:[]
+           (snap483 "prov" [] [] M483.Enabled)
+      && M483.configured_api_key
+           { (M483.empty_provider "p") with
+             settings = Some (parse483 {|{"apiKey":""}|}) }
+         = None
+      && M483.configured_api_key
+           { (M483.empty_provider "p") with
+             settings = Some (parse483 {|{"apiKey":"k"}|}) }
+         = Some "k"
+      && List.length
+           (M483.available_catalog ~getenv:no_env ~connected_ids:[]
+              [ auto; snap483 "on" [] [] M483.Enabled ])
+         = 1);
+   check "D483 prefer_free all-opencode-free gate"
+     (let big =
+        { (M483.empty_model "opencode" "big-pickle") with
+          released = 100. }
+      in
+      let other =
+        { (M483.empty_model "opencode" "other") with released = 200. }
+      in
+      let foreign = M483.empty_model "prov" "chat1" in
+      ids483 (M483.prefer_free [ other; big ]) = [ "big-pickle"; "other" ]
+      && ids483 (M483.prefer_free [ foreign; other; big ])
+         = [ "chat1"; "other"; "big-pickle" ]
+      && ids483
+           (M483.prefer_free
+              [ { other with
+                  cost = [ { M483.zero_cost with input = 1. } ] };
+                big ])
+         = [ "other"; "big-pickle" ]
+      && M483.prefer_free [] = []);
+   check "D483 settings omission native model scalar"
+     (Option.map js483
+        (M483.native_settings
+           (Some (parse483 {|{"timeout":1,"compaction":2,"custom":3}|})))
+      = Some {|{"custom":3}|}
+      && Option.map js483
+           (M483.model_settings
+              (Some
+                 (parse483 {|{"timeout":1,"compaction":2,"custom":3}|})))
+         = Some {|{"compaction":2,"custom":3}|}
+      && Option.map js483
+           (M483.omit_settings [ "a" ] (Some (parse483 {|"s"|})))
+         = Some {|"s"|}
+      && Option.map js483
+           (M483.omit_settings [ "a" ] (Some (parse483 {|{"a":1}|})))
+         = Some {|{}|}
+      && M483.native_settings None = None);
+   check "D483 provider_timeouts defaults false clamp"
+     (M483.provider_timeouts None None = (None, Some 300_000, Some 900_000)
+      && M483.provider_timeouts None (Some "gemini-2")
+         = (None, Some 600_000, Some 900_000)
+      && M483.provider_timeouts None (Some "deepseek-x")
+         = (None, Some 600_000, Some 900_000)
+      && M483.provider_timeouts None (Some "Gemini")
+         = (None, Some 300_000, Some 900_000)
+      && M483.provider_timeouts
+           (Some (parse483 {|{"timeout":false,"headerTimeout":false}|}))
+           None
+         = (None, None, Some 900_000)
+      && M483.provider_timeouts
+           (Some
+              (parse483
+                 {|{"timeout":0,"headerTimeout":-5,"chunkTimeout":0.5}|}))
+           None
+         = (None, Some 300_000, Some 1)
+      && M483.provider_timeouts
+           (Some (parse483 {|{"timeout":"100"}|})) None
+         = (None, Some 300_000, Some 900_000)
+      && M483.timeout_value
+           (Some (parse483 {|{"timeout":true}|})) "timeout"
+         = None);
+   check "D483 available default small speed types"
+     (let chat =
+        { (M483.empty_model "prov" "chat1") with released = 300. }
+      in
+      let img =
+        { (M483.empty_model "prov" "img1") with
+          type_ = "image"; released = 400. }
+      in
+      let dis =
+        { (M483.empty_model "prov" "dis1") with
+          enabled = false; released = 500. }
+      in
+      let cat = [ snap483 "prov" [ chat; img; dis ] [] M483.Enabled ] in
+      ids483 (M483.all_models cat) = [ "chat1"; "img1"; "dis1" ]
+      && (match M483.find_model cat "prov" "chat1" with
+          | Some m -> m.id = "chat1" | None -> false)
+      && M483.find_model cat "opencode" "chat1" = None
+      && ids483 (M483.available_models cat) = [ "chat1" ]
+      && ids483 (M483.available_of_types cat []) = [ "chat1" ]
+      && ids483 (M483.available_of_types cat [ "image" ]) = [ "img1" ]
+      && ids483 (M483.available_of_types cat [ "chat"; "chat" ])
+         = [ "chat1"; "chat1" ]
+      && M483.available_of_types cat [ "nope" ] = []
+      && (match
+            M483.default_model cat ~configured:None
+              ~recent:(Some ("prov", "dis1"))
+          with
+          | Some m -> m.id = "chat1" | None -> false)
+      && M483.default_model [] ~configured:None ~recent:None = None
+      && M483.speed_offered cat chat
+      && not
+           (M483.speed_offered cat
+              { chat with speed = Some ("ghost", "fast", true) })
+      && not
+           (M483.speed_offered cat
+              { chat with speed = Some ("dis1", "fast", true) })
+      && (let haiku =
+            { (M483.empty_model "prov" "h1") with
+              family = Some "claude-haiku"; released = 50. }
+          in
+          let luna =
+            { (M483.empty_model "prov" "l1") with
+              family = Some "gpt-luna"; released = 10. }
+          in
+          (match
+             M483.small_model
+               [ snap483 "prov" [ haiku; luna ] [] M483.Enabled ] "prov"
+           with
+           | Some m -> m.id = "l1" | None -> false)
+          && M483.small_model
+               [ snap483 "prov"
+                   [ { haiku with status = "deprecated" } ] []
+                   M483.Enabled ]
+               "prov"
+             = None
+          && M483.small_model cat "prov" = None));
+   check "D483 resolve_ref errors variant image"
+     (let chat =
+        { (M483.empty_model "prov" "chat1") with
+          variants =
+            [ { M483.id = "fast"; settings = None; headers = None;
+                body = None } ] }
+      in
+      let img =
+        { (M483.empty_model "prov" "img1") with type_ = "image" }
+      in
+      let cat = [ snap483 "prov" [ chat; img ] [] M483.Enabled ] in
+      let err s =
+        match M483.resolve_ref cat s with
+        | Ok _ -> "Ok" | Error e -> e
+      in
+      (match M483.resolve_ref cat "prov/chat1" with
+       | Ok r -> r.Model_ref.provider_id = "prov" && r.model_id = "chat1"
+       | Error _ -> false)
+      && (match M483.resolve_ref cat "prov/chat1#fast" with
+          | Ok r -> r.variant = Some "fast" | Error _ -> false)
+      && err "prov/chat1#slow"
+         = "Variant \"slow\" is not available for \"prov/chat1\". \
+            Available: fast."
+      && err "prov/img1"
+         = "Model \"prov/img1\" is an image model; subagents need a \
+            chat model. Use the models tool to find one."
+      && err "prov/nope"
+         = "Model \"prov/nope\" is not available. Use the models tool \
+            to see what is available."
+      && err "noslash"
+         = "Invalid model \"noslash\". Use \"providerID/modelID\" or \
+            \"providerID/modelID#variant\"."
+      && err ""
+         = "Invalid model \"\". Use \"providerID/modelID\" or \
+            \"providerID/modelID#variant\"."
+      && (match
+            M483.resolve_ref
+              [ snap483 "prov" [ M483.empty_model "prov" "chat1" ] []
+                  M483.Enabled ]
+              "prov/chat1#fast"
+          with
+          | Error e ->
+              e = "Model \"prov/chat1\" has no variants. Omit the variant."
+          | Ok _ -> false));
+   check "D483 catalog json roundtrip decode empty"
+     (let chat = M483.empty_model "prov" "chat1" in
+      let cat = [ snap483 "prov" [ chat ] [ "K" ] M483.Auto ] in
+      List.length
+        (M483.all_models (M483.catalog_of_json (M483.catalog_to_json cat)))
+      = 1
+      && M483.catalog_of_json (parse483 {|{}|}) = []
+      && M483.catalog_of_json_text "not json" = None
+      && M483.catalog_of_json_text "[]" = Some []
+      && not (M483.snapshot_changed (List.hd cat) (List.hd cat))
+      && js483 (M483.snapshot_to_json (List.hd cat))
+         = {|{"info":{"id":"prov","integrationID":"prov","name":"prov","activation":"auto","package":""},"models":[{"id":"chat1","modelID":"chat1","providerID":"prov","type":"chat","name":"chat1","capabilities":{"tools":true,"input":["text","image"],"output":["text"]},"variants":[],"time":{"released":0},"cost":[],"status":"active","enabled":true,"limit":{"context":200000,"output":32000}}],"environment":["K"]}|}
+      && M483.decode_catalog (parse483 {|{}|}) = []
+      && M483.decode_catalog (parse483 {|[]|}) = []
+      && M483.is_v1_provider (parse483 {|{"npm":"x"}|})
+      && not (M483.is_v1_provider (parse483 {|{}|}))
+      && M483.prepare [] = []);
+   check "D483 cache meta fresh usable promotion misc"
+     (let meta : M483.cache_meta =
+        { updated_at = 1000.; digest = None; etag = None;
+          version = Some "1" }
+      in
+      not
+        (M483.cache_fresh
+           ~now_ms:(1000. +. float_of_int M483.cache_ttl_ms) meta)
+      && M483.cache_fresh
+           ~now_ms:(999. +. float_of_int M483.cache_ttl_ms) meta
+      && M483.cache_fresh ~now_ms:0. meta
+      && M483.cache_usable ~app_version:"1"
+           (M483.make_cache_entry ~updated_at:0. ~version:"1"
+              ~digest:None ~etag:None [])
+      && not
+           (M483.cache_usable ~app_version:"2"
+              (M483.make_cache_entry ~updated_at:0. ~version:"1"
+                 ~digest:None ~etag:None []))
+      && (match
+            M483.cache_meta_of_json (M483.cache_meta_to_json meta)
+          with
+          | Some m -> m.version = Some "1" && m.updated_at = 1000.
+          | None -> false)
+      && M483.cache_meta_of_json (parse483 {|{}|}) = None
+      && M483.promotion_of_json (M483.promotion_to_json (0.5, "2024-12-31"))
+         = Some (0.5, "2024-12-31")
+      && M483.ends_with "abc" "xabc" && M483.ends_with "" "x"
+      && not (M483.ends_with "abcd" "abc")
+      && M483.most_common [ "a"; "b"; "a" ] = Some "a"
+      && M483.most_common [] = None
+      && M483.most_common [ "a"; "b" ] = Some "b"
+      && M483.known_freeform_formats [ "apply_patch"; "bogus"; "lark" ]
+         = [ "lark" ]));
   print_endline "test_serve_slice_a ok"
