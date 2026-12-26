@@ -3152,13 +3152,92 @@ let parse_markdown content =
                  like the scalar/flow paths (par728). *)
               if value = YInvalid then None else Some value
             in
-            if bare = "" then
-              (* Empty, or a bare anchor/tag whose node follows. *)
+            if
+              bare = ""
+              || bare.[0] = '#'
+                 && (tag = None || not (String.contains raw ':'))
+            then
+              (* Empty, a comment-only value, or a bare anchor/tag
+                 whose node follows. A tag followed by a comment
+                 containing a colon keeps the plain path below:
+                 its markdown sanitize literal recovery is the
+                 verbatim residual. *)
               match peek () with
               | Some line when indent_of line > indent -> (
-                  match parse_node (indent_of line) with
-                  | Some value -> finish value
-                  | None -> None)
+                  let line_indent = indent_of line in
+                  let text =
+                    trim
+                      (String.sub line line_indent
+                         (String.length line - line_indent))
+                  in
+                  (* A scalar node on the following indented line is
+                     the value, and a bare tag on the key line
+                     resolves on that scalar's text, exactly as on
+                     the same line (par730-par736): !!int over 1.0
+                     on the next line is the explicit-tag error,
+                     !!str over ~ is "~", !!binary over 0012 is a
+                     Buffer (par737). Collections keep the
+                     parse_node path; an unknown tag keeps failing
+                     here (its sanitize literal recovery is the
+                     verbatim residual). The scalar is parsed at
+                     the key's indent so plain continuation lines
+                     at the scalar's own indent fold in, while
+                     sibling keys stop it. *)
+                  let scalar_line =
+                    text <> ""
+                    && text.[0] <> '[' && text.[0] <> '{'
+                    && not
+                         (text = "-"
+                         || String.length text >= 2
+                            && String.sub text 0 2 = "- ")
+                    && not
+                         (text = "?"
+                         || String.length text >= 2
+                            && String.sub text 0 2 = "? ")
+                    && entry_of text = None
+                    &&
+                    match yaml_normalize_tag tag with
+                    | None -> true
+                    | Some
+                        ("!" | "!!str" | "!!int" | "!!float" | "!!bool"
+                        | "!!null" | "!!timestamp" | "!!binary" | "!!seq"
+                        | "!!map" | "!!set" | "!!omap" | "!!pairs") ->
+                        true
+                    | Some _ -> false
+                  in
+                  if scalar_line then begin
+                    let inner_anchor, inner_tag, _ =
+                      yaml_split_prefix text
+                    in
+                    (* Anchor and tag may split across the two
+                       lines, but a duplicated property is a
+                       js-yaml parse error. *)
+                    if
+                      (anchor <> None && inner_anchor <> None)
+                      || (tag <> None && inner_tag <> None)
+                    then None
+                    else begin
+                      advance ();
+                      (* Re-attach the key-line properties to the
+                         scalar line so the tag resolves on the
+                         scalar text through the same-line paths,
+                         not on the already-resolved value. *)
+                      let prefix =
+                        (match anchor with
+                         | Some name -> "&" ^ name ^ " "
+                         | None -> "")
+                        ^
+                        match tag with
+                        | Some token -> token ^ " "
+                        | None -> ""
+                      in
+                      parse_value ~sanitize:false indent (prefix ^ text)
+                    end
+                  end
+                  else
+                    match parse_node line_indent with
+                    | Some value -> finish value
+                    | None -> None)
               | _ ->
                   finish
                     (match tag with
