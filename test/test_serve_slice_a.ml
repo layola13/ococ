@@ -149001,4 +149001,618 @@ None, None ));
               String.concat "," (List.map Turn.event_type events)
               = "raw,text-start,text-delta,raw,text-end,finish"
           | Error _ -> false)));
+  (* D490 (self-select): Provider_anthropic deep boundary
+     remainder; no prior own deep face (git log pin list has no
+     Provider_anthropic pin; test deep-face comments
+     double-checked with no Provider_anthropic deep face).
+     Larger unpinned candidates are hubs with far wider closures
+     (Cli/Tui_app/Server_gap/Mcp_wiring/Tool_loop/Server_events/
+     V1_migration), already deep in combined or split faces
+     (Catalog_snapshot/Stats_debug), need notty
+     (Tui_notty/Tui_dialog/Tui_screens/Mini via Tui), codemode
+     (skipped), or need a C stub (Pty), so this takes the
+     1933-line Provider_anthropic, whose verbatim closure is 13
+     modules (the D489 Provider_openai closure plus
+     Effort_updates and Provider_anthropic) with no notty module
+     and no C stub. Explore-first against the verbatim lib copy
+     (explore.out/explore2.out). Residuals pinned as-is for muse
+     ruling: media Failure messages carry literal multi-space
+     runs from line continuations; fit_thinking_budget passes
+     0/-5 through and jumps 51-of-100 up to the 1024 minimum;
+     block-binding detection needs a family segment
+     (claude-5-1 and claude-6 are false, claude-opus-5-123 is
+     false) yet a supported model with no thinking at all gains
+     an adaptive thinking block with drop_block binding and existing binding fields reordered (x before prefix_mismatch_behavior); body
+     passes negative max_tokens, NaN temperature, negative
+     top_k and stop_sequences:[] through, drops tool_choice
+     with no tools but keeps a Tool choice naming no tool when
+     a Tools_update adds tools, and native system-update
+     support is substring-based (foo-5-bar hits via -5-);
+     context_management accepts empty edits; required_betas
+     adds fast-mode for speed:null; map_usage keeps negative
+     tokens (total -12), iterations override top-level counts,
+     and string numbers vanish; error_of_event maps a string
+     error field to the generic unknown message; parse_sse:
+     invalid JSON is unknown, an untyped non-null error frame
+     decodes as error while error:null is ignored, a tool block
+     with non-empty initial input plus a delta errors as
+     tool-input-error, a missing tool name yields an empty-name
+     call with {} input, deltas for unknown blocks are dropped,
+     signature deltas replace then append (initial signature
+     lost), and a body with no message_stop ends without a
+     finish event. *)
+  (let module P490 = Provider_anthropic in
+   let js490 = Provider_openai.json_to_string in
+   let tool490 name =
+     Provider_openai.make_tool ~name ~description:"d"
+       ~input_schema:(Message.Object []) ()
+   in
+   let call490 id name : Provider_openai.tool_call =
+     { Provider_openai.id; name;
+       input = Message.Object [ ("x", Message.Int 1) ]; native = None }
+   in
+   let asset490 mt src : Ai_core.Media.asset =
+     { Ai_core.Media.source = src; media_type = mt }
+   in
+   let fails490 f =
+     try
+       ignore (f ());
+       "nofail"
+     with Failure m -> m
+   in
+   let body490 req = js490 (P490.body req) in
+   let base490 = P490.default_request ~model:"claude-3" [ P490.User "hi" ] in
+   let evs490 body =
+     match P490.parse_sse body with
+     | Ok events ->
+         String.concat ","
+           (List.map
+              (fun e ->
+                match e with
+                | Turn.Text_delta { text; _ } -> "tdelta:" ^ text
+                | Turn.Reasoning_delta { text; _ } -> "rdelta:" ^ text
+                | Turn.Tool_input_delta { text; _ } -> "tooltdelta:" ^ text
+                | Turn.Tool_call { id; name; input; _ } ->
+                    "call:" ^ id ^ "/" ^ name ^ "/" ^ js490 input
+                | Turn.Finish { finish; usage; _ } ->
+                    "finish:"
+                    ^ (match finish.Turn.reason with
+                       | Turn.Stop -> "stop"
+                       | Turn.Length -> "length"
+                       | Turn.Tool_calls -> "tool"
+                       | Turn.Content_filter -> "filter"
+                       | _ -> "unknown")
+                    ^ "/"
+                    ^ Option.value finish.Turn.raw ~default:"noraw"
+                    ^ "/"
+                    ^ (match usage with
+                       | Some u -> (
+                           match u.Turn.totalTokens with
+                           | Some t -> string_of_float t
+                           | None -> "nou")
+                       | None -> "nou")
+                | Turn.Compaction { representation; _ } ->
+                    "compaction:"
+                    ^ (match representation with
+                       | Turn.Summary (Some s) -> s
+                       | Turn.Summary None -> "none"
+                       | _ -> "other")
+                | Turn.Tool_result { id; name; result; _ } ->
+                    "tresult:" ^ id ^ "/" ^ name ^ "/" ^ js490 result
+                | e -> Turn.event_type e)
+              events)
+     | Error e -> "Error:" ^ e.Provider_openai.problem ^ ":" ^ e.Provider_openai.message
+   in
+   check "D490 constants"
+     (P490.adapter = "anthropic-messages"
+      && P490.default_base_url = "https://api.anthropic.com/v1"
+      && P490.path = "/messages" && P490.default_max_tokens = 32000
+      && P490.min_thinking_budget = 1024
+      && P490.headers
+         = [ ("anthropic-version", "2023-06-01");
+             ("anthropic-beta", "interleaved-thinking-2025-05-14") ]);
+   check "D490 scrub tool call id"
+     (P490.scrub_tool_call_id "a.b/c:d e" = "a_b_c_d_e"
+      && P490.scrub_tool_call_id "" = ""
+      && P490.scrub_tool_call_id "ok_1-2" = "ok_1-2"
+      && P490.scrub_tool_call_id "caf\xc3\xa9" = "caf__");
+   check "D490 media url ref bytes"
+     (js490
+        (P490.lower_media_part
+           (asset490 "image/png"
+              (Ai_core.Media.Url
+                 { url = "u"; media_type = None; expires_at = None }))
+           (Some "f.png"))
+      = "{\"type\":\"image\",\"source\":{\"type\":\"url\",\"url\":\"u\"}}"
+      && js490
+           (P490.lower_media_part
+              (asset490 "image/png"
+                 (Ai_core.Media.Ref
+                    { provider = "p"; id = "i1"; media_type = None }))
+              None)
+         = "{\"type\":\"image\",\"source\":{\"type\":\"file\",\"file_id\":\"i1\"}}"
+      && js490
+           (P490.lower_media_part
+              (asset490 "video/mp4"
+                 (Ai_core.Media.Bytes
+                    { data = "AB"; media_type = "video/mp4" }))
+              None)
+         = "{\"type\":\"video\",\"source\":{\"type\":\"base64\",\"media_type\":\"video/mp4\",\"data\":\"QUI=\"}}");
+   check "D490 media document text"
+     (js490
+        (P490.lower_media_part
+           (asset490 "application/pdf"
+              (Ai_core.Media.Url
+                 { url = "u"; media_type = None; expires_at = None }))
+           (Some "t.pdf"))
+      = "{\"type\":\"document\",\"source\":{\"type\":\"url\",\"url\":\"u\"},\"title\":\"t.pdf\"}"
+      && js490
+           (P490.lower_media_part
+              (asset490 "text/plain"
+                 (Ai_core.Media.Base64
+                    { data = "aGk="; media_type = "text/plain" }))
+              None)
+         = "{\"type\":\"document\",\"source\":{\"type\":\"text\",\"media_type\":\"text/plain\",\"data\":\"hi\"}}");
+   check "D490 media rejects and case"
+     (fails490 (fun () ->
+          P490.lower_media_part
+            (asset490 "text/plain"
+               (Ai_core.Media.Url
+                  { url = "u"; media_type = None; expires_at = None }))
+            None)
+      = "Anthropic Messages requires inline media (bytes or base64);                url sources must be materialized first"
+      && fails490 (fun () ->
+             P490.lower_media_part
+               (asset490 "audio/mpeg"
+                  (Ai_core.Media.Bytes
+                     { data = "AB"; media_type = "audio/mpeg" }))
+               None)
+         = "Anthropic Messages does not support media type audio/mpeg"
+      && js490
+           (P490.lower_media_part
+              (asset490 "IMAGE/PNG"
+                 (Ai_core.Media.Url
+                    { url = "u"; media_type = None; expires_at = None }))
+              None)
+         = "{\"type\":\"image\",\"source\":{\"type\":\"url\",\"url\":\"u\"}}"
+      && js490
+           (P490.lower_media_part
+              (asset490 "image/png; charset=x"
+                 (Ai_core.Media.Url
+                    { url = "u"; media_type = None; expires_at = None }))
+              None)
+         = "{\"type\":\"image\",\"source\":{\"type\":\"url\",\"url\":\"u\"}}");
+   check "D490 lower system and tools update"
+     (js490 (P490.lower_message (P490.System_update "s"))
+      = "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s\",\"cache_control\":null}]}"
+      && js490
+           (P490.lower_message
+              (P490.Tools_update
+                 { add = [ tool490 "f" ]; remove = [ "g" ]; text = Some "t" }))
+         = "{\"role\":\"system\",\"content\":[{\"type\":\"tool_addition\",\"tool\":{\"type\":\"tool_definition\",\"definition\":{\"name\":\"f\",\"description\":\"d\",\"input_schema\":{}}}},{\"type\":\"tool_removal\",\"tool\":{\"type\":\"tool_reference\",\"name\":\"g\"}},{\"type\":\"text\",\"text\":\"t\",\"cache_control\":null}]}"
+      && js490
+           (P490.lower_message
+              (P490.Tools_update { add = []; remove = []; text = None }))
+         = "{\"role\":\"system\",\"content\":[]}");
+   check "D490 lower user assistant empty thinking"
+     (js490 (P490.lower_message (P490.User ""))
+      = "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"\"}]}"
+      && js490
+           (P490.lower_message
+              (P490.Assistant
+                 { text = ""; thinking = None; signature = None;
+                   tool_calls = [] }))
+         = "{\"role\":\"assistant\",\"content\":[]}"
+      && js490
+           (P490.lower_message
+              (P490.Assistant
+                 { text = "hi"; thinking = Some "th"; signature = None;
+                   tool_calls = [ call490 "a.b" "f" ] }))
+         = "{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"th\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"hi\"},{\"type\":\"tool_use\",\"id\":\"a_b\",\"name\":\"f\",\"input\":{\"x\":1}}]}");
+   check "D490 lower assistant content"
+     (js490
+        (P490.lower_message
+           (P490.Assistant_content
+              [ Ai_core.Content_part.Text "  ";
+                Ai_core.Content_part.Text " x " ]))
+      = "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\" x \"}]}"
+      && fails490 (fun () ->
+             P490.lower_message
+               (P490.Assistant_content
+                  [ Ai_core.Content_part.Media
+                      { asset =
+                          asset490 "image/png"
+                            (Ai_core.Media.Url
+                               { url = "u"; media_type = None;
+                                 expires_at = None });
+                        filename = None; native = None } ]))
+         = "Anthropic Messages assistant messages only support text, reasoning, and tool-call content for now");
+   check "D490 lower hosted compaction effort"
+     (js490
+        (P490.lower_message
+           (P490.Assistant_hosted
+              { calls = [ call490 "c.1" "web_search" ];
+                results =
+                  [ ("c.1", "web_search", Message.String "r");
+                    ("c2", "code_execution", Message.Int 2) ] }))
+      = "{\"role\":\"assistant\",\"content\":[{\"type\":\"server_tool_use\",\"id\":\"c_1\",\"name\":\"web_search\",\"input\":{\"x\":1}},{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"c_1\",\"content\":\"r\"},{\"type\":\"code_execution_tool_result\",\"tool_use_id\":\"c2\",\"content\":2}]}"
+      && fails490 (fun () ->
+             P490.lower_message
+               (P490.Assistant_hosted
+                  { calls = []; results = [ ("c", "bogus", Message.Null) ] }))
+         = "Anthropic Messages does not know how to round-trip server tool result for bogus"
+      && js490
+           (P490.lower_message
+              (P490.Assistant_compaction
+                 { provider = "anthropic"; text = Some "sum" }))
+         = "{\"role\":\"assistant\",\"content\":[{\"type\":\"compaction\",\"content\":\"sum\"}]}"
+      && fails490 (fun () ->
+             P490.lower_message
+               (P490.Assistant_compaction
+                  { provider = "other"; text = Some "sum" }))
+         = "Compaction state must be replayed to its originating provider and API"
+      && fails490 (fun () ->
+             P490.lower_message
+               (P490.Assistant_compaction
+                  { provider = "anthropic"; text = None }))
+         = "Compaction state must be replayed to its originating provider and API"
+      && js490 (P490.lower_message (P490.Effort_update None))
+         = "{\"role\":\"system\",\"content\":[],\"output_config\":{\"effort\":\"high\"}}"
+      && js490 (P490.lower_message (P490.Effort_update (Some "low")))
+         = "{\"role\":\"system\",\"content\":[],\"output_config\":{\"effort\":\"low\"}}");
+   check "D490 lower tool result"
+     (js490
+        (P490.lower_message
+           (P490.Tool_result { id = "a.b"; content = "c"; is_error = true }))
+      = "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a_b\",\"content\":\"c\",\"is_error\":true}]}"
+      && js490
+           (P490.lower_message
+              (P490.Tool_result { id = "a"; content = ""; is_error = false }))
+         = "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a\",\"content\":\"\"}]}");
+   check "D490 fit thinking budget"
+     (P490.fit_thinking_budget 0 100 = 0
+      && P490.fit_thinking_budget (-5) 100 = -5
+      && P490.fit_thinking_budget 50 100 = 50
+      && P490.fit_thinking_budget 51 100 = 1024
+      && P490.fit_thinking_budget 5000 32000 = 5000
+      && P490.fit_thinking_budget 20000 32000 = 16000
+      && P490.fit_thinking_budget 2000 3000 = 1500
+      && P490.fit_thinking_budget 2000 100 = 1024
+      && P490.fit_thinking_budget 513 1024 = 1024);
+   check "D490 block binding detection"
+     (P490.supports_thinking_block_binding "claude-opus-5-1"
+      && not (P490.supports_thinking_block_binding "claude-opus-5-0")
+      && P490.supports_thinking_block_binding "claude-opus-6"
+      && P490.supports_thinking_block_binding "claude-sonnet-5.1"
+      && P490.supports_thinking_block_binding "anthropic/claude-opus-5-1"
+      && not (P490.supports_thinking_block_binding "xclaude-opus-5-1")
+      && not (P490.supports_thinking_block_binding "claude-5-1")
+      && not (P490.supports_thinking_block_binding "claude-6")
+      && not (P490.supports_thinking_block_binding "claude-opus-5-123")
+      && not
+           (P490.supports_thinking_block_binding ~capability:false
+              "claude-opus-6")
+      && P490.supports_thinking_block_binding ~capability:true "gpt");
+   check "D490 body default and system parts"
+     (body490 base490
+      = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000}"
+      && body490 { base490 with P490.system = [ ""; "s1"; "" ] }
+         = "{\"model\":\"claude-3\",\"system\":[{\"type\":\"text\",\"text\":\"s1\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000}"
+      && body490 { base490 with P490.cache_auto = false }
+         = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}],\"stream\":true,\"max_tokens\":32000}");
+   check "D490 body thinking variants"
+     (body490
+        { base490 with
+          P490.thinking = Some (P490.Enabled 99999);
+          max_tokens = Some 4000 }
+      = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":4000,\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":2000}}"
+      && body490
+           { (P490.default_request ~model:"claude-opus-5-1" [ P490.User "hi" ])
+             with P490.thinking = None }
+         = "{\"model\":\"claude-opus-5-1\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000,\"thinking\":{\"type\":\"adaptive\",\"block_binding\":{\"prefix_mismatch_behavior\":\"drop_block\"}}}"
+      && body490
+           { (P490.default_request ~model:"claude-opus-5-1" [ P490.User "hi" ])
+             with P490.thinking = Some P490.Disabled }
+         = "{\"model\":\"claude-opus-5-1\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000,\"thinking\":{\"type\":\"disabled\"}}"
+      && body490
+           { (P490.default_request ~model:"claude-6" [ P490.User "hi" ]) with
+             P490.native_thinking =
+               Some
+                 (Message.Object
+                    [ ("type", Message.String "between_tools") ]) }
+         = "{\"model\":\"claude-6\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000,\"thinking\":{\"type\":\"between_tools\"}}"
+      && body490
+           { (P490.default_request ~model:"claude-opus-5-1" [ P490.User "hi" ])
+             with
+             P490.native_thinking =
+               Some
+                 (Message.Object
+                    [ ("type", Message.String "adaptive");
+                      ( "block_binding",
+                        Message.Object
+                          [ ("prefix_mismatch_behavior",
+                             Message.String "keep");
+                            ("x", Message.Int 1) ] ) ]) }
+         = "{\"model\":\"claude-opus-5-1\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000,\"thinking\":{\"type\":\"adaptive\",\"block_binding\":{\"x\":1,\"prefix_mismatch_behavior\":\"keep\"}}}");
+   check "D490 body tool choice and passthrough"
+     (body490 { base490 with P490.tool_choice = Some P490.Any }
+      = body490 base490
+      && body490
+           { (P490.default_request ~model:"m"
+                [ P490.User "hi";
+                  P490.Tools_update
+                    { add = [ tool490 "f" ]; remove = []; text = None } ])
+             with P490.tool_choice = Some (P490.Tool "nope") }
+         = "{\"model\":\"m\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}],\"tool_choice\":{\"type\":\"tool\",\"name\":\"nope\"},\"stream\":true,\"max_tokens\":32000}"
+      && body490
+           { base490 with
+             P490.max_tokens = Some (-5);
+             temperature = Some nan;
+             top_k = Some (-1);
+             stop_sequences = Some [] }
+         = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":-5,\"temperature\":nan,\"top_k\":-1,\"stop_sequences\":[]}"
+      && body490 { base490 with P490.output_effort = Some "low" }
+         = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000,\"output_config\":{\"effort\":\"low\"}}");
+   check "D490 body system update held wrapped"
+     (body490
+        (P490.default_request ~model:"claude-3"
+           [ P490.User "hi"; P490.System_update "note" ])
+      = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"},{\"type\":\"text\",\"text\":\"<system-update>\\nnote\\n</system-update>\"}]}],\"stream\":true,\"max_tokens\":32000}"
+      && body490
+           (P490.default_request ~model:"claude-5"
+              [ P490.User "hi"; P490.System_update "note" ])
+         = "{\"model\":\"claude-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"note\",\"cache_control\":null}]}],\"stream\":true,\"max_tokens\":32000}"
+      && body490
+           (P490.default_request ~model:"claude-5"
+              [ P490.System_update "note"; P490.User "hi" ])
+         = "{\"model\":\"claude-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"note\",\"cache_control\":null}]}],\"stream\":true,\"max_tokens\":32000}"
+      && body490
+           (P490.default_request ~model:"foo-5-bar"
+              [ P490.User "hi"; P490.System_update "note" ])
+         = "{\"model\":\"foo-5-bar\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"note\",\"cache_control\":null}]}],\"stream\":true,\"max_tokens\":32000}"
+      && body490
+           (P490.default_request ~model:"claude-3"
+              [ P490.User "hi";
+                P490.Tools_update
+                  { add = [ tool490 "f" ]; remove = []; text = None } ])
+         = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}],\"stream\":true,\"max_tokens\":32000}");
+   check "D490 body context management"
+     (body490
+        { base490 with
+          P490.native_context_management =
+            Some
+              (Message.Object
+                 [ ( "edits",
+                     Message.Array
+                       [ Message.Object
+                           [ ("type", Message.String "compact_20260112");
+                             ( "trigger",
+                               Message.Object
+                                 [ ("type", Message.String "input_tokens");
+                                   ("value", Message.Int 50000) ] );
+                             ("pauseAfterCompaction", Message.Bool true);
+                             ("junk", Message.Int 1) ] ] ) ]) }
+      = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000,\"context_management\":{\"edits\":[{\"type\":\"compact_20260112\",\"trigger\":{\"type\":\"input_tokens\",\"value\":50000},\"pause_after_compaction\":true}]}}"
+      && fails490 (fun () ->
+             P490.body
+               { base490 with
+                 P490.native_context_management =
+                   Some
+                     (Message.Object
+                        [ ( "edits",
+                            Message.Array
+                              [ Message.Object
+                                  [ ("type",
+                                     Message.String "compact_20260112");
+                                    ( "trigger",
+                                      Message.Object
+                                        [ ("type",
+                                           Message.String "input_tokens");
+                                          ("value", Message.Int 49999) ] )
+                                  ] ] ) ]) })
+         = "Anthropic contextManagement trigger value must be at least 50000"
+      && fails490 (fun () ->
+             P490.body
+               { base490 with
+                 P490.native_context_management =
+                   Some (Message.Object []) })
+         = "Anthropic contextManagement requires edits"
+      && body490
+           { base490 with
+             P490.native_context_management =
+               Some
+                 (Message.Object [ ("edits", Message.Array []) ]) }
+         = "{\"model\":\"claude-3\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}}]}],\"stream\":true,\"max_tokens\":32000,\"context_management\":{\"edits\":[]}}");
+   check "D490 required betas"
+     (let betas490 ?existing s =
+        match Stream.Json.parse_opt s with
+        | Some j -> P490.required_betas ?existing j
+        | None -> "parsefail"
+      in
+      betas490 "{}" = "interleaved-thinking-2025-05-14"
+      && betas490 ~existing:"custom, interleaved-thinking-2025-05-14,,custom"
+           "{}"
+         = "custom,interleaved-thinking-2025-05-14"
+      && betas490 "{\"speed\":null}"
+         = "interleaved-thinking-2025-05-14,fast-mode-2026-02-01"
+      && betas490 "{\"context_management\":{\"edits\":[]}}"
+         = "interleaved-thinking-2025-05-14"
+      && betas490 "{\"context_management\":{\"edits\":[{}]}}"
+         = "interleaved-thinking-2025-05-14,compact-2026-01-12"
+      && betas490 "{\"messages\":[{\"role\":\"user\",\"output_config\":{}}]}"
+         = "interleaved-thinking-2025-05-14"
+      && betas490
+           "{\"messages\":[{\"role\":\"system\",\"content\":[],\"output_config\":{}}]}"
+         = "interleaved-thinking-2025-05-14,mid-conversation-output-config-2026-07-01"
+      && betas490
+           "{\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"tool_removal\"}]}]}"
+         = "interleaved-thinking-2025-05-14,inline-tools-2026-09-15"
+      && betas490 "{\"thinking\":{\"type\":\"disabled\",\"block_binding\":{}}}"
+         = "interleaved-thinking-2025-05-14"
+      && betas490 "{\"thinking\":{\"type\":\"adaptive\",\"block_binding\":{}}}"
+         = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01");
+   check "D490 map finish reason"
+     (P490.map_finish_reason (Some "end_turn") = Turn.Stop
+      && P490.map_finish_reason (Some "stop_sequence") = Turn.Stop
+      && P490.map_finish_reason (Some "pause_turn") = Turn.Stop
+      && P490.map_finish_reason (Some "max_tokens") = Turn.Length
+      && P490.map_finish_reason (Some "model_context_window_exceeded")
+         = Turn.Length
+      && P490.map_finish_reason (Some "tool_use") = Turn.Tool_calls
+      && P490.map_finish_reason (Some "refusal") = Turn.Content_filter
+      && P490.map_finish_reason (Some "END_TURN") = Turn.Unknown
+      && P490.map_finish_reason None = Turn.Unknown);
+   check "D490 map usage"
+     (let usage490 s =
+        match P490.map_usage (Stream.Json.parse_opt s) with
+        | None -> "none"
+        | Some u ->
+            let f = function Some x -> string_of_float x | None -> "none" in
+            String.concat "/"
+              [ f u.Turn.inputTokens; f u.Turn.outputTokens;
+                f u.Turn.nonCachedInputTokens;
+                f u.Turn.cacheReadInputTokens;
+                f u.Turn.cacheWriteInputTokens; f u.Turn.reasoningTokens;
+                f u.Turn.totalTokens; f u.Turn.contextTokens ]
+      in
+      P490.map_usage None = None
+      && usage490
+           "{\"input_tokens\":10,\"output_tokens\":2,\"cache_read_input_tokens\":3,\"cache_creation_input_tokens\":4}"
+         = "17./2./10./3./4./none/19./none"
+      && usage490 "{\"input_tokens\":-10,\"output_tokens\":-2}"
+         = "-10./-2./-10./none/none/none/-12./none"
+      && usage490
+           "{\"input_tokens\":999,\"output_tokens\":999,\"iterations\":[{\"type\":\"message\",\"input_tokens\":10,\"output_tokens\":2},{\"type\":\"fallback_message\",\"input_tokens\":5,\"output_tokens\":1,\"cache_read_input_tokens\":1}]}"
+         = "16./3./15./1./none/none/19./6."
+      && usage490 "{\"input_tokens\":10,\"output_tokens\":2,\"iterations\":[]}"
+         = "10./2./10./none/none/none/12./none"
+      && usage490
+           "{\"input_tokens\":10,\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":3}}"
+         = "10./5./10./none/none/3./15./none"
+      && usage490 "{\"input_tokens\":\"10\",\"output_tokens\":2}"
+         = "none/2./none/none/none/none/2./none");
+   check "D490 merge usage and cache policy"
+     ((match
+         P490.merge_usage
+           (P490.map_usage
+              (Stream.Json.parse_opt
+                 "{\"input_tokens\":10,\"output_tokens\":2}"))
+           (P490.map_usage
+              (Stream.Json.parse_opt "{\"output_tokens\":5}"))
+       with
+       | Some u ->
+           u.Turn.inputTokens = Some 10. && u.Turn.outputTokens = Some 5.
+           && u.Turn.totalTokens = Some 15.
+       | None -> false)
+      && P490.merge_usage None None = None
+      && P490.explicit_of_request base490 = Ai_core.Cache_policy.Explicit_all
+      && P490.policy_of_request base490 = None
+      && P490.policy_of_request { base490 with P490.cache_auto = false }
+         = Some Ai_core.Cache_policy.None_policy);
+   check "D490 cached marker indices"
+     (let marker490 i =
+        if i = 1 then
+          Some (Message.Object [ ("type", Message.String "ephemeral") ])
+        else None
+      in
+      js490
+        (P490.lower_message_cached marker490
+           (P490.Assistant
+              { text = "hi"; thinking = Some "th"; signature = None;
+                tool_calls =
+                  [ { Provider_openai.id = "c"; name = "f";
+                      input = Message.Object []; native = None } ] }))
+      = "{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"th\",\"signature\":\"\"},{\"type\":\"text\",\"text\":\"hi\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"f\",\"input\":{}}]}"
+      && js490
+           (P490.lower_message_cached marker490
+              (P490.User_content
+                 [ Ai_core.Content_part.Text "a";
+                   Ai_core.Content_part.Text "b" ]))
+         = "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\",\"text\":\"b\",\"cache_control\":{\"type\":\"ephemeral\"}}]}");
+   check "D490 error of event"
+     (let err490 s =
+        let e =
+          P490.error_of_event
+            (match Stream.Json.parse_opt s with
+             | Some j -> j
+             | None -> Message.Object [])
+        in
+        e.Provider_openai.problem ^ ":" ^ e.Provider_openai.message
+      in
+      err490 "{\"error\":{\"type\":\"overloaded_error\",\"message\":\"slow\"}}"
+      = "internal:overloaded_error: slow"
+      && err490 "{}" = "unknown:Anthropic Messages stream error"
+      && err490 "{\"error\":{\"message\":3}}"
+         = "invalid-output:Invalid anthropic/messages stream event"
+      && err490 "{\"error\":{\"type\":\"\",\"message\":\"\"}}"
+         = "unknown:Anthropic Messages stream error"
+      && err490 "{\"error\":\"oops\"}"
+         = "unknown:Anthropic Messages stream error");
+   check "D490 sse text usage finish"
+     (evs490
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"he\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"llo\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      = "text-start,tdelta:he,tdelta:llo,text-end,finish:stop/end_turn/15.");
+   check "D490 sse ping unknown invalid untyped"
+     (evs490
+        "event: ping\ndata: {\"type\":\"ping\"}\n\ndata: {\"type\":\"bogus\"}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      = "finish:unknown/noraw/nou"
+      && evs490 "data: {oops\n\n"
+         = "Error:unknown:Invalid anthropic/messages stream event"
+      && evs490 "data: {\"error\":{\"type\":\"api_error\",\"message\":\"boom\"}}\n\n"
+         = "Error:internal:api_error: boom"
+      && evs490
+           "data: {\"error\":null}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "finish:unknown/noraw/nou"
+      && evs490 "" = "");
+   check "D490 sse tool calls"
+     (evs490
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c1\",\"name\":\"f\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"x\\\":1}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      = "tool-input-start,tooltdelta:{\"x\":1},tool-input-end,call:c1/f/{\"x\":1},finish:tool/tool_use/nou"
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c1\",\"name\":\"f\",\"input\":{\"a\":1}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "tool-input-start,tooltdelta:{},tool-input-end,tool-input-error,finish:unknown/noraw/nou"
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"tool_use\",\"name\":\"f\"}}\n\n"
+         = "Error:unknown:Anthropic tool_use missing id at index 3"
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"c1\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "tool-input-start,tool-input-end,call:c1//{},finish:unknown/noraw/nou");
+   check "D490 sse thinking redacted compaction"
+     (evs490
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"th\",\"signature\":\"sig0\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"A\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"B\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      = "reasoning-start,rdelta:th,reasoning-end,finish:unknown/noraw/nou"
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"redacted_thinking\",\"data\":\"xyz\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "reasoning-start,reasoning-end,finish:unknown/noraw/nou"
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"compaction\",\"content\":\"old\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"compaction_delta\",\"content\":\"new\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "compaction:new,finish:unknown/noraw/nou"
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"compaction\",\"content\":\"old\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"compaction_delta\",\"content\":null}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "compaction:none,finish:unknown/noraw/nou");
+   check "D490 sse hosted result and open blocks"
+     (evs490
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"c1\",\"content\":{\"type\":\"web_search_tool_result_error\",\"error_code\":\"x\"}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      = "tresult:c1/web_search/{\"type\":\"error\",\"value\":{\"type\":\"web_search_tool_result_error\",\"error_code\":\"x\"}},finish:unknown/noraw/nou"
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"hi\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c1\",\"name\":\"f\",\"input\":{\"a\":1}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "text-start,tdelta:hi,tool-input-start,tool-input-end,call:c1/f/{\"a\":1},text-end,finish:unknown/noraw/nou"
+      && evs490
+           "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":9,\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+         = "finish:unknown/noraw/nou");
+   check "D490 sse stop details raw no stop"
+     (evs490
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\",\"stop_details\":{\"category\":\"cat\",\"explanation\":\"why\"}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      = "finish:filter/refusal/nou"
+      && (match
+            P490.parse_sse ~include_raw:true
+              "event: ping\ndata: {\"type\":\"ping\"}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+          with
+          | Ok events ->
+              String.concat "," (List.map Turn.event_type events)
+              = "raw,raw,finish"
+          | Error _ -> false)
+      && evs490
+           "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"hi\"}}\n\n"
+         = "text-start,tdelta:hi"));;
   print_endline "test_serve_slice_a ok"
