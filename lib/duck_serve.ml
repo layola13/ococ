@@ -478,6 +478,22 @@ let reload srv =
       in
       go mounts
 
+(* Phase 226: checkpoint threshold knob for the
+   import peak/time sweep.  Default 256 KiB (phase
+   225); OPENCODE_DUCK_CHECKPOINT_BYTES overrides
+   within [16 KiB, 64 MiB], anything else keeps the
+   default.  Read per commit so a sweep needs no
+   restart; the value only moves when resident rows
+   evict, never durability (ack still waits for the
+   flush either way). *)
+let checkpoint_threshold_bytes () =
+  match Sys.getenv_opt "OPENCODE_DUCK_CHECKPOINT_BYTES" with
+  | Some s -> (
+      match int_of_string_opt s with
+      | Some n when n >= 16 * 1024 && n <= 64 * 1024 * 1024 -> n
+      | _ -> 256 * 1024)
+  | None -> 256 * 1024
+
 (* Save-before-ack for writes; on save failure reload the
    last acked state so memory never diverges from disk.
    Phase 210: mounted writable schemas save first,
@@ -508,7 +524,7 @@ let commit srv =
     | None -> (
         match
           D.save_checkpoint_evict_classified srv.db
-            srv.db_path ~threshold_bytes:(256 * 1024)
+            srv.db_path ~threshold_bytes:(checkpoint_threshold_bytes ())
         with
         | Ok did ->
             checkpointed := did;
@@ -589,7 +605,7 @@ let commit srv =
            else
              match
                D.checkpoint_evict_classified srv.db
-                 srv.db_path ~threshold_bytes:(256 * 1024)
+                 srv.db_path ~threshold_bytes:(checkpoint_threshold_bytes ())
              with
              | Ok true -> compact_heap ()
              | _ -> ());

@@ -21666,3 +21666,137 @@ lease/锁复杂度。RELR 双构建待用户裁定
   内存已打平 sqlite（导入差约 316KiB、
   点查约 1092、空跑约 900、list 约
   156），不声称 lion 合并门槛满足。
+
+## 第二百二十六阶段（2026-12-26，内存第九刀：冷页驱逐、lazy open、reader 上限、阈值曲线，保持 PIE）
+
+人话：点查差的大头不是数据，是 loader 故障进来的
+重定位表。duck 是 PIE，.rela.dyn 有 30999 条
+RELATIVE 重定位约 724KiB，loader 启动时整表读入
+应用，之后再无人读（懒绑定走 .rela.plt，版本
+脚本已本地化全部符号，dlopen 的库不向主程序
+解析）；.eh_frame 同理（只供 C unwind，OCaml
+异常走 frametable）。本阶段 duck 二进制启动即
+MADV_DONTNEED 驱逐这两段的页对齐内部——映射
+保留，再触碰只是从文件 refault，只影响驻留不
+影响正确性，也不需要 RELR 的 glibc 地板变更
+（双构建仍待用户裁定，未取）。统一 harness
+（下）点查 5356→4792、空跑 5040→4636、导入
+6312→5628、list 6304→5592KiB；与 sqlite 同
+harness 比，导入与 list 已低于 sqlite，空跑/
+open/点查仍高约 280–320KiB，不声称总峰值
+打平。
+
+统一 harness 口径（本阶段定版，后续沿用）：两边
+都是长驻进程（duck serve daemon / sqlite3 CLI），
+同行形 id/body190/n、10 万行、batch=2000 逐批
+事务、峰值 VmHWM、5 次中位。sqlite 表为
+id TEXT PRIMARY KEY（其键查方式；无索引时点查
+全表扫 6356、导入 6380，另记）；duck 无
+create_index op，点查走 row_get 流式键扫、导入
+无索引维护——不对称明记，duck 导入占便宜。
+读数 KiB（duck/sqlite）：空跑（serve 空库+
+hello / 空库 select 1）4636/4320，差 316；
+导入 5628/6644，duck 低 1016（时间 4.24s/
+4.91s）；open 已有库 4648/4372，差 276；点查
+4792/4488，差 304；list 全表 5592/6476，duck
+低 884。改前同 harness duck 为 5040/6312/
+5332/5356/6304。list 差已不是噪声量级问题，
+是 duck 低于 sqlite，不再为 list 动刀。
+
+四个数字（lion 排法逐项）：
+1. reader 上限：临时原型只链 Duck_db + 点查
+   main（同 -compact/版本脚本/gc-sections/GC
+   参数），hello 3956、open 4192、点查 4372KiB
+   （5 次中位），已到 sqlite 点查量级；加冷页
+   驱逐后点查 3936、再加 lazy open 后索引库
+   点查 4128（下）。地板（hello+Unix）2764。
+   结论：slim reader 拆分是结构性解法（全量
+   duck 点查 4792 与 reader 差约 700–850 在
+   serve/fts/sealed/cli 代码与 frametable），
+   不是运行时/libc 地板问题；本阶段只量上限，
+   reader 二进制入仓与否待定夺，未实施。
+   descriptor 数：duck 15044、reader 11573
+   （frametable 首词求和），Duck_db 7339、
+   Duck_serve 1339、CamlinternalFormat 1298、
+   Duck_fts 1018、Duck_sealed 629、Unix 377。
+2. lazy open 收益：open 数据真驻留是 packed
+   索引表的 chunk 校验表（段字节 1/32，10 万
+   行索引表约 640KiB），目录解析原先整表驻留。
+   现目录解析（streamed/whole 两路）只记录
+   chunk 表在目录中的绝对偏移、跳读不分配，
+   seg_chunk_table 按需单段读取（一段至多
+   128KiB）+ 一条目缓存，保存后段记录同样只
+   指目录偏移（emit_directory_pieces 记录
+   偏移）；格式不变，旧文件照读。索引库
+   reader：loaded live heap 661→49KiB、open
+   HWM 4492→4016、点查 4704→4128。无索引库
+   open 差（约 276）主要是解析代码页
+   fault-in 与堆页触碰（live 仅 +18KiB），
+   mmap catalog 救不了代码页，未做。索引
+   arena 首 chunk 原按整索引大小分配（一次
+   点查 live +2.2MiB），现封顶 128KiB（点查
+   页缓存界），phase33 散扫 bulk fill 不变；
+   索引点查 live 2881→479KiB。checkpoint
+   planner 仍须把全部 chunk 表读入写新目录
+   （瞬态，原为常驻；目录增量写未做，明记）。
+3. 便宜实验：冷页驱逐（上）为本阶段主收益，
+   reader 原型点查 HWM 4444→3936、idle RSS
+   −568。MADV_RANDOM 对自身 text 段：点查/
+   空跑均在噪声内，未取。链接旗：-z
+   noseparate-code 空跑 −80/点查 0（且弱化
+   W^X），-Bsymbolic/combreloc 噪声内，
+   BIND_NOW 本就存在（FLAGS_1 NOW PIE），
+   均未取。热函数聚拢/链接顺序未做：冷页
+   驱逐后 text 驻留约 900KiB，剩余差主要在
+   frametable 脏页（.data 约 850KiB）与
+   libc/ld/libm（约 2000KiB，两边共有）。
+4. 导入阈值曲线（峰值 KiB/时间 s，3 次中位；
+   新增 OPENCODE_DUCK_CHECKPOINT_BYTES 钮，
+   默认 256KiB、[16KiB,64MiB] 外回默认）：
+   batch=500：128K 5844/10.84、256K
+   5352/8.06、512K 5740/8.19、1M 6660/6.40、
+   4M 12960/5.22。batch=2000：128K
+   5728/4.41、256K 5860/5.24、512K
+   6640/3.55、1M 7556/3.15、4M 12912/2.66
+   （与统一 harness 的 5628/4.24 为不同轮次，
+   噪声约 ±250KiB/±1s，fsync 抖动主导时间）。
+   256KiB 是峰值拐点，保持默认；batch=500
+   峰值 5352 已低于 sqlite 导入，但时间 8.06s
+   被逐批 fsync 主导（ack 耐久契约，不以延迟
+   fsync 换）。checkpoint 成本随阈值放大而
+   摊薄（每 checkpoint 约 30–40ms：fsync+
+   目录重写），O(表) 的部分是目录（含 chunk
+   表）重写与 planner 读表，增量目录未做；
+   4M 阈值峰值 12.9MiB 是 checkpoint 间驻留
+   行/refs，不是 checkpoint 本身。
+
+Unix stub 排 reader 后（lion 排法）：48 函数面
+替代收益 descriptor 约 377（Unix）+1298
+（Format，若连带）=1675，duck 15044→13369、
+reader 11573→9898，均跨不过 8191 的哈希表
+减半阈值，收益只剩约 28KiB text 页与
+frametable 页，不值得先于 reader 拆分；本阶段
+只更新盘点，未实施。Duck_fts（89KiB）/
+Duck_sealed（58KiB）冷拆同理排 reader 后：
+reader 原型已证明整段拿掉 serve/fts/sealed/
+cli 才是量级解法，单拆冷模块收益在噪声级。
+
+- 验证：新增 test_duck_phase226 24/24 ok
+  （索引表 reload 点查首/中/尾/miss、open+
+  point live heap 界、checkpoint 后同进程与
+  reload 点查、二次 checkpoint、integrity、
+  drop_cold_pages 幂等、阈值钮解析/钳制）。
+  lib+bin 构建 rc=0（4.14.1 -j2，duck file
+  核对 pie executable）。全量 test_duck_*
+  209 个可执行文件 7442 ok/0 fail（基线 7418 + 本阶段 24，逐个亲跑）。TMPDIR 钉 .tmp-mem226 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；冷页驱逐在
+  Windows/macOS 为 no-op（未验，驻留维持
+  原样）；sealed 主库 checkpoint 仍走 reseal
+  阈值；目录增量写、reader 二进制入仓、
+  Unix stub、fts/sealed 冷拆未实施（盘点如
+  上）；batch=500 时间仍被逐批 fsync 主导；
+  不声称内存已打平 sqlite（空跑差约 316KiB、
+  open 约 276、点查约 304，导入/list 已低于），
+  不声称 lion 合并门槛满足。

@@ -114,6 +114,93 @@ CAMLprim value ocaml_duck_malloc_trim(value unit) {
 #endif
 }
 
+/* Phase 226 memory: drop the main program's cold
+   loader pages after startup.  A PIE OCaml binary
+   carries one R_X86_64_RELATIVE relocation per data
+   pointer (about 31k entries, 724 KiB of .rela.dyn in
+   the duck binary); the loader faults the whole table
+   in to apply it, and nothing reads it again -- lazy
+   PLT binding uses .rela.plt, and the version script
+   localises every symbol so dlopen'ed libraries never
+   resolve against the main program.  .eh_frame is the
+   same shape (C unwinding only; OCaml exceptions walk
+   frametables).  MADV_DONTNEED on the page-aligned
+   interior evicts those pages; the mapping stays, so
+   any later touch simply refaults from the file --
+   this can cost a page fault, never correctness.
+   Returns bytes dropped; 0 on non-Linux or when the
+   ranges are not found.  Measured on the reader
+   prototype: point-query VmHWM -508 KiB, idle RSS
+   -568 KiB.  RELR encoding would shrink the table
+   itself but needs a glibc >= 2.36 floor (pending
+   ruling); eviction needs no floor change. */
+#if defined(__linux__)
+#include <elf.h>
+#include <link.h>
+#include <sys/mman.h>
+#endif
+
+#if defined(__linux__)
+static long duck_drop_range(uintptr_t start, uintptr_t end,
+                            long page_sz) {
+  uintptr_t lo =
+      (start + (uintptr_t)page_sz - 1) & ~(uintptr_t)(page_sz - 1);
+  uintptr_t hi = end & ~(uintptr_t)(page_sz - 1);
+  if (hi <= lo) return 0;
+  if (madvise((void *)lo, (size_t)(hi - lo), MADV_DONTNEED) != 0)
+    return 0;
+  return (long)(hi - lo);
+}
+
+static int duck_drop_cold_cb(struct dl_phdr_info *info, size_t size,
+                             void *data) {
+  (void)size;
+  long *total = (long *)data;
+  /* main program only: its name is empty */
+  if (info->dlpi_name && info->dlpi_name[0]) return 0;
+  long page_sz = sysconf(_SC_PAGESIZE);
+  if (page_sz <= 0) return 0;
+  for (int i = 0; i < info->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+    if (ph->p_type == PT_DYNAMIC) {
+      const ElfW(Dyn) *dyn =
+          (const ElfW(Dyn) *)(info->dlpi_addr + ph->p_vaddr);
+      uintptr_t rela = 0;
+      size_t relasz = 0;
+      for (; dyn->d_tag != DT_NULL; dyn++) {
+        if (dyn->d_tag == DT_RELA) {
+          /* glibc rewrites DT_RELA in memory to include
+             the load bias; accept either form */
+          rela = dyn->d_un.d_ptr >= info->dlpi_addr
+                     ? dyn->d_un.d_ptr
+                     : info->dlpi_addr + dyn->d_un.d_ptr;
+        }
+        if (dyn->d_tag == DT_RELASZ) relasz = dyn->d_un.d_val;
+      }
+      if (rela && relasz)
+        *total += duck_drop_range(rela, rela + relasz, page_sz);
+    }
+    if (ph->p_type == PT_GNU_EH_FRAME) {
+      uintptr_t s = info->dlpi_addr + ph->p_vaddr;
+      *total += duck_drop_range(s, s + ph->p_memsz, page_sz);
+    }
+  }
+  return 0;
+}
+#endif
+
+CAMLprim value ocaml_duck_drop_cold_pages(value unit) {
+  CAMLparam1(unit);
+#if defined(__linux__)
+  long total = 0;
+  dl_iterate_phdr(duck_drop_cold_cb, &total);
+  CAMLreturn(Val_long(total));
+#else
+  (void)unit;
+  CAMLreturn(Val_long(0));
+#endif
+}
+
 /* Phase 224 memory: FNV-1a over a byte range, the
    journal-ref checksum.  Semantics are exactly the
    OCaml native-int form it replaces: h = (h xor b) *

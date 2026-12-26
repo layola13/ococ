@@ -80,6 +80,12 @@ let () =
            Gc.max_overhead = 500;
            Gc.minor_heap_size = 2048;
          });
+  (* Phase 226 memory: evict cold loader pages
+     (.rela.dyn/.eh_frame) before any command runs, so
+     the daemon's peak is set by serving, not by the
+     relocation table the loader faulted in.  No-op
+     off Linux; pages refault if ever touched. *)
+  ignore (Ocaml_opencode_lib.Duck_db.drop_cold_pages ());
   let args = Array.to_list Sys.argv |> List.tl in
   let args =
     match args with "duck" :: rest -> rest | _ -> args

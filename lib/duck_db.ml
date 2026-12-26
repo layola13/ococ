@@ -941,6 +941,18 @@ type snap_segment = {
      unboxed (phase 39: an int64 array boxed every entry
      at load and made directory parse the open cost) *)
   seg_chunks : string;
+  (* Phase 226 lazy open: when [seg_chunks] is empty
+     and [seg_chunks_dir >= 0], the chunk table lives
+     only in the base file's directory at that absolute
+     offset and is fetched on demand through
+     [seg_chunk_table] (one-entry cache, at most one
+     segment table -- 128 KiB for a full 4 MiB segment
+     at 256-byte chunks).  Directory parse no longer
+     retains every table: a packed 100k-row table held
+     about 640 KiB of chunk tables from open, before
+     any row was touched.  [-1] means resident (or no
+     table, when [seg_chunks] is also empty). *)
+  seg_chunks_dir : int;
   seg_chunk_bytes : int;
 }
 
@@ -1941,6 +1953,10 @@ and db = {
      resolve the same segment per row); cleared whenever
      the snapshot file is replaced *)
   mutable last_packed_seg : snap_segment option;
+  (* Phase 226: one-entry lazy chunk-table cache,
+     keyed by segment frame offset; cleared whenever
+     the snapshot file is replaced, like [chunk_cache] *)
+  mutable chunk_table_cache : (int * int * int * string) option;
   (* phase 43: verified segment payloads by frame offset
      (sync bulk reads / whole-segment compare), capped at
      [seg_cache_cap] bytes and cleared wholesale past it
@@ -2754,6 +2770,7 @@ let open_db () =
     packed_segments = [||];
     chunk_arena = []; chunk_arena_used = 0;
     last_chunk = None; last_packed_seg = None;
+    chunk_table_cache = None;
     seg_cache = Hashtbl.create 64; seg_cache_bytes = 0;
     sync_hash_cache = Hashtbl.create 16;
     read_buf = Bytes.empty;
@@ -2872,6 +2889,90 @@ let stat_ino path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
   | Some st -> Some st.Unix.st_ino
   | None -> None
+
+(* Phase 226 lazy open: a segment carries a chunk
+   table when the string is resident or the directory
+   offset is recorded; every historical
+   [seg_chunks <> ""] test goes through here. *)
+let seg_has_chunks seg =
+  seg.seg_chunks <> "" || seg.seg_chunks_dir >= 0
+
+(* Fetch a segment's chunk table: resident string when
+   present, else one bounded read from the directory
+   offset in the base file, cached one-entry on [db].
+   The fd discipline mirrors [base_fd] (pid check for
+   fork inheritance, inode check against a replaced
+   base file) because this accessor sits before that
+   definition for the snapshot planner.  A short read
+   is corruption with the historical message shape. *)
+let seg_chunk_table db seg =
+  if seg.seg_chunks <> "" then seg.seg_chunks
+  else if seg.seg_chunks_dir < 0 then ""
+  else
+    match db.chunk_table_cache with
+    | Some (off, dir, len, table)
+      when off = seg.seg_offset && dir = seg.seg_chunks_dir
+           && len = seg.seg_len -> table
+    | _ -> (
+        match db.base_path with
+        | None -> ""
+        | Some path ->
+            let fd =
+              match db.snap_fd with
+              | Some (p, pid, fd)
+                when p = path && pid = Unix.getpid () -> fd
+              | _ ->
+                  (match db.snap_fd with
+                   | Some (_, pid, fd) when pid <> Unix.getpid () ->
+                       db.snap_fd <- None;
+                       (try Unix.close fd
+                        with Unix.Unix_error _ -> ())
+                   | _ -> ());
+                  let fd =
+                    Unix.openfile path [ Unix.O_RDONLY ] 0
+                  in
+                  (match db.base_ino with
+                   | Some ino ->
+                       let found = (Unix.fstat fd).Unix.st_ino in
+                       if found <> ino then begin
+                         Unix.close fd;
+                         raise
+                           (Classified_error
+                              (classified Other_error
+                                 (Printf.sprintf
+                                    "base file replaced under us (expected inode %d, found %d); reload and retry"
+                                    ino found)))
+                       end
+                   | None -> ());
+                  db.snap_fd <- Some (path, Unix.getpid (), fd);
+                  fd
+            in
+            let count =
+              (seg.seg_len + seg.seg_chunk_bytes - 1)
+              / seg.seg_chunk_bytes
+            in
+            let len = count * 8 in
+            ignore
+              (Unix.lseek fd seg.seg_chunks_dir Unix.SEEK_SET);
+            let buf = Bytes.create len in
+            let rec go got =
+              if got < len then begin
+                let n = Unix.read fd buf got (len - got) in
+                if n = 0 then
+                  raise
+                    (Classified_error
+                       (classified Corrupt_file
+                          "corrupt db file: truncated"));
+                go (got + n)
+              end
+            in
+            go 0;
+            let table = Bytes.unsafe_to_string buf in
+            db.chunk_table_cache <-
+              Some
+                (seg.seg_offset, seg.seg_chunks_dir, seg.seg_len,
+                 table);
+            table)
 
 let cells_bytes cells =
   List.fold_left
@@ -5466,6 +5567,20 @@ type table_plan = {
   tp_need_checksum : bool;
   tp_indexed : bool;
   mutable tp_chunk_tables : string array;
+  (* Phase 226: absolute directory offset of each
+     segment's chunk table in the new snapshot,
+     recorded by [emit_directory_pieces]; post-save
+     segment records point there instead of retaining
+     the table strings *)
+  tp_chunk_dir_offsets : int array;
+  (* Phase 226: for reused/prefix segments whose chunk
+     table is lazy, its directory offset in the base
+     file; [emit_directory_pieces] streams it from
+     there in bounded pieces instead of the planner
+     reading every table into memory (the phase
+     147-149 allocation bounds).  [-1] = the resident
+     [tp_chunk_tables] string (or no table) *)
+  tp_chunk_dir_src : int array;
   (* absolute row offsets / lengths / lane64 checksums
      (8 bytes per row, empty when not computed), filled
      as segments are written; indexed tables only *)
@@ -5600,7 +5715,7 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                appended rows alone decides *)
             let packed_base =
               Array.length base_segments > 0
-              && base_segments.(0).seg_chunks <> ""
+              && seg_has_chunks base_segments.(0)
             in
             (* phase 224: compact-size total over the
                appended overlay through accessor slices
@@ -5750,11 +5865,19 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                  way) *)
               tp_packed =
                 if Array.length snap_segments = 0 then indexed
-                else snap_segments.(0).seg_chunks <> "";
+                else seg_has_chunks snap_segments.(0);
               tp_need_checksum = false;
               tp_indexed = indexed;
               tp_chunk_tables =
                 Array.map (fun seg -> seg.seg_chunks) snap_segments;
+              tp_chunk_dir_offsets =
+                Array.make (Array.length snap_segments) (-1);
+              tp_chunk_dir_src =
+                Array.map
+                  (fun seg ->
+                    if seg.seg_chunks = "" then seg.seg_chunks_dir
+                    else -1)
+                  snap_segments;
               tp_span_offsets = [||];
               tp_span_lens = [||];
               tp_span_checksums = Bytes.empty;
@@ -5862,6 +5985,15 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                     if si < Array.length base_segments then
                       base_segments.(si).seg_chunks
                     else "");
+              tp_chunk_dir_offsets =
+                Array.make (Array.length segments) (-1);
+              tp_chunk_dir_src =
+                Array.init (Array.length segments) (fun si ->
+                    if si < Array.length base_segments then
+                      let seg = base_segments.(si) in
+                      if seg.seg_chunks = "" then seg.seg_chunks_dir
+                      else -1
+                    else -1);
               tp_span_offsets =
                 (if indexed then Array.make appended 0 else [||]);
               tp_span_lens =
@@ -5967,7 +6099,7 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                  && Array.length base_segments
                     <= Array.length canonical + 8
                  && packed
-                    = (base_segments.(0).seg_chunks <> "") ->
+                    = seg_has_chunks base_segments.(0) ->
               let base_rows =
                 Array.fold_left
                   (fun acc seg -> acc + seg.seg_rows)
@@ -6036,7 +6168,8 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
               end
           | _ -> None
         in
-        let segments, prefix_reuse, seg_offsets, chunk_tables =
+        let segments, prefix_reuse, seg_offsets, chunk_tables,
+            chunk_dir_src =
           match prefix with
           | Some (base_segments, segments) ->
               ( segments,
@@ -6048,12 +6181,19 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                 Array.init (Array.length segments) (fun si ->
                     if si < Array.length base_segments then
                       base_segments.(si).seg_chunks
-                    else "") )
+                    else ""),
+                Array.init (Array.length segments) (fun si ->
+                    if si < Array.length base_segments then
+                      let seg = base_segments.(si) in
+                      if seg.seg_chunks = "" then seg.seg_chunks_dir
+                      else -1
+                    else -1) )
           | None ->
               ( canonical,
                 [||],
                 Array.make (Array.length canonical) 0,
-                Array.make (Array.length canonical) "" )
+                Array.make (Array.length canonical) "",
+                Array.make (Array.length canonical) (-1) )
         in
         let span_offsets =
           if indexed then Array.make n 0 else [||]
@@ -6091,6 +6231,9 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
           tp_need_checksum = indexed && not packed_guaranteed;
           tp_indexed = indexed;
           tp_chunk_tables = chunk_tables;
+          tp_chunk_dir_offsets =
+            Array.make (Array.length segments) (-1);
+          tp_chunk_dir_src = chunk_dir_src;
           tp_span_offsets = span_offsets;
           tp_span_lens = if indexed then Array.copy sizes else [||];
           tp_span_checksums =
@@ -6463,7 +6606,16 @@ let emit_segment_payload tp seg_idx emit =
    pieces in order are byte-identical to the payload
    the whole-string build produced; their total
    length is [plan.pl_dir_len]. *)
-let emit_directory_pieces plan snapshot_end index_offsets emit =
+let emit_directory_pieces plan snapshot_end index_offsets
+    emit_range emit0 =
+  (* Phase 226: count emitted payload bytes so each
+     chunk table's absolute directory offset can be
+     recorded for the post-save lazy segment records *)
+  let emitted = ref 0 in
+  let emit s off len =
+    emitted := !emitted + len;
+    emit0 s off len
+  in
   let buf = Buffer.create 256 in
   let flush () =
     if Buffer.length buf > 0 then begin
@@ -6488,10 +6640,22 @@ let emit_directory_pieces plan snapshot_end index_offsets emit =
           put_u32 buf payload_len;
           put_u32 buf seg_rows;
           let chunk_table = tp.tp_chunk_tables.(si) in
-          put_u32 buf (String.length chunk_table / 8);
+          let src = tp.tp_chunk_dir_src.(si) in
+          let table_len =
+            if src >= 0 then
+              ((payload_len + seg_chunk_bytes - 1)
+               / seg_chunk_bytes)
+              * 8
+            else String.length chunk_table
+          in
+          put_u32 buf (table_len / 8);
           flush ();
-          if chunk_table <> "" then
-            emit chunk_table 0 (String.length chunk_table))
+          if table_len > 0 then begin
+            tp.tp_chunk_dir_offsets.(si) <-
+              plan.pl_dir_offset + 4 + !emitted;
+            if src >= 0 then emit_range src table_len emit
+            else emit chunk_table 0 table_len
+          end)
         tp.tp_segments)
     plan.pl_tables;
   put_u32 buf (List.length plan.pl_indexes);
@@ -8778,6 +8942,11 @@ let parse_directory_whole ?(tolerate_truncation = false) db
   if directory = "" || directory.[0] <> 'G' then
     raise (Corrupt "missing directory record");
   let cur = { data = directory; pos = 1 } in
+  (* Phase 226: absolute offset of the directory
+     payload, so chunk tables can stay in the file *)
+  let payload_start =
+    dir_end - trailer - String.length directory
+  in
   let snapshot_end = get_u64 cur in
   if
     snapshot_end < dir_end
@@ -8808,7 +8977,7 @@ let parse_directory_whole ?(tolerate_truncation = false) db
               (* DUCKDB6/7 chunk checksum table (phase
                  38; phase 39 sub-chunks on DUCKDB7) *)
               let seg_chunk_bytes = chunk_bytes_of_format format in
-              let seg_chunks =
+              let seg_chunks, seg_chunks_dir =
                 if format >= 6 then begin
                   let count = get_u32 cur in
                   let expected =
@@ -8819,20 +8988,18 @@ let parse_directory_whole ?(tolerate_truncation = false) db
                     raise
                       (Corrupt "segment chunk count mismatch");
                   (* phase 39: one bounds check for the
-                     whole table (sub-chunk tables are
-                     8x the entries; per-entry [need] made
-                     directory parse the open cost) *)
+                     whole table; phase 226: record the
+                     directory offset instead of retaining
+                     the table string *)
                   need cur (count * 8);
-                  let table =
-                    String.sub cur.data cur.pos (count * 8)
-                  in
+                  let dir = payload_start + cur.pos in
                   cur.pos <- cur.pos + (count * 8);
-                  table
+                  ("", if count = 0 then -1 else dir)
                 end
-                else ""
+                else ("", -1)
               in
               { seg_offset; seg_len; seg_rows; seg_chunks;
-                seg_chunk_bytes })
+                seg_chunks_dir; seg_chunk_bytes })
         in
         let seg_total =
           Array.fold_left (fun acc seg -> acc + seg.seg_rows) 0 segments
@@ -8860,8 +9027,7 @@ let parse_directory_whole ?(tolerate_truncation = false) db
               | None -> []
               | Some st ->
                   Array.to_list st.st_segments
-                  |> List.filter (fun seg ->
-                         seg.seg_chunks <> ""))
+                  |> List.filter seg_has_chunks)
             tables));
   let n_indexes = get_u32 cur in
   if n_indexes > max_tables * max_columns then
@@ -9012,7 +9178,7 @@ let parse_directory_streamed ?(tolerate_truncation = false)
               (* DUCKDB6/7 chunk checksum table (phase
                  38; phase 39 sub-chunks on DUCKDB7) *)
               let seg_chunk_bytes = chunk_bytes_of_format format in
-              let seg_chunks =
+              let seg_chunks, seg_chunks_dir =
                 if format >= 6 then begin
                   let count = get_u32 () in
                   let expected =
@@ -9022,12 +9188,20 @@ let parse_directory_streamed ?(tolerate_truncation = false)
                   if count <> 0 && count <> expected then
                     raise
                       (Corrupt "segment chunk count mismatch");
-                  bytes_exact (count * 8)
+                  (* Phase 226 lazy open: skip the table
+                     bytes without allocating them and
+                     record where they live; the next
+                     refill seeks from [cur] *)
+                  need (count * 8);
+                  let dir = payload_start + !cur in
+                  cur := !cur + (count * 8);
+                  buf_pos := !buf_len;
+                  ("", if count = 0 then -1 else dir)
                 end
-                else ""
+                else ("", -1)
               in
               { seg_offset; seg_len; seg_rows; seg_chunks;
-                seg_chunk_bytes })
+                seg_chunks_dir; seg_chunk_bytes })
         in
         let seg_total =
           Array.fold_left (fun acc seg -> acc + seg.seg_rows) 0 segments
@@ -9055,8 +9229,7 @@ let parse_directory_streamed ?(tolerate_truncation = false)
               | None -> []
               | Some st ->
                   Array.to_list st.st_segments
-                  |> List.filter (fun seg ->
-                         seg.seg_chunks <> ""))
+                  |> List.filter seg_has_chunks)
             tables));
   let n_indexes = get_u32 () in
   if n_indexes > max_tables * max_columns then
@@ -9684,8 +9857,17 @@ let arena_alloc si len =
     | _ ->
         if si.si_arena_bytes + len > block_arena_cap then
           arena_reset si;
+        (* Phase 226 memory: the first arena chunk used
+           to be sized to the whole index (up to 4 MiB)
+           on the first probe, so one point lookup
+           inflated the live heap by the index size and
+           later allocations faulted those pages in.
+           Cap the bump chunk at 128 KiB -- the point-
+           query page-cache bound; the phase-33 bulk
+           fill still reads a whole scattered index in
+           one go once its trigger proves that shape. *)
         let wanted =
-          min (4 * 1024 * 1024)
+          min (128 * 1024)
             (max (64 * 1024) si.si_total_block_bytes)
         in
         let chunk_len =
@@ -12136,7 +12318,7 @@ let packed_segment_of db t offset len =
     && offset + len <= seg.seg_offset + 4 + seg.seg_len
   in
   match db.last_packed_seg with
-  | Some seg when contains seg && seg.seg_chunks <> "" -> seg
+  | Some seg when contains seg && seg_has_chunks seg -> seg
   | _ ->
   let from_table =
     match t.snap with
@@ -12171,7 +12353,7 @@ let packed_segment_of db t offset len =
       | None -> from_registry ()
     with
     | Some seg ->
-        if seg.seg_chunks = "" then
+        if not (seg_has_chunks seg) then
           raise (Corrupt "packed row without chunk table");
         seg
     | None -> raise (Corrupt "packed row outside segments")
@@ -12197,10 +12379,11 @@ let cached_chunk db seg idx =
       | _ -> Hashtbl.find_opt db.chunk_cache k)
 
 let verified_chunk db fd seg idx =
+  let chunks = seg_chunk_table db seg in
   let cb = seg.seg_chunk_bytes in
   let start = idx * cb in
   let len = min cb (seg.seg_len - start) in
-  if len < 1 || idx * 8 >= String.length seg.seg_chunks then
+  if len < 1 || idx * 8 >= String.length chunks then
     raise (Corrupt "segment chunk out of range");
   (* int key: segment offset in the high bits, chunk index
      below 2^24 (a 4 GiB segment of sub-chunks); outside
@@ -12217,7 +12400,7 @@ let verified_chunk db fd seg idx =
       in
       if
         lane64_sub data 0 len
-        <> String.get_int64_be seg.seg_chunks (idx * 8)
+        <> String.get_int64_be chunks (idx * 8)
       then
         raise (Corrupt "segment chunk checksum mismatch");
       (data, 0, len)
@@ -12265,7 +12448,7 @@ let verified_chunk db fd seg idx =
             let data = Bytes.unsafe_to_string arena in
             if
               lane64_sub data off len
-              <> String.get_int64_be seg.seg_chunks (idx * 8)
+              <> String.get_int64_be chunks (idx * 8)
             then
               raise
                 (Corrupt "segment chunk checksum mismatch");
@@ -12446,7 +12629,7 @@ let fetch_packed_batch db fd t col keys_arr store offs lens
           when offset >= seg.seg_offset + 4
                && offset + len
                   <= seg.seg_offset + 4 + seg.seg_len
-               && seg.seg_chunks <> "" ->
+               && seg_has_chunks seg ->
             seg
         | _ -> packed_segment_of db t offset len
       in
@@ -12521,7 +12704,7 @@ let fetch_packed_batch db fd t col keys_arr store offs lens
           when offset0 >= seg.seg_offset + 4
                && offset0 + len0
                   <= seg.seg_offset + 4 + seg.seg_len
-               && seg.seg_chunks <> "" ->
+               && seg_has_chunks seg ->
             seg
         | _ -> packed_segment_of db t offset0 len0
       in
@@ -12548,6 +12731,7 @@ let fetch_packed_batch db fd t col keys_arr store offs lens
       in
       read_span_adapt adapt fd chunk_lo buf span_len;
       let data = Bytes.unsafe_to_string buf in
+      let chunks = seg_chunk_table db seg in
       let verified_upto = ref (-1) in
       for k = i to j - 1 do
         let fi = order.(k) in
@@ -12561,12 +12745,12 @@ let fetch_packed_batch db fd t col keys_arr store offs lens
             let clen = min cb (seg.seg_len - (idx * cb)) in
             if
               clen < 1
-              || idx * 8 >= String.length seg.seg_chunks
+              || idx * 8 >= String.length chunks
             then
               raise (Corrupt "segment chunk out of range");
             if
               lane64_sub data (cstart - chunk_lo) clen
-              <> String.get_int64_be seg.seg_chunks (idx * 8)
+              <> String.get_int64_be chunks (idx * 8)
             then
               raise
                 (Corrupt "segment chunk checksum mismatch");
@@ -15053,7 +15237,8 @@ let verified_segment_payload db fd seg =
   | Some data when String.length data = seg.seg_len -> data
   | _ ->
       let data =
-        if seg.seg_chunks <> "" then begin
+        if seg_has_chunks seg then begin
+          let chunks = seg_chunk_table db seg in
           let data =
             read_exact_at fd (seg.seg_offset + 4) seg.seg_len
           in
@@ -15063,9 +15248,9 @@ let verified_segment_payload db fd seg =
             let start = idx * cb in
             let len = min cb (seg.seg_len - start) in
             if
-              idx * 8 >= String.length seg.seg_chunks
+              idx * 8 >= String.length chunks
               || lane64_sub data start len
-                 <> String.get_int64_be seg.seg_chunks (idx * 8)
+                 <> String.get_int64_be chunks (idx * 8)
             then raise (Corrupt "segment chunk checksum mismatch")
           done;
           data
@@ -15555,7 +15740,7 @@ let sync_rows_gen_classified db table key_column candidates ~full =
                               total_rows <> n_cand
                               || total_bytes > seg_cache_cap
                               || Array.exists
-                                   (fun seg -> seg.seg_chunks = "")
+                                   (fun seg -> not (seg_has_chunks seg))
                                    snap.st_segments
                             then None
                             else begin
@@ -15980,7 +16165,7 @@ let existing_key_hash_arrays db ki t col =
                 if
                   total_bytes > seg_cache_cap
                   || Array.exists
-                       (fun seg -> seg.seg_chunks = "")
+                       (fun seg -> not (seg_has_chunks seg))
                        snap.st_segments
                 then None
                 else begin
@@ -16371,6 +16556,17 @@ external punch_hole : Unix.file_descr -> int -> int -> bool
    daemon calls it at checkpoint boundaries after
    [Gc.compact], never per batch.  See duck_stubs.c. *)
 external malloc_trim : unit -> bool = "ocaml_duck_malloc_trim"
+
+(* Phase 226 memory: evict the main program's cold
+   loader pages (.rela.dyn + .eh_frame interiors) after
+   startup; returns bytes dropped, 0 where unsupported.
+   The standalone duck binary calls this once at start;
+   the embedded library never does (the host owns its
+   own residency policy).  Pages refault from the file
+   if touched again, so this is residency-only.  See
+   duck_stubs.c. *)
+external drop_cold_pages : unit -> int
+  = "ocaml_duck_drop_cold_pages"
 
 let write_all fd data =
   let written = ref 0 in
@@ -17235,16 +17431,18 @@ let reuse_candidates db path =
                   Array.for_all
                     (fun seg ->
                       frame_inside seg.seg_offset seg.seg_len
-                      && (seg.seg_chunks = ""
+                      && (not (seg_has_chunks seg)
                          || (seg.seg_chunk_bytes = seg_chunk_bytes
-                            && String.length seg.seg_chunks
-                               = ((seg.seg_len + seg_chunk_bytes - 1)
-                                  / seg_chunk_bytes)
-                                 * 8)))
+                            && (seg.seg_chunks = ""
+                               || String.length seg.seg_chunks
+                                  = ((seg.seg_len
+                                      + seg_chunk_bytes - 1)
+                                     / seg_chunk_bytes)
+                                    * 8))))
                     segments
                 in
                 let packed_flags =
-                  Array.map (fun seg -> seg.seg_chunks <> "") segments
+                  Array.map seg_has_chunks segments
                 in
                 let packed_consistent =
                   Array.length packed_flags = 0
@@ -18111,12 +18309,37 @@ let save_snapshot db path =
               written := !written + n
             done
           in
+          (* Phase 226: stream a lazy chunk table from
+             the base file's directory in bounded pieces;
+             the buffer is reused across pieces and each
+             consumer (lane feed / write / diff scan)
+             consumes before the next piece *)
+          let emit_range_buf = Bytes.create 16384 in
+          let emit_range src len emit =
+            match db.base_path with
+            | None ->
+                raise (Corrupt "lazy chunk table without base file")
+            | Some base ->
+                let base_fd = base_fd db base in
+                let buf = emit_range_buf in
+                let rec go done_ =
+                  if done_ < len then begin
+                    let take = min (Bytes.length buf) (len - done_) in
+                    read_exact_into_at_off base_fd (src + done_)
+                      buf 0 take;
+                    emit (Bytes.unsafe_to_string buf) 0 take;
+                    go (done_ + take)
+                  end
+                in
+                go 0
+          in
           let write_whole () =
             ignore (Unix.lseek fd plan.pl_dir_offset Unix.SEEK_SET);
             write_all fd prefix;
             let lane = lane64_stream_create payload_len in
             let emitted = ref 0 in
             emit_directory_pieces plan snapshot_end index_offsets
+              emit_range
               (fun s off len ->
                 lane64_stream_feed lane s off len;
                 emitted := !emitted + len;
@@ -18201,6 +18424,7 @@ let save_snapshot db path =
               in
               scan prefix 0 4;
               emit_directory_pieces plan snapshot_end index_offsets
+                emit_range
                 (fun s off len ->
                   lane64_stream_feed lane s off len;
                   scan s off len);
@@ -18249,7 +18473,7 @@ let save_snapshot db path =
                 in
                 write_piece prefix 0 4;
                 emit_directory_pieces plan snapshot_end
-                  index_offsets write_piece;
+                  index_offsets emit_range write_piece;
                 write_piece trailer 0 8;
                 assert (!frame_pos = new_len)
               end
@@ -18778,12 +19002,29 @@ let save_snapshot db path =
     (* phase 136: reused tables stay lazy; their segment
        offsets are unchanged, only the inode moved.  The
        parsed-segment cache spans are payload-relative
-       and stay valid *)
+       and stay valid.  Phase 226: lazy chunk-table
+       directory offsets do move with the new directory,
+       so reused segment records are repointed at the
+       offsets [emit_directory_pieces] recorded *)
     List.iter
       (fun tp ->
         match (tp.tp_reuse, tp.tp_table.snap) with
         | Some _, Some st ->
-            tp.tp_table.snap <- Some { st with st_ino = db.base_ino }
+            tp.tp_table.snap <-
+              Some
+                { st with
+                  st_ino = db.base_ino;
+                  st_segments =
+                    Array.mapi
+                      (fun si seg ->
+                        if seg.seg_chunks = "" then
+                          { seg with
+                            seg_chunks_dir =
+                              (if tp.tp_packed
+                               then tp.tp_chunk_dir_offsets.(si)
+                               else -1) }
+                        else seg)
+                      st.st_segments }
         | _ -> ())
       plan.pl_tables;
     (* phase 144: a lazy append table that never
@@ -18818,7 +19059,11 @@ let save_snapshot db path =
                           { seg_offset = tp.tp_seg_offsets.(si);
                             seg_len = payload_len;
                             seg_rows;
-                            seg_chunks = tp.tp_chunk_tables.(si);
+                            seg_chunks = "";
+                            seg_chunks_dir =
+                              (if tp.tp_packed
+                               then tp.tp_chunk_dir_offsets.(si)
+                               else -1);
                             seg_chunk_bytes })
                         tp.tp_segments;
                     st_cache =
@@ -18853,7 +19098,11 @@ let save_snapshot db path =
                          { seg_offset = tp.tp_seg_offsets.(si);
                            seg_len = payload_len;
                            seg_rows;
-                           seg_chunks = tp.tp_chunk_tables.(si);
+                           seg_chunks = "";
+                           seg_chunks_dir =
+                             (if tp.tp_packed
+                              then tp.tp_chunk_dir_offsets.(si)
+                              else -1);
                            seg_chunk_bytes })
                        tp.tp_segments;
                    st_cache = [||] }))
@@ -18902,6 +19151,7 @@ let save_snapshot db path =
     record_verified_base db path;
     close_old ();
     Hashtbl.clear db.chunk_cache;
+    db.chunk_table_cache <- None;
     db.last_packed_seg <- None;
     db.chunk_arena <- [];
     db.chunk_arena_used <- 0;
@@ -18923,7 +19173,11 @@ let save_snapshot db path =
                          { seg_offset = tp.tp_seg_offsets.(si);
                            seg_len = payload_len;
                            seg_rows;
-                           seg_chunks = tp.tp_chunk_tables.(si);
+                           seg_chunks = "";
+                           seg_chunks_dir =
+                             (if tp.tp_packed
+                              then tp.tp_chunk_dir_offsets.(si)
+                              else -1);
                            seg_chunk_bytes })
                        tp.tp_segments))
               plan.pl_tables));
@@ -20304,7 +20558,10 @@ let integrity_check_file path =
                                     (List.length t.columns)
                                     seg.seg_rows)
                              end);
-                            if seg.seg_chunks <> "" then begin
+                            if seg_has_chunks seg then begin
+                              let chunks =
+                                seg_chunk_table db seg
+                              in
                               let chunk_idx = ref 0 in
                               let lane = ref None in
                               let left = ref 0 in
@@ -20340,7 +20597,7 @@ let integrity_check_file path =
                                         (Option.get !lane)
                                     in
                                     let want =
-                                      String.sub seg.seg_chunks
+                                      String.sub chunks
                                         (!chunk_idx * 8) 8
                                     in
                                     if got <> want then
@@ -21168,6 +21425,7 @@ let recover_file src dst =
                      db.packed_segments <- [||];
                      db.verified_base <- None;
                      drop_snap_fd db;
+                     db.chunk_table_cache <- None;
                      Hashtbl.clear db.chunk_cache;
                      Hashtbl.clear db.seg_cache;
                      db.seg_cache_bytes <- 0;
