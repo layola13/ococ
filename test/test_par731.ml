@@ -77,16 +77,18 @@ let () =
     (field_json "x: !!binary |\n  hello!" = None);
   check "block folded space"
     (field_json "x: !!binary >\n  aGVs\n  bG8=" = None);
-  (* an aliased scalar resolves on its content *)
+  (* an alias node under a tag is a js-yaml parse error,
+     whatever its content (par743 supersedes the
+     aliased-content model this section first shipped) *)
   check "alias valid"
-    (field_json "a: &a aGk=\nx: !!binary *a" = Some "null");
+    (field_json "a: &a aGk=\nx: !!binary *a" = None);
   check "alias invalid"
     (field_json "a: &a hello!\nx: !!binary *a" = None);
   check "alias true"
-    (field_json "a: &a true\nx: !!binary *a" = Some "null");
+    (field_json "a: &a true\nx: !!binary *a" = None);
   check "alias false" (field_json "a: &a false\nx: !!binary *a" = None);
   check "alias number"
-    (field_json "a: &a 1234\nx: !!binary *a" = Some "null");
+    (field_json "a: &a 1234\nx: !!binary *a" = None);
   check "alias short number"
     (field_json "a: &a 12\nx: !!binary *a" = None);
   (* colon in the value: sanitize recovers the literal text *)

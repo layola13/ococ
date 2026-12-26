@@ -259,8 +259,12 @@ let () =
   check "inner anchor resolving alias after"
     (field_json_key "y" "x: !<tag:yaml.org,2002:int>\n  &a 12\ny: *a"
      = Some "12");
-  check "alias following resolves"
-    (field_json "a: &a 12\nx: !<tag:yaml.org,2002:int>\n  *a" = Some "12");
+  (* par743 supersede: a tag on an alias node is a js-yaml
+     parse error, so the following-line alias recovers literal
+     instead of resolving the aliased value. *)
+  check "alias following recovers"
+    (field_json "a: &a 12\nx: !<tag:yaml.org,2002:int>\n  *a"
+     = Some {|"!<tag:yaml.org,2002:int>\n*a"|});
   check "alias following undefined recovers"
     (field_json "x: !<tag:yaml.org,2002:int>\n  *missing"
      = Some {|"!<tag:yaml.org,2002:int>\n*missing"|});
