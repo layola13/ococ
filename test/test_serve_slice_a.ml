@@ -124040,4 +124040,176 @@ None, None ));
    | None -> Unix.putenv "OPENCODE_DEBUG_LOG" "0");
   check "D422 reset idempotent" (DL422.path () = None);
 
+  (* D423 (self-select, serve P0, codemode skipped): Tui_graphics
+     deep boundary remainder. D128 pinned the main env selection,
+     base64 shapes, kitty chunking at one boundary, cube anchors,
+     palette and single-color sixel. This pins the remainder:
+     TERM_PROGRAM exact-match forms (warp/ghostty/wezterm variants
+     and konsole/foot/rio in the program slot do not count, a
+     multiplexer named only in TERM_PROGRAM does not hide kitty),
+     nonempty-but-zero window ids, multiplexer beating SIXEL,
+     kitty substring beating sixel substring in one TERM, custom
+     base64 alphabets, kitty zero dimensions and negative id
+     verbatim, two-full-chunk and three-chunk payloads, cube
+     indices for out-of-range channels, and sixel multi-color
+     pass order with the dollar separator, interior empty runs
+     (including the repeat form), exact 6/12/13-row banding, all
+     transparent, extra pixels ignored, and missing alpha byte.
+     Residuals pinned as-is: program matching is exact while TERM
+     matching is substring, so TERM=wezterm alone is Blocks, and
+     out-of-range channels clamp to the cube ends. *)
+  let module TG423 = Tui_graphics in
+  let proto423 pairs =
+    TG423.protocol_of_env (fun name -> List.assoc_opt name pairs)
+  in
+  let count423 hay needle =
+    let m = String.length needle and len = String.length hay in
+    let rec go i acc =
+      if i + m > len then acc
+      else if String.sub hay i m = needle then go (i + m) (acc + 1)
+      else go (i + 1) acc
+    in
+    go 0 0
+  in
+  let ends423 hay suffix =
+    let len = String.length hay and m = String.length suffix in
+    len >= m && String.sub hay (len - m) m = suffix
+  in
+  check "D423 program exact match only"
+    (proto423 [ ("TERM_PROGRAM", "warp") ] = TG423.Blocks
+     && proto423 [ ("TERM_PROGRAM", "warpterminal-x") ] = TG423.Blocks
+     && proto423 [ ("TERM_PROGRAM", "ghostty-x") ] = TG423.Blocks
+     && proto423 [ ("TERM_PROGRAM", "wezterm-x") ] = TG423.Blocks);
+  check "D423 program slot ignores term names"
+    (proto423 [ ("TERM_PROGRAM", "konsole") ] = TG423.Blocks
+     && proto423 [ ("TERM_PROGRAM", "foot") ] = TG423.Blocks
+     && proto423 [ ("TERM_PROGRAM", "rio") ] = TG423.Blocks
+     && proto423 [ ("TERM", "wezterm") ] = TG423.Blocks);
+  check "D423 multiplexer only in program does not hide"
+    (proto423
+       [ ("TERM_PROGRAM", "tmux"); ("KITTY_WINDOW_ID", "1") ]
+     = TG423.Kitty
+     && proto423 [ ("TERM_PROGRAM", "screen"); ("TERM", "foot") ]
+        = TG423.Sixel);
+  check "D423 zero window ids count nonempty"
+    (proto423 [ ("KITTY_WINDOW_ID", "0") ] = TG423.Kitty
+     && proto423 [ ("WEZTERM_PANE", "0") ] = TG423.Kitty
+     && proto423 [ ("WEZTERM_PANE", ""); ("TERM", "foot") ]
+        = TG423.Sixel);
+  check "D423 multiplexer beats sixel var"
+    (proto423 [ ("TERM", "tmux-256color"); ("SIXEL", "1") ]
+     = TG423.Blocks
+     && proto423 [ ("TERM", "screen-256color"); ("SIXEL", "1") ]
+        = TG423.Blocks);
+  check "D423 kitty substring beats sixel substring"
+    (proto423 [ ("TERM", "xterm-kitty-foot") ] = TG423.Kitty
+     && proto423 [ ("TERM", "XTERM-SIXEL") ] = TG423.Sixel
+     && proto423 [ ("TERM", ""); ("TERM_PROGRAM", "") ]
+        = TG423.Blocks);
+  let digits423 =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/"
+  in
+  check "D423 base64 custom alphabet"
+    (TG423.base64 digits423 "foo" = "Pczl"
+     && TG423.base64 digits423 "f" = "PW=="
+     && TG423.base64 digits423 "\255\000\128" = "/m20");
+  check "D423 base64 degenerate alphabet"
+    (TG423.base64 (String.make 64 'x') "foo" = "xxxx"
+     && TG423.base64 (String.make 64 'x') "f" = "xx=="
+     && TG423.base64 digits423 "" = "");
+  check "D423 kitty zero dims verbatim"
+    (TG423.kitty_encode ~id:0 ~width:0 ~height:0 ~cols:0 ~rows:0 "a"
+     = "\x1b_Ga=T,f=32,s=0,v=0,c=0,r=0,i=0,q=2,C=1,m=0;YQ==\x1b\\");
+  check "D423 kitty negative id verbatim"
+    (TG423.kitty_delete ~id:(-1) = "\x1b_Ga=d,d=I,i=-1,q=2\x1b\\"
+     && TG423.kitty_encode ~id:(-2) ~width:1 ~height:1 ~cols:1
+          ~rows:1 "a"
+        = "\x1b_Ga=T,f=32,s=1,v=1,c=1,r=1,i=-2,q=2,C=1,m=0;YQ==\x1b\\");
+  let two423 =
+    TG423.kitty_encode ~id:1 ~width:6144 ~height:1 ~cols:1 ~rows:1
+      (String.make 6144 'a')
+  in
+  check "D423 kitty two full chunks"
+    (count423 two423 "\x1b_G" = 2 && count423 two423 ",m=1;" = 1
+     && count423 two423 "\x1b_Gm=0;" = 1
+     && String.length two423 = 8250);
+  let three423 =
+    TG423.kitty_encode ~id:1 ~width:6147 ~height:1 ~cols:1 ~rows:1
+      (String.make 6147 'a')
+  in
+  check "D423 kitty three chunks"
+    (count423 three423 "\x1b_G" = 3 && count423 three423 "m=1;" = 2
+     && ends423 three423 "\x1b_Gm=0;YWFh\x1b\\");
+  check "D423 cube levels exposed"
+    (Array.to_list TG423.cube_levels = [ 0; 51; 102; 153; 204; 255 ]
+     && TG423.sixel_palette () = TG423.sixel_palette ());
+  check "D423 cube out of range clamps"
+    (TG423.cube_index (-10) 300 128 = 33
+     && TG423.cube_index 1000 (-1000) 25 = 180
+     && TG423.cube_index (-255) (-255) (-255) = 0
+     && TG423.cube_index 510 510 510 = 215);
+  let red423 = "\255\000\000\255" in
+  let green423 = "\000\255\000\255" in
+  let clear423 = "\255\000\000\000" in
+  check "D423 sixel multi color pass order"
+    (ends423
+       (TG423.sixel_encode ~width:2 ~height:1 (red423 ^ green423))
+       "#30?@$#180@\x1b\\"
+     && ends423
+          (TG423.sixel_encode ~width:2 ~height:1 (green423 ^ red423))
+          "#30@$#180?@\x1b\\");
+  check "D423 sixel interior empty columns"
+    (ends423
+       (TG423.sixel_encode ~width:3 ~height:1
+          (red423 ^ clear423 ^ red423))
+       "#180@?@\x1b\\"
+     && ends423
+          (TG423.sixel_encode ~width:6 ~height:1
+             (red423 ^ clear423 ^ clear423 ^ clear423 ^ clear423
+            ^ red423))
+          "#180@!4?@\x1b\\");
+  check "D423 sixel run exactly four"
+    (ends423
+       (TG423.sixel_encode ~width:4 ~height:1
+          (red423 ^ red423 ^ red423 ^ red423))
+       "#180!4@\x1b\\");
+  let column423 n =
+    String.concat "" (List.init n (fun _ -> red423))
+  in
+  check "D423 sixel exact six row band"
+    (let img = TG423.sixel_encode ~width:1 ~height:6 (column423 6) in
+     ends423 img "#180~\x1b\\" && count423 img "-" = 0);
+  check "D423 sixel twelve and thirteen rows"
+    (ends423
+       (TG423.sixel_encode ~width:1 ~height:12 (column423 12))
+       "#180~-#180~\x1b\\"
+     && ends423
+          (TG423.sixel_encode ~width:1 ~height:13 (column423 13))
+          "#180~-#180~-#180@\x1b\\");
+  check "D423 sixel all transparent"
+    (ends423
+       (TG423.sixel_encode ~width:2 ~height:2
+          (clear423 ^ clear423 ^ clear423 ^ clear423))
+       "#215;2;100;100;100\x1b\\");
+  check "D423 sixel degenerate dims"
+    (TG423.sixel_encode ~width:(-1) ~height:1 red423 = ""
+     && TG423.sixel_encode ~width:1 ~height:0 red423 = "");
+  check "D423 sixel extra pixels ignored"
+    (TG423.sixel_encode ~width:1 ~height:1 (red423 ^ green423)
+     = TG423.sixel_encode ~width:1 ~height:1 red423);
+  check "D423 sixel missing alpha unset"
+    (ends423
+       (TG423.sixel_encode ~width:1 ~height:1 "\255\000\000")
+       "#215;2;100;100;100\x1b\\");
+  check "D423 sixel header dims verbatim"
+    (let img =
+       TG423.sixel_encode ~width:10 ~height:3
+         (String.concat "" (List.init 30 (fun _ -> red423)))
+     in
+     String.sub img 0 12 = "\x1bPq\"1;1;10;3"
+     && ends423 img "#180!10F\x1b\\");
+  check "D423 sixel alpha 128 equals 255"
+    (TG423.sixel_encode ~width:1 ~height:1 "\255\000\000\128"
+     = TG423.sixel_encode ~width:1 ~height:1 red423);
+
   print_endline "test_serve_slice_a ok"
