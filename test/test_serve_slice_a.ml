@@ -142356,4 +142356,335 @@ None, None ));
              match s2.autocomplete with
              | Some ac -> ac.query = "x"
              | None -> false)));
+  (* D478 (self-select): Snapshot deep boundary remainder; no prior
+     own deep face (git log pin list and test deep-face comments
+     double-checked; only incidental Snapshot.enabled/create
+     references near D135/D201/D204/D209/D210/D466). Explore-first
+     against the verbatim lib closure (unicode_norm, mime,
+     file_access, file_mutation, tool_read, tool_edit, snapshot)
+     on a real temp git repo. Residuals pinned as-is for muse
+     ruling: contains with an empty root is true for any longer
+     path and a trailing-slash root never contains children
+     ("/a/" does not contain "/a/b"), real_path returns the input
+     unchanged for missing paths; too_broad is root, HOME itself,
+     or data inside the directory (data as sibling is fine);
+     transforms replay in registration order on every reload, so
+     the last registered editor wins and they accumulate forever;
+     chunks_by_file splits only at line-start "diff --git " (an
+     indented header yields no chunks, a header after other text
+     still splits), file_of_chunk takes the +++ line first, cuts
+     at a tab, strips a/ b/ only when more path follows, and
+     /dev/null on both sides is None; run_git bad cwd exits 127
+     via the env fork path while a bad rev exits 128 with stderr,
+     stdin is byte-exact (hash-object); read_file of a directory
+     is None, copy_file to a missing directory is false,
+     remove_recursive follows no symlinks and ignores missing
+     paths; capture is idempotent, includes untracked files,
+     excludes gitignored and oversized (>2MiB) untracked files
+     from both capture and files/diff, binary files diff as
+     +0 -0 with an empty patch, deletions keep a real patch;
+     restore of a path absent in the tree removes it, lexical
+     .. and absolute escapes are rejected before any checkout,
+     a bad tree errors; files/diff/restore on a non-git project
+     error "Project is not a Git repository", restore while
+     disabled errors "Snapshots are disabled" even for an empty
+     map; ignored_paths on a bad worktree silently returns [];
+     a subdirectory capture scopes to that subtree; setup_store
+     writes opencode.gitconfig and alternates but the config
+     include append silently never lands (store config keeps
+     only the git-init core section). *)
+  (let module S478 = Snapshot in
+   let mk478 ?(local = true) ?(vcs = true) ~dir ~data () =
+     S478.create ~directory:dir ~project_directory:dir ~data
+       ~project_id:"proj478" ~vcs_git:vcs ~local ()
+   in
+   let has478 hay needle =
+     let rec go i =
+       i + String.length needle <= String.length hay
+       && (String.sub hay i (String.length needle) = needle || go (i + 1))
+     in
+     needle = "" || go 0
+   in
+   check "D478 create enabled transform order"
+     (let t = mk478 ~dir:"/p" ~data:"/d" () in
+      S478.enabled t && t.local && t.vcs_git && t.transforms = []
+      && t.discovered = None
+      && not (S478.enabled (mk478 ~vcs:false ~dir:"/p" ~data:"/d" ()))
+      && not (S478.enabled (mk478 ~local:false ~dir:"/p" ~data:"/d" ()))
+      && (S478.transform t (fun set -> set false);
+          not (S478.enabled t)
+          && (S478.transform t (fun set -> set true);
+              S478.enabled t && List.length t.transforms = 2
+              && (S478.reload t; S478.enabled t)))
+      && (let e = S478.error "op" "msg" in
+          e.operation = "op" && e.message = "msg"));
+   check "D478 contains and real_path"
+     (S478.contains ~root:"/a" "/a" && S478.contains ~root:"/a" "/a/b"
+      && not (S478.contains ~root:"/a" "/ab")
+      && not (S478.contains ~root:"/a/" "/a/b")
+      && S478.contains ~root:"/" "/x" && S478.contains ~root:"" "/x"
+      && S478.contains ~root:"/a" "/a/"
+      && not (S478.contains ~root:"/a" "a/b")
+      && S478.contains ~root:"a" "a/b" && not (S478.contains ~root:"a" "ab")
+      && S478.real_path "/nonexistent-d478-xyz/sub"
+         = "/nonexistent-d478-xyz/sub"
+      && S478.real_path "/" = "/");
+   check "D478 too_broad"
+     (S478.too_broad (mk478 ~dir:"/" ~data:"/d" ())
+      && S478.too_broad (mk478 ~dir:"/tmp" ~data:"/tmp/data478" ())
+      && not (S478.too_broad (mk478 ~dir:"/tmp" ~data:"/var/data478" ()))
+      && (match Sys.getenv_opt "HOME" with
+          | Some home when home <> "" && home <> "/" ->
+              S478.too_broad (mk478 ~dir:home ~data:"/d" ())
+          | _ -> true)
+      && not (S478.too_broad (mk478 ~dir:"/tmp/proj478" ~data:"/var/data478" ())));
+   check "D478 nuls trim config empty_patch git_directory"
+     (S478.nuls "a\x00\x00b\x00" = [ "a"; "b" ] && S478.nuls "" = []
+      && S478.nuls "\x00\x00" = [] && S478.trim "  x \n" = "x"
+      && String.length S478.snapshot_config = 187
+      && has478 S478.snapshot_config "autocrlf = false"
+      && S478.empty_patch "a/b.txt"
+         = "Index: a/b.txt\n" ^ String.make 67 '='
+           ^ "\n--- a/b.txt\n+++ a/b.txt\n"
+      && S478.git_directory (mk478 ~dir:"/p" ~data:"/data" ()) "/work/tree"
+         = "/data/snapshot/proj478/248d6f086d6171eb2398f7e41eaedcaa");
+   check "D478 chunks and file_of_chunk"
+     (let text =
+        "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n\
+         -old\n+new\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n\
+         +++ /dev/null\n@@ -1 +0,0 @@\n-gone\n"
+      in
+      let chunks = S478.chunks_by_file text in
+      List.length chunks = 2
+      && List.map
+           (fun c -> Option.value (S478.file_of_chunk c) ~default:"-")
+           chunks
+         = [ "x.txt"; "y.txt" ]
+      && List.length (S478.chunks_by_file "hello\ndiff --git later\n") = 1
+      && S478.chunks_by_file " diff --git a/x b/x\n" = []
+      && S478.chunks_by_file "" = []
+      && S478.file_of_chunk "+++ b/sp ace.txt\t2026-01-01\n"
+         = Some "sp ace.txt"
+      && S478.file_of_chunk "+++ plain.txt\n" = Some "plain.txt"
+      && S478.file_of_chunk "+++ b/x\n" = Some "x"
+      && S478.file_of_chunk "--- /dev/null\n+++ /dev/null\n" = None
+      && S478.file_of_chunk "hello\n" = None);
+   check "D478 run_git"
+     (let code, out, err = S478.run_git [ "--version" ] in
+      code = 0 && has478 out "git version" && err = ""
+      && (let code, out, err =
+            S478.run_git [ "rev-parse"; "--verify"; "refs/heads/nope478" ]
+          in
+          code = 128 && out = "" && err <> "")
+      && (let code, out, _ =
+            S478.run_git ~stdin:"hello-stdin" [ "hash-object"; "--stdin" ]
+          in
+          code = 0
+          && S478.trim out = "0a4fa53b5947100b1735c2f2e4ace66904b0f0ad")
+      && (let code, _, _ =
+            S478.run_git ~cwd:"/nonexistent-d478-xyz" [ "--version" ]
+          in
+          code = 127));
+   let base478 = Filename.temp_file "d478-" "" in
+   Sys.remove base478;
+   Unix.mkdir base478 0o755;
+   check "D478 ensure write read copy remove"
+     (let nested = Filename.concat (Filename.concat base478 "a/b") "c" in
+      S478.ensure_dir nested;
+      Sys.file_exists nested && Sys.is_directory nested
+      && (S478.ensure_dir nested;
+          S478.ensure_dir "";
+          S478.ensure_dir "/";
+          let f1 = Filename.concat base478 "f1.txt" in
+          S478.write_file f1 "content\x00bin";
+          S478.read_file f1 = Some "content\x00bin"
+          && S478.read_file (Filename.concat base478 "nope") = None
+          && S478.read_file base478 = None
+          && (let f2 = Filename.concat base478 "f2.txt" in
+              S478.copy_file f1 f2
+              && S478.read_file f2 = Some "content\x00bin"
+              && not (S478.copy_file (Filename.concat base478 "nope") f2)
+              && not
+                   (S478.copy_file f1
+                      (Filename.concat base478 "no/dir/f")))
+          && (let tree = Filename.concat base478 "tree" in
+              S478.ensure_dir (Filename.concat tree "sub");
+              S478.write_file (Filename.concat tree "sub/x.txt") "x";
+              Unix.symlink f1 (Filename.concat tree "link");
+              S478.remove_recursive tree;
+              not (Sys.file_exists tree) && Sys.file_exists f1
+              && (S478.remove_recursive
+                    (Filename.concat base478 "missing");
+                  true))));
+   let repo478 = Filename.concat base478 "repo" in
+   Unix.mkdir repo478 0o755;
+   let git478 args = S478.run_git ~cwd:repo478 args in
+   ignore (git478 [ "init"; "--quiet"; "-b"; "main" ]);
+   ignore (git478 [ "config"; "user.email"; "d478@example.com" ]);
+   ignore (git478 [ "config"; "user.name"; "D478" ]);
+   S478.write_file (Filename.concat repo478 "a.txt") "alpha\nbeta\n";
+   S478.write_file (Filename.concat repo478 ".gitignore") "ignored.log\n";
+   ignore (git478 [ "add"; "." ]);
+   ignore (git478 [ "commit"; "--quiet"; "-m"; "init" ]);
+   let data478 = Filename.concat base478 "data" in
+   let snap478 = mk478 ~dir:repo478 ~data:data478 () in
+   let nongit478 = mk478 ~dir:base478 ~data:data478 () in
+   check "D478 discover and store_of"
+     ((match S478.discover snap478 with
+       | Some (wt, gd, cd) ->
+           wt = S478.real_path repo478
+           && gd = Filename.concat repo478 ".git" && cd = gd
+       | None -> false)
+      && snap478.discovered <> None
+      && S478.discover nongit478 = None && S478.store_of nongit478 = None
+      && (match S478.store_of snap478 with
+          | Some (wt, store) ->
+              wt = S478.real_path repo478
+              && has478 store "/data/snapshot/proj478/"
+          | None -> false));
+   let tree1_478 = S478.capture snap478 in
+   check "D478 capture idempotent"
+     (match tree1_478 with
+      | Some t ->
+          String.length t = 40 && S478.capture snap478 = tree1_478
+      | None -> false);
+   S478.write_file (Filename.concat repo478 "a.txt") "alpha\nBETA\ngamma\n";
+   S478.write_file (Filename.concat repo478 "new.txt") "new file\n";
+   S478.write_file (Filename.concat repo478 "ignored.log") "secret\n";
+   let tree2_478 = S478.capture snap478 in
+   check "D478 capture modify new ignored"
+     (tree2_478 <> None && tree2_478 <> tree1_478);
+   check "D478 files both ways same bad"
+     (match (tree1_478, tree2_478) with
+      | Some t1, Some t2 ->
+          S478.files snap478 ~from:t1 ~to_:t2 = Ok [ "a.txt"; "new.txt" ]
+          && S478.files snap478 ~from:t2 ~to_:t1
+             = Ok [ "a.txt"; "new.txt" ]
+          && S478.files snap478 ~from:t1 ~to_:t1 = Ok []
+          && (match S478.files snap478 ~from:"deadbeef" ~to_:t2 with
+              | Error e -> e.operation = "files" && e.message <> ""
+              | Ok _ -> false)
+      | _ -> false);
+   check "D478 diff modified added"
+     (match (tree1_478, tree2_478) with
+      | Some t1, Some t2 -> (
+          match S478.diff snap478 ~from:t1 ~to_:t2 () with
+          | Ok [ d1; d2 ] ->
+              d1.file = "a.txt" && d1.additions = 2 && d1.deletions = 1
+              && d1.status = Tool_edit.Modified && has478 d1.patch "gamma"
+              && d2.file = "new.txt" && d2.additions = 1
+              && d2.deletions = 0 && d2.status = Tool_edit.Added
+          | _ -> false)
+      | _ -> false);
+   check "D478 diff paths filter"
+     (match (tree1_478, tree2_478) with
+      | Some t1, Some t2 ->
+          S478.diff snap478 ~from:t1 ~to_:t2 ~paths:[] () = Ok []
+          && (match S478.diff snap478 ~from:t1 ~to_:t2 ~paths:[ "a.txt" ] ()
+              with
+              | Ok [ d ] -> d.file = "a.txt"
+              | _ -> false)
+          && S478.diff snap478 ~from:t1 ~to_:t1 () = Ok []
+      | _ -> false);
+   check "D478 restore removes absent"
+     (match tree1_478 with
+      | Some t1 ->
+          S478.restore snap478 [ ("a.txt", t1); ("new.txt", t1) ] = Ok ()
+          && S478.read_file (Filename.concat repo478 "a.txt")
+             = Some "alpha\nbeta\n"
+          && not (Sys.file_exists (Filename.concat repo478 "new.txt"))
+      | None -> false);
+   check "D478 restore escapes and bad tree"
+     (match tree1_478 with
+      | Some t1 ->
+          S478.restore snap478 [ ("../escape.txt", t1) ]
+          = Error
+              (S478.error "restore"
+                 "Path escapes the project: ../escape.txt")
+          && S478.restore snap478 [ ("/etc/passwd", t1) ]
+             = Error
+                 (S478.error "restore"
+                    "Path escapes the project: /etc/passwd")
+          && (match S478.restore snap478 [ ("a.txt", "deadbeefdeadbeef") ]
+              with
+              | Error e -> e.operation = "restore" && e.message <> ""
+              | Ok () -> false)
+      | None -> false);
+   check "D478 disabled and nongit errors"
+     (S478.capture (mk478 ~vcs:false ~dir:repo478 ~data:data478 ()) = None
+      && S478.capture nongit478 = None
+      && S478.files nongit478 ~from:"a" ~to_:"b"
+         = Error (S478.error "files" "Project is not a Git repository")
+      && S478.diff nongit478 ~from:"a" ~to_:"b" ()
+         = Error (S478.error "diff" "Project is not a Git repository")
+      && S478.restore (mk478 ~vcs:false ~dir:repo478 ~data:data478 ()) []
+         = Error (S478.error "restore" "Snapshots are disabled")
+      && S478.restore nongit478 []
+         = Error (S478.error "restore" "Project is not a Git repository"));
+   check "D478 ignored_paths"
+     (S478.ignored_paths ~worktree:repo478 [] = []
+      && S478.ignored_paths ~worktree:repo478 [ "ignored.log"; "a.txt" ]
+         = [ "ignored.log" ]
+      && S478.ignored_paths
+           ~worktree:(Filename.concat base478 "nope") [ "x" ]
+         = []);
+   check "D478 subdir capture scope"
+     (let sub = Filename.concat repo478 "sub" in
+      Unix.mkdir sub 0o755;
+      S478.write_file (Filename.concat sub "s.txt") "sub\n";
+      S478.write_file (Filename.concat repo478 "outside.txt") "out\n";
+      let snap_sub =
+        mk478 ~dir:sub ~data:(Filename.concat base478 "data2") ()
+      in
+      match S478.capture snap_sub with
+      | Some t ->
+          String.length t = 40
+          && S478.files snap_sub ~from:t ~to_:t = Ok []
+      | None -> false);
+   check "D478 delete binary oversized"
+     (match S478.capture snap478 with
+      | Some t_before ->
+          Sys.remove (Filename.concat repo478 "a.txt");
+          S478.write_file (Filename.concat repo478 "bin.dat") "a\x00b\x00c";
+          S478.write_file (Filename.concat repo478 "big.bin")
+            (String.make (2 * 1024 * 1024 + 1) 'x');
+          (match S478.capture snap478 with
+           | Some t_after ->
+               S478.files snap478 ~from:t_before ~to_:t_after
+               = Ok [ "a.txt"; "bin.dat" ]
+               && (match S478.diff snap478 ~from:t_before ~to_:t_after ()
+                   with
+                   | Ok ds ->
+                       List.exists
+                         (fun (d : Tool_edit.file_diff) ->
+                           d.file = "a.txt" && d.additions = 0
+                           && d.deletions = 2
+                           && d.status = Tool_edit.Deleted
+                           && String.length d.patch = 130)
+                         ds
+                       && List.exists
+                            (fun (d : Tool_edit.file_diff) ->
+                              d.file = "bin.dat" && d.additions = 0
+                              && d.deletions = 0
+                              && d.status = Tool_edit.Added && d.patch = "")
+                            ds
+                   | Error _ -> false)
+           | None -> false)
+      | None -> false);
+   check "D478 store config include"
+     (match S478.store_of snap478 with
+      | Some (_, store) ->
+          (match S478.read_file (Filename.concat store "opencode.gitconfig")
+           with
+           | Some text -> text = S478.snapshot_config
+           | None -> false)
+          && (match S478.read_file (Filename.concat store "config") with
+              | Some text -> not (has478 text "path = opencode.gitconfig")
+              | None -> false)
+          && Sys.file_exists
+               (Filename.concat
+                  (Filename.concat (Filename.concat store "objects") "info")
+                  "alternates")
+      | None -> false);
+   S478.remove_recursive base478);
   print_endline "test_serve_slice_a ok"
