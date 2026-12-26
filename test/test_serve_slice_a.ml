@@ -101895,4 +101895,364 @@ None, None ));
            (E.request
               ~model:{ om317 with base_url = "https://x/v1" } ~values:[] ())
          = "https://x/v1/embeddings"));
+  (* D318 Fuzzy deep boundary (self-select): lib/fuzzy.ml (693 lines)
+     had no D-face pin before (only Fuzzy_accents table invariants
+     at D66 and the small test/test_fuzzy.ml basics); this face pins
+     exact normalized scores, spaces/tab word splitting, duplicate
+     word handling, case folding ranges, invalid UTF-8, normalize/
+     denormalize edges, prepare/next internals, heap tie order,
+     go threshold/limit/score_fn degenerates and tie order, and
+     locale_compare/base edges. Pure functions only. *)
+  (let module F = Fuzzy in
+   let ss318 = F.single_score in
+   let keys318 t = [ Some t ] in
+   let score318 scores _combined _index =
+     match scores with [ s ] -> s | _ -> 0.0
+   in
+   check "D318 single_score exact values"
+     (ss318 "session" "session" = Some 1.0
+      && ss318 "a" "a" = Some 1.0
+      && ss318 "ses" "session" = Some 0.90709390727739703
+      && ss318 "ess" "session" = Some 0.74823957566157662
+      && ss318 "ses" "switches" = Some 0.33876825748588257
+      && ss318 "fb" "fooBar" = Some 0.75216486836128471
+      && ss318 "sessions" "session" = None
+      && ss318 "s" "session" = Some 0.8395869037530429
+      && ss318 "n" "session" = Some 0.39371351027237639
+      && ss318 "SES" "session" = Some 0.90709390727739703
+      && ss318 "ses" "SeSsIoN" = Some 0.90709390727739703
+      && ss318 "ab" "aXb ab" = Some 0.90215214944043298
+      && ss318 "5" "gpt5" = Some 0.46657642098906693
+      && ss318 "s" "my_session" = Some 0.79906476840438845
+      && ss318 "a"
+           "a b c d e f g h i j k l m n o p q r s t u v w x y z aa ab"
+         = Some 0.68356699703540169);
+   check "D318 spaces words order and partial"
+     (ss318 "new ses" "new session" = Some 0.90761663431975181
+      && ss318 "ses new" "new session" = Some 0.79134239989459754
+      && ss318 "new zzz" "new session" = None
+      && ss318 "session list extra" "session list" = None
+      (* duplicate word deduped: same score as the single word *)
+      && ss318 "ses ses" "session" = Some 0.90709390727739703
+      && ss318 " " "a b" = None
+      && ss318 "a" "   " = None);
+   check "D318 tab newline are not word separators"
+     (ss318 "new\tses" "new session" = None
+      && ss318 "new\nses" "new session" = None
+      && ss318 "new ses" "new\tsession" = Some 0.86538262568155855
+      && (let s318 = F.prepare_search "new\tses" in
+          (not s318.F.contains_space) && s318.F.spaces = []));
+   check "D318 trim and split js whitespace"
+     (ss318 "\u{a0}ses\u{3000}" "session" = Some 0.90709390727739703
+      && F.trim_js "\u{feff}\u{a0} hi \u{2028}" = "hi"
+      && F.trim_js " \u{3000}\t" = ""
+      && F.split_js_whitespace " a\u{a0}b  c\u{2029}d "
+         = [ "a"; "b"; "c"; "d" ]
+      && F.split_js_whitespace "  " = []
+      && F.is_js_whitespace 0x2007 && F.is_js_whitespace 0xFEFF
+      && not (F.is_js_whitespace 0x200B));
+   check "D318 case folding ranges"
+     (ss318 "i" "İ" = Some 1.0
+      && ss318 "i\u{307}" "İ" = Some 1.0
+      && ss318 "k" "\u{212a}" = Some 1.0
+      && ss318 "a" "\u{212b}" = Some 1.0
+      && ss318 "y" "Ÿ" = Some 1.0
+      && ss318 "σ" "Σ" = Some 1.0
+      (* final sigma is not folded to sigma *)
+      && ss318 "ς" "Σ" = None
+      && ss318 "ж" "Ж" = Some 1.0
+      && ss318 "ё" "Ё" = Some 1.0
+      && ss318 "ａ" "Ａ" = Some 1.0
+      && ss318 "ĺ" "Ĺ" = Some 1.0
+      && ss318 "ā" "Ā" = Some 1.0
+      && F.lowercase_cp 0x130 = [ 0x69; 0x307 ]
+      && F.lowercase_cp 0xD7 = [ 0xD7 ]
+      && F.lowercase_cp 0x178 = [ 0xFF ]
+      (* unassigned U+03A2 still shifted by the Greek range rule *)
+      && F.lowercase_cp 0x3A2 = [ 930 ]);
+   check "D318 accents and invalid utf8"
+     (F.remove_accents "plain-123" = "plain-123"
+      && F.remove_accents "Café Ÿ ß" = "Cafe Y ß"
+      && F.remove_accents "\u{212a}" = "K"
+      && F.remove_accents "\u{212b}" = "A"
+      && F.remove_accents "İ" = "I"
+      && F.codepoints "a\xffb" = [ 97; 65533; 98 ]
+      && F.codepoints "\xc0\xaf" = [ 65533; 65533 ]
+      && ss318 "a" "\xffa" = Some 0.9332482031993925
+      (* two invalid bytes both become U+FFFD and match each other *)
+      && ss318 "\xff" "\xff" = Some 1.0
+      && ss318 "🧭" "a🧭b" = Some 0.93921222620822853
+      && ss318 "\u{1f9ed}" "🧭" = Some 1.0);
+   check "D318 normalize denormalize edges"
+     (F.normalize Float.neg_infinity = 0.0
+      && F.normalize 0.0 = 1.0
+      (* score exactly 1 is not passed through: it maps to e^2 *)
+      && F.normalize 1.0 = 7.3890560989306504
+      && F.normalize 2.0 = 2.0
+      && F.normalize (-100.0) = 0.64415840075102293
+      && F.normalize (-0.001) = 0.99991390489450649
+      && Float.is_nan (F.normalize Float.nan)
+      && F.normalize Float.infinity = Float.infinity
+      && F.denormalize 0.0 = Float.neg_infinity
+      && F.denormalize 1.0 = 0.0
+      && F.denormalize 0.5 = -1000.0747568875375
+      && F.denormalize 2.0 = 2.0
+      && Float.is_nan (F.denormalize (-0.5))
+      && Float.is_nan (F.denormalize Float.nan)
+      && F.denormalize Float.infinity = Float.infinity
+      && F.normalize (F.denormalize 0.25) = 0.24999999999999994);
+   check "D318 prepare_search internals"
+     (let s318 = F.prepare_search "  Ses ses NEW " in
+      (* dedup is case-sensitive: Ses and ses both kept *)
+      Array.to_list s318.F.lower
+      = [ 115; 101; 115; 32; 115; 101; 115; 32; 110; 101; 119 ]
+      && s318.F.contains_space
+      && List.length s318.F.spaces = 3
+      && s318.F.bitflags = 4464656
+      && List.map
+           (fun (w : F.search) -> (Array.to_list w.F.lower, w.F.bitflags))
+           s318.F.spaces
+         = [ ([ 115; 101; 115 ], 0); ([ 115; 101; 115 ], 0);
+             ([ 110; 101; 119 ], 0) ]);
+   check "D318 prepare next and bitflags"
+     (let p318 = F.prepare "fooBar baz9!" in
+      Array.to_list p318.F.next
+      = [ 3; 3; 3; 6; 6; 6; 7; 11; 11; 11; 11; 12 ]
+      && p318.F.bitflags = 1174552611
+      && (let e318 = F.prepare "" in
+          Array.length e318.F.next = 0 && e318.F.bitflags = 0)
+      && (let _, b318, sp318 = F.lower_info "a" in b318 = 1 && not sp318)
+      && (let _, b318, _ = F.lower_info "z" in b318 = 33554432)
+      && (let _, b318, _ = F.lower_info "0" in b318 = 67108864)
+      && (let _, b318, _ = F.lower_info "9" in b318 = 67108864)
+      && (let _, b318, _ = F.lower_info "!" in b318 = 1073741824)
+      (* é folds to e before bitflags, so it sets the e bit *)
+      && (let _, b318, _ = F.lower_info "é" in b318 = 16)
+      && (let _, b318, sp318 = F.lower_info "a b" in b318 = 3 && sp318)
+      && (let _, b318, sp318 = F.lower_info "" in b318 = 0 && not sp318));
+   check "D318 utf16 and encode_cp boundaries"
+     (Array.to_list (F.utf16_units [ 0x61; 0x1F9ED; 0x62 ])
+      = [ 97; 55358; 56813; 98 ]
+      && (let enc318 cp =
+            let buf = Buffer.create 4 in
+            F.encode_cp buf cp;
+            Buffer.contents buf
+          in
+          enc318 0x7F = "\127" && enc318 0x80 = "\194\128"
+          && enc318 0x7FF = "\223\191" && enc318 0x800 = "\224\160\128"
+          && enc318 0xFFFF = "\239\191\191"
+          && enc318 0x10000 = "\240\144\128\128"
+          (* out-of-range code point still encoded as 4 bytes *)
+          && enc318 0x110000 = "\244\144\128\128"));
+   check "D318 single and algorithm internals"
+     (let single318 search target =
+        let s = F.prepare_search search and p = F.prepare target in
+        F.single s.F.lower p.F.lower p.F.next
+      in
+      single318 "ses" "session" = Some (-2.02, [| 0; 1; 2 |])
+      && single318 "fb" "fooBar" = Some (-21.0, [| 0; 3 |])
+      && single318 "ab" "aXb ab"
+         = Some (-2.2080000000000002, [| 4; 5 |])
+      && single318 "a" "ba" = Some (-201.0, [| 1 |])
+      && single318 "" "abc" = None
+      && single318 "abc" "" = None
+      && F.find_sub [| 1; 2 |] [||] 5 = Some 2
+      && (try
+            ignore (F.find_sub [| 1; 2 |] [| 1 |] (-1));
+            false
+          with Invalid_argument _ -> true)
+      && (let algo318 search target allow partial_match =
+            let s = F.prepare_search search and p = F.prepare target in
+            let partial = Array.make (List.length s.F.spaces) F.neg in
+            (F.algorithm s p allow partial_match partial, partial)
+          in
+          algo318 "new ses" "new session" true false
+          = (Some (-2.0007999999999999), [| F.neg; F.neg |])
+          && algo318 "new ses" "new session" false false
+             = (Some (-2.0007999999999999), [| -2.02; -2.036 |])
+          && algo318 "new zzz" "new session" false true
+             = (Some (-2.02), [| -2.02; F.neg |])
+          && algo318 "new zzz" "new session" false false
+             = (None, [| -2.02; F.neg |])
+          && algo318 "zzz yyy" "new session" false true
+             = (None, [| F.neg; F.neg |])));
+   check "D318 heap order and growth"
+     (let h318 = F.heap_create () in
+      List.iter (F.heap_add h318)
+        [ (3.0, 0); (1.0, 1); (2.0, 2); (1.0, 3); (1.0, 4) ];
+      let rec drain318 acc =
+        match F.heap_poll h318 with
+        | None -> List.rev acc
+        | Some (_, i) -> drain318 (i :: acc)
+      in
+      (* equal scores poll in heap order, not insertion order *)
+      drain318 [] = [ 1; 3; 4; 2; 0 ]
+      && F.heap_poll h318 = None
+      && (let h318 = F.heap_create () in
+          for i = 0 to 39 do
+            F.heap_add h318 (float_of_int (40 - i), i)
+          done;
+          Array.length h318.F.items = 64 && h318.F.len = 40
+          && (let rec drain318 acc =
+                match F.heap_poll h318 with
+                | None -> List.rev acc
+                | Some (_, i) -> drain318 (i :: acc)
+              in
+              drain318 []
+              = [ 39; 38; 37; 36; 35; 34; 33; 32; 31; 30; 29; 28; 27; 26;
+                  25; 24; 23; 22; 21; 20; 19; 18; 17; 16; 15; 14; 13; 12;
+                  11; 10; 9; 8; 7; 6; 5; 4; 3; 2; 1; 0 ])));
+   check "D318 go basics and empty degenerates"
+     (let targets318 = [ "session"; "new session"; "editor"; "session list" ] in
+      F.go ~keys:keys318 ~score_fn:score318 "session" targets318
+      = [ 0; 1; 3 ]
+      && F.go ~keys:keys318 ~score_fn:score318 "" targets318 = []
+      && F.go ~keys:keys318 ~score_fn:score318 "   " targets318 = []
+      && F.go ~keys:keys318 ~score_fn:score318 "session" [] = []
+      && F.go ~keys:(fun _ -> []) ~score_fn:score318 "session" targets318
+         = []
+      && F.go ~keys:(fun _ -> [ None; Some "" ]) ~score_fn:score318 "session"
+           targets318
+         = []
+      && F.go ~keys:keys318 ~score_fn:score318 "new zzz"
+           [ "new session"; "editor" ]
+         = []
+      && F.go ~keys:keys318 ~score_fn:score318 "ses ses"
+           [ "session"; "editor" ]
+         = [ 0 ]);
+   check "D318 go limit degenerates"
+     (let targets318 = [ "session"; "new session"; "editor"; "session list" ] in
+      F.go ~limit:0 ~keys:keys318 ~score_fn:score318 "session" targets318
+      = []
+      && F.go ~limit:(-1) ~keys:keys318 ~score_fn:score318 "session"
+           targets318
+         = []
+      && F.go ~limit:2 ~keys:keys318 ~score_fn:score318 "session" targets318
+         = [ 0; 1 ]
+      (* equal later score does not replace the heap top *)
+      && F.go ~limit:1 ~keys:keys318 ~score_fn:score318 "session"
+           [ "session"; "session" ]
+         = [ 0 ]
+      && F.go ~limit:1 ~keys:keys318 ~score_fn:score318 "session"
+           [ "session list"; "session" ]
+         = [ 1 ]
+      && F.go ~limit:2 ~keys:keys318 ~score_fn:score318 "session"
+           [ "session"; "session list"; "sessions" ]
+         = [ 0; 2 ]);
+   check "D318 go threshold degenerates"
+     (let targets318 = [ "session"; "new session"; "editor"; "session list" ] in
+      F.go ~threshold:1.0 ~keys:keys318 ~score_fn:score318 "session"
+        targets318
+      = [ 0 ]
+      (* negative threshold denormalizes to nan: everything filtered *)
+      && F.go ~threshold:(-1.0) ~keys:keys318 ~score_fn:score318 "session"
+           targets318
+         = []
+      && F.go ~threshold:2.0 ~keys:keys318 ~score_fn:score318 "session"
+           targets318
+         = []
+      && F.go ~threshold:Float.nan ~keys:keys318 ~score_fn:score318 "ses"
+           [ "session" ]
+         = []
+      && (let t318 =
+            match ss318 "ses" "session" with Some s -> s | None -> 0.0
+          in
+          F.go ~threshold:t318 ~keys:keys318 ~score_fn:score318 "ses"
+            [ "session" ]
+          = [ 0 ]));
+   check "D318 go score_fn degenerates"
+     (let targets318 = [ "session"; "new session"; "editor"; "session list" ] in
+      F.go ~keys:keys318 ~score_fn:(fun _ _ _ -> 0.0) "session" targets318
+      = []
+      && F.go ~keys:keys318 ~score_fn:(fun _ _ _ -> Float.nan) "session"
+           targets318
+         = []
+      && F.go ~keys:keys318 ~score_fn:(fun _ _ _ -> -0.5) "session"
+           targets318
+         = []
+      (* score_fn above 1 passes through denormalize unchanged;
+         non-matching target still excluded *)
+      && F.go ~keys:keys318
+           ~score_fn:(fun _ _ i -> 2.0 +. float_of_int i)
+           "session" targets318
+         = [ 3; 1; 0 ]
+      && F.go ~keys:keys318 ~score_fn:(fun _ _ _ -> Float.infinity) "ses"
+           [ "session"; "session list" ]
+         = [ 1; 0 ]);
+   check "D318 go score_fn arguments and combined bonus"
+     (let seen318 = ref [] in
+      let _ =
+        F.go
+          ~keys:(fun t -> [ Some t; Some "session" ])
+          ~score_fn:(fun scores combined index ->
+            seen318 := (scores, combined, index) :: !seen318;
+            combined)
+          "session" [ "editor"; "session" ]
+      in
+      (* score_fn runs even when one key does not match (score 0) *)
+      List.rev !seen318
+      = [ ([ 0.0; 1.0 ], 1.0, 0); ([ 1.0; 1.0 ], 1.0, 1) ]
+      && (let seen318 = ref [] in
+          let _ =
+            F.go
+              ~keys:(fun t -> [ Some t; Some "session list" ])
+              ~score_fn:(fun scores combined index ->
+                seen318 := (scores, combined, index) :: !seen318;
+                combined)
+              "ses" [ "session" ]
+          in
+          List.rev !seen318
+          = [ ( [ 0.90709390727739703; 0.8580199446285931 ],
+                0.91810985052001204, 0 ) ])
+      && F.go
+           ~keys:(fun (a, b) -> [ Some a; Some b ])
+           ~score_fn:(fun scores _ _ -> List.fold_left ( +. ) 0.0 scores)
+           "new ses"
+           [ ("new", "session"); ("new session", "x"); ("editor", "session") ]
+         = [ 0; 1 ]);
+   check "D318 go tie order heap scramble"
+     (let ties318 = List.init 40 (fun _ -> "session") in
+      F.go ~keys:keys318 ~score_fn:score318 "session" ties318
+      = [ 2; 4; 5; 6; 8; 9; 10; 11; 12; 13; 14; 16; 17; 18; 19; 20; 21;
+          22; 23; 24; 25; 26; 27; 28; 29; 30; 32; 33; 34; 35; 36; 37;
+          38; 39; 31; 15; 7; 3; 1; 0 ]
+      && F.go ~limit:5 ~keys:keys318 ~score_fn:score318 "session" ties318
+         = [ 2; 4; 3; 1; 0 ]);
+   check "D318 locale_compare edges"
+     (F.locale_compare "" "" = 0
+      && F.locale_compare "" "a" = -1
+      && F.locale_compare "a" "" = 1
+      && F.locale_compare "a" "aa" = -1
+      && F.locale_compare " " "$" = -1
+      (* $ is last in the symbol table, after ~ *)
+      && F.locale_compare "$" "~" = 1
+      && F.locale_compare "~" "0" = -1
+      && F.locale_compare "9" "a" = -1
+      && F.locale_compare "a" "A" = -1
+      && F.locale_compare "A" "a" = 1
+      && F.locale_compare "ab" "aB" = -1
+      (* non-ASCII letters sort after z by code point *)
+      && F.locale_compare "é" "z" = 1
+      && F.locale_compare "é" "ê" = -1
+      (* no numeric collation *)
+      && F.locale_compare "10" "9" = -1
+      && F.locale_compare "a2" "a10" = 1
+      && F.locale_compare "e\u{301}" "e" = 1
+      && (let syms318 =
+            List.init (String.length F.locale_symbols) (fun i ->
+                String.make 1 F.locale_symbols.[i])
+          in
+          String.concat "" (List.sort F.locale_compare (List.rev syms318))
+          = F.locale_symbols));
+   check "D318 locale_compare_base edges"
+     (F.locale_compare_base "Éclair" "eclair" = 0
+      && F.locale_compare_base "a-b" "a/b" = -1
+      && F.locale_compare_base "" "" = 0
+      && F.locale_compare_base "Ÿ" "y" = 0
+      && F.locale_compare_base "İ" "i" = 0
+      (* ß is not expanded to ss *)
+      && F.locale_compare_base "ß" "ss" = 1
+      && F.locale_compare_base "10" "9" = -1
+      && F.locale_compare_base "e\u{301}" "e" = 0))
+;
   print_endline "test_serve_slice_a ok"
