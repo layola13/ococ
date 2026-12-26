@@ -131852,4 +131852,384 @@ None, None ));
      (later451 && texts451 snap_text451 = [ "one" ]
       && metas451 snap_meta451 = [ ("c1", [ ("v", Message.Int 1) ]) ]
       && Lt451.overlay msg == msg && Lm451.overlay msg == msg));
+
+  (* D452 (self-select, serve P0, codemode skipped):
+     Model_preference deep boundary remainder. Prior D faces
+     are D105 and D387 only (git log --grep
+     Model_preference), D400-D451 did not touch it; those
+     pinned main decode/encode paths, duplicates inside
+     recent/variant, whitespace ids, slash-key collisions,
+     case-sensitive normalize, cap edges and nested-save
+     failure. Remainder: duplicate top-level keys in memory
+     versus in a loaded file, every non-object decode shape,
+     every malformed model/variant entry shape, wrong-typed
+     top-level fields, physical sharing of recent/favorite
+     results and decoded strings, encode freshness,
+     dedup-before-cap, favorite having no cap, resolve and
+     key verbatim edges, exact pretty-save bytes,
+     save_variant stored-default and duplicate-other-key
+     collapse, toggle/set_favorite idempotence, add_recent
+     cap through the file, BOM/whitespace/CRLF load
+     acceptance versus trailing-garbage rejection, unicode
+     escapes, save replacing a symlink itself, and silent
+     save failure preserving the original when the tmp path
+     is a directory or the parent is a file. No lib change:
+     no true bug. Residuals as-is: in-memory decode of
+     duplicate top-level keys keeps the first while loading
+     the same text from a file keeps the second (the JSON
+     parser collapses duplicates last-wins before decode);
+     duplicate variant keys of other models likewise
+     collapse last-wins across a save_variant round-trip;
+     save renames over the path itself, so saving through a
+     symlink replaces the link and leaves its target
+     untouched; trailing garbage makes load fall
+     back to empty while a leading BOM is skipped; decode
+     of a non-object returns a fresh record equal to but
+     not physically empty. *)
+  (let module M452 = Model_preference in
+   let m452 p i : M452.model = { provider_id = p; model_id = i } in
+   let entry452 p i =
+     Json.Object
+       [ ("providerID", Json.String p); ("modelID", Json.String i) ]
+   in
+   (* duplicate top-level keys in memory: first occurrence
+      wins for recent, favorite and variant alike *)
+   let dup452 =
+     Json.Object
+       [ ("recent", Json.Array [ entry452 "first" "1" ]);
+         ("recent", Json.Array [ entry452 "second" "2" ]);
+         ("favorite", Json.Array [ entry452 "favfirst" "1" ]);
+         ("favorite", Json.Array [ entry452 "favsecond" "2" ]);
+         ("variant", Json.Object [ ("a/1", Json.String "v1") ]);
+         ("variant", Json.Object [ ("a/1", Json.String "v2") ]) ]
+   in
+   check "D452 decode duplicate top keys first wins"
+     (let q = M452.decode dup452 in
+      q.M452.recent = [ m452 "first" "1" ]
+      && q.M452.favorite = [ m452 "favfirst" "1" ]
+      && q.M452.variant = [ ("a/1", "v1") ]);
+   (* every non-object shape decodes to a fresh record equal
+      to empty but not physically the empty value *)
+   check "D452 decode non-object shapes fresh empty"
+     (List.for_all
+        (fun j ->
+          let q = M452.decode j in
+          q = M452.empty && not (q == M452.empty)
+          && q.M452.recent == [] && q.M452.favorite == []
+          && q.M452.variant == [])
+        [ Json.Null; Json.Bool true; Json.Bool false;
+          Json.Number "3"; Json.Number "-0"; Json.String "x";
+          Json.String ""; Json.Array [];
+          Json.Array [ entry452 "a" "1" ]; Json.Object [] ]);
+   (* malformed model entries are all dropped; duplicate
+      fields inside one entry keep the first; field names
+      are case-sensitive *)
+   let entries452 =
+     Json.Object
+       [ ( "recent",
+           Json.Array
+             [ Json.Null; Json.Bool false; Json.Number "1";
+               Json.String "s"; Json.Array [];
+               Json.Object
+                 [ ("providerID", Json.Null);
+                   ("modelID", Json.String "x") ];
+               Json.Object
+                 [ ("providerID", Json.String "p");
+                   ("modelID", Json.Bool true) ];
+               Json.Object
+                 [ ("providerID", Json.String "p");
+                   ("modelID", Json.String "") ];
+               Json.Object
+                 [ ("providerID", Json.String "");
+                   ("modelID", Json.String "x") ];
+               Json.Object
+                 [ ("providerID", Json.String "dup");
+                   ("providerID", Json.String "dup2");
+                   ("modelID", Json.String "m");
+                   ("modelID", Json.String "m2") ];
+               Json.Object
+                 [ ("ProviderID", Json.String "case");
+                   ("modelID", Json.String "x") ];
+               Json.Object
+                 [ ("providerid", Json.String "lower");
+                   ("modelid", Json.String "x") ];
+               entry452 "ok" "1" ] ) ]
+   in
+   check "D452 decode malformed model entries dropped"
+     ((M452.decode entries452).M452.recent
+      = [ m452 "dup" "m"; m452 "ok" "1" ]);
+   (* malformed variant entries: empty key and every
+      non-string or empty value dropped, order kept *)
+   let variants452 =
+     Json.Object
+       [ ( "variant",
+           Json.Object
+             [ ("", Json.String "emptykey");
+               ("a/1", Json.Number "2"); ("b/2", Json.Null);
+               ("c/3", Json.Bool true); ("d/4", Json.Array []);
+               ("e/5", Json.Object []); ("f/6", Json.String "");
+               ("g/7", Json.String "keep");
+               ("h/8", Json.String "also") ] ) ]
+   in
+   check "D452 decode malformed variant entries dropped"
+     ((M452.decode variants452).M452.variant
+      = [ ("g/7", "keep"); ("h/8", "also") ]);
+   (* wrong-typed top-level fields fall back to empty lists
+      independently; unknown fields are ignored *)
+   check "D452 decode wrong-typed fields independent"
+     (List.for_all
+        (fun j -> M452.decode j = M452.empty)
+        [ Json.Object [ ("recent", Json.Object []) ];
+          Json.Object [ ("recent", Json.Null) ];
+          Json.Object [ ("recent", Json.String "x") ];
+          Json.Object [ ("favorite", Json.Number "1") ];
+          Json.Object
+            [ ("variant", Json.Array [ Json.String "x" ]) ];
+          Json.Object [ ("variant", Json.String "x") ];
+          Json.Object [ ("variant", Json.Null) ];
+          Json.Object [ ("unknown", Json.Array [ entry452 "a" "1" ]) ] ]
+      && (let q =
+            M452.decode
+              (Json.Object
+                 [ ("recent", Json.String "bad");
+                   ("favorite", Json.Array [ entry452 "f" "1" ]);
+                   ("variant", Json.Object [ ("f/1", Json.String "v") ]) ])
+          in
+          q.M452.recent = [] && q.M452.favorite = [ m452 "f" "1" ]
+          && q.M452.variant = [ ("f/1", "v") ]));
+   (* recent/favorite results physically share the head and
+      surviving tail records with their inputs *)
+   let head452 = m452 "h" "1" in
+   let a452 = m452 "a" "1" in
+   let b452 = m452 "b" "2" in
+   check "D452 recent favorite physical sharing"
+     (let r = M452.recent_models head452 [ a452; b452 ] in
+      let f = M452.favorite_models head452 [ a452; b452 ] true in
+      let off =
+        M452.favorite_models (m452 "z" "9") [ a452; b452 ] false
+      in
+      List.nth r 0 == head452 && List.nth r 1 == a452
+      && List.nth r 2 == b452 && List.nth f 0 == head452
+      && List.nth f 1 == a452 && List.nth f 2 == b452
+      && List.nth off 0 == a452 && List.nth off 1 == b452
+      && List.length off = 2);
+   (* empty is one shared value; decoded id strings are the
+      very strings from the JSON tree; encode builds a fresh
+      tree each call that still round-trips *)
+   let ps452 = String.make 3 'p' in
+   let pref452 =
+     { M452.recent = [ a452 ]; favorite = [ b452 ];
+       variant = [ ("a/1", "high") ] }
+   in
+   check "D452 empty identity decode sharing encode freshness"
+     (M452.empty == M452.empty && M452.empty.M452.recent == []
+      && (List.hd
+            (M452.decode
+               (Json.Object
+                  [ ( "recent",
+                      Json.Array
+                        [ Json.Object
+                            [ ("providerID", Json.String ps452);
+                              ("modelID", Json.String "1") ] ] ) ]))
+              .M452.recent)
+           .provider_id
+         == ps452
+      && (let e1 = M452.encode pref452 in
+          let e2 = M452.encode pref452 in
+          not (e1 == e2) && e1 = e2 && M452.decode e1 = pref452));
+   (* dedup runs before the cap of ten, and re-adding the
+      tail element moves it to the head without growing *)
+   check "D452 recent dedup before cap tail moves front"
+     (M452.recent_models (m452 "new" "0")
+        (List.init 12 (fun i -> m452 "p" (string_of_int (i mod 3))))
+      = [ m452 "new" "0"; m452 "p" "0"; m452 "p" "1"; m452 "p" "2" ]
+      && M452.recent_models (m452 "p" "14")
+           (List.init 15 (fun i -> m452 "p" (string_of_int i)))
+         = m452 "p" "14"
+           :: List.init 9 (fun i -> m452 "p" (string_of_int i)));
+   (* favorite has no cap: fifteen existing plus a new head
+      all survive in order *)
+   check "D452 favorite has no cap"
+     (let favs = List.init 15 (fun i -> m452 "p" (string_of_int i)) in
+      let out = M452.favorite_models (m452 "new" "0") favs true in
+      List.length out = 16 && List.hd out = m452 "new" "0"
+      && List.nth out 15 = m452 "p" "14");
+   (* resolve misses are None; a slash-collision spelling
+      resolves the same variant; normalize only strips the
+      exact stored default *)
+   check "D452 resolve missing collision normalize exact"
+     (M452.resolve_variant pref452 (m452 "zz" "9") = None
+      && M452.resolve_variant M452.empty (m452 "a" "1") = None
+      && M452.resolve_variant
+           { M452.empty with variant = [ ("a/b/c", "deep") ] }
+           (m452 "a" "b/c")
+         = Some "deep"
+      && M452.normalize_variant (Some "default\000")
+         = Some "default\000"
+      && M452.normalize_variant (Some "default ") = Some "default ");
+   (* key is verbatim concatenation: empty parts, slashes,
+      whitespace, unicode bytes and long ids pass through *)
+   check "D452 key verbatim empty slashes long"
+     (M452.key (m452 "" "") = "/"
+      && M452.key (m452 "/" "/") = "///"
+      && M452.key (m452 " a " "\tb") = " a /\tb"
+      && M452.key (m452 "\228\184\173" "\230\168\161")
+         = "\228\184\173/\230\168\161"
+      && String.length (M452.key (m452 (String.make 5000 'x') "y"))
+         = 5002);
+   (* file round-trips from here *)
+   let dir452 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d452-xhj2349-%d" (Unix.getpid ()))
+   in
+   (try Unix.mkdir dir452 0o755 with Unix.Unix_error _ -> ());
+   let path452 = Filename.concat dir452 "model.json" in
+   let write452 s =
+     let oc = open_out_bin path452 in
+     output_string oc s;
+     close_out oc
+   in
+   let read452 () =
+     let ic = open_in_bin path452 in
+     let s = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     s
+   in
+   (* save writes exact pretty bytes, no trailing newline,
+      and leaves no tmp file behind *)
+   M452.save ~path:path452 pref452;
+   check "D452 save exact pretty bytes no tmp"
+     (read452 ()
+      = "{\n  \"recent\": [\n    {\n      \"providerID\": \"a\",\n\
+        \      \"modelID\": \"1\"\n    }\n  ],\n  \"favorite\": [\n\
+        \    {\n      \"providerID\": \"b\",\n      \"modelID\": \"2\"\n\
+        \    }\n  ],\n  \"variant\": {\n    \"a/1\": \"high\"\n  }\n}"
+      && not (Sys.file_exists (path452 ^ ".tmp"))
+      && M452.load ~path:path452 () = pref452);
+   (* save_variant None and Some default both store the
+      explicit default, which resolves back to None; a
+      padded value is stored verbatim *)
+   let stored452 value =
+     M452.save ~path:path452 pref452;
+     M452.save_variant ~path:path452 (m452 "a" "1") value;
+     M452.load ~path:path452 ()
+   in
+   check "D452 save_variant stored default padded verbatim"
+     ((stored452 None).M452.variant = [ ("a/1", "default") ]
+      && (stored452 (Some "default")).M452.variant
+         = [ ("a/1", "default") ]
+      && M452.resolve_variant (stored452 None) (m452 "a" "1") = None
+      && (stored452 (Some " high ")).M452.variant
+         = [ ("a/1", " high ") ]);
+   (* duplicate variant keys of other models collapse
+      last-wins across a save_variant round-trip *)
+   write452
+     "{\"variant\":{\"x/1\":\"low\",\"x/1\":\"lower\",\"a/1\":\"high\"}}";
+   M452.save_variant ~path:path452 (m452 "a" "1") (Some "max");
+   check "D452 save_variant duplicate others collapse"
+     ((M452.load ~path:path452 ()).M452.variant
+      = [ ("a/1", "max"); ("x/1", "lower") ]);
+   (* toggle flips and reports each state; set_favorite is
+      idempotent in both directions *)
+   M452.save ~path:path452 M452.empty;
+   let t1 = M452.toggle_favorite ~path:path452 (m452 "a" "1") in
+   let t2 = M452.toggle_favorite ~path:path452 (m452 "a" "1") in
+   let t3 = M452.toggle_favorite ~path:path452 (m452 "a" "1") in
+   M452.set_favorite ~path:path452 (m452 "b" "2") true;
+   M452.set_favorite ~path:path452 (m452 "b" "2") true;
+   let after_on = (M452.load ~path:path452 ()).M452.favorite in
+   M452.set_favorite ~path:path452 (m452 "b" "2") false;
+   M452.set_favorite ~path:path452 (m452 "b" "2") false;
+   check "D452 toggle sequence set_favorite idempotent"
+     (t1 && not t2 && t3
+      && after_on = [ m452 "b" "2"; m452 "a" "1" ]
+      && (M452.load ~path:path452 ()).M452.favorite
+         = [ m452 "a" "1" ]);
+   (* add_recent through the file caps at ten and preserves
+      favorite and variant *)
+   M452.save ~path:path452
+     { M452.recent = List.init 15 (fun i -> m452 "p" (string_of_int i));
+       favorite = [ m452 "f" "1" ]; variant = [ ("f/1", "low") ] };
+   M452.add_recent ~path:path452 (m452 "brand" "new");
+   check "D452 add_recent file cap preserves rest"
+     (let q = M452.load ~path:path452 () in
+      q.M452.recent
+      = m452 "brand" "new"
+        :: List.init 9 (fun i -> m452 "p" (string_of_int i))
+      && q.M452.favorite = [ m452 "f" "1" ]
+      && q.M452.variant = [ ("f/1", "low") ]);
+   (* trailing garbage rejects the whole file to empty,
+      while a leading BOM, surrounding whitespace and CRLF
+      all load *)
+   let payload452 =
+     "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"1\"}]}"
+   in
+   let loads452 s =
+     write452 s;
+     (M452.load ~path:path452 ()).M452.recent
+   in
+   check "D452 load bom whitespace ok garbage rejected"
+     (loads452 ("\xef\xbb\xbf" ^ payload452) = [ m452 "a" "1" ]
+      && loads452 (payload452 ^ " garbage") = []
+      && loads452 (payload452 ^ "{}") = []
+      && loads452 ("  \n\t" ^ payload452 ^ "  \n") = [ m452 "a" "1" ]
+      && loads452 "{\r\n\"recent\": [{\"providerID\": \"a\", \
+                    \"modelID\": \"1\"}]\r\n}"
+         = [ m452 "a" "1" ]);
+   (* duplicate keys in file text keep the second, unlike
+      in-memory decode; unicode escapes decode in ids and
+      variant values *)
+   write452
+     "{\"recent\":[{\"providerID\":\"first\",\"modelID\":\"1\"}],\
+      \"recent\":[{\"providerID\":\"second\",\"modelID\":\"2\"}]}";
+   let dup_file452 = (M452.load ~path:path452 ()).M452.recent in
+   write452
+     "{\"recent\":[{\"providerID\":\"\\u0061\",\"modelID\":\"\\u0031\"}],\
+      \"variant\":{\"a/1\":\"h\\u0069gh\"}}";
+   check "D452 load duplicate keys second wins unicode"
+     (dup_file452 = [ m452 "second" "2" ]
+      && (M452.decode dup452).M452.recent = [ m452 "first" "1" ]
+      && (let q = M452.load ~path:path452 () in
+          q.M452.recent = [ m452 "a" "1" ]
+          && q.M452.variant = [ ("a/1", "high") ]));
+   (* saving through a symlink replaces the link itself;
+      the original target keeps its old bytes *)
+   let target452 = Filename.concat dir452 "target.json" in
+   let link452 = Filename.concat dir452 "link.json" in
+   let oc = open_out_bin target452 in
+   output_string oc "ORIGINAL";
+   close_out oc;
+   (try Unix.symlink target452 link452 with Unix.Unix_error _ -> ());
+   M452.save ~path:link452 pref452;
+   let target_now =
+     let ic = open_in_bin target452 in
+     let s = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     s
+   in
+   check "D452 save symlink replaces link target untouched"
+     (target_now = "ORIGINAL"
+      && (Unix.lstat link452).Unix.st_kind <> Unix.S_LNK
+      && M452.load ~path:link452 () = pref452);
+   (* silent save failures preserve what was there: tmp path
+      occupied by a directory, parent component a file;
+      missing and empty load paths are empty *)
+   write452 "KEEPME";
+   (try Unix.mkdir (path452 ^ ".tmp") 0o755
+    with Unix.Unix_error _ -> ());
+   M452.save ~path:path452 pref452;
+   let kept452 = read452 () in
+   (try Unix.rmdir (path452 ^ ".tmp") with Unix.Unix_error _ -> ());
+   let parent452 = Filename.concat dir452 "afile" in
+   let oc = open_out_bin parent452 in
+   output_string oc "x";
+   close_out oc;
+   let bad452 = Filename.concat parent452 "model.json" in
+   M452.save ~path:bad452 pref452;
+   check "D452 silent save failure preserves original"
+     (kept452 = "KEEPME" && not (Sys.file_exists bad452)
+      && M452.load ~path:bad452 () = M452.empty
+      && M452.load ~path:(Filename.concat dir452 "gone.json") ()
+         = M452.empty
+      && M452.load ~path:"" () = M452.empty));
   print_endline "test_serve_slice_a ok"
