@@ -130505,4 +130505,277 @@ None, None ));
         [ ("running", J447.Running); ("completed", J447.Completed);
           ("cancelled", J447.Cancelled); ("expired", J447.Expired);
           ("failed", J447.Failed "Tag") ]));
+  (* D448 (self-select, serve P0, codemode skipped):
+     Mime deep boundary remainder. Prior D faces are D96 and
+     D170 only (git log --grep Mime) and D400-D447 did not
+     touch it; those pinned the main container magics, ftyp
+     brands, extension/essence happy paths, is_text basics
+     and base64 happy paths. This face pins the remainder:
+     the exact extension/alias/audio_video tables, the
+     starts_with/ascii/contains_sub helpers, the BMP DIB and
+     pixel-offset boundaries, GIF87a and short RIFF forms,
+     the PDF-in-text branch (single-digit version, four high
+     bytes, whitespace skip, the 1010/1011 window edge),
+     detect fallbacks, essence VT/FF non-trimming, extension
+     trailing-space/slash/dotfile/backslash edges,
+     media_type_extension reverse hits, is_text control set
+     and 30/100 vs 31/100 ratio, UTF-8 min/max/overlong and
+     truncated-continuation edges, base64 padding forms,
+     decode partial-tail and invalid-char behaviour,
+     detect_media_from_base64 whitespace window, is_textual
+     parameter/case rejection, and ftyp brand case/padding,
+     EBML doctype and Ogg theora exact offsets. Pure bytes,
+     no files, no network; no lib change: no true bug found.
+     Residuals pinned as-is: ascii with a negative start
+     raises Invalid_argument instead of returning empty;
+     essence trims only space/tab/CR/LF, not VT/FF; an
+     extension with trailing space or query misses and a
+     backslash is an ordinary path character; is_textual
+     does no essence normalization, so parameters and case
+     fail; base64_decode maps invalid characters to zero,
+     drops a partial tail group and does not skip
+     whitespace; detect_media_from_base64 strips whitespace
+     only within the first 256 chars; the PDF-in-text scan
+     accepts only single-digit versions inside its window;
+     BMP pixel offsets beyond the sample are accepted;
+     detect_media rejects a bare %PDF that the container
+     sniffer accepts. *)
+  (let module M448 = Mime in
+   let bmp448 dib pixels len =
+     let b = Bytes.make len '\000' in
+     Bytes.set b 0 'B';
+     Bytes.set b 1 'M';
+     let put off v =
+       for i = 0 to 3 do
+         Bytes.set b (off + i) (Char.chr ((v lsr (8 * i)) land 0xff))
+       done
+     in
+     if len >= 14 then put 10 pixels;
+     if len >= 18 then put 14 dib;
+     Bytes.to_string b
+   in
+   let ftyp448 brand =
+     "\000\000\000\016ftyp" ^ brand ^ "\000\000\000\000"
+   in
+   check "D448 tables exact contents"
+     (M448.extensions
+      = [ ("png", "image/png"); ("jpg", "image/jpeg");
+          ("jpeg", "image/jpeg"); ("gif", "image/gif");
+          ("webp", "image/webp"); ("avif", "image/avif");
+          ("heic", "image/heic"); ("heif", "image/heif");
+          ("pdf", "application/pdf"); ("mp4", "video/mp4");
+          ("mov", "video/quicktime"); ("webm", "video/webm");
+          ("mkv", "video/x-matroska"); ("avi", "video/x-msvideo");
+          ("mp3", "audio/mpeg"); ("m4a", "audio/mp4");
+          ("wav", "audio/wav"); ("ogg", "audio/ogg");
+          ("flac", "audio/flac"); ("aac", "audio/aac");
+          ("aif", "audio/aiff"); ("aiff", "audio/aiff");
+          ("txt", "text/plain"); ("md", "text/markdown");
+          ("csv", "text/csv") ]
+      && M448.extension_aliases
+         = [ ("audio/mp3", "mp3"); ("audio/m4a", "m4a");
+             ("audio/x-m4a", "m4a"); ("audio/webm", "webm");
+             ("audio/wave", "wav"); ("audio/x-wav", "wav");
+             ("audio/x-flac", "flac") ]
+      && M448.audio_video
+         = [ "audio/wav"; "audio/mpeg"; "audio/aiff"; "audio/aac";
+             "audio/ogg"; "audio/flac"; "audio/mp4"; "video/mp4";
+             "video/mpeg"; "video/quicktime"; "video/x-msvideo";
+             "video/x-flv"; "video/webm"; "video/x-ms-wmv";
+             "video/3gpp" ]);
+   check "D448 helpers starts ascii contains edges"
+     (M448.starts_with "abc" []
+      && not (M448.starts_with "" [ 97 ])
+      && not (M448.starts_with "ab" [ 97; 98; 99 ])
+      && M448.starts_with "ab" [ 97; 98 ]
+      && M448.ascii "abc" 1 99 = "bc"
+      && M448.ascii "abc" 2 2 = ""
+      && M448.ascii "abc" 5 9 = ""
+      && (try
+            ignore (M448.ascii "abc" (-1) 2);
+            false
+          with Invalid_argument _ -> true)
+      && M448.contains_sub "abc" ""
+      && M448.contains_sub "" ""
+      && not (M448.contains_sub "ab" "abc")
+      && M448.contains_sub "abc" "bc");
+   check "D448 bmp dib pixel and length boundaries"
+     (M448.detect_media (bmp448 40 54 54) = Some "image/bmp"
+      && M448.detect_media (bmp448 40 53 54) = None
+      && M448.detect_media (bmp448 12 26 18) = Some "image/bmp"
+      && M448.detect_media (bmp448 12 26 17) = None
+      && M448.detect_media (bmp448 124 138 18) = Some "image/bmp"
+      && M448.detect_media (bmp448 41 100 54) = None
+      && M448.detect_media (bmp448 0 100 54) = None
+      && M448.detect_media (bmp448 40 100000 18) = Some "image/bmp");
+   check "D448 bmp only in detect_media not container"
+     (M448.detect_media_type (bmp448 40 54 54) = None
+      && M448.detect (bmp448 40 54 54) = "image/bmp"
+      && M448.detect_media "GIF87a" = Some "image/gif"
+      && M448.detect_media "GIF89" = None
+      && M448.detect_media "RIFF\000\000\000\000WEB" = None
+      && M448.detect_media "RIFF\000\000\000\000WAVE" = Some "audio/wav"
+      && M448.detect_media "RIFF\000\000\000\000XXXX" = None);
+   check "D448 pdf direct dash forms diverge"
+     (M448.detect_media "%PDF" = None
+      && M448.detect_media_type "%PDF" = Some "application/pdf"
+      && M448.detect_media "%PDF-" = Some "application/pdf"
+      && M448.detect "%PDF" = "text/plain");
+   check "D448 pdf in text high bytes and whitespace"
+     (M448.detect_media
+        ("junk\n%PDF-1.4\n%\x80\x81\x82\x83" ^ String.make 20 '\001')
+      = Some "application/pdf"
+      && M448.detect_media
+           ("junk\n%PDF-1.4\n%abcd" ^ String.make 20 '\001')
+         = None
+      && M448.detect_media
+           ("junk\n%PDF-1.4\n%\x80\x81\x82x" ^ String.make 20 '\001')
+         = None
+      && M448.detect_media
+           ("junk %PDF-1.4\x0b\x0c%\x80\x81\x82\x83"
+           ^ String.make 20 '\001')
+         = Some "application/pdf"
+      && M448.detect_media
+           ("junk %PDF-1.4%\x80\x81\x82\x83" ^ String.make 20 '\001')
+         = Some "application/pdf");
+   check "D448 pdf in text window and version form"
+     (M448.detect_media
+        (String.make 1010 'a' ^ "%PDF-1.4\n%\x80\x81\x82\x83"
+        ^ String.make 20 '\001')
+      = Some "application/pdf"
+      && M448.detect_media
+           (String.make 1011 'a' ^ "%PDF-1.4\n%\x80\x81\x82\x83"
+           ^ String.make 20 '\001')
+         = None
+      && M448.detect_media
+           ("junk %PDF-10.20\n%\x80\x81\x82\x83" ^ String.make 20 '\001')
+         = None
+      && M448.detect_media
+           ("junk %PDF-1.45\n%\x80\x81\x82\x83" ^ String.make 20 '\001')
+         = None
+      && M448.detect_media
+           ("\001\002%PDF-1.4\n%\x80\x81\x82\x83" ^ String.make 20 '\001')
+         = None);
+   check "D448 detect fallbacks empty binary text"
+     (M448.detect "" = "text/plain"
+      && M448.detect "\001\002\003\004" = "application/octet-stream"
+      && M448.detect "hello" = "text/plain"
+      && M448.detect_media "" = None);
+   check "D448 essence vt ff not trimmed semicolon first"
+     (M448.essence "\x0btext/plain\x0c" = "\x0btext/plain\x0c"
+      && M448.essence ";text/plain" = ""
+      && M448.essence " text / plain ; x" = "text / plain"
+      && M448.essence "text/plain\r\n; x" = "text/plain");
+   check "D448 extension trailing slash dotfile backslash"
+     (M448.extension_media_type "a..png" = Some "image/png"
+      && M448.extension_media_type "a.png " = None
+      && M448.extension_media_type "a.PNG " = None
+      && M448.extension_media_type "a.png/b" = None
+      && M448.extension_media_type "a.png?x" = None
+      && M448.extension_media_type ".gitignore" = None
+      && M448.extension_media_type "DIR/A.TXT" = Some "text/plain"
+      && M448.extension_media_type "dir\\a.png" = Some "image/png"
+      && M448.extension_media_type "" = None);
+   check "D448 media_type_extension reverse and params"
+     (M448.media_type_extension " IMAGE/PNG ; x=1" = Some "png"
+      && M448.media_type_extension "audio/mp3; x=1" = Some "mp3"
+      && M448.media_type_extension "image/heic" = Some "heic"
+      && M448.media_type_extension "image/avif" = Some "avif"
+      && M448.media_type_extension "text/markdown" = Some "md"
+      && M448.media_type_extension "text/csv" = Some "csv"
+      && M448.media_type_extension "video/quicktime" = Some "mov"
+      && M448.media_type_extension "audio/mp4" = Some "m4a"
+      && M448.media_type_extension "application/zip; x=1" = None);
+   check "D448 is_text control set and ratio boundary"
+     (M448.is_text "\x0b\x0c\x7f"
+      && M448.is_text "\x7f"
+      && M448.is_text (String.make 30 '\001' ^ String.make 70 'a')
+      && not (M448.is_text (String.make 31 '\001' ^ String.make 69 'a'))
+      && M448.is_text "\x0e\x0e\x0eabcdefg"
+      && not (M448.is_text "\x0e\x0e\x0e\x0eabcdef"));
+   check "D448 is_text utf8 min max overlong boundaries"
+     (M448.is_text "\xc2\x80"
+      && M448.is_text "\xe0\xa0\x80"
+      && not (M448.is_text "\xe0\x80\x80")
+      && M448.is_text "\xed\x9f\xbf"
+      && M448.is_text "\xee\x80\x80"
+      && M448.is_text "\xf0\x90\x80\x80"
+      && not (M448.is_text "\xf0\x80\x80\x80")
+      && M448.is_text "\xf4\x8f\xbf\xbf");
+   check "D448 is_text truncated continuation edges"
+     (M448.is_text "abc\xf0\x9f"
+      && not (M448.is_text "abc\xf0x")
+      && not (M448.is_text "abc\xe4\x28")
+      && M448.is_text "abc\xe4\xb8"
+      && M448.is_text "abc\xc2");
+   check "D448 valid_base64 padding forms and whitespace"
+     (M448.valid_base64 "QQQ="
+      && not (M448.valid_base64 "QQQQQ")
+      && not (M448.valid_base64 "QQ==QQ==")
+      && not (M448.valid_base64 "QQ ==")
+      && not (M448.valid_base64 "QQQQ=")
+      && not (M448.valid_base64 "QQ=")
+      && not (M448.valid_base64 "=QQQ")
+      && M448.is_valid_base64 "\x0bQQ==\x0c"
+      && not (M448.is_valid_base64 "\x0b\x0c"));
+   check "D448 base64_decode partial tail invalid chars"
+     (M448.base64_decode "QUJDRA" = "ABC"
+      && M448.base64_decode "QUJDRA==" = "ABCD"
+      && M448.base64_decode "QU JD" = "A@\t"
+      && M448.base64_decode "====" = "\000"
+      && M448.base64_decode "Q===" = "@"
+      && M448.base64_decode "=QUJ" = "\001\005\t"
+      && M448.base64_decode "QQQ=" = "A\004");
+   check "D448 detect_media_from_base64 kinds and window"
+     (M448.detect_media_from_base64 "R0lGODlh" = Some "image/gif"
+      && M448.detect_media_from_base64 "JVBERi0xLjQK"
+         = Some "application/pdf"
+      && M448.detect_media_from_base64 "iVBOR" = None
+      && M448.detect_media_from_base64 "iVBORw0" = None
+      && M448.detect_media_from_base64
+           (String.make 100 ' ' ^ "iVBORw0KGgo=")
+         = Some "image/png"
+      && M448.detect_media_from_base64
+           (String.make 300 ' ' ^ "iVBORw0KGgo=")
+         = None
+      && M448.detect_media_from_base64
+           ("iVBORw0KGgo=" ^ String.make 200 'Q')
+         = Some "image/png");
+   check "D448 is_textual params case trailing rejected"
+     (M448.is_textual "+xml"
+      && M448.is_textual "text/"
+      && not (M448.is_textual "application/json; charset=utf-8")
+      && not (M448.is_textual "a/+JSON")
+      && not (M448.is_textual "a/b+json ")
+      && not (M448.is_textual "application/xml; x=1"));
+   check "D448 ftyp brand case and padding exact"
+     (M448.detect_media_type (ftyp448 "AVIF") = Some "video/mp4"
+      && M448.detect_media_type (ftyp448 "M4A") = Some "video/mp4"
+      && M448.detect_media_type (ftyp448 "qt") = Some "video/mp4"
+      && M448.detect_media_type (ftyp448 "M4A ") = Some "audio/mp4"
+      && M448.detect_media_type (ftyp448 "qt  ")
+         = Some "video/quicktime");
+   check "D448 ebml ogg offsets riff case form length"
+     (M448.detect_media_type
+        ("\x1a\x45\xdf\xa3" ^ String.make 49 '\000'
+        ^ "\x42\x82\x88matroska")
+      = Some "video/x-matroska"
+      && M448.detect_media_type
+           ("\x1a\x45\xdf\xa3" ^ String.make 50 '\000'
+           ^ "\x42\x82\x88matroska")
+         = Some "video/webm"
+      && M448.detect_media_type
+           ("OggS\000" ^ String.make 22 '\000' ^ "\x80theora")
+         = Some "audio/ogg"
+      && M448.detect_media_type
+           ("OggS\000" ^ String.make 24 '\000' ^ "\x80theora")
+         = Some "audio/ogg"
+      && M448.detect_media_type "riff\000\000\000\000WEBP" = None
+      && M448.detect_media_type "FORM\000\000\000\000AIF" = None
+      && M448.detect_media_type "\xff\xfb\000\000" = Some "audio/mpeg"
+      && M448.detect_media_type "\xff\xf0\000" = Some "audio/aac"
+      && M448.detect_media_type "\xff\xf8\000" = Some "audio/aac"
+      && M448.file_media_type "" "a.txt" = Some "text/plain"
+      && M448.file_media_type "" "" = None
+      && M448.file_media_type "GIF8" "a.txt" = Some "image/gif"));
   print_endline "test_serve_slice_a ok"
