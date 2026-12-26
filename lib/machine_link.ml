@@ -3031,7 +3031,7 @@ let persist_machine_row registry name =
   let now = Int64.of_int (now_ms ()) in
   persist_via registry
     (fun duck ->
-      Duck_db.machine_insert_ignore_classified duck ~now_ms:now
+      Duck_domain.machine_insert_ignore_classified duck ~now_ms:now
         name)
     (fun db sock ->
       Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
@@ -3083,7 +3083,7 @@ let persist_key registry name key =
   let encoded = base64url_encode key in
   persist_via registry
     (fun duck ->
-      Duck_db.machine_set_key_classified duck name encoded)
+      Duck_domain.machine_set_key_classified duck name encoded)
     (fun db sock ->
       Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
           let* () =
@@ -3104,7 +3104,7 @@ let persist_key registry name key =
 
 let persist_machine_delete registry name =
   persist_via registry
-    (fun duck -> Duck_db.machine_delete_classified duck name)
+    (fun duck -> Duck_domain.machine_delete_classified duck name)
     (fun db sock ->
       Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
           let* _ =
@@ -3144,7 +3144,7 @@ let attach_db registry db =
             if state.broken <> None then []
             else
               match
-                Duck_db.machine_all_classified state.duck
+                Duck_domain.machine_all_classified state.duck
               with
               | Ok rows -> rows
               | Error e ->

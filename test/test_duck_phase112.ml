@@ -80,7 +80,7 @@ let open_store path =
   | Error e -> failwith (Sqlite_store.error_to_string e)
 
 let inbox_row i =
-  { Duck_db.si_id = Printf.sprintf "inb%05d" i;
+  { Duck_domain.si_id = Printf.sprintf "inb%05d" i;
     si_session_id = Printf.sprintf "ses%05d" i;
     si_type = "synthetic";
     si_payload = Printf.sprintf "\"inpay%05d\"" i;
@@ -92,11 +92,11 @@ let inbox_row i =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
     let sid = Printf.sprintf "ses%05d" i in
     let cells =
@@ -106,16 +106,16 @@ let seed_duck store_path =
           | 1 -> Duck_db.Text "prj00001"
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
-  die (Duck_db.session_inbox_init db);
+  die (Duck_domain.session_inbox_init db);
   for i = 1 to 200 do
-    die (Duck_db.session_inbox_insert_ignore db (inbox_row i))
+    die (Duck_domain.session_inbox_insert_ignore db (inbox_row i))
   done;
-  die (Duck_db.automation_init db);
+  die (Duck_domain.automation_init db);
   die
-    (Duck_db.automation_put db
-       { Duck_db.aut_id = "aut00001"; aut_project_id = "prj00001";
+    (Duck_domain.automation_put db
+       { Duck_domain.aut_id = "aut00001"; aut_project_id = "prj00001";
          aut_session_id = Some "ses00001"; aut_directory = "/wt0";
          aut_name = "a112"; aut_trigger = None; aut_tz = "UTC";
          aut_action = None; aut_status = "active";
@@ -154,21 +154,21 @@ let () =
   check "clean list_all 200 ordered by seq"
     (let rows = Session_inbox_store.list_all store in
      List.length rows = 200
-     && (List.hd rows).Duck_db.si_id = "inb00001"
+     && (List.hd rows).Duck_domain.si_id = "inb00001"
      && (List.nth rows 199).si_enqueued_seq = 200);
   Session_inbox_store.insert_ignore store (inbox_row 42);
   Session_inbox_store.insert_ignore store
-    { (inbox_row 42) with Duck_db.si_id = "inbnew42" };
+    { (inbox_row 42) with Duck_domain.si_id = "inbnew42" };
   check "clean insert_ignore existing id and (session,seq) ignored"
     (List.length (Session_inbox_store.list_all store) = 200);
   Session_inbox_store.insert_ignore store
     { (inbox_row 42) with
-      Duck_db.si_id = "inbnew99"; si_enqueued_seq = 999 };
+      Duck_domain.si_id = "inbnew99"; si_enqueued_seq = 999 };
   check "clean insert_ignore new row inserts"
     (List.length (Session_inbox_store.list_all store) = 201);
   Session_inbox_store.insert_ignore store
     { (inbox_row 42) with
-      Duck_db.si_id = "inborphan"; si_session_id = "missing";
+      Duck_domain.si_id = "inborphan"; si_session_id = "missing";
       si_enqueued_seq = 1000 };
   check "clean insert_ignore missing session dropped (fk)"
     (List.length (Session_inbox_store.list_all store) = 201);
@@ -180,7 +180,7 @@ let () =
   check "clean set_delivery/set_wake (own synthetic row only)"
     (let rows = Session_inbox_store.list_all store in
      let find id =
-       List.find_opt (fun r -> r.Duck_db.si_id = id) rows
+       List.find_opt (fun r -> r.Duck_domain.si_id = id) rows
      in
      (match find "inb00042" with
       | Some r -> r.si_delivery = "delivered" && r.si_wake
@@ -193,7 +193,7 @@ let () =
     (List.length (Session_inbox_store.list_all store) = 200
     && not
          (List.exists
-            (fun r -> r.Duck_db.si_id = "inb00042")
+            (fun r -> r.Duck_domain.si_id = "inb00042")
             (Session_inbox_store.list_all store)));
   let gap_state = Server_gap.make_state ~directory:dir () in
   Server_gap.attach_db gap_state store;
@@ -214,13 +214,13 @@ let () =
     (read_file duck_path = before);
   let before = read_file duck_path in
   Session_inbox_store.insert_ignore store
-    { (inbox_row 42) with Duck_db.si_id = "inbnew42" };
+    { (inbox_row 42) with Duck_domain.si_id = "inbnew42" };
   check "corrupt inbox: insert_ignore (session,seq) writes nothing"
     (read_file duck_path = before);
   let before = read_file duck_path in
   Session_inbox_store.insert_ignore store
     { (inbox_row 42) with
-      Duck_db.si_id = "inbnew99"; si_enqueued_seq = 999 };
+      Duck_domain.si_id = "inbnew99"; si_enqueued_seq = 999 };
   check "corrupt inbox: insert_ignore new row writes nothing"
     (read_file duck_path = before);
   let before = read_file duck_path in
@@ -264,7 +264,7 @@ let () =
   ignore
     (Sqlite_store.create_session store ~id:"ses112" ~location ());
   let row =
-    { Duck_db.si_id = "inb112"; si_session_id = "ses112";
+    { Duck_domain.si_id = "inb112"; si_session_id = "ses112";
       si_type = "synthetic"; si_payload = "{}";
       si_delivery = "pending"; si_wake = false;
       si_enqueued_seq = 1; si_created = 1L }
@@ -275,7 +275,7 @@ let () =
   Session_inbox_store.set_wake store ~session_id:"ses112" ~id:"inb112";
   check "sqlite insert_ignore/set_delivery/set_wake semantics"
     (match Session_inbox_store.list_all store with
-     | [ r ] -> r.Duck_db.si_delivery = "delivered" && r.si_wake
+     | [ r ] -> r.Duck_domain.si_delivery = "delivered" && r.si_wake
      | _ -> false);
   Session_inbox_store.delete store "inb112";
   check "sqlite delete semantics"

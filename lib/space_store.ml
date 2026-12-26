@@ -21,7 +21,7 @@
    explicit stderr line, never a silent embedded
    fallback. *)
 
-type row = Duck_db.space_row
+type row = Duck_domain.space_row
 
 let meta = ""
 
@@ -48,7 +48,7 @@ let report_write label (e : Duck_db.classified_error) =
   else report_read label e
 
 let epoch_row epoch =
-  { Duck_db.sp_space = meta; sp_key = "epoch";
+  { Duck_domain.sp_space = meta; sp_key = "epoch";
     sp_value = Some epoch; sp_revision = 0L }
 
 (* SpaceRows.epoch claim: INSERT ... ON CONFLICT DO NOTHING,
@@ -59,15 +59,15 @@ let epoch_claim_embedded (db : Sqlite_store.t) epoch =
       if state.broken <> None then None
       else
         match
-          Duck_db.space_insert_ignore_classified state.duck
+          Duck_domain.space_insert_ignore_classified state.duck
             (epoch_row epoch)
         with
         | Ok () -> (
             Duck_backend.persist "space" state;
             match
-              Duck_db.space_get_classified state.duck meta "epoch"
+              Duck_domain.space_get_classified state.duck meta "epoch"
             with
-            | Ok (Some r) -> r.Duck_db.sp_value
+            | Ok (Some r) -> r.Duck_domain.sp_value
             | Ok None -> None
             | Error e ->
                 report_read "epoch claim" e;
@@ -81,7 +81,7 @@ let persist_epoch_embedded (db : Sqlite_store.t) epoch =
   with_space db (fun state ->
       if state.broken = None then
         match
-          Duck_db.space_set_value_classified state.duck ~space:meta
+          Duck_domain.space_set_value_classified state.duck ~space:meta
             ~key:"epoch" ~value:(Some epoch)
         with
         | Ok () -> Duck_backend.persist "space" state
@@ -92,10 +92,10 @@ let meta_rows_embedded (db : Sqlite_store.t) =
   with_space db (fun state ->
       if state.broken <> None then []
       else
-        match Duck_db.space_meta_rows_classified state.duck with
+        match Duck_domain.space_meta_rows_classified state.duck with
         | Ok rows ->
             List.map
-              (fun r -> (r.Duck_db.sp_key, r.Duck_db.sp_value))
+              (fun r -> (r.Duck_domain.sp_key, r.Duck_domain.sp_value))
               rows
         | Error e ->
             report_read "meta_rows" e;
@@ -107,7 +107,7 @@ let data_rows_embedded (db : Sqlite_store.t) =
   with_space db (fun state ->
       if state.broken <> None then []
       else
-        match Duck_db.space_data_rows_classified state.duck with
+        match Duck_domain.space_data_rows_classified state.duck with
         | Ok rows -> rows
         | Error e ->
             report_read "data_rows" e;
@@ -122,7 +122,7 @@ let write_batch_embedded (db : Sqlite_store.t) rows =
   with_space db (fun state ->
       if state.broken = None then
         match
-          Duck_db.space_upsert_batch_classified state.duck rows
+          Duck_domain.space_upsert_batch_classified state.duck rows
         with
         | Ok () -> Duck_backend.persist "space" state
         | Error e -> report_write "write batch" e)
@@ -133,7 +133,7 @@ let purge_embedded (db : Sqlite_store.t) ~space ~highest =
   with_space db (fun state ->
       if state.broken = None then
         match
-          Duck_db.space_purge_tombstones_classified state.duck
+          Duck_domain.space_purge_tombstones_classified state.duck
             ~space ~highest:(Int64.of_int highest)
         with
         | Ok _ -> Duck_backend.persist "space" state
@@ -145,7 +145,7 @@ let ( let* ) = Result.bind
 
 let daemon_rows call =
   Duck_client.rows call "space" Duck_db.space_columns
-    Duck_db.space_row_of_cells
+    Duck_domain.space_row_of_cells
 
 let daemon_report label (e : Duck_db.classified_error) =
   if e.Duck_db.kind = Duck_db.Other_error then
@@ -171,14 +171,14 @@ let daemon_drop (db : Sqlite_store.t) sock label f =
 
 let find_row rows space key =
   List.find_opt
-    (fun r -> r.Duck_db.sp_space = space && r.sp_key = key)
+    (fun r -> r.Duck_domain.sp_space = space && r.sp_key = key)
     rows
 
 (* Phase 194: single (space,key) reads ride row_get. *)
 let daemon_get call space key =
   Duck_client.get call "space" Duck_db.space_columns
     [ ("space", Duck_db.Text space); ("key", Duck_db.Text key) ]
-    Duck_db.space_row_of_cells
+    Duck_domain.space_row_of_cells
 
 let epoch_claim db epoch =
   match Duck_client.socket () with
@@ -188,16 +188,16 @@ let epoch_claim db epoch =
         Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
             let* () =
               Duck_db.check_cells_classified
-                (Duck_db.space_cells (epoch_row epoch))
+                (Duck_domain.space_cells (epoch_row epoch))
             in
             let* old = daemon_get call meta "epoch" in
             match old with
-            | Some r -> Ok r.Duck_db.sp_value
+            | Some r -> Ok r.Duck_domain.sp_value
             | None ->
                 let* () =
                   Duck_client.apply call
                     [ Duck_client.put_op "space"
-                        (Duck_db.space_cells (epoch_row epoch)) ]
+                        (Duck_domain.space_cells (epoch_row epoch)) ]
                 in
                 Ok (Some epoch))
       with
@@ -213,7 +213,7 @@ let persist_epoch db epoch =
       daemon_drop db sock "epoch persist" (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.space_cells (epoch_row epoch))
+              (Duck_domain.space_cells (epoch_row epoch))
           in
           let* old = daemon_get call meta "epoch" in
           let row =
@@ -223,7 +223,7 @@ let persist_epoch db epoch =
           in
           Duck_client.apply call
             [ Duck_client.replace_op "space" [ "space"; "key" ]
-                (Duck_db.space_cells row) ])
+                (Duck_domain.space_cells row) ])
 
 let meta_rows db =
   match Duck_client.socket () with
@@ -234,9 +234,9 @@ let meta_rows db =
           Result.map
             (fun rows ->
               rows
-              |> List.filter (fun r -> r.Duck_db.sp_space = meta)
+              |> List.filter (fun r -> r.Duck_domain.sp_space = meta)
               |> List.map
-                   (fun r -> (r.Duck_db.sp_key, r.sp_value)))
+                   (fun r -> (r.Duck_domain.sp_key, r.sp_value)))
             (daemon_rows call))
         []
 
@@ -249,10 +249,10 @@ let data_rows db =
           Result.map
             (fun rows ->
               rows
-              |> List.filter (fun r -> r.Duck_db.sp_space <> meta)
+              |> List.filter (fun r -> r.Duck_domain.sp_space <> meta)
               |> List.sort (fun a b ->
                      match
-                       String.compare a.Duck_db.sp_space
+                       String.compare a.Duck_domain.sp_space
                          b.sp_space
                      with
                      | 0 ->
@@ -271,7 +271,7 @@ let write_batch db rows =
             | row :: rest -> (
                 match
                   Duck_db.check_cells_classified
-                    (Duck_db.space_cells row)
+                    (Duck_domain.space_cells row)
                 with
                 | Ok () -> check rest
                 | Error _ as e -> e)
@@ -282,7 +282,7 @@ let write_batch db rows =
             (List.map
                (fun row ->
                  Duck_client.replace_op "space"
-                   [ "space"; "key" ] (Duck_db.space_cells row))
+                   [ "space"; "key" ] (Duck_domain.space_cells row))
                rows))
 
 let purge db ~space ~highest =
@@ -295,12 +295,12 @@ let purge db ~space ~highest =
           let deletes =
             rows
             |> List.filter (fun r ->
-                   r.Duck_db.sp_space = space
+                   r.Duck_domain.sp_space = space
                    && r.sp_value = None
                    && r.sp_revision <= highest64)
             |> List.map (fun r ->
                    Duck_client.delete_keys_op "space"
-                     [ ("space", Duck_db.Text r.Duck_db.sp_space);
+                     [ ("space", Duck_db.Text r.Duck_domain.sp_space);
                        ("key", Duck_db.Text r.sp_key) ])
           in
           let floor_key = floor_key space in
@@ -310,11 +310,11 @@ let purge db ~space ~highest =
                 { old with
                   sp_value = Some (Int64.to_string highest64) }
             | None ->
-                { Duck_db.sp_space = meta; sp_key = floor_key;
+                { Duck_domain.sp_space = meta; sp_key = floor_key;
                   sp_value = Some (Int64.to_string highest64);
                   sp_revision = 0L }
           in
           Duck_client.apply call
             (deletes
             @ [ Duck_client.replace_op "space" [ "space"; "key" ]
-                  (Duck_db.space_cells floor) ]))
+                  (Duck_domain.space_cells floor) ]))

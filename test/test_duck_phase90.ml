@@ -81,11 +81,11 @@ let flip data pos =
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
     let cells =
       List.init 37 (fun j ->
@@ -94,35 +94,35 @@ let seed path =
           | 1 -> Duck_db.Text "prj00001"
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
   die (Duck_db.event_sequence_init db);
   die (Duck_db.event_sequence_put db "agg00001" 200 None);
-  die (Duck_db.instruction_entry_init db);
-  die (Duck_db.instruction_state_init db);
-  die (Duck_db.session_inbox_init db);
-  die (Duck_db.instruction_blob_init db);
-  die (Duck_db.job_init db);
-  die (Duck_db.event_init db);
+  die (Duck_domain.instruction_entry_init db);
+  die (Duck_domain.instruction_state_init db);
+  die (Duck_domain.session_inbox_init db);
+  die (Duck_domain.instruction_blob_init db);
+  die (Duck_domain.job_init db);
+  die (Duck_domain.event_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.instruction_entry_upsert db
-         { Duck_db.ie_session_id = "ses00001";
+      (Duck_domain.instruction_entry_upsert db
+         { Duck_domain.ie_session_id = "ses00001";
            ie_key = Printf.sprintf "key%05d" i;
            ie_value = Some (Printf.sprintf "ieval%05d" i);
            ie_removed = false;
            ie_created = Int64.of_int i;
            ie_updated = Int64.of_int i });
     die
-      (Duck_db.instruction_state_insert_ignore db
-         { Duck_db.is_session_id = Printf.sprintf "ses%05d" i;
+      (Duck_domain.instruction_state_insert_ignore db
+         { Duck_domain.is_session_id = Printf.sprintf "ses%05d" i;
            is_epoch_start = 0;
            is_through_seq = i;
            is_initial = Printf.sprintf "isinit%05d" i;
            is_current = Printf.sprintf "iscur%05d" i });
     die
-      (Duck_db.session_inbox_insert_ignore db
-         { Duck_db.si_id = Printf.sprintf "inb%05d" i;
+      (Duck_domain.session_inbox_insert_ignore db
+         { Duck_domain.si_id = Printf.sprintf "inb%05d" i;
            si_session_id = "ses00001";
            si_type = "user";
            si_payload = Printf.sprintf "inbval%05d" i;
@@ -131,12 +131,12 @@ let seed path =
            si_enqueued_seq = i;
            si_created = Int64.of_int i });
     die
-      (Duck_db.instruction_blob_put db
-         { Duck_db.ib_hash = Printf.sprintf "hash%05d" i;
+      (Duck_domain.instruction_blob_put db
+         { Duck_domain.ib_hash = Printf.sprintf "hash%05d" i;
            ib_value = Some (Printf.sprintf "ibval%05d" i) });
     die
-      (Duck_db.job_insert db
-         { Duck_db.jb_notification_id = Printf.sprintf "job%05d" i;
+      (Duck_domain.job_insert db
+         { Duck_domain.jb_notification_id = Printf.sprintf "job%05d" i;
            jb_id = Printf.sprintf "jb%05d" i;
            jb_session_id = "ses00001";
            jb_child_session_id = None;
@@ -149,8 +149,8 @@ let seed path =
            jb_created = Int64.of_int i;
            jb_updated = Int64.of_int i });
     die
-      (Duck_db.event_insert db
-         { Duck_db.ev_id = Printf.sprintf "evt%05d" i;
+      (Duck_domain.event_insert db
+         { Duck_domain.ev_id = Printf.sprintf "evt%05d" i;
            ev_aggregate_id = "agg00001";
            ev_seq = Int64.of_int i;
            ev_created = Int64.of_int i;
@@ -178,149 +178,149 @@ let () =
   let db = die (Duck_db.load clean) in
   check "instruction_entry get/all/list_classified = plain"
     (match
-       ( Duck_db.instruction_entry_get_classified db "ses00001"
+       ( Duck_domain.instruction_entry_get_classified db "ses00001"
            "key00042",
-         Duck_db.instruction_entry_all_classified db,
-         Duck_db.instruction_entry_list_classified db "ses00001" )
+         Duck_domain.instruction_entry_all_classified db,
+         Duck_domain.instruction_entry_list_classified db "ses00001" )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.ie_value = Some "ieval00042"
-         && Duck_db.instruction_entry_get db "ses00001" "key00042"
+         r.Duck_domain.ie_value = Some "ieval00042"
+         && Duck_domain.instruction_entry_get db "ses00001" "key00042"
             = Some r
-         && all = Duck_db.instruction_entry_all db
-         && list = Duck_db.instruction_entry_list db "ses00001"
+         && all = Duck_domain.instruction_entry_all db
+         && list = Duck_domain.instruction_entry_list db "ses00001"
          && List.length list = 200
      | _ -> false);
   check "instruction_entry_get_classified missing is Ok None"
-    (Duck_db.instruction_entry_get_classified db "ses00001" "missing"
+    (Duck_domain.instruction_entry_get_classified db "ses00001" "missing"
      = Ok None
-    && Duck_db.instruction_entry_list_classified db "missing"
+    && Duck_domain.instruction_entry_list_classified db "missing"
        = Ok []);
   check "instruction_state get/all_classified = plain"
     (match
-       ( Duck_db.instruction_state_get_classified db "ses00042",
-         Duck_db.instruction_state_all_classified db )
+       ( Duck_domain.instruction_state_get_classified db "ses00042",
+         Duck_domain.instruction_state_all_classified db )
      with
      | Ok (Some r), Ok all ->
-         r.Duck_db.is_current = "iscur00042"
-         && Duck_db.instruction_state_get db "ses00042" = Some r
-         && all = Duck_db.instruction_state_all db
+         r.Duck_domain.is_current = "iscur00042"
+         && Duck_domain.instruction_state_get db "ses00042" = Some r
+         && all = Duck_domain.instruction_state_all db
          && List.length all = 200
      | _ -> false);
   check "instruction_state_get_classified missing is Ok None"
-    (Duck_db.instruction_state_get_classified db "missing" = Ok None);
+    (Duck_domain.instruction_state_get_classified db "missing" = Ok None);
   check "session_inbox get/all/list_classified = plain"
     (match
-       ( Duck_db.session_inbox_get_classified db "inb00042",
-         Duck_db.session_inbox_all_classified db,
-         Duck_db.session_inbox_list_classified db )
+       ( Duck_domain.session_inbox_get_classified db "inb00042",
+         Duck_domain.session_inbox_all_classified db,
+         Duck_domain.session_inbox_list_classified db )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.si_payload = "inbval00042"
-         && Duck_db.session_inbox_get db "inb00042" = Some r
-         && all = Duck_db.session_inbox_all db
-         && list = Duck_db.session_inbox_list db
+         r.Duck_domain.si_payload = "inbval00042"
+         && Duck_domain.session_inbox_get db "inb00042" = Some r
+         && all = Duck_domain.session_inbox_all db
+         && list = Duck_domain.session_inbox_list db
          && List.length list = 200
-         && (List.hd list).Duck_db.si_id = "inb00001"
+         && (List.hd list).Duck_domain.si_id = "inb00001"
      | _ -> false);
   check "session_inbox_get_classified missing is Ok None"
-    (Duck_db.session_inbox_get_classified db "missing" = Ok None);
+    (Duck_domain.session_inbox_get_classified db "missing" = Ok None);
   check "instruction_blob get/all_classified = plain"
     (match
-       ( Duck_db.instruction_blob_get_classified db "hash00042",
-         Duck_db.instruction_blob_all_classified db )
+       ( Duck_domain.instruction_blob_get_classified db "hash00042",
+         Duck_domain.instruction_blob_all_classified db )
      with
      | Ok (Some r), Ok all ->
-         r.Duck_db.ib_value = Some "ibval00042"
-         && Duck_db.instruction_blob_get db "hash00042" = Some r
-         && all = Duck_db.instruction_blob_all db
+         r.Duck_domain.ib_value = Some "ibval00042"
+         && Duck_domain.instruction_blob_get db "hash00042" = Some r
+         && all = Duck_domain.instruction_blob_all db
          && List.length all = 200
      | _ -> false);
   check "instruction_blob_get_classified missing is Ok None"
-    (Duck_db.instruction_blob_get_classified db "missing" = Ok None);
+    (Duck_domain.instruction_blob_get_classified db "missing" = Ok None);
   check "job get/all/list_session_classified = plain"
     (match
-       ( Duck_db.job_get_classified db "job00042",
-         Duck_db.job_all_classified db,
-         Duck_db.job_list_session_classified db "ses00001" )
+       ( Duck_domain.job_get_classified db "job00042",
+         Duck_domain.job_all_classified db,
+         Duck_domain.job_list_session_classified db "ses00001" )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.jb_output = Some "jobval00042"
-         && Duck_db.job_get db "job00042" = Some r
-         && all = Duck_db.job_all db
-         && list = Duck_db.job_list_session db "ses00001"
+         r.Duck_domain.jb_output = Some "jobval00042"
+         && Duck_domain.job_get db "job00042" = Some r
+         && all = Duck_domain.job_all db
+         && list = Duck_domain.job_list_session db "ses00001"
          && List.length list = 200
-         && (List.hd list).Duck_db.jb_notification_id = "job00001"
+         && (List.hd list).Duck_domain.jb_notification_id = "job00001"
      | _ -> false);
   check "job_get_classified missing is Ok None, list Ok []"
-    (Duck_db.job_get_classified db "missing" = Ok None
-    && Duck_db.job_list_session_classified db "missing" = Ok []);
+    (Duck_domain.job_get_classified db "missing" = Ok None
+    && Duck_domain.job_list_session_classified db "missing" = Ok []);
   check "event get/all/list_aggregate_classified = plain"
     (match
-       ( Duck_db.event_get_classified db "evt00042",
-         Duck_db.event_all_classified db,
-         Duck_db.event_list_aggregate_classified db "agg00001" )
+       ( Duck_domain.event_get_classified db "evt00042",
+         Duck_domain.event_all_classified db,
+         Duck_domain.event_list_aggregate_classified db "agg00001" )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.ev_data = "evtval00042"
-         && Duck_db.event_get db "evt00042" = Some r
-         && all = Duck_db.event_all db
-         && list = Duck_db.event_list_aggregate db "agg00001"
+         r.Duck_domain.ev_data = "evtval00042"
+         && Duck_domain.event_get db "evt00042" = Some r
+         && all = Duck_domain.event_all db
+         && list = Duck_domain.event_list_aggregate db "agg00001"
          && List.length list = 200
-         && (List.hd list).Duck_db.ev_id = "evt00001"
+         && (List.hd list).Duck_domain.ev_id = "evt00001"
      | _ -> false);
   check "event_get_classified missing is Ok None, list Ok []"
-    (Duck_db.event_get_classified db "missing" = Ok None
-    && Duck_db.event_list_aggregate_classified db "missing" = Ok []);
+    (Duck_domain.event_get_classified db "missing" = Ok None
+    && Duck_domain.event_list_aggregate_classified db "missing" = Ok []);
 
   (* ---- other: no such table (plain still swallows) ---- *)
   let empty = Duck_db.open_db () in
-  let r = Duck_db.instruction_entry_get_classified empty "s" "k" in
+  let r = Duck_domain.instruction_entry_get_classified empty "s" "k" in
   check "instruction_entry_get no table = other (plain still None)"
     (kind_of r = Some Duck_db.Other_error
     && (match r with
         | Error e ->
             e.Duck_db.message = "no such table: instruction_entry"
         | Ok _ -> false)
-    && Duck_db.instruction_entry_get empty "s" "k" = None);
+    && Duck_domain.instruction_entry_get empty "s" "k" = None);
   check "instruction_entry/state/blob all/list/get no table = other"
-    (kind_of (Duck_db.instruction_entry_all_classified empty)
+    (kind_of (Duck_domain.instruction_entry_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.instruction_entry_list_classified empty "s")
+    && kind_of (Duck_domain.instruction_entry_list_classified empty "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.instruction_state_all_classified empty)
+    && kind_of (Duck_domain.instruction_state_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.instruction_state_get_classified empty "s")
+    && kind_of (Duck_domain.instruction_state_get_classified empty "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.instruction_blob_all_classified empty)
+    && kind_of (Duck_domain.instruction_blob_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.instruction_blob_get_classified empty "h")
+    && kind_of (Duck_domain.instruction_blob_get_classified empty "h")
        = Some Duck_db.Other_error
-    && Duck_db.instruction_entry_all empty = []
-    && Duck_db.instruction_state_all empty = []
-    && Duck_db.instruction_blob_all empty = []);
+    && Duck_domain.instruction_entry_all empty = []
+    && Duck_domain.instruction_state_all empty = []
+    && Duck_domain.instruction_blob_all empty = []);
   check "inbox/job/event all/list/get no table = other"
-    (kind_of (Duck_db.session_inbox_all_classified empty)
+    (kind_of (Duck_domain.session_inbox_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_inbox_list_classified empty)
+    && kind_of (Duck_domain.session_inbox_list_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_inbox_get_classified empty "x")
+    && kind_of (Duck_domain.session_inbox_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.job_all_classified empty)
+    && kind_of (Duck_domain.job_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.job_get_classified empty "x")
+    && kind_of (Duck_domain.job_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.job_list_session_classified empty "s")
+    && kind_of (Duck_domain.job_list_session_classified empty "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.event_all_classified empty)
+    && kind_of (Duck_domain.event_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.event_get_classified empty "x")
+    && kind_of (Duck_domain.event_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.event_list_aggregate_classified empty "a")
+    && kind_of (Duck_domain.event_list_aggregate_classified empty "a")
        = Some Duck_db.Other_error
-    && Duck_db.session_inbox_list empty = []
-    && Duck_db.job_all empty = []
-    && Duck_db.event_list_aggregate empty "a" = []);
+    && Duck_domain.session_inbox_list empty = []
+    && Duck_domain.job_all empty = []
+    && Duck_domain.event_list_aggregate empty "a" = []);
 
   (* ---- corrupt: one table's segment row byte ---- *)
   let corrupt_case marker name f =
@@ -334,64 +334,64 @@ let () =
   corrupt_case "ieval00042" "corrupt_ie" (fun db ->
       check "corrupt instruction_entry get/all/list = corrupt"
         (kind_of
-           (Duck_db.instruction_entry_get_classified db "ses00001"
+           (Duck_domain.instruction_entry_get_classified db "ses00001"
               "key00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.instruction_entry_all_classified db)
+        && kind_of (Duck_domain.instruction_entry_all_classified db)
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.instruction_entry_list_classified db "ses00001")
+             (Duck_domain.instruction_entry_list_classified db "ses00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.instruction_entry_get db "ses00001" "key00042"
+        && Duck_domain.instruction_entry_get db "ses00001" "key00042"
            = None
-        && Duck_db.instruction_entry_all db = []));
+        && Duck_domain.instruction_entry_all db = []));
   corrupt_case "iscur00042" "corrupt_is" (fun db ->
       check "corrupt instruction_state get/all = corrupt"
-        (kind_of (Duck_db.instruction_state_get_classified db "ses00042")
+        (kind_of (Duck_domain.instruction_state_get_classified db "ses00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.instruction_state_all_classified db)
+        && kind_of (Duck_domain.instruction_state_all_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.instruction_state_get db "ses00042" = None
-        && Duck_db.instruction_state_all db = []));
+        && Duck_domain.instruction_state_get db "ses00042" = None
+        && Duck_domain.instruction_state_all db = []));
   corrupt_case "inbval00042" "corrupt_inbox" (fun db ->
       check "corrupt session_inbox get/all/list = corrupt"
-        (kind_of (Duck_db.session_inbox_get_classified db "inb00042")
+        (kind_of (Duck_domain.session_inbox_get_classified db "inb00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_inbox_all_classified db)
+        && kind_of (Duck_domain.session_inbox_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_inbox_list_classified db)
+        && kind_of (Duck_domain.session_inbox_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.session_inbox_get db "inb00042" = None
-        && Duck_db.session_inbox_list db = []));
+        && Duck_domain.session_inbox_get db "inb00042" = None
+        && Duck_domain.session_inbox_list db = []));
   corrupt_case "ibval00042" "corrupt_ib" (fun db ->
       check "corrupt instruction_blob get/all = corrupt"
-        (kind_of (Duck_db.instruction_blob_get_classified db "hash00042")
+        (kind_of (Duck_domain.instruction_blob_get_classified db "hash00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.instruction_blob_all_classified db)
+        && kind_of (Duck_domain.instruction_blob_all_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.instruction_blob_get db "hash00042" = None
-        && Duck_db.instruction_blob_all db = []));
+        && Duck_domain.instruction_blob_get db "hash00042" = None
+        && Duck_domain.instruction_blob_all db = []));
   corrupt_case "jobval00042" "corrupt_job" (fun db ->
       check "corrupt job get/all/list_session = corrupt"
-        (kind_of (Duck_db.job_get_classified db "job00042")
+        (kind_of (Duck_domain.job_get_classified db "job00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.job_all_classified db)
+        && kind_of (Duck_domain.job_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.job_list_session_classified db "ses00001")
+        && kind_of (Duck_domain.job_list_session_classified db "ses00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.job_get db "job00042" = None
-        && Duck_db.job_list_session db "ses00001" = []));
+        && Duck_domain.job_get db "job00042" = None
+        && Duck_domain.job_list_session db "ses00001" = []));
   corrupt_case "evtval00042" "corrupt_event" (fun db ->
       check "corrupt event get/all/list_aggregate = corrupt"
-        (kind_of (Duck_db.event_get_classified db "evt00042")
+        (kind_of (Duck_domain.event_get_classified db "evt00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.event_all_classified db)
+        && kind_of (Duck_domain.event_all_classified db)
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.event_list_aggregate_classified db "agg00001")
+             (Duck_domain.event_list_aggregate_classified db "agg00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.event_get db "evt00042" = None
-        && Duck_db.event_list_aggregate db "agg00001" = []));
+        && Duck_domain.event_get db "evt00042" = None
+        && Duck_domain.event_list_aggregate db "agg00001" = []));
 
   (* ---- io: base file deleted after lazy load ---- *)
   let p = at "io.duck" in
@@ -400,33 +400,33 @@ let () =
   Unix.unlink p;
   check "deleted base instruction_entry/state/blob = io"
     (kind_of
-       (Duck_db.instruction_entry_get_classified db "ses00001"
+       (Duck_domain.instruction_entry_get_classified db "ses00001"
           "key00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.instruction_entry_list_classified db "ses00001")
+    && kind_of (Duck_domain.instruction_entry_list_classified db "ses00001")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.instruction_state_get_classified db "ses00042")
+    && kind_of (Duck_domain.instruction_state_get_classified db "ses00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.instruction_blob_get_classified db "hash00042")
+    && kind_of (Duck_domain.instruction_blob_get_classified db "hash00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.instruction_blob_all_classified db)
+    && kind_of (Duck_domain.instruction_blob_all_classified db)
        = Some Duck_db.Io_error
-    && Duck_db.instruction_entry_get db "ses00001" "key00042" = None);
+    && Duck_domain.instruction_entry_get db "ses00001" "key00042" = None);
   check "deleted base inbox/job/event = io (plain swallows)"
-    (kind_of (Duck_db.session_inbox_get_classified db "inb00042")
+    (kind_of (Duck_domain.session_inbox_get_classified db "inb00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_inbox_list_classified db)
+    && kind_of (Duck_domain.session_inbox_list_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.job_get_classified db "job00042")
+    && kind_of (Duck_domain.job_get_classified db "job00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.job_list_session_classified db "ses00001")
+    && kind_of (Duck_domain.job_list_session_classified db "ses00001")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.event_get_classified db "evt00042")
+    && kind_of (Duck_domain.event_get_classified db "evt00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.event_list_aggregate_classified db "agg00001")
+    && kind_of (Duck_domain.event_list_aggregate_classified db "agg00001")
        = Some Duck_db.Io_error
-    && Duck_db.job_get db "job00042" = None
-    && Duck_db.event_all db = []);
+    && Duck_domain.job_get db "job00042" = None
+    && Duck_domain.event_all db = []);
 
   (* ---- other: base file replaced under us ---- *)
   let p = at "replaced.duck" in
@@ -437,7 +437,7 @@ let () =
   Unix.rename other p;
   check "replaced base instruction_entry_get = other"
     (kind_of
-       (Duck_db.instruction_entry_get_classified db "ses00001"
+       (Duck_domain.instruction_entry_get_classified db "ses00001"
           "key00042")
      = Some Duck_db.Other_error);
 
@@ -450,12 +450,12 @@ let () =
           (fun () ->
             for _ = 1 to 250 do
               (match
-                 Duck_db.instruction_entry_get_classified db "ses00001"
+                 Duck_domain.instruction_entry_get_classified db "ses00001"
                    "key00042"
                with
                | Ok (Some _) -> ()
                | _ -> incr errors);
-              match Duck_db.event_get_classified db "evt00042" with
+              match Duck_domain.event_get_classified db "evt00042" with
               | Ok (Some _) -> ()
               | _ -> incr errors
             done)

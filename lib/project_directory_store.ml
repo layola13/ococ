@@ -32,7 +32,7 @@
    auto, [off] keeps the embedded bodies, unreachable/wrong-db keeps the embedded
    shapes with no silent fallback. *)
 
-type row = Duck_db.project_directory_row
+type row = Duck_domain.project_directory_row
 
 let with_pd (db : Sqlite_store.t) f =
   Duck_backend.with_duck "project_directory" db.Sqlite_store.path
@@ -45,7 +45,7 @@ let columns =
    reports its corruption, a truly missing parent keeps
    the historical FK message verbatim *)
 let fk_project_classified duck project_id =
-  match Duck_db.project_get_classified duck project_id with
+  match Duck_domain.project_get_classified duck project_id with
   | Ok (Some _) -> Ok ()
   | Ok None ->
       Duck_db.fk_error_classified "project_directory" "project_id"
@@ -55,7 +55,7 @@ let fk_project_classified duck project_id =
 let row_of_sql = function
   | [ Some project_id; Some directory; type_; strategy; created ] ->
       Some
-        { Duck_db.pd_project_id = project_id;
+        { Duck_domain.pd_project_id = project_id;
           pd_directory = directory; pd_type = type_;
           pd_strategy = strategy;
           pd_created =
@@ -69,7 +69,7 @@ let list_embedded (db : Sqlite_store.t) project_id =
       if state.broken <> None then []
       else
         match
-          Duck_db.project_directory_list_classified state.duck
+          Duck_domain.project_directory_list_classified state.duck
             project_id
         with
         | Ok rows -> rows
@@ -84,7 +84,7 @@ let get_embedded (db : Sqlite_store.t) project_id directory =
       if state.broken <> None then None
       else
         match
-          Duck_db.project_directory_get_classified state.duck
+          Duck_domain.project_directory_get_classified state.duck
             project_id directory
         with
         | Ok row -> row
@@ -100,9 +100,9 @@ let upsert_embedded (db : Sqlite_store.t) row =
         match
           Result.bind
             (fk_project_classified state.duck
-               row.Duck_db.pd_project_id)
+               row.Duck_domain.pd_project_id)
             (fun () ->
-              Duck_db.project_directory_upsert_classified state.duck
+              Duck_domain.project_directory_upsert_classified state.duck
                 row)
         with
         | Ok () ->
@@ -120,9 +120,9 @@ let insert_ignore_embedded (db : Sqlite_store.t) row =
         match
           Result.bind
             (fk_project_classified state.duck
-               row.Duck_db.pd_project_id)
+               row.Duck_domain.pd_project_id)
             (fun () ->
-              Duck_db.project_directory_insert_ignore_classified
+              Duck_domain.project_directory_insert_ignore_classified
                 state.duck row)
         with
         | Ok () ->
@@ -139,7 +139,7 @@ let remove_embedded (db : Sqlite_store.t) project_id directory =
       if state.broken <> None then false
       else
         match
-          Duck_db.project_directory_delete_classified state.duck
+          Duck_domain.project_directory_delete_classified state.duck
             project_id directory
         with
         | Ok deleted ->
@@ -160,7 +160,7 @@ let ( let* ) = Result.bind
 let daemon_rows call =
   Duck_client.rows call "project_directory"
     Duck_db.project_directory_columns
-    Duck_db.project_directory_row_of_cells
+    Duck_domain.project_directory_row_of_cells
 
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_get call project_id directory =
@@ -168,7 +168,7 @@ let daemon_get call project_id directory =
     Duck_db.project_directory_columns
     [ ("project_id", Duck_db.Text project_id);
       ("directory", Duck_db.Text directory) ]
-    Duck_db.project_directory_row_of_cells
+    Duck_domain.project_directory_row_of_cells
 
 let daemon_fk_project call project_id =
   Duck_client.fk call ~table:"project_directory"
@@ -195,10 +195,10 @@ let list db project_id =
             (fun rows ->
               rows
               |> List.filter (fun r ->
-                     r.Duck_db.pd_project_id = project_id)
+                     r.Duck_domain.pd_project_id = project_id)
               |> List.sort (fun a b ->
                      match
-                       Int64.compare b.Duck_db.pd_created
+                       Int64.compare b.Duck_domain.pd_created
                          a.pd_created
                      with
                      | 0 ->
@@ -231,24 +231,24 @@ let upsert db row =
       daemon_write_unit db sock "upsert" (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.project_directory_cells row)
+              (Duck_domain.project_directory_cells row)
           in
           let* () =
-            daemon_fk_project call row.Duck_db.pd_project_id
+            daemon_fk_project call row.Duck_domain.pd_project_id
           in
           let* old =
-            daemon_get call row.Duck_db.pd_project_id
-              row.Duck_db.pd_directory
+            daemon_get call row.Duck_domain.pd_project_id
+              row.Duck_domain.pd_directory
           in
           let row =
             match old with
-            | Some old -> { row with pd_created = old.Duck_db.pd_created }
+            | Some old -> { row with pd_created = old.Duck_domain.pd_created }
             | None -> row
           in
           Duck_client.apply call
             [ Duck_client.replace_op "project_directory"
                 [ "project_id"; "directory" ]
-                (Duck_db.project_directory_cells row) ])
+                (Duck_domain.project_directory_cells row) ])
 
 let insert_ignore db row =
   match Duck_client.socket () with
@@ -257,20 +257,20 @@ let insert_ignore db row =
       daemon_write_unit db sock "insert" (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.project_directory_cells row)
+              (Duck_domain.project_directory_cells row)
           in
           let* () =
-            daemon_fk_project call row.Duck_db.pd_project_id
+            daemon_fk_project call row.Duck_domain.pd_project_id
           in
           let* existing =
-            daemon_get call row.Duck_db.pd_project_id
-              row.Duck_db.pd_directory
+            daemon_get call row.Duck_domain.pd_project_id
+              row.Duck_domain.pd_directory
           in
           if existing <> None then Ok ()
           else
             Duck_client.apply call
               [ Duck_client.put_op "project_directory"
-                  (Duck_db.project_directory_cells row) ])
+                  (Duck_domain.project_directory_cells row) ])
 
 let remove db project_id directory =
   match Duck_client.socket () with

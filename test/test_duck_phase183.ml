@@ -78,12 +78,12 @@ let read_file path =
 let fake_key k = Credential.Key { key = k; metadata = None }
 
 let env_row id name scope_key project_id value =
-  { Duck_db.es_id = id; es_name = name; es_scope = "global";
+  { Duck_domain.es_id = id; es_name = name; es_scope = "global";
     es_scope_key = scope_key; es_project_id = project_id;
     es_value = value; es_created = 100L; es_updated = 100L }
 
 let blob_v2_row id hash =
-  { Duck_db.bv2_id = id; bv2_session_id = None; bv2_hash = hash;
+  { Duck_domain.bv2_id = id; bv2_session_id = None; bv2_hash = hash;
     bv2_mime = "text/plain"; bv2_bytes = 3L; bv2_name = Some "n";
     bv2_width = None; bv2_height = None; bv2_duration_ms = None;
     bv2_metadata = None; bv2_created = 100L; bv2_updated = 100L }
@@ -177,18 +177,18 @@ let () =
   (* env_secret through daemon *)
   check "daemon env_secret list sees seed"
     (match Env_secret_store.list_all db with
-     | Ok [ r ] -> r.Duck_db.es_value = "fake-val-seed"
+     | Ok [ r ] -> r.Duck_domain.es_value = "fake-val-seed"
      | _ -> false);
   check "daemon env_secret set_preserving keeps id/created"
     (Env_secret_store.set_preserving db
        { (env_row "es_other" "FAKE_A" "global" None "fake-val-2")
          with
-         Duck_db.es_created = 999L; es_updated = 200L }
+         Duck_domain.es_created = 999L; es_updated = 200L }
      = Ok ()
     &&
     match Env_secret_store.list_all db with
     | Ok [ r ] ->
-        r.Duck_db.es_id = "es_seed" && r.es_created = 100L
+        r.Duck_domain.es_id = "es_seed" && r.es_created = 100L
         && r.es_value = "fake-val-2" && r.es_updated = 200L
     | _ -> false);
   check "daemon env_secret pk conflict refused"
@@ -219,7 +219,7 @@ let () =
        { (env_row "es_proj" "FAKE_P" "proj1" (Some "proj1")
             "fake-val-p")
          with
-         Duck_db.es_scope = "project" }
+         Duck_domain.es_scope = "project" }
      = Ok ());
   check "daemon env_secret list_for_project"
     (match Env_secret_store.list_for_project db "proj1" with
@@ -229,7 +229,7 @@ let () =
     (Env_secret_store.delete_project db "proj1" = Ok true
     &&
     match Env_secret_store.list_all db with
-    | Ok [ r ] -> r.Duck_db.es_name = "FAKE_A"
+    | Ok [ r ] -> r.Duck_domain.es_name = "FAKE_A"
     | _ -> false);
   check "daemon env_secret over-bound classified, old row kept"
     (match
@@ -239,7 +239,7 @@ let () =
      with
      | Error _ -> (
          match Env_secret_store.list_all db with
-         | Ok [ r ] -> r.Duck_db.es_value = "fake-val-2"
+         | Ok [ r ] -> r.Duck_domain.es_value = "fake-val-2"
          | _ -> false)
      | Ok () -> false);
   check "daemon env_secret remove"
@@ -267,7 +267,7 @@ let () =
      = Ok true
     &&
     match Blob_family_store.blob_v2_get db "blob_two" with
-    | Some r -> r.Duck_db.bv2_name = Some "renamed"
+    | Some r -> r.Duck_domain.bv2_name = Some "renamed"
                 && r.bv2_updated = 300L
     | None -> false);
   check "daemon blob_v2 hash_exists"
@@ -277,7 +277,7 @@ let () =
        = Ok false);
   (* blob_ref_v2: FK refusal, then parent session seeded raw *)
   let ref2 =
-    { Duck_db.br2_session_id = "sess1"; br2_message_id = "msg1";
+    { Duck_domain.br2_session_id = "sess1"; br2_message_id = "msg1";
       br2_blob_id = "blob_two"; br2_seq = 1L }
   in
   check "daemon blob_ref_v2 FK missing session refused"
@@ -309,11 +309,11 @@ let () =
     &&
     match Blob_family_store.blob_v2_remove db "blob_two" with
     | Ok (Blob_family_store.Removed (r, false)) ->
-        r.Duck_db.bv2_id = "blob_two"
+        r.Duck_domain.bv2_id = "blob_two"
     | _ -> false);
   (* legacy blob + blob_ref *)
   let blob_row =
-    { Duck_db.blo_hash = "hashlegacy"; blo_mime = "text/plain";
+    { Duck_domain.blo_hash = "hashlegacy"; blo_mime = "text/plain";
       blo_bytes = 4L; blo_width = None; blo_height = None;
       blo_data = "fake"; blo_created = 100L }
   in
@@ -323,7 +323,7 @@ let () =
     && List.length (Blob_family_store.blob_list db) = 1);
   check "daemon blob_ref put/list"
     (Blob_family_store.blob_ref_put db
-       { Duck_db.bref_session_id = "sess1";
+       { Duck_domain.bref_session_id = "sess1";
          bref_message_id = "msg1"; bref_hash = "hashlegacy";
          bref_seq = 1L }
      = Ok ()

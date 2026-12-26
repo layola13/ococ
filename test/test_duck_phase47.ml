@@ -38,7 +38,7 @@ let temp_dir label =
 let msg_count_of_file duck_path session_id =
   match Duck_db.open_file duck_path with
   | Error _ -> -1
-  | Ok db -> List.length (Duck_db.session_message_list db session_id ())
+  | Ok db -> List.length (Duck_domain.session_message_list db session_id ())
 
 let texts store session_id =
   get_ok
@@ -225,7 +225,7 @@ let () =
   (* ---- Duck_db direct: mutation stamp + sm_index ---- *)
   let db = Duck_db.open_db () in
   die (Duck_db.kv_init db);
-  die (Duck_db.session_message_init db);
+  die (Duck_domain.session_message_init db);
   die (Duck_db.create_index db "session_message" "id");
   die (Duck_db.create_index db "session_message" "session_id");
   let stamp0 =
@@ -256,7 +256,7 @@ let () =
   (* build the index, then added/modified/deleted rows
      must stay visible through it *)
   check "get builds index and finds row"
-    (match Duck_db.session_message_get db "m1" with
+    (match Duck_domain.session_message_get db "m1" with
      | Some r -> r.Duck_db.sm_data = "one"
      | None -> false);
   Duck_db.with_fk_suspended db (fun () ->
@@ -265,20 +265,20 @@ let () =
            (Duck_db.upsert_changed_rows db "session_message" "id"
               [ row "m2" 1 "two" ])));
   check "upsert-added row visible through built index"
-    (match Duck_db.session_message_get db "m2" with
+    (match Duck_domain.session_message_get db "m2" with
      | Some r -> r.Duck_db.sm_data = "two"
      | None -> false);
   let mpath = Filename.concat dir "messages.duck" in
   die (Duck_db.save db mpath);
   let db = die (Duck_db.load mpath) in
-  ignore (Duck_db.session_message_get db "m1");
+  ignore (Duck_domain.session_message_get db "m1");
   Duck_db.with_fk_suspended db (fun () ->
       ignore
         (die
            (Duck_db.upsert_changed_rows db "session_message" "id"
               [ row "m1" 0 "one-v2" ])));
   check "keyed-modified row visible through built index"
-    (match Duck_db.session_message_get db "m1" with
+    (match Duck_domain.session_message_get db "m1" with
      | Some r -> r.Duck_db.sm_data = "one-v2"
      | None -> false);
   Duck_db.with_fk_suspended db (fun () ->
@@ -287,7 +287,7 @@ let () =
            (Duck_db.delete_many_by_key db "session_message" "id"
               [ Duck_db.Text "m2" ])));
   check "keyed-deleted row gone from built index"
-    (Duck_db.session_message_get db "m2" = None);
+    (Duck_domain.session_message_get db "m2" = None);
   (* cheap scan fallback: other session filtered,
      order by seq *)
   Duck_db.with_fk_suspended db (fun () ->
@@ -301,7 +301,7 @@ let () =
   check "list-by-session scan filters foreign session"
     (List.map
        (fun r -> r.Duck_db.sm_id)
-       (Duck_db.session_message_list db "ses_x" ())
+       (Duck_domain.session_message_list db "ses_x" ())
      = [ "m1" ]);
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

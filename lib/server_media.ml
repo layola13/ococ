@@ -175,7 +175,7 @@ let space_attach_db state db =
     (Space_store.meta_rows db);
   List.iter
     (fun row ->
-      let revision = Int64.to_int row.Duck_db.sp_revision in
+      let revision = Int64.to_int row.Duck_domain.sp_revision in
       Hashtbl.replace state.rows (row.sp_space, row.sp_key)
         { stored = row.sp_value; revision };
       if revision > space_head state row.sp_space then
@@ -267,7 +267,7 @@ let space_write state changes =
        Space_store.write_batch db
          (List.map
             (fun (space, key, row) ->
-              { Duck_db.sp_space = space; sp_key = key;
+              { Duck_domain.sp_space = space; sp_key = key;
                 sp_value = row.stored;
                 sp_revision = Int64.of_int row.revision })
             written));

@@ -108,7 +108,7 @@ let fake_value i =
 
 (* 200 credential rows, one integration, cred00200 active *)
 let cred_row i =
-  { Duck_db.cr_id = Printf.sprintf "cred%05d" i;
+  { Duck_domain.cr_id = Printf.sprintf "cred%05d" i;
     cr_integration_id = Some "intg00001";
     cr_label = Printf.sprintf "credlabel%05d" i;
     cr_value = Credential.value_to_string (fake_value i);
@@ -119,8 +119,8 @@ let cred_row i =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.credential_init db);
-  for i = 1 to 200 do die (Duck_db.credential_put db (cred_row i)) done;
+  die (Duck_domain.credential_init db);
+  for i = 1 to 200 do die (Duck_domain.credential_put db (cred_row i)) done;
   die (Duck_db.save db duck_path);
   duck_path
 

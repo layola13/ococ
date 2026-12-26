@@ -114,30 +114,30 @@ let capture_stderr dir f =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.project_upsert db
+      (Duck_domain.project_upsert db
          ~id:(Printf.sprintf "prj%05d" i)
          ~worktree:(Printf.sprintf "/root%05d" i) ~vcs:None
          ~name:(Some (Printf.sprintf "pname%05d" i)) ~now_ms:1L)
   done;
-  die (Duck_db.permission_init db);
+  die (Duck_domain.permission_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.permission_insert_ignore db
-         { Duck_db.p_id = Printf.sprintf "perm%05d" i;
+      (Duck_domain.permission_insert_ignore db
+         { Duck_domain.p_id = Printf.sprintf "perm%05d" i;
            p_project_id = "prj00001";
            p_action = Printf.sprintf "act%05d" i;
            p_resource = Printf.sprintf "res%05d" i;
            p_created = Int64.of_int i; p_updated = Int64.of_int i })
   done;
-  die (Duck_db.env_secret_init db);
+  die (Duck_domain.env_secret_init db);
   for i = 1 to 200 do
     let global = i mod 2 = 1 in
     die
-      (Duck_db.env_secret_put db
-         { Duck_db.es_id = Printf.sprintf "esid%05d" i;
+      (Duck_domain.env_secret_put db
+         { Duck_domain.es_id = Printf.sprintf "esid%05d" i;
            es_name = Printf.sprintf "NAME%05d" i;
            es_scope = (if global then "global" else "project");
            es_scope_key =
@@ -163,11 +163,11 @@ let corrupt_with store_path marker =
 let is_error = function Error _ -> true | Ok _ -> false
 
 let perm_row id project resource created =
-  { Duck_db.p_id = id; p_project_id = project; p_action = "actnew";
+  { Duck_domain.p_id = id; p_project_id = project; p_action = "actnew";
     p_resource = resource; p_created = created; p_updated = created }
 
 let secret_row id name scope scope_key project value created updated =
-  { Duck_db.es_id = id; es_name = name; es_scope = scope;
+  { Duck_domain.es_id = id; es_name = name; es_scope = scope;
     es_scope_key = scope_key; es_project_id = project;
     es_value = value; es_created = created; es_updated = updated }
 
@@ -183,7 +183,7 @@ let () =
   check "clean permission list 200 created-asc order"
     (let rows = Permission_saved.list store "prj00001" in
      List.length rows = 200
-     && (List.hd rows).Duck_db.p_id = "perm00001"
+     && (List.hd rows).Duck_domain.p_id = "perm00001"
      && (List.nth rows 199).p_id = "perm00200"
      && Permission_saved.list store "prj00002" = []);
   Permission_saved.insert_ignore store
@@ -204,7 +204,7 @@ let () =
   check "clean permission update lands"
     (match
        List.find_opt
-         (fun (r : Duck_db.permission_row) -> r.p_id = "perm00042")
+         (fun (r : Duck_domain.permission_row) -> r.p_id = "perm00042")
          (Permission_saved.list store "prj00001")
      with
      | Some r -> r.p_action = "actupd" && r.p_resource = "resupd"
@@ -220,11 +220,11 @@ let () =
      with
      | Ok all, Ok for1, Ok for2 ->
          List.length all = 200
-         && (List.hd all).Duck_db.es_name = "NAME00001"
+         && (List.hd all).Duck_domain.es_name = "NAME00001"
          && (List.nth all 199).es_name = "NAME00200"
          && List.length for1 = 200 && List.length for2 = 100
          && List.for_all
-              (fun (r : Duck_db.env_secret_row) ->
+              (fun (r : Duck_domain.env_secret_row) ->
                 r.es_scope = "global")
               for2
      | _ -> false);
@@ -244,7 +244,7 @@ let () =
          &&
          match
            List.find_opt
-             (fun (r : Duck_db.env_secret_row) ->
+             (fun (r : Duck_domain.env_secret_row) ->
                r.es_name = "NAME00001")
              rows
          with
@@ -263,7 +263,7 @@ let () =
      | Ok rows -> (
          match
            List.find_opt
-             (fun (r : Duck_db.env_secret_row) ->
+             (fun (r : Duck_domain.env_secret_row) ->
                r.es_name = "NAME00003")
              rows
          with
@@ -305,7 +305,7 @@ let () =
      | Ok rows ->
          List.length rows = 100
          && List.for_all
-              (fun (r : Duck_db.env_secret_row) ->
+              (fun (r : Duck_domain.env_secret_row) ->
                 r.es_scope = "global")
               rows
      | Error _ -> false);

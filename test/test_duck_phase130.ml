@@ -127,13 +127,13 @@ let usage_data marker =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_ensure db ~id:"proj1" ~worktree:"/work"
+    (Duck_domain.project_ensure db ~id:"proj1" ~worktree:"/work"
        ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   die
-    (Duck_db.session_v2_upsert db
+    (Duck_domain.session_v2_upsert db
        (List.mapi
           (fun i _ ->
             match i with
@@ -148,14 +148,14 @@ let seed_duck store_path =
             | 36 -> Duck_db.Int 0L
             | _ -> Duck_db.Null)
           Duck_db.session_v2_columns));
-  die (Duck_db.event_init db);
+  die (Duck_domain.event_init db);
   die (Duck_db.event_sequence_init db);
-  die (Duck_db.instruction_state_init db);
+  die (Duck_domain.instruction_state_init db);
   die (Duck_db.event_sequence_put db "ses00130" 199 None);
   for i = 1 to 200 do
     die
-      (Duck_db.event_insert db
-         { Duck_db.ev_id = Printf.sprintf "evt%05d" i;
+      (Duck_domain.event_insert db
+         { Duck_domain.ev_id = Printf.sprintf "evt%05d" i;
            ev_aggregate_id = "ses00130";
            ev_seq = Int64.of_int (i - 1);
            ev_created = 1700000000000L;
@@ -168,8 +168,8 @@ let seed_duck store_path =
          (Some (Printf.sprintf "ownval%05d" i)))
   done;
   die
-    (Duck_db.instruction_state_insert_ignore db
-       { Duck_db.is_session_id = "ses00130";
+    (Duck_domain.instruction_state_insert_ignore db
+       { Duck_domain.is_session_id = "ses00130";
          is_epoch_start = 5; is_through_seq = 5;
          is_initial = "{}"; is_current = "{}" });
   die (Duck_db.save db duck_path);

@@ -113,12 +113,12 @@ let model =
   { Message.id = "model185"; providerID = "prov185"; variant = None }
 
 let part_row message_id session_id ordinal data =
-  { Duck_db.sp_message_id = message_id; sp_session_id = session_id;
+  { Duck_domain.sp_message_id = message_id; sp_session_id = session_id;
     sp_ordinal = ordinal; sp_type = "text"; sp_call_id = None;
     sp_created = 100L; sp_updated = 100L; sp_data = data }
 
 let asset_row id session_id message_id =
-  { Duck_db.sa_id = id; sa_session_id = session_id;
+  { Duck_domain.sa_id = id; sa_session_id = session_id;
     sa_message_id = message_id; sa_seq = 0L; sa_position = 0L;
     sa_call_id = None; sa_source = "user"; sa_type = "image";
     sa_mime = "image/png"; sa_name = Some "pic.png";
@@ -128,12 +128,12 @@ let asset_row id session_id message_id =
     sa_created = 100L; sa_updated = 100L }
 
 let inbox_row id session_id type_ seq =
-  { Duck_db.si_id = id; si_session_id = session_id; si_type = type_;
+  { Duck_domain.si_id = id; si_session_id = session_id; si_type = type_;
     si_payload = "{}"; si_delivery = "queue"; si_wake = false;
     si_enqueued_seq = seq; si_created = 100L }
 
 let job_row notification_id session_id created =
-  { Duck_db.jb_notification_id = notification_id;
+  { Duck_domain.jb_notification_id = notification_id;
     jb_id = "job_" ^ notification_id; jb_session_id = session_id;
     jb_child_session_id = None; jb_kind = "bash";
     jb_title = Some "t"; jb_status = "running"; jb_output = None;
@@ -179,7 +179,7 @@ let () =
     (inbox_row "inbox_seed" "ses_seed" "user" 1);
   check "default embedded inbox list"
     (List.map
-       (fun r -> r.Duck_db.si_id)
+       (fun r -> r.Duck_domain.si_id)
        (Session_inbox_store.list_all db)
      = [ "inbox_seed" ]);
   check "default embedded job insert"
@@ -327,7 +327,7 @@ let () =
        (part_row "msg_u1" "ses_seed" 0 "{\"type\":\"text\",\"text\":\"a1\"}")
      = Ok ()
     && (match Session_part_store.get db "msg_u1" 0 with
-        | Some r -> r.Duck_db.sp_data = "{\"type\":\"text\",\"text\":\"a1\"}"
+        | Some r -> r.Duck_domain.sp_data = "{\"type\":\"text\",\"text\":\"a1\"}"
         | None -> false)
     && List.length (Session_part_store.list_session db "ses_seed")
        >= 2
@@ -344,7 +344,7 @@ let () =
        (part_row "msg_u1" "ses_seed" 0 "{\"type\":\"text\",\"text\":\"a2\"}")
      = Ok ()
     && (match Session_part_store.get db "msg_u1" 0 with
-        | Some r -> r.Duck_db.sp_data = "{\"type\":\"text\",\"text\":\"a2\"}"
+        | Some r -> r.Duck_domain.sp_data = "{\"type\":\"text\",\"text\":\"a2\"}"
         | None -> false));
   check "daemon part FK missing message/session refused"
     ((match
@@ -389,10 +389,10 @@ let () =
      = Ok ()
     && raw_has sock "session_asset" 0 "asset_a"
     && (match Session_asset_store.get db "asset_a" with
-        | Some r -> r.Duck_db.sa_message_id = "msg_u1"
+        | Some r -> r.Duck_domain.sa_message_id = "msg_u1"
         | None -> false)
     && List.exists
-         (fun r -> r.Duck_db.sa_id = "asset_a")
+         (fun r -> r.Duck_domain.sa_id = "asset_a")
          (Session_asset_store.list_by_session db "ses_seed"));
   check "daemon asset FK missing session/blob refused"
     ((match
@@ -404,7 +404,7 @@ let () =
     && (match
           Session_asset_store.put db
             { (asset_row "asset_blob" "ses_seed" "msg_u1") with
-              Duck_db.sa_blob_id = Some "blob_ghost" }
+              Duck_domain.sa_blob_id = Some "blob_ghost" }
         with
         | Error _ -> true
         | Ok () -> false));
@@ -422,7 +422,7 @@ let () =
     (inbox_row "inbox_dup_seq" "ses_seed" "user" 2);
   check "daemon inbox insert_ignore dedups id and seq"
     (List.map
-       (fun r -> r.Duck_db.si_id)
+       (fun r -> r.Duck_domain.si_id)
        (Session_inbox_store.list_all db)
      = [ "inbox_seed"; "inbox_a" ]
     && raw_has sock "session_inbox" 0 "inbox_a");
@@ -438,13 +438,13 @@ let () =
   check "daemon inbox set_delivery/set_wake synthetic only"
     (match Session_inbox_store.list_all db with
      | [ seed; a ] ->
-         a.Duck_db.si_delivery = "steer" && a.si_wake
+         a.Duck_domain.si_delivery = "steer" && a.si_wake
          && not seed.si_wake
      | _ -> false);
   Session_inbox_store.delete db "inbox_a";
   check "daemon inbox delete"
     (List.map
-       (fun r -> r.Duck_db.si_id)
+       (fun r -> r.Duck_domain.si_id)
        (Session_inbox_store.list_all db)
      = [ "inbox_seed" ]);
   (* job family *)
@@ -453,10 +453,10 @@ let () =
      = Ok ()
     && raw_has sock "job" 0 "notif_b"
     && (match Job_store.get db "notif_b" with
-        | Some r -> r.Duck_db.jb_status = "running"
+        | Some r -> r.Duck_domain.jb_status = "running"
         | None -> false)
     && List.map
-         (fun r -> r.Duck_db.jb_notification_id)
+         (fun r -> r.Duck_domain.jb_notification_id)
          (Job_store.list_by_session db "ses_seed")
        = [ "notif_seed"; "notif_b" ]);
   check "daemon job duplicate insert refused"
@@ -466,11 +466,11 @@ let () =
   check "daemon job upsert keeps time_created"
     (Job_store.upsert db
        { (job_row "notif_b" "ses_seed" 999L) with
-         Duck_db.jb_status = "done" }
+         Duck_domain.jb_status = "done" }
      = Ok ()
     && (match Job_store.get db "notif_b" with
         | Some r ->
-            r.Duck_db.jb_status = "done" && r.jb_created = 200L
+            r.Duck_domain.jb_status = "done" && r.jb_created = 200L
         | None -> false));
   check "daemon job update matched/unmatched"
     (Job_store.update db "notif_b" ~status:"failed"
@@ -481,7 +481,7 @@ let () =
        = Ok false
     && (match Job_store.get db "notif_b" with
         | Some r ->
-            r.Duck_db.jb_status = "failed"
+            r.Duck_domain.jb_status = "failed"
             && r.jb_output = Some "out"
         | None -> false));
   check "daemon job delete"
@@ -615,7 +615,7 @@ let () =
     && Session_asset_store.get db "asset_unreach" = None
     && Job_store.get db "notif_seed" <> None
     && List.map
-         (fun r -> r.Duck_db.si_id)
+         (fun r -> r.Duck_domain.si_id)
          (Session_inbox_store.list_all db)
        = [ "inbox_seed" ]);
   (* wrong-db daemon refused, never written *)

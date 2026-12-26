@@ -27,8 +27,8 @@
    keeps [] / Error Invalid shapes, never a silent
    embedded fallback. *)
 
-type artifact_row = Duck_db.artifact_row
-type automation_row = Duck_db.automation_row
+type artifact_row = Duck_domain.artifact_row
+type automation_row = Duck_domain.automation_row
 
 let artifact_columns = Duck_db.artifact_columns
 let automation_columns = Duck_db.automation_columns
@@ -70,7 +70,7 @@ let insert_replace_sql table columns int_cols cells =
 
 let artifact_cells r : string option list =
   let i64 n = Some (Int64.to_string n) in
-  [ Some r.Duck_db.art_id; Some r.art_project_id; r.art_session_id;
+  [ Some r.Duck_domain.art_id; Some r.art_project_id; r.art_session_id;
     Some r.art_directory; Some r.art_provider; Some r.art_title;
     Some r.art_entry; Some r.art_url; r.art_visibility;
     r.art_destination; r.art_manifest; r.art_receipt;
@@ -81,7 +81,7 @@ let artifact_of_cells = function
       Some provider; Some title; Some entry; Some url; visibility;
       destination; manifest; receipt; Some created; Some updated ] ->
       Some
-        { Duck_db.art_id = id; art_project_id = project_id;
+        { Duck_domain.art_id = id; art_project_id = project_id;
           art_session_id = session_id; art_directory = directory;
           art_provider = provider; art_title = title;
           art_entry = entry; art_url = url;
@@ -92,17 +92,17 @@ let artifact_of_cells = function
 
 let artifact_put_embedded (db : Sqlite_store.t) row =
   duck_write db "artifact" (fun duck ->
-      Duck_db.artifact_put_classified duck row)
+      Duck_domain.artifact_put_classified duck row)
 
 let artifact_delete_embedded (db : Sqlite_store.t) id =
   duck_write db "artifact" (fun duck ->
-      Duck_db.artifact_delete_classified duck id)
+      Duck_domain.artifact_delete_classified duck id)
 
 let artifact_list_embedded (db : Sqlite_store.t) =
   with_duck db (fun state ->
       if state.broken <> None then []
       else
-        match Duck_db.artifact_list_classified state.duck with
+        match Duck_domain.artifact_list_classified state.duck with
         | Ok rows -> rows
         | Error e ->
             Printf.eprintf
@@ -115,7 +115,7 @@ let artifact_list_embedded (db : Sqlite_store.t) =
 let automation_cells r : string option list =
   let i64 n = Some (Int64.to_string n) in
   let i64o = Option.map Int64.to_string in
-  [ Some r.Duck_db.aut_id; Some r.aut_project_id; r.aut_session_id;
+  [ Some r.Duck_domain.aut_id; Some r.aut_project_id; r.aut_session_id;
     Some r.aut_directory; Some r.aut_name; r.aut_trigger;
     Some r.aut_tz; r.aut_action; Some r.aut_status;
     i64o r.aut_next_due_at; i64o r.aut_expires_at;
@@ -132,7 +132,7 @@ let automation_of_cells = function
       last_message_id; last_outcome; last_output; timeout; retry_at;
       state; event_position; Some created; Some updated ] ->
       Some
-        { Duck_db.aut_id = id; aut_project_id = project_id;
+        { Duck_domain.aut_id = id; aut_project_id = project_id;
           aut_session_id = session_id; aut_directory = directory;
           aut_name = name; aut_trigger = trigger; aut_tz = tz;
           aut_action = action; aut_status = status;
@@ -152,17 +152,17 @@ let automation_of_cells = function
 
 let automation_put_embedded (db : Sqlite_store.t) row =
   duck_write db "automation" (fun duck ->
-      Duck_db.automation_put_classified duck row)
+      Duck_domain.automation_put_classified duck row)
 
 let automation_delete_embedded (db : Sqlite_store.t) id =
   duck_write db "automation" (fun duck ->
-      Duck_db.automation_delete_classified duck id)
+      Duck_domain.automation_delete_classified duck id)
 
 let automation_list_embedded (db : Sqlite_store.t) =
   with_duck db (fun state ->
       if state.broken <> None then []
       else
-        match Duck_db.automation_list_classified state.duck with
+        match Duck_domain.automation_list_classified state.duck with
         | Ok rows -> rows
         | Error e ->
             Printf.eprintf
@@ -176,11 +176,11 @@ let ( let* ) = Result.bind
 
 let daemon_artifact_rows call =
   Duck_client.rows call "artifact" Duck_db.artifact_columns
-    Duck_db.artifact_row_of_cells
+    Duck_domain.artifact_row_of_cells
 
 let daemon_automation_rows call =
   Duck_client.rows call "automation" Duck_db.automation_columns
-    Duck_db.automation_row_of_cells
+    Duck_domain.automation_row_of_cells
 
 let daemon_write (db : Sqlite_store.t) sock f =
   match Duck_client.with_txn db.Sqlite_store.path sock f with
@@ -203,16 +203,16 @@ let artifact_put db row =
       daemon_write db sock (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.artifact_cells row)
+              (Duck_domain.artifact_cells row)
           in
           let* _ =
             Duck_client.get_row call "artifact"
               Duck_db.artifact_columns
-              [ ("id", Duck_db.Text row.Duck_db.art_id) ]
+              [ ("id", Duck_db.Text row.Duck_domain.art_id) ]
           in
           Duck_client.apply call
             [ Duck_client.replace_op "artifact" [ "id" ]
-                (Duck_db.artifact_cells row) ])
+                (Duck_domain.artifact_cells row) ])
 
 let artifact_delete db id =
   match Duck_client.socket () with
@@ -236,7 +236,7 @@ let artifact_list db =
           Result.map
             (List.sort (fun a b ->
                  match
-                   Int64.compare b.Duck_db.art_updated
+                   Int64.compare b.Duck_domain.art_updated
                      a.art_updated
                  with
                  | 0 -> String.compare a.art_id b.art_id
@@ -250,16 +250,16 @@ let automation_put db row =
       daemon_write db sock (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.automation_cells row)
+              (Duck_domain.automation_cells row)
           in
           let* _ =
             Duck_client.get_row call "automation"
               Duck_db.automation_columns
-              [ ("id", Duck_db.Text row.Duck_db.aut_id) ]
+              [ ("id", Duck_db.Text row.Duck_domain.aut_id) ]
           in
           Duck_client.apply call
             [ Duck_client.replace_op "automation" [ "id" ]
-                (Duck_db.automation_cells row) ])
+                (Duck_domain.automation_cells row) ])
 
 let automation_delete db id =
   match Duck_client.socket () with
@@ -283,7 +283,7 @@ let automation_list db =
           Result.map
             (List.sort (fun a b ->
                  match
-                   Int64.compare a.Duck_db.aut_created
+                   Int64.compare a.Duck_domain.aut_created
                      b.aut_created
                  with
                  | 0 -> String.compare a.aut_id b.aut_id

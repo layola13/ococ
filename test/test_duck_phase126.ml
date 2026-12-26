@@ -137,18 +137,18 @@ let user_data text =
 let seed_duck store_path ~parts =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_ensure db ~id:"proj1" ~worktree:"/work"
+    (Duck_domain.project_ensure db ~id:"proj1" ~worktree:"/work"
        ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
-  die (Duck_db.session_v2_upsert db (session_row "ses00001"));
-  die (Duck_db.session_message_init db);
-  die (Duck_db.session_part_init db);
+  die (Duck_domain.session_v2_init db);
+  die (Duck_domain.session_v2_upsert db (session_row "ses00001"));
+  die (Duck_domain.session_message_init db);
+  die (Duck_domain.session_part_init db);
   for i = 1 to 200 do
     let mid = Printf.sprintf "msg_%05d" i in
     die
-      (Duck_db.session_message_insert db
+      (Duck_domain.session_message_insert db
          { Duck_db.sm_id = mid; sm_session_id = "ses00001";
            sm_type = "user"; sm_seq = i - 1; sm_created = 1L;
            sm_updated = 1L;
@@ -156,8 +156,8 @@ let seed_duck store_path ~parts =
              user_data (Printf.sprintf "msgval%05d" i) });
     if parts then
       die
-        (Duck_db.session_part_insert db
-           { Duck_db.sp_message_id = mid;
+        (Duck_domain.session_part_insert db
+           { Duck_domain.sp_message_id = mid;
              sp_session_id = "ses00001"; sp_ordinal = 0;
              sp_type = "text"; sp_call_id = None;
              sp_created = 1L; sp_updated = 1L;

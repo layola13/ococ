@@ -1654,7 +1654,7 @@ let duck_session_exists (db : Sqlite_store.t) session_id =
        | Error e -> daemon_error "session exists" e)
   | None ->
       duck_read "session exists" db (fun duck ->
-          Duck_db.session_v2_exists_classified duck session_id)
+          Duck_domain.session_v2_exists_classified duck session_id)
 
 (* Insert-or-ignore one session_v2 row; true when this call
    inserted it. *)
@@ -1696,13 +1696,13 @@ let duck_session_insert_ignore (db : Sqlite_store.t) values =
           let insert () =
             Result.map
               (fun () -> true)
-              (Duck_db.session_v2_upsert_classified duck
+              (Duck_domain.session_v2_upsert_classified duck
                  (session_v2_cells values))
           in
           match List.assoc_opt "id" values with
           | Some (Some id) ->
               Result.bind
-                (Duck_db.session_v2_exists_classified duck id)
+                (Duck_domain.session_v2_exists_classified duck id)
                 (fun present ->
                   if present then Ok false else insert ())
           | _ -> insert ())
@@ -1748,11 +1748,11 @@ let duck_message_insert_ignore (db : Sqlite_store.t) (row : Duck_db.session_mess
   | None ->
       with_duck "message insert-ignore" db (fun duck ->
           Result.bind
-            (Duck_db.session_message_get_classified duck row.sm_id)
+            (Duck_domain.session_message_get_classified duck row.sm_id)
             (fun existing ->
               if existing <> None then Ok ()
               else
-                Duck_db.session_message_insert_classified duck row))
+                Duck_domain.session_message_insert_classified duck row))
 
 let duck_message_insert (db : Sqlite_store.t) (row : Duck_db.session_message_row) =
   match Duck_client.socket () with
@@ -1761,7 +1761,7 @@ let duck_message_insert (db : Sqlite_store.t) (row : Duck_db.session_message_row
           daemon_message_insert call row)
   | None ->
       with_duck "insert message" db (fun duck ->
-          Duck_db.session_message_insert_classified duck row)
+          Duck_domain.session_message_insert_classified duck row)
 
 let duck_delete_session_messages (db : Sqlite_store.t) session_id =
   match Duck_client.socket () with
@@ -1783,7 +1783,7 @@ let duck_delete_session_messages (db : Sqlite_store.t) session_id =
                 (Duck_client.apply_ops call ops)))
   | None ->
       with_duck "delete session messages" db (fun duck ->
-          Duck_db.session_message_delete_session_classified duck
+          Duck_domain.session_message_delete_session_classified duck
             session_id)
 
 let duck_clear_events (db : Sqlite_store.t) =
@@ -1792,13 +1792,13 @@ let duck_clear_events (db : Sqlite_store.t) =
       daemon_txn "clear events" db sock (fun call ->
           Result.bind
             (Duck_client.rows call "event" Duck_db.event_columns
-               Duck_db.event_row_of_cells)
+               Duck_domain.event_row_of_cells)
             (fun rows ->
               let ops =
                 List.map
                   (fun r ->
                     Duck_client.delete_keys_op "event"
-                      [ ("id", Duck_db.Text r.Duck_db.ev_id) ])
+                      [ ("id", Duck_db.Text r.Duck_domain.ev_id) ])
                   rows
               in
               Result.map
@@ -1806,7 +1806,7 @@ let duck_clear_events (db : Sqlite_store.t) =
                 (Duck_client.apply_ops call ops)))
   | None ->
       with_duck "clear events" db (fun duck ->
-          Duck_db.event_delete_all_classified duck)
+          Duck_domain.event_delete_all_classified duck)
 
 let duck_update_session (db : Sqlite_store.t) id sets =
   let apply cells =
@@ -1841,14 +1841,14 @@ let duck_update_session (db : Sqlite_store.t) id sets =
   | None ->
       with_duck "update session" db (fun duck ->
           Result.bind
-            (Duck_db.session_v2_get_classified duck id)
+            (Duck_domain.session_v2_get_classified duck id)
             (function
               | None ->
                   Result.Error
                     (Duck_db.classified Duck_db.Other_error
                        ("Failed to copy V1 session " ^ id))
               | Some cells ->
-                  Duck_db.session_v2_upsert_classified duck
+                  Duck_domain.session_v2_upsert_classified duck
                     (apply cells)))
 
 (* --- native foreign-source reader (phase 173) ---
@@ -2855,7 +2855,7 @@ let run db options =
                     duck_read "copied session" db (fun duck ->
                         Result.map
                           (Option.map project)
-                          (Duck_db.session_v2_get_classified duck
+                          (Duck_domain.session_v2_get_classified duck
                              id))              in
               match copied with
               | None ->

@@ -101,11 +101,11 @@ let flip data pos =
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
     let sid = Printf.sprintf "ses%05d" i in
     let cells =
@@ -115,24 +115,24 @@ let seed path =
           | 1 -> Duck_db.Text "prj00001"
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
-  die (Duck_db.codemode_repl_blob_init db);
-  die (Duck_db.codemode_repl_blob_ref_init db);
-  die (Duck_db.codemode_repl_session_init db);
+  die (Duck_domain.codemode_repl_blob_init db);
+  die (Duck_domain.codemode_repl_blob_ref_init db);
+  die (Duck_domain.codemode_repl_session_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.codemode_repl_blob_put db
-         { Duck_db.crb_hash = Printf.sprintf "crbhash%05d" i;
+      (Duck_domain.codemode_repl_blob_put db
+         { Duck_domain.crb_hash = Printf.sprintf "crbhash%05d" i;
            crb_bytes = 10L;
            crb_data = Printf.sprintf "crbval%05d" i });
     die
-      (Duck_db.codemode_repl_blob_ref_put db
-         { Duck_db.crr_session_id = "ses00001";
+      (Duck_domain.codemode_repl_blob_ref_put db
+         { Duck_domain.crr_session_id = "ses00001";
            crr_hash = Printf.sprintf "crbhash%05d" i });
     die
-      (Duck_db.codemode_repl_session_commit db
-         { Duck_db.crs_session_id = Printf.sprintf "ses%05d" i;
+      (Duck_domain.codemode_repl_session_commit db
+         { Duck_domain.crs_session_id = Printf.sprintf "ses%05d" i;
            crs_visible_seq = Int64.of_int i;
            crs_root_blob = Printf.sprintf "crsval%05d" i;
            crs_bytes = 10L;
@@ -147,10 +147,10 @@ let seed path =
   die (Duck_db.save db path)
 
 let blob_row hash data =
-  { Duck_db.crb_hash = hash; crb_bytes = 10L; crb_data = data }
+  { Duck_domain.crb_hash = hash; crb_bytes = 10L; crb_data = data }
 
 let session_row sid seq =
-  { Duck_db.crs_session_id = sid; crs_visible_seq = seq;
+  { Duck_domain.crs_session_id = sid; crs_visible_seq = seq;
     crs_root_blob = "crsnew"; crs_bytes = 10L; crs_metadata = None;
     crs_updated = 999L }
 
@@ -165,141 +165,141 @@ let () =
   (* ---- success: classified writes = plain semantics ---- *)
   let db = load_clean () in
   check "blob_put/delete_classified success (new, replace, delete)"
-    (Duck_db.codemode_repl_blob_put_classified db
+    (Duck_domain.codemode_repl_blob_put_classified db
        (blob_row "newhash" "newval")
      = Ok ()
-    && Duck_db.codemode_repl_blob_put_classified db
+    && Duck_domain.codemode_repl_blob_put_classified db
          (blob_row "newhash" "newval2")
        = Ok ()
-    && (match Duck_db.codemode_repl_blob_get db "newhash" with
-        | Some r -> r.Duck_db.crb_data = "newval2"
+    && (match Duck_domain.codemode_repl_blob_get db "newhash" with
+        | Some r -> r.Duck_domain.crb_data = "newval2"
         | None -> false)
-    && Duck_db.codemode_repl_blob_delete_classified db "newhash"
+    && Duck_domain.codemode_repl_blob_delete_classified db "newhash"
        = Ok true
-    && Duck_db.codemode_repl_blob_delete_classified db "newhash"
+    && Duck_domain.codemode_repl_blob_delete_classified db "newhash"
        = Ok false
-    && Duck_db.codemode_repl_blob_get db "newhash" = None);
+    && Duck_domain.codemode_repl_blob_get db "newhash" = None);
   let db = load_clean () in
   check "ref_put/delete_session_classified success (ignore dup)"
-    (Duck_db.codemode_repl_blob_ref_put_classified db
-       { Duck_db.crr_session_id = "ses00001";
+    (Duck_domain.codemode_repl_blob_ref_put_classified db
+       { Duck_domain.crr_session_id = "ses00001";
          crr_hash = "crbhash00042" }
      = Ok ()
     && Duck_db.table_row_count db "codemode_repl_blob_ref" = 200
-    && Duck_db.codemode_repl_blob_ref_put_classified db
-         { Duck_db.crr_session_id = "ses00002";
+    && Duck_domain.codemode_repl_blob_ref_put_classified db
+         { Duck_domain.crr_session_id = "ses00002";
            crr_hash = "crbhash00042" }
        = Ok ()
     && Duck_db.table_row_count db "codemode_repl_blob_ref" = 201
-    && Duck_db.codemode_repl_blob_ref_delete_session_classified db
+    && Duck_domain.codemode_repl_blob_ref_delete_session_classified db
          "ses00002"
        = Ok 1
-    && Duck_db.codemode_repl_blob_ref_delete_session_classified db
+    && Duck_domain.codemode_repl_blob_ref_delete_session_classified db
          "ses00002"
        = Ok 0);
   let db = load_clean () in
   check "copy_session/delete_unreferenced_classified success"
-    (Duck_db.codemode_repl_blob_ref_copy_session_classified db
+    (Duck_domain.codemode_repl_blob_ref_copy_session_classified db
        ~source_id:"ses00001" ~target_id:"ses00002"
      = Ok ()
     && List.length
-         (Duck_db.codemode_repl_blob_ref_list_session db "ses00002")
+         (Duck_domain.codemode_repl_blob_ref_list_session db "ses00002")
        = 200
-    && Duck_db.codemode_repl_blob_ref_delete_session_classified db
+    && Duck_domain.codemode_repl_blob_ref_delete_session_classified db
          "ses00001"
        = Ok 200
-    && Duck_db.codemode_repl_blob_delete_unreferenced_classified db
+    && Duck_domain.codemode_repl_blob_delete_unreferenced_classified db
        = Ok 0
-    && Duck_db.codemode_repl_blob_ref_delete_session_classified db
+    && Duck_domain.codemode_repl_blob_ref_delete_session_classified db
          "ses00002"
        = Ok 200
-    && Duck_db.codemode_repl_blob_delete_unreferenced_classified db
+    && Duck_domain.codemode_repl_blob_delete_unreferenced_classified db
        = Ok 200
-    && Duck_db.codemode_repl_blob_all db = []);
+    && Duck_domain.codemode_repl_blob_all db = []);
   let db = load_clean () in
   check "session_commit/put/delete_classified success (monotonic)"
-    (Duck_db.codemode_repl_session_commit_classified db
+    (Duck_domain.codemode_repl_session_commit_classified db
        (session_row "ses00042" 1L)
      = Ok ()
-    && (match Duck_db.codemode_repl_session_get db "ses00042" with
+    && (match Duck_domain.codemode_repl_session_get db "ses00042" with
         | Some r ->
-            r.Duck_db.crs_visible_seq = 42L
-            && r.Duck_db.crs_root_blob = "crsnew"
+            r.Duck_domain.crs_visible_seq = 42L
+            && r.Duck_domain.crs_root_blob = "crsnew"
         | None -> false)
-    && Duck_db.codemode_repl_session_put_classified db
+    && Duck_domain.codemode_repl_session_put_classified db
          (session_row "ses00042" 7L)
        = Ok ()
-    && (match Duck_db.codemode_repl_session_get db "ses00042" with
-        | Some r -> r.Duck_db.crs_visible_seq = 7L
+    && (match Duck_domain.codemode_repl_session_get db "ses00042" with
+        | Some r -> r.Duck_domain.crs_visible_seq = 7L
         | None -> false)
-    && Duck_db.codemode_repl_session_delete_classified db "ses00042"
+    && Duck_domain.codemode_repl_session_delete_classified db "ses00042"
        = Ok true
-    && Duck_db.codemode_repl_session_delete_classified db "ses00042"
+    && Duck_domain.codemode_repl_session_delete_classified db "ses00042"
        = Ok false);
 
   (* ---- other: no such table (plain shapes unchanged) ---- *)
   let empty = Duck_db.open_db () in
   check "all nine writes no table = other"
     (kind_of
-       (Duck_db.codemode_repl_blob_put_classified empty
+       (Duck_domain.codemode_repl_blob_put_classified empty
           (blob_row "h" "v"))
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.codemode_repl_blob_delete_classified empty "h")
+    && kind_of (Duck_domain.codemode_repl_blob_delete_classified empty "h")
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_blob_ref_put_classified empty
-            { Duck_db.crr_session_id = "s"; crr_hash = "h" })
+         (Duck_domain.codemode_repl_blob_ref_put_classified empty
+            { Duck_domain.crr_session_id = "s"; crr_hash = "h" })
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_blob_ref_delete_session_classified
+         (Duck_domain.codemode_repl_blob_ref_delete_session_classified
             empty "s")
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_blob_ref_copy_session_classified empty
+         (Duck_domain.codemode_repl_blob_ref_copy_session_classified empty
             ~source_id:"a" ~target_id:"b")
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_blob_delete_unreferenced_classified
+         (Duck_domain.codemode_repl_blob_delete_unreferenced_classified
             empty)
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_session_commit_classified empty
+         (Duck_domain.codemode_repl_session_commit_classified empty
             (session_row "s" 1L))
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_session_put_classified empty
+         (Duck_domain.codemode_repl_session_put_classified empty
             (session_row "s" 1L))
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_session_delete_classified empty "s")
+         (Duck_domain.codemode_repl_session_delete_classified empty "s")
        = Some Duck_db.Other_error
     && msg_of
-         (Duck_db.codemode_repl_blob_put_classified empty
+         (Duck_domain.codemode_repl_blob_put_classified empty
             (blob_row "h" "v"))
        = Some "no such table: codemode_repl_blob"
     && msg_of
-         (Duck_db.codemode_repl_session_commit_classified empty
+         (Duck_domain.codemode_repl_session_commit_classified empty
             (session_row "s" 1L))
        = Some "no such table: codemode_repl_session");
   check "plain no-table shapes unchanged (copy still Ok ())"
-    (Duck_db.codemode_repl_blob_put empty (blob_row "h" "v")
+    (Duck_domain.codemode_repl_blob_put empty (blob_row "h" "v")
      = Error "no such table: codemode_repl_blob"
-    && Duck_db.codemode_repl_blob_ref_copy_session empty
+    && Duck_domain.codemode_repl_blob_ref_copy_session empty
          ~source_id:"a" ~target_id:"b"
        = Ok ()
-    && Duck_db.codemode_repl_blob_delete_unreferenced empty
+    && Duck_domain.codemode_repl_blob_delete_unreferenced empty
        = Error "no such table: codemode_repl_blob"
-    && Duck_db.codemode_repl_session_commit empty (session_row "s" 1L)
+    && Duck_domain.codemode_repl_session_commit empty (session_row "s" 1L)
        = Error "no such table: codemode_repl_session");
 
   (* ---- other: FK refusal and cell bound, message = plain ---- *)
   let db = load_clean () in
   let fk_ref =
-    Duck_db.codemode_repl_blob_ref_put_classified db
-      { Duck_db.crr_session_id = "missing"; crr_hash = "crbhash00001" }
+    Duck_domain.codemode_repl_blob_ref_put_classified db
+      { Duck_domain.crr_session_id = "missing"; crr_hash = "crbhash00001" }
   in
   let fk_commit =
-    Duck_db.codemode_repl_session_commit_classified db
+    Duck_domain.codemode_repl_session_commit_classified db
       (session_row "missing" 1L)
   in
   check "FK refusal = other, message = plain"
@@ -313,20 +313,20 @@ let () =
        = Some
            "FOREIGN KEY constraint failed: \
             codemode_repl_session.session_id -> session_v2"
-    && Duck_db.codemode_repl_blob_ref_put db
-         { Duck_db.crr_session_id = "missing";
+    && Duck_domain.codemode_repl_blob_ref_put db
+         { Duck_domain.crr_session_id = "missing";
            crr_hash = "crbhash00001" }
        = Error (Option.get (msg_of fk_ref)));
   let big = String.make (16 * 1024 * 1024 + 1) 'x' in
   let over =
-    Duck_db.codemode_repl_blob_put_classified db (blob_row "big" big)
+    Duck_domain.codemode_repl_blob_put_classified db (blob_row "big" big)
   in
   check "cell bound = other, message = plain, old row kept"
     (kind_of over = Some Duck_db.Other_error
     && msg_of over = Some "cell over 16777216 bytes"
-    && Duck_db.codemode_repl_blob_put db (blob_row "big" big)
+    && Duck_domain.codemode_repl_blob_put db (blob_row "big" big)
        = Error "cell over 16777216 bytes"
-    && Duck_db.codemode_repl_blob_get db "big" = None);
+    && Duck_domain.codemode_repl_blob_get db "big" = None);
 
   (* ---- corrupt ref: twins refuse, plain shapes pinned ---- *)
   let corrupt_case find marker name f =
@@ -341,73 +341,73 @@ let () =
       let db = die (Duck_db.load p) in
       check "corrupt ref: GC_classified refuses, deletes nothing"
         (kind_of
-           (Duck_db.codemode_repl_blob_delete_unreferenced_classified
+           (Duck_domain.codemode_repl_blob_delete_unreferenced_classified
               db)
          = Some Duck_db.Corrupt_file
-        && List.length (Duck_db.codemode_repl_blob_all db) = 200);
+        && List.length (Duck_domain.codemode_repl_blob_all db) = 200);
       let db = die (Duck_db.load p) in
       check "corrupt ref: plain GC still deletes all 200 (pinned)"
-        (Duck_db.codemode_repl_blob_delete_unreferenced db = Ok 200
-        && Duck_db.codemode_repl_blob_all db = []);
+        (Duck_domain.codemode_repl_blob_delete_unreferenced db = Ok 200
+        && Duck_domain.codemode_repl_blob_all db = []);
       let db = die (Duck_db.load p) in
       check "corrupt ref: copy_classified refuses, copies nothing"
         (kind_of
-           (Duck_db.codemode_repl_blob_ref_copy_session_classified db
+           (Duck_domain.codemode_repl_blob_ref_copy_session_classified db
               ~source_id:"ses00001" ~target_id:"ses00002")
          = Some Duck_db.Corrupt_file
         && Duck_db.table_row_count db "codemode_repl_blob_ref" = 200);
       let db = die (Duck_db.load p) in
       check "corrupt ref: plain copy still Ok, copies nothing"
-        (Duck_db.codemode_repl_blob_ref_copy_session db
+        (Duck_domain.codemode_repl_blob_ref_copy_session db
            ~source_id:"ses00001" ~target_id:"ses00002"
          = Ok ()
         && Duck_db.table_row_count db "codemode_repl_blob_ref" = 200);
       let db = die (Duck_db.load p) in
       check "corrupt ref: ref_put_classified refuses, no duplicate"
         (kind_of
-           (Duck_db.codemode_repl_blob_ref_put_classified db
-              { Duck_db.crr_session_id = "ses00001";
+           (Duck_domain.codemode_repl_blob_ref_put_classified db
+              { Duck_domain.crr_session_id = "ses00001";
                 crr_hash = "crbhash00042" })
          = Some Duck_db.Corrupt_file
         && Duck_db.table_row_count db "codemode_repl_blob_ref" = 200);
       let db = die (Duck_db.load p) in
       check "corrupt ref: plain ref_put still duplicates (pinned)"
-        (Duck_db.codemode_repl_blob_ref_put db
-           { Duck_db.crr_session_id = "ses00001";
+        (Duck_domain.codemode_repl_blob_ref_put db
+           { Duck_domain.crr_session_id = "ses00001";
              crr_hash = "crbhash00042" }
          = Ok ()
         && Duck_db.table_row_count db "codemode_repl_blob_ref" = 201));
   corrupt_case find_sub "crbval00042" "corrupt_blob" (fun p ->
       let db = die (Duck_db.load p) in
       let put =
-        Duck_db.codemode_repl_blob_put_classified db
+        Duck_domain.codemode_repl_blob_put_classified db
           (blob_row "newhash" "v")
       in
       check "corrupt blob: put/delete_classified = corrupt = plain msg"
         (kind_of put = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.codemode_repl_blob_delete_classified db
+             (Duck_domain.codemode_repl_blob_delete_classified db
                 "crbhash00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.codemode_repl_blob_put db (blob_row "newhash" "v")
+        && Duck_domain.codemode_repl_blob_put db (blob_row "newhash" "v")
            = Error (Option.get (msg_of put))));
   corrupt_case find_sub "crsval00042" "corrupt_session" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt session: commit/put/delete_classified = corrupt"
         (kind_of
-           (Duck_db.codemode_repl_session_commit_classified db
+           (Duck_domain.codemode_repl_session_commit_classified db
               (session_row "ses00042" 1L))
          = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.codemode_repl_session_put_classified db
+             (Duck_domain.codemode_repl_session_put_classified db
                 (session_row "ses00042" 1L))
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.codemode_repl_session_delete_classified db
+             (Duck_domain.codemode_repl_session_delete_classified db
                 "ses00042")
            = Some Duck_db.Corrupt_file
         && (match
-              Duck_db.codemode_repl_session_commit db
+              Duck_domain.codemode_repl_session_commit db
                 (session_row "ses00042" 1L)
             with
             | Error _ -> true
@@ -419,27 +419,27 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   let put =
-    Duck_db.codemode_repl_blob_put_classified db (blob_row "n" "v")
+    Duck_domain.codemode_repl_blob_put_classified db (blob_row "n" "v")
   in
   check "deleted base writes = io, message = plain"
     (kind_of put = Some Duck_db.Io_error
     && msg_of put = Some "load: No such file or directory"
     && kind_of
-         (Duck_db.codemode_repl_blob_delete_unreferenced_classified db)
+         (Duck_domain.codemode_repl_blob_delete_unreferenced_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.codemode_repl_blob_ref_copy_session_classified db
+         (Duck_domain.codemode_repl_blob_ref_copy_session_classified db
             ~source_id:"ses00001" ~target_id:"ses00002")
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.codemode_repl_blob_ref_put_classified db
-            { Duck_db.crr_session_id = "ses00001"; crr_hash = "h" })
+         (Duck_domain.codemode_repl_blob_ref_put_classified db
+            { Duck_domain.crr_session_id = "ses00001"; crr_hash = "h" })
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.codemode_repl_session_commit_classified db
+         (Duck_domain.codemode_repl_session_commit_classified db
             (session_row "ses00042" 1L))
        = Some Duck_db.Io_error
-    && Duck_db.codemode_repl_blob_put db (blob_row "n" "v")
+    && Duck_domain.codemode_repl_blob_put db (blob_row "n" "v")
        = Error "load: No such file or directory");
 
   (* ---- other: base file replaced under us ---- *)
@@ -451,11 +451,11 @@ let () =
   Unix.rename other p;
   check "replaced base commit/blob_put_classified = other"
     (kind_of
-       (Duck_db.codemode_repl_session_commit_classified db
+       (Duck_domain.codemode_repl_session_commit_classified db
           (session_row "ses00042" 1L))
      = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_blob_put_classified db
+         (Duck_domain.codemode_repl_blob_put_classified db
             (blob_row "n" "v"))
        = Some Duck_db.Other_error);
 
@@ -468,7 +468,7 @@ let () =
           (fun () ->
             for i = 1 to 100 do
               (match
-                 Duck_db.codemode_repl_blob_put_classified db
+                 Duck_domain.codemode_repl_blob_put_classified db
                    (blob_row
                       (Printf.sprintf "thr%dhash%03d" t i)
                       "v")
@@ -476,8 +476,8 @@ let () =
                | Ok () -> ()
                | Error _ -> incr errors);
               match
-                Duck_db.codemode_repl_blob_ref_put_classified db
-                  { Duck_db.crr_session_id = "ses00001";
+                Duck_domain.codemode_repl_blob_ref_put_classified db
+                  { Duck_domain.crr_session_id = "ses00001";
                     crr_hash = "crbhash00042" }
               with
               | Ok () -> ()
@@ -488,7 +488,7 @@ let () =
   List.iter Thread.join threads;
   check "4-thread classified blob_put+ref_put hammer"
     (!errors = 0
-    && List.length (Duck_db.codemode_repl_blob_all db) = 600
+    && List.length (Duck_domain.codemode_repl_blob_all db) = 600
     && Duck_db.table_row_count db "codemode_repl_blob_ref" = 200);
 
   Printf.printf "phase94: %d/%d ok\n%!" (!total - !failures) !total;

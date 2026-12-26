@@ -901,25 +901,25 @@ let daemon_message_rows call =
 
 let daemon_part_rows call =
   Duck_client.rows call "session_part" Duck_db.session_part_columns
-    Duck_db.session_part_row_of_cells
+    Duck_domain.session_part_row_of_cells
 
 let daemon_asset_rows call =
   Duck_client.rows call "session_asset"
-    Duck_db.session_asset_columns Duck_db.session_asset_row_of_cells
+    Duck_db.session_asset_columns Duck_domain.session_asset_row_of_cells
 
 let daemon_blob_v2_rows call =
   Duck_client.rows call "blob_v2" Duck_db.blob_v2_columns
-    Duck_db.blob_v2_row_of_cells
+    Duck_domain.blob_v2_row_of_cells
 
 let daemon_blob_ref_v2_rows call =
   Duck_client.rows call "blob_ref_v2" Duck_db.blob_ref_v2_columns
-    Duck_db.blob_ref_v2_row_of_cells
+    Duck_domain.blob_ref_v2_row_of_cells
 
 let daemon_asset_list_session rows session_id =
   rows
-  |> List.filter (fun r -> r.Duck_db.sa_session_id = session_id)
+  |> List.filter (fun r -> r.Duck_domain.sa_session_id = session_id)
   |> List.sort (fun a b ->
-         match Int64.compare a.Duck_db.sa_seq b.sa_seq with
+         match Int64.compare a.Duck_domain.sa_seq b.sa_seq with
          | 0 -> (
              match Int64.compare a.sa_position b.sa_position with
              | 0 -> String.compare a.sa_id b.sa_id
@@ -949,7 +949,7 @@ let exists store table id =
              (fun state ->
                state.broken = None
                &&
-               match Duck_db.project_get_classified state.duck id with
+               match Duck_domain.project_get_classified state.duck id with
                | Ok row -> row <> None
                | Error e ->
                    Printf.eprintf
@@ -980,7 +980,7 @@ let exists store table id =
                &&
                (* phase 133: classified probe, same shape as
                   the project branch above *)
-               match Duck_db.workspace_get_classified state.duck id with
+               match Duck_domain.workspace_get_classified state.duck id with
                | Ok row -> row <> None
                | Error e ->
                    Printf.eprintf
@@ -1012,7 +1012,7 @@ let exists store table id =
               session_v2 segment is not a silent "absent"
               (remove_session's present check rides on it) *)
            match
-             Duck_db.session_v2_exists_classified state.duck id
+             Duck_domain.session_v2_exists_classified state.duck id
            with
            | Ok present -> present
            | Error e ->
@@ -1080,7 +1080,7 @@ let instruction_duck_unit_classified db label f =
    reports its corruption, a truly missing parent keeps
    the historical FK message verbatim *)
 let instruction_fk_session_classified duck table id =
-  match Duck_db.session_v2_exists_classified duck id with
+  match Duck_domain.session_v2_exists_classified duck id with
   | Ok true -> Ok ()
   | Ok false ->
       Duck_db.fk_error_classified table "session_id" "session_v2"
@@ -1112,7 +1112,7 @@ let instruction_entry_rows_embedded db session_id =
   Ok
     (instruction_duck_read_classified db "entries"
        (fun duck ->
-         Duck_db.instruction_entry_list_classified duck session_id)
+         Duck_domain.instruction_entry_list_classified duck session_id)
        [])
 
 let instruction_entry_put_row_embedded db session_id key value =
@@ -1122,7 +1122,7 @@ let instruction_entry_put_row_embedded db session_id key value =
         Error (Invalid "duck backend broken")
       else
         let row =
-          { Duck_db.ie_session_id = session_id; ie_key = key;
+          { Duck_domain.ie_session_id = session_id; ie_key = key;
             ie_value = value; ie_removed = value = None;
             ie_created = now; ie_updated = now }
         in
@@ -1131,7 +1131,7 @@ let instruction_entry_put_row_embedded db session_id key value =
             (instruction_fk_session_classified state.duck
                "instruction_entry" session_id)
             (fun () ->
-              Duck_db.instruction_entry_upsert_classified state.duck
+              Duck_domain.instruction_entry_upsert_classified state.duck
                 row)
         with
         | Ok () ->
@@ -1147,19 +1147,19 @@ let instruction_entries_copy_rows_embedded db ~parent_id ~child_id =
   instruction_duck_unit_classified db "fork copy" (fun duck ->
       Result.bind
         (Result.map ignore
-           (Duck_db.instruction_entry_all_classified duck))
+           (Duck_domain.instruction_entry_all_classified duck))
         (fun () ->
           Result.bind
             (instruction_fk_session_classified duck
                "instruction_entry" child_id)
             (fun () ->
-              Duck_db.instruction_entry_copy_session_classified duck
+              Duck_domain.instruction_entry_copy_session_classified duck
                 ~parent_id ~child_id ~now_ms:now)))
 
 let instruction_state_get_row_embedded db session_id =
   instruction_duck_read_classified db "state_get"
     (fun duck ->
-      Duck_db.instruction_state_get_classified duck session_id)
+      Duck_domain.instruction_state_get_classified duck session_id)
     None
 
 let instruction_state_save_current_row_embedded db session_id current =
@@ -1168,21 +1168,21 @@ let instruction_state_save_current_row_embedded db session_id current =
         (instruction_fk_session_classified duck "instruction_state"
            session_id)
         (fun () ->
-          Duck_db.instruction_state_save_current_classified duck
+          Duck_domain.instruction_state_save_current_classified duck
             session_id current))
 
 let instruction_state_advance_row_embedded db session_id epoch_start =
   instruction_duck_unit_classified db "advance" (fun duck ->
-      Duck_db.instruction_state_advance_classified duck session_id
+      Duck_domain.instruction_state_advance_classified duck session_id
         epoch_start)
 
 let instruction_state_insert_ignore_row_embedded db row =
   instruction_duck_unit_classified db "fork seed" (fun duck ->
       Result.bind
         (instruction_fk_session_classified duck "instruction_state"
-           row.Duck_db.is_session_id)
+           row.Duck_domain.is_session_id)
         (fun () ->
-          Duck_db.instruction_state_insert_ignore_classified duck
+          Duck_domain.instruction_state_insert_ignore_classified duck
             row))
 
 (* instruction_blob (phase 13): hash -> JSON value, value
@@ -1194,16 +1194,16 @@ let instruction_state_insert_ignore_row_embedded db row =
 let instruction_blob_get_row_embedded db hash =
   match
     instruction_duck_read_classified db "blob_get"
-      (fun duck -> Duck_db.instruction_blob_get_classified duck hash)
+      (fun duck -> Duck_domain.instruction_blob_get_classified duck hash)
       None
   with
-  | Some row -> row.Duck_db.ib_value
+  | Some row -> row.Duck_domain.ib_value
   | None -> None
 
 let instruction_blob_put_row_embedded db hash value =
   instruction_duck_unit_classified db "blob put" (fun duck ->
-      Duck_db.instruction_blob_put_classified duck
-        { Duck_db.ib_hash = hash; ib_value = value })
+      Duck_domain.instruction_blob_put_classified duck
+        { Duck_domain.ib_hash = hash; ib_value = value })
 
 (* Phase 184: instruction family thin-client dispatch.
    Composite writes (entry upsert keeping time_created,
@@ -1218,19 +1218,19 @@ let instruction_blob_put_row_embedded db hash value =
    file. *)
 let instruction_daemon_entry_rows call =
   Result.map
-    (List.filter_map Duck_db.instruction_entry_row_of_cells)
+    (List.filter_map Duck_domain.instruction_entry_row_of_cells)
     (Duck_client.list_rows call "instruction_entry"
        Duck_db.instruction_entry_columns)
 
 let instruction_daemon_state_rows call =
   Result.map
-    (List.filter_map Duck_db.instruction_state_row_of_cells)
+    (List.filter_map Duck_domain.instruction_state_row_of_cells)
     (Duck_client.list_rows call "instruction_state"
        Duck_db.instruction_state_columns)
 
 let instruction_daemon_blob_rows call =
   Result.map
-    (List.filter_map Duck_db.instruction_blob_row_of_cells)
+    (List.filter_map Duck_domain.instruction_blob_row_of_cells)
     (Duck_client.list_rows call "instruction_blob"
        Duck_db.instruction_blob_columns)
 
@@ -1239,13 +1239,13 @@ let instruction_daemon_state_get call session_id =
   Duck_client.get call "instruction_state"
     Duck_db.instruction_state_columns
     [ ("session_id", Duck_db.Text session_id) ]
-    Duck_db.instruction_state_row_of_cells
+    Duck_domain.instruction_state_row_of_cells
 
 let instruction_daemon_blob_get call hash =
   Duck_client.get call "instruction_blob"
     Duck_db.instruction_blob_columns
     [ ("hash", Duck_db.Text hash) ]
-    Duck_db.instruction_blob_row_of_cells
+    Duck_domain.instruction_blob_row_of_cells
 
 let instruction_daemon_fk_session call table id =
   let* present = daemon_session_exists call id in
@@ -1279,7 +1279,7 @@ let instruction_entry_rows db session_id =
            (fun call ->
              Result.map
                (List.filter
-                  (fun (r : Duck_db.instruction_entry_row) ->
+                  (fun (r : Duck_domain.instruction_entry_row) ->
                     r.ie_session_id = session_id))
                (instruction_daemon_entry_rows call))
            [])
@@ -1290,7 +1290,7 @@ let instruction_entry_put_row db session_id key value =
   | Some sock ->
       let now = now_ms () in
       let row =
-        { Duck_db.ie_session_id = session_id; ie_key = key;
+        { Duck_domain.ie_session_id = session_id; ie_key = key;
           ie_value = value; ie_removed = value = None;
           ie_created = now; ie_updated = now }
       in
@@ -1305,18 +1305,18 @@ let instruction_entry_put_row db session_id key value =
                  Duck_db.instruction_entry_columns
                  [ ("session_id", Duck_db.Text session_id);
                    ("key", Duck_db.Text key) ]
-                 Duck_db.instruction_entry_row_of_cells
+                 Duck_domain.instruction_entry_row_of_cells
              in
              let row =
                match old with
                | Some old ->
-                   { row with Duck_db.ie_created = old.ie_created }
+                   { row with Duck_domain.ie_created = old.ie_created }
                | None -> row
              in
              daemon_apply call
                [ Duck_client.replace_op "instruction_entry"
                    [ "session_id"; "key" ]
-                   (Duck_db.instruction_entry_cells row) ])
+                   (Duck_domain.instruction_entry_cells row) ])
        with
        | Ok () -> Ok ()
        | Error e ->
@@ -1329,19 +1329,19 @@ let instruction_entry_put_row db session_id key value =
 let instruction_entries_copy_ops rows ~parent_id ~child_id ~now_ms =
   let child_keys =
     List.filter_map
-      (fun (r : Duck_db.instruction_entry_row) ->
+      (fun (r : Duck_domain.instruction_entry_row) ->
         if r.ie_session_id = child_id then Some r.ie_key else None)
       rows
   in
   rows
-  |> List.filter (fun (r : Duck_db.instruction_entry_row) ->
+  |> List.filter (fun (r : Duck_domain.instruction_entry_row) ->
          r.ie_session_id = parent_id
          && not (List.mem r.ie_key child_keys))
-  |> List.map (fun (r : Duck_db.instruction_entry_row) ->
+  |> List.map (fun (r : Duck_domain.instruction_entry_row) ->
          Duck_client.put_op "instruction_entry"
-           (Duck_db.instruction_entry_cells
+           (Duck_domain.instruction_entry_cells
               { r with
-                Duck_db.ie_session_id = child_id;
+                Duck_domain.ie_session_id = child_id;
                 ie_created = now_ms; ie_updated = now_ms }))
 
 let instruction_entries_copy_rows db ~parent_id ~child_id =
@@ -1369,20 +1369,20 @@ let instruction_state_get_row db session_id =
           Duck_client.get call "instruction_state"
             Duck_db.instruction_state_columns
             [ ("session_id", Duck_db.Text session_id) ]
-            Duck_db.instruction_state_row_of_cells)
+            Duck_domain.instruction_state_row_of_cells)
         None
 
 let instruction_state_save_current_op old session_id current =
   let row =
     match old with
-    | Some old -> { old with Duck_db.is_current = current }
+    | Some old -> { old with Duck_domain.is_current = current }
     | None ->
-        { Duck_db.is_session_id = session_id; is_epoch_start = 0;
+        { Duck_domain.is_session_id = session_id; is_epoch_start = 0;
           is_through_seq = 0; is_initial = current;
           is_current = current }
   in
   Duck_client.replace_op "instruction_state" [ "session_id" ]
-    (Duck_db.instruction_state_cells row)
+    (Duck_domain.instruction_state_cells row)
 
 let instruction_state_save_current_row db session_id current =
   match Duck_client.socket () with
@@ -1418,9 +1418,9 @@ let instruction_state_advance_row db session_id epoch_start =
               daemon_apply call
                 [ Duck_client.replace_op "instruction_state"
                     [ "session_id" ]
-                    (Duck_db.instruction_state_cells
+                    (Duck_domain.instruction_state_cells
                        { r with
-                         Duck_db.is_epoch_start = epoch_start;
+                         Duck_domain.is_epoch_start = epoch_start;
                          is_through_seq = epoch_start;
                          is_initial = r.is_current }) ])
 
@@ -1431,17 +1431,17 @@ let instruction_state_insert_ignore_row db row =
       instruction_daemon_unit db sock "fork seed" (fun call ->
           let* () =
             instruction_daemon_fk_session call "instruction_state"
-              row.Duck_db.is_session_id
+              row.Duck_domain.is_session_id
           in
           let* existing =
             instruction_daemon_state_get call
-              row.Duck_db.is_session_id
+              row.Duck_domain.is_session_id
           in
           if existing <> None then Ok ()
           else
             daemon_apply call
               [ Duck_client.put_op "instruction_state"
-                  (Duck_db.instruction_state_cells row) ])
+                  (Duck_domain.instruction_state_cells row) ])
 
 let instruction_blob_get_row db hash =
   match Duck_client.socket () with
@@ -1452,7 +1452,7 @@ let instruction_blob_get_row db hash =
            (fun call -> instruction_daemon_blob_get call hash)
            None
        with
-       | Some row -> row.Duck_db.ib_value
+       | Some row -> row.Duck_domain.ib_value
        | None -> None)
 
 let instruction_blob_put_row db hash value =
@@ -1463,8 +1463,8 @@ let instruction_blob_put_row db hash value =
           let* _ = instruction_daemon_blob_get call hash in
           daemon_apply call
             [ Duck_client.replace_op "instruction_blob" [ "hash" ]
-                (Duck_db.instruction_blob_cells
-                   { Duck_db.ib_hash = hash; ib_value = value }) ])
+                (Duck_domain.instruction_blob_cells
+                   { Duck_domain.ib_hash = hash; ib_value = value }) ])
 
 (* instruction-entry.ts: per-session instructions state rows
    (key -> stored value JSON text, removed flag). The codemode
@@ -1474,7 +1474,7 @@ let instruction_entries store session_id =
   let* rows = instruction_entry_rows store session_id in
   Ok
     (List.filter_map
-       (fun (r : Duck_db.instruction_entry_row) ->
+       (fun (r : Duck_domain.instruction_entry_row) ->
          match r.ie_value with
          | Some value when not r.ie_removed && value <> "" -> (
              match Json.parse value with
@@ -1592,7 +1592,7 @@ let release_blob_files_embedded store hashes =
                  hash index is not "no row names this hash";
                  only a classified [Ok false] unlinks *)
               match
-                Duck_db.blob_v2_hash_exists_classified state.duck
+                Duck_domain.blob_v2_hash_exists_classified state.duck
                   hash
               with
               | Ok false ->
@@ -1630,7 +1630,7 @@ let release_blob_files store hashes =
                   Session_blob.is_hash hash
                   && not
                        (List.exists
-                          (fun (b : Duck_db.blob_v2_row) ->
+                          (fun (b : Duck_domain.blob_v2_row) ->
                             b.bv2_hash = hash)
                           rows)
                 then begin
@@ -1688,7 +1688,7 @@ let upsert_project_embedded store ~id ~worktree ?vcs ?name () =
         Error (Sqlite_error "project duck backend broken")
       else
         match
-          Duck_db.project_upsert_classified state.duck ~id
+          Duck_domain.project_upsert_classified state.duck ~id
             ~worktree ~vcs ~name ~now_ms:now
         with
         | Ok () ->
@@ -1702,10 +1702,10 @@ let get_project_embedded store id =
        (fun state ->
          if state.broken <> None then None
          else
-           match Duck_db.project_get_classified state.duck id with
+           match Duck_domain.project_get_classified state.duck id with
            | Ok (Some r) ->
                Some
-                 { project_id = r.Duck_db.pr_id;
+                 { project_id = r.Duck_domain.pr_id;
                    worktree = r.pr_worktree; vcs = r.pr_vcs;
                    name = r.pr_name }
            | Ok None -> None
@@ -1721,7 +1721,7 @@ let get_project_embedded store id =
    shape with a stderr line on daemon failure. *)
 let daemon_project_rows call =
   Duck_client.rows call "project" Duck_db.project_columns
-    Duck_db.project_row_of_cells
+    Duck_domain.project_row_of_cells
 
 let upsert_project store ~id ~worktree ?vcs ?name () =
   match Duck_client.socket () with
@@ -1744,14 +1744,14 @@ let upsert_project store ~id ~worktree ?vcs ?name () =
               Duck_client.get call "project"
                 Duck_db.project_columns
                 [ ("id", Duck_db.Text id) ]
-                Duck_db.project_row_of_cells
+                Duck_domain.project_row_of_cells
             in
             let row =
               match old with
               | Some old ->
                   { old with pr_vcs = vcs; pr_updated = now }
               | None ->
-                  { Duck_db.pr_id = id; pr_worktree = worktree;
+                  { Duck_domain.pr_id = id; pr_worktree = worktree;
                     pr_vcs = vcs; pr_name = name;
                     pr_icon_url = None;
                     pr_icon_url_override = None;
@@ -1762,7 +1762,7 @@ let upsert_project store ~id ~worktree ?vcs ?name () =
             in
             Duck_client.apply call
               [ Duck_client.replace_op "project" [ "id" ]
-                  (Duck_db.project_cells row) ])
+                  (Duck_domain.project_cells row) ])
       with
       | Ok () -> Ok ()
       | Error e -> Error (Sqlite_error e.Duck_db.message))
@@ -1776,13 +1776,13 @@ let get_project store id =
         (match
            Duck_client.get call "project" Duck_db.project_columns
              [ ("id", Duck_db.Text id) ]
-             Duck_db.project_row_of_cells
+             Duck_domain.project_row_of_cells
          with
          | Ok old -> (
              match old with
              | Some r ->
                  Some
-                   { project_id = r.Duck_db.pr_id;
+                   { project_id = r.Duck_domain.pr_id;
                      worktree = r.pr_worktree; vcs = r.pr_vcs;
                      name = r.pr_name }
              | None -> None)
@@ -2160,7 +2160,7 @@ let session_v2_write_error label (e : Duck_db.classified_error) =
    reports its corruption, a truly missing project keeps
    the historical FK message verbatim *)
 let session_v2_fk_project_classified duck id =
-  match Duck_db.project_get_classified duck id with
+  match Duck_domain.project_get_classified duck id with
   | Ok (Some _) -> Ok ()
   | Ok None ->
       Duck_db.fk_error_classified "session_v2" "project_id" "project"
@@ -2312,7 +2312,7 @@ let put_session_duck_gen ~persist store ?location (session : Session.t) =
       if state.broken <> None then Error (Invalid "duck backend broken")
       else
         match
-          Duck_db.session_v2_get_classified state.duck session.Session.id
+          Duck_domain.session_v2_get_classified state.duck session.Session.id
         with
         | Error e -> session_v2_write_error "get" e
         | Ok existing -> (
@@ -2331,7 +2331,7 @@ let put_session_duck_gen ~persist store ?location (session : Session.t) =
             in
             match
               Result.bind fk (fun () ->
-                  Duck_db.session_v2_upsert_classified state.duck row)
+                  Duck_domain.session_v2_upsert_classified state.duck row)
             with
             | Ok () ->
                 if persist then Duck_backend.persist "session_v2" state;
@@ -2410,7 +2410,7 @@ let touch_session store session_id =
             Error (Invalid "duck backend broken")
           else
             match
-              Duck_db.session_v2_touch_classified state.duck
+              Duck_domain.session_v2_touch_classified state.duck
                 session_id (now_ms ())
             with
             | Ok touched ->
@@ -2820,7 +2820,7 @@ let asset_row_of_columns = function
    session_v2/session_message in sqlite and cannot see duck
    rows, so the duck list path returns every duck asset row
    for the session (known gap, docs/DUCK-DB.md). *)
-let asset_row_of_duck (r : Duck_db.session_asset_row) =
+let asset_row_of_duck (r : Duck_domain.session_asset_row) =
   let int_opt = Option.map Int64.to_int in
   { asset_id = r.sa_id; asset_session_id = r.sa_session_id;
     asset_message_id = r.sa_message_id;
@@ -2850,7 +2850,7 @@ let duck_session_assets_classified_embedded (store : t) session_id =
       if state.broken <> None then Ok []
       else
         match
-          Duck_db.session_asset_list_session_classified state.duck
+          Duck_domain.session_asset_list_session_classified state.duck
             session_id
         with
         | Ok rows -> Ok (List.map asset_row_of_duck rows)
@@ -2896,7 +2896,7 @@ let list_session_assets_embedded (store : t) session_id =
       else
         let revert_seq =
           match
-            Duck_db.session_v2_get_classified state.duck session_id
+            Duck_domain.session_v2_get_classified state.duck session_id
           with
           | Error e ->
               Printf.eprintf
@@ -2914,7 +2914,7 @@ let list_session_assets_embedded (store : t) session_id =
                              corrupt message segment must not
                              silently un-hide reverted assets *)
                           match
-                            Duck_db.session_message_get_classified
+                            Duck_domain.session_message_get_classified
                               state.duck message_id
                           with
                           | Error e ->
@@ -2936,7 +2936,7 @@ let list_session_assets_embedded (store : t) session_id =
         | Error _ as error -> error
         | Ok revert_seq -> (
             match
-              Duck_db.session_asset_list_session_classified
+              Duck_domain.session_asset_list_session_classified
                 state.duck session_id
             with
             | Error e ->
@@ -2949,7 +2949,7 @@ let list_session_assets_embedded (store : t) session_id =
                 Ok
                   (rows
                   |> List.filter
-                       (fun (r : Duck_db.session_asset_row) ->
+                       (fun (r : Duck_domain.session_asset_row) ->
                          match revert_seq with
                          | None -> true
                          | Some seq ->
@@ -3024,7 +3024,7 @@ let list_session_assets (store : t) session_id =
                Ok
                  (daemon_asset_list_session rows session_id
                  |> List.filter
-                      (fun (r : Duck_db.session_asset_row) ->
+                      (fun (r : Duck_domain.session_asset_row) ->
                         match revert_seq with
                         | None -> true
                         | Some seq ->
@@ -3092,7 +3092,7 @@ let duck_with (store : t) f =
 let duck_part_rows session_id message parts ~created ~updated =
   List.mapi
     (fun ordinal part ->
-      { Duck_db.sp_message_id = Message.id message;
+      { Duck_domain.sp_message_id = Message.id message;
         sp_session_id = session_id; sp_ordinal = ordinal;
         sp_type = Message.assistant_content_type part;
         sp_call_id =
@@ -3106,14 +3106,14 @@ let duck_part_rows session_id message parts ~created ~updated =
 let duck_parts_valid rows =
   List.for_all
     (fun row ->
-      Duck_db.check_cells (Duck_db.session_part_cells row) = Ok ())
+      Duck_db.check_cells (Duck_domain.session_part_cells row) = Ok ())
     rows
 
 let duck_insert_parts duck rows =
   List.fold_left
     (fun acc row ->
       Result.bind acc (fun () ->
-          Duck_db.session_part_insert_unchecked duck row))
+          Duck_domain.session_part_insert_unchecked duck row))
     (Ok ()) rows
 
 (* phase 126: classified twins on the core history write
@@ -3190,10 +3190,10 @@ let daemon_blob_ref_ops (store : t) session_id seq stored blobs
              in
              let existing =
                blob_rows
-               |> List.filter (fun (b : Duck_db.blob_v2_row) ->
+               |> List.filter (fun (b : Duck_domain.blob_v2_row) ->
                       b.bv2_session_id = Some session_id
                       && b.bv2_hash = hash)
-               |> List.sort (fun (a : Duck_db.blob_v2_row) b ->
+               |> List.sort (fun (a : Duck_domain.blob_v2_row) b ->
                       match
                         Int64.compare a.bv2_created b.bv2_created
                       with
@@ -3202,25 +3202,25 @@ let daemon_blob_ref_ops (store : t) session_id seq stored blobs
              in
              let referenced =
                List.filter
-                 (fun (b : Duck_db.blob_v2_row) ->
+                 (fun (b : Duck_domain.blob_v2_row) ->
                    List.exists
-                     (fun (r : Duck_db.blob_ref_v2_row) ->
+                     (fun (r : Duck_domain.blob_ref_v2_row) ->
                        r.br2_blob_id = b.bv2_id)
                      ref_rows)
                  existing
              in
              let blob_id, ops, blob_rows =
                match referenced with
-               | b :: _ -> (b.Duck_db.bv2_id, ops, blob_rows)
+               | b :: _ -> (b.Duck_domain.bv2_id, ops, blob_rows)
                | [] -> (
                    match existing with
-                   | b :: _ -> (b.Duck_db.bv2_id, ops, blob_rows)
+                   | b :: _ -> (b.Duck_domain.bv2_id, ops, blob_rows)
                    | [] ->
                        let id =
                          "blob_" ^ Message.Identifier.descending ()
                        in
                        let row =
-                         { Duck_db.bv2_id = id;
+                         { Duck_domain.bv2_id = id;
                            bv2_session_id = Some session_id;
                            bv2_hash = hash; bv2_mime = mime;
                            bv2_bytes = Int64.of_int size;
@@ -3232,15 +3232,15 @@ let daemon_blob_ref_ops (store : t) session_id seq stored blobs
                        ( id,
                          ops
                          @ [ Duck_client.put_op "blob_v2"
-                               (Duck_db.blob_v2_cells row) ],
+                               (Duck_domain.blob_v2_cells row) ],
                          blob_rows @ [ row ] ))
              in
              Ok
                ( ops
                  @ [ Duck_client.replace_op "blob_ref_v2"
                        [ "session_id"; "message_id"; "blob_id" ]
-                       (Duck_db.blob_ref_v2_cells
-                          { Duck_db.br2_session_id = session_id;
+                       (Duck_domain.blob_ref_v2_cells
+                          { Duck_domain.br2_session_id = session_id;
                             br2_message_id = Message.id stored;
                             br2_blob_id = blob_id;
                             br2_seq = Int64.of_int seq }) ],
@@ -3255,11 +3255,11 @@ let daemon_blob_ref_ops (store : t) session_id seq stored blobs
 let daemon_release_ref_ops blob_rows ref_rows assets pred =
   let released =
     ref_rows |> List.filter pred
-    |> List.map (fun (r : Duck_db.blob_ref_v2_row) -> r.br2_blob_id)
+    |> List.map (fun (r : Duck_domain.blob_ref_v2_row) -> r.br2_blob_id)
   in
   let ref_ops =
     ref_rows |> List.filter pred
-    |> List.map (fun (r : Duck_db.blob_ref_v2_row) ->
+    |> List.map (fun (r : Duck_domain.blob_ref_v2_row) ->
            Duck_client.delete_keys_op "blob_ref_v2"
              [ ("session_id", Duck_db.Text r.br2_session_id);
                ("message_id", Duck_db.Text r.br2_message_id);
@@ -3271,12 +3271,12 @@ let daemon_release_ref_ops blob_rows ref_rows assets pred =
     |> List.filter (fun blob_id ->
            (not
               (List.exists
-                 (fun (r : Duck_db.blob_ref_v2_row) ->
+                 (fun (r : Duck_domain.blob_ref_v2_row) ->
                    r.br2_blob_id = blob_id)
                  refs_left))
            && not
                 (List.exists
-                   (fun (a : Duck_db.session_asset_row) ->
+                   (fun (a : Duck_domain.session_asset_row) ->
                      a.sa_blob_id = Some blob_id)
                    assets))
   in
@@ -3289,17 +3289,17 @@ let daemon_release_ref_ops blob_rows ref_rows assets pred =
   in
   ( ref_ops @ catalog_ops,
     List.filter
-      (fun (b : Duck_db.blob_v2_row) ->
+      (fun (b : Duck_domain.blob_v2_row) ->
         not (List.mem b.bv2_id catalog_gone))
       blob_rows,
     refs_left )
 
 let daemon_referenced_hashes blob_rows ref_rows pred =
   ref_rows |> List.filter pred
-  |> List.filter_map (fun (r : Duck_db.blob_ref_v2_row) ->
+  |> List.filter_map (fun (r : Duck_domain.blob_ref_v2_row) ->
          match
            List.find_opt
-             (fun (b : Duck_db.blob_v2_row) ->
+             (fun (b : Duck_domain.blob_v2_row) ->
                b.bv2_id = r.br2_blob_id)
              blob_rows
          with
@@ -3315,14 +3315,14 @@ let daemon_referenced_hashes blob_rows ref_rows pred =
    a persisted partial cascade.  Caller holds the duck
    lock; broken-backend handling stays with the caller. *)
 let duck_second_phase_preflight duck label =
-  match Duck_db.blob_v2_all_classified duck with
+  match Duck_domain.blob_v2_all_classified duck with
   | Error e -> session_message_write_error "blob_v2" label e
   | Ok _ -> (
-      match Duck_db.blob_ref_v2_all_classified duck with
+      match Duck_domain.blob_ref_v2_all_classified duck with
       | Error e ->
           session_message_write_error "blob_ref_v2" label e
       | Ok _ -> (
-          match Duck_db.session_asset_all_classified duck with
+          match Duck_domain.session_asset_all_classified duck with
           | Error e ->
               session_message_write_error "session_asset" label e
           | Ok _ -> Ok ()))
@@ -3351,10 +3351,10 @@ let save_session_write_error store family
    shape on a corrupt blob segment. *)
 let duck_save_second_phase_preflight store duck ~release_pred
     ~need_blob =
-  match Duck_db.session_asset_all_classified duck with
+  match Duck_domain.session_asset_all_classified duck with
   | Error e -> save_session_write_error store "session_asset" e
   | Ok _ -> (
-      match Duck_db.blob_ref_v2_all_classified duck with
+      match Duck_domain.blob_ref_v2_all_classified duck with
       | Error e -> save_session_write_error store "blob_ref_v2" e
       | Ok refs ->
           let released =
@@ -3363,7 +3363,7 @@ let duck_save_second_phase_preflight store duck ~release_pred
             | Some pred -> List.exists pred refs
           in
           if need_blob || released then
-            match Duck_db.blob_v2_all_classified duck with
+            match Duck_domain.blob_v2_all_classified duck with
             | Error e -> save_session_write_error store "blob_v2" e
             | Ok _ -> Ok ()
           else Ok ())
@@ -3372,7 +3372,7 @@ let duck_insert_parts_classified duck rows =
   List.fold_left
     (fun acc row ->
       Result.bind acc (fun () ->
-          Duck_db.session_part_insert_unchecked_classified duck row))
+          Duck_domain.session_part_insert_unchecked_classified duck row))
     (Ok ()) rows
 
 let duck_row_cells (r : Duck_db.session_message_row) =
@@ -3400,15 +3400,15 @@ let duck_referenced_hashes (store : t) pred =
            [] shape (no file is released on a guess) but is
            no longer silent *)
         match
-          ( Duck_db.blob_v2_all_classified state.duck,
-            Duck_db.blob_ref_v2_all_classified state.duck )
+          ( Duck_domain.blob_v2_all_classified state.duck,
+            Duck_domain.blob_ref_v2_all_classified state.duck )
         with
         | Ok blobs, Ok refs ->
             refs |> List.filter pred
-            |> List.filter_map (fun (r : Duck_db.blob_ref_v2_row) ->
+            |> List.filter_map (fun (r : Duck_domain.blob_ref_v2_row) ->
                    match
                      List.find_opt
-                       (fun (b : Duck_db.blob_v2_row) ->
+                       (fun (b : Duck_domain.blob_v2_row) ->
                          b.bv2_id = r.br2_blob_id)
                        blobs
                    with
@@ -3432,23 +3432,23 @@ let duck_release_refs_gen duck pred =
      Phase 129: result form so save_session can refuse
      instead of persisting a partial sync; the unit form
      below keeps its historical stderr wording. *)
-  match Duck_db.blob_ref_v2_all_classified duck with
+  match Duck_domain.blob_ref_v2_all_classified duck with
   | Error e -> Error ("blob_ref_v2", `Refused, e)
   | Ok refs -> (
-      match Duck_db.session_asset_all_classified duck with
+      match Duck_domain.session_asset_all_classified duck with
       | Error e -> Error ("session_asset", `Refused, e)
       | Ok assets ->
           let released =
             refs |> List.filter pred
-            |> List.map (fun (r : Duck_db.blob_ref_v2_row) ->
+            |> List.map (fun (r : Duck_domain.blob_ref_v2_row) ->
                    r.br2_blob_id)
           in
           let failure = ref None in
           List.iter
-            (fun (r : Duck_db.blob_ref_v2_row) ->
+            (fun (r : Duck_domain.blob_ref_v2_row) ->
               if pred r && !failure = None then
                 match
-                  Duck_db.blob_ref_v2_delete_classified duck
+                  Duck_domain.blob_ref_v2_delete_classified duck
                     r.br2_session_id r.br2_message_id
                     r.br2_blob_id
                 with
@@ -3460,7 +3460,7 @@ let duck_release_refs_gen duck pred =
           (match !failure with
            | Some _ -> ()
            | None -> (
-               match Duck_db.blob_ref_v2_all_classified duck with
+               match Duck_domain.blob_ref_v2_all_classified duck with
                | Error e -> failure := Some ("blob_ref_v2", `Recheck, e)
                | Ok refs_left ->
                    List.iter
@@ -3470,18 +3470,18 @@ let duck_release_refs_gen duck pred =
                          && (not
                                (List.exists
                                   (fun
-                                    (r : Duck_db.blob_ref_v2_row) ->
+                                    (r : Duck_domain.blob_ref_v2_row) ->
                                     r.br2_blob_id = blob_id)
                                   refs_left))
                          && not
                               (List.exists
                                  (fun
-                                   (a : Duck_db.session_asset_row) ->
+                                   (a : Duck_domain.session_asset_row) ->
                                    a.sa_blob_id = Some blob_id)
                                  assets)
                        then
                          match
-                           Duck_db.blob_v2_delete_classified duck
+                           Duck_domain.blob_v2_delete_classified duck
                              blob_id
                          with
                          | Ok _ -> ()
@@ -3553,15 +3553,15 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
              in
              let* existing =
                classified "blob_v2"
-                 (Duck_db.blob_v2_all_classified duck)
+                 (Duck_domain.blob_v2_all_classified duck)
                |> Result.map (fun rows ->
                       rows
                       |> List.filter
-                           (fun (b : Duck_db.blob_v2_row) ->
+                           (fun (b : Duck_domain.blob_v2_row) ->
                              b.bv2_session_id = Some session_id
                              && b.bv2_hash = hash)
                       |> List.sort
-                           (fun (a : Duck_db.blob_v2_row) b ->
+                           (fun (a : Duck_domain.blob_v2_row) b ->
                              match
                                Int64.compare a.bv2_created
                                  b.bv2_created
@@ -3571,10 +3571,10 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
              in
              let* referenced =
                List.fold_left
-                 (fun acc (b : Duck_db.blob_v2_row) ->
+                 (fun acc (b : Duck_domain.blob_v2_row) ->
                    Result.bind acc (fun kept ->
                        classified "blob_ref_v2"
-                         (Duck_db.blob_ref_v2_exists_blob_classified
+                         (Duck_domain.blob_ref_v2_exists_blob_classified
                             duck b.bv2_id)
                        |> Result.map (fun exists ->
                               if exists then b :: kept else kept)))
@@ -3583,10 +3583,10 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
              in
              let blob_id_result =
                match referenced with
-               | b :: _ -> Ok b.Duck_db.bv2_id
+               | b :: _ -> Ok b.Duck_domain.bv2_id
                | [] -> (
                    match existing with
-                   | b :: _ -> Ok b.Duck_db.bv2_id
+                   | b :: _ -> Ok b.Duck_domain.bv2_id
                    | [] ->
                        let id =
                          "blob_" ^ Message.Identifier.descending ()
@@ -3594,8 +3594,8 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
                        Result.map
                          (fun () -> id)
                          (classified "blob_v2"
-                            (Duck_db.blob_v2_insert_classified duck
-                            { Duck_db.bv2_id = id;
+                            (Duck_domain.blob_v2_insert_classified duck
+                            { Duck_domain.bv2_id = id;
                               bv2_session_id = Some session_id;
                               bv2_hash = hash; bv2_mime = mime;
                               bv2_bytes = Int64.of_int size;
@@ -3607,8 +3607,8 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
              in
              Result.bind blob_id_result (fun blob_id ->
                  classified "blob_ref_v2"
-                   (Duck_db.blob_ref_v2_put_classified duck
-                      { Duck_db.br2_session_id = session_id;
+                   (Duck_domain.blob_ref_v2_put_classified duck
+                      { Duck_domain.br2_session_id = session_id;
                         br2_message_id = Message.id stored;
                         br2_blob_id = blob_id;
                         br2_seq = Int64.of_int seq }))))
@@ -3625,7 +3625,7 @@ type duck_asset_prepared = {
   dap_items :
     (Session_asset.draft
      * (string * int) option option
-     * Duck_db.session_asset_row option)
+     * Duck_domain.session_asset_row option)
     list;
 }
 
@@ -3659,7 +3659,7 @@ let duck_session_location (store : t) session_id =
       if state.broken <> None then (Sys.getcwd (), None)
       else
         match
-          Duck_db.session_v2_get_classified state.duck session_id
+          Duck_domain.session_v2_get_classified state.duck session_id
         with
         | Error e ->
             Printf.eprintf
@@ -3725,7 +3725,7 @@ let duck_asset_prepare_batch (store : t) session_id messages =
                e.Duck_db.message
          | Ok rows ->
              List.iter
-               (fun (r : Duck_db.session_asset_row) ->
+               (fun (r : Duck_domain.session_asset_row) ->
                  if
                    r.sa_path <> None && Hashtbl.mem wanted r.sa_id
                    && not (Hashtbl.mem tbl r.sa_id)
@@ -3742,7 +3742,7 @@ let duck_asset_prepare_batch (store : t) session_id messages =
              the write before this can lose a row) *)
           begin
             match
-            Duck_db.session_asset_all_classified state.duck
+            Duck_domain.session_asset_all_classified state.duck
           with
           | Error e ->
               Printf.eprintf
@@ -3750,7 +3750,7 @@ let duck_asset_prepare_batch (store : t) session_id messages =
                 e.Duck_db.message
           | Ok rows ->
               List.iter
-                (fun (r : Duck_db.session_asset_row) ->
+                (fun (r : Duck_domain.session_asset_row) ->
                   if
                     r.sa_path <> None && Hashtbl.mem wanted r.sa_id
                     && not (Hashtbl.mem tbl r.sa_id)
@@ -3805,11 +3805,11 @@ let duck_asset_rows_gen blob_all session_id seq message prepared =
       (fun rows ->
         rows
         |> List.filter
-             (fun (b : Duck_db.blob_v2_row) ->
+             (fun (b : Duck_domain.blob_v2_row) ->
                b.bv2_session_id = Some session_id
                && b.bv2_hash = hash)
         |> List.sort
-             (fun (a : Duck_db.blob_v2_row) b ->
+             (fun (a : Duck_domain.blob_v2_row) b ->
                match Int64.compare a.bv2_created b.bv2_created with
                | 0 -> String.compare a.bv2_id b.bv2_id
                | n -> n)
@@ -3860,7 +3860,7 @@ let duck_asset_rows_gen blob_all session_id seq message prepared =
                   in
                   let bytes =
                     match blob with
-                    | Some b -> Some b.Duck_db.bv2_bytes
+                    | Some b -> Some b.Duck_domain.bv2_bytes
                     | None -> (
                         match draft.bytes with
                         | Some bytes -> Some (Int64.of_int bytes)
@@ -3871,7 +3871,7 @@ let duck_asset_rows_gen blob_all session_id seq message prepared =
                   in
                   Ok
                     (Some
-                       { Duck_db.sa_id =
+                       { Duck_domain.sa_id =
                         Message.id message ^ ":" ^ draft.slot;
                       sa_session_id = session_id;
                       sa_message_id = Message.id message;
@@ -3882,7 +3882,7 @@ let duck_asset_rows_gen blob_all session_id seq message prepared =
                       sa_mime = draft.mime; sa_name = name;
                       sa_key = key;
                       sa_blob_id =
-                        Option.map (fun b -> b.Duck_db.bv2_id) blob;
+                        Option.map (fun b -> b.Duck_domain.bv2_id) blob;
                       sa_path = Option.map fst file;
                       sa_environment_id =
                         (match file with
@@ -3908,7 +3908,7 @@ let duck_asset_rows_gen blob_all session_id seq message prepared =
 let duck_asset_rows duck session_id seq message prepared =
   match
     duck_asset_rows_gen
-      (fun () -> Ok (Duck_db.blob_v2_all duck))
+      (fun () -> Ok (Duck_domain.blob_v2_all duck))
       session_id seq message prepared
   with
   | Ok rows -> rows
@@ -3916,7 +3916,7 @@ let duck_asset_rows duck session_id seq message prepared =
 
 let duck_asset_rows_classified duck session_id seq message prepared =
   duck_asset_rows_gen
-    (fun () -> Duck_db.blob_v2_all_classified duck)
+    (fun () -> Duck_domain.blob_v2_all_classified duck)
     session_id seq message prepared
 
 (* One locked maintenance pass for a stored message: blob refs
@@ -3942,7 +3942,7 @@ let duck_message_indexes (store : t) session_id seq stored blobs
                     (fun acc row ->
                       Result.bind acc (fun () ->
                           match
-                            Duck_db.session_asset_put_classified
+                            Duck_domain.session_asset_put_classified
                               state.duck row
                           with
                           | Ok () -> Ok ()
@@ -3994,7 +3994,7 @@ let append_message_embedded store session_id message =
               (Invalid "session_part data over duck cell bound")
           else
             match
-              Duck_db.session_part_list_message_classified
+              Duck_domain.session_part_list_message_classified
                 state.duck (Message.id stored)
             with
             | Error e ->
@@ -4007,7 +4007,7 @@ let append_message_embedded store session_id message =
                       ^ Message.id stored))
             | Ok [] -> (
                 match
-                  Duck_db.session_part_count_classified state.duck
+                  Duck_domain.session_part_count_classified state.duck
                 with
                 | Error e ->
                     session_message_write_error "session_part"
@@ -4019,7 +4019,7 @@ let append_message_embedded store session_id message =
                       (Invalid "session_part over duck row bound")
                 | Ok _ -> (
                     match
-                      Duck_db.session_message_append_classified
+                      Duck_domain.session_message_append_classified
                         state.duck ~id:(Message.id stored)
                         ~session_id
                         ~type_:(Message.type_name stored) ~created
@@ -4035,7 +4035,7 @@ let append_message_embedded store session_id message =
                         with
                         | Ok () ->
                             (match
-                               Duck_db.session_v2_touch_classified
+                               Duck_domain.session_v2_touch_classified
                                  state.duck session_id (now_ms ())
                              with
                              | Ok _ -> ()
@@ -4052,7 +4052,7 @@ let append_message_embedded store session_id message =
                                message row back rather than
                                leave it partless *)
                             (match
-                               Duck_db.session_message_delete_classified
+                               Duck_domain.session_message_delete_classified
                                  state.duck (Message.id stored)
                              with
                              | Ok _ -> ()
@@ -4118,7 +4118,7 @@ let append_message_daemon (store : t) sock session_id message =
                     if
                       List.exists
                         (fun r ->
-                          r.Duck_db.sp_message_id
+                          r.Duck_domain.sp_message_id
                           = Message.id stored)
                         existing_parts
                     then
@@ -4250,7 +4250,7 @@ let append_message_daemon (store : t) sock session_id message =
                                                      Duck_client
                                                      .put_op
                                                        "session_part"
-                                                       (Duck_db
+                                                       (Duck_domain
                                                         .session_part_cells
                                                           row))
                                                    part_rows
@@ -4261,7 +4261,7 @@ let append_message_daemon (store : t) sock session_id message =
                                                     .replace_op
                                                       "session_asset"
                                                       [ "id" ]
-                                                      (Duck_db
+                                                      (Duck_domain
                                                        .session_asset_cells
                                                          row))
                                                   asset_rows
@@ -4374,12 +4374,12 @@ let session_message_read_error family label
    sqlite (a stale sqlite part row for the same message id
    must not leak into a duck message) *)
 let decode_duck_message_row duck (r : Duck_db.session_message_row) =
-  match Duck_db.session_part_list_message_classified duck r.sm_id with
+  match Duck_domain.session_part_list_message_classified duck r.sm_id with
   | Error e ->
       session_message_read_error "session_part" "get_message" e
   | Ok parts ->
       decode_message_cells
-        (List.map (fun p -> p.Duck_db.sp_data) parts)
+        (List.map (fun p -> p.Duck_domain.sp_data) parts)
         (duck_row_cells r)
 
 (* session/asset.ts catchUp/indexSession: reindex the whole
@@ -4626,7 +4626,7 @@ let duck_decoded_messages_classified_embedded (store : t) session_id =
         if state.broken <> None then Ok []
         else
           match
-            Duck_db.session_message_list_classified state.duck
+            Duck_domain.session_message_list_classified state.duck
               session_id ~desc:false ()
           with
           | Error e ->
@@ -4637,7 +4637,7 @@ let duck_decoded_messages_classified_embedded (store : t) session_id =
               Error (Invalid e.Duck_db.message)
           | Ok messages -> (
               match
-                Duck_db.session_part_list_session_classified
+                Duck_domain.session_part_list_session_classified
                   state.duck session_id
               with
               | Error e ->
@@ -4653,7 +4653,7 @@ let duck_decoded_messages_classified_embedded (store : t) session_id =
                       let cur =
                         Option.value
                           (Hashtbl.find_opt parts_by_message
-                             part.Duck_db.sp_message_id)
+                             part.Duck_domain.sp_message_id)
                           ~default:[]
                       in
                       Hashtbl.replace parts_by_message
@@ -4706,7 +4706,7 @@ let duck_decoded_messages_classified (store : t) session_id =
                     let cur =
                       Option.value
                         (Hashtbl.find_opt parts_by_message
-                           part.Duck_db.sp_message_id)
+                           part.Duck_domain.sp_message_id)
                         ~default:[]
                     in
                     Hashtbl.replace parts_by_message
@@ -4714,7 +4714,7 @@ let duck_decoded_messages_classified (store : t) session_id =
                   (List.sort
                      (fun a b ->
                        match
-                         String.compare a.Duck_db.sp_message_id
+                         String.compare a.Duck_domain.sp_message_id
                            b.sp_message_id
                        with
                        | 0 -> compare a.sp_ordinal b.sp_ordinal
@@ -4876,7 +4876,7 @@ let catch_up_session_assets store session_id =
                         | Some max_seq ->
                             asset_rows
                             |> List.filter (fun r ->
-                                   r.Duck_db.sa_session_id
+                                   r.Duck_domain.sa_session_id
                                    = session_id
                                    && r.sa_seq
                                       > Int64.of_int max_seq)
@@ -4884,7 +4884,7 @@ let catch_up_session_assets store session_id =
                                    Duck_client.delete_keys_op
                                      "session_asset"
                                      [ ("id",
-                                        Duck_db.Text r.Duck_db.sa_id)
+                                        Duck_db.Text r.Duck_domain.sa_id)
                                      ])
                         | None ->
                             [ Duck_client.delete_keys_op
@@ -4910,7 +4910,7 @@ let catch_up_session_assets store session_id =
                                             Duck_client.replace_op
                                               "session_asset"
                                               [ "id" ]
-                                              (Duck_db
+                                              (Duck_domain
                                                .session_asset_cells
                                                  row))
                                           rows)))
@@ -4949,7 +4949,7 @@ let catch_up_session_assets store session_id =
             in
             let preflight =
               match
-                Duck_db.session_asset_all_classified state.duck
+                Duck_domain.session_asset_all_classified state.duck
               with
               | Error e ->
                   session_message_write_error "session_asset"
@@ -4958,7 +4958,7 @@ let catch_up_session_assets store session_id =
                   if not touches_blob then Ok ()
                   else (
                     match
-                      Duck_db.blob_v2_all_classified state.duck
+                      Duck_domain.blob_v2_all_classified state.duck
                     with
                     | Error e ->
                         session_message_write_error "blob_v2"
@@ -4972,7 +4972,7 @@ let catch_up_session_assets store session_id =
                   match follow_from with
                   | Some max_seq -> (
                       match
-                        Duck_db.session_asset_all_classified
+                        Duck_domain.session_asset_all_classified
                           state.duck
                       with
                       | Error e ->
@@ -4981,7 +4981,7 @@ let catch_up_session_assets store session_id =
                             "catch_up_session_assets" e
                       | Ok rows ->
                           List.fold_left
-                            (fun acc (r : Duck_db.session_asset_row) ->
+                            (fun acc (r : Duck_domain.session_asset_row) ->
                               Result.bind acc (fun () ->
                                   if
                                     r.sa_session_id = session_id
@@ -4989,7 +4989,7 @@ let catch_up_session_assets store session_id =
                                        > Int64.of_int max_seq
                                   then
                                     match
-                                      Duck_db
+                                      Duck_domain
                                       .session_asset_delete_classified
                                         state.duck r.sa_id
                                     with
@@ -5002,7 +5002,7 @@ let catch_up_session_assets store session_id =
                             (Ok ()) rows)
                   | None -> (
                       match
-                        Duck_db
+                        Duck_domain
                         .session_asset_delete_session_classified
                           state.duck session_id
                       with
@@ -5033,7 +5033,7 @@ let catch_up_session_assets store session_id =
                                     (fun acc row ->
                                       Result.bind acc (fun () ->
                                           match
-                                            Duck_db
+                                            Duck_domain
                                             .session_asset_put_classified
                                               state.duck row
                                           with
@@ -5207,7 +5207,7 @@ let messages_embedded store session_id ?(order = Session_store.Desc) ?limit ?typ
           if state.broken <> None then Ok []
           else
             match
-              Duck_db.session_part_list_session_classified
+              Duck_domain.session_part_list_session_classified
                 state.duck session_id
             with
             | Error e ->
@@ -5220,14 +5220,14 @@ let messages_embedded store session_id ?(order = Session_store.Desc) ?limit ?typ
                     let cur =
                       Option.value
                         (Hashtbl.find_opt parts_by_message
-                           p.Duck_db.sp_message_id)
+                           p.Duck_domain.sp_message_id)
                         ~default:[]
                     in
                     Hashtbl.replace parts_by_message
                       p.sp_message_id (p.sp_data :: cur))
                   parts;
                 match
-                  Duck_db.session_message_list_classified
+                  Duck_domain.session_message_list_classified
                     state.duck session_id
                     ~desc:(order = Session_store.Desc) ?limit
                     ?type_ ()
@@ -5262,7 +5262,7 @@ let get_message_embedded store message_id =
       if state.broken <> None then Ok None
       else
         match
-          Duck_db.session_message_get_classified state.duck
+          Duck_domain.session_message_get_classified state.duck
             message_id
         with
         | Error e ->
@@ -5281,7 +5281,7 @@ let update_message_embedded store session_id message =
         if state.broken <> None then Ok None
         else
           match
-            Duck_db.session_message_get_classified state.duck
+            Duck_domain.session_message_get_classified state.duck
               (Message.id message)
           with
           | Error e ->
@@ -5306,7 +5306,7 @@ let update_message_embedded store session_id message =
       let* stored, blobs = externalize_for_store store message in
       let old_hashes =
         duck_referenced_hashes store
-          (fun (r : Duck_db.blob_ref_v2_row) ->
+          (fun (r : Duck_domain.blob_ref_v2_row) ->
             r.br2_message_id = Message.id message)
       in
       let now = now_ms () in
@@ -5325,8 +5325,8 @@ let update_message_embedded store session_id message =
                 (Invalid "session_part data over duck cell bound")
             else
               match
-                ( Duck_db.session_part_count_classified state.duck,
-                  Duck_db.session_part_list_message_classified
+                ( Duck_domain.session_part_count_classified state.duck,
+                  Duck_domain.session_part_list_message_classified
                     state.duck (Message.id stored) )
               with
               | Error e, _ | _, Error e ->
@@ -5339,7 +5339,7 @@ let update_message_embedded store session_id message =
                   Error (Invalid "session_part over duck row bound")
               | Ok _, Ok _ -> (
                   match
-                    Duck_db.session_message_update_classified
+                    Duck_domain.session_message_update_classified
                       state.duck ~session_id
                       ~id:(Message.id stored)
                       ~type_:(Message.type_name stored) ~updated:now
@@ -5352,7 +5352,7 @@ let update_message_embedded store session_id message =
                       if not changed then Ok changed
                       else
                         match
-                          Duck_db.session_part_replace_message_classified
+                          Duck_domain.session_part_replace_message_classified
                             state.duck
                             ~message_id:(Message.id stored) part_rows
                         with
@@ -5372,7 +5372,7 @@ let update_message_embedded store session_id message =
               Error (Invalid "duck backend broken")
             else
               match
-                Duck_db.session_asset_delete_message_classified
+                Duck_domain.session_asset_delete_message_classified
                   state.duck (Message.id message)
               with
               | Error e ->
@@ -5380,7 +5380,7 @@ let update_message_embedded store session_id message =
                     "update_message" e
               | Ok _ -> (
                   duck_release_refs state.duck
-                    (fun (r : Duck_db.blob_ref_v2_row) ->
+                    (fun (r : Duck_domain.blob_ref_v2_row) ->
                       r.br2_message_id = Message.id message);
                   match
                     duck_blob_refs store state.duck session_id
@@ -5401,7 +5401,7 @@ let update_message_embedded store session_id message =
                               (fun acc r ->
                                 Result.bind acc (fun () ->
                                     match
-                                      Duck_db
+                                      Duck_domain
                                       .session_asset_put_classified
                                         state.duck r
                                     with
@@ -5427,7 +5427,7 @@ let delete_message_embedded store message_id =
         if state.broken <> None then Ok None
         else
           match
-            Duck_db.session_message_get_classified state.duck
+            Duck_domain.session_message_get_classified state.duck
               message_id
           with
           | Error e ->
@@ -5451,7 +5451,7 @@ let delete_message_embedded store message_id =
   | Ok (Some _) ->
       let hashes =
         duck_referenced_hashes store
-          (fun (r : Duck_db.blob_ref_v2_row) ->
+          (fun (r : Duck_domain.blob_ref_v2_row) ->
             r.br2_message_id = message_id)
       in
       let deleted =
@@ -5464,7 +5464,7 @@ let delete_message_embedded store message_id =
                  while the message row is deleted and
                  persisted *)
               match
-                Duck_db.session_part_list_message_classified
+                Duck_domain.session_part_list_message_classified
                   state.duck message_id
               with
               | Error e ->
@@ -5472,7 +5472,7 @@ let delete_message_embedded store message_id =
                     "delete_message" e
               | Ok _ -> (
                   match
-                    Duck_db.session_message_delete_classified
+                    Duck_domain.session_message_delete_classified
                       state.duck message_id
                   with
                   | Error e ->
@@ -5481,7 +5481,7 @@ let delete_message_embedded store message_id =
                   | Ok changed -> (
                       (* FK CASCADE compensation (phase 17) *)
                       match
-                        Duck_db.session_part_delete_message_classified
+                        Duck_domain.session_part_delete_message_classified
                           state.duck message_id
                       with
                       | Error e ->
@@ -5497,7 +5497,7 @@ let delete_message_embedded store message_id =
       duck_with store (fun state ->
           if state.broken = None then begin
             (match
-               Duck_db.session_asset_delete_message_classified
+               Duck_domain.session_asset_delete_message_classified
                  state.duck message_id
              with
              | Ok _ -> ()
@@ -5510,7 +5510,7 @@ let delete_message_embedded store message_id =
                      "session_asset duck backend:                        delete_message failed: %s\n%!"
                      e.Duck_db.message);
             duck_release_refs state.duck
-              (fun (r : Duck_db.blob_ref_v2_row) ->
+              (fun (r : Duck_domain.blob_ref_v2_row) ->
                 r.br2_message_id = message_id);
             Duck_backend.persist "session_asset" state
           end);
@@ -5530,14 +5530,14 @@ let daemon_parts_by_message parts =
     (fun p ->
       let cur =
         Option.value
-          (Hashtbl.find_opt tbl p.Duck_db.sp_message_id)
+          (Hashtbl.find_opt tbl p.Duck_domain.sp_message_id)
           ~default:[]
       in
       Hashtbl.replace tbl p.sp_message_id (p.sp_data :: cur))
     (List.sort
        (fun a b ->
          match
-           String.compare a.Duck_db.sp_message_id b.sp_message_id
+           String.compare a.Duck_domain.sp_message_id b.sp_message_id
          with
          | 0 -> compare a.sp_ordinal b.sp_ordinal
          | n -> n)
@@ -5637,11 +5637,11 @@ let get_message store message_id =
                    let parts_data =
                      parts
                      |> List.filter (fun p ->
-                            p.Duck_db.sp_message_id = message_id)
+                            p.Duck_domain.sp_message_id = message_id)
                      |> List.sort (fun a b ->
-                            compare a.Duck_db.sp_ordinal
+                            compare a.Duck_domain.sp_ordinal
                               b.sp_ordinal)
-                     |> List.map (fun p -> p.Duck_db.sp_data)
+                     |> List.map (fun p -> p.Duck_domain.sp_data)
                    in
                    (match
                       decode_message_cells parts_data
@@ -5706,7 +5706,7 @@ let update_message_daemon (store : t) sock session_id message =
                             List.length
                               (List.filter
                                  (fun p ->
-                                   p.Duck_db.sp_message_id
+                                   p.Duck_domain.sp_message_id
                                    = Message.id stored)
                                  existing_parts)
                           in
@@ -5720,7 +5720,7 @@ let update_message_daemon (store : t) sock session_id message =
                                  Duck_db.Other_error
                                  "session_part over duck row bound")
                           else
-                            let pred (r : Duck_db.blob_ref_v2_row) =
+                            let pred (r : Duck_domain.blob_ref_v2_row) =
                               r.br2_message_id = Message.id message
                             in
                             let old_hashes =
@@ -5730,7 +5730,7 @@ let update_message_daemon (store : t) sock session_id message =
                             let assets_left =
                               List.filter
                                 (fun a ->
-                                  a.Duck_db.sa_message_id
+                                  a.Duck_domain.sa_message_id
                                   <> Message.id message)
                                 asset_rows
                             in
@@ -5787,7 +5787,7 @@ let update_message_daemon (store : t) sock session_id message =
                                            (fun r ->
                                              Duck_client.put_op
                                                "session_part"
-                                               (Duck_db
+                                               (Duck_domain
                                                 .session_part_cells
                                                   r))
                                            part_rows
@@ -5804,7 +5804,7 @@ let update_message_daemon (store : t) sock session_id message =
                                              Duck_client.replace_op
                                                "session_asset"
                                                [ "id" ]
-                                               (Duck_db
+                                               (Duck_domain
                                                 .session_asset_cells
                                                   r))
                                            asset_new
@@ -5850,7 +5850,7 @@ let delete_message_daemon (store : t) sock message_id =
                     | Error e ->
                         daemon_family_error "session_part" e
                     | Ok _parts ->
-                        let pred (r : Duck_db.blob_ref_v2_row) =
+                        let pred (r : Duck_domain.blob_ref_v2_row) =
                           r.br2_message_id = message_id
                         in
                         let hashes =
@@ -5860,7 +5860,7 @@ let delete_message_daemon (store : t) sock message_id =
                         let assets_left =
                           List.filter
                             (fun a ->
-                              a.Duck_db.sa_message_id <> message_id)
+                              a.Duck_domain.sa_message_id <> message_id)
                             asset_rows
                         in
                         let release_ops, _, _ =
@@ -6123,7 +6123,7 @@ let save_session_duck_full store (session : Session.t) =
           duck_save_second_phase_preflight store state.duck
             ~release_pred:
               (Some
-                 (fun (r : Duck_db.blob_ref_v2_row) ->
+                 (fun (r : Duck_domain.blob_ref_v2_row) ->
                    r.br2_session_id = session_id))
             ~need_blob)
   in
@@ -6132,8 +6132,8 @@ let save_session_duck_full store (session : Session.t) =
         if state.broken <> None then Error (Invalid "duck backend broken")
         else
           match
-            ( Duck_db.session_message_all_classified state.duck,
-              Duck_db.session_part_all_classified state.duck )
+            ( Duck_domain.session_message_all_classified state.duck,
+              Duck_domain.session_part_all_classified state.duck )
           with
           | Error e, _ ->
               save_session_write_error store "session_message" e
@@ -6149,7 +6149,7 @@ let save_session_duck_full store (session : Session.t) =
               let other_parts =
                 List.length
                   (List.filter
-                     (fun r -> r.Duck_db.sp_session_id <> session_id)
+                     (fun r -> r.Duck_domain.sp_session_id <> session_id)
                      existing_parts)
               in
               let new_parts =
@@ -6166,7 +6166,7 @@ let save_session_duck_full store (session : Session.t) =
               let foreign_parts =
                 List.exists
                   (fun r ->
-                    r.Duck_db.sp_session_id <> session_id
+                    r.Duck_domain.sp_session_id <> session_id
                     && List.mem r.sp_message_id ids)
                   existing_parts
               in
@@ -6199,7 +6199,7 @@ let save_session_duck_full store (session : Session.t) =
                 let delete_old =
                   Result.bind
                     (match
-                       Duck_db.session_message_delete_session_classified
+                       Duck_domain.session_message_delete_session_classified
                          state.duck session_id
                      with
                      | Ok _ -> Ok ()
@@ -6208,7 +6208,7 @@ let save_session_duck_full store (session : Session.t) =
                            "session_message" e)
                     (fun () ->
                       match
-                        Duck_db.session_part_delete_session_classified
+                        Duck_domain.session_part_delete_session_classified
                           state.duck session_id
                       with
                       | Ok _ -> Ok ()
@@ -6226,7 +6226,7 @@ let save_session_duck_full store (session : Session.t) =
                           | Error _ as e -> e
                           | Ok () -> (
                               match
-                                Duck_db
+                                Duck_domain
                                 .session_message_insert_unchecked_classified
                                   state.duck
                                   { Duck_db.sm_id = Message.id stored;
@@ -6262,7 +6262,7 @@ let save_session_duck_full store (session : Session.t) =
   let* () = written in
   let old_hashes =
     duck_referenced_hashes store
-      (fun (r : Duck_db.blob_ref_v2_row) ->
+      (fun (r : Duck_domain.blob_ref_v2_row) ->
         r.br2_session_id = session_id)
   in
   let* () =
@@ -6272,13 +6272,13 @@ let save_session_duck_full store (session : Session.t) =
         else
           let delete_assets =
             match
-              Duck_db.session_asset_delete_session_classified
+              Duck_domain.session_asset_delete_session_classified
                 state.duck session_id
             with
             | Ok _ -> (
                 match
                   duck_release_refs_classified state.duck
-                    (fun (r : Duck_db.blob_ref_v2_row) ->
+                    (fun (r : Duck_domain.blob_ref_v2_row) ->
                       r.br2_session_id = session_id)
                 with
                 | Ok () -> Ok ()
@@ -6314,7 +6314,7 @@ let save_session_duck_full store (session : Session.t) =
                                   (fun acc row ->
                                     Result.bind acc (fun () ->
                                         match
-                                          Duck_db
+                                          Duck_domain
                                           .session_asset_put_classified
                                             state.duck row
                                         with
@@ -6346,7 +6346,7 @@ type duck_save_prepared = {
   dsp_stored : Message.t;
   dsp_blobs : Session_blob.blob list;
   dsp_row : Duck_db.session_message_row;
-  dsp_part_rows : Duck_db.session_part_row list;
+  dsp_part_rows : Duck_domain.session_part_row list;
   dsp_asset_prepared : duck_asset_prepared option;
 }
 
@@ -6443,7 +6443,7 @@ let duck_save_apply store session_id stamp part_total
                     (if changed_ids = [] then None
                      else
                        Some
-                         (fun (r : Duck_db.blob_ref_v2_row) ->
+                         (fun (r : Duck_domain.blob_ref_v2_row) ->
                            List.mem r.br2_message_id changed_ids))
                   ~need_blob
             in
@@ -6459,7 +6459,7 @@ let duck_save_apply store session_id stamp part_total
                 let part_reads =
                   let read id =
                     match
-                      Duck_db.session_part_list_message_classified
+                      Duck_domain.session_part_list_message_classified
                         duck id
                     with
                     | Ok rows -> Ok rows
@@ -6487,7 +6487,7 @@ let duck_save_apply store session_id stamp part_total
                                     List.exists
                                       (fun
                                         (r :
-                                          Duck_db.session_part_row) ->
+                                          Duck_domain.session_part_row) ->
                                         r.sp_session_id <> session_id)
                                       rows
                                   then foreign_parts := true;
@@ -6552,7 +6552,7 @@ let duck_save_apply store session_id stamp part_total
                           let release id =
                             match
                               duck_release_refs_classified duck
-                                (fun (r : Duck_db.blob_ref_v2_row) ->
+                                (fun (r : Duck_domain.blob_ref_v2_row) ->
                                   r.br2_message_id = id)
                             with
                             | Ok () -> Ok ()
@@ -6562,7 +6562,7 @@ let duck_save_apply store session_id stamp part_total
                           in
                           let delete_assets id =
                             match
-                              Duck_db
+                              Duck_domain
                               .session_asset_delete_message_classified
                                 duck id
                             with
@@ -6579,7 +6579,7 @@ let duck_save_apply store session_id stamp part_total
                                     (fun () ->
                                       Result.bind
                                         (match
-                                           Duck_db
+                                           Duck_domain
                                            .session_message_delete_classified
                                              duck id
                                          with
@@ -6609,7 +6609,7 @@ let duck_save_apply store session_id stamp part_total
                                                      duck
                                                      p.dsp_part_rows
                                                  else
-                                                   Duck_db
+                                                   Duck_domain
                                                    .session_part_replace_message_classified
                                                      duck
                                                      ~message_id:
@@ -6656,7 +6656,7 @@ let duck_save_apply store session_id stamp part_total
                                                               acc
                                                               (fun () ->
                                                                 match
-                                                                  Duck_db
+                                                                  Duck_domain
                                                                   .session_asset_put_classified
                                                                     duck
                                                                     row
@@ -6680,7 +6680,7 @@ let duck_save_apply store session_id stamp part_total
                                 if seq_only = [] then Ok ()
                                 else
                                   match
-                                    Duck_db
+                                    Duck_domain
                                     .session_asset_list_session_classified
                                       duck session_id
                                   with
@@ -6692,7 +6692,7 @@ let duck_save_apply store session_id stamp part_total
                                         List.filter_map
                                           (fun
                                             (a :
-                                              Duck_db
+                                              Duck_domain
                                               .session_asset_row) ->
                                             match
                                               Hashtbl.find_opt
@@ -6704,7 +6704,7 @@ let duck_save_apply store session_id stamp part_total
                                                    <> Int64.of_int
                                                         seq ->
                                                 Some
-                                                  (Duck_db
+                                                  (Duck_domain
                                                    .session_asset_cells
                                                      { a with
                                                        sa_seq =
@@ -6735,7 +6735,7 @@ let duck_save_apply store session_id stamp part_total
                                     if seq_only = [] then Ok ()
                                     else
                                       match
-                                        Duck_db
+                                        Duck_domain
                                         .blob_ref_v2_list_session_classified
                                           duck session_id
                                       with
@@ -6746,7 +6746,7 @@ let duck_save_apply store session_id stamp part_total
                                           List.fold_left
                                             (fun acc
                                               (r :
-                                                Duck_db
+                                                Duck_domain
                                                 .blob_ref_v2_row) ->
                                               Result.bind acc
                                                 (fun () ->
@@ -6761,7 +6761,7 @@ let duck_save_apply store session_id stamp part_total
                                                             .of_int
                                                               seq -> (
                                                       match
-                                                        Duck_db
+                                                        Duck_domain
                                                         .blob_ref_v2_put_classified
                                                           duck
                                                           { r with
@@ -6883,7 +6883,7 @@ let save_session_duck_fast store (session : Session.t) rev0
               | [] -> Ok false
               | (_, message) :: rest -> (
                   match
-                    Duck_db.session_message_get_classified duck
+                    Duck_domain.session_message_get_classified duck
                       (Message.id message)
                   with
                   | Error e ->
@@ -6896,7 +6896,7 @@ let save_session_duck_fast store (session : Session.t) rev0
             | Error _ as e -> e
             | Ok true -> Ok None
             | Ok false -> (
-                match Duck_db.session_part_count_classified duck with
+                match Duck_domain.session_part_count_classified duck with
                 | Error e ->
                     save_session_write_error store "session_part" e
                 | Ok part_total ->
@@ -7035,9 +7035,9 @@ let save_session_duck_slow store (session : Session.t) rev0 =
           else
             let duck = state.duck in
             match
-              ( Duck_db.session_message_list_classified duck
+              ( Duck_domain.session_message_list_classified duck
                   session_id (),
-                Duck_db.session_part_count_classified duck )
+                Duck_domain.session_part_count_classified duck )
             with
             | Error e, _ ->
                 save_session_write_error store "session_message" e
@@ -7052,7 +7052,7 @@ let save_session_duck_slow store (session : Session.t) rev0 =
                   | [] -> Ok false
                   | id :: rest -> (
                       match
-                        Duck_db.session_message_get_classified duck
+                        Duck_domain.session_message_get_classified duck
                           id
                       with
                       | Error e ->
@@ -7230,7 +7230,7 @@ let save_session_duck_slow store (session : Session.t) rev0 =
                   (fun acc (_, message, _, _) ->
                     Result.bind acc (fun () ->
                         match
-                          Duck_db
+                          Duck_domain
                           .session_part_list_message_classified
                             state.duck (Message.id message)
                         with
@@ -7267,8 +7267,8 @@ let save_session_duck_slow store (session : Session.t) rev0 =
                       List.length existing_parts
                       = List.length p.dsp_part_rows
                       && List.for_all2
-                           (fun (a : Duck_db.session_part_row)
-                                (b : Duck_db.session_part_row) ->
+                           (fun (a : Duck_domain.session_part_row)
+                                (b : Duck_domain.session_part_row) ->
                              a.sp_session_id = b.sp_session_id
                              && a.sp_ordinal = b.sp_ordinal
                              && a.sp_type = b.sp_type
@@ -7345,7 +7345,7 @@ let save_session_duck_slow store (session : Session.t) rev0 =
           | [] -> []
           | _ ->
               duck_referenced_hashes store
-                (fun (r : Duck_db.blob_ref_v2_row) ->
+                (fun (r : Duck_domain.blob_ref_v2_row) ->
                   List.mem r.br2_message_id touched)
         in
         let outcome =
@@ -7388,7 +7388,7 @@ let save_session_duck_slow store (session : Session.t) rev0 =
 type daemon_save_prepared = {
   dsp2_stored : Message.t;
   dsp2_blobs : Session_blob.blob list;
-  dsp2_part_rows : Duck_db.session_part_row list;
+  dsp2_part_rows : Duck_domain.session_part_row list;
   dsp2_asset : duck_asset_prepared;
 }
 
@@ -7428,8 +7428,8 @@ let save_session_daemon store sock ?location (session : Session.t) =
     let parts_match existing_parts part_rows =
       List.length existing_parts = List.length part_rows
       && List.for_all2
-           (fun (a : Duck_db.session_part_row)
-                (b : Duck_db.session_part_row) ->
+           (fun (a : Duck_domain.session_part_row)
+                (b : Duck_domain.session_part_row) ->
              a.sp_session_id = b.sp_session_id
              && a.sp_ordinal = b.sp_ordinal
              && a.sp_type = b.sp_type
@@ -7437,7 +7437,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
              && a.sp_created = b.sp_created
              && a.sp_data = b.sp_data)
            (List.sort
-              (fun a b -> compare a.Duck_db.sp_ordinal b.sp_ordinal)
+              (fun a b -> compare a.Duck_domain.sp_ordinal b.sp_ordinal)
               existing_parts)
            part_rows
     in
@@ -7476,7 +7476,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                   let cur =
                     Option.value
                       (Hashtbl.find_opt parts_by_id
-                         r.Duck_db.sp_message_id)
+                         r.Duck_domain.sp_message_id)
                       ~default:[]
                   in
                   Hashtbl.replace parts_by_id r.sp_message_id
@@ -7709,7 +7709,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                    - List.length
                                        (List.filter
                                           (fun r ->
-                                            r.Duck_db.sp_message_id
+                                            r.Duck_domain.sp_message_id
                                             = id)
                                           parts))
                                  0 deleted
@@ -7722,7 +7722,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                           List.length
                                             (List.filter
                                                (fun r ->
-                                                 r.Duck_db
+                                                 r.Duck_domain
                                                   .sp_message_id
                                                  = row.Duck_db.sm_id)
                                                parts))
@@ -7732,7 +7732,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                              let foreign_parts =
                                List.exists
                                  (fun r ->
-                                   r.Duck_db.sp_session_id
+                                   r.Duck_domain.sp_session_id
                                    <> session_id
                                    && List.mem r.sp_message_id ids)
                                  parts
@@ -7827,7 +7827,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                         blob_rows ref_rows
                                         (fun r ->
                                           List.mem
-                                            r.Duck_db.br2_message_id
+                                            r.Duck_domain.br2_message_id
                                             touched)
                                     in
                                     let assets_left =
@@ -7835,7 +7835,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                         (fun a ->
                                           not
                                             (List.mem
-                                               a.Duck_db.sa_message_id
+                                               a.Duck_domain.sa_message_id
                                                touched))
                                         assets
                                     in
@@ -7845,7 +7845,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                         ref_rows assets_left
                                         (fun r ->
                                           List.mem
-                                            r.Duck_db.br2_message_id
+                                            r.Duck_domain.br2_message_id
                                             touched)
                                     in
                                     let delete_ops =
@@ -7931,7 +7931,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                                     (fun r ->
                                                       Duck_client.put_op
                                                         "session_part"
-                                                        (Duck_db
+                                                        (Duck_domain
                                                          .session_part_cells
                                                            r))
                                                     pr
@@ -7987,7 +7987,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                                                 .replace_op
                                                                   "session_asset"
                                                                   [ "id" ]
-                                                                  (Duck_db
+                                                                  (Duck_domain
                                                                    .session_asset_cells
                                                                      r))
                                                               asset_rows,
@@ -8026,7 +8026,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                                       Hashtbl
                                                       .find_opt
                                                         seq_by_id
-                                                        a.Duck_db
+                                                        a.Duck_domain
                                                          .sa_message_id
                                                     with
                                                     | Some seq
@@ -8039,7 +8039,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                                            .replace_op
                                                              "session_asset"
                                                              [ "id" ]
-                                                             (Duck_db
+                                                             (Duck_domain
                                                               .session_asset_cells
                                                                 { a with
                                                                   sa_seq =
@@ -8054,7 +8054,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                                       Hashtbl
                                                       .find_opt
                                                         seq_by_id
-                                                        r.Duck_db
+                                                        r.Duck_domain
                                                          .br2_message_id
                                                     with
                                                     | Some seq
@@ -8069,7 +8069,7 @@ let save_session_daemon store sock ?location (session : Session.t) =
                                                              [ "session_id";
                                                                "message_id";
                                                                "blob_id" ]
-                                                             (Duck_db
+                                                             (Duck_domain
                                                               .blob_ref_v2_cells
                                                                 { r with
                                                                   br2_seq =
@@ -8154,14 +8154,14 @@ let save_session_embedded store ?location (session : Session.t) =
         if state.broken <> None then Ok ()
         else
           match
-            Duck_db.session_message_list_classified state.duck
+            Duck_domain.session_message_list_classified state.duck
               session.Session.id ()
           with
           | Error e ->
               save_session_write_error store "session_message" e
           | Ok _ -> (
               match
-                Duck_db.session_part_list_session_classified
+                Duck_domain.session_part_list_session_classified
                   state.duck session.Session.id
               with
               | Error e ->
@@ -8333,7 +8333,7 @@ let duck_session_row (store : t) session_id =
           if state.broken <> None then Ok None
           else
             match
-              Duck_db.session_v2_get_classified state.duck session_id
+              Duck_domain.session_v2_get_classified state.duck session_id
             with
             | Ok row -> Ok row
             | Error e -> session_v2_read_error "get" e)
@@ -8485,7 +8485,7 @@ let list_sessions (store : t) ?(order = Session_store.Desc)
           | Some rows -> rows
           | None -> (
               match
-                Duck_db.session_v2_all_classified state.duck
+                Duck_domain.session_v2_all_classified state.duck
               with
               | Ok rows -> Ok rows
               | Error e -> session_v2_read_error "list" e))
@@ -8595,7 +8595,7 @@ let session_v2_update_columns (store : t) session_id updates =
         Error (Invalid "session_v2 duck backend broken")
       else
         match
-          Duck_db.session_v2_get_classified state.duck session_id
+          Duck_domain.session_v2_get_classified state.duck session_id
         with
         | Error e -> session_v2_write_error "get" e
         | Ok None -> Ok false
@@ -8611,7 +8611,7 @@ let session_v2_update_columns (store : t) session_id updates =
                 cells
             in
             match
-              Duck_db.session_v2_upsert_classified state.duck cells'
+              Duck_domain.session_v2_upsert_classified state.duck cells'
             with
             | Ok () ->
                 Duck_backend.persist "session_v2" state;
@@ -8643,7 +8643,7 @@ let session_v2_location_rows (store : t) =
       duck_with_v2 store (fun state ->
           if state.broken <> None then []
           else
-            match Duck_db.session_v2_all_classified state.duck with
+            match Duck_domain.session_v2_all_classified state.duck with
             | Error e ->
                 Printf.eprintf
                   "session_v2 duck backend: list failed: %s\n%!"
@@ -8692,7 +8692,7 @@ let create_session store ?id ?parentID ?agent ?model ?title ~location () =
 let duck_codemode_delete_session duck id =
   let first =
     match
-      Duck_db.codemode_repl_session_delete_classified duck id
+      Duck_domain.codemode_repl_session_delete_classified duck id
     with
     | Ok _ -> None
     | Error e ->
@@ -8702,7 +8702,7 @@ let duck_codemode_delete_session duck id =
         Some e
   in
   match
-    Duck_db.codemode_repl_blob_ref_delete_session_classified duck id
+    Duck_domain.codemode_repl_blob_ref_delete_session_classified duck id
   with
   | Ok _ -> first
   | Error e ->
@@ -8720,7 +8720,7 @@ let duck_codemode_delete_session duck id =
 let duck_instruction_delete_session duck id =
   let first =
     match
-      Duck_db.instruction_entry_delete_session_classified duck id
+      Duck_domain.instruction_entry_delete_session_classified duck id
     with
     | Ok _ -> None
     | Error e ->
@@ -8730,7 +8730,7 @@ let duck_instruction_delete_session duck id =
         Some e
   in
   match
-    Duck_db.instruction_state_delete_session_classified duck id
+    Duck_domain.instruction_state_delete_session_classified duck id
   with
   | Ok _ -> first
   | Error e ->
@@ -8746,7 +8746,7 @@ let duck_instruction_delete_session duck id =
    silently while the session row goes; shape stays unit,
    failure logs to stderr. *)
 let duck_inbox_delete_session duck id =
-  match Duck_db.session_inbox_delete_session_classified duck id with
+  match Duck_domain.session_inbox_delete_session_classified duck id with
   | Ok _ -> None
   | Error e ->
       Printf.eprintf
@@ -8756,7 +8756,7 @@ let duck_inbox_delete_session duck id =
 
 let duck_codemode_gc duck =
   match
-    Duck_db.codemode_repl_blob_delete_unreferenced_classified duck
+    Duck_domain.codemode_repl_blob_delete_unreferenced_classified duck
   with
   | Ok _ -> None
   | Error e ->
@@ -8782,30 +8782,30 @@ let duck_codemode_gc duck =
 let duck_session_cascade_preflight duck =
   let checks =
     [ Result.map ignore
-        (Duck_db.session_v2_all_classified duck);
+        (Duck_domain.session_v2_all_classified duck);
       Result.map ignore
-        (Duck_db.session_message_all_classified duck);
+        (Duck_domain.session_message_all_classified duck);
       Result.map ignore
-        (Duck_db.session_part_all_classified duck);
+        (Duck_domain.session_part_all_classified duck);
       Result.map ignore
-        (Duck_db.session_asset_all_classified duck);
-      Result.map ignore (Duck_db.job_all_classified duck);
+        (Duck_domain.session_asset_all_classified duck);
+      Result.map ignore (Duck_domain.job_all_classified duck);
       Result.map ignore
-        (Duck_db.session_inbox_all_classified duck);
+        (Duck_domain.session_inbox_all_classified duck);
       Result.map ignore
-        (Duck_db.instruction_entry_all_classified duck);
+        (Duck_domain.instruction_entry_all_classified duck);
       Result.map ignore
-        (Duck_db.instruction_state_all_classified duck);
-      Result.map ignore (Duck_db.blob_ref_all_classified duck);
+        (Duck_domain.instruction_state_all_classified duck);
+      Result.map ignore (Duck_domain.blob_ref_all_classified duck);
       Result.map ignore
-        (Duck_db.blob_ref_v2_all_classified duck);
-      Result.map ignore (Duck_db.blob_v2_all_classified duck);
+        (Duck_domain.blob_ref_v2_all_classified duck);
+      Result.map ignore (Duck_domain.blob_v2_all_classified duck);
       Result.map ignore
-        (Duck_db.codemode_repl_session_all_classified duck);
+        (Duck_domain.codemode_repl_session_all_classified duck);
       Result.map ignore
-        (Duck_db.codemode_repl_blob_ref_all_classified duck);
+        (Duck_domain.codemode_repl_blob_ref_all_classified duck);
       Result.map ignore
-        (Duck_db.codemode_repl_blob_all_classified duck) ]
+        (Duck_domain.codemode_repl_blob_all_classified duck) ]
   in
   List.find_map
     (function Error e -> Some e | Ok () -> None)
@@ -8834,27 +8834,27 @@ let duck_delete_session_cascade duck id =
   in
   note
     (log "session_asset"
-       (Duck_db.session_asset_delete_session_classified duck id));
+       (Duck_domain.session_asset_delete_session_classified duck id));
   duck_release_refs duck
-    (fun (r : Duck_db.blob_ref_v2_row) -> r.br2_session_id = id);
+    (fun (r : Duck_domain.blob_ref_v2_row) -> r.br2_session_id = id);
   note
     (log "session_v2"
-       (Duck_db.session_v2_delete_classified duck id));
+       (Duck_domain.session_v2_delete_classified duck id));
   note
     (log "session_message"
-       (Duck_db.session_message_delete_session_classified duck
+       (Duck_domain.session_message_delete_session_classified duck
           id));
   note
     (log "session_part"
-       (Duck_db.session_part_delete_session_classified duck id));
+       (Duck_domain.session_part_delete_session_classified duck id));
   note (duck_instruction_delete_session duck id);
   note (duck_inbox_delete_session duck id);
   note
-    (log "job" (Duck_db.job_delete_session_classified duck id));
+    (log "job" (Duck_domain.job_delete_session_classified duck id));
   note (duck_codemode_delete_session duck id);
   note
     (log "blob_ref"
-       (Duck_db.blob_ref_delete_session_classified duck id));
+       (Duck_domain.blob_ref_delete_session_classified duck id));
   !first
 
 let remove_session_sqlite store session_id =
@@ -8924,14 +8924,14 @@ let remove_session_sqlite store session_id =
               List.iter
                 (fun id ->
                   log "session_message"
-                    (Duck_db
+                    (Duck_domain
                      .session_message_delete_session_classified
                        state.duck id);
                   (* session_part FK CASCADE not enforced on
                      duck (phase 17); delete rows
                      explicitly. *)
                   log "session_part"
-                    (Duck_db
+                    (Duck_domain
                      .session_part_delete_session_classified
                        state.duck id);
                   ignore
@@ -8945,13 +8945,13 @@ let remove_session_sqlite store session_id =
                      is content-addressed and shared: never
                      deleted here. *)
                   log "job"
-                    (Duck_db.job_delete_session_classified
+                    (Duck_domain.job_delete_session_classified
                        state.duck id);
                   (* session_asset FK CASCADE is not enforced
                      on duck (phase 14); delete rows
                      explicitly. *)
                   log "session_asset"
-                    (Duck_db
+                    (Duck_domain
                      .session_asset_delete_session_classified
                        state.duck id);
                   (* codemode_repl FK CASCADE not enforced on
@@ -9008,7 +9008,7 @@ let remove_session_embedded store session_id =
             | None ->
                 let rows =
                   match
-                    Duck_db.session_v2_all_classified state.duck
+                    Duck_domain.session_v2_all_classified state.duck
                   with
                   | Ok rows -> rows
                   | Error _ -> []
@@ -9042,20 +9042,20 @@ let remove_session_embedded store session_id =
                    preflighted tables *)
                 let hashes =
                   match
-                    ( Duck_db.blob_v2_all_classified state.duck,
-                      Duck_db.blob_ref_v2_all_classified
+                    ( Duck_domain.blob_v2_all_classified state.duck,
+                      Duck_domain.blob_ref_v2_all_classified
                         state.duck )
                   with
                   | Ok blobs, Ok refs ->
                       refs
                       |> List.filter
-                           (fun (r : Duck_db.blob_ref_v2_row) ->
+                           (fun (r : Duck_domain.blob_ref_v2_row) ->
                              List.mem r.br2_session_id ids)
                       |> List.filter_map
-                           (fun (r : Duck_db.blob_ref_v2_row) ->
+                           (fun (r : Duck_domain.blob_ref_v2_row) ->
                              match
                                List.find_opt
-                                 (fun (b : Duck_db.blob_v2_row) ->
+                                 (fun (b : Duck_domain.blob_v2_row) ->
                                    b.bv2_id = r.br2_blob_id)
                                  blobs
                              with
@@ -9519,7 +9519,7 @@ let credential_remove_sqlite store id =
 let credential_with_duck (store : t) f =
   Duck_backend.with_duck "credential" store.path store.duck_token f
 
-let credential_entry_of_duck (r : Duck_db.credential_row) =
+let credential_entry_of_duck (r : Duck_domain.credential_row) =
   match r.cr_integration_id with
   | None -> Ok None
   | Some integration_id -> (
@@ -9532,13 +9532,13 @@ let credential_entry_of_duck (r : Duck_db.credential_row) =
                  active = (r.cr_active = Some 1L); value })
       | Error message -> Error (Decode_error message))
 
-let credential_active_key (r : Duck_db.credential_row) =
+let credential_active_key (r : Duck_domain.credential_row) =
   match r.cr_active with None -> -1L | Some n -> n
 
 let credential_rows_duck rows =
   let sorted =
     List.sort
-      (fun (a : Duck_db.credential_row) b ->
+      (fun (a : Duck_domain.credential_row) b ->
         match
           Int64.compare (credential_active_key a)
             (credential_active_key b)
@@ -9560,9 +9560,9 @@ let credential_rows_duck rows =
 let credential_active_duck_row rows integration_id =
   rows
   |> List.filter
-       (fun (r : Duck_db.credential_row) ->
+       (fun (r : Duck_domain.credential_row) ->
          r.cr_integration_id = Some integration_id)
-  |> List.sort (fun (a : Duck_db.credential_row) b ->
+  |> List.sort (fun (a : Duck_domain.credential_row) b ->
          match Int64.compare (credential_active_key b)
                  (credential_active_key a) with
          | 0 -> (
@@ -9592,7 +9592,7 @@ let credential_duck_read store f =
       if state.broken <> None then
         Error (Sqlite_error "credential duck backend broken")
       else
-        match Duck_db.credential_all_classified state.duck with
+        match Duck_domain.credential_all_classified state.duck with
         | Ok rows -> f rows
         | Error e -> credential_read_error "list" e)
 
@@ -9623,18 +9623,18 @@ let credential_duck_write store f =
    state (and the file) exactly as it was. *)
 let credential_check_row row =
   match
-    Duck_db.check_cells_classified (Duck_db.credential_cells row)
+    Duck_db.check_cells_classified (Duck_domain.credential_cells row)
   with
   | Ok () -> Ok ()
   | Error e -> Error (Invalid e.Duck_db.message)
 
 let credential_all_duck duck =
-  match Duck_db.credential_all_classified duck with
+  match Duck_domain.credential_all_classified duck with
   | Ok rows -> Ok rows
   | Error e -> credential_write_error "list" e
 
 let credential_put_duck duck row =
-  match Duck_db.credential_put_classified duck row with
+  match Duck_domain.credential_put_classified duck row with
   | Ok () -> Ok ()
   | Error e -> credential_write_error "put" e
 
@@ -9644,13 +9644,13 @@ let credential_all_embedded store =
 let credential_list_embedded store integration_id =
   credential_duck_read_rows store "list"
     (fun duck ->
-      Duck_db.credential_list_integration_classified duck
+      Duck_domain.credential_list_integration_classified duck
         integration_id)
     credential_rows_duck
 
 let credential_get_embedded store id =
   credential_duck_read_rows store "get"
-    (fun duck -> Duck_db.credential_get_classified duck id)
+    (fun duck -> Duck_domain.credential_get_classified duck id)
     (function
       | None -> Ok None
       | Some row -> credential_entry_of_duck row)
@@ -9658,7 +9658,7 @@ let credential_get_embedded store id =
 let credential_active_embedded store integration_id =
   credential_duck_read_rows store "active"
     (fun duck ->
-      Duck_db.credential_list_integration_classified duck
+      Duck_domain.credential_list_integration_classified duck
         integration_id)
     (fun rows ->
       match credential_active_duck_row rows integration_id with
@@ -9672,7 +9672,7 @@ let credential_create_embedded store ?id ?label ?activate ~integration_id value 
       let* rows = credential_all_duck duck in
       if
         List.exists
-          (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+          (fun (r : Duck_domain.credential_row) -> r.cr_id = id)
           rows
       then Error (Invalid ("credential already exists: " ^ id))
       else
@@ -9688,7 +9688,7 @@ let credential_create_embedded store ?id ?label ?activate ~integration_id value 
             active = activate; value }
         in
         let row =
-          { Duck_db.cr_id = id;
+          { Duck_domain.cr_id = id;
             cr_integration_id = Some integration_id;
             cr_label = entry.Credential.label;
             cr_value = Credential.value_to_string value;
@@ -9700,15 +9700,15 @@ let credential_create_embedded store ?id ?label ?activate ~integration_id value 
         let updates =
           if activate then
             List.filter_map
-              (fun (r : Duck_db.credential_row) ->
+              (fun (r : Duck_domain.credential_row) ->
                 if r.cr_integration_id = Some integration_id then
-                  Some { r with Duck_db.cr_active = Some 0L }
+                  Some { r with Duck_domain.cr_active = Some 0L }
                 else None)
               rows
           else
             match current with
             | Some cur when cur.cr_active <> Some 1L ->
-                [ { cur with Duck_db.cr_active = Some 1L } ]
+                [ { cur with Duck_domain.cr_active = Some 1L } ]
             | _ -> []
         in
         let* () =
@@ -9726,7 +9726,7 @@ let credential_activate_embedded store id =
       let* rows = credential_all_duck duck in
       match
         List.find_opt
-          (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+          (fun (r : Duck_domain.credential_row) -> r.cr_id = id)
           rows
       with
       | None -> Ok false
@@ -9739,12 +9739,12 @@ let credential_activate_embedded store id =
               | _ ->
                   let updates =
                     List.filter_map
-                      (fun (r : Duck_db.credential_row) ->
+                      (fun (r : Duck_domain.credential_row) ->
                         if r.cr_integration_id = Some integration_id
                         then
                           Some
                             { r with
-                              Duck_db.cr_active =
+                              Duck_domain.cr_active =
                                 Some (if r.cr_id = id then 1L else 0L)
                             }
                         else None)
@@ -9760,7 +9760,7 @@ let credential_activate_embedded store id =
 
 let credential_update_embedded store id ?label ?value () =
   credential_duck_write store (fun duck ->
-      match Duck_db.credential_get_classified duck id with
+      match Duck_domain.credential_get_classified duck id with
       | Error e -> credential_write_error "get" e
       | Ok None -> Ok false
       | Ok (Some row) ->
@@ -9771,7 +9771,7 @@ let credential_update_embedded store id ?label ?value () =
           else
             let row' =
               { row with
-                Duck_db.cr_label =
+                Duck_domain.cr_label =
                   Option.value label ~default:row.cr_label;
                 cr_value =
                   (match value with
@@ -9788,7 +9788,7 @@ let credential_remove_embedded store id =
       let* rows = credential_all_duck duck in
       match
         List.find_opt
-          (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+          (fun (r : Duck_domain.credential_row) -> r.cr_id = id)
           rows
       with
       | None -> Ok false
@@ -9802,7 +9802,7 @@ let credential_remove_embedded store id =
                 | Some cur -> cur.cr_id = id
                 | None -> false)
           in
-          match Duck_db.credential_delete_classified duck id with
+          match Duck_domain.credential_delete_classified duck id with
           | Error e -> credential_write_error "delete" e
           | Ok _ ->
               if not was_active then Ok true
@@ -9814,10 +9814,10 @@ let credential_remove_embedded store id =
                 let replacement =
                   after
                   |> List.filter
-                       (fun (r : Duck_db.credential_row) ->
+                       (fun (r : Duck_domain.credential_row) ->
                          r.cr_integration_id = Some integration_id)
                   |> List.sort
-                       (fun (a : Duck_db.credential_row) b ->
+                       (fun (a : Duck_domain.credential_row) b ->
                          match Int64.compare b.cr_created a.cr_created with
                          | 0 -> String.compare b.cr_id a.cr_id
                          | n -> n)
@@ -9830,13 +9830,13 @@ let credential_remove_embedded store id =
                 | Some repl ->
                     let updates =
                       List.filter_map
-                        (fun (r : Duck_db.credential_row) ->
+                        (fun (r : Duck_domain.credential_row) ->
                           if r.cr_integration_id
                              = Some integration_id
                           then
                             Some
                               { r with
-                                Duck_db.cr_active =
+                                Duck_domain.cr_active =
                                   Some
                                     (if r.cr_id = repl.cr_id then 1L
                                      else 0L)
@@ -9864,7 +9864,7 @@ let credential_remove_embedded store id =
 
 let credential_daemon_rows call =
   Result.map
-    (List.filter_map Duck_db.credential_row_of_cells)
+    (List.filter_map Duck_domain.credential_row_of_cells)
     (Duck_client.list_rows call "credential"
        Duck_db.credential_columns)
 
@@ -9892,7 +9892,7 @@ let credential_daemon_replace_ops rows =
   List.map
     (fun row ->
       Duck_client.replace_op "credential" [ "id" ]
-        (Duck_db.credential_cells row))
+        (Duck_domain.credential_cells row))
     rows
 
 let credential_daemon_check row =
@@ -9919,7 +9919,7 @@ let credential_list store integration_id =
       credential_daemon_read store sock "list" (fun rows ->
           credential_rows_duck
             (List.filter
-               (fun (r : Duck_db.credential_row) ->
+               (fun (r : Duck_domain.credential_row) ->
                  r.cr_integration_id = Some integration_id)
                rows))
 
@@ -9931,7 +9931,7 @@ let credential_get store id =
       match
         Duck_client.get call "credential"
           Duck_db.credential_columns [ ("id", Duck_db.Text id) ]
-          Duck_db.credential_row_of_cells
+          Duck_domain.credential_row_of_cells
       with
       | Ok None -> Ok None
       | Ok (Some row) -> credential_entry_of_duck row
@@ -9963,7 +9963,7 @@ let credential_create store ?id ?label ?activate ~integration_id
           let* rows = credential_daemon_rows call in
           if
             List.exists
-              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              (fun (r : Duck_domain.credential_row) -> r.cr_id = id)
               rows
           then
             Error
@@ -9984,7 +9984,7 @@ let credential_create store ?id ?label ?activate ~integration_id
                 active = activate; value }
             in
             let row =
-              { Duck_db.cr_id = id;
+              { Duck_domain.cr_id = id;
                 cr_integration_id = Some integration_id;
                 cr_label = entry.Credential.label;
                 cr_value = Credential.value_to_string value;
@@ -9996,15 +9996,15 @@ let credential_create store ?id ?label ?activate ~integration_id
             let updates =
               if activate then
                 List.filter_map
-                  (fun (r : Duck_db.credential_row) ->
+                  (fun (r : Duck_domain.credential_row) ->
                     if r.cr_integration_id = Some integration_id
-                    then Some { r with Duck_db.cr_active = Some 0L }
+                    then Some { r with Duck_domain.cr_active = Some 0L }
                     else None)
                   rows
               else
                 match current with
                 | Some cur when cur.cr_active <> Some 1L ->
-                    [ { cur with Duck_db.cr_active = Some 1L } ]
+                    [ { cur with Duck_domain.cr_active = Some 1L } ]
                 | _ -> []
             in
             let* () =
@@ -10021,7 +10021,7 @@ let credential_activate store id =
           let* rows = credential_daemon_rows call in
           match
             List.find_opt
-              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              (fun (r : Duck_domain.credential_row) -> r.cr_id = id)
               rows
           with
           | None -> Ok false
@@ -10036,14 +10036,14 @@ let credential_activate store id =
                   | _ ->
                       let updates =
                         List.filter_map
-                          (fun (r : Duck_db.credential_row) ->
+                          (fun (r : Duck_domain.credential_row) ->
                             if
                               r.cr_integration_id
                               = Some integration_id
                             then
                               Some
                                 { r with
-                                  Duck_db.cr_active =
+                                  Duck_domain.cr_active =
                                     Some
                                       (if r.cr_id = id then 1L
                                        else 0L) }
@@ -10063,7 +10063,7 @@ let credential_update store id ?label ?value () =
           let* rows = credential_daemon_rows call in
           match
             List.find_opt
-              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              (fun (r : Duck_domain.credential_row) -> r.cr_id = id)
               rows
           with
           | None -> Ok false
@@ -10075,7 +10075,7 @@ let credential_update store id ?label ?value () =
               else
                 let row' =
                   { row with
-                    Duck_db.cr_label =
+                    Duck_domain.cr_label =
                       Option.value label ~default:row.cr_label;
                     cr_value =
                       (match value with
@@ -10096,7 +10096,7 @@ let credential_remove store id =
           let* rows = credential_daemon_rows call in
           match
             List.find_opt
-              (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+              (fun (r : Duck_domain.credential_row) -> r.cr_id = id)
               rows
           with
           | None -> Ok false
@@ -10124,17 +10124,17 @@ let credential_remove store id =
                 in
                 let after =
                   List.filter
-                    (fun (r : Duck_db.credential_row) ->
+                    (fun (r : Duck_domain.credential_row) ->
                       r.cr_id <> id)
                     rows
                 in
                 let replacement =
                   after
                   |> List.filter
-                       (fun (r : Duck_db.credential_row) ->
+                       (fun (r : Duck_domain.credential_row) ->
                          r.cr_integration_id = Some integration_id)
                   |> List.sort
-                       (fun (a : Duck_db.credential_row) b ->
+                       (fun (a : Duck_domain.credential_row) b ->
                          match
                            Int64.compare b.cr_created a.cr_created
                          with
@@ -10151,14 +10151,14 @@ let credential_remove store id =
                  | Some repl ->
                      let updates =
                        List.filter_map
-                         (fun (r : Duck_db.credential_row) ->
+                         (fun (r : Duck_domain.credential_row) ->
                            if
                              r.cr_integration_id
                              = Some integration_id
                            then
                              Some
                                { r with
-                                 Duck_db.cr_active =
+                                 Duck_domain.cr_active =
                                    Some
                                      (if r.cr_id = repl.cr_id
                                       then 1L
@@ -10266,7 +10266,7 @@ let worktree_entry_of_row = function
    reports its corruption, a truly missing parent keeps
    the historical FK message verbatim *)
 let worktree_fk_project_classified duck id =
-  match Duck_db.project_get_classified duck id with
+  match Duck_domain.project_get_classified duck id with
   | Ok (Some _) -> Ok ()
   | Ok None ->
       Duck_db.fk_error_classified "worktree" "project_id" "project"
@@ -10274,13 +10274,13 @@ let worktree_fk_project_classified duck id =
 
 (* Phase 187: worktree_list/find over the daemon (whole
    table row_list, filter/sort client-side exactly as
-   Duck_db.worktree_list_classified); unreachable/wrong-db
+   Duck_domain.worktree_list_classified); unreachable/wrong-db
    is an explicit stderr line with the embedded []/None
    shape, never an embedded fallback read.
    worktree_create/remove joined in phase 188. *)
 let daemon_worktree_rows call =
   Duck_client.rows call "worktree" Duck_db.worktree_columns
-    Duck_db.worktree_row_of_cells
+    Duck_domain.worktree_row_of_cells
 
 (* ops.list: orderBy desc(time_created), asc(directory) *)
 let worktree_list (store : t) ~project_id =
@@ -10292,17 +10292,17 @@ let worktree_list (store : t) ~project_id =
         | Ok rows ->
             rows
             |> List.filter
-                 (fun r -> r.Duck_db.wt_project_id = project_id)
+                 (fun r -> r.Duck_domain.wt_project_id = project_id)
             |> List.sort (fun a b ->
                    match
-                     Int64.compare b.Duck_db.wt_created
+                     Int64.compare b.Duck_domain.wt_created
                        a.wt_created
                    with
                    | 0 ->
                        String.compare a.wt_directory b.wt_directory
                    | n -> n)
             |> List.map (fun r ->
-                   [ Some r.Duck_db.wt_directory; r.wt_strategy ])
+                   [ Some r.Duck_domain.wt_directory; r.wt_strategy ])
         | Error e ->
             Printf.eprintf
               "worktree duck daemon: list failed: %s\n%!"
@@ -10314,13 +10314,13 @@ let worktree_list (store : t) ~project_id =
             if state.broken <> None then []
             else
               match
-                Duck_db.worktree_list_classified state.duck
+                Duck_domain.worktree_list_classified state.duck
                   project_id
               with
               | Ok rows ->
                   List.map
                     (fun r ->
-                      [ Some r.Duck_db.wt_directory; r.wt_strategy ])
+                      [ Some r.Duck_domain.wt_directory; r.wt_strategy ])
                     rows
               | Error e ->
                   Printf.eprintf
@@ -10346,7 +10346,7 @@ let worktree_find (store : t) ~project_id ~directory =
           Duck_client.get call "worktree" Duck_db.worktree_columns
             [ ("project_id", Duck_db.Text project_id);
               ("directory", Duck_db.Text directory) ]
-            Duck_db.worktree_row_of_cells
+            Duck_domain.worktree_row_of_cells
         with
         | Ok old -> (
             match old with
@@ -10363,7 +10363,7 @@ let worktree_find (store : t) ~project_id ~directory =
             if state.broken <> None then None
             else
               match
-                Duck_db.worktree_find_classified state.duck
+                Duck_domain.worktree_find_classified state.duck
                   project_id directory
               with
               | Ok (Some r) ->
@@ -10413,7 +10413,7 @@ let worktree_create (store : t) ~project_id ~directory ?strategy
       match
         Duck_client.with_txn store.path sock (fun call ->
             let row =
-              { Duck_db.wt_project_id = project_id;
+              { Duck_domain.wt_project_id = project_id;
                 wt_directory = directory; wt_strategy = strategy;
                 wt_created = now_ms () }
             in
@@ -10425,28 +10425,28 @@ let worktree_create (store : t) ~project_id ~directory ?strategy
             in
             let* () =
               Duck_db.check_cells_classified
-                (Duck_db.worktree_cells row)
+                (Duck_domain.worktree_cells row)
             in
             let* old =
               Duck_client.get call "worktree"
                 Duck_db.worktree_columns
                 [ ("project_id", Duck_db.Text project_id);
                   ("directory", Duck_db.Text directory) ]
-                Duck_db.worktree_row_of_cells
+                Duck_domain.worktree_row_of_cells
             in
             match old with
             | None ->
                 let* () =
                   Duck_client.apply call
                     [ Duck_client.put_op "worktree"
-                        (Duck_db.worktree_cells row) ]
+                        (Duck_domain.worktree_cells row) ]
                 in
                 Ok true
             | Some old ->
                 let lands =
                   replace
                   || (strategy <> None
-                      && old.Duck_db.wt_strategy = None)
+                      && old.Duck_domain.wt_strategy = None)
                 in
                 if not lands then Ok false
                 else
@@ -10454,7 +10454,7 @@ let worktree_create (store : t) ~project_id ~directory ?strategy
                     Duck_client.apply call
                       [ Duck_client.replace_op "worktree"
                           [ "project_id"; "directory" ]
-                          (Duck_db.worktree_cells
+                          (Duck_domain.worktree_cells
                              { old with wt_strategy = strategy }) ]
                   in
                   Ok true)
@@ -10472,7 +10472,7 @@ let worktree_create (store : t) ~project_id ~directory ?strategy
                 (worktree_fk_project_classified state.duck
                    project_id)
                 (fun () ->
-                  Duck_db.worktree_create_classified state.duck
+                  Duck_domain.worktree_create_classified state.duck
                     ~project_id ~directory ~strategy ~replace
                     ~now_ms:(now_ms ()))
             with
@@ -10510,7 +10510,7 @@ let worktree_remove (store : t) ~project_id ~directory =
             Error (Sqlite_error "worktree duck backend broken")
           else
             match
-              Duck_db.worktree_delete_classified state.duck
+              Duck_domain.worktree_delete_classified state.duck
                 project_id directory
             with
             | Ok deleted ->
@@ -10692,7 +10692,7 @@ let event_append_owned_embedded (store : t) ~owner ~aggregate_id ~type_ ~data =
         Error (Invalid "event duck backend broken")
       else
         let row seq =
-          { Duck_db.ev_id = id; ev_aggregate_id = aggregate_id;
+          { Duck_domain.ev_id = id; ev_aggregate_id = aggregate_id;
             ev_seq = Int64.of_int seq; ev_created = created;
             ev_type = type_; ev_data = data_text }
         in
@@ -10701,7 +10701,7 @@ let event_append_owned_embedded (store : t) ~owner ~aggregate_id ~type_ ~data =
            journals nothing *)
         match
           Duck_db.check_cells_classified
-            (Duck_db.event_cells (row 0)
+            (Duck_domain.event_cells (row 0)
             @ [ Duck_db.Text aggregate_id ]
             @ (match owner with
                | Some owner -> [ Duck_db.Text owner ]
@@ -10709,7 +10709,7 @@ let event_append_owned_embedded (store : t) ~owner ~aggregate_id ~type_ ~data =
         with
         | Error e -> event_write_error "append" e
         | Ok () -> (
-            match Duck_db.event_all_classified state.duck with
+            match Duck_domain.event_all_classified state.duck with
             | Error e -> event_write_error "append" e
             | Ok _ -> (
                 match
@@ -10719,7 +10719,7 @@ let event_append_owned_embedded (store : t) ~owner ~aggregate_id ~type_ ~data =
                 | Error e -> event_write_error "append" e
                 | Ok seq -> (
                     match
-                      Duck_db.event_insert_classified state.duck
+                      Duck_domain.event_insert_classified state.duck
                         (row seq)
                     with
                     | Ok () ->
@@ -10730,7 +10730,7 @@ let event_append_owned_embedded (store : t) ~owner ~aggregate_id ~type_ ~data =
                     | Error e -> event_write_error "append" e))))
 
 
-let durable_of_duck (r : Duck_db.event_row) =
+let durable_of_duck (r : Duck_domain.event_row) =
   match Json.parse r.ev_data with
   | Ok data ->
       Some
@@ -10746,11 +10746,11 @@ let event_log_read_embedded (store : t) ~aggregate_id ~after ?(limit = 512) () =
         (fun rows ->
           rows
           |> List.filter
-               (fun (r : Duck_db.event_row) ->
+               (fun (r : Duck_domain.event_row) ->
                  r.ev_seq > Int64.of_int after)
           |> List.filter_map durable_of_duck
           |> List.filteri (fun i _ -> i < limit))
-        (Duck_db.event_list_aggregate_classified duck
+        (Duck_domain.event_list_aggregate_classified duck
            aggregate_id))
     []
 
@@ -10761,9 +10761,9 @@ let event_scan_type_embedded (store : t) ~type_ =
         (fun rows ->
           rows
           |> List.filter
-               (fun (r : Duck_db.event_row) -> r.ev_type = type_)
+               (fun (r : Duck_domain.event_row) -> r.ev_type = type_)
           |> List.sort
-               (fun (a : Duck_db.event_row) b ->
+               (fun (a : Duck_domain.event_row) b ->
                  match
                    String.compare a.ev_aggregate_id
                      b.ev_aggregate_id
@@ -10771,7 +10771,7 @@ let event_scan_type_embedded (store : t) ~type_ =
                  | 0 -> Int64.compare a.ev_seq b.ev_seq
                  | n -> n)
           |> List.filter_map durable_of_duck)
-        (Duck_db.event_all_classified duck))
+        (Duck_domain.event_all_classified duck))
     []
 
 (* Phase 188: event/event_sequence remaining entries over
@@ -10787,7 +10787,7 @@ let event_scan_type_embedded (store : t) ~type_ =
    explicit stderr line, never an embedded fallback. *)
 let daemon_event_rows call =
   Duck_client.rows call "event" Duck_db.event_columns
-    Duck_db.event_row_of_cells
+    Duck_domain.event_row_of_cells
 
 let daemon_event_read (store : t) sock label f default =
   let call = Duck_client.call store.path sock in
@@ -10826,7 +10826,7 @@ let event_append_owned (store : t) ~owner ~aggregate_id ~type_
       let created = now_ms () in
       let data_text = Json.to_string data in
       let row seq =
-        { Duck_db.ev_id = id; ev_aggregate_id = aggregate_id;
+        { Duck_domain.ev_id = id; ev_aggregate_id = aggregate_id;
           ev_seq = Int64.of_int seq; ev_created = created;
           ev_type = type_; ev_data = data_text }
       in
@@ -10834,7 +10834,7 @@ let event_append_owned (store : t) ~owner ~aggregate_id ~type_
         Duck_client.with_txn store.path sock (fun call ->
             let* () =
               Duck_db.check_cells_classified
-                (Duck_db.event_cells (row 0)
+                (Duck_domain.event_cells (row 0)
                 @ [ Duck_db.Text aggregate_id ]
                 @ (match owner with
                    | Some owner -> [ Duck_db.Text owner ]
@@ -10891,7 +10891,7 @@ let event_append_owned (store : t) ~owner ~aggregate_id ~type_
                          | Some s -> Duck_db.Text s
                          | None -> Duck_db.Null) ];
                     Duck_client.put_op "event"
-                      (Duck_db.event_cells (row seq)) ]
+                      (Duck_domain.event_cells (row seq)) ]
               in
               Ok
                 { event_id = id; aggregate_id; seq; created;
@@ -10921,16 +10921,16 @@ let event_log_read (store : t) ~aggregate_id ~after
             (fun rows ->
               rows
               |> List.filter
-                   (fun (r : Duck_db.event_row) ->
+                   (fun (r : Duck_domain.event_row) ->
                      r.ev_aggregate_id = aggregate_id)
               |> List.sort (fun a b ->
                      match
-                       Int64.compare a.Duck_db.ev_seq b.ev_seq
+                       Int64.compare a.Duck_domain.ev_seq b.ev_seq
                      with
                      | 0 -> String.compare a.ev_id b.ev_id
                      | n -> n)
               |> List.filter
-                   (fun (r : Duck_db.event_row) ->
+                   (fun (r : Duck_domain.event_row) ->
                      r.ev_seq > Int64.of_int after)
               |> List.filter_map durable_of_duck
               |> List.filteri (fun i _ -> i < limit))
@@ -10947,10 +10947,10 @@ let event_scan_type (store : t) ~type_ =
             (fun rows ->
               rows
               |> List.filter
-                   (fun (r : Duck_db.event_row) ->
+                   (fun (r : Duck_domain.event_row) ->
                      r.ev_type = type_)
               |> List.sort
-                   (fun (a : Duck_db.event_row) b ->
+                   (fun (a : Duck_domain.event_row) b ->
                      match
                        String.compare a.ev_aggregate_id
                          b.ev_aggregate_id
@@ -10970,7 +10970,7 @@ let instruction_values_load store session_id =
   match instruction_state_get_row store session_id with
   | None -> []
   | Some state_row -> (
-      let raw = state_row.Duck_db.is_current in
+      let raw = state_row.Duck_domain.is_current in
       match Json.parse raw with
       | Ok (Json.Object fields) ->
           List.filter_map
@@ -11029,8 +11029,8 @@ let instruction_values_save (store : t) session_id values =
                  (fun (_, value) (_, hash) ->
                    Duck_client.replace_op "instruction_blob"
                      [ "hash" ]
-                     (Duck_db.instruction_blob_cells
-                        { Duck_db.ib_hash = hash;
+                     (Duck_domain.instruction_blob_cells
+                        { Duck_domain.ib_hash = hash;
                           ib_value = Some (Json.to_string value) }))
                  values hashes
              in
@@ -11049,10 +11049,10 @@ let instruction_values_save (store : t) session_id values =
     instruction_preflight_classified store "values save"
          [ (fun duck ->
              Result.map ignore
-               (Duck_db.instruction_blob_all_classified duck));
+               (Duck_domain.instruction_blob_all_classified duck));
            (fun duck ->
              Result.map ignore
-               (Duck_db.instruction_state_all_classified duck));
+               (Duck_domain.instruction_state_all_classified duck));
            (fun duck ->
              instruction_fk_session_classified duck
                "instruction_state" session_id) ]
@@ -11139,7 +11139,7 @@ let instruction_notice_rows rows session_id epoch seq =
 (* Pure InstructionState.at over a state row and its
    notice rows ([None] notices = unreadable segment). *)
 let instruction_at_of state_row notice_rows seq =
-  let epoch = state_row.Duck_db.is_epoch_start in
+  let epoch = state_row.Duck_domain.is_epoch_start in
   let through = state_row.is_through_seq in
   let initial = state_row.is_initial in
   let current = state_row.is_current in
@@ -11205,7 +11205,7 @@ let instruction_at_of state_row notice_rows seq =
 let instruction_at (store : t) session_id seq =
   match instruction_state_get_row store session_id with
   | Some state_row ->
-      let epoch = state_row.Duck_db.is_epoch_start in
+      let epoch = state_row.Duck_domain.is_epoch_start in
       (* notices live in session_message.  Phase 131:
          classified read; a corrupt session_message
          segment is None (fork seed takes its
@@ -11239,7 +11239,7 @@ let instruction_at (store : t) session_id seq =
                 if state.broken <> None then Some []
                 else
                   match
-                    Duck_db.session_message_list_classified
+                    Duck_domain.session_message_list_classified
                       state.duck session_id ~type_:"system" ()
                   with
                   | Error e ->
@@ -11279,7 +11279,7 @@ let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
                  [ "session_id" ]
                  [ [ Duck_db.Text parent_id ];
                    [ Duck_db.Text child_id ] ]
-                 Duck_db.instruction_state_row_of_cells
+                 Duck_domain.instruction_state_row_of_cells
              in
              let parent_state, child_state =
                match states with
@@ -11297,7 +11297,7 @@ let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
              match parent_state with
              | None -> daemon_apply call copy_ops
              | Some parent_row ->
-                 let current = parent_row.Duck_db.is_current in
+                 let current = parent_row.Duck_domain.is_current in
                  let* at =
                    if copied_seq < 0 then Ok None
                    else
@@ -11314,7 +11314,7 @@ let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
                                    .session_message_row_of_cells
                                    rows)
                                 parent_id
-                                parent_row.Duck_db.is_epoch_start
+                                parent_row.Duck_domain.is_epoch_start
                                 copied_seq))
                           copied_seq)
                  in
@@ -11333,8 +11333,8 @@ let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
                    if child_has_state then []
                    else
                      [ Duck_client.put_op "instruction_state"
-                         (Duck_db.instruction_state_cells
-                            { Duck_db.is_session_id = child_id;
+                         (Duck_domain.instruction_state_cells
+                            { Duck_domain.is_session_id = child_id;
                               is_epoch_start = epoch_start;
                               is_through_seq = through_seq;
                               is_initial = initial_values;
@@ -11352,10 +11352,10 @@ let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
     not ((instruction_preflight_classified store "fork seed"
             [ (fun duck ->
                 Result.map ignore
-                  (Duck_db.instruction_entry_all_classified duck));
+                  (Duck_domain.instruction_entry_all_classified duck));
               (fun duck ->
                 Result.map ignore
-                  (Duck_db.instruction_state_all_classified duck));
+                  (Duck_domain.instruction_state_all_classified duck));
               (fun duck ->
                 instruction_fk_session_classified duck
                   "instruction_entry" child_id) ]))
@@ -11364,7 +11364,7 @@ let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
   instruction_entries_copy_rows store ~parent_id ~child_id;
   match instruction_state_get_row store parent_id with
   | Some parent_row ->
-      let current = parent_row.Duck_db.is_current in
+      let current = parent_row.Duck_domain.is_current in
       let epoch_start, through_seq, initial_values, current_values =
         match
           if copied_seq < 0 then None
@@ -11378,7 +11378,7 @@ let instruction_fork_seed (store : t) ~parent_id ~child_id ~copied_seq =
         | None -> (copied_seq + 1, copied_seq + 1, current, current)
       in
       instruction_state_insert_ignore_row store
-        { Duck_db.is_session_id = child_id;
+        { Duck_domain.is_session_id = child_id;
           is_epoch_start = epoch_start;
           is_through_seq = through_seq;
           is_initial = initial_values;
@@ -11405,7 +11405,7 @@ let message_seq_embedded store session_id message_id =
            callers falling back to a copy index leave a
            trace *)
         match
-          Duck_db.session_message_get_classified state.duck
+          Duck_domain.session_message_get_classified state.duck
             message_id
         with
         | Error e ->
@@ -11443,7 +11443,7 @@ let message_seq store session_id message_id =
 
 let instruction_epoch_start store session_id =
   Option.map
-    (fun r -> r.Duck_db.is_epoch_start)
+    (fun r -> r.Duck_domain.is_epoch_start)
     (instruction_state_get_row store session_id)
 
 (* Advance at the session's latest durable event seq (the
@@ -11466,11 +11466,11 @@ let instruction_advance_epoch_current (store : t) session_id =
          | Ok rows ->
              Some
                (rows
-               |> List.filter_map Duck_db.event_row_of_cells
-               |> List.filter (fun (r : Duck_db.event_row) ->
+               |> List.filter_map Duck_domain.event_row_of_cells
+               |> List.filter (fun (r : Duck_domain.event_row) ->
                       r.ev_aggregate_id = session_id)
                |> List.fold_left
-                    (fun acc (r : Duck_db.event_row) ->
+                    (fun acc (r : Duck_domain.event_row) ->
                       max acc (Int64.to_int r.ev_seq))
                     0)
          | Error e ->
@@ -11484,13 +11484,13 @@ let instruction_advance_epoch_current (store : t) session_id =
         if state.broken <> None then Some 0
         else
           match
-            Duck_db.event_list_aggregate_classified state.duck
+            Duck_domain.event_list_aggregate_classified state.duck
               session_id
           with
           | Ok rows ->
               Some
                 (List.fold_left
-                   (fun acc (r : Duck_db.event_row) ->
+                   (fun acc (r : Duck_domain.event_row) ->
                      max acc (Int64.to_int r.ev_seq))
                    0 rows)
           | Error e ->
@@ -11925,10 +11925,10 @@ type stats_source = {
     (Duck_db.session_message_row list, Duck_db.classified_error)
     result;
   ss_parts :
-    (Duck_db.session_part_row list, Duck_db.classified_error)
+    (Duck_domain.session_part_row list, Duck_db.classified_error)
     result;
   ss_events :
-    (Duck_db.event_row list, Duck_db.classified_error) result;
+    (Duck_domain.event_row list, Duck_db.classified_error) result;
 }
 
 let stats_duck_sessions source session_ids =
@@ -12045,10 +12045,10 @@ let stats_duck_read (store : t) ~tables f =
                     Duck_db.session_message_row_of_cells;
                 ss_parts =
                   fetch "session_part" Duck_db.session_part_columns
-                    Duck_db.session_part_row_of_cells;
+                    Duck_domain.session_part_row_of_cells;
                 ss_events =
                   fetch "event" Duck_db.event_columns
-                    Duck_db.event_row_of_cells })
+                    Duck_domain.event_row_of_cells })
       with
       | Ok source -> f source
       | Error e ->
@@ -12064,19 +12064,19 @@ let stats_duck_read (store : t) ~tables f =
             f
               { ss_sessions =
                   (if List.mem "session_v2" tables then
-                     Duck_db.session_v2_all_classified duck
+                     Duck_domain.session_v2_all_classified duck
                    else Ok []);
                 ss_messages =
                   (if List.mem "session_message" tables then
-                     Duck_db.session_message_all_classified duck
+                     Duck_domain.session_message_all_classified duck
                    else Ok []);
                 ss_parts =
                   (if List.mem "session_part" tables then
-                     Duck_db.session_part_all_classified duck
+                     Duck_domain.session_part_all_classified duck
                    else Ok []);
                 ss_events =
                   (if List.mem "event" tables then
-                     Duck_db.event_all_classified duck
+                     Duck_domain.event_all_classified duck
                    else Ok []) })
 
 let stats_main_usage (store : t) ~session_ids ~from_ms ~to_ms =
@@ -12317,11 +12317,11 @@ let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
           let from_parts =
             part_rows
             |> List.filter
-                 (fun (part : Duck_db.session_part_row) ->
+                 (fun (part : Duck_domain.session_part_row) ->
                    part.sp_type = "tool"
                    && List.mem part.sp_message_id message_ids)
             |> List.filter_map
-                 (fun (part : Duck_db.session_part_row) ->
+                 (fun (part : Duck_domain.session_part_row) ->
                    match Json.parse part.sp_data with
                    | Ok json -> Some (tool_of_json json)
                    | Error _ -> None)
@@ -12394,12 +12394,12 @@ let stats_compaction_usage (store : t) ~session_ids ~from_ms ~to_ms =
         | Ok event_rows ->
         let rows =
           event_rows
-          |> List.filter (fun (r : Duck_db.event_row) ->
+          |> List.filter (fun (r : Duck_domain.event_row) ->
                  r.ev_type = "session.usage.recorded"
                  && List.mem r.ev_aggregate_id session_ids
                  && r.ev_created >= Int64.of_int from_ms
                  && r.ev_created < Int64.of_int to_ms)
-          |> List.filter_map (fun (r : Duck_db.event_row) ->
+          |> List.filter_map (fun (r : Duck_domain.event_row) ->
                  match Json.parse r.ev_data with
                  | Ok json
                    when stats_json_string json [ "source" ]

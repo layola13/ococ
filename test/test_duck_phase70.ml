@@ -554,7 +554,7 @@ let seed_duck () =
     db.Sqlite_store.duck_token (fun state ->
       let duck = state.Duck_backend.duck in
       ignore
-        (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+        (Duck_domain.project_ensure duck ~id:"proj1" ~worktree:"/work"
            ~now_ms:1L);
       List.iter
         (fun doc ->
@@ -575,20 +575,20 @@ let seed_duck () =
                 | _ -> Duck_db.Null)
               Duck_db.session_v2_columns
           in
-          ignore (Duck_db.session_v2_upsert duck row);
+          ignore (Duck_domain.session_v2_upsert duck row);
           List.iter
             (fun (mid, type_, data) ->
               ignore
-                (Duck_db.session_message_append duck ~id:mid
+                (Duck_domain.session_message_append duck ~id:mid
                    ~session_id:doc.sid ~type_ ~created:1700000001000L
                    ~data))
             doc.messages;
           List.iter
             (fun (mid, ordinal, text) ->
               ignore
-                (Duck_db.session_part_insert duck
+                (Duck_domain.session_part_insert duck
                    {
-                     Duck_db.sp_message_id = mid;
+                     Duck_domain.sp_message_id = mid;
                      sp_session_id = doc.sid;
                      sp_ordinal = ordinal;
                      sp_type = "text";

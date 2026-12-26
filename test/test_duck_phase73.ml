@@ -201,7 +201,7 @@ let exercise_identity label explicit =
   Kv.set db "identity73.name" (Json.String "synthetic-v2");
   Kv.set db "identity73.gone" (Json.String "x");
   Kv.remove db "identity73.gone";
-  let account : Duck_db.account_row =
+  let account : Duck_domain.account_row =
     { ac_id = "acct73"; ac_email = "synthetic@example.invalid";
       ac_url = "https://example.invalid";
       ac_access_token = "synthetic-fake-access";
@@ -221,12 +221,12 @@ let exercise_identity label explicit =
           (fun state ->
             if state.broken = None then
               match
-                Duck_db.machine_insert_ignore state.duck
+                Duck_domain.machine_insert_ignore state.duck
                   ~now_ms:(Sqlite_store.now_ms ()) "machine73"
               with
               | Ok _ -> (
                   match
-                    Duck_db.machine_set_key state.duck "machine73"
+                    Duck_domain.machine_set_key state.duck "machine73"
                       "c3ludGhldGljLWZha2Uta2V5"
                   with
                   | Ok () -> Duck_backend.persist "machine" state

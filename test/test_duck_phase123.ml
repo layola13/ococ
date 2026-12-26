@@ -188,23 +188,23 @@ let assistant_data text =
    store so the search path sees a reloaded lazy file. *)
 let seed_file duck_path fill =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
-  die (Duck_db.session_v2_init db);
-  die (Duck_db.session_message_init db);
-  die (Duck_db.session_part_init db);
+  die (Duck_domain.project_init db);
+  die (Duck_domain.session_v2_init db);
+  die (Duck_domain.session_message_init db);
+  die (Duck_domain.session_part_init db);
   die
-    (Duck_db.project_ensure db ~id:"proj1" ~worktree:"/work"
+    (Duck_domain.project_ensure db ~id:"proj1" ~worktree:"/work"
        ~now_ms:1L);
   fill db;
   die (Duck_db.save db duck_path)
 
 let add_session db ~id ~title ~updated =
-  die (Duck_db.session_v2_upsert db (session_row ~id ~title ~updated))
+  die (Duck_domain.session_v2_upsert db (session_row ~id ~title ~updated))
 
 let add_message db ~id ~session_id ~type_ ~data =
   ignore
     (die
-       (Duck_db.session_message_append db ~id ~session_id ~type_
+       (Duck_domain.session_message_append db ~id ~session_id ~type_
           ~created:1700000001000L ~data))
 
 let () =
@@ -222,9 +222,9 @@ let () =
       add_message db ~id:"msg_a2" ~session_id:"ses_a"
         ~type_:"assistant" ~data:(assistant_data "fixed the runner");
       die
-        (Duck_db.session_part_insert db
+        (Duck_domain.session_part_insert db
            {
-             Duck_db.sp_message_id = "msg_a2";
+             Duck_domain.sp_message_id = "msg_a2";
              sp_session_id = "ses_a";
              sp_ordinal = 0;
              sp_type = "text";
@@ -336,9 +336,9 @@ let () =
         ~type_:"assistant" ~data:(assistant_data "fixed the runner");
       for i = 1 to 200 do
         die
-          (Duck_db.session_part_insert db
+          (Duck_domain.session_part_insert db
              {
-               Duck_db.sp_message_id = "msg_a1";
+               Duck_domain.sp_message_id = "msg_a1";
                sp_session_id = "ses_a";
                sp_ordinal = i;
                sp_type = "text";

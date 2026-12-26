@@ -85,17 +85,17 @@ let same_msg classified string_result =
 let seed path =
   let db = Duck_db.open_db () in
   die (Duck_db.kv_init db);
-  die (Duck_db.machine_init db);
-  die (Duck_db.account_state_init db);
+  die (Duck_domain.machine_init db);
+  die (Duck_domain.account_state_init db);
   for i = 1 to 200 do
     die
       (Duck_db.kv_set db ~now_ms:(Int64.of_int i)
          (Printf.sprintf "k%05d" i)
          (Printf.sprintf "body%05d" i))
   done;
-  die (Duck_db.machine_insert_ignore db ~now_ms:1L "m1");
+  die (Duck_domain.machine_insert_ignore db ~now_ms:1L "m1");
   Duck_db.with_fk_suspended db (fun () ->
-      die (Duck_db.account_state_set db (Some "acct") (Some "org")));
+      die (Duck_domain.account_state_set db (Some "acct") (Some "org")));
   die (Duck_db.save db path)
 
 let () =
@@ -123,12 +123,12 @@ let () =
          && List.length rows = 100
      | Error _ -> false);
   check "machine_all_classified = machine_all"
-    (Duck_db.machine_all_classified db = Ok [ ("m1", None) ]
-    && Duck_db.machine_all db = [ ("m1", None) ]);
+    (Duck_domain.machine_all_classified db = Ok [ ("m1", None) ]
+    && Duck_domain.machine_all db = [ ("m1", None) ]);
   check "account_state_get_classified = account_state_get"
-    (Duck_db.account_state_get_classified db
+    (Duck_domain.account_state_get_classified db
      = Ok (Some (Some "acct", Some "org"))
-    && Duck_db.account_state_get db = Some (Some "acct", Some "org"));
+    && Duck_domain.account_state_get db = Some (Some "acct", Some "org"));
   check "create_table_classified ok"
     (Duck_db.create_table_classified db "t" [ "a"; "b" ] = Ok ());
   check "insert_classified ok"
@@ -184,13 +184,13 @@ let () =
      = Some Duck_db.Other_error
     && Duck_db.kv_rows empty = []);
   check "machine_all no table = other (plain still [])"
-    (kind_of (Duck_db.machine_all_classified empty)
+    (kind_of (Duck_domain.machine_all_classified empty)
      = Some Duck_db.Other_error
-    && Duck_db.machine_all empty = []);
+    && Duck_domain.machine_all empty = []);
   check "account_state_get no table = other (plain still None)"
-    (kind_of (Duck_db.account_state_get_classified empty)
+    (kind_of (Duck_domain.account_state_get_classified empty)
      = Some Duck_db.Other_error
-    && Duck_db.account_state_get empty = None);
+    && Duck_domain.account_state_get empty = None);
 
   (* ---- corrupt: kv segment row byte ---- *)
   (match find_sub clean_data "body00042" with
@@ -225,13 +225,13 @@ let () =
      = Some Duck_db.Io_error
     && Duck_db.kv_get db "k00042" = None);
   check "deleted base machine_all = io (plain still [])"
-    (kind_of (Duck_db.machine_all_classified db)
+    (kind_of (Duck_domain.machine_all_classified db)
      = Some Duck_db.Io_error
-    && Duck_db.machine_all db = []);
+    && Duck_domain.machine_all db = []);
   check "deleted base account_state_get = io (plain still None)"
-    (kind_of (Duck_db.account_state_get_classified db)
+    (kind_of (Duck_domain.account_state_get_classified db)
      = Some Duck_db.Io_error
-    && Duck_db.account_state_get db = None);
+    && Duck_domain.account_state_get db = None);
   let r = Duck_db.delete_where_classified db "kv" (fun _ -> true) in
   check "deleted base delete_where = io, message verbatim"
     (kind_of r = Some Duck_db.Io_error

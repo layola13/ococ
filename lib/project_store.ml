@@ -26,7 +26,7 @@
    shapes are kept, failures log to stderr; write shapes
    keep their result form with the verbatim message. *)
 
-type row = Duck_db.project_row
+type row = Duck_domain.project_row
 
 let with_project (db : Sqlite_store.t) f =
   Duck_backend.with_duck "project" db.Sqlite_store.path
@@ -42,7 +42,7 @@ let ensure_result_embedded (db : Sqlite_store.t) ~id ~worktree =
         Error "project duck backend broken"
       else
         match
-          Duck_db.project_ensure_classified state.duck ~id
+          Duck_domain.project_ensure_classified state.duck ~id
             ~worktree ~now_ms:(now_ms ())
         with
         | Ok () ->
@@ -60,8 +60,8 @@ let ensure_global_embedded (db : Sqlite_store.t) ~id ~worktree ~now =
         Error (Sqlite_store.Sqlite_error "project duck backend broken")
       else
         match
-          Duck_db.project_insert_ignore_classified state.duck
-            { Duck_db.pr_id = id; pr_worktree = worktree;
+          Duck_domain.project_insert_ignore_classified state.duck
+            { Duck_domain.pr_id = id; pr_worktree = worktree;
               pr_vcs = None; pr_name = None; pr_icon_url = None;
               pr_icon_url_override = None; pr_icon_color = None;
               pr_created = Int64.of_int now;
@@ -89,8 +89,8 @@ let ensure_owner_embedded (db : Sqlite_store.t) ~id ~worktree ~vcs ~time_active 
           Option.value (Int64.of_string_opt time_active) ~default:0L
         in
         match
-          Duck_db.project_insert_ignore_classified state.duck
-            { Duck_db.pr_id = id; pr_worktree = worktree;
+          Duck_domain.project_insert_ignore_classified state.duck
+            { Duck_domain.pr_id = id; pr_worktree = worktree;
               pr_vcs = vcs; pr_name = None; pr_icon_url = None;
               pr_icon_url_override = None; pr_icon_color = None;
               pr_created = ts; pr_updated = ts;
@@ -123,8 +123,8 @@ let insert_ignore_full_embedded (db : Sqlite_store.t) ~id ~worktree ~vcs ~name ~
         match (id, worktree) with
         | Some id, Some worktree -> (
             match
-              Duck_db.project_insert_ignore_classified state.duck
-                { Duck_db.pr_id = id; pr_worktree = worktree;
+              Duck_domain.project_insert_ignore_classified state.duck
+                { Duck_domain.pr_id = id; pr_worktree = worktree;
                   pr_vcs = vcs; pr_name = name;
                   pr_icon_url = icon_url;
                   pr_icon_url_override = icon_url_override;
@@ -150,10 +150,10 @@ let all_id_worktree_embedded (db : Sqlite_store.t) =
   with_project db (fun state ->
       if state.broken <> None then []
       else
-        match Duck_db.project_all_classified state.duck with
+        match Duck_domain.project_all_classified state.duck with
         | Ok rows ->
             List.map
-              (fun r -> (r.Duck_db.pr_id, r.Duck_db.pr_worktree))
+              (fun r -> (r.Duck_domain.pr_id, r.Duck_domain.pr_worktree))
               rows
         | Error e ->
             Printf.eprintf
@@ -165,7 +165,7 @@ let get_embedded (db : Sqlite_store.t) id =
   with_project db (fun state ->
       if state.broken <> None then None
       else
-        match Duck_db.project_get_classified state.duck id with
+        match Duck_domain.project_get_classified state.duck id with
         | Ok row -> row
         | Error e ->
             Printf.eprintf
@@ -175,7 +175,7 @@ let get_embedded (db : Sqlite_store.t) id =
 
 (* commands JSON text (cli_wire worktree start command). *)
 let commands_embedded (db : Sqlite_store.t) id =
-  match get_embedded db id with Some r -> r.Duck_db.pr_commands | None -> None
+  match get_embedded db id with Some r -> r.Duck_domain.pr_commands | None -> None
 
 let remove_embedded (db : Sqlite_store.t) id =
   begin
@@ -205,52 +205,52 @@ let remove_embedded (db : Sqlite_store.t) id =
                sessions *)
             let checks =
               [ Result.map ignore
-                  (Duck_db.session_v2_all_classified state.duck);
+                  (Duck_domain.session_v2_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.project_all_classified state.duck);
+                  (Duck_domain.project_all_classified state.duck);
                 Result.map ignore
                   (Duck_db.select_all_classified state.duck
                      "permission");
                 Result.map ignore
-                  (Duck_db.project_directory_all_classified
+                  (Duck_domain.project_directory_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.worktree_all_classified state.duck);
+                  (Duck_domain.worktree_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.env_secret_all_classified state.duck);
+                  (Duck_domain.env_secret_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.session_message_all_classified
+                  (Duck_domain.session_message_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.session_part_all_classified state.duck);
+                  (Duck_domain.session_part_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.session_asset_all_classified
+                  (Duck_domain.session_asset_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.job_all_classified state.duck);
+                  (Duck_domain.job_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.session_inbox_all_classified
+                  (Duck_domain.session_inbox_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.instruction_entry_all_classified
+                  (Duck_domain.instruction_entry_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.instruction_state_all_classified
+                  (Duck_domain.instruction_state_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.blob_ref_all_classified state.duck);
+                  (Duck_domain.blob_ref_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.blob_ref_v2_all_classified state.duck);
+                  (Duck_domain.blob_ref_v2_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.blob_v2_all_classified state.duck);
+                  (Duck_domain.blob_v2_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.codemode_repl_session_all_classified
+                  (Duck_domain.codemode_repl_session_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.codemode_repl_blob_ref_all_classified
+                  (Duck_domain.codemode_repl_blob_ref_all_classified
                      state.duck);
                 Result.map ignore
-                  (Duck_db.codemode_repl_blob_all_classified
+                  (Duck_domain.codemode_repl_blob_all_classified
                      state.duck) ]
             in
             match
@@ -266,7 +266,7 @@ let remove_embedded (db : Sqlite_store.t) id =
             | None ->
                 Some
                   (match
-                     Duck_db.session_v2_all_classified state.duck
+                     Duck_domain.session_v2_all_classified state.duck
                    with
                    | Ok rows ->
                        rows
@@ -298,47 +298,47 @@ let remove_embedded (db : Sqlite_store.t) id =
                       label e.Duck_db.message
               in
               match
-                Duck_db.project_delete_classified state.duck id
+                Duck_domain.project_delete_classified state.duck id
               with
               | Ok _ ->
                   (match
-                     Duck_db.permission_list_classified state.duck id
+                     Duck_domain.permission_list_classified state.duck id
                    with
                    | Ok rows ->
                        List.iter
-                         (fun (r : Duck_db.permission_row) ->
+                         (fun (r : Duck_domain.permission_row) ->
                            log "permission delete"
-                             (Duck_db.permission_delete_classified
+                             (Duck_domain.permission_delete_classified
                                 state.duck r.p_id))
                          rows
                    | Error e -> log "permission list" (Error e));
                   (match
-                     Duck_db.project_directory_list_classified
+                     Duck_domain.project_directory_list_classified
                        state.duck id
                    with
                    | Ok rows ->
                        List.iter
-                         (fun (r : Duck_db.project_directory_row) ->
+                         (fun (r : Duck_domain.project_directory_row) ->
                            log "project_directory delete"
-                             (Duck_db
+                             (Duck_domain
                               .project_directory_delete_classified
-                                state.duck id r.Duck_db.pd_directory))
+                                state.duck id r.Duck_domain.pd_directory))
                          rows
                    | Error e ->
                        log "project_directory list" (Error e));
                   (match
-                     Duck_db.worktree_list_classified state.duck id
+                     Duck_domain.worktree_list_classified state.duck id
                    with
                    | Ok rows ->
                        List.iter
-                         (fun (r : Duck_db.worktree_row) ->
+                         (fun (r : Duck_domain.worktree_row) ->
                            log "worktree delete"
-                             (Duck_db.worktree_delete_classified
+                             (Duck_domain.worktree_delete_classified
                                 state.duck id r.wt_directory))
                          rows
                    | Error e -> log "worktree list" (Error e));
                   log "env_secret delete"
-                    (Duck_db.env_secret_delete_project_classified
+                    (Duck_domain.env_secret_delete_project_classified
                        state.duck id);
                   Duck_backend.persist "project" state
               | Error e -> log "delete" (Error e))
@@ -350,24 +350,24 @@ let ( let* ) = Result.bind
 
 let daemon_rows call =
   Duck_client.rows call "project" Duck_db.project_columns
-    Duck_db.project_row_of_cells
+    Duck_domain.project_row_of_cells
 
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_get call id =
   Duck_client.get call "project" Duck_db.project_columns
-    [ ("id", Duck_db.Text id) ] Duck_db.project_row_of_cells
+    [ ("id", Duck_db.Text id) ] Duck_domain.project_row_of_cells
 
 let daemon_insert_ignore (db : Sqlite_store.t) sock row =
   Duck_client.with_txn db.Sqlite_store.path sock (fun call ->
       let* () =
-        Duck_db.check_cells_classified (Duck_db.project_cells row)
+        Duck_db.check_cells_classified (Duck_domain.project_cells row)
       in
-      let* existing = daemon_get call row.Duck_db.pr_id in
+      let* existing = daemon_get call row.Duck_domain.pr_id in
       if existing <> None then Ok ()
       else
         Duck_client.apply call
           [ Duck_client.put_op "project"
-              (Duck_db.project_cells row) ])
+              (Duck_domain.project_cells row) ])
 
 let ensure_result db ~id ~worktree =
   match Duck_client.socket () with
@@ -375,7 +375,7 @@ let ensure_result db ~id ~worktree =
   | Some sock -> (
       match
         daemon_insert_ignore db sock
-          { Duck_db.pr_id = id; pr_worktree = worktree;
+          { Duck_domain.pr_id = id; pr_worktree = worktree;
             pr_vcs = None; pr_name = None; pr_icon_url = None;
             pr_icon_url_override = None; pr_icon_color = None;
             pr_created = now_ms (); pr_updated = now_ms ();
@@ -394,7 +394,7 @@ let ensure_global db ~id ~worktree ~now =
   | Some sock -> (
       match
         daemon_insert_ignore db sock
-          { Duck_db.pr_id = id; pr_worktree = worktree;
+          { Duck_domain.pr_id = id; pr_worktree = worktree;
             pr_vcs = None; pr_name = None; pr_icon_url = None;
             pr_icon_url_override = None; pr_icon_color = None;
             pr_created = Int64.of_int now;
@@ -414,7 +414,7 @@ let ensure_owner db ~id ~worktree ~vcs ~time_active =
       in
       (match
          daemon_insert_ignore db sock
-           { Duck_db.pr_id = id; pr_worktree = worktree;
+           { Duck_domain.pr_id = id; pr_worktree = worktree;
              pr_vcs = vcs; pr_name = None; pr_icon_url = None;
              pr_icon_url_override = None; pr_icon_color = None;
              pr_created = ts; pr_updated = ts;
@@ -445,7 +445,7 @@ let insert_ignore_full db ~id ~worktree ~vcs ~name ~icon_url
       | Some id, Some worktree -> (
           match
             daemon_insert_ignore db sock
-              { Duck_db.pr_id = id; pr_worktree = worktree;
+              { Duck_domain.pr_id = id; pr_worktree = worktree;
                 pr_vcs = vcs; pr_name = name;
                 pr_icon_url = icon_url;
                 pr_icon_url_override = icon_url_override;
@@ -481,7 +481,7 @@ let all_id_worktree db =
         (fun call ->
           Result.map
             (List.map (fun r ->
-                 (r.Duck_db.pr_id, r.Duck_db.pr_worktree)))
+                 (r.Duck_domain.pr_id, r.Duck_domain.pr_worktree)))
             (daemon_rows call))
         []
 
@@ -493,7 +493,7 @@ let get db id =
         None
 
 let commands db id =
-  match get db id with Some r -> r.Duck_db.pr_commands | None -> None
+  match get db id with Some r -> r.Duck_domain.pr_commands | None -> None
 
 (* cascade preflight tables, same set as the embedded remove *)
 let daemon_remove_tables =
@@ -570,17 +570,17 @@ let remove db id =
                  let* pd =
                    Duck_client.rows call "project_directory"
                      Duck_db.project_directory_columns
-                     Duck_db.project_directory_row_of_cells
+                     Duck_domain.project_directory_row_of_cells
                  in
                  let* worktrees =
                    Duck_client.rows call "worktree"
                      Duck_db.worktree_columns
-                     Duck_db.worktree_row_of_cells
+                     Duck_domain.worktree_row_of_cells
                  in
                  let* envs =
                    Duck_client.rows call "env_secret"
                      Duck_db.env_secret_columns
-                     Duck_db.env_secret_row_of_cells
+                     Duck_domain.env_secret_row_of_cells
                  in
                  let* _ = daemon_rows call in
                  let ops =
@@ -596,27 +596,27 @@ let remove db id =
                           | None -> None))
                    @ (pd
                      |> List.filter (fun r ->
-                            r.Duck_db.pd_project_id = id)
+                            r.Duck_domain.pd_project_id = id)
                      |> List.map (fun r ->
                             Duck_client.delete_keys_op
                               "project_directory"
                               [ ("project_id", Duck_db.Text id);
                                 ("directory",
-                                 Duck_db.Text r.Duck_db.pd_directory) ]))
+                                 Duck_db.Text r.Duck_domain.pd_directory) ]))
                    @ (worktrees
                      |> List.filter (fun r ->
-                            r.Duck_db.wt_project_id = id)
+                            r.Duck_domain.wt_project_id = id)
                      |> List.map (fun r ->
                             Duck_client.delete_keys_op "worktree"
                               [ ("project_id", Duck_db.Text id);
                                 ("directory",
-                                 Duck_db.Text r.Duck_db.wt_directory) ]))
+                                 Duck_db.Text r.Duck_domain.wt_directory) ]))
                    @ (envs
                      |> List.filter (fun r ->
-                            r.Duck_db.es_project_id = Some id)
+                            r.Duck_domain.es_project_id = Some id)
                      |> List.map (fun r ->
                             Duck_client.delete_keys_op "env_secret"
-                              [ ("id", Duck_db.Text r.Duck_db.es_id) ]))
+                              [ ("id", Duck_db.Text r.Duck_domain.es_id) ]))
                    @ [ Duck_client.delete_keys_op "project"
                          [ ("id", Duck_db.Text id) ] ]
                  in

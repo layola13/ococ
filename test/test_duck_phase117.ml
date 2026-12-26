@@ -104,7 +104,7 @@ let capture_stderr dir f =
   (v, read_file path)
 
 let artifact_row i =
-  { Duck_db.art_id = Printf.sprintf "art%05d" i;
+  { Duck_domain.art_id = Printf.sprintf "art%05d" i;
     art_project_id = "prj00001"; art_session_id = None;
     art_directory = "/dir"; art_provider = "local";
     art_title = Printf.sprintf "arttitle%05d" i;
@@ -114,7 +114,7 @@ let artifact_row i =
     art_created = Int64.of_int i; art_updated = Int64.of_int i }
 
 let automation_row i =
-  { Duck_db.aut_id = Printf.sprintf "aut%05d" i;
+  { Duck_domain.aut_id = Printf.sprintf "aut%05d" i;
     aut_project_id = "prj00001"; aut_session_id = None;
     aut_directory = "/dir";
     aut_name = Printf.sprintf "autname%05d" i;
@@ -134,11 +134,11 @@ let automation_row i =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.artifact_init db);
-  for i = 1 to 200 do die (Duck_db.artifact_put db (artifact_row i)) done;
-  die (Duck_db.automation_init db);
+  die (Duck_domain.artifact_init db);
+  for i = 1 to 200 do die (Duck_domain.artifact_put db (artifact_row i)) done;
+  die (Duck_domain.automation_init db);
   for i = 1 to 200 do
-    die (Duck_db.automation_put db (automation_row i))
+    die (Duck_domain.automation_put db (automation_row i))
   done;
   die (Duck_db.event_sequence_init db);
   for i = 1 to 200 do
@@ -183,12 +183,12 @@ let () =
   check "clean artifact list 200 updated-desc order"
     (let rows = Artifact_automation_store.artifact_list store in
      List.length rows = 200
-     && (List.hd rows).Duck_db.art_id = "art00200"
+     && (List.hd rows).Duck_domain.art_id = "art00200"
      && (List.nth rows 199).art_id = "art00001");
   check "clean artifact put replaces, delete true/false"
     (Artifact_automation_store.artifact_put store
        { (artifact_row 42) with
-         Duck_db.art_title = "arttitle-upd"; art_updated = 99999L }
+         Duck_domain.art_title = "arttitle-upd"; art_updated = 99999L }
      = Ok ()
      && (let rows = Artifact_automation_store.artifact_list store in
          List.length rows = 200
@@ -203,16 +203,16 @@ let () =
   check "clean automation list 200 created-asc order"
     (let rows = Artifact_automation_store.automation_list store in
      List.length rows = 200
-     && (List.hd rows).Duck_db.aut_id = "aut00001"
+     && (List.hd rows).Duck_domain.aut_id = "aut00001"
      && (List.nth rows 199).aut_id = "aut00200");
   check "clean automation put replaces, delete true/false"
     (Artifact_automation_store.automation_put store
        { (automation_row 42) with
-         Duck_db.aut_status = "paused"; aut_run_count = 4242L }
+         Duck_domain.aut_status = "paused"; aut_run_count = 4242L }
      = Ok ()
      && (match
            List.find_opt
-             (fun (r : Duck_db.automation_row) -> r.aut_id = "aut00042")
+             (fun (r : Duck_domain.automation_row) -> r.aut_id = "aut00042")
              (Artifact_automation_store.automation_list store)
          with
          | Some r -> r.aut_status = "paused" && r.aut_run_count = 4242L
@@ -359,7 +359,7 @@ let () =
     (Artifact_automation_store.artifact_put store (artifact_row 117)
      = Ok ()
      && (match Artifact_automation_store.artifact_list store with
-         | [ r ] -> r.Duck_db.art_id = "art00117"
+         | [ r ] -> r.Duck_domain.art_id = "art00117"
          | _ -> false)
      && Artifact_automation_store.artifact_delete store "art00117"
         = Ok true
@@ -368,7 +368,7 @@ let () =
     (Artifact_automation_store.automation_put store (automation_row 117)
      = Ok ()
      && (match Artifact_automation_store.automation_list store with
-         | [ r ] -> r.Duck_db.aut_id = "aut00117"
+         | [ r ] -> r.Duck_domain.aut_id = "aut00117"
          | _ -> false)
      && Artifact_automation_store.automation_delete store "aut00117"
         = Ok true

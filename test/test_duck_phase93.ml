@@ -101,11 +101,11 @@ let flip data pos =
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
     let sid = Printf.sprintf "ses%05d" i in
     let cells =
@@ -115,24 +115,24 @@ let seed path =
           | 1 -> Duck_db.Text "prj00001"
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
-  die (Duck_db.codemode_repl_blob_init db);
-  die (Duck_db.codemode_repl_blob_ref_init db);
-  die (Duck_db.codemode_repl_session_init db);
+  die (Duck_domain.codemode_repl_blob_init db);
+  die (Duck_domain.codemode_repl_blob_ref_init db);
+  die (Duck_domain.codemode_repl_session_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.codemode_repl_blob_put db
-         { Duck_db.crb_hash = Printf.sprintf "crbhash%05d" i;
+      (Duck_domain.codemode_repl_blob_put db
+         { Duck_domain.crb_hash = Printf.sprintf "crbhash%05d" i;
            crb_bytes = 10L;
            crb_data = Printf.sprintf "crbval%05d" i });
     die
-      (Duck_db.codemode_repl_blob_ref_put db
-         { Duck_db.crr_session_id = "ses00001";
+      (Duck_domain.codemode_repl_blob_ref_put db
+         { Duck_domain.crr_session_id = "ses00001";
            crr_hash = Printf.sprintf "crbhash%05d" i });
     die
-      (Duck_db.codemode_repl_session_commit db
-         { Duck_db.crs_session_id = Printf.sprintf "ses%05d" i;
+      (Duck_domain.codemode_repl_session_commit db
+         { Duck_domain.crs_session_id = Printf.sprintf "ses%05d" i;
            crs_visible_seq = Int64.of_int i;
            crs_root_blob = Printf.sprintf "crsval%05d" i;
            crs_bytes = 10L;
@@ -157,84 +157,84 @@ let () =
   let db = die (Duck_db.load clean) in
   check "codemode_repl_blob get/all/list_classified = plain"
     (match
-       ( Duck_db.codemode_repl_blob_get_classified db "crbhash00042",
-         Duck_db.codemode_repl_blob_all_classified db,
-         Duck_db.codemode_repl_blob_list_classified db )
+       ( Duck_domain.codemode_repl_blob_get_classified db "crbhash00042",
+         Duck_domain.codemode_repl_blob_all_classified db,
+         Duck_domain.codemode_repl_blob_list_classified db )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.crb_data = "crbval00042"
-         && Duck_db.codemode_repl_blob_get db "crbhash00042" = Some r
-         && all = Duck_db.codemode_repl_blob_all db
-         && list = Duck_db.codemode_repl_blob_list db
+         r.Duck_domain.crb_data = "crbval00042"
+         && Duck_domain.codemode_repl_blob_get db "crbhash00042" = Some r
+         && all = Duck_domain.codemode_repl_blob_all db
+         && list = Duck_domain.codemode_repl_blob_list db
          && List.length list = 200
-         && (List.hd list).Duck_db.crb_hash = "crbhash00001"
+         && (List.hd list).Duck_domain.crb_hash = "crbhash00001"
      | _ -> false);
   check "codemode_repl_blob_ref all/list_session_classified = plain"
     (match
-       ( Duck_db.codemode_repl_blob_ref_all_classified db,
-         Duck_db.codemode_repl_blob_ref_list_session_classified db
+       ( Duck_domain.codemode_repl_blob_ref_all_classified db,
+         Duck_domain.codemode_repl_blob_ref_list_session_classified db
            "ses00001" )
      with
      | Ok all, Ok list ->
-         all = Duck_db.codemode_repl_blob_ref_all db
+         all = Duck_domain.codemode_repl_blob_ref_all db
          && list
-            = Duck_db.codemode_repl_blob_ref_list_session db "ses00001"
+            = Duck_domain.codemode_repl_blob_ref_list_session db "ses00001"
          && List.length list = 200
-         && (List.hd list).Duck_db.crr_hash = "crbhash00001"
+         && (List.hd list).Duck_domain.crr_hash = "crbhash00001"
      | _ -> false);
   check "codemode_repl_session get/all/list_classified = plain"
     (match
-       ( Duck_db.codemode_repl_session_get_classified db "ses00042",
-         Duck_db.codemode_repl_session_all_classified db,
-         Duck_db.codemode_repl_session_list_classified db )
+       ( Duck_domain.codemode_repl_session_get_classified db "ses00042",
+         Duck_domain.codemode_repl_session_all_classified db,
+         Duck_domain.codemode_repl_session_list_classified db )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.crs_root_blob = "crsval00042"
-         && r.Duck_db.crs_visible_seq = 42L
-         && Duck_db.codemode_repl_session_get db "ses00042" = Some r
-         && all = Duck_db.codemode_repl_session_all db
-         && list = Duck_db.codemode_repl_session_list db
+         r.Duck_domain.crs_root_blob = "crsval00042"
+         && r.Duck_domain.crs_visible_seq = 42L
+         && Duck_domain.codemode_repl_session_get db "ses00042" = Some r
+         && all = Duck_domain.codemode_repl_session_all db
+         && list = Duck_domain.codemode_repl_session_list db
          && List.length list = 200
-         && (List.hd list).Duck_db.crs_session_id = "ses00001"
+         && (List.hd list).Duck_domain.crs_session_id = "ses00001"
      | _ -> false);
   check "missing rows Ok None/[], not errors"
-    (Duck_db.codemode_repl_blob_get_classified db "missing" = Ok None
-    && Duck_db.codemode_repl_session_get_classified db "missing"
+    (Duck_domain.codemode_repl_blob_get_classified db "missing" = Ok None
+    && Duck_domain.codemode_repl_session_get_classified db "missing"
        = Ok None
-    && Duck_db.codemode_repl_blob_ref_list_session_classified db
+    && Duck_domain.codemode_repl_blob_ref_list_session_classified db
          "missing"
        = Ok []);
 
   (* ---- other: no such table (plain still swallows) ---- *)
   let empty = Duck_db.open_db () in
-  let r = Duck_db.codemode_repl_session_get_classified empty "x" in
+  let r = Duck_domain.codemode_repl_session_get_classified empty "x" in
   check "codemode_repl_session_get no table = other (plain still None)"
     (kind_of r = Some Duck_db.Other_error
     && (match r with
         | Error e ->
             e.Duck_db.message = "no such table: codemode_repl_session"
         | Ok _ -> false)
-    && Duck_db.codemode_repl_session_get empty "x" = None);
+    && Duck_domain.codemode_repl_session_get empty "x" = None);
   check "codemode_repl blob/ref/session all/list/get no table = other"
-    (kind_of (Duck_db.codemode_repl_blob_all_classified empty)
+    (kind_of (Duck_domain.codemode_repl_blob_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.codemode_repl_blob_get_classified empty "x")
+    && kind_of (Duck_domain.codemode_repl_blob_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.codemode_repl_blob_list_classified empty)
+    && kind_of (Duck_domain.codemode_repl_blob_list_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.codemode_repl_blob_ref_all_classified empty)
+    && kind_of (Duck_domain.codemode_repl_blob_ref_all_classified empty)
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.codemode_repl_blob_ref_list_session_classified empty
+         (Duck_domain.codemode_repl_blob_ref_list_session_classified empty
             "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.codemode_repl_session_all_classified empty)
+    && kind_of (Duck_domain.codemode_repl_session_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.codemode_repl_session_list_classified empty)
+    && kind_of (Duck_domain.codemode_repl_session_list_classified empty)
        = Some Duck_db.Other_error
-    && Duck_db.codemode_repl_blob_all empty = []
-    && Duck_db.codemode_repl_blob_ref_all empty = []
-    && Duck_db.codemode_repl_session_list empty = []);
+    && Duck_domain.codemode_repl_blob_all empty = []
+    && Duck_domain.codemode_repl_blob_ref_all empty = []
+    && Duck_domain.codemode_repl_session_list empty = []);
 
   (* ---- corrupt: one table's segment row byte ---- *)
   let corrupt_case find marker name f =
@@ -248,38 +248,38 @@ let () =
   corrupt_case find_sub "crbval00042" "corrupt_blob" (fun db ->
       check "corrupt codemode_repl_blob get/all/list = corrupt"
         (kind_of
-           (Duck_db.codemode_repl_blob_get_classified db "crbhash00042")
+           (Duck_domain.codemode_repl_blob_get_classified db "crbhash00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.codemode_repl_blob_all_classified db)
+        && kind_of (Duck_domain.codemode_repl_blob_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.codemode_repl_blob_list_classified db)
+        && kind_of (Duck_domain.codemode_repl_blob_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.codemode_repl_blob_get db "crbhash00042" = None
-        && Duck_db.codemode_repl_blob_list db = []
-        && List.length (Duck_db.codemode_repl_blob_ref_all db) = 200));
+        && Duck_domain.codemode_repl_blob_get db "crbhash00042" = None
+        && Duck_domain.codemode_repl_blob_list db = []
+        && List.length (Duck_domain.codemode_repl_blob_ref_all db) = 200));
   corrupt_case find_second_sub "crbhash00042" "corrupt_ref" (fun db ->
       check "corrupt codemode_repl_blob_ref all/list_session = corrupt"
-        (kind_of (Duck_db.codemode_repl_blob_ref_all_classified db)
+        (kind_of (Duck_domain.codemode_repl_blob_ref_all_classified db)
          = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.codemode_repl_blob_ref_list_session_classified db
+             (Duck_domain.codemode_repl_blob_ref_list_session_classified db
                 "ses00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.codemode_repl_blob_ref_all db = []
-        && Duck_db.codemode_repl_blob_ref_list_session db "ses00001"
+        && Duck_domain.codemode_repl_blob_ref_all db = []
+        && Duck_domain.codemode_repl_blob_ref_list_session db "ses00001"
            = []
-        && List.length (Duck_db.codemode_repl_blob_all db) = 200));
+        && List.length (Duck_domain.codemode_repl_blob_all db) = 200));
   corrupt_case find_sub "crsval00042" "corrupt_session" (fun db ->
       check "corrupt codemode_repl_session get/all/list = corrupt"
         (kind_of
-           (Duck_db.codemode_repl_session_get_classified db "ses00042")
+           (Duck_domain.codemode_repl_session_get_classified db "ses00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.codemode_repl_session_all_classified db)
+        && kind_of (Duck_domain.codemode_repl_session_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.codemode_repl_session_list_classified db)
+        && kind_of (Duck_domain.codemode_repl_session_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.codemode_repl_session_get db "ses00042" = None
-        && Duck_db.codemode_repl_session_list db = []));
+        && Duck_domain.codemode_repl_session_get db "ses00042" = None
+        && Duck_domain.codemode_repl_session_list db = []));
 
   (* ---- io: base file deleted after lazy load ---- *)
   let p = at "io.duck" in
@@ -288,27 +288,27 @@ let () =
   Unix.unlink p;
   check "deleted base codemode_repl blob/ref/session = io"
     (kind_of
-       (Duck_db.codemode_repl_blob_get_classified db "crbhash00042")
+       (Duck_domain.codemode_repl_blob_get_classified db "crbhash00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.codemode_repl_blob_all_classified db)
+    && kind_of (Duck_domain.codemode_repl_blob_all_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.codemode_repl_blob_list_classified db)
+    && kind_of (Duck_domain.codemode_repl_blob_list_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.codemode_repl_blob_ref_all_classified db)
+    && kind_of (Duck_domain.codemode_repl_blob_ref_all_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.codemode_repl_blob_ref_list_session_classified db
+         (Duck_domain.codemode_repl_blob_ref_list_session_classified db
             "ses00001")
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.codemode_repl_session_get_classified db "ses00042")
+         (Duck_domain.codemode_repl_session_get_classified db "ses00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.codemode_repl_session_all_classified db)
+    && kind_of (Duck_domain.codemode_repl_session_all_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.codemode_repl_session_list_classified db)
+    && kind_of (Duck_domain.codemode_repl_session_list_classified db)
        = Some Duck_db.Io_error
-    && Duck_db.codemode_repl_session_get db "ses00042" = None
-    && Duck_db.codemode_repl_blob_ref_all db = []);
+    && Duck_domain.codemode_repl_session_get db "ses00042" = None
+    && Duck_domain.codemode_repl_blob_ref_all db = []);
 
   (* ---- other: base file replaced under us ---- *)
   let p = at "replaced.duck" in
@@ -319,7 +319,7 @@ let () =
   Unix.rename other p;
   check "replaced base codemode_repl_session_get = other"
     (kind_of
-       (Duck_db.codemode_repl_session_get_classified db "ses00042")
+       (Duck_domain.codemode_repl_session_get_classified db "ses00042")
      = Some Duck_db.Other_error);
 
   (* ---- threads: classified entries under the per-db lock ---- *)
@@ -331,19 +331,19 @@ let () =
           (fun () ->
             for _ = 1 to 250 do
               (match
-                 Duck_db.codemode_repl_session_get_classified db
+                 Duck_domain.codemode_repl_session_get_classified db
                    "ses00042"
                with
                | Ok (Some _) -> ()
                | _ -> incr errors);
               (match
-                 Duck_db.codemode_repl_blob_get_classified db
+                 Duck_domain.codemode_repl_blob_get_classified db
                    "crbhash00042"
                with
                | Ok (Some _) -> ()
                | _ -> incr errors);
               match
-                Duck_db.codemode_repl_blob_ref_list_session_classified
+                Duck_domain.codemode_repl_blob_ref_list_session_classified
                   db "ses00001"
               with
               | Ok rows when List.length rows = 200 -> ()

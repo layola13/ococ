@@ -23,7 +23,7 @@
    wrong-db keeps None / [] / Error Invalid shapes,
    never a silent embedded fallback. *)
 
-type row = Duck_db.event_row
+type row = Duck_domain.event_row
 
 let columns = Duck_db.event_columns
 
@@ -36,7 +36,7 @@ let row_of_sql = function
       Some data ] ->
       let num s = Option.value (Int64.of_string_opt s) ~default:0L in
       Some
-        { Duck_db.ev_id = id; ev_aggregate_id = aggregate;
+        { Duck_domain.ev_id = id; ev_aggregate_id = aggregate;
           ev_seq = num seq; ev_created = num created;
           ev_type = type_; ev_data = data }
   | _ -> None
@@ -45,7 +45,7 @@ let insert_sql r =
   "INSERT INTO event (id, aggregate_id, seq, created, type, \
    data) VALUES ("
   ^ String.concat ", "
-      [ Sqlite_store.sql_text r.Duck_db.ev_id;
+      [ Sqlite_store.sql_text r.Duck_domain.ev_id;
         Sqlite_store.sql_text r.ev_aggregate_id;
         Int64.to_string r.ev_seq; Int64.to_string r.ev_created;
         Sqlite_store.sql_text r.ev_type;
@@ -87,27 +87,27 @@ let insert_embedded (db : Sqlite_store.t) row =
   duck_write db (fun duck ->
       Result.bind
         (fk_event_sequence_classified duck
-           row.Duck_db.ev_aggregate_id)
-        (fun () -> Duck_db.event_insert_classified duck row))
+           row.Duck_domain.ev_aggregate_id)
+        (fun () -> Duck_domain.event_insert_classified duck row))
 
 let get_embedded (db : Sqlite_store.t) id =
   duck_read db "get"
-    (fun duck -> Duck_db.event_get_classified duck id)
+    (fun duck -> Duck_domain.event_get_classified duck id)
     None
 
 let list_by_aggregate_embedded (db : Sqlite_store.t) aggregate_id =
   duck_read db "list"
     (fun duck ->
-      Duck_db.event_list_aggregate_classified duck aggregate_id)
+      Duck_domain.event_list_aggregate_classified duck aggregate_id)
     []
 
 let delete_embedded (db : Sqlite_store.t) id =
   duck_write db (fun duck ->
-      Duck_db.event_delete_classified duck id)
+      Duck_domain.event_delete_classified duck id)
 
 let delete_aggregate_embedded (db : Sqlite_store.t) aggregate_id =
   duck_write db (fun duck ->
-      Duck_db.event_delete_aggregate_classified duck aggregate_id)
+      Duck_domain.event_delete_aggregate_classified duck aggregate_id)
 
 (* ---- Phase 188: thin-client dispatch ---- *)
 
@@ -115,12 +115,12 @@ let ( let* ) = Result.bind
 
 let daemon_rows call =
   Duck_client.rows call "event" Duck_db.event_columns
-    Duck_db.event_row_of_cells
+    Duck_domain.event_row_of_cells
 
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_get call id =
   Duck_client.get call "event" Duck_db.event_columns
-    [ ("id", Duck_db.Text id) ] Duck_db.event_row_of_cells
+    [ ("id", Duck_db.Text id) ] Duck_domain.event_row_of_cells
 
 let daemon_write (db : Sqlite_store.t) sock f =
   match Duck_client.with_txn db.Sqlite_store.path sock f with
@@ -145,11 +145,11 @@ let insert db row =
             Duck_client.fk call ~table:"event"
               ~column:"aggregate_id" ~parent:"event_sequence"
               ~parent_columns:Duck_db.event_sequence_columns
-              row.Duck_db.ev_aggregate_id
+              row.Duck_domain.ev_aggregate_id
           in
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.event_cells row)
+              (Duck_domain.event_cells row)
           in
           let* existing = daemon_get call row.ev_id in
           if existing <> None then
@@ -160,7 +160,7 @@ let insert db row =
           else
             Duck_client.apply call
               [ Duck_client.put_op "event"
-                  (Duck_db.event_cells row) ])
+                  (Duck_domain.event_cells row) ])
 
 let get db id =
   match Duck_client.socket () with
@@ -180,10 +180,10 @@ let list_by_aggregate db aggregate_id =
               rows
               |> List.filter
                    (fun r ->
-                     r.Duck_db.ev_aggregate_id = aggregate_id)
+                     r.Duck_domain.ev_aggregate_id = aggregate_id)
               |> List.sort (fun a b ->
                      match
-                       Int64.compare a.Duck_db.ev_seq b.ev_seq
+                       Int64.compare a.Duck_domain.ev_seq b.ev_seq
                      with
                      | 0 -> String.compare a.ev_id b.ev_id
                      | n -> n))

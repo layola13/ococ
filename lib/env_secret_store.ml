@@ -46,7 +46,7 @@
    stderr line and refuses writes).  Unset/empty keeps
    the embedded bodies byte for byte. *)
 
-type row = Duck_db.env_secret_row
+type row = Duck_domain.env_secret_row
 
 let columns = Duck_db.env_secret_columns
 
@@ -72,7 +72,7 @@ let duck_write (db : Sqlite_store.t) f =
    reports its corruption, a truly missing parent keeps
    the historical FK message verbatim *)
 let fk_project_classified duck id =
-  match Duck_db.project_get_classified duck id with
+  match Duck_domain.project_get_classified duck id with
   | Ok (Some _) -> Ok ()
   | Ok None ->
       Duck_db.fk_error_classified "env_secret" "project_id" "project"
@@ -80,10 +80,10 @@ let fk_project_classified duck id =
 
 let put_with_fk duck (r : row) =
   match r.es_project_id with
-  | None -> Duck_db.env_secret_put_classified duck r
+  | None -> Duck_domain.env_secret_put_classified duck r
   | Some project_id ->
       Result.bind (fk_project_classified duck project_id) (fun () ->
-          Duck_db.env_secret_put_classified duck r)
+          Duck_domain.env_secret_put_classified duck r)
 
 (* a different row already holding this id is a PK conflict
    in sqlite; report it instead of replacing *)
@@ -102,7 +102,7 @@ let row_of_cells = function
   | [ Some id; Some name; Some scope; Some scope_key; project_id;
       Some value; Some created; Some updated ] ->
       Some
-        { Duck_db.es_id = id; es_name = name; es_scope = scope;
+        { Duck_domain.es_id = id; es_name = name; es_scope = scope;
           es_scope_key = scope_key; es_project_id = project_id;
           es_value = value; es_created = num created;
           es_updated = num updated }
@@ -122,7 +122,7 @@ let list_all_embedded (db : Sqlite_store.t) =
     (with_duck db (fun state ->
          if state.broken <> None then []
          else
-           match Duck_db.env_secret_all_classified state.duck with
+           match Duck_domain.env_secret_all_classified state.duck with
            | Ok rows -> sort_rows rows
            | Error e ->
                Printf.eprintf
@@ -157,18 +157,18 @@ let values_sql (r : row) =
 let set_preserving_embedded (db : Sqlite_store.t) (r : row) =
   duck_write db (fun duck ->
       Result.bind
-        (Duck_db.env_secret_get_key_classified duck r.es_scope_key
+        (Duck_domain.env_secret_get_key_classified duck r.es_scope_key
            r.es_name)
         (fun old ->
           let row =
             match old with
             | Some old ->
                 { old with
-                  Duck_db.es_value = r.es_value;
+                  Duck_domain.es_value = r.es_value;
                   es_updated = r.es_updated }
             | None -> r
           in
-          Result.bind (Duck_db.env_secret_all_classified duck)
+          Result.bind (Duck_domain.env_secret_all_classified duck)
             (fun rows ->
               if pk_conflict rows row then
                 Error
@@ -182,7 +182,7 @@ let set_preserving_embedded (db : Sqlite_store.t) (r : row) =
    time_updated (name/scope_key are the conflict key). *)
 let set_full_embedded (db : Sqlite_store.t) (r : row) =
   duck_write db (fun duck ->
-      Result.bind (Duck_db.env_secret_all_classified duck)
+      Result.bind (Duck_domain.env_secret_all_classified duck)
         (fun rows ->
           if pk_conflict rows r then
             Error
@@ -194,12 +194,12 @@ let set_full_embedded (db : Sqlite_store.t) (r : row) =
 (* Returns whether a row was deleted. *)
 let remove_embedded (db : Sqlite_store.t) ~scope_key ~name =
   duck_write db (fun duck ->
-      Duck_db.env_secret_delete_classified duck scope_key name)
+      Duck_domain.env_secret_delete_classified duck scope_key name)
 
 (* FK CASCADE compensation (duck) / plain delete (sqlite). *)
 let delete_project_embedded (db : Sqlite_store.t) project_id =
   duck_write db (fun duck ->
-      Duck_db.env_secret_delete_project_classified duck project_id)
+      Duck_domain.env_secret_delete_project_classified duck project_id)
 
 (* ---- Phase 183: thin-client dispatch ---- *)
 
@@ -207,7 +207,7 @@ let ( let* ) = Result.bind
 
 let daemon_rows call =
   Result.map
-    (List.filter_map Duck_db.env_secret_row_of_cells)
+    (List.filter_map Duck_domain.env_secret_row_of_cells)
     (Duck_client.list_rows call "env_secret" columns)
 
 let daemon_fk_project call (r : row) =
@@ -221,7 +221,7 @@ let daemon_fk_project call (r : row) =
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_get call pairs =
   Duck_client.get call "env_secret" columns pairs
-    Duck_db.env_secret_row_of_cells
+    Duck_domain.env_secret_row_of_cells
 
 let daemon_pk_conflict call (row : row) =
   Result.map
@@ -241,7 +241,7 @@ let daemon_write (db : Sqlite_store.t) sock f =
 let daemon_put call row =
   Duck_client.apply_ops call
     [ Duck_client.replace_op "env_secret" [ "scope_key"; "name" ]
-        (Duck_db.env_secret_cells row) ]
+        (Duck_domain.env_secret_cells row) ]
   |> Result.map (fun _ -> ())
 
 let list_all (db : Sqlite_store.t) =
@@ -282,7 +282,7 @@ let set_preserving db (r : row) =
             match old with
             | Some old ->
                 { old with
-                  Duck_db.es_value = r.es_value;
+                  Duck_domain.es_value = r.es_value;
                   es_updated = r.es_updated }
             | None -> r
           in

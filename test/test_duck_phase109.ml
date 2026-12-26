@@ -92,7 +92,7 @@ let open_store path =
 let hash64 i = Printf.sprintf "%064d" i
 
 let blob_v2_row i =
-  { Duck_db.bv2_id = Printf.sprintf "bv2%05d" i;
+  { Duck_domain.bv2_id = Printf.sprintf "bv2%05d" i;
     bv2_session_id = Some "ses00001"; bv2_hash = hash64 i;
     bv2_mime = "text/plain"; bv2_bytes = 10L;
     bv2_name = Some (Printf.sprintf "bv2val%05d" i);
@@ -101,7 +101,7 @@ let blob_v2_row i =
     bv2_updated = Int64.of_int i }
 
 let asset_row i =
-  { Duck_db.sa_id = Printf.sprintf "asset%05d" i;
+  { Duck_domain.sa_id = Printf.sprintf "asset%05d" i;
     sa_session_id = "ses00002";
     sa_message_id = Printf.sprintf "assetmsg%05d" i;
     sa_seq = Int64.of_int i; sa_position = 0L; sa_call_id = None;
@@ -122,11 +122,11 @@ let asset_row i =
 let seed_duck store_path ~shared ~assets ?(message=false) () =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   List.iter
     (fun sid ->
       let cells =
@@ -136,31 +136,31 @@ let seed_duck store_path ~shared ~assets ?(message=false) () =
             | 1 -> Duck_db.Text "prj00001"
             | _ -> Duck_db.Null)
       in
-      die (Duck_db.session_v2_upsert db cells))
+      die (Duck_domain.session_v2_upsert db cells))
     [ "ses00001"; "ses00002" ];
-  die (Duck_db.session_asset_init db);
-  die (Duck_db.blob_v2_init db);
-  die (Duck_db.blob_ref_v2_init db);
+  die (Duck_domain.session_asset_init db);
+  die (Duck_domain.blob_v2_init db);
+  die (Duck_domain.blob_ref_v2_init db);
   for i = 1 to 200 do
-    die (Duck_db.blob_v2_put db (blob_v2_row i));
+    die (Duck_domain.blob_v2_put db (blob_v2_row i));
     die
-      (Duck_db.blob_ref_v2_put db
-         { Duck_db.br2_session_id = "ses00001";
+      (Duck_domain.blob_ref_v2_put db
+         { Duck_domain.br2_session_id = "ses00001";
            br2_message_id = Printf.sprintf "br2msg%05d" i;
            br2_blob_id = Printf.sprintf "bv2%05d" i;
            br2_seq = Int64.of_int i });
-    if assets then die (Duck_db.session_asset_put db (asset_row i))
+    if assets then die (Duck_domain.session_asset_put db (asset_row i))
   done;
   if shared then
     die
-      (Duck_db.blob_ref_v2_put db
-         { Duck_db.br2_session_id = "ses00002";
+      (Duck_domain.blob_ref_v2_put db
+         { Duck_domain.br2_session_id = "ses00002";
            br2_message_id = "br2shared42"; br2_blob_id = "bv200042";
            br2_seq = 42L });
   if message then begin
-    die (Duck_db.session_message_init db);
+    die (Duck_domain.session_message_init db);
     die
-      (Duck_db.session_message_insert db
+      (Duck_domain.session_message_insert db
          { Duck_db.sm_id = "br2msg00042"; sm_session_id = "ses00001";
            sm_type = "user"; sm_seq = 42; sm_created = 42L;
            sm_updated = 42L; sm_data = "{}" })

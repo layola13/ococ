@@ -64,7 +64,7 @@ let title_of_file duck_path session_id =
   match Duck_db.open_file duck_path with
   | Error _ -> None
   | Ok db -> (
-      match Duck_db.session_v2_get db session_id with
+      match Duck_domain.session_v2_get db session_id with
       | Some row -> (
           match List.nth row 9 with
           | Duck_db.Text t -> Some t
@@ -74,7 +74,7 @@ let title_of_file duck_path session_id =
 let msg_count_of_file duck_path session_id =
   match Duck_db.open_file duck_path with
   | Error _ -> -1
-  | Ok db -> List.length (Duck_db.session_message_list db session_id ())
+  | Ok db -> List.length (Duck_domain.session_message_list db session_id ())
 
 let () =
   Duck_backend.note_explicit_duck true;

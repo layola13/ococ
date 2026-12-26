@@ -28,7 +28,7 @@ let get_embedded (db : Sqlite_store.t) =
   Duck_backend.with_duck "account_state" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken <> None then None
       else
-        match Duck_db.account_state_get_classified state.duck with
+        match Duck_domain.account_state_get_classified state.duck with
         | Ok (Some (account, org)) ->
             Some { active_account_id = account; active_org_id = org }
         | Ok None -> None
@@ -47,7 +47,7 @@ let set_embedded (db : Sqlite_store.t) state_value =
              | None -> Ok ()
              | Some account_id -> (
                  match
-                   Duck_db.account_get_classified state.duck
+                   Duck_domain.account_get_classified state.duck
                      account_id
                  with
                  | Ok (Some _) -> Ok ()
@@ -56,7 +56,7 @@ let set_embedded (db : Sqlite_store.t) state_value =
                        "active_account_id" "account"
                  | Error _ as e -> e))
             (fun () ->
-              Duck_db.account_state_set_classified state.duck
+              Duck_domain.account_state_set_classified state.duck
                 state_value.active_account_id
                 state_value.active_org_id)
         with
@@ -69,7 +69,7 @@ let set_embedded (db : Sqlite_store.t) state_value =
 let clear_embedded (db : Sqlite_store.t) =
   Duck_backend.with_duck "account_state" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken = None then
-        match Duck_db.account_state_clear_classified state.duck with
+        match Duck_domain.account_state_clear_classified state.duck with
         | Ok _ -> Duck_backend.persist "account_state" state
         | Error e ->
             Printf.eprintf

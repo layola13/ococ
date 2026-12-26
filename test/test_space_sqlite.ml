@@ -136,8 +136,8 @@ let () =
   Duck_backend.with_duck "space-test" db.Sqlite_store.path
     db.Sqlite_store.duck_token (fun state ->
       ignore
-        (Duck_db.space_upsert state.Duck_backend.duck
-           { Duck_db.sp_space = ""; sp_key = "floor:gamma";
+        (Duck_domain.space_upsert state.Duck_backend.duck
+           { Duck_domain.sp_space = ""; sp_key = "floor:gamma";
              sp_value = Some "41"; sp_revision = 0L });
       Duck_backend.persist "space-test" state);
   let media4 = Server_media.make_state () in

@@ -239,7 +239,7 @@ let info_of_row row =
   in
   Json.Object ((("type", Json.String kind) :: base) @ extra)
 
-let row_of_duck (r : Duck_db.blob_v2_row) =
+let row_of_duck (r : Duck_domain.blob_v2_row) =
   let i64o = Option.map Int64.to_string in
   { id = r.bv2_id; session_id = r.bv2_session_id; hash = r.bv2_hash;
     mime = r.bv2_mime; bytes = Int64.to_string r.bv2_bytes;
@@ -296,7 +296,7 @@ let write db dir ?session_id ?name ?mime bytes =
     (* The row and the file land together: insert first, and
        a failed publish removes the row again. *)
     let duck_row =
-      { Duck_db.bv2_id = id; bv2_session_id = session_id;
+      { Duck_domain.bv2_id = id; bv2_session_id = session_id;
         bv2_hash = hash; bv2_mime = mime;
         bv2_bytes = Int64.of_int (String.length bytes);
         bv2_name = name; bv2_width = None; bv2_height = None;
@@ -594,7 +594,7 @@ let remove db dir id =
   | Ok Blob_family_store.Remove_in_use -> Error (In_use id)
   | Ok Blob_family_store.Remove_not_found -> Error (Not_found id)
   | Ok (Blob_family_store.Removed (row, hash_still_used)) ->
-      if (not hash_still_used) && is_hash row.Duck_db.bv2_hash then
+      if (not hash_still_used) && is_hash row.Duck_domain.bv2_hash then
         unlink (path dir row.bv2_hash);
       Ok ()
   | Error error ->

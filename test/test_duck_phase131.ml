@@ -126,17 +126,17 @@ let session_row id =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_ensure db ~id:"proj1" ~worktree:"/work"
+    (Duck_domain.project_ensure db ~id:"proj1" ~worktree:"/work"
        ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
-  die (Duck_db.session_v2_upsert db (session_row "ses00131"));
-  die (Duck_db.session_v2_upsert db (session_row "ses00132"));
-  die (Duck_db.session_message_init db);
-  die (Duck_db.session_part_init db);
-  die (Duck_db.instruction_state_init db);
-  die (Duck_db.instruction_entry_init db);
+  die (Duck_domain.session_v2_init db);
+  die (Duck_domain.session_v2_upsert db (session_row "ses00131"));
+  die (Duck_domain.session_v2_upsert db (session_row "ses00132"));
+  die (Duck_domain.session_message_init db);
+  die (Duck_domain.session_part_init db);
+  die (Duck_domain.instruction_state_init db);
+  die (Duck_domain.instruction_entry_init db);
   for i = 1 to 200 do
     let marker = Printf.sprintf "msgval%05d" i in
     let type_, data =
@@ -159,15 +159,15 @@ let seed_duck store_path =
             marker )
     in
     die
-      (Duck_db.session_message_insert db
+      (Duck_domain.session_message_insert db
          { Duck_db.sm_id = Printf.sprintf "msg%05d" i;
            sm_session_id = "ses00131"; sm_type = type_;
            sm_seq = i - 1;
            sm_created = Int64.add 1700000000000L (Int64.of_int i);
            sm_updated = 1700000000000L; sm_data = data });
     die
-      (Duck_db.session_part_insert db
-         { Duck_db.sp_message_id = Printf.sprintf "msg%05d" i;
+      (Duck_domain.session_part_insert db
+         { Duck_domain.sp_message_id = Printf.sprintf "msg%05d" i;
            sp_session_id = "ses00131"; sp_ordinal = 0;
            sp_type = "tool"; sp_call_id = Some "call1";
            sp_created = 1700000000000L;
@@ -180,8 +180,8 @@ let seed_duck store_path =
                i })
   done;
   die
-    (Duck_db.instruction_state_insert_ignore db
-       { Duck_db.is_session_id = "ses00131"; is_epoch_start = 0;
+    (Duck_domain.instruction_state_insert_ignore db
+       { Duck_domain.is_session_id = "ses00131"; is_epoch_start = 0;
          is_through_seq = 10; is_initial = "{\"k\":\"h0\"}";
          is_current = "{\"k\":\"h1\"}" });
   die (Duck_db.save db duck_path);
@@ -260,7 +260,7 @@ let () =
   check "clean fork seed inherits at-state"
     (match Sqlite_store.instruction_state_get_row store "ses00132" with
      | Some r ->
-         r.Duck_db.is_epoch_start = 0 && r.is_through_seq = 5
+         r.Duck_domain.is_epoch_start = 0 && r.is_through_seq = 5
          && r.is_initial = "{\"k\":\"h0\"}"
          && r.is_current = "{\"k\":\"h1\"}"
      | None -> false);
@@ -323,7 +323,7 @@ let () =
            Sqlite_store.instruction_state_get_row store "ses00132"
          with
          | Some r ->
-             r.Duck_db.is_epoch_start = 8 && r.is_through_seq = 8
+             r.Duck_domain.is_epoch_start = 8 && r.is_through_seq = 8
              && r.is_initial = "{\"k\":\"h1\"}"
              && r.is_current = "{\"k\":\"h1\"}"
          | None -> false));

@@ -218,16 +218,16 @@ let seed_small db =
   mutate db (fun duck ->
       (* phase 24: project parent for the corpus sessions *)
       ignore
-        (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+        (Duck_domain.project_ensure duck ~id:"proj1" ~worktree:"/work"
            ~now_ms:1L);
       let add_session ?parent ~id ~title ~directory ~updated () =
         ignore
-          (Duck_db.session_v2_upsert duck
+          (Duck_domain.session_v2_upsert duck
              (session_row ?parent ~id ~title ~directory ~updated ()))
       in
       let add_message ~id ~session_id ~type_ ~data =
         ignore
-          (Duck_db.session_message_append duck ~id ~session_id ~type_
+          (Duck_domain.session_message_append duck ~id ~session_id ~type_
              ~created:1700000001000L ~data)
       in
       add_session ~id:"ses_a" ~title:"Database migration plan"
@@ -242,9 +242,9 @@ let seed_small db =
           (assistant_data
              "fixed the migration runner and the database locks");
       ignore
-        (Duck_db.session_part_insert duck
+        (Duck_domain.session_part_insert duck
            {
-             Duck_db.sp_message_id = "msg_a2";
+             Duck_domain.sp_message_id = "msg_a2";
              sp_session_id = "ses_a";
              sp_ordinal = 0;
              sp_type = "text";
@@ -328,11 +328,11 @@ let () =
   (* incremental: add session + message *)
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_v2_upsert duck
+        (Duck_domain.session_v2_upsert duck
            (session_row ~id:"ses_new" ~title:"New session"
               ~directory:"/work/app" ~updated:1700000900000L ()));
       ignore
-        (Duck_db.session_message_append duck ~id:"msg_new1"
+        (Duck_domain.session_message_append duck ~id:"msg_new1"
            ~session_id:"ses_new" ~type_:"user"
            ~created:1700000001000L
            ~data:(user_data "xylophone practice notes")));
@@ -342,7 +342,7 @@ let () =
   (* incremental: update message text *)
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_message_update duck ~session_id:"ses_new"
+        (Duck_domain.session_message_update duck ~session_id:"ses_new"
            ~id:"msg_new1" ~type_:"user" ~updated:1700000002000L
            ~data:(user_data "zebra practice notes")));
   check "incremental update old gone" (session_ids_of db "xylophone" = []);
@@ -351,12 +351,12 @@ let () =
   compare_battery db "update-msg" small_battery;
   (* incremental: delete message *)
   mutate db (fun duck ->
-      ignore (Duck_db.session_message_delete duck "msg_new1"));
+      ignore (Duck_domain.session_message_delete duck "msg_new1"));
   check "incremental delete gone" (session_ids_of db "zebra" = []);
   compare_battery db "delete-msg" small_battery;
   (* incremental: title change *)
   mutate db (fun duck ->
-      match Duck_db.session_v2_get duck "ses_a" with
+      match Duck_domain.session_v2_get duck "ses_a" with
       | Some row ->
           let row =
             List.mapi
@@ -364,7 +364,7 @@ let () =
                 if i = 9 then Duck_db.Text "Quokka handbook" else cell)
               row
           in
-          ignore (Duck_db.session_v2_upsert duck row)
+          ignore (Duck_domain.session_v2_upsert duck row)
       | None -> ());
   check "incremental title found"
     (session_ids_of db "title:quokka OR title:handbook" = [ "ses_a" ]);
@@ -372,9 +372,9 @@ let () =
   (* incremental: part insert / replace / delete *)
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_part_insert duck
+        (Duck_domain.session_part_insert duck
            {
-             Duck_db.sp_message_id = "msg_a2";
+             Duck_domain.sp_message_id = "msg_a2";
              sp_session_id = "ses_a";
              sp_ordinal = 1;
              sp_type = "text";
@@ -388,9 +388,9 @@ let () =
   compare_battery db "part-insert" small_battery;
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_part_put duck
+        (Duck_domain.session_part_put duck
            {
-             Duck_db.sp_message_id = "msg_a2";
+             Duck_domain.sp_message_id = "msg_a2";
              sp_session_id = "ses_a";
              sp_ordinal = 1;
              sp_type = "text";
@@ -404,14 +404,14 @@ let () =
     && session_ids_of db "parttermtwo" = [ "ses_a" ]);
   compare_battery db "part-put" small_battery;
   mutate db (fun duck ->
-      ignore (Duck_db.session_part_delete duck "msg_a2" 1));
+      ignore (Duck_domain.session_part_delete duck "msg_a2" 1));
   check "incremental part delete gone"
     (session_ids_of db "parttermtwo" = []);
   compare_battery db "part-delete" small_battery;
   (* incremental: streaming assistant finishes *)
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_message_append duck ~id:"msg_stream"
+        (Duck_domain.session_message_append duck ~id:"msg_stream"
            ~session_id:"ses_h" ~type_:"assistant"
            ~created:1700000001000L
            ~data:
@@ -433,7 +433,7 @@ let () =
   compare_battery db "streaming" small_battery;
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_message_update duck ~session_id:"ses_h"
+        (Duck_domain.session_message_update duck ~session_id:"ses_h"
            ~id:"msg_stream" ~type_:"assistant"
            ~updated:1700000002000L
            ~data:(assistant_data "streamterm finished")));
@@ -444,13 +444,13 @@ let () =
      24 raw-layer FK), re-adding the session does not restore
      them -- only its title doc returns *)
   mutate db (fun duck ->
-      ignore (Duck_db.session_v2_delete duck "ses_b"));
+      ignore (Duck_domain.session_v2_delete duck "ses_b"));
   check "incremental session delete hides"
     (session_ids_of db "uniquetermb" = []);
   compare_battery db "session-delete" small_battery;
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_v2_upsert duck
+        (Duck_domain.session_v2_upsert duck
            (session_row ~id:"ses_b" ~title:"Cooking notes"
               ~directory:"/work/other" ~updated:1700000200000L ())));
   check "incremental session re-add keeps cascade"
@@ -464,7 +464,7 @@ let () =
   mutate db (fun duck ->
       ignore
         (Duck_db.with_fk_suspended duck (fun () ->
-             Duck_db.session_message_append duck ~id:"msg_ghost"
+             Duck_domain.session_message_append duck ~id:"msg_ghost"
                ~session_id:"ses_ghost" ~type_:"user"
                ~created:1700000001000L
                ~data:(user_data "ghostterm early message"))));
@@ -473,7 +473,7 @@ let () =
   compare_battery db "ghost-msg" small_battery;
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_v2_upsert duck
+        (Duck_domain.session_v2_upsert duck
            (session_row ~id:"ses_ghost" ~title:"Ghost session"
               ~directory:"/work/app" ~updated:1700001000000L ())));
   check "incremental ghost session reveals"
@@ -482,7 +482,7 @@ let () =
   (* incremental: compaction summary update *)
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_message_update duck ~session_id:"ses_c"
+        (Duck_domain.session_message_update duck ~session_id:"ses_c"
            ~id:"msg_c2" ~type_:"compaction" ~updated:1700000002000L
            ~data:(compaction_data "compactterm summary only")));
   check "incremental compaction update"
@@ -492,7 +492,7 @@ let () =
   (* duplicate message id: scan fallback, then recovery *)
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_message_insert_unchecked duck
+        (Duck_domain.session_message_insert_unchecked duck
            {
              Duck_db.sm_id = "msg_a1";
              sm_session_id = "ses_h";
@@ -509,7 +509,7 @@ let () =
   check "duplicate scan still correct"
     (session_ids_of db "duplicateterm" = [ "ses_h" ]);
   mutate db (fun duck ->
-      ignore (Duck_db.session_message_delete duck "msg_a1"));
+      ignore (Duck_domain.session_message_delete duck "msg_a1"));
   (match search_full db "database" with
    | Ok (_, Some "duck-index") ->
        check "duplicate cleared rebuilds index" true
@@ -520,7 +520,7 @@ let () =
   mutate db (fun duck ->
       for i = 1 to 20000 do
         ignore
-          (Duck_db.session_v2_touch duck "ses_a"
+          (Duck_domain.session_v2_touch duck "ses_a"
              (if i mod 2 = 0 then 1700000100000L else 1700000100001L))
       done);
   compare_battery db "feed-overflow" small_battery;
@@ -541,16 +541,16 @@ let () =
   (* change feed unit checks *)
   let feed = Duck_db.open_db () in
   ignore (Duck_db.kv_init feed);
-  ignore (Duck_db.session_v2_init feed);
-  ignore (Duck_db.project_init feed);
+  ignore (Duck_domain.session_v2_init feed);
+  ignore (Duck_domain.project_init feed);
   ignore
-    (Duck_db.project_ensure feed ~id:"proj1" ~worktree:"/work"
+    (Duck_domain.project_ensure feed ~id:"proj1" ~worktree:"/work"
        ~now_ms:1L);
   let seq0 = Duck_db.change_seq feed in
   ignore (Duck_db.kv_set feed ~now_ms:1L "k" "v");
   check "feed ignores kv" (Duck_db.change_seq feed = seq0);
   ignore
-    (Duck_db.session_v2_upsert feed
+    (Duck_domain.session_v2_upsert feed
        (session_row ~id:"ses_feed" ~title:"Feed" ~directory:"/w"
           ~updated:1L ()));
   check "feed records session_v2"
@@ -564,7 +564,7 @@ let () =
      = Error ());
   for i = 1 to 20000 do
     ignore
-      (Duck_db.session_v2_touch feed "ses_feed"
+      (Duck_domain.session_v2_touch feed "ses_feed"
          (if i mod 2 = 0 then 1000L else 1001L))
   done;
   check "feed overflow refuses old watermark"
@@ -601,12 +601,12 @@ let () =
   let sessions = 2000 in
   mutate perf_db (fun duck ->
       ignore
-        (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+        (Duck_domain.project_ensure duck ~id:"proj1" ~worktree:"/work"
            ~now_ms:1L);
       for i = 1 to sessions do
         let sid = Printf.sprintf "ses_perf_%d" i in
         ignore
-          (Duck_db.session_v2_upsert duck
+          (Duck_domain.session_v2_upsert duck
              (session_row ~id:sid
                 ~title:(Printf.sprintf "Perf session %d notes" i)
                 ~directory:"/work/perf"
@@ -617,7 +617,7 @@ let () =
           ^ if i mod 500 = 0 then " quokka migration quokka" else ""
         in
         ignore
-          (Duck_db.session_message_append duck
+          (Duck_domain.session_message_append duck
              ~id:(Printf.sprintf "msg_perf_u_%d" i) ~session_id:sid
              ~type_:"user" ~created:1700000001000L
              ~data:(user_data user_text));
@@ -626,7 +626,7 @@ let () =
           ^ if i mod 700 = 0 then " zebraplant" else ""
         in
         ignore
-          (Duck_db.session_message_append duck
+          (Duck_domain.session_message_append duck
              ~id:(Printf.sprintf "msg_perf_a_%d" i) ~session_id:sid
              ~type_:"assistant" ~created:1700000001000L
              ~data:(assistant_data assistant_text))

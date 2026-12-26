@@ -64,7 +64,7 @@ let () =
     (List.length (Duck_db.declared_indexes db)
      = List.length Duck_db.domain_indexes);
   die
-    (Duck_db.project_upsert db ~id:"prj1" ~worktree:"/tmp/prj1"
+    (Duck_domain.project_upsert db ~id:"prj1" ~worktree:"/tmp/prj1"
        ~vcs:None ~name:None ~now_ms:1L);
   for i = 0 to 199 do
     die
@@ -79,7 +79,7 @@ let () =
       let id = Printf.sprintf "msg%03d-%02d" i j in
       let seq =
         die
-          (Duck_db.session_message_append db ~id
+          (Duck_domain.session_message_append db ~id
              ~session_id:(Printf.sprintf "ses%03d" i) ~type_:"user"
              ~created:(Int64.of_int (1000 + j))
              ~data:
@@ -88,8 +88,8 @@ let () =
       in
       assert (seq = j);
       die
-        (Duck_db.session_part_insert db
-           { Duck_db.sp_message_id = id;
+        (Duck_domain.session_part_insert db
+           { Duck_domain.sp_message_id = id;
              sp_session_id = Printf.sprintf "ses%03d" i;
              sp_ordinal = 0; sp_type = "text"; sp_call_id = None;
              sp_created = 1000L; sp_updated = 1000L;
@@ -104,8 +104,8 @@ let () =
   done;
   for i = 0 to 49 do
     die
-      (Duck_db.credential_put db
-         { Duck_db.cr_id = Printf.sprintf "cred%02d" i;
+      (Duck_domain.credential_put db
+         { Duck_domain.cr_id = Printf.sprintf "cred%02d" i;
            cr_integration_id =
              Some (if i mod 2 = 0 then "fake-a" else "fake-b");
            cr_label = ""; cr_value = "fake-value-" ^ string_of_int i;
@@ -121,12 +121,12 @@ let () =
        [ Duck_db.Text "ev1"; Duck_db.Text "agg1"; Duck_db.Int 1L;
          Duck_db.Int 1L; Duck_db.Text "t"; Duck_db.Text "{}" ]);
   die
-    (Duck_db.space_upsert db
-       { Duck_db.sp_space = "sp1"; sp_key = "k1";
+    (Duck_domain.space_upsert db
+       { Duck_domain.sp_space = "sp1"; sp_key = "k1";
          sp_value = Some "v1"; sp_revision = 3L });
   die
-    (Duck_db.blob_v2_put db
-       { Duck_db.bv2_id = "blob1"; bv2_session_id = None;
+    (Duck_domain.blob_v2_put db
+       { Duck_domain.bv2_id = "blob1"; bv2_session_id = None;
          bv2_hash = "hash1"; bv2_mime = "text/plain"; bv2_bytes = 3L;
          bv2_name = None; bv2_width = None; bv2_height = None;
          bv2_duration_ms = None; bv2_metadata = None;
@@ -145,12 +145,12 @@ let () =
   check "kv_get missing cold"
     (Duck_db.kv_get db "nope" = None && lazy_table db "kv");
   check "session_v2_get cold"
-    (match Duck_db.session_v2_get db "ses042" with
+    (match Duck_domain.session_v2_get db "ses042" with
      | Some cells -> List.length cells = 37
      | None -> false);
   check "session_v2_exists meta cold"
-    (Duck_db.session_v2_exists db "ses042"
-     && not (Duck_db.session_v2_exists db "ses999")
+    (Duck_domain.session_v2_exists db "ses042"
+     && not (Duck_domain.session_v2_exists db "ses999")
      && lazy_table db "session_v2");
   check "session list by project keyed"
     (match
@@ -167,56 +167,56 @@ let () =
      | Some (Ok rows) -> List.length rows = 10
      | _ -> false);
   check "project_get cold"
-    (match Duck_db.project_get db "prj1" with
-     | Some r -> r.Duck_db.pr_id = "prj1"
+    (match Duck_domain.project_get db "prj1" with
+     | Some r -> r.Duck_domain.pr_id = "prj1"
      | None -> false);
-  let msgs = Duck_db.session_message_list db "ses007" () in
+  let msgs = Duck_domain.session_message_list db "ses007" () in
   check "message list cold seq order"
     (List.length msgs = 20
      && List.map (fun r -> r.Duck_db.sm_seq) msgs
         = List.init 20 (fun i -> i)
      && lazy_table db "session_message");
   check "message get cold"
-    (match Duck_db.session_message_get db "msg007-03" with
+    (match Duck_domain.session_message_get db "msg007-03" with
      | Some r -> r.Duck_db.sm_seq = 3 && r.sm_session_id = "ses007"
      | None -> false);
   check "message list limit/type cold"
     (List.length
-       (Duck_db.session_message_list db "ses007" ~desc:true ~limit:5
+       (Duck_domain.session_message_list db "ses007" ~desc:true ~limit:5
           ~type_:"user" ())
      = 5
-     && Duck_db.session_message_list db "ses007" ~type_:"assistant" ()
+     && Duck_domain.session_message_list db "ses007" ~type_:"assistant" ()
         = []);
   check "part list_message cold"
-    (match Duck_db.session_part_list_message db "msg007-03" with
-     | [ r ] -> r.Duck_db.sp_data = "part-msg007-03"
+    (match Duck_domain.session_part_list_message db "msg007-03" with
+     | [ r ] -> r.Duck_domain.sp_data = "part-msg007-03"
      | _ -> false);
   check "part count cold no materialize"
-    (Duck_db.session_part_count db = 4000
+    (Duck_domain.session_part_count db = 4000
      && lazy_table db "session_part");
   check "credential get cold"
-    (match Duck_db.credential_get db "cred04" with
-     | Some r -> r.Duck_db.cr_value = "fake-value-4"
+    (match Duck_domain.credential_get db "cred04" with
+     | Some r -> r.Duck_domain.cr_value = "fake-value-4"
      | None -> false);
   check "credential list integration cold"
-    (List.length (Duck_db.credential_list_integration db "fake-a") = 25
+    (List.length (Duck_domain.credential_list_integration db "fake-a") = 25
      && lazy_table db "credential");
   check "event list aggregate cold"
-    (List.length (Duck_db.event_list_aggregate db "agg1") = 1
+    (List.length (Duck_domain.event_list_aggregate db "agg1") = 1
      && lazy_table db "event");
   check "space get cold"
-    (match Duck_db.space_get db "sp1" "k1" with
-     | Some r -> r.Duck_db.sp_value = Some "v1"
+    (match Duck_domain.space_get db "sp1" "k1" with
+     | Some r -> r.Duck_domain.sp_value = Some "v1"
      | None -> false);
   check "blob_v2 hash exists meta cold"
-    (Duck_db.blob_v2_hash_exists db "hash1"
-     && not (Duck_db.blob_v2_hash_exists db "hashX")
+    (Duck_domain.blob_v2_hash_exists db "hash1"
+     && not (Duck_domain.blob_v2_hash_exists db "hashX")
      && lazy_table db "blob_v2");
 
   (* ---- cold append via metadata: seq, dup, overlay reads ---- *)
   let seq =
     die
-      (Duck_db.session_message_append db ~id:"msg007-20"
+      (Duck_domain.session_message_append db ~id:"msg007-20"
          ~session_id:"ses007" ~type_:"user" ~created:2000L ~data:"{}")
   in
   check "cold append seq from meta" (seq = 20);
@@ -224,24 +224,24 @@ let () =
     (lazy_table db "session_message");
   check "cold append duplicate rejected"
     (is_error
-       (Duck_db.session_message_append db ~id:"msg007-03"
+       (Duck_domain.session_message_append db ~id:"msg007-03"
           ~session_id:"ses007" ~type_:"user" ~created:2001L ~data:"{}"));
   check "overlay message readable keyed"
-    (match Duck_db.session_message_get db "msg007-20" with
+    (match Duck_domain.session_message_get db "msg007-20" with
      | Some r -> r.Duck_db.sm_seq = 20
      | None -> false);
   check "overlay in message list"
-    (List.length (Duck_db.session_message_list db "ses007" ()) = 21);
+    (List.length (Duck_domain.session_message_list db "ses007" ()) = 21);
   let seq2 =
     die
-      (Duck_db.session_message_append db ~id:"msg007-21"
+      (Duck_domain.session_message_append db ~id:"msg007-21"
          ~session_id:"ses007" ~type_:"user" ~created:2002L ~data:"{}")
   in
   check "second cold append seq" (seq2 = 21);
   die (Duck_db.save db path);
   let db = reload path in
   check "appended rows survive journal replay keyed"
-    (List.length (Duck_db.session_message_list db "ses007" ()) = 22
+    (List.length (Duck_domain.session_message_list db "ses007" ()) = 22
      && lazy_table db "session_message");
 
   (* ---- malformed rows: shape rules match the old scan ---- *)
@@ -251,10 +251,10 @@ let () =
          Duck_db.Text "user"; Duck_db.Int 99L; Duck_db.Int 1L;
          Duck_db.Int 1L; Duck_db.Int 5L ]);
   check "malformed row not a message"
-    (Duck_db.session_message_get db "msg-bad" = None);
+    (Duck_domain.session_message_get db "msg-bad" = None);
   let seq3 =
     die
-      (Duck_db.session_message_append db ~id:"msg-bad"
+      (Duck_domain.session_message_append db ~id:"msg-bad"
          ~session_id:"ses007" ~type_:"user" ~created:2003L ~data:"{}")
   in
   check "append ignores malformed seq/id" (seq3 = 22);
@@ -267,16 +267,16 @@ let () =
        [ ("id", "s1"); ("project_id", "p1") ]);
   die (Duck_db.kv_set live ~now_ms:1L "a" "1");
   check "live kv_get scan fallback" (Duck_db.kv_get live "a" = Some "1");
-  check "live session exists fallback" (Duck_db.session_v2_exists live "s1");
+  check "live session exists fallback" (Duck_domain.session_v2_exists live "s1");
   check "live keyed_rows_opt gated off"
     (Duck_db.keyed_rows_opt live "kv" "key" (Duck_db.Text "a") = None);
   let lseq =
     die
-      (Duck_db.session_message_append live ~id:"m1" ~session_id:"s1"
+      (Duck_domain.session_message_append live ~id:"m1" ~session_id:"s1"
          ~type_:"user" ~created:1L ~data:"{}")
   in
   check "live append" (lseq = 0);
-  check "live message get" (Duck_db.session_message_get live "m1" <> None);
+  check "live message get" (Duck_domain.session_message_get live "m1" <> None);
 
   (* ---- old file without indexes: declare, scan, then segment ---- *)
   let old_path = Filename.concat dir "old.duck" in
@@ -284,15 +284,15 @@ let () =
   (* table inits only, no domain indexes: pre-phase-42 shape *)
   List.iter
     (fun init -> ignore (die (init old)))
-    [ Duck_db.kv_init; Duck_db.session_v2_init; Duck_db.project_init;
-      Duck_db.session_message_init ];
+    [ Duck_db.kv_init; Duck_domain.session_v2_init; Duck_domain.project_init;
+      Duck_domain.session_message_init ];
   die (raw_insert old "project" [ ("id", "p1") ]);
   die
     (raw_insert old "session_v2" [ ("id", "s1"); ("project_id", "p1") ]);
   for j = 0 to 9 do
     ignore
       (die
-         (Duck_db.session_message_append old
+         (Duck_domain.session_message_append old
             ~id:(Printf.sprintf "om%d" j) ~session_id:"s1"
             ~type_:"user" ~created:1L ~data:"{}"))
   done;
@@ -304,7 +304,7 @@ let () =
      = List.length Duck_db.domain_indexes);
   check "old file get correct before segment"
     (Duck_db.kv_get old "k" = Some "v"
-     && List.length (Duck_db.session_message_list old "s1" ()) = 10);
+     && List.length (Duck_domain.session_message_list old "s1" ()) = 10);
   (* journal the declarations with a write, then compact *)
   die (Duck_db.kv_set old ~now_ms:2L "k2" "v2");
   die (Duck_db.set_journal_compaction old ~max_frames:1 ~max_bytes:1);
@@ -312,7 +312,7 @@ let () =
   let old = reload old_path in
   check "old file probes after compaction"
     (Duck_db.kv_get old "k2" = Some "v2" && lazy_table old "kv"
-     && List.length (Duck_db.session_message_list old "s1" ()) = 10
+     && List.length (Duck_domain.session_message_list old "s1" ()) = 10
      && lazy_table old "session_message");
 
   (* ---- corruption: touched row errors to None, meta untouched ---- *)
@@ -344,11 +344,11 @@ let () =
   close_out oc;
   let cdb = reload corrupt_path in
   check "corrupt row get answers None, no fabricated row"
-    (Duck_db.session_message_get cdb "msg010-05" = None);
+    (Duck_domain.session_message_get cdb "msg010-05" = None);
   check "corrupt row meta exists still answers"
-    (Duck_db.session_v2_exists cdb "ses010");
+    (Duck_domain.session_v2_exists cdb "ses010");
   check "other session unaffected by corrupt row"
-    (List.length (Duck_db.session_message_list cdb "ses011" ()) = 20);
+    (List.length (Duck_domain.session_message_list cdb "ses011" ()) = 20);
 
 
   (* ---- sync merge-join: packed + U, unchanged/changed ---- *)

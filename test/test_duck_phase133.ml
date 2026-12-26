@@ -114,18 +114,18 @@ let seed_duck store_path =
   let db = Duck_db.open_db () in
   List.iter
     (fun init -> die (init db))
-    [ Duck_db.account_init; Duck_db.control_account_init;
-      Duck_db.account_state_init; Duck_db.workspace_init;
-      Duck_db.project_init; Duck_db.project_directory_init;
-      Duck_db.event_init; Duck_db.event_sequence_init;
-      Duck_db.job_init; Duck_db.session_v2_init;
-      Duck_db.session_message_init; Duck_db.session_part_init;
-      Duck_db.session_asset_init; Duck_db.blob_v2_init ];
+    [ Duck_domain.account_init; Duck_domain.control_account_init;
+      Duck_domain.account_state_init; Duck_domain.workspace_init;
+      Duck_domain.project_init; Duck_domain.project_directory_init;
+      Duck_domain.event_init; Duck_db.event_sequence_init;
+      Duck_domain.job_init; Duck_domain.session_v2_init;
+      Duck_domain.session_message_init; Duck_domain.session_part_init;
+      Duck_domain.session_asset_init; Duck_domain.blob_v2_init ];
   (* FK parents first: raw-layer FK enforcement *)
   for i = 1 to 200 do
     die
-      (Duck_db.project_insert_ignore db
-         { Duck_db.pr_id = Printf.sprintf "pr%05d" i;
+      (Duck_domain.project_insert_ignore db
+         { Duck_domain.pr_id = Printf.sprintf "pr%05d" i;
            pr_worktree = Printf.sprintf "/synthetic/pr%05d" i;
            pr_vcs = None;
            pr_name = Some (Printf.sprintf "prval%05d" i);
@@ -142,12 +142,12 @@ let seed_duck store_path =
   done;
   die (Duck_db.event_sequence_put db "agg00133" 200 None);
   die
-    (Duck_db.session_v2_upsert db
+    (Duck_domain.session_v2_upsert db
        (Duck_db.Text "ses00133" :: Duck_db.Text "pr00042"
         :: List.init 35 (fun _ -> Duck_db.Null)));
   die
-    (Duck_db.blob_v2_insert db
-       { Duck_db.bv2_id = "bv00133";
+    (Duck_domain.blob_v2_insert db
+       { Duck_domain.bv2_id = "bv00133";
          bv2_session_id = Some "ses00133";
          bv2_hash = "synthetic-hash-00133";
          bv2_mime = "text/plain";
@@ -161,7 +161,7 @@ let seed_duck store_path =
          bv2_updated = 1L });
   for i = 1 to 200 do
     die
-      (Duck_db.session_message_insert db
+      (Duck_domain.session_message_insert db
          { Duck_db.sm_id = Printf.sprintf "msg%05d" i;
            sm_session_id = "ses00133";
            sm_type = "user";
@@ -172,8 +172,8 @@ let seed_duck store_path =
   done;
   for i = 1 to 200 do
     die
-      (Duck_db.account_insert db
-         { Duck_db.ac_id = Printf.sprintf "acct%05d" i;
+      (Duck_domain.account_insert db
+         { Duck_domain.ac_id = Printf.sprintf "acct%05d" i;
            ac_email =
              Printf.sprintf "acctval%05d@synthetic.invalid" i;
            ac_url = "https://synthetic.invalid";
@@ -185,8 +185,8 @@ let seed_duck store_path =
            ac_created = Int64.of_int i;
            ac_updated = Int64.of_int i });
     die
-      (Duck_db.control_account_insert db
-         { Duck_db.ca_email =
+      (Duck_domain.control_account_insert db
+         { Duck_domain.ca_email =
              Printf.sprintf "ctlval%05d@synthetic.invalid" i;
            ca_url = "https://synthetic.invalid";
            ca_access_token =
@@ -198,22 +198,22 @@ let seed_duck store_path =
            ca_created = Int64.of_int i;
            ca_updated = Int64.of_int i });
     die
-      (Duck_db.workspace_upsert db
-         { Duck_db.ws_id = Printf.sprintf "ws%05d" i;
+      (Duck_domain.workspace_upsert db
+         { Duck_domain.ws_id = Printf.sprintf "ws%05d" i;
            ws_provider = "synthetic";
            ws_binding = Some (Printf.sprintf "wsval%05d" i);
            ws_created_at = Int64.of_int i;
            ws_last_used_at = Int64.of_int i });
     die
-      (Duck_db.project_directory_upsert db
-         { Duck_db.pd_project_id = "pr00042";
+      (Duck_domain.project_directory_upsert db
+         { Duck_domain.pd_project_id = "pr00042";
            pd_directory = Printf.sprintf "/pdval%05d" i;
            pd_type = None;
            pd_strategy = None;
            pd_created = Int64.of_int i });
     die
-      (Duck_db.job_insert db
-         { Duck_db.jb_notification_id =
+      (Duck_domain.job_insert db
+         { Duck_domain.jb_notification_id =
              Printf.sprintf "job%05d" i;
            jb_id = Printf.sprintf "jobid%05d" i;
            jb_session_id = "ses00133";
@@ -227,8 +227,8 @@ let seed_duck store_path =
            jb_created = Int64.of_int i;
            jb_updated = Int64.of_int i });
     die
-      (Duck_db.session_asset_put db
-         { Duck_db.sa_id = Printf.sprintf "asset%05d" i;
+      (Duck_domain.session_asset_put db
+         { Duck_domain.sa_id = Printf.sprintf "asset%05d" i;
            sa_session_id = "ses00133";
            sa_message_id = "msg00042";
            sa_seq = Int64.of_int i;
@@ -250,8 +250,8 @@ let seed_duck store_path =
            sa_created = Int64.of_int i;
            sa_updated = Int64.of_int i });
     die
-      (Duck_db.session_part_insert db
-         { Duck_db.sp_message_id = "msg00042";
+      (Duck_domain.session_part_insert db
+         { Duck_domain.sp_message_id = "msg00042";
            sp_session_id = "ses00133";
            sp_ordinal = i;
            sp_type = "text";
@@ -260,8 +260,8 @@ let seed_duck store_path =
            sp_updated = Int64.of_int i;
            sp_data = Printf.sprintf "partval%05d" i });
     die
-      (Duck_db.event_insert db
-         { Duck_db.ev_id = Printf.sprintf "ev%05d" i;
+      (Duck_domain.event_insert db
+         { Duck_domain.ev_id = Printf.sprintf "ev%05d" i;
            ev_aggregate_id = "agg00133";
            ev_seq = Int64.of_int i;
            ev_created = Int64.of_int i;
@@ -269,7 +269,7 @@ let seed_duck store_path =
            ev_data = Printf.sprintf "evval%05d" i })
   done;
   die
-    (Duck_db.account_state_set db (Some "acct00042")
+    (Duck_domain.account_state_set db (Some "acct00042")
        (Some "orgval00133"));
   die (Duck_db.save db duck_path);
   duck_path
@@ -324,7 +324,7 @@ let () =
   check "clean reads all eight stores, silent" (ok && err = "");
   let clean_writes () =
     let account_row =
-      { Duck_db.ac_id = "acct00999";
+      { Duck_domain.ac_id = "acct00999";
         ac_email = "acctval00999@synthetic.invalid";
         ac_url = "https://synthetic.invalid";
         ac_access_token = "synthetic-access-00999";
@@ -343,7 +343,7 @@ let () =
     && Session_asset_store.delete store "asset99999" = Ok false
     && Session_part_store.delete store "msg00042" 99999 = Ok false
     && (Workspace_store.upsert store
-          { Duck_db.ws_id = "ws00999";
+          { Duck_domain.ws_id = "ws00999";
             ws_provider = "synthetic";
             ws_binding = Some "wsval00999";
             ws_created_at = 133L;
@@ -352,7 +352,7 @@ let () =
         && (Workspace_store.remove store "ws00999";
             Workspace_store.get store "ws00999" = None))
     && (Project_directory_store.upsert store
-          { Duck_db.pd_project_id = "pr00042";
+          { Duck_domain.pd_project_id = "pr00042";
             pd_directory = "/pdval00999";
             pd_type = None;
             pd_strategy = None;
@@ -495,7 +495,7 @@ let () =
   let ok, err, zero =
     corrupt_case "fkpd" "prval00042" (fun store ->
         Project_directory_store.upsert store
-          { Duck_db.pd_project_id = "pr00042";
+          { Duck_domain.pd_project_id = "pr00042";
             pd_directory = "/pdval00999";
             pd_type = None;
             pd_strategy = None;
@@ -521,7 +521,7 @@ let () =
     corrupt_case "fkpart" "msgval00042" (fun store ->
         match
           Session_part_store.put store
-            { Duck_db.sp_message_id = "msg00042";
+            { Duck_domain.sp_message_id = "msg00042";
               sp_session_id = "ses00133";
               sp_ordinal = 999;
               sp_type = "text";
@@ -547,7 +547,7 @@ let () =
   let (), err =
     capture_stderr dir (fun () ->
         Project_directory_store.upsert store
-          { Duck_db.pd_project_id = "pr99999";
+          { Duck_domain.pd_project_id = "pr99999";
             pd_directory = "/pdval00999";
             pd_type = None;
             pd_strategy = None;
@@ -565,7 +565,7 @@ let () =
   let store = open_store (at "sqlite.db") in
   let sqlite_ok =
     Account_store.account_insert store
-      { Duck_db.ac_id = "acct00133";
+      { Duck_domain.ac_id = "acct00133";
         ac_email = "acctval00133@synthetic.invalid";
         ac_url = "https://synthetic.invalid";
         ac_access_token = "synthetic-access-00133";
@@ -581,7 +581,7 @@ let () =
         Account_state.get store <> None)
     && Account_store.account_delete store "acct00133" = Ok true
     && (Workspace_store.upsert store
-          { Duck_db.ws_id = "ws00133";
+          { Duck_domain.ws_id = "ws00133";
             ws_provider = "synthetic";
             ws_binding = Some "wsval00133";
             ws_created_at = 133L;
@@ -589,7 +589,7 @@ let () =
         Workspace_store.get store "ws00133" <> None
         && List.length (Workspace_store.all store) = 1)
     && Job_store.insert store
-         { Duck_db.jb_notification_id = "job00133";
+         { Duck_domain.jb_notification_id = "job00133";
            jb_id = "jobid00133";
            jb_session_id = "ses00133";
            jb_child_session_id = None;

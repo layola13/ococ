@@ -582,7 +582,7 @@ let () =
          [ Text "inttext"; Text "42"; Int 1003L; Int 1004L ] ]);
   check "imported kv readable through store"
     (Kv.get store "k1" = Some (Json.String "imported53"));
-  let sessions = Duck_db.session_v2_all duck in
+  let sessions = Duck_domain.session_v2_all duck in
   check "imported sessions 9, missing columns NULL"
     (List.length sessions = 9
      && (let ses1 = find_session sessions "ses1" in
@@ -658,7 +658,7 @@ let () =
   let duck = die (Duck_db.load (db_path ^ ".duck")) in
   check "wal session cost/tokens imported"
     (let sesw =
-       find_session (Duck_db.session_v2_all duck) "sesW"
+       find_session (Duck_domain.session_v2_all duck) "sesW"
      in
      cost_bits sesw = Some (Int64.bits_of_float 0.1)
      && session_cell sesw "tokens_input" = Duck_db.Int 99L);

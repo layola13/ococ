@@ -119,7 +119,7 @@ let () =
   let asst = List.nth history 27 in
   let parts_before =
     duck_rows store (fun duck ->
-        Duck_db.session_part_list_message duck (Message.id asst))
+        Duck_domain.session_part_list_message duck (Message.id asst))
   in
   check "assistant has part rows" (parts_before <> []);
   let asst2 =
@@ -140,11 +140,11 @@ let () =
     (List.nth (texts store "ses_p44") 27 = "changed asst 27");
   let parts_after =
     duck_rows store (fun duck ->
-        Duck_db.session_part_list_message duck (Message.id asst))
+        Duck_domain.session_part_list_message duck (Message.id asst))
   in
   check "changed assistant parts replaced"
     (List.exists
-       (fun (r : Duck_db.session_part_row) ->
+       (fun (r : Duck_domain.session_part_row) ->
          String.length r.sp_data > 0
          && r.sp_data <> (List.hd parts_before).sp_data)
        parts_after);
@@ -159,7 +159,7 @@ let () =
   check "delete-head first kept" (List.hd after_delete = "user 10");
   let deleted_parts =
     duck_rows store (fun duck ->
-        Duck_db.session_part_list_message duck
+        Duck_domain.session_part_list_message duck
           (Message.id (List.nth history 1)))
   in
   check "deleted message parts cascaded" (deleted_parts = []);
@@ -169,8 +169,8 @@ let () =
   let second = List.nth history 1 in
   duck_rows store (fun duck ->
       ignore
-        (Duck_db.blob_v2_insert duck
-           { Duck_db.bv2_id = "blob_p44";
+        (Duck_domain.blob_v2_insert duck
+           { Duck_domain.bv2_id = "blob_p44";
              bv2_session_id = Some "ses_p44";
              bv2_hash = String.make 64 'a';
              bv2_mime = "text/plain";
@@ -183,14 +183,14 @@ let () =
              bv2_created = 1L;
              bv2_updated = 1L });
       ignore
-        (Duck_db.blob_ref_v2_put duck
-           { Duck_db.br2_session_id = "ses_p44";
+        (Duck_domain.blob_ref_v2_put duck
+           { Duck_domain.br2_session_id = "ses_p44";
              br2_message_id = Message.id first;
              br2_blob_id = "blob_p44";
              br2_seq = 0L });
       ignore
-        (Duck_db.session_asset_put duck
-           { Duck_db.sa_id = "asset_p44";
+        (Duck_domain.session_asset_put duck
+           { Duck_domain.sa_id = "asset_p44";
              sa_session_id = "ses_p44";
              sa_message_id = Message.id first;
              sa_seq = 0L;
@@ -224,11 +224,11 @@ let () =
      && List.nth after_swap 1 = Message.text_of first);
   let asset_seq, ref_seq =
     duck_rows store (fun duck ->
-        ( (match Duck_db.session_asset_get duck "asset_p44" with
-           | Some a -> a.Duck_db.sa_seq
+        ( (match Duck_domain.session_asset_get duck "asset_p44" with
+           | Some a -> a.Duck_domain.sa_seq
            | None -> -1L),
-          match Duck_db.blob_ref_v2_list_session duck "ses_p44" with
-          | r :: _ -> r.Duck_db.br2_seq
+          match Duck_domain.blob_ref_v2_list_session duck "ses_p44" with
+          | r :: _ -> r.Duck_domain.br2_seq
           | [] -> -1L ))
   in
   check "seq-only asset seq updated" (asset_seq = 1L);

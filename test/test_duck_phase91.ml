@@ -85,11 +85,11 @@ let flip data pos =
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   let cells =
     List.init 37 (fun j ->
         match j with
@@ -97,21 +97,21 @@ let seed path =
         | 1 -> Duck_db.Text "prj00001"
         | _ -> Duck_db.Null)
   in
-  die (Duck_db.session_v2_upsert db cells);
-  die (Duck_db.session_message_init db);
+  die (Duck_domain.session_v2_upsert db cells);
+  die (Duck_domain.session_message_init db);
   ignore
     (die
-       (Duck_db.session_message_append db ~id:"msg00001"
+       (Duck_domain.session_message_append db ~id:"msg00001"
           ~session_id:"ses00001" ~type_:"user" ~created:1L
           ~data:"{}"));
-  die (Duck_db.permission_init db);
+  die (Duck_domain.permission_init db);
   die (Duck_db.event_sequence_init db);
-  die (Duck_db.session_asset_init db);
-  die (Duck_db.session_part_init db);
+  die (Duck_domain.session_asset_init db);
+  die (Duck_domain.session_part_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.permission_insert_ignore db
-         { Duck_db.p_id = Printf.sprintf "prm%05d" i;
+      (Duck_domain.permission_insert_ignore db
+         { Duck_domain.p_id = Printf.sprintf "prm%05d" i;
            p_project_id = "prj00001";
            p_action = "allow";
            p_resource = Printf.sprintf "permval%05d" i;
@@ -122,8 +122,8 @@ let seed path =
          (Printf.sprintf "agg%05d" i) i
          (Some (Printf.sprintf "esown%05d" i)));
     die
-      (Duck_db.session_asset_put db
-         { Duck_db.sa_id = Printf.sprintf "ast%05d" i;
+      (Duck_domain.session_asset_put db
+         { Duck_domain.sa_id = Printf.sprintf "ast%05d" i;
            sa_session_id = "ses00001";
            sa_message_id = "msg00001";
            sa_seq = Int64.of_int i;
@@ -145,8 +145,8 @@ let seed path =
            sa_created = Int64.of_int i;
            sa_updated = Int64.of_int i });
     die
-      (Duck_db.session_part_insert db
-         { Duck_db.sp_message_id = "msg00001";
+      (Duck_domain.session_part_insert db
+         { Duck_domain.sp_message_id = "msg00001";
            sp_session_id = "ses00001";
            sp_ordinal = i;
            sp_type = "text";
@@ -175,55 +175,55 @@ let () =
   let db = die (Duck_db.load clean) in
   check "session_part get/all/list*_classified = plain"
     (match
-       ( Duck_db.session_part_get_classified db "msg00001" 42,
-         Duck_db.session_part_all_classified db,
-         Duck_db.session_part_list_message_classified db "msg00001",
-         Duck_db.session_part_list_session_classified db "ses00001",
-         Duck_db.session_part_list_classified db,
-         Duck_db.session_part_count_classified db )
+       ( Duck_domain.session_part_get_classified db "msg00001" 42,
+         Duck_domain.session_part_all_classified db,
+         Duck_domain.session_part_list_message_classified db "msg00001",
+         Duck_domain.session_part_list_session_classified db "ses00001",
+         Duck_domain.session_part_list_classified db,
+         Duck_domain.session_part_count_classified db )
      with
      | Ok (Some r), Ok all, Ok by_msg, Ok by_ses, Ok list, Ok count ->
-         r.Duck_db.sp_data = "prtval00042"
-         && Duck_db.session_part_get db "msg00001" 42 = Some r
-         && all = Duck_db.session_part_all db
-         && by_msg = Duck_db.session_part_list_message db "msg00001"
-         && by_ses = Duck_db.session_part_list_session db "ses00001"
-         && list = Duck_db.session_part_list db
+         r.Duck_domain.sp_data = "prtval00042"
+         && Duck_domain.session_part_get db "msg00001" 42 = Some r
+         && all = Duck_domain.session_part_all db
+         && by_msg = Duck_domain.session_part_list_message db "msg00001"
+         && by_ses = Duck_domain.session_part_list_session db "ses00001"
+         && list = Duck_domain.session_part_list db
          && List.length by_msg = 200
-         && (List.hd by_msg).Duck_db.sp_ordinal = 1
-         && count = 200 && Duck_db.session_part_count db = 200
+         && (List.hd by_msg).Duck_domain.sp_ordinal = 1
+         && count = 200 && Duck_domain.session_part_count db = 200
      | _ -> false);
   check "session_part_get_classified missing is Ok None, lists Ok []"
-    (Duck_db.session_part_get_classified db "msg00001" 9999 = Ok None
-    && Duck_db.session_part_list_message_classified db "missing"
+    (Duck_domain.session_part_get_classified db "msg00001" 9999 = Ok None
+    && Duck_domain.session_part_list_message_classified db "missing"
        = Ok []
-    && Duck_db.session_part_list_session_classified db "missing"
+    && Duck_domain.session_part_list_session_classified db "missing"
        = Ok []);
   check "session_asset get/all/list_session_classified = plain"
     (match
-       ( Duck_db.session_asset_get_classified db "ast00042",
-         Duck_db.session_asset_all_classified db,
-         Duck_db.session_asset_list_session_classified db "ses00001" )
+       ( Duck_domain.session_asset_get_classified db "ast00042",
+         Duck_domain.session_asset_all_classified db,
+         Duck_domain.session_asset_list_session_classified db "ses00001" )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.sa_text = Some "astval00042"
-         && Duck_db.session_asset_get db "ast00042" = Some r
-         && all = Duck_db.session_asset_all db
-         && list = Duck_db.session_asset_list_session db "ses00001"
+         r.Duck_domain.sa_text = Some "astval00042"
+         && Duck_domain.session_asset_get db "ast00042" = Some r
+         && all = Duck_domain.session_asset_all db
+         && list = Duck_domain.session_asset_list_session db "ses00001"
          && List.length list = 200
-         && (List.hd list).Duck_db.sa_id = "ast00001"
+         && (List.hd list).Duck_domain.sa_id = "ast00001"
      | _ -> false);
   check "session_asset_get_classified missing is Ok None, list Ok []"
-    (Duck_db.session_asset_get_classified db "missing" = Ok None
-    && Duck_db.session_asset_list_session_classified db "missing"
+    (Duck_domain.session_asset_get_classified db "missing" = Ok None
+    && Duck_domain.session_asset_list_session_classified db "missing"
        = Ok []);
   check "permission_list_classified = plain, missing project Ok []"
-    (match Duck_db.permission_list_classified db "prj00001" with
+    (match Duck_domain.permission_list_classified db "prj00001" with
      | Ok rows ->
-         rows = Duck_db.permission_list db "prj00001"
+         rows = Duck_domain.permission_list db "prj00001"
          && List.length rows = 200
-         && (List.hd rows).Duck_db.p_resource = "permval00001"
-         && Duck_db.permission_list_classified db "missing" = Ok []
+         && (List.hd rows).Duck_domain.p_resource = "permval00001"
+         && Duck_domain.permission_list_classified db "missing" = Ok []
      | Error _ -> false);
   check "event_sequence_get_classified = plain, missing Ok None"
     (Duck_db.event_sequence_get_classified db "agg00042"
@@ -234,40 +234,40 @@ let () =
 
   (* ---- other: no such table (plain still swallows) ---- *)
   let empty = Duck_db.open_db () in
-  let r = Duck_db.session_part_get_classified empty "m" 1 in
+  let r = Duck_domain.session_part_get_classified empty "m" 1 in
   check "session_part_get no table = other (plain still None)"
     (kind_of r = Some Duck_db.Other_error
     && (match r with
         | Error e -> e.Duck_db.message = "no such table: session_part"
         | Ok _ -> false)
-    && Duck_db.session_part_get empty "m" 1 = None);
+    && Duck_domain.session_part_get empty "m" 1 = None);
   check "session_part all/count/list* no table = other"
-    (kind_of (Duck_db.session_part_all_classified empty)
+    (kind_of (Duck_domain.session_part_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_count_classified empty)
+    && kind_of (Duck_domain.session_part_count_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_list_message_classified empty "m")
+    && kind_of (Duck_domain.session_part_list_message_classified empty "m")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_list_session_classified empty "s")
+    && kind_of (Duck_domain.session_part_list_session_classified empty "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_list_classified empty)
+    && kind_of (Duck_domain.session_part_list_classified empty)
        = Some Duck_db.Other_error
-    && Duck_db.session_part_all empty = []
-    && Duck_db.session_part_count empty = 0
-    && Duck_db.session_part_list empty = []);
+    && Duck_domain.session_part_all empty = []
+    && Duck_domain.session_part_count empty = 0
+    && Duck_domain.session_part_list empty = []);
   check "asset/permission/event_sequence no table = other"
-    (kind_of (Duck_db.session_asset_all_classified empty)
+    (kind_of (Duck_domain.session_asset_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_asset_get_classified empty "a")
+    && kind_of (Duck_domain.session_asset_get_classified empty "a")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_asset_list_session_classified empty "s")
+    && kind_of (Duck_domain.session_asset_list_session_classified empty "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.permission_list_classified empty "p")
+    && kind_of (Duck_domain.permission_list_classified empty "p")
        = Some Duck_db.Other_error
     && kind_of (Duck_db.event_sequence_get_classified empty "a")
        = Some Duck_db.Other_error
-    && Duck_db.session_asset_all empty = []
-    && Duck_db.permission_list empty "p" = []
+    && Duck_domain.session_asset_all empty = []
+    && Duck_domain.permission_list empty "p" = []
     && Duck_db.event_sequence_get empty "a" = None);
 
   (* ---- corrupt: one table's segment row byte ---- *)
@@ -281,37 +281,37 @@ let () =
   in
   corrupt_case "prtval00042" "corrupt_part" (fun db ->
       check "corrupt session_part get/all/list* = corrupt, count Ok"
-        (kind_of (Duck_db.session_part_get_classified db "msg00001" 42)
+        (kind_of (Duck_domain.session_part_get_classified db "msg00001" 42)
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_part_all_classified db)
+        && kind_of (Duck_domain.session_part_all_classified db)
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.session_part_list_message_classified db "msg00001")
+             (Duck_domain.session_part_list_message_classified db "msg00001")
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.session_part_list_session_classified db "ses00001")
+             (Duck_domain.session_part_list_session_classified db "ses00001")
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_part_list_classified db)
+        && kind_of (Duck_domain.session_part_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.session_part_count_classified db = Ok 200
-        && Duck_db.session_part_get db "msg00001" 42 = None
-        && Duck_db.session_part_list_message db "msg00001" = []));
+        && Duck_domain.session_part_count_classified db = Ok 200
+        && Duck_domain.session_part_get db "msg00001" 42 = None
+        && Duck_domain.session_part_list_message db "msg00001" = []));
   corrupt_case "astval00042" "corrupt_asset" (fun db ->
       check "corrupt session_asset get/all/list_session = corrupt"
-        (kind_of (Duck_db.session_asset_get_classified db "ast00042")
+        (kind_of (Duck_domain.session_asset_get_classified db "ast00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_asset_all_classified db)
+        && kind_of (Duck_domain.session_asset_all_classified db)
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.session_asset_list_session_classified db "ses00001")
+             (Duck_domain.session_asset_list_session_classified db "ses00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.session_asset_get db "ast00042" = None
-        && Duck_db.session_asset_list_session db "ses00001" = []));
+        && Duck_domain.session_asset_get db "ast00042" = None
+        && Duck_domain.session_asset_list_session db "ses00001" = []));
   corrupt_case "permval00042" "corrupt_perm" (fun db ->
       check "corrupt permission_list = corrupt (plain still [])"
-        (kind_of (Duck_db.permission_list_classified db "prj00001")
+        (kind_of (Duck_domain.permission_list_classified db "prj00001")
          = Some Duck_db.Corrupt_file
-        && Duck_db.permission_list db "prj00001" = []));
+        && Duck_domain.permission_list db "prj00001" = []));
   corrupt_case "esown00042" "corrupt_eseq" (fun db ->
       check "corrupt event_sequence_get = corrupt (plain still None)"
         (kind_of (Duck_db.event_sequence_get_classified db "agg00042")
@@ -324,33 +324,33 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base session_part/asset = io, count still Ok"
-    (kind_of (Duck_db.session_part_get_classified db "msg00001" 42)
+    (kind_of (Duck_domain.session_part_get_classified db "msg00001" 42)
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_part_all_classified db)
+    && kind_of (Duck_domain.session_part_all_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.session_part_list_message_classified db "msg00001")
+         (Duck_domain.session_part_list_message_classified db "msg00001")
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.session_part_list_session_classified db "ses00001")
+         (Duck_domain.session_part_list_session_classified db "ses00001")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_part_list_classified db)
+    && kind_of (Duck_domain.session_part_list_classified db)
        = Some Duck_db.Io_error
-    && Duck_db.session_part_count_classified db = Ok 200
-    && kind_of (Duck_db.session_asset_get_classified db "ast00042")
+    && Duck_domain.session_part_count_classified db = Ok 200
+    && kind_of (Duck_domain.session_asset_get_classified db "ast00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_asset_all_classified db)
+    && kind_of (Duck_domain.session_asset_all_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.session_asset_list_session_classified db "ses00001")
+         (Duck_domain.session_asset_list_session_classified db "ses00001")
        = Some Duck_db.Io_error
-    && Duck_db.session_part_get db "msg00001" 42 = None);
+    && Duck_domain.session_part_get db "msg00001" 42 = None);
   check "deleted base permission/event_sequence = io (plain swallows)"
-    (kind_of (Duck_db.permission_list_classified db "prj00001")
+    (kind_of (Duck_domain.permission_list_classified db "prj00001")
      = Some Duck_db.Io_error
     && kind_of (Duck_db.event_sequence_get_classified db "agg00042")
        = Some Duck_db.Io_error
-    && Duck_db.permission_list db "prj00001" = []
+    && Duck_domain.permission_list db "prj00001" = []
     && Duck_db.event_sequence_get db "agg00042" = None);
 
   (* ---- other: base file replaced under us ---- *)
@@ -361,7 +361,7 @@ let () =
   seed other;
   Unix.rename other p;
   check "replaced base session_part_get = other"
-    (kind_of (Duck_db.session_part_get_classified db "msg00001" 42)
+    (kind_of (Duck_domain.session_part_get_classified db "msg00001" 42)
      = Some Duck_db.Other_error);
 
   (* ---- threads: classified entries under the per-db lock ---- *)
@@ -373,7 +373,7 @@ let () =
           (fun () ->
             for _ = 1 to 250 do
               (match
-                 Duck_db.session_part_get_classified db "msg00001" 42
+                 Duck_domain.session_part_get_classified db "msg00001" 42
                with
                | Ok (Some _) -> ()
                | _ -> incr errors);

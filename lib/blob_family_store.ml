@@ -26,10 +26,10 @@
    deletes preflight every table they touch so a refusal
    writes nothing. *)
 
-type blob_row = Duck_db.blob_row
-type blob_ref_row = Duck_db.blob_ref_row
-type blob_v2_row = Duck_db.blob_v2_row
-type blob_ref_v2_row = Duck_db.blob_ref_v2_row
+type blob_row = Duck_domain.blob_row
+type blob_ref_row = Duck_domain.blob_ref_row
+type blob_v2_row = Duck_domain.blob_v2_row
+type blob_ref_v2_row = Duck_domain.blob_ref_v2_row
 
 let blob_columns = Duck_db.blob_columns
 let blob_ref_columns = Duck_db.blob_ref_columns
@@ -68,19 +68,19 @@ let duck_read_classified (db : Sqlite_store.t) label f default =
    reports its corruption, a truly missing parent keeps the
    historical FK message verbatim *)
 let fk_session_classified duck table id =
-  match Duck_db.session_v2_exists_classified duck id with
+  match Duck_domain.session_v2_exists_classified duck id with
   | Ok true -> Ok ()
   | Ok false -> Duck_db.fk_error_classified table "session_id" "session_v2"
   | Error _ as e -> e
 
 let fk_blob_classified duck table hash =
-  match Duck_db.blob_get_classified duck hash with
+  match Duck_domain.blob_get_classified duck hash with
   | Ok (Some _) -> Ok ()
   | Ok None -> Duck_db.fk_error_classified table "hash" "blob"
   | Error _ as e -> e
 
 let fk_blob_v2_classified duck table id =
-  match Duck_db.blob_v2_get_classified duck id with
+  match Duck_domain.blob_v2_get_classified duck id with
   | Ok (Some _) -> Ok ()
   | Ok None -> Duck_db.fk_error_classified table "blob_id" "blob_v2"
   | Error _ as e -> e
@@ -92,7 +92,7 @@ let num_opt = Option.map num
 
 let blob_cells r : string option list =
   let i64 n = Some (Int64.to_string n) in
-  [ Some r.Duck_db.blo_hash; Some r.blo_mime; i64 r.blo_bytes;
+  [ Some r.Duck_domain.blo_hash; Some r.blo_mime; i64 r.blo_bytes;
     Option.map Int64.to_string r.blo_width;
     Option.map Int64.to_string r.blo_height; Some r.blo_data;
     i64 r.blo_created ]
@@ -101,7 +101,7 @@ let blob_of_cells = function
   | [ Some hash; Some mime; Some bytes; width; height; Some data;
       Some created ] ->
       Some
-        { Duck_db.blo_hash = hash; blo_mime = mime;
+        { Duck_domain.blo_hash = hash; blo_mime = mime;
           blo_bytes = num bytes; blo_width = num_opt width;
           blo_height = num_opt height; blo_data = data;
           blo_created = num created }
@@ -109,16 +109,16 @@ let blob_of_cells = function
 
 let blob_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob" (fun duck ->
-      Duck_db.blob_put_classified duck row)
+      Duck_domain.blob_put_classified duck row)
 
 let blob_get_embedded (db : Sqlite_store.t) hash =
   duck_read_classified db "blob_get"
-    (fun duck -> Duck_db.blob_get_classified duck hash)
+    (fun duck -> Duck_domain.blob_get_classified duck hash)
     None
 
 let blob_list_embedded (db : Sqlite_store.t) =
   duck_read_classified db "blob_list"
-    (fun duck -> Duck_db.blob_list_classified duck)
+    (fun duck -> Duck_domain.blob_list_classified duck)
     []
 
 let blob_delete_embedded (db : Sqlite_store.t) hash =
@@ -127,25 +127,25 @@ let blob_delete_embedded (db : Sqlite_store.t) hash =
          blob_ref rows naming this hash go with it.
          Preflight the ref table so a corrupt ref segment
          refuses before the blob row is touched. *)
-      Result.bind (Duck_db.blob_ref_all_classified duck)
+      Result.bind (Duck_domain.blob_ref_all_classified duck)
         (fun _ ->
-          match Duck_db.blob_delete_classified duck hash with
+          match Duck_domain.blob_delete_classified duck hash with
           | Ok matched ->
               Result.map
                 (fun _ -> matched)
-                (Duck_db.blob_ref_delete_hash_classified duck hash)
+                (Duck_domain.blob_ref_delete_hash_classified duck hash)
           | Error _ as e -> e))
 
 (* ---- blob_ref (legacy) ---- *)
 
 let blob_ref_cells r : string option list =
-  [ Some r.Duck_db.bref_session_id; Some r.bref_message_id;
+  [ Some r.Duck_domain.bref_session_id; Some r.bref_message_id;
     Some r.bref_hash; Some (Int64.to_string r.bref_seq) ]
 
 let blob_ref_of_cells = function
   | [ Some session_id; Some message_id; Some hash; Some seq ] ->
       Some
-        { Duck_db.bref_session_id = session_id;
+        { Duck_domain.bref_session_id = session_id;
           bref_message_id = message_id; bref_hash = hash;
           bref_seq = num seq }
   | _ -> None
@@ -154,35 +154,35 @@ let blob_ref_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_ref" (fun duck ->
       Result.bind
         (fk_session_classified duck "blob_ref"
-           row.Duck_db.bref_session_id)
+           row.Duck_domain.bref_session_id)
         (fun () ->
           Result.bind (fk_blob_classified duck "blob_ref" row.bref_hash)
-            (fun () -> Duck_db.blob_ref_put_classified duck row)))
+            (fun () -> Duck_domain.blob_ref_put_classified duck row)))
 
 let blob_ref_list_session_embedded (db : Sqlite_store.t) session_id =
   duck_read_classified db "blob_ref_list_session"
     (fun duck ->
-      Duck_db.blob_ref_list_session_classified duck session_id)
+      Duck_domain.blob_ref_list_session_classified duck session_id)
     []
 
 let blob_ref_delete_embedded (db : Sqlite_store.t) session_id message_id hash =
   duck_write_classified db "blob_ref" (fun duck ->
-      Duck_db.blob_ref_delete_classified duck session_id message_id
+      Duck_domain.blob_ref_delete_classified duck session_id message_id
         hash)
 
 let blob_ref_delete_session_embedded (db : Sqlite_store.t) session_id =
   duck_write_classified db "blob_ref" (fun duck ->
-      Duck_db.blob_ref_delete_session_classified duck session_id)
+      Duck_domain.blob_ref_delete_session_classified duck session_id)
 
 let blob_ref_delete_hash_embedded (db : Sqlite_store.t) hash =
   duck_write_classified db "blob_ref" (fun duck ->
-      Duck_db.blob_ref_delete_hash_classified duck hash)
+      Duck_domain.blob_ref_delete_hash_classified duck hash)
 
 (* ---- blob_v2 ---- *)
 
 let blob_v2_cells r : string option list =
   let i64 n = Some (Int64.to_string n) in
-  [ Some r.Duck_db.bv2_id; r.bv2_session_id; Some r.bv2_hash;
+  [ Some r.Duck_domain.bv2_id; r.bv2_session_id; Some r.bv2_hash;
     Some r.bv2_mime; i64 r.bv2_bytes; r.bv2_name;
     Option.map Int64.to_string r.bv2_width;
     Option.map Int64.to_string r.bv2_height;
@@ -194,7 +194,7 @@ let blob_v2_of_cells = function
       width; height; duration_ms; metadata; Some created;
       Some updated ] ->
       Some
-        { Duck_db.bv2_id = id; bv2_session_id = session_id;
+        { Duck_domain.bv2_id = id; bv2_session_id = session_id;
           bv2_hash = hash; bv2_mime = mime; bv2_bytes = num bytes;
           bv2_name = name; bv2_width = num_opt width;
           bv2_height = num_opt height;
@@ -205,25 +205,25 @@ let blob_v2_of_cells = function
 
 let blob_v2_insert_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_v2" (fun duck ->
-      Duck_db.blob_v2_insert_classified duck row)
+      Duck_domain.blob_v2_insert_classified duck row)
 
 let blob_v2_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_v2" (fun duck ->
-      Duck_db.blob_v2_put_classified duck row)
+      Duck_domain.blob_v2_put_classified duck row)
 
 let blob_v2_get_embedded (db : Sqlite_store.t) id =
   duck_read_classified db "blob_v2_get"
-    (fun duck -> Duck_db.blob_v2_get_classified duck id)
+    (fun duck -> Duck_domain.blob_v2_get_classified duck id)
     None
 
 let blob_v2_list_embedded (db : Sqlite_store.t) =
   duck_read_classified db "blob_v2_list"
-    (fun duck -> Duck_db.blob_v2_list_classified duck)
+    (fun duck -> Duck_domain.blob_v2_list_classified duck)
     []
 
 let blob_v2_update_embedded (db : Sqlite_store.t) id ~name ~metadata ~updated =
   duck_write_classified db "blob_v2" (fun duck ->
-      Duck_db.blob_v2_update_classified duck id ~name ~metadata
+      Duck_domain.blob_v2_update_classified duck id ~name ~metadata
         ~updated)
 
 let blob_v2_delete_embedded (db : Sqlite_store.t) id =
@@ -233,15 +233,15 @@ let blob_v2_delete_embedded (db : Sqlite_store.t) id =
          tables so a corrupt segment refuses before the
          catalog row is touched. *)
       let ( let* ) = Result.bind in
-      let* _ = Duck_db.blob_ref_v2_all_classified duck in
-      let* _ = Duck_db.session_asset_all_classified duck in
-      match Duck_db.blob_v2_delete_classified duck id with
+      let* _ = Duck_domain.blob_ref_v2_all_classified duck in
+      let* _ = Duck_domain.session_asset_all_classified duck in
+      match Duck_domain.blob_v2_delete_classified duck id with
       | Ok matched ->
           let* _ =
-            Duck_db.blob_ref_v2_delete_blob_classified duck id
+            Duck_domain.blob_ref_v2_delete_blob_classified duck id
           in
           let* _ =
-            Duck_db.session_asset_clear_blob_classified duck id
+            Duck_domain.session_asset_clear_blob_classified duck id
           in
           Ok matched
       | Error _ as e -> e)
@@ -253,7 +253,7 @@ let blob_v2_hash_exists_result_embedded (db : Sqlite_store.t) hash =
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
       else
-        match Duck_db.blob_v2_hash_exists_classified state.duck hash with
+        match Duck_domain.blob_v2_hash_exists_classified state.duck hash with
         | Ok exists -> Ok exists
         | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
 
@@ -269,13 +269,13 @@ let blob_v2_hash_exists_embedded (db : Sqlite_store.t) hash =
 (* ---- blob_ref_v2 ---- *)
 
 let blob_ref_v2_cells r : string option list =
-  [ Some r.Duck_db.br2_session_id; Some r.br2_message_id;
+  [ Some r.Duck_domain.br2_session_id; Some r.br2_message_id;
     Some r.br2_blob_id; Some (Int64.to_string r.br2_seq) ]
 
 let blob_ref_v2_of_cells = function
   | [ Some session_id; Some message_id; Some blob_id; Some seq ] ->
       Some
-        { Duck_db.br2_session_id = session_id;
+        { Duck_domain.br2_session_id = session_id;
           br2_message_id = message_id; br2_blob_id = blob_id;
           br2_seq = num seq }
   | _ -> None
@@ -284,36 +284,36 @@ let blob_ref_v2_put_embedded (db : Sqlite_store.t) row =
   duck_write_classified db "blob_ref_v2" (fun duck ->
       Result.bind
         (fk_session_classified duck "blob_ref_v2"
-           row.Duck_db.br2_session_id)
+           row.Duck_domain.br2_session_id)
         (fun () ->
           Result.bind
             (fk_blob_v2_classified duck "blob_ref_v2" row.br2_blob_id)
-            (fun () -> Duck_db.blob_ref_v2_put_classified duck row)))
+            (fun () -> Duck_domain.blob_ref_v2_put_classified duck row)))
 
 let blob_ref_v2_list_session_embedded (db : Sqlite_store.t) session_id =
   duck_read_classified db "blob_ref_v2_list_session"
     (fun duck ->
-      Duck_db.blob_ref_v2_list_session_classified duck session_id)
+      Duck_domain.blob_ref_v2_list_session_classified duck session_id)
     []
 
 let blob_ref_v2_exists_blob_embedded (db : Sqlite_store.t) blob_id =
   duck_read_classified db "blob_ref_v2_exists_blob"
     (fun duck ->
-      Duck_db.blob_ref_v2_exists_blob_classified duck blob_id)
+      Duck_domain.blob_ref_v2_exists_blob_classified duck blob_id)
     false
 
 let blob_ref_v2_delete_embedded (db : Sqlite_store.t) session_id message_id blob_id =
   duck_write_classified db "blob_ref_v2" (fun duck ->
-      Duck_db.blob_ref_v2_delete_classified duck session_id message_id
+      Duck_domain.blob_ref_v2_delete_classified duck session_id message_id
         blob_id)
 
 let blob_ref_v2_delete_session_embedded (db : Sqlite_store.t) session_id =
   duck_write_classified db "blob_ref_v2" (fun duck ->
-      Duck_db.blob_ref_v2_delete_session_classified duck session_id)
+      Duck_domain.blob_ref_v2_delete_session_classified duck session_id)
 
 let blob_ref_v2_delete_blob_embedded (db : Sqlite_store.t) blob_id =
   duck_write_classified db "blob_ref_v2" (fun duck ->
-      Duck_db.blob_ref_v2_delete_blob_classified duck blob_id)
+      Duck_domain.blob_ref_v2_delete_blob_classified duck blob_id)
 
 (* blob_store remove, one backend operation: reference check,
    row delete and hash-still-used check under the duck lock /
@@ -334,27 +334,27 @@ let blob_v2_remove_embedded (db : Sqlite_store.t) id =
          before the row delete for the same reason. *)
       let ( let* ) = Result.bind in
       let* in_use =
-        Duck_db.blob_ref_v2_exists_blob_classified duck id
+        Duck_domain.blob_ref_v2_exists_blob_classified duck id
       in
       if in_use then Ok Remove_in_use
       else
-        let* row = Duck_db.blob_v2_get_classified duck id in
+        let* row = Duck_domain.blob_v2_get_classified duck id in
         match row with
         | None -> Ok Remove_not_found
         | Some row ->
-            let* _ = Duck_db.session_asset_all_classified duck in
+            let* _ = Duck_domain.session_asset_all_classified duck in
             let* _ =
-              Duck_db.blob_v2_hash_exists_classified duck
-                row.Duck_db.bv2_hash
+              Duck_domain.blob_v2_hash_exists_classified duck
+                row.Duck_domain.bv2_hash
             in
-            let* _ = Duck_db.blob_v2_delete_classified duck id in
+            let* _ = Duck_domain.blob_v2_delete_classified duck id in
             (* FK SET NULL compensation (phase 20) *)
             let* _ =
-              Duck_db.session_asset_clear_blob_classified duck id
+              Duck_domain.session_asset_clear_blob_classified duck id
             in
             let* still_used =
-              Duck_db.blob_v2_hash_exists_classified duck
-                row.Duck_db.bv2_hash
+              Duck_domain.blob_v2_hash_exists_classified duck
+                row.Duck_domain.bv2_hash
             in
             Ok (Removed (row, still_used)))
 
@@ -429,11 +429,11 @@ let blob_put db row =
       daemon_write db sock (fun call ->
           let* _ =
             daemon_ensure call "blob" blob_columns
-              [ ("hash", text row.Duck_db.blo_hash) ]
+              [ ("hash", text row.Duck_domain.blo_hash) ]
           in
           daemon_apply call
             [ Duck_client.replace_op "blob" [ "hash" ]
-                (Duck_db.blob_cells row) ])
+                (Duck_domain.blob_cells row) ])
 
 let blob_get db hash =
   match Duck_client.socket () with
@@ -442,7 +442,7 @@ let blob_get db hash =
       daemon_read db sock "blob_get"
         (fun call ->
           daemon_get call "blob" blob_columns
-            [ ("hash", text hash) ] Duck_db.blob_row_of_cells)
+            [ ("hash", text hash) ] Duck_domain.blob_row_of_cells)
         None
 
 let blob_list db =
@@ -452,7 +452,7 @@ let blob_list db =
       daemon_read db sock "blob_list"
         (fun call ->
           daemon_rows call "blob" blob_columns
-            Duck_db.blob_row_of_cells)
+            Duck_domain.blob_row_of_cells)
         []
 
 let blob_delete db hash =
@@ -462,7 +462,7 @@ let blob_delete db hash =
       daemon_write db sock (fun call ->
           let* existing =
             daemon_get call "blob" blob_columns
-              [ ("hash", text hash) ] Duck_db.blob_row_of_cells
+              [ ("hash", text hash) ] Duck_domain.blob_row_of_cells
           in
           let* _ =
             daemon_ensure call "blob_ref" blob_ref_columns
@@ -488,7 +488,7 @@ let blob_ref_put db row =
       daemon_write db sock (fun call ->
           let* () =
             daemon_fk_session call "blob_ref"
-              row.Duck_db.bref_session_id
+              row.Duck_domain.bref_session_id
           in
           let* () =
             daemon_fk call ~table:"blob_ref" ~column:"hash"
@@ -497,14 +497,14 @@ let blob_ref_put db row =
           in
           let* _ =
             daemon_ensure call "blob_ref" blob_ref_columns
-              [ ("session_id", text row.Duck_db.bref_session_id);
+              [ ("session_id", text row.Duck_domain.bref_session_id);
                 ("message_id", text row.bref_message_id);
                 ("hash", text row.bref_hash) ]
           in
           daemon_apply call
             [ Duck_client.replace_op "blob_ref"
                 [ "session_id"; "message_id"; "hash" ]
-                (Duck_db.blob_ref_cells row) ])
+                (Duck_domain.blob_ref_cells row) ])
 
 let blob_ref_list_session db session_id =
   match Duck_client.socket () with
@@ -514,9 +514,9 @@ let blob_ref_list_session db session_id =
         (fun call ->
           Result.map
             (List.filter
-               (fun r -> r.Duck_db.bref_session_id = session_id))
+               (fun r -> r.Duck_domain.bref_session_id = session_id))
             (daemon_rows call "blob_ref" blob_ref_columns
-               Duck_db.blob_ref_row_of_cells))
+               Duck_domain.blob_ref_row_of_cells))
         []
 
 let blob_ref_delete db session_id message_id hash =
@@ -570,8 +570,8 @@ let blob_v2_insert db row =
       daemon_write db sock (fun call ->
           let* existing =
             daemon_get call "blob_v2" blob_v2_columns
-              [ ("id", text row.Duck_db.bv2_id) ]
-              Duck_db.blob_v2_row_of_cells
+              [ ("id", text row.Duck_domain.bv2_id) ]
+              Duck_domain.blob_v2_row_of_cells
           in
           if existing <> None then
             Error
@@ -581,7 +581,7 @@ let blob_v2_insert db row =
           else
             daemon_apply call
               [ Duck_client.put_op "blob_v2"
-                  (Duck_db.blob_v2_cells row) ])
+                  (Duck_domain.blob_v2_cells row) ])
 
 let blob_v2_put db row =
   match Duck_client.socket () with
@@ -590,11 +590,11 @@ let blob_v2_put db row =
       daemon_write db sock (fun call ->
           let* _ =
             daemon_ensure call "blob_v2" blob_v2_columns
-              [ ("id", text row.Duck_db.bv2_id) ]
+              [ ("id", text row.Duck_domain.bv2_id) ]
           in
           daemon_apply call
             [ Duck_client.replace_op "blob_v2" [ "id" ]
-                (Duck_db.blob_v2_cells row) ])
+                (Duck_domain.blob_v2_cells row) ])
 
 let blob_v2_get db id =
   match Duck_client.socket () with
@@ -603,7 +603,7 @@ let blob_v2_get db id =
       daemon_read db sock "blob_v2_get"
         (fun call ->
           daemon_get call "blob_v2" blob_v2_columns
-            [ ("id", text id) ] Duck_db.blob_v2_row_of_cells)
+            [ ("id", text id) ] Duck_domain.blob_v2_row_of_cells)
         None
 
 let blob_v2_list db =
@@ -613,7 +613,7 @@ let blob_v2_list db =
       daemon_read db sock "blob_v2_list"
         (fun call ->
           daemon_rows call "blob_v2" blob_v2_columns
-            Duck_db.blob_v2_row_of_cells)
+            Duck_domain.blob_v2_row_of_cells)
         []
 
 let blob_v2_update db id ~name ~metadata ~updated =
@@ -623,14 +623,14 @@ let blob_v2_update db id ~name ~metadata ~updated =
       daemon_write db sock (fun call ->
           let* old =
             daemon_get call "blob_v2" blob_v2_columns
-              [ ("id", text id) ] Duck_db.blob_v2_row_of_cells
+              [ ("id", text id) ] Duck_domain.blob_v2_row_of_cells
           in
           match old with
           | None -> Ok false
           | Some old ->
               let row =
                 { old with
-                  Duck_db.bv2_name =
+                  Duck_domain.bv2_name =
                     (match name with
                      | Some _ -> name
                      | None -> old.bv2_name);
@@ -643,7 +643,7 @@ let blob_v2_update db id ~name ~metadata ~updated =
               Result.map (fun () -> true)
                 (daemon_apply call
                    [ Duck_client.replace_op "blob_v2" [ "id" ]
-                       (Duck_db.blob_v2_cells row) ]))
+                       (Duck_domain.blob_v2_cells row) ]))
 
 let blob_v2_delete db id =
   match Duck_client.socket () with
@@ -700,7 +700,7 @@ let blob_ref_v2_put db row =
       daemon_write db sock (fun call ->
           let* () =
             daemon_fk_session call "blob_ref_v2"
-              row.Duck_db.br2_session_id
+              row.Duck_domain.br2_session_id
           in
           let* () =
             daemon_fk call ~table:"blob_ref_v2" ~column:"blob_id"
@@ -709,14 +709,14 @@ let blob_ref_v2_put db row =
           in
           let* _ =
             daemon_ensure call "blob_ref_v2" blob_ref_v2_columns
-              [ ("session_id", text row.Duck_db.br2_session_id);
+              [ ("session_id", text row.Duck_domain.br2_session_id);
                 ("message_id", text row.br2_message_id);
                 ("blob_id", text row.br2_blob_id) ]
           in
           daemon_apply call
             [ Duck_client.replace_op "blob_ref_v2"
                 [ "session_id"; "message_id"; "blob_id" ]
-                (Duck_db.blob_ref_v2_cells row) ])
+                (Duck_domain.blob_ref_v2_cells row) ])
 
 let blob_ref_v2_list_session db session_id =
   match Duck_client.socket () with
@@ -726,9 +726,9 @@ let blob_ref_v2_list_session db session_id =
         (fun call ->
           Result.map
             (List.filter
-               (fun r -> r.Duck_db.br2_session_id = session_id))
+               (fun r -> r.Duck_domain.br2_session_id = session_id))
             (daemon_rows call "blob_ref_v2" blob_ref_v2_columns
-               Duck_db.blob_ref_v2_row_of_cells))
+               Duck_domain.blob_ref_v2_row_of_cells))
         []
 
 let blob_ref_v2_exists_blob db blob_id =
@@ -804,7 +804,7 @@ let blob_v2_remove db id =
           else
             let* old =
               daemon_get call "blob_v2" blob_v2_columns
-                [ ("id", text id) ] Duck_db.blob_v2_row_of_cells
+                [ ("id", text id) ] Duck_domain.blob_v2_row_of_cells
             in
             match old with
             | None -> Ok Remove_not_found
@@ -827,18 +827,18 @@ let blob_v2_remove db id =
                   let* first =
                     daemon_get call "blob_v2" blob_v2_columns
                       [ ("hash", text row.bv2_hash) ]
-                      Duck_db.blob_v2_row_of_cells
+                      Duck_domain.blob_v2_row_of_cells
                   in
                   match first with
-                  | Some r when r.Duck_db.bv2_id <> id -> Ok true
+                  | Some r when r.Duck_domain.bv2_id <> id -> Ok true
                   | _ ->
                       Result.map
                         (List.exists
                            (fun r ->
-                             r.Duck_db.bv2_id <> id
+                             r.Duck_domain.bv2_id <> id
                              && r.bv2_hash = row.bv2_hash))
                         (daemon_rows call "blob_v2" blob_v2_columns
-                           Duck_db.blob_v2_row_of_cells)
+                           Duck_domain.blob_v2_row_of_cells)
                 in
                 let* () =
                   daemon_apply call

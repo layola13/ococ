@@ -279,7 +279,7 @@ let () =
   in
   Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws194"; ws_provider = "local";
+    { Duck_domain.ws_id = "ws194"; ws_provider = "local";
       ws_binding = None; ws_created_at = 100L;
       ws_last_used_at = 100L };
   check "embedded seed project/workspace/epoch/claim"
@@ -292,18 +292,18 @@ let () =
   check "daemon workspace get = embedded row"
     (match Workspace_store.get db "ws194" with
      | Some r ->
-         r.Duck_db.ws_provider = "local" && r.ws_created_at = 100L
+         r.Duck_domain.ws_provider = "local" && r.ws_created_at = 100L
      | None -> false);
   check "daemon workspace get missing absent"
     (Workspace_store.get db "ws_missing" = None);
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws194"; ws_provider = "remote";
+    { Duck_domain.ws_id = "ws194"; ws_provider = "remote";
       ws_binding = Some "bind194"; ws_created_at = 999L;
       ws_last_used_at = 200L };
   check "daemon workspace upsert preserves created (keyed read)"
     (match Workspace_store.get db "ws194" with
      | Some r ->
-         r.Duck_db.ws_provider = "remote" && r.ws_created_at = 100L
+         r.Duck_domain.ws_provider = "remote" && r.ws_created_at = 100L
      | None -> false);
   check "daemon space epoch_claim stored wins (composite key)"
     (Space_store.epoch_claim db "epoch194b" = Some "epoch194a");
@@ -350,7 +350,7 @@ let () =
          Duck_db.workspace_columns [ "id" ]
          [ [ Duck_db.Text "ws194" ]; [ Duck_db.Text "nope" ];
            [ Duck_db.Text "ws194" ] ]
-         Duck_db.workspace_row_of_cells
+         Duck_domain.workspace_row_of_cells
      with
      | Ok [ Some a; None; Some b ] -> a = b
      | _ -> false);
@@ -376,7 +376,7 @@ let () =
   Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded reread after daemon writes"
     (match Workspace_store.get db "ws194" with
-     | Some r -> r.Duck_db.ws_provider = "remote"
+     | Some r -> r.Duck_domain.ws_provider = "remote"
      | None -> false);
   Printf.printf "phase194 %d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

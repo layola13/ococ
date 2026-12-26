@@ -83,20 +83,20 @@ let flip data pos =
   Bytes.unsafe_to_string b
 
 let part i =
-  { Duck_db.sp_message_id = "msg00001"; sp_session_id = "ses00001";
+  { Duck_domain.sp_message_id = "msg00001"; sp_session_id = "ses00001";
     sp_ordinal = i; sp_type = "text"; sp_call_id = None;
     sp_created = Int64.of_int i; sp_updated = Int64.of_int i;
     sp_data = Printf.sprintf "prt%05d" i }
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
-  die (Duck_db.session_v2_init db);
-  die (Duck_db.session_message_init db);
-  die (Duck_db.session_part_init db);
-  die (Duck_db.project_ensure db ~id:"prj00001" ~worktree:"/wt" ~now_ms:1L);
+  die (Duck_domain.project_init db);
+  die (Duck_domain.session_v2_init db);
+  die (Duck_domain.session_message_init db);
+  die (Duck_domain.session_part_init db);
+  die (Duck_domain.project_ensure db ~id:"prj00001" ~worktree:"/wt" ~now_ms:1L);
   die
-    (Duck_db.session_v2_upsert db
+    (Duck_domain.session_v2_upsert db
        (List.init 37 (fun j ->
             match j with
             | 0 -> Duck_db.Text "ses00001"
@@ -106,11 +106,11 @@ let seed path =
             | 28 -> Duck_db.Int 1L
             | _ -> Duck_db.Null)));
   die
-    (Duck_db.session_message_insert db
+    (Duck_domain.session_message_insert db
        { Duck_db.sm_id = "msg00001"; sm_session_id = "ses00001";
          sm_type = "user"; sm_seq = 1; sm_created = 1L; sm_updated = 1L;
          sm_data = "msgdata00001" });
-  for i = 1 to 200 do die (Duck_db.session_part_insert db (part i)) done;
+  for i = 1 to 200 do die (Duck_domain.session_part_insert db (part i)) done;
   die (Duck_db.save db path)
 
 let () =
@@ -125,42 +125,42 @@ let () =
   (* ---- success: classified writes = plain semantics ---- *)
   let db = load_clean () in
   check "seven twins success"
-    (Duck_db.session_part_insert_classified db (part 201) = Ok ()
+    (Duck_domain.session_part_insert_classified db (part 201) = Ok ()
     && rows db = 201
-    && kind_of (Duck_db.session_part_insert_classified db (part 42))
+    && kind_of (Duck_domain.session_part_insert_classified db (part 42))
        = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_part_insert_classified db (part 42))
+    && msg_of (Duck_domain.session_part_insert_classified db (part 42))
        = Some
            "UNIQUE constraint failed: session_part.message_id, \
             session_part.ordinal"
-    && Duck_db.session_part_insert db (part 42)
+    && Duck_domain.session_part_insert db (part 42)
        = Error
            "UNIQUE constraint failed: session_part.message_id, \
             session_part.ordinal"
     && rows db = 201
-    && Duck_db.session_part_insert_unchecked_classified db (part 202)
+    && Duck_domain.session_part_insert_unchecked_classified db (part 202)
        = Ok ()
     && rows db = 202
-    && Duck_db.session_part_put_classified db
+    && Duck_domain.session_part_put_classified db
          { (part 42) with sp_data = "renamed42" }
        = Ok ()
     && rows db = 202
-    && (match Duck_db.session_part_get db "msg00001" 42 with
+    && (match Duck_domain.session_part_get db "msg00001" 42 with
         | Some r -> r.sp_data = "renamed42"
         | None -> false)
-    && Duck_db.session_part_delete_classified db "msg00001" 202 = Ok true
-    && Duck_db.session_part_delete_classified db "msg00001" 202 = Ok false
+    && Duck_domain.session_part_delete_classified db "msg00001" 202 = Ok true
+    && Duck_domain.session_part_delete_classified db "msg00001" 202 = Ok false
     && rows db = 201
-    && Duck_db.session_part_replace_message_classified db
+    && Duck_domain.session_part_replace_message_classified db
          ~message_id:"msg00001" [ part 1; part 2; part 3 ]
        = Ok ()
     && rows db = 3
-    && List.length (Duck_db.session_part_list_message db "msg00001") = 3
-    && Duck_db.session_part_delete_message_classified db "msg00001"
+    && List.length (Duck_domain.session_part_list_message db "msg00001") = 3
+    && Duck_domain.session_part_delete_message_classified db "msg00001"
        = Ok 3
     && rows db = 0
-    && Duck_db.session_part_insert_classified db (part 1) = Ok ()
-    && Duck_db.session_part_delete_session_classified db "ses00001"
+    && Duck_domain.session_part_insert_classified db (part 1) = Ok ()
+    && Duck_domain.session_part_delete_session_classified db "ses00001"
        = Ok 1
     && rows db = 0);
 
@@ -168,46 +168,46 @@ let () =
      replace validates FK parents first, as before) ---- *)
   let e = Duck_db.open_db () in
   check "seven writes no table = other"
-    (kind_of (Duck_db.session_part_insert_classified e (part 1))
+    (kind_of (Duck_domain.session_part_insert_classified e (part 1))
      = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_part_insert_classified e (part 1))
+    && msg_of (Duck_domain.session_part_insert_classified e (part 1))
        = Some "no such table: session_part"
-    && kind_of (Duck_db.session_part_insert_unchecked_classified e (part 1))
+    && kind_of (Duck_domain.session_part_insert_unchecked_classified e (part 1))
        = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_part_insert_unchecked_classified e (part 1))
+    && msg_of (Duck_domain.session_part_insert_unchecked_classified e (part 1))
        = Some "no such table: session_part"
-    && kind_of (Duck_db.session_part_put_classified e (part 1))
+    && kind_of (Duck_domain.session_part_put_classified e (part 1))
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_delete_classified e "msg00001" 1)
+    && kind_of (Duck_domain.session_part_delete_classified e "msg00001" 1)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_delete_message_classified e "msg00001")
+    && kind_of (Duck_domain.session_part_delete_message_classified e "msg00001")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_delete_session_classified e "ses00001")
+    && kind_of (Duck_domain.session_part_delete_session_classified e "ses00001")
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.session_part_replace_message_classified e
+         (Duck_domain.session_part_replace_message_classified e
             ~message_id:"msg00001" [ part 1 ])
        = Some Duck_db.Other_error
     && msg_of
-         (Duck_db.session_part_replace_message_classified e
+         (Duck_domain.session_part_replace_message_classified e
             ~message_id:"msg00001" [ part 1 ])
        = Some
            "FOREIGN KEY constraint failed: session_part.message_id -> \
             session_message");
   check "plain no-table shapes unchanged"
-    (Duck_db.session_part_insert e (part 1)
+    (Duck_domain.session_part_insert e (part 1)
      = Error "no such table: session_part"
-    && Duck_db.session_part_insert_unchecked e (part 1)
+    && Duck_domain.session_part_insert_unchecked e (part 1)
        = Error "no such table: session_part"
-    && Duck_db.session_part_put e (part 1)
+    && Duck_domain.session_part_put e (part 1)
        = Error "no such table: session_part"
-    && Duck_db.session_part_delete e "msg00001" 1
+    && Duck_domain.session_part_delete e "msg00001" 1
        = Error "no such table: session_part"
-    && Duck_db.session_part_delete_message e "msg00001"
+    && Duck_domain.session_part_delete_message e "msg00001"
        = Error "no such table: session_part"
-    && Duck_db.session_part_delete_session e "ses00001"
+    && Duck_domain.session_part_delete_session e "ses00001"
        = Error "no such table: session_part"
-    && Duck_db.session_part_replace_message e ~message_id:"msg00001"
+    && Duck_domain.session_part_replace_message e ~message_id:"msg00001"
          [ part 1 ]
        = Error
            "FOREIGN KEY constraint failed: session_part.message_id -> \
@@ -218,32 +218,32 @@ let () =
   let big = String.make (16 * 1024 * 1024 + 1) 'x' in
   check "cell bound = other, message = plain, nothing written"
     (kind_of
-       (Duck_db.session_part_insert_classified db
+       (Duck_domain.session_part_insert_classified db
           { (part 201) with sp_data = big })
      = Some Duck_db.Other_error
-    && Duck_db.session_part_insert db { (part 201) with sp_data = big }
+    && Duck_domain.session_part_insert db { (part 201) with sp_data = big }
        = Error "cell over 16777216 bytes"
     && kind_of
-         (Duck_db.session_part_insert_unchecked_classified db
+         (Duck_domain.session_part_insert_unchecked_classified db
             { (part 201) with sp_data = big })
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.session_part_replace_message_classified db
+         (Duck_domain.session_part_replace_message_classified db
             ~message_id:"msg00001" [ { (part 1) with sp_data = big } ])
        = Some Duck_db.Other_error
     && rows db = 200);
   let db = load_clean () in
   let fk =
-    Duck_db.session_part_insert_classified db
+    Duck_domain.session_part_insert_classified db
       { (part 201) with sp_message_id = "msg99999" }
   in
   check "FK refusal = other, message = plain, nothing written"
     (kind_of fk = Some Duck_db.Other_error
-    && Duck_db.session_part_insert db
+    && Duck_domain.session_part_insert db
          { (part 201) with sp_message_id = "msg99999" }
        = Error (Option.get (msg_of fk))
     && kind_of
-         (Duck_db.session_part_replace_message_classified db
+         (Duck_domain.session_part_replace_message_classified db
             ~message_id:"msg00001"
             [ { (part 1) with sp_session_id = "ses99999" } ])
        = Some Duck_db.Other_error
@@ -251,23 +251,23 @@ let () =
   let db = load_clean () in
   check "replace mismatch/dup ordinal = other, message = plain"
     (kind_of
-       (Duck_db.session_part_replace_message_classified db
+       (Duck_domain.session_part_replace_message_classified db
           ~message_id:"msg00001"
           [ { (part 1) with sp_message_id = "msg00002" } ])
      = Some Duck_db.Other_error
     && msg_of
-         (Duck_db.session_part_replace_message_classified db
+         (Duck_domain.session_part_replace_message_classified db
             ~message_id:"msg00001"
             [ { (part 1) with sp_message_id = "msg00002" } ])
        = Some "session_part row message_id mismatch"
-    && Duck_db.session_part_replace_message db ~message_id:"msg00001"
+    && Duck_domain.session_part_replace_message db ~message_id:"msg00001"
          [ { (part 1) with sp_message_id = "msg00002" } ]
        = Error "session_part row message_id mismatch"
     && kind_of
-         (Duck_db.session_part_replace_message_classified db
+         (Duck_domain.session_part_replace_message_classified db
             ~message_id:"msg00001" [ part 1; part 1 ])
        = Some Duck_db.Other_error
-    && Duck_db.session_part_replace_message db ~message_id:"msg00001"
+    && Duck_domain.session_part_replace_message db ~message_id:"msg00001"
          [ part 1; part 1 ]
        = Error
            "UNIQUE constraint failed: session_part.message_id, \
@@ -282,46 +282,46 @@ let () =
        write_file p (flip clean_data (pos + 5));
        let db = die (Duck_db.load p) in
        check "corrupt: seven twins = corrupt, zero write"
-         (kind_of (Duck_db.session_part_insert_classified db (part 42))
+         (kind_of (Duck_domain.session_part_insert_classified db (part 42))
           = Some Duck_db.Corrupt_file
-         && msg_of (Duck_db.session_part_insert_classified db (part 42))
+         && msg_of (Duck_domain.session_part_insert_classified db (part 42))
             = Some "corrupt db file: frame checksum mismatch"
          && kind_of
-              (Duck_db.session_part_insert_unchecked_classified db
+              (Duck_domain.session_part_insert_unchecked_classified db
                  (part 42))
             = Some Duck_db.Corrupt_file
-         && kind_of (Duck_db.session_part_put_classified db (part 42))
+         && kind_of (Duck_domain.session_part_put_classified db (part 42))
             = Some Duck_db.Corrupt_file
          && kind_of
-              (Duck_db.session_part_delete_classified db "msg00001" 42)
+              (Duck_domain.session_part_delete_classified db "msg00001" 42)
             = Some Duck_db.Corrupt_file
          && kind_of
-              (Duck_db.session_part_delete_message_classified db
+              (Duck_domain.session_part_delete_message_classified db
                  "msg00001")
             = Some Duck_db.Corrupt_file
          && kind_of
-              (Duck_db.session_part_delete_session_classified db
+              (Duck_domain.session_part_delete_session_classified db
                  "ses00001")
             = Some Duck_db.Corrupt_file
          && kind_of
-              (Duck_db.session_part_replace_message_classified db
+              (Duck_domain.session_part_replace_message_classified db
                  ~message_id:"msg00001" [ part 1; part 2 ])
             = Some Duck_db.Corrupt_file
          && rows db = 200);
        let db = die (Duck_db.load p) in
        check "corrupt: plain unchecked blind-Ok, rest bare (pinned)"
-         (Duck_db.session_part_insert_unchecked db (part 42) = Ok ()
-         && Duck_db.session_part_insert db (part 42)
+         (Duck_domain.session_part_insert_unchecked db (part 42) = Ok ()
+         && Duck_domain.session_part_insert db (part 42)
             = Error "corrupt db file: frame checksum mismatch"
-         && Duck_db.session_part_put db (part 42)
+         && Duck_domain.session_part_put db (part 42)
             = Error "corrupt db file: frame checksum mismatch"
-         && Duck_db.session_part_delete db "msg00001" 42
+         && Duck_domain.session_part_delete db "msg00001" 42
             = Error "corrupt db file: frame checksum mismatch"
-         && Duck_db.session_part_delete_message db "msg00001"
+         && Duck_domain.session_part_delete_message db "msg00001"
             = Error "corrupt db file: frame checksum mismatch"
-         && Duck_db.session_part_delete_session db "ses00001"
+         && Duck_domain.session_part_delete_session db "ses00001"
             = Error "corrupt db file: frame checksum mismatch"
-         && Duck_db.session_part_replace_message db
+         && Duck_domain.session_part_replace_message db
               ~message_id:"msg00001" [ part 1; part 2 ]
             = Error "corrupt db file: frame checksum mismatch"));
 
@@ -331,25 +331,25 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base: seven twins = io, zero write"
-    (kind_of (Duck_db.session_part_insert_classified db (part 42))
+    (kind_of (Duck_domain.session_part_insert_classified db (part 42))
      = Some Duck_db.Io_error
-    && msg_of (Duck_db.session_part_insert_classified db (part 42))
+    && msg_of (Duck_domain.session_part_insert_classified db (part 42))
        = Some "load: No such file or directory"
     && kind_of
-         (Duck_db.session_part_insert_unchecked_classified db (part 42))
+         (Duck_domain.session_part_insert_unchecked_classified db (part 42))
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_part_put_classified db (part 42))
+    && kind_of (Duck_domain.session_part_put_classified db (part 42))
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_part_delete_classified db "msg00001" 42)
-       = Some Duck_db.Io_error
-    && kind_of
-         (Duck_db.session_part_delete_message_classified db "msg00001")
+    && kind_of (Duck_domain.session_part_delete_classified db "msg00001" 42)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.session_part_delete_session_classified db "ses00001")
+         (Duck_domain.session_part_delete_message_classified db "msg00001")
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.session_part_replace_message_classified db
+         (Duck_domain.session_part_delete_session_classified db "ses00001")
+       = Some Duck_db.Io_error
+    && kind_of
+         (Duck_domain.session_part_replace_message_classified db
             ~message_id:"msg00001" [ part 1; part 2 ])
        = Some Duck_db.Io_error
     && rows db = 200);
@@ -358,19 +358,19 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base: plain seven bare io (pinned)"
-    (Duck_db.session_part_insert db (part 42)
+    (Duck_domain.session_part_insert db (part 42)
      = Error "load: No such file or directory"
-    && Duck_db.session_part_insert_unchecked db (part 42)
+    && Duck_domain.session_part_insert_unchecked db (part 42)
        = Error "load: No such file or directory"
-    && Duck_db.session_part_put db (part 42)
+    && Duck_domain.session_part_put db (part 42)
        = Error "load: No such file or directory"
-    && Duck_db.session_part_delete db "msg00001" 42
+    && Duck_domain.session_part_delete db "msg00001" 42
        = Error "load: No such file or directory"
-    && Duck_db.session_part_delete_message db "msg00001"
+    && Duck_domain.session_part_delete_message db "msg00001"
        = Error "load: No such file or directory"
-    && Duck_db.session_part_delete_session db "ses00001"
+    && Duck_domain.session_part_delete_session db "ses00001"
        = Error "load: No such file or directory"
-    && Duck_db.session_part_replace_message db ~message_id:"msg00001"
+    && Duck_domain.session_part_replace_message db ~message_id:"msg00001"
          [ part 1; part 2 ]
        = Error "load: No such file or directory"
     && rows db = 200);
@@ -383,23 +383,23 @@ let () =
   seed other;
   Unix.rename other p;
   check "replaced base: seven twins = other, zero write"
-    (kind_of (Duck_db.session_part_insert_classified db (part 42))
+    (kind_of (Duck_domain.session_part_insert_classified db (part 42))
      = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.session_part_insert_unchecked_classified db (part 42))
+         (Duck_domain.session_part_insert_unchecked_classified db (part 42))
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_put_classified db (part 42))
+    && kind_of (Duck_domain.session_part_put_classified db (part 42))
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_part_delete_classified db "msg00001" 42)
-       = Some Duck_db.Other_error
-    && kind_of
-         (Duck_db.session_part_delete_message_classified db "msg00001")
+    && kind_of (Duck_domain.session_part_delete_classified db "msg00001" 42)
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.session_part_delete_session_classified db "ses00001")
+         (Duck_domain.session_part_delete_message_classified db "msg00001")
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.session_part_replace_message_classified db
+         (Duck_domain.session_part_delete_session_classified db "ses00001")
+       = Some Duck_db.Other_error
+    && kind_of
+         (Duck_domain.session_part_replace_message_classified db
             ~message_id:"msg00001" [ part 1; part 2 ])
        = Some Duck_db.Other_error
     && rows db = 200);
@@ -414,7 +414,7 @@ let () =
             for i = 1 to 100 do
               let n = 1000 + (t * 100) + i in
               match
-                Duck_db.session_part_insert_classified db (part n)
+                Duck_domain.session_part_insert_classified db (part n)
               with
               | Ok () -> ()
               | Error _ -> incr errors

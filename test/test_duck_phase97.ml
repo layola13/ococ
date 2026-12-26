@@ -85,7 +85,7 @@ let flip data pos =
 let url = "https://example.invalid"
 
 let acct i =
-  { Duck_db.ac_id = Printf.sprintf "acc%05d" i;
+  { Duck_domain.ac_id = Printf.sprintf "acc%05d" i;
     ac_email = Printf.sprintf "user%05d@example.invalid" i;
     ac_url = url;
     ac_access_token = Printf.sprintf "synthetic-access-%05d" i;
@@ -95,7 +95,7 @@ let acct i =
     ac_updated = Int64.of_int (1000 + i) }
 
 let cact i =
-  { Duck_db.ca_email = Printf.sprintf "user%05d@example.invalid" i;
+  { Duck_domain.ca_email = Printf.sprintf "user%05d@example.invalid" i;
     ca_url = url;
     ca_access_token = Printf.sprintf "synthetic-caccess-%05d" i;
     ca_refresh_token = Printf.sprintf "synthetic-crefresh-%05d" i;
@@ -106,11 +106,11 @@ let cact i =
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.account_init db);
-  die (Duck_db.control_account_init db);
+  die (Duck_domain.account_init db);
+  die (Duck_domain.control_account_init db);
   for i = 1 to 200 do
-    die (Duck_db.account_insert db (acct i));
-    die (Duck_db.control_account_insert db (cact i))
+    die (Duck_domain.account_insert db (acct i));
+    die (Duck_domain.control_account_insert db (cact i))
   done;
   List.iter
     (fun (t, c) -> die (Duck_db.create_index db t c))
@@ -127,118 +127,118 @@ let () =
 
   (* ---- success: classified writes = plain semantics ---- *)
   let db = load_clean () in
-  let dup = Duck_db.account_insert_classified db (acct 42) in
+  let dup = Duck_domain.account_insert_classified db (acct 42) in
   check "account insert/upsert/delete_classified success"
-    (Duck_db.account_insert_classified db (acct 201) = Ok ()
+    (Duck_domain.account_insert_classified db (acct 201) = Ok ()
     && Duck_db.table_row_count db "account" = 201
     && kind_of dup = Some Duck_db.Other_error
     && msg_of dup
        = Some "UNIQUE constraint failed: account.id: acc00042"
-    && Duck_db.account_insert db (acct 42)
+    && Duck_domain.account_insert db (acct 42)
        = Error "UNIQUE constraint failed: account.id: acc00042"
-    && Duck_db.account_upsert_classified db
+    && Duck_domain.account_upsert_classified db
          { (acct 42) with ac_access_token = "synthetic-new";
            ac_created = 9999L; ac_updated = 9999L }
        = Ok ()
     && Duck_db.table_row_count db "account" = 201
-    && (match Duck_db.account_get db "acc00042" with
+    && (match Duck_domain.account_get db "acc00042" with
         | Some r ->
             r.ac_access_token = "synthetic-new"
             && r.ac_created = 1042L && r.ac_updated = 9999L
         | None -> false)
-    && Duck_db.account_upsert_classified db (acct 202) = Ok ()
+    && Duck_domain.account_upsert_classified db (acct 202) = Ok ()
     && Duck_db.table_row_count db "account" = 202
-    && Duck_db.account_delete_classified db "acc00202" = Ok true
-    && Duck_db.account_delete_classified db "acc00202" = Ok false
+    && Duck_domain.account_delete_classified db "acc00202" = Ok true
+    && Duck_domain.account_delete_classified db "acc00202" = Ok false
     && Duck_db.table_row_count db "account" = 201);
   let db = load_clean () in
-  let dup = Duck_db.control_account_insert_classified db (cact 42) in
+  let dup = Duck_domain.control_account_insert_classified db (cact 42) in
   check "control insert/upsert/set_active/delete_classified success"
-    (Duck_db.control_account_insert_classified db (cact 201) = Ok ()
+    (Duck_domain.control_account_insert_classified db (cact 201) = Ok ()
     && Duck_db.table_row_count db "control_account" = 201
     && kind_of dup = Some Duck_db.Other_error
-    && Duck_db.control_account_insert db (cact 42)
+    && Duck_domain.control_account_insert db (cact 42)
        = Error (Option.get (msg_of dup))
-    && Duck_db.control_account_upsert_classified db
+    && Duck_domain.control_account_upsert_classified db
          { (cact 42) with ca_access_token = "synthetic-cnew";
            ca_created = 9999L; ca_updated = 9999L }
        = Ok ()
     && Duck_db.table_row_count db "control_account" = 201
     && (match
-          Duck_db.control_account_get db "user00042@example.invalid" url
+          Duck_domain.control_account_get db "user00042@example.invalid" url
         with
         | Some r ->
             r.ca_access_token = "synthetic-cnew"
             && r.ca_created = 2042L && r.ca_updated = 9999L
         | None -> false)
-    && Duck_db.control_account_upsert_classified db (cact 202) = Ok ()
-    && Duck_db.control_account_set_active_classified db
+    && Duck_domain.control_account_upsert_classified db (cact 202) = Ok ()
+    && Duck_domain.control_account_set_active_classified db
          "user00042@example.invalid" url
        = Ok true
     && (match
-          Duck_db.control_account_get db "user00042@example.invalid" url
+          Duck_domain.control_account_get db "user00042@example.invalid" url
         with
         | Some r -> r.ca_active = 1L
         | None -> false)
     && (match
-          Duck_db.control_account_get db "user00001@example.invalid" url
+          Duck_domain.control_account_get db "user00001@example.invalid" url
         with
         | Some r -> r.ca_active = 0L
         | None -> false)
-    && Duck_db.control_account_set_active_classified db
+    && Duck_domain.control_account_set_active_classified db
          "missing@example.invalid" url
        = Ok false
-    && Duck_db.control_account_delete_classified db
+    && Duck_domain.control_account_delete_classified db
          "user00202@example.invalid" url
        = Ok true
-    && Duck_db.control_account_delete_classified db
+    && Duck_domain.control_account_delete_classified db
          "user00202@example.invalid" url
        = Ok false);
 
   (* ---- other: no such table (plain shapes unchanged) ---- *)
   let empty = Duck_db.open_db () in
   check "all seven writes no table = other"
-    (kind_of (Duck_db.account_insert_classified empty (acct 1))
+    (kind_of (Duck_domain.account_insert_classified empty (acct 1))
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.account_upsert_classified empty (acct 1))
+    && kind_of (Duck_domain.account_upsert_classified empty (acct 1))
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.account_delete_classified empty "acc00001")
+    && kind_of (Duck_domain.account_delete_classified empty "acc00001")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.control_account_insert_classified empty (cact 1))
+    && kind_of (Duck_domain.control_account_insert_classified empty (cact 1))
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.control_account_upsert_classified empty (cact 1))
+    && kind_of (Duck_domain.control_account_upsert_classified empty (cact 1))
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.control_account_set_active_classified empty
+         (Duck_domain.control_account_set_active_classified empty
             "user00001@example.invalid" url)
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.control_account_delete_classified empty
+         (Duck_domain.control_account_delete_classified empty
             "user00001@example.invalid" url)
        = Some Duck_db.Other_error
-    && msg_of (Duck_db.account_insert_classified empty (acct 1))
+    && msg_of (Duck_domain.account_insert_classified empty (acct 1))
        = Some "no such table: account"
-    && msg_of (Duck_db.account_delete_classified empty "acc00001")
+    && msg_of (Duck_domain.account_delete_classified empty "acc00001")
        = Some "no such table: account"
-    && msg_of (Duck_db.control_account_upsert_classified empty (cact 1))
+    && msg_of (Duck_domain.control_account_upsert_classified empty (cact 1))
        = Some "no such table: control_account"
     && msg_of
-         (Duck_db.control_account_set_active_classified empty
+         (Duck_domain.control_account_set_active_classified empty
             "user00001@example.invalid" url)
        = Some "no such table: control_account");
   check "plain no-table shapes unchanged"
-    (Duck_db.account_insert empty (acct 1)
+    (Duck_domain.account_insert empty (acct 1)
      = Error "no such table: account"
-    && Duck_db.account_upsert empty (acct 1)
+    && Duck_domain.account_upsert empty (acct 1)
        = Error "no such table: account"
-    && Duck_db.account_delete empty "acc00001"
+    && Duck_domain.account_delete empty "acc00001"
        = Error "no such table: account"
-    && Duck_db.control_account_insert empty (cact 1)
+    && Duck_domain.control_account_insert empty (cact 1)
        = Error "no such table: control_account"
-    && Duck_db.control_account_set_active empty
+    && Duck_domain.control_account_set_active empty
          "user00001@example.invalid" url
        = Error "no such table: control_account"
-    && Duck_db.control_account_delete empty "user00001@example.invalid"
+    && Duck_domain.control_account_delete empty "user00001@example.invalid"
          url
        = Error "no such table: control_account");
 
@@ -246,18 +246,18 @@ let () =
   let db = load_clean () in
   let big = String.make (16 * 1024 * 1024 + 1) 'x' in
   let over =
-    Duck_db.account_upsert_classified db
+    Duck_domain.account_upsert_classified db
       { (acct 1) with ac_id = "big"; ac_access_token = big }
   in
   check "cell bound = other, message = plain, nothing written"
     (kind_of over = Some Duck_db.Other_error
     && msg_of over = Some "cell over 16777216 bytes"
-    && Duck_db.account_upsert db
+    && Duck_domain.account_upsert db
          { (acct 1) with ac_id = "big"; ac_access_token = big }
        = Error "cell over 16777216 bytes"
-    && Duck_db.account_get db "big" = None
+    && Duck_domain.account_get db "big" = None
     && kind_of
-         (Duck_db.control_account_insert_classified db
+         (Duck_domain.control_account_insert_classified db
             { (cact 1) with ca_email = "big@example.invalid";
               ca_access_token = big })
        = Some Duck_db.Other_error
@@ -276,60 +276,60 @@ let () =
   corrupt_case "synthetic-access-00042" "corrupt_account" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt account: insert/upsert/delete = corrupt, zero write"
-        (kind_of (Duck_db.account_insert_classified db (acct 42))
+        (kind_of (Duck_domain.account_insert_classified db (acct 42))
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.account_upsert_classified db (acct 42))
+        && kind_of (Duck_domain.account_upsert_classified db (acct 42))
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.account_delete_classified db "acc00042")
+        && kind_of (Duck_domain.account_delete_classified db "acc00042")
            = Some Duck_db.Corrupt_file
-        && msg_of (Duck_db.account_delete_classified db "acc00042")
+        && msg_of (Duck_domain.account_delete_classified db "acc00042")
            = Some "corrupt db file: frame checksum mismatch"
         && Duck_db.table_row_count db "account" = 200);
       let db = die (Duck_db.load p) in
       check "corrupt account: plain insert still duplicates (pinned)"
-        (Duck_db.account_insert db (acct 42) = Ok ()
+        (Duck_domain.account_insert db (acct 42) = Ok ()
         && Duck_db.table_row_count db "account" = 201);
       let db = die (Duck_db.load p) in
       check "corrupt account: plain upsert duplicates, delete bare (pinned)"
-        (Duck_db.account_upsert db { (acct 42) with ac_created = 9999L }
+        (Duck_domain.account_upsert db { (acct 42) with ac_created = 9999L }
          = Ok ()
         && Duck_db.table_row_count db "account" = 201
-        && Duck_db.account_delete db "acc00042"
+        && Duck_domain.account_delete db "acc00042"
            = Error "corrupt db file: frame checksum mismatch"));
   corrupt_case "synthetic-caccess-00042" "corrupt_control" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt control: insert/upsert/set_active/delete = corrupt"
-        (kind_of (Duck_db.control_account_insert_classified db (cact 42))
+        (kind_of (Duck_domain.control_account_insert_classified db (cact 42))
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.control_account_upsert_classified db (cact 42))
+        && kind_of (Duck_domain.control_account_upsert_classified db (cact 42))
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.control_account_set_active_classified db
+             (Duck_domain.control_account_set_active_classified db
                 "user00042@example.invalid" url)
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.control_account_delete_classified db
+             (Duck_domain.control_account_delete_classified db
                 "user00042@example.invalid" url)
            = Some Duck_db.Corrupt_file
         && msg_of
-             (Duck_db.control_account_delete_classified db
+             (Duck_domain.control_account_delete_classified db
                 "user00042@example.invalid" url)
            = Some "corrupt db file: frame checksum mismatch"
         && Duck_db.table_row_count db "control_account" = 200);
       let db = die (Duck_db.load p) in
       check "corrupt control: plain insert still duplicates (pinned)"
-        (Duck_db.control_account_insert db (cact 42) = Ok ()
+        (Duck_domain.control_account_insert db (cact 42) = Ok ()
         && Duck_db.table_row_count db "control_account" = 201);
       let db = die (Duck_db.load p) in
       check "corrupt control: plain upsert dup, set_active Ok false (pinned)"
-        (Duck_db.control_account_upsert db
+        (Duck_domain.control_account_upsert db
            { (cact 42) with ca_created = 9999L }
          = Ok ()
         && Duck_db.table_row_count db "control_account" = 201
-        && Duck_db.control_account_set_active db
+        && Duck_domain.control_account_set_active db
              "user00042@example.invalid" url
            = Ok false
-        && Duck_db.control_account_delete db "user00042@example.invalid"
+        && Duck_domain.control_account_delete db "user00042@example.invalid"
              url
            = Error "corrupt db file: frame checksum mismatch"));
 
@@ -338,37 +338,37 @@ let () =
   write_file p clean_data;
   let db = die (Duck_db.load p) in
   Unix.unlink p;
-  let ins = Duck_db.account_insert_classified db (acct 42) in
+  let ins = Duck_domain.account_insert_classified db (acct 42) in
   check "deleted base writes = io, twins write nothing"
     (kind_of ins = Some Duck_db.Io_error
     && msg_of ins = Some "load: No such file or directory"
-    && kind_of (Duck_db.account_upsert_classified db (acct 42))
+    && kind_of (Duck_domain.account_upsert_classified db (acct 42))
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.account_delete_classified db "acc00042")
+    && kind_of (Duck_domain.account_delete_classified db "acc00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.control_account_insert_classified db (cact 42))
+    && kind_of (Duck_domain.control_account_insert_classified db (cact 42))
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.control_account_upsert_classified db (cact 42))
+    && kind_of (Duck_domain.control_account_upsert_classified db (cact 42))
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.control_account_set_active_classified db
+         (Duck_domain.control_account_set_active_classified db
             "user00042@example.invalid" url)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.control_account_delete_classified db
+         (Duck_domain.control_account_delete_classified db
             "user00042@example.invalid" url)
        = Some Duck_db.Io_error
     && Duck_db.table_row_count db "account" = 200
     && Duck_db.table_row_count db "control_account" = 200);
   check "deleted base: plain insert duplicates, set_active false (pinned)"
-    (Duck_db.account_insert db (acct 42) = Ok ()
+    (Duck_domain.account_insert db (acct 42) = Ok ()
     && Duck_db.table_row_count db "account" = 201
-    && Duck_db.control_account_insert db (cact 42) = Ok ()
+    && Duck_domain.control_account_insert db (cact 42) = Ok ()
     && Duck_db.table_row_count db "control_account" = 201
-    && Duck_db.control_account_set_active db "user00042@example.invalid"
+    && Duck_domain.control_account_set_active db "user00042@example.invalid"
          url
        = Ok false
-    && Duck_db.account_delete db "acc00042"
+    && Duck_domain.account_delete db "acc00042"
        = Error "load: No such file or directory");
 
   (* ---- other: base file replaced under us ---- *)
@@ -379,14 +379,14 @@ let () =
   seed other;
   Unix.rename other p;
   check "replaced base insert/upsert/set_active_classified = other"
-    (kind_of (Duck_db.account_insert_classified db (acct 42))
+    (kind_of (Duck_domain.account_insert_classified db (acct 42))
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.account_upsert_classified db (acct 42))
+    && kind_of (Duck_domain.account_upsert_classified db (acct 42))
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.control_account_insert_classified db (cact 42))
+    && kind_of (Duck_domain.control_account_insert_classified db (cact 42))
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.control_account_set_active_classified db
+         (Duck_domain.control_account_set_active_classified db
             "user00042@example.invalid" url)
        = Some Duck_db.Other_error);
 
@@ -399,14 +399,14 @@ let () =
           (fun () ->
             for i = 1 to 100 do
               (match
-                 Duck_db.account_upsert_classified db
+                 Duck_domain.account_upsert_classified db
                    { (acct i) with
                      ac_id = Printf.sprintf "thr%dacc%03d" t i }
                with
                | Ok () -> ()
                | Error _ -> incr errors);
               match
-                Duck_db.control_account_upsert_classified db
+                Duck_domain.control_account_upsert_classified db
                   { (cact i) with
                     ca_email =
                       Printf.sprintf "thr%duser%03d@example.invalid" t i }

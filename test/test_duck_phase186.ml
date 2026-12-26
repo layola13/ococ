@@ -112,21 +112,21 @@ let location dir =
     path = None }
 
 let cm_session session_id seq =
-  { Duck_db.crs_session_id = session_id;
+  { Duck_domain.crs_session_id = session_id;
     crs_visible_seq = Int64.of_int seq;
     crs_root_blob = "root-" ^ session_id;
     crs_bytes = 7L; crs_metadata = Some "{}";
     crs_updated = 100L }
 
 let cm_blob hash =
-  { Duck_db.crb_hash = hash; crb_bytes = 4L;
+  { Duck_domain.crb_hash = hash; crb_bytes = 4L;
     crb_data = "data-" ^ hash }
 
 let cm_ref session_id hash =
-  { Duck_db.crr_session_id = session_id; crr_hash = hash }
+  { Duck_domain.crr_session_id = session_id; crr_hash = hash }
 
 let pd_row project_id directory created =
-  { Duck_db.pd_project_id = project_id; pd_directory = directory;
+  { Duck_domain.pd_project_id = project_id; pd_directory = directory;
     pd_type = Some "worktree"; pd_strategy = Some "git";
     pd_created = created }
 
@@ -168,7 +168,7 @@ let () =
   Project_directory_store.upsert db (pd_row "prj186" "/tmp/pd_seed" 100L);
   check "default embedded project_directory list"
     (List.map
-       (fun r -> r.Duck_db.pd_directory)
+       (fun r -> r.Duck_domain.pd_directory)
        (Project_directory_store.list db "prj186")
      = [ "/tmp/pd_seed" ]);
   let save_seed = Session.create ~title:"seed save" "ses_save" in
@@ -187,36 +187,36 @@ let () =
   (* codemode family *)
   check "daemon codemode sees embedded seed"
     ((match Codemode_repl_store.session_get db "ses_seed" with
-      | Some r -> r.Duck_db.crs_visible_seq = 3L
+      | Some r -> r.Duck_domain.crs_visible_seq = 3L
       | None -> false)
     && List.length (Codemode_repl_store.session_list db) = 1
     && Codemode_repl_store.blob_get db "hash_seed" <> None
     && List.map
-         (fun r -> r.Duck_db.crr_hash)
+         (fun r -> r.Duck_domain.crr_hash)
          (Codemode_repl_store.blob_ref_list_session db "ses_seed")
        = [ "hash_seed" ]);
   check "daemon codemode commit monotonic + put"
     (Codemode_repl_store.session_commit db (cm_session "ses_seed" 2)
      = Ok ()
     && (match Codemode_repl_store.session_get db "ses_seed" with
-        | Some r -> r.Duck_db.crs_visible_seq = 3L
+        | Some r -> r.Duck_domain.crs_visible_seq = 3L
         | None -> false)
     && Codemode_repl_store.session_commit db (cm_session "ses_seed" 5)
        = Ok ()
     && (match Codemode_repl_store.session_get db "ses_seed" with
-        | Some r -> r.Duck_db.crs_visible_seq = 5L
+        | Some r -> r.Duck_domain.crs_visible_seq = 5L
         | None -> false)
     && raw_has sock "codemode_repl_session" 0 "ses_seed");
   check "daemon codemode blob put/list/delete"
     (Codemode_repl_store.blob_put db (cm_blob "hash_a") = Ok ()
     && Codemode_repl_store.blob_put db
-         { (cm_blob "hash_a") with Duck_db.crb_data = "v2" }
+         { (cm_blob "hash_a") with Duck_domain.crb_data = "v2" }
        = Ok ()
     && (match Codemode_repl_store.blob_get db "hash_a" with
-        | Some r -> r.Duck_db.crb_data = "v2"
+        | Some r -> r.Duck_domain.crb_data = "v2"
         | None -> false)
     && List.map
-         (fun r -> r.Duck_db.crb_hash)
+         (fun r -> r.Duck_domain.crb_hash)
          (Codemode_repl_store.blob_list db)
        = [ "hash_a"; "hash_seed" ]
     && (match Codemode_repl_store.blob_delete db "hash_a" with Ok _ -> true | Error _ -> false)
@@ -247,10 +247,10 @@ let () =
      Codemode_repl_store.fork db ~source_id:"ses_seed"
        ~target_id:"ses_fork" ~through_seq:5;
      (match Codemode_repl_store.session_get db "ses_fork" with
-      | Some r -> r.Duck_db.crs_visible_seq = 5L
+      | Some r -> r.Duck_domain.crs_visible_seq = 5L
       | None -> false)
      && List.map
-          (fun r -> r.Duck_db.crr_hash)
+          (fun r -> r.Duck_domain.crr_hash)
           (Codemode_repl_store.blob_ref_list_session db "ses_fork")
         = [ "hash_seed" ]);
   check "daemon codemode release_from drops at/after seq"
@@ -298,7 +298,7 @@ let () =
          ~worktree:"/tmp/changed"
        = Ok ()
     && (match Project_store.get db "prj_b" with
-        | Some r -> r.Duck_db.pr_worktree = "/tmp/b"
+        | Some r -> r.Duck_domain.pr_worktree = "/tmp/b"
         | None -> false)
     && (match
           Project_store.ensure_global db ~id:"prj_g"
@@ -306,7 +306,7 @@ let () =
         with
         | Ok () -> (
             match Project_store.get db "prj_g" with
-            | Some r -> r.Duck_db.pr_active = 4242L
+            | Some r -> r.Duck_domain.pr_active = 4242L
             | None -> false)
         | Error _ -> false)
     && (match
@@ -317,7 +317,7 @@ let () =
         | Ok () -> (
             match Project_store.get db "prj_o" with
             | Some r ->
-                r.Duck_db.pr_vcs = Some "git"
+                r.Duck_domain.pr_vcs = Some "git"
                 && r.pr_active = 777L
             | None -> false)
         | Error _ -> false)
@@ -340,7 +340,7 @@ let () =
     (Project_directory_store.upsert db (pd_row "prj_a" "/tmp/pd1" 200L);
      Project_directory_store.upsert db
        { (pd_row "prj_a" "/tmp/pd1" 999L) with
-         Duck_db.pd_strategy = Some "copy" };
+         Duck_domain.pd_strategy = Some "copy" };
      Project_directory_store.insert_ignore db
        (pd_row "prj_a" "/tmp/pd2" 300L);
      Project_directory_store.insert_ignore db
@@ -348,16 +348,16 @@ let () =
      Project_directory_store.upsert db
        (pd_row "prj_ghost" "/tmp/pd_ghost" 1L);
      List.map
-       (fun r -> r.Duck_db.pd_directory)
+       (fun r -> r.Duck_domain.pd_directory)
        (Project_directory_store.list db "prj_a")
      = [ "/tmp/pd2"; "/tmp/pd1" ]
      && (match Project_directory_store.get db "prj_a" "/tmp/pd1" with
          | Some r ->
-             r.Duck_db.pd_created = 200L
+             r.Duck_domain.pd_created = 200L
              && r.pd_strategy = Some "copy"
          | None -> false)
      && (match Project_directory_store.get db "prj_a" "/tmp/pd2" with
-         | Some r -> r.Duck_db.pd_created = 300L
+         | Some r -> r.Duck_domain.pd_created = 300L
          | None -> false)
      && not (raw_has sock "project_directory" 1 "/tmp/pd_ghost")
      && Project_directory_store.remove db "prj_a" "/tmp/pd2"
@@ -374,7 +374,7 @@ let () =
           ());
      ignore
        (Env_secret_store.set_preserving db
-          { Duck_db.es_id = "es_del"; es_name = "FAKE_DEL";
+          { Duck_domain.es_id = "es_del"; es_name = "FAKE_DEL";
             es_scope = "project"; es_scope_key = "prj_del";
             es_project_id = Some "prj_del";
             es_value = "fake-val-del"; es_created = 1L;

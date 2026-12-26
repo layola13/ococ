@@ -49,14 +49,14 @@ let open_store path =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj171" ~worktree:"/root171"
+    (Duck_domain.project_upsert db ~id:"prj171" ~worktree:"/root171"
        ~vcs:None ~name:(Some "p171") ~now_ms:1L);
-  die (Duck_db.worktree_init db);
+  die (Duck_domain.worktree_init db);
   let landed =
     die
-      (Duck_db.worktree_create db ~project_id:"prj171"
+      (Duck_domain.worktree_create db ~project_id:"prj171"
          ~directory:"/wt-old" ~strategy:(Some "old") ~replace:false
          ~now_ms:2L)
   in
@@ -68,9 +68,9 @@ let duck_dirs duck_path =
   match Duck_db.load duck_path with
   | Error e -> failwith e
   | Ok db -> (
-      match Duck_db.worktree_list_classified db "prj171" with
+      match Duck_domain.worktree_list_classified db "prj171" with
       | Ok rows ->
-          List.map (fun r -> r.Duck_db.wt_directory) rows
+          List.map (fun r -> r.Duck_domain.wt_directory) rows
           |> List.sort String.compare
       | Error e -> failwith e.Duck_db.message)
 

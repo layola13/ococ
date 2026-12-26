@@ -21,14 +21,14 @@ let is_error = function Error _ -> true | Ok _ -> false
 (* phase 24: raw-layer FK enforcement needs parent rows seeded,
    as real callers ensure them first *)
 let seed_session db id =
-  ignore (Duck_db.session_v2_init db);
+  ignore (Duck_domain.session_v2_init db);
   ignore
-    (Duck_db.session_v2_upsert db
+    (Duck_domain.session_v2_upsert db
        (Duck_db.Text id :: List.init 36 (fun _ -> Duck_db.Null)))
 
 let seed_project db id =
-  ignore (Duck_db.project_init db);
-  ignore (Duck_db.project_ensure db ~id ~worktree:"/work" ~now_ms:1L)
+  ignore (Duck_domain.project_init db);
+  ignore (Duck_domain.project_ensure db ~id ~worktree:"/work" ~now_ms:1L)
 
 let () =
   let db = Duck_db.open_db () in
@@ -161,10 +161,10 @@ let () =
   let path3 = Filename.concat dir "log.duckdb" in
   let db3 = Duck_db.open_db () in
   ignore (Duck_db.kv_init db3);
-  ignore (Duck_db.machine_init db3);
-  ignore (Duck_db.permission_init db3);
+  ignore (Duck_domain.machine_init db3);
+  ignore (Duck_domain.permission_init db3);
   ignore (Duck_db.event_sequence_init db3);
-  ignore (Duck_db.session_message_init db3);
+  ignore (Duck_domain.session_message_init db3);
   seed_project db3 "proj";
   seed_session db3 "sess";
   ignore (Duck_db.kv_set db3 ~now_ms:1L "k1" "v1");
@@ -185,22 +185,22 @@ let () =
   (* mixed ops replay: replace / delete / update paths *)
   ignore (Duck_db.kv_set db3 ~now_ms:3L "k1" "v1b");
   ignore (Duck_db.kv_delete db3 "k2");
-  ignore (Duck_db.machine_insert_ignore db3 ~now_ms:1L "m1");
-  ignore (Duck_db.machine_set_key db3 "m1" "secret");
+  ignore (Duck_domain.machine_insert_ignore db3 ~now_ms:1L "m1");
+  ignore (Duck_domain.machine_set_key db3 "m1" "secret");
   ignore
-    (Duck_db.permission_insert_ignore db3
-       { Duck_db.p_id = "p1"; p_project_id = "proj"; p_action = "a";
+    (Duck_domain.permission_insert_ignore db3
+       { Duck_domain.p_id = "p1"; p_project_id = "proj"; p_action = "a";
          p_resource = "r"; p_created = 1L; p_updated = 1L });
   ignore
-    (Duck_db.permission_update db3 ~id:"p1" ~action:"a2"
+    (Duck_domain.permission_update db3 ~id:"p1" ~action:"a2"
        ~resource:"r2" ~now_ms:5L);
   ignore (Duck_db.event_sequence_append db3 "agg" (Some "owner"));
   ignore (Duck_db.event_sequence_append db3 "agg" (Some "owner"));
   ignore
-    (Duck_db.session_message_append db3 ~id:"s1" ~session_id:"sess"
+    (Duck_domain.session_message_append db3 ~id:"s1" ~session_id:"sess"
        ~type_:"user" ~created:1L ~data:"{}");
   ignore
-    (Duck_db.session_message_update db3 ~session_id:"sess" ~id:"s1"
+    (Duck_domain.session_message_update db3 ~session_id:"sess" ~id:"s1"
        ~type_:"assistant" ~updated:9L ~data:"{\"x\":1}");
   check "log mixed save" (Duck_db.save db3 path3 = Ok ());
   (match Duck_db.load path3 with
@@ -210,31 +210,31 @@ let () =
        check "replay kv delete" (Duck_db.kv_get d "k2" = None);
        check "replay kv append" (Duck_db.kv_get d "k3" = Some "v3");
        check "replay machine key"
-         (Duck_db.machine_all d = [ ("m1", Some "secret") ]);
+         (Duck_domain.machine_all d = [ ("m1", Some "secret") ]);
        check "replay permission update"
-         (match Duck_db.permission_list d "proj" with
-          | [ p ] -> p.Duck_db.p_action = "a2" && p.p_updated = 5L
+         (match Duck_domain.permission_list d "proj" with
+          | [ p ] -> p.Duck_domain.p_action = "a2" && p.p_updated = 5L
           | _ -> false);
        check "replay event seq"
          (Duck_db.event_sequence_get d "agg" = Some (1, Some "owner"));
        check "replay session_message update"
-         (match Duck_db.session_message_get d "s1" with
+         (match Duck_domain.session_message_get d "s1" with
           | Some r -> r.Duck_db.sm_type = "assistant" && r.sm_updated = 9L
           | None -> false));
   (* insertion order survives snapshot + log (phase 6 flip fixed) *)
   let path4 = Filename.concat dir "order.duckdb" in
   let db4 = Duck_db.open_db () in
-  ignore (Duck_db.machine_init db4);
+  ignore (Duck_domain.machine_init db4);
   List.iter
-    (fun id -> ignore (Duck_db.machine_insert_ignore db4 ~now_ms:1L id))
+    (fun id -> ignore (Duck_domain.machine_insert_ignore db4 ~now_ms:1L id))
     [ "a"; "b"; "c" ];
   ignore (Duck_db.save db4 path4);
-  ignore (Duck_db.machine_insert_ignore db4 ~now_ms:1L "d");
+  ignore (Duck_domain.machine_insert_ignore db4 ~now_ms:1L "d");
   ignore (Duck_db.save db4 path4);
   (match Duck_db.load path4 with
    | Ok d ->
        check "insertion order preserved"
-         (List.map fst (Duck_db.machine_all d) = [ "a"; "b"; "c"; "d" ])
+         (List.map fst (Duck_domain.machine_all d) = [ "a"; "b"; "c"; "d" ])
    | Error _ -> check "insertion order preserved" false);
   (* torn tail: crash mid-append recovers, next save truncates *)
   let good3 = read_file path3 in

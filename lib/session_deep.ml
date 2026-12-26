@@ -142,7 +142,7 @@ let persist_inbox_insert state (item : inbox_item) =
   | None -> ()
   | Some db ->
       Session_inbox_store.insert_ignore db
-        { Duck_db.si_id = item.id; si_session_id = item.session_id;
+        { Duck_domain.si_id = item.id; si_session_id = item.session_id;
           si_type = item.kind;
           si_payload = Json.to_string item.payload;
           si_delivery = item.delivery; si_wake = item.wake_on_restart;
@@ -252,7 +252,7 @@ let attach_db state db =
   state.db := Some db;
   (let rows = Session_inbox_store.list_all db in
    List.iter
-     (fun (r : Duck_db.session_inbox_row) ->
+     (fun (r : Duck_domain.session_inbox_row) ->
        let id = r.si_id in
        let session_id = r.si_session_id in
        let kind = r.si_type in

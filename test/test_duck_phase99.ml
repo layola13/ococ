@@ -87,7 +87,7 @@ let flip data pos =
   Bytes.unsafe_to_string b
 
 let proj i =
-  { Duck_db.pr_id = Printf.sprintf "prj%05d" i;
+  { Duck_domain.pr_id = Printf.sprintf "prj%05d" i;
     pr_worktree = Printf.sprintf "/wt%05d" i; pr_vcs = Some "git";
     pr_name = Some (Printf.sprintf "prjtitle%05d" i);
     pr_icon_url = None; pr_icon_url_override = None; pr_icon_color = None;
@@ -113,20 +113,20 @@ let find_index pred l =
   go 0 l
 
 let ses_title db id =
-  match Duck_db.session_v2_get db id with
+  match Duck_domain.session_v2_get db id with
   | Some cells -> (
       match List.nth cells 9 with Duck_db.Text s -> Some s | _ -> None)
   | None -> None
 
 let seed ~indexes path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.project_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
-    die (Duck_db.project_insert_ignore db (proj i))
+    die (Duck_domain.project_insert_ignore db (proj i))
   done;
   for i = 1 to 200 do
-    die (Duck_db.session_v2_upsert db (ses_cells i))
+    die (Duck_domain.session_v2_upsert db (ses_cells i))
   done;
   if indexes then begin
     die (Duck_db.create_index db "project" "id");
@@ -152,7 +152,7 @@ let () =
   let pos_before =
     find_index
       (function Duck_db.Text "ses00042" :: _ -> true | _ -> false)
-      (Duck_db.session_v2_all db)
+      (Duck_domain.session_v2_all db)
   in
   let replaced =
     List.mapi
@@ -160,102 +160,102 @@ let () =
       (ses_cells 42)
   in
   check "session upsert/touch/delete_classified success"
-    (Duck_db.session_v2_upsert_classified db (ses_cells 201) = Ok ()
+    (Duck_domain.session_v2_upsert_classified db (ses_cells 201) = Ok ()
     && ses_rows db = 201
-    && Duck_db.session_v2_upsert_classified db replaced = Ok ()
+    && Duck_domain.session_v2_upsert_classified db replaced = Ok ()
     && ses_rows db = 201
     && ses_title db "ses00042" = Some "sestitle-changed"
     && find_index
          (function Duck_db.Text "ses00042" :: _ -> true | _ -> false)
-         (Duck_db.session_v2_all db)
+         (Duck_domain.session_v2_all db)
        = pos_before
-    && Duck_db.session_v2_touch_classified db "ses00042" 9999L = Ok true
-    && (match Duck_db.session_v2_get db "ses00042" with
+    && Duck_domain.session_v2_touch_classified db "ses00042" 9999L = Ok true
+    && (match Duck_domain.session_v2_get db "ses00042" with
         | Some cells -> List.nth cells 28 = Duck_db.Int 9999L
         | None -> false)
-    && Duck_db.session_v2_touch_classified db "ses99999" 9999L = Ok false
-    && Duck_db.session_v2_delete_classified db "ses00201" = Ok true
-    && Duck_db.session_v2_delete_classified db "ses00201" = Ok false
+    && Duck_domain.session_v2_touch_classified db "ses99999" 9999L = Ok false
+    && Duck_domain.session_v2_delete_classified db "ses00201" = Ok true
+    && Duck_domain.session_v2_delete_classified db "ses00201" = Ok false
     && ses_rows db = 200);
   let db = load_clean () in
   check "project insert_ignore/upsert/ensure/delete_classified success"
-    (Duck_db.project_insert_ignore_classified db
+    (Duck_domain.project_insert_ignore_classified db
        { (proj 42) with pr_name = Some "prjtitle-changed" }
      = Ok ()
     && prj_rows db = 200
-    && (match Duck_db.project_get db "prj00042" with
+    && (match Duck_domain.project_get db "prj00042" with
         | Some r -> r.pr_name = Some "prjtitle00042"
         | None -> false)
-    && Duck_db.project_upsert_classified db ~id:"prj00042"
+    && Duck_domain.project_upsert_classified db ~id:"prj00042"
          ~worktree:"/other" ~vcs:(Some "hg") ~name:(Some "changed")
          ~now_ms:9999L
        = Ok ()
     && prj_rows db = 200
-    && (match Duck_db.project_get db "prj00042" with
+    && (match Duck_domain.project_get db "prj00042" with
         | Some r ->
             r.pr_worktree = "/wt00042" && r.pr_name = Some "prjtitle00042"
             && r.pr_vcs = Some "hg" && r.pr_created = 42L
             && r.pr_updated = 9999L
         | None -> false)
-    && Duck_db.project_upsert_classified db ~id:"prj00201"
+    && Duck_domain.project_upsert_classified db ~id:"prj00201"
          ~worktree:"/wt00201" ~vcs:None ~name:None ~now_ms:201L
        = Ok ()
-    && Duck_db.project_ensure_classified db ~id:"prj00042"
+    && Duck_domain.project_ensure_classified db ~id:"prj00042"
          ~worktree:"/other" ~now_ms:9999L
        = Ok ()
     && prj_rows db = 201
-    && Duck_db.project_ensure_classified db ~id:"prj00202"
+    && Duck_domain.project_ensure_classified db ~id:"prj00202"
          ~worktree:"/wt00202" ~now_ms:202L
        = Ok ()
-    && (match Duck_db.project_get db "prj00202" with
+    && (match Duck_domain.project_get db "prj00202" with
         | Some r -> r.pr_active = 0L && r.pr_sandboxes = "[]"
         | None -> false)
-    && Duck_db.project_delete_classified db "prj00202" = Ok true
-    && Duck_db.project_delete_classified db "prj00202" = Ok false
+    && Duck_domain.project_delete_classified db "prj00202" = Ok true
+    && Duck_domain.project_delete_classified db "prj00202" = Ok false
     && prj_rows db = 201);
 
   (* ---- other: no such table (plain shapes unchanged) ---- *)
   let empty = Duck_db.open_db () in
   check "all seven writes no table = other"
-    (kind_of (Duck_db.session_v2_upsert_classified empty (ses_cells 1))
+    (kind_of (Duck_domain.session_v2_upsert_classified empty (ses_cells 1))
      = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_v2_upsert_classified empty (ses_cells 1))
+    && msg_of (Duck_domain.session_v2_upsert_classified empty (ses_cells 1))
        = Some "no such table: session_v2"
-    && kind_of (Duck_db.session_v2_touch_classified empty "ses00001" 1L)
+    && kind_of (Duck_domain.session_v2_touch_classified empty "ses00001" 1L)
        = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_v2_touch_classified empty "ses00001" 1L)
+    && msg_of (Duck_domain.session_v2_touch_classified empty "ses00001" 1L)
        = Some "no such table: session_v2"
-    && kind_of (Duck_db.session_v2_delete_classified empty "ses00001")
+    && kind_of (Duck_domain.session_v2_delete_classified empty "ses00001")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.project_insert_ignore_classified empty (proj 1))
+    && kind_of (Duck_domain.project_insert_ignore_classified empty (proj 1))
        = Some Duck_db.Other_error
-    && msg_of (Duck_db.project_insert_ignore_classified empty (proj 1))
+    && msg_of (Duck_domain.project_insert_ignore_classified empty (proj 1))
        = Some "no such table: project"
     && kind_of
-         (Duck_db.project_upsert_classified empty ~id:"prj00001"
+         (Duck_domain.project_upsert_classified empty ~id:"prj00001"
             ~worktree:"/w" ~vcs:None ~name:None ~now_ms:1L)
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.project_ensure_classified empty ~id:"prj00001"
+         (Duck_domain.project_ensure_classified empty ~id:"prj00001"
             ~worktree:"/w" ~now_ms:1L)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.project_delete_classified empty "prj00001")
+    && kind_of (Duck_domain.project_delete_classified empty "prj00001")
        = Some Duck_db.Other_error);
   check "plain no-table shapes unchanged (touch Ok false pinned)"
-    (Duck_db.session_v2_upsert empty (ses_cells 1)
+    (Duck_domain.session_v2_upsert empty (ses_cells 1)
      = Error "no such table: session_v2"
-    && Duck_db.session_v2_touch empty "ses00001" 1L = Ok false
-    && Duck_db.session_v2_delete empty "ses00001"
+    && Duck_domain.session_v2_touch empty "ses00001" 1L = Ok false
+    && Duck_domain.session_v2_delete empty "ses00001"
        = Error "no such table: session_v2"
-    && Duck_db.project_insert_ignore empty (proj 1)
+    && Duck_domain.project_insert_ignore empty (proj 1)
        = Error "no such table: project"
-    && Duck_db.project_upsert empty ~id:"prj00001" ~worktree:"/w"
+    && Duck_domain.project_upsert empty ~id:"prj00001" ~worktree:"/w"
          ~vcs:None ~name:None ~now_ms:1L
        = Error "no such table: project"
-    && Duck_db.project_ensure empty ~id:"prj00001" ~worktree:"/w"
+    && Duck_domain.project_ensure empty ~id:"prj00001" ~worktree:"/w"
          ~now_ms:1L
        = Error "no such table: project"
-    && Duck_db.project_delete empty "prj00001"
+    && Duck_domain.project_delete empty "prj00001"
        = Error "no such table: project");
 
   (* ---- other: shape / cell bound / FK, message = plain ---- *)
@@ -265,17 +265,17 @@ let () =
     List.mapi (fun j c -> if j = 0 then Duck_db.Int 1L else c) (ses_cells 201)
   in
   check "session shape refusals = other, message = plain"
-    (kind_of (Duck_db.session_v2_upsert_classified db short)
+    (kind_of (Duck_domain.session_v2_upsert_classified db short)
      = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_v2_upsert_classified db short)
+    && msg_of (Duck_domain.session_v2_upsert_classified db short)
        = Some "session_v2 column count mismatch"
-    && Duck_db.session_v2_upsert db short
+    && Duck_domain.session_v2_upsert db short
        = Error "session_v2 column count mismatch"
-    && kind_of (Duck_db.session_v2_upsert_classified db bad_id)
+    && kind_of (Duck_domain.session_v2_upsert_classified db bad_id)
        = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_v2_upsert_classified db bad_id)
+    && msg_of (Duck_domain.session_v2_upsert_classified db bad_id)
        = Some "session_v2 id must be text"
-    && Duck_db.session_v2_upsert db bad_id
+    && Duck_domain.session_v2_upsert db bad_id
        = Error "session_v2 id must be text"
     && ses_rows db = 200);
   let db = load_clean () in
@@ -284,17 +284,17 @@ let () =
     List.mapi (fun j c -> if j = 9 then Duck_db.Text big else c) (ses_cells 201)
   in
   check "cell bound = other, message = plain, nothing written"
-    (kind_of (Duck_db.session_v2_upsert_classified db big_ses)
+    (kind_of (Duck_domain.session_v2_upsert_classified db big_ses)
      = Some Duck_db.Other_error
-    && msg_of (Duck_db.session_v2_upsert_classified db big_ses)
+    && msg_of (Duck_domain.session_v2_upsert_classified db big_ses)
        = Some "cell over 16777216 bytes"
-    && Duck_db.session_v2_upsert db big_ses
+    && Duck_domain.session_v2_upsert db big_ses
        = Error "cell over 16777216 bytes"
     && kind_of
-         (Duck_db.project_insert_ignore_classified db
+         (Duck_domain.project_insert_ignore_classified db
             { (proj 201) with pr_name = Some big })
        = Some Duck_db.Other_error
-    && Duck_db.project_insert_ignore db
+    && Duck_domain.project_insert_ignore db
          { (proj 201) with pr_name = Some big }
        = Error "cell over 16777216 bytes"
     && ses_rows db = 200 && prj_rows db = 200);
@@ -304,10 +304,10 @@ let () =
       (fun j c -> if j = 1 then Duck_db.Text "prj99999" else c)
       (ses_cells 201)
   in
-  let fk = Duck_db.session_v2_upsert_classified db orphan in
+  let fk = Duck_domain.session_v2_upsert_classified db orphan in
   check "FK refusal = other, message = plain, nothing written"
     (kind_of fk = Some Duck_db.Other_error
-    && Duck_db.session_v2_upsert db orphan = Error (Option.get (msg_of fk))
+    && Duck_domain.session_v2_upsert db orphan = Error (Option.get (msg_of fk))
     && ses_rows db = 200);
 
   (* ---- corrupt session segment, no index ---- *)
@@ -322,39 +322,39 @@ let () =
   corrupt_case clean_data "sestitle00042" "corrupt_ses" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt ses noidx: upsert/touch/delete = corrupt, zero write"
-        (kind_of (Duck_db.session_v2_upsert_classified db (ses_cells 42))
+        (kind_of (Duck_domain.session_v2_upsert_classified db (ses_cells 42))
          = Some Duck_db.Corrupt_file
-        && msg_of (Duck_db.session_v2_upsert_classified db (ses_cells 42))
+        && msg_of (Duck_domain.session_v2_upsert_classified db (ses_cells 42))
            = Some "corrupt db file: frame checksum mismatch"
-        && kind_of (Duck_db.session_v2_touch_classified db "ses00042" 9999L)
+        && kind_of (Duck_domain.session_v2_touch_classified db "ses00042" 9999L)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_v2_delete_classified db "ses00042")
+        && kind_of (Duck_domain.session_v2_delete_classified db "ses00042")
            = Some Duck_db.Corrupt_file
         && ses_rows db = 200);
       let db = die (Duck_db.load p) in
       check "corrupt ses noidx: plain touch Ok false + dup upsert (pinned)"
-        (Duck_db.session_v2_touch db "ses00042" 9999L = Ok false
-        && Duck_db.session_v2_upsert db (ses_cells 42) = Ok ()
+        (Duck_domain.session_v2_touch db "ses00042" 9999L = Ok false
+        && Duck_domain.session_v2_upsert db (ses_cells 42) = Ok ()
         && ses_rows db = 201
-        && Duck_db.session_v2_delete db "ses00042"
+        && Duck_domain.session_v2_delete db "ses00042"
            = Error "corrupt db file: frame checksum mismatch"));
 
   (* ---- corrupt session segment, persisted index ---- *)
   corrupt_case clean_idx_data "sestitle00042" "corrupt_ses_idx" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt ses idx: upsert/touch/delete = corrupt, zero write"
-        (Duck_db.session_v2_exists db "ses00042"
-        && kind_of (Duck_db.session_v2_upsert_classified db (ses_cells 42))
+        (Duck_domain.session_v2_exists db "ses00042"
+        && kind_of (Duck_domain.session_v2_upsert_classified db (ses_cells 42))
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_v2_touch_classified db "ses00042" 9999L)
+        && kind_of (Duck_domain.session_v2_touch_classified db "ses00042" 9999L)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.session_v2_delete_classified db "ses00042")
+        && kind_of (Duck_domain.session_v2_delete_classified db "ses00042")
            = Some Duck_db.Corrupt_file
         && ses_rows db = 200);
       let db = die (Duck_db.load p) in
       check "corrupt ses idx: plain touch Ok false, upsert bare (pinned)"
-        (Duck_db.session_v2_touch db "ses00042" 9999L = Ok false
-        && Duck_db.session_v2_upsert db (ses_cells 42)
+        (Duck_domain.session_v2_touch db "ses00042" 9999L = Ok false
+        && Duck_domain.session_v2_upsert db (ses_cells 42)
            = Error "corrupt db file: frame checksum mismatch"
         && ses_rows db = 200));
 
@@ -362,41 +362,41 @@ let () =
   corrupt_case clean_data "prjtitle00042" "corrupt_prj" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt prj: ii/upsert/ensure/delete = corrupt, zero write"
-        (kind_of (Duck_db.project_insert_ignore_classified db (proj 42))
+        (kind_of (Duck_domain.project_insert_ignore_classified db (proj 42))
          = Some Duck_db.Corrupt_file
-        && msg_of (Duck_db.project_insert_ignore_classified db (proj 42))
+        && msg_of (Duck_domain.project_insert_ignore_classified db (proj 42))
            = Some "corrupt db file: frame checksum mismatch"
         && kind_of
-             (Duck_db.project_upsert_classified db ~id:"prj00042"
+             (Duck_domain.project_upsert_classified db ~id:"prj00042"
                 ~worktree:"/wt00042" ~vcs:None ~name:None ~now_ms:9999L)
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.project_ensure_classified db ~id:"prj00042"
+             (Duck_domain.project_ensure_classified db ~id:"prj00042"
                 ~worktree:"/wt00042" ~now_ms:9999L)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.project_delete_classified db "prj00042")
+        && kind_of (Duck_domain.project_delete_classified db "prj00042")
            = Some Duck_db.Corrupt_file
         && prj_rows db = 200);
       let db = die (Duck_db.load p) in
-      let fk = Duck_db.session_v2_upsert_classified db (ses_cells 201) in
+      let fk = Duck_domain.session_v2_upsert_classified db (ses_cells 201) in
       check "corrupt prj: session upsert FK parent read = corrupt"
         (kind_of fk = Some Duck_db.Corrupt_file
-        && Duck_db.session_v2_upsert db (ses_cells 201)
+        && Duck_domain.session_v2_upsert db (ses_cells 201)
            = Error (Option.get (msg_of fk))
         && ses_rows db = 200);
       let db = die (Duck_db.load p) in
       check "corrupt prj: plain ii/upsert/ensure each duplicate (pinned)"
-        (Duck_db.project_insert_ignore db (proj 42) = Ok ()
+        (Duck_domain.project_insert_ignore db (proj 42) = Ok ()
         && prj_rows db = 201
-        && Duck_db.project_upsert db ~id:"prj00042" ~worktree:"/wt00042"
+        && Duck_domain.project_upsert db ~id:"prj00042" ~worktree:"/wt00042"
              ~vcs:None ~name:None ~now_ms:9999L
            = Ok ()
         && prj_rows db = 202
-        && Duck_db.project_ensure db ~id:"prj00042" ~worktree:"/wt00042"
+        && Duck_domain.project_ensure db ~id:"prj00042" ~worktree:"/wt00042"
              ~now_ms:9999L
            = Ok ()
         && prj_rows db = 203
-        && Duck_db.project_delete db "prj00042"
+        && Duck_domain.project_delete db "prj00042"
            = Error "corrupt db file: frame checksum mismatch"));
 
   (* ---- io: base file deleted after lazy load ---- *)
@@ -405,25 +405,25 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base: all seven twins = io, zero write"
-    (kind_of (Duck_db.session_v2_upsert_classified db (ses_cells 201))
+    (kind_of (Duck_domain.session_v2_upsert_classified db (ses_cells 201))
      = Some Duck_db.Io_error
-    && msg_of (Duck_db.session_v2_upsert_classified db (ses_cells 201))
+    && msg_of (Duck_domain.session_v2_upsert_classified db (ses_cells 201))
        = Some "load: No such file or directory"
-    && kind_of (Duck_db.session_v2_touch_classified db "ses00042" 9999L)
+    && kind_of (Duck_domain.session_v2_touch_classified db "ses00042" 9999L)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_v2_delete_classified db "ses00042")
+    && kind_of (Duck_domain.session_v2_delete_classified db "ses00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.project_insert_ignore_classified db (proj 42))
+    && kind_of (Duck_domain.project_insert_ignore_classified db (proj 42))
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.project_upsert_classified db ~id:"prj00042"
+         (Duck_domain.project_upsert_classified db ~id:"prj00042"
             ~worktree:"/wt00042" ~vcs:None ~name:None ~now_ms:9999L)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.project_ensure_classified db ~id:"prj00042"
+         (Duck_domain.project_ensure_classified db ~id:"prj00042"
             ~worktree:"/wt00042" ~now_ms:9999L)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.project_delete_classified db "prj00042")
+    && kind_of (Duck_domain.project_delete_classified db "prj00042")
        = Some Duck_db.Io_error
     && ses_rows db = 200 && prj_rows db = 200);
   let p = at "io_plain.duck" in
@@ -431,12 +431,12 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base: plain touch Ok false + project dup (pinned)"
-    (Duck_db.session_v2_touch db "ses00042" 9999L = Ok false
-    && Duck_db.session_v2_upsert db (ses_cells 201)
+    (Duck_domain.session_v2_touch db "ses00042" 9999L = Ok false
+    && Duck_domain.session_v2_upsert db (ses_cells 201)
        = Error "load: No such file or directory"
-    && Duck_db.project_insert_ignore db (proj 42) = Ok ()
+    && Duck_domain.project_insert_ignore db (proj 42) = Ok ()
     && prj_rows db = 201
-    && Duck_db.project_delete db "prj00042"
+    && Duck_domain.project_delete db "prj00042"
        = Error "load: No such file or directory");
 
   (* ---- other: base file replaced under us ---- *)
@@ -447,14 +447,14 @@ let () =
   seed ~indexes:false other;
   Unix.rename other p;
   check "replaced base: ses/prj twins = other, zero write"
-    (kind_of (Duck_db.session_v2_upsert_classified db (ses_cells 201))
+    (kind_of (Duck_domain.session_v2_upsert_classified db (ses_cells 201))
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_v2_touch_classified db "ses00042" 9999L)
+    && kind_of (Duck_domain.session_v2_touch_classified db "ses00042" 9999L)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.project_insert_ignore_classified db (proj 42))
+    && kind_of (Duck_domain.project_insert_ignore_classified db (proj 42))
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.project_upsert_classified db ~id:"prj00042"
+         (Duck_domain.project_upsert_classified db ~id:"prj00042"
             ~worktree:"/wt00042" ~vcs:None ~name:None ~now_ms:9999L)
        = Some Duck_db.Other_error
     && ses_rows db = 200 && prj_rows db = 200);
@@ -475,7 +475,7 @@ let () =
                     else c)
                   (ses_cells 201)
               in
-              match Duck_db.session_v2_upsert_classified db cells with
+              match Duck_domain.session_v2_upsert_classified db cells with
               | Ok () -> ()
               | Error _ -> incr errors
             done)

@@ -122,13 +122,13 @@ let ses_cells i =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"proj00001" ~worktree:"/tmp/duck119"
+    (Duck_domain.project_upsert db ~id:"proj00001" ~worktree:"/tmp/duck119"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
-    die (Duck_db.session_v2_upsert db (ses_cells i))
+    die (Duck_domain.session_v2_upsert db (ses_cells i))
   done;
   die (Duck_db.save db duck_path);
   duck_path

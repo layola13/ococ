@@ -93,15 +93,15 @@ let open_store path =
 let seed_duck store_path ~children =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.project_upsert db
+      (Duck_domain.project_upsert db
          ~id:(Printf.sprintf "prj%05d" i)
          ~worktree:(Printf.sprintf "/wt%05d" i) ~vcs:None
          ~name:(Some (Printf.sprintf "pname%05d" i)) ~now_ms:1L)
   done;
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to children do
     let cells =
       List.init 37 (fun j ->
@@ -111,33 +111,33 @@ let seed_duck store_path ~children =
           | 6 -> Duck_db.Text (Printf.sprintf "sesslug%05d" i)
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
-  die (Duck_db.permission_init db);
+  die (Duck_domain.permission_init db);
   for i = 1 to children do
     die
-      (Duck_db.permission_insert_ignore db
-         { Duck_db.p_id = Printf.sprintf "perm%05d" i;
+      (Duck_domain.permission_insert_ignore db
+         { Duck_domain.p_id = Printf.sprintf "perm%05d" i;
            p_project_id = "prj00001";
            p_action = Printf.sprintf "permact%05d" i;
            p_resource = "/res"; p_created = 1L; p_updated = 1L })
   done;
-  die (Duck_db.project_directory_init db);
+  die (Duck_domain.project_directory_init db);
   die
-    (Duck_db.project_directory_upsert db
-       { Duck_db.pd_project_id = "prj00001";
+    (Duck_domain.project_directory_upsert db
+       { Duck_domain.pd_project_id = "prj00001";
          pd_directory = "/wt00001"; pd_type = None;
          pd_strategy = None; pd_created = 1L });
-  die (Duck_db.worktree_init db);
+  die (Duck_domain.worktree_init db);
   die
-    (Duck_db.worktree_create db ~project_id:"prj00001"
+    (Duck_domain.worktree_create db ~project_id:"prj00001"
        ~directory:"/wt00001" ~strategy:None ~replace:false
        ~now_ms:1L
      |> Result.map ignore);
-  die (Duck_db.env_secret_init db);
+  die (Duck_domain.env_secret_init db);
   die
-    (Duck_db.env_secret_put db
-       { Duck_db.es_id = "sec00001"; es_name = "SYNTHETIC";
+    (Duck_domain.env_secret_put db
+       { Duck_domain.es_id = "sec00001"; es_name = "SYNTHETIC";
          es_scope = "project"; es_scope_key = "prj00001";
          es_project_id = Some "prj00001";
          es_value = "synthetic-value-113"; es_created = 1L;
@@ -175,7 +175,7 @@ let () =
   check "clean get / commands"
     (match Project_store.get store "prj00042" with
      | Some r ->
-         r.Duck_db.pr_worktree = "/wt00042"
+         r.Duck_domain.pr_worktree = "/wt00042"
          && r.pr_name = Some "pname00042"
          && Project_store.commands store "prj00042" = None
      | None -> false);
@@ -192,7 +192,7 @@ let () =
        ~worktree:"/elsewhere"
      = Ok ()
      && (match Project_store.get store "prj00042" with
-         | Some r -> r.Duck_db.pr_worktree = "/wt00042"
+         | Some r -> r.Duck_domain.pr_worktree = "/wt00042"
          | None -> false)
      && Project_store.ensure_result store ~id:"prjnew01"
           ~worktree:"/wtnew"
@@ -213,7 +213,7 @@ let () =
           ~commands:None
         = Ok ()
      && (match Project_store.get store "prj00042" with
-         | Some r -> r.Duck_db.pr_worktree = "/wt00042"
+         | Some r -> r.Duck_domain.pr_worktree = "/wt00042"
          | None -> false)
      && Project_store.ensure_global store ~id:"prjnew02"
           ~worktree:"/wtnew2" ~now:2
@@ -233,10 +233,10 @@ let () =
     (let duck = die (Duck_db.load (path ^ ".duck")) in
      Project_store.get store "prj00001" = None
      && Sqlite_store.exists store "session_v2" "ses00001" = Ok false
-     && Duck_db.permission_list duck "prj00001" = []
-     && Duck_db.project_directory_all duck = []
-     && Duck_db.worktree_all duck = []
-     && Duck_db.env_secret_all duck = []);
+     && Duck_domain.permission_list duck "prj00001" = []
+     && Duck_domain.project_directory_all duck = []
+     && Duck_domain.worktree_all duck = []
+     && Duck_domain.env_secret_all duck = []);
 
   (* ---- corrupt project segment: read shapes kept, every
      write refuses without writing (no blind duplicate) ---- *)

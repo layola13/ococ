@@ -98,22 +98,22 @@ let capture_stderr dir f =
   in
   (v, read_file path)
 
-let row space key value revision : Duck_db.space_row =
-  { Duck_db.sp_space = space; sp_key = key; sp_value = value;
+let row space key value revision : Duck_domain.space_row =
+  { Duck_domain.sp_space = space; sp_key = key; sp_value = value;
     sp_revision = revision }
 
 (* epoch + floor meta rows, 200 data rows spvalNNNNN *)
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.space_init db);
+  die (Duck_domain.space_init db);
   die
-    (Duck_db.space_upsert db (row "" "epoch" (Some "epoch-orig") 0L));
+    (Duck_domain.space_upsert db (row "" "epoch" (Some "epoch-orig") 0L));
   die
-    (Duck_db.space_upsert db (row "" "floor:spc" (Some "7") 0L));
+    (Duck_domain.space_upsert db (row "" "floor:spc" (Some "7") 0L));
   for i = 1 to 200 do
     die
-      (Duck_db.space_upsert db
+      (Duck_domain.space_upsert db
          (row "spc"
             (Printf.sprintf "key%05d" i)
             (Some (Printf.sprintf "spval%05d" i))
@@ -152,9 +152,9 @@ let () =
   check "clean data_rows 200 ordered by revision"
     (let rows = Space_store.data_rows store in
      List.length rows = 200
-     && (List.hd rows).Duck_db.sp_key = "key00001"
-     && (List.hd (List.rev rows)).Duck_db.sp_key = "key00200"
-     && (List.hd (List.rev rows)).Duck_db.sp_revision = 200L);
+     && (List.hd rows).Duck_domain.sp_key = "key00001"
+     && (List.hd (List.rev rows)).Duck_domain.sp_key = "key00200"
+     && (List.hd (List.rev rows)).Duck_domain.sp_revision = 200L);
   Space_store.write_batch store
     [ row "spc" "key00042" (Some "spval-upd") 201L;
       row "spc" "key00201" (Some "spval00201") 202L ];
@@ -163,9 +163,9 @@ let () =
      List.length rows = 201
      && List.exists
           (fun r ->
-            r.Duck_db.sp_key = "key00042"
-            && r.Duck_db.sp_value = Some "spval-upd"
-            && r.Duck_db.sp_revision = 201L)
+            r.Duck_domain.sp_key = "key00042"
+            && r.Duck_domain.sp_value = Some "spval-upd"
+            && r.Duck_domain.sp_revision = 201L)
           rows);
   Space_store.persist_epoch store "epoch-persisted";
   check "clean persist_epoch updates meta value"
@@ -180,7 +180,7 @@ let () =
      List.length rows = 200
      && not
           (List.exists
-             (fun r -> r.Duck_db.sp_key = "key00001")
+             (fun r -> r.Duck_domain.sp_key = "key00001")
              rows)
      && List.assoc_opt "floor:spc" (Space_store.meta_rows store)
         = Some (Some "203"));

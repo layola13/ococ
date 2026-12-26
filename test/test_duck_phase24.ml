@@ -90,7 +90,7 @@ let seed_session db id project =
 
 let seed_message db id session =
   ignore
-    (Duck_db.session_message_append db ~id ~session_id:session
+    (Duck_domain.session_message_append db ~id ~session_id:session
        ~type_:"user" ~created:1L ~data:"{}")
 
 (* ---- 1) registry + insert matrix over all 21 REFERENCES ---- *)
@@ -160,35 +160,35 @@ let test_update () =
       Duck_db.session_v2_columns
   in
   check "update session to missing project rejected"
-    (is_error (Duck_db.session_v2_upsert db (session_cells "missing" "T")));
+    (is_error (Duck_domain.session_v2_upsert db (session_cells "missing" "T")));
   check "rejected update keeps old row"
-    (match Duck_db.session_v2_get db "s1" with
+    (match Duck_domain.session_v2_get db "s1" with
      | Some cells -> List.nth cells 1 = Duck_db.Text "p1"
      | None -> false);
   check "update session same project ok"
-    (is_ok (Duck_db.session_v2_upsert db (session_cells "p1" "T2")));
+    (is_ok (Duck_domain.session_v2_upsert db (session_cells "p1" "T2")));
   (* env_secret project change *)
   let secret project =
-    { Duck_db.es_id = "sec1"; es_name = "NAME"; es_scope = "project";
+    { Duck_domain.es_id = "sec1"; es_name = "NAME"; es_scope = "project";
       es_scope_key = "p1"; es_project_id = project;
       es_value = "synthetic"; es_created = 1L; es_updated = 1L }
   in
   check "env_secret insert with project ok"
-    (is_ok (Duck_db.env_secret_put db (secret (Some "p1"))));
+    (is_ok (Duck_domain.env_secret_put db (secret (Some "p1"))));
   check "env_secret update to missing project rejected"
-    (is_error (Duck_db.env_secret_put db (secret (Some "missing"))));
+    (is_error (Duck_domain.env_secret_put db (secret (Some "missing"))));
   check "env_secret old row kept"
-    (match Duck_db.env_secret_all db with
-     | [ r ] -> r.Duck_db.es_project_id = Some "p1"
+    (match Duck_domain.env_secret_all db with
+     | [ r ] -> r.Duck_domain.es_project_id = Some "p1"
      | _ -> false);
   check "env_secret update to null project ok"
-    (is_ok (Duck_db.env_secret_put db (secret None)));
+    (is_ok (Duck_domain.env_secret_put db (secret None)));
   (* account_state active account *)
   check "account_state set missing account rejected"
-    (is_error (Duck_db.account_state_set db (Some "missing") None));
+    (is_error (Duck_domain.account_state_set db (Some "missing") None));
   ignore (raw_insert db "account" [ ("id", "acct1") ]);
   check "account_state set account ok"
-    (is_ok (Duck_db.account_state_set db (Some "acct1") (Some "org1")));
+    (is_ok (Duck_domain.account_state_set db (Some "acct1") (Some "org1")));
   (* session_asset blob change via raw map *)
   seed_message db "m1" "s1";
   ignore (raw_insert db "blob_v2" [ ("id", "bv1") ]);
@@ -220,7 +220,7 @@ let test_update () =
          raw_insert db "session_v2"
            [ ("id", "s_orphan"); ("project_id", "missing") ]));
   check "orphan session touch ok"
-    (Duck_db.session_v2_touch db "s_orphan" 5L = Ok true);
+    (Duck_domain.session_v2_touch db "s_orphan" 5L = Ok true);
   let orphan_cells project title =
     List.mapi
       (fun i _ ->
@@ -232,9 +232,9 @@ let test_update () =
       Duck_db.session_v2_columns
   in
   check "orphan update keeping fk ok"
-    (is_ok (Duck_db.session_v2_upsert db (orphan_cells "missing" "T")));
+    (is_ok (Duck_domain.session_v2_upsert db (orphan_cells "missing" "T")));
   check "orphan update to real project ok"
-    (is_ok (Duck_db.session_v2_upsert db (orphan_cells "p1" "T")));
+    (is_ok (Duck_domain.session_v2_upsert db (orphan_cells "p1" "T")));
   (* parent key change: ON UPDATE NO ACTION *)
   let project_table =
     match Duck_db.find_table db "project" with
@@ -319,7 +319,7 @@ let seed_graph db =
 let test_cascade_project () =
   let db = fresh () in
   seed_graph db;
-  check "project delete ok" (Duck_db.project_delete db "p1" = Ok true);
+  check "project delete ok" (Duck_domain.project_delete db "p1" = Ok true);
   let gone table = count db table = 0 in
   check "cascade permission gone" (gone "permission");
   check "cascade project_directory gone" (gone "project_directory");
@@ -341,48 +341,48 @@ let test_cascade_project () =
   check "cascade keeps blob/blob_v2 parents"
     (count db "blob" = 1 && count db "blob_v2" = 1);
   check "message index invalidated by cascade"
-    (Duck_db.session_message_get db "m1" = None
-     && Duck_db.session_message_get db "m2" <> None)
+    (Duck_domain.session_message_get db "m1" = None
+     && Duck_domain.session_message_get db "m2" <> None)
 
 let test_cascade_parents () =
   let db = fresh () in
   seed_graph db;
   ignore
-    (Duck_db.account_insert db
-       { Duck_db.ac_id = "acct1"; ac_email = "a@example.invalid";
+    (Duck_domain.account_insert db
+       { Duck_domain.ac_id = "acct1"; ac_email = "a@example.invalid";
          ac_url = "https://example.invalid";
          ac_access_token = "synthetic"; ac_refresh_token = "synthetic";
          ac_token_expiry = None; ac_created = 1L; ac_updated = 1L });
-  ignore (Duck_db.account_state_set db (Some "acct1") (Some "org1"));
+  ignore (Duck_domain.account_state_set db (Some "acct1") (Some "org1"));
   ignore (raw_insert db "event_sequence" [ ("aggregate_id", "agg1") ]);
   ignore
     (raw_insert db "event" [ ("id", "e1"); ("aggregate_id", "agg1") ]);
   (* message delete cascades parts only *)
-  check "message delete ok" (Duck_db.session_message_delete db "m1" = Ok true);
+  check "message delete ok" (Duck_domain.session_message_delete db "m1" = Ok true);
   check "message delete cascades its part" (count db "session_part" = 1);
   check "message delete keeps asset/blob_ref (no fk)"
     (count db "session_asset" = 1 && count db "blob_ref" = 1);
   (* blob delete cascades blob_ref *)
-  check "blob delete ok" (is_ok (Duck_db.blob_delete db "h1"));
+  check "blob delete ok" (is_ok (Duck_domain.blob_delete db "h1"));
   check "blob delete cascades blob_ref" (count db "blob_ref" = 0);
   (* blob_v2 delete cascades refs, sets asset blob null *)
-  check "blob_v2 delete ok" (is_ok (Duck_db.blob_v2_delete db "bv1"));
+  check "blob_v2 delete ok" (is_ok (Duck_domain.blob_v2_delete db "bv1"));
   check "blob_v2 delete cascades blob_ref_v2"
     (count db "blob_ref_v2" = 0);
   check "blob_v2 delete sets asset blob null, asset kept"
     (count db "session_asset" = 1
      && cell_of db "session_asset" "blob_id" = Some Duck_db.Null);
   (* account delete sets active null, org kept *)
-  check "account delete ok" (is_ok (Duck_db.account_delete db "acct1"));
+  check "account delete ok" (is_ok (Duck_domain.account_delete db "acct1"));
   check "account delete sets active null org kept"
-    (Duck_db.account_state_get db = Some (None, Some "org1"));
+    (Duck_domain.account_state_get db = Some (None, Some "org1"));
   (* event_sequence delete cascades events *)
   check "event_sequence delete cascades event"
     (is_ok
        (Duck_db.delete_where db "event_sequence" (fun _ -> true))
      && count db "event" = 0);
   (* session delete cascades the rest *)
-  check "session delete ok" (Duck_db.session_v2_delete db "s1" = Ok true);
+  check "session delete ok" (Duck_domain.session_v2_delete db "s1" = Ok true);
   check "session delete cascades asset/inbox/instruction/codemode"
     (count db "session_asset" = 0 && count db "session_inbox" = 0
      && count db "instruction_entry" = 0
@@ -398,12 +398,12 @@ let test_suspension_import () =
   let db = fresh () in
   check "ordinary orphan message rejected"
     (is_error
-       (Duck_db.session_message_append db ~id:"m1"
+       (Duck_domain.session_message_append db ~id:"m1"
           ~session_id:"missing" ~type_:"user" ~created:1L ~data:"{}"));
   check "suspended orphan message ok"
     (is_ok
        (Duck_db.with_fk_suspended db (fun () ->
-            Duck_db.session_message_append db ~id:"m1"
+            Duck_domain.session_message_append db ~id:"m1"
               ~session_id:"missing" ~type_:"user" ~created:1L
               ~data:"{}")));
   check "suspension flag inside/outside"
@@ -421,7 +421,7 @@ let test_suspension_import () =
      not (Duck_db.fk_suspended db));
   check "enforcement back after suspension"
     (is_error
-       (Duck_db.session_message_append db ~id:"m2"
+       (Duck_domain.session_message_append db ~id:"m2"
           ~session_id:"missing" ~type_:"user" ~created:1L ~data:"{}"));
   (* suspended delete does not cascade *)
   seed_project db "p1";
@@ -429,9 +429,9 @@ let test_suspension_import () =
   seed_message db "m3" "s1";
   ignore
     (Duck_db.with_fk_suspended db (fun () ->
-         Duck_db.session_v2_delete db "s1"));
+         Duck_domain.session_v2_delete db "s1"));
   check "suspended parent delete leaves child"
-    (count db "session_v2" = 0 && Duck_db.session_message_get db "m3" <> None);
+    (count db "session_v2" = 0 && Duck_domain.session_message_get db "m3" <> None);
   (* import_rows: child before parent, and orphan fidelity *)
   let db2 = fresh () in
   let msg_row =
@@ -468,9 +468,9 @@ let test_persistence_feed () =
   check "save graph" (is_ok (Duck_db.save db path));
   (* build the message index, then cascade-delete its session *)
   check "index built before cascade"
-    (Duck_db.session_message_get db "m1" <> None);
+    (Duck_domain.session_message_get db "m1" <> None);
   let watermark = Duck_db.change_seq db in
-  check "session delete for replay" (Duck_db.session_v2_delete db "s1" = Ok true);
+  check "session delete for replay" (Duck_domain.session_v2_delete db "s1" = Ok true);
   check "change feed sees cascade deletes"
     (match Duck_db.changes_since db watermark with
      | Ok changes ->
@@ -487,26 +487,26 @@ let test_persistence_feed () =
      | Ok d ->
          count d "session_v2" = 1 && count d "session_message" = 1
          && count d "session_part" = 1 && count d "permission" = 1
-         && Duck_db.session_message_get d "m1" = None
+         && Duck_domain.session_message_get d "m1" = None
      | Error _ -> false);
   (* orphan rows in a file load fine; enforcement resumes *)
   let db2 = fresh () in
   ignore
     (Duck_db.with_fk_suspended db2 (fun () ->
-         Duck_db.session_message_append db2 ~id:"om1"
+         Duck_domain.session_message_append db2 ~id:"om1"
            ~session_id:"missing" ~type_:"user" ~created:1L ~data:"{}"));
   let path2 = Filename.concat dir "orphan.duck" in
   check "save orphan file" (is_ok (Duck_db.save db2 path2));
   check "load orphan file ok, enforcement resumes"
     (match Duck_db.load path2 with
      | Ok d ->
-         Duck_db.session_message_get d "om1" <> None
+         Duck_domain.session_message_get d "om1" <> None
          && is_error
-              (Duck_db.session_message_append d ~id:"om2"
+              (Duck_domain.session_message_append d ~id:"om2"
                  ~session_id:"missing" ~type_:"user" ~created:1L
                  ~data:"{}")
          && is_ok
-              (Duck_db.session_message_update d ~session_id:"missing"
+              (Duck_domain.session_message_update d ~session_id:"missing"
                  ~id:"om1" ~type_:"user" ~updated:2L ~data:"{}")
      | Error _ -> false)
 
@@ -533,7 +533,7 @@ let test_dispatch () =
     (Sqlite_store.create_session db ~id:"s1" ~location ());
   ignore (Sqlite_store.append_message db "s1" (Message.user "hello"));
   Permission_saved.insert_ignore db
-    { Duck_db.p_id = "perm1"; p_project_id = "p1"; p_action = "allow";
+    { Duck_domain.p_id = "perm1"; p_project_id = "p1"; p_action = "allow";
       p_resource = "*"; p_created = 1L; p_updated = 1L };
   check "dispatch seeded graph"
     (duck_counts db = (1, 1, 1, 0, 1));
@@ -553,7 +553,7 @@ let test_dispatch () =
     db.Sqlite_store.duck_token (fun state ->
       let duck = state.Duck_backend.duck in
       let mid =
-        match Duck_db.session_message_list duck "s2" () with
+        match Duck_domain.session_message_list duck "s2" () with
         | r :: _ -> r.Duck_db.sm_id
         | [] -> failwith "no message"
       in
@@ -612,10 +612,10 @@ let test_stock_import () =
   ignore (Sqlite_store.create_session db ~id:"s1" ~location ());
   ignore (Sqlite_store.append_message db "s1" (Message.user "stock"));
   Permission_saved.insert_ignore db
-    { Duck_db.p_id = "perm1"; p_project_id = "p1"; p_action = "allow";
+    { Duck_domain.p_id = "perm1"; p_project_id = "p1"; p_action = "allow";
       p_resource = "*"; p_created = 1L; p_updated = 1L };
   Session_inbox_store.insert_ignore db
-    { Duck_db.si_id = "i1"; si_session_id = "s1"; si_type = "synthetic";
+    { Duck_domain.si_id = "i1"; si_session_id = "s1"; si_type = "synthetic";
       si_payload = "{}"; si_delivery = "pending"; si_wake = false;
       si_enqueued_seq = 1; si_created = 1L };
   Sqlite_store.close db;
@@ -636,7 +636,7 @@ let test_stock_import () =
           db.Sqlite_store.duck_token (fun state ->
             count state.Duck_backend.duck "session_inbox" = 1));
   Permission_saved.insert_ignore db
-    { Duck_db.p_id = "perm2"; p_project_id = "missing";
+    { Duck_domain.p_id = "perm2"; p_project_id = "missing";
       p_action = "allow"; p_resource = "*"; p_created = 1L;
       p_updated = 1L };
   check "fk enforced after stock import"

@@ -21258,3 +21258,154 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   ococ 主程序性能未测；不声称内存已打平
   sqlite（总峰值仍高约 0.62–2.87MB，见上），
   不声称 lion 合并门槛满足。
+
+## 第二百二十三阶段（2026-12-26，内存第六刀：descriptor 跨阈、导入 packed，保持 PIE）
+
+- 人话：descriptor 这一刀跨过去了。办法不是抠
+  函数，而是把「daemon 根本不用」的整块代码搬出
+  duck 二进制：ococ 域语义（machine/session/
+  project/instruction/job/account/blob/credential
+  等约 5.5k 行）从 Duck_db 原样搬到新模块
+  Duck_domain，嵌入式调用方改名引用，daemon 只用
+  通用行 op + kv + event_sequence + FTS，这块
+  代码从此不进 duck。descriptor 17367→15069，
+  跌破 16383 阈值，frame descriptor hash 表从
+  65536 桶降到 32768 桶（省 256KiB heap）。
+  导入驻留改 packed：live overlay 行不再是 cell
+  list，而是 chunked Bytes arena + int offset；
+  新表从第一行就走 packed overlay；journal 插入
+  op 引用 arena 切片、不再整批保留 cell list；
+  压实 planner/segment writer/index merge 直接
+  读 packed 切片、不解码成字符串再编码。导入
+  峰值约 9.26→8.61MB，仍高于 sqlite 约
+  6.39MB，没有打平（见下）。保持 PIE。
+- Format 引用面（lion 首选路线核查结果）：duck
+  可达模块 Printf 引用 Duck_db 51、Duck_cli 12、
+  Duck_serve 7、Duck_sealed 7、Duck_lookup 2、
+  Duck_fts 1、Duck_tokenizer 0、duck_main 0；
+  Format.fprintf 全部为 0，Printexc 全部为 0。
+  但实测 hello_unix（只用 Unix.getpid、无 Printf）
+  仍含 CamlinternalFormat 1298 个 descriptor，
+  与 hello_printf 相同，hello（无 unix）为 0——
+  是 Unix 本身拉入，不是 Printf/Printexc。换掉
+  全部 sprintf 也甩不掉这 1298，除非不用 Unix，
+  故本阶段不走这条，改走域拆分（单项 −2429，
+  一家过线且有余量）。Duck_fts 1018 未动，
+  Json 236 未动（lease JSON 语义风险，余量已够）。
+- descriptor 分布（改后）：Duck_db 7195（改前
+  9493）、CamlinternalFormat 1298、Duck_serve
+  1102、Duck_fts 1018、Duck_sealed 629、Unix
+  377、Json 236、Duck_tokenizer 197、Duck_cli
+  163，其余 stdlib 各 ≤257；Duck_domain 符号在
+  duck 二进制中 0 个。段构成：.text
+  1270032→1111120、.data 1076968→953064、
+  .rela.dyn 844968→750216（域拆分顺带手动减
+  重定位约 95KiB）、.eh_frame+hdr 约 240KiB。
+  跨阈余量 1314 个 descriptor。
+- 域拆分边界（语义不变）：kv、event_sequence、
+  p15_* 通用 put、table_columns/table_names/
+  import_rows、known_schema 用的 *_table/
+  *_columns 常量、session_message_row 类型（core
+  维护 sm_index）留在 Duck_db；其余域语义与
+  phase-84 with_db_lock wrapper 原样搬
+  Duck_domain（open Duck_db，锁可重入，内部调用
+  走 wrapped core 入口同一临界区）。92 个调用方
+  文件机械改名 Duck_db.<域函数>→Duck_domain.，
+  含 record 字段标签限定名。嵌入式主二进制仍
+  链接全部域代码，行为不变。
+- 导入 packed 实施：(1) ov_cells cell list 改
+  ov_arena（256KiB chunk，超 chunk 行自成一块）
+  + ov_offsets int 数组（chunk<<32|pos），行编码
+  u32 长度 + put_cell 形状，编码直写 arena 无
+  中间 Buffer；解码按列数校验，畸形报 corrupt。
+  keyed update/delete 命中 packed 行时重建 arena
+  （冷路径）。(2) 新表 lazy-empty（零 segment
+  snap）：插入从第一行进 packed overlay，
+  materialize/fold/index 构建对 fresh 表跳过文件
+  打开，压实 planner 对 fresh 表按空前缀
+  lazy-append 规划、不 materialize cell list；
+  table_materialized 对零 segment 表答 true
+  （行数据在内存 packed overlay）。(3) journal
+  JInsertPacked 引用 arena 切片（change-feed 表
+  session_v2/session_message/session_part 仍走
+  JInsert，feed 本就保留行），save_append emit
+  直发切片字节，文件格式逐字不变。(4) 压实
+  planner sizes/meta、segment writer、index
+  merge key/meta、lazy-append packed 决策全部
+  packed-native 直读切片：phase148/149 分配界
+  实测 big-append compaction allocated
+  7.79MB（朴素解码）→2.81MB（界 3MB）。
+  intern 未取（低基数列收益靠合成语料重复 body
+  会虚报，诚实不取）；key arena 单独索引未做
+  （行本身已 packed，key 在行内）。
+- checkpoint 阈值矩阵（导入峰值 KiB，10万行）：
+  256KiB→约 9292、512KiB→约 9952（packed 前）
+  /10980（packed 后第二次压实跳峰）、1MiB→
+  8612、2MiB→10572、4MiB→14412。1MiB 仍是
+  局部最优，未改。GC 矩阵：space_overhead 3
+  导入约 −100KiB、15 约 +260，minor heap
+  16k 词无收益，保持 7/2k（phase222 膝点）。
+- eh_frame 验证（lion 顺序第二件）：objcopy 删
+  .eh_frame/.eh_frame_hdr 副本功能正常（help、
+  daemon 导入/点查/list 全跑通，峰值与原版同），
+  但空跑中位 5072 vs 5076 KiB 无收益——eh_frame
+  页平时不 fault-in。C stub grep 无 backtrace/
+  pthread_cancel/unwind 引用，OCaml 展开走
+  frametable，风险面小但收益为零，未取。
+- RELR：本阶段不取。折中双构建方案待用户裁定：
+  默认包保持 glibc 2.31 地板，另出 RELR 优化包
+  （glibc≥2.36，实测约 −1040KiB，phase222），
+  双包发布/选包逻辑需用户定。手动减重定位已由
+  域拆分先行（.rela.dyn −95KiB）。
+- 读数（同 phase218–222 合成表 t(id,body,n)
+  行宽约 200B、10万行、3 次中位 KiB；改前为
+  本阶段同 harness 基线，sqlite3 3.45.1 同表
+  PRIMARY KEY(id) 同 harness）：空跑
+  5008→4728（sqlite 4392）；导入
+  9256→8612（sqlite 6392，时间中位约 2.5s，
+  基线约 3.0s，噪声内）；点查 6028→5616
+  （sqlite 4540）；list 6932→6456（sqlite
+  6288）。扣基线净占用：list 约 1728 vs sqlite
+  约 1896（净占用低于 sqlite）；点查约 888 vs
+  约 148；导入约 3884 vs 约 2000。
+- 与 sqlite 差距（诚实）：总峰值仍未打平——
+  空跑差约 336KiB、list 差约 168、点查差约
+  1076、导入差约 2220。导入剩余构成：批帧
+  缓冲约 440KiB（2000 行/批，连接级复用）、
+  批内瞬态 cell（解码→packed 后释放，但 heap
+  页保留）、checkpoint 前 arena 约 1.23MB
+  （6000 行）、压实/目录/index 瞬态、heap
+  碎片与保留页。下一刀候选：batch row_put
+  零中间表示（字段直编码 arena+journal，不建
+  cell list）、帧缓冲分批 flush（256–1024 行）、
+  Json 236 移除、RELR 双构建裁定。
+- 留后续（明记）：导入总峰值打平、batch 零中间
+  表示、RELR 双构建裁定、Json lease 手写解析、
+  Duck_fts 冷拆、idem batch 字段表路径、sealed
+  阈值内驻留行、legacy v2 重放驻留、batch
+  sub-op row_list 整帧、list_rows 调用方保留
+  list、通用表隐式索引、嵌入式 ococ 主进程
+  峰值。
+- 验证：新增 test_duck_phase223 33/33 ok（域
+  round trip、kv/event_sequence 留 core、fresh
+  表 packed 顺序/内容/fold、混合 cell 与超
+  chunk 行、journal packed 存取、checkpoint
+  evict 后 overlay、keyed delete/index over
+  packed、savepoint 回滚、session_message
+  change feed）。phase19–222 与 test_duck_db
+  基线 7326 逐个亲跑，含 phase223 合计
+  7359 ok/0 fail（OPENCODE_DUCK_DAEMON=off；
+  phase77 计时界首跑抖动失败、复跑 18/18 过）。
+  lib+bin 构建 rc=0（4.14.1 -j2，含 main/
+  pty_daemon_main/duck_main，duck file 核对仍
+  pie executable，Duck_domain 符号 0）。
+  TMPDIR 钉 .tmp-mem223 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；eh_frame 删段未验
+  profiling/gdb 展开面（收益为零未取）；
+  RELR 双构建未实施待裁定；fresh-lazy 表在
+  Windows/macOS 未验（纯逻辑路径，无平台
+  分支）；不声称内存已打平 sqlite（总峰值仍高
+  约 0.17–2.22MB，见上），不声称 lion 合并
+  门槛满足。

@@ -81,7 +81,7 @@ let open_store path =
   | Error e -> failwith (Sqlite_store.error_to_string e)
 
 let state_row sid =
-  { Duck_db.is_session_id = sid; is_epoch_start = 7;
+  { Duck_domain.is_session_id = sid; is_epoch_start = 7;
     is_through_seq = 7; is_initial = "{\"k\":\"ibhash00001\"}";
     is_current = "{\"k\":\"ibhash00001\"}" }
 
@@ -90,11 +90,11 @@ let state_row sid =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
     let sid = Printf.sprintf "ses%05d" i in
     let cells =
@@ -104,27 +104,27 @@ let seed_duck store_path =
           | 1 -> Duck_db.Text "prj00001"
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
-  die (Duck_db.instruction_entry_init db);
-  die (Duck_db.instruction_state_init db);
-  die (Duck_db.instruction_blob_init db);
+  die (Duck_domain.instruction_entry_init db);
+  die (Duck_domain.instruction_state_init db);
+  die (Duck_domain.instruction_blob_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.instruction_entry_insert_ignore db
-         { Duck_db.ie_session_id = Printf.sprintf "ses%05d" i;
+      (Duck_domain.instruction_entry_insert_ignore db
+         { Duck_domain.ie_session_id = Printf.sprintf "ses%05d" i;
            ie_key = Printf.sprintf "key%05d" i;
            ie_value = Some (Printf.sprintf "\"ieval%05d\"" i);
            ie_removed = false; ie_created = Int64.of_int i;
            ie_updated = Int64.of_int i });
     die
-      (Duck_db.instruction_blob_put db
-         { Duck_db.ib_hash = Printf.sprintf "ibhash%05d" i;
+      (Duck_domain.instruction_blob_put db
+         { Duck_domain.ib_hash = Printf.sprintf "ibhash%05d" i;
            ib_value = Some (Printf.sprintf "\"ibval%05d\"" i) });
     if i < 200 then
       die
-        (Duck_db.instruction_state_insert_ignore db
-           { Duck_db.is_session_id = Printf.sprintf "ses%05d" i;
+        (Duck_domain.instruction_state_insert_ignore db
+           { Duck_domain.is_session_id = Printf.sprintf "ses%05d" i;
              is_epoch_start = 0; is_through_seq = 0;
              is_initial =
                Printf.sprintf
@@ -163,14 +163,14 @@ let () =
   let store = open_store path in
   check "clean entries/entry_put update + fk message verbatim"
     ((match Instruction_store.entries store "ses00042" with
-      | Ok [ r ] -> r.Duck_db.ie_key = "key00042"
+      | Ok [ r ] -> r.Duck_domain.ie_key = "key00042"
       | _ -> false)
     && Instruction_store.entry_put store "ses00042" "key00042"
          (Some "\"new\"")
        = Ok ()
     && (match Instruction_store.entries store "ses00042" with
         | Ok [ r ] ->
-            r.Duck_db.ie_value = Some "\"new\""
+            r.Duck_domain.ie_value = Some "\"new\""
             && r.ie_created = 42L
         | _ -> false)
     && Instruction_store.entry_put store "missing" "k" (Some "v")
@@ -186,23 +186,23 @@ let () =
      | Error _ -> false);
   check "clean state get/save/advance/insert_ignore"
     ((match Instruction_store.state_get store "ses00042" with
-      | Some r -> r.Duck_db.is_epoch_start = 0
+      | Some r -> r.Duck_domain.is_epoch_start = 0
       | None -> false)
     && (Instruction_store.state_save_current store "ses00200"
           "{\"k\":\"ibhash00002\"}";
         match Instruction_store.state_get store "ses00200" with
-        | Some r -> r.Duck_db.is_current = "{\"k\":\"ibhash00002\"}"
+        | Some r -> r.Duck_domain.is_current = "{\"k\":\"ibhash00002\"}"
         | None -> false)
     && (Instruction_store.state_advance store "ses00042" 9;
         match Instruction_store.state_get store "ses00042" with
         | Some r ->
-            r.Duck_db.is_epoch_start = 9 && r.is_through_seq = 9
+            r.Duck_domain.is_epoch_start = 9 && r.is_through_seq = 9
             && r.is_initial = r.is_current
         | None -> false)
     && (Instruction_store.state_insert_ignore store
           (state_row "ses00042");
         match Instruction_store.state_get store "ses00042" with
-        | Some r -> r.Duck_db.is_epoch_start = 9
+        | Some r -> r.Duck_domain.is_epoch_start = 9
         | None -> false));
   check "clean blob get/put replace"
     (Instruction_store.blob_get store "ibhash00042"
@@ -333,7 +333,7 @@ let () =
   check "corrupt blob: no partial values state leaks into persist"
     (match Instruction_store.state_get store "ses00042" with
      | Some r ->
-         find_sub r.Duck_db.is_current "iscur00042" <> None
+         find_sub r.Duck_domain.is_current "iscur00042" <> None
      | None -> false);
 
   (* ---- explicit sqlite: semantics unchanged ---- *)
@@ -356,7 +356,7 @@ let () =
     && (Instruction_store.entries_copy store ~parent_id:"ses111"
           ~child_id:"ses112";
         match Instruction_store.entries store "ses112" with
-        | Ok [ r ] -> r.Duck_db.ie_key = "k1"
+        | Ok [ r ] -> r.Duck_domain.ie_key = "k1"
         | _ -> false)
     && (Instruction_store.blob_put store "h111" (Some "\"bv\"");
         Instruction_store.blob_get store "h111" = Some "\"bv\"")

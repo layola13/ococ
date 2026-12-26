@@ -263,13 +263,13 @@ let () =
   let ses_path = Filename.concat ses_dir "opencode.db" in
   let ses_duck = ses_path ^ ".duck" in
   (let db = Duck_db.open_db () in
-   die (Duck_db.project_init db);
+   die (Duck_domain.project_init db);
    die
-     (Duck_db.project_ensure db ~id:"proj1" ~worktree:"/w"
+     (Duck_domain.project_ensure db ~id:"proj1" ~worktree:"/w"
         ~now_ms:1L);
-   die (Duck_db.session_v2_init db);
+   die (Duck_domain.session_v2_init db);
    for i = 1 to 200 do
-     die (Duck_db.session_v2_upsert db (session_cells i))
+     die (Duck_domain.session_v2_upsert db (session_cells i))
    done;
    die (Duck_db.save db ses_duck));
   corrupt_marker ses_duck "sestitle00042";
@@ -305,16 +305,16 @@ let () =
   let msg_path = Filename.concat msg_dir "opencode.db" in
   let msg_duck = msg_path ^ ".duck" in
   (let db = Duck_db.open_db () in
-   die (Duck_db.project_init db);
+   die (Duck_domain.project_init db);
    die
-     (Duck_db.project_ensure db ~id:"proj1" ~worktree:"/w"
+     (Duck_domain.project_ensure db ~id:"proj1" ~worktree:"/w"
         ~now_ms:1L);
-   die (Duck_db.session_v2_init db);
-   die (Duck_db.session_v2_upsert db (session_cells 1));
-   die (Duck_db.session_message_init db);
+   die (Duck_domain.session_v2_init db);
+   die (Duck_domain.session_v2_upsert db (session_cells 1));
+   die (Duck_domain.session_message_init db);
    for i = 1 to 200 do
      die
-       (Duck_db.session_message_insert db
+       (Duck_domain.session_message_insert db
           { Duck_db.sm_id = Printf.sprintf "msg%05d" i;
             sm_session_id = "ses00001"; sm_type = "user";
             sm_seq = i; sm_created = 1L; sm_updated = 1L;

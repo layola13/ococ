@@ -964,7 +964,7 @@ type duck_source = {
     (Duck_db.session_message_row list, Duck_db.classified_error)
     result;
   ds_parts :
-    (Duck_db.session_part_row list, Duck_db.classified_error)
+    (Duck_domain.session_part_row list, Duck_db.classified_error)
     result;
 }
 
@@ -1809,7 +1809,7 @@ let duck_docs source sessions =
   in
   List.iter
     (fun p ->
-         if p.Duck_db.sp_type = "text" then
+         if p.Duck_domain.sp_type = "text" then
            match Json.parse p.sp_data with
            | Ok json -> (
                match Json.find "text" json with
@@ -2040,7 +2040,7 @@ type duck_index = {
   ix_messages : (string, Duck_db.session_message_row) Hashtbl.t;
   ix_messages_by_session : (string, string list ref) Hashtbl.t;
   ix_parts :
-    (string, (int * Duck_db.session_part_row) list ref) Hashtbl.t;
+    (string, (int * Duck_domain.session_part_row) list ref) Hashtbl.t;
   mutable ix_part_seq : int;
   ix_docs : (int, idx_doc) Hashtbl.t;
   ix_title_uid : (string, int) Hashtbl.t;
@@ -2166,7 +2166,7 @@ let idx_message_text index (row : Duck_db.session_message_row) =
           | None -> []
           | Some entries ->
               List.filter_map
-                (fun (_, (p : Duck_db.session_part_row)) ->
+                (fun (_, (p : Duck_domain.session_part_row)) ->
                   if p.sp_type <> "text" then None
                   else
                     match Json.parse p.sp_data with
@@ -2254,7 +2254,7 @@ let idx_unlink_message index session_id message_id =
 (* Parts per message stay in the scan's order: session_part_list
    sorts by (session_id, message_id, ordinal), stable, so one
    message's parts are (session_id, ordinal, arrival) order. *)
-let idx_add_part index ~append (row : Duck_db.session_part_row) =
+let idx_add_part index ~append (row : Duck_domain.session_part_row) =
   let seq = index.ix_part_seq in
   index.ix_part_seq <- seq + 1;
   let entries =
@@ -2267,7 +2267,7 @@ let idx_add_part index ~append (row : Duck_db.session_part_row) =
   in
   if append then entries := !entries @ [ (seq, row) ]
   else
-    let key (s, (p : Duck_db.session_part_row)) =
+    let key (s, (p : Duck_domain.session_part_row)) =
       (p.sp_session_id, p.sp_ordinal, s)
     in
     let rec insert = function
@@ -2278,7 +2278,7 @@ let idx_add_part index ~append (row : Duck_db.session_part_row) =
     in
     entries := insert !entries
 
-let idx_remove_part index (row : Duck_db.session_part_row) =
+let idx_remove_part index (row : Duck_domain.session_part_row) =
   match Hashtbl.find_opt index.ix_parts row.sp_message_id with
   | None -> ()
   | Some entries ->
@@ -2422,10 +2422,10 @@ let idx_apply_change index pending_parts (change : Duck_db.change) =
       | None -> ())
   | "session_part" ->
       let old_row =
-        Option.bind change.ch_old Duck_db.session_part_row_of_cells
+        Option.bind change.ch_old Duck_domain.session_part_row_of_cells
       in
       let new_row =
-        Option.bind change.ch_new Duck_db.session_part_row_of_cells
+        Option.bind change.ch_new Duck_domain.session_part_row_of_cells
       in
       (match old_row with
        | Some old_r -> idx_remove_part index old_r
@@ -2439,7 +2439,7 @@ let idx_apply_change index pending_parts (change : Duck_db.change) =
       List.iter
         (fun row ->
           Option.iter
-            (fun (r : Duck_db.session_part_row) ->
+            (fun (r : Duck_domain.session_part_row) ->
               Hashtbl.replace pending_parts r.sp_message_id ())
             row)
         [ old_row; new_row ]
@@ -2474,10 +2474,10 @@ let get_duck_index duck =
       let rebuild () =
         match
           idx_build
-            { ds_sessions = Duck_db.session_v2_all_classified duck;
+            { ds_sessions = Duck_domain.session_v2_all_classified duck;
               ds_messages =
-                Duck_db.session_message_all_classified duck;
-              ds_parts = Duck_db.session_part_list_classified duck }
+                Duck_domain.session_message_all_classified duck;
+              ds_parts = Duck_domain.session_part_list_classified duck }
         with
         | Ok index ->
             index.ix_last_seq <- Duck_db.change_seq duck;
@@ -2521,7 +2521,7 @@ type duck_env = {
 let sort_parts rows =
   List.sort
     (fun a b ->
-      match String.compare a.Duck_db.sp_session_id b.sp_session_id with
+      match String.compare a.Duck_domain.sp_session_id b.sp_session_id with
       | 0 -> (
           match String.compare a.sp_message_id b.sp_message_id with
           | 0 -> compare a.sp_ordinal b.sp_ordinal
@@ -2548,7 +2548,7 @@ let duck_with (db : Sqlite_store.t) f =
                   Result.map sort_parts
                     (Duck_client.rows call "session_part"
                        Duck_db.session_part_columns
-                       Duck_db.session_part_row_of_cells) })
+                       Duck_domain.session_part_row_of_cells) })
       with
       | Ok source ->
           f
@@ -2566,11 +2566,11 @@ let duck_with (db : Sqlite_store.t) f =
               { de_source =
                   (fun () ->
                     { ds_sessions =
-                        Duck_db.session_v2_all_classified duck;
+                        Duck_domain.session_v2_all_classified duck;
                       ds_messages =
-                        Duck_db.session_message_all_classified duck;
+                        Duck_domain.session_message_all_classified duck;
                       ds_parts =
-                        Duck_db.session_part_list_classified duck });
+                        Duck_domain.session_part_list_classified duck });
                 de_index = (fun () -> get_duck_index duck) })
 
 let list_sessions_duck db input =

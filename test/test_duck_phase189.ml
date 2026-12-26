@@ -105,11 +105,11 @@ let read_file path =
 let is_error = function Error _ -> true | Ok _ -> false
 
 let space_row space key value revision =
-  { Duck_db.sp_space = space; sp_key = key; sp_value = value;
+  { Duck_domain.sp_space = space; sp_key = key; sp_value = value;
     sp_revision = revision }
 
 let perm_row id project created =
-  { Duck_db.p_id = id; p_project_id = project;
+  { Duck_domain.p_id = id; p_project_id = project;
     p_action = "allow"; p_resource = "synthetic";
     p_created = created; p_updated = created }
 
@@ -136,7 +136,7 @@ let () =
           [ space_row "sp189" "k1" (Some "v1") 1L;
             space_row "sp189" "k2" None 2L ];
         List.map
-          (fun r -> r.Duck_db.sp_key)
+          (fun r -> r.Duck_domain.sp_key)
           (Space_store.data_rows db)
         = [ "k1"; "k2" ]
         && List.assoc_opt "epoch" (Space_store.meta_rows db)
@@ -144,7 +144,7 @@ let () =
   Permission_saved.insert_ignore db (perm_row "perm189a" "prj189" 100L);
   check "default embedded permission insert/list"
     (List.map
-       (fun r -> r.Duck_db.p_id)
+       (fun r -> r.Duck_domain.p_id)
        (Permission_saved.list db "prj189")
      = [ "perm189a" ]);
   (* daemon up: the unnamed families route through it *)
@@ -163,7 +163,7 @@ let () =
   check "daemon space write_batch/data order/meta"
     (List.map
        (fun r ->
-         (r.Duck_db.sp_space, r.sp_key, r.sp_value))
+         (r.Duck_domain.sp_space, r.sp_key, r.sp_value))
        (Space_store.data_rows db)
      = [ ("sp189", "k2", None); ("sp189", "k1", Some "v1b");
          ("sp189", "k3", None); ("sp189", "k4", None);
@@ -172,7 +172,7 @@ let () =
   Space_store.purge db ~space:"sp189" ~highest:5;
   check "daemon space purge tombstones + floor meta"
     (List.map
-       (fun r -> (r.Duck_db.sp_space, r.sp_key))
+       (fun r -> (r.Duck_domain.sp_space, r.sp_key))
        (Space_store.data_rows db)
      = [ ("sp189", "k1"); ("sp189", "k4"); ("sp189b", "k1") ]
     && List.assoc_opt "floor:sp189" (Space_store.meta_rows db)
@@ -180,12 +180,12 @@ let () =
   Permission_saved.insert_ignore db (perm_row "perm189b" "prj189" 200L);
   Permission_saved.insert_ignore db
     { (perm_row "perm189b" "prj189" 300L) with
-      Duck_db.p_action = "deny" };
+      Duck_domain.p_action = "deny" };
   Permission_saved.insert_ignore db
     (perm_row "perm189bad" "prj_missing" 400L);
   check "daemon permission insert-ignore order + fk dropped"
     (List.map
-       (fun r -> (r.Duck_db.p_id, r.p_action))
+       (fun r -> (r.Duck_domain.p_id, r.p_action))
        (Permission_saved.list db "prj189")
      = [ ("perm189a", "allow"); ("perm189b", "allow") ]
     && raw_has sock "permission" 0 "perm189b"
@@ -195,14 +195,14 @@ let () =
   check "daemon permission update preserves created"
     (match Permission_saved.list db "prj189" with
      | [ _; r ] ->
-         r.Duck_db.p_action = "deny"
+         r.Duck_domain.p_action = "deny"
          && r.p_resource = "synthetic2" && r.p_created = 200L
          && r.p_updated > 200L
      | _ -> false);
   Permission_saved.remove db "perm189a";
   check "daemon permission remove"
     (List.map
-       (fun r -> r.Duck_db.p_id)
+       (fun r -> r.Duck_domain.p_id)
        (Permission_saved.list db "prj189")
      = [ "perm189b" ]
     && not (raw_has sock "permission" 0 "perm189a"));
@@ -314,7 +314,7 @@ let () =
     && List.length
          (List.filter
             (fun r ->
-              String.length r.Duck_db.sp_space >= 6
+              String.length r.Duck_domain.sp_space >= 6
               && String.sub r.sp_space 0 6 = "spt189")
             (Space_store.data_rows db))
        = 40);
@@ -365,7 +365,7 @@ let () =
   check "embedded intact after unreachable"
     (Space_store.epoch_claim db "epoch189x" = Some "epoch189d"
     && List.map
-         (fun r -> (r.Duck_db.p_id, r.p_action))
+         (fun r -> (r.Duck_domain.p_id, r.p_action))
          (Permission_saved.list db "prj189")
        = [ ("perm189b", "deny") ]
     && Kv.get db "mcp/tools/fresh189" <> None
@@ -445,7 +445,7 @@ let () =
     (perm_row "perm189three" "prj189" 100L);
   check "second daemon space+permission write"
     (List.map
-       (fun r -> r.Duck_db.sp_key)
+       (fun r -> r.Duck_domain.sp_key)
        (Space_store.data_rows db3)
      = [ "kthree" ]
     && List.length (Permission_saved.list db3 "prj189") = 1);
@@ -455,7 +455,7 @@ let () =
   let _srv4 = start_server duck3_path sock3 max_int in
   check "reconnect to restarted daemon"
     (List.map
-       (fun r -> r.Duck_db.sp_key)
+       (fun r -> r.Duck_domain.sp_key)
        (Space_store.data_rows db3)
      = [ "kthree" ]
     && List.length (Permission_saved.list db3 "prj189") = 1);

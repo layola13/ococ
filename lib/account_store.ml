@@ -35,8 +35,8 @@
    unreachable/wrong-db keeps None / [] / Error Invalid
    shapes, never a silent embedded fallback. *)
 
-type account_row = Duck_db.account_row
-type control_row = Duck_db.control_account_row
+type account_row = Duck_domain.account_row
+type control_row = Duck_domain.control_account_row
 
 let account_columns = Duck_db.account_columns
 let control_columns = Duck_db.control_account_columns
@@ -52,7 +52,7 @@ let account_of_sql = function
   | [ Some id; Some email; Some url; Some access; Some refresh;
       expiry; Some created; Some updated ] ->
       Some
-        { Duck_db.ac_id = id; ac_email = email; ac_url = url;
+        { Duck_domain.ac_id = id; ac_email = email; ac_url = url;
           ac_access_token = access; ac_refresh_token = refresh;
           ac_token_expiry = num_opt expiry; ac_created = num created;
           ac_updated = num updated }
@@ -62,7 +62,7 @@ let control_of_sql = function
   | [ Some email; Some url; Some access; Some refresh; expiry;
       Some active; Some created; Some updated ] ->
       Some
-        { Duck_db.ca_email = email; ca_url = url;
+        { Duck_domain.ca_email = email; ca_url = url;
           ca_access_token = access; ca_refresh_token = refresh;
           ca_token_expiry = num_opt expiry; ca_active = num active;
           ca_created = num created; ca_updated = num updated }
@@ -74,7 +74,7 @@ let int64_opt_sql = function
 
 let account_values r =
   String.concat ", "
-    [ Sqlite_store.sql_text r.Duck_db.ac_id;
+    [ Sqlite_store.sql_text r.Duck_domain.ac_id;
       Sqlite_store.sql_text r.ac_email;
       Sqlite_store.sql_text r.ac_url;
       Sqlite_store.sql_text r.ac_access_token;
@@ -89,7 +89,7 @@ let account_insert_sql r =
 
 let control_values r =
   String.concat ", "
-    [ Sqlite_store.sql_text r.Duck_db.ca_email;
+    [ Sqlite_store.sql_text r.Duck_domain.ca_email;
       Sqlite_store.sql_text r.ca_url;
       Sqlite_store.sql_text r.ca_access_token;
       Sqlite_store.sql_text r.ca_refresh_token;
@@ -128,20 +128,20 @@ let duck_read (db : Sqlite_store.t) family label f default =
 
 let account_insert_embedded (db : Sqlite_store.t) row =
   duck_write db "account" (fun duck ->
-      Duck_db.account_insert_classified duck row)
+      Duck_domain.account_insert_classified duck row)
 
 let account_upsert_embedded (db : Sqlite_store.t) row =
   duck_write db "account" (fun duck ->
-      Duck_db.account_upsert_classified duck row)
+      Duck_domain.account_upsert_classified duck row)
 
 let account_get_embedded (db : Sqlite_store.t) id =
   duck_read db "account" "get"
-    (fun duck -> Duck_db.account_get_classified duck id)
+    (fun duck -> Duck_domain.account_get_classified duck id)
     None
 
 let account_list_embedded (db : Sqlite_store.t) =
   duck_read db "account" "list"
-    (fun duck -> Duck_db.account_list_classified duck)
+    (fun duck -> Duck_domain.account_list_classified duck)
     []
 
 let account_delete_embedded (db : Sqlite_store.t) id =
@@ -151,10 +151,10 @@ let account_delete_embedded (db : Sqlite_store.t) id =
          clear_active, never persist a delete whose
          active-pointer clearing failed *)
       let ( let* ) = Result.bind in
-      let* _ = Duck_db.account_state_get_classified duck in
-      let* matched = Duck_db.account_delete_classified duck id in
+      let* _ = Duck_domain.account_state_get_classified duck in
+      let* matched = Duck_domain.account_delete_classified duck id in
       let* _ =
-        Duck_db.account_state_clear_active_classified duck id
+        Duck_domain.account_state_clear_active_classified duck id
       in
       Ok matched)
 
@@ -162,31 +162,31 @@ let account_delete_embedded (db : Sqlite_store.t) id =
 
 let control_insert_embedded (db : Sqlite_store.t) row =
   duck_write db "control_account" (fun duck ->
-      Duck_db.control_account_insert_classified duck row)
+      Duck_domain.control_account_insert_classified duck row)
 
 let control_upsert_embedded (db : Sqlite_store.t) row =
   duck_write db "control_account" (fun duck ->
-      Duck_db.control_account_upsert_classified duck row)
+      Duck_domain.control_account_upsert_classified duck row)
 
 let control_get_embedded (db : Sqlite_store.t) email url =
   duck_read db "control_account" "get"
     (fun duck ->
-      Duck_db.control_account_get_classified duck email url)
+      Duck_domain.control_account_get_classified duck email url)
     None
 
 let control_list_embedded (db : Sqlite_store.t) =
   duck_read db "control_account" "list"
-    (fun duck -> Duck_db.control_account_list_classified duck)
+    (fun duck -> Duck_domain.control_account_list_classified duck)
     []
 
 (* Exactly one active row on both paths. *)
 let control_set_active_embedded (db : Sqlite_store.t) email url =
   duck_write db "control_account" (fun duck ->
-      Duck_db.control_account_set_active_classified duck email url)
+      Duck_domain.control_account_set_active_classified duck email url)
 
 let control_delete_embedded (db : Sqlite_store.t) email url =
   duck_write db "control_account" (fun duck ->
-      Duck_db.control_account_delete_classified duck email url)
+      Duck_domain.control_account_delete_classified duck email url)
 
 (* ---- Phase 188: thin-client dispatch ---- *)
 
@@ -194,23 +194,23 @@ let ( let* ) = Result.bind
 
 let daemon_account_rows call =
   Duck_client.rows call "account" Duck_db.account_columns
-    Duck_db.account_row_of_cells
+    Duck_domain.account_row_of_cells
 
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_account_get call id =
   Duck_client.get call "account" Duck_db.account_columns
-    [ ("id", Duck_db.Text id) ] Duck_db.account_row_of_cells
+    [ ("id", Duck_db.Text id) ] Duck_domain.account_row_of_cells
 
 let daemon_control_get call email url =
   Duck_client.get call "control_account"
     Duck_db.control_account_columns
     [ ("email", Duck_db.Text email); ("url", Duck_db.Text url) ]
-    Duck_db.control_account_row_of_cells
+    Duck_domain.control_account_row_of_cells
 
 let daemon_control_rows call =
   Duck_client.rows call "control_account"
     Duck_db.control_account_columns
-    Duck_db.control_account_row_of_cells
+    Duck_domain.control_account_row_of_cells
 
 let daemon_write (db : Sqlite_store.t) sock f =
   match Duck_client.with_txn db.Sqlite_store.path sock f with
@@ -233,7 +233,7 @@ let account_insert db row =
       daemon_write db sock (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.account_cells row)
+              (Duck_domain.account_cells row)
           in
           let* existing = daemon_account_get call row.ac_id in
           if existing <> None then
@@ -244,7 +244,7 @@ let account_insert db row =
           else
             Duck_client.apply call
               [ Duck_client.put_op "account"
-                  (Duck_db.account_cells row) ])
+                  (Duck_domain.account_cells row) ])
 
 let account_upsert db row =
   match Duck_client.socket () with
@@ -253,7 +253,7 @@ let account_upsert db row =
       daemon_write db sock (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.account_cells row)
+              (Duck_domain.account_cells row)
           in
           let* old = daemon_account_get call row.ac_id in
           let row =
@@ -263,7 +263,7 @@ let account_upsert db row =
           in
           Duck_client.apply call
             [ Duck_client.replace_op "account" [ "id" ]
-                (Duck_db.account_cells row) ])
+                (Duck_domain.account_cells row) ])
 
 let account_get db id =
   match Duck_client.socket () with
@@ -282,7 +282,7 @@ let account_list db =
           Result.map
             (List.sort (fun a b ->
                  match
-                   Int64.compare a.Duck_db.ac_created
+                   Int64.compare a.Duck_domain.ac_created
                      b.ac_created
                  with
                  | 0 -> String.compare a.ac_id b.ac_id
@@ -337,7 +337,7 @@ let control_insert db row =
       daemon_write db sock (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.control_account_cells row)
+              (Duck_domain.control_account_cells row)
           in
           let* existing =
             daemon_control_get call row.ca_email row.ca_url
@@ -351,7 +351,7 @@ let control_insert db row =
           else
             Duck_client.apply call
               [ Duck_client.put_op "control_account"
-                  (Duck_db.control_account_cells row) ])
+                  (Duck_domain.control_account_cells row) ])
 
 let control_upsert db row =
   match Duck_client.socket () with
@@ -360,7 +360,7 @@ let control_upsert db row =
       daemon_write db sock (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.control_account_cells row)
+              (Duck_domain.control_account_cells row)
           in
           let* old =
             daemon_control_get call row.ca_email row.ca_url
@@ -373,7 +373,7 @@ let control_upsert db row =
           Duck_client.apply call
             [ Duck_client.replace_op "control_account"
                 [ "email"; "url" ]
-                (Duck_db.control_account_cells row) ])
+                (Duck_domain.control_account_cells row) ])
 
 let control_get db email url =
   match Duck_client.socket () with
@@ -392,7 +392,7 @@ let control_list db =
           Result.map
             (List.sort (fun a b ->
                  match
-                   String.compare a.Duck_db.ca_email
+                   String.compare a.Duck_domain.ca_email
                      b.ca_email
                  with
                  | 0 -> String.compare a.ca_url b.ca_url
@@ -410,7 +410,7 @@ let control_set_active db email url =
             not
               (List.exists
                  (fun r ->
-                   r.Duck_db.ca_email = email
+                   r.Duck_domain.ca_email = email
                    && r.ca_url = url)
                  rows)
           then Ok false
@@ -420,11 +420,11 @@ let control_set_active db email url =
                 (fun r ->
                   Duck_client.replace_op "control_account"
                     [ "email"; "url" ]
-                    (Duck_db.control_account_cells
+                    (Duck_domain.control_account_cells
                        { r with
                          ca_active =
                            (if
-                              r.Duck_db.ca_email = email
+                              r.Duck_domain.ca_email = email
                               && r.ca_url = url
                             then 1L
                             else 0L) }))

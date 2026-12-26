@@ -433,7 +433,7 @@ let () =
   in
   Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws196"; ws_provider = "local";
+    { Duck_domain.ws_id = "ws196"; ws_provider = "local";
       ws_binding = None; ws_created_at = 100L;
       ws_last_used_at = 100L };
   let _srv2 = start_server fam_duck fam_sock 64 in

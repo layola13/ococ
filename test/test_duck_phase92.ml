@@ -90,11 +90,11 @@ let flip data pos =
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   let cells =
     List.init 37 (fun j ->
         match j with
@@ -102,17 +102,17 @@ let seed path =
         | 1 -> Duck_db.Text "prj00001"
         | _ -> Duck_db.Null)
   in
-  die (Duck_db.session_v2_upsert db cells);
-  die (Duck_db.artifact_init db);
-  die (Duck_db.automation_init db);
-  die (Duck_db.blob_init db);
-  die (Duck_db.blob_ref_init db);
-  die (Duck_db.blob_v2_init db);
-  die (Duck_db.blob_ref_v2_init db);
+  die (Duck_domain.session_v2_upsert db cells);
+  die (Duck_domain.artifact_init db);
+  die (Duck_domain.automation_init db);
+  die (Duck_domain.blob_init db);
+  die (Duck_domain.blob_ref_init db);
+  die (Duck_domain.blob_v2_init db);
+  die (Duck_domain.blob_ref_v2_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.artifact_put db
-         { Duck_db.art_id = Printf.sprintf "art%05d" i;
+      (Duck_domain.artifact_put db
+         { Duck_domain.art_id = Printf.sprintf "art%05d" i;
            art_project_id = "prj00001";
            art_session_id = Some "ses00001";
            art_directory = "/d";
@@ -127,8 +127,8 @@ let seed path =
            art_created = Int64.of_int i;
            art_updated = Int64.of_int i });
     die
-      (Duck_db.automation_put db
-         { Duck_db.aut_id = Printf.sprintf "aut%05d" i;
+      (Duck_domain.automation_put db
+         { Duck_domain.aut_id = Printf.sprintf "aut%05d" i;
            aut_project_id = "prj00001";
            aut_session_id = Some "ses00001";
            aut_directory = "/d";
@@ -152,8 +152,8 @@ let seed path =
            aut_created = Int64.of_int i;
            aut_updated = Int64.of_int i });
     die
-      (Duck_db.blob_put db
-         { Duck_db.blo_hash = Printf.sprintf "blohash%05d" i;
+      (Duck_domain.blob_put db
+         { Duck_domain.blo_hash = Printf.sprintf "blohash%05d" i;
            blo_mime = "text/plain";
            blo_bytes = 10L;
            blo_width = None;
@@ -161,14 +161,14 @@ let seed path =
            blo_data = Printf.sprintf "bloval%05d" i;
            blo_created = Int64.of_int i });
     die
-      (Duck_db.blob_ref_put db
-         { Duck_db.bref_session_id = "ses00001";
+      (Duck_domain.blob_ref_put db
+         { Duck_domain.bref_session_id = "ses00001";
            bref_message_id = Printf.sprintf "brefmsg%05d" i;
            bref_hash = Printf.sprintf "blohash%05d" i;
            bref_seq = Int64.of_int i });
     die
-      (Duck_db.blob_v2_put db
-         { Duck_db.bv2_id = Printf.sprintf "bv2%05d" i;
+      (Duck_domain.blob_v2_put db
+         { Duck_domain.bv2_id = Printf.sprintf "bv2%05d" i;
            bv2_session_id = Some "ses00001";
            bv2_hash = Printf.sprintf "bv2hash%05d" i;
            bv2_mime = "text/plain";
@@ -181,8 +181,8 @@ let seed path =
            bv2_created = Int64.of_int i;
            bv2_updated = Int64.of_int i });
     die
-      (Duck_db.blob_ref_v2_put db
-         { Duck_db.br2_session_id = "ses00001";
+      (Duck_domain.blob_ref_v2_put db
+         { Duck_domain.br2_session_id = "ses00001";
            br2_message_id = Printf.sprintf "br2msg%05d" i;
            br2_blob_id = Printf.sprintf "bv2%05d" i;
            br2_seq = Int64.of_int i })
@@ -206,148 +206,148 @@ let () =
   let db = die (Duck_db.load clean) in
   check "artifact get/all/list_classified = plain"
     (match
-       ( Duck_db.artifact_get_classified db "art00042",
-         Duck_db.artifact_all_classified db,
-         Duck_db.artifact_list_classified db )
+       ( Duck_domain.artifact_get_classified db "art00042",
+         Duck_domain.artifact_all_classified db,
+         Duck_domain.artifact_list_classified db )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.art_title = "artval00042"
-         && Duck_db.artifact_get db "art00042" = Some r
-         && all = Duck_db.artifact_all db
-         && list = Duck_db.artifact_list db
+         r.Duck_domain.art_title = "artval00042"
+         && Duck_domain.artifact_get db "art00042" = Some r
+         && all = Duck_domain.artifact_all db
+         && list = Duck_domain.artifact_list db
          && List.length list = 200
-         && (List.hd list).Duck_db.art_id = "art00200"
+         && (List.hd list).Duck_domain.art_id = "art00200"
      | _ -> false);
   check "automation get/all/list_classified = plain"
     (match
-       ( Duck_db.automation_get_classified db "aut00042",
-         Duck_db.automation_all_classified db,
-         Duck_db.automation_list_classified db )
+       ( Duck_domain.automation_get_classified db "aut00042",
+         Duck_domain.automation_all_classified db,
+         Duck_domain.automation_list_classified db )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.aut_name = "autval00042"
-         && Duck_db.automation_get db "aut00042" = Some r
-         && all = Duck_db.automation_all db
-         && list = Duck_db.automation_list db
-         && (List.hd list).Duck_db.aut_id = "aut00001"
+         r.Duck_domain.aut_name = "autval00042"
+         && Duck_domain.automation_get db "aut00042" = Some r
+         && all = Duck_domain.automation_all db
+         && list = Duck_domain.automation_list db
+         && (List.hd list).Duck_domain.aut_id = "aut00001"
      | _ -> false);
   check "blob get/all/list_classified = plain"
     (match
-       ( Duck_db.blob_get_classified db "blohash00042",
-         Duck_db.blob_all_classified db,
-         Duck_db.blob_list_classified db )
+       ( Duck_domain.blob_get_classified db "blohash00042",
+         Duck_domain.blob_all_classified db,
+         Duck_domain.blob_list_classified db )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.blo_data = "bloval00042"
-         && Duck_db.blob_get db "blohash00042" = Some r
-         && all = Duck_db.blob_all db
-         && list = Duck_db.blob_list db
-         && (List.hd list).Duck_db.blo_hash = "blohash00001"
+         r.Duck_domain.blo_data = "bloval00042"
+         && Duck_domain.blob_get db "blohash00042" = Some r
+         && all = Duck_domain.blob_all db
+         && list = Duck_domain.blob_list db
+         && (List.hd list).Duck_domain.blo_hash = "blohash00001"
      | _ -> false);
   check "blob_ref all/list_session_classified = plain"
     (match
-       ( Duck_db.blob_ref_all_classified db,
-         Duck_db.blob_ref_list_session_classified db "ses00001" )
+       ( Duck_domain.blob_ref_all_classified db,
+         Duck_domain.blob_ref_list_session_classified db "ses00001" )
      with
      | Ok all, Ok list ->
-         all = Duck_db.blob_ref_all db
-         && list = Duck_db.blob_ref_list_session db "ses00001"
+         all = Duck_domain.blob_ref_all db
+         && list = Duck_domain.blob_ref_list_session db "ses00001"
          && List.length list = 200
-         && (List.hd list).Duck_db.bref_message_id = "brefmsg00001"
+         && (List.hd list).Duck_domain.bref_message_id = "brefmsg00001"
      | _ -> false);
   check "blob_v2 get/all/list/hash_exists_classified = plain"
     (match
-       ( Duck_db.blob_v2_get_classified db "bv200042",
-         Duck_db.blob_v2_all_classified db,
-         Duck_db.blob_v2_list_classified db )
+       ( Duck_domain.blob_v2_get_classified db "bv200042",
+         Duck_domain.blob_v2_all_classified db,
+         Duck_domain.blob_v2_list_classified db )
      with
      | Ok (Some r), Ok all, Ok list ->
-         r.Duck_db.bv2_name = Some "bv2val00042"
-         && Duck_db.blob_v2_get db "bv200042" = Some r
-         && all = Duck_db.blob_v2_all db
-         && list = Duck_db.blob_v2_list db
-         && (List.hd list).Duck_db.bv2_id = "bv200200"
-         && Duck_db.blob_v2_hash_exists_classified db "bv2hash00042"
+         r.Duck_domain.bv2_name = Some "bv2val00042"
+         && Duck_domain.blob_v2_get db "bv200042" = Some r
+         && all = Duck_domain.blob_v2_all db
+         && list = Duck_domain.blob_v2_list db
+         && (List.hd list).Duck_domain.bv2_id = "bv200200"
+         && Duck_domain.blob_v2_hash_exists_classified db "bv2hash00042"
             = Ok true
-         && Duck_db.blob_v2_hash_exists db "bv2hash00042"
+         && Duck_domain.blob_v2_hash_exists db "bv2hash00042"
      | _ -> false);
   check "blob_ref_v2 all/list_session/exists_blob_classified = plain"
     (match
-       ( Duck_db.blob_ref_v2_all_classified db,
-         Duck_db.blob_ref_v2_list_session_classified db "ses00001" )
+       ( Duck_domain.blob_ref_v2_all_classified db,
+         Duck_domain.blob_ref_v2_list_session_classified db "ses00001" )
      with
      | Ok all, Ok list ->
-         all = Duck_db.blob_ref_v2_all db
-         && list = Duck_db.blob_ref_v2_list_session db "ses00001"
+         all = Duck_domain.blob_ref_v2_all db
+         && list = Duck_domain.blob_ref_v2_list_session db "ses00001"
          && List.length list = 200
-         && (List.hd list).Duck_db.br2_message_id = "br2msg00001"
-         && Duck_db.blob_ref_v2_exists_blob_classified db "bv200042"
+         && (List.hd list).Duck_domain.br2_message_id = "br2msg00001"
+         && Duck_domain.blob_ref_v2_exists_blob_classified db "bv200042"
             = Ok true
-         && Duck_db.blob_ref_v2_exists_blob db "bv200042"
+         && Duck_domain.blob_ref_v2_exists_blob db "bv200042"
      | _ -> false);
   check "missing rows Ok None/[]/false, not errors"
-    (Duck_db.artifact_get_classified db "missing" = Ok None
-    && Duck_db.automation_get_classified db "missing" = Ok None
-    && Duck_db.blob_get_classified db "missing" = Ok None
-    && Duck_db.blob_v2_get_classified db "missing" = Ok None
-    && Duck_db.blob_ref_list_session_classified db "missing" = Ok []
-    && Duck_db.blob_ref_v2_list_session_classified db "missing"
+    (Duck_domain.artifact_get_classified db "missing" = Ok None
+    && Duck_domain.automation_get_classified db "missing" = Ok None
+    && Duck_domain.blob_get_classified db "missing" = Ok None
+    && Duck_domain.blob_v2_get_classified db "missing" = Ok None
+    && Duck_domain.blob_ref_list_session_classified db "missing" = Ok []
+    && Duck_domain.blob_ref_v2_list_session_classified db "missing"
        = Ok []
-    && Duck_db.blob_v2_hash_exists_classified db "missing" = Ok false
-    && Duck_db.blob_ref_v2_exists_blob_classified db "missing"
+    && Duck_domain.blob_v2_hash_exists_classified db "missing" = Ok false
+    && Duck_domain.blob_ref_v2_exists_blob_classified db "missing"
        = Ok false);
 
   (* ---- other: no such table (plain still swallows) ---- *)
   let empty = Duck_db.open_db () in
-  let r = Duck_db.artifact_get_classified empty "x" in
+  let r = Duck_domain.artifact_get_classified empty "x" in
   check "artifact_get no table = other (plain still None)"
     (kind_of r = Some Duck_db.Other_error
     && (match r with
         | Error e -> e.Duck_db.message = "no such table: artifact"
         | Ok _ -> false)
-    && Duck_db.artifact_get empty "x" = None);
+    && Duck_domain.artifact_get empty "x" = None);
   check "artifact/automation/blob all/list/get no table = other"
-    (kind_of (Duck_db.artifact_all_classified empty)
+    (kind_of (Duck_domain.artifact_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.artifact_list_classified empty)
+    && kind_of (Duck_domain.artifact_list_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.automation_all_classified empty)
+    && kind_of (Duck_domain.automation_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.automation_get_classified empty "x")
+    && kind_of (Duck_domain.automation_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.automation_list_classified empty)
+    && kind_of (Duck_domain.automation_list_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_all_classified empty)
+    && kind_of (Duck_domain.blob_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_get_classified empty "x")
+    && kind_of (Duck_domain.blob_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_list_classified empty)
+    && kind_of (Duck_domain.blob_list_classified empty)
        = Some Duck_db.Other_error
-    && Duck_db.artifact_all empty = []
-    && Duck_db.automation_list empty = []
-    && Duck_db.blob_get empty "x" = None);
+    && Duck_domain.artifact_all empty = []
+    && Duck_domain.automation_list empty = []
+    && Duck_domain.blob_get empty "x" = None);
   check "blob_ref/blob_v2/blob_ref_v2 no table = other"
-    (kind_of (Duck_db.blob_ref_all_classified empty)
+    (kind_of (Duck_domain.blob_ref_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_ref_list_session_classified empty "s")
+    && kind_of (Duck_domain.blob_ref_list_session_classified empty "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_v2_all_classified empty)
+    && kind_of (Duck_domain.blob_v2_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_v2_get_classified empty "x")
+    && kind_of (Duck_domain.blob_v2_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_v2_list_classified empty)
+    && kind_of (Duck_domain.blob_v2_list_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_v2_hash_exists_classified empty "x")
+    && kind_of (Duck_domain.blob_v2_hash_exists_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_ref_v2_all_classified empty)
+    && kind_of (Duck_domain.blob_ref_v2_all_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_ref_v2_list_session_classified empty "s")
+    && kind_of (Duck_domain.blob_ref_v2_list_session_classified empty "s")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.blob_ref_v2_exists_blob_classified empty "x")
+    && kind_of (Duck_domain.blob_ref_v2_exists_blob_classified empty "x")
        = Some Duck_db.Other_error
-    && Duck_db.blob_ref_all empty = []
-    && not (Duck_db.blob_v2_hash_exists empty "x")
-    && not (Duck_db.blob_ref_v2_exists_blob empty "x"));
+    && Duck_domain.blob_ref_all empty = []
+    && not (Duck_domain.blob_v2_hash_exists empty "x")
+    && not (Duck_domain.blob_ref_v2_exists_blob empty "x"));
 
   (* ---- corrupt: one table's segment row byte ---- *)
   let corrupt_case marker name f =
@@ -360,67 +360,67 @@ let () =
   in
   corrupt_case "artval00042" "corrupt_artifact" (fun db ->
       check "corrupt artifact get/all/list = corrupt (plain swallows)"
-        (kind_of (Duck_db.artifact_get_classified db "art00042")
+        (kind_of (Duck_domain.artifact_get_classified db "art00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.artifact_all_classified db)
+        && kind_of (Duck_domain.artifact_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.artifact_list_classified db)
+        && kind_of (Duck_domain.artifact_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.artifact_get db "art00042" = None
-        && Duck_db.artifact_list db = []));
+        && Duck_domain.artifact_get db "art00042" = None
+        && Duck_domain.artifact_list db = []));
   corrupt_case "autval00042" "corrupt_automation" (fun db ->
       check "corrupt automation get/all/list = corrupt"
-        (kind_of (Duck_db.automation_get_classified db "aut00042")
+        (kind_of (Duck_domain.automation_get_classified db "aut00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.automation_all_classified db)
+        && kind_of (Duck_domain.automation_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.automation_list_classified db)
+        && kind_of (Duck_domain.automation_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.automation_get db "aut00042" = None
-        && Duck_db.automation_list db = []));
+        && Duck_domain.automation_get db "aut00042" = None
+        && Duck_domain.automation_list db = []));
   corrupt_case "bloval00042" "corrupt_blob" (fun db ->
       check "corrupt blob get/all/list = corrupt"
-        (kind_of (Duck_db.blob_get_classified db "blohash00042")
+        (kind_of (Duck_domain.blob_get_classified db "blohash00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.blob_all_classified db)
+        && kind_of (Duck_domain.blob_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.blob_list_classified db)
+        && kind_of (Duck_domain.blob_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.blob_get db "blohash00042" = None
-        && Duck_db.blob_list db = []));
+        && Duck_domain.blob_get db "blohash00042" = None
+        && Duck_domain.blob_list db = []));
   corrupt_case "brefmsg00042" "corrupt_blob_ref" (fun db ->
       check "corrupt blob_ref all/list_session = corrupt"
-        (kind_of (Duck_db.blob_ref_all_classified db)
+        (kind_of (Duck_domain.blob_ref_all_classified db)
          = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.blob_ref_list_session_classified db "ses00001")
+             (Duck_domain.blob_ref_list_session_classified db "ses00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.blob_ref_all db = []
-        && Duck_db.blob_ref_list_session db "ses00001" = []));
+        && Duck_domain.blob_ref_all db = []
+        && Duck_domain.blob_ref_list_session db "ses00001" = []));
   corrupt_case "bv2val00042" "corrupt_blob_v2" (fun db ->
       check "corrupt blob_v2 get/all/list = corrupt, hash_exists meta Ok"
-        (kind_of (Duck_db.blob_v2_get_classified db "bv200042")
+        (kind_of (Duck_domain.blob_v2_get_classified db "bv200042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.blob_v2_all_classified db)
+        && kind_of (Duck_domain.blob_v2_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.blob_v2_list_classified db)
+        && kind_of (Duck_domain.blob_v2_list_classified db)
            = Some Duck_db.Corrupt_file
         (* covering meta does not read row bytes *)
-        && Duck_db.blob_v2_hash_exists_classified db "bv2hash00042"
+        && Duck_domain.blob_v2_hash_exists_classified db "bv2hash00042"
            = Ok true
-        && Duck_db.blob_v2_get db "bv200042" = None
-        && Duck_db.blob_v2_hash_exists db "bv2hash00042"));
+        && Duck_domain.blob_v2_get db "bv200042" = None
+        && Duck_domain.blob_v2_hash_exists db "bv2hash00042"));
   corrupt_case "br2msg00042" "corrupt_blob_ref_v2" (fun db ->
       check "corrupt blob_ref_v2 all/list = corrupt, exists meta Ok"
-        (kind_of (Duck_db.blob_ref_v2_all_classified db)
+        (kind_of (Duck_domain.blob_ref_v2_all_classified db)
          = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.blob_ref_v2_list_session_classified db "ses00001")
+             (Duck_domain.blob_ref_v2_list_session_classified db "ses00001")
            = Some Duck_db.Corrupt_file
-        && Duck_db.blob_ref_v2_exists_blob_classified db "bv200042"
+        && Duck_domain.blob_ref_v2_exists_blob_classified db "bv200042"
            = Ok true
-        && Duck_db.blob_ref_v2_all db = []
-        && Duck_db.blob_ref_v2_exists_blob db "bv200042"));
+        && Duck_domain.blob_ref_v2_all db = []
+        && Duck_domain.blob_ref_v2_exists_blob db "bv200042"));
 
   (* ---- io: base file deleted after lazy load ---- *)
   let p = at "io.duck" in
@@ -428,49 +428,49 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base artifact/automation/blob = io (plain swallows)"
-    (kind_of (Duck_db.artifact_get_classified db "art00042")
+    (kind_of (Duck_domain.artifact_get_classified db "art00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.artifact_all_classified db)
+    && kind_of (Duck_domain.artifact_all_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.artifact_list_classified db)
+    && kind_of (Duck_domain.artifact_list_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.automation_get_classified db "aut00042")
+    && kind_of (Duck_domain.automation_get_classified db "aut00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.automation_all_classified db)
+    && kind_of (Duck_domain.automation_all_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.automation_list_classified db)
+    && kind_of (Duck_domain.automation_list_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.blob_get_classified db "blohash00042")
+    && kind_of (Duck_domain.blob_get_classified db "blohash00042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.blob_all_classified db)
+    && kind_of (Duck_domain.blob_all_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.blob_list_classified db)
+    && kind_of (Duck_domain.blob_list_classified db)
        = Some Duck_db.Io_error
-    && Duck_db.artifact_get db "art00042" = None);
+    && Duck_domain.artifact_get db "art00042" = None);
   check "deleted base blob_ref/blob_v2/blob_ref_v2 = io"
-    (kind_of (Duck_db.blob_ref_all_classified db)
+    (kind_of (Duck_domain.blob_ref_all_classified db)
      = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.blob_ref_list_session_classified db "ses00001")
+         (Duck_domain.blob_ref_list_session_classified db "ses00001")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.blob_v2_get_classified db "bv200042")
+    && kind_of (Duck_domain.blob_v2_get_classified db "bv200042")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.blob_v2_all_classified db)
+    && kind_of (Duck_domain.blob_v2_all_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.blob_v2_list_classified db)
-       = Some Duck_db.Io_error
-    && kind_of
-         (Duck_db.blob_v2_hash_exists_classified db "bv2hash00042")
-       = Some Duck_db.Io_error
-    && kind_of (Duck_db.blob_ref_v2_all_classified db)
+    && kind_of (Duck_domain.blob_v2_list_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.blob_ref_v2_list_session_classified db "ses00001")
+         (Duck_domain.blob_v2_hash_exists_classified db "bv2hash00042")
+       = Some Duck_db.Io_error
+    && kind_of (Duck_domain.blob_ref_v2_all_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.blob_ref_v2_exists_blob_classified db "bv200042")
+         (Duck_domain.blob_ref_v2_list_session_classified db "ses00001")
        = Some Duck_db.Io_error
-    && not (Duck_db.blob_v2_hash_exists db "bv2hash00042"));
+    && kind_of
+         (Duck_domain.blob_ref_v2_exists_blob_classified db "bv200042")
+       = Some Duck_db.Io_error
+    && not (Duck_domain.blob_v2_hash_exists db "bv2hash00042"));
 
   (* ---- other: base file replaced under us ---- *)
   let p = at "replaced.duck" in
@@ -480,7 +480,7 @@ let () =
   seed other;
   Unix.rename other p;
   check "replaced base artifact_get = other"
-    (kind_of (Duck_db.artifact_get_classified db "art00042")
+    (kind_of (Duck_domain.artifact_get_classified db "art00042")
      = Some Duck_db.Other_error);
 
   (* ---- threads: classified entries under the per-db lock ---- *)
@@ -491,17 +491,17 @@ let () =
         Thread.create
           (fun () ->
             for _ = 1 to 250 do
-              (match Duck_db.artifact_get_classified db "art00042" with
+              (match Duck_domain.artifact_get_classified db "art00042" with
                | Ok (Some _) -> ()
                | _ -> incr errors);
               (match
-                 Duck_db.blob_v2_hash_exists_classified db
+                 Duck_domain.blob_v2_hash_exists_classified db
                    "bv2hash00042"
                with
                | Ok true -> ()
                | _ -> incr errors);
               match
-                Duck_db.blob_ref_v2_list_session_classified db
+                Duck_domain.blob_ref_v2_list_session_classified db
                   "ses00001"
               with
               | Ok rows when List.length rows = 200 -> ()

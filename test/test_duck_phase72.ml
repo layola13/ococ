@@ -59,11 +59,11 @@ let () =
   let dir = temp_dir "duck72_exists" in
   let path = Filename.concat dir "exists.duck" in
   let db = die (Duck_db.open_file path) in
-  die (Duck_db.project_init db);
-  die (Duck_db.session_v2_init db);
-  die (Duck_db.instruction_state_init db);
+  die (Duck_domain.project_init db);
+  die (Duck_domain.session_v2_init db);
+  die (Duck_domain.instruction_state_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj72" ~worktree:dir ~vcs:None
+    (Duck_domain.project_upsert db ~id:"prj72" ~worktree:dir ~vcs:None
        ~name:None ~now_ms:1000L);
   let cells =
     List.mapi
@@ -78,18 +78,18 @@ let () =
       Duck_db.session_v2_columns
   in
   check "exists: absent before insert"
-    (not (Duck_db.session_v2_exists db "ses72"));
-  die (Duck_db.session_v2_upsert db cells);
+    (not (Duck_domain.session_v2_exists db "ses72"));
+  die (Duck_domain.session_v2_upsert db cells);
   check "exists: sees just-upserted overlay row pre-save"
-    (Duck_db.session_v2_exists db "ses72");
+    (Duck_domain.session_v2_exists db "ses72");
   check "fk_session ok on overlay row"
-    (Duck_db.fk_session db "instruction_state" "ses72" = Ok ());
+    (Duck_domain.fk_session db "instruction_state" "ses72" = Ok ());
   die (Duck_db.save db path);
   let db2 = die (Duck_db.load path) in
   check "exists: sees journal-replayed row after load"
-    (Duck_db.session_v2_exists db2 "ses72");
+    (Duck_domain.session_v2_exists db2 "ses72");
   check "fk_session ok after load"
-    (Duck_db.fk_session db2 "instruction_state" "ses72" = Ok ());
+    (Duck_domain.fk_session db2 "instruction_state" "ses72" = Ok ());
 
   (* ---- (a) ordering, duck: in-memory-only session ---- *)
   Duck_backend.note_explicit_duck true;

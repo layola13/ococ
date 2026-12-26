@@ -97,8 +97,8 @@ let () =
   Duck_backend.with_duck "test" db.Sqlite_store.path
     db.Sqlite_store.duck_token (fun state ->
       ignore
-        (Duck_db.credential_put state.duck
-           { Duck_db.cr_id = "cred_legacy"; cr_integration_id = None;
+        (Duck_domain.credential_put state.duck
+           { Duck_domain.cr_id = "cred_legacy"; cr_integration_id = None;
              cr_label = "old"; cr_value = "{}"; cr_connector_id = None;
              cr_method_id = None; cr_active = None; cr_created = 1L;
              cr_updated = 1L });
@@ -114,7 +114,7 @@ let () =
     (Sqlite_store.credential_remove db "cred_legacy" = Ok true);
 
   let secret id name scope scope_key project_id value created updated =
-    { Duck_db.es_id = id; es_name = name; es_scope = scope;
+    { Duck_domain.es_id = id; es_name = name; es_scope = scope;
       es_scope_key = scope_key; es_project_id = project_id;
       es_value = value; es_created = created; es_updated = updated }
   in
@@ -134,7 +134,7 @@ let () =
      = Ok ()
     && match Env_secret_store.list_all db with
        | Ok [ r ] ->
-           r.Duck_db.es_id = "sec_1" && r.es_created = 100L
+           r.Duck_domain.es_id = "sec_1" && r.es_created = 100L
            && r.es_value = "synthetic-2" && r.es_updated = 200L
        | _ -> false);
   check "env_secret project row + list_for_project"
@@ -157,7 +157,7 @@ let () =
        | Ok rows ->
            List.exists
              (fun r ->
-               r.Duck_db.es_name = "TOKEN_A"
+               r.Duck_domain.es_name = "TOKEN_A"
                && r.es_value = "synthetic-2")
              rows
        | _ -> false);
@@ -194,7 +194,7 @@ let () =
        = Ok ()
     && match Env_secret_store.list_all db with
        | Ok [ r ] ->
-           r.Duck_db.es_id = "sec_s1" && r.es_value = "v2"
+           r.Duck_domain.es_id = "sec_s1" && r.es_value = "v2"
        | _ -> false);
   Sqlite_store.close db;
 
@@ -235,9 +235,9 @@ let () =
   let duck_counts =
     Duck_backend.with_duck "test" db.Sqlite_store.path
       db.Sqlite_store.duck_token (fun state ->
-        ( List.length (Duck_db.blob_v2_all state.duck),
-          List.length (Duck_db.blob_ref_v2_all state.duck),
-          List.length (Duck_db.session_asset_all state.duck) ))
+        ( List.length (Duck_domain.blob_v2_all state.duck),
+          List.length (Duck_domain.blob_ref_v2_all state.duck),
+          List.length (Duck_domain.session_asset_all state.duck) ))
   in
   check "blob_refs landed in duck" (duck_counts = (1, 1, 1));
   check "asset list duck"
@@ -312,14 +312,14 @@ let () =
   Duck_backend.with_duck "test" db.Sqlite_store.path
     db.Sqlite_store.duck_token (fun state ->
       ignore
-        (Duck_db.session_inbox_insert_ignore state.duck
-           { Duck_db.si_id = "inb19"; si_session_id = "ses19";
+        (Duck_domain.session_inbox_insert_ignore state.duck
+           { Duck_domain.si_id = "inb19"; si_session_id = "ses19";
              si_type = "automation"; si_payload = "{}";
              si_delivery = "pending"; si_wake = true;
              si_enqueued_seq = 1; si_created = 1000L });
       ignore
-        (Duck_db.automation_put state.duck
-           { Duck_db.aut_id = "aut19"; aut_project_id = "prj19";
+        (Duck_domain.automation_put state.duck
+           { Duck_domain.aut_id = "aut19"; aut_project_id = "prj19";
              aut_session_id = Some "ses19"; aut_directory = dir;
              aut_name = "a19"; aut_trigger = None; aut_tz = "UTC";
              aut_action = None; aut_status = "active";
@@ -345,9 +345,9 @@ let () =
     (Sqlite_store.remove_session db "ses19" = Ok ()
     && Duck_backend.with_duck "test" db.Sqlite_store.path
          db.Sqlite_store.duck_token (fun state ->
-           Duck_db.blob_v2_all state.duck = []
-           && Duck_db.blob_ref_v2_all state.duck = []
-           && Duck_db.session_asset_all state.duck = [])
+           Duck_domain.blob_v2_all state.duck = []
+           && Duck_domain.blob_ref_v2_all state.duck = []
+           && Duck_domain.session_asset_all state.duck = [])
     && Array.length (Sys.readdir blob_dir) = 0);
   Sqlite_store.close db;
 
@@ -395,7 +395,7 @@ let () =
      | _ -> false);
   check "imported env_secret readable"
     (match Env_secret_store.list_all db with
-     | Ok [ r ] -> r.Duck_db.es_value = "synthetic-secret"
+     | Ok [ r ] -> r.Duck_domain.es_value = "synthetic-secret"
      | _ -> false);
   check "imported session readable"
     (match Sqlite_store.list_sessions db ~limit:10 () with

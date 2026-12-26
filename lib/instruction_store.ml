@@ -13,8 +13,8 @@
    dispatch (OPENCODE_DUCK_DAEMON) are Sqlite_store's,
    exactly. *)
 
-type entry_row = Duck_db.instruction_entry_row
-type state_row = Duck_db.instruction_state_row
+type entry_row = Duck_domain.instruction_entry_row
+type state_row = Duck_domain.instruction_state_row
 
 let entries (db : Sqlite_store.t) session_id =
   Sqlite_store.instruction_entry_rows db session_id

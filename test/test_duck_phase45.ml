@@ -66,24 +66,24 @@ let () =
   let assets =
     Duck_backend.with_duck "test" store.Sqlite_store.path
       store.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_asset_all state.Duck_backend.duck)
+        Duck_domain.session_asset_all state.Duck_backend.duck)
   in
   check "mentioned existing file indexed once"
     (List.length
        (List.filter
-          (fun (r : Duck_db.session_asset_row) -> r.sa_path = Some pic)
+          (fun (r : Duck_domain.session_asset_row) -> r.sa_path = Some pic)
           assets)
      = 1);
   check "mentioned absent pdf creates no row"
     (not
        (List.exists
-          (fun (r : Duck_db.session_asset_row) ->
+          (fun (r : Duck_domain.session_asset_row) ->
             r.sa_mime = "application/pdf")
           assets));
   check "zipx mention not indexed as zip"
     (not
        (List.exists
-          (fun (r : Duck_db.session_asset_row) ->
+          (fun (r : Duck_domain.session_asset_row) ->
             r.sa_mime = "application/zip")
           assets));
   check "plain long texts create no assets"
@@ -102,12 +102,12 @@ let () =
   let assets2 =
     Duck_backend.with_duck "test" store.Sqlite_store.path
       store.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_asset_all state.Duck_backend.duck)
+        Duck_domain.session_asset_all state.Duck_backend.duck)
   in
   check "append mention indexed"
     (List.length
        (List.filter
-          (fun (r : Duck_db.session_asset_row) -> r.sa_path = Some pic)
+          (fun (r : Duck_domain.session_asset_row) -> r.sa_path = Some pic)
           assets2)
      = 2);
   (* change one plain message into a mention *)
@@ -130,12 +130,12 @@ let () =
   let assets3 =
     Duck_backend.with_duck "test" store.Sqlite_store.path
       store.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_asset_all state.Duck_backend.duck)
+        Duck_domain.session_asset_all state.Duck_backend.duck)
   in
   check "changed mention indexed"
     (List.length
        (List.filter
-          (fun (r : Duck_db.session_asset_row) -> r.sa_path = Some pic)
+          (fun (r : Duck_domain.session_asset_row) -> r.sa_path = Some pic)
           assets3)
      = 3);
   Printf.printf "phase45 %d/%d ok\n%!" (!total - !failures) !total;

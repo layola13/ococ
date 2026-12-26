@@ -19,13 +19,13 @@
    message); unreachable/wrong-db keeps [] / dropped
    write shapes, never a silent embedded fallback. *)
 
-type row = Duck_db.permission_row
+type row = Duck_domain.permission_row
 
 (* classified FK parent check: a corrupt parent table
    reports its corruption, a truly missing parent keeps
    the historical FK message verbatim *)
 let fk_project_classified duck id =
-  match Duck_db.project_get_classified duck id with
+  match Duck_domain.project_get_classified duck id with
   | Ok (Some _) -> Ok ()
   | Ok None ->
       Duck_db.fk_error_classified "permission" "project_id" "project"
@@ -36,7 +36,7 @@ let list_embedded (db : Sqlite_store.t) project_id =
       if state.broken <> None then []
       else
         match
-          Duck_db.permission_list_classified state.duck project_id
+          Duck_domain.permission_list_classified state.duck project_id
         with
         | Ok rows -> rows
         | Error e ->
@@ -51,9 +51,9 @@ let insert_ignore_embedded (db : Sqlite_store.t) row =
         match
           Result.bind
             (fk_project_classified state.duck
-               row.Duck_db.p_project_id)
+               row.Duck_domain.p_project_id)
             (fun () ->
-              Duck_db.permission_insert_ignore_classified state.duck
+              Duck_domain.permission_insert_ignore_classified state.duck
                 row)
         with
         | Ok () -> Duck_backend.persist "permission" state
@@ -66,7 +66,7 @@ let update_embedded (db : Sqlite_store.t) ~id ~action ~resource =
   Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken = None then
         match
-          Duck_db.permission_update_classified state.duck ~id ~action
+          Duck_domain.permission_update_classified state.duck ~id ~action
             ~resource ~now_ms
         with
         | Ok () -> Duck_backend.persist "permission" state
@@ -77,7 +77,7 @@ let update_embedded (db : Sqlite_store.t) ~id ~action ~resource =
 let remove_embedded (db : Sqlite_store.t) id =
   Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
       if state.broken = None then
-        match Duck_db.permission_delete_classified state.duck id with
+        match Duck_domain.permission_delete_classified state.duck id with
         | Ok _ -> Duck_backend.persist "permission" state
         | Error e ->
             Printf.eprintf "permission duck backend: delete dropped: %s\n%!"
@@ -91,13 +91,13 @@ let row_of_cells = function
   | [ Duck_db.Text id; Text project; Text action; Text resource;
       Int created; Int updated ] ->
       Some
-        { Duck_db.p_id = id; p_project_id = project;
+        { Duck_domain.p_id = id; p_project_id = project;
           p_action = action; p_resource = resource;
           p_created = created; p_updated = updated }
   | _ -> None
 
 let cells r =
-  [ Duck_db.Text r.Duck_db.p_id; Text r.p_project_id;
+  [ Duck_db.Text r.Duck_domain.p_id; Text r.p_project_id;
     Text r.p_action; Text r.p_resource; Int r.p_created;
     Int r.p_updated ]
 
@@ -126,9 +126,9 @@ let list db project_id =
       | Ok rows ->
           rows
           |> List.filter
-               (fun r -> r.Duck_db.p_project_id = project_id)
+               (fun r -> r.Duck_domain.p_project_id = project_id)
           |> List.stable_sort (fun a b ->
-                 Int64.compare a.Duck_db.p_created b.p_created)
+                 Int64.compare a.Duck_domain.p_created b.p_created)
       | Error e ->
           Printf.eprintf
             "permission duck daemon: list failed: %s\n%!"
@@ -144,11 +144,11 @@ let insert_ignore db row =
             Duck_client.fk call ~table:"permission"
               ~column:"project_id" ~parent:"project"
               ~parent_columns:Duck_db.project_columns
-              row.Duck_db.p_project_id
+              row.Duck_domain.p_project_id
           in
           let* () =
             Duck_db.check_cells_classified
-              [ Duck_db.Text row.Duck_db.p_id;
+              [ Duck_db.Text row.Duck_domain.p_id;
                 Text row.p_project_id; Text row.p_action;
                 Text row.p_resource ]
           in

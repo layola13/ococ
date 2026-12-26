@@ -98,19 +98,19 @@ let open_store path =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.project_upsert db
+      (Duck_domain.project_upsert db
          ~id:(Printf.sprintf "prj%05d" i)
          ~worktree:(Printf.sprintf "/root%05d" i) ~vcs:None
          ~name:(Some (Printf.sprintf "pname%05d" i)) ~now_ms:1L)
   done;
-  die (Duck_db.worktree_init db);
+  die (Duck_domain.worktree_init db);
   for i = 1 to 200 do
     let landed =
       die
-        (Duck_db.worktree_create db ~project_id:"prj00001"
+        (Duck_domain.worktree_create db ~project_id:"prj00001"
            ~directory:(Printf.sprintf "/wt%05d" i)
            ~strategy:
              (if i = 199 then None

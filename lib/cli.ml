@@ -7460,7 +7460,7 @@ let permission_saved_load ctx session =
       let project_id = project_id_of (session_directory session) in
       Permission_saved.list db project_id
       |> List.map (fun row ->
-             (row.Duck_db.p_action, row.Duck_db.p_resource))
+             (row.Duck_domain.p_action, row.Duck_domain.p_resource))
 
 let permission_saved_persist ctx session action resource =
   match ctx.wired with
@@ -7470,7 +7470,7 @@ let permission_saved_persist ctx session action resource =
       let project_id = project_id_of (session_directory session) in
       let now = Int64.of_float (Unix.gettimeofday () *. 1000.) in
       Permission_saved.insert_ignore db
-        { Duck_db.p_id = "psv_" ^ Message.Identifier.ascending ();
+        { Duck_domain.p_id = "psv_" ^ Message.Identifier.ascending ();
           p_project_id = project_id; p_action = action;
           p_resource = resource; p_created = now; p_updated = now }
 
@@ -7487,7 +7487,7 @@ let env_secret_rows ?session ctx =
       match Env_secret_store.list_for_project db project_id with
       | Ok rows ->
           List.filter_map
-            (fun (row : Duck_db.env_secret_row) ->
+            (fun (row : Duck_domain.env_secret_row) ->
               Option.map
                 (fun scope -> { name = row.es_name; scope; value = row.es_value })
                 (Tool_hooks.Env_secret.scope_of_string row.es_scope))
@@ -7612,7 +7612,7 @@ let env_secret_set ?session ctx ~name ~scope ~value =
             | Ok () ->
            let now = Message.now_ms () in
            let row =
-             { Duck_db.es_id = "sec_" ^ Message.Identifier.ascending ();
+             { Duck_domain.es_id = "sec_" ^ Message.Identifier.ascending ();
                es_name = name;
                es_scope = Tool_hooks.Env_secret.scope_to_string scope;
                es_scope_key = scope_key; es_project_id = project_id;

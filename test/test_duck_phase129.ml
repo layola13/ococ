@@ -133,29 +133,29 @@ let user_data text =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_ensure db ~id:"proj1" ~worktree:"/work"
+    (Duck_domain.project_ensure db ~id:"proj1" ~worktree:"/work"
        ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
-  die (Duck_db.session_v2_upsert db (session_row "ses00001"));
-  die (Duck_db.session_message_init db);
-  die (Duck_db.session_part_init db);
-  die (Duck_db.blob_v2_init db);
-  die (Duck_db.blob_ref_v2_init db);
-  die (Duck_db.session_asset_init db);
+  die (Duck_domain.session_v2_init db);
+  die (Duck_domain.session_v2_upsert db (session_row "ses00001"));
+  die (Duck_domain.session_message_init db);
+  die (Duck_domain.session_part_init db);
+  die (Duck_domain.blob_v2_init db);
+  die (Duck_domain.blob_ref_v2_init db);
+  die (Duck_domain.session_asset_init db);
   for i = 1 to 200 do
     let mid = Printf.sprintf "msg_%05d" i in
     die
-      (Duck_db.session_message_insert db
+      (Duck_domain.session_message_insert db
          { Duck_db.sm_id = mid; sm_session_id = "ses00001";
            sm_type = "user"; sm_seq = i - 1; sm_created = 1L;
            sm_updated = 1L;
            sm_data =
              user_data (Printf.sprintf "msgval%05d" i) });
     die
-      (Duck_db.session_part_insert db
-         { Duck_db.sp_message_id = mid; sp_session_id = "ses00001";
+      (Duck_domain.session_part_insert db
+         { Duck_domain.sp_message_id = mid; sp_session_id = "ses00001";
            sp_ordinal = 0; sp_type = "text"; sp_call_id = None;
            sp_created = 1L; sp_updated = 1L;
            sp_data =
@@ -166,8 +166,8 @@ let seed_duck store_path =
                       Json.String
                         (Printf.sprintf "partval%05d" i) ) ]) });
     die
-      (Duck_db.blob_v2_put db
-         { Duck_db.bv2_id = Printf.sprintf "bv2%05d" i;
+      (Duck_domain.blob_v2_put db
+         { Duck_domain.bv2_id = Printf.sprintf "bv2%05d" i;
            bv2_session_id = Some "ses00001";
            bv2_hash = Printf.sprintf "%064d" i;
            bv2_mime = "image/png"; bv2_bytes = 10L;
@@ -177,8 +177,8 @@ let seed_duck store_path =
            bv2_created = Int64.of_int i;
            bv2_updated = Int64.of_int i });
     die
-      (Duck_db.blob_ref_v2_put db
-         { Duck_db.br2_session_id = "ses00001";
+      (Duck_domain.blob_ref_v2_put db
+         { Duck_domain.br2_session_id = "ses00001";
            br2_message_id = Printf.sprintf "refmsg%05d" i;
            br2_blob_id = Printf.sprintf "bv2%05d" i;
            br2_seq = Int64.of_int i });
@@ -186,14 +186,14 @@ let seed_duck store_path =
        changed/deleted save's release really would touch
        the blob catalog *)
     die
-      (Duck_db.blob_ref_v2_put db
-         { Duck_db.br2_session_id = "ses00001";
+      (Duck_domain.blob_ref_v2_put db
+         { Duck_domain.br2_session_id = "ses00001";
            br2_message_id = mid;
            br2_blob_id = Printf.sprintf "bv2%05d" i;
            br2_seq = Int64.of_int i });
     die
-      (Duck_db.session_asset_put db
-         { Duck_db.sa_id = Printf.sprintf "asset%05d" i;
+      (Duck_domain.session_asset_put db
+         { Duck_domain.sa_id = Printf.sprintf "asset%05d" i;
            sa_session_id = "ses00001"; sa_message_id = mid;
            sa_seq = Int64.of_int i; sa_position = 0L;
            sa_call_id = None; sa_source = "synthetic";

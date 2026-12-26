@@ -94,14 +94,14 @@ let open_store path =
 let hash64 i = Printf.sprintf "%064d" i
 
 let blob_row i =
-  { Duck_db.blo_hash = Printf.sprintf "blohash%05d" i;
+  { Duck_domain.blo_hash = Printf.sprintf "blohash%05d" i;
     blo_mime = "text/plain"; blo_bytes = 10L; blo_width = None;
     blo_height = None;
     blo_data = Printf.sprintf "bloval%05d" i;
     blo_created = Int64.of_int i }
 
 let blob_v2_row i =
-  { Duck_db.bv2_id = Printf.sprintf "bv2%05d" i;
+  { Duck_domain.bv2_id = Printf.sprintf "bv2%05d" i;
     bv2_session_id = Some "ses00001"; bv2_hash = hash64 i;
     bv2_mime = "text/plain"; bv2_bytes = 10L;
     bv2_name = Some (Printf.sprintf "bv2val%05d" i);
@@ -114,11 +114,11 @@ let blob_v2_row i =
 let seed_duck store_path =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   let cells =
     List.init 37 (fun j ->
         match j with
@@ -126,24 +126,24 @@ let seed_duck store_path =
         | 1 -> Duck_db.Text "prj00001"
         | _ -> Duck_db.Null)
   in
-  die (Duck_db.session_v2_upsert db cells);
-  die (Duck_db.session_asset_init db);
-  die (Duck_db.blob_init db);
-  die (Duck_db.blob_ref_init db);
-  die (Duck_db.blob_v2_init db);
-  die (Duck_db.blob_ref_v2_init db);
+  die (Duck_domain.session_v2_upsert db cells);
+  die (Duck_domain.session_asset_init db);
+  die (Duck_domain.blob_init db);
+  die (Duck_domain.blob_ref_init db);
+  die (Duck_domain.blob_v2_init db);
+  die (Duck_domain.blob_ref_v2_init db);
   for i = 1 to 200 do
-    die (Duck_db.blob_put db (blob_row i));
+    die (Duck_domain.blob_put db (blob_row i));
     die
-      (Duck_db.blob_ref_put db
-         { Duck_db.bref_session_id = "ses00001";
+      (Duck_domain.blob_ref_put db
+         { Duck_domain.bref_session_id = "ses00001";
            bref_message_id = Printf.sprintf "brefmsg%05d" i;
            bref_hash = Printf.sprintf "blohash%05d" i;
            bref_seq = Int64.of_int i });
-    die (Duck_db.blob_v2_put db (blob_v2_row i));
+    die (Duck_domain.blob_v2_put db (blob_v2_row i));
     die
-      (Duck_db.blob_ref_v2_put db
-         { Duck_db.br2_session_id = "ses00001";
+      (Duck_domain.blob_ref_v2_put db
+         { Duck_domain.br2_session_id = "ses00001";
            br2_message_id = Printf.sprintf "br2msg%05d" i;
            br2_blob_id = Printf.sprintf "bv2%05d" i;
            br2_seq = Int64.of_int i })
@@ -185,7 +185,7 @@ let () =
   check "clean blob get/list"
     (match Blob_family_store.blob_get store "blohash00042" with
      | Some r ->
-         r.Duck_db.blo_data = "bloval00042"
+         r.Duck_domain.blo_data = "bloval00042"
          && List.length (Blob_family_store.blob_list store) = 200
      | None -> false);
   check "clean blob_ref list_session"
@@ -195,7 +195,7 @@ let () =
   check "clean blob_v2 get/list/hash_exists"
     (match Blob_family_store.blob_v2_get store "bv200042" with
      | Some r ->
-         r.Duck_db.bv2_hash = hash64 42
+         r.Duck_domain.bv2_hash = hash64 42
          && List.length (Blob_family_store.blob_v2_list store) = 200
          && Blob_family_store.blob_v2_hash_exists_result store
               (hash64 42)
@@ -214,27 +214,27 @@ let () =
   check "clean blob put + ref put"
     (Blob_family_store.blob_put store (blob_row 201) = Ok ()
     && Blob_family_store.blob_ref_put store
-         { Duck_db.bref_session_id = "ses00001";
+         { Duck_domain.bref_session_id = "ses00001";
            bref_message_id = "brefmsg00201";
            bref_hash = "blohash00201"; bref_seq = 201L }
        = Ok ());
   check "clean fk refusals verbatim"
     (error_message
        (Blob_family_store.blob_ref_put store
-          { Duck_db.bref_session_id = "ses99999";
+          { Duck_domain.bref_session_id = "ses99999";
             bref_message_id = "m"; bref_hash = "blohash00001";
             bref_seq = 1L })
      = "FOREIGN KEY constraint failed: \
         blob_ref.session_id -> session_v2"
     && error_message
          (Blob_family_store.blob_ref_put store
-            { Duck_db.bref_session_id = "ses00001";
+            { Duck_domain.bref_session_id = "ses00001";
               bref_message_id = "m"; bref_hash = "blohash99999";
               bref_seq = 1L })
        = "FOREIGN KEY constraint failed: blob_ref.hash -> blob"
     && error_message
          (Blob_family_store.blob_ref_v2_put store
-            { Duck_db.br2_session_id = "ses00001";
+            { Duck_domain.br2_session_id = "ses00001";
               br2_message_id = "m"; br2_blob_id = "bv299999";
               br2_seq = 1L })
        = "FOREIGN KEY constraint failed: \
@@ -253,7 +253,7 @@ let () =
   check "clean blob_v2_remove unreferenced, hash gone"
     (match Blob_family_store.blob_v2_remove store "bv200201" with
      | Ok (Blob_family_store.Removed (row, false)) ->
-         row.Duck_db.bv2_id = "bv200201"
+         row.Duck_domain.bv2_id = "bv200201"
      | _ -> false);
   check "clean blob_v2_remove missing"
     (Blob_family_store.blob_v2_remove store "bv299999"
@@ -273,7 +273,7 @@ let () =
   ignore (Blob_family_store.blob_v2_put store (blob_v2_row 203));
   ignore
     (Blob_family_store.blob_ref_v2_put store
-       { Duck_db.br2_session_id = "ses00001";
+       { Duck_domain.br2_session_id = "ses00001";
          br2_message_id = "br2msg00203"; br2_blob_id = "bv200203";
          br2_seq = 203L });
   check "clean blob_v2_delete cascades refs"
@@ -381,7 +381,7 @@ let () =
     (let msg =
        error_message
          (Blob_family_store.blob_ref_put store
-            { Duck_db.bref_session_id = "ses00001";
+            { Duck_domain.bref_session_id = "ses00001";
               bref_message_id = "brefmsg00999";
               bref_hash = "blohash00042"; bref_seq = 999L })
      in
@@ -396,7 +396,7 @@ let () =
   check "sqlite blob put/get"
     (Blob_family_store.blob_put store (blob_row 1) = Ok ()
     && match Blob_family_store.blob_get store "blohash00001" with
-       | Some r -> r.Duck_db.blo_data = "bloval00001"
+       | Some r -> r.Duck_domain.blo_data = "bloval00001"
        | None -> false);
   check "sqlite blob_v2 put/get/hash_exists/remove"
     (Blob_family_store.blob_v2_put store (blob_v2_row 1) = Ok ()

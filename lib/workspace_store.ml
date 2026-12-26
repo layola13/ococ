@@ -24,7 +24,7 @@
    explicit stderr line, never a silent embedded
    fallback. *)
 
-type row = Duck_db.workspace_row
+type row = Duck_domain.workspace_row
 
 let with_workspace (db : Sqlite_store.t) f =
   Duck_backend.with_duck "workspace" db.Sqlite_store.path
@@ -37,7 +37,7 @@ let row_of_sql = function
         | None -> 0L
       in
       Some
-        { Duck_db.ws_id; ws_provider; ws_binding;
+        { Duck_domain.ws_id; ws_provider; ws_binding;
           ws_created_at = int64_0 created;
           ws_last_used_at = int64_0 last_used }
   | _ -> None
@@ -49,7 +49,7 @@ let get_embedded (db : Sqlite_store.t) id =
   with_workspace db (fun state ->
       if state.broken <> None then None
       else
-        match Duck_db.workspace_get_classified state.duck id with
+        match Duck_domain.workspace_get_classified state.duck id with
         | Ok row -> row
         | Error e ->
             Printf.eprintf
@@ -61,7 +61,7 @@ let all_embedded (db : Sqlite_store.t) =
   with_workspace db (fun state ->
       if state.broken <> None then []
       else
-        match Duck_db.workspace_all_classified state.duck with
+        match Duck_domain.workspace_all_classified state.duck with
         | Ok rows -> rows
         | Error e ->
             Printf.eprintf
@@ -74,7 +74,7 @@ let all_embedded (db : Sqlite_store.t) =
 let upsert_embedded (db : Sqlite_store.t) row =
   with_workspace db (fun state ->
       if state.broken = None then
-        match Duck_db.workspace_upsert_classified state.duck row with
+        match Duck_domain.workspace_upsert_classified state.duck row with
         | Ok () -> Duck_backend.persist "workspace" state
         | Error e ->
             Printf.eprintf
@@ -86,7 +86,7 @@ let touch_embedded (db : Sqlite_store.t) id =
   with_workspace db (fun state ->
       if state.broken = None then
         match
-          Duck_db.workspace_touch_classified state.duck id now_ms
+          Duck_domain.workspace_touch_classified state.duck id now_ms
         with
         | Ok _ -> Duck_backend.persist "workspace" state
         | Error e ->
@@ -97,7 +97,7 @@ let touch_embedded (db : Sqlite_store.t) id =
 let remove_embedded (db : Sqlite_store.t) id =
   with_workspace db (fun state ->
       if state.broken = None then
-        match Duck_db.workspace_delete_classified state.duck id with
+        match Duck_domain.workspace_delete_classified state.duck id with
         | Ok _ -> Duck_backend.persist "workspace" state
         | Error e ->
             Printf.eprintf
@@ -110,12 +110,12 @@ let ( let* ) = Result.bind
 
 let daemon_rows call =
   Duck_client.rows call "workspace" Duck_db.workspace_columns
-    Duck_db.workspace_row_of_cells
+    Duck_domain.workspace_row_of_cells
 
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_get call id =
   Duck_client.get call "workspace" Duck_db.workspace_columns
-    [ ("id", Duck_db.Text id) ] Duck_db.workspace_row_of_cells
+    [ ("id", Duck_db.Text id) ] Duck_domain.workspace_row_of_cells
 
 let daemon_read (db : Sqlite_store.t) sock label f default =
   let call = Duck_client.call db.Sqlite_store.path sock in
@@ -152,7 +152,7 @@ let upsert db row =
       daemon_drop db sock "upsert" (fun call ->
           let* () =
             Duck_db.check_cells_classified
-              (Duck_db.workspace_cells row)
+              (Duck_domain.workspace_cells row)
           in
           let* old = daemon_get call row.ws_id in
           let row =
@@ -163,7 +163,7 @@ let upsert db row =
           in
           Duck_client.apply call
             [ Duck_client.replace_op "workspace" [ "id" ]
-                (Duck_db.workspace_cells row) ])
+                (Duck_domain.workspace_cells row) ])
 
 let touch db id =
   match Duck_client.socket () with
@@ -179,7 +179,7 @@ let touch db id =
           | Some row ->
               Duck_client.apply call
                 [ Duck_client.replace_op "workspace" [ "id" ]
-                    (Duck_db.workspace_cells
+                    (Duck_domain.workspace_cells
                        { row with ws_last_used_at = now_ms }) ])
 
 let remove db id =

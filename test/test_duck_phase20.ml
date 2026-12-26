@@ -177,7 +177,7 @@ INSERT INTO session_message VALUES
   let sessions =
     Duck_backend.with_duck "test20" db.Sqlite_store.path
       db.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_v2_all state.Duck_backend.duck)
+        Duck_domain.session_v2_all state.Duck_backend.duck)
   in
   let cell row i =
     match List.nth_opt row i with
@@ -200,7 +200,7 @@ INSERT INTO session_message VALUES
   let messages =
     Duck_backend.with_duck "test20" db.Sqlite_store.path
       db.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_message_all state.Duck_backend.duck)
+        Duck_domain.session_message_all state.Duck_backend.duck)
   in
   let count_for sid =
     List.length
@@ -221,7 +221,7 @@ INSERT INTO session_message VALUES
   let messages2 =
     Duck_backend.with_duck "test20" db.Sqlite_store.path
       db.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_message_all state.Duck_backend.duck)
+        Duck_domain.session_message_all state.Duck_backend.duck)
   in
   check "v1 duck rerun no duplicate messages"
     (List.length messages2 = List.length messages);
@@ -263,7 +263,7 @@ let test_fk_duck () =
   (* permission / inbox child writes with missing parents drop *)
   Permission_saved.insert_ignore db
     {
-      Duck_db.p_id = "perm_1";
+      Duck_domain.p_id = "perm_1";
       p_project_id = "missing";
       p_action = "allow";
       p_resource = "*";
@@ -274,7 +274,7 @@ let test_fk_duck () =
     (Permission_saved.list db "missing" = []);
   Session_inbox_store.insert_ignore db
     {
-      Duck_db.si_id = "inbox_1";
+      Duck_domain.si_id = "inbox_1";
       si_session_id = "missing";
       si_type = "synthetic";
       si_payload = "{}";
@@ -288,7 +288,7 @@ let test_fk_duck () =
   (* env_secret missing project errors, present project ok *)
   let secret project_id =
     {
-      Duck_db.es_id = "sec_1";
+      Duck_domain.es_id = "sec_1";
       es_name = "NAME";
       es_scope = "project";
       es_scope_key = "proj_fk";
@@ -309,7 +309,7 @@ let test_fk_duck () =
     (Result.is_error
        (Session_part_store.insert db
           {
-            Duck_db.sp_message_id = "missing";
+            Duck_domain.sp_message_id = "missing";
             sp_session_id = "ses_fk";
             sp_ordinal = 0;
             sp_type = "text";
@@ -323,7 +323,7 @@ let test_fk_duck () =
     (Result.is_error
        (Blob_family_store.blob_ref_v2_put db
           {
-            Duck_db.br2_session_id = "ses_fk";
+            Duck_domain.br2_session_id = "ses_fk";
             br2_message_id = "msg_x";
             br2_blob_id = "missing";
             br2_seq = 0L;
@@ -332,7 +332,7 @@ let test_fk_duck () =
   ignore
     (Account_store.account_insert db
        {
-         Duck_db.ac_id = "acct_1";
+         Duck_domain.ac_id = "acct_1";
          ac_email = "a@example.invalid";
          ac_url = "https://example.invalid";
          ac_access_token = "synthetic";
@@ -361,9 +361,9 @@ let test_fk_duck () =
     db.Sqlite_store.duck_token (fun state ->
       let duck = state.Duck_backend.duck in
       ignore
-        (Duck_db.blob_put duck
+        (Duck_domain.blob_put duck
            {
-             Duck_db.blo_hash = "hash1";
+             Duck_domain.blo_hash = "hash1";
              blo_mime = "text/plain";
              blo_bytes = 3L;
              blo_width = None;
@@ -372,17 +372,17 @@ let test_fk_duck () =
              blo_created = 1L;
            });
       ignore
-        (Duck_db.blob_ref_put duck
+        (Duck_domain.blob_ref_put duck
            {
-             Duck_db.bref_session_id = "ses_fk";
+             Duck_domain.bref_session_id = "ses_fk";
              bref_message_id = "msg_x";
              bref_hash = "hash1";
              bref_seq = 0L;
            });
       ignore
-        (Duck_db.blob_v2_put duck
+        (Duck_domain.blob_v2_put duck
            {
-             Duck_db.bv2_id = "blob2_1";
+             Duck_domain.bv2_id = "blob2_1";
              bv2_session_id = None;
              bv2_hash = "hash2";
              bv2_mime = "text/plain";
@@ -396,17 +396,17 @@ let test_fk_duck () =
              bv2_updated = 1L;
            });
       ignore
-        (Duck_db.blob_ref_v2_put duck
+        (Duck_domain.blob_ref_v2_put duck
            {
-             Duck_db.br2_session_id = "ses_fk";
+             Duck_domain.br2_session_id = "ses_fk";
              br2_message_id = "msg_x";
              br2_blob_id = "blob2_1";
              br2_seq = 0L;
            });
       ignore
-        (Duck_db.session_asset_put duck
+        (Duck_domain.session_asset_put duck
            {
-             Duck_db.sa_id = "asset_1";
+             Duck_domain.sa_id = "asset_1";
              sa_session_id = "ses_fk";
              sa_message_id = "msg_x";
              sa_seq = 0L;
@@ -437,7 +437,7 @@ let test_fk_duck () =
     (Blob_family_store.blob_ref_v2_list_session db "ses_fk" = []);
   check "fk blob_v2 delete nulls session_asset.blob_id"
     (match Session_asset_store.get db "asset_1" with
-     | Some row -> row.Duck_db.sa_blob_id = None
+     | Some row -> row.Duck_domain.sa_blob_id = None
      | None -> false);
   Sqlite_store.close db
 
@@ -675,7 +675,7 @@ let test_fts_differential () =
       let duck = state.Duck_backend.duck in
       (* phase 24: project parent for the corpus sessions *)
       ignore
-        (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+        (Duck_domain.project_ensure duck ~id:"proj1" ~worktree:"/work"
            ~now_ms:1L);
       List.iter
         (fun doc ->
@@ -696,11 +696,11 @@ let test_fts_differential () =
                 | _ -> Duck_db.Null)
               Duck_db.session_v2_columns
           in
-          ignore (Duck_db.session_v2_upsert duck row);
+          ignore (Duck_domain.session_v2_upsert duck row);
           List.iter
             (fun (mid, type_, data) ->
               ignore
-                (Duck_db.session_message_append duck ~id:mid
+                (Duck_domain.session_message_append duck ~id:mid
                    ~session_id:doc.sid ~type_ ~created:1700000001000L
                    ~data))
             doc.messages)

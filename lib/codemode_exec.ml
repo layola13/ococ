@@ -1775,7 +1775,7 @@ let repl_commit host ~session_id bindings =
         in
         ignore
           (Codemode_repl_store.session_commit db
-             { Duck_db.crs_session_id = session_id;
+             { Duck_domain.crs_session_id = session_id;
                crs_visible_seq = Int64.of_int visible_seq;
                crs_root_blob = root;
                crs_bytes = Int64.of_int (String.length root);
@@ -1792,7 +1792,7 @@ let repl_load host ~session_id =
       | None -> []
       | Some row ->
           let metadata_ok =
-            match row.Duck_db.crs_metadata with
+            match row.Duck_domain.crs_metadata with
             | Some text -> (
                 match Json.parse text with
                 | Ok json -> (
@@ -1923,7 +1923,7 @@ let repl_is_empty host db ~session_id =
   else
     match Codemode_repl_store.session_get db session_id with
     | Some row -> (
-        match row.Duck_db.crs_metadata with
+        match row.Duck_domain.crs_metadata with
         | Some text -> (
             match Json.parse text with
             | Ok json -> (

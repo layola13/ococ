@@ -241,7 +241,7 @@ let () =
   let sessions =
     Duck_backend.with_duck "test173" db.Sqlite_store.path
       db.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_v2_all state.Duck_backend.duck)
+        Duck_domain.session_v2_all state.Duck_backend.duck)
   in
   let cell row i =
     match List.nth_opt row i with
@@ -263,7 +263,7 @@ let () =
   let messages =
     Duck_backend.with_duck "test173" db.Sqlite_store.path
       db.Sqlite_store.duck_token (fun state ->
-        Duck_db.session_message_all state.Duck_backend.duck)
+        Duck_domain.session_message_all state.Duck_backend.duck)
   in
   let count_for sid =
     List.length

@@ -1263,7 +1263,7 @@ let persist_artifact state item =
                (match state.db with
                 | Some db -> db
                 | None -> assert false)
-               { Duck_db.art_id = id; art_project_id = project_id;
+               { Duck_domain.art_id = id; art_project_id = project_id;
                  art_session_id = string_field info "sessionID";
                  art_directory = directory;
                  art_provider =
@@ -1452,7 +1452,7 @@ let persist_automation state item =
                (match state.db with
                 | Some db -> db
                 | None -> assert false)
-               { Duck_db.aut_id = id; aut_project_id = project_id;
+               { Duck_domain.aut_id = id; aut_project_id = project_id;
                  aut_session_id = string_field item "sessionID";
                  aut_directory = directory;
                  aut_name =
@@ -1627,7 +1627,7 @@ let persist_secret state item =
            | Ok () ->
           let now = now_ms () in
           let row =
-            { Duck_db.es_id = id; es_name = name; es_scope = scope;
+            { Duck_domain.es_id = id; es_name = name; es_scope = scope;
               es_scope_key = secret_scope_key scope project_id;
               es_project_id = project_id; es_value = value;
               es_created =
@@ -1665,7 +1665,7 @@ let load_secrets state db =
   | Ok rows ->
       let items =
         List.map
-          (fun (row : Duck_db.env_secret_row) ->
+          (fun (row : Duck_domain.env_secret_row) ->
             Json.Object
               ([
                  ("id", Json.String row.es_id);
@@ -9331,13 +9331,13 @@ let automation_rewake state =
       let compute inbox revert_of automations =
         automations
         |> List.filter_map
-             (fun (a : Duck_db.automation_row) ->
+             (fun (a : Duck_domain.automation_row) ->
                match a.aut_last_message_id with
                | None -> None
                | Some message_id -> (
                    match
                      List.find_opt
-                       (fun (i : Duck_db.session_inbox_row) ->
+                       (fun (i : Duck_domain.session_inbox_row) ->
                          i.si_id = message_id)
                        inbox
                    with
@@ -9360,12 +9360,12 @@ let automation_rewake state =
                   Ok
                     ( Duck_client.rows call "session_inbox"
                         Duck_db.session_inbox_columns
-                        Duck_db.session_inbox_row_of_cells,
+                        Duck_domain.session_inbox_row_of_cells,
                       Duck_client.list_rows call "session_v2"
                         Duck_db.session_v2_columns,
                       Duck_client.rows call "automation"
                         Duck_db.automation_columns
-                        Duck_db.automation_row_of_cells ))
+                        Duck_domain.automation_row_of_cells ))
             with
             | Error e ->
                 Printf.eprintf
@@ -9440,7 +9440,7 @@ let automation_rewake state =
                      failure logs to stderr *)
                   let inbox =
                     match
-                      Duck_db.session_inbox_all_classified duck
+                      Duck_domain.session_inbox_all_classified duck
                     with
                     | Ok rows -> rows
                     | Error e ->
@@ -9452,7 +9452,7 @@ let automation_rewake state =
                   in
                   let revert_of session_id =
                     match
-                      Duck_db.session_v2_get_classified duck
+                      Duck_domain.session_v2_get_classified duck
                         session_id
                     with
                     | Ok (Some cells) -> (
@@ -9468,7 +9468,7 @@ let automation_rewake state =
                         true
                   in
                   let automations =
-                    match Duck_db.automation_all_classified duck with
+                    match Duck_domain.automation_all_classified duck with
                     | Ok rows -> rows
                     | Error e ->
                         Printf.eprintf
@@ -10979,7 +10979,7 @@ let permission_saved_rows state project_id =
         Permission_saved.list db project_id
         |> List.map (fun row ->
                Json.Object
-                 [ ("id", Json.String row.Duck_db.p_id);
+                 [ ("id", Json.String row.Duck_domain.p_id);
                    ("projectID", Json.String row.p_project_id);
                    ("action", Json.String row.p_action);
                    ("resource", Json.String row.p_resource);

@@ -179,7 +179,7 @@ let () =
         | Ok (Some e) -> e.Sqlite_store.strategy = Some "git"
         | _ -> false));
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws187"; ws_provider = "local";
+    { Duck_domain.ws_id = "ws187"; ws_provider = "local";
       ws_binding = None; ws_created_at = 100L;
       ws_last_used_at = 100L };
   check "default embedded exists workspace"
@@ -237,12 +237,12 @@ let () =
     (contains (search_text db None) "ses_a"
     && contains (search_text db (Some "zebra")) "ses_a");
   Session_inbox_store.insert_ignore db
-    { Duck_db.si_id = "inbox187"; si_session_id = "ses_a";
+    { Duck_domain.si_id = "inbox187"; si_session_id = "ses_a";
       si_type = "user"; si_payload = "{}"; si_delivery = "steer";
       si_wake = true; si_enqueued_seq = 1; si_created = 100L };
   check "default embedded automation seed"
     (Artifact_automation_store.automation_put db
-       { Duck_db.aut_id = "aut187"; aut_project_id = "prj187";
+       { Duck_domain.aut_id = "aut187"; aut_project_id = "prj187";
          aut_session_id = Some "ses_a"; aut_directory = dir;
          aut_name = "a187"; aut_trigger = None; aut_tz = "UTC";
          aut_action = None; aut_status = "active";

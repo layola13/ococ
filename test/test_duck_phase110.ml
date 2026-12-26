@@ -90,7 +90,7 @@ let open_store path =
   | Error e -> failwith (Sqlite_store.error_to_string e)
 
 let session_row sid seq root =
-  { Duck_db.crs_session_id = sid; crs_visible_seq = seq;
+  { Duck_domain.crs_session_id = sid; crs_visible_seq = seq;
     crs_root_blob = root; crs_bytes = 10L; crs_metadata = None;
     crs_updated = 999L }
 
@@ -99,11 +99,11 @@ let session_row sid seq root =
 let seed_duck store_path ~ref_owner =
   let duck_path = store_path ^ ".duck" in
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
+  die (Duck_domain.project_init db);
   die
-    (Duck_db.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
+    (Duck_domain.project_upsert db ~id:"prj00001" ~worktree:"/wt0"
        ~vcs:None ~name:None ~now_ms:1L);
-  die (Duck_db.session_v2_init db);
+  die (Duck_domain.session_v2_init db);
   for i = 1 to 200 do
     let sid = Printf.sprintf "ses%05d" i in
     let cells =
@@ -113,24 +113,24 @@ let seed_duck store_path ~ref_owner =
           | 1 -> Duck_db.Text "prj00001"
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
-  die (Duck_db.codemode_repl_blob_init db);
-  die (Duck_db.codemode_repl_blob_ref_init db);
-  die (Duck_db.codemode_repl_session_init db);
+  die (Duck_domain.codemode_repl_blob_init db);
+  die (Duck_domain.codemode_repl_blob_ref_init db);
+  die (Duck_domain.codemode_repl_session_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.codemode_repl_blob_put db
-         { Duck_db.crb_hash = Printf.sprintf "crbhash%05d" i;
+      (Duck_domain.codemode_repl_blob_put db
+         { Duck_domain.crb_hash = Printf.sprintf "crbhash%05d" i;
            crb_bytes = 10L;
            crb_data = Printf.sprintf "crbval%05d" i });
     die
-      (Duck_db.codemode_repl_blob_ref_put db
-         { Duck_db.crr_session_id = ref_owner;
+      (Duck_domain.codemode_repl_blob_ref_put db
+         { Duck_domain.crr_session_id = ref_owner;
            crr_hash = Printf.sprintf "crbhash%05d" i });
     die
-      (Duck_db.codemode_repl_session_commit db
-         { Duck_db.crs_session_id = Printf.sprintf "ses%05d" i;
+      (Duck_domain.codemode_repl_session_commit db
+         { Duck_domain.crs_session_id = Printf.sprintf "ses%05d" i;
            crs_visible_seq = Int64.of_int i;
            crs_root_blob = Printf.sprintf "crsval%05d" i;
            crs_bytes = 10L;
@@ -167,7 +167,7 @@ let () =
   let store = open_store path in
   check "clean session get/list"
     ((match Codemode_repl_store.session_get store "ses00042" with
-      | Some r -> r.Duck_db.crs_visible_seq = 42L
+      | Some r -> r.Duck_domain.crs_visible_seq = 42L
       | None -> false)
     && List.length (Codemode_repl_store.session_list store) = 200);
   check "clean commit monotonic + fk message verbatim"
@@ -176,7 +176,7 @@ let () =
      = Ok ()
     && (match Codemode_repl_store.session_get store "ses00042" with
         | Some r ->
-            r.Duck_db.crs_visible_seq = 42L
+            r.Duck_domain.crs_visible_seq = 42L
             && r.crs_root_blob = "crsnew"
         | None -> false)
     && Codemode_repl_store.session_commit store
@@ -188,14 +188,14 @@ let () =
   check "clean blob get/list/put/delete"
     (List.length (Codemode_repl_store.blob_list store) = 200
     && Codemode_repl_store.blob_put store
-         { Duck_db.crb_hash = "newhash"; crb_bytes = 1L;
+         { Duck_domain.crb_hash = "newhash"; crb_bytes = 1L;
            crb_data = "v" }
        = Ok ()
     && Codemode_repl_store.blob_delete store "newhash" = Ok true
     && Codemode_repl_store.blob_get store "newhash" = None);
   check "clean ref put-ignore + list"
     (Codemode_repl_store.blob_ref_put store
-       { Duck_db.crr_session_id = "ses00001";
+       { Duck_domain.crr_session_id = "ses00001";
          crr_hash = "crbhash00042" }
      = Ok ()
     && List.length
@@ -205,7 +205,7 @@ let () =
     ~target_id:"ses00002" ~through_seq:10;
   check "clean fork copies snapshot + refs"
     ((match Codemode_repl_store.session_get store "ses00002" with
-      | Some r -> r.Duck_db.crs_root_blob = "crsval00001"
+      | Some r -> r.Duck_domain.crs_root_blob = "crsval00001"
       | None -> false)
     && List.length
          (Codemode_repl_store.blob_ref_list_session store "ses00002")
@@ -224,7 +224,7 @@ let () =
   let store = open_store path in
   ignore
     (Codemode_repl_store.blob_ref_put store
-       { Duck_db.crr_session_id = "ses00002";
+       { Duck_domain.crr_session_id = "ses00002";
          crr_hash = "crbhash00001" });
   Codemode_repl_store.delete_persisted store ~session_id:"ses00001";
   check "clean delete_persisted gc keeps shared blob only"
@@ -260,7 +260,7 @@ let () =
     (read_file duck_path = before);
   ignore
     (Codemode_repl_store.blob_put store
-       { Duck_db.crb_hash = "newhash"; crb_bytes = 1L;
+       { Duck_domain.crb_hash = "newhash"; crb_bytes = 1L;
          crb_data = "v" });
   check "corrupt ref: no partial deletion leaks into persist"
     (Codemode_repl_store.session_get store "ses00001" <> None
@@ -280,11 +280,11 @@ let () =
     (read_file duck_path = before);
   ignore
     (Codemode_repl_store.blob_put store
-       { Duck_db.crb_hash = "newhash"; crb_bytes = 1L;
+       { Duck_domain.crb_hash = "newhash"; crb_bytes = 1L;
          crb_data = "v" });
   check "corrupt ref: fork target survives next persist"
     (match Codemode_repl_store.session_get store "ses00002" with
-     | Some r -> r.Duck_db.crs_root_blob = "crsval00002"
+     | Some r -> r.Duck_domain.crs_root_blob = "crsval00002"
      | None -> false);
 
   (* ---- corrupt ref: ref_put refuses, no duplicate;
@@ -302,7 +302,7 @@ let () =
   check "corrupt ref: ref_put refused, file unchanged"
     ((match
         Codemode_repl_store.blob_ref_put store
-          { Duck_db.crr_session_id = "ses00001";
+          { Duck_domain.crr_session_id = "ses00001";
             crr_hash = "crbhash00042" }
       with
       | Error _ -> true
@@ -322,7 +322,7 @@ let () =
   check "corrupt blob: put refused, file unchanged"
     ((match
         Codemode_repl_store.blob_put store
-          { Duck_db.crb_hash = "newhash"; crb_bytes = 1L;
+          { Duck_domain.crb_hash = "newhash"; crb_bytes = 1L;
             crb_data = "v" }
       with
       | Error _ -> true
@@ -370,13 +370,13 @@ let () =
        (session_row "ses110" 5L "root")
      = Ok ()
     && (match Codemode_repl_store.session_get store "ses110" with
-        | Some r -> r.Duck_db.crs_visible_seq = 5L
+        | Some r -> r.Duck_domain.crs_visible_seq = 5L
         | None -> false)
     && Codemode_repl_store.blob_put store
-         { Duck_db.crb_hash = "h110"; crb_bytes = 1L; crb_data = "v" }
+         { Duck_domain.crb_hash = "h110"; crb_bytes = 1L; crb_data = "v" }
        = Ok ()
     && Codemode_repl_store.blob_ref_put store
-         { Duck_db.crr_session_id = "ses110"; crr_hash = "h110" }
+         { Duck_domain.crr_session_id = "ses110"; crr_hash = "h110" }
        = Ok ()
     && List.length
          (Codemode_repl_store.blob_ref_list_session store "ses110")

@@ -20,7 +20,7 @@
    corruption, not missing parents.  Read shapes kept,
    write results keep their verbatim message. *)
 
-type row = Duck_db.session_asset_row
+type row = Duck_domain.session_asset_row
 
 let columns = Duck_db.session_asset_columns
 
@@ -35,7 +35,7 @@ let row_of_sql = function
       height; duration_ms; text; Some created; Some updated ] ->
       let num s = Option.value (Int64.of_string_opt s) ~default:0L in
       Some
-        { Duck_db.sa_id = id; sa_session_id = session_id;
+        { Duck_domain.sa_id = id; sa_session_id = session_id;
           sa_message_id = message_id; sa_seq = num seq;
           sa_position = num position; sa_call_id = call_id;
           sa_source = source; sa_type = type_; sa_mime = mime;
@@ -60,7 +60,7 @@ let put_sql r =
    height, duration_ms, text, time_created, time_updated) \
    VALUES ("
   ^ String.concat ", "
-      [ Sqlite_store.sql_text r.Duck_db.sa_id;
+      [ Sqlite_store.sql_text r.Duck_domain.sa_id;
         Sqlite_store.sql_text r.sa_session_id;
         Sqlite_store.sql_text r.sa_message_id;
         Int64.to_string r.sa_seq; Int64.to_string r.sa_position;
@@ -106,7 +106,7 @@ let duck_read (db : Sqlite_store.t) label f default =
 
 (* classified FK parent checks *)
 let fk_session_classified duck session_id =
-  match Duck_db.session_v2_exists_classified duck session_id with
+  match Duck_domain.session_v2_exists_classified duck session_id with
   | Ok true -> Ok ()
   | Ok false ->
       Duck_db.fk_error_classified "session_asset" "session_id"
@@ -114,7 +114,7 @@ let fk_session_classified duck session_id =
   | Error _ as e -> e
 
 let fk_blob_v2_classified duck blob_id =
-  match Duck_db.blob_v2_get_classified duck blob_id with
+  match Duck_domain.blob_v2_get_classified duck blob_id with
   | Ok (Some _) -> Ok ()
   | Ok None ->
       Duck_db.fk_error_classified "session_asset" "blob_id" "blob_v2"
@@ -123,38 +123,38 @@ let fk_blob_v2_classified duck blob_id =
 let put_embedded (db : Sqlite_store.t) row =
   duck_write db (fun duck ->
       Result.bind
-        (fk_session_classified duck row.Duck_db.sa_session_id)
+        (fk_session_classified duck row.Duck_domain.sa_session_id)
         (fun () ->
           match row.sa_blob_id with
-          | None -> Duck_db.session_asset_put_classified duck row
+          | None -> Duck_domain.session_asset_put_classified duck row
           | Some blob_id ->
               Result.bind (fk_blob_v2_classified duck blob_id)
                 (fun () ->
-                  Duck_db.session_asset_put_classified duck row)))
+                  Duck_domain.session_asset_put_classified duck row)))
 
 let get_embedded (db : Sqlite_store.t) id =
   duck_read db "get"
-    (fun duck -> Duck_db.session_asset_get_classified duck id)
+    (fun duck -> Duck_domain.session_asset_get_classified duck id)
     None
 
 let list_by_session_embedded (db : Sqlite_store.t) session_id =
   duck_read db "list"
     (fun duck ->
-      Duck_db.session_asset_list_session_classified duck session_id)
+      Duck_domain.session_asset_list_session_classified duck session_id)
     []
 
 let delete_embedded (db : Sqlite_store.t) id =
   duck_write db (fun duck ->
-      Duck_db.session_asset_delete_classified duck id)
+      Duck_domain.session_asset_delete_classified duck id)
 
 let delete_session_embedded (db : Sqlite_store.t) session_id =
   duck_write db (fun duck ->
-      Duck_db.session_asset_delete_session_classified duck
+      Duck_domain.session_asset_delete_session_classified duck
         session_id)
 
 let delete_message_embedded (db : Sqlite_store.t) message_id =
   duck_write db (fun duck ->
-      Duck_db.session_asset_delete_message_classified duck
+      Duck_domain.session_asset_delete_message_classified duck
         message_id)
 
 (* ---- Phase 185: thin-client dispatch (see
@@ -178,12 +178,12 @@ let daemon_read (db : Sqlite_store.t) sock label f default =
 
 let daemon_rows call =
   Duck_client.rows call "session_asset" columns
-    Duck_db.session_asset_row_of_cells
+    Duck_domain.session_asset_row_of_cells
 
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_get call id =
   Duck_client.get call "session_asset" columns
-    [ ("id", Duck_db.Text id) ] Duck_db.session_asset_row_of_cells
+    [ ("id", Duck_db.Text id) ] Duck_domain.session_asset_row_of_cells
 
 let put db row =
   match Duck_client.socket () with
@@ -194,7 +194,7 @@ let put db row =
             Duck_client.fk call ~table:"session_asset"
               ~column:"session_id" ~parent:"session_v2"
               ~parent_columns:Duck_db.session_v2_columns
-              row.Duck_db.sa_session_id
+              row.Duck_domain.sa_session_id
           in
           let* () =
             match row.sa_blob_id with
@@ -204,10 +204,10 @@ let put db row =
                   ~column:"blob_id" ~parent:"blob_v2"
                   ~parent_columns:Duck_db.blob_v2_columns blob_id
           in
-          let* _ = daemon_get call row.Duck_db.sa_id in
+          let* _ = daemon_get call row.Duck_domain.sa_id in
           Duck_client.apply call
             [ Duck_client.replace_op "session_asset" [ "id" ]
-                (Duck_db.session_asset_cells row) ])
+                (Duck_domain.session_asset_cells row) ])
 
 let get db id =
   match Duck_client.socket () with
@@ -226,10 +226,10 @@ let list_by_session db session_id =
             (fun rows ->
               rows
               |> List.filter (fun r ->
-                     r.Duck_db.sa_session_id = session_id)
+                     r.Duck_domain.sa_session_id = session_id)
               |> List.sort (fun a b ->
                      match
-                       Int64.compare a.Duck_db.sa_seq b.sa_seq
+                       Int64.compare a.Duck_domain.sa_seq b.sa_seq
                      with
                      | 0 -> (
                          match

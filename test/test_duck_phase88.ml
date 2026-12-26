@@ -78,14 +78,14 @@ let kind_of = function
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
-  die (Duck_db.session_v2_init db);
-  die (Duck_db.session_message_init db);
-  die (Duck_db.account_init db);
-  die (Duck_db.control_account_init db);
+  die (Duck_domain.project_init db);
+  die (Duck_domain.session_v2_init db);
+  die (Duck_domain.session_message_init db);
+  die (Duck_domain.account_init db);
+  die (Duck_domain.control_account_init db);
   for i = 1 to 200 do
     die
-      (Duck_db.project_upsert db
+      (Duck_domain.project_upsert db
          ~id:(Printf.sprintf "prj%05d" i)
          ~worktree:(Printf.sprintf "wtbody%05d" i)
          ~vcs:None ~name:None ~now_ms:(Int64.of_int i))
@@ -99,11 +99,11 @@ let seed path =
           | 9 -> Duck_db.Text (Printf.sprintf "sestitle%05d" i)
           | _ -> Duck_db.Null)
     in
-    die (Duck_db.session_v2_upsert db cells)
+    die (Duck_domain.session_v2_upsert db cells)
   done;
   for i = 1 to 200 do
     die
-      (Duck_db.session_message_insert_unchecked db
+      (Duck_domain.session_message_insert_unchecked db
          { Duck_db.sm_id = Printf.sprintf "msg%05d" i;
            sm_session_id = "ses00001";
            sm_type = "user";
@@ -114,8 +114,8 @@ let seed path =
   done;
   for i = 1 to 200 do
     die
-      (Duck_db.account_insert db
-         { Duck_db.ac_id = Printf.sprintf "acct%05d" i;
+      (Duck_domain.account_insert db
+         { Duck_domain.ac_id = Printf.sprintf "acct%05d" i;
            ac_email = Printf.sprintf "acct%05d@example.invalid" i;
            ac_url = "https://example.invalid";
            ac_access_token = Printf.sprintf "synthetic-access%05d" i;
@@ -124,8 +124,8 @@ let seed path =
            ac_created = Int64.of_int i;
            ac_updated = Int64.of_int i });
     die
-      (Duck_db.control_account_insert db
-         { Duck_db.ca_email =
+      (Duck_domain.control_account_insert db
+         { Duck_domain.ca_email =
              Printf.sprintf "ctrl%05d@example.invalid" i;
            ca_url = "https://example.invalid";
            ca_access_token = Printf.sprintf "synthetic-ctrl%05d" i;
@@ -153,140 +153,140 @@ let () =
   (* ---- success: classified = historical results ---- *)
   let db = die (Duck_db.load clean) in
   check "project_get_classified hit = project_get"
-    (match Duck_db.project_get_classified db "prj00042" with
+    (match Duck_domain.project_get_classified db "prj00042" with
      | Ok (Some r) ->
-         r.Duck_db.pr_worktree = "wtbody00042"
-         && Duck_db.project_get db "prj00042" = Some r
+         r.Duck_domain.pr_worktree = "wtbody00042"
+         && Duck_domain.project_get db "prj00042" = Some r
      | _ -> false);
   check "project_get_classified missing is Ok None"
-    (Duck_db.project_get_classified db "missing" = Ok None);
+    (Duck_domain.project_get_classified db "missing" = Ok None);
   check "project_all_classified = project_all (200)"
-    (match Duck_db.project_all_classified db with
-     | Ok rows -> rows = Duck_db.project_all db && List.length rows = 200
+    (match Duck_domain.project_all_classified db with
+     | Ok rows -> rows = Duck_domain.project_all db && List.length rows = 200
      | Error _ -> false);
   check "session_v2_get_classified hit = session_v2_get"
-    (match Duck_db.session_v2_get_classified db "ses00042" with
+    (match Duck_domain.session_v2_get_classified db "ses00042" with
      | Ok (Some cells) ->
-         cells = Option.get (Duck_db.session_v2_get db "ses00042")
+         cells = Option.get (Duck_domain.session_v2_get db "ses00042")
      | _ -> false);
   check "session_v2_exists_classified true/false"
-    (Duck_db.session_v2_exists_classified db "ses00042" = Ok true
-    && Duck_db.session_v2_exists_classified db "missing" = Ok false
-    && Duck_db.session_v2_exists db "ses00042");
+    (Duck_domain.session_v2_exists_classified db "ses00042" = Ok true
+    && Duck_domain.session_v2_exists_classified db "missing" = Ok false
+    && Duck_domain.session_v2_exists db "ses00042");
   check "session_v2_all_classified = session_v2_all (200)"
-    (match Duck_db.session_v2_all_classified db with
+    (match Duck_domain.session_v2_all_classified db with
      | Ok rows ->
-         rows = Duck_db.session_v2_all db && List.length rows = 200
+         rows = Duck_domain.session_v2_all db && List.length rows = 200
      | Error _ -> false);
   check "session_message_get_classified hit = session_message_get"
-    (match Duck_db.session_message_get_classified db "msg00042" with
+    (match Duck_domain.session_message_get_classified db "msg00042" with
      | Ok (Some r) ->
          r.Duck_db.sm_data = "msgbody00042"
-         && Duck_db.session_message_get db "msg00042" = Some r
+         && Duck_domain.session_message_get db "msg00042" = Some r
      | _ -> false);
   check "session_message_get_classified missing is Ok None"
-    (Duck_db.session_message_get_classified db "missing" = Ok None);
+    (Duck_domain.session_message_get_classified db "missing" = Ok None);
   check "session_message_all_classified = all (200)"
-    (match Duck_db.session_message_all_classified db with
+    (match Duck_domain.session_message_all_classified db with
      | Ok rows ->
-         rows = Duck_db.session_message_all db
+         rows = Duck_domain.session_message_all db
          && List.length rows = 200
      | Error _ -> false);
   check "session_message_list_classified = list (200, seq order)"
     (match
-       Duck_db.session_message_list_classified db "ses00001" ()
+       Duck_domain.session_message_list_classified db "ses00001" ()
      with
      | Ok rows ->
-         rows = Duck_db.session_message_list db "ses00001" ()
+         rows = Duck_domain.session_message_list db "ses00001" ()
          && List.length rows = 200
          && (List.hd rows).Duck_db.sm_seq = 1
      | Error _ -> false);
   check "session_message_list_classified empty session is Ok []"
-    (Duck_db.session_message_list_classified db "ses99999" () = Ok []);
+    (Duck_domain.session_message_list_classified db "ses99999" () = Ok []);
   check "account_get_classified hit = account_get"
-    (match Duck_db.account_get_classified db "acct00042" with
-     | Ok (Some r) -> Duck_db.account_get db "acct00042" = Some r
+    (match Duck_domain.account_get_classified db "acct00042" with
+     | Ok (Some r) -> Duck_domain.account_get db "acct00042" = Some r
      | _ -> false);
   check "account_all/list_classified = all/list (200)"
     (match
-       ( Duck_db.account_all_classified db,
-         Duck_db.account_list_classified db )
+       ( Duck_domain.account_all_classified db,
+         Duck_domain.account_list_classified db )
      with
      | Ok all, Ok list ->
-         all = Duck_db.account_all db
-         && list = Duck_db.account_list db
+         all = Duck_domain.account_all db
+         && list = Duck_domain.account_list db
          && List.length list = 200
      | _ -> false);
   check "control_account_get_classified hit = get"
     (match
-       Duck_db.control_account_get_classified db
+       Duck_domain.control_account_get_classified db
          "ctrl00042@example.invalid" "https://example.invalid"
      with
      | Ok (Some r) ->
-         Duck_db.control_account_get db "ctrl00042@example.invalid"
+         Duck_domain.control_account_get db "ctrl00042@example.invalid"
            "https://example.invalid"
          = Some r
      | _ -> false);
   check "control_account_all/list_classified = all/list (200)"
     (match
-       ( Duck_db.control_account_all_classified db,
-         Duck_db.control_account_list_classified db )
+       ( Duck_domain.control_account_all_classified db,
+         Duck_domain.control_account_list_classified db )
      with
      | Ok all, Ok list ->
-         all = Duck_db.control_account_all db
-         && list = Duck_db.control_account_list db
+         all = Duck_domain.control_account_all db
+         && list = Duck_domain.control_account_list db
          && List.length list = 200
      | _ -> false);
 
   (* ---- other: no such table (plain still swallows) ---- *)
   let empty = Duck_db.open_db () in
-  let r = Duck_db.project_get_classified empty "x" in
+  let r = Duck_domain.project_get_classified empty "x" in
   check "project_get no table = other (plain still None)"
     (kind_of r = Some Duck_db.Other_error
     && (match r with
         | Error e -> e.Duck_db.message = "no such table: project"
         | Ok _ -> false)
-    && Duck_db.project_get empty "x" = None);
+    && Duck_domain.project_get empty "x" = None);
   check "project_all/session_v2_all no table = other (plain [])"
-    (kind_of (Duck_db.project_all_classified empty)
+    (kind_of (Duck_domain.project_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_v2_all_classified empty)
+    && kind_of (Duck_domain.session_v2_all_classified empty)
        = Some Duck_db.Other_error
-    && Duck_db.project_all empty = []
-    && Duck_db.session_v2_all empty = []);
+    && Duck_domain.project_all empty = []
+    && Duck_domain.session_v2_all empty = []);
   check "session_v2_get/exists no table = other (plain None/false)"
-    (kind_of (Duck_db.session_v2_get_classified empty "x")
+    (kind_of (Duck_domain.session_v2_get_classified empty "x")
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_v2_exists_classified empty "x")
+    && kind_of (Duck_domain.session_v2_exists_classified empty "x")
        = Some Duck_db.Other_error
-    && Duck_db.session_v2_get empty "x" = None
-    && not (Duck_db.session_v2_exists empty "x"));
+    && Duck_domain.session_v2_get empty "x" = None
+    && not (Duck_domain.session_v2_exists empty "x"));
   check "session_message all/get/list no table = other"
-    (kind_of (Duck_db.session_message_all_classified empty)
+    (kind_of (Duck_domain.session_message_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.session_message_get_classified empty "x")
+    && kind_of (Duck_domain.session_message_get_classified empty "x")
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.session_message_list_classified empty "x" ())
+         (Duck_domain.session_message_list_classified empty "x" ())
        = Some Duck_db.Other_error
-    && Duck_db.session_message_all empty = []
-    && Duck_db.session_message_list empty "x" () = []);
+    && Duck_domain.session_message_all empty = []
+    && Duck_domain.session_message_list empty "x" () = []);
   check "account/control all/get/list no table = other"
-    (kind_of (Duck_db.account_all_classified empty)
+    (kind_of (Duck_domain.account_all_classified empty)
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.account_get_classified empty "x")
+    && kind_of (Duck_domain.account_get_classified empty "x")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.account_list_classified empty)
+    && kind_of (Duck_domain.account_list_classified empty)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.control_account_all_classified empty)
+    && kind_of (Duck_domain.control_account_all_classified empty)
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.control_account_get_classified empty "e" "u")
+         (Duck_domain.control_account_get_classified empty "e" "u")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.control_account_list_classified empty)
+    && kind_of (Duck_domain.control_account_list_classified empty)
        = Some Duck_db.Other_error
-    && Duck_db.account_list empty = []
-    && Duck_db.control_account_list empty = []);
+    && Duck_domain.account_list empty = []
+    && Duck_domain.control_account_list empty = []);
 
   (* ---- corrupt: one table's segment row byte ---- *)
   let corrupt_case marker name f =
@@ -299,63 +299,63 @@ let () =
   in
   corrupt_case "wtbody00042" "corrupt_project" (fun db ->
       check "corrupt project_get = corrupt (plain still None)"
-        (kind_of (Duck_db.project_get_classified db "prj00042")
+        (kind_of (Duck_domain.project_get_classified db "prj00042")
          = Some Duck_db.Corrupt_file
-        && Duck_db.project_get db "prj00042" = None);
+        && Duck_domain.project_get db "prj00042" = None);
       check "corrupt project_all = corrupt (plain still [])"
-        (kind_of (Duck_db.project_all_classified db)
+        (kind_of (Duck_domain.project_all_classified db)
          = Some Duck_db.Corrupt_file
-        && Duck_db.project_all db = []));
+        && Duck_domain.project_all db = []));
   corrupt_case "sestitle00042" "corrupt_session" (fun db ->
       check "corrupt session_v2_get = corrupt (plain still None)"
-        (kind_of (Duck_db.session_v2_get_classified db "ses00042")
+        (kind_of (Duck_domain.session_v2_get_classified db "ses00042")
          = Some Duck_db.Corrupt_file
-        && Duck_db.session_v2_get db "ses00042" = None);
+        && Duck_domain.session_v2_get db "ses00042" = None);
       check "corrupt session_v2_all = corrupt (plain still [])"
-        (kind_of (Duck_db.session_v2_all_classified db)
+        (kind_of (Duck_domain.session_v2_all_classified db)
          = Some Duck_db.Corrupt_file
-        && Duck_db.session_v2_all db = []);
+        && Duck_domain.session_v2_all db = []);
       (* covering meta does not read row bytes: exists
          stays Ok true (phase-29 visibility) *)
       check "row-corrupt session_v2_exists meta still Ok true"
-        (Duck_db.session_v2_exists_classified db "ses00042"
+        (Duck_domain.session_v2_exists_classified db "ses00042"
          = Ok true));
   corrupt_case "msgbody00042" "corrupt_message" (fun db ->
       check "corrupt session_message_get = corrupt (plain None)"
-        (kind_of (Duck_db.session_message_get_classified db "msg00042")
+        (kind_of (Duck_domain.session_message_get_classified db "msg00042")
          = Some Duck_db.Corrupt_file
-        && Duck_db.session_message_get db "msg00042" = None);
+        && Duck_domain.session_message_get db "msg00042" = None);
       check "corrupt session_message_get repeats (no empty cache)"
-        (kind_of (Duck_db.session_message_get_classified db "msg00042")
+        (kind_of (Duck_domain.session_message_get_classified db "msg00042")
          = Some Duck_db.Corrupt_file);
       check "corrupt session_message all/list = corrupt"
-        (kind_of (Duck_db.session_message_all_classified db)
+        (kind_of (Duck_domain.session_message_all_classified db)
          = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.session_message_list_classified db "ses00001" ())
+             (Duck_domain.session_message_list_classified db "ses00001" ())
            = Some Duck_db.Corrupt_file
-        && Duck_db.session_message_list db "ses00001" () = []));
+        && Duck_domain.session_message_list db "ses00001" () = []));
   corrupt_case "synthetic-access00042" "corrupt_account" (fun db ->
       check "corrupt account get/all/list = corrupt (plain swallows)"
-        (kind_of (Duck_db.account_get_classified db "acct00042")
+        (kind_of (Duck_domain.account_get_classified db "acct00042")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.account_all_classified db)
+        && kind_of (Duck_domain.account_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.account_list_classified db)
+        && kind_of (Duck_domain.account_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.account_get db "acct00042" = None
-        && Duck_db.account_list db = []));
+        && Duck_domain.account_get db "acct00042" = None
+        && Duck_domain.account_list db = []));
   corrupt_case "synthetic-ctrl00042" "corrupt_control" (fun db ->
       check "corrupt control_account get/all/list = corrupt"
         (kind_of
-           (Duck_db.control_account_get_classified db
+           (Duck_domain.control_account_get_classified db
               "ctrl00042@example.invalid" "https://example.invalid")
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.control_account_all_classified db)
+        && kind_of (Duck_domain.control_account_all_classified db)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.control_account_list_classified db)
+        && kind_of (Duck_domain.control_account_list_classified db)
            = Some Duck_db.Corrupt_file
-        && Duck_db.control_account_list db = []));
+        && Duck_domain.control_account_list db = []));
 
   (* ---- io: base file deleted after lazy load ---- *)
   let p = at "io.duck" in
@@ -363,39 +363,39 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base project get/all = io (plain swallows)"
-    (kind_of (Duck_db.project_get_classified db "prj00042")
+    (kind_of (Duck_domain.project_get_classified db "prj00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.project_all_classified db)
+    && kind_of (Duck_domain.project_all_classified db)
        = Some Duck_db.Io_error
-    && Duck_db.project_get db "prj00042" = None
-    && Duck_db.project_all db = []);
+    && Duck_domain.project_get db "prj00042" = None
+    && Duck_domain.project_all db = []);
   check "deleted base session_v2 get/all/exists = io"
-    (kind_of (Duck_db.session_v2_get_classified db "ses00042")
+    (kind_of (Duck_domain.session_v2_get_classified db "ses00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_v2_all_classified db)
+    && kind_of (Duck_domain.session_v2_all_classified db)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_v2_exists_classified db "ses00042")
+    && kind_of (Duck_domain.session_v2_exists_classified db "ses00042")
        = Some Duck_db.Io_error
-    && not (Duck_db.session_v2_exists db "ses00042"));
+    && not (Duck_domain.session_v2_exists db "ses00042"));
   check "deleted base session_message get/all/list = io"
-    (kind_of (Duck_db.session_message_get_classified db "msg00042")
+    (kind_of (Duck_domain.session_message_get_classified db "msg00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.session_message_all_classified db)
+    && kind_of (Duck_domain.session_message_all_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.session_message_list_classified db "ses00001" ())
+         (Duck_domain.session_message_list_classified db "ses00001" ())
        = Some Duck_db.Io_error
-    && Duck_db.session_message_get db "msg00042" = None);
+    && Duck_domain.session_message_get db "msg00042" = None);
   check "deleted base account/control get/list = io"
-    (kind_of (Duck_db.account_get_classified db "acct00042")
+    (kind_of (Duck_domain.account_get_classified db "acct00042")
      = Some Duck_db.Io_error
-    && kind_of (Duck_db.account_list_classified db)
+    && kind_of (Duck_domain.account_list_classified db)
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.control_account_get_classified db
+         (Duck_domain.control_account_get_classified db
             "ctrl00042@example.invalid" "https://example.invalid")
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.control_account_list_classified db)
+    && kind_of (Duck_domain.control_account_list_classified db)
        = Some Duck_db.Io_error);
 
   (* ---- other: base file replaced under us ---- *)
@@ -406,7 +406,7 @@ let () =
   seed other;
   Unix.rename other p;
   check "replaced base project_get = other"
-    (kind_of (Duck_db.project_get_classified db "prj00042")
+    (kind_of (Duck_domain.project_get_classified db "prj00042")
      = Some Duck_db.Other_error);
 
   (* ---- threads: classified entries under the per-db lock ---- *)
@@ -417,11 +417,11 @@ let () =
         Thread.create
           (fun () ->
             for _ = 1 to 250 do
-              (match Duck_db.project_get_classified db "prj00042" with
+              (match Duck_domain.project_get_classified db "prj00042" with
                | Ok (Some _) -> ()
                | _ -> incr errors);
               match
-                Duck_db.session_v2_exists_classified db "ses00042"
+                Duck_domain.session_v2_exists_classified db "ses00042"
               with
               | Ok true -> ()
               | _ -> incr errors

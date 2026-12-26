@@ -86,23 +86,23 @@ let flip data pos =
 let seed path =
   let db = Duck_db.open_db () in
   die (Duck_db.kv_init db);
-  die (Duck_db.machine_init db);
-  die (Duck_db.account_init db);
-  die (Duck_db.account_state_init db);
+  die (Duck_domain.machine_init db);
+  die (Duck_domain.account_init db);
+  die (Duck_domain.account_state_init db);
   for i = 1 to 200 do
     die
       (Duck_db.kv_set db ~now_ms:(Int64.of_int (1000 + i))
          (Printf.sprintf "kvkey%05d" i)
          (Printf.sprintf "kvval%05d" i));
     die
-      (Duck_db.machine_insert_ignore db
+      (Duck_domain.machine_insert_ignore db
          ~now_ms:(Int64.of_int (2000 + i))
          (Printf.sprintf "mach%05d" i))
   done;
-  die (Duck_db.machine_set_key db "mach00042" "machkey00042");
+  die (Duck_domain.machine_set_key db "mach00042" "machkey00042");
   die
-    (Duck_db.account_insert db
-       { Duck_db.ac_id = "acct00042";
+    (Duck_domain.account_insert db
+       { Duck_domain.ac_id = "acct00042";
          ac_email = "synthetic@example.invalid";
          ac_url = "https://example.invalid";
          ac_access_token = "synthetic-access";
@@ -111,7 +111,7 @@ let seed path =
          ac_created = 1L;
          ac_updated = 1L });
   die
-    (Duck_db.account_state_set db (Some "acct00042")
+    (Duck_domain.account_state_set db (Some "acct00042")
        (Some "org00042"));
   List.iter
     (fun (t, c) -> die (Duck_db.create_index db t c))
@@ -154,37 +154,37 @@ let () =
     && Duck_db.kv_delete_many_classified db [] = Ok 0);
   let db = load_clean () in
   check "machine_insert_ignore/set_key/delete_classified success"
-    (Duck_db.machine_insert_ignore_classified db ~now_ms:9999L
+    (Duck_domain.machine_insert_ignore_classified db ~now_ms:9999L
        "mach00042"
      = Ok ()
     && Duck_db.table_row_count db "machine" = 200
-    && Duck_db.machine_insert_ignore_classified db ~now_ms:9999L
+    && Duck_domain.machine_insert_ignore_classified db ~now_ms:9999L
          "machnew"
        = Ok ()
     && Duck_db.table_row_count db "machine" = 201
-    && Duck_db.machine_set_key_classified db "machnew" "newkey"
+    && Duck_domain.machine_set_key_classified db "machnew" "newkey"
        = Ok ()
-    && Duck_db.machine_set_key_classified db "missing" "k" = Ok ()
-    && List.mem ("machnew", Some "newkey") (Duck_db.machine_all db)
-    && Duck_db.machine_delete_classified db "machnew" = Ok 1
-    && Duck_db.machine_delete_classified db "machnew" = Ok 0);
+    && Duck_domain.machine_set_key_classified db "missing" "k" = Ok ()
+    && List.mem ("machnew", Some "newkey") (Duck_domain.machine_all db)
+    && Duck_domain.machine_delete_classified db "machnew" = Ok 1
+    && Duck_domain.machine_delete_classified db "machnew" = Ok 0);
   let db = load_clean () in
   check "account_state set/clear_active/clear_classified success"
-    (Duck_db.account_state_clear_active_classified db "other"
+    (Duck_domain.account_state_clear_active_classified db "other"
      = Ok false
-    && Duck_db.account_state_clear_active_classified db "acct00042"
+    && Duck_domain.account_state_clear_active_classified db "acct00042"
        = Ok true
-    && Duck_db.account_state_get db = Some (None, Some "org00042")
-    && Duck_db.account_state_clear_active_classified db "acct00042"
+    && Duck_domain.account_state_get db = Some (None, Some "org00042")
+    && Duck_domain.account_state_clear_active_classified db "acct00042"
        = Ok false
-    && Duck_db.account_state_set_classified db (Some "acct00042")
+    && Duck_domain.account_state_set_classified db (Some "acct00042")
          (Some "org00042")
        = Ok ()
-    && Duck_db.account_state_get db
+    && Duck_domain.account_state_get db
        = Some (Some "acct00042", Some "org00042")
-    && Duck_db.account_state_clear_classified db = Ok 1
-    && Duck_db.account_state_clear_classified db = Ok 0
-    && Duck_db.account_state_get db = None);
+    && Duck_domain.account_state_clear_classified db = Ok 1
+    && Duck_domain.account_state_clear_classified db = Ok 0
+    && Duck_domain.account_state_get db = None);
 
   (* ---- other: no such table (plain shapes unchanged) ---- *)
   let empty = Duck_db.open_db () in
@@ -202,32 +202,32 @@ let () =
        = Some Duck_db.Other_error
     && Duck_db.kv_delete_many_classified empty [] = Ok 0
     && kind_of
-         (Duck_db.machine_insert_ignore_classified empty ~now_ms:1L
+         (Duck_domain.machine_insert_ignore_classified empty ~now_ms:1L
             "m")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.machine_set_key_classified empty "m" "k")
+    && kind_of (Duck_domain.machine_set_key_classified empty "m" "k")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.machine_delete_classified empty "m")
+    && kind_of (Duck_domain.machine_delete_classified empty "m")
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.account_state_set_classified empty None None)
+    && kind_of (Duck_domain.account_state_set_classified empty None None)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.account_state_clear_classified empty)
+    && kind_of (Duck_domain.account_state_clear_classified empty)
        = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.account_state_clear_active_classified empty
+         (Duck_domain.account_state_clear_active_classified empty
             "acct00042")
        = Some Duck_db.Other_error
     && msg_of (Duck_db.kv_set_classified empty ~now_ms:1L "k" "v")
        = Some "no such table: kv"
-    && msg_of (Duck_db.machine_set_key_classified empty "m" "k")
+    && msg_of (Duck_domain.machine_set_key_classified empty "m" "k")
        = Some "no such table: machine"
     && msg_of
-         (Duck_db.account_state_clear_active_classified empty "a")
+         (Duck_domain.account_state_clear_active_classified empty "a")
        = Some "no such table: account_state");
   check "plain no-table shapes unchanged (clear_active Ok false)"
     (Duck_db.kv_set empty ~now_ms:1L "k" "v"
      = Error "no such table: kv"
-    && Duck_db.account_state_clear_active empty "acct00042" = Ok false
+    && Duck_domain.account_state_clear_active empty "acct00042" = Ok false
     && Duck_db.kv_set_many empty ~now_ms:1L [] = Ok ()
     && Duck_db.kv_delete_many empty [] = Ok 0);
 
@@ -241,17 +241,17 @@ let () =
     && Duck_db.kv_set db ~now_ms:1L "big" big
        = Error "cell over 16777216 bytes"
     && Duck_db.kv_get db "big" = None
-    && kind_of (Duck_db.machine_set_key_classified db "mach00042" big)
+    && kind_of (Duck_domain.machine_set_key_classified db "mach00042" big)
        = Some Duck_db.Other_error);
   let fk =
-    Duck_db.account_state_set_classified db (Some "missing")
+    Duck_domain.account_state_set_classified db (Some "missing")
       (Some "org00042")
   in
   check "FK refusal = other, message = plain, old row kept"
     (kind_of fk = Some Duck_db.Other_error
-    && Duck_db.account_state_set db (Some "missing") (Some "org00042")
+    && Duck_domain.account_state_set db (Some "missing") (Some "org00042")
        = Error (Option.get (msg_of fk))
-    && Duck_db.account_state_get db
+    && Duck_domain.account_state_get db
        = Some (Some "acct00042", Some "org00042"));
 
   (* ---- corrupt: twins refuse, plain shapes pinned ---- *)
@@ -292,36 +292,36 @@ let () =
   corrupt_case "machkey00042" "corrupt_machine" (fun p ->
       let db = die (Duck_db.load p) in
       let ins =
-        Duck_db.machine_insert_ignore_classified db ~now_ms:9999L
+        Duck_domain.machine_insert_ignore_classified db ~now_ms:9999L
           "mach00042"
       in
       check "corrupt machine: insert_ignore/set_key/delete = corrupt"
         (kind_of ins = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.machine_set_key_classified db "mach00042"
+             (Duck_domain.machine_set_key_classified db "mach00042"
                 "newkey")
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.machine_delete_classified db "mach00042")
+        && kind_of (Duck_domain.machine_delete_classified db "mach00042")
            = Some Duck_db.Corrupt_file
         && Duck_db.table_row_count db "machine" = 200
-        && Duck_db.machine_insert_ignore db ~now_ms:9999L "mach00042"
+        && Duck_domain.machine_insert_ignore db ~now_ms:9999L "mach00042"
            = Error (Option.get (msg_of ins))));
   corrupt_case "org00042" "corrupt_account_state" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt account_state: set/clear/clear_active = corrupt"
         (kind_of
-           (Duck_db.account_state_set_classified db None
+           (Duck_domain.account_state_set_classified db None
               (Some "org00042"))
          = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.account_state_clear_classified db)
+        && kind_of (Duck_domain.account_state_clear_classified db)
            = Some Duck_db.Corrupt_file
         && kind_of
-             (Duck_db.account_state_clear_active_classified db
+             (Duck_domain.account_state_clear_active_classified db
                 "acct00042")
            = Some Duck_db.Corrupt_file);
       let db = die (Duck_db.load p) in
       check "corrupt account_state: plain clear_active Ok false"
-        (Duck_db.account_state_clear_active db "acct00042" = Ok false));
+        (Duck_domain.account_state_clear_active db "acct00042" = Ok false));
 
   (* ---- io: base file deleted after lazy load ---- *)
   let p = at "io.duck" in
@@ -334,19 +334,19 @@ let () =
   check "deleted base writes = io, twins write nothing"
     (kind_of set = Some Duck_db.Io_error
     && msg_of set = Some "load: No such file or directory"
-    && kind_of (Duck_db.machine_set_key_classified db "mach00042" "k")
+    && kind_of (Duck_domain.machine_set_key_classified db "mach00042" "k")
        = Some Duck_db.Io_error
     && kind_of
-         (Duck_db.account_state_clear_active_classified db
+         (Duck_domain.account_state_clear_active_classified db
             "acct00042")
        = Some Duck_db.Io_error
     && Duck_db.table_row_count db "kv" = 200
-    && Duck_db.machine_set_key db "mach00042" "k"
+    && Duck_domain.machine_set_key db "mach00042" "k"
        = Error "load: No such file or directory");
   check "deleted base: plain kv_set still duplicates (pinned)"
     (Duck_db.kv_set db ~now_ms:9999L "kvkey00042" "newval" = Ok ()
     && Duck_db.table_row_count db "kv" = 201
-    && Duck_db.account_state_clear_active db "acct00042" = Ok false);
+    && Duck_domain.account_state_clear_active db "acct00042" = Ok false);
 
   (* ---- other: base file replaced under us ---- *)
   let p = at "replaced.duck" in
@@ -360,7 +360,7 @@ let () =
        (Duck_db.kv_set_classified db ~now_ms:9999L "kvkey00042"
           "newval")
      = Some Duck_db.Other_error
-    && kind_of (Duck_db.machine_set_key_classified db "mach00042" "k")
+    && kind_of (Duck_domain.machine_set_key_classified db "mach00042" "k")
        = Some Duck_db.Other_error);
 
   (* ---- threads: classified writes under the per-db lock ---- *)
@@ -379,7 +379,7 @@ let () =
                | Ok () -> ()
                | Error _ -> incr errors);
               match
-                Duck_db.machine_insert_ignore_classified db
+                Duck_domain.machine_insert_ignore_classified db
                   ~now_ms:9999L "mach00042"
               with
               | Ok () -> ()

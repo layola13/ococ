@@ -181,11 +181,11 @@ let () =
   let mach_path = at "mach.db" in
   let mach_duck = mach_path ^ ".duck" in
   (let db = Duck_db.open_db () in
-   die (Duck_db.machine_init db);
+   die (Duck_domain.machine_init db);
    die (Duck_db.kv_init db);
    for i = 1 to 200 do
      die
-       (Duck_db.machine_insert_ignore db ~now_ms:1L
+       (Duck_domain.machine_insert_ignore db ~now_ms:1L
           (Printf.sprintf "mach%05d" i))
    done;
    die (Duck_db.save db mach_duck));
@@ -231,9 +231,9 @@ let () =
   let kv_path = at "kv.db" in
   let kv_duck = kv_path ^ ".duck" in
   (let db = Duck_db.open_db () in
-   die (Duck_db.machine_init db);
+   die (Duck_domain.machine_init db);
    die
-     (Duck_db.machine_insert_ignore db ~now_ms:1L "box");
+     (Duck_domain.machine_insert_ignore db ~now_ms:1L "box");
    die (Duck_db.kv_init db);
    die
      (Duck_db.kv_set db ~now_ms:1L "machine.invite:box"

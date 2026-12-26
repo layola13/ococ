@@ -82,7 +82,7 @@ let fork_hook count_file duck_file sock =
 let fake_key k = Credential.Key { key = k; metadata = None }
 
 let space_row space key value revision =
-  { Duck_db.sp_space = space; sp_key = key; sp_value = value;
+  { Duck_domain.sp_space = space; sp_key = key; sp_value = value;
     sp_revision = revision }
 
 let () =
@@ -159,7 +159,7 @@ let () =
     && (Space_store.write_batch db
           [ space_row "sp190" "k1" (Some "v1") 1L ];
         List.map
-          (fun r -> (r.Duck_db.sp_key, r.sp_value))
+          (fun r -> (r.Duck_domain.sp_key, r.sp_value))
           (Space_store.data_rows db)
         = [ ("k1", Some "v1") ]));
   (* reconnect reuses the live daemon, no second spawn *)

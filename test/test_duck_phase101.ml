@@ -82,17 +82,17 @@ let flip data pos =
   Bytes.unsafe_to_string b
 
 let perm i =
-  { Duck_db.p_id = Printf.sprintf "perm%05d" i; p_project_id = "prj00001";
+  { Duck_domain.p_id = Printf.sprintf "perm%05d" i; p_project_id = "prj00001";
     p_action = "allow"; p_resource = Printf.sprintf "permres%05d" i;
     p_created = Int64.of_int i; p_updated = Int64.of_int i }
 
 let seed path =
   let db = Duck_db.open_db () in
-  die (Duck_db.project_init db);
-  die (Duck_db.permission_init db);
+  die (Duck_domain.project_init db);
+  die (Duck_domain.permission_init db);
   die (Duck_db.event_sequence_init db);
-  die (Duck_db.project_ensure db ~id:"prj00001" ~worktree:"/wt" ~now_ms:1L);
-  for i = 1 to 200 do die (Duck_db.permission_insert_ignore db (perm i)) done;
+  die (Duck_domain.project_ensure db ~id:"prj00001" ~worktree:"/wt" ~now_ms:1L);
+  for i = 1 to 200 do die (Duck_domain.permission_insert_ignore db (perm i)) done;
   for i = 1 to 200 do
     die
       (Duck_db.event_sequence_put db (Printf.sprintf "agg%05d" i) i
@@ -113,33 +113,33 @@ let () =
   (* ---- success: classified writes = plain semantics ---- *)
   let db = load_clean () in
   check "permission insert_ignore/update/delete_classified success"
-    (Duck_db.permission_insert_ignore_classified db (perm 201) = Ok ()
+    (Duck_domain.permission_insert_ignore_classified db (perm 201) = Ok ()
     && perm_rows db = 201
-    && Duck_db.permission_insert_ignore_classified db
+    && Duck_domain.permission_insert_ignore_classified db
          { (perm 42) with p_resource = "changed" }
        = Ok ()
     && perm_rows db = 201
     && (match
           List.find_opt
-            (fun r -> r.Duck_db.p_id = "perm00042")
-            (Duck_db.permission_list db "prj00001")
+            (fun r -> r.Duck_domain.p_id = "perm00042")
+            (Duck_domain.permission_list db "prj00001")
         with
         | Some r -> r.p_resource = "permres00042"
         | None -> false)
-    && Duck_db.permission_update_classified db ~id:"perm00042"
+    && Duck_domain.permission_update_classified db ~id:"perm00042"
          ~action:"deny" ~resource:"r2" ~now_ms:9999L
        = Ok ()
     && (match
           List.find_opt
-            (fun r -> r.Duck_db.p_id = "perm00042")
-            (Duck_db.permission_list db "prj00001")
+            (fun r -> r.Duck_domain.p_id = "perm00042")
+            (Duck_domain.permission_list db "prj00001")
         with
         | Some r ->
             r.p_action = "deny" && r.p_resource = "r2"
             && r.p_created = 42L && r.p_updated = 9999L
         | None -> false)
-    && Duck_db.permission_delete_classified db "perm00201" = Ok 1
-    && Duck_db.permission_delete_classified db "perm00201" = Ok 0
+    && Duck_domain.permission_delete_classified db "perm00201" = Ok 1
+    && Duck_domain.permission_delete_classified db "perm00201" = Ok 0
     && perm_rows db = 200);
   let db = load_clean () in
   check "event_sequence put/claim/append/release/upsert_classified success"
@@ -193,15 +193,15 @@ let () =
   (* ---- other: no such table (plain shapes unchanged) ---- *)
   let e = Duck_db.open_db () in
   check "all eight writes no table = other"
-    (kind_of (Duck_db.permission_insert_ignore_classified e (perm 1))
+    (kind_of (Duck_domain.permission_insert_ignore_classified e (perm 1))
      = Some Duck_db.Other_error
-    && msg_of (Duck_db.permission_insert_ignore_classified e (perm 1))
+    && msg_of (Duck_domain.permission_insert_ignore_classified e (perm 1))
        = Some "no such table: permission"
     && kind_of
-         (Duck_db.permission_update_classified e ~id:"perm00001"
+         (Duck_domain.permission_update_classified e ~id:"perm00001"
             ~action:"a" ~resource:"r" ~now_ms:1L)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.permission_delete_classified e "perm00001")
+    && kind_of (Duck_domain.permission_delete_classified e "perm00001")
        = Some Duck_db.Other_error
     && kind_of (Duck_db.event_sequence_put_classified e "agg00001" 1 None)
        = Some Duck_db.Other_error
@@ -221,12 +221,12 @@ let () =
             ~only_raise:true)
        = Some Duck_db.Other_error);
   check "plain no-table shapes unchanged (release Ok false pinned)"
-    (Duck_db.permission_insert_ignore e (perm 1)
+    (Duck_domain.permission_insert_ignore e (perm 1)
      = Error "no such table: permission"
-    && Duck_db.permission_update e ~id:"perm00001" ~action:"a"
+    && Duck_domain.permission_update e ~id:"perm00001" ~action:"a"
          ~resource:"r" ~now_ms:1L
        = Error "no such table: permission"
-    && Duck_db.permission_delete e "perm00001"
+    && Duck_domain.permission_delete e "perm00001"
        = Error "no such table: permission"
     && Duck_db.event_sequence_put e "agg00001" 1 None
        = Error "no such table: event_sequence"
@@ -243,10 +243,10 @@ let () =
   let big = String.make (16 * 1024 * 1024 + 1) 'x' in
   check "cell bound = other, message = plain, nothing written"
     (kind_of
-       (Duck_db.permission_insert_ignore_classified db
+       (Duck_domain.permission_insert_ignore_classified db
           { (perm 201) with p_resource = big })
      = Some Duck_db.Other_error
-    && Duck_db.permission_insert_ignore db
+    && Duck_domain.permission_insert_ignore db
          { (perm 201) with p_resource = big }
        = Error "cell over 16777216 bytes"
     && kind_of (Duck_db.event_sequence_claim_classified db "agg00042" big)
@@ -256,12 +256,12 @@ let () =
     && perm_rows db = 200 && es_rows db = 200);
   let db = load_clean () in
   let fk =
-    Duck_db.permission_insert_ignore_classified db
+    Duck_domain.permission_insert_ignore_classified db
       { (perm 201) with p_project_id = "prj99999" }
   in
   check "FK refusal = other, message = plain, nothing written"
     (kind_of fk = Some Duck_db.Other_error
-    && Duck_db.permission_insert_ignore db
+    && Duck_domain.permission_insert_ignore db
          { (perm 201) with p_project_id = "prj99999" }
        = Error (Option.get (msg_of fk))
     && perm_rows db = 200);
@@ -278,25 +278,25 @@ let () =
   corrupt_case "permres00042" "corrupt_perm" (fun p ->
       let db = die (Duck_db.load p) in
       check "corrupt perm: three twins = corrupt, zero write"
-        (kind_of (Duck_db.permission_insert_ignore_classified db (perm 42))
+        (kind_of (Duck_domain.permission_insert_ignore_classified db (perm 42))
          = Some Duck_db.Corrupt_file
-        && msg_of (Duck_db.permission_insert_ignore_classified db (perm 42))
+        && msg_of (Duck_domain.permission_insert_ignore_classified db (perm 42))
            = Some "corrupt db file: frame checksum mismatch"
         && kind_of
-             (Duck_db.permission_update_classified db ~id:"perm00042"
+             (Duck_domain.permission_update_classified db ~id:"perm00042"
                 ~action:"deny" ~resource:"r2" ~now_ms:9999L)
            = Some Duck_db.Corrupt_file
-        && kind_of (Duck_db.permission_delete_classified db "perm00042")
+        && kind_of (Duck_domain.permission_delete_classified db "perm00042")
            = Some Duck_db.Corrupt_file
         && perm_rows db = 200);
       let db = die (Duck_db.load p) in
       check "corrupt perm: plain bare strings (pinned)"
-        (Duck_db.permission_insert_ignore db (perm 42)
+        (Duck_domain.permission_insert_ignore db (perm 42)
          = Error "corrupt db file: frame checksum mismatch"
-        && Duck_db.permission_update db ~id:"perm00042" ~action:"deny"
+        && Duck_domain.permission_update db ~id:"perm00042" ~action:"deny"
              ~resource:"r2" ~now_ms:9999L
            = Error "corrupt db file: frame checksum mismatch"
-        && Duck_db.permission_delete db "perm00042"
+        && Duck_domain.permission_delete db "perm00042"
            = Error "corrupt db file: frame checksum mismatch"
         && perm_rows db = 200));
   corrupt_case "own00042" "corrupt_es" (fun p ->
@@ -345,15 +345,15 @@ let () =
   let db = die (Duck_db.load p) in
   Unix.unlink p;
   check "deleted base: all eight twins = io, zero write"
-    (kind_of (Duck_db.permission_insert_ignore_classified db (perm 42))
+    (kind_of (Duck_domain.permission_insert_ignore_classified db (perm 42))
      = Some Duck_db.Io_error
-    && msg_of (Duck_db.permission_insert_ignore_classified db (perm 42))
+    && msg_of (Duck_domain.permission_insert_ignore_classified db (perm 42))
        = Some "load: No such file or directory"
     && kind_of
-         (Duck_db.permission_update_classified db ~id:"perm00042"
+         (Duck_domain.permission_update_classified db ~id:"perm00042"
             ~action:"deny" ~resource:"r2" ~now_ms:9999L)
        = Some Duck_db.Io_error
-    && kind_of (Duck_db.permission_delete_classified db "perm00042")
+    && kind_of (Duck_domain.permission_delete_classified db "perm00042")
        = Some Duck_db.Io_error
     && kind_of
          (Duck_db.event_sequence_put_classified db "agg00042" 7 (Some "x"))
@@ -377,7 +377,7 @@ let () =
   Unix.unlink p;
   check "deleted base: plain release Ok false, rest bare io (pinned)"
     (Duck_db.event_sequence_release db "agg00042" "own00042" = Ok false
-    && Duck_db.permission_insert_ignore db (perm 42)
+    && Duck_domain.permission_insert_ignore db (perm 42)
        = Error "load: No such file or directory"
     && Duck_db.event_sequence_claim db "agg00042" "intruder"
        = Error "load: No such file or directory"
@@ -393,13 +393,13 @@ let () =
   seed other;
   Unix.rename other p;
   check "replaced base: eight twins = other, zero write"
-    (kind_of (Duck_db.permission_insert_ignore_classified db (perm 42))
+    (kind_of (Duck_domain.permission_insert_ignore_classified db (perm 42))
      = Some Duck_db.Other_error
     && kind_of
-         (Duck_db.permission_update_classified db ~id:"perm00042"
+         (Duck_domain.permission_update_classified db ~id:"perm00042"
             ~action:"deny" ~resource:"r2" ~now_ms:9999L)
        = Some Duck_db.Other_error
-    && kind_of (Duck_db.permission_delete_classified db "perm00042")
+    && kind_of (Duck_domain.permission_delete_classified db "perm00042")
        = Some Duck_db.Other_error
     && kind_of
          (Duck_db.event_sequence_put_classified db "agg00042" 7 (Some "x"))

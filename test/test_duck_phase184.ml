@@ -279,7 +279,7 @@ let () =
   check "daemon instruction entry_put upsert keeps created"
     (let before =
        match Sqlite_store.instruction_entry_rows db "ses_a" with
-       | Ok [ r ] -> r.Duck_db.ie_created
+       | Ok [ r ] -> r.Duck_domain.ie_created
        | _ -> -1L
      in
      Sqlite_store.instruction_entry_put db "ses_a" "core"
@@ -288,7 +288,7 @@ let () =
      &&
      match Sqlite_store.instruction_entry_rows db "ses_a" with
      | Ok [ r ] ->
-         r.Duck_db.ie_created = before
+         r.Duck_domain.ie_created = before
          && r.ie_value = Some "\"a-core2\""
      | _ -> false);
   check "daemon instruction entry_put missing session FK"
@@ -318,7 +318,7 @@ let () =
      &&
      match Sqlite_store.instruction_state_get_row db "ses_a" with
      | Some r ->
-         r.Duck_db.is_through_seq = 5
+         r.Duck_domain.is_through_seq = 5
          && r.is_initial = r.is_current
      | None -> false);
   check "daemon instruction_at at/after through"
@@ -331,7 +331,7 @@ let () =
     (Sqlite_store.instruction_fork_seed db ~parent_id:"ses_seed"
        ~child_id:"ses_b" ~copied_seq:(-1);
      match Sqlite_store.instruction_state_get_row db "ses_b" with
-     | Some r -> r.Duck_db.is_epoch_start = 0
+     | Some r -> r.Duck_domain.is_epoch_start = 0
      | None -> false);
   ignore
     (raw_call sock "row_put"

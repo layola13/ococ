@@ -18,7 +18,7 @@
    Read shapes kept, write results keep their verbatim
    message. *)
 
-type row = Duck_db.job_row
+type row = Duck_domain.job_row
 
 let columns =
   [ "notification_id"; "id"; "session_id"; "child_session_id";
@@ -57,7 +57,7 @@ let row_of_sql = function
       Some created; Some updated ] ->
       let num s = Option.value (Int64.of_string_opt s) ~default:0L in
       Some
-        { Duck_db.jb_notification_id = notification_id; jb_id = id;
+        { Duck_domain.jb_notification_id = notification_id; jb_id = id;
           jb_session_id = session_id; jb_child_session_id = child;
           jb_kind = kind; jb_title = title; jb_status = status;
           jb_output = output; jb_error = error;
@@ -67,7 +67,7 @@ let row_of_sql = function
 
 let values_sql r =
   String.concat ", "
-    [ Sqlite_store.sql_text r.Duck_db.jb_notification_id;
+    [ Sqlite_store.sql_text r.Duck_domain.jb_notification_id;
       Sqlite_store.sql_text r.jb_id;
       Sqlite_store.sql_text r.jb_session_id;
       Sqlite_store.sql_text_opt r.jb_child_session_id;
@@ -87,22 +87,22 @@ let insert_sql r =
 
 (* Plain INSERT: duplicate notification_id errors, both paths. *)
 let insert_embedded (db : Sqlite_store.t) row =
-  duck_write db (fun duck -> Duck_db.job_insert_classified duck row)
+  duck_write db (fun duck -> Duck_domain.job_insert_classified duck row)
 
 (* ON CONFLICT(notification_id) DO UPDATE of every column
    except the PK and time_created (first write wins). *)
 let upsert_embedded (db : Sqlite_store.t) row =
-  duck_write db (fun duck -> Duck_db.job_upsert_classified duck row)
+  duck_write db (fun duck -> Duck_domain.job_upsert_classified duck row)
 
 let get_embedded (db : Sqlite_store.t) notification_id =
   duck_read db "get"
-    (fun duck -> Duck_db.job_get_classified duck notification_id)
+    (fun duck -> Duck_domain.job_get_classified duck notification_id)
     None
 
 let list_by_session_embedded (db : Sqlite_store.t) session_id =
   duck_read db "list"
     (fun duck ->
-      Duck_db.job_list_session_classified duck session_id)
+      Duck_domain.job_list_session_classified duck session_id)
     []
 
 (* UPDATE status/output/error (+ time_updated = now); output
@@ -111,12 +111,12 @@ let list_by_session_embedded (db : Sqlite_store.t) session_id =
 let update_embedded (db : Sqlite_store.t) notification_id ~status ~output ~error =
   let now = Sqlite_store.now_ms () in
   duck_write db (fun duck ->
-      Duck_db.job_update_classified duck notification_id ~status
+      Duck_domain.job_update_classified duck notification_id ~status
         ~output ~error ~now_ms:now)
 
 let delete_embedded (db : Sqlite_store.t) notification_id =
   duck_write db (fun duck ->
-      Duck_db.job_delete_classified duck notification_id)
+      Duck_domain.job_delete_classified duck notification_id)
 
 (* ---- Phase 185: thin-client dispatch (see
    session_part_store for the shared shape) ---- *)
@@ -139,13 +139,13 @@ let daemon_read (db : Sqlite_store.t) sock label f default =
 
 let daemon_rows call =
   Duck_client.rows call "job" Duck_db.job_columns
-    Duck_db.job_row_of_cells
+    Duck_domain.job_row_of_cells
 
 (* Phase 194: single-row reads ride row_get. *)
 let daemon_get call notification_id =
   Duck_client.get call "job" Duck_db.job_columns
     [ ("notification_id", Duck_db.Text notification_id) ]
-    Duck_db.job_row_of_cells
+    Duck_domain.job_row_of_cells
 
 let insert db row =
   match Duck_client.socket () with
@@ -153,7 +153,7 @@ let insert db row =
   | Some sock ->
       daemon_write db sock (fun call ->
           let* () =
-            Duck_db.check_cells_classified (Duck_db.job_cells row)
+            Duck_db.check_cells_classified (Duck_domain.job_cells row)
           in
           let* existing =
             daemon_get call row.jb_notification_id
@@ -166,7 +166,7 @@ let insert db row =
                  ^ row.jb_notification_id))
           else
             Duck_client.apply call
-              [ Duck_client.put_op "job" (Duck_db.job_cells row) ])
+              [ Duck_client.put_op "job" (Duck_domain.job_cells row) ])
 
 let upsert db row =
   match Duck_client.socket () with
@@ -174,7 +174,7 @@ let upsert db row =
   | Some sock ->
       daemon_write db sock (fun call ->
           let* () =
-            Duck_db.check_cells_classified (Duck_db.job_cells row)
+            Duck_db.check_cells_classified (Duck_domain.job_cells row)
           in
           let* old = daemon_get call row.jb_notification_id in
           let row =
@@ -184,7 +184,7 @@ let upsert db row =
           in
           Duck_client.apply call
             [ Duck_client.replace_op "job" [ "notification_id" ]
-                (Duck_db.job_cells row) ])
+                (Duck_domain.job_cells row) ])
 
 let get db notification_id =
   match Duck_client.socket () with
@@ -204,10 +204,10 @@ let list_by_session db session_id =
             (fun rows ->
               rows
               |> List.filter (fun r ->
-                     r.Duck_db.jb_session_id = session_id)
+                     r.Duck_domain.jb_session_id = session_id)
               |> List.sort (fun a b ->
                      match
-                       Int64.compare a.Duck_db.jb_created
+                       Int64.compare a.Duck_domain.jb_created
                          b.jb_created
                      with
                      | 0 ->
@@ -241,7 +241,7 @@ let update db notification_id ~status ~output ~error =
                 Duck_client.apply call
                   [ Duck_client.replace_op "job"
                       [ "notification_id" ]
-                      (Duck_db.job_cells
+                      (Duck_domain.job_cells
                          { r with jb_status = status;
                            jb_output = output; jb_error = error;
                            jb_updated = now }) ]

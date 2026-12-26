@@ -106,7 +106,7 @@ let read_file path =
 let is_error = function Error _ -> true | Ok _ -> false
 
 let account_row id created =
-  { Duck_db.ac_id = id; ac_email = id ^ "@synthetic.invalid";
+  { Duck_domain.ac_id = id; ac_email = id ^ "@synthetic.invalid";
     ac_url = "https://synthetic.invalid";
     ac_access_token = "synthetic-access-" ^ id;
     ac_refresh_token = "synthetic-refresh-" ^ id;
@@ -114,7 +114,7 @@ let account_row id created =
     ac_updated = created }
 
 let control_row email created =
-  { Duck_db.ca_email = email;
+  { Duck_domain.ca_email = email;
     ca_url = "https://synthetic.invalid";
     ca_access_token = "synthetic-access";
     ca_refresh_token = "synthetic-refresh";
@@ -122,7 +122,7 @@ let control_row email created =
     ca_created = created; ca_updated = created }
 
 let artifact_row id updated =
-  { Duck_db.art_id = id; art_project_id = "prj188";
+  { Duck_domain.art_id = id; art_project_id = "prj188";
     art_session_id = None; art_directory = "/tmp";
     art_provider = "synthetic"; art_title = id;
     art_entry = "index.html"; art_url = "https://synthetic.invalid";
@@ -131,7 +131,7 @@ let artifact_row id updated =
     art_created = 100L; art_updated = updated }
 
 let automation_row id created =
-  { Duck_db.aut_id = id; aut_project_id = "prj188";
+  { Duck_domain.aut_id = id; aut_project_id = "prj188";
     aut_session_id = None; aut_directory = "/tmp";
     aut_name = id; aut_trigger = None; aut_tz = "UTC";
     aut_action = None; aut_status = "active";
@@ -163,12 +163,12 @@ let () =
          ~directory:"/tmp/wt188a" ()
        = Ok true);
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws188"; ws_provider = "local";
+    { Duck_domain.ws_id = "ws188"; ws_provider = "local";
       ws_binding = None; ws_created_at = 100L;
       ws_last_used_at = 100L };
   check "default embedded workspace get/all"
     ((match Workspace_store.get db "ws188" with
-      | Some r -> r.Duck_db.ws_provider = "local"
+      | Some r -> r.Duck_domain.ws_provider = "local"
       | None -> false)
     && List.length (Workspace_store.all db) = 1);
   check "default embedded event claim+append+latest+owner"
@@ -246,17 +246,17 @@ let () =
         | Ok (Some e) -> e.Sqlite_store.strategy = Some "other"
         | _ -> false));
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws188"; ws_provider = "remote";
+    { Duck_domain.ws_id = "ws188"; ws_provider = "remote";
       ws_binding = Some "bind188"; ws_created_at = 999L;
       ws_last_used_at = 200L };
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws188b"; ws_provider = "local";
+    { Duck_domain.ws_id = "ws188b"; ws_provider = "local";
       ws_binding = None; ws_created_at = 300L;
       ws_last_used_at = 300L };
   check "daemon workspace upsert preserves created/get/all"
     ((match Workspace_store.get db "ws188" with
       | Some r ->
-          r.Duck_db.ws_provider = "remote"
+          r.Duck_domain.ws_provider = "remote"
           && r.ws_created_at = 100L
           && r.ws_binding = Some "bind188"
       | None -> false)
@@ -265,7 +265,7 @@ let () =
   Workspace_store.touch db "ws188";
   check "daemon workspace touch/remove"
     ((match Workspace_store.get db "ws188" with
-      | Some r -> r.Duck_db.ws_last_used_at > 200L
+      | Some r -> r.Duck_domain.ws_last_used_at > 200L
       | None -> false)
     && (Workspace_store.remove db "ws188b";
         Workspace_store.get db "ws188b" = None
@@ -314,24 +314,24 @@ let () =
   check "daemon event_store insert fk/get/list/delete"
     (is_error
        (Event_store.insert db
-          { Duck_db.ev_id = "evt188bad";
+          { Duck_domain.ev_id = "evt188bad";
             ev_aggregate_id = "agg_missing"; ev_seq = 0L;
             ev_created = 100L; ev_type = "synthetic.manual";
             ev_data = "{}" })
     && Event_store.insert db
-         { Duck_db.ev_id = "evt188manual";
+         { Duck_domain.ev_id = "evt188manual";
            ev_aggregate_id = "agg188"; ev_seq = 99L;
            ev_created = 100L; ev_type = "synthetic.manual";
            ev_data = "{}" }
        = Ok ()
     && is_error
          (Event_store.insert db
-            { Duck_db.ev_id = "evt188manual";
+            { Duck_domain.ev_id = "evt188manual";
               ev_aggregate_id = "agg188"; ev_seq = 100L;
               ev_created = 100L; ev_type = "synthetic.manual";
               ev_data = "{}" })
     && (match Event_store.get db "evt188manual" with
-        | Some r -> r.Duck_db.ev_seq = 99L
+        | Some r -> r.Duck_domain.ev_seq = 99L
         | None -> false)
     && List.length (Event_store.list_by_aggregate db "agg188") = 4
     && Event_store.delete db "evt188manual" = Ok true
@@ -339,7 +339,7 @@ let () =
   check "daemon event_store delete_aggregate"
     (Event_sequence.claim_owner db "agg188c" "ownerA"
     && Event_store.insert db
-         { Duck_db.ev_id = "evt188c"; ev_aggregate_id = "agg188c";
+         { Duck_domain.ev_id = "evt188c"; ev_aggregate_id = "agg188c";
            ev_seq = 0L; ev_created = 100L;
            ev_type = "synthetic.c"; ev_data = "{}" }
        = Ok ()
@@ -352,15 +352,15 @@ let () =
        = Ok ()
     && Account_store.account_upsert db
          { (account_row "acct188b" 999L) with
-           Duck_db.ac_email = "b2@synthetic.invalid" }
+           Duck_domain.ac_email = "b2@synthetic.invalid" }
        = Ok ()
     && (match Account_store.account_get db "acct188b" with
         | Some r ->
-            r.Duck_db.ac_created = 200L
+            r.Duck_domain.ac_created = 200L
             && r.ac_email = "b2@synthetic.invalid"
         | None -> false)
     && List.map
-         (fun r -> r.Duck_db.ac_id)
+         (fun r -> r.Duck_domain.ac_id)
          (Account_store.account_list db)
        = [ "acct188a"; "acct188b" ]
     && raw_has sock "account" 0 "acct188b");
@@ -397,13 +397,13 @@ let () =
        = Ok ()
     && Account_store.control_upsert db
          { (control_row "b@synthetic.invalid" 999L) with
-           Duck_db.ca_access_token = "synthetic-access-2" }
+           Duck_domain.ca_access_token = "synthetic-access-2" }
        = Ok ()
     && (match
           Account_store.control_get db "b@synthetic.invalid"
             "https://synthetic.invalid"
         with
-        | Some r -> r.Duck_db.ca_created = 200L
+        | Some r -> r.Duck_domain.ca_created = 200L
         | None -> false)
     && Account_store.control_set_active db "b@synthetic.invalid"
          "https://synthetic.invalid"
@@ -412,7 +412,7 @@ let () =
          "https://synthetic.invalid"
        = Ok false
     && List.map
-         (fun r -> (r.Duck_db.ca_email, r.ca_active))
+         (fun r -> (r.Duck_domain.ca_email, r.ca_active))
          (Account_store.control_list db)
        = [ ("a@synthetic.invalid", 0L);
            ("b@synthetic.invalid", 1L) ]
@@ -428,10 +428,10 @@ let () =
      = Ok ()
     && Artifact_automation_store.artifact_put db
          { (artifact_row "art188a" 200L) with
-           Duck_db.art_title = "art188a-v2" }
+           Duck_domain.art_title = "art188a-v2" }
        = Ok ()
     && List.map
-         (fun r -> r.Duck_db.art_id)
+         (fun r -> r.Duck_domain.art_id)
          (Artifact_automation_store.artifact_list db)
        = [ "art188b"; "art188a" ]
     && raw_has sock "artifact" 0 "art188b"
@@ -444,7 +444,7 @@ let () =
        (automation_row "aut188b" 50L)
      = Ok ()
     && List.map
-         (fun r -> r.Duck_db.aut_id)
+         (fun r -> r.Duck_domain.aut_id)
          (Artifact_automation_store.automation_list db)
        = [ "aut188b"; "aut188a" ]
     && raw_has sock "automation" 0 "aut188b"
@@ -490,7 +490,7 @@ let () =
          (Sqlite_store.worktree_remove db ~project_id:"prj188"
             ~directory:"/tmp/wt188a"));
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws188"; ws_provider = "evil";
+    { Duck_domain.ws_id = "ws188"; ws_provider = "evil";
       ws_binding = None; ws_created_at = 1L;
       ws_last_used_at = 1L };
   Workspace_store.touch db "ws188";
@@ -515,7 +515,7 @@ let () =
   check "unreachable event_store shapes"
     (is_error
        (Event_store.insert db
-          { Duck_db.ev_id = "evt188evil";
+          { Duck_domain.ev_id = "evt188evil";
             ev_aggregate_id = "agg188"; ev_seq = 1000L;
             ev_created = 100L; ev_type = "synthetic.evil";
             ev_data = "{}" })
@@ -569,7 +569,7 @@ let () =
   Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
   check "embedded intact after unreachable"
     ((match Workspace_store.get db "ws188" with
-      | Some r -> r.Duck_db.ws_provider = "remote"
+      | Some r -> r.Duck_domain.ws_provider = "remote"
       | None -> false)
     && Event_sequence.latest_seq db "agg188" = Some 2
     && Event_sequence.owner db "agg188" = Some "ownerA"
@@ -592,7 +592,7 @@ let () =
   in
   Unix.putenv "OPENCODE_DUCK_DAEMON" wrong_sock;
   Workspace_store.upsert db
-    { Duck_db.ws_id = "ws188wrong"; ws_provider = "evil";
+    { Duck_domain.ws_id = "ws188wrong"; ws_provider = "evil";
       ws_binding = None; ws_created_at = 1L;
       ws_last_used_at = 1L };
   check "wrong-db residual families refused"
