@@ -406,7 +406,7 @@ let exports_declares exports subpath =
    Node/Bun then apply, in order: #imports of the enclosing package,
    self-referencing exports, node_modules upward lookup, and inside
    the found package its exports map or, without one, the legacy
-   layout (main field / index at the root, plain subpath files).
+   layout (main / index / module at the root, plain subpath files).
    Results are filesystem paths, not the file URLs the original
    returns; [None] is its missing-module error (MISSING_CODES). *)
 
@@ -429,21 +429,37 @@ let manifest_string manifest key =
   | Some (Json.String value) when value <> "" -> Some value
   | _ -> None
 
-(* package.json "main": the root entry of a package without exports,
-   defaulting to index (index.js, with the extension inference
-   above). A main naming a directory resolves its index; a declared
-   main that names nothing is missing, with no index fallback. *)
+(* Root entry of a package without exports, as Bun.resolveSync
+   (util/src/runtime/import.bun.ts, the resolveModule host.ts
+   calls) reads the legacy fields at runtime: "main" first, then
+   an implicit index file, then "module" -- Bun's runtime resolver
+   does not prefer the module field, it only falls back to it when
+   neither main nor index is present. The "browser" field is a
+   bundler/browser-target remap and is ignored at runtime, in both
+   its string and object forms. A main naming a directory resolves
+   its index; a declared main that names nothing is missing, with
+   no index/module fallback. A module naming a directory likewise
+   resolves its index, and a module naming nothing is missing. *)
 let main_entrypoint directory =
-  match manifest_string (package_manifest directory) "main" with
-  | Some main ->
-      resolve_path
-        (if Filename.is_relative main then Filename.concat directory main
-         else main)
-  | None -> resolve_file (Filename.concat directory "index")
+  let manifest = package_manifest directory in
+  let declared field =
+    Option.map
+      (fun entry ->
+        resolve_path
+          (if Filename.is_relative entry then Filename.concat directory entry
+           else entry))
+      (manifest_string manifest field)
+  in
+  match declared "main" with
+  | Some entry -> entry
+  | None -> (
+      match resolve_file (Filename.concat directory "index") with
+      | Some _ as entry -> entry
+      | None -> Option.join (declared "module"))
 
 (* Inside one package directory: exports map when declared (a
    subpath it does not export is blocked, never a legacy file),
-   otherwise main/index at the root and plain files below it. *)
+   otherwise main/index/module at the root, plain files below it. *)
 let resolve_package_directory ~directory ~subpath =
   let manifest = package_manifest directory in
   match Option.bind manifest (Json.find "exports") with
