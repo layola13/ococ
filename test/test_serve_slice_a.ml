@@ -98678,4 +98678,414 @@ None, None ));
                "github/owner/repo",
                None )))
 ;
+  (* D312 Variant deep boundary (self-select): reasoning variant
+     spellings per provider package/API dialect mirroring
+     core/src/variant.ts -- supports() reads models.dev v2 shape
+     (supported gate, toggle, effort list dropping "default" and
+     non-strings, budget min/max as ints), claude_info recognizes
+     family-first and version-first Claude ids (manual for 3.7 and
+     4.x below 4.6, always for fable/mythos), resolve() picks the
+     protocol by package (provider dialect table first, then API
+     table, then aisdk: packages; opencode and unknown packages
+     resolve empty), combines the toggle "none" variant with the
+     effort or budget variants deduplicated by id, effort beating
+     budget, and budgets clamp high/max to min(max, ceiling-1,
+     limit-1) with high at least min and about half of max.
+     Pure JSON, no files, no network. *)
+  (let module V = Variant in
+   let model312 ?(provider = "p") ?(model_id = None) ?(package = None)
+       ?(limit = 100000) id =
+     { V.provider_id = provider; id; model_id; package; limit_output = limit }
+   in
+   let pkg312 name = Some ("@opencode/ai/providers/" ^ name) in
+   let enc312 vs =
+     String.concat " | "
+       (List.map
+          (fun (v : V.variant) ->
+            v.id ^ " s="
+            ^ (match v.settings with None -> "-" | Some j -> Json.to_string j)
+            ^ " b="
+            ^ match v.body with None -> "-" | Some j -> Json.to_string j)
+          vs)
+   in
+   let r312 m supports = enc312 (V.resolve ~supports m) in
+   let sup312 j =
+     String.concat ","
+       (List.map
+          (function
+            | V.Toggle -> "Toggle"
+            | V.Effort None -> "EffortNone"
+            | V.Effort (Some xs) -> "Effort[" ^ String.concat ";" xs ^ "]"
+            | V.Budget_tokens { min; max } ->
+                Printf.sprintf "Budget(%s,%s)"
+                  (match min with None -> "-" | Some n -> string_of_int n)
+                  (match max with None -> "-" | Some n -> string_of_int n))
+          (V.supports j))
+   in
+   check "D312 supports parsing gate and shapes"
+     (sup312 (Json.Object []) = ""
+      && sup312
+           (Json.parse_exn
+              {|{"supported":false,"toggle":true,"effort":["low"],"budget":{"min":1}}|})
+         = ""
+      && sup312
+           (Json.parse_exn
+              {|{"supported":true,"toggle":true,"effort":["default","low",3,"high",null,"default"],"budget":{"min":1024,"max":8192}}|})
+         = "Toggle,Effort[low;high],Budget(1024,8192)"
+      && sup312 (Json.parse_exn {|{"supported":true,"effort":"low","budget":5}|})
+         = "Budget(-,-)"
+      && sup312
+           (Json.parse_exn {|{"supported":true,"budget":{"min":1.5,"max":"9"}}|})
+         = "Budget(-,-)"
+      && sup312 (Json.parse_exn {|{"supported":"true","toggle":true}|}) = ""
+      && sup312 (Json.parse_exn {|{"supported":true,"effort":[]}|}) = "Effort[]");
+   let cl312 id =
+     let i = V.claude_info (model312 id) in
+     Printf.sprintf "%s %d.%d manual=%b always=%b"
+       (Option.value i.family ~default:"-")
+       i.major i.minor i.manual i.always
+   in
+   check "D312 claude info family and version forms"
+     (cl312 "claude-opus-4-5" = "opus 4.5 manual=true always=false"
+      && cl312 "claude-opus-4.6" = "opus 4.6 manual=false always=false"
+      && cl312 "claude-3-7-sonnet" = "sonnet 3.7 manual=true always=false"
+      && cl312 "claude-sonnet-4" = "sonnet 4.0 manual=true always=false"
+      && cl312 "claude-haiku-4-5-20251001" = "haiku 4.5 manual=true always=false"
+      && cl312 "claude-fable-5" = "fable 5.0 manual=false always=true"
+      && cl312 "mythos-preview" = "- 0.0 manual=false always=true"
+      && cl312 "claude-mythos-1" = "mythos 1.0 manual=false always=true"
+      && cl312 "opus-4-1" = "opus 4.1 manual=true always=false"
+      && cl312 "claude-4-opus" = "opus 4.0 manual=true always=false"
+      && cl312 "gpt-5" = "- 0.0 manual=false always=false"
+      && cl312 "CLAUDE-OPUS-4-5" = "opus 4.5 manual=true always=false");
+   check "D312 claude info residuals pinned"
+     (cl312 "claude-3.7-sonnet-20250219"
+      = "sonnet 20250219.0 manual=false always=false"
+      && cl312 "claude-opus-45" = "opus 45.0 manual=false always=false"
+      && cl312 "xopus-4-5y" = "opus 4.5 manual=true always=false"
+      && cl312 "claude-sonnet-10-20" = "sonnet 10.20 manual=false always=false"
+      && cl312 "claude-opus-4-55" = "opus 4.55 manual=false always=false");
+   check "D312 openai chat and responses defaults"
+     (r312 (model312 ~package:(pkg312 "openai/chat") "gpt-5") [ V.Effort None ]
+      = {|low s={"reasoningEffort":"low"} b=- | medium s={"reasoningEffort":"medium"} b=- | high s={"reasoningEffort":"high"} b=-|}
+      && r312 (model312 ~package:(pkg312 "openai") "gpt-5") [ V.Effort None ]
+         = {|none s={"reasoningEffort":"none","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=- | minimal s={"reasoningEffort":"minimal","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=- | low s={"reasoningEffort":"low","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=- | medium s={"reasoningEffort":"medium","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=- | high s={"reasoningEffort":"high","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=- | xhigh s={"reasoningEffort":"xhigh","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=-|}
+      && r312 (model312 ~package:(pkg312 "openai") "gpt-5")
+           [ V.Effort (Some [ "none"; "low" ]) ]
+         = {|none s={"reasoningEffort":"none","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=- | low s={"reasoningEffort":"low","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=-|});
+   check "D312 resolve empty package shapes"
+     (r312 (model312 "gpt-5") [ V.Effort None ] = ""
+      && r312 (model312 ~package:(Some "@opencode/ai/providers/nope") "x")
+           [ V.Effort None ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "opencode") "x") [ V.Effort None ] = ""
+      && r312 (model312 ~package:(pkg312 "openai/embeddings") "x") [ V.Effort None ]
+         = ""
+      && r312 (model312 ~package:(Some "venice-ai-sdk-provider") "llama")
+           [ V.Toggle ]
+         = ""
+      && V.protocol_for "@opencode/ai/providers/openai/chat" <> None
+      && V.protocol_for "@opencode/ai/providers/opencode" = None
+      && V.protocol_for "nope" = None
+      && V.protocol_for "aisdk:gitlab-ai-provider" <> None);
+   check "D312 anthropic effort adaptive and manual"
+     (r312 (model312 ~package:(pkg312 "anthropic") "claude-opus-4-6")
+        [ V.Effort None ]
+      = {|low s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"} b=- | medium s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"medium"} b=- | high s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"high"} b=- | max s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"max"} b=-|}
+      && r312 (model312 ~package:(pkg312 "anthropic") "claude-opus-4-7")
+           [ V.Effort None ]
+         = {|low s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"} b=- | medium s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"medium"} b=- | high s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"high"} b=- | xhigh s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"xhigh"} b=- | max s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"max"} b=-|}
+      && r312 (model312 ~package:(pkg312 "anthropic") "claude-opus-4-5")
+           [ V.Effort None ]
+         = {|low s={"thinking":{"type":"enabled","budgetTokens":16000},"effort":"low"} b=- | medium s={"thinking":{"type":"enabled","budgetTokens":16000},"effort":"medium"} b=- | high s={"thinking":{"type":"enabled","budgetTokens":16000},"effort":"high"} b=- | xhigh s={"thinking":{"type":"enabled","budgetTokens":16000},"effort":"xhigh"} b=- | max s={"thinking":{"type":"enabled","budgetTokens":16000},"effort":"max"} b=-|}
+      && r312
+           (model312 ~package:(pkg312 "anthropic") ~limit:1000 "claude-opus-4-5")
+           [ V.Effort None ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "anthropic") "claude-3-7-sonnet")
+           [ V.Effort None ]
+         = {|high s={"thinking":{"type":"enabled","budgetTokens":16000}} b=- | max s={"thinking":{"type":"enabled","budgetTokens":31999}} b=-|});
+   check "D312 anthropic toggle fable and budget clamp"
+     (r312 (model312 ~package:(pkg312 "anthropic") "claude-opus-4-6") [ V.Toggle ]
+      = {|none s={"thinking":{"type":"disabled"}} b=- | thinking s={"thinking":{"type":"adaptive","display":"summarized"}} b=-|}
+      && r312 (model312 ~package:(pkg312 "anthropic") "claude-fable-5")
+           [ V.Toggle; V.Effort None ]
+         = {|low s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"} b=- | medium s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"medium"} b=- | high s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"high"} b=- | xhigh s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"xhigh"} b=- | max s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"max"} b=-|}
+      && r312 (model312 ~package:(pkg312 "anthropic") "claude-opus-4-6")
+           [ V.Budget_tokens { min = Some 1024; max = None } ]
+         = {|high s={"thinking":{"type":"enabled","budgetTokens":16000}} b=- | max s={"thinking":{"type":"enabled","budgetTokens":31999}} b=-|}
+      && r312
+           (model312 ~package:(pkg312 "anthropic") ~limit:200000
+              "claude-opus-4-6")
+           [ V.Budget_tokens { min = None; max = Some 100000 } ]
+         = {|high s={"thinking":{"type":"enabled","budgetTokens":16000}} b=- | max s={"thinking":{"type":"enabled","budgetTokens":31999}} b=-|}
+      && r312 (model312 ~package:(pkg312 "anthropic") ~limit:1 "claude-opus-4-6")
+           [ V.Budget_tokens { min = None; max = None } ]
+         = "");
+   check "D312 gemini and vertex dialects"
+     (r312 (model312 ~package:(pkg312 "google") "gemini-3-pro") [ V.Effort None ]
+      = {|low s={"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"low"}} b=- | medium s={"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"medium"}} b=- | high s={"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"high"}} b=-|}
+      && r312 (model312 ~package:(pkg312 "google") "gemini-3-pro") [ V.Toggle ]
+         = {|none s={"thinkingConfig":{"includeThoughts":false,"thinkingBudget":0}} b=- | thinking s={"thinkingConfig":{"includeThoughts":true,"thinkingBudget":-1}} b=-|}
+      && r312 (model312 ~package:(pkg312 "google") "gemini-2.5-pro")
+           [ V.Budget_tokens { min = Some 128; max = Some 24576 } ]
+         = {|high s={"thinkingConfig":{"includeThoughts":true,"thinkingBudget":12288}} b=- | max s={"thinkingConfig":{"includeThoughts":true,"thinkingBudget":24576}} b=-|}
+      && r312 (model312 ~package:(pkg312 "google-vertex/chat") "deepseek-v3")
+           [ V.Toggle ]
+         = {|none s=- b={"chat_template_kwargs":{"thinking":false}} | thinking s=- b={"chat_template_kwargs":{"thinking":true}}|}
+      && r312 (model312 ~package:(pkg312 "google-vertex/chat") "llama-4")
+           [ V.Toggle ]
+         = {|none s=- b={"chat_template_kwargs":{"enable_thinking":false}} | thinking s=- b={"chat_template_kwargs":{"enable_thinking":true}}|}
+      && r312 (model312 ~package:(pkg312 "google-vertex/interactions") "gemini-2.5")
+           [ V.Toggle ]
+         = {|none s={"thinkingLevel":"minimal"} b=- | thinking s={"thinkingLevel":"high","thinkingSummaries":"auto"} b=-|}
+      && r312 (model312 ~package:(pkg312 "google-vertex/interactions") "gemini-3")
+           [ V.Toggle; V.Effort None ]
+         = {|low s={"thinkingLevel":"low","thinkingSummaries":"auto"} b=- | medium s={"thinkingLevel":"medium","thinkingSummaries":"auto"} b=- | high s={"thinkingLevel":"high","thinkingSummaries":"auto"} b=-|}
+      && r312
+           (model312 ~package:(pkg312 "google-vertex/interactions-images")
+              "gemini-image")
+           [ V.Toggle ]
+         = {|none s={"generation_config":{"thinking_level":"minimal"}} b=- | thinking s={"generation_config":{"thinking_level":"high"}} b=-|});
+   check "D312 deepseek openrouter venice cohere"
+     (r312 (model312 ~package:(pkg312 "deepseek") "deepseek-chat") [ V.Effort None ]
+      = {|low s={"reasoningEffort":"low"} b={"thinking":{"type":"enabled"}} | high s={"reasoningEffort":"high"} b={"thinking":{"type":"enabled"}} | max s={"reasoningEffort":"max"} b={"thinking":{"type":"enabled"}}|}
+      && r312 (model312 ~package:(pkg312 "deepseek") "deepseek-chat") [ V.Toggle ]
+         = {|none s=- b={"thinking":{"type":"disabled"}} | thinking s=- b={"thinking":{"type":"enabled"}}|}
+      && r312 (model312 ~package:(pkg312 "openrouter") "x/y")
+           [ V.Budget_tokens { min = None; max = None } ]
+         = {|high s={"reasoning":{"max_tokens":50000}} b=- | max s={"reasoning":{"max_tokens":99999}} b=-|}
+      && r312 (model312 ~package:(pkg312 "venice") "llama") [ V.Toggle ]
+         = {|none s={"reasoning":{"enabled":false}} b=- | thinking s={"reasoning":{"enabled":true}} b=-|}
+      && r312 (model312 ~package:(pkg312 "cohere") "command") [ V.Effort None ] = ""
+      && r312 (model312 ~package:(pkg312 "cohere") "command")
+           [ V.Budget_tokens { min = None; max = Some 4096 } ]
+         = {|high s={"thinking":{"type":"enabled","tokenBudget":2048}} b=- | max s={"thinking":{"type":"enabled","tokenBudget":4096}} b=-|});
+   check "D312 bedrock and cloudflare gateway dispatch"
+     (r312
+        (model312 ~package:(pkg312 "amazon-bedrock") "anthropic.claude-opus-4-6")
+        [ V.Effort (Some [ "low" ]) ]
+      = {|low s=- b={"additionalModelRequestFields":{"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"low"}}}|}
+      && r312 (model312 ~package:(pkg312 "amazon-bedrock") "openai.gpt-oss-120b")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s=- b={"additionalModelRequestFields":{"reasoning_effort":"low"}}|}
+      && r312 (model312 ~package:(pkg312 "amazon-bedrock") "amazon.nova-pro")
+           [ V.Toggle ]
+         = {|none s=- b={"additionalModelRequestFields":{"reasoningConfig":{"type":"disabled"}}} | thinking s=- b={"additionalModelRequestFields":{"reasoningConfig":{"type":"enabled"}}}|}
+      && r312
+           (model312 ~package:(pkg312 "amazon-bedrock") ~limit:50000
+              "amazon.nova-pro")
+           [ V.Budget_tokens { min = None; max = None } ]
+         = {|high s=- b={"additionalModelRequestFields":{"reasoningConfig":{"type":"enabled","budgetTokens":25000}}} | max s=- b={"additionalModelRequestFields":{"reasoningConfig":{"type":"enabled","budgetTokens":49999}}}|}
+      && r312 (model312 ~package:(pkg312 "cloudflare-ai-gateway") "openai/gpt-5")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"reasoningEffort":"low","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=-|}
+      && r312
+           (model312 ~package:(pkg312 "cloudflare-ai-gateway")
+              "anthropic/claude-opus-4-6")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"} b=-|}
+      && r312 (model312 ~package:(pkg312 "cloudflare-ai-gateway") "meta/llama")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"reasoningEffort":"low"} b=-|});
+   check "D312 workers baseten deepinfra"
+     (r312 (model312 ~package:(pkg312 "cloudflare-workers-ai") "@cf/meta/llama")
+        [ V.Effort (Some [ "none"; "low" ]) ]
+      = {|none s=- b={"chat_template_kwargs":{"enable_thinking":false,"thinking":false}} | low s={"reasoningEffort":"low"} b=-|}
+      && r312 (model312 ~package:(pkg312 "baseten") "zai-org/GLM-5.2")
+           [ V.Effort (Some [ "none"; "high" ]) ]
+         = {|none s={"reasoningEffort":"none"} b={"chat_template_args":{"enable_thinking":false}} | high s={"reasoningEffort":"high"} b={"chat_template_args":{"enable_thinking":true}}|}
+      && r312 (model312 ~package:(pkg312 "baseten") "deepseek-ai/DeepSeek-V4-Pro-0813")
+           [ V.Effort (Some [ "none"; "high" ]) ]
+         = {|none s={"reasoningEffort":"none"} b=- | high s={"reasoningEffort":"high"} b={"thinking":{"type":"enabled"}}|}
+      && r312 (model312 ~package:(pkg312 "deepinfra") "moonshotai/Kimi-K2.7-Code")
+           [ V.Toggle ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "deepinfra") "meta-llama/Llama") [ V.Toggle ]
+         = {|none s=- b={"reasoning":{"enabled":false}} | thinking s=- b={"reasoning":{"enabled":true}}|});
+   check "D312 moonshot chat and messages"
+     (r312 (model312 ~package:(pkg312 "moonshot") "kimi-k2.6") [ V.Effort None ]
+      = {|none s={"thinking":{"type":"disabled"}} b=- | thinking s={"thinking":{"type":"enabled"}} b=-|}
+      && r312 (model312 ~package:(pkg312 "moonshot") "kimi-k2.6")
+           [ V.Effort (Some [ "low" ]) ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "moonshot") "kimi-k2.7-code") [ V.Toggle ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "moonshot") "moonshot-v1") [ V.Effort None ]
+         = {|low s={"reasoningEffort":"low"} b=- | high s={"reasoningEffort":"high"} b=- | max s={"reasoningEffort":"max"} b=-|}
+      && r312 (model312 ~package:(pkg312 "moonshot/messages") "kimi-k2.6")
+           [ V.Effort None ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "moonshot/messages") "moonshot-v1")
+           [ V.Effort None ]
+         = {|low s={"effort":"low"} b=- | high s={"effort":"high"} b=- | max s={"effort":"max"} b=-|});
+   check "D312 alibaba chat and messages"
+     (r312 (model312 ~package:(pkg312 "alibaba") "qwen3-max") [ V.Effort None ]
+      = {|low s={"enableThinking":true,"reasoningEffort":"low"} b=- | medium s={"enableThinking":true,"reasoningEffort":"medium"} b=- | xhigh s={"enableThinking":true,"reasoningEffort":"xhigh"} b=-|}
+      && r312 (model312 ~package:(pkg312 "alibaba") "glm-5") [ V.Effort None ]
+         = {|high s={"enableThinking":true,"reasoningEffort":"high"} b=- | max s={"enableThinking":true,"reasoningEffort":"max"} b=-|}
+      && r312 (model312 ~package:(pkg312 "alibaba") "qwen3-thinking")
+           [ V.Effort None ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "alibaba") "qwen3-thinking")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"enableThinking":true,"reasoningEffort":"low"} b=-|}
+      && r312 (model312 ~package:(pkg312 "alibaba") ~limit:200000 "qwen3")
+           [ V.Budget_tokens { min = None; max = None } ]
+         = {|high s={"enableThinking":true,"thinkingBudget":32000} b=- | max s={"enableThinking":true,"thinkingBudget":63999} b=-|}
+      && r312 (model312 ~package:(pkg312 "alibaba/messages") "qwen3-max")
+           [ V.Effort (Some [ "none"; "low" ]) ]
+         = {|none s={"thinking":{"type":"disabled"}} b=- | low s={"thinking":{"type":"enabled"},"effort":"low"} b=-|});
+   check "D312 zai version gates and messages"
+     (r312 (model312 ~package:(pkg312 "zai") "glm-5.2") [ V.Effort None ]
+      = {|high s={"thinking":{"type":"enabled","clear_thinking":false},"reasoningEffort":"high"} b=- | max s={"thinking":{"type":"enabled","clear_thinking":false},"reasoningEffort":"max"} b=-|}
+      && r312 (model312 ~package:(pkg312 "zai") "glm-5.1") [ V.Effort None ]
+         = {|none s={"thinking":{"type":"disabled"}} b=- | thinking s={"thinking":{"type":"enabled","clear_thinking":false}} b=-|}
+      && r312 (model312 ~package:(pkg312 "zai") "glm-5.3") [ V.Toggle ] = ""
+      && r312 (model312 ~package:(pkg312 "zai") "other") [ V.Toggle ] = ""
+      && r312 (model312 ~package:(pkg312 "zai-coding-plan") "glm-5.1") [ V.Toggle ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "zai-coding-plan/messages") "glm-5.3")
+           [ V.Toggle ]
+         = ""
+      && r312 (model312 ~package:(pkg312 "zai-coding-plan/messages") "glm-5.2")
+           [ V.Effort None ]
+         = {|high s={"thinking":{"type":"enabled"},"effort":"high"} b=- | max s={"thinking":{"type":"enabled"},"effort":"max"} b=-|});
+   check "D312 minimax messages gates"
+     (r312 (model312 ~package:(pkg312 "minimax/messages") "MiniMax-M2.1")
+        [ V.Toggle ]
+      = ""
+      && r312 (model312 ~package:(pkg312 "minimax/messages") "MiniMax-M3")
+           [ V.Toggle ]
+         = {|none s={"thinking":{"type":"disabled"}} b=- | thinking s={"thinking":{"type":"adaptive"}} b=-|}
+      && r312 (model312 ~package:(pkg312 "minimax/messages") "MiniMax-M3")
+           [ V.Effort (Some [ "low" ]) ]
+         = "");
+   check "D312 nvidia openai-compatible family dispatch"
+     (r312
+        (model312 ~provider:"nvidia" ~package:(pkg312 "openai-compatible")
+           "deepseek-ai/deepseek-v4")
+        [ V.Effort None ]
+      = {|none s=- b={"chat_template_kwargs":{"thinking":false}} | high s=- b={"chat_template_kwargs":{"thinking":true,"reasoning_effort":"high"}} | max s=- b={"chat_template_kwargs":{"thinking":true,"reasoning_effort":"max"}}|}
+      && r312
+           (model312 ~provider:"nvidia" ~package:(pkg312 "openai-compatible")
+              "moonshotai/kimi-k2.6")
+           [ V.Effort None ]
+         = {|none s=- b={"chat_template_kwargs":{"thinking":false}} | thinking s=- b={"chat_template_kwargs":{"thinking":true}}|}
+      && r312
+           (model312 ~provider:"nvidia" ~package:(pkg312 "openai-compatible")
+              "minimaxai/minimax-m3")
+           [ V.Effort None ]
+         = {|none s=- b={"chat_template_kwargs":{"thinking_mode":"disabled"}} | thinking s=- b={"chat_template_kwargs":{"thinking_mode":"enabled"}}|}
+      && r312
+           (model312 ~provider:"nvidia" ~package:(pkg312 "openai-compatible")
+              "z-ai/glm-5")
+           [ V.Toggle ]
+         = {|none s=- b={"chat_template_kwargs":{"enable_thinking":false}} | thinking s=- b={"chat_template_kwargs":{"enable_thinking":true,"clear_thinking":false}}|}
+      && r312
+           (model312 ~provider:"nvidia" ~package:(pkg312 "openai-compatible")
+              "qwen/qwen3")
+           [ V.Effort None ]
+         = {|none s=- b={"chat_template_kwargs":{"enable_thinking":false}} | thinking s=- b={"chat_template_kwargs":{"enable_thinking":true}}|}
+      && r312
+           (model312 ~provider:"nvidia" ~package:(pkg312 "openai-compatible")
+              "qwen/qwen3")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"reasoningEffort":"low"} b=-|}
+      && r312
+           (model312 ~provider:"nvidia" ~package:(pkg312 "openai-compatible")
+              "meta/llama")
+           [ V.Budget_tokens { min = None; max = Some 8192 } ]
+         = {|high s=- b={"chat_template_kwargs":{"enable_thinking":true},"reasoning_budget":4096} | max s=- b={"chat_template_kwargs":{"enable_thinking":true},"reasoning_budget":8192}|}
+      && r312
+           (model312 ~provider:"x" ~package:(pkg312 "openai-compatible")
+              "deepseek-v4")
+           [ V.Effort None ]
+         = {|low s={"reasoningEffort":"low"} b=- | medium s={"reasoningEffort":"medium"} b=- | high s={"reasoningEffort":"high"} b=-|});
+   check "D312 vercel gateway chat messages responses"
+     (r312
+        (model312 ~package:(pkg312 "vercel-ai-gateway") "anthropic/claude-opus-4-6")
+        [ V.Toggle ]
+      = {|none s={"thinking":{"type":"disabled"}} b=- | thinking s={"thinking":{"type":"adaptive","display":"summarized"}} b=-|}
+      && r312
+           (model312 ~package:(pkg312 "vercel-ai-gateway/messages")
+              "anthropic/claude-opus-4-6")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"} b=-|}
+      && r312
+           (model312 ~package:(pkg312 "vercel-ai-gateway/messages") "openai/gpt-5")
+           [ V.Toggle ]
+         = {|none s={"thinking":{"type":"disabled"}} b=- | thinking s={"thinking":{"type":"adaptive"}} b=-|}
+      && List.map
+           (fun (v : V.variant) -> v.id)
+           (V.resolve ~supports:[ V.Effort None ]
+              (model312 ~package:(pkg312 "vercel-ai-gateway/responses")
+                 "openai/gpt-5"))
+         = [ "none"; "minimal"; "low"; "medium"; "high"; "xhigh" ]
+      && List.map
+           (fun (v : V.variant) -> v.id)
+           (V.resolve ~supports:[ V.Effort None ]
+              (model312 ~package:(pkg312 "vercel-ai-gateway/responses") "xai/grok-4"))
+         = [ "low"; "medium"; "high" ]);
+   check "D312 aisdk venice gateway sap gitlab"
+     (r312 (model312 ~package:(Some "aisdk:venice-ai-sdk-provider") "llama")
+        [ V.Toggle ]
+      = {|none s={"reasoning":{"enabled":false}} b=- | thinking s={"reasoning":{"enabled":true}} b=-|}
+      && r312 (model312 ~package:(Some "aisdk:@ai-sdk/gateway") "openai/gpt-5")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"reasoningEffort":"low","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=-|}
+      && r312 (model312 ~package:(Some "aisdk:@ai-sdk/gateway") "spacexai/grok-4")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"reasoningEffort":"low","reasoningSummary":"auto","include":["reasoning.encrypted_content"]} b=-|}
+      && r312
+           (model312
+              ~package:(Some "aisdk:@jerome-benoit/sap-ai-provider-v2")
+              "anthropic--claude-opus-4-6")
+           [ V.Effort (Some [ "low" ]) ]
+         = {|low s={"modelParams":{"additionalModelRequestFields":{"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"low"}}}} b=-|}
+      && r312
+           (model312 ~package:(Some "aisdk:@jerome-benoit/sap-ai-provider")
+              "gemini-3")
+           [ V.Toggle ]
+         = {|none s={"modelParams":{"thinkingConfig":{"includeThoughts":false,"thinkingBudget":0}}} b=- | thinking s={"modelParams":{"thinkingConfig":{"includeThoughts":true,"thinkingBudget":-1}}} b=-|}
+      && r312
+           (model312 ~package:(Some "aisdk:@jerome-benoit/sap-ai-provider") "llama")
+           [ V.Toggle ]
+         = ""
+      && r312
+           (model312 ~package:(Some "aisdk:@jerome-benoit/sap-ai-provider")
+              "cohere-command")
+           [ V.Budget_tokens { min = None; max = Some 4096 } ]
+         = {|high s={"modelParams":{"thinking":{"type":"enabled","token_budget":2048}}} b=- | max s={"modelParams":{"thinking":{"type":"enabled","token_budget":4096}}} b=-|}
+      && r312 (model312 ~package:(Some "aisdk:gitlab-ai-provider") "duo-workflow-x")
+           [ V.Effort None ]
+         = ""
+      && r312
+           (model312 ~package:(Some "aisdk:gitlab-ai-provider") "claude-opus-4-6")
+           [ V.Effort None ]
+         = {|low s={"thinking":{"type":"adaptive","effort":"low"}} b=- | medium s={"thinking":{"type":"adaptive","effort":"medium"}} b=- | high s={"thinking":{"type":"adaptive","effort":"high"}} b=- | max s={"thinking":{"type":"adaptive","effort":"max"}} b=-|}
+      && r312 (model312 ~package:(Some "aisdk:gitlab-ai-provider") "gpt-5")
+           [ V.Effort None ]
+         = {|low s={"reasoningEffort":"low"} b=- | medium s={"reasoningEffort":"medium"} b=- | high s={"reasoningEffort":"high"} b=-|}
+      && r312 (model312 ~package:(Some "aisdk:gitlab-ai-provider") "llama")
+           [ V.Effort None ]
+         = "");
+   check "D312 resolve combination dedupe and precedence"
+     (r312 (model312 ~package:(pkg312 "deepseek") "deepseek-chat")
+        [ V.Toggle; V.Effort (Some [ "none"; "low"; "low" ]) ]
+      = {|none s=- b={"thinking":{"type":"disabled"}} | low s={"reasoningEffort":"low"} b={"thinking":{"type":"enabled"}}|}
+      && r312 (model312 ~package:(pkg312 "anthropic") "claude-opus-4-6")
+           [
+             V.Budget_tokens { min = None; max = None };
+             V.Effort (Some [ "low" ]);
+           ]
+         = {|low s={"thinking":{"type":"adaptive","display":"summarized"},"effort":"low"} b=-|}
+      && r312 (model312 ~package:(pkg312 "google") "gemini")
+           [ V.Budget_tokens { min = Some 999999; max = Some 10 } ]
+         = {|high s={"thinkingConfig":{"includeThoughts":true,"thinkingBudget":10}} b=- | max s={"thinkingConfig":{"includeThoughts":true,"thinkingBudget":10}} b=-|}
+      && r312 (model312 ~package:(pkg312 "openai/chat") "gpt-5") [] = ""
+      && enc312
+           (V.resolve (model312 ~package:(pkg312 "openai/chat") "gpt-5"))
+         = {|low s={"reasoningEffort":"low"} b=- | medium s={"reasoningEffort":"medium"} b=- | high s={"reasoningEffort":"high"} b=-|}))
+;
   print_endline "test_serve_slice_a ok"
