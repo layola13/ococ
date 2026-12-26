@@ -87160,4 +87160,874 @@ None, None ));
      && expiring298 = "OAuth m=device r=xr9 a=xa9 exp=1700003600000 meta=None" && stored298 = expiring298
      && rm298a && gone298 && not rm298b
      && A298.contains ~needle:"POST https://auth.x.ai/oauth2/revoke" (M298.reqs_str m298au));
+  (* D299 Generate_ops deep boundary (self-select): generate /
+     voice service layer -- payload field helpers, URL/base64
+     codecs, credential connections and model resolution
+     (missing/variant/keyless/settings key), auth selection,
+     setting headers/body overlay/native settings, provider /
+     media / google-outcome error mapping, read-retry judgement
+     and delay bounds, azure/deepinfra/cloudflare/vertex/
+     alibaba base-url derivation, route selection, usage
+     fields, multipart/data-uri helpers, post/get over an
+     injected mock transport, attempt/one-shot guard,
+     provider_error shapes, entry guards and image success /
+     auth failure / url download, speech speed, decisions /
+     embedding empties, video routes, origin/location/ws/iso
+     helpers, offered/voice empties. test_serve_slice_a had
+     zero Generate_ops mentions; unmentioned faces left are
+     the codemode pair (skipped per muse), tui_wiring /
+     tui_pixel (external Notty absent from the 5.3.0 switch)
+     and runner_provider (5804 lines, pulls codemode), so
+     Generate_ops (lib/generate_ops.ml, 5246 lines) is the
+     smallest remaining independently probeable face; its
+     128-module verbatim closure (via session_runner /
+     tool_loop it also compiles codemode_agents_wire /
+     codemode_exec as real lib modules -- codemode is not
+     the selected face) compiles with only the probe-only
+     Notty_unix.winsize stub and the lib C stubs. Residuals
+     pinned for muse ruling: int_field truncates toward
+     zero; trim_slashes eats a lone slash to empty and
+     join_url with empty base yields a leading slash;
+     url_encode encodes space as %20 and tilde stays, star
+     is encoded; connections list stored before env and
+     find_connection always accepts env connections whatever
+     methods say; wrong-type resolve message says a image /
+     a chat ungrammatically; settings apiKey beats stored
+     credentials, apiKey:false keyless requires empty secret
+     and No_auth even with a secret argument; setting
+     headers keep non-string values out, identity headers
+     appended last; merge_body_overlay lets the request body
+     win over overlay and returns non-JSON bodies untouched;
+     provider_error invalid-request without status is the
+     caller's Invalid_request, unsupported/configuration
+     always are, retry_after survives only quota/rate-limit/
+     internal; media_error mapped reasons need a status to
+     stay Provider_request except content_policy which does
+     not; read_retryable x-should-retry hint is ignored
+     below status 400 and the Go-active quota body vetoes
+     even a true hint; azure proxy query drops the default
+     api-version unless queryParams supplies one, deployment
+     urls use model_id; trim_trailing_slash removes only
+     one slash and keeps a lone slash; cloudflare baseURL
+     ending /ai/v1 rewrites to .../airun (no slash);
+     alibaba embeddings ignore workspaceID; post to a
+     route with no base is Unsupported_model except
+     openai-compatible which is Invalid_request, get with
+     no base is Unavailable credentials; data_uri_parts
+     base64-decodes even a non-base64 payload; image url
+     results are downloaded (second request) and re-encoded
+     with the download content-type; transcription with no
+     audio still goes to the provider; offered is empty
+     with only an env key and no catalog; strip_version_
+     suffix strips /v1beta but not /v2/; origin_of drops
+     userinfo and default ports, lowercases host. *)
+  let module A299 = Generate_ops in
+  let parse299 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let so299 = function None -> "None" | Some s -> "Some(" ^ s ^ ")" in
+  let gen299 = function
+    | Server_media.Model_not_found r ->
+        Printf.sprintf "MNF %s/%s %s" r.provider r.model r.message
+    | Server_media.Unsupported_model r ->
+        Printf.sprintf "UNS %s/%s cap=%s %s" r.provider r.model r.capability
+          r.message
+    | Server_media.Invalid_request r ->
+        Printf.sprintf "INV %s field=%s" r.message (so299 r.field)
+    | Server_media.Provider_request r ->
+        Printf.sprintf "PR %s reason=%s msg=%s status=%s retry=%s" r.provider
+          r.reason r.message
+          (match r.status with None -> "None" | Some n -> string_of_int n)
+          (match r.retry_after_ms with
+           | None -> "None"
+           | Some n -> string_of_int n)
+    | Server_media.Unavailable r ->
+        Printf.sprintf "UNAV %s svc=%s" r.message (so299 r.service)
+    | Server_media.Video_not_found r ->
+        Printf.sprintf "VNF %s %s" r.id r.message
+  in
+  let res299 f = function Ok v -> "Ok " ^ f v | Error e -> "Error " ^ gen299 e in
+  let model299 pid id ty =
+    { (Models_catalog.empty_model pid id) with Models_catalog.type_ = ty }
+  in
+  let snap299 pid models =
+    { Models_catalog.provider = Models_catalog.empty_provider pid; models;
+      environment = [] }
+  in
+  let mref299 pid id variant = { Server_media.provider = pid; id; variant } in
+  let mk299 ?(catalog = []) ?(getenv = fun _ -> None)
+      ?(http =
+        fun _ ->
+          Error
+            (Provider_transport.make_error ~message:"no http"
+               ~problem:"auth" ()))
+      ?(store = Credential.create_store ()) () =
+    A299.make_env ~catalog ~credentials:store ~getenv ~http
+      ~text_generate:(fun ~prompt ~model:_ -> Ok ("echo:" ^ prompt)) ()
+  in
+  let auth299 = function
+    | Provider_transport.No_auth -> "No_auth"
+    | Provider_transport.Bearer _ -> "Bearer"
+    | Provider_transport.Header (h, _) -> "Header " ^ h
+    | Provider_transport.Api_key r ->
+        Printf.sprintf "Api_key %s prefix=[%s]" r.header r.prefix
+  in
+  let store299 = Credential.create_store () in
+  ignore
+    (Credential.create store299 ~id:"c299a" ~integration_id:"openai"
+       (Credential.Key
+          { key = "k1"; metadata = Some [ ("orgID", Json.String "org-1") ] }));
+  ignore
+    (Credential.create store299 ~id:"c299b" ~integration_id:"openai"
+       (Credential.OAuth
+          { method_id = "m"; refresh = "r"; access = "a2"; expires = 0;
+            metadata = None }));
+  let cat299 =
+    [ snap299 "openai"
+        [ model299 "openai" "gpt-img" "image";
+          model299 "openai" "gpt-chat" "chat";
+          { (model299 "openai" "gpt-var" "image") with
+            Models_catalog.variants =
+              [ { Models_catalog.id = "fast"; settings = None; headers = None;
+                  body = None } ] } ] ]
+  in
+  let env299 = mk299 ~catalog:cat299 ~store:store299 () in
+  let resolved299 pid settings =
+    let m =
+      { (model299 pid "m1" "image") with Models_catalog.settings = settings }
+    in
+    let env = mk299 ~catalog:[ snap299 pid [ m ] ] () in
+    match A299.resolve env (mref299 pid "m1" None) "image" with
+    | Ok r -> r
+    | Error e -> failwith (gen299 e)
+  in
+  let route299 id =
+    List.find (fun (rt : Provider_media.route) -> rt.id = id)
+      Provider_media.routes
+  in
+  check "D299 helpers codecs fields"
+    (let payload = parse299 {|{"s":"x","n":3.9,"f":1.5,"b":true,"neg":-2.7}|} in
+     A299.string_field payload "s" = Some "x"
+     && A299.int_field payload "n" = Some 3
+     && A299.int_field payload "neg" = Some (-2)
+     && A299.float_field payload "f" = Some 1.5
+     && A299.string_field payload "b" = None
+     && A299.string_field payload "zz" = None
+     && A299.trim_slashes "https://h///" = "https://h"
+     && A299.trim_slashes "/" = "" && A299.trim_slashes "" = ""
+     && A299.join_url "https://h/" "" = "https://h"
+     && A299.join_url "https://h///" "/v1" = "https://h/v1"
+     && A299.join_url "https://h" "v1" = "https://h/v1"
+     && A299.join_url "" "v1" = "/v1"
+     && A299.url_encode "a b+c/d~e*f-g.h_i!@#"
+        = "a%20b%2Bc%2Fd~e%2Af-g.h_i%21%40%23"
+     && A299.url_encode "\195\169" = "%C3%A9"
+     && A299.base64_encode "" = "" && A299.base64_encode "f" = "Zg=="
+     && A299.base64_encode "fo" = "Zm8=" && A299.base64_encode "foo" = "Zm9v"
+     && A299.base64_encode "\255\254" = "//4="
+     && A299.setting_string (Some (parse299 {|{"a":"v"}|})) "a" = Some "v"
+     && A299.setting_string None "a" = None
+     && A299.first_some_string [ None; Some ""; Some "x" ] = Some "x"
+     && A299.first_some_string [ Some "" ] = None);
+  check "D299 env names connections"
+    (let env0 = mk299 () in
+     A299.env_names env0 "openai" = [ "OPENAI_API_KEY" ]
+     && A299.env_names env0 "xai" = [ "XAI_API_KEY" ]
+     && A299.env_names env0 "google"
+        = [ "GEMINI_API_KEY"; "GOOGLE_GENERATIVE_AI_API_KEY";
+            "GOOGLE_API_KEY" ]
+     && A299.env_names env0 "opencode" = [ "OPENCODE_API_KEY" ]
+     && A299.env_names env0 "anthropic" = []
+     && A299.env_names
+          (mk299
+             ~catalog:
+               [ { (snap299 "custom" []) with
+                   Models_catalog.environment = [ "CUSTOM_KEY"; "OTHER" ] } ]
+             ())
+          "custom"
+        = [ "CUSTOM_KEY"; "OTHER" ]
+     &&
+     let env2 =
+       mk299 ~store:store299
+         ~getenv:(fun k -> if k = "OPENAI_API_KEY" then Some "envkey" else None)
+         ()
+     in
+     List.map
+       (fun (c : A299.connection) -> c.method_name ^ ":" ^ so299 c.env_name)
+       (A299.connections env2 "openai")
+     = [ "key:None"; "oauth:None"; "env:Some(OPENAI_API_KEY)" ]
+     &&
+     (match A299.find_connection env2 "openai" () with
+      | Some c ->
+          c.method_name = "key"
+          && A299.connection_secret env2 c = Some "k1"
+          && A299.connection_org_id c = Some "org-1"
+      | None -> false)
+     &&
+     (match A299.find_connection env2 "openai" ~methods:[ "oauth" ] () with
+      | Some c ->
+          c.method_name = "oauth" && A299.connection_secret env2 c = Some "a2"
+      | None -> false)
+     &&
+     let env2b = mk299 ~getenv:(fun _ -> Some "") () in
+     A299.connections env2b "openai" = []
+     && A299.find_connection env2b "openai" () = None
+     &&
+     let ext =
+       { A299.method_name = "external";
+         value =
+           Some (Credential.External { method_id = "x"; metadata = None });
+         env_name = None }
+     in
+     A299.connection_secret env2 ext = None
+     && A299.connection_org_id ext = None);
+  check "D299 resolve missing variant keyless"
+    (res299
+       (fun (r : A299.resolved) ->
+         "secret=" ^ so299 r.secret ^ " keyless=" ^ string_of_bool r.keyless)
+       (A299.resolve env299 (mref299 "openai" "gpt-img" None) "image")
+     = "Ok secret=Some(k1) keyless=false"
+     && res299 (fun _ -> "?")
+          (A299.resolve env299 (mref299 "openai" "gpt-chat" None) "image")
+        = "Error UNS openai/gpt-chat cap=image openai/gpt-chat is a chat \
+           model, not a image model"
+     && res299 (fun _ -> "?")
+          (A299.resolve env299 (mref299 "openai" "nope" None) "image")
+        = "Error MNF openai/nope Model not found: openai/nope"
+     && res299 (fun _ -> "?")
+          (A299.resolve env299 (mref299 "acme" "x" None) "image")
+        = "Error MNF acme/x Model not found: acme/x"
+     && res299 (fun _ -> "?")
+          (A299.resolve env299 (mref299 "openai" "gpt-var" (Some "slow"))
+             "image")
+        = "Error INV Variant not found: slow field=Some(model.variant)"
+     && res299 (fun _ -> "ok")
+          (A299.resolve env299 (mref299 "openai" "gpt-var" (Some "fast"))
+             "image")
+        = "Ok ok"
+     &&
+     let mkey =
+       { (model299 "openai" "gpt-img" "image") with
+         Models_catalog.settings = Some (parse299 {|{"apiKey":"model-key"}|}) }
+     in
+     res299
+       (fun (r : A299.resolved) -> so299 r.secret)
+       (A299.resolve
+          (mk299 ~catalog:[ snap299 "openai" [ mkey ] ] ~store:store299 ())
+          (mref299 "openai" "gpt-img" None) "image")
+     = "Ok Some(model-key)"
+     &&
+     let mkeyless =
+       { (model299 "openai" "gpt-img" "image") with
+         Models_catalog.settings = Some (parse299 {|{"apiKey":false}|}) }
+     in
+     (match
+        A299.resolve
+          (mk299 ~catalog:[ snap299 "openai" [ mkeyless ] ] ~store:store299 ())
+          (mref299 "openai" "gpt-img" None) "image"
+      with
+      | Ok r ->
+          r.secret = None && r.keyless
+          && res299 (fun s -> "[" ^ s ^ "]") (A299.require_secret r) = "Ok []"
+          && auth299 (A299.auth_of r "whatever") = "No_auth"
+      | Error _ -> false)
+     &&
+     match
+       A299.resolve (mk299 ~catalog:cat299 ())
+         (mref299 "openai" "gpt-img" None) "image"
+     with
+     | Ok r ->
+         res299 (fun s -> s) (A299.require_secret r)
+         = "Error UNAV Generation credentials are unavailable svc=None"
+     | Error _ -> false);
+  check "D299 auth headers overlay native"
+    (List.map (fun pr -> auth299 (A299.auth_for pr "sek"))
+       [ "google"; "azure"; "elevenlabs"; "deepgram"; "assemblyai"; "openai" ]
+     = [ "Api_key x-goog-api-key prefix=[]"; "Api_key api-key prefix=[]";
+         "Api_key xi-api-key prefix=[]";
+         "Api_key authorization prefix=[Token ]";
+         "Api_key authorization prefix=[]";
+         "Api_key authorization prefix=[Bearer ]" ]
+     &&
+     let mhdr =
+       { (model299 "openai" "gpt-img" "image") with
+         Models_catalog.headers = Some [ ("X-Model", "1") ];
+         settings =
+           Some
+             (parse299
+                {|{"headers":{"X-Set":"2","X-Num":3},"organization":"org9","temperature":0.5,"apiKey":"k","body":{"a":1}}|}) }
+     in
+     let prov =
+       { (Models_catalog.empty_provider "openai") with
+         Models_catalog.headers = Some [ ("X-Prov", "0") ] }
+     in
+     match
+       A299.resolve
+         (mk299
+            ~catalog:
+              [ { Models_catalog.provider = prov; models = [ mhdr ];
+                  environment = [] } ]
+            ())
+         (mref299 "openai" "gpt-img" None) "image"
+     with
+     | Ok r ->
+         A299.setting_headers r
+         = [ ("X-Prov", "0"); ("X-Model", "1"); ("X-Set", "2");
+             ("OpenAI-Organization", "org9") ]
+         && (match A299.settings_native r with
+             | Some j -> Json.to_string j = {|{"temperature":0.5}|}
+             | None -> false)
+         && (match A299.body_overlay r with
+             | Some j -> Json.to_string j = {|{"a":1}|}
+             | None -> false)
+         && A299.merge_body_overlay r (route299 "openai-images")
+              {|{"prompt":"hi","a":2}|}
+            = {|{"temperature":0.5,"a":2,"prompt":"hi"}|}
+         && A299.merge_body_overlay r (route299 "openai-images") "not json"
+            = "not json"
+         && A299.setting_of r "organization" = Some "org9"
+     | Error _ -> false);
+  check "D299 provider media google errors"
+    (let perr problem status retry =
+       gen299
+         (A299.provider_error "openai"
+            (Provider_transport.make_error ~message:"boom" ~problem ?status
+               ?retry_after_ms:retry ()))
+     in
+     List.map
+       (fun (pr, st, rt) -> perr pr st rt)
+       [ ("invalid-request", None, None);
+         ("invalid-request", Some 400, None); ("auth", Some 401, None);
+         ("rate-limit", Some 429, Some 5000); ("quota", Some 429, Some 7000);
+         ("content-policy", Some 400, Some 9);
+         ("internal", Some 503, Some 3000); ("internal", Some 500, None);
+         ("unknown", Some 529, None); ("unsupported", Some 400, None);
+         ("configuration", None, None); ("weird", Some 418, Some 1) ]
+     = [ "INV boom field=None";
+         "PR openai reason=invalid_request msg=boom status=400 retry=None";
+         "PR openai reason=authentication msg=boom status=401 retry=None";
+         "PR openai reason=rate_limit msg=boom status=429 retry=5000";
+         "PR openai reason=rate_limit msg=boom status=429 retry=7000";
+         "PR openai reason=content_filter msg=boom status=400 retry=None";
+         "PR openai reason=overloaded msg=boom status=503 retry=3000";
+         "PR openai reason=provider msg=boom status=500 retry=None";
+         "PR openai reason=overloaded msg=boom status=529 retry=None";
+         "INV boom field=None"; "INV boom field=None";
+         "PR openai reason=provider msg=boom status=418 retry=None" ]
+     &&
+     let merr op = { Provider_media.operation = op; message = "mm" } in
+     List.map
+       (fun (op, st) -> gen299 (A299.media_error ?status:st "openai" (merr op)))
+       [ ("media.quota", Some 429); ("media.quota", None);
+         ("media.content_policy", None); ("media.content_policy", Some 400);
+         ("media.other", Some 500); ("media.other", None) ]
+     = [ "PR openai reason=rate_limit msg=mm status=429 retry=None";
+         "INV mm field=None";
+         "PR openai reason=content_filter msg=mm status=None retry=None";
+         "PR openai reason=content_filter msg=mm status=400 retry=None";
+         "PR openai reason=provider msg=mm status=500 retry=None";
+         "INV mm field=None" ]
+     && A299.google_outcome_error "google" "image"
+          (parse299 {|{"candidates":[{"finishReason":"STOP"}]}|})
+        = None
+     &&
+     match
+       A299.google_outcome_error ~status:200 "google" "image"
+         (parse299 {|{"candidates":[{"finishReason":"SAFETY"}]}|})
+     with
+     | Some e ->
+         gen299 e
+         = "PR google reason=content_filter msg=ContentFilter status=200 \
+            retry=None"
+     | None -> false);
+  check "D299 read retry judgement delay"
+    (let rerr problem ?status ?headers ?body ?scope ?delivery ?operation () =
+       Provider_transport.make_error ~message:"x" ~problem ?status ?headers
+         ?body ?scope ?delivery ?operation ()
+     in
+     A299.read_retry_max = 8 && A299.read_retry_max_delay_ms = 30_000
+     && A299.read_retryable (rerr "rate-limit" ())
+     && not
+          (A299.read_retryable
+             (rerr "rate-limit" ~status:429
+                ~headers:[ ("x-should-retry", "false") ] ()))
+     && A299.read_retryable
+          (rerr "auth" ~status:401 ~headers:[ ("X-Should-Retry", " true ") ]
+             ())
+     && not
+          (A299.read_retryable
+             (rerr "auth" ~status:302 ~headers:[ ("x-should-retry", "true") ]
+                ()))
+     && not
+          (A299.read_retryable
+             (rerr "quota" ~status:429 ~headers:[ ("x-should-retry", "true") ]
+                ~body:"FreeLimitGoActiveError" ()))
+     && A299.read_retryable (rerr "timeout" ())
+     && not (A299.read_retryable (rerr "timeout" ~scope:"poll" ()))
+     && A299.read_retryable (rerr "network" ())
+     && not (A299.read_retryable (rerr "network" ~delivery:"rejected" ()))
+     && not (A299.read_retryable (rerr "network" ~delivery:"accepted" ()))
+     && A299.read_retryable
+          (rerr "network" ~delivery:"accepted" ~operation:"read" ())
+     && not (A299.read_retryable (rerr "auth" ()))
+     &&
+     let d0 = A299.read_retry_delay_ms ~retry_index:0 (rerr "internal" ()) in
+     d0 >= 800 && d0 <= 1200
+     &&
+     let d10 = A299.read_retry_delay_ms ~retry_index:10 (rerr "internal" ()) in
+     d10 >= 24000 && d10 <= 30000
+     && A299.read_retry_delay_ms ~retry_index:0
+          (Provider_transport.make_error ~message:"x" ~problem:"rate-limit"
+             ~retry_after_ms:999999 ())
+        = 30000);
+  check "D299 azure deepinfra cloudflare vertex alibaba"
+    (let az1 = resolved299 "azure" (Some (parse299 {|{"resourceName":" myres "}|})) in
+     A299.azure_root az1 = Some "https://myres.openai.azure.com/openai"
+     && not (A299.azure_proxy az1) && not (A299.azure_deployment az1)
+     && A299.base_url_of az1 (route299 "openai-images")
+        = Some "https://myres.openai.azure.com/openai/v1"
+     && A299.azure_query az1 = [ ("api-version", "v1") ]
+     &&
+     let az2 =
+       resolved299 "azure"
+         (Some
+            (parse299
+               {|{"baseURL":"https://proxy.example.com/","apiVersion":"2024-02-01","queryParams":{"api-version":"custom","x":"1"}}|}))
+     in
+     A299.azure_root az2 = Some "https://proxy.example.com"
+     && A299.azure_proxy az2
+     && A299.base_url_of az2 (route299 "openai-images")
+        = Some "https://proxy.example.com"
+     && A299.azure_query az2 = [ ("api-version", "custom"); ("x", "1") ]
+     &&
+     let az3 =
+       resolved299 "azure"
+         (Some
+            (parse299 {|{"resourceName":"r","useDeploymentBasedUrls":true}|}))
+     in
+     A299.base_url_of az3 (route299 "openai-images")
+     = Some "https://r.openai.azure.com/openai/deployments/m1"
+     &&
+     let az4 = resolved299 "azure" None in
+     A299.azure_root az4 = None
+     && A299.base_url_of az4 (route299 "openai-images") = None
+     && A299.trim_trailing_slash "https://h/" = "https://h"
+     && A299.trim_trailing_slash "/" = "/"
+     && A299.trim_trailing_slash "https://h//" = "https://h/"
+     && A299.base_url_of
+          (resolved299 "deepinfra"
+             (Some (parse299 {|{"baseURL":"https://api.deepinfra.com/v1"}|})))
+          (route299 "openai-images")
+        = Some "https://api.deepinfra.com/v1/openai"
+     && A299.base_url_of
+          (resolved299 "deepinfra"
+             (Some
+                (parse299 {|{"baseURL":"https://api.deepinfra.com/v1/openai"}|})))
+          (route299 "openai-images")
+        = Some "https://api.deepinfra.com/v1/openai"
+     && A299.base_url_of
+          (resolved299 "cloudflare-workers-ai"
+             (Some (parse299 {|{"accountId":"acct1"}|})))
+          (route299 "cloudflare-workers-ai-images")
+        = Some "https://api.cloudflare.com/client/v4/accounts/acct1/ai/run"
+     && A299.base_url_of
+          (resolved299 "cloudflare-workers-ai"
+             (Some (parse299 {|{"baseURL":"https://x/ai/v1"}|})))
+          (route299 "cloudflare-workers-ai-images")
+        = Some "https://x/airun"
+     && A299.base_url_of
+          (resolved299 "google-vertex"
+             (Some (parse299 {|{"project":"p1","location":"europe-west4"}|})))
+          (route299 "interactions-images")
+        = Some
+            "https://aiplatform.europe-west4.rep.googleapis.com/v1beta1/\
+             projects/p1/locations/europe-west4"
+     && A299.base_url_of (resolved299 "google-vertex" None)
+          (route299 "interactions-images")
+        = Some "https://aiplatform.googleapis.com/v1beta1/locations/global"
+     &&
+     List.map
+       (fun settings ->
+         let al = resolved299 "alibaba" settings in
+         ( A299.base_url_of al (route299 "alibaba-images"),
+           A299.base_url_of al (route299 "openai-embeddings") ))
+       [ Some (parse299 {|{"workspaceID":"ws","region":"cn-beijing"}|});
+         Some (parse299 {|{"region":"ap-southeast-1"}|});
+         Some (parse299 {|{"region":"us-east-1"}|}); None ]
+     = [ ( Some "https://ws.cn-beijing.maas.aliyuncs.com/api/v1",
+           Some "https://dashscope.aliyuncs.com/compatible-mode/v1" );
+         ( Some "https://dashscope-intl.aliyuncs.com/api/v1",
+           Some "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" );
+         ( Some "https://dashscope-us.aliyuncs.com/api/v1",
+           Some "https://dashscope-us.aliyuncs.com/compatible-mode/v1" );
+         ( Some "https://dashscope.aliyuncs.com/api/v1",
+           Some "https://dashscope.aliyuncs.com/compatible-mode/v1" ) ]
+     && A299.is_openai_compatible (resolved299 "openai-compatible" None)
+     &&
+     let m =
+       { (model299 "custom" "m1" "image") with
+         Models_catalog.package = Some "@ai-sdk/openai-compatible" }
+     in
+     match
+       A299.resolve (mk299 ~catalog:[ snap299 "custom" [ m ] ] ())
+         (mref299 "custom" "m1" None) "image"
+     with
+     | Ok r -> A299.is_openai_compatible r
+     | Error _ -> false);
+  check "D299 route usage multipart data uri"
+    ((match A299.route_for (resolved299 "openai" None) Provider_media.Image with
+      | Some r ->
+          r.Provider_media.id = "openai-images"
+          && r.Provider_media.base_url = Some "https://api.openai.com/v1"
+      | None -> false)
+     && A299.route_for (resolved299 "acme" None) Provider_media.Image = None
+     && gen299 (A299.unsupported_route (resolved299 "acme" None) Provider_media.Speech)
+        = "UNS acme/m1 cap=speech acme/m1 has no speech API opencode can \
+           call (package )"
+     && res299 Json.to_string (A299.parse_json_body "openai" {|{"a":1}|})
+        = {|Ok {"a":1}|}
+     && res299 Json.to_string
+          (A299.parse_json_body ~status:502 "openai" "nope")
+        = "Error PR openai reason=provider msg=Provider returned an invalid \
+           response status=502 retry=None"
+     && List.map
+          (fun s -> Json.to_string (Json.Object (A299.usage_fields (parse299 s))))
+          [ {|{"usage":{"input_tokens":10,"output_tokens":5}}|};
+            {|{"usage":{"prompt_tokens":3}}|}; {|{"usage":{}}|}; {|{}|};
+            {|{"usage":{"input_tokens":1.5,"completion_tokens":2}}|} ]
+        = [ {|{"tokens":{"input":10,"output":5}}|};
+            {|{"tokens":{"input":3}}|}; "{}"; "{}";
+            {|{"tokens":{"input":1.5,"output":2}}|} ]
+     &&
+     let boundary, body =
+       A299.multipart_body [ ("model", "m1") ]
+         (Some ("file", "a.png", "image/png", "BYTES"))
+     in
+     String.length boundary > 12
+     && String.sub boundary 0 12 = "----opencode"
+     && body
+        = "--" ^ boundary
+          ^ "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nm1\r\n--"
+          ^ boundary
+          ^ "\r\nContent-Disposition: form-data; name=\"file\"; \
+             filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\nBYTES\r\n--"
+          ^ boundary ^ "--\r\n"
+     &&
+     let boundary2, body2 =
+       A299.multipart_files []
+         [ ("f1", "a.txt", "text/plain", "A");
+           ("f2", "b.txt", "text/plain", "B") ]
+     in
+     body2
+     = "--" ^ boundary2
+       ^ "\r\nContent-Disposition: form-data; name=\"f1\"; \
+          filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nA\r\n--"
+       ^ boundary2
+       ^ "\r\nContent-Disposition: form-data; name=\"f2\"; \
+          filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nB\r\n--"
+       ^ boundary2 ^ "--\r\n"
+     && List.map A299.data_uri_parts
+          [ "data:image/jpeg;base64,aGk="; "data:;base64,aGk=";
+            "data:image/png,raw"; "https://x/y.png"; "data:short" ]
+        = [ ("image/jpeg", "hi"); ("image/png", "hi");
+            ("image/png", "\173\172"); ("image/png", "https://x/y.png");
+            ("image/png", "data:short") ]);
+  check "D299 post get mock transport"
+    (let reqs = ref [] in
+     let queue =
+       ref
+         [ Ok
+             ( { Provider_transport.status = 200; headers = [] },
+               {|{"ok":true}|} );
+           Error
+             (Provider_transport.make_error ~message:"down" ~problem:"network"
+                ()) ]
+     in
+     let http req =
+       reqs := !reqs @ [ req ];
+       match !queue with
+       | r :: rest -> queue := rest; r
+       | [] ->
+           Error
+             (Provider_transport.make_error ~message:"empty" ~problem:"auth"
+                ())
+     in
+     let env8 =
+       mk299
+         ~catalog:[ snap299 "openai" [ model299 "openai" "gpt-img" "image" ] ]
+         ~store:store299 ~http ()
+     in
+     match A299.resolve env8 (mref299 "openai" "gpt-img" None) "image" with
+     | Ok r ->
+         let rt = route299 "openai-images" in
+         res299
+           (fun (info, b) ->
+             string_of_int info.Provider_transport.status ^ " " ^ b)
+           (A299.post env8 r rt ~path:"/images" ~body:{|{"prompt":"hi"}|} "sek")
+         = {|Ok 200 {"ok":true}|}
+         && res299 (fun _ -> "?")
+              (A299.post env8 r rt ~path:"/images" ~body:"{}" "sek")
+            = "Error PR openai reason=provider msg=down status=None retry=None"
+         && List.map
+              (fun (q : Provider_transport.request) ->
+                q.method_ ^ " " ^ q.url ^ " ct=" ^ q.content_type ^ " auth="
+                ^ auth299 q.auth ^ " headers="
+                ^ String.concat ","
+                    (List.map (fun (k, v) -> k ^ "=" ^ v) q.headers)
+                ^ " body=" ^ q.body)
+              !reqs
+            = [ "POST https://api.openai.com/v1/images ct=application/json \
+                 auth=Api_key authorization prefix=[Bearer ] \
+                 headers=User-Agent=opencode/latest/2.5.1/cli \
+                 body={\"prompt\":\"hi\"}";
+                "POST https://api.openai.com/v1/images ct=application/json \
+                 auth=Api_key authorization prefix=[Bearer ] \
+                 headers=User-Agent=opencode/latest/2.5.1/cli body={}" ]
+         &&
+         let nobase =
+           { (route299 "openai-images") with Provider_media.base_url = None }
+         in
+         res299 (fun _ -> "?")
+           (A299.post env8 (resolved299 "openai-compatible" None) nobase
+              ~path:"/x" ~body:"{}" "sek")
+         = "Error INV OpenAI-compatible providers require a baseURL \
+            field=None"
+         && res299 (fun _ -> "?")
+              (A299.post env8 (resolved299 "acme" None) nobase ~path:"/x"
+                 ~body:"{}" "sek")
+            = "Error UNS acme/m1 cap=image acme/m1 has no image API opencode \
+               can call (package )"
+         && res299 (fun _ -> "?")
+              (A299.get env8 (resolved299 "acme" None) nobase ~path:"/x" "sek")
+            = "Error UNAV Generation credentials are unavailable svc=None"
+     | Error _ -> false);
+  check "D299 attempt one shot provider shapes"
+    (let att = A299.fresh_attempt () in
+     A299.note_request (Some att);
+     A299.note_request None;
+     att.A299.requests = 1
+     &&
+     let calls = ref 0 in
+     let gen_err =
+       Server_media.Invalid_request { message = "bad"; field = None }
+     in
+     res299 (fun s -> s)
+       (A299.one_shot ~guarded:true (fun attempt ->
+            incr calls;
+            A299.note_request (Some attempt);
+            A299.note_request (Some attempt);
+            Error gen_err))
+     = "Error INV bad field=None"
+     && !calls = 1
+     && res299 (fun s -> s) (A299.one_shot ~guarded:false (fun _ -> Ok "done"))
+        = "Ok done"
+     &&
+     let pe_str (e : Session_runner.provider_error) =
+       Printf.sprintf "type=%s msg=%s status=%s retry=%s"
+         e.Session_runner.error.Message.type_
+         e.Session_runner.error.Message.message
+         (match e.Session_runner.error.Message.status with
+          | Some n -> string_of_int n
+          | None -> "None")
+         (match e.Session_runner.error.Message.retryAfterMs with
+          | Some n -> string_of_int n
+          | None -> "None")
+     in
+     List.map (fun g -> pe_str (A299.provider_error_of_gen g))
+       [ Server_media.Provider_request
+           { provider = "p"; reason = "rate_limit"; message = "m";
+             status = Some 429; retry_after_ms = Some 5 };
+         Server_media.Provider_request
+           { provider = "p"; reason = "overloaded"; message = "m";
+             status = Some 503; retry_after_ms = None };
+         Server_media.Invalid_request { message = "m"; field = None };
+         Server_media.Unavailable { message = "m"; service = None };
+         Server_media.Model_not_found
+           { provider = "p"; model = "m"; message = "gone" } ]
+     = [ "type=rate-limit msg=m status=429 retry=5";
+         "type=internal msg=m status=503 retry=None";
+         "type=invalid-request msg=m status=None retry=None";
+         "type=unavailable msg=m status=None retry=None";
+         "type=unsupported msg=gone status=None retry=None" ]
+     && pe_str
+          (A299.provider_error_of_transport
+             (Provider_transport.make_error ~message:"m" ~problem:"unknown"
+                ~status:500 ~retry_after_ms:9 ~headers:[ ("X-A", " v ") ] ()))
+        = "type=internal msg=m status=500 retry=9"
+     && A299.normalize_headers [ ("X-A", " v "); ("B", "w") ]
+        = [ ("x-a", "v"); ("b", "w") ]);
+  check "D299 entry guards text video"
+    (let payload_model pid id =
+       parse299
+         (Printf.sprintf {|{"model":{"providerID":"%s","id":"%s"},"prompt":"hi"}|}
+            pid id)
+     in
+     res299 Json.to_string
+       (A299.generate_image env299 (payload_model "openai" "nope"))
+     = "Error MNF openai/nope Model not found: openai/nope"
+     && res299 Json.to_string
+          (A299.generate_decisions env299 (payload_model "openai" "nope"))
+        = "Error MNF openai/nope Model not found: openai/nope"
+     && res299 Json.to_string
+          (A299.generate_embedding env299 (payload_model "openai" "nope"))
+        = "Error MNF openai/nope Model not found: openai/nope"
+     && res299 (fun (a, b) -> a ^ b)
+          (A299.generate_speech env299 (payload_model "openai" "nope"))
+        = "Error MNF openai/nope Model not found: openai/nope"
+     && res299 Json.to_string
+          (A299.video_create env299 (payload_model "openai" "nope"))
+        = "Error MNF openai/nope Model not found: openai/nope"
+     && res299 Json.to_string
+          (A299.generate_transcription env299 (payload_model "openai" "nope"))
+        = "Error MNF openai/nope Model not found: openai/nope"
+     &&
+     let ops = A299.generate_ops env299 in
+     res299 (fun s -> s) (ops.Server_media.text ~prompt:"hi" ~model:None)
+     = "Ok echo:hi"
+     && res299 (fun s -> s)
+          (ops.Server_media.text ~prompt:"hi"
+             ~model:(Some (mref299 "openai" "gpt-chat" None)))
+        = "Ok echo:hi"
+     && res299 (fun s -> s)
+          (ops.Server_media.text ~prompt:"hi"
+             ~model:(Some (mref299 "openai" "gpt-img" None)))
+        = "Error UNS openai/gpt-img cap=chat openai/gpt-img is a image model, \
+           not a chat model"
+     && res299 Json.to_string (ops.Server_media.video_get "job-nope")
+        = "Error VNF job-nope Video not found: job-nope"
+     && List.length
+          (A299.questions_of
+             (parse299 {|{"questions":[{"id":"q1","question":"?","options":["a"]}]}|}))
+        = 0
+     && A299.http_headers_of (parse299 {|{"http":{"headers":{"X-A":"1","X-N":2}}}|})
+        = [ ("X-A", "1") ]
+     && A299.http_query_of (parse299 {|{"http":{"query":{"a":"1"}}}|})
+        = [ ("a", [ "1" ]) ]
+     && (match A299.http_body_of (parse299 {|{"http":{"body":{"x":1}}}|}) with
+         | Some j -> Json.to_string j = {|{"x":1}|}
+         | None -> false)
+     && A299.query_string [ ("a", [ "1 2"; "3" ]); ("b", [ "x/y" ]) ]
+        = "a=1%202&a=3&b=x%2Fy"
+     && A299.append_query "/p" [ ("a", [ "1" ]) ] = "/p?a=1"
+     && A299.append_query "/p?z=0" [ ("a", [ "1" ]) ] = "/p?z=0&a=1"
+     && A299.append_query "/p" [] = "/p");
+  check "D299 image speech decisions embedding voice"
+    (let reqs = ref [] in
+     let queue =
+       ref
+         [ Ok
+             ( { Provider_transport.status = 200; headers = [] },
+               {|{"data":[{"b64_json":"aGk=","revised_prompt":"rp"}],"usage":{"input_tokens":3,"output_tokens":1}}|} );
+           Error
+             (Provider_transport.make_error ~message:"bad key" ~problem:"auth"
+                ~status:401 ());
+           Ok
+             ( { Provider_transport.status = 200; headers = [] },
+               {|{"data":[{"url":"https://img.example/x.png"}]}|} );
+           Ok
+             ( { Provider_transport.status = 200;
+                 headers = [ ("content-type", "image/jpeg") ] },
+               "JPGBYTES" ) ]
+     in
+     let http req =
+       reqs := !reqs @ [ req ];
+       match !queue with
+       | r :: rest -> queue := rest; r
+       | [] ->
+           Error
+             (Provider_transport.make_error ~message:"empty" ~problem:"auth"
+                ())
+     in
+     let cat =
+       [ snap299 "openai"
+           [ model299 "openai" "gpt-img" "image";
+             model299 "openai" "tts-1" "speech";
+             model299 "openai" "emb-1" "embedding";
+             model299 "openai" "dec-1" "decision" ] ]
+     in
+     let env = mk299 ~catalog:cat ~store:store299 ~http () in
+     let payload id extra =
+       parse299
+         (Printf.sprintf {|{"model":{"providerID":"openai","id":"%s"}%s}|} id
+            extra)
+     in
+     res299 Json.to_string
+       (A299.generate_image env (payload "gpt-img" {|,"prompt":"a cat"|}))
+     = {|Ok {"images":[{"type":"image","data":"aGk=","mime":"image/png"}],"tokens":{"input":3,"output":1}}|}
+     && res299 Json.to_string
+          (A299.generate_image env (payload "gpt-img" {|,"prompt":"a cat"|}))
+        = "Error PR openai reason=authentication msg=bad key status=401 \
+           retry=None"
+     && res299 Json.to_string
+          (A299.generate_image env
+             (payload "gpt-img" {|,"prompt":"a cat","n":2|}))
+        = {|Ok {"images":[{"type":"image","data":"SlBHQllURVM=","mime":"image/jpeg"}]}|}
+     && List.map
+          (fun (q : Provider_transport.request) ->
+            q.method_ ^ " " ^ q.url ^ " body=" ^ q.body)
+          !reqs
+        = [ {|POST https://api.openai.com/v1/images/generations body={"model":"gpt-img","prompt":"a cat"}|};
+            {|POST https://api.openai.com/v1/images/generations body={"model":"gpt-img","prompt":"a cat"}|};
+            {|POST https://api.openai.com/v1/images/generations body={"model":"gpt-img","prompt":"a cat","n":2}|};
+            "GET https://img.example/x.png body=" ]
+     && res299 (fun (a, b) -> a ^ b)
+          (A299.generate_speech env (payload "tts-1" {|,"input":"hi","speed":0|}))
+        = "Error INV speech speed must be positive field=None"
+     && res299 (fun (a, b) -> a ^ b)
+          (A299.generate_speech env
+             (payload "tts-1" {|,"input":"hi","speed":-1|}))
+        = "Error INV speech speed must be positive field=None"
+     && res299 Json.to_string (A299.generate_decisions env (payload "dec-1" ""))
+        = "Error INV Decision questions must not be empty field=None"
+     && res299 Json.to_string (A299.generate_embedding env (payload "emb-1" ""))
+        = "Error INV Embedding values must not be empty field=None"
+     && res299 Json.to_string
+          (A299.video_create env
+             (parse299 {|{"model":{"providerID":"openai","id":"gpt-img"}}|}))
+        = "Error UNS openai/gpt-img cap=video openai/gpt-img is a image \
+           model, not a video model"
+     && List.map A299.video_route
+          [ "xai"; "openrouter"; "minimax"; "byteplus"; "volcengine"; "google";
+            "openai" ]
+        = [ Some ("https://api.x.ai/v1", "/videos/generations", "/videos");
+            Some ("https://openrouter.ai/api/v1", "/videos", "/videos");
+            Some
+              ( "https://api.minimax.io", "/v2/video_generation",
+                "/v2/query/video_generation" );
+            Some
+              ( "https://ark.ap-southeast.bytepluses.com/api/v3",
+                "/contents/generations/tasks", "/contents/generations/tasks" );
+            Some
+              ( "https://ark.cn-beijing.volces.com/api/v3",
+                "/contents/generations/tasks", "/contents/generations/tasks" );
+            Some
+              ( "https://generativelanguage.googleapis.com/v1beta",
+                "/interactions", "/interactions" );
+            None ]
+     && gen299
+          (A299.realtime_error "openai"
+             (Provider_transport.make_error ~message:"boom" ~problem:"auth"
+                ~status:401 ()))
+        = "UNAV boom svc=Some(openai)"
+     && A299.offered (mk299 ()) = []
+     && (A299.voice_ops (mk299 ())).Server_media.models () = []
+     && A299.ws_url "https://h/v1" = "wss://h/v1"
+     && A299.ws_url "http://h" = "ws://h" && A299.ws_url "wss://h" = "wss://h"
+     && A299.ws_url "ftp://h" = "ftp://h"
+     && A299.strip_version_suffix "https://h/v1beta" = "https://h"
+     && A299.strip_version_suffix "https://h/v2/" = "https://h/v2/"
+     && A299.strip_version_suffix "https://h/api" = "https://h/api"
+     && A299.origin_of "https://h:8443/a/b" = "https://h:8443"
+     && A299.origin_of "HTTPS://User@H.COM:443/a?x=1#f" = "https://h.com"
+     && A299.origin_of "http://h:80/a" = "http://h"
+     && A299.origin_of "notaurl" = "notaurl"
+     && A299.resolve_location "https://h/a/b" "/c" = Some "https://h/c"
+     && A299.resolve_location "https://h/a/b" "c" = Some "https://h/a/c"
+     && A299.resolve_location "https://h/a/b" "//x/y" = Some "https://x/y"
+     && A299.resolve_location "notaurl" "c" = None
+     && A299.iso8601_of_ms 0 = "1970-01-01T00:00:00.000Z"
+     && A299.iso8601_of_ms 1700000000000 = "2023-11-14T22:13:20.000Z"
+     && A299.iso8601_of_ms (-1000) = "1969-12-31T23:59:59.000Z");
   print_endline "test_serve_slice_a ok"
