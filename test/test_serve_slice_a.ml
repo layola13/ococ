@@ -131464,4 +131464,392 @@ None, None ));
       Unix.utimes future (now +. 86400.) (now +. 86400.);
       dir_is_file && T450.cleanup ~now t = 3 && Sys.file_exists sub
       && Sys.file_exists exact && Sys.file_exists future));
+  (* D451 (self-select, serve P0, codemode skipped):
+     Live_overlay deep boundary remainder. Prior D faces are
+     D118 and D226 only (git log --grep Live_overlay),
+     D400-D450 did not touch it; those pinned append/set/
+     clear/merge basics, empty and binary ids, duplicate
+     message/tool ids and ghost clearing. Remainder:
+     physical identity of both overlays with no live entry
+     and over every non-assistant variant, part/record
+     sharing under both overlays, rich assistant field
+     preservation, reasoning/compaction-only identity,
+     text/metadata table independence, metadata overlay
+     rebuilding the assistant even when no call matches or
+     the live metadata is empty or identical, identical
+     live text rebuilding, merge interleaved key order with
+     duplicate new keys, merge value sharing and float-bit
+     preservation, many-call clearing, unknown/double
+     clears, whitespace/long/newline keys, large appends,
+     interleaved ids, and overlay snapshot semantics.
+     No lib change: no true bug. Residuals as-is: a
+     metadata overlay with a live entry rebuilds the
+     assistant record even when nothing matches, the live
+     metadata is empty, or it is identical to the base, so
+     physical identity is lost while equality holds;
+     identical live text likewise rebuilds; merge keeps
+     both copies of a duplicated new overlay key, so the
+     result can carry duplicate keys; keys are verbatim,
+     whitespace and newline ids are distinct from trimmed
+     ones. *)
+  (let module Lt451 = Live_overlay.Live_text in
+   let module Lm451 = Live_overlay.Live_tool_metadata in
+   let base451 id : Message.base =
+     { Message.id; metadata = Some [ ("bm", Message.Int 1) ]; time_created = 42L }
+   in
+   let assistant451 id content : Message.t =
+     Message.assistant ~id ~metadata:[ ("bm", Message.Int 1) ]
+       ~time_created:42L ~credentialID:"cred"
+       ~snapshot:{ Message.start = Some "s"; end_ = Some "e"; files = Some [ "f" ] }
+       ~finish:"stop" ~rawFinish:"end_turn"
+       ~native:[ ("n", Message.Bool true) ] ~cost:1.25
+       ~tokens:{ Message.input = 1.; output = 2.; reasoning = 3.;
+                 cache_read = 4.; cache_write = 5. }
+       ~error:{ Message.type_ = "x"; message = "m"; status = Some 500; retryAfterMs = Some 7 }
+       ~retry:{ Message.attempt = 2; at = 99L; error = { Message.type_ = "y"; message = "r";
+                          status = None; retryAfterMs = None } }
+       ~time_first_token:10L ~time_streamed:20L ~time_completed:30L
+       ~agent:"build"
+       ~model:{ Message.id = "model"; providerID = "provider"; variant = Some "v" }
+       content
+   in
+   let text451 value = Message.Text { text = value; native = None } in
+   let tool451 id state : Message.assistant_content =
+     Message.Tool
+       { id; name = "execute"; executed = Some true;
+         native = Some [ ("tn", Message.Int 3) ]; state; time_created = 11L; time_ran = Some 12L;
+         time_completed = Some 13L }
+   in
+   let running451 ?(input = []) ?(metadata = []) ?data () =
+     Message.Running { input; metadata; data }
+   in
+   let content451 = function Message.Assistant m -> m.content | _ -> [] in
+   let texts451 message =
+     List.filter_map
+       (function Message.Text t -> Some t.text | _ -> None)
+       (content451 message)
+   in
+   let metas451 message =
+     List.filter_map
+       (function
+         | Message.Tool t -> (
+             match t.state with
+             | Message.Running s -> Some (t.id, s.metadata)
+             | _ -> None)
+         | _ -> None)
+       (content451 message)
+   in
+   let reasoning451 =
+     Message.Reasoning { text = "think"; native = None;
+                         time_created = None; time_completed = None }
+   in
+   let compaction451 =
+     Message.Compaction_part { provider = "p"; id = Some "i";
+                               encrypted = Some "e"; text = Some "ct" }
+   in
+   (* no live entry: both overlays are physical identity *)
+   let msg = assistant451 "d451a" [ text451 "orig" ] in
+   check "D451 no-live physical identity"
+     (Lt451.overlay msg == msg && Lm451.overlay msg == msg);
+   (* every non-assistant variant is physical identity under
+      both overlays even with live entries for its id *)
+   Lt451.set "d451b" "live"; Lm451.set "d451b" "c1" [ ("k", Message.Int 1) ];
+   let variants451 =
+     [ Message.User { base = base451 "d451b"; text = "u"; files = None;
+                      agents = None; skills = None };
+       Message.System { base = base451 "d451b"; text = "s"; description = None };
+       Message.Synthetic { base = base451 "d451b"; text = "y"; description = Some "d" };
+       Message.AgentSelected { base = base451 "d451b"; agent = "a"; previous = None };
+       Message.ModelSelected
+         { base = base451 "d451b"; model = { Message.id = "m"; providerID = "p"; variant = None };
+           previous = None }; Message.Idle { base = base451 "d451b"; outcome = "done";
+                      error = None }; Message.Compaction
+         { base = base451 "d451b"; reason = "auto";
+           status = Message.Compaction_running { summary = "sum" } }; Message.LocationSwitched
+         { base = base451 "d451b"; location = { Message.directory = "/tmp"; workspaceID = None };
+           projectID = None; subpath = None; previous = None };
+       Message.Skill { base = base451 "d451b"; skill = "sk"; name = "n"; text = "t" };
+       Message.Shell
+         { base = base451 "d451b"; shellID = "sh"; command = "ls";
+           status = "exited"; exit = Some 0.; output = None; time_completed = None } ]
+   in
+   check "D451 non-assistant variants physical identity"
+     (List.for_all (fun v -> Lt451.overlay v == v && Lm451.overlay v == v)
+        variants451); Lt451.clear "d451b"; Lm451.clear "d451b";
+   (* text overlay sharing: untouched parts and sub-records are
+      physical, only the last text part is rebuilt, and the
+      original message is unchanged *)
+   let first451 = text451 "first" and last451 = text451 "last" in
+   let msg =
+     assistant451 "d451c"
+       [ reasoning451; first451; compaction451; tool451 "c1" (running451 ()); last451 ]
+   in
+   Lt451.set "d451c" "LIVE";
+   let overlaid = Lt451.overlay msg in
+   check "D451 text overlay sharing"
+     (not (overlaid == msg) && texts451 overlaid = [ "first"; "LIVE" ]
+      && texts451 msg = [ "first"; "last" ]
+      && (match (content451 msg, content451 overlaid) with
+          | [ a1; a2; a3; a4; a5 ], [ b1; b2; b3; b4; b5 ] ->
+              a1 == b1 && a2 == b2 && a3 == b3 && a4 == b4
+              && not (a5 == b5)
+              && (match (msg, overlaid) with
+                  | Message.Assistant a, Message.Assistant b ->
+                      a.base == b.base && a.model == b.model
+                      && a.snapshot == b.snapshot && a.tokens == b.tokens
+                  | _ -> false)
+          | _ -> false)); Lt451.clear "d451c";
+   (* rich assistant fields survive both overlays combined *)
+   let msg =
+     assistant451 "d451d" [ text451 "orig"; tool451 "c1" (running451 ()) ]
+   in
+   Lt451.set "d451d" "LIVE"; Lm451.set "d451d" "c1" [ ("k", Message.Int 1) ];
+   let overlaid = Lm451.overlay (Lt451.overlay msg) in
+   check "D451 rich fields preserved"
+     (texts451 overlaid = [ "LIVE" ]
+      && metas451 overlaid = [ ("c1", [ ("k", Message.Int 1) ]) ]
+      && (match (msg, overlaid) with
+          | Message.Assistant a, Message.Assistant b ->
+              a.base = b.base && a.agent = b.agent && a.model = b.model
+              && a.credentialID = b.credentialID
+              && a.snapshot = b.snapshot && a.finish = b.finish
+              && a.rawFinish = b.rawFinish && a.native = b.native
+              && a.cost = b.cost && a.tokens = b.tokens
+              && a.error = b.error && a.retry = b.retry
+              && a.time_first_token = b.time_first_token
+              && a.time_streamed = b.time_streamed
+              && a.time_completed = b.time_completed
+          | _ -> false)); Lt451.clear "d451d"; Lm451.clear "d451d";
+   (* reasoning/compaction/tool only: no text part, physical
+      identity; the compaction text is not a text part *)
+   let msg =
+     assistant451 "d451e"
+       [ reasoning451; compaction451; tool451 "c1" (running451 ()) ]
+   in
+   Lt451.set "d451e" "LIVE";
+   check "D451 no-text physical identity" (Lt451.overlay msg == msg); Lt451.clear "d451e";
+   (* the two tables are independent under the same id *)
+   let msg =
+     assistant451 "d451f" [ text451 "orig"; tool451 "c1" (running451 ()) ]
+   in
+   Lt451.set "d451f" "LIVE"; Lm451.set "d451f" "c1" [ ("k", Message.Int 1) ]; Lt451.clear "d451f";
+   let text_cleared =
+     texts451 (Lt451.overlay msg) = [ "orig" ]
+     && metas451 (Lm451.overlay msg) = [ ("c1", [ ("k", Message.Int 1) ]) ]
+   in
+   Lt451.set "d451f" "LIVE2"; Lm451.clear "d451f";
+   check "D451 tables independent"
+     (text_cleared && texts451 (Lt451.overlay msg) = [ "LIVE2" ]
+      && metas451 (Lm451.overlay msg) = [ ("c1", []) ]); Lt451.clear "d451f";
+   (* metadata overlay with a live entry but no matching call
+      rebuilds the assistant record, parts stay physical *)
+   let input451 = [ ("q", Message.String "v") ] in
+   let data451 = Message.Object [ ("d", Message.Int 1) ] in
+   let msg =
+     assistant451 "d451g"
+       [ text451 "t"; tool451 "c1"
+           (running451 ~input:input451 ~metadata:[ ("a", Message.Int 1) ]
+              ~data:data451 ()); tool451 "c2" (running451 ()); tool451 "c1"
+           (Message.Completed
+              { input = []; content = []; metadata = Some [] }) ]
+   in
+   Lm451.set "d451g" "ghost" [ ("g", Message.Int 9) ];
+   let overlaid = Lm451.overlay msg in
+   check "D451 metadata no-match rebuilds record"
+     (overlaid = msg && not (overlaid == msg)
+      && (match (content451 msg, content451 overlaid) with
+          | [ a1; a2; a3; a4 ], [ b1; b2; b3; b4 ] ->
+              a1 == b1 && a2 == b2 && a3 == b3 && a4 == b4
+          | _ -> false));
+   (* matching call: only that tool part is rebuilt; input and
+      data stay physical, tool fields are preserved *)
+   Lm451.set "d451g" "c1" [ ("b", Message.Int 2) ];
+   let overlaid = Lm451.overlay msg in
+   check "D451 metadata match sharing"
+     (match (content451 msg, content451 overlaid) with
+      | [ a1; a2; a3; a4 ], [ b1; b2; b3; b4 ] ->
+          a1 == b1 && not (a2 == b2) && a3 == b3 && a4 == b4
+          && (match b2 with
+              | Message.Tool t -> (
+                  match t.state with
+                  | Message.Running s ->
+                      s.input == input451
+                      && (match s.data with
+                          | Some d -> d == data451
+                          | None -> false)
+                      && s.metadata
+                         = [ ("a", Message.Int 1); ("b", Message.Int 2) ]
+                      && t.name = "execute" && t.executed = Some true
+                      && t.native = Some [ ("tn", Message.Int 3) ]
+                      && t.time_created = 11L && t.time_ran = Some 12L
+                      && t.time_completed = Some 13L
+                  | _ -> false)
+              | _ -> false)
+      | _ -> false); Lm451.clear "d451g";
+   (* empty live metadata still counts as a live entry and
+      rebuilds; clearing the call restores physical identity *)
+   Lm451.set "d451g" "c1" [];
+   let overlaid = Lm451.overlay msg in
+   let empty_rebuilds = overlaid = msg && not (overlaid == msg) in
+   Lm451.clear ~call_id:"c1" "d451g";
+   check "D451 empty metadata rebuilds then clear restores"
+     (empty_rebuilds && Lm451.overlay msg == msg);
+   (* identical live text rebuilds the part and record *)
+   let msg = assistant451 "d451h" [ text451 "same" ] in
+   Lt451.set "d451h" "same";
+   let overlaid = Lt451.overlay msg in
+   check "D451 identical live text rebuilds"
+     (overlaid = msg && not (overlaid == msg)); Lt451.clear "d451h";
+   (* identical live metadata rebuilds the tool part *)
+   let msg =
+     assistant451 "d451i"
+       [ tool451 "c1" (running451 ~metadata:[ ("a", Message.Int 1) ] ()) ]
+   in
+   Lm451.set "d451i" "c1" [ ("a", Message.Int 1) ];
+   let overlaid = Lm451.overlay msg in
+   check "D451 identical metadata rebuilds part"
+     (overlaid = msg
+      && (match (content451 msg, content451 overlaid) with
+          | [ a ], [ b ] -> not (a == b)
+          | _ -> false)); Lm451.clear "d451i";
+   (* merge interleaved order; a duplicated new overlay key
+      keeps both copies, appended in overlay order *)
+   check "D451 merge interleaved dup new keys"
+     (Lm451.merge [ ("b", Message.Int 0); ("d", Message.Int 4) ]
+        [ ("a", Message.Int 1); ("b", Message.Int 2); ("c", Message.Int 3); ("d", Message.Int 44);
+          ("e", Message.Int 5); ("a", Message.Int 99) ]
+      = [ ("b", Message.Int 2); ("d", Message.Int 44); ("a", Message.Int 1); ("c", Message.Int 3);
+          ("e", Message.Int 5); ("a", Message.Int 99) ]);
+   (* merge shares values physically and mutates neither input *)
+   let nested451 = Message.Object [ ("n", Message.Null) ] in
+   let base_value451 = Message.Array [ Message.Int 1 ] in
+   let base_list451 = [ ("keep", base_value451); ("over", Message.Int 0) ] in
+   let overlay_list451 = [ ("over", nested451); ("new", nested451) ] in
+   let merged451 = Lm451.merge base_list451 overlay_list451 in
+   check "D451 merge value sharing inputs unchanged"
+     (List.assoc "keep" merged451 == base_value451
+      && List.assoc "over" merged451 == nested451
+      && List.assoc "new" merged451 == nested451
+      && base_list451 = [ ("keep", base_value451); ("over", Message.Int 0) ]
+      && overlay_list451 = [ ("over", nested451); ("new", nested451) ]);
+   (* merge preserves float bits: NaN payload, negative zero,
+      infinity, bit-constructed *)
+   let bits451 = function Message.Float f -> Int64.bits_of_float f | _ -> 0L in
+   let merged451 =
+     Lm451.merge [ ("x", Message.Float 1.); ("z", Message.Float 0.) ]
+       [ ("x", Message.Float (Int64.float_of_bits 0x7ff8000000000001L));
+         ("z", Message.Float (Int64.float_of_bits 0x8000000000000000L));
+         ("inf", Message.Float infinity) ]
+   in
+   check "D451 merge float bits"
+     (bits451 (List.assoc "x" merged451) = 0x7ff8000000000001L
+      && bits451 (List.assoc "z" merged451) = 0x8000000000000000L
+      && bits451 (List.assoc "inf" merged451) = 0x7ff0000000000000L);
+   (* many calls: clearing the even half leaves the odd half;
+      clear-all restores physical identity *)
+   let calls451 = List.init 64 (fun i -> "c" ^ string_of_int i) in
+   let msg =
+     assistant451 "d451j"
+       (List.map (fun c -> tool451 c (running451 ())) calls451)
+   in
+   List.iter (fun c -> Lm451.set "d451j" c [ ("k", Message.Int 1) ]) calls451;
+   List.iteri
+     (fun i c -> if i mod 2 = 0 then Lm451.clear ~call_id:c "d451j")
+     calls451;
+   let remaining451 =
+     List.filter (fun (_, md) -> md <> []) (metas451 (Lm451.overlay msg))
+   in
+   Lm451.clear "d451j";
+   check "D451 many calls clear half"
+     (List.length remaining451 = 32
+      && List.map fst remaining451
+         = List.filteri (fun i _ -> i mod 2 = 1) calls451
+      && Lm451.overlay msg == msg);
+   (* unknown and double clears are no-ops; clear then set
+      starts fresh with no residue from the cleared entry *)
+   let msg =
+     assistant451 "d451k"
+       [ tool451 "c1" (running451 ()); tool451 "c2" (running451 ()) ]
+   in
+   Lm451.set "d451k" "c1" [ ("old", Message.Int 1) ];
+   Lm451.set "d451k" "c2" [ ("keep", Message.Int 2) ]; Lm451.clear ~call_id:"nope" "d451k";
+   Lm451.clear ~call_id:"c1" "d451-unknown"; Lm451.clear ~call_id:"c1" "d451k";
+   Lm451.clear ~call_id:"c1" "d451k";
+   let after_clears = metas451 (Lm451.overlay msg) in
+   Lm451.set "d451k" "c1" [ ("new", Message.Int 3) ];
+   check "D451 unknown double clear fresh set"
+     (after_clears = [ ("c1", []); ("c2", [ ("keep", Message.Int 2) ]) ]
+      && metas451 (Lm451.overlay msg)
+         = [ ("c1", [ ("new", Message.Int 3) ]); ("c2", [ ("keep", Message.Int 2) ]) ]);
+   Lm451.clear "d451k";
+   (* keys are verbatim: whitespace, newline and long ids are
+      distinct keys for both message and call ids *)
+   let long451 = String.make 500 'k' in
+   let spaced451 = assistant451 " d451l " [ text451 "a" ] in
+   let plain451 = assistant451 "d451l" [ text451 "b" ] in
+   let long_msg451 = assistant451 long451 [ text451 "c" ] in
+   let newline451 =
+     assistant451 "d451m"
+       [ tool451 "c\n1" (running451 ()); tool451 "c1" (running451 ()) ]
+   in
+   Lt451.set " d451l " "spaced"; Lt451.set long451 "long";
+   Lm451.set "d451m" "c\n1" [ ("k", Message.Int 1) ];
+   check "D451 verbatim whitespace long newline keys"
+     (texts451 (Lt451.overlay spaced451) = [ "spaced" ]
+      && texts451 (Lt451.overlay plain451) = [ "b" ]
+      && texts451 (Lt451.overlay long_msg451) = [ "long" ]
+      && metas451 (Lm451.overlay newline451)
+         = [ ("c\n1", [ ("k", Message.Int 1) ]); ("c1", []) ]); Lt451.clear " d451l ";
+   Lt451.clear long451; Lm451.clear "d451m";
+   (* large appends concatenate verbatim; append after clear
+      is dropped however large *)
+   let msg = assistant451 "d451n" [ text451 "orig" ] in
+   Lt451.set "d451n" (String.make 1000 'a');
+   for _ = 1 to 100 do Lt451.append "d451n" (String.make 100 'b') done;
+   let large451 =
+     match texts451 (Lt451.overlay msg) with
+     | [ s ] ->
+         String.length s = 11000 && s.[0] = 'a' && s.[999] = 'a'
+         && s.[1000] = 'b' && s.[10999] = 'b'
+     | _ -> false
+   in
+   Lt451.clear "d451n"; Lt451.append "d451n" (String.make 100 'z');
+   check "D451 large appends" (large451 && Lt451.overlay msg == msg);
+   (* interleaved ids keep separate text and metadata streams *)
+   let msg_a451 =
+     assistant451 "d451oa" [ text451 "A"; tool451 "c1" (running451 ()) ]
+   in
+   let msg_b451 =
+     assistant451 "d451ob" [ text451 "B"; tool451 "c1" (running451 ()) ]
+   in
+   Lt451.set "d451oa" "a1"; Lt451.set "d451ob" "b1"; Lt451.append "d451oa" "a2";
+   Lt451.append "d451ob" "b2"; Lt451.append "d451oa" "a3";
+   Lm451.set "d451oa" "c1" [ ("who", Message.String "a") ];
+   Lm451.set "d451ob" "c1" [ ("who", Message.String "b") ];
+   check "D451 interleaved ids"
+     (texts451 (Lt451.overlay msg_a451) = [ "a1a2a3" ]
+      && texts451 (Lt451.overlay msg_b451) = [ "b1b2" ]
+      && metas451 (Lm451.overlay msg_a451)
+         = [ ("c1", [ ("who", Message.String "a") ]) ]
+      && metas451 (Lm451.overlay msg_b451)
+         = [ ("c1", [ ("who", Message.String "b") ]) ]); Lt451.clear "d451oa";
+   Lt451.clear "d451ob"; Lm451.clear "d451oa"; Lm451.clear "d451ob";
+   (* overlay results are snapshots: later set/append/clear do
+      not change an earlier result, for text and metadata *)
+   let msg =
+     assistant451 "d451p" [ text451 "orig"; tool451 "c1" (running451 ()) ]
+   in
+   Lt451.set "d451p" "one"; Lm451.set "d451p" "c1" [ ("v", Message.Int 1) ];
+   let snap_text451 = Lt451.overlay msg in
+   let snap_meta451 = Lm451.overlay msg in
+   Lt451.append "d451p" "two"; Lm451.set "d451p" "c1" [ ("v", Message.Int 2) ];
+   let later451 =
+     texts451 (Lt451.overlay msg) = [ "onetwo" ]
+     && metas451 (Lm451.overlay msg) = [ ("c1", [ ("v", Message.Int 2) ]) ]
+   in
+   Lt451.clear "d451p"; Lm451.clear "d451p";
+   check "D451 overlay snapshots"
+     (later451 && texts451 snap_text451 = [ "one" ]
+      && metas451 snap_meta451 = [ ("c1", [ ("v", Message.Int 1) ]) ]
+      && Lt451.overlay msg == msg && Lm451.overlay msg == msg));
   print_endline "test_serve_slice_a ok"
