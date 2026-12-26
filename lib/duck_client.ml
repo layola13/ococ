@@ -162,6 +162,11 @@ let socket () =
   | Some sock when sock <> "" -> Some sock
   | _ -> Some auto_value
 
+(* A daemon/reader that died or idle-closed between
+   calls must surface as EPIPE, not SIGPIPE death of
+   the host (same discipline as Http_engine/Mcp). *)
+let () = Sys.set_signal Sys.sigpipe Sys.Signal_ignore
+
 let mutex = Mutex.create ()
 
 let conn : (string * string option * Duck_serve.client) option ref =
@@ -309,8 +314,25 @@ let spawn_env () =
     String.length s >= String.length prefix
     && String.sub s 0 (String.length prefix) = prefix
   in
-  Unix.environment ()
-  |> Array.to_list
+  let environ = Array.to_list (Unix.environment ()) in
+  (* Phase 229: an auto-spawned daemon is on-demand,
+     not resident: inject a 60s idle-exit default
+     unless the operator configured
+     OPENCODE_DUCK_DAEMON_IDLE_MS themselves (0 =
+     never, passed through).  An explicit [duck serve]
+     without the variable keeps serving until stopped.
+     The reader worker shares this env and ignores the
+     variable (its own idle bound is
+     OPENCODE_DUCK_READER_IDLE_MS, default 60s). *)
+  let idle_default =
+    if
+      List.exists
+        (starts_with "OPENCODE_DUCK_DAEMON_IDLE_MS=")
+        environ
+    then []
+    else [ "OPENCODE_DUCK_DAEMON_IDLE_MS=60000" ]
+  in
+  environ
   |> List.filter (fun kv ->
          not
            (starts_with "OPENCODE_DUCK_DAEMON=" kv
@@ -318,7 +340,7 @@ let spawn_env () =
   |> fun kept ->
   Array.of_list
     ("OPENCODE_DUCK_DAEMON=off"
-    :: "OPENCODE_DUCK_DAEMON_DEFAULT=" :: kept)
+    :: "OPENCODE_DUCK_DAEMON_DEFAULT=" :: idle_default @ kept)
 
 (* Phase 198: which executable serves an auto-spawned
    daemon.  [Env_exe]: OPENCODE_DUCK_DAEMON_EXE override
@@ -666,42 +688,60 @@ let with_client_locked db_path raw_sock f =
   match resolved with
   | Error _ as e -> e
   | Ok sock ->
-      let client =
-        match !conn with
-        | Some (s, e, client) when s = sock && e = expected ->
-            Ok client
-        | _ ->
-            drop_locked ();
-            let fresh =
-              if auto then
-                match ensure_auto db_path with
-                | Ok (_sock, client) -> Ok client
-                | Error _ as e -> e
-              else connect sock expected
-            in
-            (match fresh with
-             | Ok client ->
-                 conn := Some (sock, expected, client);
-                 Ok client
-             | Error _ as e -> e)
+      (* Phase 229: one retry on idle-close.  The frame
+         proves the request was never read by the old
+         daemon (see Duck_serve.handle_client), so
+         resending on a fresh connection -- respawning
+         the auto daemon if it exited -- cannot
+         double-apply a write, and a streamed fold has
+         folded zero rows.  Every other io error keeps
+         the historical no-retry semantics (the write
+         may be durable with its ack lost). *)
+      let rec attempt retried =
+        let client =
+          match !conn with
+          | Some (s, e, client) when s = sock && e = expected ->
+              Ok client
+          | _ ->
+              drop_locked ();
+              let fresh =
+                if auto then
+                  match ensure_auto db_path with
+                  | Ok (_sock, client) -> Ok client
+                  | Error _ as e -> e
+                else connect sock expected
+              in
+              (match fresh with
+               | Ok client ->
+                   conn := Some (sock, expected, client);
+                   Ok client
+               | Error _ as e -> e)
+        in
+        match client with
+        | Error _ as e -> e
+        | Ok client -> (
+            match
+              try f client
+              with Unix.Unix_error (e, _, _) ->
+                Error
+                  (Duck_db.classified Duck_db.Io_error
+                     (Printf.sprintf
+                        "daemon at %s connection lost: %s (no embedded fallback)"
+                        sock (Unix.error_message e)))
+            with
+            | Error e
+              when e.Duck_db.kind = Duck_db.Io_error
+                   && e.Duck_db.message
+                      = Duck_serve.idle_close_message
+                   && not retried ->
+                drop_locked ();
+                attempt true
+            | Error e when e.Duck_db.kind = Duck_db.Io_error ->
+                drop_locked ();
+                Error e
+            | result -> result)
       in
-      (match client with
-       | Error _ as e -> e
-       | Ok client -> (
-           match
-             try f client
-             with Unix.Unix_error (e, _, _) ->
-               Error
-                 (Duck_db.classified Duck_db.Io_error
-                    (Printf.sprintf
-                       "daemon at %s connection lost: %s (no \
-                        embedded fallback)"
-                       sock (Unix.error_message e)))
-           with
-           | Error e when e.Duck_db.kind = Duck_db.Io_error ->
-               drop_locked ();
-               Error e
-           | result -> result))
+      attempt false
 
 let call_locked db_path raw_sock op args =
   with_client_locked db_path raw_sock (fun client ->
@@ -779,12 +819,59 @@ let write_generation_counter = ref 0
 
 let write_generation () = !write_generation_counter
 
+(* Phase 229 generation token, strengthened toward
+   an in-format LSN without a format change: stat
+   fields plus a digest of the first and last 64
+   bytes.  Journal appends move size+tail, snapshot
+   rewrites move inode+head, and an in-place
+   same-size rewrite touching head or tail is now
+   visible even inside one mtime/ctime tick.  Honest
+   bound: an in-place same-size rewrite confined to
+   the middle, inside one timestamp tick, is still
+   invisible -- no current write path does that
+   (append or rename only, sealed never routes), and
+   a true format-internal LSN would need a format
+   revision with old-reader compat, assessed and
+   deferred in docs phase 229.  A torn read during a
+   concurrent append only causes a spurious reload,
+   never a stale serve. *)
 let file_generation file =
   match try Some (Unix.stat file) with Unix.Unix_error _ -> None with
   | None -> "absent"
   | Some st ->
-      Printf.sprintf "%d:%d:%.6f:%.6f" st.Unix.st_ino
-        st.Unix.st_size st.Unix.st_mtime st.Unix.st_ctime
+      let digest =
+        try
+          let fd = Unix.openfile file [ Unix.O_RDONLY ] 0 in
+          Fun.protect
+            ~finally:(fun () -> Unix.close fd)
+            (fun () ->
+              let read_at off len =
+                ignore (Unix.lseek fd off Unix.SEEK_SET);
+                let buf = Bytes.create len in
+                let rec go got =
+                  if got = len then got
+                  else
+                    match Unix.read fd buf got (len - got) with
+                    | 0 -> got
+                    | r -> go (got + r)
+                in
+                Bytes.sub_string buf 0 (go 0)
+              in
+              let size = st.Unix.st_size in
+              let head = read_at 0 (min 64 size) in
+              let tail =
+                if size <= 64 then ""
+                else read_at (size - 64) 64
+              in
+              Digest.to_hex (Digest.string (head ^ tail)))
+        with Unix.Unix_error _ -> "unreadable"
+      in
+      (* ctime deliberately excluded: reading head/tail
+         can bump atime under relatime, which bumps
+         ctime and would make the token self-unstable;
+         mtime + digest carry the detection *)
+      Printf.sprintf "%d:%d:%.6f:%s" st.Unix.st_ino
+        st.Unix.st_size st.Unix.st_mtime digest
 
 let current_generation db_path =
   match Duck_backend.file_of db_path with
@@ -796,7 +883,7 @@ type reader_worker = {
   rw_sock : string;
   rw_pid : int;
   rw_client : Duck_serve.client;
-  rw_generation : string;
+  mutable rw_generation : string;
 }
 
 let reader_worker : reader_worker option ref = ref None
@@ -814,6 +901,11 @@ let reader_snapshot_generation () =
   match !reader_worker with
   | None -> None
   | Some w -> Some w.rw_generation
+
+let reader_worker_pid () =
+  match !reader_worker with
+  | None -> None
+  | Some w -> Some w.rw_pid
 
 let record_reader_route file decision =
   if !reader_route_record <> decision then begin
@@ -856,7 +948,12 @@ let reader_worker_dead w =
   match Unix.waitpid [ Unix.WNOHANG ] w.rw_pid with
   | 0, _ -> false
   | _ -> true
-  | exception Unix.Unix_error _ -> false
+  | exception Unix.Unix_error _ ->
+      (* ECHILD: an earlier dead-check already reaped
+         it (phase 229 reload guard checks twice) --
+         that is dead, not alive; treating it as alive
+         sent a reload frame into a dead socket. *)
+      true
 
 let file_is_sealed file =
   try
@@ -878,14 +975,49 @@ let file_is_sealed file =
 (* Caller holds [mutex].  Spawn (or reuse) the worker
    for [file] at the current generation; [Error reason]
    is a fallback decision, never a read failure. *)
-let ensure_reader_locked file =
+let rec ensure_reader_locked file =
   let generation = file_generation file in
   match !reader_worker with
   | Some w
     when w.rw_file = file && w.rw_generation = generation
          && not (reader_worker_dead w) ->
       Ok w
-  | _ -> (
+  | Some w
+    when w.rw_file = file && not (reader_worker_dead w)
+         && Sys.getenv_opt "OPENCODE_DUCK_READER" <> Some "off"
+         && not (file_is_sealed file) -> (
+      (* Phase 229 write-after-read cost cut: ask the
+         live worker to reload its snapshot in place
+         instead of kill+spawn+link+ctor.  The reload
+         still loads the directory lazily; what is
+         saved is process startup.  An old reader
+         without the op, a transport failure, or a
+         classified reload refusal (corrupt tail the
+         daemon must judge) falls through to the
+         restart/fallback path below exactly as
+         before.  Generation is sampled before the
+         reload: a write landing during it leaves the
+         stored token behind the file, so the next
+         read reloads again -- never a stale serve. *)
+      match
+        try Duck_serve.call w.rw_client "reload" []
+        with Unix.Unix_error (e, _, _) ->
+          Error
+            (Duck_db.classified Duck_db.Io_error
+               (Unix.error_message e))
+      with
+      | Ok _ ->
+          w.rw_generation <- generation;
+          reader_disabled := None;
+          record_reader_route file
+            (Printf.sprintf
+               "reader (pid %d reloaded, generation %s)"
+               w.rw_pid generation);
+          Ok w
+      | Error _ -> ensure_reader_spawn_locked file generation)
+  | _ -> ensure_reader_spawn_locked file generation
+
+and ensure_reader_spawn_locked file generation = (
       stop_reader_worker_locked ();
       if Sys.getenv_opt "OPENCODE_DUCK_READER" = Some "off" then begin
         record_reader_route file "daemon (OPENCODE_DUCK_READER=off)";

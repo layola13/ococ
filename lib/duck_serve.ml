@@ -400,7 +400,45 @@ type server = {
   fts : Duck_fts.manager;
   rw : rwlock;
   mutable txn_counter : int;
+  (* Phase 229: daemon idle exit.  [Some seconds] when
+     OPENCODE_DUCK_DAEMON_IDLE_MS > 0 in this process;
+     auto-spawn injects a 60s default (Duck_client
+     spawn_env), an explicit [duck serve] without the
+     variable never idle-exits.  A connection idle for
+     the bound (and not holding a transaction) is
+     closed with an [idle-close] frame proving any
+     racing request was not processed; the daemon
+     process exits once no connection is open, no
+     schema is attached, and the bound has elapsed
+     since the last accept/disconnect. *)
+  daemon_idle_s : float option;
+  (* Phase 229: committed plaintext length at the
+     last checkpoint eviction, so residency eviction can
+     run at the plain checkpoint threshold without
+     forcing a whole reseal (see [commit]). *)
+  mutable sealed_evict_mark : int;
+  (* Phase 229: set at checkpoint eviction; the actual
+     Gc.compact runs at the handler loop head, where
+     the old resident db is no longer reachable from
+     dispatch stack frames (compacting inside commit
+     could not free it). *)
+  mutable compact_pending : bool;
 }
+
+let daemon_idle_timeout_s () =
+  match Sys.getenv_opt "OPENCODE_DUCK_DAEMON_IDLE_MS" with
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some ms when ms > 0 -> Some (float_of_int ms /. 1000.0)
+      | _ -> None)
+  | None -> None
+
+(* Exact classified message for the idle-close frame:
+   the request that raced the close was never read by
+   the handler, so retrying it once on a fresh
+   connection/daemon cannot double-apply a write. *)
+let idle_close_message =
+  "daemon idle-close (request not processed; safe to retry)" 
 
 let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0)
 
@@ -449,14 +487,14 @@ let reload_core srv =
    state).  A vanished mount file is an explicit io
    error and the mount is dropped visibly, never
    recreated as an empty database. *)
-let reload srv =
+let reload_with srv core =
   let mounts = D.attached_databases srv.db in
   (* phase 212: the old db value is discarded below;
      drop its mounts first so sealed mounts' private
      work dirs are cleaned, then re-attach fresh
      sessions from the acked files *)
   D.drop_attachments srv.db;
-  match reload_core srv with
+  match core srv with
   | Error _ as e -> e
   | Ok () ->
       let rec go = function
@@ -477,6 +515,34 @@ let reload srv =
                | Error _ as e -> e)
       in
       go mounts
+
+let reload srv = reload_with srv reload_core
+
+(* Phase 229: sealed checkpoint eviction without
+   reseal.  The work file already holds every acked
+   byte (commit saved it and sealed the journal frame
+   before this runs), so replacing the resident db
+   with a fresh lazy load of the work file drops
+   resident rows exactly like a plain checkpoint
+   eviction, while the sealed file, its journal and
+   the reseal threshold are untouched -- no unseal,
+   no whole-file reseal, no write amplification.
+   Mounts re-attach from their acked files, as in
+   [reload].  Best effort at the call site: on error
+   the caller keeps serving (the next commit retries;
+   a failed re-attach is the same visible state
+   [reload] would leave after a refused write). *)
+let sealed_evict_reload srv session =
+  reload_with srv (fun srv ->
+      match
+        D.load_classified
+          (Duck_sealed.session_work_path session)
+      with
+      | Ok db ->
+          srv.db <- db;
+          srv.dirty <- false;
+          Ok ()
+      | Error _ as e -> e)
 
 (* Phase 226: checkpoint threshold knob for the
    import peak/time sweep.  Default 256 KiB (phase
@@ -553,31 +619,23 @@ let commit srv =
          checkpoint analogue).  Best effort: the write is
          already durable, so a checkpoint failure must not
          misreport it as failed -- the next commit retries.
-         Phase 220: sealed mains evict at the sealed
-         journal's own reseal threshold instead -- the
-         next commit would whole-reseal anyway, so
-         compacting the work file and resealing now adds
-         no write amplification beyond the existing
-         design, and residency stops growing with total
-         writes since open.  Between reseals a sealed
-         daemon still holds up to one journal-threshold
-         (default 8 MiB) of written rows. *)
+         Phase 220: sealed mains evicted only at the
+         sealed journal's reseal threshold.  Phase 229
+         decouples the two: residency eviction runs at
+         the plain checkpoint threshold by lazy reload
+         of the work file (no reseal), and the reseal
+         threshold governs whole reseals alone. *)
       let compact_heap () =
         (* Eviction freed the resident rows but the major
            heap keeps the pages; compact so a long-lived
            daemon's idle RSS falls back toward baseline.
-           Only when the heap is daemon-sized -- an
-           in-process server inside a large host must not
-           pause it for our bookkeeping. *)
-        if (Gc.stat ()).Gc.heap_words < 4_194_304 then begin
-          Gc.compact ();
-          (* phase 224: checkpoint boundary only, never
-             per batch; measured no RSS change on this
-             host (the retained pages are OCaml heap
-             chunks, not malloc arena), kept as the
-             cheap half of the boundary pair *)
-          ignore (D.malloc_trim ())
-        end
+           Phase 229: only mark pending here -- inside
+           commit the old db is still reachable from
+           dispatch frames, so compacting now cannot
+           return its pages (sealed eviction measured
+           13.8MiB plateau); handle_client compacts at
+           the loop head on a shallow stack. *)
+        srv.compact_pending <- true
       in
       (match srv.sealed with
        | Some session ->
@@ -587,7 +645,14 @@ let commit srv =
            let max_frames, max_bytes =
              Duck_sealed.journal_compaction_limits session
            in
-           if frames >= max_frames || bytes >= max_bytes then
+           let committed =
+             Duck_sealed.session_committed_len session
+           in
+           if committed < srv.sealed_evict_mark then
+             (* work file shrank (snapshot rewrite) *)
+             srv.sealed_evict_mark <- committed;
+           if frames >= max_frames || bytes >= max_bytes then begin
+             srv.sealed_evict_mark <- committed;
              (match
                 D.checkpoint_evict_classified srv.db
                   (Duck_sealed.session_work_path session)
@@ -600,6 +665,25 @@ let commit srv =
                   | Ok () -> compact_heap ()
                   | Error _ -> ())
               | _ -> ())
+           end
+           else if
+             committed - srv.sealed_evict_mark
+             >= checkpoint_threshold_bytes ()
+           then begin
+             (* Phase 229 decoupling: evict residency at
+                the plain checkpoint threshold (default
+                256 KiB of sealed journal) by lazy
+                reload of the work file; the reseal
+                threshold above (default 8 MiB / 1024
+                frames) still governs whole reseals
+                alone.  Before this, a sealed daemon
+                held up to one reseal-threshold of
+                written rows between reseals. *)
+             srv.sealed_evict_mark <- committed;
+             match sealed_evict_reload srv session with
+             | Ok () -> compact_heap ()
+             | Error _ -> ()
+           end
        | None ->
            if !checkpointed then compact_heap ()
            else
@@ -3177,7 +3261,63 @@ let handle_client srv fd =
              | Ok fields -> `Fields fields
              | Error e -> `Err e))
   in
+  (* Phase 229: idle-close.  Between frames (never
+     mid-frame, never with an open transaction) wait
+     at most the idle bound for the next frame; on
+     expiry send [idle-close] and drop the connection.
+     This handler is the only reader of the socket, so
+     a request frame the client raced into the socket
+     buffer after the timeout fired was never read --
+     the idle-close frame proves it was not processed
+     and the client may retry it once safely. *)
+  let idle_expired () =
+    match srv.daemon_idle_s with
+    | None -> false
+    | Some _ when session.txn <> None -> false
+    | Some bound -> (
+        match Unix.select [ fd ] [] [] bound with
+        | [], _, _ -> true
+        | _ -> false
+        | exception Unix.Unix_error _ -> false)
+  in
   let rec loop () =
+    if srv.compact_pending then begin
+      srv.compact_pending <- false;
+      if
+        srv.allow_shutdown
+        || (Gc.stat ()).Gc.heap_words < 4_194_304
+      then begin
+        Gc.compact ();
+        ignore (D.malloc_trim ())
+      end
+    end;
+    if idle_expired () then begin
+      write_frame fd
+        [ "0"; "idle-close"; idle_close_message ];
+      (* Half-close and drain briefly: closing with a
+         racing request unread in the socket buffer
+         would RST and could discard the idle-close
+         frame before the client reads its proof.
+         Drained bytes are discarded unprocessed --
+         that is exactly what the frame asserts. *)
+      (try Unix.shutdown fd Unix.SHUTDOWN_SEND
+       with Unix.Unix_error _ -> ());
+      let buf = Bytes.create 8192 in
+      let deadline = Unix.gettimeofday () +. 0.5 in
+      let rec drain () =
+        if Unix.gettimeofday () < deadline then
+          match Unix.select [ fd ] [] [] 0.1 with
+          | [], _, _ -> ()
+          | _ -> (
+              match Unix.read fd buf 0 (Bytes.length buf) with
+              | 0 -> ()
+              | _ -> drain ()
+              | exception Unix.Unix_error _ -> ())
+          | exception Unix.Unix_error _ -> ()
+      in
+      drain ()
+    end
+    else
     let frame =
       let header = Bytes.create 4 in
       match read_exact_into header 0 4 with
@@ -3513,7 +3653,9 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                    | Some session ->
                        Duck_sealed.session_work_path session
                    | None -> db_path);
-              rw = rw_create (); txn_counter = 0 }
+              rw = rw_create (); txn_counter = 0;
+              daemon_idle_s = daemon_idle_timeout_s ();
+              sealed_evict_mark = 0; compact_pending = false }
           in
           match reload srv with
           | Error _ as e -> e
@@ -3565,11 +3707,52 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                   let c = Condition.create () in
                   let active = ref 0 in
                   let accepted = ref 0 in
+                  (* Phase 229 idle exit: last accept or
+                     disconnect; the process exits only
+                     with no open connection and no
+                     attached schema (attachments are
+                     server state a respawn would lose,
+                     so they pin the daemon, visibly in
+                     docs; transactions pin their
+                     connection in handle_client). *)
+                  let last_activity =
+                    ref (Unix.gettimeofday ())
+                  in
                   let slot_freed () =
                     Mutex.lock m;
                     decr active;
+                    last_activity := Unix.gettimeofday ();
                     Condition.broadcast c;
                     Mutex.unlock m
+                  in
+                  let idle_exit_due () =
+                    match srv.daemon_idle_s with
+                    | None -> false
+                    | Some bound ->
+                        !active = 0
+                        && D.attached_databases srv.db = []
+                        && Unix.gettimeofday ()
+                           -. !last_activity >= bound
+                  in
+                  (* [`Ready] = accept may proceed (blocking
+                     when idle exit is off; 0.25s poll when
+                     on, so a disconnect can start the
+                     exit clock); [`Idle_exit] = bound
+                     elapsed with nothing pinning us. *)
+                  let rec wait_accept () =
+                    match srv.daemon_idle_s with
+                    | None -> `Ready
+                    | Some _ -> (
+                        if idle_exit_due () then `Idle_exit
+                        else
+                          match
+                            Unix.select [ listen_fd ] [] []
+                              0.25
+                          with
+                          | [], _, _ -> wait_accept ()
+                          | _ -> `Ready
+                          | exception Unix.Unix_error _ ->
+                              `Ready)
                   in
                   let rec accept_loop () =
                     Mutex.lock m;
@@ -3581,6 +3764,9 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                     let admit = !accepted < max_clients in
                     Mutex.unlock m;
                     if admit then begin
+                      match wait_accept () with
+                      | `Idle_exit -> Ok ()
+                      | `Ready -> (
                       match Unix.accept listen_fd with
                       | exception
                           Unix.Unix_error (Unix.EINTR, _, _) ->
@@ -3589,6 +3775,8 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                           Mutex.lock m;
                           incr accepted;
                           incr active;
+                          last_activity :=
+                            Unix.gettimeofday ();
                           Mutex.unlock m;
                           (match
                              Thread.create
@@ -3608,7 +3796,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                                (try Unix.close client_fd
                                 with Unix.Unix_error _ -> ());
                                slot_freed ());
-                          accept_loop ()
+                          accept_loop ())
                     end
                     else begin
                       Mutex.lock m;
@@ -3644,17 +3832,49 @@ let kind_of_string = function
   | "unsupported" -> D.Unsupported_file
   | _ -> D.Other_error
 
+(* Phase 229: before sending on a reused connection,
+   an already-queued idle-close frame (or clean EOF)
+   proves this request -- not yet sent -- was not
+   processed, so the caller may retry it once on a
+   fresh connection.  Sequential clients consume
+   every reply, so unsolicited readable data here can
+   only be idle-close/EOF. *)
+let pending_idle_close client =
+  match Unix.select [ client.fd ] [] [] 0.0 with
+  | [], _, _ -> false
+  | _ -> (
+      match read_frame client.fd with
+      | Ok None -> true
+      | Ok (Some ("0" :: "idle-close" :: _)) -> true
+      | _ -> false)
+  | exception Unix.Unix_error _ -> false
+
 let call_plain client op args =
   let id = string_of_int client.next_id in
   client.next_id <- client.next_id + 1;
-  write_frame client.fd (id :: op :: args);
+  if pending_idle_close client then
+    err D.Io_error idle_close_message
+  else
+  match
+    (try Ok (write_frame client.fd (id :: op :: args))
+     with Unix.Unix_error (e, _, _) ->
+       if pending_idle_close client then
+         err D.Io_error idle_close_message
+       else
+         err D.Io_error
+           ("daemon connection lost: " ^ Unix.error_message e))
+  with
+  | Error _ as e -> e
+  | Ok () -> (
   match read_frame client.fd with
   | Error _ as e -> e
   | Ok None -> err D.Io_error "daemon closed connection"
+  | Ok (Some ("0" :: "idle-close" :: _)) ->
+      err D.Io_error idle_close_message
   | Ok (Some (rid :: "ok" :: payload)) when rid = id -> Ok payload
   | Ok (Some (rid :: "err" :: kind :: message :: _)) when rid = id ->
       err (kind_of_string kind) message
-  | Ok (Some _) -> other "malformed response frame"
+  | Ok (Some _) -> other "malformed response frame")
 
 (* Phase 219 streaming fold over [row_list_stream] /
    [row_list_qualified_stream]: rows are decoded chunk by
@@ -3667,7 +3887,20 @@ let call_plain client op args =
 let call_stream client op args init f =
   let id = string_of_int client.next_id in
   client.next_id <- client.next_id + 1;
-  write_frame client.fd (id :: op :: args);
+  if pending_idle_close client then
+    err D.Io_error idle_close_message
+  else
+  match
+    (try Ok (write_frame client.fd (id :: op :: args))
+     with Unix.Unix_error (e, _, _) ->
+       if pending_idle_close client then
+         err D.Io_error idle_close_message
+       else
+         err D.Io_error
+           ("daemon connection lost: " ^ Unix.error_message e))
+  with
+  | Error _ as e -> e
+  | Ok () ->
   let malformed () =
     err D.Io_error
       "malformed row_list_stream reply (connection dropped)"
@@ -3676,6 +3909,8 @@ let call_stream client op args init f =
     match read_frame client.fd with
     | Error _ as e -> e
     | Ok None -> err D.Io_error "daemon closed connection"
+    | Ok (Some ("0" :: "idle-close" :: _)) when seen = 0 ->
+        err D.Io_error idle_close_message
     | Ok (Some (rid :: "chunk" :: n_s :: ncols_s :: cells))
       when rid = id -> (
         match (int_of_string_opt n_s, int_of_string_opt ncols_s) with

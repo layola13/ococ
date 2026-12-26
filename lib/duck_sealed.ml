@@ -1964,6 +1964,12 @@ let session_work_path s = s.s_work_path
 let session_journal_stats s =
   (s.s_journal_frames, s.s_journal_bytes)
 
+(* Phase 229: plaintext bytes committed to the sealed
+   file; the checkpoint-eviction clock (residency
+   grows with plaintext, not with compressed journal
+   bytes). *)
+let session_committed_len s = s.s_committed_len
+
 let journal_compaction_limits s =
   (s.s_max_journal_frames, s.s_max_journal_bytes)
 

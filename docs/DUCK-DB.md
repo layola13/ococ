@@ -22044,3 +22044,145 @@ CI 跑 test_duck_* 即带此门。
   单独三项仍高于 sqlite，打平只在生产路由
   （读 reader、写 daemon）口径下成立；不声称
   lion 合并门槛满足。
+
+## 第二百二十九阶段（2026-12-26，生产路由守成、lion 切默认条件、剩余缺口推进、打包全链冒烟，保持 PIE）
+
+人话：phase228 内部读路由默认开，本阶段补 lion
+切默认条件并守成。daemon 改按需拉起+空闲退出：
+auto-spawn 注入 OPENCODE_DUCK_DAEMON_IDLE_MS
+默认 60000（操作者已设则透传，0=永不；显式
+duck serve 未设该变量仍常驻到手动 stop）。
+连接空闲到期（且无打开事务）daemon 发
+idle-close 帧后半关+drain：该帧证明竞态请求
+从未被 handler 读过，客户端发送前 peek 到
+idle-close/干净 EOF、或写撞 EPIPE 后读到该帧，
+都可安全重发一次（auto 时重拉 daemon），不
+双写、流式 fold 已折行数为 0；其余 io 错误
+保持不重试（ack 可能已丢、写可能已落盘）。
+无连接、无 attached schema 且空闲到期后
+daemon 进程退出并删 socket；attached schema
+钉住 daemon（重拉会丢挂载状态）、事务钉住
+连接，均明记。reader 空闲退出核对不变
+（OPENCODE_DUCK_READER_IDLE_MS 默认 60s）。
+稳态进程树：写不频繁时 daemon 退出、只剩
+ococ+reader（测试钉 socket 消失+reader 在场
++reader VmRSS 3932-4060KiB <4608 预算）；reader
+也空闲到期后只剩 ococ。进程树账：reader+
+daemon 同时常驻时树比 daemon-only 多约
+3.7MiB（reader open 峰值量级），daemon 空闲
+退出后稳态树为 ococ+reader，纯读进程仍不拉
+daemon。
+
+三项回归（test_duck_phase229 钉住）：min-LSN
+写后立刻读不读旧（连续两轮写后读均新值）；
+reader 崩溃（SIGKILL）后下一请求不丢、worker
+新 pid 重启；reader 缺失回退 daemon 且
+.reader.log 有 fallback 记录。路由分类回归
+表逐项钉白名单：row_get 单键/row_list/stats
+走 reader，多键/批量/写/batch/事务 begin-
+commit/FTS/qualified/identify 走 daemon，
+分类翻转即红。预算门补进程树稳态一条
+（上）。
+
+RSS 预算门守成复测（同 harness：长驻进程、
+id/body190/n、10 万行、batch=2000、VmHWM
+5 次中位、热文件、sqlite PRIMARY KEY 索引而
+duck 键扫不对称明记；sqlite open 为 count(*)
+扫描、list 为全行输出消费）：读数 KiB
+（路由/daemon/sqlite）空跑 3536/4340/4320、
+导入 5676/5676/9816（时间中位 duck 4.35s/
+sqlite 3.88s）、open 3896/4652/6484、点查
+4028/4676/4436、list 4672/5804/6396。五项
+路由峰值全低于 sqlite（低 784/4140/2588/
+408/1724），守成；daemon 单独空跑/点查仍
+高 +20/+240，不声称 daemon 打平。
+
+剩余缺口逐项：
+- 写后读 worker 重启成本：reader 新增 reload
+  op 原地重载快照，客户端代次落后时先 reload
+  同 pid、失败（旧 reader 无此 op/传输/分类
+  拒绝）才走原重启/回退。10 万行实测 reload
+  中位 0.44ms vs spawn+hello+stats 5.83ms
+  （约 13 倍）；代次在 reload 前采样，期间落
+  的写使 token 落后、下一读再 reload，永不
+  读旧。顺带修 reader_worker_dead 二次
+  waitpid ECHILD 误判存活（曾把 reload 帧发
+  进死 socket）与 client SIGPIPE 忽略。
+- reader 代次 token 格式内 LSN 评估：真格式内
+  LSN 须改格式并处理旧 reader 兼容，本阶段
+  不取；token 加强为 inode/size/mtime+头尾各
+  64 字节摘要，原地同长改写触头/尾即使
+  mtime 还原也可见（测试钉）；ctime 故意
+  排除（读头尾触发 atime 更新会自扰 ctime）。
+  诚实界：原地同长改写只触中部且在同一
+  mtime tick 内仍不可见——现行写路径只有
+  journal 追加与 rename、sealed 不路由。
+- sealed 主库 reseal 阈值与 checkpoint 解耦：
+  驻留驱逐改按 checkpoint 阈值（默认 256KiB
+  已提交明文增长，OPENCODE_DUCK_CHECKPOINT_
+  BYTES 可调）以 work 文件懒重载驱逐，不
+  unseal、不 reseal、不动 sealed 文件；reseal
+  阈值（8MiB/1024 帧）只管整文件 reseal。
+  6 万行不可压缩 body 批量写后 sealed inode
+  不变、数据全对、daemon VmRSS 12596KiB
+  （预算 <14336；无驱逐驻留为 11.4MB 正文加
+  行开销量级）。Gc.compact 改到 handler loop
+  浅栈处执行（commit 内旧 db 仍被栈引用、
+  compact 释放不了，曾平台 13.8MiB）。
+- 真实形态差分扩面：边缘 cell sqlite 往返
+  （NULL/空串/int64 两极/REAL/非空 BLOB/
+  CJK+emoji/引号换行 tab/5 万字长文/复合
+  主键）import->export 后 quote dump 逐格等
+  （一处明记界：duck cell 无 blob 型，空
+  blob X'' 往返成空 text ''），integrity ok。
+- FTS 语料扩面：unicode61 非 porter 语料
+  300 文档（变音 café/résumé、数字、连字符、
+  重复文档、空/短文档）14 查询与 sqlite
+  FTS5 bm25 同序同分（权重 2.0/1.0）；CJK
+  语料单独特征化：duck unigram+bigram 分词
+  （phase202 有意偏离 sqlite unicode61 整串
+  一 token）使 数据库/迁移/指南 查询为
+  sqlite 的超集（80/40、80/0、40/0），不声称
+  CJK 同序。
+
+打包四二进制全链冒烟：release/build.sh
+--out 临时目录 rc=0，stage guard ok
+（opencode/duck/duck-reader/sqrequest 在场、
+无捆绑 sqlite3），checksums.txt sha256sum
+-c 八项全 OK，tgz 11M、standalone tar.gz
+11M、四 debug 文件齐；解包后四二进制均
+pie executable stripped（opencode 28M、duck
+3.0M、duck-reader 2.2M、sqrequest 1.7M），
+package.json 四 bin 齐，GLIBC 最高 2.29
+低于 2.31 地板。启动冒烟：opencode
+--version v2.5.1、duck help、duck-reader
+help、sqrequest --help 均 rc=0；隔离 HOME
+stage 版 opencode session list rc=0，
+.reader.log 显示走打包 sibling duck-reader、
+missing-table 回退 daemon 建表后回 reader。
+
+- 验证：新增 test_duck_phase229 68/68 ok
+  （分类表、idle env 解析、min-LSN+reload
+  同 pid、crash 重启、缺失回退+日志、token
+  摘要、idle-close 帧+daemon 退出、respawn
+  请求不丢、稳态树预算、sealed 解耦、边缘
+  cell 差分、FTS 差分+CJK 超集）。lib+bin
+  构建 rc=0（4.14.1 -j2，四二进制 pie）。
+  全量 test_duck_* 212 个可执行文件 7594 ok
+  （基线 7527 + 本阶段 68 = 7595，差 1 为
+  phase77 计时检查 worst bulk save 抖动：
+  全量轮红、单跑复跑 18/18 绿一次、17/18
+  红一次，worst_save 0.023s/0.078s 跨阈值，
+  与本阶段改动无关的 fsync 抖动；全量环境
+  OPENCODE_DUCK_DAEMON=off，daemon/reader
+  用例自设 auto+exe）。
+  TMPDIR 钉 .tmp229 并清理，_build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验（合成语料如上，CJK
+  为有意超集偏离）；空 blob 类型丢失如上；
+  daemon 空闲退出在 Windows/macOS 未验，
+  attached schema 钉住 daemon 不退出；格式内
+  LSN 未做（评估如上）；RELR 双构建待用户
+  裁定未取；daemon 单独空跑/点查仍高于
+  sqlite，打平只在生产路由口径下成立；不
+  声称 lion 合并门槛满足。

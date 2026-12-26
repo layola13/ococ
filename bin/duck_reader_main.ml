@@ -57,7 +57,14 @@
    (default 60000; 0 or invalid = never), so a
    read-mostly process does not pin the snapshot
    forever; the client's next read respawns it at the
-   then-current file generation. *)
+   then-current file generation.
+
+   Phase 229: [reload] op reloads the snapshot in
+   place when the file generation moved (write-after-
+   read), saving kill+spawn+link+ctor; a failed
+   reload keeps the old snapshot and returns the
+   classified error, and the client falls back to
+   restart/daemon exactly as before. *)
 
 module D = Ocaml_opencode_lib.Duck_db
 
@@ -254,7 +261,8 @@ let serve db_path socket_path =
     | Error e ->
         print_error e;
         1
-    | Ok db -> (
+    | Ok db0 -> (
+        let db = ref db0 in
         (try Unix.unlink socket_path with Unix.Unix_error _ -> ());
         let listen_fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
         Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
@@ -299,11 +307,24 @@ let serve db_path socket_path =
                        | "hello", _ -> Some (other "already greeted")
                        | "ping", [] -> Some (Ok [ "pong" ])
                        | "identify", [] -> Some (Ok [ db_path ])
-                       | "stats", [] -> Some (stats_payload db)
+                       | "reload", [] -> (
+                           match load_snapshot db_path with
+                           | Ok fresh ->
+                               db := fresh;
+                               Some
+                                 (Ok
+                                    [
+                                      "reloaded";
+                                      string_of_int
+                                        (List.length
+                                           (D.table_names fresh));
+                                    ])
+                           | Error e -> Some (Error e))
+                       | "stats", [] -> Some (stats_payload !db)
                        | "row_get", table :: nkeys :: rest ->
-                           Some (row_get_payload db table nkeys rest)
+                           Some (row_get_payload !db table nkeys rest)
                        | "row_list", [ table ] -> (
-                           match D.select_all_classified db table with
+                           match D.select_all_classified !db table with
                            | Error e -> Some (Error e)
                            | Ok rows ->
                                let ncols =
@@ -325,7 +346,7 @@ let serve db_path socket_path =
                            let chunk_rows = ref 0 in
                            let ncols =
                              ref
-                               (match D.table_columns db table with
+                               (match D.table_columns !db table with
                                 | Some cols -> List.length cols
                                 | None -> 0)
                            in
@@ -341,7 +362,7 @@ let serve db_path socket_path =
                              end
                            in
                            (match
-                              D.fold_rows_classified db table 0
+                              D.fold_rows_classified !db table 0
                                 (fun total row ->
                                   if !ncols = 0 then
                                     ncols := List.length row;
