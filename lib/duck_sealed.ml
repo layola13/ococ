@@ -1088,7 +1088,13 @@ let factors_of_env () =
    found. *)
 let open_session_with factors ~read_only db_path =
   let cfg = factors.f_cfg in
-  (
+  (* phase 214: opening a sealed participant recovers a
+     pending cross-file transaction (sealed bytes restored
+     as opaque bytes) before anything is unsealed *)
+  match D.recover_txn_for_path db_path with
+  | Error _ as e -> e
+  | Ok () -> (
+
       let existing =
         if Sys.file_exists db_path then Some (read_file db_path)
         else None
@@ -1179,6 +1185,11 @@ let open_session_with factors ~read_only db_path =
    daemon's reload / rollback path), replaying the
    journal and dropping any torn tail. *)
 let reload_work s db_path =
+  (* phase 214: a failed cross-file commit reloads through
+     here; recover the prepared intent before unsealing *)
+  match D.recover_txn_for_path db_path with
+  | Error _ as e -> e
+  | Ok () ->
   try
     let data = read_file db_path in
     match

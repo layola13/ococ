@@ -1596,6 +1596,17 @@ let attached_embedded db =
 let save_schema_embedded db ~name =
   Duck_db.save_schema_classified db ~name
 
+(* Phase 214: embedded twin of the daemon commit -- main
+   plus every writable mount saved as one cross-file
+   two-phase commit (intent log + recovery on reopen),
+   exactly the daemon's save-before-ack.  The embedded
+   main is plaintext here (a sealed main lives behind
+   the daemon / Duck_sealed session), mounts may be
+   sealed through [attach_embedded]. *)
+let save_all_embedded db ~main_path =
+  Duck_db.save_all_classified db ~main_path ~main_opaque:false
+    ~main_flush:(fun () -> Duck_db.save_classified db main_path)
+
 let create_table_qualified_embedded db qualified columns =
   Duck_db.create_table_qualified_classified db qualified columns
 

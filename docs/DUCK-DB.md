@@ -20119,3 +20119,87 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   phase202。FTS 差分只到 900 文档量级，
   万级文档 NEAR 高频叶剪枝未验（phase203
   同界）。
+
+## 第二百一十四阶段（2026-12-26，跨文件两阶段提交：intent 日志 + 恢复，commit 中途崩溃不再一新一旧）
+
+- 选题与红证：phase209 跨 schema 原子性是内存态，
+  phase210/212 daemon commit 把挂载与主库逐个 save，
+  诚实界一直明记 save 中途崩溃可留一新一旧。先合成
+  fixture 复现：主库+挂载各 v1，子进程按现行 commit
+  顺序（挂载先存、主库后存）写 v2 后在两存之间
+  kill -9，重开 main=[1] aux=[1,2]，红证成立。
+- 机制（lib/duck_db.ml phase214 节）：新增原子提交
+  入口 save_all_classified（主库 flush 由调用方给：
+  明文 save 或 sealed 工作文件 save+commit_work；
+  挂载走 flush_attachment，sealed 挂载以 sealed
+  字节为参与文件），daemon save-before-ack 与内嵌
+  双子 Duck_client.save_all_embedded 同走此路。
+  脏参与文件少于两个时仍是旧顺序 save（单文件
+  journal append/快照 rename/sealed 帧本身原子）；
+  两个及以上时走 intent 日志两阶段：(1) 写
+  <main>.duck-txn 状态 preparing（txid、参与文件
+  绝对路径、存前存在标志、旧大小、copy 参与的
+  备份 MD5），每参与文件旁写 <file>.duck-txn-ptr
+  指向 intent（sqlite master journal 同形：打开
+  任一参与文件都能找到事务）；(2) 备份各参与
+  文件提交前字节到 <file>.duck2pc-<txid>.bak
+  （流式拷贝+fsync+rename），可证明纯 journal
+  append 的明文参与只记旧大小、回滚截断，不付
+  拷贝；sealed 参与（flush 不透明）一律 copy，
+  因子不进日志；(3) intent 原子改写 prepared 后
+  才逐个 save 参与文件；(4) intent 改写 committed
+  为原子裁决点，ack 在其后：标记前崩溃恢复全回
+  旧、标记后崩溃全为新（清理未完只留孤儿
+  ptr/backup，下次打开扫除）；(5) 清理先删
+  intent 再删 ptr/backup。只读挂载不参与。
+- 恢复：load/open_file/attach/sealed 会话打开与
+  reload、文件入口读者（load_no_migrate）在读
+  字节前先 recover_txn_for_path：preparing 丢弃
+  （尚无 save 运行）、prepared 逐参与回滚
+  （备份 MD5 先验、temp+rename、恢复中途再崩溃
+  幂等；提交前不存在的参与删除、截断参与截回
+  旧大小）、committed 只清理。intent 损坏或备份
+  摘要不符是 Corrupt_file 拒绝且不碰任何文件。
+  intent 待恢复期间直存参与文件拒绝（save/
+  save_schema/detach flush/save_all 同守卫），
+  参与 save 中途失败留 prepared 并明说须重开
+  恢复（daemon 失败 reload 正走此路）；同 db 值
+  重试拒绝，不拿已与文件脱节的内存 journal 猜。
+- 差分口径：test_duck_phase214 40/40。崩溃点逐个
+  kill -9 注入（preparing、backup:aux、backup:main、
+  prepared、saved:aux、saved:main、committed、
+  cleanup）：标记前全旧、标记后全新，恢复后无
+  intent/ptr/backup 残留；挂载先重开（ptr 恢复）、
+  attach 先行恢复、三文件、只读挂载不参与、新建
+  主库参与（回滚删文件）、快照 save 参与走备份
+  copy 而 append 参与走截断、参与失败留 prepared
+  与重开恢复、事务中 save_all 拒绝、备份摘要
+  篡改/intent 损坏拒绝且不碰文件、sealed 挂载+
+  明文主库内嵌三崩溃点、daemon 明文与 sealed
+  主库（+sealed 挂载）commit 中 kill -9 两裁决
+  侧。sqlite3 3.45.1 实测钉入（测试侧 CLI，产品
+  不 spawn sqlite3）：跨库 commit 两边同落、
+  rollback 两边同无、事务中 kill -9 两边同无且
+  重开恢复——duck 崩溃点结果集与之同为全有或
+  全无，裁决点是 commit 标记。
+- 验证：受影响 phase165/166/180/193/197/201/
+  209–213 先行复跑全过；phase19–214 与
+  test_duck_db 逐个亲跑合计 6632 ok/0 fail
+  （OPENCODE_DUCK_DAEMON=off 基线环境；phase77
+  计时抖动首跑 17/18、单独重跑 18/18 后计入；
+  基线段复数 6592，与上阶段文档 6584 差 8，
+  本阶段未改旧测试，差在环境条件计数）。lib+bin
+  构建 rc=0（4.14.1 -j2，含 pty_daemon_main 与
+  duck_main）。TMPDIR 钉 .tmp-build214 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：copy 参与（sealed、快照 save）
+  每次多脏 commit 付 O(文件) 备份拷贝，append
+  明文参与只付 intent；真断电（fsync 顺序之外
+  的介质行为）未验，kill -9 为崩溃模型；只读
+  打开参与文件仍会执行恢复写（sqlite 对 hot
+  journal 只读拒绝，duck 恢复一致性并明记）；
+  两进程竞态恢复同一 intent 不在单写者契约内；
+  不经打开数据库的裸文件工具（seal/export 原始
+  字节）不先恢复；真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；不声称 lion 合并门槛
+  满足。

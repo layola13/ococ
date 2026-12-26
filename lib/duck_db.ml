@@ -20473,8 +20473,512 @@ let reuse_candidates db path =
            | None -> ());
           None)
 
+(* ---- Phase 214: cross-file two-phase commit ----
+
+   Phase 209 made cross-schema transactions atomic in
+   memory and phase 210/212 saved every mounted file at
+   daemon commit, but the files still saved one after
+   another: a crash (kill -9, power loss as far as fsync
+   ordering reaches) between two participant saves left
+   one file new and another old.  This section is the
+   master-journal equivalent (sqlite's cross-database
+   transaction atomicity): [save_all_classified] (below,
+   after the attach section) wraps the participant
+   saves of one commit in an intent log.
+
+   Protocol, for a commit with two or more dirty
+   participant files (a single dirty file needs none:
+   its journal append / snapshot rename / sealed frame
+   is already atomic on its own):
+
+   1. Write the intent log [<main>.duck-txn] in state
+      [preparing], listing every participant (absolute
+      path, existed-before flag, old size, MD5 of the
+      backup for copy participants) under a fresh txid,
+      and a pointer file [<participant>.duck-txn-ptr]
+      beside each participant naming the intent -- so
+      opening ANY participant finds the transaction,
+      as sqlite's per-database journals point at the
+      master journal.  Intent and pointers land by
+      temp+fsync+rename, directory fsynced.
+   2. Back up each participant's pre-commit bytes to
+      [<participant>.duck2pc-<txid>.bak] (streamed copy,
+      fsync, rename).  A participant whose save is
+      provably a pure journal append records only its
+      old size instead: rollback truncates the appended
+      frame away, no copy paid.  Sealed participants
+      (opaque flush) always copy; the sealed bytes are
+      backed up and restored as opaque bytes, factors
+      never enter the log.
+   3. Rewrite the intent in state [prepared] (atomic
+      rename).  Only now may participant saves run.
+   4. Save each participant (each individually atomic
+      as before), then rewrite the intent in state
+      [committed].  The commit marker is the atomic
+      decision point, and the caller acks only after it
+      lands: crash before it and recovery rolls every
+      participant back to the pre-commit bytes (the
+      transaction is lost whole, never half); crash
+      after it and every participant is already new,
+      recovery only finishes cleanup.  This is the
+      sqlite outcome set -- both or neither -- with
+      the marker, not the last save, deciding.
+   5. Cleanup deletes the intent first, then pointers
+      and backups: a crash mid-cleanup leaves at most
+      orphan pointers/backups beside consistent files,
+      swept on the next open / prepare.
+
+   Recovery ([recover_txn_for_path]) runs before any
+   participant file is read: [load_classified],
+   [open_file_classified], attach, and the sealed
+   session open / reload all call it, so reopening the
+   main file or any mount first restores consistency.
+   [preparing] discards (no save had run), [prepared]
+   restores every participant from its backup
+   (digest-verified before the restore, temp+rename,
+   idempotent across a crash during recovery itself;
+   a participant that did not exist before is removed,
+   a truncate participant is truncated back), and
+   [committed] only cleans up.  A corrupt intent or a
+   backup whose digest disagrees is a [Corrupt_file]
+   refusal that touches nothing -- recovery never
+   guesses.
+
+   While an intent is pending, direct saves of a
+   participant refuse (the file writers below check):
+   the one process that may write participants is the
+   [save_all_classified] that prepared the intent
+   ([txn_in_progress]).  A participant save failing
+   mid-commit leaves the intent [prepared] on purpose;
+   the caller must reopen (the daemon reload does,
+   which recovers) rather than retry from in-memory
+   journals that no longer describe the files.
+
+   Honest bounds: copy participants pay an O(file)
+   backup copy per multi-dirty commit (append-only
+   plaintext participants pay only the intent);
+   recovery is a write, so opening a participant
+   read-only still recovers it (sqlite refuses a hot
+   journal read-only; duck restores consistency
+   instead and says so); two processes racing recovery
+   of the same intent restore identical bytes but are
+   outside the single-writer contract; direct file
+   tools that read bytes without opening the database
+   (seal/export of a raw file) do not recover first. *)
+
+let txn_fault_hook : (string -> unit) ref = ref (fun _ -> ())
+let txn_fault_point point = !txn_fault_hook point
+let txn_in_progress = ref 0
+
+let txn_intent_path main_path = main_path ^ ".duck-txn"
+let txn_ptr_path path = path ^ ".duck-txn-ptr"
+
+let txn_recovery_pending path =
+  Sys.file_exists (txn_intent_path path)
+  || Sys.file_exists (txn_ptr_path path)
+
+let txn_abs path =
+  if Filename.is_relative path then
+    Filename.concat (Sys.getcwd ()) path
+  else path
+
+let txn_escape s =
+  let buf = Buffer.create (String.length s) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c = '/' || c = '.' || c = '_' || c = '-'
+      then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    s;
+  Buffer.contents buf
+
+let txn_unescape s =
+  let buf = Buffer.create (String.length s) in
+  let rec go i =
+    if i < String.length s then
+      if s.[i] = '%' && i + 2 < String.length s then begin
+        match int_of_string_opt ("0x" ^ String.sub s (i + 1) 2) with
+        | Some n ->
+            Buffer.add_char buf (Char.chr n);
+            go (i + 3)
+        | None -> raise (Corrupt "bad escape in txn intent")
+      end
+      else begin
+        Buffer.add_char buf s.[i];
+        go (i + 1)
+      end
+  in
+  go 0;
+  Buffer.contents buf
+
+type txn_participant = {
+  tp_name : string;
+  tp_path : string; (* absolute *)
+  tp_existed : bool;
+  tp_old_size : int;
+  tp_truncate : bool; (* rollback by truncation, no backup *)
+  tp_digest : string; (* MD5 hex of backup, "-" if none *)
+  tp_backup : string;
+}
+
+type txn_handle = {
+  th_intent : string;
+  th_txid : string;
+  th_participants : txn_participant list;
+}
+
+let txn_counter = ref 0
+
+let txn_new_txid () =
+  incr txn_counter;
+  Printf.sprintf "%d-%d-%d" (Unix.getpid ()) !txn_counter
+    (int_of_float (Unix.gettimeofday () *. 1000.0))
+
+let txn_intent_contents state txid participants =
+  let buf = Buffer.create 256 in
+  Buffer.add_string buf "DUCKTXN1\n";
+  Buffer.add_string buf ("state " ^ state ^ "\n");
+  Buffer.add_string buf ("txid " ^ txid ^ "\n");
+  List.iter
+    (fun p ->
+      Buffer.add_string buf
+        (Printf.sprintf "participant %s %d %d %s %s %s\n"
+           (txn_escape p.tp_name)
+           (if p.tp_existed then 1 else 0)
+           p.tp_old_size
+           (if p.tp_truncate then "truncate" else "copy")
+           p.tp_digest (txn_escape p.tp_path)))
+    participants;
+  Buffer.contents buf
+
+let txn_parse_intent intent =
+  try
+    let ic = open_in_bin intent in
+    let data =
+      Fun.protect
+        ~finally:(fun () -> close_in_noerr ic)
+        (fun () -> In_channel.input_all ic)
+    in
+    match String.split_on_char '\n' data with
+    | "DUCKTXN1" :: rest ->
+        let state = ref None in
+        let txid = ref None in
+        let participants = ref [] in
+        List.iter
+          (fun line ->
+            if line = "" then ()
+            else
+              match String.split_on_char ' ' line with
+              | [ "state"; s ] -> state := Some s
+              | [ "txid"; t ] -> txid := Some t
+              | [ "participant"; name; existed; size; mode;
+                  digest; path ] ->
+                  let path = txn_unescape path in
+                  participants :=
+                    { tp_name = txn_unescape name;
+                      tp_path = path;
+                      tp_existed = existed = "1";
+                      tp_old_size =
+                        (match int_of_string_opt size with
+                         | Some n -> n
+                         | None ->
+                             raise
+                               (Corrupt "bad size in txn intent"));
+                      tp_truncate = mode = "truncate";
+                      tp_digest = digest;
+                      tp_backup =
+                        path ^ ".duck2pc-"
+                        ^ (match !txid with
+                           | Some t -> t
+                           | None ->
+                               raise
+                                 (Corrupt
+                                    "txn intent participant before txid"))
+                        ^ ".bak" }
+                    :: !participants
+              | _ -> raise (Corrupt "bad line in txn intent"))
+          rest;
+        (match (!state, !txid, List.rev !participants) with
+         | Some state, Some txid, (_ :: _ as ps)
+           when state = "preparing" || state = "prepared"
+                || state = "committed" ->
+             Ok (state, { th_intent = intent; th_txid = txid;
+                          th_participants = ps })
+         | _ -> raise (Corrupt "incomplete txn intent"))
+    | _ -> raise (Corrupt "bad txn intent magic")
+  with
+  | Corrupt msg ->
+      Error
+        (classified Corrupt_file
+           ("cross-file transaction intent " ^ intent ^ ": " ^ msg
+            ^ "; files left untouched"))
+  | Sys_error msg -> Error (classified Io_error msg)
+
+let txn_copy_atomic src dst =
+  (* streamed copy to a unique temp beside [dst], fsync,
+     rename -- a crash never leaves a partial [dst] *)
+  let tmp = ref None in
+  try
+    let tmp_name, out_fd = open_unique_tmp dst in
+    tmp := Some tmp_name;
+    let in_fd = Unix.openfile src [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close in_fd)
+      (fun () ->
+        let buf = Bytes.create 65536 in
+        let rec go () =
+          let n = Unix.read in_fd buf 0 (Bytes.length buf) in
+          if n > 0 then begin
+            write_all_bytes out_fd buf 0 n;
+            go ()
+          end
+        in
+        go ());
+    Unix.fsync out_fd;
+    Unix.close out_fd;
+    Unix.rename tmp_name dst;
+    tmp := None;
+    fsync_dir dst;
+    (try Unix.chmod dst 0o600 with Unix.Unix_error _ -> ());
+    Ok ()
+  with
+  | Unix.Unix_error (e, _, _) ->
+      (match !tmp with
+       | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
+       | None -> ());
+      Error (classified Io_error (Unix.error_message e))
+  | Short_write ->
+      (match !tmp with
+       | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
+       | None -> ());
+      Error (classified Io_error "short write")
+
+let txn_unlink path =
+  try Unix.unlink path with Unix.Unix_error _ -> ()
+
+let txn_cleanup handle =
+  (* intent first: a crash after this leaves only orphan
+     pointers/backups beside consistent files *)
+  txn_unlink handle.th_intent;
+  fsync_dir handle.th_intent;
+  List.iter
+    (fun p ->
+      txn_unlink (txn_ptr_path p.tp_path);
+      txn_unlink p.tp_backup;
+      fsync_dir p.tp_path)
+    handle.th_participants
+
+let txn_sweep_orphans path =
+  (* backups of [path] whose intent is gone (crash during
+     cleanup); single-writer contract makes this safe *)
+  let dir = Filename.dirname path in
+  let prefix = Filename.basename path ^ ".duck2pc-" in
+  match Sys.readdir dir with
+  | exception Sys_error _ -> ()
+  | names ->
+      Array.iter
+        (fun name ->
+          if
+            String.length name > String.length prefix + 4
+            && String.sub name 0 (String.length prefix) = prefix
+            && String.sub name (String.length name - 4) 4 = ".bak"
+          then txn_unlink (Filename.concat dir name))
+        names
+
+let txn_restore_participant p =
+  if not p.tp_existed then begin
+    txn_unlink p.tp_path;
+    fsync_dir p.tp_path;
+    Ok ()
+  end
+  else if p.tp_truncate then
+    try
+      let fd = Unix.openfile p.tp_path [ Unix.O_WRONLY ] 0 in
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          let size = (Unix.fstat fd).Unix.st_size in
+          if size < p.tp_old_size then
+            raise
+              (Corrupt
+                 "participant shrank below its pre-commit size");
+          Unix.ftruncate fd p.tp_old_size;
+          Unix.fsync fd);
+      Ok ()
+    with
+    | Corrupt msg ->
+        Error
+          (classified Corrupt_file
+             ("cross-file transaction recovery: " ^ p.tp_path
+              ^ ": " ^ msg ^ "; intent left in place"))
+    | Unix.Unix_error (e, _, _) ->
+        Error
+          (classified Io_error
+             ("cross-file transaction recovery: " ^ p.tp_path
+              ^ ": " ^ Unix.error_message e
+              ^ "; intent left in place"))
+  else if not (Sys.file_exists p.tp_backup) then
+    Error
+      (classified Corrupt_file
+         ("cross-file transaction recovery: backup missing for "
+          ^ p.tp_path ^ "; intent left in place"))
+  else if Digest.to_hex (Digest.file p.tp_backup) <> p.tp_digest
+  then
+    Error
+      (classified Corrupt_file
+         ("cross-file transaction recovery: backup digest mismatch for "
+          ^ p.tp_path ^ "; intent left in place"))
+  else txn_copy_atomic p.tp_backup p.tp_path
+
+let txn_recover_intent intent =
+  match txn_parse_intent intent with
+  | Error _ as e -> e
+  | Ok (state, handle) -> (
+      match state with
+      | "preparing" | "committed" ->
+          txn_cleanup handle;
+          Ok ()
+      | _ ->
+          (* prepared: roll every participant back *)
+          let rec go = function
+            | [] -> Ok ()
+            | p :: rest -> (
+                match txn_restore_participant p with
+                | Ok () -> go rest
+                | Error _ as e -> e)
+          in
+          Result.map (fun () -> txn_cleanup handle)
+            (go handle.th_participants))
+
+let recover_txn_for_path path =
+  if !txn_in_progress > 0 then Ok ()
+  else
+    let intent = txn_intent_path path in
+    if Sys.file_exists intent then txn_recover_intent intent
+    else
+      let ptr = txn_ptr_path path in
+      if not (Sys.file_exists ptr) then Ok ()
+      else
+        let pointed =
+          try
+            let ic = open_in_bin ptr in
+            let data =
+              Fun.protect
+                ~finally:(fun () -> close_in_noerr ic)
+                (fun () -> In_channel.input_all ic)
+            in
+            Some (String.trim data)
+          with Sys_error _ -> None
+        in
+        match pointed with
+        | Some intent when Sys.file_exists intent ->
+            txn_recover_intent intent
+        | _ ->
+            (* intent already decided and deleted; the
+               files are consistent, sweep the orphans *)
+            txn_unlink ptr;
+            txn_sweep_orphans (txn_abs path);
+            fsync_dir path;
+            Ok ()
+
+(* [specs] is (name, path, truncate-rollback-ok). *)
+let txn_prepare ~main_path specs =
+  let txid = txn_new_txid () in
+  let intent = txn_abs (txn_intent_path main_path) in
+  let participants =
+    List.map
+      (fun (name, path, truncate_ok) ->
+        let path = txn_abs path in
+        let existed = Sys.file_exists path in
+        let old_size =
+          if existed then (Unix.stat path).Unix.st_size else 0
+        in
+        { tp_name = name; tp_path = path; tp_existed = existed;
+          tp_old_size = old_size;
+          tp_truncate = truncate_ok && existed;
+          tp_digest = "-";
+          tp_backup = path ^ ".duck2pc-" ^ txid ^ ".bak" })
+      specs
+  in
+  let handle =
+    { th_intent = intent; th_txid = txid;
+      th_participants = participants }
+  in
+  let write_state state participants =
+    write_atomic intent
+      (txn_intent_contents state txid participants)
+  in
+  let prepare () =
+    Result.bind (write_state "preparing" participants) (fun () ->
+        txn_fault_point "preparing";
+        let rec ptrs = function
+          | [] -> Ok ()
+          | p :: rest ->
+              Result.bind
+                (write_atomic (txn_ptr_path p.tp_path)
+                   (intent ^ "\n"))
+                (fun () -> ptrs rest)
+        in
+        Result.bind (ptrs participants) (fun () ->
+            let rec backups acc = function
+              | [] -> Ok (List.rev acc)
+              | p :: rest ->
+                  if p.tp_truncate || not p.tp_existed then begin
+                    txn_fault_point ("backup:" ^ p.tp_name);
+                    backups (p :: acc) rest
+                  end
+                  else
+                    Result.bind
+                      (txn_copy_atomic p.tp_path p.tp_backup)
+                      (fun () ->
+                        let p =
+                          { p with
+                            tp_digest =
+                              Digest.to_hex
+                                (Digest.file p.tp_backup) }
+                        in
+                        txn_fault_point ("backup:" ^ p.tp_name);
+                        backups (p :: acc) rest)
+            in
+            Result.bind (backups [] participants)
+              (fun participants ->
+                Result.map
+                  (fun () ->
+                    { handle with th_participants = participants })
+                  (write_state "prepared" participants))))
+  in
+  match prepare () with
+  | Ok handle ->
+      txn_fault_point "prepared";
+      Ok handle
+  | Error _ as e ->
+      (* no participant save has run: discard the intent *)
+      txn_cleanup handle;
+      e
+
+let txn_commit handle =
+  match
+    write_atomic handle.th_intent
+      (txn_intent_contents "committed" handle.th_txid
+         handle.th_participants)
+  with
+  | Error _ as e -> e
+  | Ok () ->
+      txn_fault_point "committed";
+      txn_fault_point "cleanup";
+      txn_cleanup handle;
+      Ok ()
+
+let txn_abort handle = txn_cleanup handle
+
 let save_snapshot db path =
   if savepoint_active db then persist_refused "save"
+  else if !txn_in_progress = 0 && txn_recovery_pending path then
+    Error (classified Other_error ("save: cross-file transaction recovery pending for " ^ path ^ "; reopen the database to recover"))
   else
   let tmp = ref None in
   let unlink_tmp () =
@@ -21703,6 +22207,11 @@ let save_append_inner db path =
    bound are not file corruption. *)
 let save_append db path =
   if savepoint_active db then persist_refused "save"
+  else if !txn_in_progress = 0 && txn_recovery_pending path then
+    Error
+      (classified Other_error
+         ("save: cross-file transaction recovery pending for "
+          ^ path ^ "; reopen the database to recover"))
   else
   try save_append_inner db path
   with Corrupt msg ->
@@ -21815,7 +22324,12 @@ let appendable_base db path =
   | None -> false
 
 let save_classified db path =
-  if not (appendable_base db path) then begin
+  if !txn_in_progress = 0 && txn_recovery_pending path then
+    Error
+      (classified Other_error
+         ("save: cross-file transaction recovery pending for "
+          ^ path ^ "; reopen the database to recover"))
+  else if not (appendable_base db path) then begin
     (* Format upgrade (DUCKDB1/2 base): keep the original
        bytes as the rollback copy before the first DUCKDB3
        rewrite, mirroring the schema-migration .bak-v<old>
@@ -22096,7 +22610,7 @@ let migrate_file db path original_bytes =
                 }))
 
 
-let load_classified path =
+let load_classified_inner path =
   try
     let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
     let file_size = (Unix.fstat fd).Unix.st_size in
@@ -22173,6 +22687,12 @@ let load_classified path =
   | Unix.Unix_error (e, _, _) ->
       Error (classified Io_error ("load: " ^ Unix.error_message e))
 
+(* Phase 214: opening any participant recovers a pending
+   cross-file transaction before its bytes are read. *)
+let load_classified path =
+  Result.bind (recover_txn_for_path path) (fun () ->
+      load_classified_inner path)
+
 (* Historical string-error load; message unchanged. *)
 let load path =
   Result.map_error classified_error_to_string (load_classified path)
@@ -22182,7 +22702,14 @@ let load path =
    silently emptied db.  A missing file is a fresh db, not an
    [Io_error] -- that is [load_classified]'s contract. *)
 let open_file_classified path =
-  if Sys.file_exists path then load_classified path
+  (* phase 214: recovery first -- a participant created by
+     the interrupted commit is removed again, and a main
+     file the commit had not reached yet still recovers
+     its mounts through the intent beside it *)
+  match recover_txn_for_path path with
+  | Error _ as e -> e
+  | Ok () ->
+  if Sys.file_exists path then load_classified_inner path
   else
     let db = open_db () in
     match kv_init db with
@@ -23597,7 +24124,7 @@ let dump_db db =
    rewrite its source, so an older schema version is
    dumped as-is (user_version carries it) instead of
    being reconciled and persisted first. *)
-let load_no_migrate path =
+let load_no_migrate_inner path =
   try
     let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
     let file_size = (Unix.fstat fd).Unix.st_size in
@@ -23657,6 +24184,13 @@ let load_no_migrate path =
   | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
   | Unix.Unix_error (e, _, _) ->
       Error (classified Io_error ("load: " ^ Unix.error_message e))
+
+
+(* Phase 214: file-entry readers recover first, exactly as
+   [load_classified]. *)
+let load_no_migrate path =
+  Result.bind (recover_txn_for_path path) (fun () ->
+      load_no_migrate_inner path)
 
 let dump_file path =
   Result.bind (load_no_migrate path) dump_db
@@ -25446,9 +25980,15 @@ let register_attachment db ~name ~path ~read_only ~attached
    installed (save the private work file, seal the
    commit), else the phase-165 plaintext save. *)
 let flush_attachment a =
-  match a.a_flush with
-  | Some flush -> flush a.a_db
-  | None -> save_classified a.a_db a.a_path
+  if !txn_in_progress = 0 && txn_recovery_pending a.a_path then
+    Error
+      (classified Other_error
+         ("save_schema: cross-file transaction recovery pending for "
+          ^ a.a_path ^ "; reopen the database to recover"))
+  else
+    match a.a_flush with
+    | Some flush -> flush a.a_db
+    | None -> save_classified a.a_db a.a_path
 
 let cleanup_attachment a =
   drop_snap_fd a.a_db;
@@ -25468,7 +26008,13 @@ let drop_attachments db =
 let attach_db_classified db ~name ~path ?(read_only = false) () =
   match attach_validate db ~name ~path with
   | Error _ as e -> e
-  | Ok () ->
+  | Ok () -> (
+      (* phase 214: attaching a participant of an
+         interrupted cross-file commit recovers the whole
+         transaction before the mount is read (or created) *)
+      match recover_txn_for_path path with
+      | Error _ as e -> e
+      | Ok () ->
       let loaded =
         if Sys.file_exists path then load_classified path
         else if read_only then
@@ -25481,7 +26027,7 @@ let attach_db_classified db ~name ~path ?(read_only = false) () =
           Result.map (fun () -> fresh) (save_classified fresh path)
       in
       Result.bind loaded (fun attached ->
-          register_attachment db ~name ~path ~read_only ~attached ())
+          register_attachment db ~name ~path ~read_only ~attached ()))
 
 let attach_db db ~name ~path ?read_only () =
   Result.map_error classified_error_to_string
@@ -25591,6 +26137,141 @@ let save_schema_classified db ~name =
 let save_schema db ~name =
   Result.map_error classified_error_to_string
     (save_schema_classified db ~name)
+
+(* ---- Phase 214: save every schema atomically ----
+
+   [save_all_classified db ~main_path ~main_opaque
+   ~main_flush] is the
+   commit point for a main database plus its writable
+   mounts: the daemon's save-before-ack and the embedded
+   twin both land here.  [main_flush] is the caller's
+   main-file save (plaintext [save_classified], or the
+   sealed work-file save + [commit_work]); mounts flush
+   through [flush_attachment], so sealed mounts ride the
+   same protocol with their sealed bytes as the
+   participant file.  Readonly mounts never participate.
+
+   With fewer than two dirty participants this is exactly
+   the old sequential save (mounts first, then main --
+   each file's own save is atomic, and a clean
+   participant's flush is at most compaction of
+   unchanged logical state).  With two or more, the
+   phase-214 intent log above wraps the dirty saves:
+   prepare (intent + pointers + backups), save each,
+   commit marker, cleanup; clean participants flush
+   after the marker.  A participant is dirty when its
+   journal / overflow / header-dirty flags say the next
+   save changes logical state; a plaintext participant
+   whose save is provably a pure journal append rolls
+   back by truncation instead of a backup copy.
+
+   Failure before the marker leaves the intent prepared
+   for recovery on reopen and says so; the in-memory
+   journals of participants that already saved no longer
+   describe their files, so retrying from this db value
+   refuses (pending-recovery check) until reopened --
+   the daemon's reload-after-failure does exactly that. *)
+let participant_dirty pdb path opaque =
+  pdb.journal <> [] || pdb.journal_overflow
+  || pdb.user_version_dirty || pdb.reindex_dirty
+  || (not opaque && pdb.base_path <> Some path)
+  || (opaque && not (Sys.file_exists path))
+
+let participant_append_only pdb path opaque =
+  (not opaque) && appendable_base pdb path
+  && not pdb.user_version_dirty && not pdb.reindex_dirty
+  && not pdb.base_torn && pdb.journal <> []
+  &&
+  let total_frames, total_bytes = journal_totals pdb in
+  not
+    (total_frames >= 4 * pdb.compact_max_frames
+    || total_bytes >= 4 * pdb.compact_max_bytes)
+
+let save_all_classified db ~main_path ~main_opaque ~main_flush =
+  if savepoint_active db then persist_refused "save_all"
+  else
+    let mounts =
+      List.filter (fun a -> not a.a_read_only) db.attachments
+    in
+    let participants =
+      List.map
+        (fun a ->
+          ( a.a_name, a.a_path, a.a_db,
+            (fun () -> flush_attachment a),
+            a.a_flush <> None ))
+        mounts
+      @ [ ("main", main_path, db, main_flush, main_opaque) ]
+    in
+    if
+      !txn_in_progress = 0
+      && List.exists
+           (fun (_, path, _, _, _) -> txn_recovery_pending path)
+           participants
+    then
+      Error
+        (classified Other_error
+           ("save_all: cross-file transaction recovery pending for "
+            ^ main_path ^ "; reopen the database to recover"))
+    else
+      let dirty, clean =
+        List.partition
+          (fun (_, path, pdb, _, opaque) ->
+            participant_dirty pdb path opaque)
+          participants
+      in
+      let flush_all ps =
+        let rec go = function
+          | [] -> Ok ()
+          | (name, _, _, flush, _) :: rest -> (
+              match flush () with
+              | Ok () ->
+                  txn_fault_point ("saved:" ^ name);
+                  go rest
+              | Error _ as e -> e)
+        in
+        go ps
+      in
+      if List.length dirty < 2 then flush_all participants
+      else
+        let specs =
+          List.map
+            (fun (name, path, pdb, _, opaque) ->
+              ( name, path,
+                participant_append_only pdb path opaque ))
+            dirty
+        in
+        List.iter
+          (fun (_, path, _, _, _) -> txn_sweep_orphans (txn_abs path))
+          dirty;
+        match txn_prepare ~main_path specs with
+        | Error _ as e -> e
+        | Ok handle ->
+            incr txn_in_progress;
+            let saved =
+              Fun.protect
+                ~finally:(fun () -> decr txn_in_progress)
+                (fun () -> flush_all dirty)
+            in
+            (match saved with
+             | Error e ->
+                 Error
+                   { e with
+                     message =
+                       e.message
+                       ^ "; cross-file transaction left prepared, reopen the database to recover" }
+             | Ok () -> (
+                 match txn_commit handle with
+                 | Error e ->
+                     Error
+                       { e with
+                         message =
+                           e.message
+                           ^ "; cross-file transaction left prepared, reopen the database to recover" }
+                 | Ok () -> flush_all clean))
+
+let save_all db ~main_path ~main_opaque ~main_flush =
+  Result.map_error classified_error_to_string
+    (save_all_classified db ~main_path ~main_opaque ~main_flush)
 
 (* Resolve [schema.table] (or a bare table, meaning
    main) to the owning db value and its read-only flag.
@@ -28462,6 +29143,15 @@ let save_schema_classified db ~name =
 
 let save_schema db ~name =
   with_db_lock db (fun () -> save_schema db ~name)
+
+(* Phase 214: cross-file commit, same lock *)
+let save_all_classified db ~main_path ~main_opaque ~main_flush =
+  with_db_lock db (fun () ->
+      save_all_classified db ~main_path ~main_opaque ~main_flush)
+
+let save_all db ~main_path ~main_opaque ~main_flush =
+  with_db_lock db (fun () ->
+      save_all db ~main_path ~main_opaque ~main_flush)
 
 (* Phase 212: sealed-mount registration face, same lock *)
 let attach_validate db ~name ~path =

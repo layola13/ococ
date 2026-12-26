@@ -426,43 +426,31 @@ let reload srv =
 (* Save-before-ack for writes; on save failure reload the
    last acked state so memory never diverges from disk.
    Phase 210: mounted writable schemas save first,
-   then main -- if an attached save fails, main was
-   not written and the reload restores the acked
-   state of every schema; the reverse order could
-   ack-fail with main already landed. *)
+   then main.  Phase 214: the whole save is one
+   cross-file two-phase commit ([D.save_all_classified])
+   -- with two or more dirty files an intent log makes
+   the commit atomic across files, so a crash mid-save
+   recovers to all-old or all-new on reopen, never one
+   of each; a failed participant save leaves the intent
+   prepared and the reload below recovers it before
+   re-attaching mounts.  The sealed main flush saves
+   the plaintext work file then seals the commit; the
+   ack still waits for the commit marker. *)
 let commit srv =
-  let save_attached =
-    let rec go = function
-      | [] -> Ok ()
-      | mount :: rest ->
-          if mount.D.att_read_only then go rest
-          else
-            (match
-               D.save_schema_classified srv.db
-                 ~name:mount.D.att_name
-             with
-             | Ok () -> go rest
-             | Error _ as e -> e)
-    in
-    go (D.attached_databases srv.db)
-  in
-  let saved =
-    match save_attached with
-    | Error _ as e -> e
-    | Ok () ->
+  let main_flush () =
     match srv.sealed with
     | None -> D.save_classified srv.db srv.db_path
     | Some session -> (
-        (* save to the plaintext work file, then seal
-           the commit (journal-frame append, or whole
-           reseal on compaction); the ack still waits
-           for the sealed bytes to land *)
         match
           D.save_classified srv.db
             (Duck_sealed.session_work_path session)
         with
         | Error _ as e -> e
         | Ok () -> Duck_sealed.commit_work session srv.db_path)
+  in
+  let saved =
+    D.save_all_classified srv.db ~main_path:srv.db_path
+      ~main_opaque:(srv.sealed <> None) ~main_flush
   in
   match saved with
   | Ok () ->
