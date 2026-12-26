@@ -132918,4 +132918,364 @@ None, None ));
       = P454.sha1_hex "git-remote:github.com/Org/Repo");
    cleanup454 ());
 
+  (* D455 (self-select, serve P0, codemode skipped):
+     Pty_protocol deep boundary remainder. Prior D faces
+     D78/D363 only (git log --grep Pty_protocol),
+     D400-D454 untouched; 67 lines, pure stdlib (Char,
+     List, Printf, String), suited to low memory. D78
+     pinned the basic table and D363 the digit/chunk/
+     continuation edges; this pins the exhaustive
+     remainder against an independent arithmetic
+     reference decoder (code-point ranges, not the
+     lead-byte table): every 1-byte and 2-byte string,
+     every lead/second-byte pair for 3- and 4-byte
+     forms, 20000 deterministic LCG strings, boundary
+     code points and every single-byte mutation of
+     them, split-position validity, concatenation
+     laws, a chunk-size sweep through five chunks with
+     re-chunk idempotence, meta_frame parse-back with
+     no leading zeros and a single NUL, Text identity
+     on every byte, Binary agreement on every 2-byte
+     string, whole-frame drop on one bad byte, long
+     valid input with a bad byte at either end, and
+     4-byte characters straddling a chunk boundary at
+     every offset. Valid counts cross-checked with
+     Python utf-8 decoding (18304 / 4800 / 2176).
+     Probed first against a verbatim lib/pty_protocol.ml
+     copy (md5 matched); native deferred (memory),
+     muse rerun.
+     Residuals pinned as-is: Text input is never
+     validated (invalid bytes pass verbatim); a BOM
+     and the noncharacters U+FFFE/U+FFFF are accepted
+     and kept verbatim, never stripped or rejected;
+     NUL and control bytes are valid; one bad byte
+     drops the whole Binary frame with no partial
+     salvage; a negative cursor is framed verbatim;
+     chunks split multi-byte characters by byte. *)
+  (let module P455 = Pty_protocol in
+   (* independent reference: arithmetic code-point
+      decoding, overlong/surrogate/overflow rejected *)
+   let ref455 s =
+     let n455 = String.length s in
+     let b455 i = Char.code s.[i] in
+     let cont455 i = i < n455 && b455 i land 0xC0 = 0x80 in
+     let rec go455 i =
+       if i >= n455 then true
+       else
+         let x455 = b455 i in
+         if x455 < 0x80 then go455 (i + 1)
+         else if x455 land 0xE0 = 0xC0 then
+           cont455 (i + 1)
+           && ((x455 land 0x1F) lsl 6) lor (b455 (i + 1) land 0x3F)
+              >= 0x80
+           && go455 (i + 2)
+         else if x455 land 0xF0 = 0xE0 then
+           cont455 (i + 1) && cont455 (i + 2)
+           && (let cp455 =
+                 ((x455 land 0x0F) lsl 12)
+                 lor ((b455 (i + 1) land 0x3F) lsl 6)
+                 lor (b455 (i + 2) land 0x3F)
+               in
+               cp455 >= 0x800
+               && not (cp455 >= 0xD800 && cp455 <= 0xDFFF))
+           && go455 (i + 3)
+         else if x455 land 0xF8 = 0xF0 then
+           cont455 (i + 1) && cont455 (i + 2) && cont455 (i + 3)
+           && (let cp455 =
+                 ((x455 land 0x07) lsl 18)
+                 lor ((b455 (i + 1) land 0x3F) lsl 12)
+                 lor ((b455 (i + 2) land 0x3F) lsl 6)
+                 lor (b455 (i + 3) land 0x3F)
+               in
+               cp455 >= 0x10000 && cp455 <= 0x10FFFF)
+           && go455 (i + 4)
+         else false
+     in
+     go455 0
+   in
+   let encode455 cp =
+     if cp < 0x80 then String.make 1 (Char.chr cp)
+     else if cp < 0x800 then
+       String.init 2 (fun i ->
+           Char.chr [| 0xC0 lor (cp lsr 6); 0x80 lor (cp land 0x3F) |].(i))
+     else if cp < 0x10000 then
+       String.init 3 (fun i ->
+           Char.chr
+             [| 0xE0 lor (cp lsr 12);
+                0x80 lor ((cp lsr 6) land 0x3F);
+                0x80 lor (cp land 0x3F) |].(i))
+     else
+       String.init 4 (fun i ->
+           Char.chr
+             [| 0xF0 lor (cp lsr 18);
+                0x80 lor ((cp lsr 12) land 0x3F);
+                0x80 lor ((cp lsr 6) land 0x3F);
+                0x80 lor (cp land 0x3F) |].(i))
+   in
+   check "D455 valid_utf8 exhaustive one byte vs reference"
+     (let mism455 = ref 0 and valid455 = ref 0 in
+      for a455 = 0 to 255 do
+        let s455 = String.make 1 (Char.chr a455) in
+        if P455.valid_utf8 s455 then incr valid455;
+        if P455.valid_utf8 s455 <> ref455 s455 then incr mism455
+      done;
+      !mism455 = 0 && !valid455 = 128);
+   check "D455 valid_utf8 exhaustive two bytes vs reference"
+     (let mism455 = ref 0 and valid455 = ref 0 in
+      for a455 = 0 to 255 do
+        for c455 = 0 to 255 do
+          let s455 =
+            String.init 2 (fun i -> Char.chr (if i = 0 then a455 else c455))
+          in
+          if P455.valid_utf8 s455 then incr valid455;
+          if P455.valid_utf8 s455 <> ref455 s455 then incr mism455
+        done
+      done;
+      !mism455 = 0 && !valid455 = 18304);
+   check "D455 valid_utf8 lead second exhaustive three byte"
+     (let mism455 = ref 0 and valid455 = ref 0 in
+      for a455 = 0 to 255 do
+        for c455 = 0 to 255 do
+          let s455 =
+            String.init 3 (fun i -> Char.chr [| a455; c455; 0x80 |].(i))
+          in
+          if P455.valid_utf8 s455 then incr valid455;
+          if P455.valid_utf8 s455 <> ref455 s455 then incr mism455
+        done
+      done;
+      !mism455 = 0 && !valid455 = 4800);
+   check "D455 valid_utf8 lead second exhaustive four byte"
+     (let mism455 = ref 0 and valid455 = ref 0 in
+      for a455 = 0 to 255 do
+        for c455 = 0 to 255 do
+          let s455 =
+            String.init 4
+              (fun i -> Char.chr [| a455; c455; 0x80; 0x80 |].(i))
+          in
+          if P455.valid_utf8 s455 then incr valid455;
+          if P455.valid_utf8 s455 <> ref455 s455 then incr mism455
+        done
+      done;
+      !mism455 = 0 && !valid455 = 2176);
+   check "D455 lcg strings reference and decode agreement"
+     (let mism455 = ref 0 in
+      let seed455 = ref 0x12345678 in
+      let rnd455 () =
+        seed455 := (!seed455 * 1103515245 + 12345) land 0x7fffffff;
+        !seed455
+      in
+      for _455 = 1 to 20000 do
+        let len455 = rnd455 () mod 65 in
+        let s455 =
+          String.init len455 (fun _ -> Char.chr (rnd455 () mod 256))
+        in
+        if P455.valid_utf8 s455 <> ref455 s455 then incr mism455;
+        (match P455.decode_input (P455.Binary s455) with
+         | Some t455 ->
+             if t455 <> s455 || not (ref455 s455) then incr mism455
+         | None -> if ref455 s455 then incr mism455);
+        if P455.decode_input (P455.Text s455) <> Some s455 then
+          incr mism455
+      done;
+      !mism455 = 0);
+   check "D455 boundary code points valid and decode verbatim"
+     (List.for_all
+        (fun cp455 ->
+          let s455 = encode455 cp455 in
+          P455.valid_utf8 s455
+          && P455.decode_input (P455.Binary s455) = Some s455)
+        [ 0; 1; 0x7F; 0x80; 0x7FF; 0x800; 0xD7FF; 0xE000; 0xFFFE;
+          0xFFFF; 0x10000; 0x10FFFF; 0xFEFF; 0x2028; 0xFFFD ]);
+   check "D455 boundary code point single byte mutations"
+     (let mism455 = ref 0 in
+      List.iter
+        (fun cp455 ->
+          let s455 = encode455 cp455 in
+          for i455 = 0 to String.length s455 - 1 do
+            for v455 = 0 to 255 do
+              let t455 = Bytes.of_string s455 in
+              Bytes.set t455 i455 (Char.chr v455);
+              let t455 = Bytes.to_string t455 in
+              if P455.valid_utf8 t455 <> ref455 t455 then incr mism455
+            done
+          done)
+        [ 0; 1; 0x7F; 0x80; 0x7FF; 0x800; 0xD7FF; 0xE000; 0xFFFE;
+          0xFFFF; 0x10000; 0x10FFFF; 0xFEFF; 0x2028; 0xFFFD ];
+      !mism455 = 0);
+   check "D455 bom noncharacters nul control kept verbatim"
+     (P455.valid_utf8 "\xef\xbb\xbfabc"
+      && P455.decode_input (P455.Binary "\xef\xbb\xbfabc")
+         = Some "\xef\xbb\xbfabc"
+      && P455.valid_utf8 "\xef\xbf\xbe"
+      && P455.valid_utf8 "\xef\xbf\xbf"
+      && P455.decode_input (P455.Binary "\xef\xbf\xbe\xef\xbf\xbf")
+         = Some "\xef\xbf\xbe\xef\xbf\xbf"
+      && P455.valid_utf8 "\000\001\002\031\127"
+      && P455.decode_input (P455.Binary "\000\001\002\031\127")
+         = Some "\000\001\002\031\127");
+   check "D455 split position validity table"
+     (let s455 = "a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80z" in
+      let expect455 =
+        [ (true, true); (true, true); (false, false); (true, true);
+          (false, false); (false, false); (true, true);
+          (false, false); (false, false); (false, false);
+          (true, true); (true, true) ]
+      in
+      List.mapi
+        (fun i455 _ ->
+          ( P455.valid_utf8 (String.sub s455 0 i455),
+            P455.valid_utf8
+              (String.sub s455 i455 (String.length s455 - i455)) ))
+        expect455
+      = expect455);
+   check "D455 concatenation validity laws"
+     (let valid455 = [ ""; "abc"; "\xc3\xa9"; "\xe2\x82\xac";
+                       "\xf0\x9f\x98\x80"; "\000\127" ] in
+      let invalid455 = [ "\xff"; "\xc3"; "\x80"; "ok\xed\xa0\x80" ] in
+      List.for_all
+        (fun a455 ->
+          List.for_all
+            (fun b455 -> P455.valid_utf8 (a455 ^ b455))
+            valid455)
+        valid455
+      && List.for_all
+           (fun a455 ->
+             List.for_all
+               (fun b455 ->
+                 not (P455.valid_utf8 (a455 ^ b455))
+                 && not (P455.valid_utf8 (b455 ^ a455)))
+               invalid455)
+           valid455);
+   check "D455 chunks size sweep lengths and concat"
+     (List.for_all
+        (fun (n455, lens455) ->
+          let data455 =
+            String.init n455 (fun i -> Char.chr ((i * 17 + 3) mod 256))
+          in
+          let parts455 = P455.chunks data455 in
+          List.map String.length parts455 = lens455
+          && String.concat "" parts455 = data455)
+        [ (0, []); (1, [ 1 ]); (65535, [ 65535 ]); (65536, [ 65536 ]);
+          (65537, [ 65536; 1 ]); (131071, [ 65536; 65535 ]);
+          (131072, [ 65536; 65536 ]); (131073, [ 65536; 65536; 1 ]);
+          (196608, [ 65536; 65536; 65536 ]);
+          (262143, [ 65536; 65536; 65536; 65535 ]);
+          (262144, [ 65536; 65536; 65536; 65536 ]);
+          (262145, [ 65536; 65536; 65536; 65536; 1 ]);
+          (327680, [ 65536; 65536; 65536; 65536; 65536 ]) ]);
+   check "D455 chunks bounded nonempty rechunk idempotent"
+     (List.for_all
+        (fun n455 ->
+          let data455 =
+            String.init n455 (fun i -> Char.chr ((i * 31 + 7) mod 256))
+          in
+          let parts455 = P455.chunks data455 in
+          List.for_all
+            (fun p455 ->
+              String.length p455 >= 1
+              && String.length p455 <= P455.replay_chunk)
+            parts455
+          && P455.chunks (String.concat "" parts455) = parts455)
+        [ 0; 1; 2; 65535; 65536; 65537; 131072; 200000; 327680 ]);
+   check "D455 chunks meta frames concat decode roundtrip"
+     (let frames455 =
+        String.concat ""
+          (List.map P455.meta_frame [ 0; 1; 42; 65536; -1; max_int ])
+      in
+      P455.chunks frames455 = [ frames455 ]
+      && P455.valid_utf8 frames455
+      && P455.decode_input (P455.Binary frames455) = Some frames455
+      && P455.decode_input (P455.Text frames455) = Some frames455);
+   check "D455 meta frame parse back cursor range"
+     (List.for_all
+        (fun c455 ->
+          let f455 = P455.meta_frame c455 in
+          let body455 = String.sub f455 1 (String.length f455 - 1) in
+          f455.[0] = '\000'
+          && body455 = "{\"cursor\":" ^ string_of_int c455 ^ "}"
+          && (let inner455 =
+                String.sub body455 10 (String.length body455 - 11)
+              in
+              int_of_string inner455 = c455))
+        [ 0; 1; -1; 9; 10; -10; 99; 100; 999999; 1000000; 65536;
+          2147483647; -2147483648; max_int; min_int ]);
+   check "D455 meta frame single nul no leading zeros distinct"
+     (let cursors455 =
+        [ 0; 1; 2; 9; 10; 11; 99; 100; 101; 1000; -1; -9; -10; -100 ]
+      in
+      let frames455 = List.map P455.meta_frame cursors455 in
+      List.for_all
+        (fun f455 ->
+          String.fold_left
+            (fun acc455 ch455 -> if ch455 = '\000' then acc455 + 1 else acc455)
+            0 f455
+          = 1
+          && not (String.contains f455 ' ')
+          && not (String.contains f455 '\n')
+          && not (String.contains f455 '\t'))
+        frames455
+      && List.length (List.sort_uniq String.compare frames455)
+         = List.length frames455
+      && P455.meta_frame 7 = "\000{\"cursor\":7}"
+      && P455.meta_frame (-7) = "\000{\"cursor\":-7}");
+   check "D455 decode text identity every single byte"
+     (let ok455 = ref true in
+      for a455 = 0 to 255 do
+        let s455 = String.make 1 (Char.chr a455) in
+        if P455.decode_input (P455.Text s455) <> Some s455 then
+          ok455 := false
+      done;
+      !ok455
+      && P455.decode_input (P455.Text "\xff\xfe\x80\xc0")
+         = Some "\xff\xfe\x80\xc0");
+   check "D455 decode binary exhaustive two byte agreement"
+     (let mism455 = ref 0 in
+      for a455 = 0 to 255 do
+        for c455 = 0 to 255 do
+          let s455 =
+            String.init 2 (fun i -> Char.chr (if i = 0 then a455 else c455))
+          in
+          let expect455 = if ref455 s455 then Some s455 else None in
+          if P455.decode_input (P455.Binary s455) <> expect455 then
+            incr mism455
+        done
+      done;
+      !mism455 = 0);
+   check "D455 decode binary one bad byte drops whole frame"
+     (P455.decode_input (P455.Binary "\xffhello") = None
+      && P455.decode_input (P455.Binary "hel\xfflo") = None
+      && P455.decode_input (P455.Binary "hello\xff") = None
+      && P455.decode_input (P455.Binary "hello\xc3") = None
+      && P455.decode_input (P455.Binary "\xc3hello") = None
+      && P455.decode_input (P455.Binary "hello") = Some "hello");
+   check "D455 long valid input bad byte at either end"
+     (let unit455 = "abc\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80" in
+      let long455 =
+        String.concat "" (List.init 10000 (fun _ -> unit455))
+      in
+      String.length long455 = 120000
+      && P455.valid_utf8 long455
+      && P455.decode_input (P455.Binary long455) = Some long455
+      && not (P455.valid_utf8 ("\xff" ^ long455))
+      && not (P455.valid_utf8 (long455 ^ "\xff"))
+      && P455.decode_input (P455.Binary (long455 ^ "\x80")) = None);
+   check "D455 four byte straddle every chunk offset"
+     (List.for_all
+        (fun pad455 ->
+          let data455 =
+            String.make pad455 'a' ^ "\xf0\x9f\x98\x80" ^ "tail"
+          in
+          match P455.chunks data455 with
+          | [ first455; second455 ] ->
+              String.length first455 = 65536
+              && first455 ^ second455 = data455
+              && not (P455.valid_utf8 first455)
+              && not (P455.valid_utf8 second455)
+              && P455.valid_utf8 (first455 ^ second455)
+              && P455.decode_input (P455.Binary (first455 ^ second455))
+                 = Some data455
+          | _ -> false)
+        [ 65533; 65534; 65535 ]))
+;
+
   print_endline "test_serve_slice_a ok"
