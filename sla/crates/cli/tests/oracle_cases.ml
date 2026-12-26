@@ -1441,6 +1441,9 @@ let setups : (string * setup) list = [
 
   ("ab7-session-import-trailslash-probe", { env = []; dirs = ["cwd"; "cwd/sess.json"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-trailslash-probe", { env = []; dirs = ["cwd"; "cwd/creds.json"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-double-slash-probe", { env = []; dirs = ["cwd"; "cwd/sub"; "home"; "tmp"]; files = [("cwd/sub/sess.json", "{}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-double-slash-probe", { env = []; dirs = ["cwd"; "cwd/sub"; "home"; "tmp"]; files = [("cwd/sub/creds.json", "[]\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6148,5 +6151,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-import-trailslash-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json/"]))
+  );
+  ("ab7-session-import-double-slash-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sub//sess.json"]))
+  );
+  ("ab7-auth-import-double-slash-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "sub//creds.json"]))
   );
 ]

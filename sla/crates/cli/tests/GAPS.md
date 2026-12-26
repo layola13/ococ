@@ -456,3 +456,4 @@
   S329 session/auth import absolute-path probe on seg295 carrier, zero-increment coverage.
   S330 session/auth import dot-slash-path probe on seg295 carrier, zero-increment coverage.
   S331 session/auth import trailing-slash-dir probe on seg295 carrier, zero-increment coverage.
+  S332 session/auth import double-slash-path probe on seg295 carrier, zero-increment coverage.
