@@ -2222,3 +2222,25 @@ PASS claim. Oracle segmented splice
 (S120 oracle + S121 probe increment),
 no fresh full oracle double-run.
 Coverage-only, no SLA source gap.
+
+AE12-S122 run --server generic-env residual 54
+deterministic subset (8 new cases,
+2014 total): CONAN_USER_HOME=1, BAZEL_OUTPUT_BASE=1,
+BUCK2_HOME=1, PANTS_HOME=1,
+DENO_INSTALL=1, PROTO_HOME=1,
+MOON_HOME=1, BAZELISK_HOME=1 (each set to 1 in harness/oracle env) all
+code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim. Oracle segmented splice
+(S121 oracle + S122 probe increment),
+no fresh full oracle double-run.
+Coverage-only, no SLA source gap.
