@@ -1,0 +1,1641 @@
+(* Phase 242: expansion round 13 (differential/matrix/docs/
+   packaging/budget). No product-code change; FK to composite
+   UNIQUE parent SET NULL, FK to WR DESC parent, self CASCADE
+   tree, partial unique AND IS NOT NULL, expression
+   upper/trim/round/instr/replace/mul + BINARY DESC + DESC
+   indexes, generated STORED text + VIRTUAL real,
+   CHECK length/GLOB column + modulo/OR table, WR 4-col
+   DESC PK, int64 extremes/unicode, keyword columns,
+   deferrable FK, wide40-shifted/big + 41-col bound,
+   empty/single WR, composite unique NULLs, UPSERT
+   multi-set conditional/composite DO NOTHING;
+   generated 280x12; FTS
+   rd2-tokenchars-dot-separators-underscore/
+   porter-rd0-categories-wildcard/
+   rd1-categories-separators-dot-tokenchars-dash; CLI matrix
+   round 10;
+   RSS budget.
+   Synthetic data only. Needs binaries built:
+     dune build -j 2 bin/duck_main.exe \
+       bin/duck_reader_main.exe \
+       test/test_duck_phase242.exe *)
+
+open Ocaml_opencode_lib
+module D = Duck_db
+module SF = Sqlite_file
+module S = Duck_sealed
+
+let failures = ref 0
+let total = ref 0
+
+let check name cond =
+  incr total;
+  if cond then Printf.printf "ok %s\n%!" name
+  else begin
+    incr failures;
+    Printf.printf "FAIL %s\n%!" name
+  end
+
+let contains hay needle =
+  let n = String.length hay and m = String.length needle in
+  let rec go i =
+    i + m <= n && (String.sub hay i m = needle || go (i + 1))
+  in
+  m = 0 || go 0
+
+let read_file path =
+  let ic = open_in_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_in_noerr ic)
+    (fun () -> In_channel.input_all ic)
+
+let write_file path contents =
+  let oc = open_out_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_out_noerr oc)
+    (fun () -> output_string oc contents)
+
+let tmpdir label =
+  let base =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "duck242-%s-%d" label (Unix.getpid ()))
+  in
+  (try Unix.mkdir base 0o700 with Unix.Unix_error _ -> ());
+  base
+
+let repo_root () =
+  let is_root dir =
+    Sys.file_exists (Filename.concat dir "release/build.sh")
+    && Sys.file_exists (Filename.concat dir "docs/DUCK-DB.md")
+  in
+  let rec up dir depth =
+    if is_root dir then Some dir
+    else if depth = 0 then None
+    else
+      let parent = Filename.dirname dir in
+      if parent = dir then None else up parent (depth - 1)
+  in
+  let starts =
+    [ Sys.getcwd (); Filename.dirname Sys.argv.(0) ]
+    |> List.map (fun dir ->
+           if Filename.is_relative dir then
+             Filename.concat (Sys.getcwd ()) dir
+           else dir)
+  in
+  List.find_map (fun dir -> up dir 8) starts
+
+let must = function Ok () -> () | Error e -> failwith e.D.message
+let die = function Ok x -> x | Error e -> failwith e
+let diec = function Ok x -> x | Error e -> failwith e.D.message
+
+let wait_until ?(timeout_s = 6.0) f =
+  let deadline = Unix.gettimeofday () +. timeout_s in
+  let rec go () =
+    if f () then true
+    else if Unix.gettimeofday () >= deadline then f ()
+    else begin
+      Unix.sleepf 0.05;
+      go ()
+    end
+  in
+  go ()
+
+let run_sqlite db sql =
+  let dir = tmpdir "sql" in
+  let sql_file = Filename.concat dir "q.sql" in
+  let out_file = Filename.concat dir "q.out" in
+  write_file sql_file sql;
+  let err_file = Filename.concat dir "q.err" in
+  let rc =
+    Sys.command
+      (Printf.sprintf "sqlite3 -batch %s < %s > %s 2> %s"
+         (Filename.quote db) (Filename.quote sql_file)
+         (Filename.quote out_file) (Filename.quote err_file))
+  in
+  if rc <> 0 then
+    failwith
+      ("sqlite3 failed rc=" ^ string_of_int rc ^ ": "
+       ^ (try read_file err_file with Sys_error _ -> ""));
+  read_file out_file
+
+let lines_of s =
+  String.split_on_char '\n' s |> List.filter (fun l -> l <> "")
+
+let q s = "'" ^ String.concat "''" (String.split_on_char '\'' s) ^ "'"
+
+let fixture file rows =
+  let db = D.open_db () in
+  must (D.create_table_classified db "t" [ "id"; "body"; "n" ]);
+  let body = "alpha " ^ String.make 184 'x' in
+  for i = 0 to rows - 1 do
+    must
+      (D.insert_classified db "t"
+         [ D.Text (Printf.sprintf "k%08d" i); D.Text body;
+           D.Int (Int64.of_int i) ])
+  done;
+  must (D.save_classified db file)
+
+let seed path =
+  let db = D.open_db () in
+  die (D.create_table db "t" [ "id"; "body" ]);
+  die (D.insert db "t" [ D.Int 1L; D.Text "v1" ]);
+  die (D.save db path)
+
+let ids path =
+  let db = die (D.load path) in
+  List.map
+    (function [ D.Int n; _ ] -> Int64.to_int n | _ -> -1)
+    (die (D.select_all db "t"))
+
+let leftovers dir =
+  Sys.readdir dir |> Array.to_list
+  |> List.filter (fun n ->
+         contains n ".duck-txn" || contains n ".duck2pc-")
+
+let find_pid_by_cmdline needle =
+  let found = ref None in
+  (try
+     Array.iter
+       (fun name ->
+         match int_of_string_opt name with
+         | Some pid when pid <> Unix.getpid () -> (
+             try
+               let cmd =
+                 read_file (Printf.sprintf "/proc/%d/cmdline" pid)
+               in
+               if contains cmd needle then found := Some pid
+             with Sys_error _ -> ())
+         | _ -> ())
+       (Sys.readdir "/proc")
+   with Sys_error _ -> ());
+  !found
+
+let vmhwm_kib pid =
+  try
+    let status = read_file (Printf.sprintf "/proc/%d/status" pid) in
+    lines_of status
+    |> List.find_map (fun line ->
+           if contains line "VmHWM:" then
+             match
+               String.split_on_char ' ' line
+               |> List.filter (fun x -> x <> "" && x <> "\t")
+             with
+             | _ :: n :: _ -> int_of_string_opt (String.trim n)
+             | _ -> None
+           else None)
+  with Sys_error _ -> None
+
+let pass_a = "synthetic-passphrase-alpha-242"
+let pass_b = "synthetic-passphrase-beta-242"
+let machine_a = "synthetic-machine-alpha-242"
+let machine_b = "synthetic-machine-beta-242"
+
+let clear_sealed_env () =
+  List.iter
+    (fun k -> Unix.putenv k "")
+    [ "OPENCODE_DUCK_SEALED_MODE"; "OPENCODE_DUCK_KEY";
+      "OPENCODE_DUCK_KEY_FILE"; "DUCK_MACHINE_ID" ]
+
+let unified_refusal = function
+  | Error e ->
+      e.D.kind = D.Corrupt_file && e.D.message = S.key_error_message
+  | Ok _ -> false
+
+let sealed_tmp_count () =
+  match Sys.readdir "/dev/shm" with
+  | exception Sys_error _ -> -1
+  | names ->
+      Array.fold_left
+        (fun acc name ->
+          if
+            String.length name >= 13
+            && String.sub name 0 13 = ".duck-sealed-"
+          then acc + 1
+          else acc)
+        0 names
+
+let () =
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  clear_sealed_env ();
+  let root = Option.value (repo_root ()) ~default:"." in
+  let duck =
+    Filename.concat root "_build/default/bin/duck_main.exe"
+  in
+  let reader =
+    Filename.concat root "_build/default/bin/duck_reader_main.exe"
+  in
+  check "duck binary built" (Sys.file_exists duck);
+  check "reader binary built" (Sys.file_exists reader);
+
+  (* ---- CI draft: landed as file, NOT RUN, manual only ---- *)
+  let ci =
+    read_file
+      (Filename.concat root ".github/workflows/duck-ci-draft.yml")
+  in
+  let duck_doc = read_file (Filename.concat root "docs/DUCK-DB.md") in
+  List.iter
+    (fun (name, cond) -> check ("ci-draft: " ^ name) cond)
+    [ ("marked DRAFT NOT RUN", contains ci "DRAFT — NOT RUN");
+      ("never executed stated", contains ci "NEVER been executed");
+      ("workflow_dispatch trigger", contains ci "workflow_dispatch:");
+      ( "no push trigger line",
+        not (contains ci "\n  push:") );
+      ( "no pull_request trigger line",
+        not (contains ci "\n  pull_request:") );
+      ("windows runner in matrix", contains ci "windows-latest");
+      ("macos runner in matrix", contains ci "macos-latest");
+      ("ubuntu runner in matrix", contains ci "ubuntu-22.04");
+      ("ocaml 4.14.1 pin", contains ci "ocaml-compiler: 4.14.1");
+      ("builds opencode", contains ci "bin/main.exe");
+      ("builds duck", contains ci "bin/duck_main.exe");
+      ("builds duck-reader", contains ci "bin/duck_reader_main.exe");
+      ("builds sqrequest", contains ci "sqrequest/sqrequest.exe");
+      ("smoke --version", contains ci "--version");
+      ("basic read/write session list",
+       contains ci "session list");
+      ("isolated HOME", contains ci "duck-home");
+      ("win/mac unverified stated in draft",
+       contains ci "UNVERIFIED");
+      ("docs phase241 section present",
+       contains duck_doc "第二百四十一阶段");
+      ("docs honest bound real db",
+       contains duck_doc "真实 opencode.db 本体差分");
+      ("docs honest bound lion gate",
+       contains duck_doc "不声称" && contains duck_doc "lion");
+      ("docs geopoly experimental",
+       contains duck_doc "geopoly 实验性");
+      ("docs multi-machine unsupported",
+       contains duck_doc "多机共享同一库文件不支持") ];
+  let elf_is_pie path =
+    let data = read_file path in
+    String.length data > 18
+    && String.sub data 0 4 = "\x7fELF"
+    && Char.code data.[16] = 3
+    && Char.code data.[17] = 0
+  in
+  check "packaging: duck ELF ET_DYN (PIE kept)" (elf_is_pie duck);
+  check "packaging: duck-reader ELF ET_DYN (PIE kept)"
+    (elf_is_pie reader);
+
+  (* ---- differential round 13: new shapes ---- *)
+  let ddir = tmpdir "diff13" in
+  let src = Filename.concat ddir "shapes13.db" in
+  let buf = Buffer.create 262144 in
+  Buffer.add_string buf "PRAGMA foreign_keys=ON;\nBEGIN;\n";
+  (* FK to composite UNIQUE parent, SET NULL / CASCADE *)
+  Buffer.add_string buf
+    "CREATE TABLE up2_t(id INTEGER PRIMARY KEY, a INTEGER, b TEXT, v TEXT, UNIQUE(a,b));\n\
+     CREATE TABLE uc2_t(id INTEGER PRIMARY KEY, pa INTEGER, pb TEXT, v INTEGER, FOREIGN KEY(pa,pb) REFERENCES up2_t(a,b) ON UPDATE CASCADE ON DELETE SET NULL);\n";
+  for i = 0 to 29 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO up2_t VALUES(%d,%d,%s,%s);\n"
+         i (i mod 6) (q (Printf.sprintf "ub2-%d" (i / 6)))
+         (q (Printf.sprintf "up2-%d" i)))
+  done;
+  for i = 0 to 59 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO uc2_t VALUES(%d,%s,%s,%d);\n"
+         i
+         (if i mod 12 = 11 then "NULL"
+          else string_of_int (i mod 6))
+         (if i mod 12 = 11 then "NULL"
+          else q (Printf.sprintf "ub2-%d" (i / 6 mod 5)))
+         i)
+  done;
+  (* FK to WR DESC-PK parent + self CASCADE tree *)
+  Buffer.add_string buf
+    "CREATE TABLE wrp2_t(a INTEGER, b TEXT, v INTEGER, PRIMARY KEY(a DESC,b)) WITHOUT ROWID;\n\
+     CREATE TABLE wrc2_t(id INTEGER PRIMARY KEY, pa INTEGER, pb TEXT, note TEXT, FOREIGN KEY(pa,pb) REFERENCES wrp2_t(a,b) ON UPDATE CASCADE ON DELETE SET NULL);\n\
+     CREATE TABLE tree2_t(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES tree2_t(id) ON UPDATE CASCADE ON DELETE CASCADE, v TEXT);\n";
+  for i = 0 to 24 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO wrp2_t VALUES(%d,%s,%d);\n"
+         (i mod 5) (q (Printf.sprintf "wb2-%d" (i / 5))) i)
+  done;
+  for i = 0 to 49 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO wrc2_t VALUES(%d,%d,%s,%s);\n"
+         i (i mod 5) (q (Printf.sprintf "wb2-%d" (i / 5 mod 5)))
+         (q (Printf.sprintf "wc2-%d" i)))
+  done;
+  Buffer.add_string buf
+    "INSERT INTO tree2_t VALUES(0,NULL,'root');\n";
+  for i = 1 to 40 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO tree2_t VALUES(%d,%d,%s);\n"
+         i ((i - 1) / 3) (q (Printf.sprintf "tr-%d" i)))
+  done;
+  (* partial unique AND + IS NOT NULL *)
+  Buffer.add_string buf
+    "CREATE TABLE part2_t(id INTEGER PRIMARY KEY, code TEXT, flag INTEGER, n INTEGER);\n\
+     CREATE UNIQUE INDEX part2_idx ON part2_t(code) WHERE flag=1 AND n IS NOT NULL;\n";
+  for i = 0 to 69 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO part2_t VALUES(%d,%s,%d,%s);\n"
+         i
+         (q (Printf.sprintf "part-%d" (i mod 35)))
+         (if i < 35 then 1 else i mod 2)
+         (if i < 35 then string_of_int i
+          else if i mod 2 = 1 then "NULL"
+          else string_of_int i))
+  done;
+  (* expression indexes: upper/trim/round/instr/replace/mul/binary/desc *)
+  Buffer.add_string buf
+    "CREATE TABLE expr4_t(id INTEGER PRIMARY KEY, a INTEGER, r REAL, name TEXT);\n\
+     CREATE INDEX expr4_upper ON expr4_t(upper(name));\n\
+     CREATE INDEX expr4_trim ON expr4_t(trim(name));\n\
+     CREATE INDEX expr4_round ON expr4_t(round(r));\n\
+     CREATE INDEX expr4_instr ON expr4_t(instr(name,'-'));\n\
+     CREATE INDEX expr4_replace ON expr4_t(replace(name,'a','A'));\n\
+     CREATE INDEX expr4_mul ON expr4_t((a*2+1));\n\
+     CREATE INDEX expr4_bin ON expr4_t(name COLLATE BINARY DESC);\n\
+     CREATE INDEX expr4_desc ON expr4_t(a DESC, name ASC);\n\
+     CREATE UNIQUE INDEX expr4_uniqdesc ON expr4_t(a DESC) WHERE a>0;\n";
+  for i = 0 to 64 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO expr4_t VALUES(%d,%s,%.2f,%s);\n"
+         i
+         (if i = 64 then "NULL" else string_of_int (i - 32))
+         (float_of_int i *. 0.37)
+         (q (Printf.sprintf " %s-%d "
+               (List.nth [ "Alpha"; "beta"; "Gamma"; "delta" ]
+                  (i mod 4)) i)))
+  done;
+  (* generated STORED text + VIRTUAL real *)
+  Buffer.add_string buf
+    "CREATE TABLE gen4_t(id INTEGER PRIMARY KEY, a INTEGER, gs TEXT GENERATED ALWAYS AS ('g'||a) STORED, gv REAL GENERATED ALWAYS AS (a*0.5) VIRTUAL);\n";
+  for i = 0 to 54 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO gen4_t(id,a) VALUES(%d,%d);\n"
+         i (i * 2 - 30))
+  done;
+  (* CHECK length/GLOB column + modulo/OR table + defaults *)
+  Buffer.add_string buf
+    "CREATE TABLE combo4_t(id INTEGER PRIMARY KEY, s TEXT DEFAULT 'zz' CHECK(length(s)>0 AND s GLOB 'z*'), n INTEGER DEFAULT 7, r REAL DEFAULT 0.25, bl BLOB DEFAULT X'00FF', CHECK(n%2=1 OR n=0), CHECK(r>=0));\n";
+  for i = 0 to 54 do
+    if i mod 3 = 0 then
+      Buffer.add_string buf
+        (Printf.sprintf "INSERT INTO combo4_t(id) VALUES(%d);\n" i)
+    else
+      Buffer.add_string buf
+        (Printf.sprintf
+           "INSERT INTO combo4_t VALUES(%d,%s,%d,%.2f,X'FF%02X');\n"
+           i (q (Printf.sprintf "z%d" i))
+           ((i mod 50) * 2 + 1)
+           (float_of_int i *. 0.25) (i mod 256))
+  done;
+  (* WITHOUT ROWID four-column DESC/ASC PK incl REAL *)
+  Buffer.add_string buf
+    "CREATE TABLE wr4_t(a INTEGER, b TEXT, c REAL, d TEXT, v INTEGER, PRIMARY KEY(a DESC,b ASC,c DESC,d)) WITHOUT ROWID;\n";
+  for i = 0 to 89 do
+    Buffer.add_string buf
+      (Printf.sprintf
+         "INSERT INTO wr4_t VALUES(%d,%s,%.1f,%s,%d);\n"
+         (i mod 6) (q (Printf.sprintf "b-%d" (i / 6 mod 5)))
+         (float_of_int (i / 30) *. 0.5)
+         (q (Printf.sprintf "d-%d" (i mod 2))) i)
+  done;
+  (* integer extremes / unicode / empty / null / invalid-utf8 blob *)
+  Buffer.add_string buf
+    "CREATE TABLE ext2_t(id INTEGER PRIMARY KEY, i INTEGER, t TEXT, bl BLOB);\n\
+     INSERT INTO ext2_t VALUES(1,9223372036854775807,'max',X'00FF10'),(2,-9223372036854775808,'min',X'FFFE'),(3,0,'',NULL),(4,NULL,'emoji-🚀-数据库',X'80FF'),(5,-1,'neg',X'FF00FF'),(6,4294967296,'big32',NULL);\n";
+  for i = 7 to 36 do
+    Buffer.add_string buf
+      (Printf.sprintf
+         "INSERT INTO ext2_t VALUES(%d,%d,%s,X'FF%02X');\n"
+         i (i * 1000003) (q (Printf.sprintf "ext-%d-数据库" i))
+         (i mod 256))
+  done;
+  (* keyword column names + deferrable FK *)
+  Buffer.add_string buf
+    "CREATE TABLE kw2_t(\"select\" INTEGER PRIMARY KEY, \"from\" TEXT, \"where\" INTEGER, \"group\" TEXT);\n\
+     CREATE TABLE def2_t(id INTEGER PRIMARY KEY, p INTEGER REFERENCES up2_t(id) DEFERRABLE INITIALLY DEFERRED, v TEXT);\n";
+  for i = 0 to 29 do
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO kw2_t VALUES(%d,%s,%d,%s);\n"
+         i (q (Printf.sprintf "kw-%d" i)) (i * 3)
+         (q (Printf.sprintf "g-%d" (i mod 5))));
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO def2_t VALUES(%d,%s,%s);\n"
+         i
+         (if i mod 7 = 6 then "NULL" else string_of_int (i mod 30))
+         (q (Printf.sprintf "def-%d" i)))
+  done;
+  (* wide table 40 cols, shifted type cycle + bigger values *)
+  let wide_cols =
+    List.init 39 (fun k ->
+        Printf.sprintf "c%d %s" (k + 1)
+          (List.nth [ "INTEGER"; "TEXT"; "BLOB"; "REAL" ]
+             (k mod 4)))
+  in
+  Buffer.add_string buf
+    (Printf.sprintf
+       "CREATE TABLE wide4_t(id INTEGER PRIMARY KEY, %s);\n\
+        CREATE INDEX wide4_idx ON wide4_t(c1 DESC, c2);\n"
+       (String.concat ", " wide_cols));
+  for i = 0 to 17 do
+    let vals =
+      List.init 39 (fun k ->
+          match k mod 4 with
+          | 0 -> string_of_int (i * 1000 + k)
+          | 1 ->
+              if i = 0 && k = 1 then
+                "replace(hex(zeroblob(400000)),'00','W')"
+              else
+                q (Printf.sprintf "w%d-%d-%s" i k
+                     (String.make (k * 37 mod 600) 'y'))
+          | 2 ->
+              if i = 1 && k = 2 then
+                "unhex(replace(hex(zeroblob(40000)),'00','FF'))"
+              else Printf.sprintf "X'FF%02X'" k
+          | _ ->
+              Printf.sprintf "%.3f"
+                (float_of_int (i + k) *. 0.125))
+    in
+    Buffer.add_string buf
+      (Printf.sprintf "INSERT INTO wide4_t VALUES(%d,%s);\n" i
+         (String.concat "," vals))
+  done;
+  (* boundaries: empty/single WR, composite unique w/ NULLs *)
+  Buffer.add_string buf
+    "CREATE TABLE empty4_t(a INTEGER, v TEXT, PRIMARY KEY(a)) WITHOUT ROWID;\n\
+     CREATE TABLE single4_t(a INTEGER, v TEXT, PRIMARY KEY(a)) WITHOUT ROWID;\n\
+     INSERT INTO single4_t VALUES(7,'only');\n\
+     CREATE TABLE nullcomp2_t(id INTEGER PRIMARY KEY, a TEXT, b INTEGER, n INTEGER);\n\
+     CREATE UNIQUE INDEX nullcomp2_idx ON nullcomp2_t(a,b);\n";
+  for i = 0 to 39 do
+    Buffer.add_string buf
+      (Printf.sprintf
+         "INSERT INTO nullcomp2_t VALUES(%d,%s,%s,%d);\n" i
+         (if i mod 4 = 0 then "NULL"
+          else q (Printf.sprintf "nc2-%d" (i mod 10)))
+         (if i mod 5 = 0 then "NULL" else string_of_int (i mod 7))
+         i)
+  done;
+  (* UPSERT multi-set conditional + composite DO NOTHING *)
+  Buffer.add_string buf
+    "CREATE TABLE up5_t(k TEXT PRIMARY KEY, n INTEGER, m INTEGER);\n";
+  for i = 0 to 89 do
+    Buffer.add_string buf
+      (Printf.sprintf
+         "INSERT INTO up5_t VALUES(%s,%d,%d) ON CONFLICT(k) DO UPDATE SET n=n+excluded.n, m=excluded.m WHERE excluded.n>50;\n"
+         (q (Printf.sprintf "uk-%d" (i mod 15)))
+         (i * 11 mod 130) i)
+  done;
+  Buffer.add_string buf
+    "CREATE TABLE up5n_t(k TEXT, j INTEGER, n INTEGER, PRIMARY KEY(k,j));\n";
+  for i = 0 to 59 do
+    Buffer.add_string buf
+      (Printf.sprintf
+         "INSERT INTO up5n_t VALUES(%s,%d,%d) ON CONFLICT(k,j) DO NOTHING;\n"
+         (q (Printf.sprintf "nk2-%d" (i mod 20))) (i / 20) i)
+  done;
+  Buffer.add_string buf "COMMIT;\n";
+  ignore (run_sqlite src (Buffer.contents buf));
+  let run_sqlite_rc db sql =
+    let dir = tmpdir "sqlrc" in
+    let sql_file = Filename.concat dir "q.sql" in
+    write_file sql_file sql;
+    Sys.command
+      (Printf.sprintf "sqlite3 -batch %s < %s >/dev/null 2>&1"
+         (Filename.quote db) (Filename.quote sql_file))
+  in
+  check "shapes13 uc2 composite-unique FK violation rejected (pinned)"
+    (run_sqlite_rc src
+       "PRAGMA foreign_keys=ON;\nINSERT INTO uc2_t VALUES(900,99,'nope',0);\n"
+     <> 0);
+  check "shapes13 wrc2 WR-parent FK violation rejected (pinned)"
+    (run_sqlite_rc src
+       "PRAGMA foreign_keys=ON;\nINSERT INTO wrc2_t VALUES(900,99,'nope','x');\n"
+     <> 0);
+  check "shapes13 tree2 self FK violation rejected (pinned)"
+    (run_sqlite_rc src
+       "PRAGMA foreign_keys=ON;\nINSERT INTO tree2_t VALUES(900,9999,'x');\n"
+     <> 0);
+  check "shapes13 part2 partial-AND unique dup rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO part2_t VALUES(900,'part-1',1,5);\n" <> 0);
+  check "shapes13 expr4 unique partial DESC dup rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO expr4_t VALUES(900,1,0.0,'dup');\n" <> 0);
+  check "shapes13 gen4 generated insert rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO gen4_t(id,a,gs) VALUES(900,1,'g1');\n" <> 0);
+  check "shapes13 combo4 CHECK GLOB rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO combo4_t(id,s) VALUES(900,'y-no');\n" <> 0);
+  check "shapes13 combo4 CHECK modulo rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO combo4_t(id,n) VALUES(901,4);\n" <> 0);
+  check "shapes13 combo4 CHECK real rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO combo4_t(id,r) VALUES(902,-1.0);\n" <> 0);
+  check "shapes13 wr4 PK dup rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO wr4_t VALUES(0,'b-0',0.0,'d-0',999);\n" <> 0);
+  check "shapes13 up2 composite UNIQUE dup rejected (pinned)"
+    (run_sqlite_rc src
+       "INSERT INTO up2_t VALUES(900,0,'ub2-0','x');\n" <> 0);
+  let tables13 =
+    [ "up2_t"; "uc2_t"; "wrp2_t"; "wrc2_t"; "tree2_t";
+      "part2_t"; "expr4_t"; "gen4_t"; "combo4_t"; "wr4_t";
+      "ext2_t"; "kw2_t"; "def2_t"; "wide4_t"; "empty4_t";
+      "single4_t"; "nullcomp2_t"; "up5_t"; "up5n_t" ]
+  in
+  let dump db table =
+    let cols =
+      if table = "gen4_t" then "id,a,gs" else "*"
+    in
+    List.sort compare
+      (lines_of
+         (run_sqlite db
+            (Printf.sprintf ".mode quote\nSELECT %s FROM \"%s\";\n"
+               cols table)))
+  in
+  let index_names db =
+    lines_of
+      (run_sqlite db
+         "SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%' ORDER BY name;\n")
+  in
+  let schema_of db table =
+    run_sqlite db
+      (Printf.sprintf "SELECT sql FROM sqlite_master WHERE name=%s;\n"
+         (q table))
+  in
+  let roundtrip ~label in_db out_db =
+    match SF.import_to_duck in_db with
+    | Error e -> check (label ^ " import: " ^ e) false
+    | Ok (duck_db, report) ->
+        Printf.printf "%s import skipped: %s\n%!" label
+          (String.concat "; "
+             (List.map (fun (a, b) -> a ^ ":" ^ b)
+                report.SF.ir_skipped));
+        check (label ^ " import: nothing skipped (pinned)")
+          (report.SF.ir_skipped = []);
+        (match SF.write_options_of_sqlite_file in_db with
+         | Error e -> check (label ^ " options: " ^ e) false
+         | Ok (options, _) -> (
+             match
+               SF.write_sqlite_file_with_options duck_db options
+                 out_db
+             with
+             | Error e -> check (label ^ " export: " ^ e) false
+             | Ok _ ->
+                 List.iter
+                   (fun table ->
+                     let a = dump in_db table in
+                     let b = dump out_db table in
+                     if a <> b then begin
+                       Printf.printf
+                         "%s dump diff %s src=%d dst=%d\n%!" label
+                         table (List.length a) (List.length b);
+                       List.iter
+                         (fun row ->
+                           if not (List.mem row b) then
+                             Printf.printf "  src-only %s\n%!"
+                               (String.sub row 0
+                                  (min 200 (String.length row))))
+                         (List.filteri (fun i _ -> i < 20) a);
+                       List.iter
+                         (fun row ->
+                           if not (List.mem row a) then
+                             Printf.printf "  dst-only %s\n%!"
+                               (String.sub row 0
+                                  (min 200 (String.length row))))
+                         (List.filteri (fun i _ -> i < 20) b)
+                     end;
+                     check (label ^ " cell dump equal " ^ table)
+                       (a = b))
+                   tables13;
+                 Printf.printf "%s indexes src=[%s] dst=[%s]\n%!"
+                   label
+                   (String.concat "," (index_names in_db))
+                   (String.concat "," (index_names out_db));
+                 check
+                   (label
+                    ^ " index names pinned (trim/round/instr/replace \
+                       expr indexes lost, composite UNIQUE named idx \
+                       added)")
+                   (let lost =
+                      [ "expr4_trim"; "expr4_round"; "expr4_instr";
+                        "expr4_replace" ]
+                    in
+                    let src_idx =
+                      List.filter
+                        (fun n -> not (List.mem n lost))
+                        (index_names in_db)
+                    in
+                    let expected =
+                      if List.mem "up2_t_a_b_unique_idx" src_idx
+                      then src_idx
+                      else
+                        List.sort compare
+                          ("up2_t_a_b_unique_idx" :: src_idx)
+                    in
+                    index_names out_db = expected);
+                 check (label ^ " integrity ok")
+                   (String.trim
+                      (run_sqlite out_db
+                         "PRAGMA integrity_check;\n")
+                    = "ok");
+                 check (label ^ " foreign_key_check empty")
+                   (String.trim
+                      (run_sqlite out_db
+                         "PRAGMA foreign_key_check;\n")
+                    = "")))
+  in
+  let out1 = Filename.concat ddir "shapes13-out1.db" in
+  let out2 = Filename.concat ddir "shapes13-out2.db" in
+  roundtrip ~label:"shapes13 round1" src out1;
+  roundtrip ~label:"shapes13 round2" out1 out2;
+  List.iter
+    (fun t ->
+      Printf.printf "shapes13 out schema %s: %s\n%!" t
+        (String.trim (schema_of out2 t)))
+    (tables13
+     @ [ "part2_idx"; "expr4_upper"; "expr4_mul"; "expr4_bin";
+         "expr4_desc"; "expr4_uniqdesc"; "wide4_idx";
+         "nullcomp2_idx" ]);
+  Printf.printf
+    "shapes13 gen4 virt src nulls=%s dst nulls=%s\n%!"
+    (String.trim
+       (run_sqlite src
+          "SELECT count(*) FROM gen4_t WHERE gv IS NULL;\n"))
+    (String.trim
+       (run_sqlite out2
+          "SELECT count(*) FROM gen4_t WHERE gv IS NULL;\n"));
+  Printf.printf
+    "shapes13 wide4 big lens src=%s dst=%s blob src=%s dst=%s\n%!"
+    (String.trim
+       (run_sqlite src "SELECT length(c2) FROM wide4_t WHERE id=0;\n"))
+    (String.trim
+       (run_sqlite out2
+          "SELECT length(c2) FROM wide4_t WHERE id=0;\n"))
+    (String.trim
+       (run_sqlite src
+          "SELECT length(c3)||'/'||typeof(c3) FROM wide4_t WHERE id=1;\n"))
+    (String.trim
+       (run_sqlite out2
+          "SELECT length(c3)||'/'||typeof(c3) FROM wide4_t WHERE id=1;\n"));
+  let count_is db sql expected =
+    String.trim (run_sqlite db sql) = expected
+  in
+  check "shapes13 up2/uc2 rows preserved"
+    (count_is out2
+       "SELECT (SELECT count(*) FROM up2_t)||'|'||(SELECT count(*) FROM uc2_t)||'|'||(SELECT count(*) FROM uc2_t WHERE pa IS NULL);\n"
+       "30|60|5");
+  check "shapes13 wr parent/child rows preserved"
+    (count_is out2
+       "SELECT (SELECT count(*) FROM wrp2_t)||'|'||(SELECT count(*) FROM wrc2_t);\n"
+       "25|50");
+  check "shapes13 tree2 rows preserved"
+    (count_is out2
+       "SELECT count(*)||'|'||(SELECT count(*) FROM tree2_t WHERE parent IS NULL) FROM tree2_t;\n"
+       "41|1");
+  check "shapes13 part2 rows preserved"
+    (count_is out2 "SELECT count(*) FROM part2_t;\n" "70");
+  check "shapes13 expr4 rows preserved"
+    (count_is out2 "SELECT count(*) FROM expr4_t;\n" "65");
+  check "shapes13 gen4 stored text values preserved"
+    (count_is out2
+       "SELECT count(*) FROM gen4_t WHERE gs=('g'||a);\n" "55");
+  check "shapes13 combo4 rows preserved"
+    (count_is out2 "SELECT count(*) FROM combo4_t;\n" "55");
+  check "shapes13 combo4 defaults materialized"
+    (count_is out2
+       "SELECT count(*) FROM combo4_t WHERE id%3=0 AND s='zz' AND n=7 AND r=0.25 AND bl=X'00FF';\n"
+       "19");
+  check "shapes13 wr4 rows preserved"
+    (count_is out2 "SELECT count(*) FROM wr4_t;\n" "90");
+  check "shapes13 ext2 rows + int64 extremes preserved"
+    (count_is out2
+       "SELECT count(*)||'|'||(SELECT i FROM ext2_t WHERE id=1)||'|'||(SELECT i FROM ext2_t WHERE id=2) FROM ext2_t;\n"
+       "36|9223372036854775807|-9223372036854775808");
+  check "shapes13 kw2/def2 rows preserved"
+    (count_is out2
+       "SELECT (SELECT count(*) FROM kw2_t)||'|'||(SELECT count(*) FROM def2_t)||'|'||(SELECT count(*) FROM def2_t WHERE p IS NULL);\n"
+       "30|30|4");
+  check "shapes13 wide4 rows + big text preserved"
+    (count_is out2
+       "SELECT count(*)||'|'||(SELECT length(c2) FROM wide4_t WHERE id=0) FROM wide4_t;\n"
+       "18|400000");
+  check "shapes13 boundaries empty/single WR/nullcomp2"
+    (count_is out2
+       "SELECT (SELECT count(*) FROM empty4_t)||'|'||(SELECT count(*) FROM single4_t)||'|'||(SELECT count(*) FROM nullcomp2_t WHERE a IS NULL);\n"
+       "0|1|10");
+  Printf.printf "shapes13 up5 final=%s up5n final=%s\n%!"
+    (String.trim
+       (run_sqlite out2
+          "SELECT count(*)||'|'||sum(n)||'|'||sum(m) FROM up5_t;\n"))
+    (String.trim
+       (run_sqlite out2
+          "SELECT count(*)||'|'||sum(n) FROM up5n_t;\n"));
+  check "shapes13 up5 conditional multi-set final state"
+    (count_is out2
+       "SELECT count(*)||'|'||sum(n)||'|'||sum(m) FROM up5_t;\n"
+       "15|4780|1095");
+  check "shapes13 up5n composite do-nothing final state"
+    (count_is out2
+       "SELECT count(*)||'|'||sum(n) FROM up5n_t;\n" "60|1770");
+  check "shapes13 uc2 FK actions preserved (pinned)"
+    (contains (schema_of out2 "uc2_t") "ON UPDATE CASCADE"
+     && contains (schema_of out2 "uc2_t") "ON DELETE SET NULL");
+  check "shapes13 wrc2 FK to WR DESC parent preserved (pinned)"
+    (contains (schema_of out2 "wrc2_t") "REFERENCES \"wrp2_t\""
+     && contains (schema_of out2 "wrp2_t") "WITHOUT ROWID"
+     && contains (schema_of out2 "wrp2_t") "DESC");
+  check "shapes13 tree2 CASCADE actions preserved (pinned)"
+    (contains (schema_of out2 "tree2_t") "ON DELETE CASCADE"
+     && contains (schema_of out2 "tree2_t") "ON UPDATE CASCADE");
+  check "shapes13 part2 partial-AND index preserved (pinned)"
+    (contains (schema_of out2 "part2_idx") "UNIQUE"
+     && contains (schema_of out2 "part2_idx") "IS NOT NULL");
+  Printf.printf
+    "shapes13 expr4 idx kept=[%s]\n%!"
+    (String.concat ","
+       (List.filter
+          (fun n -> contains n "expr4")
+          (index_names out2)));
+  check "shapes13 expr4 upper/mul/desc indexes kept (pinned)"
+    (contains (schema_of out2 "expr4_upper") "upper"
+     && contains (schema_of out2 "expr4_mul") "* 2"
+     && contains (schema_of out2 "expr4_desc") "DESC"
+     && contains (schema_of out2 "expr4_uniqdesc") "UNIQUE");
+  check "shapes13 expr4 trim/round/instr/replace indexes lost (pinned)"
+    (schema_of out2 "expr4_trim" = ""
+     && schema_of out2 "expr4_round" = ""
+     && schema_of out2 "expr4_instr" = ""
+     && schema_of out2 "expr4_replace" = "");
+  check "shapes13 expr4 BINARY collate lost, DESC kept (pinned)"
+    (contains (schema_of out2 "expr4_bin") "DESC"
+     && not (contains (schema_of out2 "expr4_bin") "COLLATE"));
+  check "shapes13 up2 composite UNIQUE named idx (pinned)"
+    (contains (schema_of out2 "up2_t_a_b_unique_idx") "UNIQUE"
+     && not (contains (schema_of out2 "up2_t") "UNIQUE"));
+  check "shapes13 def2 DEFERRABLE preserved (pinned)"
+    (contains (schema_of out2 "def2_t") "DEFERRABLE INITIALLY DEFERRED");
+  check "shapes13 kw2 keyword columns preserved (pinned)"
+    (contains (schema_of out2 "kw2_t") "\"select\""
+     && contains (schema_of out2 "kw2_t") "\"where\"");
+  check "shapes13 gen4 GENERATED lost, VIRTUAL null (pinned)"
+    (not (contains (schema_of out2 "gen4_t") "GENERATED")
+     && count_is out2
+          "SELECT count(*) FROM gen4_t WHERE gv IS NULL;\n" "55");
+  Printf.printf "shapes13 combo4 schema: %s\n%!"
+    (String.trim (schema_of out2 "combo4_t"));
+  check "shapes13 combo4 column CHECK length/GLOB lost (pinned)"
+    (not (contains (schema_of out2 "combo4_t") "length")
+     && not (contains (schema_of out2 "combo4_t") "GLOB"));
+  check "shapes13 combo4 table CHECKs + defaults kept (pinned)"
+    (contains (schema_of out2 "combo4_t") "% 2"
+     && contains (schema_of out2 "combo4_t") "DEFAULT 'zz'"
+     && contains (schema_of out2 "combo4_t") "DEFAULT 7");
+  check "shapes13 wr4 DESC PK preserved (pinned)"
+    (contains (schema_of out2 "wr4_t") "WITHOUT ROWID"
+     && contains (schema_of out2 "wr4_t") "DESC");
+  check "shapes13 wide4 big blob stays blob (pinned)"
+    (count_is out2
+       "SELECT length(c3)||'/'||typeof(c3) FROM wide4_t WHERE id=1;\n"
+       "40000/blob");
+  check "shapes13 nullcomp2 index preserved (pinned)"
+    (contains (schema_of out2 "nullcomp2_idx") "UNIQUE");
+  check "shapes13 ext2 empty text vs null preserved (pinned)"
+    (count_is out2
+       "SELECT (SELECT typeof(t)||':'||length(t)||':'||typeof(bl) FROM ext2_t WHERE id=3)||'|'||(SELECT typeof(i) FROM ext2_t WHERE id=4);\n"
+       "text:0:null|null");
+  (* honest bound: 41-column table import rejected (pinned) *)
+  let wide41_db = Filename.concat ddir "wide41.db" in
+  ignore
+    (run_sqlite wide41_db
+       (Printf.sprintf "CREATE TABLE w41(%s);\nINSERT INTO w41 VALUES(%s);\n"
+          (String.concat ","
+             (List.init 41 (fun k -> Printf.sprintf "c%d INTEGER" k)))
+          (String.concat ","
+             (List.init 41 (fun k -> string_of_int k)))));
+  check "shapes13 41-col import over-40 bound (pinned)"
+    (match SF.import_to_duck wide41_db with
+     | Error e -> contains e "over 40 columns"
+     | Ok _ -> false);
+  Printf.printf
+    "shapes13 differential: %d tables, indexes=%d, uc2=%d wrc2=%d tree2=%d part2=%d expr4=%d gen4=%d combo4=%d wr4=%d ext2=%d kw2=%d def2=%d wide4=%d nullcomp2=%d up5=%d up5n=%d\n%!"
+    (List.length tables13)
+    (List.length (index_names src))
+    (List.length (dump src "uc2_t"))
+    (List.length (dump src "wrc2_t"))
+    (List.length (dump src "tree2_t"))
+    (List.length (dump src "part2_t"))
+    (List.length (dump src "expr4_t"))
+    (List.length (dump src "gen4_t"))
+    (List.length (dump src "combo4_t"))
+    (List.length (dump src "wr4_t"))
+    (List.length (dump src "ext2_t"))
+    (List.length (dump src "kw2_t"))
+    (List.length (dump src "def2_t"))
+    (List.length (dump src "wide4_t"))
+    (List.length (dump src "nullcomp2_t"))
+    (List.length (dump src "up5_t"))
+    (List.length (dump src "up5n_t"));
+
+  (* ---- FTS rd2-tokenchars-dot-separators-underscore + porter-rd0-categories-wildcard + rd1-categories-separators-dot-tokenchars-dash ---- *)
+  let fts_compare ~label ~tokenizer ~weights ~docs ~queries =
+    let fdir = tmpdir ("fts-" ^ label) in
+    let fdb_path = Filename.concat fdir "docs.duck" in
+    let fdb = D.open_db () in
+    must
+      (D.create_table_classified fdb "docs"
+         [ "id"; "title"; "body" ]);
+    List.iter
+      (fun (id, title, body) ->
+        must
+          (D.insert_classified fdb "docs"
+             [ D.Text id; D.Text title; D.Text body ]))
+      docs;
+    (match
+       Duck_fts.create_with_tokenizer fdb "docs_fts" "docs"
+         "title,body" tokenizer
+     with
+     | Ok true -> ()
+     | _ -> failwith (label ^ " fts create"));
+    must (D.save_classified fdb fdb_path);
+    let sql_path = Filename.concat fdir "fts.db" in
+    let buf = Buffer.create 65536 in
+    Buffer.add_string buf
+      (Printf.sprintf
+         "CREATE VIRTUAL TABLE ft USING fts5(title, body, id UNINDEXED, tokenize=\"%s\");\nBEGIN;\n"
+         tokenizer);
+    List.iter
+      (fun (id, title, body) ->
+        Buffer.add_string buf
+          (Printf.sprintf "INSERT INTO ft VALUES (%s,%s,%s);\n"
+             (q title) (q body) (q id)))
+      docs;
+    Buffer.add_string buf "COMMIT;\n";
+    ignore (run_sqlite sql_path (Buffer.contents buf));
+    let approx a b =
+      abs_float (a -. b) <= 1e-6 +. (1e-6 *. abs_float b)
+    in
+    let total_hits = ref 0 in
+    List.iter
+      (fun query ->
+        let sql =
+          Printf.sprintf
+            "SELECT id, printf('%%.17g', bm25(ft,%.17g,%.17g)) FROM ft WHERE ft MATCH %s ORDER BY bm25(ft,%.17g,%.17g), rowid;\n"
+            (List.nth weights 0) (List.nth weights 1) (q query)
+            (List.nth weights 0) (List.nth weights 1)
+        in
+        let expected =
+          List.map
+            (fun line ->
+              match String.split_on_char '|' line with
+              | [ id; score ] -> (id, float_of_string score)
+              | _ -> failwith ("bad sqlite line: " ^ line))
+            (lines_of (run_sqlite sql_path sql))
+        in
+        total_hits := !total_hits + List.length expected;
+        let got =
+          match
+            Duck_fts.search_embedded_weighted ~db_path:fdb_path fdb
+              "docs_fts" query 100000 weights
+          with
+          | Ok (_, hits) ->
+              List.map
+                (fun (score, cells) ->
+                  ( (match cells with
+                     | D.Text id :: _ -> id
+                     | _ -> "?"),
+                    score ))
+                hits
+          | Error e -> failwith e.D.message
+        in
+        let same =
+          List.length got = List.length expected
+          && List.for_all
+               (fun (id, s) ->
+                 match List.assoc_opt id expected with
+                 | Some es -> approx s es
+                 | None -> false)
+               got
+        in
+        if not same then
+          Printf.printf "fts %s diff %S duck=%d sqlite=%d\n%!"
+            label query (List.length got)
+            (List.length expected);
+        check
+          (Printf.sprintf "fts %s same hits+scores %S hits=%d"
+             label query (List.length expected))
+          (same && expected <> []))
+      queries;
+    Printf.printf "fts %s: %d docs, %d queries, %d total hits\n%!"
+      label (List.length docs) (List.length queries) !total_hits
+  in
+  check "fts trigram remove_diacritics rejected by sqlite (pinned)"
+    (let dir = tmpdir "fts-bad" in
+     let sql_file = Filename.concat dir "q.sql" in
+     write_file sql_file
+       "CREATE VIRTUAL TABLE bad USING fts5(x, tokenize=\"trigram case_sensitive 1 remove_diacritics 1\");
+";
+     Sys.command
+       (Printf.sprintf "sqlite3 -batch %s < %s >/dev/null 2>&1"
+          (Filename.quote (Filename.concat dir "bad.db"))
+          (Filename.quote sql_file))
+     <> 0);
+  let rd2_topics =
+    [| "café.migration_handbook database.guide";
+       "résumé.storage_engine compiler.notes";
+       "naïve.indexing_manual relational.tables";
+       "crème.cooking_kitchen garden.recipes" |]
+  in
+  let rd2_docs =
+    List.init 400 (fun i ->
+        let topic = rd2_topics.(i mod Array.length rd2_topics) in
+        let reps = 1 + (i mod 4) in
+        ( Printf.sprintf "rd2d-%03d" i,
+          topic ^ Printf.sprintf " ref-%d" (i mod 19),
+          String.concat " " (List.init reps (fun _ -> topic))
+          ^ Printf.sprintf " filler%d" (i mod 9) ))
+  in
+  fts_compare ~label:"rd2-tokenchars-dot-separators-underscore-400"
+    ~tokenizer:
+      "unicode61 remove_diacritics 2 tokenchars '.' separators '_'"
+    ~weights:[ 3.0; 1.0 ] ~docs:rd2_docs
+    ~queries:
+      [ "\"cafe.migration\""; "\"resume.storage\"";
+        "\"compiler.notes\" OR \"relational.tables\"";
+        "title: \"naive.indexing\"";
+        "\"database.guide\" NOT \"creme.cooking\"" ];
+  let prd0_topics =
+    [| "café running database migrations handbook";
+       "résumé storing compiler caches sessions";
+       "naïve indexing relational queries tables";
+       "crème cooking kitchen gardens recipes" |]
+  in
+  let prd0_docs =
+    List.init 380 (fun i ->
+        let topic = prd0_topics.(i mod Array.length prd0_topics) in
+        let reps = 1 + (i mod 5) in
+        ( Printf.sprintf "prd0-%03d" i,
+          topic,
+          String.concat " " (List.init reps (fun _ -> topic))
+          ^ Printf.sprintf " filler%d" (i mod 11) ))
+  in
+  fts_compare ~label:"porter-rd0-categories-wildcard-380"
+    ~tokenizer:
+      "porter unicode61 remove_diacritics 0 categories 'L*'"
+    ~weights:[ 1.0; 2.0 ] ~docs:prd0_docs
+    ~queries:
+      [ "\"café\""; "\"database migrations\"";
+        "\"résumé\" OR \"naïve\""; "title: relational";
+        "handbook NOT \"crème\"" ];
+  let cat2_topics =
+    [| "café migration-handbook.guide";
+       "naïve storage-engine.notes";
+       "crème parser-runtime.manual";
+       "plain cooking-kitchen.garden" |]
+  in
+  let cat2_docs =
+    List.init 420 (fun i ->
+        let topic = cat2_topics.(i mod Array.length cat2_topics) in
+        let reps = 1 + (i mod 6) in
+        ( Printf.sprintf "cat2-%03d" i,
+          topic,
+          String.concat " " (List.init reps (fun _ -> topic))
+          ^ Printf.sprintf " filler%d" (i mod 13) ))
+  in
+  fts_compare
+    ~label:"rd1-categories-separators-dot-tokenchars-dash-420"
+    ~tokenizer:
+      "unicode61 remove_diacritics 1 categories 'Lu Ll Nd' separators '.' tokenchars '-'"
+    ~weights:[ 2.0; 1.5 ] ~docs:cat2_docs
+    ~queries:
+      [ "\"cafe\"";
+        "\"migration-handbook\"";
+        "\"naive\" OR \"creme\"";
+        "title: \"storage-engine\"";
+        "\"parser-runtime\" NOT \"cooking-kitchen\"" ];
+
+  (* ---- generated-store differential 280x12 ---- *)
+  let gdir = tmpdir "gen" in
+  let gdb_path = Filename.concat gdir "opencode.db" in
+  Unix.putenv "OPENCODE_DUCK_DAEMON" "off";
+  Unix.putenv "OPENCODE_KV_DUCK_PATH" "";
+  Duck_backend.note_explicit_duck true;
+  let store =
+    match Sqlite_store.open_store gdb_path with
+    | Ok store -> store
+    | Error e -> failwith (Sqlite_store.error_to_string e)
+  in
+  let get_ok = function
+    | Ok v -> v
+    | Error e -> failwith (Sqlite_store.error_to_string e)
+  in
+  ignore
+    (get_ok
+       (Sqlite_store.upsert_project store ~id:"prj242"
+          ~worktree:gdir ()));
+  let glocation =
+    { Sqlite_store.project_id = "prj242"; directory = gdir;
+      slug = "p242"; version = "2.5.1"; workspace_id = None;
+      path = None }
+  in
+  let n_sessions = 280 in
+  let msgs_per = 12 in
+  for i = 0 to n_sessions - 1 do
+    let sid = Printf.sprintf "ses242-%03d" i in
+    ignore
+      (get_ok
+         (Sqlite_store.create_session store ~id:sid
+            ~agent:"build"
+            ~title:(Printf.sprintf "数据库 migration 会话 %d 🚀" i)
+            ~location:glocation ()));
+    for m = 0 to msgs_per - 1 do
+      let text =
+        if i = 0 && m = 0 then
+          "long turn " ^ String.make 600000 'L'
+        else
+          Printf.sprintf
+            "turn %d of session %d: database migration compiler cache 数据库迁移 café %s"
+            m i (String.make (m * 61 mod 401) 'z')
+      in
+      let msg =
+        if m mod 2 = 0 then Message.user text
+        else
+          Message.assistant_text ~agent:"build"
+            ~model:{ Message.id = "synthetic-model";
+                     providerID = "synthetic"; variant = None }
+            text
+      in
+      ignore (get_ok (Sqlite_store.append_message store sid msg))
+    done;
+    Sqlite_store.instruction_values_save store sid
+      [ ("core", Json.Object [ ("n", Json.Number (string_of_int i)) ]) ]
+  done;
+  Sqlite_store.close store;
+  let gduck = gdb_path ^ ".duck" in
+  check "generated content duck file exists" (Sys.file_exists gduck);
+  let cell_str = function
+    | D.Null -> "NULL"
+    | D.Int n -> "I" ^ Int64.to_string n
+    | D.Text t -> "T" ^ t
+  in
+  let table_dump db table =
+    match D.select_all_classified db table with
+    | Error _ -> None
+    | Ok rows ->
+        Some
+          (List.sort compare
+             (List.map
+                (fun row ->
+                  String.concat "\x1f" (List.map cell_str row))
+                rows))
+  in
+  (match D.load_classified gduck with
+   | Error e ->
+       check ("generated duck load: " ^ e.D.message) false
+   | Ok gdb ->
+       let tables = D.table_names gdb in
+       let exported = Filename.concat gdir "gen-out.db" in
+       (match SF.write_sqlite_file gdb exported with
+        | Error e -> check ("generated export: " ^ e) false
+        | Ok _ ->
+            check "generated export integrity ok"
+              (String.trim
+                 (run_sqlite exported "PRAGMA integrity_check;\n")
+               = "ok");
+            check "generated export session_v2 count"
+              (String.trim
+                 (run_sqlite exported
+                    "SELECT count(*) FROM session_v2;\n")
+               = string_of_int n_sessions);
+            let msg_count =
+              int_of_string
+                (String.trim
+                   (run_sqlite exported
+                      "SELECT count(*) FROM session_message;\n"))
+            in
+            Printf.printf
+              "generated: %d sessions, session_message rows=%d, duck tables=%d\n%!"
+              n_sessions msg_count (List.length tables);
+            check "generated export session_message rows present"
+              (msg_count >= n_sessions * msgs_per);
+            (match SF.import_to_duck exported with
+             | Error e -> check ("generated reimport: " ^ e) false
+             | Ok (gdb2, report) ->
+                 Printf.printf "generated reimport skipped: %s\n%!"
+                   (String.concat "; "
+                      (List.map
+                         (fun (a, b) -> a ^ ":" ^ b)
+                         report.SF.ir_skipped));
+                 let compared = ref 0 in
+                 let cells_compared = ref 0 in
+                 List.iter
+                   (fun table ->
+                     match
+                       (table_dump gdb table, table_dump gdb2 table)
+                     with
+                     | Some a, Some b ->
+                         incr compared;
+                         cells_compared :=
+                           !cells_compared
+                           + List.fold_left
+                               (fun acc row ->
+                                 acc
+                                 + List.length
+                                     (String.split_on_char '\x1f'
+                                        row))
+                               0 a;
+                         if a <> b then
+                           Printf.printf
+                             "generated dump diff %s src=%d dst=%d\n%!"
+                             table (List.length a) (List.length b);
+                         check ("generated cell dump equal " ^ table)
+                           (a = b)
+                     | _ ->
+                         Printf.printf
+                           "generated table not in both: %s\n%!"
+                           table)
+                   tables;
+                 Printf.printf
+                   "generated differential: %d tables compared, %d cells\n%!"
+                   !compared !cells_compared;
+                 check "generated differential compared >= 10 tables"
+                   (!compared >= 10))));
+
+  (* ---- CLI matrix round 9 on synthetic files ---- *)
+  let cdir = tmpdir "cli" in
+  let cdb = Filename.concat cdir "cli.duck" in
+  seed cdb;
+  let run_cli ?(env = []) args =
+    let out_file = Filename.concat cdir "cli.out" in
+    let cmd =
+      String.concat " "
+        (List.map
+           (fun (k, v) -> k ^ "=" ^ Filename.quote v)
+           env
+        @ [ Filename.quote duck ]
+        @ List.map Filename.quote args)
+      ^ " > " ^ Filename.quote out_file ^ " 2>&1"
+    in
+    let rc = Sys.command cmd in
+    (rc, try read_file out_file with Sys_error _ -> "")
+  in
+  let cli_check name args pred =
+    let rc, out = run_cli args in
+    if not (rc = 0 && pred out) then
+      Printf.printf "cli %s rc=%d out=%s
+%!" name rc out;
+    check ("cli " ^ name) (rc = 0 && pred out)
+  in
+  let cli_probe name args =
+    let rc, out = run_cli args in
+    Printf.printf "cli-probe %s rc=%d out=%s
+%!" name rc
+      (String.trim out);
+    (rc, out)
+  in
+  cli_check "help lists recover/import/vacuum/seal"
+    [ "help" ]
+    (fun out ->
+      contains out "recover" && contains out "import"
+      && contains out "vacuum" && contains out "sealed-info");
+  cli_check "vacuum" [ "vacuum"; cdb ] (fun _ -> true);
+  cli_check "dot vacuum" [ ".vacuum"; cdb ] (fun _ -> true);
+  cli_check "checkpoint restart" [ "checkpoint"; cdb; "restart" ]
+    (fun _ -> true);
+  let rc_uv, out_uv = cli_probe "pragma user_version=7"
+      [ "pragma"; cdb; "user_version=7" ] in
+  ignore (rc_uv, out_uv);
+  let _rc, out_uv2 = cli_probe "pragma user_version get"
+      [ "pragma"; cdb; "user_version" ] in
+  check "cli pragma user_version roundtrip (pinned)"
+    (contains out_uv2 "7");
+  let _rc, _out = cli_probe "pragma application_id=42"
+      [ "pragma"; cdb; "application_id=42" ] in
+  let _rc, out_app = cli_probe "pragma application_id get"
+      [ "pragma"; cdb; "application_id" ] in
+  check "cli pragma application_id unsupported rc=1 (pinned)"
+    (contains out_app "unsupported");
+  let dump_file = Filename.concat cdir "cli.sql" in
+  cli_check "dump to file" [ "dump"; cdb; dump_file ]
+    (fun _ -> Sys.file_exists dump_file);
+  let imported = Filename.concat cdir "cli-imported.duck" in
+  cli_check "import dump" [ "import"; dump_file; imported ]
+    (fun _ -> Sys.file_exists imported);
+  check "cli imported rows preserved" (ids imported = [ 1 ]);
+  cli_check "imported integrity-check"
+    [ "integrity-check"; imported ] (fun out -> contains out "ok");
+  let recovered = Filename.concat cdir "cli-recovered.duck" in
+  cli_check "recover" [ "recover"; cdb; recovered ]
+    (fun _ -> Sys.file_exists recovered);
+  check "cli recovered rows preserved" (ids recovered = [ 1 ]);
+  cli_check "dot dump" [ ".dump"; cdb ] (fun out -> out <> "");
+  let rc_sinfo, _ = cli_probe "sealed-info plain"
+      [ "sealed-info"; cdb ] in
+  check "cli sealed-info plain rc=0 plaintext (pinned)"
+    (rc_sinfo = 0);
+  let rc_unseal, _ = cli_probe "unseal plain"
+      [ "unseal"; cdb; Filename.concat cdir "cli-unsealed.duck" ] in
+  check "cli unseal plain rc=0 (pinned)" (rc_unseal = 0);
+  let rc_reidx, _ = cli_probe "reindex nosuch"
+      [ "reindex"; cdb; "nosuchidx" ] in
+  check "cli reindex nosuch rc=1 (pinned)" (rc_reidx = 1);
+  let rc_ana, _ = cli_probe "analyze nosuchtable"
+      [ "analyze"; cdb; "nosuchtable" ] in
+  check "cli analyze nosuchtable rc=1 (pinned)" (rc_ana = 1);
+  let rc_prag, _ = cli_probe "pragma bogus"
+      [ "pragma"; cdb; "bogus_pragma_xyz" ] in
+  check "cli pragma bogus rc=0 empty (pinned)" (rc_prag = 0);
+  let rc_bogus, _ = cli_probe "bogus command"
+      [ "boguscmd"; cdb ] in
+  check "cli bogus command rc=1 (pinned)" (rc_bogus = 1);
+  let missing = Filename.concat cdir "nope.duck" in
+  List.iter
+    (fun (name, args) ->
+      let rc, _ = run_cli args in
+      check ("cli " ^ name ^ " missing file rc=1 (pinned)")
+        (rc = 1))
+    [ ("recover", [ "recover"; missing; Filename.concat cdir "r.duck" ]);
+      ("import", [ "import"; missing; Filename.concat cdir "i.duck" ]);
+      ("vacuum", [ "vacuum"; missing ]);
+      ("unseal", [ "unseal"; missing; Filename.concat cdir "u.duck" ]);
+      ("sealed-info", [ "sealed-info"; missing ]);
+      ("checkpoint", [ "checkpoint"; missing; "passive" ]);
+      ("dump", [ "dump"; missing ]) ];
+  (* round 6 items kept: backup/checkpoint modes/dot forms/sealed *)
+  let backup_file = Filename.concat cdir "cli-backup.duck" in
+  cli_check "backup" [ "backup"; cdb; backup_file ]
+    (fun _ -> Sys.file_exists backup_file);
+  check "cli backup rows preserved" (ids backup_file = [ 1 ]);
+  cli_check "dot backup"
+    [ ".backup"; cdb; Filename.concat cdir "cli-backup2.duck" ]
+    (fun _ -> true);
+  cli_check "checkpoint truncate" [ "checkpoint"; cdb; "truncate" ]
+    (fun _ -> true);
+  cli_check "checkpoint full" [ "checkpoint"; cdb; "full" ]
+    (fun _ -> true);
+  cli_check "checkpoint passive" [ "checkpoint"; cdb; "passive" ]
+    (fun _ -> true);
+  let rc_ckbogus, _ = cli_probe "checkpoint bogus mode"
+      [ "checkpoint"; cdb; "bogusmode" ] in
+  check "cli checkpoint bogus mode rc=1 (pinned)" (rc_ckbogus = 1);
+  Printf.printf "cli checkpoint bogus mode rc=%d (pinned above)\n%!" rc_ckbogus;
+  cli_check "dot integrity-check" [ ".integrity-check"; cdb ]
+    (fun out -> contains out "ok");
+  cli_check "reindex all" [ "reindex"; cdb ] (fun _ -> true);
+  cli_check "analyze all" [ "analyze"; cdb ] (fun _ -> true);
+  let _rc, out_sync = cli_probe "pragma synchronous"
+      [ "pragma"; cdb; "synchronous" ] in
+  check "cli pragma synchronous=2 (pinned)"
+    (String.trim out_sync = "2");
+  let _rc, out_jm = cli_probe "pragma journal_mode"
+      [ "pragma"; cdb; "journal_mode" ] in
+  check "cli pragma journal_mode=append (pinned)"
+    (String.trim out_jm = "append");
+  let _rc, out_ic = cli_probe "pragma integrity_check"
+      [ "pragma"; cdb; "integrity_check" ] in
+  check "cli pragma integrity_check ok (pinned)"
+    (contains out_ic "ok");
+  let rc_noargs, _ = cli_probe "no args" [] in
+  check "cli no args rc=1 (pinned)" (rc_noargs = 1);
+  Printf.printf "cli no args rc=%d (pinned above)\n%!" rc_noargs;
+  let rc_backup_missing, _ = run_cli
+      [ "backup"; missing; Filename.concat cdir "b.duck" ] in
+  check "cli backup missing file rc=1 (pinned)"
+    (rc_backup_missing = 1);
+  let rc_seal_missing, _ = run_cli [ "seal"; missing ] in
+  check "cli seal missing file rc=1 (pinned)" (rc_seal_missing = 1);
+  (* round 8 additions (round 7 kept): pragma forms/dot forms/error shapes *)
+  let pin_rc name args expected =
+    let rc, out = cli_probe name args in
+    check
+      (Printf.sprintf "cli %s rc=%d (pinned)" name expected)
+      (rc = expected);
+    out
+  in
+  let out_fk = pin_rc "pragma foreign_keys"
+      [ "pragma"; cdb; "foreign_keys" ] 0 in
+  check "cli pragma foreign_keys=1 (pinned)"
+    (String.trim out_fk = "1");
+  let out_enc = pin_rc "pragma encoding"
+      [ "pragma"; cdb; "encoding" ] 1 in
+  check "cli pragma encoding unsupported (pinned)"
+    (contains out_enc "unsupported");
+  let out_ps = pin_rc "pragma page_size"
+      [ "pragma"; cdb; "page_size" ] 0 in
+  check "cli pragma page_size=256 (pinned)"
+    (String.trim out_ps = "256");
+  ignore (pin_rc "pragma cache_size" [ "pragma"; cdb; "cache_size" ] 1);
+  let out_qc = pin_rc "pragma quick_check"
+      [ "pragma"; cdb; "quick_check" ] 0 in
+  check "cli pragma quick_check ok (pinned)" (contains out_qc "ok");
+  let out_fkc = pin_rc "pragma foreign_key_check"
+      [ "pragma"; cdb; "foreign_key_check" ] 0 in
+  check "cli pragma foreign_key_check empty (pinned)"
+    (String.trim out_fkc = "");
+  ignore (pin_rc "pragma wal_checkpoint"
+            [ "pragma"; cdb; "wal_checkpoint" ] 0);
+  ignore (pin_rc "pragma optimize" [ "pragma"; cdb; "optimize" ] 1);
+  ignore (pin_rc "pragma user_version(9)"
+            [ "pragma"; cdb; "user_version(9)" ] 0);
+  let out_uv9 = pin_rc "pragma user_version get2"
+      [ "pragma"; cdb; "user_version" ] 0 in
+  check "cli pragma user_version(9) roundtrip (pinned)"
+    (String.trim out_uv9 = "9");
+  ignore (pin_rc "pragma synchronous=FULL"
+            [ "pragma"; cdb; "synchronous=FULL" ] 0);
+  let out_sync2 = pin_rc "pragma synchronous get2"
+      [ "pragma"; cdb; "synchronous" ] 0 in
+  check "cli pragma synchronous=FULL reads 2 (pinned)"
+    (String.trim out_sync2 = "2");
+  ignore (pin_rc "pragma journal_mode=WAL"
+            [ "pragma"; cdb; "journal_mode=WAL" ] 1);
+  let out_jm2 = pin_rc "pragma journal_mode get2"
+      [ "pragma"; cdb; "journal_mode" ] 0 in
+  check "cli pragma journal_mode stays append (pinned)"
+    (String.trim out_jm2 = "append");
+  let out_dck = pin_rc "dot checkpoint"
+      [ ".checkpoint"; cdb; "passive" ] 0 in
+  check "cli dot checkpoint 0|0|0 (pinned)"
+    (String.trim out_dck = "0|0|0");
+  ignore (pin_rc "dot analyze" [ ".analyze"; cdb ] 0);
+  let out_dre = pin_rc "dot reindex" [ ".reindex"; cdb ] 0 in
+  check "cli dot reindex reports (pinned)"
+    (contains out_dre "reindexed");
+  let out_dsi = pin_rc "dot sealed-info" [ ".sealed-info"; cdb ] 0 in
+  check "cli dot sealed-info plaintext (pinned)"
+    (contains out_dsi "plaintext");
+  ignore (pin_rc "dot pragma" [ ".pragma"; cdb; "user_version" ] 0);
+  let out_ck0 = pin_rc "checkpoint no mode" [ "checkpoint"; cdb ] 0 in
+  check "cli checkpoint no mode 0|0|0 (pinned)"
+    (String.trim out_ck0 = "0|0|0");
+  ignore (pin_rc "analyze table t" [ "analyze"; cdb; "t" ] 0);
+  ignore (pin_rc "reindex table t" [ "reindex"; cdb; "t" ] 0);
+  ignore (pin_rc "integrity-check missing"
+            [ "integrity-check"; missing ] 1);
+  ignore (pin_rc "stop missing" [ "stop"; missing ] 1);
+  let garbage = Filename.concat cdir "garbage.sql" in
+  write_file garbage "this is not a dump at all\n";
+  ignore (pin_rc "import garbage"
+            [ "import"; garbage; Filename.concat cdir "g.duck" ] 1);
+  ignore (pin_rc "dump to bad dir"
+            [ "dump"; cdb;
+              Filename.concat cdir "no/such/dir/x.sql" ] 1);
+  ignore (pin_rc "backup overwrite existing"
+            [ "backup"; cdb; backup_file ] 0);
+  ignore (pin_rc "recover overwrite existing"
+            [ "recover"; cdb; recovered ] 1);
+  ignore (pin_rc "help extra arg" [ "help"; "extra" ] 1);
+  ignore (pin_rc "vacuum extra arg" [ "vacuum"; cdb; "extra" ] 1);
+  ignore (pin_rc "pragma missing name" [ "pragma"; cdb ] 1);
+  let sealed_dst = Filename.concat cdir "cli-sealed.duck" in
+  let out_seal = pin_rc "seal to dst default mode"
+      [ "seal"; cdb; sealed_dst ] 0 in
+  check "cli seal default mode=machine (pinned)"
+    (contains out_seal "mode=machine");
+  let out_sinfo2 = pin_rc "sealed-info sealed"
+      [ "sealed-info"; sealed_dst ] 0 in
+  check "cli sealed-info sealed machine (pinned)"
+    (contains out_sinfo2 "sealed mode=machine");
+  ignore (pin_rc "integrity sealed"
+            [ "integrity-check"; sealed_dst ] 1);
+  ignore (pin_rc "unseal sealed"
+            [ "unseal"; sealed_dst;
+              Filename.concat cdir "cli-unsealed2.duck" ] 0);
+  check "cli unsealed rows preserved"
+    (ids (Filename.concat cdir "cli-unsealed2.duck") = [ 1 ]);
+  (* round 8 additions kept *)
+  let out_sv = pin_rc "pragma schema_version"
+      [ "pragma"; cdb; "schema_version" ] 0 in
+  check "cli pragma schema_version numeric (pinned)"
+    (int_of_string_opt (String.trim out_sv) <> None);
+  let out_dv = pin_rc "pragma data_version"
+      [ "pragma"; cdb; "data_version" ] 0 in
+  check "cli pragma data_version empty (pinned)"
+    (String.trim out_dv = "");
+  let out_bt = pin_rc "pragma busy_timeout"
+      [ "pragma"; cdb; "busy_timeout" ] 0 in
+  check "cli pragma busy_timeout=-1 (pinned)"
+    (String.trim out_bt = "-1");
+  ignore (pin_rc "pragma busy_timeout=5000"
+            [ "pragma"; cdb; "busy_timeout=5000" ] 1);
+  let out_wa = pin_rc "pragma wal_autocheckpoint"
+      [ "pragma"; cdb; "wal_autocheckpoint" ] 0 in
+  check "cli pragma wal_autocheckpoint=1024 (pinned)"
+    (String.trim out_wa = "1024");
+  ignore (pin_rc "pragma wal_autocheckpoint=0"
+            [ "pragma"; cdb; "wal_autocheckpoint=0" ] 1);
+  List.iter
+    (fun name ->
+      let out = pin_rc ("pragma " ^ name)
+          [ "pragma"; cdb; name ] 1 in
+      check ("cli pragma " ^ name ^ " unsupported (pinned)")
+        (contains out "unsupported"))
+    [ "temp_store"; "locking_mode"; "query_only"; "auto_vacuum";
+      "secure_delete"; "max_page_count"; "mmap_size";
+      "shrink_memory"; "incremental_vacuum"; "database_list";
+      "compile_options"; "function_list"; "module_list";
+      "pragma_list"; "recursive_triggers"; "defer_foreign_keys";
+      "ignore_check_constraints"; "trusted_schema";
+      "read_uncommitted"; "cell_size_check"; "count_changes";
+      "reverse_unordered_selects"; "automatic_index";
+      "checkpoint_fullfsync"; "fullfsync" ];
+  List.iter
+    (fun name ->
+      ignore (pin_rc ("pragma " ^ name)
+                [ "pragma"; cdb; name ] 1))
+    [ "table_info(t)"; "index_list(t)"; "foreign_key_list(t)";
+      "synchronous=NORMAL"; "synchronous=OFF";
+      "journal_mode=DELETE"; "journal_mode=MEMORY";
+      "foreign_keys=OFF"; "foreign_keys=ON";
+      "encoding=UTF-16" ];
+  ignore (pin_rc "pragma user_version max"
+            [ "pragma"; cdb; "user_version=2147483647" ] 0);
+  let out_uvmax = pin_rc "pragma user_version get max"
+      [ "pragma"; cdb; "user_version" ] 0 in
+  check "cli pragma user_version max roundtrip (pinned)"
+    (String.trim out_uvmax = "2147483647");
+  ignore (pin_rc "pragma user_version overflow"
+            [ "pragma"; cdb; "user_version=2147483648" ] 1);
+  ignore (pin_rc "pragma user_version negative"
+            [ "pragma"; cdb; "user_version=-1" ] 1);
+  ignore (pin_rc "backup to bad dir"
+            [ "backup"; cdb;
+              Filename.concat cdir "no/such/dir/x.duck" ] 1);
+  ignore (pin_rc "recover to bad dir"
+            [ "recover"; cdb;
+              Filename.concat cdir "no/such/dir/x.duck" ] 1);
+  ignore (pin_rc "analyze extra arg"
+            [ "analyze"; cdb; "t"; "extra" ] 1);
+  ignore (pin_rc "reindex extra arg"
+            [ "reindex"; cdb; "t"; "extra" ] 1);
+  ignore (pin_rc "checkpoint extra arg"
+            [ "checkpoint"; cdb; "passive"; "extra" ] 1);
+  ignore (pin_rc "integrity-check extra arg"
+            [ "integrity-check"; cdb; "extra" ] 1);
+  ignore (pin_rc "sealed-info extra arg"
+            [ "sealed-info"; cdb; "extra" ] 1);
+  ignore (pin_rc "stop no daemon" [ "stop"; cdb ] 1);
+  ignore (pin_rc "serve missing socket" [ "serve"; cdb ] 1);
+  ignore (pin_rc "version bare" [ "version" ] 1);
+  ignore (pin_rc "dot help" [ ".help" ] 1);
+  let out_help2 = pin_rc "dash dash help" [ "--help" ] 0 in
+  check "cli --help lists serve (pinned)" (contains out_help2 "serve");
+  ignore (pin_rc "dash h" [ "-h" ] 0);
+  ignore (pin_rc "dash dash version" [ "--version" ] 1);
+  (* round 9 additions: pragma/dot/error new shapes *)
+  List.iter
+    (fun name ->
+      ignore (pin_rc ("pragma " ^ name)
+                [ "pragma"; cdb; name ] 1))
+    [ "foreign_key_list"; "index_info(t)"; "table_xinfo(t)";
+      "encoding=UTF-8"; "synchronous=EXTRA";
+      "journal_mode=OFF"; "journal_mode=TRUNCATE";
+      "journal_mode=PERSIST"; "foreign_keys=1";
+      "foreign_keys=0"; "cache_size=-2000"; "page_size=4096";
+      "user_version=abc"; "user_version="; "max_page_count=100";
+      "mmap_size=0"; "temp_store=MEMORY"; "locking_mode=EXCLUSIVE";
+      "query_only=ON"; "auto_vacuum=FULL" ];
+  List.iter
+    (fun (name, args) -> ignore (pin_rc name args 1))
+    [ ("dot tables", [ ".tables"; cdb ]);
+      ("dot schema", [ ".schema"; cdb ]);
+      ("dot mode", [ ".mode"; cdb ]);
+      ("dump extra arg", [ "dump"; cdb; dump_file; "extra" ]);
+      ("seal extra arg",
+       [ "seal"; cdb; Filename.concat cdir "s9.duck"; "extra" ]);
+      ("serve extra arg",
+       [ "serve"; cdb; Filename.concat cdir "x9.sock"; "extra" ]);
+      ("stop extra arg", [ "stop"; cdb; "extra" ]);
+      ("help dash h", [ "help"; "-h" ]);
+      ("dot vacuum extra", [ ".vacuum"; cdb; "extra" ]);
+      ("import extra arg",
+       [ "import"; dump_file; imported; "extra" ]);
+      ("backup extra arg",
+       [ "backup"; cdb; backup_file; "extra" ]);
+      ("recover extra arg",
+       [ "recover"; cdb; recovered; "extra" ]) ];
+  let out_ckup = pin_rc "checkpoint PASSIVE uppercase"
+      [ "checkpoint"; cdb; "PASSIVE" ] 0 in
+  check "cli checkpoint PASSIVE case-insensitive (pinned)"
+    (String.trim out_ckup = "0|0|0");
+  ignore (pin_rc "pragma integrity_check arg"
+            [ "pragma"; cdb; "integrity_check(10)" ] 0);
+  ignore (pin_rc "pragma user_version plus"
+            [ "pragma"; cdb; "user_version=+5" ] 0);
+  let out_uv9b = pin_rc "pragma user_version after plus"
+      [ "pragma"; cdb; "user_version" ] 0 in
+  check "cli user_version=+5 sets 5 (pinned)"
+    (String.trim out_uv9b = "5");
+  (* round 10 additions: pragma case/forms/error new shapes *)
+  List.iter
+    (fun name ->
+      ignore (pin_rc ("pragma " ^ name)
+                [ "pragma"; cdb; name ] 1))
+    [ "journal_size_limit"; "journal_size_limit=1000";
+      "wal_index"; "synchronous=3"; "synchronous=0";
+      "schema_version=5"; "cache_spill";
+      "data_store_directory"; "vdbe_trace"; "stats";
+      "collation_list"; "index_xinfo(t)"; "table_list" ];
+  let out_pc = pin_rc "pragma page_count"
+      [ "pragma"; cdb; "page_count" ] 0 in
+  check "cli pragma page_count numeric (pinned)"
+    (int_of_string_opt (String.trim out_pc) <> None);
+  let out_fl = pin_rc "pragma freelist_count"
+      [ "pragma"; cdb; "freelist_count" ] 0 in
+  check "cli pragma freelist_count=0 (pinned)"
+    (String.trim out_fl = "0");
+  ignore (pin_rc "pragma temp_store_directory"
+            [ "pragma"; cdb; "temp_store_directory" ] 0);
+  ignore (pin_rc "pragma database_size"
+            [ "pragma"; cdb; "database_size" ] 0);
+  ignore (pin_rc "pragma user_version(0)"
+            [ "pragma"; cdb; "user_version(0)" ] 0);
+  let out_uv0 = pin_rc "pragma user_version after zero"
+      [ "pragma"; cdb; "user_version" ] 0 in
+  check "cli user_version(0) sets 0 (pinned)"
+    (String.trim out_uv0 = "0");
+  let out_uvup = pin_rc "pragma USER_VERSION uppercase"
+      [ "pragma"; cdb; "USER_VERSION" ] 0 in
+  check "cli pragma name case-insensitive (pinned)"
+    (String.trim out_uvup = "0");
+  ignore (pin_rc "pragma User_Version mixed"
+            [ "pragma"; cdb; "User_Version" ] 0);
+  let out_ckr = pin_rc "checkpoint Restart mixed"
+      [ "checkpoint"; cdb; "Restart" ] 0 in
+  check "cli checkpoint Restart case-insensitive (pinned)"
+    (String.trim out_ckr = "0|0|0");
+  let out_ckf = pin_rc "checkpoint FULL uppercase"
+      [ "checkpoint"; cdb; "FULL" ] 0 in
+  check "cli checkpoint FULL case-insensitive (pinned)"
+    (String.trim out_ckf = "0|0|0");
+  List.iter
+    (fun (name, args) -> ignore (pin_rc name args 1))
+    [ ("dot tables extra", [ ".tables"; cdb; "extra" ]);
+      ("pragma extra arg", [ "pragma"; cdb; "user_version"; "extra" ]);
+      ("unseal extra arg",
+       [ "unseal"; cdb; Filename.concat cdir "u10.duck"; "extra" ]);
+      ("dot dump extra", [ ".dump"; cdb; dump_file; "extra" ]);
+      ("dot backup extra",
+       [ ".backup"; cdb; backup_file; "extra" ]) ];
+  check "cli rows intact after matrix" (ids cdb = [ 1 ]);
+
+  (* ---- RSS budget gate (phase228 limits) ---- *)
+  let bdir = tmpdir "budget" in
+  let file = Filename.concat bdir "store.duck" in
+  fixture file 500;
+  let budget name pid limit =
+    match vmhwm_kib pid with
+    | Some kib ->
+        check
+          (Printf.sprintf "%s VmHWM %dKiB under %d budget" name kib
+             limit)
+          (kib < limit)
+    | None -> check (name ^ " VmHWM readable or skipped") true
+  in
+  let spawn_serve exe args sock =
+    let pid =
+      Unix.create_process exe (Array.of_list (exe :: args))
+        Unix.stdin Unix.stdout Unix.stderr
+    in
+    ignore (wait_until ~timeout_s:5.0 (fun () -> Sys.file_exists sock));
+    pid
+  in
+  let empty_file = Filename.concat bdir "budget-empty.duck" in
+  let dsock = Filename.concat bdir "budget-daemon.sock" in
+  let dpid = spawn_serve duck [ "serve"; empty_file; dsock ] dsock in
+  (match Duck_serve.connect_tagged dsock (Some empty_file) with
+   | Duck_serve.Connected client ->
+       ignore (Duck_serve.call client "ping" []);
+       budget "daemon idle" dpid 4864;
+       ignore (Duck_serve.call client "shutdown" []);
+       Duck_serve.close_client client
+   | _ -> check "budget daemon connect" false);
+  ignore (Unix.waitpid [] dpid);
+  let rsock = Filename.concat bdir "budget-reader.sock" in
+  let rpid = spawn_serve reader [ "serve"; file; rsock ] rsock in
+  (match Duck_serve.connect_tagged rsock (Some file) with
+   | Duck_serve.Connected client ->
+       ignore (Duck_serve.call client "stats" []);
+       budget "reader open" rpid 4608;
+       ignore
+         (Duck_serve.call client "row_get"
+            [ "t"; "1"; "id"; "Tk00000100" ]);
+       budget "reader point" rpid 4608;
+       ignore (Duck_serve.call client "shutdown" []);
+       Duck_serve.close_client client
+   | _ -> check "budget reader connect" false);
+  ignore (Unix.waitpid [] rpid);
+  ignore diec;
+  ignore pass_a;
+  ignore pass_b;
+  ignore machine_a;
+  ignore machine_b;
+  ignore leftovers;
+  ignore find_pid_by_cmdline;
+  ignore seed;
+  ignore ids;
+  ignore unified_refusal;
+  ignore sealed_tmp_count;
+
+  Printf.printf "phase242: %d/%d ok\n%!" (!total - !failures)
+    !total;
+  if !failures > 0 then exit 1
