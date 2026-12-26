@@ -116814,4 +116814,207 @@ None, None ));
          = Float.infinity));
 
 
+  (* D390 (self-select, serve P0): Oauth_page deep boundary.
+     D112 pinned main pages, D325 escape/trim/raw-status remainder.
+     This pins document/card structure order and icon set, exact
+     constant lengths and embedded vars, detail CR-only/long/
+     internal-CR, empty-field cards, message/script raw insertion,
+     provider newline and close-script handling across pages,
+     bootstrap_script fetch/error/token contract substrings, and
+     script_string slash/DEL/U+2028/backslash-u edges. Extracted
+     probe verified locally against lib source; native deferred.
+     Residuals pinned as-is for muse ruling: render_card message
+     and render_document script/body/status are raw trusted
+     insertion; script_string leaves slash, DEL and U+2028/U+2029
+     bytes raw (only less-than is unicode-escaped beyond JSON);
+     title separator literal backslash-x sequence (D112). *)
+  (let module O = Oauth_page in
+   let idx390 hay needle =
+     let rec go i =
+       if i + String.length needle > String.length hay then -1
+       else if String.sub hay i (String.length needle) = needle then i
+       else go (i + 1)
+     in
+     go 0
+   in
+   let count390 hay needle =
+     let rec go i acc =
+       if i + String.length needle > String.length hay then acc
+       else if String.sub hay i (String.length needle) = needle then
+         go (i + String.length needle) (acc + 1)
+       else go (i + 1) acc
+     in
+     go 0 0
+   in
+   let card390 ?detail ~status ~headline ~message ~footnote () =
+     O.render_card ~status ~headline ~message ?detail ~footnote ()
+   in
+   check "D390 escape five exact order and nul kept"
+     (O.escape_html "&<>\"'" = "&amp;&lt;&gt;&quot;&#39;"
+      && O.escape_html "a\000b" = "a\000b"
+      && O.escape_html "&&&" = "&amp;&amp;&amp;");
+   check "D390 escape long repeat untruncated"
+     (String.length (O.escape_html (String.make 1000 '<')) = 4000
+      && O.escape_html (String.make 3 '&')
+         = "&amp;&amp;&amp;");
+   check "D390 card structure order brand status text"
+     (let c =
+        card390 ~status:"pending" ~headline:"H" ~message:"M"
+          ~footnote:"F" ()
+      in
+      idx390 c "class=\"brand\"" < idx390 c "class=\"status\""
+      && idx390 c "class=\"status\"" < idx390 c "id=\"oc-headline\""
+      && idx390 c "id=\"oc-headline\"" < idx390 c "id=\"oc-message\""
+      && idx390 c "id=\"oc-message\"" < idx390 c "id=\"oc-detail\""
+      && idx390 c "id=\"oc-detail\"" < idx390 c "id=\"oc-footnote\""
+      && idx390 c "id=\"oc-footnote\"" < idx390 c "</main>");
+   check "D390 card four icons in order"
+     (let c =
+        card390 ~status:"error" ~headline:"H" ~message:"M"
+          ~footnote:"F" ()
+      in
+      idx390 c "icon icon-pending" < idx390 c "icon icon-success"
+      && idx390 c "icon icon-success" < idx390 c "icon icon-error"
+      && idx390 c "icon icon-error" < idx390 c "icon icon-cancelled"
+      && count390 c "<svg" = 5);
+   check "D390 detail cr only hidden internal cr kept"
+     (contains
+        (card390 ~detail:"\r\r" ~status:"s" ~headline:"H"
+           ~message:"M" ~footnote:"F" ())
+        "id=\"oc-detail\" hidden></pre>"
+      && contains
+           (card390 ~detail:" a\rb " ~status:"s" ~headline:"H"
+              ~message:"M" ~footnote:"F" ())
+           "id=\"oc-detail\">a\rb</pre>");
+   check "D390 detail long untruncated"
+     (contains
+        (card390 ~detail:(String.make 1000 'a') ~status:"s"
+           ~headline:"H" ~message:"M" ~footnote:"F" ())
+        (String.make 1000 'a'));
+   check "D390 detail none and empty identical"
+     (card390 ~status:"s" ~headline:"H" ~message:"M" ~footnote:"F"
+        ()
+      = card390 ~detail:"" ~status:"s" ~headline:"H" ~message:"M"
+          ~footnote:"F" ());
+   check "D390 card empty headline message footnote"
+     (let c =
+        card390 ~status:"s" ~headline:"" ~message:"" ~footnote:""
+          ()
+      in
+      contains c "id=\"oc-headline\"></h1>"
+      && contains c "id=\"oc-message\"></p>"
+      && contains c "id=\"oc-footnote\"></p>");
+   check "D390 message raw script verbatim"
+     (contains
+        (card390 ~status:"s" ~headline:"H"
+           ~message:"<script>alert(1)</script>" ~footnote:"F" ())
+        "<script>alert(1)</script>");
+   check "D390 status case and spaces verbatim"
+     (contains
+        (card390 ~status:" Success " ~headline:"H" ~message:"M"
+           ~footnote:"F" ())
+        "data-status=\" Success \"");
+   check "D390 document exact shell order"
+     (let d = O.render_document ~title:"T" ~body:"BODY390" ~script:"S" () in
+      idx390 d "<!doctype html>" = 0
+      && idx390 d "<html lang=\"en\">" < idx390 d "charset=\"utf-8\""
+      && idx390 d "charset=\"utf-8\"" < idx390 d "name=\"viewport\""
+      && idx390 d "name=\"viewport\"" < idx390 d "name=\"robots\""
+      && idx390 d "name=\"robots\"" < idx390 d "<title>"
+      && idx390 d "<title>" < idx390 d "<style>"
+      && idx390 d "</style>" < idx390 d "<body>"
+      && idx390 d "BODY390" < idx390 d "<script>S</script>"
+      && String.sub d (String.length d - 8) 8 = "\n</html>");
+   check "D390 document title quote escaped script raw"
+     (let d =
+        O.render_document ~title:"a\"b" ~body:"B"
+          ~script:"</script><b>x" ()
+      in
+      contains d "<title>a&quot;b"
+      && contains d "<script></script><b>x</script>");
+   check "D390 document script none vs empty differ"
+     (O.render_document ~title:"T" ~body:"B" ()
+      <> O.render_document ~title:"T" ~body:"B" ~script:"" ()
+      && not
+           (contains (O.render_document ~title:"T" ~body:"B" ())
+              "<script>"));
+   check "D390 constants exact lengths"
+     (String.length O.styles = 4606
+      && String.length O.light_vars = 480
+      && String.length O.dark_vars = 524
+      && String.length O.wordmark = 1452
+      && String.length O.icon_check = 222
+      && String.length O.icon_cross = 213
+      && String.length O.icon_dash = 182
+      && String.length O.icon_spinner = 223);
+   check "D390 styles embeds both var blocks verbatim"
+     (contains O.styles O.light_vars
+      && contains O.styles O.dark_vars
+      && O.light_vars.[0] = '\n' && O.dark_vars.[0] = '\n'
+      && contains O.styles "data-theme=\"dark\""
+      && contains O.styles "data-theme=\"light\"");
+   check "D390 success provider newline close-script escaped"
+     (let s =
+        O.success ~provider:"A\nB</script>" ~auto_close:false ()
+      in
+      contains s "connected to A\nB&lt;/script&gt;."
+      && count390 s "</script>" = 0
+      && count390 s "<script>" = 0);
+   check "D390 success autoclose exactly one script"
+     (let s = O.success () in
+      count390 s "<script>" = 1 && count390 s "</script>" = 1
+      && contains s O.auto_close_script);
+   check "D390 success provider none vs empty differ"
+     (O.success ~auto_close:false ()
+      <> O.success ~provider:"" ~auto_close:false ());
+   check "D390 error detail close-script and provider quote"
+     (let e = O.error ~provider:"P\"Q" "</script><x>" in
+      contains e "connecting to P&quot;Q."
+      && contains e "&lt;/script&gt;&lt;x&gt;"
+      && count390 e "<script>" = 0);
+   check "D390 cancelled provider newline kept escaped"
+     (contains (O.cancelled ~provider:"A\n<B" ())
+        "connect OpenCode to A\n&lt;B.");
+   check "D390 bootstrap close-script provider neutralized"
+     (let b =
+        O.bootstrap ~token_path:"/t" ~provider:"</script>" ()
+      in
+      contains b "var PROVIDER=\"\\u003c/script>\";"
+      && count390 b "</script>" = 1
+      && count390 b "<script>" = 1);
+   check "D390 bootstrap empty token path and provider var"
+     (contains (O.bootstrap ~token_path:"" ())
+        "new URL(\"\",window.location.origin)"
+      && contains
+           (O.bootstrap_script ~token_path:"/t" ~provider:None)
+           "var PROVIDER=\"\";\nvar TOKEN_URL=");
+   check "D390 bootstrap script fetch and token contract"
+     (let b = O.bootstrap_script ~token_path:"/t" ~provider:None in
+      contains b "fetch(TOKEN_URL,{method:\"POST\""
+      && contains b "\"Content-Type\":\"application/json\""
+      && contains b "access_token:hash.get(\"access_token\")||\"\""
+      && contains b "expires_in:hash.get(\"expires_in\")||\"0\""
+      && contains b "state:hash.get(\"state\")||\"\""
+      && contains b "error_description:errDescription||\"\"");
+   check "D390 bootstrap script error precedence and fail ok"
+     (let b = O.bootstrap_script ~token_path:"/t" ~provider:None in
+      contains b "var err=hash.get(\"error\")||search.get(\"error\")"
+      && contains b "if(err){fail(errDescription||err);return}"
+      && contains b "callback failed (\"+res.status+\")"
+      && contains b "detail.hidden=true"
+      && contains b "2500");
+   check "D390 script_string slash del u2028 raw"
+     (O.script_string "a/b\x7fc" = "\"a/b\x7fc\""
+      && O.script_string "\xe2\x80\xa8\xe2\x80\xa9"
+         = "\"\xe2\x80\xa8\xe2\x80\xa9\"");
+   check "D390 script_string backslash-u and all lt"
+     (O.script_string "\\u003c" = "\"\\\\u003c\""
+      && O.script_string "<<<" = "\"\\u003c\\u003c\\u003c\""
+      && O.script_string "<\"" = "\"\\u003c\\\"\"");
+   check "D390 pages deterministic"
+     (O.success ~provider:"P" () = O.success ~provider:"P" ()
+      && O.bootstrap ~token_path:"/t" ~provider:"P" ()
+         = O.bootstrap ~token_path:"/t" ~provider:"P" ()
+      && O.error "d" = O.error "d"));
+
   print_endline "test_serve_slice_a ok"
