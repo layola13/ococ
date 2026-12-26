@@ -138217,4 +138217,763 @@ None, None ));
      && stored472 store2 = latest);
 
 
+  (* D473 (self-select): Auth_login deep boundary remainder; no
+     prior own deep face (only a dependency in D157/D298).
+     Explore-first against the verbatim lib closure
+     (json/message/credential/fuzzy_accents/tui_util/fuzzy/
+     auth_models/auth_login). Residuals pinned as-is for muse
+     ruling: resolve_integration strips trailing slashes only
+     (slash-only target resolves the empty-id integration, id
+     match is case-sensitive while name match is not, errors
+     quote the original target); resolve_method never matches
+     env yet lists it under Available, oauth id is
+     case-sensitive while labels are not; login_choices drops
+     opencode-go unless a credential (not env) connection
+     exists and sorts names bytewise; field_active treats any
+     non-eq op as neq, a missing key is inactive even for neq,
+     external fields are always active, and array answers
+     coerce string items against number/bool expectations
+     while scalar answers do not; valid_email accepts empty
+     domain labels, valid_date accepts year 0000 leap day,
+     form_valid_url accepts any scheme:rest, date-time checks
+     only the date prefix and separator; validate_value
+     accepts 1e100 as integer, inverted min/max reports min
+     first below and max first above, string length counts
+     bytes, optional empty string is still pattern-checked,
+     multiselect duplicates count toward min_items, unknown
+     field types accept anything; answer_form last duplicate
+     wins, supplied answers with no form are unknown-field
+     errors, hidden external fields still prompt, a hidden
+     default of None omits the key; login emits Intro before
+     discovery/resolution failures but not before the
+     no-target gate, command methods reject --answer as
+     unknown field, select returning env fails resolution;
+     oauth cancel runs on every exit including code-mode
+     non-interactive and empty paste, a failed paste complete
+     logs and re-waits, any non-code mode is the auto wait;
+     command output prints only newline-terminated growth,
+     a shrinking message is ignored and the trailing partial
+     line is never flushed; choose_credential id beats label,
+     env hint only for log out; account_flow checks the
+     integration gate before the credential gate and emits
+     Intro before load failure; import skips ids already
+     present or repeated in-file, adopts active only for
+     integrations new to the store, yet an inactive entry for
+     a new integration still lands active via create, and a
+     bad entry aborts the whole import atomically. *)
+  let module AL473 = Auth_login in
+  let integ473 ?(name = "Svc") ?(methods = []) ?(connections = [])
+      ?metadata_source id =
+    {
+      AL473.id;
+      name;
+      metadata_source;
+      methods;
+      connections;
+      experimental_status = None;
+    }
+  in
+  let key473 ?label () = AL473.Key_method { label; form = None } in
+  let oauth473 id = AL473.OAuth_method { id; label = "Browser"; form = None } in
+  let env473 = AL473.Env_method { names = [ "K" ] } in
+  let cred_conn473 id label =
+    Auth_models.Credential_connection
+      { id; label; method_name = "key"; status = None; identity = None }
+  in
+  let env_conn473 name =
+    Auth_models.Env_connection { name; status = None }
+  in
+  check "D473 resolve integration slash and case residuals"
+    (let ints =
+       [
+         integ473 ~name:"Foo" "foo";
+         integ473 ~name:"FOO" "bar";
+         integ473 ~name:"" "";
+       ]
+     in
+     Result.map (fun i -> i.AL473.id) (AL473.resolve_integration ints "///")
+     = Ok ""
+     && AL473.resolve_integration ints "FOO"
+        = Error "Integration name \"FOO\" is ambiguous: foo, bar"
+     && AL473.resolve_integration ints "fOo///"
+        = Error "Integration name \"fOo///\" is ambiguous: foo, bar"
+     && AL473.resolve_integration ints "/foo"
+        = Error "Integration not found: /foo"
+     && AL473.resolve_integration ints "nope//"
+        = Error "Integration not found: nope//");
+  check "D473 resolve method env and case residuals"
+    (let ms = [ env473; key473 ~label:"My Key" (); oauth473 "OAuth1" ] in
+     AL473.resolve_method ms "env"
+     = Error "Authentication method not found: env. Available: env, key, OAuth1"
+     && Result.map AL473.method_id (AL473.resolve_method ms "my key")
+        = Ok "key"
+     && AL473.resolve_method ms "oauth1"
+        = Error
+            "Authentication method not found: oauth1. Available: env, key, \
+             OAuth1"
+     && Result.map AL473.method_id (AL473.resolve_method ms "BROWSER")
+        = Ok "OAuth1"
+     && AL473.resolve_method [] "zzz"
+        = Error "Authentication method not found: zzz"
+     && AL473.resolve_method
+          [
+            AL473.OAuth_method { id = "a"; label = "Same"; form = None };
+            AL473.OAuth_method { id = "b"; label = "same"; form = None };
+          ]
+          "SAME"
+        = Error "Authentication method \"SAME\" is ambiguous");
+  check "D473 connect methods and sort stability"
+    (AL473.connect_methods
+       (integ473
+          ~methods:
+            [ key473 ~label:"k1" (); oauth473 "o"; env473; key473 ~label:"k2" () ]
+          "i")
+     |> List.map (function
+          | AL473.Key_method { label = Some label; _ } -> label
+          | method_ -> AL473.method_id method_)
+     = [ "o"; "k1"; "k2" ]
+     && List.map
+          (fun i -> i.AL473.id)
+          (AL473.sort_integrations
+             [
+               integ473 "a";
+               integ473 "opencode-go";
+               integ473 "b";
+               integ473 "opencode-go";
+             ])
+        = [ "opencode-go"; "opencode-go"; "a"; "b" ]);
+  check "D473 login choices go gate mcp and bytewise names"
+    (AL473.login_choices
+       [
+         integ473 ~name:"zeta" ~methods:[ key473 () ] "zeta";
+         integ473 ~name:"Alpha" ~methods:[ key473 () ]
+           ~connections:[ env_conn473 "K" ] "alpha";
+         integ473 ~name:"Go" ~methods:[ key473 () ]
+           ~connections:[ env_conn473 "K" ] "opencode-go";
+         integ473 ~name:"McpThing" ~methods:[ key473 () ]
+           ~metadata_source:"mcp" "mcp1";
+         integ473 ~name:"EnvOnly" ~methods:[ env473 ] "envonly";
+         integ473 ~name:"beta" ~methods:[ key473 () ] "beta";
+       ]
+     |> List.map (fun c ->
+            (c.AL473.value, c.category, c.connected))
+     = [
+         ("mcp1", "MCP", false);
+         ("alpha", "Services", true);
+         ("beta", "Services", false);
+         ("zeta", "Services", false);
+       ]);
+  check "D473 field active op and coercion residuals"
+    (let field op expected =
+       AL473.form_field ~key:"a" ~when_:[ ("mode", op, expected) ] "string"
+     in
+     not (AL473.field_active (field "eq" (Json.String "x")) [])
+     && not (AL473.field_active (field "neq" (Json.String "x")) [])
+     && not
+          (AL473.field_active (field "bogus" (Json.String "x"))
+             [ ("mode", Json.String "x") ])
+     && AL473.field_active (field "bogus" (Json.String "x"))
+          [ ("mode", Json.String "y") ]
+     && AL473.field_active
+          (AL473.form_field ~key:"a"
+             ~when_:[ ("mode", "eq", Json.Number "42") ] "external")
+          []
+     && AL473.field_active (field "eq" (Json.Number "42"))
+          [ ("mode", Json.Array [ Json.String "42" ]) ]
+     && AL473.field_active (field "eq" (Json.Bool true))
+          [ ("mode", Json.Array [ Json.String "true" ]) ]
+     && not
+          (AL473.field_active (field "eq" (Json.Number "42"))
+             [ ("mode", Json.String "42") ]));
+  check "D473 email date url datetime residuals"
+    (AL473.valid_email "a@.c" && AL473.valid_email "a@b."
+     && not (AL473.valid_email "a@b")
+     && not (AL473.valid_email "a@@b.c")
+     && AL473.valid_date "0000-02-29"
+     && not (AL473.valid_date "1900-02-29")
+     && AL473.valid_date "2000-02-29"
+     && not (AL473.valid_date "2024-04-31")
+     && AL473.form_valid_url "a:b"
+     && AL473.form_valid_url "a+b-c.d:e"
+     && not (AL473.form_valid_url "1a:b")
+     && not (AL473.form_valid_url "a:")
+     && not (AL473.form_valid_url "a:b\tc")
+     && AL473.form_valid_date_time "2024-01-01T99:99junk"
+     && AL473.form_valid_date_time "2024-01-01 25:00"
+     && not (AL473.form_valid_date_time "2024-01-01X10:00")
+     && not (AL473.form_valid_date_time "2024-02-30T10:00"));
+  check "D473 validate value numeric and length residuals"
+    (let vv field value = AL473.validate_value field value in
+     vv (AL473.form_field ~key:"n" "number") (Some (Json.String "3"))
+     = Some "Expected a number"
+     && vv (AL473.form_field ~key:"n" "integer") (Some (Json.Number "1e100"))
+        = None
+     && vv
+          (AL473.form_field ~key:"n" ~minimum:10. ~maximum:5. "number")
+          (Some (Json.Number "7"))
+        = Some "Must be at least 10"
+     && vv
+          (AL473.form_field ~key:"n" ~minimum:10. ~maximum:5. "number")
+          (Some (Json.Number "12"))
+        = Some "Must be at most 5"
+     && vv (AL473.form_field ~key:"s" ~min_length:3 "string")
+          (Some (Json.String "\195\169"))
+        = Some "Must be at least 3 characters"
+     && vv (AL473.form_field ~key:"n" ~required:true "number")
+          (Some (Json.Number "0"))
+        = None);
+  check "D473 validate value pattern options type residuals"
+    (let vv field value = AL473.validate_value field value in
+     vv (AL473.form_field ~key:"s" ~pattern:"([" "string")
+       (Some (Json.String "x"))
+     = Some "Invalid pattern: (["
+     && vv (AL473.form_field ~key:"s" ~pattern:"^a+$" "string")
+          (Some (Json.String ""))
+        = Some "Must match pattern: ^a+$"
+     && vv
+          (AL473.form_field ~key:"s" ~options:[ ("a", "A") ] ~custom:true
+             "string")
+          (Some (Json.String "zzz"))
+        = None
+     && vv (AL473.form_field ~key:"s" "weird") (Some (Json.Bool true)) = None
+     && vv (AL473.form_field ~key:"b" "boolean") (Some (Json.String "true"))
+        = Some "Expected yes or no"
+     && vv
+          (AL473.form_field ~key:"m" ~min_items:2 ~options:[ ("a", "A") ]
+             "multiselect")
+          (Some (Json.Array [ Json.String "a"; Json.String "a" ]))
+        = None
+     && vv
+          (AL473.form_field ~key:"m" ~options:[ ("a", "A") ] "multiselect")
+          (Some (Json.Array [ Json.Number "1" ]))
+        = Some "Select only available options"
+     && vv (AL473.form_field ~key:"m" ~required:true "multiselect")
+          (Some (Json.Array []))
+        = Some "Select at least one option");
+  check "D473 answer form parse residuals"
+    (let sf key = AL473.form_field ~key "string" in
+     AL473.answer_form (Some [ sf "a" ]) [ "a=1"; "a=2" ]
+     = Ok (Some [ ("a", Json.String "2") ])
+     && AL473.answer_form (Some [ sf "a" ]) [ "=v" ]
+        = Error "Expected --answer key=value"
+     && AL473.answer_form (Some [ sf "a" ]) [ "a=" ]
+        = Ok (Some [ ("a", Json.String "") ])
+     && AL473.answer_form (Some [ sf "a" ]) [ "a=b=c" ]
+        = Ok (Some [ ("a", Json.String "b=c") ])
+     && AL473.answer_form None [ "a=1" ] = Error "Unknown form field: a"
+     && AL473.answer_form None [] = Ok None
+     && AL473.answer_form
+          (Some [ AL473.form_field ~key:"n" "number" ])
+          [ "n=012" ]
+        = Error "Expected a JSON value for form field: n"
+     && AL473.answer_form
+          (Some [ AL473.form_field ~key:"n" "number" ])
+          [ "n={\"x\":1}" ]
+        = Error "n: Expected a number");
+  check "D473 answer form inactive hidden external residuals"
+    (AL473.answer_form
+       (Some
+          [
+            AL473.form_field ~key:"a"
+              ~when_:[ ("m", "eq", Json.String "x") ] "string";
+          ])
+       [ "zzz=1" ]
+     = Error "Unknown form field: zzz"
+     && AL473.answer_form
+          (Some
+             [
+               AL473.form_field ~key:"a"
+                 ~when_:[ ("m", "eq", Json.String "x") ] "string";
+             ])
+          [ "a=1" ]
+        = Error "Form field is not active: a"
+     && AL473.answer_form
+          (Some [ AL473.form_field ~key:"a" ~hidden:true "string" ])
+          []
+        = Ok (Some [])
+     && AL473.answer_form
+          (Some
+             [
+               AL473.form_field ~key:"a" ~hidden:true
+                 ~default:(Json.String "d") "string";
+             ])
+          []
+        = Ok (Some [ ("a", Json.String "d") ])
+     && AL473.answer_form
+          (Some
+             [
+               AL473.form_field ~key:"a" ~hidden:true
+                 ~default:(Json.String "d") "external";
+             ])
+          []
+        = Error "interactive prompt required"
+     && AL473.answer_form
+          (Some [ AL473.form_field ~key:"a" "external" ])
+          [ "a=1" ]
+        = Error
+            "External form field requires interactive confirmation: a");
+  let events473 = ref [] in
+  let cancels473 = ref [] in
+  let ev473 = function
+    | AL473.Intro s -> "Intro:" ^ s
+    | AL473.Outro s -> "Outro:" ^ s
+    | AL473.Spinner_start s -> "SS:" ^ s
+    | AL473.Spinner_stop (s, c) -> Printf.sprintf "SP:%s/%d" s c
+    | AL473.Log_info s -> "LI:" ^ s
+    | AL473.Log_step s -> "LS:" ^ s
+    | AL473.Log_success s -> "LOK:" ^ s
+    | AL473.Log_error s -> "LE:" ^ s
+    | AL473.Log_message s -> "LM:" ^ s
+    | AL473.Open_url s -> "OPEN:" ^ s
+  in
+  let client473 integrations =
+    {
+      AL473.load_integrations = (fun () -> Ok integrations);
+      wellknown_add = (fun _ -> Ok ());
+      connect_key =
+        (fun ~integration_id:_ ~key:_ ~answer:_ -> Ok ());
+      connect_external =
+        (fun ~integration_id:_ ~method_id:_ ~answer:_ -> Ok ());
+      oauth_connect =
+        (fun ~integration_id:_ ~method_id:_ ~answer:_ ~label:_ ->
+          Ok
+            {
+              AL473.attempt_id = "att1";
+              url = "https://x";
+              instructions = "go";
+              mode = "auto";
+              paste = false;
+              notice = None;
+              created_ms = 0;
+              expires_ms = 0;
+            });
+      oauth_status = (fun ~integration_id:_ ~attempt_id:_ -> Ok AL473.Complete);
+      oauth_complete =
+        (fun ~integration_id:_ ~attempt_id:_ ~code:_ -> Ok ());
+      oauth_cancel =
+        (fun ~integration_id:_ ~attempt_id ->
+          cancels473 := ("oauth:" ^ attempt_id) :: !cancels473);
+      command_connect =
+        (fun ~integration_id:_ ~method_id:_ ->
+          Ok
+            {
+              AL473.command_attempt_id = "cmd1";
+              command_created_ms = 0;
+              command_expires_ms = 0;
+            });
+      command_status =
+        (fun ~integration_id:_ ~attempt_id:_ -> Ok AL473.Command_complete);
+      command_cancel =
+        (fun ~integration_id:_ ~attempt_id ->
+          cancels473 := ("cmd:" ^ attempt_id) :: !cancels473);
+      select_integration = (fun _ -> Ok "svc");
+      select_method = (fun _ -> Ok "key");
+      prompt_secret = (fun _ -> Ok "secret");
+      prompt_code = (fun _ -> Ok "code1");
+      prompt_field = (fun _ -> Error "no prompt");
+      sleep_ms = (fun _ -> ());
+      emit = (fun event -> events473 := ev473 event :: !events473);
+    }
+  in
+  let run473 client input =
+    events473 := [];
+    cancels473 := [];
+    let result = AL473.login client input in
+    (result, List.rev !events473, List.rev !cancels473)
+  in
+  let inp473 ?target ?method_target ?(answers = []) ?(interactive = true) () =
+    { AL473.target; method_target; answers; interactive }
+  in
+  check "D473 login gates and intro ordering"
+    (run473 (client473 [ integ473 ~methods:[ env473 ] "svc" ])
+       (inp473 ~target:"svc" ())
+     = ( Error "Svc has no interactive login methods",
+         [ "Intro:Connect an integration" ],
+         [] )
+     && run473 (client473 [ integ473 ~methods:[ key473 () ] "svc" ])
+          (inp473 ~interactive:false ())
+        = ( Error
+              "Pass an integration ID or name when running without an \
+               interactive terminal",
+            [],
+            [] )
+     && run473 (client473 [ integ473 ~methods:[ key473 () ] "svc" ])
+          (inp473 ~target:"svc" ~interactive:false ())
+        = ( Error "API key input requires an interactive terminal",
+            [ "Intro:Connect an integration" ],
+            [] )
+     &&
+     let client =
+       {
+         (client473 [ integ473 ~methods:[ key473 () ] "svc" ]) with
+         AL473.prompt_secret = (fun _ -> Ok "");
+       }
+     in
+     run473 client (inp473 ~target:"svc" ())
+     = (Error "Required", [ "Intro:Connect an integration" ], []));
+  check "D473 login command answers and select env residuals"
+    (run473
+       (client473
+          [
+            integ473
+              ~methods:
+                [
+                  AL473.Command_method
+                    { id = "c1"; label = "Cmd"; command = [ "x" ] };
+                ]
+              "svc";
+          ])
+       (inp473 ~target:"svc" ~method_target:"c1" ~answers:[ "a=1" ] ())
+     = ( Error "Unknown form field: a",
+         [ "Intro:Connect an integration" ],
+         [] )
+     &&
+     let opts = ref [] in
+     let client =
+       {
+         (client473
+            [ integ473 ~methods:[ key473 (); oauth473 "o1" ] "svc" ])
+         with
+         AL473.select_method =
+           (fun options ->
+             opts := List.map fst options;
+             Ok "env");
+       }
+     in
+     run473 client (inp473 ~target:"svc" ())
+     = ( Error "Authentication method not found: env. Available: o1, key",
+         [ "Intro:Connect an integration" ],
+         [] )
+     && !opts = [ "o1"; "key" ]);
+  check "D473 login wellknown discovery residuals"
+    (run473 (client473 [ integ473 ~methods:[ key473 () ] "svc" ])
+       (inp473 ~target:"https://example.com" ())
+     = ( Error "Integration not found: https://example.com",
+         [
+           "Intro:Connect an integration";
+           "SS:Discovering authentication provider...";
+           "SP:Authentication provider discovered/0";
+         ],
+         [] )
+     &&
+     let client =
+       {
+         (client473 [ integ473 ~methods:[ key473 () ] "https://example.com" ])
+         with
+         AL473.wellknown_add = (fun _ -> Error "discovery boom");
+       }
+     in
+     run473 client (inp473 ~target:"https://example.com" ())
+     = ( Error "discovery boom",
+         [
+           "Intro:Connect an integration";
+           "SS:Discovering authentication provider...";
+           "SP:Discovery failed/1";
+         ],
+         [] ));
+  check "D473 command output growth residuals"
+    (let statuses =
+       ref
+         [
+           AL473.Command_pending (Some "line1\npart");
+           AL473.Command_pending (Some "line1\npartial\n");
+           AL473.Command_pending (Some "x");
+           AL473.Command_pending
+             (Some "line1\npartial\n  tail-no-newline");
+           AL473.Command_complete;
+         ]
+     in
+     let client =
+       {
+         (client473
+            [
+              integ473
+                ~methods:
+                  [
+                    AL473.Command_method
+                      { id = "c1"; label = "Cmd"; command = [ "x" ] };
+                  ]
+                "svc";
+            ])
+         with
+         AL473.command_status =
+           (fun ~integration_id:_ ~attempt_id:_ ->
+             match !statuses with
+             | status :: rest ->
+                 statuses := rest;
+                 Ok status
+             | [] -> Ok AL473.Command_complete);
+       }
+     in
+     run473 client (inp473 ~target:"svc" ())
+     = ( Ok (),
+         [
+           "Intro:Connect an integration";
+           "SS:Starting authentication command...";
+           "SP:Authentication command started/0";
+           "LS:Waiting for authentication command...";
+           "LM:line1";
+           "LM:partial";
+           "LOK:Connected to Svc";
+           "Outro:Done";
+         ],
+         [ "cmd:cmd1" ] ));
+  let oauth_client473 ~mode ~paste ~notice statuses complete =
+    let remaining = ref statuses in
+    {
+      (client473 [ integ473 ~methods:[ oauth473 "o1" ] "svc" ]) with
+      AL473.oauth_connect =
+        (fun ~integration_id:_ ~method_id:_ ~answer:_ ~label:_ ->
+          Ok
+            {
+              AL473.attempt_id = "att2";
+              url = "https://x";
+              instructions = "go";
+              mode;
+              paste;
+              notice;
+              created_ms = 0;
+              expires_ms = 0;
+            });
+      oauth_status =
+        (fun ~integration_id:_ ~attempt_id:_ ->
+          match !remaining with
+          | status :: rest ->
+              remaining := rest;
+              Ok status
+          | [] -> Ok AL473.Complete);
+      oauth_complete = complete;
+    }
+  in
+  check "D473 oauth code gate cancel and notice order"
+    (run473
+       (oauth_client473 ~mode:"code" ~paste:false ~notice:(Some "note") []
+          (fun ~integration_id:_ ~attempt_id:_ ~code:_ -> Ok ()))
+       (inp473 ~target:"svc" ~interactive:false ())
+     = ( Error
+           "This login requires an interactive terminal to enter the \
+            authorization code",
+         [
+           "Intro:Connect an integration";
+           "SS:Starting authorization...";
+           "SP:Authorization started/0";
+           "LI:go";
+           "LI:note";
+           "LI:https://x";
+         ],
+         [ "oauth:att2" ] ));
+  check "D473 oauth paste empty retry and failed residuals"
+    (let client =
+       {
+         (oauth_client473 ~mode:"auto" ~paste:true ~notice:None
+            [ AL473.Pending ]
+            (fun ~integration_id:_ ~attempt_id:_ ~code:_ -> Ok ()))
+         with
+         AL473.prompt_code = (fun _ -> Ok "");
+       }
+     in
+     run473 client (inp473 ~target:"svc" ())
+     = ( Error "Required",
+         [
+           "Intro:Connect an integration";
+           "SS:Starting authorization...";
+           "SP:Authorization started/0";
+           "LI:go";
+           "LI:https://x";
+           "OPEN:https://x";
+           "LS:Waiting for authorization...";
+         ],
+         [ "oauth:att2" ] )
+     &&
+     let codes = ref [ "bad"; "good" ] in
+     let client =
+       {
+         (oauth_client473 ~mode:"auto" ~paste:true ~notice:None
+            [ AL473.Pending; AL473.Pending; AL473.Complete ]
+            (fun ~integration_id:_ ~attempt_id:_ ~code ->
+              if code = "bad" then Error "bad code" else Ok ()))
+         with
+         AL473.prompt_code =
+           (fun _ ->
+             match !codes with
+             | code :: rest ->
+                 codes := rest;
+                 Ok code
+             | [] -> Ok "x");
+       }
+     in
+     run473 client (inp473 ~target:"svc" ())
+     = ( Ok (),
+         [
+           "Intro:Connect an integration";
+           "SS:Starting authorization...";
+           "SP:Authorization started/0";
+           "LI:go";
+           "LI:https://x";
+           "OPEN:https://x";
+           "LS:Waiting for authorization...";
+           "LE:bad code";
+           "LOK:Connected to Svc";
+           "Outro:Done";
+         ],
+         [ "oauth:att2" ] )
+     && run473
+          (oauth_client473 ~mode:"auto" ~paste:true ~notice:None
+             [ AL473.Pending; AL473.Pending; AL473.Failed "denied" ]
+             (fun ~integration_id:_ ~attempt_id:_ ~code:_ -> Ok ()))
+          (inp473 ~target:"svc" ())
+        |> (fun (result, _, cancels) ->
+             result = Error "denied" && cancels = [ "oauth:att2" ]));
+  check "D473 oauth weird mode is auto wait"
+    (run473
+       (oauth_client473 ~mode:"weird" ~paste:false ~notice:None
+          [ AL473.Expired ]
+          (fun ~integration_id:_ ~attempt_id:_ ~code:_ -> Ok ()))
+       (inp473 ~target:"svc" ~interactive:false ())
+     = ( Error "Authorization expired",
+         [
+           "Intro:Connect an integration";
+           "SS:Starting authorization...";
+           "SP:Authorization started/0";
+           "LI:go";
+           "LI:https://x";
+           "LS:Waiting for authorization...";
+         ],
+         [ "oauth:att2" ] ));
+  check "D473 choose credential and account flow residuals"
+    (let integration =
+       integ473
+         ~connections:
+           [
+             cred_conn473 "id1" "Work";
+             cred_conn473 "id2" "work";
+             cred_conn473 "Work" "other";
+           ]
+         "svc"
+     in
+     AL473.choose_credential integration "log out" (Some "Work") = Ok "Work"
+     && AL473.choose_credential integration "log out" (Some "WORK")
+        = Error
+            "Credential label \"WORK\" is ambiguous. Use an ID: id1, id2"
+     && AL473.choose_credential integration "switch to" None
+        = Error "Select Svc account to switch to"
+     &&
+     let env_integration =
+       integ473 ~connections:[ env_conn473 "API_KEY"; env_conn473 "OTHER" ]
+         "svc"
+     in
+     AL473.choose_credential env_integration "log out" (Some "x")
+     = Error
+         "Svc is authenticated through API_KEY, OTHER; unset the \
+          environment variable to disconnect"
+     && AL473.choose_credential env_integration "switch to" (Some "x")
+        = Error "No stored credentials for Svc"
+     &&
+     let client =
+       client473
+         [ integ473 ~connections:[ cred_conn473 "id1" "Work" ] "svc" ]
+     in
+     events473 := [];
+     AL473.logout ~remove:(fun _ -> Ok ()) client
+       {
+         AL473.account_target = None;
+         credential_target = None;
+         account_interactive = false;
+       }
+     = Error
+         "Pass an integration ID or name when running without an \
+          interactive terminal"
+     && !events473 = []
+     && AL473.logout ~remove:(fun _ -> Ok ()) client
+          {
+            AL473.account_target = Some "svc";
+            credential_target = None;
+            account_interactive = false;
+          }
+        = Error
+            "Pass a credential ID or label when running without an \
+             interactive terminal"
+     &&
+     let failing =
+       { client with AL473.load_integrations = (fun () -> Error "load boom") }
+     in
+     events473 := [];
+     AL473.logout ~remove:(fun _ -> Ok ()) failing
+       {
+         AL473.account_target = Some "svc";
+         credential_target = Some "id1";
+         account_interactive = true;
+       }
+     = Error "load boom"
+     && List.rev !events473 = [ "Intro:Log out of an account" ]);
+  check "D473 export residuals"
+    (let entry id integration_id active =
+       {
+         Credential.id;
+         integration_id;
+         label = "L" ^ id;
+         active;
+         value = Credential.Key { key = "k" ^ id; metadata = None };
+       }
+     in
+     AL473.export_output ~tty:true
+       ~integrations:[ integ473 ~name:"Foo" "foo" ]
+       ~target:(Some "FOO")
+       [ entry "e1" "foo" true; entry "e2" "bar" false ]
+     = Ok
+         ( Some AL473.export_warning,
+           "[\n  {\n    \"id\": \"e1\",\n    \"integrationID\": \"foo\",\n    \
+            \"label\": \"Le1\",\n    \"active\": true,\n    \"value\": {\n      \
+            \"type\": \"key\",\n      \"key\": \"ke1\"\n    }\n  }\n]\n" )
+     && AL473.export_output ~tty:false ~integrations:[] ~target:None []
+        = Ok (None, "[]\n"));
+  check "D473 import skip active and atomic residuals"
+    (let entry_json id integration_id active key =
+       Printf.sprintf
+         "{\"id\":\"%s\",\"integrationID\":\"%s\",\"label\":\"L\",\"active\":%b,\"value\":{\"type\":\"key\",\"key\":\"%s\"}}"
+         id integration_id active key
+     in
+     let store = Credential.create_store () in
+     ignore
+       (Credential.create store ~id:"e1" ~integration_id:"foo"
+          (Credential.Key { key = "old"; metadata = None }));
+     let text =
+       "["
+       ^ String.concat ","
+           [
+             entry_json "e1" "foo" true "new";
+             entry_json "e2" "foo" true "k2";
+             entry_json "e2" "bar" true "k3";
+             entry_json "e3" "bar" true "k4";
+             entry_json "e4" "baz" false "k5";
+           ]
+       ^ "]"
+     in
+     AL473.import_text store text
+     = Ok "Imported 3 credentials, skipped 2 already present"
+     && List.map
+          (fun (entry : Credential.entry) ->
+            (entry.id, entry.integration_id, entry.active))
+          (Credential.all store)
+        = [
+            ("e2", "foo", false);
+            ("e1", "foo", true);
+            ("e3", "bar", true);
+            ("e4", "baz", true);
+          ]
+     && AL473.import_text store "nope"
+        = Error "Expected a valid JSON string"
+     && AL473.import_text store "{}" = Error "Expected array"
+     && AL473.import_text store "[]" = Ok "Imported 0 credentials"
+     &&
+     let store2 = Credential.create_store () in
+     AL473.import_text store2
+       ("[" ^ entry_json "e9" "foo" true "k" ^ ",{\"bogus\":1}]")
+     = Error "missing id"
+     && Credential.all store2 = []
+     &&
+     let store3 = Credential.create_store () in
+     AL473.import_text store3 ("[" ^ entry_json "only" "foo" true "k" ^ "]")
+     = Ok "Imported 1 credential");
+
   print_endline "test_serve_slice_a ok"
