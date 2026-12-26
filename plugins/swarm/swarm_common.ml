@@ -1939,6 +1939,19 @@ let rec promote_queued ?parent_session_id () =
           if not still then promote_queued ?parent_session_id ())
 
 
+(* Tell the host to stop a worker's child session. Marking
+   the worker killed locally without this leaves the host
+   session running behind a UI that shows the task
+   terminated (external audit item 2). Best-effort: the
+   local kill/state transition proceeds either way. *)
+let abort_host_session session_id =
+  if session_id <> "" then
+    ignore
+      (try
+         Plugin_sdk.call_host "session.abort"
+           (Json.Object [ ("sessionID", str session_id) ])
+       with exn -> Error (Printexc.to_string exn))
+
 let wait_worker name ~timeout_ms ~kill_on_timeout =
   let deadline =
     match timeout_ms with
@@ -1965,27 +1978,40 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
       state <> "running" && state <> "creating" && state <> "queued"
     then (snapshot, false)
     else
-      match deadline with
-      | Some limit when Unix.gettimeofday () >= limit ->
+      (* Host cancel (tool-call timeout at the host) stops
+         the wait the same way the join deadline does; with
+         killOnTimeout it also stops the worker itself. *)
+      let expired =
+        Plugin_sdk.cancelled ()
+        ||
+        match deadline with
+        | Some limit -> Unix.gettimeofday () >= limit
+        | None -> false
+      in
+      if expired then
           if kill_on_timeout then begin
-            let pid =
+            let pid, session_id =
               transact (fun st ->
                   match find_worker st name with
                   | Some w ->
                       w.kill_requested <- true;
-                      (w.pid, true)
-                  | None -> (None, false))
+                      ((w.pid, w.session_id), true)
+                  | None -> ((None, ""), false))
             in
             (match pid with
              | Some pid -> signal_worker pid Sys.sigkill
              | None -> ());
+            abort_host_session session_id;
             sleep_ms 100;
             let snapshot, _ =
               transact (fun st ->
                   let dirty = refresh_all_local st in
                   match find_worker st name with
                   | Some w ->
-                      if w.state = "running" || w.state = "queued" then begin
+                      if
+                        w.state = "running" || w.state = "queued"
+                        || w.state = "creating"
+                      then begin
                         w.state <- "killed";
                         w.queued_order <- 0;
                         w.finished_at <- Some (now_ms ());
@@ -1998,9 +2024,10 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
             (snapshot, true)
           end
           else (snapshot, true)
-      | _ ->
-          sleep_ms 200;
-          loop ()
+      else begin
+        sleep_ms 200;
+        loop ()
+      end
   in
   loop ()
 
@@ -2015,12 +2042,7 @@ let kill_or_retire name ~retire ~remove_worktree =
               w.kill_requested <- true;
             ((w.pid, w.state, w.repo, w.worktree, w.session_id), true))
   in
-  if state = "running" && session_id <> "" then
-    ignore
-      (try
-         Plugin_sdk.call_host "session.abort"
-           (Json.Object [ ("sessionID", str session_id) ])
-       with exn -> Error (Printexc.to_string exn));
+  if state = "running" then abort_host_session session_id;
   if state = "retired" && retire then
     (* idempotent retire: name already burned *)
     (worker_snapshot name, "")
