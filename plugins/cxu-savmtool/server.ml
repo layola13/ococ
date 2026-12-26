@@ -64,7 +64,10 @@ let run_engine ~workspace input =
       let chunk = Bytes.create 8192 in
       let timed_out = ref false in
       let rec drain () =
-        match Unix.select [ stdout_read ] [] [] 0.2 with
+        match
+          try Unix.select [ stdout_read ] [] [] 0.2
+          with Unix.Unix_error (Unix.EINTR, _, _) -> ([], [], [])
+        with
         | [], _, _ ->
             if Unix.gettimeofday () > deadline then begin
               timed_out := true;

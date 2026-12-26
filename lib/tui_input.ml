@@ -2022,8 +2022,60 @@ let refresh_autocomplete state candidates =
 
 (* autocomplete.tsx emptyMessage: a failed search reads as an
    error with a retry hint, not as no matches. *)
-let autocomplete_empty_message ?(failed = false) = function
-  | Command -> "No matching commands"
+(* Official plugin slash names (cxu/swarm/savm-safe/priten-rule
+   packages). When the plugin is not installed (or this is a
+   lite build with no plugin host) the command is absent from
+   candidates; the user must see an install hint, not a bare
+   "No matching commands" with Enter doing nothing (user report
+   2026-12-26: /swarm panel did not come up on 0.1.201). *)
+let known_plugin_slash name =
+  let prefix p =
+    String.length name >= String.length p
+    && String.sub name 0 (String.length p) = p
+  in
+  List.mem name
+    [
+      "swarm";
+      "swarm-threads";
+      "cxu-replay";
+      "cxu-git";
+      "cxu-explorer";
+      "cxu-theme";
+      "cxu-lang";
+      "cxu-splitview";
+      "cxu-access";
+      "cxu-logo";
+      "cxu-savmtool";
+      "cxu-savmtool-config";
+      "savm-safe";
+      "savm-safe-config";
+      "priten-rule";
+    ]
+  || prefix "cxu-relay-"
+
+let plugin_slash_package name =
+  if name = "swarm" || name = "swarm-threads" then "swarm"
+  else if name = "savm-safe" || name = "savm-safe-config" then
+    "savm-safe"
+  else if name = "priten-rule" then "priten-rule"
+  else if name = "cxu-savmtool" || name = "cxu-savmtool-config"
+  then "cxu-savmtool"
+  else "cxu"
+
+let plugin_slash_install_hint name =
+  let pkg = plugin_slash_package name in
+  Printf.sprintf
+    "/%s needs the %s plugin: install %s-plugin-*.tgz into \
+     ~/.config/opencode/plugins/%s (full build only, lite has \
+     no plugin host), then restart"
+    name pkg pkg pkg
+
+let autocomplete_empty_message ?(failed = false) ?query = function
+  | Command -> (
+      match query with
+      | Some q when known_plugin_slash q ->
+          plugin_slash_install_hint q
+      | _ -> "No matching commands")
   | Reference ->
       if failed then "Could not search files. Keep typing to try again."
       else "No matching files, agents, or references"

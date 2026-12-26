@@ -1009,7 +1009,7 @@ let dialog_request fields =
    settles inside the grace window never flashes a dialog,
    so fast local operations keep their old instant feel.
    Exceptions from [work] re-raise here, in-panel. *)
-let dialog_loading ~title ?message work =
+let dialog_loading ~title ?message ?(grace_ms = 80) work =
   let outcome = ref None in
   let cancelled = ref false in
   let _thread =
@@ -1022,7 +1022,7 @@ let dialog_loading ~title ?message work =
       ()
   in
   (* grace window: poll briefly before presenting *)
-  let deadline = Unix.gettimeofday () +. 0.08 in
+  let deadline = Unix.gettimeofday () +. (float_of_int grace_ms /. 1000.0) in
   let rec grace () =
     match !outcome with
     | Some _ -> ()

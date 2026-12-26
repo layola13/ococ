@@ -36,7 +36,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.201)";
+      "  OpenCode command line interface (opencode-fast 0.1.202)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -15706,9 +15706,11 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                      with
                      | Some model ->
                          maybe_generate_title ctx ~regenerate:true
-                           ~session:target ~model ()
-                     | None -> ());
-                    Ok ()
+                           ~session:target ~model ();
+                         Ok ()
+                     | None ->
+                         Error
+                           "no model available to generate a title")
                   end
                   else begin
                     target.Session.title <- Some title;
