@@ -127645,4 +127645,421 @@ None, None ));
     (!seen440 = [ "a"; "b"; "/a2" ]
     && names440 svc440 = [ "a@/a2"; "b@/b" ] && !pubs440 = 1);
 
+  (* D441 (self-select, serve P0, codemode skipped): Generation
+     deep boundary remainder. D61 pinned status naming/terminality,
+     running defaults, basic duration units, format boundaries,
+     polling defaults and the timeout shape; it is the only prior
+     face (git log --grep Generation: D61 alone) and D400-D440 did
+     not touch it. This face pins the remainder: duration lexical
+     edges, format sub-ms/rollover, polling error precedence,
+     observation projection/json, and the whole virtual-clock
+     driver (wait/result_events: terminal fast path, poll counts,
+     hang/timeout/deadline bounding, interrupt/cancel discipline,
+     take, raising route parts). No lib change: no true bug found.
+     Residuals pinned as-is: duration accepts inf/nan/hex/
+     underscore/exponent spellings and negative values, rejects tab
+     separators, glued units and unknown unit spellings;
+     format_duration leaves a trailing dot (1000.4 -> "1.s"),
+     rolls 3599999 to "60.m" and 86399999 to "24.h", maps nan and
+     negatives to "0" and infinity to "infd"; observation json
+     emits raw nan/inf numbers; interrupt at or before 0 is
+     ignored; take 0 or negative still emits one observation
+     before cancelling; a Failed status with an Ok result is Done. *)
+  let module G441 = Generation in
+  let mk441 ?(cancel = None) statuses result =
+    let q = ref statuses in
+    let ns = ref 0 and nr = ref 0 and nc = ref 0 in
+    let route =
+      { G441.status =
+          (fun () ->
+            incr ns;
+            match !q with
+            | [] -> G441.Ready G441.Completed
+            | s :: rest ->
+                q := rest;
+                s);
+        G441.result = (fun () -> incr nr; result);
+        G441.cancel =
+          (match cancel with
+           | None -> None
+           | Some c -> Some (fun () -> incr nc; c)) }
+    in
+    (route, ns, nr, nc)
+  in
+  let started441 id status route = { G441.id; G441.status; G441.route } in
+  let run441 = G441.Running (G441.running ()) in
+  let poll441 i t = { G441.interval_ms = i; G441.timeout_ms = t } in
+  let cancel441 = Some (G441.Ready (Ok ())) in
+  let raises441 f =
+    try
+      ignore (f ());
+      false
+    with Failure _ -> true
+  in
+  check "D441 duration lexical rejects tab glued unknown units"
+    (G441.duration_of_string "1\tns" = None
+    && G441.duration_of_string "2us" = None
+    && G441.duration_of_string "1 NS" = None
+    && G441.duration_of_string "1 sec" = None
+    && G441.duration_of_string "1  ns" = Some 1e-6
+    && G441.duration_of_string ".5 s" = Some 500.
+    && G441.duration_of_string "+5 s" = Some 5000.);
+  check "D441 duration accepts hex underscore exponent inf nan negative"
+    (G441.duration_of_string "0x10" = Some 16.
+    && G441.duration_of_string "1_000 ms" = Some 1000.
+    && G441.duration_of_string "1.5e3" = Some 1500.
+    && G441.duration_of_string "-5 s" = Some (-5000.)
+    && G441.duration_of_string "0 s" = Some 0.
+    && G441.duration_of_string "inf" = Some Float.infinity
+    &&
+    match G441.duration_of_string "nan" with
+    | Some f -> Float.is_nan f
+    | None -> false);
+  check "D441 format sub-ms and trailing dot residual"
+    (G441.format_duration 0.5 = "500\xc2\xb5s"
+    && G441.format_duration 0.9999 = "999.9\xc2\xb5s"
+    && G441.format_duration 0.0001 = "0.1\xc2\xb5s"
+    && G441.format_duration 1.2345 = "1.234ms"
+    && G441.format_duration 1000.4 = "1.s"
+    && G441.format_duration 60000.5 = "1.m");
+  check "D441 format rollover nan inf negative residual"
+    (G441.format_duration 3599999. = "60.m"
+    && G441.format_duration 86399999. = "24.h"
+    && G441.format_duration 604800000. = "7d"
+    && G441.format_duration Float.nan = "0"
+    && G441.format_duration Float.infinity = "infd"
+    && G441.format_duration (-1.) = "0");
+  check "D441 polling both invalid names interval zero negative kept"
+    ((match G441.polling ~interval:"bad1" ~timeout:"bad2" () with
+      | Error e ->
+          e.G441.tag = "InvalidRequest"
+          && e.G441.message
+             = "poll.interval is not a valid duration: bad1"
+          && e.G441.problem = None && e.G441.scope = None
+          && e.G441.timeout_ms = None && not e.G441.retryable
+      | Ok _ -> false)
+    &&
+    match G441.polling ~interval:"0" ~timeout:"-5" () with
+    | Ok p -> p.G441.interval_ms = 0. && p.G441.timeout_ms = -5.
+    | Error _ -> false);
+  check "D441 timeout_error negative clamped fractional ceiled"
+    (let e = G441.timeout_error "g" (-1500.) in
+     e.G441.message = "Generation g did not finish within 0"
+     && e.G441.timeout_ms = Some 0
+     &&
+     let e = G441.timeout_error "g" 1500.2 in
+     e.G441.message = "Generation g did not finish within 1.5s"
+     && e.G441.timeout_ms = Some 1501 && e.G441.scope = Some "poll");
+  check "D441 make_error defaults and full fields"
+    (let e = G441.make_error ~tag:"T" ~message:"m" () in
+     e.G441.problem = None && e.G441.scope = None
+     && e.G441.timeout_ms = None && not e.G441.retryable
+     &&
+     let e =
+       G441.make_error ~tag:"T" ~message:"m" ~problem:"p" ~scope:"s"
+         ~timeout_ms:7 ~retryable:true ()
+     in
+     e.G441.problem = Some "p" && e.G441.scope = Some "s"
+     && e.G441.timeout_ms = Some 7 && e.G441.retryable);
+  check "D441 observation json full order drops queue and step"
+    (Json.to_string
+       (G441.observation_json
+          (G441.observation "id1"
+             (G441.running ~progress:0.25 ~window:2. ~total_windows:4.
+                ~rendered_seconds:1.5 ~eta_seconds:3.
+                ~queue_position:9. ~queue_wait_seconds:8.
+                ~phase:"render" ~step:5. ~total_steps:10.
+                ~refine_step:1. ~refine_total:2.
+                ~preview_urls:[ "a"; "b" ] ())))
+     = "{\"type\":\"generation-progress\",\"id\":\"id1\",\"progress\":0.25,\"window\":2,\"totalWindows\":4,\"renderedSeconds\":1.5,\"etaSeconds\":3,\"phase\":\"render\",\"refineStep\":1,\"refineTotal\":2,\"previewUrls\":[\"a\",\"b\"]}");
+  check "D441 observation json empty and raw nan inf residual"
+    (Json.to_string
+       (G441.observation_json (G441.observation "id2" (G441.running ())))
+     = "{\"type\":\"generation-progress\",\"id\":\"id2\"}"
+     && Json.to_string
+          (G441.observation_json
+             (G441.observation "id3"
+                (G441.running ~progress:Float.nan
+                   ~eta_seconds:Float.infinity ~preview_urls:[] ())))
+        = "{\"type\":\"generation-progress\",\"id\":\"id3\",\"progress\":nan,\"etaSeconds\":inf,\"previewUrls\":[]}");
+  let route441, ns441, nr441, nc441 =
+    mk441 ~cancel:cancel441 [] (G441.Ready (Ok "v"))
+  in
+  let res441 = G441.wait (started441 "a" G441.Completed route441) in
+  check "D441 wait terminal skips status poll result once no cancel"
+    (res441 = G441.Done "v" && !ns441 = 0 && !nr441 = 1 && !nc441 = 0);
+  let route441, ns441, nr441, _ =
+    mk441 []
+      (G441.Ready (Error (G441.make_error ~tag:"E" ~message:"boom" ())))
+  in
+  let res441 = G441.wait (started441 "a" G441.Cancelled route441) in
+  check "D441 wait terminal surfaces result error body"
+    ((match res441 with
+      | G441.Failed_with e -> e.G441.tag = "E" && e.G441.message = "boom"
+      | _ -> false)
+    && !ns441 = 0 && !nr441 = 1);
+  let route441, ns441, nr441, nc441 =
+    mk441 ~cancel:cancel441
+      [ G441.Ready run441; G441.Ready run441; G441.Ready G441.Completed ]
+      (G441.Ready (Ok "v2"))
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 10000.) (started441 "b" run441 route441)
+  in
+  check "D441 wait polls running twice then done no cancel"
+    (res441 = G441.Done "v2" && !ns441 = 3 && !nr441 = 1 && !nc441 = 0);
+  let route441, _, _, _ =
+    mk441
+      [ G441.Ready
+          (G441.Failed (G441.make_error ~tag:"F" ~message:"f" ())) ]
+      (G441.Ready (Ok "rescued"))
+  in
+  let res441 = G441.wait (started441 "t" run441 route441) in
+  check "D441 failed status with ok result is done residual"
+    (res441 = G441.Done "rescued");
+  let route441, ns441, nr441, nc441 =
+    mk441 ~cancel:cancel441 [ G441.Hang ] (G441.Ready (Ok "v"))
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 3000.) (started441 "c" run441 route441)
+  in
+  check "D441 status hang times out no result no cancel"
+    ((match res441 with
+      | G441.Failed_with e ->
+          e.G441.tag = "Timeout"
+          && e.G441.message = "Generation c did not finish within 3s"
+          && e.G441.timeout_ms = Some 3000
+      | _ -> false)
+    && !ns441 = 1 && !nr441 = 0 && !nc441 = 0);
+  let route441, ns441, nr441, nc441 =
+    mk441 ~cancel:cancel441 [] G441.Hang
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 2000.)
+      (started441 "d" G441.Completed route441)
+  in
+  check "D441 result hang after terminal times out no cancel"
+    ((match res441 with
+      | G441.Failed_with e ->
+          e.G441.message = "Generation d did not finish within 2s"
+      | _ -> false)
+    && !ns441 = 0 && !nr441 = 1 && !nc441 = 0);
+  let route441, ns441, _, nc441 =
+    mk441 ~cancel:cancel441 [ G441.Ready run441; G441.Ready run441 ]
+      (G441.Ready (Ok "v"))
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 60000. 5000.) (started441 "e" run441 route441)
+  in
+  let route441b, ns441b, _, _ =
+    mk441 [ G441.Ready run441; G441.Ready run441; G441.Ready G441.Completed ]
+      (G441.Ready (Ok "v"))
+  in
+  let res441b =
+    G441.wait ~poll:(poll441 1000. 2000.) (started441 "l" run441 route441b)
+  in
+  check "D441 interval over timeout and exact deadline bound polls"
+    ((match res441 with
+      | G441.Failed_with e ->
+          e.G441.message = "Generation e did not finish within 5s"
+      | _ -> false)
+    && !ns441 = 1 && !nc441 = 0
+    &&
+    (match res441b with
+     | G441.Failed_with e ->
+         e.G441.message = "Generation l did not finish within 2s"
+     | _ -> false)
+    && !ns441b = 2);
+  let route441, ns441, _, _ =
+    mk441 [ G441.Ready G441.Completed ] (G441.Ready (Ok "v"))
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 0.) (started441 "f" run441 route441)
+  in
+  let route441b, ns441b, _, _ =
+    mk441 (List.init 5 (fun _ -> G441.Ready run441)) (G441.Ready (Ok "v"))
+  in
+  let res441b =
+    G441.wait ~poll:(poll441 0. 3000.) (started441 "g" run441 route441b)
+  in
+  check "D441 zero timeout never polls zero interval spins residual"
+    ((match res441 with
+      | G441.Failed_with e ->
+          e.G441.message = "Generation f did not finish within 0"
+      | _ -> false)
+    && !ns441 = 0 && res441b = G441.Done "v" && !ns441b = 6);
+  let route441, ns441, nr441, nc441 =
+    mk441 ~cancel:cancel441 [ G441.Ready run441; G441.Ready run441 ]
+      (G441.Ready (Ok "v"))
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:1500.
+      (started441 "h" run441 route441)
+  in
+  let route441b, ns441b, _, nc441b =
+    mk441 ~cancel:cancel441 [ G441.Ready run441; G441.Ready run441 ]
+      (G441.Ready (Ok "v"))
+  in
+  let res441b =
+    G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:1000.
+      (started441 "h" run441 route441b)
+  in
+  check "D441 interrupt in sleep and at sleep end cancels once"
+    (res441 = G441.Interrupted && !ns441 = 2 && !nr441 = 0 && !nc441 = 1
+    && res441b = G441.Interrupted && !ns441b = 1 && !nc441b = 1);
+  let route441, ns441, _, nc441 =
+    mk441 ~cancel:cancel441 [ G441.Ready run441; G441.Ready run441 ]
+      (G441.Ready (Ok "v"))
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:0.
+      (started441 "h" run441 route441)
+  in
+  check "D441 interrupt at zero ignored runs to done residual"
+    (res441 = G441.Done "v" && !ns441 = 3 && !nc441 = 0);
+  let route441, _, _, nc441 =
+    mk441 ~cancel:(Some G441.Hang) [ G441.Hang ] (G441.Ready (Ok "v"))
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:2000.
+      (started441 "i" run441 route441)
+  in
+  let route441b, _, _, nc441b =
+    mk441
+      ~cancel:
+        (Some
+           (G441.Ready
+              (Error (G441.make_error ~tag:"C" ~message:"no" ()))))
+      [ G441.Ready run441 ] (G441.Ready (Ok "v"))
+  in
+  let res441b =
+    G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:500.
+      (started441 "l" run441 route441b)
+  in
+  let route441c, _, _, _ = mk441 [ G441.Ready run441 ] (G441.Ready (Ok "v")) in
+  let res441c =
+    G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:500.
+      (started441 "m" run441 route441c)
+  in
+  check "D441 interrupt hang cancel hang error swallowed no cancel ok"
+    (res441 = G441.Interrupted && !nc441 = 1
+    && res441b = G441.Interrupted && !nc441b = 1
+    && res441c = G441.Interrupted);
+  let route441, _, nr441, nc441 =
+    mk441 ~cancel:cancel441 [ G441.Ready G441.Completed ] G441.Hang
+  in
+  let res441 =
+    G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:500.
+      (started441 "j" run441 route441)
+  in
+  let route441b, _, _, nc441b =
+    mk441 ~cancel:cancel441 [ G441.Hang ] (G441.Ready (Ok "v"))
+  in
+  let res441b =
+    G441.wait ~poll:(poll441 1000. 3000.) ~interrupt_at_ms:9000.
+      (started441 "k" run441 route441b)
+  in
+  check "D441 interrupt after terminal no cancel beyond deadline timeout"
+    (res441 = G441.Interrupted && !nr441 = 1 && !nc441 = 0
+    &&
+    (match res441b with
+     | G441.Failed_with e -> e.G441.tag = "Timeout"
+     | _ -> false)
+    && !nc441b = 0);
+  let prog441 p = G441.Running (G441.running ~progress:p ()) in
+  let route441, ns441, _, nc441 =
+    mk441 ~cancel:cancel441
+      [ G441.Ready (prog441 0.1); G441.Ready (prog441 0.2);
+        G441.Ready G441.Completed ]
+      (G441.Ready (Ok "v"))
+  in
+  let obs441, res441 =
+    G441.result_events ~poll:(poll441 1000. 10000.)
+      (started441 "n" run441 route441) (fun v -> v ^ "!")
+  in
+  check "D441 result_events observation order expand no cancel"
+    (List.map (fun o -> o.G441.progress) obs441 = [ Some 0.1; Some 0.2 ]
+    && List.map (fun o -> o.G441.id) obs441 = [ "n"; "n" ]
+    && res441 = G441.Done "v!" && !ns441 = 3 && !nc441 = 0);
+  let route441, ns441, nr441, nc441 =
+    mk441 ~cancel:cancel441
+      [ G441.Ready (prog441 0.1); G441.Ready (prog441 0.2);
+        G441.Ready (prog441 0.3) ]
+      (G441.Ready (Ok "v"))
+  in
+  let obs441, res441 =
+    G441.result_events ~poll:(poll441 1000. 10000.) ~take:2
+      (started441 "o" run441 route441) (fun v -> v)
+  in
+  let route441b, _, _, nc441b =
+    mk441 ~cancel:cancel441 [ G441.Ready (prog441 0.1) ]
+      (G441.Ready (Ok "v"))
+  in
+  let obs441b, res441b =
+    G441.result_events ~poll:(poll441 1000. 10000.) ~take:0
+      (started441 "p" run441 route441b) (fun v -> v)
+  in
+  check "D441 take two and take zero emit then cancel residual"
+    (List.length obs441 = 2 && res441 = G441.Interrupted && !ns441 = 2
+    && !nr441 = 0 && !nc441 = 1 && List.length obs441b = 1
+    && res441b = G441.Interrupted && !nc441b = 1);
+  let route441, ns441, _, _ =
+    mk441
+      [ G441.Ready (prog441 0.1); G441.Ready (prog441 0.2);
+        G441.Ready (prog441 0.3) ]
+      (G441.Ready (Ok "v"))
+  in
+  let obs441, res441 =
+    G441.result_events ~poll:(poll441 1000. 2500.)
+      (started441 "r" run441 route441) (fun v -> v)
+  in
+  let expanded441 = ref 0 in
+  let route441b, _, _, _ =
+    mk441 []
+      (G441.Ready (Error (G441.make_error ~tag:"E" ~message:"x" ())))
+  in
+  let obs441b, res441b =
+    G441.result_events (started441 "q" G441.Expired route441b) (fun v ->
+        incr expanded441;
+        v)
+  in
+  check "D441 events timeout keeps observations failure skips expand"
+    (List.length obs441 = 3
+    &&
+    (match res441 with
+     | G441.Failed_with e ->
+         e.G441.message = "Generation r did not finish within 2.5s"
+     | _ -> false)
+    && !ns441 = 3 && obs441b = []
+    &&
+    (match res441b with
+     | G441.Failed_with e -> e.G441.tag = "E"
+     | _ -> false)
+    && !expanded441 = 0);
+  check "D441 raising status result cancel expand propagate"
+    (raises441 (fun () ->
+         G441.wait
+           (started441 "s" run441
+              { G441.status = (fun () -> failwith "status boom");
+                G441.result = (fun () -> G441.Ready (Ok "v"));
+                G441.cancel = None }))
+    && raises441 (fun () ->
+           G441.wait
+             (started441 "s" run441
+                { G441.status = (fun () -> G441.Ready G441.Completed);
+                  G441.result = (fun () -> failwith "result boom");
+                  G441.cancel = None }))
+    && raises441 (fun () ->
+           let route, _, _, _ =
+             mk441 [ G441.Ready run441 ] (G441.Ready (Ok "v"))
+           in
+           G441.wait ~poll:(poll441 1000. 10000.) ~interrupt_at_ms:500.
+             (started441 "s" run441
+                { route with
+                  G441.cancel = Some (fun () -> failwith "cancel boom") }))
+    && raises441 (fun () ->
+           let route, _, _, _ = mk441 [] (G441.Ready (Ok "v")) in
+           G441.result_events (started441 "s" G441.Completed route)
+             (fun _ -> failwith "expand boom")));
+
   print_endline "test_serve_slice_a ok"
