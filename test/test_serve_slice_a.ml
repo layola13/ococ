@@ -109250,4 +109250,142 @@ None, None ));
       && U.decompose [ 97; 769; 807; 808 ] = [ 97; 807; 808; 769 ]
       && U.decompose [ 940; 807 ] = [ 945; 807; 769 ]));
 
+  (* D358 (self-select, D357 sent 96815 awaiting booking, codemode
+     skipped): Fuzzy_accents deep boundary. D66 pins table length,
+     endpoints, strict key order, the 0300..036f dropped marks,
+     non-decomposing absences and spot folds; D318 pins
+     remove_accents samples. This pins the remainder: per-block
+     census (latin1 53, ext-A 108, ext-B 91, marks 112,
+     ext-Additional 245, letterlike 2), serialization digest as a
+     byte-for-byte alignment guard, value census (58 distinct:
+     112 empty, 244 ascii upper, 246 ascii lower, 9 two-byte
+     non-ascii, never longer), Q/q never produced, the eight
+     case-count asymmetries with their causes (Angstrom and
+     Kelvin signs, dotted capital I, long-s neighbours, y-diaeresis
+     at 0xff, h/t/w lowercase extras), singleton-value keys
+     (F/J/f), ext-Additional completeness (only 1e9a, 1e9c..1e9f
+     and 1efa..1eff absent inside 1e00..1ef9), ext-A absences
+     (stroked and ligature letters), the empty key ranges
+     (below 0xc0, 0370..1dff, 1efa..2129, above 212b), and the
+     nine non-ascii fold values exactly. Residual pinned as-is:
+     folds that land on undecomposed letters (Æ/æ/Ø/ø/ſ/Ʒ/ʒ) are
+     not re-folded by this table, so remove_accents output can
+     still carry non-ascii. *)
+  (let module FA = Fuzzy_accents in
+   let t = FA.fold in
+   let lookup358 cp = Option.map snd (Array.find_opt (fun (k, _) -> k = cp) t) in
+   let count358 pred = Array.fold_left (fun a e -> if pred e then a + 1 else a) 0 t in
+   let in358 lo hi (k, _) = lo <= k && k <= hi in
+   check "D358 per block census"
+     (count358 (in358 0xc0 0xff) = 53 && count358 (in358 0x100 0x17f) = 108
+      && count358 (in358 0x180 0x24f) = 91
+      && count358 (in358 0x300 0x36f) = 112
+      && count358 (in358 0x1e00 0x1eff) = 245
+      && count358 (in358 0x2000 0x2fff) = 2);
+   check "D358 serialization digest"
+     (let ser =
+        Array.fold_left
+          (fun a (k, v) -> a ^ string_of_int k ^ ":" ^ v ^ ";")
+          "" t
+      in
+      String.length ser = 3810
+      && Digest.to_hex (Digest.string ser)
+         = "699936d1f3af1f7dad018682e4fef761");
+   check "D358 value census by kind"
+     (count358 (fun (_, v) -> v = "") = 112
+      && count358 (fun (_, v) ->
+             String.length v = 1 && 'A' <= v.[0] && v.[0] <= 'Z')
+         = 244
+      && count358 (fun (_, v) ->
+             String.length v = 1 && 'a' <= v.[0] && v.[0] <= 'z')
+         = 246
+      && count358 (fun (_, v) -> String.length v = 2) = 9
+      && count358 (fun (_, v) -> String.length v > 2) = 0);
+   check "D358 distinct values and no q"
+     (let vals =
+        Array.fold_left
+          (fun acc (_, v) -> if List.mem v acc then acc else v :: acc)
+          [] t
+      in
+      List.length vals = 58 && not (List.mem "Q" vals)
+      && not (List.mem "q" vals) && List.mem "" vals);
+   check "D358 top value counts"
+     (count358 (fun (_, v) -> v = "O") = 34
+      && count358 (fun (_, v) -> v = "o") = 34
+      && count358 (fun (_, v) -> v = "A") = 30
+      && count358 (fun (_, v) -> v = "a") = 29
+      && count358 (fun (_, v) -> v = "U") = 30
+      && count358 (fun (_, v) -> v = "u") = 30
+      && count358 (fun (_, v) -> v = "E") = 25
+      && count358 (fun (_, v) -> v = "e") = 25);
+   check "D358 case asymmetries"
+     (count358 (fun (_, v) -> v = "I") = 16
+      && count358 (fun (_, v) -> v = "i") = 15
+      && count358 (fun (_, v) -> v = "K") = 6
+      && count358 (fun (_, v) -> v = "k") = 5
+      && count358 (fun (_, v) -> v = "Y") = 9
+      && count358 (fun (_, v) -> v = "y") = 10
+      && count358 (fun (_, v) -> v = "H") = 7
+      && count358 (fun (_, v) -> v = "h") = 8
+      && count358 (fun (_, v) -> v = "J") = 1
+      && count358 (fun (_, v) -> v = "j") = 2
+      && count358 (fun (_, v) -> v = "T") = 7
+      && count358 (fun (_, v) -> v = "t") = 8
+      && count358 (fun (_, v) -> v = "W") = 6
+      && count358 (fun (_, v) -> v = "w") = 7);
+   check "D358 singleton value keys"
+     (lookup358 0x1e1e = Some "F" && lookup358 0x134 = Some "J"
+      && lookup358 0x1e1f = Some "f"
+      && count358 (fun (_, v) -> v = "F") = 1
+      && count358 (fun (_, v) -> v = "f") = 1);
+   check "D358 rare value keys p v x"
+     (lookup358 0x1e54 = Some "P" && lookup358 0x1e56 = Some "P"
+      && lookup358 0x1e55 = Some "p" && lookup358 0x1e7c = Some "V"
+      && lookup358 0x1e7e = Some "V" && lookup358 0x1e8a = Some "X"
+      && lookup358 0x1e8c = Some "X" && lookup358 0x1e8d = Some "x");
+   check "D358 nine nonascii values exact"
+     (lookup358 0x1e2 = Some "\u{c6}" && lookup358 0x1fc = Some "\u{c6}"
+      && lookup358 0x1e3 = Some "\u{e6}" && lookup358 0x1fd = Some "\u{e6}"
+      && lookup358 0x1ee = Some "\u{1b7}" && lookup358 0x1ef = Some "\u{292}"
+      && lookup358 0x1fe = Some "\u{d8}" && lookup358 0x1ff = Some "\u{f8}"
+      && lookup358 0x1e9b = Some "\u{17f}");
+   check "D358 ext additional near complete"
+     (let missing =
+        List.filter
+          (fun cp -> lookup358 cp = None)
+          (List.init 0x100 (fun i -> 0x1e00 + i))
+      in
+      missing
+      = [ 0x1e9a; 0x1e9c; 0x1e9d; 0x1e9e; 0x1e9f; 0x1efa; 0x1efb; 0x1efc;
+          0x1efd; 0x1efe; 0x1eff ]);
+   check "D358 ext a absences"
+     (List.for_all
+        (fun cp -> lookup358 cp = None)
+        [ 0x110; 0x111; 0x126; 0x127; 0x132; 0x133; 0x138; 0x13f; 0x140;
+          0x149; 0x14a; 0x14b; 0x166; 0x167; 0x17f ]
+      && lookup358 0x17e = Some "z" && lookup358 0x178 = Some "Y");
+   check "D358 empty key ranges"
+     (count358 (in358 0 0xbf) = 0 && count358 (in358 0x370 0x1dff) = 0
+      && count358 (in358 0x1efa 0x2129) = 0
+      && count358 (fun (k, _) -> k > 0x212b) = 0
+      && count358 (fun (k, _) -> k < 0) = 0);
+   check "D358 ext b boundaries"
+     (lookup358 0x1a0 = Some "O" && lookup358 0x1a1 = Some "o"
+      && lookup358 0x1af = Some "U" && lookup358 0x1b0 = Some "u"
+      && lookup358 0x233 = Some "y" && lookup358 0x234 = None
+      && lookup358 0x180 = None && lookup358 0x18f = None);
+   check "D358 letterlike pair only"
+     (lookup358 0x212a = Some "K" && lookup358 0x212b = Some "A"
+      && lookup358 0x2126 = None && lookup358 0x212c = None
+      && lookup358 0x2129 = None);
+   check "D358 marks are only empty values"
+     (Array.for_all
+        (fun (k, v) -> (v = "") = (0x300 <= k && k <= 0x36f))
+        t);
+   check "D358 no ascii or digit keys"
+     (Array.for_all (fun (k, _) -> k >= 0xc0) t
+      && lookup358 0x41 = None && lookup358 0x61 = None
+      && lookup358 0x30 = None && lookup358 0x20 = None));
+
+
   print_endline "test_serve_slice_a ok"
