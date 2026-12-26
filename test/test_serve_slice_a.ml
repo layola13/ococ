@@ -117282,4 +117282,295 @@ None, None ));
    B.notify_hook := saved_notify);
 
 
+  (* D392 (self-select, serve P0): Ai_media_outcomes deep boundary.
+     D95 pinned headline outcomes only (14 checks); this face deepens
+     the remainder: google modality/partial selection and malformed
+     candidate shapes, collect finish exactness and modality
+     wording, compaction checkpoint identity/replay/tool-result
+     shape, chunk_bytes edges, SSE payload chunk invariance with
+     [DONE] retention, sse_events JSON filtering, is_sse_body
+     interior detection, image/transcription collect ordering,
+     usage retention, error precedence and duration parsing.
+     Extracted probe verified locally against lib source (json,
+     message, stream, ai_media_outcomes byte copies); native
+     deferred.
+     Residuals pinned as-is for muse ruling: non-transcription
+     MAX_TOKENS reports partial Some "" while transcription with no
+     text part reports None; content-filter discards any
+     transcription partial; only candidates[0] is consulted;
+     chunk_bytes of "" at size 0 yields [""] but [] at size > 0;
+     sse_payloads_of_chunks keeps [DONE] yet drops every payload
+     after it (terminal stop); an invalid durationSeconds number
+     suppresses the duration fallback instead of falling through;
+     image collect succeeds on any completed image with no explicit
+     finish event, and a later error overrides collected images. *)
+  (let module M = Ai_media_outcomes in
+   let obj392 fields = Json.Object fields in
+   let str392 s = Json.String s in
+   let cand392 finish parts =
+     obj392
+       [ ( "candidates",
+           Json.Array
+             [ obj392
+                 [ ("finishReason", str392 finish);
+                   ("content", obj392 [ ("parts", Json.Array parts) ]) ] ] ) ]
+   in
+   let text_part392 text =
+     obj392 [ ("audioTranscription", obj392 [ ("text", str392 text) ]) ]
+   in
+   let err392 reason partial = Error { M.reason; partial } in
+   check "D392 google stop ignores garbage parts"
+     (M.google_media_outcome ~modality:"speech"
+        (cand392 "STOP" [ Json.Number "7"; str392 "x" ]) = Ok ()
+      && M.google_media_outcome ~modality:"transcription"
+           (obj392 [ ("candidates", Json.Array [ obj392 [] ]) ])
+         = err392 "Provider" None);
+   check "D392 google max tokens non-transcription partial empty"
+     (M.google_media_outcome ~modality:"speech"
+        (cand392 "MAX_TOKENS" [ text_part392 "kept?" ])
+      = err392 "Incomplete" (Some "")
+      && M.google_media_outcome ~modality:"image" (cand392 "MAX_TOKENS" [])
+         = err392 "Incomplete" (Some ""));
+   check "D392 google max tokens transcription no text partial none"
+     (M.google_media_outcome ~modality:"transcription"
+        (cand392 "MAX_TOKENS" [ obj392 [ ("inlineData", obj392 []) ] ])
+      = err392 "Incomplete" None
+      && M.google_media_outcome ~modality:"transcription"
+           (obj392
+              [ ( "candidates",
+                  Json.Array
+                    [ obj392 [ ("finishReason", str392 "MAX_TOKENS") ] ] ) ])
+         = err392 "Incomplete" None);
+   check "D392 google transcription partial skips malformed parts"
+     (M.google_media_outcome ~modality:"transcription"
+        (cand392 "MAX_TOKENS"
+           [ Json.Number "1";
+             obj392 [ ("audioTranscription", str392 "nope") ];
+             obj392
+               [ ("audioTranscription", obj392 [ ("text", Json.Bool true) ]) ];
+             text_part392 "first real"; text_part392 "second" ])
+      = err392 "Incomplete" (Some "first real"));
+   check "D392 google safety discards transcription partial"
+     (M.google_media_outcome ~modality:"transcription"
+        (cand392 "SAFETY" [ text_part392 "secret" ])
+      = err392 "ContentFilter" None
+      && M.google_media_outcome ~modality:"speech"
+           (cand392 "PROHIBITED_CONTENT" []) = err392 "ContentFilter" None);
+   check "D392 google malformed candidate shapes are provider"
+     (M.google_media_outcome ~modality:"speech"
+        (obj392 [ ("candidates", obj392 []) ]) = err392 "Provider" None
+      && M.google_media_outcome ~modality:"speech"
+           (obj392 [ ("candidates", Json.Array [ str392 "x" ]) ])
+         = err392 "Provider" None
+      && M.google_media_outcome ~modality:"speech" (Json.Array [])
+         = err392 "Provider" None
+      && M.google_media_outcome ~modality:"speech"
+           (obj392
+              [ ( "candidates",
+                  Json.Array
+                    [ obj392 [ ("finishReason", Json.Number "1") ] ] ) ])
+         = err392 "Provider" None);
+   check "D392 google only first candidate and case sensitive"
+     (M.google_media_outcome ~modality:"speech"
+        (obj392
+           [ ( "candidates",
+               Json.Array
+                 [ obj392 [ ("finishReason", str392 "MAX_TOKENS") ];
+                   obj392 [ ("finishReason", str392 "STOP") ] ] ) ])
+      = err392 "Incomplete" (Some "")
+      && M.google_media_outcome ~modality:"speech" (cand392 "stop" [])
+         = err392 "Provider" None);
+   check "D392 collect finish exact token only"
+     (M.collect_media_response [ "delta"; "finish"; "tail" ]
+      = Ok [ "delta"; "finish"; "tail" ]
+      && (match M.collect_media_response [ "Finish" ] with
+          | Error e ->
+              e.M.reason = "Provider" && e.M.problem = "incomplete-stream"
+              && e.M.retryable
+          | Ok _ -> false)
+      && (match M.collect_media_response [ "finish " ] with
+          | Error e -> e.M.retryable | Ok _ -> false)
+      && (match M.collect_media_response [] with
+          | Error e -> e.M.problem = "incomplete-stream" | Ok _ -> false));
+   check "D392 collect response modality wording"
+     ((match M.collect_response ~modality:"speech" [ "delta" ] with
+       | Error e ->
+           e.M.reason = "Provider" && e.M.retryable
+           && e.M.problem
+              = "The speech stream completed without a finish event"
+       | Ok _ -> false)
+      && M.collect_response ~modality:"image" [ "finish" ] = Ok [ "finish" ]);
+   let checkpoint392 = obj392 [ ("type", str392 "compaction") ] in
+   check "D392 compaction checkpoint first item identity"
+     (match
+        M.compaction_checkpoint
+          (obj392 [ ("output", Json.Array [ checkpoint392; obj392 [] ]) ])
+      with Some item -> item == checkpoint392 | None -> false);
+   check "D392 compaction checkpoint absence shapes"
+     (M.compaction_checkpoint (obj392 [ ("output", Json.Array []) ]) = None
+      && M.compaction_checkpoint (obj392 [ ("output", str392 "x") ]) = None
+      && M.compaction_checkpoint (obj392 []) = None
+      && M.compaction_checkpoint (str392 "x") = None);
+   check "D392 replay input checkpoint first order kept"
+     (M.replay_input ~checkpoint:checkpoint392 [ str392 "a"; str392 "b" ]
+      = [ checkpoint392; str392 "a"; str392 "b" ]
+      && M.replay_input ~checkpoint:checkpoint392 [] = [ checkpoint392 ]);
+   check "D392 tool result item exact shape"
+     (M.tool_result_item ~id:"call_1" ~output:"done"
+      = obj392
+          [ ("type", str392 "function_call_output");
+            ("call_id", str392 "call_1"); ("output", str392 "done") ]);
+   check "D392 chunk bytes size edges"
+     (M.chunk_bytes "abcdef" 2 = [ "ab"; "cd"; "ef" ]
+      && M.chunk_bytes "abc" 3 = [ "abc" ]
+      && M.chunk_bytes "abc" 99 = [ "abc" ]
+      && M.chunk_bytes "abc" (-1) = [ "abc" ]
+      && M.chunk_bytes "" 3 = [] && M.chunk_bytes "" 0 = [ "" ]);
+   let sse392 = "data: {\"a\":1}\n\ndata: {\"b\":2}\n\ndata: [DONE]\n\n" in
+   check "D392 sse payloads chunk invariance and done kept"
+     (let whole = M.sse_payloads_of_chunks [ sse392 ] in
+      whole = [ "{\"a\":1}"; "{\"b\":2}"; "[DONE]" ]
+      && M.sse_payloads_of_chunks (M.chunk_bytes sse392 1) = whole
+      && M.sse_payloads_of_chunks (M.chunk_bytes sse392 7) = whole
+      && M.sse_payloads_of_chunks [] = []);
+   check "D392 sse payloads after done dropped"
+     (M.sse_payloads_of_chunks [ "data: [DONE]\n\ndata: {\"late\":true}\n\n" ]
+      = [ "[DONE]" ]
+      && M.sse_payloads_of_chunks [ "data: null\n\ndata: x\n\n" ] = [ "x" ]);
+   check "D392 sse events filters non-json and done"
+     (M.sse_events "data: {\"type\":\"a\"}\n\ndata: not-json\n\ndata: [DONE]\n\n"
+      = [ obj392 [ ("type", str392 "a") ] ]
+      && M.sse_events "" = [] && M.sse_events "plain text body" = []);
+   check "D392 is sse body interior and negatives"
+     (M.is_sse_body "event: message\ndata: {}\n\n"
+      && M.is_sse_body ": keepalive\n\n"
+      && M.is_sse_body "junk line\ndata: {}\n\n"
+      && not (M.is_sse_body "data {}")
+      && not (M.is_sse_body " data: {}") && not (M.is_sse_body ""));
+   let img392 b64 format usage =
+     obj392
+       ([ ("type", str392 "image_generation.completed");
+          ("b64_json", str392 b64) ]
+        @ (match format with Some f -> [ ("output_format", str392 f) ]
+           | None -> [])
+        @ match usage with Some u -> [ ("usage", u) ] | None -> [])
+   in
+   check "D392 image collect order format usage overwrite"
+     (match
+        M.collect_image_events ~route_name:"images"
+          [ obj392 [ ("type", str392 "image_generation.partial_image") ];
+            img392 "AAA" (Some "webp") (Some (obj392 [ ("n", Json.Number "1") ]));
+            obj392 [ ("type", str392 "unknown.event") ];
+            img392 "BBB" None (Some (obj392 [ ("n", Json.Number "2") ])) ]
+      with
+      | Ok c ->
+          c.M.images = [ ("AAA", "webp"); ("BBB", "png") ]
+          && c.M.usage = Some (obj392 [ ("n", Json.Number "2") ])
+      | Error _ -> false);
+   check "D392 image collect usage retained when later absent"
+     (match
+        M.collect_image_events ~route_name:"images"
+          [ img392 "AAA" None (Some (obj392 [ ("n", Json.Number "1") ]));
+            img392 "BBB" None None ]
+      with
+      | Ok c -> c.M.usage = Some (obj392 [ ("n", Json.Number "1") ])
+      | Error _ -> false);
+   check "D392 image collect empty and partial only incomplete"
+     ((match M.collect_image_events ~route_name:"images" [] with
+       | Error e ->
+           e.M.reason = "Provider" && e.M.retryable
+           && e.M.problem
+              = "The image stream completed without a finish event"
+       | Ok _ -> false)
+      && (match
+            M.collect_image_events ~route_name:"images"
+              [ obj392 [ ("type", str392 "image_generation.partial_image") ] ]
+          with Error e -> e.M.retryable | Ok _ -> false));
+   check "D392 image error overrides collected and wording"
+     (match
+        M.collect_image_events ~route_name:"image-edit"
+          [ img392 "AAA" None None;
+            obj392
+              [ ("type", str392 "error");
+                ("error", obj392 [ ("message", str392 "boom") ]) ] ]
+      with
+      | Error e ->
+          e.M.problem = "image-edit stream failed: boom" && not e.M.retryable
+      | Ok _ -> false);
+   check "D392 image error non-string message unknown"
+     (match
+        M.collect_image_events ~route_name:"images"
+          [ obj392
+              [ ("type", str392 "error");
+                ("error", obj392 [ ("message", Json.Number "5") ]) ] ]
+      with
+      | Error e -> e.M.problem = "images stream failed: unknown error"
+      | Ok _ -> false);
+   let done392 fields =
+     obj392 (("type", str392 "transcript.text.done") :: fields)
+   in
+   check "D392 transcription collect full fields"
+     (match
+        M.collect_transcription_events ~route_name:"transcribe"
+          [ obj392 [ ("type", str392 "transcript.text.delta") ];
+            done392
+              [ ("text", str392 "hello"); ("language", str392 "EN-us");
+                ("durationSeconds", Json.Number "2.5");
+                ("usage", obj392 [ ("s", Json.Number "3") ]) ] ]
+      with
+      | Ok c ->
+          c.M.text = "hello" && c.M.language = Some "en-us"
+          && c.M.duration = Some 2.5
+          && c.M.usage = Some (obj392 [ ("s", Json.Number "3") ])
+      | Error _ -> false);
+   check "D392 transcription duration fallback only when absent"
+     (match
+        M.collect_transcription_events ~route_name:"transcribe"
+          [ done392 [ ("duration", Json.Number "4") ] ]
+      with Ok c -> c.M.duration = Some 4.0 | Error _ -> false);
+   check "D392 transcription invalid duration seconds suppresses fallback"
+     (match
+        M.collect_transcription_events ~route_name:"transcribe"
+          [ done392
+              [ ("durationSeconds", Json.Number "abc");
+                ("duration", Json.Number "4") ] ]
+      with Ok c -> c.M.duration = None | Error _ -> false);
+   check "D392 transcription defaults and non-number duration"
+     (match
+        M.collect_transcription_events ~route_name:"transcribe"
+          [ done392 [ ("durationSeconds", str392 "9") ] ]
+      with
+      | Ok c ->
+          c.M.text = "" && c.M.language = None && c.M.duration = None
+          && c.M.usage = None
+      | Error _ -> false);
+   check "D392 transcription error after done wins"
+     (match
+        M.collect_transcription_events ~route_name:"transcribe"
+          [ done392 [ ("text", str392 "hi") ];
+            obj392
+              [ ("type", str392 "error");
+                ("error", obj392 [ ("message", str392 "late") ]) ] ]
+      with
+      | Error e ->
+          e.M.problem = "transcribe stream failed: late" && not e.M.retryable
+      | Ok _ -> false);
+   check "D392 transcription no done incomplete retryable"
+     (match
+        M.collect_transcription_events ~route_name:"transcribe"
+          [ obj392 [ ("type", str392 "transcript.text.delta") ] ]
+      with
+      | Error e ->
+          e.M.retryable
+          && e.M.problem
+             = "The transcription stream completed without a finish event"
+      | Ok _ -> false);
+   check "D392 field and string field helpers"
+     (M.field "a" (obj392 [ ("a", Json.Number "1") ]) = Some (Json.Number "1")
+      && M.field "a" (Json.Array []) = None
+      && M.string_field "a" (obj392 [ ("a", str392 "v") ]) = Some "v"
+      && M.string_field "a" (obj392 [ ("a", Json.Bool false) ]) = None
+      && M.string_field "missing" (obj392 []) = None));
+
+
   print_endline "test_serve_slice_a ok"
