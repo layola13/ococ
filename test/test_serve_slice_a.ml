@@ -134088,4 +134088,317 @@ None, None ));
    rm_rf457 base457)
 ;
 
+  (* D458 (self-select, serve P0, codemode skipped):
+     Private_executable deep boundary remainder. Prior D faces
+     D121/D372 only (git log --grep Private_executable),
+     D400-D457 untouched; 120 lines, stdlib plus Unix, sole
+     lib dependency Provider_bedrock.sha256_hex. Pins the
+     remainder: sha256 block-boundary vectors vs hashlib and
+     shape/avalanche, validate_if_present kind matrix and
+     ENOTDIR propagation, validate checksum-before-chmod,
+     read_file failures, destination-is-directory under both
+     replace modes, empty/short/uppercase expected sha, root
+     and name spelling extremes, hostile-name error verbatim,
+     mkdir_p umask model and symlink no-op, private_directory
+     kind matrix and special-bit clearing, write over/dir/
+     empty and tmp-name counter, read-raise and mismatch
+     recovery, version slash nesting, platform spelling,
+     multi-install independence, error distinctness, and
+     empty/one/all-bytes installs. Probed first against a
+     verbatim lib copy (md5 matched, sha segment verbatim);
+     native deferred. Residuals as-is: name/version slash
+     and dotdot escape the version directory; expected sha
+     compared verbatim (case/short never match) while its
+     first 16 chars name the directory; validate_if_present
+     only forgives ENOENT, other kinds/errors propagate;
+     errors interpolate name/path verbatim, no escaping. *)
+  (let module P458 = Private_executable in let base458 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d458-xhj0032-%d" (Unix.getpid ()))
+   in let rec rm_rf458 p458 = match (Unix.lstat p458).Unix.st_kind with
+     | Unix.S_DIR -> Array.iter
+           (fun n458 -> rm_rf458 (Filename.concat p458 n458))
+           (Sys.readdir p458); Unix.rmdir p458
+     | _ -> Sys.remove p458
+   in (try rm_rf458 base458 with Unix.Unix_error _ -> ()); Unix.mkdir base458 0o755;
+   let put458 path458 content458 mode458 = let oc458 = open_out_bin path458 in
+     output_string oc458 content458; close_out oc458; Unix.chmod path458 mode458; path458
+   in let perm458 p458 = (Unix.stat p458).Unix.st_perm land 0o7777
+   in let listing458 p458 = List.sort String.compare (Array.to_list (Sys.readdir p458))
+   in let fails458 f458 = match f458 () with _ -> None
+        | exception Failure m458 -> Some m458 | exception _ -> None
+   in let unix_err458 f458 = match f458 () with _ -> None
+        | exception Unix.Unix_error (e458, fn458, arg458) -> Some (e458, fn458, arg458)
+        | exception _ -> None
+   in let bytes458 = "payload-458" in let digest458 = P458.sha256 bytes458 in
+   check "D458 sha256 block boundary vectors"
+     (List.for_all (fun (n458, want458) -> P458.sha256 (String.make n458 'a') = want458)
+        [ (55, "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318");
+          (56, "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+          (63, "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34");
+          (64, "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
+          (65, "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0");
+          (119, "31eba51c313a5c08226adf18d4a359cfdfd8d2e816b13f4af952f7ea6584dcfb");
+          (120, "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c");
+          (127, "c57e9278af78fa3cab38667bef4ce29d783787a2f731d4e12200270f0c32320a");
+          (128, "6836cf13bac400e9105071cd6af47084dfacad4e5e302c94bfed24e013afb73e");
+          (129, "c12cb024a2e5551cca0e08fce8f1c5e314555cc3fef6329ee994a3db752166ae");
+          (1000, "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3") ]
+      && P458.sha256 (String.init 256 Char.chr)
+         = "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880");
+   check "D458 sha256 shape determinism avalanche"
+     (let hex458 s458 = String.length s458 = 64 && String.for_all
+          (fun c458 -> (c458 >= '0' && c458 <= '9') || (c458 >= 'a' && c458 <= 'f')) s458
+      in hex458 digest458 && P458.sha256 bytes458 = digest458
+      && P458.sha256 "payload-459" <> digest458 && P458.sha256 "Payload-458" <> digest458
+      && P458.sha256 " payload-458" <> digest458 && P458.sha256 "payload-458 " <> digest458
+      && P458.sha256 "" <> P458.sha256 "\x00" && hex458 (P458.sha256 (String.make 5000 'z')));
+   check "D458 validate_if_present kind matrix"
+     (let dir458 = Filename.concat base458 "kinds" in Unix.mkdir dir458 0o755;
+      let sub458 = Filename.concat dir458 "adir" in Unix.mkdir sub458 0o755;
+      let fifo458 = Filename.concat dir458 "afifo" in Unix.mkfifo fifo458 0o644;
+      let dang458 = Filename.concat dir458 "dangling" in
+      Unix.symlink "no-such-target" dang458;
+      let sock458 = Filename.concat dir458 "asock" in
+      let fd458 = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      Unix.bind fd458 (Unix.ADDR_UNIX sock458); Unix.close fd458;
+      List.for_all (fun p458 -> fails458 (fun () ->
+          P458.validate_if_present p458 digest458 "tool")
+        = Some (Printf.sprintf "Unsafe tool executable: %s" p458))
+        [ sub458; fifo458; dang458; sock458 ]
+      && P458.validate_if_present (Filename.concat dir458 "missing") digest458 "tool" = false
+      && P458.validate_if_present (Filename.concat dir458 "nope/x") digest458 "tool" = false);
+   check "D458 validate_if_present enotdir propagates validate enoent"
+     (let file458 = put458 (Filename.concat base458 "plain") bytes458 0o644 in
+      (match unix_err458 (fun () ->
+           P458.validate_if_present (Filename.concat file458 "x") digest458 "tool") with
+       | Some (Unix.ENOTDIR, "lstat", _) -> true | _ -> false)
+      && (match unix_err458 (fun () ->
+              P458.validate (Filename.concat base458 "missing") digest458 "tool") with
+          | Some (Unix.ENOENT, "lstat", _) -> true | _ -> false));
+   check "D458 validate checksum before chmod"
+     (let file458 = put458 (Filename.concat base458 "vfile") bytes458 0o600 in
+      fails458 (fun () -> P458.validate file458 (String.make 64 '0') "tool")
+        = Some (Printf.sprintf "Cached tool checksum mismatch: %s" file458)
+      && perm458 file458 = 0o600
+      && P458.validate file458 digest458 "tool" = file458 && perm458 file458 = 0o755
+      && P458.validate_if_present file458 digest458 "tool" = true);
+   check "D458 read_file failures and binary"
+     (let dir458 = Filename.concat base458 "rdir" in Unix.mkdir dir458 0o755;
+      let empty458 = put458 (Filename.concat base458 "empty") "" 0o644 in
+      let bin458 = put458 (Filename.concat base458 "bin")
+          (String.init 256 Char.chr) 0o644 in
+      (match P458.read_file dir458 with _ -> false
+       | exception Sys_error _ -> true | exception _ -> false)
+      && (match P458.read_file (Filename.concat base458 "missing") with _ -> false
+          | exception Sys_error _ -> true | exception _ -> false)
+      && P458.read_file empty458 = ""
+      && P458.read_file bin458 = String.init 256 Char.chr);
+   check "D458 install destination directory both replace modes"
+     (let root458 = Filename.concat base458 "destdir-root" in
+      let vdir458 = Filename.concat root458 ("1.0-" ^ String.sub digest458 0 16) in
+      P458.mkdir_p 0o755 vdir458; Unix.mkdir (Filename.concat vdir458 "tool") 0o755;
+      let want458 = Some (Printf.sprintf "Unsafe tool executable: %s"
+                            (Filename.concat vdir458 "tool")) in
+      fails458 (fun () -> P458.install ~root:root458 ~name:"tool" ~version:"1.0"
+                   ~sha256:digest458 ~read:(fun () -> bytes458) ()) = want458
+      && fails458 (fun () -> P458.install ~replace_invalid:true ~root:root458
+                      ~name:"tool" ~version:"1.0" ~sha256:digest458
+                      ~read:(fun () -> bytes458) ()) = want458
+      && listing458 vdir458 = [ "tool" ]
+      && (Unix.lstat (Filename.concat vdir458 "tool")).Unix.st_kind = Unix.S_DIR);
+   check "D458 empty short uppercase expected sha never match"
+     (let attempt458 tag458 sha458 =
+        let root458 = Filename.concat base458 tag458 in
+        let failed458 = fails458 (fun () -> P458.install ~root:root458 ~name:"tool"
+                            ~version:"1.0" ~sha256:sha458
+                            ~read:(fun () -> bytes458) ())
+                        = Some "Embedded tool checksum mismatch" in
+        (failed458, listing458 root458)
+      in attempt458 "sha-empty" "" = (true, [ "1.0-" ])
+      && attempt458 "sha-short" (String.sub digest458 0 8)
+         = (true, [ "1.0-" ^ String.sub digest458 0 8 ])
+      && attempt458 "sha-upper" (String.uppercase_ascii digest458)
+         = (true, [ "1.0-" ^ String.sub (String.uppercase_ascii digest458) 0 16 ]));
+   check "D458 root spelling trailing slash and empty"
+     (let root458 = Filename.concat base458 "spell" in
+      P458.install ~root:(root458 ^ "/") ~name:"tool" ~version:"1.0"
+        ~sha256:digest458 ~read:(fun () -> bytes458) ()
+      = Filename.concat (Filename.concat root458 ("1.0-" ^ String.sub digest458 0 16)) "tool"
+      && (match unix_err458 (fun () -> P458.install ~root:"" ~name:"tool"
+                  ~version:"1.0" ~sha256:digest458 ~read:(fun () -> bytes458) ()) with
+          | Some (Unix.ENOENT, "lstat", "") -> true | _ -> false));
+   check "D458 name trailing slash and length extremes"
+     (let root458 = Filename.concat base458 "names" in
+      (match unix_err458 (fun () -> P458.install ~root:root458 ~name:"tool/"
+                  ~version:"1.0" ~sha256:digest458 ~read:(fun () -> bytes458) ()) with
+       | Some (Unix.ENOENT, "open", _) -> true | _ -> false)
+      && listing458 (Filename.concat root458 ("1.0-" ^ String.sub digest458 0 16)) = []
+      && (match unix_err458 (fun () -> P458.install ~root:root458
+                  ~name:(String.make 300 'n') ~version:"1.0" ~sha256:digest458
+                  ~read:(fun () -> bytes458) ()) with
+          | Some (Unix.ENAMETOOLONG, "lstat", _) -> true | _ -> false)
+      && (let dest458 = P458.install ~root:root458 ~name:(String.make 200 'n')
+              ~version:"1.0" ~sha256:digest458 ~read:(fun () -> bytes458) () in
+          P458.read_file dest458 = bytes458 && perm458 dest458 = 0o755));
+   check "D458 hostile name error verbatim"
+     (List.for_all (fun name458 ->
+          fails458 (fun () -> P458.install
+                      ~root:(Filename.concat base458 "hostile") ~name:name458
+                      ~version:"1.0" ~sha256:(String.make 64 '0')
+                      ~read:(fun () -> bytes458) ())
+          = Some (Printf.sprintf "Embedded %s checksum mismatch" name458))
+        [ "a\nb%c\"d"; "tab\tname"; "utf8-\xc3\xa9"; "back\\slash"; "%s%n%x" ]);
+   check "D458 mkdir_p umask model and symlink noop"
+     (let umask458 = Unix.umask 0 in ignore (Unix.umask umask458);
+      let deep458 = Filename.concat base458 "m1/m2/m3" in
+      P458.mkdir_p 0o711 deep458;
+      let want458 = 0o711 land lnot umask458 in
+      perm458 (Filename.concat base458 "m1") = want458
+      && perm458 (Filename.concat base458 "m1/m2") = want458
+      && perm458 deep458 = want458
+      && (let target458 = Filename.concat base458 "link-target" in
+          Unix.mkdir target458 0o755; Unix.chmod target458 0o751;
+          let link458 = Filename.concat base458 "linkdir" in
+          Unix.symlink target458 link458; P458.mkdir_p 0o700 link458;
+          perm458 target458 = 0o751
+          && (Unix.lstat link458).Unix.st_kind = Unix.S_LNK));
+   check "D458 private_directory kind matrix special bits"
+     (let dir458 = Filename.concat base458 "pd" in Unix.mkdir dir458 0o755;
+      let fifo458 = Filename.concat dir458 "fifo" in Unix.mkfifo fifo458 0o644;
+      let file458 = put458 (Filename.concat dir458 "file") "x" 0o644 in
+      let target458 = Filename.concat dir458 "target" in
+      Unix.mkdir target458 0o755; Unix.chmod target458 0o751;
+      let link458 = Filename.concat dir458 "link" in Unix.symlink target458 link458;
+      List.for_all (fun p458 -> fails458 (fun () ->
+            P458.private_directory p458 "tool"; "ok")
+          = Some (Printf.sprintf "Unsafe tool directory: %s" p458))
+        [ fifo458; file458; link458 ]
+      && perm458 target458 = 0o751
+      && (let loose458 = Filename.concat dir458 "loose" in
+          Unix.mkdir loose458 0o777; Unix.chmod loose458 0o2777;
+          P458.private_directory loose458 "tool"; perm458 loose458 = 0o700));
+   check "D458 write destination dir over existing empty"
+     (let dir458 = Filename.concat base458 "w" in Unix.mkdir dir458 0o755;
+      let destdir458 = Filename.concat dir458 "destdir" in Unix.mkdir destdir458 0o755;
+      fails458 (fun () -> P458.write ~directory:dir458 ~destination:destdir458
+                   ~name:"tool" ~bytes:bytes458 ~sha256:digest458)
+        = Some (Printf.sprintf "Unsafe tool executable: %s" destdir458)
+      && listing458 dir458 = [ "destdir" ]
+      && (let dest458 = put458 (Filename.concat dir458 "dest") "old" 0o600 in
+          P458.write ~directory:dir458 ~destination:dest458 ~name:"tool"
+            ~bytes:bytes458 ~sha256:digest458 = dest458
+          && P458.read_file dest458 = bytes458 && perm458 dest458 = 0o755)
+      && (let empty458 = Filename.concat dir458 "empty-dest" in
+          P458.write ~directory:dir458 ~destination:empty458 ~name:"tool" ~bytes:""
+            ~sha256:(P458.sha256 "") = empty458
+          && P458.read_file empty458 = "" && perm458 empty458 = 0o755
+          && listing458 dir458 = [ "dest"; "destdir"; "empty-dest" ]));
+   check "D458 write tmp name counter pattern"
+     (let missing458 = Filename.concat base458 "no-such-dir" in
+      let attempt458 () = unix_err458 (fun () ->
+          P458.write ~directory:missing458
+            ~destination:(Filename.concat missing458 "tool") ~name:"tool"
+            ~bytes:bytes458 ~sha256:digest458) in
+      let counter_of458 arg458 =
+        let base_name458 = Filename.basename arg458 in
+        match String.split_on_char '.' base_name458 with
+        | [ "tool"; pid458; rest458; "tmp" ] ->
+            (match String.split_on_char '-' rest458 with
+             | [ counter458; rand458 ] ->
+                 Some (int_of_string pid458, int_of_string counter458,
+                       String.length rand458 > 0)
+             | _ -> None)
+        | _ -> None in
+      (match attempt458 (), attempt458 () with
+       | Some (Unix.ENOENT, "open", arg1_458), Some (Unix.ENOENT, "open", arg2_458) ->
+           (match counter_of458 arg1_458, counter_of458 arg2_458 with
+            | Some (pid1_458, c1_458, true), Some (pid2_458, c2_458, true) ->
+                pid1_458 = Unix.getpid () && pid2_458 = Unix.getpid ()
+                && c2_458 = c1_458 + 1
+            | _ -> false)
+       | _ -> false));
+   check "D458 read raise leaves dirs no dest"
+     (let root458 = Filename.concat base458 "read-raise" in
+      let calls458 = ref 0 in
+      (match P458.install ~root:root458 ~name:"tool" ~version:"1.0"
+               ~sha256:digest458
+               ~read:(fun () -> incr calls458; failwith "d458 read boom") () with
+       | _ -> false
+       | exception Failure m458 -> m458 = "d458 read boom"
+       | exception _ -> false)
+      && !calls458 = 1 && perm458 root458 = 0o700
+      && listing458 (Filename.concat root458 ("1.0-" ^ String.sub digest458 0 16)) = []);
+   check "D458 mismatch then recovery same root"
+     (let root458 = Filename.concat base458 "recover" in
+      fails458 (fun () -> P458.install ~root:root458 ~name:"tool" ~version:"1.0"
+                   ~sha256:(String.make 64 '0') ~read:(fun () -> bytes458) ())
+        = Some "Embedded tool checksum mismatch"
+      && (let dest458 = P458.install ~root:root458 ~name:"tool" ~version:"1.0"
+              ~sha256:digest458 ~read:(fun () -> bytes458) () in
+          P458.read_file dest458 = bytes458 && perm458 dest458 = 0o755
+          && listing458 root458
+             = List.sort String.compare
+                 [ "1.0-" ^ String.make 16 '0'; "1.0-" ^ String.sub digest458 0 16 ]));
+   check "D458 version slash nesting verbatim"
+     (let root458 = Filename.concat base458 "vslash" in
+      let dest458 = P458.install ~root:root458 ~name:"tool" ~version:"a/b"
+          ~sha256:digest458 ~read:(fun () -> bytes458) () in
+      dest458 = Filename.concat
+          (Filename.concat (Filename.concat root458 "a")
+             ("b-" ^ String.sub digest458 0 16)) "tool"
+      && P458.read_file dest458 = bytes458
+      && perm458 (Filename.concat root458 "a") = 0o700);
+   check "D458 platform spelling remainder"
+     (List.for_all (fun (tag458, platform458, want458) ->
+          let dest458 = P458.install ~platform:platform458
+              ~root:(Filename.concat base458 tag458) ~name:"tool" ~version:"1.0"
+              ~sha256:digest458 ~read:(fun () -> bytes458) () in
+          Filename.basename dest458 = want458)
+        [ ("plat-win64", "win64", "tool"); ("plat-tab", "win32\t", "tool");
+          ("plat-upper", "WIN32", "tool"); ("plat-exact", "win32", "tool.exe") ]);
+   check "D458 multi install independence"
+     (let root458 = Filename.concat base458 "multi" in
+      let a458 = P458.install ~root:root458 ~name:"alpha" ~version:"1.0"
+          ~sha256:digest458 ~read:(fun () -> bytes458) () in
+      let b458 = P458.install ~platform:"win32" ~root:root458 ~name:"beta"
+          ~version:"2.0" ~sha256:digest458 ~read:(fun () -> bytes458) () in
+      Unix.chmod b458 0o600;
+      P458.install ~root:root458 ~name:"alpha" ~version:"1.0" ~sha256:digest458
+        ~read:(fun () -> failwith "d458 reuse") () = a458
+      && perm458 b458 = 0o600 && P458.read_file b458 = bytes458
+      && listing458 root458
+         = List.sort String.compare
+             [ "1.0-" ^ String.sub digest458 0 16; "2.0-" ^ String.sub digest458 0 16 ]);
+   check "D458 error messages distinct wording"
+     (let msgs458 =
+        [ "Unsafe tool directory: /x"; "Unsafe tool executable: /x";
+          "Cached tool checksum mismatch: /x"; "Embedded tool checksum mismatch" ] in
+      List.length (List.sort_uniq String.compare msgs458) = 4
+      && fails458 (fun () -> P458.private_directory
+                      (put458 (Filename.concat base458 "errfile") "x" 0o644) "tool"; "ok")
+         = Some (Printf.sprintf "Unsafe tool directory: %s"
+                   (Filename.concat base458 "errfile")));
+   check "D458 empty one all-bytes installs"
+     (List.for_all (fun (tag458, content458) ->
+          let dest458 = P458.install ~root:(Filename.concat base458 tag458)
+              ~name:"tool" ~version:"1.0" ~sha256:(P458.sha256 content458)
+              ~read:(fun () -> content458) () in
+          P458.read_file dest458 = content458 && perm458 dest458 = 0o755)
+        [ ("inst-empty", ""); ("inst-one", "\x00");
+          ("inst-all", String.init 256 Char.chr) ]);
+   check "D458 dotfile dash names verbatim"
+     (List.for_all (fun (tag458, name458, version458) ->
+          let dest458 = P458.install ~root:(Filename.concat base458 tag458)
+              ~name:name458 ~version:version458 ~sha256:digest458
+              ~read:(fun () -> bytes458) () in
+          Filename.basename dest458 = name458
+          && Filename.basename (Filename.dirname dest458)
+             = version458 ^ "-" ^ String.sub digest458 0 16
+          && P458.read_file dest458 = bytes458)
+        [ ("dot-name", ".hidden-tool", "1.0"); ("dash-name", "-tool", "-1.0");
+          ("dotver", "tool", ".hidden-version") ]);
+   rm_rf458 base458)
+;
+
   print_endline "test_serve_slice_a ok"
