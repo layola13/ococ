@@ -1973,3 +1973,24 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S111 run --server generic-env residual 43
+deterministic subset (8 new cases,
+1926 total): NCCL_IB_DISABLE=1,
+NCCL_SOCKET_IFNAME=1, HF_HOME=1,
+TORCH_HOME=1, TRANSFORMERS_CACHE=1,
+DEEPSPEED_CONFIG_PATH=1,
+HOROVOD_FUSION_THRESHOLD=1,
+ACCELERATE_CONFIG_FILE=1 (each set to 1 in harness/oracle env) all
+code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
