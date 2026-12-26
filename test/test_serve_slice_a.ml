@@ -107128,4 +107128,111 @@ None, None ));
      (def gw "openai/openai/gpt-5" None = Some "low"
       && def bedrock "openai..gpt-5" None = Some "low"));
 
+  (* D345 (self-select, D344 sent 96701 awaiting booking):
+     Network_guard deep remainder boundary. D72 pinned the exact
+     host set, scheme stripping, userinfo last-@ wins, case and
+     trailing-dot rejection, bracket handling, query without
+     slash, empty authority and refuse semantics. This face pins
+     the remainder: degenerate schemes, extra slashes, port
+     colons, fragment and query in authority, @ edges, bracket
+     suffixes, whitespace, alternate loopback spellings,
+     backslash authority, and multi-refusal ordering. Codemode
+     skipped. *)
+  (let module N = Network_guard in
+   let loop = N.is_loopback_url in
+   let host = N.hostname_of_url in
+   check "D345 degenerate scheme still strips"
+     (loop "a://localhost/" && loop "://localhost/"
+      && loop " http://localhost/");
+   check "D345 extra slashes empty the authority"
+     (not (loop "http:////localhost/")
+      && not (loop "http:///localhost/")
+      && host "http:///localhost/" = "");
+   check "D345 port colons first colon wins"
+     (loop "http://localhost:80:90/" && loop "localhost:"
+      && loop "localhost:4096:extra"
+      && not (loop ":localhost") && host ":localhost" = "");
+   check "D345 fragment and query stay in authority"
+     (host "http://localhost#x" = "localhost#x"
+      && not (loop "http://localhost#x")
+      && loop "http://localhost/#x"
+      && host "http://localhost?x/y" = "localhost?x"
+      && not (loop "http://localhost?x/y"));
+   check "D345 at-sign edges"
+     (loop "http://@localhost/" && loop "@localhost"
+      && not (loop "http://localhost@/")
+      && not (loop "localhost@")
+      && not (loop "http://localhost:4096@evil.com/"));
+   check "D345 bracket suffix and content verbatim"
+     (loop "[::1]" && loop "[::1]extra" && loop "[::1]:abc"
+      && loop "[localhost]" && not (loop "[]::1")
+      && host "[[::1]]" = "[::1" && not (loop "[[::1]]"));
+   check "D345 bracket not at authority start"
+     (host "x[::1]" = "x[" && not (loop "x[::1]")
+      && not (loop "http://[::1]@evil.com/")
+      && loop "http://user@[::1]/");
+   check "D345 whitespace in host rejected"
+     (host "http://localhost /" = "localhost "
+      && not (loop "http://localhost /")
+      && not (loop "http://local\thost/")
+      && not (loop "http://localhost\000/"));
+   check "D345 alternate loopback spellings rejected"
+     (not (loop "http://127.000.0.1/")
+      && not (loop "http://2130706433/")
+      && not (loop "http://0x7f000001/")
+      && not (loop "http://[::ffff:127.0.0.1]/")
+      && not (loop "http://[0:0:0:0:0:0:0:1]/"));
+   check "D345 backslash does not split authority"
+     (host "http://localhost\\@evil.com/" = "evil.com"
+      && not (loop "http://localhost\\@evil.com/")
+      && loop "http://evil.com\\@localhost/");
+   check "D345 bare and ws loopback forms"
+     (loop "ws://127.0.0.1" && loop "127.0.0.1:4096"
+      && loop "[::1]:4096/x"
+      && host "mailto:localhost" = "mailto"
+      && not (loop "mailto:localhost"));
+   (let violations = ref [] in
+    let calls = ref 0 in
+    let fetch ~method_ url =
+      incr calls;
+      if url = "http://localhost/boom" then failwith "fetch boom"
+      else Ok (method_ ^ " " ^ url)
+    in
+    check "D345 three refusals append in order fetch untouched"
+      (match
+         ( N.refuse_network ~violations ~fetch ~method_:"GET"
+             "https://a.example/",
+           N.refuse_network ~violations ~fetch ~method_:""
+             "http://b.example",
+           N.refuse_network ~violations ~fetch ~method_:"POST"
+             "://localhost.evil/" )
+       with
+       | Error m1, Error m2, Error m3 ->
+           !calls = 0 && !violations = [ m1; m2; m3 ]
+           && m2
+              = "test attempted network request:  http://b.example \
+                 \xe2\x80\x94 provide an explicit HttpClient or \
+                 disable the fetch"
+       | _ -> false);
+    check "D345 loopback fetch exception propagates no violation"
+      ((try
+          ignore
+            (N.refuse_network ~violations ~fetch ~method_:"GET"
+               "http://localhost/boom");
+          false
+        with Failure msg -> msg = "fetch boom")
+       && List.length !violations = 3);
+    check "D345 refusal message keeps method and url verbatim"
+      (match
+         N.refuse_network ~violations ~fetch ~method_:"GE T"
+           "https://evil.example/a b?x=%20"
+       with
+       | Error message ->
+           message
+           = "test attempted network request: GE T \
+              https://evil.example/a b?x=%20 \xe2\x80\x94 provide an \
+              explicit HttpClient or disable the fetch"
+           && List.length !violations = 4
+       | Ok _ -> false)));
+
   print_endline "test_serve_slice_a ok"
