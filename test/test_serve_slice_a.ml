@@ -113950,4 +113950,462 @@ None, None ));
       && tool.to_model_output = None && tool.output_valid = None
       && tool.execute (Json.Number "1") = Ok (Json.Number "1")));
 
+  (* D378 (muse97020 booked D377, D378 continue, routine97017
+     covered, codemode skipped): Session deep boundary. Earlier
+     coverage only used Session as plumbing for runner/serve
+     slices. This pins the deep remainder: create/create_new
+     defaults, cwd metadata parse/set/public strip, exact root
+     title fallback, record_usage accumulation, add/replace
+     message idempotence and history cache, switch_model
+     no-op/change message, add_user/system/assistant defaults,
+     record_turn_failure outcome/idle monotonicity, and the
+     Session.Info JSON wire shape (field order, omissions,
+     token aggregation vs stored fallback, cost formatting).
+     Residuals pinned as-is: cost_json emits bare nan/inf (not
+     valid JSON) and %g scientific form for fractional millions;
+     info tokens fall back to the stored column when assistant
+     usage aggregates to exactly zero, and fractional usage is
+     truncated per message; record_usage truncates toward zero
+     so negative recorded tokens decrease totals; replace_message
+     on an unknown id is a silent no-op; cwd reads the first of
+     duplicate metadata keys while set_cwd removes all of them;
+     switch_model treats variant None and Some "default" as the
+     same selection but keeps the newly passed record. *)
+  (let module S = Session in
+   let loc378 directory : S.location = { directory; workspaceID = None } in
+   let mk378 ?title ?metadata ?tokens ?cost ?subpath ?agent ?model
+       ?parentID ?fork ?revert ?permissions ?outcome ?time_busy ?time_idle
+       ?time_viewed ?time_archived id =
+     S.create ?title ?metadata ?tokens ?cost ?subpath ?agent ?model
+       ?parentID ?fork ?revert ?permissions ?outcome ?time_busy ?time_idle
+       ?time_viewed ?time_archived ~time_created:1700000000123L
+       ~time_updated:1700000000456L ~location:(loc378 "/d") id
+   in
+   let keys378 = function
+     | Json.Object fields -> List.map fst fields | _ -> []
+   in
+   let field378 name = function
+     | Json.Object fields -> List.assoc_opt name fields | _ -> None
+   in
+   let str378 json = Json.to_string json in
+   check "D378 create defaults"
+     (let s = mk378 "ses_a" in
+      S.id s = "ses_a" && s.projectID = "global"
+      && s.parentID = None && s.agent = None && s.model = None
+      && s.cost = 0. && s.tokens = S.zero_tokens && s.outcome = None
+      && s.title = None && s.subpath = None && s.metadata = None
+      && s.permissions = None && s.revert = None && s.fork = None
+      && s.time_created = 1700000000123L
+      && s.time_updated = 1700000000456L
+      && s.time_busy = None && s.time_idle = None
+      && S.count s = 0 && S.history s = []
+      && S.default_agent = "build" && S.global_project_id = "global");
+   check "D378 create explicit and create_new id"
+     (let s =
+        S.create ~parentID:"ses_p" ~projectID:"proj" ~agent:"plan"
+          ~cost:2.5 ~outcome:"failed" ~title:"t" ~subpath:"sub"
+          ~location:{ S.directory = "/x"; workspaceID = Some "ws" }
+          "ses_b"
+      in
+      let fresh = S.create_new () in
+      s.parentID = Some "ses_p" && s.projectID = "proj"
+      && s.agent = Some "plan" && s.cost = 2.5
+      && s.outcome = Some "failed" && s.location.workspaceID = Some "ws"
+      && String.length fresh.id = 30
+      && String.sub fresh.id 0 4 = "ses_"
+      && fresh.projectID = "global" && S.count fresh = 0);
+   check "D378 cwd parse shapes"
+     (let place abs env =
+        Json.Object
+          [ ("absolute", Json.String abs);
+            ("environment", Json.Object [ ("id", Json.String env) ]) ]
+      in
+      let good =
+        mk378 ~metadata:[ (S.cwd_metadata_key, place "/w" "e1") ] "ses_c"
+      in
+      let bad_abs =
+        mk378
+          ~metadata:
+            [ ( S.cwd_metadata_key,
+                Json.Object
+                  [ ("absolute", Json.Number "1");
+                    ( "environment",
+                      Json.Object [ ("id", Json.String "e") ] ) ] ) ]
+          "ses_c2"
+      in
+      let bad_env =
+        mk378
+          ~metadata:
+            [ ( S.cwd_metadata_key,
+                Json.Object [ ("absolute", Json.String "/w") ] ) ]
+          "ses_c3"
+      in
+      let not_object =
+        mk378 ~metadata:[ (S.cwd_metadata_key, Json.String "/w") ] "ses_c4"
+      in
+      S.cwd_metadata_key = "$opencode_experimental_cwd"
+      && S.cwd good = Some ("/w", "e1") && S.cwd bad_abs = None
+      && S.cwd bad_env = None && S.cwd not_object = None
+      && S.cwd (mk378 "ses_c5") = None);
+   check "D378 cwd duplicate first wins set removes all"
+     (let place abs env =
+        Json.Object
+          [ ("absolute", Json.String abs);
+            ("environment", Json.Object [ ("id", Json.String env) ]) ]
+      in
+      let s =
+        mk378
+          ~metadata:
+            [ (S.cwd_metadata_key, place "/first" "e1");
+              (S.cwd_metadata_key, place "/second" "e2");
+              ("k", Json.Number "1") ]
+          "ses_d"
+      in
+      let before = S.cwd s in
+      S.set_cwd s (Some ("/new", "e3"));
+      let after = S.cwd s in
+      let keys =
+        match s.metadata with
+        | Some fields -> List.map fst fields | None -> []
+      in
+      before = Some ("/first", "e1") && after = Some ("/new", "e3")
+      && keys = [ "k"; S.cwd_metadata_key ]);
+   check "D378 set_cwd clear and public_metadata"
+     (let s = mk378 ~metadata:[ ("k", Json.Number "1") ] "ses_e" in
+      S.set_cwd s (Some ("/w", "e"));
+      let public = S.public_metadata s in
+      S.set_cwd s None;
+      let cleared = (S.cwd s, s.metadata) in
+      let only_cwd = mk378 "ses_e2" in
+      S.set_cwd only_cwd (Some ("/w", "e"));
+      let public_only = S.public_metadata only_cwd in
+      S.set_cwd only_cwd None;
+      public = Some [ ("k", Json.Number "1") ]
+      && cleared = (None, Some [ ("k", Json.Number "1") ])
+      && public_only = None && only_cwd.metadata = None
+      && S.public_metadata (mk378 "ses_e3") = None);
+   check "D378 exact root fallback"
+     (let exact =
+        mk378 ~title:"New session - 2023-11-14T22:13:20.123Z" "ses_f"
+      in
+      let extra =
+        mk378 ~title:"New session - 2023-11-14T22:13:20.123Z extra"
+          "ses_f2"
+      in
+      let wrong_ms =
+        mk378 ~title:"New session - 2023-11-14T22:13:20.124Z" "ses_f3"
+      in
+      S.is_exact_root_fallback (mk378 "ses_f4")
+      && S.is_exact_root_fallback exact
+      && not (S.is_exact_root_fallback extra)
+      && not (S.is_exact_root_fallback wrong_ms)
+      && not (S.is_exact_root_fallback (mk378 ~title:"" "ses_f5")));
+   check "D378 record_usage accumulation truncation"
+     (let s =
+        mk378 ~cost:1.
+          ~tokens:
+            { S.input = 10; output = 10; reasoning = 10;
+              cache_read = 10; cache_write = 10 }
+          "ses_g"
+      in
+      S.record_usage s
+        { Session_usage.tokens =
+            { Message.input = 1.9; output = 2.9; reasoning = 0.5;
+              cache_read = 3.1; cache_write = 4.9 };
+          cost = 0.25 };
+      let mid = (s.cost, s.tokens) in
+      S.record_usage s
+        { Session_usage.tokens =
+            { Message.input = -1.9; output = -0.5; reasoning = 0.;
+              cache_read = 0.; cache_write = 0. };
+          cost = -0.25 };
+      mid
+      = ( 1.25,
+          { S.input = 11; output = 12; reasoning = 10; cache_read = 13;
+            cache_write = 14 } )
+      && s.cost = 1. && s.tokens.input = 10 && s.tokens.output = 12);
+   check "D378 add_message order and dedup replace in place"
+     (let s = mk378 "ses_h" in
+      let u1 = Message.user ~id:"m1" "one" in
+      let u2 = Message.user ~id:"m2" "two" in
+      let u1' = Message.user ~id:"m1" "one-replaced" in
+      let r1 = S.add_message s u1 in
+      ignore (S.add_message s u2);
+      let r2 = S.add_message s u1' in
+      r1 == u1 && r2 == u1' && S.count s = 2
+      && List.map Message.id (S.history s) = [ "m1"; "m2" ]
+      && List.map Message.text_of (S.history s)
+         = [ "one-replaced"; "two" ]);
+   check "D378 replace_message known and unknown"
+     (let s = mk378 "ses_i" in
+      ignore (S.add_message s (Message.user ~id:"m1" "one"));
+      ignore (S.replace_message s (Message.user ~id:"m1" "uno"));
+      let after_known = List.map Message.text_of (S.history s) in
+      ignore (S.replace_message s (Message.user ~id:"ghost" "boo"));
+      after_known = [ "uno" ] && S.count s = 1
+      && List.map Message.id (S.history s) = [ "m1" ]);
+   check "D378 history cache and clear"
+     (let s = mk378 "ses_j" in
+      S.add_user ~id:"m1" s "hi";
+      let h1 = S.history s in
+      let h2 = S.history s in
+      S.add_system s "sys";
+      let h3 = S.history s in
+      S.clear s;
+      h1 == h2 && List.length h1 = 1 && List.length h3 = 2
+      && List.map Message.type_name h3 = [ "user"; "system" ]
+      && S.count s = 0 && S.history s = []);
+   check "D378 switch_model first selection records only"
+     (let s = mk378 "ses_k" in
+      let m1 : Message.model_ref =
+        { id = "m1"; providerID = "p"; variant = None }
+      in
+      let changed = S.switch_model s m1 in
+      changed && s.model = Some m1 && S.count s = 0);
+   check "D378 switch_model default variant equivalence"
+     (let s = mk378 "ses_l" in
+      let m1 : Message.model_ref =
+        { id = "m1"; providerID = "p"; variant = None }
+      in
+      let m1d : Message.model_ref =
+        { id = "m1"; providerID = "p"; variant = Some "default" }
+      in
+      ignore (S.switch_model s m1);
+      let again = S.switch_model s m1d in
+      (not again) && s.model = Some m1 && S.count s = 0);
+   check "D378 switch_model change lands switched message"
+     (let s = mk378 "ses_m" in
+      let m1 : Message.model_ref =
+        { id = "m1"; providerID = "p"; variant = None }
+      in
+      let m2 : Message.model_ref =
+        { id = "m2"; providerID = "p"; variant = Some "high" }
+      in
+      ignore (S.switch_model s m1);
+      let changed = S.switch_model s m2 in
+      let shape =
+        match S.history s with
+        | [ Message.ModelSelected sel ] ->
+            sel.model = m2 && sel.previous = Some m1
+        | _ -> false
+      in
+      changed && s.model = Some m2 && S.count s = 1 && shape
+      && List.map Message.type_name (S.history s) = [ "model-switched" ]);
+   check "D378 add_user system assistant defaults"
+     (let s = mk378 "ses_n" in
+      S.add_user ~id:"u1" ~time_created:42L s "hello";
+      S.add_system s "be nice";
+      S.add_assistant s "answer";
+      let shape =
+        match S.history s with
+        | [ Message.User u; Message.System sys; Message.Assistant a ] ->
+            u.base.id = "u1" && u.base.time_created = 42L
+            && u.text = "hello" && sys.text = "be nice"
+            && a.agent = "build" && a.model.id = ""
+            && a.model.providerID = "" && a.model.variant = None
+            && a.time_completed <> None
+        | _ -> false
+      in
+      shape
+      && List.map Message.type_name (S.history s)
+         = [ "user"; "system"; "assistant" ]);
+   check "D378 add_assistant session agent model win"
+     (let model : Message.model_ref =
+        { id = "mm"; providerID = "pp"; variant = Some "v" }
+      in
+      let s = mk378 ~agent:"plan" ~model "ses_o" in
+      S.add_assistant s "a1";
+      S.add_assistant ~agent:"build" s "a2";
+      match S.history s with
+      | [ Message.Assistant a1; Message.Assistant a2 ] ->
+          a1.agent = "plan" && a1.model = model && a2.agent = "build"
+          && a2.model = model
+      | _ -> false);
+   check "D378 record_turn_failure free limit classification"
+     (let s = mk378 "ses_p" in
+      S.record_turn_failure s "boom FreeUsageLimitError";
+      let shape =
+        match S.history s with
+        | [ Message.Assistant a; Message.Idle idle ] ->
+            a.agent = "build" && a.finish = Some "error"
+            && (match a.error with
+                | Some e -> e.type_ = "provider.free-limit"
+                | None -> false)
+            && idle.outcome = "failed"
+            && (match idle.error with
+                | Some e -> e.type_ = "provider.free-limit"
+                | None -> false)
+        | _ -> false
+      in
+      shape && s.outcome = Some "failed" && s.time_idle <> None);
+   check "D378 record_turn_failure aborted and explicit error"
+     (let s = mk378 ~agent:"plan" "ses_q" in
+      S.record_turn_failure
+        ~error:
+          { Message.type_ = "aborted"; message = "x"; status = None;
+            retryAfterMs = None }
+        s "ignored text";
+      let shape =
+        match S.history s with
+        | [ Message.Assistant a; Message.Idle idle ] ->
+            a.agent = "plan" && idle.outcome = "interrupted"
+            && (match a.error with
+                | Some e -> e.message = "x" | None -> false)
+        | _ -> false
+      in
+      shape && s.outcome = Some "interrupted");
+   check "D378 record_turn_failure idle strictly advances"
+     (let s = mk378 "ses_r" in
+      s.time_idle <- Some 9999999999999L;
+      S.record_turn_failure s "boom";
+      s.time_idle = Some 10000000000000L && s.outcome = Some "failed");
+   check "D378 info_json minimal wire shape"
+     (let s =
+        S.create ~time_created:0L ~time_updated:5L
+          ~location:(loc378 "/tmp/x") "ses_1"
+      in
+      str378 (S.info_json s)
+      = "{\"id\":\"ses_1\",\"projectID\":\"global\",\"cost\":0,\
+         \"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\
+         \"cache\":{\"read\":0,\"write\":0}},\
+         \"time\":{\"created\":0,\"updated\":5},\
+         \"location\":{\"directory\":\"/tmp/x\"}}");
+   check "D378 info_json full field order"
+     (let s =
+        mk378 ~parentID:"ses_p"
+          ~fork:
+            { S.sessionID = "ses_p"; boundary_type = "through";
+              boundary_messageID = "m9" }
+          ~agent:"plan"
+          ~model:
+            { Message.id = "mm"; providerID = "pp"; variant = None }
+          ~cost:1.5 ~outcome:"succeeded" ~title:"t" ~subpath:"sub"
+          ~metadata:[ ("k", Json.Number "1") ]
+          ~permissions:(Json.Object [ ("edit", Json.String "allow") ])
+          ~revert:
+            { S.messageID = "m1"; partID = Some "part";
+              snapshot = Some "snap"; files = Some [ Json.String "f" ] }
+          ~time_busy:10L ~time_idle:20L ~time_viewed:30L
+          ~time_archived:40L "ses_s"
+      in
+      keys378 (S.info_json s)
+      = [ "id"; "parentID"; "fork"; "projectID"; "agent"; "model";
+          "cost"; "tokens"; "outcome"; "time"; "title"; "subpath";
+          "metadata"; "permissions"; "revert"; "location" ]);
+   check "D378 info_json nested shapes"
+     (let s =
+        mk378
+          ~fork:
+            { S.sessionID = "ses_p"; boundary_type = "before";
+              boundary_messageID = "m9" }
+          ~model:
+            { Message.id = "mm"; providerID = "pp"; variant = None }
+          ~revert:
+            { S.messageID = "m1"; partID = None; snapshot = None;
+              files = None }
+          ~time_busy:10L ~time_archived:40L "ses_t"
+      in
+      let info = S.info_json s in
+      str378 (Option.value (field378 "fork" info) ~default:Json.Null)
+      = "{\"sessionID\":\"ses_p\",\"boundary\":{\"type\":\"before\",\
+         \"messageID\":\"m9\"}}"
+      && str378 (Option.value (field378 "model" info) ~default:Json.Null)
+         = "{\"id\":\"mm\",\"providerID\":\"pp\",\"variant\":\"default\"}"
+      && str378 (Option.value (field378 "revert" info) ~default:Json.Null)
+         = "{\"messageID\":\"m1\"}"
+      && keys378 (Option.value (field378 "time" info) ~default:Json.Null)
+         = [ "created"; "updated"; "busy"; "archived" ]);
+   check "D378 info_json subpath and metadata omission"
+     (let empty_sub = mk378 ~subpath:"" "ses_u" in
+      let cwd_only = mk378 ~subpath:"sub" "ses_u2" in
+      S.set_cwd cwd_only (Some ("/w", "e"));
+      field378 "subpath" (S.info_json empty_sub) = None
+      && field378 "subpath" (S.info_json cwd_only)
+         = Some (Json.String "sub")
+      && field378 "metadata" (S.info_json cwd_only) = None);
+   check "D378 info_json overrides project and directory"
+     (let s = mk378 "ses_v" in
+      let info =
+        S.info_json ~project_id:"other" ~directory:"/elsewhere" s
+      in
+      field378 "projectID" info = Some (Json.String "other")
+      && str378 (Option.value (field378 "location" info) ~default:Json.Null)
+         = "{\"directory\":\"/elsewhere\"}"
+      && s.projectID = "global" && s.location.directory = "/d");
+   check "D378 info tokens stored fallback on zero aggregate"
+     (let s =
+        mk378 ~cost:3.
+          ~tokens:
+            { S.input = 9; output = 8; reasoning = 7; cache_read = 6;
+              cache_write = 5 }
+          "ses_w"
+      in
+      ignore
+        (S.add_message s
+           (Message.assistant_text ~agent:"a"
+              ~model:
+                { Message.id = "m"; providerID = "p"; variant = None }
+              ~tokens:
+                { Message.input = 0.; output = 0.; reasoning = 0.;
+                  cache_read = 0.; cache_write = 0. }
+              "hi"));
+      str378
+        (Option.value (field378 "tokens" (S.info_json s))
+           ~default:Json.Null)
+      = "{\"input\":9,\"output\":8,\"reasoning\":7,\
+         \"cache\":{\"read\":6,\"write\":5}}");
+   check "D378 info tokens aggregate truncates per message"
+     (let s =
+        mk378
+          ~tokens:
+            { S.input = 99; output = 99; reasoning = 99;
+              cache_read = 99; cache_write = 99 }
+          "ses_x"
+      in
+      let add input output =
+        ignore
+          (S.add_message s
+             (Message.assistant_text ~agent:"a"
+                ~model:
+                  { Message.id = "m"; providerID = "p"; variant = None }
+                ~tokens:
+                  { Message.input; output; reasoning = 0.9;
+                    cache_read = 1.9; cache_write = 2.9 }
+                "hi"))
+      in
+      add 1.9 2.9;
+      add 1.9 2.9;
+      S.add_user s "not counted";
+      str378
+        (Option.value (field378 "tokens" (S.info_json s))
+           ~default:Json.Null)
+      = "{\"input\":2,\"output\":4,\"reasoning\":0,\
+         \"cache\":{\"read\":2,\"write\":4}}");
+   check "D378 cost_json formatting"
+     (List.map (fun c -> str378 (S.cost_json c))
+        [ 0.; 1.5; 1000000.; 1234567.89; 0.00001; -2.5 ]
+      = [ "0"; "1.5"; "1000000"; "1.23457e+06"; "1e-05"; "-2.5" ]);
+   check "D378 cost_json nan inf bare residual"
+     (str378 (S.cost_json Float.nan) = "nan"
+      && str378 (S.cost_json Float.infinity) = "inf"
+      && str378 (S.cost_json Float.neg_infinity) = "-inf");
+   check "D378 tokens_json and int64_json"
+     (str378
+        (S.tokens_json
+           { S.input = 1; output = 2; reasoning = 3; cache_read = 4;
+             cache_write = 5 })
+      = "{\"input\":1,\"output\":2,\"reasoning\":3,\
+         \"cache\":{\"read\":4,\"write\":5}}"
+      && S.int64_json 1700000000123L = Json.Number "1700000000123"
+      && S.opt "x" None [ ("a", Json.Number "1") ]
+         = [ ("a", Json.Number "1") ]
+      && S.opt "x" (Some (Json.Number "2")) [ ("a", Json.Number "1") ]
+         = [ ("a", Json.Number "1"); ("x", Json.Number "2") ]);
+   check "D378 touch advances updated only"
+     (let s = mk378 "ses_y" in
+      let created = s.time_created in
+      S.touch s;
+      s.time_created = created && s.time_updated > 1700000000456L
+      && S.count s = 0));
+
   print_endline "test_serve_slice_a ok"
