@@ -99088,4 +99088,360 @@ None, None ));
            (V.resolve (model312 ~package:(pkg312 "openai/chat") "gpt-5"))
          = {|low s={"reasoningEffort":"low"} b=- | medium s={"reasoningEffort":"medium"} b=- | high s={"reasoningEffort":"high"} b=-|}))
 ;
+  (* D313 Tool_read deep boundary (self-select): the read tool
+     mirroring core/src/tool/plugin/read.ts and
+     core/src/tool/read-filesystem.ts -- lexical path
+     normalization and cwd-relative resources, TextDecoder-style
+     lossy UTF-8, media sniffing kept for MEDIA_MIMES plus
+     audio/video, missing-path suggestions tiered case/stem/
+     contains/typo capped at three, text paging (2000 lines /
+     50 KB, offset 0 as 1, negative offset from the end,
+     past-end tail page, oversized-line excerpt, NUL before the
+     consumed frontier is binary), directory paging sorted
+     dirs-first case-insensitively, skill:// virtual paths with
+     safe-segment and safe-relative validation, size text, and
+     execute over virtual skills and a temp tree (permission
+     order external_directory then read, codemode oversized
+     failure, did-you-mean and missing-folder messages).
+     Temp files only, cleaned up, no network. *)
+  (let module T = Tool_read in
+   let inp313 ?offset ?limit path : T.input = { path; offset; limit } in
+   let enc313 = function
+     | T.Text { offset; next; content; line_count; oversized } ->
+         Printf.sprintf "Text off=%d next=%s lc=%d content=%S over=%s" offset
+           (match next with Some n -> string_of_int n | None -> "-")
+           line_count content
+           (match oversized with
+            | Some o ->
+                Printf.sprintf "%d/%d/%d" o.line o.bytes
+                  (String.length o.excerpt)
+            | None -> "-")
+     | T.Directory { next; entries } ->
+         Printf.sprintf "Dir next=%s [%s]"
+           (match next with Some n -> string_of_int n | None -> "-")
+           (String.concat "," entries)
+     | T.Media { mime; name; uri; bytes } ->
+         Printf.sprintf "Media %s %s %s %d" mime name uri
+           (String.length bytes)
+   in
+   let res313 = function
+     | Ok o -> "Ok " ^ enc313 o
+     | Error e -> "Err " ^ e
+   in
+   let exec313 = function
+     | Ok (r : T.result) ->
+         Printf.sprintf "Ok path=%S trunc=%b %s" r.path r.truncated
+           (enc313 r.output)
+     | Error e -> "Err " ^ e
+   in
+   let big313 = String.make 60000 'x' in
+   check "D313 identity constants descriptions"
+     (T.name = "read" && T.id = "opencode.tool.read"
+      && String.length T.description = 436
+      && String.length T.codemode_description = 290
+      && T.max_read_lines = 2000 && T.max_read_bytes = 51200
+      && T.max_media_ingest_bytes = 20971520 && T.excerpt_chars = 2000
+      && T.tail_lines = 100
+      && T.media_mimes
+         = [ "image/png"; "image/jpeg"; "image/gif"; "image/webp";
+             "application/pdf" ]);
+   check "D313 normalize resolve contains resource"
+     (List.map T.normalize
+        [ ""; "."; "/"; "a//b/./c/../d"; "../a/../../b"; "/../a"; "a/..";
+          "a/../.."; "//a///b//" ]
+      = [ "."; "."; "/"; "a/b/d"; "b"; "/a"; "."; ".."; "/a/b" ]
+      && List.map (T.resolve ~cwd:"/work/proj")
+           [ "a.txt"; "./a"; "../x"; "/abs//y"; ""; "." ]
+         = [ "/work/proj/a.txt"; "/work/proj/a"; "/work/x"; "/abs/y";
+             "/work/proj"; "/work/proj" ]
+      && T.contains ~root:"/a" "/a" && T.contains ~root:"/a" "/a/b"
+      && not (T.contains ~root:"/a" "/ab")
+      && not (T.contains ~root:"/" "/a")
+      && List.map (T.resource_of ~cwd:"/work")
+           [ "/work"; "/work/a/b"; "/other"; "/workx" ]
+         = [ "."; "a/b"; "/other"; "/workx" ]
+      && List.map T.dirname [ "a"; "a/b"; "/a"; "/"; "a/"; "" ]
+         = [ "."; "a"; "/"; "/"; "a"; "." ]
+      && List.map T.basename [ "a"; "a/b"; "/a"; "/"; "a/"; "" ]
+         = [ "a"; "b"; "a"; ""; ""; "" ]);
+   check "D313 utf8 lossy excerpt strip split count"
+     (T.utf8_lossy "\xef\xbb\xbfhi" = "hi"
+      && T.utf8_lossy "a\xff\xc3\x28b\xe2\x82c\xf0\x9f\x98\x80\xed\xa0\x80\xc0\xaf"
+         = "a\xef\xbf\xbd\xef\xbf\xbd(b\xef\xbf\xbd\xef\xbf\xbdc\xf0\x9f\x98\x80\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd"
+      && T.utf8_lossy "x\xe2\x82" = "x\xef\xbf\xbd\xef\xbf\xbd"
+      && String.length (T.excerpt (String.make 2500 'a')) = 2000
+      && String.length
+           (T.excerpt
+              (String.concat "" (List.init 2500 (fun _ -> "\xc3\xa9"))))
+         = 4000
+      && T.strip_cr "a\r\r" = "a\r" && T.strip_cr "a" = "a"
+      && T.split_lines "a\nb\n" = [ "a"; "b" ]
+      && T.split_lines "a\n\n" = [ "a"; "" ] && T.split_lines "" = []
+      && List.map T.count_lines_text [ ""; "a"; "a\n"; "a\nb"; "\n"; "\n\n" ]
+         = [ 0; 1; 1; 2; 1; 2 ]);
+   check "D313 media mime sniffing"
+     (List.map
+        (fun b -> Option.value (T.media_mime b) ~default:"-")
+        [ "\x89PNG\r\n\x1a\nrest"; "\xff\xd8\xff\xe0x"; "GIF89a";
+          "RIFF\x00\x00\x00\x00WEBP"; "%PDF-1.7"; "hello"; "";
+          "ID3\x03\x00"; "\x00\x00\x00\x18ftypmp42" ]
+      = [ "image/png"; "image/jpeg"; "image/gif"; "image/webp";
+          "application/pdf"; "-"; "-"; "audio/mpeg"; "video/mp4" ]
+      && List.map T.media_kind
+           [ "application/pdf"; "audio/mpeg"; "video/mp4"; "image/png";
+             "text/plain" ]
+         = [ "PDF"; "Audio"; "Video"; "Image"; "Image" ]);
+   check "D313 extname stem edit distance contains_sub"
+     (List.map T.extname
+        [ "a.txt"; ".hidden"; "..foo"; "..."; "a."; "a.tar.gz"; "noext";
+          ".a.b" ]
+      = [ ".txt"; ""; ""; ""; "."; ".gz"; ""; ".b" ]
+      && List.map T.stem
+           [ "a.txt"; ".hidden"; "..foo"; "..."; "a."; "a.tar.gz"; "noext";
+             ".a.b" ]
+         = [ "a"; ".hidden"; "..foo"; "..."; "a"; "a.tar"; "noext"; ".a" ]
+      && T.edit_distance "kitten" "sitting" = 3
+      && T.edit_distance "" "abc" = 3 && T.edit_distance "abc" "abc" = 0
+      && T.contains_sub "abc" "" && not (T.contains_sub "abc" "d"));
+   check "D313 similar tiers and cap"
+     (T.similar [ "README.md"; "readme.txt"; "other.ml" ] "Readme.md"
+      = [ "README.md"; "readme.txt" ]
+      && T.similar [ "foo.ml"; "foo.mli"; "bar.ml" ] "foo.txt"
+         = [ "foo.ml"; "foo.mli" ]
+      && T.similar [ "myconfig.ml"; "config2.ml"; "x.ml" ] "config.ml"
+         = [ "config2.ml"; "myconfig.ml" ]
+      && T.similar [ "config.ml"; "confog.ml"; "zzzz.ml" ] "confg.ml"
+         = [ "config.ml"; "confog.ml" ]
+      && T.similar [ "ab.ml"; "ac.ml" ] "ad.ml" = []
+      && T.similar [ "a.ml"; "A.ml" ] "a.ml" = [ "A.ml" ]
+      && T.similar
+           [ "test1.ml"; "test2.ml"; "test3.ml"; "test4.ml"; "test5.ml" ]
+           "test.ml"
+         = [ "test1.ml"; "test2.ml"; "test3.ml" ]
+      && T.did_you_mean [] = []
+      && T.did_you_mean [ "a"; "b"; "c"; "d"; "e" ]
+         = [ "Did you mean one of these?\na\nb\nc" ]);
+   check "D313 text output small and binary"
+     (res313 (T.text_output ~resource:"r" "a\nb\n" (inp313 "r"))
+      = {|Ok Text off=1 next=- lc=2 content="a\nb\n" over=-|}
+      && res313 (T.text_output ~resource:"r" "" (inp313 "r"))
+         = {|Ok Text off=1 next=- lc=0 content="" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\r\nb\r\n" (inp313 "r"))
+         = {|Ok Text off=1 next=- lc=2 content="a\r\nb\r\n" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\000b" (inp313 "r"))
+         = "Err Cannot read binary file: r");
+   check "D313 text output paging offsets"
+     (res313 (T.text_output ~resource:"r" "a\nb\nc\nd"
+                (inp313 ~offset:2 ~limit:2 "r"))
+      = {|Ok Text off=2 next=4 lc=2 content="b\nc" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\nb" (inp313 ~offset:0 "r"))
+         = {|Ok Text off=1 next=- lc=2 content="a\nb" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\nb\nc\nd\ne"
+                  (inp313 ~offset:(-2) "r"))
+         = {|Ok Text off=4 next=- lc=2 content="d\ne" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\nb" (inp313 ~offset:(-99) "r"))
+         = {|Ok Text off=1 next=- lc=2 content="a\nb" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\nb\nc" (inp313 ~offset:99 "r"))
+         = {|Ok Text off=1 next=- lc=3 content="a\nb\nc" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\nb\nc\nd\ne"
+                  (inp313 ~offset:99 ~limit:2 "r"))
+         = {|Ok Text off=4 next=- lc=2 content="d\ne" over=-|}
+      && res313 (T.text_output ~resource:"r" "a\nb\nc"
+                  (inp313 ~offset:1 ~limit:(-1) "r"))
+         = {|Ok Text off=1 next=1 lc=0 content="" over=-|});
+   check "D313 text output limits oversized nul frontier"
+     ((match
+        T.text_output ~resource:"r"
+          (String.concat "\n" (List.init 2500 string_of_int))
+          (inp313 ~limit:9999 "r")
+      with
+      | Ok (T.Text { offset = 1; next = Some 2001; line_count = 2000; _ }) ->
+          true
+      | _ -> false)
+     && res313 (T.text_output ~resource:"r" (big313 ^ "\nnext") (inp313 "r"))
+        = {|Ok Text off=1 next=2 lc=0 content="" over=1/60000/2000|}
+     && res313
+          (T.text_output ~resource:"r" ("small\n" ^ big313 ^ "\nnext")
+             (inp313 ~offset:1 "r"))
+        = {|Ok Text off=1 next=2 lc=1 content="small" over=-|}
+     && res313 (T.text_output ~resource:"r" "a\nb\000c"
+                  (inp313 ~offset:1 ~limit:1 "r"))
+        = {|Ok Text off=1 next=2 lc=1 content="a" over=-|}
+     && res313 (T.text_output ~resource:"r" "a\000\nb"
+                  (inp313 ~offset:1 ~limit:1 "r"))
+        = "Err Cannot read binary file: r"
+     && res313 (T.text_output ~resource:"r" "a\000\nb\nc"
+                  (inp313 ~offset:2 ~limit:1 "r"))
+        = "Err Cannot read binary file: r");
+   check "D313 directory page sorting and paging"
+     (let entries =
+        [ ("b.txt", false); ("A/", true); ("a.txt", false); ("B/", true);
+          ("C.txt", false) ]
+      in
+      res313 (T.directory_page entries (inp313 "d") "d")
+      = "Ok Dir next=- [A/,B/,a.txt,b.txt,C.txt]"
+      && res313 (T.directory_page entries (inp313 ~offset:2 ~limit:2 "d") "d")
+         = "Ok Dir next=4 [B/,a.txt]"
+      && res313 (T.directory_page entries (inp313 ~offset:(-1) "d") "d")
+         = "Err A negative offset only works for files, and d is a directory"
+      && res313 (T.directory_page entries (inp313 ~offset:99 "d") "d")
+         = "Ok Dir next=- []"
+      && res313 (T.directory_page [] (inp313 "d") "d") = "Ok Dir next=- []");
+   check "D313 skill address parsing"
+     (List.map
+        (fun s ->
+          match T.parse_skill_address s with
+          | None -> "-"
+          | Some a ->
+              a.address_id ^ "|" ^ Option.value a.file ~default:"-" ^ "|"
+              ^ a.uri)
+        [ "skill://foo"; "skill://foo/"; "skill://foo/SKILL.md";
+          "skill://foo/docs/a.md"; "skill://foo/../etc";
+          "skill://foo/%2e%2e/etc"; "skill://foo/%41.md"; "skill://";
+          "skill://foo//a"; "skill://foo/a?b"; "skill://foo/a#b";
+          "skill://foo/http:x"; "skill://a b/c"; "http://foo";
+          "skill://foo/%zz"; "skill://foo/%2"; "skill://./x";
+          "skill://foo/a\\b"; "skill://foo/%2Fetc" ]
+      = [ "foo|-|skill://foo"; "foo|-|skill://foo";
+          "foo|SKILL.md|skill://foo/SKILL.md";
+          "foo|docs/a.md|skill://foo/docs/a.md"; "-"; "-";
+          "foo|%41.md|skill://foo/%41.md"; "-"; "-"; "-"; "-"; "-";
+          "a b|c|skill://a b/c"; "-"; "-"; "-"; "-"; "-"; "-" ]);
+   check "D313 size text too large denied"
+     (List.map T.size_text [ 0; 1; 1023; 1024; 1536; 1048575; 1048576; 1572864 ]
+      = [ "0 KB"; "1 KB"; "1 KB"; "1 KB"; "2 KB"; "1024 KB"; "1.0 MB";
+          "1.5 MB" ]
+      && T.too_large { line = 3; bytes = 60000; excerpt = "" } (Some 4)
+         = "Line 3 is 59 KB, more than the 50 KB one read returns, so it isn't shown. Continue reading with offset: 4."
+      && T.too_large { line = 3; bytes = 2000000; excerpt = "" } None
+         = "Line 3 is 1.9 MB, more than the 50 KB one read returns, so it isn't shown."
+      && (match
+            T.denied { action = "read"; resources = [ "a"; "b" ]; save = [ "*" ] }
+          with
+          | Error e -> e = "Permission denied: read a, b"
+          | Ok _ -> false));
+   check "D313 model content rendering"
+     (T.to_model_content ~path:"x.png" ~offset:None
+        (T.Media { mime = "image/png"; name = "x.png"; uri = "u"; bytes = "" })
+      = "Image read successfully"
+      && T.to_model_content ~path:"d" ~offset:(Some 3)
+           (T.Directory { next = Some 5; entries = [ "a"; "b" ] })
+         = "Read directory d, entries 3-4\na\nb\n[Output truncated. Continue reading with offset: 5]"
+      && T.to_model_content ~path:"d" ~offset:None
+           (T.Directory { next = None; entries = [] })
+         = "Read directory d, 0 entries"
+      && T.to_model_content ~path:"f" ~offset:None
+           (T.Text
+              { offset = 2; next = Some 4; content = "x\ny"; line_count = 2;
+                oversized = None })
+         = "Read file f, lines 2-3\n2: x\n3: y\n[Output truncated. Continue reading with offset: 4]"
+      && T.to_model_content ~path:"f" ~offset:None
+           (T.Text
+              { offset = 1; next = None; content = ""; line_count = 0;
+                oversized = None })
+         = "Read file f, 0 lines"
+      && T.to_model_content ~path:"f" ~offset:(Some 99)
+           (T.Text
+              { offset = 1; next = None; content = "only"; line_count = 1;
+                oversized = None })
+         = "Read file f, lines 1-1 (offset 99 is past the end; the file has 1 line)\n1: only"
+      && T.to_model_content ~path:"f" ~offset:None
+           (T.Text
+              { offset = 3; next = Some 4; content = ""; line_count = 0;
+                oversized =
+                  Some { line = 3; bytes = 60000; excerpt = "abc" } })
+         = "Read file f, line 3\n3: [line 3 is 59 KB; only its first 2,000 characters are shown below]\nabc\n[Output truncated. Continue reading with offset: 4]");
+   check "D313 execute virtual skill"
+     (let skill : T.virtual_skill =
+        { skill_id = "foo"; approval_resources = [ "foo" ];
+          approval_save = [ "foo" ]; manifest = "# Foo\nbody";
+          files =
+            [ ("docs/a.md", "doc a"); ("docs/b.md", "doc b");
+              ("img.png", "\x89PNG\r\n\x1a\nrest"); ("SKILL.md", "dup") ] }
+      in
+      let lookup id = if id = "foo" then Some skill else None in
+      let run ?(authorize = fun _ -> true) path =
+        exec313
+          (T.execute ~cwd:"/tmp" ~authorize ~skill_lookup:lookup (inp313 path))
+      in
+      run "skill://foo"
+      = {|Ok path="skill://foo" trunc=false Dir next=- [docs/,img.png,SKILL.md]|}
+      && run "skill://foo/SKILL.md"
+         = {|Ok path="skill://foo/SKILL.md" trunc=false Text off=1 next=- lc=2 content="# Foo\nbody" over=-|}
+      && run "skill://foo/docs/a.md"
+         = {|Ok path="skill://foo/docs/a.md" trunc=false Text off=1 next=- lc=1 content="doc a" over=-|}
+      && run "skill://foo/docs"
+         = {|Ok path="skill://foo/docs" trunc=false Dir next=- [a.md,b.md]|}
+      && run "skill://foo/img.png"
+         = {|Ok path="skill://foo/img.png" trunc=false Media image/png img.png skill://foo/img.png 12|}
+      && run "skill://foo/nope.md" = "Err File not found: skill://foo/nope.md"
+      && run "skill://bar" = "Err File not found: skill://bar"
+      && run "skill://foo/../x" = "Err File not found: skill://foo/../x"
+      && run ~authorize:(fun r -> r.action <> "skill") "skill://foo"
+         = "Err Permission denied: skill foo"
+      && run ~authorize:(fun r -> r.action <> "read") "skill://foo"
+         = "Err Permission denied: read skill://foo");
+   check "D313 execute temp tree and permissions"
+     (let root = Filename.temp_file "d313" "" in
+      Sys.remove root;
+      Unix.mkdir root 0o755;
+      let write name content =
+        let oc = open_out_bin (root ^ "/" ^ name) in
+        output_string oc content;
+        close_out oc
+      in
+      write "a.txt" "l1\nl2\nl3\n";
+      write "big.txt" (big313 ^ "\nnext\n");
+      Unix.mkdir (root ^ "/sub") 0o755;
+      write "sub/b.txt" "bee";
+      let run ?(authorize = fun _ -> true) ?(codemode = false) input =
+        exec313
+          (T.execute ~cwd:root ~authorize ~project_directory:root ~home:root
+             ~codemode input)
+      in
+      let ok =
+        run (inp313 "a.txt")
+        = {|Ok path="a.txt" trunc=false Text off=1 next=- lc=3 content="l1\nl2\nl3\n" over=-|}
+        && run (inp313 ~offset:2 ~limit:1 "a.txt")
+           = {|Ok path="a.txt" trunc=true Text off=2 next=3 lc=1 content="l2" over=-|}
+        && run (inp313 ".")
+           = {|Ok path="." trunc=false Dir next=- [sub/,a.txt,big.txt]|}
+        && run (inp313 "a.tx")
+           = "Err File not found: a.tx\n\nDid you mean one of these?\na.txt"
+        && run (inp313 "nope/x.txt")
+           = Printf.sprintf
+               "Err File not found: nope/x.txt\n\nThe folder %s/nope does not exist. The nearest folder that does is %s."
+               root root
+        && run ~authorize:(fun _ -> false) (inp313 "a.txt")
+           = "Err Permission denied: read a.txt"
+        && run ~codemode:true (inp313 "big.txt")
+           = "Err Line 1 is 59 KB, more than the 50 KB one read returns, so it isn't shown. Continue reading with offset: 2."
+        && run (inp313 "big.txt")
+           = {|Ok path="big.txt" trunc=true Text off=1 next=2 lc=0 content="" over=1/60000/2000|}
+        && exec313
+             (T.execute ~cwd:root ~authorize:(fun _ -> true)
+                (inp313 ~limit:0 "x"))
+           = "Err Limit must be a positive integer"
+        && List.map
+             (fun (r : T.permission_request) ->
+               r.action ^ ":" ^ String.concat "," r.resources ^ ":"
+               ^ String.concat "," r.save)
+             (T.permission_requests ~cwd:root ~project_directory:root
+                ~home:root (inp313 "a.txt"))
+           = [ "read:a.txt:*" ]
+        && List.map
+             (fun (r : T.permission_request) ->
+               r.action ^ ":" ^ String.concat "," r.resources ^ ":"
+               ^ String.concat "," r.save)
+             (T.permission_requests ~cwd:root ~project_directory:root
+                ~home:root (inp313 "/etc/hosts"))
+           = [ "external_directory:/etc/*:/etc/*"; "read:/etc/hosts:*" ]
+      in
+      Sys.remove (root ^ "/a.txt");
+      Sys.remove (root ^ "/big.txt");
+      Sys.remove (root ^ "/sub/b.txt");
+      Unix.rmdir (root ^ "/sub");
+      Unix.rmdir root;
+      ok))
+;
   print_endline "test_serve_slice_a ok"
