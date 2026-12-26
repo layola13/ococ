@@ -1036,6 +1036,9 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
             state = Plugin.Active;
           }
         in
+        Tui_util.timing_log
+          ("plugins.server_features " ^ Filename.basename item.target)
+          load_started;
         let revision_started = Unix.gettimeofday () in
         let revision = revision_of_item item in
         Tui_util.timing_log
@@ -1079,6 +1082,8 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
                   ("plugins.server_handshake "
                    ^ Filename.basename item.target)
                   handshake_started;
+                let post_started = Unix.gettimeofday () in
+                let result =
                 match load_result with
                 | Error message ->
                     shutdown_host host;
@@ -1103,7 +1108,12 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
                       plugin_target = item.target;
                       plugin_revision = revision;
                       dispose_transforms;
-                    }))
+                    }
+                in
+                Tui_util.timing_log
+                  ("plugins.server_post " ^ Filename.basename item.target)
+                  post_started;
+                result))
         in
         Tui_util.timing_log
           ("plugins.server_load_one " ^ Filename.basename item.target)
