@@ -117017,4 +117017,269 @@ None, None ));
          = O.bootstrap ~token_path:"/t" ~provider:"P" ()
       && O.error "d" = O.error "d"));
 
+  (* D391 (self-select, serve P0): Background_jobs deep boundary.
+     Zero direct refs in this file before; aud4/bghang cover host
+     flows only. Pins registry order/replacement, auto-id counter,
+     refresh/settle/cancel/claim semantics incl. poll exceptions,
+     quiet-cancel notice exclusion, watch claim+notify, blocking
+     background_all ordering/title fallback, synthetic text exact
+     shape, and clear scope. Extracted probe verified locally
+     against lib source; native deferred.
+     Residuals pinned as-is for muse ruling: cancel of a finished
+     job returns Missing (Already_finished never produced);
+     settle/refresh with Running status stamps completed_at and
+     notifies while staying Running; clear drops jobs only, not
+     blocking entries, counter or hooks; duplicate id registration
+     silently evicts the previous job even across sessions. *)
+  (let module B = Background_jobs in
+   let saved_updated = !B.updated_hook in
+   let saved_notify = !B.notify_hook in
+   B.clear ();
+   B.updated_hook := None;
+   B.notify_hook := None;
+   let s1 = "d391-s1" and s2 = "d391-s2" in
+   check "D391 kind and status strings"
+     (B.kind_to_string B.Shell = "shell"
+      && B.kind_to_string B.Image = "image"
+      && B.kind_to_string B.Video = "video"
+      && B.status_to_string B.Running = "running"
+      && B.status_to_string B.Completed = "completed"
+      && B.status_to_string B.Error_status = "error"
+      && B.status_to_string B.Cancelled = "cancelled");
+   let meta = ref [ ("exit", Json.Number "3") ] in
+   let j1 =
+     B.register ~session_id:s1 ~kind:B.Shell ~command:"ls" ~id:"d391-a"
+       ~notice_metadata:meta ()
+   in
+   check "D391 register defaults and fields"
+     (j1.B.status = B.Running && j1.B.body = "" && not j1.B.claimed
+      && not j1.B.quiet_cancelled && j1.B.completed_at = None
+      && j1.B.started_at > 0.0 && j1.B.command = Some "ls"
+      && j1.B.path = None && j1.B.model = None
+      && j1.B.notice_metadata == meta);
+   let auto1 = B.register ~session_id:s1 ~kind:B.Image () in
+   let auto2 = B.register ~session_id:s2 ~kind:B.Video () in
+   let suffix id =
+     int_of_string
+       (String.sub id (String.rindex id '_' + 1)
+          (String.length id - String.rindex id '_' - 1))
+   in
+   check "D391 auto ids kind-prefixed and counter increments"
+     (String.length auto1.B.id > 10
+      && String.sub auto1.B.id 0 10 = "job_image_"
+      && String.sub auto2.B.id 0 10 = "job_video_"
+      && suffix auto2.B.id = suffix auto1.B.id + 1);
+   check "D391 list oldest first per session, find scoped"
+     (List.map (fun (j : B.job) -> j.B.id) (B.list s1)
+      = [ "d391-a"; auto1.B.id ]
+      && (match B.find s1 "d391-a" with Some j -> j == j1 | None -> false)
+      && B.find s2 "d391-a" = None
+      && B.find s1 "d391-missing" = None);
+   let j1b =
+     B.register ~session_id:s2 ~kind:B.Shell ~id:"d391-a" ()
+   in
+   check "D391 duplicate id evicts previous across sessions"
+     (B.find s1 "d391-a" = None && (match B.find s2 "d391-a" with Some j -> j == j1b | None -> false)
+      && j1b != j1);
+   B.settle j1b B.Completed "done-body";
+   check "D391 settle stamps body and completed_at"
+     (j1b.B.status = B.Completed && j1b.B.body = "done-body"
+      && j1b.B.completed_at <> None);
+   B.settle j1b B.Error_status "late";
+   check "D391 settle after finish is no-op"
+     (j1b.B.status = B.Completed && j1b.B.body = "done-body");
+   check "D391 cancel finished returns Missing"
+     (B.cancel s2 "d391-a" = B.Missing
+      && B.cancel s2 "d391-nope" = B.Missing
+      && B.cancel_any "d391-a" = B.Missing
+      && B.cancel_any "d391-nope" = B.Missing);
+   let cancelled = ref 0 in
+   let jc =
+     B.register ~session_id:s1 ~kind:B.Shell ~id:"d391-c"
+       ~cancel:(fun () -> incr cancelled) ()
+   in
+   check "D391 cancel running quiet-cancels once"
+     (B.cancel s1 "d391-c" = B.Cancelled_now && !cancelled = 1
+      && jc.B.status = B.Cancelled && jc.B.quiet_cancelled
+      && jc.B.completed_at <> None && jc.B.body = ""
+      && B.cancel s1 "d391-c" = B.Missing && !cancelled = 1);
+   let jboom =
+     B.register ~session_id:s1 ~kind:B.Shell ~id:"d391-boom"
+       ~cancel:(fun () -> failwith "boom") ()
+   in
+   check "D391 cancel callback exception swallowed, still cancels"
+     (B.cancel_any "d391-boom" = B.Cancelled_now
+      && jboom.B.status = B.Cancelled && jboom.B.quiet_cancelled);
+   let poll_calls = ref 0 in
+   let jp =
+     B.register ~session_id:s1 ~kind:B.Image ~id:"d391-p"
+       ~poll:(fun () ->
+         incr poll_calls;
+         if !poll_calls < 2 then None
+         else Some (B.Completed, "polled"))
+       ()
+   in
+   B.refresh jp;
+   let still_running = jp.B.status = B.Running && jp.B.body = "" in
+   B.refresh jp;
+   check "D391 refresh poll None keeps running, Some settles"
+     (still_running && jp.B.status = B.Completed
+      && jp.B.body = "polled" && jp.B.completed_at <> None);
+   B.refresh jp;
+   check "D391 refresh after finish does not repoll"
+     (!poll_calls = 2 && jp.B.body = "polled");
+   let jpx =
+     B.register ~session_id:s1 ~kind:B.Video ~id:"d391-px"
+       ~poll:(fun () -> failwith "poll boom") ()
+   in
+   B.refresh jpx;
+   check "D391 refresh poll exception keeps running"
+     (jpx.B.status = B.Running && jpx.B.completed_at = None);
+   let jpr =
+     B.register ~session_id:s1 ~kind:B.Shell ~id:"d391-pr"
+       ~poll:(fun () -> Some (B.Running, "partial")) ()
+   in
+   B.refresh jpr;
+   check "D391 refresh poll Running stamps completed_at, stays running"
+     (jpr.B.status = B.Running && jpr.B.body = "partial"
+      && jpr.B.completed_at <> None);
+   B.settle jpr B.Running "still";
+   check "D391 settle Running overwrites body, stays running"
+     (jpr.B.status = B.Running && jpr.B.body = "still");
+   let updates = ref [] in
+   B.updated_hook :=
+     Some (fun (j : B.job) -> updates := j.B.id :: !updates);
+   let ju =
+     B.register ~session_id:s1 ~kind:B.Shell ~id:"d391-u" ()
+   in
+   B.settle ju B.Error_status "err";
+   B.settle ju B.Completed "again";
+   check "D391 updated hook on register and first settle only"
+     (List.rev !updates = [ "d391-u"; "d391-u" ]);
+   B.updated_hook := Some (fun _ -> failwith "hook boom");
+   let jh =
+     B.register ~session_id:s1 ~kind:B.Shell ~id:"d391-h" ()
+   in
+   B.settle jh B.Completed "ok";
+   check "D391 updated hook exception swallowed"
+     (jh.B.status = B.Completed);
+   B.updated_hook := None;
+   check "D391 claimable settled unclaimed not quiet, oldest first"
+     (List.map (fun (j : B.job) -> j.B.id) (B.claimable s1)
+      = [ "d391-p"; "d391-u"; "d391-h" ]);
+   B.claim jp;
+   check "D391 claim removes from claimable, idempotent"
+     (jp.B.claimed
+      && (B.claim jp;
+          List.map (fun (j : B.job) -> j.B.id) (B.claimable s1)
+          = [ "d391-u"; "d391-h" ]));
+   B.settle_by_id "d391-pr" B.Completed "by-id";
+   B.settle_by_id "d391-pr" B.Error_status "late";
+   B.settle_by_id "d391-absent" B.Completed "void";
+   check "D391 settle_by_id first wins, absent no-op"
+     (jpr.B.status = B.Completed && jpr.B.body = "by-id");
+   check "D391 all_running across sessions oldest first"
+     (List.map (fun (j : B.job) -> j.B.id) (B.all_running ())
+      = [ auto1.B.id; auto2.B.id; "d391-px" ]);
+   check "D391 all_jobs oldest first incl finished"
+     (match B.all_jobs () with
+      | first :: _ -> first.B.id = auto1.B.id
+      | [] -> false);
+   let notified = ref [] in
+   B.notify_hook :=
+     Some (fun (j : B.job) -> notified := j.B.id :: !notified);
+   let jw =
+     B.register ~session_id:s2 ~kind:B.Shell ~id:"d391-w"
+       ~poll:(fun () -> Some (B.Completed, "watched")) ()
+   in
+   B.watch jw;
+   let rec wait_watch n =
+     if jw.B.claimed || n = 0 then ()
+     else begin
+       Thread.delay 0.05;
+       wait_watch (n - 1)
+     end
+   in
+   wait_watch 40;
+   check "D391 watch settles claims and notifies once"
+     (jw.B.status = B.Completed && jw.B.claimed
+      && !notified = [ "d391-w" ]);
+   B.notify_hook := None;
+   let js1 =
+     B.register ~session_id:s1 ~kind:B.Shell ~id:"d391-cs1" ()
+   in
+   let js2 =
+     B.register ~session_id:s2 ~kind:B.Shell ~id:"d391-cs2" ()
+   in
+   B.cancel_session s1;
+   check "D391 cancel_session only own running jobs"
+     (js1.B.status = B.Cancelled && js1.B.quiet_cancelled
+      && js2.B.status = B.Running
+      && auto1.B.status = B.Cancelled
+      && auto2.B.status = B.Running);
+   let f1 =
+     B.register_blocking ~session_id:s1 ~id:"d391-b1" ~type_:"shell"
+       ~title:"build"
+   in
+   let f2 =
+     B.register_blocking ~session_id:s2 ~id:"d391-b2" ~type_:"task"
+       ~title:"other"
+   in
+   let f3 =
+     B.register_blocking ~session_id:s1 ~id:"d391-b3" ~type_:"shell"
+       ~title:""
+   in
+   check "D391 blocking_hint fresh and unknown are None"
+     (B.blocking_hint s1 = None && B.blocking_hint "d391-none" = None
+      && not !f1 && not !f2 && not !f3);
+   check "D391 background_all own oldest first, title fallback id"
+     (B.background_all s1
+      = [ ("shell", "build"); ("shell", "d391-b3") ]
+      && !f1 && !f3 && not !f2
+      && B.background_all s1 = []);
+   let f2b =
+     B.register_blocking ~session_id:s2 ~id:"d391-b2" ~type_:"task"
+       ~title:"replaced"
+   in
+   check "D391 register_blocking duplicate id replaces flag"
+     (f2b != f2
+      && B.background_all s2 = [ ("task", "replaced") ]
+      && !f2b && not !f2);
+   B.unregister_blocking "d391-b1";
+   B.unregister_blocking "d391-absent";
+   check "D391 unregister_blocking absent no-op, no re-background"
+     (B.background_all s1 = [] && B.background_all s2 = []);
+   check "D391 synthetic text empty list exact"
+     (B.background_synthetic_text []
+      = "User requested that active blocking work be moved to the \
+         background.\n\nBackgrounded work:\n\nThe backgrounded work \
+         is still unfinished. Move on to other work if you can. If \
+         there is nothing else useful to do, finish your response. \
+         Do not wait, sleep, poll, or report the backgrounded work \
+         as complete until a later completion notification is added \
+         to the conversation.");
+   check "D391 synthetic text entries in order"
+     (contains
+        (B.background_synthetic_text
+           [ ("shell", "build"); ("task", "x") ])
+        "Backgrounded work:\n- shell: build\n- task: x\n\nThe");
+   let before_clear = suffix auto2.B.id in
+   let f4 =
+     B.register_blocking ~session_id:s1 ~id:"d391-b4" ~type_:"shell"
+       ~title:"kept"
+   in
+   B.clear ();
+   let auto3 = B.register ~session_id:s1 ~kind:B.Shell () in
+   check "D391 clear drops jobs only, counter and blocking survive"
+     (B.list s2 = [] && (match B.all_jobs () with [ j ] -> j == auto3 | _ -> false)
+      && suffix auto3.B.id > before_clear
+      && B.background_all s1 = [ ("shell", "kept") ] && !f4);
+   B.unregister_blocking "d391-b2";
+   B.unregister_blocking "d391-b3";
+   B.unregister_blocking "d391-b4";
+   B.clear ();
+   B.updated_hook := saved_updated;
+   B.notify_hook := saved_notify);
+
+
   print_endline "test_serve_slice_a ok"
