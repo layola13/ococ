@@ -106771,4 +106771,113 @@ None, None ));
                (cfg341 (Some "secret") "admin")
       | None -> false));
 
+  (* D342 (self-select, D341 sent 96679 awaiting booking):
+     Npm_config deep remainder boundary. D83 pinned scoped keys,
+     camel basics, list append, scalar/list overwrite one way and
+     registry fallbacks; D212 pinned camel collapse, parse_value
+     case, bare-key asymmetry, comments, CRLF, list-key length
+     edges and duplicate registry. This face pins the remainder:
+     camel upper flag consumed by digit/underscore, already-upper
+     and unicode bytes, scalar-over-list and list-over-scalar
+     resets, duplicate/bare overwrite ordering, non-string
+     registry values falling back, slash-only and spaced registry,
+     hyphen list key collapsing to empty, BOM kept in first key,
+     whitespace-only lines, colon keys verbatim, spaced list keys,
+     comment at EOF without newline. Codemode skipped. *)
+  (let root342 = Filename.temp_file "d342-npm" "" in
+   Sys.remove root342;
+   Unix.mkdir root342 0o755;
+   let write342 content =
+     let oc = open_out (Filename.concat root342 ".npmrc") in
+     output_string oc content;
+     close_out oc
+   in
+   write342 "a-1b=1\na-_b=2\na-B=3\nA-b=4\na-0-9=5\n";
+   check "D342 camel flag consumed by digit underscore"
+     (Npm_config.load root342
+      = [
+          ("a1b", Json.String "1");
+          ("a_b", Json.String "2");
+          ("aB", Json.String "3");
+          ("AB", Json.String "4");
+          ("a09", Json.String "5");
+        ]);
+   write342 "a[]=1\na=scalar\n";
+   check "D342 scalar overwrites list"
+     (Npm_config.load root342 = [ ("a", Json.String "scalar") ]);
+   write342 "a=scalar\na[]=1\na[]=2\n";
+   check "D342 list resets scalar then appends"
+     (Npm_config.load root342
+      = [ ("a", Json.Array [ Json.String "1"; Json.String "2" ]) ]);
+   write342 "x[]=true\nx=false\nx[]=null\n";
+   check "D342 scalar between list resets elements"
+     (Npm_config.load root342
+      = [ ("x", Json.Array [ Json.Null ]) ]);
+   write342 "a=1\nb=2\na=3\n";
+   check "D342 duplicate scalar moves last"
+     (Npm_config.load root342
+      = [ ("b", Json.String "2"); ("a", Json.String "3") ]);
+   write342 "a=1\na\n";
+   check "D342 bare key overwrites valued"
+     (Npm_config.load root342 = [ ("a", Json.Bool true) ]);
+   write342 "a\nb=2\na=3\n";
+   check "D342 valued overwrites bare moves last"
+     (Npm_config.load root342
+      = [ ("b", Json.String "2"); ("a", Json.String "3") ]);
+   write342 "registry=true\n";
+   check "D342 registry bool falls back"
+     (Npm_config.registry root342 = "https://registry.npmjs.org");
+   write342 "registry=null\n";
+   check "D342 registry null falls back"
+     (Npm_config.registry root342 = "https://registry.npmjs.org");
+   write342 "registry[]=https://x.test/\n";
+   check "D342 registry list falls back"
+     (Npm_config.registry root342 = "https://registry.npmjs.org");
+   write342 "registry=/\n";
+   check "D342 registry slash only strips to empty"
+     (Npm_config.registry root342 = "");
+   write342 "registry= https://x.test/ \n";
+   check "D342 registry spaces trimmed slash stripped"
+     (Npm_config.registry root342 = "https://x.test");
+   write342 "-[]=x\n-[]=y\n";
+   check "D342 hyphen list key collapses empty"
+     (Npm_config.load root342
+      = [ ("", Json.Array [ Json.String "x"; Json.String "y" ]) ]);
+   write342 "\239\187\191registry=https://bom.test/\n";
+   check "D342 bom kept in first key registry misses"
+     (Npm_config.load root342
+      = [ ("\239\187\191registry", Json.String "https://bom.test/") ]
+      && Npm_config.registry root342 = "https://registry.npmjs.org");
+   write342 "a=1\n   \n\t\nb=2\n";
+   check "D342 whitespace only lines skipped"
+     (Npm_config.load root342
+      = [ ("a", Json.String "1"); ("b", Json.String "2") ]);
+   write342 "@ac-me:reg-istry=https://x.test\na:b-c=1\n";
+   check "D342 colon keys verbatim hyphens kept"
+     (Npm_config.load root342
+      = [
+          ("@ac-me:reg-istry", Json.String "https://x.test");
+          ("a:b-c", Json.String "1");
+        ]);
+   write342 "a[] =1\n";
+   check "D342 list key space before equals trimmed"
+     (Npm_config.load root342
+      = [ ("a", Json.Array [ Json.String "1" ]) ]);
+   write342 "a []=1\n";
+   check "D342 list key inner space kept in base"
+     (Npm_config.load root342
+      = [ ("a ", Json.Array [ Json.String "1" ]) ]);
+   write342 "#only comment no newline";
+   check "D342 comment at eof no newline empty"
+     (Npm_config.load root342 = []);
+   write342 "a=caf\195\169\ncaf\195\169-x=2\n";
+   check "D342 unicode value and key bytes preserved"
+     (Npm_config.load root342
+      = [
+          ("a", Json.String "caf\195\169");
+          ("caf\195\169X", Json.String "2");
+        ]);
+   Sys.remove (Filename.concat root342 ".npmrc");
+   Unix.rmdir root342);
+
   print_endline "test_serve_slice_a ok"
