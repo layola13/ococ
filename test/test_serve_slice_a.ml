@@ -146255,4 +146255,515 @@ None, None ));
      && A484.Media.base64_encode "" = ""
      && A484.Media.base64_encode "f" = "Zg=="
      && A484.Media.base64_encode "fo" = "Zm8=");
+  (* D485 (self-select): Provider_bedrock deep boundary remainder;
+     no prior own deep face (git log pin list has no
+     Provider_bedrock pin, test deep-face comments double-checked
+     with no Provider_bedrock deep face; it only rode along inside
+     other closures, e.g. D481 Mcp). Larger unpinned candidates are
+     hubs with far wider closures (Cli/Tui_app/Server_gap/
+     Mcp_wiring/Tool_loop/Server_events), already deep in a
+     combined face (Catalog_snapshot), codemode (skipped), or need
+     a C stub (Pty), so this takes the 2634-line Provider_bedrock,
+     whose verbatim closure is 25 modules with no notty module and
+     no C stub. Explore-first against the verbatim lib copy.
+     Residuals pinned as-is for muse ruling: empty region/model
+     interpolate verbatim into URLs and path; resolve_region takes
+     an empty explicit region or empty AWS_REGION over later
+     fallbacks; bearer_token accepts an empty api_key as a token;
+     auth errors classify as unknown; split_url without a path
+     keeps a query glued to the host and a non-// colon is not a
+     scheme; uri_encode preserves already-encoded %XX verbatim
+     (case included) but encodes a bare or truncated %;
+     canonical_query keeps empty keys, sorts duplicate keys by
+     value, and does not decode %2f; sign_request keeps a
+     caller-supplied host/x-amz-date header even when it disagrees
+     with the URL/datetime used for the scope; claude_at_least
+     reads the first two numeric dash parts anywhere after
+     claude- (claude-04-06 passes, a bare claude-4 fails 4.6 but
+     claude-5 passes, uppercase CLAUDE- is not found);
+     fit_thinking_budget halves over-limit budgets and passes
+     negative budgets through; is_mistral_model matches mistral.
+     anywhere but not a trailing mistral; base64_decode accepts
+     unpadded, whitespace-padded and single-char input (Z decodes
+     to d) and ==== as empty; map_usage sums cache tokens into
+     input, keeps a verbatim totalTokens, and passes negative
+     output through with total following it; frame_to_json drops
+     the p field and rejects a non-object payload; Vertex host of
+     an empty location is -aiplatform.googleapis.com. *)
+  let module B485 = Provider_bedrock in
+  let parse485 s = Stream.Json.parse s in
+  let js485 = Provider_openai.json_to_string in
+  check "D485 ids and urls"
+    (B485.adapter = "bedrock-converse"
+     && B485.provider_id = "amazon-bedrock"
+     && B485.metadata_key = "bedrock"
+     && B485.mantle_metadata_key = "mantle"
+     && B485.min_thinking_budget = 1024
+     && B485.base_url "eu-west-1"
+        = "https://bedrock-runtime.eu-west-1.amazonaws.com"
+     && B485.base_url "" = "https://bedrock-runtime..amazonaws.com"
+     && B485.mantle_base_url "us-east-1" "/x?y"
+        = "https://bedrock-mantle.us-east-1.api.aws/x?y"
+     && B485.path "anthropic.claude-3"
+        = "/model/anthropic.claude-3/converse-stream"
+     && B485.path "a/b c:d" = "/model/a%2Fb%20c%3Ad/converse-stream"
+     && B485.path "" = "/model//converse-stream");
+  check "D485 encode uri component"
+    (B485.encode_uri_component "a b/c~d!e'f(g)h*i"
+     = "a%20b%2Fc~d!e'f(g)h*i"
+     && B485.encode_uri_component "%2F\xc3\xa9" = "%252F%C3%A9"
+     && B485.encode_uri_component "" = "");
+  check "D485 sha256 vectors"
+    (B485.sha256_hex ""
+     = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     && B485.sha256_hex "abc"
+        = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+     && B485.sha256_hex (String.make 1000000 'a')
+        = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+  check "D485 hmac sha256"
+    (B485.hex_of_raw
+       (B485.hmac_sha256 ~key:"key"
+          "The quick brown fox jumps over the lazy dog")
+     = "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+     && B485.hex_of_raw (B485.hmac_sha256 ~key:(String.make 100 'k') "")
+        = "d46761768ee3c864fc76c08b3d73c8092853ae3fefa01b990963dfa2d56e7334");
+  check "D485 resolve region precedence"
+    (B485.resolve_region ~region:"r1" ~env:[ ("AWS_REGION", "r2") ] ()
+     = "r1"
+     && B485.resolve_region ~region:"" ~env:[] () = ""
+     && B485.resolve_region
+          ~credentials:
+            {
+              B485.region = "rc";
+              access_key_id = "a";
+              secret_access_key = "s";
+              session_token = None;
+            }
+          ~env:[ ("AWS_REGION", "r2") ] ()
+        = "rc"
+     && B485.resolve_region
+          ~env:[ ("AWS_DEFAULT_REGION", "rd"); ("AWS_REGION", "r2") ] ()
+        = "r2"
+     && B485.resolve_region
+          ~env:[ ("AWS_REGION", ""); ("AWS_DEFAULT_REGION", "rd") ] ()
+        = ""
+     && B485.resolve_region ~env:[] () = "us-east-1");
+  check "D485 bearer token modes"
+    (B485.bearer_token ~api_key:"k" ~mode:B485.Sigv4 ~env:[] () = None
+     && B485.bearer_token ~api_key:"" ~env:[] () = Some ""
+     && B485.bearer_token ~env:[ ("AWS_BEARER_TOKEN_BEDROCK", "envtok") ] ()
+        = Some "envtok"
+     && B485.bearer_token ~mode:B485.Bearer ~env:[] () = None);
+  check "D485 resolve auth plans"
+    ((match
+        B485.resolve_auth ~mode:B485.Sigv4 ~api_key:"k" ~env:[] ()
+      with
+      | Error e ->
+          e.Provider_openai.message
+          = "Amazon Bedrock SigV4 auth does not accept apiKey"
+          && e.Provider_openai.problem = "unknown"
+      | Ok _ -> false)
+     && (match B485.resolve_auth ~mode:B485.Bearer ~env:[] () with
+         | Error e ->
+             e.Provider_openai.message
+             = "Amazon Bedrock bearer auth requires apiKey"
+         | Ok _ -> false)
+     && (match
+           B485.resolve_auth ~mode:B485.Bearer
+             ~env:[ ("AWS_BEARER_TOKEN_BEDROCK", "et") ] ()
+         with
+         | Ok (B485.Bearer_auth "et") -> true
+         | _ -> false)
+     && (match
+           B485.resolve_auth
+             ~credentials:
+               {
+                 B485.region = "rc";
+                 access_key_id = "ak";
+                 secret_access_key = "s";
+                 session_token = None;
+               }
+             ~region:"override" ~env:[] ()
+         with
+         | Ok (B485.Sigv4_auth c) ->
+             c.B485.region = "override" && c.B485.access_key_id = "ak"
+         | _ -> false)
+     && (match
+           B485.resolve_auth ~profile:"prof"
+             ~env:[ ("AWS_REGION", "re") ] ()
+         with
+         | Ok (B485.Default_chain { region = "re"; profile = Some "prof" }) ->
+             true
+         | _ -> false));
+  check "D485 split url shapes"
+    (B485.split_url "https://host.example/a/b?x=1&y=2"
+     = ("host.example", "/a/b", "x=1&y=2")
+     && B485.split_url "host.example" = ("host.example", "/", "")
+     && B485.split_url "host.example?x=1" = ("host.example?x=1", "/", "")
+     && B485.split_url "https://h/p?" = ("h", "/p", "")
+     && B485.split_url "a:b/c" = ("a:b", "/c", "")
+     && B485.split_url "https://h:8443/p?q=a?b"
+        = ("h:8443", "/p", "q=a?b")
+     && B485.split_url "" = ("", "/", ""));
+  check "D485 uri encode canonical"
+    (B485.uri_encode ~keep_slash:true "/a b/%2f/%zz/%2"
+     = "/a%20b/%2f/%25zz/%252"
+     && B485.uri_encode ~keep_slash:false "/a+b" = "%2Fa%2Bb"
+     && B485.uri_encode ~keep_slash:true "~-_.%41" = "~-_.%41");
+  check "D485 canonical query"
+    (B485.canonical_query "" = ""
+     && B485.canonical_query "b=2&a=1" = "a=1&b=2"
+     && B485.canonical_query "a" = "a="
+     && B485.canonical_query "a=1&a=0" = "a=0&a=1"
+     && B485.canonical_query "b=x y&a=%2f" = "a=%2f&b=x%20y"
+     && B485.canonical_query "=v&k=" = "=v&k="
+     && B485.canonical_query "a=b=c" = "a=b%3Dc");
+  check "D485 sign request vector"
+    (let creds485 : B485.credentials =
+       {
+         region = "us-east-1";
+         access_key_id = "AKIDEXAMPLE";
+         secret_access_key = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+         session_token = None;
+       }
+     in
+     let signed =
+       B485.sign_request
+         ~url:
+           "https://bedrock-runtime.us-east-1.amazonaws.com/model/x/converse?b=2&a=1"
+         ~headers:[ ("Content-Type", " application/json "); ("X-Custom", "v") ]
+         ~body:"{}" ~credentials:creds485 ~datetime:"20261227T050000Z" ()
+     in
+     List.map fst signed
+     = [ "authorization"; "content-type"; "host"; "x-amz-date"; "x-custom" ]
+     && List.assoc "authorization" signed
+        = "AWS4-HMAC-SHA256 \
+           Credential=AKIDEXAMPLE/20261227/us-east-1/bedrock/aws4_request, \
+           SignedHeaders=content-type;host;x-amz-date;x-custom, \
+           Signature=3b30074ea2c49fc8a0dff4b14f8a53ed7fc32634914500ed58f9b8dfad4f5901"
+     && List.assoc "content-type" signed = "application/json"
+     && List.assoc "host" signed
+        = "bedrock-runtime.us-east-1.amazonaws.com");
+  check "D485 sign keeps caller headers"
+    (let creds485 : B485.credentials =
+       {
+         region = "us-east-1";
+         access_key_id = "AKIDEXAMPLE";
+         secret_access_key = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+         session_token = Some "tok";
+       }
+     in
+     let signed =
+       B485.sign_request ~meth:"GET" ~service:"s3" ~url:"https://h/p"
+         ~headers:
+           [ ("host", "override.example"); ("x-amz-date", "19990101T000000Z") ]
+         ~body:"" ~credentials:creds485 ~datetime:"20261227T050000Z" ()
+     in
+     List.assoc "host" signed = "override.example"
+     && List.assoc "x-amz-date" signed = "19990101T000000Z"
+     && List.assoc "x-amz-security-token" signed = "tok"
+     && List.assoc "authorization" signed
+        = "AWS4-HMAC-SHA256 \
+           Credential=AKIDEXAMPLE/20261227/us-east-1/s3/aws4_request, \
+           SignedHeaders=host;x-amz-date;x-amz-security-token, \
+           Signature=173760c4a494a3293b54ceffdd02eecdce569054690e179ede9ace346c664767"
+     && List.map fst
+          (B485.sigv4_headers ~url:"https://h/p" ~body:""
+             ~credentials:creds485 ~datetime:"20261227T050000Z" ())
+        = [ "authorization"; "content-type"; "host"; "x-amz-date";
+            "x-amz-security-token" ]);
+  check "D485 remove empty tool input keys"
+    (js485
+       (B485.remove_empty_tool_input_keys
+          (parse485 {|{"":1,"a":{"":2,"b":[{"":3,"c":4}]},"d":""}|}))
+     = {|{"a":{"b":[{"c":4}]},"d":""}|}
+     && B485.truncate_name (String.make 65 'x') = String.make 64 'x'
+     && B485.truncate_name "abc" = "abc"
+     && js485 (B485.text_block "hi \"x\"") = {|{"text":"hi \"x\""}|});
+  check "D485 media state hoist formats"
+    ((B485.make_media_state "anthropic.claude-3").B485.hoist_images = false
+     && (B485.make_media_state "amazon.nova-pro").B485.hoist_images = false
+     && (B485.make_media_state "meta.llama").B485.hoist_images = true
+     && (B485.make_media_state "ANTHROPIC.CLAUDE-3").B485.hoist_images
+        = false
+     && (B485.make_media_state "").B485.hoist_images = true
+     && List.length B485.image_formats = 5
+     && List.length B485.audio_formats = 21
+     && List.length B485.video_formats = 9
+     && List.length B485.document_formats = 9
+     && B485.trim_end "abc   " = "abc"
+     && B485.trim_end "   " = ""
+     && B485.trim_end "a b " = "a b");
+  check "D485 document name uniquify"
+    (let st485 = B485.make_media_state "meta.llama" in
+     let n1 = B485.document_name st485 (Some "report.pdf") in
+     let n2 = B485.document_name st485 (Some "report.pdf") in
+     let n3 = B485.document_name st485 (Some "report.pdf") in
+     let n4 = B485.document_name st485 None in
+     let n5 = B485.document_name st485 (Some "a/b/c.txt") in
+     let n6 = B485.document_name st485 (Some ".hidden") in
+     (n1, n2, n3, n4, n5, n6)
+     = ("report", "report 2", "report 3", "document", "a b c", "document 2"));
+  check "D485 tool choice lowering"
+    ((match B485.lower_tool_choice B485.Auto with
+      | Some j -> js485 j = {|{"auto":{}}|}
+      | None -> false)
+     && B485.lower_tool_choice B485.None_choice = None
+     && (match B485.lower_tool_choice B485.Required with
+         | Some j -> js485 j = {|{"any":{}}|}
+         | None -> false)
+     && (match B485.lower_tool_choice (B485.Tool "") with
+         | Some j -> js485 j = {|{"tool":{"name":""}}|}
+         | None -> false));
+  check "D485 nova2 and claude at least"
+    (B485.is_nova2 "amazon.nova-2-lite"
+     && B485.is_nova2 "AMAZON.NOVA-2-LITE"
+     && not (B485.is_nova2 "amazon.nova-pro")
+     && B485.is_nova2 "xamazon.nova-2-"
+     && B485.claude_at_least "anthropic.claude-sonnet-4-6" 4 6
+     && not (B485.claude_at_least "anthropic.claude-sonnet-4-5" 4 6)
+     && B485.claude_at_least "anthropic.claude-opus-5" 4 6
+     && not (B485.claude_at_least "anthropic.claude-3-7-sonnet" 4 6)
+     && not (B485.claude_at_least "claude-4" 4 6)
+     && B485.claude_at_least "claude-5" 4 6
+     && not (B485.claude_at_least "claude-x-y" 4 6)
+     && not (B485.claude_at_least "CLAUDE-9-9" 4 6)
+     && B485.claude_at_least "claude-04-06" 4 6
+     && B485.supports_adaptive_thinking "anthropic.claude-sonnet-4-6");
+  check "D485 effort fields routing"
+    (js485 (B485.obj (B485.effort_fields "anthropic.claude-x" "high"))
+     = {|{"output_config":{"effort":"high"}}|}
+     && js485 (B485.obj (B485.effort_fields "openai.gpt-oss-120b" "high"))
+        = {|{"reasoning_effort":"high"}|}
+     && js485 (B485.obj (B485.effort_fields "openai.gpt-5" "high"))
+        = {|{"reasoning":{"effort":"high"}}|}
+     && js485 (B485.obj (B485.effort_fields "xai.grok" "high"))
+        = {|{"reasoning":{"effort":"high"}}|}
+     && js485 (B485.obj (B485.effort_fields "meta.llama" "high"))
+        = {|{"reasoningConfig":{"type":"enabled","maxReasoningEffort":"high"}}|}
+     && js485
+          (B485.obj (B485.effort_fields "openai.gpt-oss anthropic" "high"))
+        = {|{"output_config":{"effort":"high"}}|});
+  check "D485 fit budget opt field mistral"
+    (B485.fit_thinking_budget 5000 None = 5000
+     && B485.fit_thinking_budget 5000 (Some 3000) = 1500
+     && B485.fit_thinking_budget 100 (Some 3000) = 100
+     && B485.fit_thinking_budget 0 (Some 0) = 0
+     && B485.fit_thinking_budget (-5) (Some 100) = -5
+     && js485 (B485.obj (B485.opt_field "a" None [ ("x", B485.str "1") ]))
+        = {|{"x":"1"}|}
+     && js485
+          (B485.obj
+             (B485.opt_field "a" (Some (B485.str "2")) [ ("x", B485.str "1") ]))
+        = {|{"x":"1","a":"2"}|}
+     && B485.is_mistral_model "mistral.mistral-large"
+     && B485.is_mistral_model "MISTRAL.X"
+     && B485.is_mistral_model "xmistral.y"
+     && not (B485.is_mistral_model "mistral")
+     && not (B485.is_mistral_model "amazon.mistral-7b"));
+  check "D485 classify passthrough"
+    (let e485 = B485.classify ~message:"boom" ~status:429 ~code:"ignored" () in
+     e485.Provider_openai.message = "boom"
+     && e485.Provider_openai.problem = "rate-limit"
+     && e485.Provider_openai.status = Some 429
+     && e485.Provider_openai.code = None);
+  check "D485 crc32 and be32"
+    (B485.crc32 "" = 0l
+     && B485.crc32 "123456789" = 0xcbf43926l
+     && B485.crc32 "hello" = 0x3610a686l
+     && B485.be32 "\x00\x00\x00\x01" 0 = 1l
+     && B485.be32 "xx\xff\xff\xff\xff" 2 = -1l);
+  check "D485 frame roundtrip split feed"
+    (let frame485 =
+       B485.encode_frame
+         ~headers:[ (":message-type", "event"); (":event-type", "messageStart") ]
+         {|{"p":"x","role":"assistant"}|}
+     in
+     String.length frame485 = 93
+     && (let dec485 = B485.create_frame_decoder () in
+         (match B485.feed_frames dec485 (String.sub frame485 0 5) with
+          | Ok [] -> true
+          | _ -> false)
+         && (match
+               B485.feed_frames dec485
+                 (String.sub frame485 5 (String.length frame485 - 5))
+             with
+             | Ok [ f ] ->
+                 f.B485.event_type = Some "messageStart"
+                 && f.B485.message_type = Some "event"
+                 && f.B485.payload = {|{"p":"x","role":"assistant"}|}
+             | _ -> false))
+     && (match B485.finish_frames (B485.create_frame_decoder ()) with
+         | Ok [] -> true
+         | _ -> false));
+  check "D485 frame errors"
+    (let frame485 =
+       B485.encode_frame
+         ~headers:[ (":message-type", "event"); (":event-type", "messageStart") ]
+         {|{"p":"x","role":"assistant"}|}
+     in
+     (let dec485 = B485.create_frame_decoder () in
+      ignore (B485.feed_frames dec485 (String.sub frame485 0 10));
+      match B485.finish_frames dec485 with
+      | Error e ->
+          e.Provider_openai.message
+          = "Incomplete Bedrock Converse event-stream frame: 10 buffered \
+             bytes remain at end of stream"
+      | Ok _ -> false)
+     && (let bad485 = Bytes.of_string frame485 in
+         Bytes.set bad485 (Bytes.length bad485 - 1) '\x00';
+         match
+           B485.feed_frames (B485.create_frame_decoder ())
+             (Bytes.to_string bad485)
+         with
+         | Error e ->
+             e.Provider_openai.message
+             = "Failed to decode Bedrock Converse event-stream frame: \
+                message CRC mismatch"
+         | Ok _ -> false));
+  check "D485 frame to json"
+    (let mk485 et mt payload : B485.frame =
+       { message_type = mt; event_type = et; headers = []; payload }
+     in
+     B485.frame_to_json (mk485 None None "{}") = Ok None
+     && B485.frame_to_json (mk485 (Some "x") None "") = Ok None
+     && (match
+           B485.frame_to_json
+             (mk485 (Some "messageStart") (Some "event")
+                {|{"p":"drop","role":"assistant"}|})
+         with
+         | Ok (Some j) -> js485 j = {|{"messageStart":{"role":"assistant"}}|}
+         | _ -> false)
+     && (match
+           B485.frame_to_json
+             (mk485 (Some "ValidationException") (Some "exception")
+                {|{"message":"bad","p":1}|})
+         with
+         | Ok (Some j) ->
+             js485 j
+             = {|{"exception":{"type":"ValidationException","details":{"message":"bad"}}}|}
+         | _ -> false)
+     && (match B485.frame_to_json (mk485 (Some "x") None "notjson") with
+         | Error e -> e.Provider_openai.problem = "invalid-output"
+         | Ok _ -> false)
+     && (match B485.frame_to_json (mk485 (Some "x") None "[1,2]") with
+         | Error e -> e.Provider_openai.problem = "invalid-output"
+         | Ok _ -> false));
+  check "D485 base64 encode decode"
+    (B485.base64_encode "" = ""
+     && B485.base64_encode "f" = "Zg=="
+     && B485.base64_encode "fo" = "Zm8="
+     && B485.base64_encode "foo" = "Zm9v"
+     && B485.base64_encode "\xff\xfe" = "//4="
+     && B485.base64_decode "Zg==" = Some "f"
+     && B485.base64_decode "Zg" = Some "f"
+     && B485.base64_decode "Zm9vYg==" = Some "foob"
+     && B485.base64_decode "" = Some ""
+     && B485.base64_decode "Z g =\n=" = Some "f"
+     && B485.base64_decode "!bad" = None
+     && B485.base64_decode "Z" = Some "d"
+     && B485.base64_decode "====" = Some "");
+  check "D485 finish reason mapping"
+    (B485.map_finish_reason "end_turn" = Turn.Stop
+     && B485.map_finish_reason "stop_sequence" = Turn.Stop
+     && B485.map_finish_reason "max_tokens" = Turn.Length
+     && B485.map_finish_reason "model_context_window_exceeded" = Turn.Length
+     && B485.map_finish_reason "tool_use" = Turn.Tool_calls
+     && B485.map_finish_reason "content_filtered" = Turn.Content_filter
+     && B485.map_finish_reason "guardrail_intervened" = Turn.Content_filter
+     && B485.map_finish_reason "END_TURN" = Turn.Unknown
+     && B485.map_finish_reason "" = Turn.Unknown);
+  check "D485 usage mapping"
+    (B485.map_usage None = None
+     && B485.map_usage (Some Message.Null) = None
+     && (match
+           B485.map_usage
+             (Some
+                (parse485
+                   {|{"inputTokens":10,"cacheReadInputTokens":3,"cacheWriteInputTokens":2,"outputTokens":5}|}))
+         with
+         | Some u ->
+             u.Turn.inputTokens = Some 15.
+             && u.Turn.outputTokens = Some 5.
+             && u.Turn.totalTokens = Some 20.
+             && u.Turn.cacheReadInputTokens = Some 3.
+             && u.Turn.nonCachedInputTokens = Some 10.
+         | None -> false)
+     && (match
+           B485.map_usage
+             (Some
+                (parse485
+                   {|{"inputTokens":10,"outputTokens":5,"totalTokens":99}|}))
+         with
+         | Some u -> u.Turn.totalTokens = Some 99.
+         | None -> false)
+     && (match B485.map_usage (Some (parse485 {|{}|})) with
+         | Some u ->
+             u.Turn.inputTokens = None && u.Turn.totalTokens = None
+         | None -> false)
+     && (match
+           B485.map_usage
+             (Some (parse485 {|{"inputTokens":"10","outputTokens":-2}|}))
+         with
+         | Some u ->
+             u.Turn.inputTokens = None
+             && u.Turn.outputTokens = Some (-2.)
+             && u.Turn.totalTokens = Some (-2.)
+         | None -> false));
+  check "D485 vertex ids host resolve"
+    (B485.Vertex.provider_id = "google-vertex"
+     && B485.Vertex.metadata_key = "vertex"
+     && B485.Vertex.anthropic_version = "vertex-2023-10-16"
+     && B485.Vertex.host "us-central1"
+        = "us-central1-aiplatform.googleapis.com"
+     && B485.Vertex.host "global" = "aiplatform.googleapis.com"
+     && B485.Vertex.host "eu" = "aiplatform.eu.rep.googleapis.com"
+     && B485.Vertex.host "" = "-aiplatform.googleapis.com"
+     && B485.Vertex.resolve_location ~location:"eu" ~env:[] () = "eu"
+     && B485.Vertex.resolve_location
+          ~env:[ ("GOOGLE_CLOUD_LOCATION", "asia") ] ()
+        = "asia"
+     && B485.Vertex.resolve_location ~env:[] () = "global"
+     && B485.Vertex.resolve_project ~project:"p1" ~env:[] () = Some "p1"
+     && B485.Vertex.resolve_project
+          ~env:[ ("GOOGLE_CLOUD_PROJECT", "p2") ] ()
+        = Some "p2"
+     && B485.Vertex.resolve_project ~env:[] () = None);
+  check "D485 vertex paths tuned"
+    (B485.Vertex.gemini_path "gemini-2.5-pro"
+     = "/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+     && B485.Vertex.gemini_path "endpoints/abc"
+        = "/endpoints/abc:streamGenerateContent?alt=sse"
+     && B485.Vertex.messages_path "claude-sonnet-4-5"
+        = "/claude-sonnet-4-5:streamRawPredict"
+     && B485.Vertex.mistral_path "mistral-large"
+        = "/mistral-large:streamRawPredict"
+     && B485.Vertex.tuned "endpoints/abc"
+     && not (B485.Vertex.tuned "tunedModels/abc")
+     && B485.Vertex.openapi_base_url ~project:"p" ~location:"us-central1"
+        = "https://aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi");
+  check "D485 lower message and cache gate"
+    ((match B485.lower_message (B485.User "hello") with
+      | Some j ->
+          js485 j = {|{"role":"user","content":[{"text":"hello"}]}|}
+      | None -> false)
+     && (match B485.lower_message (B485.System "sys") with
+         | Some j ->
+             js485 j
+             = {|{"role":"user","content":[{"text":"<system-update>\nsys\n</system-update>"}]}|}
+         | None -> false)
+     && B485.lower_message (B485.User "") = None
+     && B485.lower_message (B485.User "   ") = None
+     && not
+          (B485.cache_supported
+             (B485.default_request ~model:"anthropic.claude-3-5-sonnet" []))
+     && B485.cache_supported
+          (B485.default_request ~model:"anthropic.claude-sonnet-4-5" [])
+     && not
+          (B485.cache_supported
+             (B485.default_request ~model:"meta.llama" []))
+     && (let r485 = B485.default_request ~model:"m" [ B485.User "x" ] in
+         r485.B485.model = "m"
+         && List.length r485.B485.messages = 1
+         && r485.B485.max_tokens = None));
   print_endline "test_serve_slice_a ok"
