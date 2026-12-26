@@ -1554,7 +1554,20 @@ let put_session store ?location (session : Session.t) =
    verbatim while a known name absent from the new encoding
    stays deleted. Arrays merge by index only when they did not
    shrink, so a removed item's unknown fields cannot migrate
-   onto its neighbour. *)
+   onto its neighbour.
+
+   The merge must not let stale fields cross onto a different
+   entity (audit-sqlite-stale): parts and array items match the
+   old row by identity (type + id, e.g. a tool call id), never
+   by ordinal alone, so a new tool call replacing or reordering
+   past an old one inherits nothing from it; an id-less item
+   whose known scalar fields changed is a replacement, not the
+   same item. Free-form records (metadata/input/native/data and
+   the raw files/agents/skills lists) are data the typed layer
+   already carries verbatim, so the new value wins wholesale --
+   recursing into them resurrected keys the rewrite deleted.
+   Unknown names present in the new encoding are likewise
+   authoritative (they rode in verbatim via base.extra). *)
 let known_schema_keys =
   [
     "id"; "type"; "metadata"; "time"; "created"; "completed";
@@ -1573,35 +1586,156 @@ let known_schema_keys =
     "subagents"; "background"; "recent";
   ]
 
+(* Known keys whose value is a free-form record/list the typed
+   layer carries verbatim: the new value is authoritative. *)
+let opaque_record_keys =
+  [ "metadata"; "input"; "native"; "data"; "files"; "agents"; "skills" ]
+
+(* Known keys holding a nested schema object/array (or evolving
+   in place, like executed): a difference here does not by
+   itself make an id-less array item a different item. *)
+let container_schema_keys =
+  [
+    "time"; "state"; "content"; "error"; "tokens"; "cache"; "model";
+    "snapshot"; "retry"; "location"; "previous"; "source"; "mention";
+    "provider"; "output"; "executed"; "messages";
+  ]
+
+let json_string_field name = function
+  | Message.Object fields -> (
+      match List.assoc_opt name fields with
+      | Some (Message.String value) -> Some value
+      | _ -> None)
+  | _ -> None
+
+(* Same slot, different entity: id or type both present and
+   unequal. Nothing carries across. *)
+let identity_mismatch old_json new_json =
+  List.exists
+    (fun name ->
+      match
+        (json_string_field name old_json, json_string_field name new_json)
+      with
+      | Some old_value, Some new_value -> old_value <> new_value
+      | _ -> false)
+    [ "id"; "type" ]
+
+(* An id-less item whose known scalar fields changed (new
+   output text, a different uri, ...) replaced the old item;
+   the old item's unknown fields are not its own. *)
+let replaced_item old_json new_json =
+  match (old_json, new_json) with
+  | Message.Object old_fields, Message.Object new_fields ->
+      List.exists
+        (fun (name, value) ->
+          List.mem name known_schema_keys
+          && (not (List.mem name container_schema_keys))
+          && (not (List.mem name opaque_record_keys))
+          &&
+          match List.assoc_opt name old_fields with
+          | Some old_value -> old_value <> value
+          | None -> false)
+        new_fields
+  | _ -> false
+
+(* The old array item a new item may merge unknown fields from:
+   by id when it has one (reordering keeps each item's own
+   fields), else the same-index item only when that item is
+   also id-less and was not replaced. *)
+let array_old_match old_items index new_item =
+  match json_string_field "id" new_item with
+  | Some id ->
+      List.find_opt
+        (fun old_item ->
+          json_string_field "id" old_item = Some id
+          && not (identity_mismatch old_item new_item))
+        old_items
+  | None -> (
+      match List.nth_opt old_items index with
+      | Some old_item
+        when json_string_field "id" old_item = None
+             && (not (identity_mismatch old_item new_item))
+             && not (replaced_item old_item new_item) ->
+          Some old_item
+      | _ -> None)
+
 let rec merge_unknown old_json new_json =
   match (old_json, new_json) with
   | Message.Object old_fields, Message.Object new_fields ->
-      let merged =
-        List.map
-          (fun (name, value) ->
-            match List.assoc_opt name old_fields with
-            | Some old_value -> (name, merge_unknown old_value value)
-            | None -> (name, value))
-          new_fields
-      in
-      let carried =
-        List.filter
-          (fun (name, _) ->
-            (not (List.mem_assoc name new_fields))
-            && not (List.mem name known_schema_keys))
-          old_fields
-      in
-      Message.Object (merged @ carried)
+      if identity_mismatch old_json new_json then new_json
+      else
+        let merged =
+          List.map
+            (fun (name, value) ->
+              match List.assoc_opt name old_fields with
+              | Some old_value
+                when List.mem name known_schema_keys
+                     && not (List.mem name opaque_record_keys) ->
+                  (name, merge_unknown old_value value)
+              | _ -> (name, value))
+            new_fields
+        in
+        let carried =
+          List.filter
+            (fun (name, _) ->
+              (not (List.mem_assoc name new_fields))
+              && not (List.mem name known_schema_keys))
+            old_fields
+        in
+        Message.Object (merged @ carried)
   | Message.Array old_items, Message.Array new_items
     when List.length new_items >= List.length old_items ->
       Message.Array
         (List.mapi
            (fun index item ->
-             match List.nth_opt old_items index with
+             match array_old_match old_items index item with
              | Some old_item -> merge_unknown old_item item
              | None -> item)
            new_items)
   | _, new_json -> new_json
+
+(* Merge each new part with the old part that is the same
+   entity: a tool/compaction part by type + call id wherever it
+   sat in the old row (each old part consumed once, so a
+   duplicated id cannot stamp its fields onto two calls), an
+   id-less part only with the same-ordinal, same-type,
+   unreplaced old part. A new tool call at a recycled ordinal
+   matches nothing and inherits nothing. *)
+let merge_old_parts old_parts new_parts =
+  let remaining =
+    ref (List.mapi (fun ordinal part -> (ordinal, part)) old_parts)
+  in
+  let take predicate =
+    let rec go before = function
+      | [] -> None
+      | ((_, part) as entry) :: rest ->
+          if predicate entry then begin
+            remaining := List.rev_append before rest;
+            Some part
+          end
+          else go (entry :: before) rest
+    in
+    go [] !remaining
+  in
+  List.mapi
+    (fun ordinal json ->
+      let matched =
+        match json_string_field "id" json with
+        | Some id ->
+            take (fun (_, old_part) ->
+                json_string_field "id" old_part = Some id
+                && not (identity_mismatch old_part json))
+        | None ->
+            take (fun (old_ordinal, old_part) ->
+                old_ordinal = ordinal
+                && json_string_field "id" old_part = None
+                && (not (identity_mismatch old_part json))
+                && not (replaced_item old_part json))
+      in
+      match matched with
+      | Some old_part -> merge_unknown old_part json
+      | None -> json)
+    new_parts
 
 let json_of_text_opt = function
   | Some text -> (
@@ -1678,15 +1812,9 @@ let message_data_sql ?old message =
                   if name = "content" then (name, Message.Array [])
                   else (name, value))
                 fields,
-              List.mapi
-                (fun ordinal part ->
-                  let json =
-                    Message_json.assistant_content_to_json part
-                  in
-                  match List.nth_opt old_parts ordinal with
-                  | Some old_part -> merge_unknown old_part json
-                  | None -> json)
-                m.content )
+              merge_old_parts old_parts
+                (List.map Message_json.assistant_content_to_json
+                   m.content) )
         | _ -> (fields, [])
       in
       let fields =
