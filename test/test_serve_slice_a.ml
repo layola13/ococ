@@ -125985,4 +125985,315 @@ None, None ));
      (FA.real_prefix "/no434/such/path" = "/no434/such/path"
      && FA.real_prefix "/" = "/"));
 
+  (* D435 (self-select, serve P0, codemode skipped): Qr deep
+     boundary remainder. D158 pinned table endpoints, spot
+     capacities, alignment spots, mask vectors, BCH spots, GF/RS
+     spots, codeword packing, version thresholds to v10, finder
+     geometry, format copies for empty, penalty spots and the
+     renderers' defaults. This face pins the remainder: capacity
+     monotonicity across all 40 versions, alignment count/first/
+     last/increase for every version, all eight format values,
+     version-information values and distinctness, GF xtime sweep,
+     inverses and distributivity, RS divisor degree 10/18 and
+     remainder linearity, exact-fit terminator with no pads, the
+     v10 sixteen-bit length header at 260 bytes, two-block
+     interleaving relations at v6, the v9-to-v10 header-widening
+     threshold, the v20 threshold, the version-40 maximum payload
+     (2953 bytes) and exact over-limit message, chosen-mask format
+     values for hello and a URL with copy agreement, encode
+     mutation independence, dark-module position at v2,
+     finder-pattern line penalty, checkerboard/stripes/half
+     penalty values, draw_format mask-7 call geometry,
+     draw_function_patterns call counts, draw_codewords column-6
+     skip and excess-bit truncation, rectangular add_border
+     cropping, border underflow raising, escape passthrough,
+     SVG border-2 geometry and empty colors, unicode border-2
+     geometry and glyph set, and mask periodicity. Residuals
+     pinned as-is: add_border derives both dimensions from the
+     row count, so a 2x5 rectangle crops to 4x4 at border 1;
+     data_codewords over capacity raises Invalid_argument from
+     List.init rather than a domain message; a border below
+     -(size/2) raises Invalid_argument from Array.init. *)
+  (let module Q = Qr in
+   let dark435 modules =
+     let n = ref 0 in
+     Array.iter (Array.iter (fun c -> if c then incr n)) modules;
+     !n
+   in
+   let contains435 haystack needle =
+     let rec go i =
+       i + String.length needle <= String.length haystack
+       && (String.sub haystack i (String.length needle) = needle
+           || go (i + 1))
+     in
+     go 0
+   in
+   check "D435 capacities strictly increasing all versions"
+     (let ok = ref true in
+      for v = 2 to 40 do
+        if Q.data_capacity v <= Q.data_capacity (v - 1) then ok := false;
+        if Q.raw_modules v <= Q.raw_modules (v - 1) then ok := false
+      done;
+      !ok
+      && Q.raw_modules 3 = 567 && Q.data_capacity 9 = 232
+      && Q.raw_modules 14 = 4651 && Q.data_capacity 28 = 1531);
+   check "D435 alignment every version count first last increasing"
+     (let ok = ref true in
+      for v = 2 to 40 do
+        let size = (v * 4) + 17 in
+        let pos = Q.alignment_positions v size in
+        if List.length pos <> (v / 7) + 2 then ok := false;
+        if List.hd pos <> 6 then ok := false;
+        if List.nth pos (List.length pos - 1) <> size - 7 then ok := false;
+        let rec inc = function
+          | a :: (b :: _ as rest) -> a < b && inc rest
+          | _ -> true
+        in
+        if not (inc pos) then ok := false
+      done;
+      !ok);
+   check "D435 format bits all eight masks exact distinct"
+     (List.init 8 (fun mask ->
+          Q.bch ((1 lsl 3) lor mask) 10 0x537 lxor 0x5412)
+      = [ 0x77c4; 0x72f3; 0x7daa; 0x789d; 0x662f; 0x6318; 0x6c41; 0x6976 ]);
+   check "D435 version bits values top bits distinct"
+     (Q.bch 7 12 0x1f25 = 0x7c94 && Q.bch 8 12 0x1f25 = 0x85bc
+      && Q.bch 9 12 0x1f25 = 0x9a99 && Q.bch 10 12 0x1f25 = 0xa4d3
+      && List.for_all
+           (fun v -> Q.bch v 12 0x1f25 lsr 12 = v)
+           (List.init 34 (fun i -> i + 7))
+      && List.length
+           (List.sort_uniq compare
+              (List.init 34 (fun i -> Q.bch (i + 7) 12 0x1f25)))
+         = 34);
+   check "D435 gf xtime sweep inverses distributivity"
+     (List.for_all
+        (fun x ->
+          Q.multiply x 2
+          = if x < 128 then x * 2 else ((x * 2) lxor 0x11d) land 0xff)
+        (List.init 256 (fun i -> i))
+      && Q.multiply 2 142 = 1 && Q.multiply 53 195 = 1
+      && Q.multiply 255 253 = 1
+      && List.for_all
+           (fun (a, b, c) ->
+             Q.multiply a (b lxor c)
+             = Q.multiply a b lxor Q.multiply a c
+             && Q.multiply (Q.multiply a b) c
+                = Q.multiply a (Q.multiply b c))
+           [ (2, 3, 5); (53, 201, 17); (255, 128, 64); (0, 9, 9) ]);
+   check "D435 rs divisor degrees and remainder linearity"
+     (Array.to_list (Q.reed_solomon_divisor 10)
+      = [ 216; 194; 159; 111; 199; 94; 95; 113; 157; 193 ]
+      && Array.length (Q.reed_solomon_divisor 18) = 18
+      && (Q.reed_solomon_divisor 18).(0) = 239
+      && (Q.reed_solomon_divisor 18).(17) = 146
+      &&
+      let divisor = Q.reed_solomon_divisor 7 in
+      let a = [ 1; 2; 3; 4 ] and b = [ 0x40; 0x00; 0xff; 0x11 ] in
+      let xor_lists x y = List.map2 (lxor) x y in
+      Array.to_list (Q.reed_solomon_remainder (xor_lists a b) divisor)
+      = xor_lists
+          (Array.to_list (Q.reed_solomon_remainder a divisor))
+          (Array.to_list (Q.reed_solomon_remainder b divisor)));
+   check "D435 data codewords exact fit no pads and pad alternation"
+     (let exact = Q.data_codewords (String.make 17 'a') 1 in
+      List.length exact = 19
+      && not (List.mem 0xec exact)
+      &&
+      let padded = Q.data_codewords "ab" 1 in
+      List.nth padded 4 = 0xec && List.nth padded 5 = 0x11
+      && List.nth padded 18 = 0xec);
+   check "D435 data codewords v10 length header 260 and over raises"
+     (let data = Q.data_codewords (String.make 260 'A') 10 in
+      List.length data = 274
+      && List.filteri (fun i _ -> i < 4) data = [ 0x40; 0x10; 0x44; 0x14 ]
+      &&
+      match Q.data_codewords (String.make 300 'A') 10 with
+      | _ -> false
+      | exception Invalid_argument _ -> true);
+   check "D435 add error correction v6 two block interleave"
+     (let data = Q.data_codewords (String.make 100 'b') 6 in
+      let coded = Q.add_error_correction data 6 in
+      List.length data = 136 && List.length coded = 172
+      && List.for_all
+           (fun i ->
+             List.nth coded (2 * i) = List.nth data i
+             && List.nth coded ((2 * i) + 1) = List.nth data (68 + i))
+           (List.init 68 (fun i -> i)));
+   check "D435 v9 v10 and v20 payload thresholds"
+     (Array.length (Q.encode (String.make 230 'a')) = 53
+      && Array.length (Q.encode (String.make 231 'a')) = 57
+      && Array.length (Q.encode (String.make 858 'a')) = 97
+      && Array.length (Q.encode (String.make 859 'a')) = 101);
+   check "D435 version40 maximum payload and over limit message"
+     (let modules = Q.encode (String.make 2953 'a') in
+      Array.length modules = 177 && dark435 modules = 15645
+      &&
+      match Q.encode (String.make 2954 'a') with
+      | _ -> false
+      | exception Invalid_argument message ->
+          message = "Text is too long for a QR Code: 2954 bytes");
+   check "D435 chosen mask format values and copies agree"
+     (let format_of modules =
+        let size = Array.length modules in
+        let bit1 i =
+          if i < 6 then modules.(i).(8)
+          else if i = 6 then modules.(7).(8)
+          else if i = 7 then modules.(8).(8)
+          else if i = 8 then modules.(8).(7)
+          else modules.(8).(14 - i)
+        in
+        let bit2 i =
+          if i < 8 then modules.(8).(size - 1 - i)
+          else modules.(size - 15 + i).(8)
+        in
+        let value f =
+          let r = ref 0 in
+          for i = 0 to 14 do
+            if f i then r := !r lor (1 lsl i)
+          done;
+          !r
+        in
+        (value bit1, value bit2)
+      in
+      format_of (Q.encode "hello") = (0x6976, 0x6976)
+      && format_of (Q.encode "https://example.com/abc?x=1")
+         = (0x72f3, 0x72f3)
+      && List.for_all
+           (fun text ->
+             let a, b = format_of (Q.encode text) in
+             a = b
+             && List.mem a
+                  [ 0x77c4; 0x72f3; 0x7daa; 0x789d; 0x662f; 0x6318; 0x6c41;
+                    0x6976 ])
+           [ ""; "x"; String.make 100 'z'; String.make 500 'q' ]);
+   check "D435 encode mutation independence"
+     (let first = Q.encode "hello" in
+      first.(0).(0) <- false;
+      first.(10).(10) <- not first.(10).(10);
+      let second = Q.encode "hello" in
+      second.(0).(0) && second <> first
+      && not (second == first) && not (second.(0) == first.(0)));
+   check "D435 dark module and timing column v1 v2"
+     (let v1 = Q.encode "" in
+      let v2 = Q.encode (String.make 18 'a') in
+      v1.(13).(8) && v2.(17).(8)
+      && List.init 5 (fun i -> v2.(8 + i).(6))
+         = [ true; false; true; false; true ]
+      && v2.(0).(24) && v2.(24).(0) && v2.(3).(21) && v2.(21).(3));
+   check "D435 line penalty finder pattern and run growth"
+     (Q.line_penalty
+        [| false; false; false; false; true; false; true; true; true;
+           false; true; false; false; false; false |]
+      = 80
+      && Q.line_penalty (Array.make 5 true) = 3
+      && Q.line_penalty (Array.make 6 true) = 4
+      && Q.line_penalty (Array.make 10 true) = 8
+      && Q.line_penalty (Array.init 40 (fun i -> i mod 2 = 0)) = 0);
+   check "D435 penalty checkerboard stripes half"
+     (Q.penalty (Array.init 21 (fun y -> Array.init 21 (fun x -> (x + y) mod 2 = 0)))
+      = 0
+      && Q.penalty (Array.init 21 (fun _ -> Array.init 21 (fun x -> x mod 2 = 0)))
+         = 399
+      && Q.penalty (Array.init 21 (fun y -> Array.init 21 (fun _ -> y < 10)))
+         = 1896);
+   check "D435 draw format mask7 call geometry"
+     (let acc = ref [] in
+      Q.draw_format 7 25 (fun x y dark -> acc := (x, y, dark) :: !acc);
+      let calls = List.rev !acc in
+      List.length calls = 31
+      && List.hd calls = (8, 0, false)
+      && List.nth calls 30 = (8, 17, true)
+      && List.length (List.filter (fun (_, _, dark) -> dark) calls) = 19
+      && List.length
+           (List.sort_uniq compare (List.map (fun (x, y, _) -> (x, y)) calls))
+         = 31);
+   check "D435 draw function patterns call counts"
+     (let count version =
+        let n = ref 0 in
+        Q.draw_function_patterns version ((version * 4) + 17)
+          (fun _ _ _ -> incr n);
+        !n
+      in
+      count 1 = 265 && count 2 = 298 && count 7 = 499 && count 40 = 1763);
+   check "D435 draw codewords column6 skip excess truncation"
+     (let modules = Array.make_matrix 21 21 false in
+      let reserved = Array.make_matrix 21 21 false in
+      Q.draw_codewords modules reserved (List.init 100 (fun _ -> 0xff));
+      dark435 modules = 420
+      && Array.for_all (fun row -> not row.(6)) modules
+      &&
+      let empty = Array.make_matrix 21 21 false in
+      Q.draw_codewords empty reserved [];
+      dark435 empty = 0
+      &&
+      let blocked = Array.make_matrix 21 21 false in
+      Q.draw_codewords blocked (Array.make_matrix 21 21 true) [ 0xff; 0xff ];
+      dark435 blocked = 0);
+   check "D435 add border rectangle crop large and underflow"
+     (let rect =
+        Q.add_border
+          [| [| true; false; true; false; true |];
+             [| false; true; false; true; false |] |]
+          1
+      in
+      Array.length rect = 4 && Array.length rect.(0) = 4
+      && Array.to_list rect.(1) = [ false; true; false; false ]
+      && Array.length (Q.add_border (Q.encode "") 10) = 41
+      &&
+      match Q.add_border (Q.encode "") (-11) with
+      | _ -> false
+      | exception Invalid_argument _ -> true);
+   check "D435 escape passthrough utf8 nul quote newline"
+     (Q.escape_attribute "a'b\nc\000d\xc3\xa9" = "a'b\nc\000d\xc3\xa9"
+      && Q.escape_attribute "&&<<>>\"\"" = "&amp;&amp;&lt;&lt;&gt;&gt;&quot;&quot;");
+   check "D435 svg border2 geometry empty colors path count"
+     (let svg = Q.render_svg ~border:2 ~black_color:"" ~white_color:"" "" in
+      let count = ref 0 in
+      String.iter (fun c -> if c = 'M' then incr count) svg;
+      contains435 svg "viewBox=\"0 0 250 250\""
+      && contains435 svg "<rect fill=\"\" width=\"250\" height=\"250\"/>"
+      && contains435 svg "<path fill=\"\" d=\"M20,20h10v10h-10z"
+      && !count = dark435 (Q.encode ""));
+   check "D435 unicode border2 geometry glyph set deterministic"
+     (let text = Q.render_unicode_compact ~border:2 "hello" in
+      let lines = String.split_on_char '\n' text in
+      let chars line =
+        let n = ref 0 in
+        String.iter
+          (fun c -> if Char.code c land 0xc0 <> 0x80 then incr n)
+          line;
+        !n
+      in
+      List.length lines = 13
+      && List.for_all (fun line -> chars line = 25) lines
+      && text = Q.render_unicode_compact ~border:2 "hello"
+      && List.length
+           (String.split_on_char '\n'
+              (Q.render_unicode_compact ~border:0 (String.make 18 'a')))
+         = 13);
+   check "D435 mask periodicity and axis-only masks"
+     (List.for_all
+        (fun x ->
+          List.for_all
+            (fun y ->
+              Q.masks.(0) x y = Q.masks.(0) (x + 2) y
+              && Q.masks.(1) x y = Q.masks.(1) (x + 5) y
+              && Q.masks.(2) x y = Q.masks.(2) x (y + 7)
+              && Q.masks.(2) x y = Q.masks.(2) (x + 3) y
+              && Q.masks.(3) x y = Q.masks.(3) (x + 3) y)
+            [ 0; 1; 2; 3; 4; 5 ])
+        [ 0; 1; 2; 3; 4; 5 ]
+      && Array.length Q.masks = 8);
+   check "D435 renderers too long raise same message"
+     ((match Q.render_svg (String.make 2954 'a') with
+       | _ -> false
+       | exception Invalid_argument message ->
+           message = "Text is too long for a QR Code: 2954 bytes")
+      &&
+      match Q.render_unicode_compact (String.make 2954 'a') with
+      | _ -> false
+      | exception Invalid_argument message ->
+          message = "Text is too long for a QR Code: 2954 bytes"));
+
   print_endline "test_serve_slice_a ok"
