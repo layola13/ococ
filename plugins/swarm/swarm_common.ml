@@ -106,7 +106,10 @@ let read_file_opt path =
           Buffer.add_subbytes buf chunk 0 got;
           go ()
     in
-    go ();
+    (try go ()
+     with exn ->
+       close_in_noerr ic;
+       raise exn);
     close_in ic;
     Some (Buffer.contents buf)
   with _ -> None
@@ -693,9 +696,13 @@ let with_state f =
   in
   let release () =
     (match lock_fd with
-     | Some fd -> (
-         try Unix.lockf fd Unix.F_ULOCK 0 with _ -> ();
-         try Unix.close fd with _ -> ())
+     | Some fd ->
+         (* NB: [try .. with _ -> (); next] parses [next] into
+            the handler, so close must be sequenced outside
+            the try or the lock fd leaks per transaction
+            (audit 2026-12-26: +3 FD per pool.list). *)
+         (try Unix.lockf fd Unix.F_ULOCK 0 with _ -> ());
+         (try Unix.close fd with _ -> ())
      | None -> ());
     Mutex.unlock state_mutex
   in
@@ -1013,12 +1020,16 @@ let apply_allocation (w : worker) (alloc : allocation) =
 (* Run to completion capturing combined output (tail-capped).
    No shell: argv is exact. *)
 let run_capture prog args =
+  let read_fd, write_fd = Unix.pipe () in
   try
-    let read_fd, write_fd = Unix.pipe () in
     Unix.set_close_on_exec read_fd;
     let pid =
-      Unix.create_process prog (Array.of_list (prog :: args)) Unix.stdin
-        write_fd write_fd
+      try
+        Unix.create_process prog (Array.of_list (prog :: args)) Unix.stdin
+          write_fd write_fd
+      with exn ->
+        (try Unix.close write_fd with _ -> ());
+        raise exn
     in
     Unix.close write_fd;
     let buf = Buffer.create 4096 in
@@ -1048,6 +1059,7 @@ let run_capture prog args =
     in
     (code, String.trim (Buffer.contents buf))
   with Unix.Unix_error (error, _, _) ->
+    (try Unix.close read_fd with _ -> ());
     (127, Printf.sprintf "%s: %s" prog (Unix.error_message error))
 
 let git_bin () = Option.value (env "GIT_BIN") ~default:"git"
