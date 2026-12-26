@@ -20675,3 +20675,127 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   （bin/main.ml 未改 minor heap）点查峰值未测；
   不声称内存已打平 sqlite（总峰值仍约 2 倍，
   见上），不声称 lion 合并门槛满足。
+
+## 第二百一十九阶段（2026-12-26，内存：list/导入/journal 重放流式化）
+
+- 口径：同 phase218 合成表 t(id,body) 行宽约
+  200B，1万/5万/10万行，3 次中位 KiB；duck
+  daemon 峰值 VmHWM，sqlite3 3.45.1 峰值
+  fork+wait4 ru_maxrss。空跑基线 duck help
+  8164、sqlite :memory: select 1 为 4396。
+  list 为 vacuum 快照状态 row_list；导入为
+  daemon batch row_put 2000/批；journal 重放
+  为嵌入式构造的大 journal 尾文件（阈值抬高
+  不压实，尾约 2/10/20MB）fresh daemon stats。
+- 基线复现（改前）：duck list
+  28288/112140/215296（整表物化+整帧编码
+  拷贝线性）；导入 14436/31196/50424（批量
+  写行驻留 live 表）；journal 重放
+  11988/25268/41644（重放行驻留 overlay）。
+  sqlite 导入约 6450、扫描 SELECT * 约 6300、
+  点查约 4500，均与表大小无关。
+- 实施：(1) journal 重放行不再驻留：overlay
+  插入行改为分块 packed 引用（每行 20B：
+  文件偏移+sub-op 长+原生 int FNV 校验，
+  8192 行/块增长不拷贝），取行时 pread+
+  校验+完整解析（表名/列数/tag/界/无尾随），
+  损坏分类 corrupt；live 插入行仍驻留 cells
+  且恒在 refs 之后（插入序不变）。全部
+  overlay 消费点（materialize/index/scan/
+  fold/keyed 更新删除/savepoint/recover/
+  sync_hashes/压实计划）适配；压实计划
+  tp_rows 改访问器，lazy-append 压实大
+  journal 尾按需取 ref 行不整表物化，空
+  base（journal 新建表）也可 lazy-append
+  流式压实；streamed 单帧重放 checksum 随
+  消费增量累计，不重读 payload。legacy v2
+  整文件重放仍驻留（明记）。
+  (2) 批量导入不驻留：Duck_db 新增
+  evict_tables（仅 journal 空+overlay 空+
+  base 段行数与 row_count 一致时 materialized
+  表转 lazy，绝不猜测）、checkpoint_evict
+  （journal 尾超阈值才 compact+evict）、
+  import_rows_batched（producer 逐行拉取、
+  分批 insert+save、尾超阈值 checkpoint+
+  evict；非 validate-first，中途失败已保存
+  chunk 保留，明记）。daemon 明文主库 commit
+  在 save 成功、ack 前 journal 尾 ≥1MiB 做
+  checkpoint+evict（best-effort，失败不误报
+  已耐久写、下次重试；sealed 主库跳过需
+  reseal，明记）——写路径在尾跨 1MiB 时
+  同步压实，类 sqlite WAL checkpoint。
+  (3) list 流式：row_list/row_list_qualified
+  线格式不变，daemon 两遍流式（pass1 fold
+  校验+测长，pass2 fold 分片写帧），错误
+  all-or-nothing 保持、pass2 分歧断连接绝
+  不发截断 ok 帧；新增协议 1 additive op
+  row_list_stream/row_list_qualified_stream
+  （chunk 帧 ≤512 行或约 256KiB，后 ok/err
+  帧，err 可在 chunk 后出现为 sqlite
+  mid-scan 形；不 batchable、不可 idem
+  包裹，batch 内 sub-op row_list 仍整帧）。
+  薄客户端 call 对 row_list 改走 stream 组装
+  历史 payload，旧 daemon unknown op 回退
+  plain op 一次（版本协商）；新增
+  Duck_client fold_rows/fold_rows_qualified
+  与内嵌双子，逐行回调不驻留。既有
+  list_rows 调用方（如 session_search 建
+  索引）语义不变、仍保留其索要的 list，
+  transport 已流式；流在 read lock 下进行，
+  慢读者 stall writer（明记）。
+- 改后读数（中位 KiB）：list row_list
+  11024/11388/11248（净约 2860/3224/3084，
+  与表大小无关；改前 215296@10万）；
+  row_list_stream 11664/12056/11828（净约
+  3500/3892/3664）；导入
+  14420/14784/14708（净约 6256/6620/6544，
+  恒定；改前 50424@10万；峰值由 2000 行
+  batch 帧字段表/journal 编码多份拷贝决定，
+  bounded by batch size）；journal 大尾重放
+  9160/10156/11144（净 996/1992/2980，
+  约 20B/行 refs；改前 41644@10万）；
+  daemon 导入后（尾被 checkpoint 限在
+  1MiB）fresh stats 9252/9132/9276 恒定。
+- 与 sqlite 差距（诚实）：总峰值仍未打平
+  ——list 约 11.2MB vs sqlite 扫描约 6.4MB，
+  导入约 14.7MB vs 约 6.5MB，journal 重放
+  约 11.1MB@10万尾。基线差 8164 vs 4396
+  （约 3.8MB）是主因，本阶段未攻；扣基线
+  净占用 list duck 约 3.1MB vs sqlite 约
+  2.0MB，导入净约 6.5MB vs 约 2.1MB（batch
+  帧拷贝），journal refs 净约 20B/行随尾
+  长线性但有界（daemon checkpoint 限尾
+  1MiB，嵌入式默认硬界 32MiB）。三项线性
+  项已压平/有界，总峰值差距剩基线与
+  batch 拷贝。
+- 留后续（明记）：OCaml 运行时基线、
+  batch 帧字段表拷贝（导入净占用主项）、
+  sealed daemon checkpoint 与 sealed 整读
+  解封、legacy v2 重放驻留、batch sub-op
+  row_list 整帧、list_rows 调用方保留 list、
+  声明索引 merge 失败压实 materialize、
+  keyed batch 重放建 index cache 驻留、
+  通用表隐式索引。
+- 验证：新增 test_duck_phase219 37/37 ok
+  （内嵌 fold 等价序/未物化/建缺表/空表/
+  未知表分类、journal refs 重放/fold 等价/
+  新建表 refs/keyed 删除 ref 行/savepoint
+  回滚/压实重载、batched import 计数/evict
+  lazy/序/写读回/中途失败已保存保留、
+  daemon row_list 形状/stream fold 序/空表/
+  batch sub-op/薄客户端 fold/qualified、
+  损坏末段 mid-stream corrupt 已交付前缀与
+  row_list all-or-nothing）。phase19–218
+  与 test_duck_db 基线 7198 逐个亲跑全过，
+  含 phase219 合计 7235 ok/0 fail
+  （OPENCODE_DUCK_DAEMON=off，无计时抖动
+  重跑）。
+  lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon_main 与 duck_main）。TMPDIR 钉
+  .tmp-mem219 并清理，_build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；sealed 大文件
+  open/导入峰值未测；嵌入式 ococ 主进程
+  峰值未测；不声称内存已打平 sqlite（总
+  峰值仍高于 sqlite，见上），不声称 lion
+  合并门槛满足。

@@ -455,6 +455,22 @@ let commit srv =
   match saved with
   | Ok () ->
       srv.dirty <- false;
+      (* Phase 219: bound bulk-write residency.  Once the
+         journal tail crosses 1 MiB, compact it into the
+         snapshot and evict resident rows before the ack,
+         so a long import's daemon peak is one journal
+         chunk, not the whole table (sqlite's WAL
+         checkpoint analogue).  Best effort: the write is
+         already durable, so a checkpoint failure must not
+         misreport it as failed -- the next commit retries.
+         Sealed mains skip it: compacting the work file
+         would need a reseal inside the ack. *)
+      (match srv.sealed with
+       | Some _ -> ()
+       | None ->
+           ignore
+             (D.checkpoint_evict_classified srv.db srv.db_path
+                ~threshold_bytes:(1024 * 1024)));
       Ok ()
   | Error _ as e ->
       ignore (reload srv);
@@ -1647,6 +1663,7 @@ let is_read_op = function
   | "lease_get" | "claim_get"
   | "fts_list" | "fts_search" | "fts_bm25" | "fts_snippet"
   | "fts_highlight" | "fts_stats" | "row_list_qualified"
+  | "row_list_stream" | "row_list_qualified_stream"
   | "attached" | "row_get_qualified" ->
       true
   | _ -> false
@@ -1992,6 +2009,186 @@ let acquire ~db_path ~busy_timeout_ms =
   in
   go ()
 
+(* ---- phase 219: streaming list replies ----
+
+   [row_list] / [row_list_qualified] keep their exact
+   single-frame wire shape, but the daemon no longer
+   materializes the table or the frame: pass 1 folds the
+   table streamed (validating every segment and measuring
+   the payload), pass 2 folds again writing fields
+   piecewise through a bounded buffer.  An error in pass 1
+   is the ordinary [err] frame with nothing sent, exactly
+   as before; an error in pass 2 (the file changed under
+   the fold) cannot be framed honestly, so the connection
+   drops -- the client sees a lost connection, never a
+   truncated ok frame.
+
+   [row_list_stream] / [row_list_qualified_stream] are
+   the one-pass form for fold consumers: zero or more
+   [id, "chunk", nrows, ncols, cells...] frames (bounded
+   rows/bytes per chunk), then [id, "ok", total, ncols],
+   or [id, "err", kind, message] -- possibly after some
+   chunks, when a later segment is corrupt; the consumer
+   has then seen a prefix, exactly as sqlite stepping
+   surfaces an error mid-scan.  Additive ops on protocol
+   1: an old daemon answers [unknown op], which the thin
+   client treats as the negotiation signal to fall back
+   to [row_list].  Not batchable and not idem-wrappable:
+   a batch sub-op [row_list] keeps the whole-frame reply
+   inside the batch frame.  The stream runs under the
+   read lock (or the session's transaction lock), so a
+   slow reader stalls writers for the stream's duration;
+   chunks are bounded so a reading client drains fast. *)
+
+let stream_chunk_rows = 512
+let stream_chunk_bytes = 256 * 1024
+
+let cell_field_len = function
+  | D.Null -> 1
+  | D.Int i -> 1 + String.length (Int64.to_string i)
+  | D.Text s -> 1 + String.length s
+
+let fold_table srv qualified name init f =
+  if qualified then
+    D.fold_rows_qualified_classified srv.db name init f
+  else D.fold_rows_classified srv.db name init f
+
+let stream_ncols srv qualified name =
+  if qualified then 0
+  else
+    match D.table_columns srv.db name with
+    | Some columns -> List.length columns
+    | None -> 0
+
+(* Write one [row_list] reply frame streamed; returns
+   [false] when an [err] frame was written instead. *)
+let write_row_list_frame srv fd id qualified name =
+  let measured =
+    fold_table srv qualified name (0, 0, 0)
+      (fun (rows, _ncols, bytes) row ->
+        let row_bytes =
+          List.fold_left
+            (fun acc cell -> acc + 4 + cell_field_len cell)
+            0 row
+        in
+        (rows + 1, List.length row, bytes + row_bytes))
+  in
+  match measured with
+  | Error e ->
+      write_frame fd
+        [ id; "err"; D.error_kind_to_string e.kind; e.message ];
+      false
+  | Ok (total, row_ncols, cells_bytes) ->
+      let ncols = if total = 0 then 0 else row_ncols in
+      let header_fields =
+        [ id; "ok"; string_of_int total; string_of_int ncols ]
+      in
+      let payload_len =
+        List.fold_left
+          (fun acc f -> acc + 4 + String.length f)
+          cells_bytes header_fields
+      in
+      let buf = Buffer.create 65536 in
+      let flush () =
+        if Buffer.length buf > 0 then begin
+          write_all fd (Buffer.contents buf);
+          Buffer.clear buf
+        end
+      in
+      let put_field f =
+        put_u32 buf (String.length f);
+        Buffer.add_string buf f;
+        if Buffer.length buf >= 65536 then flush ()
+      in
+      put_u32 buf payload_len;
+      List.iter put_field header_fields;
+      let written =
+        fold_table srv qualified name 0 (fun rows row ->
+            List.iter
+              (fun cell -> put_field (cell_to_field cell))
+              row;
+            rows + 1)
+      in
+      (match written with
+       | Ok rows when rows = total -> flush ()
+       | _ ->
+           (* pass 2 diverged: the frame is already partly
+              written, so drop the connection rather than
+              frame a lie *)
+           raise (Unix.Unix_error (Unix.EPIPE, "row_list", "")));
+      true
+
+(* Write one [row_list_stream] reply: chunk frames then
+   the ok/err terminator. *)
+let write_row_list_stream srv fd id qualified name =
+  let chunk = ref [] in
+  let chunk_rows = ref 0 in
+  let chunk_bytes = ref 0 in
+  let ncols = ref (stream_ncols srv qualified name) in
+  let flush_chunk () =
+    if !chunk_rows > 0 then begin
+      write_frame fd
+        (id :: "chunk" :: string_of_int !chunk_rows
+         :: string_of_int !ncols
+         :: List.concat (List.rev !chunk));
+      chunk := [];
+      chunk_rows := 0;
+      chunk_bytes := 0
+    end
+  in
+  let result =
+    fold_table srv qualified name 0 (fun total row ->
+        if !ncols = 0 then ncols := List.length row;
+        let fields = List.map cell_to_field row in
+        chunk := fields :: !chunk;
+        incr chunk_rows;
+        chunk_bytes :=
+          !chunk_bytes
+          + List.fold_left
+              (fun acc f -> acc + String.length f)
+              0 fields;
+        if
+          !chunk_rows >= stream_chunk_rows
+          || !chunk_bytes >= stream_chunk_bytes
+        then flush_chunk ();
+        total + 1)
+  in
+  match result with
+  | Ok total ->
+      flush_chunk ();
+      write_frame fd
+        [ id; "ok"; string_of_int total; string_of_int !ncols ]
+  | Error e ->
+      flush_chunk ();
+      write_frame fd
+        [ id; "err"; D.error_kind_to_string e.kind; e.message ]
+
+(* Dispatch one list op straight to the socket under the
+   lock discipline; [true] when the op was a list op and
+   the reply is fully written. *)
+let dispatch_list srv session fd id op args =
+  let shape =
+    match (op, args) with
+    | "row_list", [ name ] -> Some (false, false, name)
+    | "row_list_qualified", [ name ] -> Some (false, true, name)
+    | "row_list_stream", [ name ] -> Some (true, false, name)
+    | "row_list_qualified_stream", [ name ] ->
+        Some (true, true, name)
+    | _ -> None
+  in
+  match shape with
+  | None -> false
+  | Some (stream, qualified, name) ->
+      let run () =
+        if stream then
+          write_row_list_stream srv fd id qualified name
+        else
+          ignore (write_row_list_frame srv fd id qualified name)
+      in
+      if session.txn <> None then run ()
+      else with_read srv.rw run;
+      true
+
 (* ---- connection handling ---- *)
 
 let handle_client srv fd =
@@ -2012,19 +2209,21 @@ let handle_client srv fd =
                   match args with
                   | [ v ] when int_of_string_opt v = Some proto_version ->
                       greeted := true;
-                      (Ok [ "duck-daemon/1"; "proto=1" ], true, false)
+                      (Some (Ok [ "duck-daemon/1"; "proto=1" ]), true, false)
                   | _ ->
-                      ( err D.Unsupported_file
-                          "unsupported protocol version (want 1)",
+                      ( Some
+                          (err D.Unsupported_file
+                             "unsupported protocol version (want 1)"),
                         true, false )
                 else
-                  ( err D.Unsupported_file
-                      "hello required before other ops",
+                  ( Some
+                      (err D.Unsupported_file
+                         "hello required before other ops"),
                     true, false )
               else if op = "hello" then
-                (other "already greeted", true, false)
+                (Some (other "already greeted"), true, false)
               else if op = "close" && args = [] then
-                (Ok [], false, false)
+                (Some (Ok []), false, false)
               else if op = "shutdown" && args = [] then
                 (* Phase 191 orphan cleanup: ack, unlink
                    the socket, exit the daemon process.
@@ -2039,25 +2238,42 @@ let handle_client srv fd =
                    write/delete, so this grants no new
                    trust. *)
                 if srv.allow_shutdown then
-                  (Ok [ "shutting down" ], false, true)
+                  (Some (Ok [ "shutting down" ]), false, true)
                 else
-                  ( other
-                      "shutdown is only enabled for a daemon \
-                       process (ococ duck serve), not an \
-                       in-process server",
+                  ( Some
+                      (other
+                         "shutdown is only enabled for a daemon \
+                          process (ococ duck serve), not an \
+                          in-process server"),
                     true, false )
+              else if
+                op = "row_list_stream"
+                || op = "row_list_qualified_stream"
+                || op = "row_list" || op = "row_list_qualified"
+              then
+                (* phase 219: list replies stream straight
+                   to the socket; a malformed shape falls
+                   through to the ordinary dispatch error *)
+                if dispatch_list srv session fd id op args then
+                  (None, true, false)
+                else
+                  (Some (dispatch srv session op args), true, false)
               else if
                 op = "batch" || op = "begin" || op = "commit"
                 || op = "rollback" || op = "savepoint"
                 || op = "rollback_to" || op = "release"
                 || op = "idem" || op = "attach" || op = "detach"
                 || op = "save_schema" || batchable op
-              then (dispatch srv session op args, true, false)
-              else (other ("unknown op: " ^ op), true, false)
+              then (Some (dispatch srv session op args), true, false)
+              else (Some (other ("unknown op: " ^ op)), true, false)
             in
+            (* [None] means a list reply was already
+               written streamed (phase 219) *)
             (match reply with
-             | Ok payload -> write_frame fd (id :: "ok" :: payload)
-             | Error e ->
+             | None -> ()
+             | Some (Ok payload) ->
+                 write_frame fd (id :: "ok" :: payload)
+             | Some (Error e) ->
                  write_frame fd
                    [ id; "err"; D.error_kind_to_string e.kind;
                      e.message ]);
@@ -2304,7 +2520,7 @@ let kind_of_string = function
   | "unsupported" -> D.Unsupported_file
   | _ -> D.Other_error
 
-let call client op args =
+let call_plain client op args =
   let id = string_of_int client.next_id in
   client.next_id <- client.next_id + 1;
   write_frame client.fd (id :: op :: args);
@@ -2315,5 +2531,100 @@ let call client op args =
   | Ok (Some (rid :: "err" :: kind :: message :: _)) when rid = id ->
       err (kind_of_string kind) message
   | Ok (Some _) -> other "malformed response frame"
+
+(* Phase 219 streaming fold over [row_list_stream] /
+   [row_list_qualified_stream]: rows are decoded chunk by
+   chunk and folded, never retained whole.  An [err]
+   terminator after chunks returns that classified error
+   with [f] already applied to the prefix (sqlite
+   mid-scan error shape).  A malformed frame mid-stream
+   cannot be resynchronised, so it is [io] and the caller
+   must drop the connection. *)
+let call_stream client op args init f =
+  let id = string_of_int client.next_id in
+  client.next_id <- client.next_id + 1;
+  write_frame client.fd (id :: op :: args);
+  let malformed () =
+    err D.Io_error
+      "malformed row_list_stream reply (connection dropped)"
+  in
+  let rec loop acc seen ncols =
+    match read_frame client.fd with
+    | Error _ as e -> e
+    | Ok None -> err D.Io_error "daemon closed connection"
+    | Ok (Some (rid :: "chunk" :: n_s :: ncols_s :: cells))
+      when rid = id -> (
+        match (int_of_string_opt n_s, int_of_string_opt ncols_s) with
+        | Some n, Some nc
+          when n >= 0 && nc >= 0
+               && List.length cells = n * nc
+               && (ncols = 0 || nc = ncols || n = 0) ->
+            let rec rows acc fields k =
+              if k = 0 then Ok acc
+              else
+                let rec take m acc fields =
+                  if m = 0 then (List.rev acc, fields)
+                  else
+                    match fields with
+                    | [] -> (List.rev acc, [])
+                    | x :: xs -> take (m - 1) (x :: acc) xs
+                in
+                let row_fields, rest = take nc [] fields in
+                match cells_of_fields row_fields with
+                | Ok row -> rows (f acc row) rest (k - 1)
+                | Error _ as e -> e
+            in
+            (match rows acc cells n with
+             | Ok acc -> loop acc (seen + n) (max ncols nc)
+             | Error _ as e -> e)
+        | _ -> malformed ())
+    | Ok (Some (rid :: "ok" :: total_s :: _ncols_s :: _))
+      when rid = id -> (
+        match int_of_string_opt total_s with
+        | Some total when total = seen -> Ok acc
+        | _ -> malformed ())
+    | Ok (Some (rid :: "err" :: kind :: message :: _))
+      when rid = id ->
+        err (kind_of_string kind) message
+    | Ok (Some _) -> malformed ()
+  in
+  loop init 0 0
+
+(* Phase 219: [row_list] / [row_list_qualified] ride the
+   streaming transport and assemble the historical
+   payload shape, so neither side materializes a giant
+   frame (the caller still gets the whole list it asked
+   for).  An old daemon's [unknown op] refusal is the
+   negotiation signal to retry the plain op once; an
+   error after chunks discards the assembled prefix and
+   returns the error, preserving all-or-nothing. *)
+let call client op args =
+  let stream_op =
+    match op with
+    | "row_list" -> Some "row_list_stream"
+    | "row_list_qualified" -> Some "row_list_qualified_stream"
+    | _ -> None
+  in
+  match stream_op with
+  | None -> call_plain client op args
+  | Some stream_op -> (
+      let assembled =
+        call_stream client stream_op args (0, 0, [])
+          (fun (n, _ncols, fields) row ->
+            ( n + 1,
+              List.length row,
+              List.rev_append (List.map cell_to_field row)
+                fields ))
+      in
+      match assembled with
+      | Ok (n, ncols, fields_rev) ->
+          Ok
+            (string_of_int n
+             :: string_of_int (if n = 0 then 0 else ncols)
+             :: List.rev fields_rev)
+      | Error e
+        when e.D.message = "unknown op: " ^ stream_op ->
+          call_plain client op args
+      | Error _ as e -> e)
 
 let close_client client = Unix.close client.fd

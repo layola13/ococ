@@ -638,8 +638,10 @@ let ensure_auto db_path =
                                   | None -> ());
                                  e)))))
 
-(* Caller holds [mutex]. *)
-let call_locked db_path raw_sock op args =
+(* Caller holds [mutex].  Resolve/connect the cached
+   daemon client and run [f] on it; an [io] classified
+   error drops the cache so the next call reconnects. *)
+let with_client_locked db_path raw_sock f =
   let expected = Duck_backend.file_of db_path in
   let auto = is_auto raw_sock in
   let resolved =
@@ -697,7 +699,7 @@ let call_locked db_path raw_sock op args =
        | Error _ as e -> e
        | Ok client -> (
            match
-             try Duck_serve.call client op args
+             try f client
              with Unix.Unix_error (e, _, _) ->
                Error
                  (Duck_db.classified Duck_db.Io_error
@@ -710,6 +712,10 @@ let call_locked db_path raw_sock op args =
                drop_locked ();
                Error e
            | result -> result))
+
+let call_locked db_path raw_sock op args =
+  with_client_locked db_path raw_sock (fun client ->
+      Duck_serve.call client op args)
 
 type call =
   string -> string list -> (string list, Duck_db.classified_error) result
@@ -1544,6 +1550,77 @@ let list_rows_qualified (call : call) qualified =
    row, never a fabricated one; the deletes answer the
    removed-row count.  Op constructors ride [apply] /
    batch exactly as [replace_op] / [delete_keys_op]. *)
+(* Phase 219 streaming whole-table fold over the daemon:
+   rows arrive in bounded chunk frames and are folded one
+   at a time, so neither daemon nor client retains the
+   table (the [list_rows] list is only built when a caller
+   asks for it).  Missing-table creation parity with
+   [list_rows].  An old daemon without the stream op
+   answers [unknown op] before any chunk; that is the
+   negotiation signal to fall back to [list_rows] and fold
+   the list (same semantics, old residency).  A classified
+   error after some chunks (corrupt later segment) returns
+   that error with [f] already applied to the prefix --
+   sqlite mid-scan shape; callers needing all-or-nothing
+   keep [list_rows]. *)
+let fold_rows db_path sock table columns init f =
+  Mutex.lock mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock mutex)
+    (fun () ->
+      let stream () =
+        with_client_locked db_path sock (fun client ->
+            Duck_serve.call_stream client "row_list_stream"
+              [ table ] init f)
+      in
+      match stream () with
+      | Error e
+        when e.Duck_db.message = "no such table: " ^ table -> (
+          match
+            call_locked db_path sock "create_table"
+              (table :: columns)
+          with
+          | Ok _ -> stream ()
+          | Error _ as e -> e)
+      | Error e
+        when e.Duck_db.message = "unknown op: row_list_stream" ->
+          Result.map
+            (fun rows -> List.fold_left f init rows)
+            (list_rows (call_locked db_path sock) table columns)
+      | result -> result)
+
+let fold_rows_qualified db_path sock qualified init f =
+  Mutex.lock mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock mutex)
+    (fun () ->
+      match
+        with_client_locked db_path sock (fun client ->
+            Duck_serve.call_stream client
+              "row_list_qualified_stream" [ qualified ] init f)
+      with
+      | Error e
+        when e.Duck_db.message
+             = "unknown op: row_list_qualified_stream" ->
+          Result.map
+            (fun rows -> List.fold_left f init rows)
+            (list_rows_qualified (call_locked db_path sock)
+               qualified)
+      | result -> result)
+
+(* Embedded twins (off mode): same fold over the embedded
+   db, table created first when missing. *)
+let fold_rows_embedded db table columns init f =
+  match
+    if Duck_db.table_columns db table <> None then Ok ()
+    else Duck_db.create_table_classified db table columns
+  with
+  | Error _ as e -> e
+  | Ok () -> Duck_db.fold_rows_classified db table init f
+
+let fold_rows_qualified_embedded db qualified init f =
+  Duck_db.fold_rows_qualified_classified db qualified init f
+
 let get_row_qualified (call : call) qualified pairs =
   let args =
     qualified :: string_of_int (List.length pairs)

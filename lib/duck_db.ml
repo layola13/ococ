@@ -957,6 +957,32 @@ type snap_table = {
   st_cache : (cell list list * (int * int) list) option array;
 }
 
+(* Phase 219: cold-inserted overlay rows.  Rows inserted
+   live since load are held as cells ([ov_cells], newest
+   first, as before).  Rows replayed from the journal tail
+   at load are NOT retained: [ov_ref_chunks] pack one 20-byte
+   reference per replayed row (u64be file offset of the
+   'I' sub-op payload, u32be payload length, u64be FNV-1a
+   checksum of the payload), oldest first, and the row is
+   fetched and checksum-verified from the base file on
+   demand.  Journal replay therefore retains 20 bytes per
+   tail row instead of the whole row, and a fold / list
+   over the overlay streams row by row.  Refs always
+   precede live cells in insertion order (replay happens
+   before any live insert on this db value), which is the
+   order every consumer below walks.  A ref is valid while
+   the base file is only appended to; a snapshot rewrite
+   folds the overlay into segments and clears it, and a
+   savepoint copy duplicates the packed bytes. *)
+type ov_inserted = {
+  (* packed refs in fixed chunks (8192 refs each), so
+     growth never copies and capacity waste is under one
+     chunk however long the journal tail *)
+  mutable ov_ref_chunks : Bytes.t array;
+  mutable ov_ref_count : int;
+  mutable ov_cells : cell list list;
+}
+
 type table = {
   name : string;
   (* mutable for phase-21 schema migration column reconcile *)
@@ -981,7 +1007,7 @@ type table = {
      folded in, or a live table mutated), so index builds
      must not trust them until the next snapshot rewrite. *)
   ov_replaced : (int, cell list option) Hashtbl.t;
-  mutable ov_inserted : cell list list;
+  ov_inserted : ov_inserted;
   mutable snap_stale : bool;
   (* Phase 137: base-snapshot segment layout of a
      materialized table whose rows are unchanged since
@@ -1008,12 +1034,16 @@ type table = {
 let make_table name columns rows row_count snap =
   { name; columns; n_columns = List.length columns;
     rows; row_count; snap;
-    ov_replaced = Hashtbl.create 16; ov_inserted = [];
+    ov_replaced = Hashtbl.create 16;
+    ov_inserted =
+      { ov_ref_chunks = [||]; ov_ref_count = 0; ov_cells = [] };
     snap_stale = false; base_layout = None;
     materialize_streamed_bytes = 0 }
 
 let overlay_nonempty t =
-  Hashtbl.length t.ov_replaced > 0 || t.ov_inserted <> []
+  Hashtbl.length t.ov_replaced > 0
+  || t.ov_inserted.ov_ref_count > 0
+  || t.ov_inserted.ov_cells <> []
 
 (* Phase 25 declared key index on (table, column).  [ki_snap]
    is the persisted index segment (frame offset, payload
@@ -1954,6 +1984,296 @@ let max_cell_bytes = 16 * 1024 * 1024
 let default_compact_max_frames = 1024
 let default_compact_max_bytes = 8 * 1024 * 1024
 let max_name_bytes = 63
+
+(* ---- phase 219 overlay inserted-row helpers ---- *)
+
+let ov_ref_bytes = 20
+let ov_refs_per_chunk = 8192
+
+let ov_count ov = ov.ov_ref_count + List.length ov.ov_cells
+
+let ov_is_empty ov = ov.ov_ref_count = 0 && ov.ov_cells = []
+
+let ov_copy ov =
+  { ov_ref_chunks = Array.map Bytes.copy ov.ov_ref_chunks;
+    ov_ref_count = ov.ov_ref_count;
+    ov_cells = ov.ov_cells }
+
+let ov_clear ov =
+  ov.ov_ref_count <- 0;
+  ov.ov_cells <- []
+
+let ov_push_cells ov row = ov.ov_cells <- row :: ov.ov_cells
+
+(* FNV-1a 64 over the 'I' sub-op payload: the journal
+   frame checksum already proved these bytes at replay;
+   this per-row value proves them again at fetch time,
+   after appends have moved the file on. *)
+(* Native-int FNV-1a (63-bit): unboxed, so feeding a
+   multi-megabyte cell allocates nothing. *)
+let ov_checksum_init = 0x2325
+
+let ov_checksum_feed h b = (h lxor b) * 0x100000001b3
+
+let ov_checksum s =
+  let h = ref ov_checksum_init in
+  for i = 0 to String.length s - 1 do
+    h := ov_checksum_feed !h (Char.code s.[i])
+  done;
+  !h
+
+let ov_set_ref ov i ~offset ~len ~checksum =
+  let chunk = ov.ov_ref_chunks.(i / ov_refs_per_chunk) in
+  let pos = (i mod ov_refs_per_chunk) * ov_ref_bytes in
+  Bytes.set_int64_be chunk pos (Int64.of_int offset);
+  Bytes.set_int32_be chunk (pos + 8) (Int32.of_int len);
+  Bytes.set_int64_be chunk (pos + 12) (Int64.of_int checksum)
+
+let ov_push_ref ov ~offset ~len ~checksum =
+  let chunk_idx = ov.ov_ref_count / ov_refs_per_chunk in
+  if chunk_idx >= Array.length ov.ov_ref_chunks then
+    ov.ov_ref_chunks <-
+      Array.append ov.ov_ref_chunks
+        [| Bytes.create (ov_refs_per_chunk * ov_ref_bytes) |];
+  ov_set_ref ov ov.ov_ref_count ~offset ~len ~checksum;
+  ov.ov_ref_count <- ov.ov_ref_count + 1
+
+let ov_ref_at ov i =
+  let chunk = ov.ov_ref_chunks.(i / ov_refs_per_chunk) in
+  let pos = (i mod ov_refs_per_chunk) * ov_ref_bytes in
+  ( Int64.to_int (Bytes.get_int64_be chunk pos),
+    Int32.to_int (Bytes.get_int32_be chunk (pos + 8)),
+    Int64.to_int (Bytes.get_int64_be chunk (pos + 12)) )
+
+let ov_corrupt msg =
+  raise
+    (Classified_error
+       (classified Corrupt_file ("corrupt db file: " ^ msg)))
+
+(* Decode one journal 'I' sub-op payload into its row,
+   validating exactly as replay did (table name, column
+   count, cell tags and bounds, no trailing bytes). *)
+let ov_parse_insert t payload =
+  let n = String.length payload in
+  let pos = ref 0 in
+  let need k =
+    if k < 0 || !pos + k > n then ov_corrupt "truncated"
+  in
+  let u32 () =
+    need 4;
+    let v =
+      (Char.code payload.[!pos] lsl 24)
+      lor (Char.code payload.[!pos + 1] lsl 16)
+      lor (Char.code payload.[!pos + 2] lsl 8)
+      lor Char.code payload.[!pos + 3]
+    in
+    pos := !pos + 4;
+    if v < 0 then ov_corrupt "length overflow";
+    v
+  in
+  let str () =
+    let len = u32 () in
+    need len;
+    let s = String.sub payload !pos len in
+    pos := !pos + len;
+    s
+  in
+  let cell () =
+    need 1;
+    let tag = payload.[!pos] in
+    incr pos;
+    match tag with
+    | '\000' -> Null
+    | '\001' ->
+        need 8;
+        let v = String.get_int64_be payload !pos in
+        pos := !pos + 8;
+        Int v
+    | '\002' ->
+        let s = str () in
+        if String.length s > max_cell_bytes then
+          ov_corrupt "cell over bound";
+        Text s
+    | _ -> ov_corrupt "bad cell tag"
+  in
+  if n = 0 || payload.[0] <> 'I' then
+    ov_corrupt "bad log record type";
+  pos := 1;
+  let name = str () in
+  if name <> t.name then
+    ov_corrupt ("log op on unknown table: " ^ name);
+  let n_cols = u32 () in
+  if n_cols <> List.length t.columns then
+    ov_corrupt "log row column count mismatch";
+  let row = List.init n_cols (fun _ -> cell ()) in
+  if !pos <> n then ov_corrupt "trailing bytes in log record";
+  row
+
+let ov_read_exact fd offset len =
+  let buf = Bytes.create len in
+  ignore (Unix.lseek fd offset Unix.SEEK_SET);
+  let rec go got =
+    if got < len then begin
+      let r = Unix.read fd buf got (len - got) in
+      if r = 0 then ov_corrupt "truncated";
+      go (got + r)
+    end
+  in
+  go 0;
+  Bytes.unsafe_to_string buf
+
+let ov_fetch_fd t fd i =
+  let offset, len, checksum = ov_ref_at t.ov_inserted i in
+  if len < 1 || len > 256 * 1024 * 1024 then
+    ov_corrupt "journal overlay row length out of range";
+  let payload = ov_read_exact fd offset len in
+  if ov_checksum payload <> checksum then
+    ov_corrupt "journal overlay row checksum mismatch";
+  ov_parse_insert t payload
+
+(* Open the base file for ref fetches, with the same
+   inode guard the segment folds use. *)
+let ov_open t =
+  match t.snap with
+  | None -> ov_corrupt "overlay journal ref without snapshot"
+  | Some st ->
+      let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+      (match st.st_ino with
+       | Some ino ->
+           let found = (Unix.fstat fd).Unix.st_ino in
+           if found <> ino then begin
+             Unix.close fd;
+             raise
+               (Classified_error
+                  (classified Other_error
+                     (Printf.sprintf
+                        "base file replaced under us \
+                         (expected inode %d, found %d); \
+                         reload and retry"
+                        ino found)))
+           end
+       | None -> ());
+      fd
+
+(* Insertion-order walk: journal refs (oldest) fetched
+   one at a time, then live cells.  Peak is one row plus
+   whatever [f] retains. *)
+let ov_iter t f =
+  let ov = t.ov_inserted in
+  if ov.ov_ref_count > 0 then begin
+    let fd = ov_open t in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        for i = 0 to ov.ov_ref_count - 1 do
+          f (ov_fetch_fd t fd i)
+        done)
+  end;
+  List.iter f (List.rev ov.ov_cells)
+
+(* Newest-first walk (the historical [ov_inserted] list
+   order): live cells as stored, then refs in reverse. *)
+let ov_iter_newest_first t f =
+  let ov = t.ov_inserted in
+  List.iter f ov.ov_cells;
+  if ov.ov_ref_count > 0 then begin
+    let fd = ov_open t in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        for i = ov.ov_ref_count - 1 downto 0 do
+          f (ov_fetch_fd t fd i)
+        done)
+  end
+
+let ov_to_list t =
+  let acc = ref [] in
+  ov_iter t (fun row -> acc := row :: !acc);
+  List.rev !acc
+
+(* Random access for the snapshot planner: index in
+   insertion order, refs fetched on demand through one
+   lazily opened fd; call [release] when done. *)
+let ov_accessor t =
+  let ov = t.ov_inserted in
+  let cells = Array.of_list (List.rev ov.ov_cells) in
+  let fd = ref None in
+  let get i =
+    if i < ov.ov_ref_count then begin
+      let fd =
+        match !fd with
+        | Some fd -> fd
+        | None ->
+            let opened = ov_open t in
+            fd := Some opened;
+            opened
+      in
+      ov_fetch_fd t fd i
+    end
+    else cells.(i - ov.ov_ref_count)
+  in
+  let release () =
+    match !fd with
+    | Some opened ->
+        fd := None;
+        (try Unix.close opened with Unix.Unix_error _ -> ())
+    | None -> ()
+  in
+  (ov.ov_ref_count + Array.length cells, get, release)
+
+(* Keyed update/delete of an overlay row: replace (or
+   drop, [None]) the first row equal to [old] in
+   newest-first order, exactly as the historical list
+   walk did.  A replaced journal ref becomes live cells
+   at the newest end -- its position among overlay rows
+   is not observable through keyed semantics (the row
+   keeps its key), and the journal frame written for the
+   update replays the same result. *)
+let ov_update_first_newest t old replacement =
+  let ov = t.ov_inserted in
+  let rec go_cells = function
+    | [] -> None
+    | row :: rest ->
+        if row = old then
+          Some
+            (match replacement with
+             | Some new_row -> new_row :: rest
+             | None -> rest)
+        else
+          (match go_cells rest with
+           | None -> None
+           | Some rest' -> Some (row :: rest'))
+  in
+  match go_cells ov.ov_cells with
+  | Some cells ->
+      ov.ov_cells <- cells;
+      true
+  | None ->
+      if ov.ov_ref_count = 0 then false
+      else begin
+        let fd = ov_open t in
+        Fun.protect
+          ~finally:(fun () -> Unix.close fd)
+          (fun () ->
+            let found = ref (-1) in
+            let i = ref (ov.ov_ref_count - 1) in
+            while !found < 0 && !i >= 0 do
+              if ov_fetch_fd t fd !i = old then found := !i
+              else decr i
+            done;
+            if !found < 0 then false
+            else begin
+              for j = !found to ov.ov_ref_count - 2 do
+                let offset, len, checksum = ov_ref_at ov (j + 1) in
+                ov_set_ref ov j ~offset ~len ~checksum
+              done;
+              ov.ov_ref_count <- ov.ov_ref_count - 1;
+              (match replacement with
+               | Some new_row -> ov_push_cells ov new_row
+               | None -> ());
+              true
+            end)
+      end
 
 let open_db () =
   { tables = []; schema_version = current_schema_version;
@@ -2898,7 +3218,7 @@ let insert_classified db name cells =
         | Error _ as e -> e
         | Ok () ->
             (match t.snap with
-             | Some _ -> t.ov_inserted <- cells :: t.ov_inserted
+             | Some _ -> ov_push_cells t.ov_inserted cells
              | None ->
                  t.rows <- cells :: t.rows;
                  t.snap_stale <- true
@@ -9851,7 +10171,18 @@ let write_cell_bytes buf pos = function
 
 type table_plan = {
   tp_table : table;
-  tp_rows : cell list array; (* insertion order *)
+  (* phase 219: row accessor in insertion order instead
+     of a retained array -- a materialized plan closes
+     over its rows array, a lazy-append plan fetches
+     journal-ref overlay rows on demand (one row at a
+     time, checksum-verified), so compaction of a large
+     journal tail does not re-materialize it.  [tp_release]
+     closes any fd the accessor opened; the snapshot
+     writer calls it for the plan it used and for any
+     plan it discarded. *)
+  tp_rows : int -> cell list;
+  tp_n_rows : int;
+  tp_release : unit -> unit;
   tp_sizes : int array; (* compact row sizes *)
   tp_meta_totals : int array; (* compact metadata size, all cols *)
   (* (first row, row count, payload length) per segment *)
@@ -9973,26 +10304,43 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
      not qualify and materializes as before.  Returns
      the base segments, their row count and the packed
      decision; any doubt is [None] *)
-  let lazy_append t =
+  let lazy_append_uncached t =
     match reuse t with
     | Prefix_reuse base_segments -> (
         match t.snap with
         | Some st
           when t.rows = [] && Hashtbl.length t.ov_replaced = 0
-               && t.ov_inserted <> []
-               && st.st_segments == base_segments
-               && Array.length base_segments > 0 ->
+               && not (ov_is_empty t.ov_inserted)
+               && st.st_segments == base_segments ->
             let base_rows =
               Array.fold_left
                 (fun acc seg -> acc + seg.seg_rows)
                 0 base_segments
             in
-            let appended = List.length t.ov_inserted in
+            let appended = ov_count t.ov_inserted in
             let n = base_rows + appended in
             let indexed = index_cols_of t <> [] in
-            let packed_base = base_segments.(0).seg_chunks <> "" in
+            (* phase 219: an empty base (table created in
+               the journal tail) has no packed decision to
+               agree with; the canonical decision over the
+               appended rows alone decides *)
+            let packed_base =
+              Array.length base_segments > 0
+              && base_segments.(0).seg_chunks <> ""
+            in
             let packed =
-              if not indexed then
+              if Array.length base_segments = 0 then
+                if not indexed then Some false
+                else begin
+                  let total = ref 0 in
+                  ov_iter t (fun row ->
+                      List.iter
+                        (fun c ->
+                          total := !total + cell_compact_size c)
+                        row);
+                  Some (!total / n <= packed_max_avg_row)
+                end
+              else if not indexed then
                 if packed_base then None else Some false
               else begin
                 let payload =
@@ -10002,13 +10350,13 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                 in
                 let header = 5 * Array.length base_segments in
                 let appended_total =
-                  List.fold_left
-                    (fun acc row ->
-                      acc
-                      + List.fold_left
-                          (fun a c -> a + cell_compact_size c)
-                          0 row)
-                    0 t.ov_inserted
+                  let total = ref 0 in
+                  ov_iter t (fun row ->
+                      List.iter
+                        (fun c ->
+                          total := !total + cell_compact_size c)
+                        row);
+                  !total
                 in
                 let total_lb =
                   max 0 (payload - header - (5 * base_rows))
@@ -10026,7 +10374,7 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
             in
             (match packed with
              | Some packed
-               when base_rows > 0 && n = t.row_count
+               when n = t.row_count
                     && Array.length base_segments
                        <= (n + segment_max_rows - 1)
                           / segment_max_rows
@@ -10035,6 +10383,20 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
              | _ -> None)
         | _ -> None)
     | Full_reuse _ | No_reuse -> None
+  in
+  (* phase 219: memoised -- the packed decision walks
+     the overlay (fetching journal refs), and the plan
+     asks per table several times *)
+  let lazy_append_cache = ref [] in
+  let lazy_append t =
+    match
+      List.find_opt (fun (t', _) -> t' == t) !lazy_append_cache
+    with
+    | Some (_, result) -> result
+    | None ->
+        let result = lazy_append_uncached t in
+        lazy_append_cache := (t, result) :: !lazy_append_cache;
+        result
   in
   List.iter
     (fun t ->
@@ -10069,7 +10431,9 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                 snap_segments
             in
             { tp_table = t;
-              tp_rows = [||];
+              tp_rows = (fun _ -> assert false);
+              tp_n_rows = 0;
+              tp_release = (fun () -> ());
               tp_sizes = [||];
               tp_meta_totals = [||];
               tp_segments = segments;
@@ -10108,22 +10472,21 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
               | Some x -> x
               | None -> assert false
             in
-            let rows = Array.of_list (List.rev t.ov_inserted) in
-            let appended = Array.length rows in
+            let appended, get_row, release = ov_accessor t in
             let sizes = Array.make appended 0 in
             let meta_totals = Array.make appended 0 in
-            Array.iteri
-              (fun i row ->
-                let size = ref 0 in
-                let meta = ref 0 in
-                List.iter
-                  (fun c ->
-                    size := !size + cell_compact_size c;
-                    meta := !meta + cell_meta_compact_size c)
-                  row;
-                sizes.(i) <- !size;
-                meta_totals.(i) <- !meta)
-              rows;
+            for i = 0 to appended - 1 do
+              let row = get_row i in
+              let size = ref 0 in
+              let meta = ref 0 in
+              List.iter
+                (fun c ->
+                  size := !size + cell_compact_size c;
+                  meta := !meta + cell_meta_compact_size c)
+                row;
+              sizes.(i) <- !size;
+              meta_totals.(i) <- !meta
+            done;
             let indexed = index_cols_of t <> [] in
             let appended_segments = ref [] in
             let start = ref 0 in
@@ -10166,7 +10529,9 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                 (Array.of_list (List.rev !appended_segments))
             in
             { tp_table = t;
-              tp_rows = rows;
+              tp_rows = get_row;
+              tp_n_rows = appended;
+              tp_release = release;
               tp_sizes = sizes;
               tp_meta_totals = meta_totals;
               tp_segments = segments;
@@ -10400,7 +10765,9 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
             end)
           prefix_reuse;
         { tp_table = t;
-          tp_rows = rows;
+          tp_rows = (fun i -> rows.(i));
+          tp_n_rows = n;
+          tp_release = (fun () -> ());
           tp_sizes = sizes;
           tp_meta_totals = meta_totals;
           tp_segments = segments;
@@ -10708,7 +11075,7 @@ let emit_segment_payload tp seg_idx emit =
         | Null | Int _ ->
             add_piece scratch_str 0
               (write_cell_compact_bytes scratch 0 cell))
-      tp.tp_rows.(i);
+      (tp.tp_rows i);
     pos := start + size
   done;
   assert (!pos = payload_len);
@@ -11770,7 +12137,16 @@ let keyed_batch_replay_hook :
    journal ops applied (an 'A' batch frame counts its
    sub-ops, keeping journal_stats / compaction accounting
    in op units as before phase 36). *)
-let rec apply_op db payload =
+(* Phase 219: [ref_offset] is the absolute file offset of
+   [payload] in the base file when the caller replayed it
+   from disk (journal tail); an 'I' op on a snapshot table
+   then records a packed journal reference instead of
+   retaining the row (see [ov_inserted]), and a 'C' op
+   creates the table as an empty snapshot over the base
+   file so its journal inserts can reference too.  [None]
+   (legacy whole-file replay, in-memory apply) keeps the
+   historical resident rows. *)
+let rec apply_op_at db ~ref_offset payload =
   if payload = "" then raise (Corrupt "empty log record");
   if payload.[0] = 'A' then begin
     let cur = { data = payload; pos = 1 } in
@@ -11781,19 +12157,26 @@ let rec apply_op db payload =
     for _ = 1 to n do
       let len = get_u32 cur in
       need cur len;
+      let sub_offset = cur.pos in
       let sub = String.sub payload cur.pos len in
       cur.pos <- cur.pos + len;
       if sub = "" || sub.[0] = 'A' then
         raise (Corrupt "nested or empty batch sub-record");
-      applied := !applied + apply_op db sub
+      applied :=
+        !applied
+        + apply_op_at db
+            ~ref_offset:
+              (Option.map (fun base -> base + sub_offset)
+                 ref_offset)
+            sub
     done;
     if cur.pos <> String.length payload then
       raise (Corrupt "trailing bytes in batch frame");
     !applied
   end
-  else apply_single_op db payload
+  else apply_single_op_at db ~ref_offset payload
 
-and apply_single_op db payload =
+and apply_single_op_at db ~ref_offset payload =
   let cur = { data = payload; pos = 1 } in
   let table name =
     match find_table db name with
@@ -11816,7 +12199,15 @@ and apply_single_op db payload =
          raise (Corrupt ("log creates existing table: " ^ name));
        if List.length db.tables >= max_tables then
          raise (Corrupt "too many tables");
-       db.tables <- db.tables @ [ make_table name columns [] 0 None ]
+       let snap =
+         match (ref_offset, db.base_path) with
+         | Some _, Some path ->
+             Some
+               { st_path = path; st_ino = None; st_format = 7;
+                 st_segments = [||]; st_cache = [||] }
+         | _ -> None
+       in
+       db.tables <- db.tables @ [ make_table name columns [] 0 snap ]
    | 'K' ->
        let name = get_str cur in
        let column = get_str cur in
@@ -11838,10 +12229,16 @@ and apply_single_op db payload =
        let t = table (get_str cur) in
        let row = row_of t in
        if t.row_count >= max_rows then raise (Corrupt "too many rows");
-       (* phase 27: replay into the overlay, no materialize *)
-       (match t.snap with
-        | Some _ -> t.ov_inserted <- row :: t.ov_inserted
-        | None ->
+       (* phase 27: replay into the overlay, no materialize;
+          phase 219: a disk-replayed row is a packed
+          journal reference, not a resident row *)
+       (match (t.snap, ref_offset) with
+        | Some _, Some offset ->
+            ov_push_ref t.ov_inserted ~offset
+              ~len:(String.length payload)
+              ~checksum:(ov_checksum payload)
+        | Some _, None -> ov_push_cells t.ov_inserted row
+        | None, _ ->
             invalidate_indexes db t.name;
             t.snap_stale <- true;
             (* phase 142: replayed append keeps the base
@@ -11920,6 +12317,11 @@ and apply_single_op db payload =
   if cur.pos <> String.length payload then
     raise (Corrupt "trailing bytes in log record");
   1
+
+let apply_op db payload = apply_op_at db ~ref_offset:None payload
+
+let apply_single_op db payload =
+  apply_single_op_at db ~ref_offset:None payload
 
 let deserialize_v2 data path =
   let len = String.length data in
@@ -12610,7 +13012,7 @@ let materialize_impl t =
                 all := folded :: !all)
               st.st_segments;
             let rows =
-              List.concat (List.rev !all) @ List.rev t.ov_inserted
+              List.concat (List.rev !all) @ ov_to_list t
             in
             if List.length rows <> t.row_count then
               raise (Corrupt "table row count mismatch");
@@ -12627,7 +13029,7 @@ let materialize_impl t =
                else Some { st with st_cache = [||] });
             if overlay_nonempty t then t.snap_stale <- true;
             Hashtbl.clear t.ov_replaced;
-            t.ov_inserted <- [];
+            ov_clear t.ov_inserted;
             t.rows <- List.rev rows;
             t.snap <- None;
             Ok ())
@@ -12679,11 +13081,13 @@ let replay_batch_frame_streamed db fd offset payload_len
     if len < 0 then raise (Corrupt "length overflow");
     pos := !pos + 4;
     if !pos + len > payload_len then raise (Corrupt "truncated");
-    let sub = read_exact_at fd (offset + 4 + !pos) len in
+    let sub_offset = offset + 4 + !pos in
+    let sub = read_exact_at fd sub_offset len in
     pos := !pos + len;
     if sub = "" || sub.[0] = 'A' then
       raise (Corrupt "nested or empty batch sub-record");
-    applied := !applied + apply_op db sub
+    applied :=
+      !applied + apply_op_at db ~ref_offset:(Some sub_offset) sub
   done;
   if !pos <> payload_len then
     raise (Corrupt "trailing bytes in batch frame");
@@ -12723,6 +13127,9 @@ let replay_single_frame_streamed db fd offset payload_len
   let buf_pos = ref 0 in
   let buf_len = ref 0 in
   let cur = ref 0 in
+  (* phase 219: FNV over the payload as it is consumed,
+     so an 'I' ref checksum needs no payload re-read *)
+  let ov_h = ref ov_checksum_init in
   let need n =
     if n < 0 || !cur + n > payload_len then
       raise (Corrupt "truncated")
@@ -12747,6 +13154,7 @@ let replay_single_frame_streamed db fd offset payload_len
     need 1;
     if !buf_pos >= !buf_len then refill ();
     let b = Bytes.get buf !buf_pos in
+    ov_h := ov_checksum_feed !ov_h (Char.code b);
     incr buf_pos;
     incr cur;
     b
@@ -12758,6 +13166,11 @@ let replay_single_frame_streamed db fd offset payload_len
     while !got < n do
       if !buf_pos >= !buf_len then refill ();
       let take = min (!buf_len - !buf_pos) (n - !got) in
+      for k = 0 to take - 1 do
+        ov_h :=
+          ov_checksum_feed !ov_h
+            (Char.code (Bytes.get buf (!buf_pos + k)))
+      done;
       Bytes.blit buf !buf_pos out !got take;
       buf_pos := !buf_pos + take;
       cur := !cur + take;
@@ -12821,7 +13234,17 @@ let replay_single_frame_streamed db fd offset payload_len
          raise (Corrupt ("log creates existing table: " ^ name));
        if List.length db.tables >= max_tables then
          raise (Corrupt "too many tables");
-       db.tables <- db.tables @ [ make_table name columns [] 0 None ]
+       (* phase 219: empty snapshot over the base file, so
+          journal inserts reference instead of residing *)
+       let snap =
+         match db.base_path with
+         | Some path ->
+             Some
+               { st_path = path; st_ino = None; st_format = 7;
+                 st_segments = [||]; st_cache = [||] }
+         | None -> None
+       in
+       db.tables <- db.tables @ [ make_table name columns [] 0 snap ]
    | 'K' ->
        let name = str () in
        let column = str () in
@@ -12844,7 +13267,12 @@ let replay_single_frame_streamed db fd offset payload_len
        let row = row_of t in
        if t.row_count >= max_rows then raise (Corrupt "too many rows");
        (match t.snap with
-        | Some _ -> t.ov_inserted <- row :: t.ov_inserted
+        | Some _ ->
+            (* phase 219: packed journal reference; the
+               checksum accumulated as the payload was
+               consumed above *)
+            ov_push_ref t.ov_inserted ~offset:(offset + 4)
+              ~len:payload_len ~checksum:!ov_h
         | None ->
             invalidate_indexes db t.name;
             t.snap_stale <- true;
@@ -13333,7 +13761,7 @@ let deserialize_v34 format fd path file_size =
               with Corrupt msg ->
                 raise (Corrupt (verify_error msg))
             in
-            apply_op db payload
+            apply_op_at db ~ref_offset:(Some (!pos + 4)) payload
           end
         in
         db.journal_base_frames <-
@@ -15576,12 +16004,10 @@ let index_cache_classified db ki t col =
                    (List.rev t.rows)));
         (* cold-inserted overlay rows sort after snapshot rows *)
         if t.snap <> None then
-          List.iter
-            (fun row ->
+          ov_iter t (fun row ->
               match List.nth_opt row col with
               | Some key -> add key (Live_row row)
-              | None -> raise (Corrupt "overlay row width mismatch"))
-            (List.rev t.ov_inserted);
+              | None -> raise (Corrupt "overlay row width mismatch"));
         ki.ki_cache <- Some cache;
         Ok cache
       with
@@ -15685,12 +16111,13 @@ let overlay_matches_scan t col key =
       | None -> ())
     t.ov_replaced;
   let inserted =
-    List.filter
-      (fun row ->
+    let acc = ref [] in
+    ov_iter t (fun row ->
         if List.length row <> List.length t.columns then
           raise (Corrupt "overlay row width mismatch")
-        else List.nth_opt row col = Some key)
-      (List.rev t.ov_inserted)
+        else if List.nth_opt row col = Some key then
+          acc := row :: !acc);
+    List.rev !acc
   in
   ( List.sort (fun (a, _) (b, _) -> compare a b) !changed_in,
     inserted )
@@ -15721,8 +16148,7 @@ let overlay_grouped t col =
         (List.sort (fun (a, _) (b, _) -> compare a b) rows))
     changed;
   let inserted = Hashtbl.create 64 in
-  List.iter
-    (fun row ->
+  ov_iter t (fun row ->
       if List.length row <> List.length t.columns then
         raise (Corrupt "overlay row width mismatch");
       match List.nth_opt row col with
@@ -15731,8 +16157,7 @@ let overlay_grouped t col =
             Option.value ~default:[] (Hashtbl.find_opt inserted key)
           in
           Hashtbl.replace inserted key (row :: prev)
-      | None -> raise (Corrupt "overlay row width mismatch"))
-    (List.rev t.ov_inserted);
+      | None -> raise (Corrupt "overlay row width mismatch"));
   Hashtbl.iter
     (fun key rows -> Hashtbl.replace inserted key (List.rev rows))
     inserted;
@@ -16941,11 +17366,9 @@ let fold_table_rows t init f =
                       acc := f !acc row)
                 rows spans)
             st.st_segments;
-          List.iter
-            (fun row ->
+          ov_iter t (fun row ->
               incr count;
-              acc := f !acc row)
-            (List.rev t.ov_inserted);
+              acc := f !acc row);
           if !count <> t.row_count then
             raise (Corrupt "table row count mismatch");
           !acc)
@@ -17331,7 +17754,7 @@ let fold_matching_rows t col wanted init f =
                   if cur.pos <> String.length payload then
                     raise (Corrupt "trailing bytes in segment"))
             st.st_segments;
-          List.iter consider (List.rev t.ov_inserted);
+          ov_iter t consider;
           if !count <> t.row_count then
             raise (Corrupt "table row count mismatch");
           !acc)
@@ -18349,15 +18772,8 @@ let keyed_apply db t col prepared =
            | Keyed_offset offset ->
                Hashtbl.replace t.ov_replaced offset kp.kp_new
            | Keyed_live old ->
-               let rec go = function
-                 | [] -> []
-                 | row :: rest when row = old -> (
-                     match kp.kp_new with
-                     | Some new_row -> new_row :: rest
-                     | None -> rest)
-                 | row :: rest -> row :: go rest
-               in
-               t.ov_inserted <- go t.ov_inserted)
+               ignore
+                 (ov_update_first_newest t old kp.kp_new))
          prepared
    | None ->
        t.snap_stale <- true;
@@ -19315,13 +19731,11 @@ let existing_key_hashes db ki t col =
                             :: !acc)
                     (decode_block_all_entries si blk view))
                 si.si_blocks;
-              List.iter
-                (fun row ->
+              ov_iter_newest_first t (fun row ->
                   match List.nth_opt row col with
                   | Some key -> acc := (key, row_hash_for db row) :: !acc
                   | None ->
-                      raise (Corrupt "overlay row width mismatch"))
-                t.ov_inserted;
+                      raise (Corrupt "overlay row width mismatch"));
               !acc
           | None -> (
               match index_cache_classified db ki t col with
@@ -20211,7 +20625,7 @@ let table_overlay_count db name =
   match find_table db name with
   | None -> 0
   | Some t ->
-      Hashtbl.length t.ov_replaced + List.length t.ov_inserted
+      Hashtbl.length t.ov_replaced + ov_count t.ov_inserted
 
 let () =
   keyed_batch_replay_hook :=
@@ -20539,7 +20953,7 @@ let prepare_merged_index ki col n_cols tp old_fd old_offset
        rows of a lazy table ([tp_base_rows] = [base_rows]
        then, 0 for a materialized plan); the row arrays
        are indexed by [seq - tp_base_rows] either way *)
-    let n = tp.tp_base_rows + Array.length tp.tp_rows in
+    let n = tp.tp_base_rows + tp.tp_n_rows in
     let payload_start = old_offset + 4 in
     let mode =
       if old_len <= 0 then '\000'
@@ -20620,7 +21034,7 @@ let prepare_merged_index ki col n_cols tp old_fd old_offset
       Array.init (n - base_rows) (fun k ->
           let seq = base_rows + k in
           let j = seq - tp.tp_base_rows in
-          let row = tp.tp_rows.(j) in
+          let row = tp.tp_rows j in
           let meta = Buffer.create 32 in
           List.iteri
             (fun j cell ->
@@ -21093,7 +21507,8 @@ let reuse_candidates db path =
               | Some st when t.rows = [] ->
                   ( Some st,
                     Hashtbl.length t.ov_replaced = 0
-                    && t.ov_inserted <> [] && not t.snap_stale )
+                    && not (ov_is_empty t.ov_inserted)
+                    && not t.snap_stale )
               | None -> (
                   match t.base_layout with
                   | Some st
@@ -21156,7 +21571,7 @@ let reuse_candidates db path =
                 then Full_reuse segments
                 else if
                   append_only && segments_ok && packed_consistent
-                  && Array.length segments > 0 && base_rows > 0
+                  && (Array.length segments = 0 || base_rows > 0)
                   && base_rows < t.row_count
                   && not (Hashtbl.mem touched_noninsert t.name)
                 then Prefix_reuse segments
@@ -21741,6 +22156,11 @@ let txn_commit handle =
 
 let txn_abort handle = txn_cleanup handle
 
+(* Phase 219: close any journal-ref fds a snapshot plan's
+   row accessors opened. *)
+let release_plan plan =
+  List.iter (fun tp -> tp.tp_release ()) plan.pl_tables
+
 let save_snapshot db path =
   if savepoint_active db then persist_refused "save"
   else if !txn_in_progress = 0 && txn_recovery_pending path then
@@ -21752,6 +22172,7 @@ let save_snapshot db path =
     | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
     | None -> ()
   in
+  let plan_ref = ref None in
   let reuse_ctx = reuse_candidates db path in
   let close_old () =
     match reuse_ctx with
@@ -21811,9 +22232,13 @@ let save_snapshot db path =
             && dead >= 0
             && not (dead > 1024 * 1024 && dead * 4 > plan.pl_reused_bytes)
           then (plan, dead)
-          else (snapshot_plan db, 0)
+          else begin
+            release_plan plan;
+            (snapshot_plan db, 0)
+          end
       | None -> (snapshot_plan db, 0)
     in
+    plan_ref := Some plan;
     let preserving = plan.pl_reused_bytes > 0 in
     let tmp_name, fd = open_unique_tmp path in
     tmp := Some tmp_name;
@@ -22401,7 +22826,9 @@ let save_snapshot db path =
               in
               let full =
                 { tp with
-                  tp_rows = rows;
+                  tp_rows = (fun i -> rows.(i));
+                  tp_n_rows = n;
+                  tp_release = (fun () -> ());
                   tp_sizes = sizes;
                   tp_meta_totals = meta_totals;
                   tp_span_offsets = span_offsets;
@@ -22507,7 +22934,8 @@ let save_snapshot db path =
                           rows
                       | _ ->
                           let rows =
-                            Array.map Array.of_list tp.tp_rows
+                            Array.init tp.tp_n_rows (fun i ->
+                                Array.of_list (tp.tp_rows i))
                           in
                           rows_cache := Some (tp, rows);
                           rows
@@ -22639,7 +23067,14 @@ let save_snapshot db path =
        takes the phase 137 layout below *)
     List.iter
       (fun tp ->
-        if tp.tp_base_rows > 0 then
+        (* phase 219: an empty-base lazy append (table
+           created in the journal) has tp_base_rows = 0
+           but the same fold-in applies *)
+        if
+          tp.tp_base_rows > 0
+          || (tp.tp_reuse = None
+              && not (ov_is_empty tp.tp_table.ov_inserted))
+        then
           match tp.tp_table.snap with
           | Some st ->
               tp.tp_table.snap <-
@@ -22662,7 +23097,7 @@ let save_snapshot db path =
                           if si < Array.length st.st_cache then
                             st.st_cache.(si)
                           else None) };
-              tp.tp_table.ov_inserted <- []
+              ov_clear tp.tp_table.ov_inserted
           | None -> ())
       plan.pl_tables;
     (* phase 137: record every table's layout in the new
@@ -22775,13 +23210,16 @@ let save_snapshot db path =
            | Some (_, offset) -> Some offset
            | None -> None))
       db.indexes;
+    release_plan plan;
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
+      Option.iter release_plan !plan_ref;
       unlink_tmp ();
       close_old ();
       Error (classified Io_error ("save: " ^ Unix.error_message e))
   | Short_write ->
+      Option.iter release_plan !plan_ref;
       unlink_tmp ();
       close_old ();
       Error (classified Io_error "save: short write")
@@ -22789,16 +23227,19 @@ let save_snapshot db path =
       (* lazy-segment materialize failure, already
          classified corrupt/io at its source; message is
          the historical bare materialize message *)
+      Option.iter release_plan !plan_ref;
       unlink_tmp ();
       close_old ();
       Error e
   | Corrupt msg ->
       (* encode-time bound violations on in-memory rows:
          not file corruption *)
+      Option.iter release_plan !plan_ref;
       unlink_tmp ();
       close_old ();
       Error (classified Other_error ("save: " ^ msg))
   | Failure msg ->
+      Option.iter release_plan !plan_ref;
       unlink_tmp ();
       close_old ();
       Error (classified Other_error msg)
@@ -23181,6 +23622,127 @@ let compact_classified db path =
 let compact db path =
   Result.map_error classified_error_to_string
     (compact_classified db path)
+
+(* ---- phase 219: evict resident rows to the snapshot,
+   and batched streaming import ---- *)
+
+(* Drop resident rows of every table whose on-disk
+   snapshot segments exactly describe it (the state right
+   after a snapshot save / compaction): the table becomes
+   lazy over those segments, exactly as a fresh load
+   would leave it, so peak memory after a bulk write is
+   the directory, not the data.  Tables that do not
+   qualify (journal pending, overlay present, layout
+   unknown) keep their rows -- eviction never guesses.
+   Returns how many tables were evicted.  Observable only
+   through [table_materialized] and residency: every read
+   path already handles the lazy shape. *)
+let evict_tables db =
+  let evicted = ref 0 in
+  List.iter
+    (fun t ->
+      match (t.snap, t.base_layout) with
+      | None, Some st
+        when db.journal = [] && not (overlay_nonempty t)
+             && List.length t.rows = t.row_count
+             && Array.fold_left
+                  (fun acc seg -> acc + seg.seg_rows)
+                  0 st.st_segments
+                = t.row_count ->
+          t.snap <-
+            Some
+              { st with
+                st_cache =
+                  Array.make (Array.length st.st_segments) None };
+          t.rows <- [];
+          t.base_layout <- None;
+          if t.name = "session_message" then db.sm_index <- None;
+          incr evicted
+      | _ -> ())
+    db.tables;
+  !evicted
+
+(* Checkpoint for bulk writers: fold the journal into the
+   snapshot (compaction) and evict resident rows, so a
+   long import's residency is bounded by one chunk
+   between checkpoints instead of the whole table.
+   [threshold_bytes] is the journal-tail size that makes
+   a checkpoint due; below it this is a no-op. *)
+let checkpoint_evict_classified db path ~threshold_bytes =
+  let tail = max 0 (db.base_len - db.snapshot_len) in
+  if db.base_path <> Some path || tail < threshold_bytes then
+    Ok false
+  else
+    Result.map
+      (fun () ->
+        ignore (evict_tables db);
+        true)
+      (compact_classified db path)
+
+(* Streaming bulk import: rows are pulled from [next]
+   one at a time (never a whole-table list), inserted in
+   chunks of [batch] rows, each chunk saved before the
+   next is pulled, and whenever the journal tail crosses
+   [checkpoint_bytes] the snapshot is compacted and
+   resident rows evicted.  Peak residency is one chunk
+   plus the journal tail under the checkpoint bound,
+   independent of the import size.  FK enforcement is
+   suspended exactly as [import_rows] (stock-import row
+   order).  Unlike [import_rows] this is not
+   validate-everything-first: a row the producer yields
+   that fails validation (width, cell bound, row bound)
+   stops the import with that error and the chunks
+   already saved stay saved -- the caller owns the
+   producer, so it can validate upstream; the count of
+   rows imported before the failure is not returned, the
+   table row count is the record.  Returns rows imported. *)
+let import_rows_batched_classified db path name
+    ?(batch = 2000) ?(checkpoint_bytes = 4 * 1024 * 1024) next =
+  match find_table db name with
+  | None ->
+      Error (classified Other_error ("no such table: " ^ name))
+  | Some t ->
+      let batch = max 1 batch in
+      with_fk_suspended db (fun () ->
+          let imported = ref 0 in
+          let rec chunk () =
+            let rec pull n =
+              if n = 0 then Ok true
+              else
+                match next () with
+                | None -> Ok false
+                | Some cells ->
+                    if List.length cells <> List.length t.columns
+                    then
+                      Error
+                        (classified Other_error
+                           ("import column count mismatch: "
+                            ^ name))
+                    else
+                      Result.bind
+                        (check_cells_classified cells)
+                        (fun () ->
+                          Result.bind
+                            (insert_classified db name cells)
+                            (fun () ->
+                              incr imported;
+                              pull (n - 1)))
+            in
+            match pull batch with
+            | Error _ as e -> e
+            | Ok more -> (
+                match save_classified db path with
+                | Error _ as e -> e
+                | Ok () -> (
+                    match
+                      checkpoint_evict_classified db path
+                        ~threshold_bytes:checkpoint_bytes
+                    with
+                    | Error _ as e -> e
+                    | Ok _ ->
+                        if more then chunk () else Ok !imported))
+          in
+          chunk ())
 
 (* ---- schema migration (phase 21) ----
 
@@ -23950,7 +24512,8 @@ let integrity_check_file path =
                                raise
                                  (Corrupt (verify_error msg))
                            in
-                           apply_op db payload
+                           apply_op_at db
+                             ~ref_offset:(Some (!pos + 4)) payload
                          end
                        in
                        incr journal_frames;
@@ -24382,7 +24945,7 @@ let recover_file src dst =
                                t.row_count <- List.length rows;
                                t.snap <- None;
                                Hashtbl.clear t.ov_replaced;
-                               t.ov_inserted <- [];
+                               ov_clear t.ov_inserted;
                                t.base_layout <- None;
                                t.snap_stale <- true)
                          db.tables;
@@ -24442,7 +25005,7 @@ let recover_file src dst =
                              (fun t ->
                                ( t, t.columns, t.n_columns,
                                  t.rows, t.row_count, t.snap,
-                                 t.ov_inserted,
+                                 ov_copy t.ov_inserted,
                                  Hashtbl.copy t.ov_replaced,
                                  t.snap_stale, t.base_layout ))
                              db.tables,
@@ -24460,7 +25023,12 @@ let recover_file src dst =
                              t.rows <- rows;
                              t.row_count <- row_count;
                              t.snap <- snap;
-                             t.ov_inserted <- ov_inserted;
+                             t.ov_inserted.ov_ref_chunks <-
+                               ov_inserted.ov_ref_chunks;
+                             t.ov_inserted.ov_ref_count <-
+                               ov_inserted.ov_ref_count;
+                             t.ov_inserted.ov_cells <-
+                               ov_inserted.ov_cells;
                              Hashtbl.clear t.ov_replaced;
                              Hashtbl.iter
                                (Hashtbl.replace t.ov_replaced)
@@ -24559,7 +25127,10 @@ let recover_file src dst =
                                            (Corrupt
                                               (verify_error msg))
                                      in
-                                     apply_op db payload
+                                     apply_op_at db
+                                       ~ref_offset:
+                                         (Some (frame_offset + 4))
+                                       payload
                                    end);
                                 incr journal_recovered
                               with
@@ -26584,6 +27155,7 @@ let pragma_file path name arg =
    no handle to an attached db value escapes). *)
 let copy_table_for_savepoint t =
   { t with
+    ov_inserted = ov_copy t.ov_inserted;
     ov_replaced = Hashtbl.copy t.ov_replaced;
     snap =
       (match t.snap with
@@ -27168,6 +27740,13 @@ let delete_where_qualified db qualified pred =
 let select_all_qualified_classified db qualified =
   Result.bind (resolve_qualified db qualified)
     (fun (owner, _, table) -> select_all_classified owner table)
+
+(* Phase 219: streaming fold over a qualified table, the
+   [fold_rows_classified] twin for attached schemas. *)
+let fold_rows_qualified_classified db qualified init f =
+  Result.bind (resolve_qualified db qualified)
+    (fun (owner, _, table) ->
+      fold_rows_classified owner table init f)
 
 let select_all_qualified db qualified =
   Result.map_error classified_error_to_string
@@ -28127,6 +28706,10 @@ let select_all_classified db a1 =
 (* Phase 218: streaming fold (see [fold_table_rows]). *)
 let fold_rows_classified db a1 a2 a3 =
   with_db_lock db (fun () -> fold_rows_classified db a1 a2 a3)
+
+let fold_rows_qualified_classified db a1 a2 a3 =
+  with_db_lock db (fun () ->
+      fold_rows_qualified_classified db a1 a2 a3)
 
 let materialize_table_classified db a1 =
   with_db_lock db (fun () -> materialize_table_classified db a1)
@@ -29922,6 +30505,19 @@ let compact_classified db a1 =
 
 let compact db a1 =
   with_db_lock db (fun () -> compact db a1)
+
+(* Phase 219: evict / checkpoint / batched import. *)
+let evict_tables db = with_db_lock db (fun () -> evict_tables db)
+
+let checkpoint_evict_classified db a1 ~threshold_bytes =
+  with_db_lock db (fun () ->
+      checkpoint_evict_classified db a1 ~threshold_bytes)
+
+let import_rows_batched_classified db a1 a2 ?batch
+    ?checkpoint_bytes a3 =
+  with_db_lock db (fun () ->
+      import_rows_batched_classified db a1 a2 ?batch
+        ?checkpoint_bytes a3)
 
 (* Phase 161: dump_db is db-first and takes the same
    per-db lock; dump_file / import_dump /
