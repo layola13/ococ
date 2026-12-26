@@ -8820,6 +8820,1476 @@ let path_model segments =
   in
   go segments
 
+(* ---- kiro / auggie external adapters ----
+   Original cxu (latest main auggieRedirector.ts; kiro
+   backend in the freehand line: kiroTuiRelay/kiroServer/
+   kiroRoutes/awsEventStream) serves these CLIs through a
+   local adapter, not a public config: kiro-cli speaks
+   AWS-JSON (x-amz-target) + AWS EventStream to
+   KIRO_KAS_ENDPOINT; auggie speaks the Augment API
+   (get-models/chat-stream/...) to AUGMENT_API_URL with
+   AUGMENT_SESSION_AUTH. Here both adapters live on the
+   cxu gateway under /api/relay-gateway/<p>/<g>/kiro and
+   .../auggie/<augment-path>, translate to OpenAI chat,
+   and re-enter this gateway's chat route over loopback
+   so key rotation/quota/mapping/logging apply unchanged.
+   The env export sets the CLI token to the gateway token,
+   so the external-route auth above covers adapters too. *)
+
+let adapter_starts_with text prefix =
+  String.length text >= String.length prefix
+  && String.sub text 0 (String.length prefix) = prefix
+
+let crc32_table =
+  Array.init 256 (fun n ->
+      let c = ref n in
+      for _ = 1 to 8 do
+        c :=
+          if !c land 1 <> 0 then 0xEDB88320 lxor (!c lsr 1)
+          else !c lsr 1
+      done;
+      !c)
+
+let crc32 text =
+  let crc = ref 0xFFFFFFFF in
+  String.iter
+    (fun ch ->
+      crc :=
+        crc32_table.((!crc lxor Char.code ch) land 0xFF)
+        lxor (!crc lsr 8))
+    text;
+  !crc lxor 0xFFFFFFFF
+
+let be32 n =
+  String.init 4 (fun i ->
+      Char.chr ((n lsr (24 - (8 * i))) land 0xFF))
+
+(* AWS EventStream frame: prelude + headers + payload + crc *)
+let aws_event_frame event_type payload =
+  let header name value =
+    String.make 1 (Char.chr (String.length name))
+    ^ name ^ "\007"
+    ^ String.make 2 (Char.chr 0)
+    |> fun prefix ->
+    let len = String.length value in
+    String.sub prefix 0 (String.length prefix - 2)
+    ^ String.make 1 (Char.chr ((len lsr 8) land 0xFF))
+    ^ String.make 1 (Char.chr (len land 0xFF))
+    ^ value
+  in
+  let headers =
+    header ":message-type" "event"
+    ^ header ":event-type" event_type
+    ^ header ":content-type" "application/json"
+  in
+  let total = 12 + String.length headers + String.length payload + 4 in
+  let prelude = be32 total ^ be32 (String.length headers) in
+  let body = prelude ^ be32 (crc32 prelude) ^ headers ^ payload in
+  body ^ be32 (crc32 body)
+
+let adapter_uuid () =
+  let hex = secure_random_hex 16 in
+  Printf.sprintf "%s-%s-4%s-%s-%s"
+    (String.sub hex 0 8) (String.sub hex 8 4)
+    (String.sub hex 13 3) (String.sub hex 16 4)
+    (String.sub hex 20 12)
+
+(* loopback chat call into this gateway; streams SSE deltas
+   to callbacks. Returns Ok usage-json or Error message. *)
+let adapter_chat_stream ~port ~provider_name ~group_name ~token
+    ~request ~on_text ~on_reasoning ~on_tool =
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Fun.protect
+    ~finally:(fun () -> try Unix.close sock with _ -> ())
+    (fun () ->
+      Unix.setsockopt_float sock Unix.SO_RCVTIMEO 300.0;
+      Unix.connect sock
+        (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+      let body = Json.to_string request in
+      let path =
+        Printf.sprintf "/api/relay-gateway/%s/%s/v1/chat/completions"
+          (uri_encode_component provider_name)
+          (uri_encode_component group_name)
+      in
+      send_all sock
+        (Printf.sprintf
+           "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\n\
+            Authorization: Bearer %s\r\n\
+            Content-Type: application/json\r\n\
+            Content-Length: %d\r\nConnection: close\r\n\r\n%s"
+           path token (String.length body) body);
+      (* buffered reader with chunked decoding *)
+      let buf = ref "" in
+      let fill () =
+        let chunk = Bytes.create 16384 in
+        match Unix.read sock chunk 0 16384 with
+        | 0 -> false
+        | n ->
+            buf := !buf ^ Bytes.sub_string chunk 0 n;
+            true
+        | exception Unix.Unix_error (Unix.EINTR, _, _) -> true
+      in
+      let rec read_until marker =
+        match
+          let rec find i =
+            if i + String.length marker > String.length !buf
+            then None
+            else if
+              String.sub !buf i (String.length marker) = marker
+            then Some i
+            else find (i + 1)
+          in
+          find 0
+        with
+        | Some i ->
+            let out = String.sub !buf 0 i in
+            buf :=
+              String.sub !buf
+                (i + String.length marker)
+                (String.length !buf - i - String.length marker);
+            Some out
+        | None -> if fill () then read_until marker else None
+      in
+      match read_until "\r\n\r\n" with
+      | None -> Error "cxu adapter: gateway closed without reply"
+      | Some head -> (
+          let status =
+            try
+              Scanf.sscanf head "HTTP/1.1 %d" (fun n -> n)
+            with _ -> 0
+          in
+          let chunked =
+            contains_sub (String.lowercase_ascii head) "chunked"
+          in
+          let usage = ref Json.Null in
+          let error_text = Buffer.create 256 in
+          let line_buf = ref "" in
+          let handle_sse_line line =
+            let line = String.trim line in
+            if String.length line > 5
+               && String.sub line 0 5 = "data:"
+            then begin
+              let data =
+                String.trim
+                  (String.sub line 5 (String.length line - 5))
+              in
+              if data <> "[DONE]" && data <> "" then
+                match Json.parse data with
+                | Ok json -> (
+                    (match get "usage" json with
+                     | Some (Json.Object _ as u) -> usage := u
+                     | _ -> ());
+                    match get "choices" json with
+                    | Some (Json.Array (choice :: _)) -> (
+                        let delta =
+                          match get "delta" choice with
+                          | Some d -> d
+                          | None ->
+                              Option.value (get "message" choice)
+                                ~default:Json.Null
+                        in
+                        (match get_string "content" delta with
+                         | Some text when text <> "" ->
+                             on_text text
+                         | _ -> ());
+                        (match
+                           get_string "reasoning_content" delta
+                         with
+                         | Some text when text <> "" ->
+                             on_reasoning text
+                         | _ -> ());
+                        match get "tool_calls" delta with
+                        | Some (Json.Array calls) ->
+                            List.iter
+                              (fun call ->
+                                let fn =
+                                  Option.value
+                                    (get "function" call)
+                                    ~default:Json.Null
+                                in
+                                on_tool
+                                  ~index:
+                                    (Option.value
+                                       (get_int "index" call)
+                                       ~default:0)
+                                  ~id:
+                                    (Option.value
+                                       (get_string "id" call)
+                                       ~default:"")
+                                  ~name:
+                                    (Option.value
+                                       (get_string "name" fn)
+                                       ~default:"")
+                                  ~args:
+                                    (Option.value
+                                       (get_string "arguments" fn)
+                                       ~default:""))
+                              calls
+                        | _ -> ())
+                    | _ -> ())
+                | Error _ -> ()
+            end
+          in
+          let feed text =
+            if status < 200 || status >= 300 then
+              Buffer.add_string error_text text
+            else begin
+              line_buf := !line_buf ^ text;
+              let rec drain () =
+                match String.index_opt !line_buf '\n' with
+                | Some i ->
+                    handle_sse_line (String.sub !line_buf 0 i);
+                    line_buf :=
+                      String.sub !line_buf (i + 1)
+                        (String.length !line_buf - i - 1);
+                    drain ()
+                | None -> ()
+              in
+              drain ()
+            end
+          in
+          let rec read_exact n =
+            if String.length !buf >= n then begin
+              let out = String.sub !buf 0 n in
+              buf :=
+                String.sub !buf n (String.length !buf - n);
+              Some out
+            end
+            else if fill () then read_exact n
+            else None
+          in
+          if chunked then begin
+            let rec chunks () =
+              match read_until "\r\n" with
+              | None -> ()
+              | Some size_line -> (
+                  let size =
+                    int_of_string_opt
+                      ("0x"
+                      ^ String.trim
+                          (match
+                             String.index_opt size_line ';'
+                           with
+                           | Some i ->
+                               String.sub size_line 0 i
+                           | None -> size_line))
+                  in
+                  match size with
+                  | Some 0 -> ()
+                  | Some n -> (
+                      match read_exact n with
+                      | Some data ->
+                          feed data;
+                          ignore (read_exact 2);
+                          chunks ()
+                      | None -> ())
+                  | None -> ())
+            in
+            chunks ()
+          end
+          else begin
+            feed !buf;
+            buf := "";
+            while fill () do
+              feed !buf;
+              buf := ""
+            done
+          end;
+          if !line_buf <> "" then handle_sse_line !line_buf;
+          if status >= 200 && status < 300 then Ok !usage
+          else
+            Error
+              (Printf.sprintf
+                 "cxu adapter: gateway HTTP %d: %s" status
+                 (String.trim (Buffer.contents error_text)))))
+
+let adapter_models group =
+  sync_models group
+  |> List.map (fun model -> fst (split_context_variant model))
+  |> dedup_strings
+
+let adapter_default_model group =
+  match adapter_models group with
+  | model :: _ -> model
+  | [] -> ""
+
+let json_array json =
+  match json with Some (Json.Array items) -> items | _ -> []
+
+let text_of_json = function
+  | Some (Json.String text) -> text
+  | _ -> ""
+
+(* ---- kiro ---- *)
+
+let kiro_chat_request body group =
+  let conversation =
+    Option.value (get "conversationState" body)
+      ~default:Json.Null
+  in
+  let current =
+    Option.value
+      (get "userInputMessage"
+         (Option.value (get "currentMessage" conversation)
+            ~default:Json.Null))
+      ~default:Json.Null
+  in
+  let messages = ref [] in
+  let push msg = messages := msg :: !messages in
+  (match get_string "systemPrompt" body with
+   | Some text when text <> "" ->
+       push
+         (Json.Object
+            [ ("role", Json.String "system");
+              ("content", Json.String text) ])
+   | _ -> ());
+  let append_user user =
+    let context =
+      Option.value (get "userInputMessageContext" user)
+        ~default:Json.Null
+    in
+    List.iter
+      (fun result ->
+        let id =
+          match get_string "toolUseId" result with
+          | Some id -> id
+          | None ->
+              Option.value (get_string "tool_use_id" result)
+                ~default:""
+        in
+        if id <> "" then begin
+          let output =
+            json_array (get "content" result)
+            |> List.map (fun part ->
+                   match get_string "text" part with
+                   | Some text -> text
+                   | None -> (
+                       match get "json" part with
+                       | Some json -> Json.to_string json
+                       | None -> ""))
+            |> String.concat "\n"
+          in
+          push
+            (Json.Object
+               [ ("role", Json.String "tool");
+                 ("tool_call_id", Json.String id);
+                 ("content", Json.String output) ])
+        end)
+      (json_array (get "toolResults" context));
+    let content =
+      Option.value (get_string "content" user) ~default:""
+    in
+    let images =
+      json_array (get "images" user)
+      |> List.filter_map (fun image ->
+             let format =
+               String.lowercase_ascii
+                 (Option.value (get_string "format" image)
+                    ~default:"")
+             in
+             let bytes =
+               Option.value
+                 (get_string "bytes"
+                    (Option.value (get "source" image)
+                       ~default:Json.Null))
+                 ~default:""
+             in
+             if
+               List.mem format [ "png"; "jpeg"; "gif"; "webp" ]
+               && bytes <> ""
+             then
+               Some
+                 (Json.Object
+                    [ ("type", Json.String "image_url");
+                      ( "image_url",
+                        Json.Object
+                          [ ( "url",
+                              Json.String
+                                (Printf.sprintf
+                                   "data:image/%s;base64,%s"
+                                   format bytes) ) ] ) ])
+             else None)
+    in
+    if images <> [] then
+      push
+        (Json.Object
+           [ ("role", Json.String "user");
+             ( "content",
+               Json.Array
+                 ((if content = "" then []
+                   else
+                     [ Json.Object
+                         [ ("type", Json.String "text");
+                           ("text", Json.String content) ] ])
+                  @ images) ) ])
+    else if content <> "" then
+      push
+        (Json.Object
+           [ ("role", Json.String "user");
+             ("content", Json.String content) ])
+  in
+  List.iter
+    (fun entry ->
+      match get "userInputMessage" entry with
+      | Some user -> append_user user
+      | None -> (
+          match get "assistantResponseMessage" entry with
+          | Some answer ->
+              let calls =
+                json_array (get "toolUses" answer)
+                |> List.filter_map (fun call ->
+                       let id =
+                         match get_string "toolUseId" call with
+                         | Some id -> id
+                         | None ->
+                             Option.value
+                               (get_string "tool_use_id" call)
+                               ~default:""
+                       in
+                       let name =
+                         Option.value (get_string "name" call)
+                           ~default:""
+                       in
+                       if id = "" || name = "" then None
+                       else
+                         Some
+                           (Json.Object
+                              [ ("id", Json.String id);
+                                ("type", Json.String "function");
+                                ( "function",
+                                  Json.Object
+                                    [ ("name", Json.String name);
+                                      ( "arguments",
+                                        Json.String
+                                          (Json.to_string
+                                             (Option.value
+                                                (get "input" call)
+                                                ~default:
+                                                  (Json.Object [])))
+                                      ) ] ) ]))
+              in
+              let content =
+                Option.value (get_string "content" answer)
+                  ~default:""
+              in
+              if content <> "" || calls <> [] then
+                push
+                  (Json.Object
+                     ([ ("role", Json.String "assistant");
+                        ( "content",
+                          if content = "" then Json.Null
+                          else Json.String content ) ]
+                      @
+                      if calls = [] then []
+                      else [ ("tool_calls", Json.Array calls) ]))
+          | None -> ()))
+    (json_array (get "history" conversation));
+  append_user current;
+  let tools =
+    let context =
+      Option.value (get "userInputMessageContext" current)
+        ~default:Json.Null
+    in
+    json_array (get "tools" context)
+    |> List.filter_map (fun tool ->
+           (* kiro tool spec may nest under toolSpecification *)
+           let spec =
+             match get "toolSpecification" tool with
+             | Some spec -> spec
+             | None -> tool
+           in
+           match get_string "name" spec with
+           | None | Some "" -> None
+           | Some name ->
+               let schema =
+                 match get "inputSchema" spec with
+                 | Some schema -> (
+                     match get "json" schema with
+                     | Some json -> json
+                     | None -> schema)
+                 | None -> (
+                     match get "input_schema" spec with
+                     | Some schema -> schema
+                     | None ->
+                         Json.Object
+                           [ ("type", Json.String "object");
+                             ("properties", Json.Object []) ])
+               in
+               Some
+                 (Json.Object
+                    [ ("type", Json.String "function");
+                      ( "function",
+                        Json.Object
+                          [ ("name", Json.String name);
+                            ( "description",
+                              Json.String
+                                (Option.value
+                                   (get_string "description" spec)
+                                   ~default:"") );
+                            ("parameters", schema) ] ) ]))
+  in
+  let requested =
+    Option.value (get_string "modelId" current) ~default:""
+  in
+  let models = adapter_models group in
+  let model =
+    if
+      requested = "" || requested = "auto"
+      || requested = "simple-task"
+    then adapter_default_model group
+    else requested
+  in
+  if model <> "" && models <> [] && not (List.mem model models)
+  then
+    Error
+      "Requested model is not in the selected Kiro relay group"
+  else
+    Ok
+      (Json.Object
+         ([ ("model", Json.String model);
+            ("messages", Json.Array (List.rev !messages));
+            ("stream", Json.Bool true);
+            ( "stream_options",
+              Json.Object [ ("include_usage", Json.Bool true) ] ) ]
+          @
+          if tools = [] then []
+          else
+            [ ("tools", Json.Array tools);
+              ("tool_choice", Json.String "auto") ]))
+
+let handle_kiro_adapter sock ~headers ~body ~provider_name
+    ~group_name ~group ~token =
+  let target =
+    Option.value (header_value headers "x-amz-target")
+      ~default:""
+  in
+  let operation =
+    match String.rindex_opt target '.' with
+    | Some i ->
+        String.sub target (i + 1) (String.length target - i - 1)
+    | None -> target
+  in
+  let models = adapter_models group in
+  let default_model = adapter_default_model group in
+  let profile_arn =
+    "arn:aws:codewhisperer:us-east-1:000000000000:profile/"
+    ^ adapter_uuid ()
+  in
+  let reply_json status json =
+    send_all sock
+      (Printf.sprintf
+         "HTTP/1.1 %d Status\r\nContent-Type: \
+          application/x-amz-json-1.0\r\nContent-Length: %d\r\n\
+          Connection: close\r\n\r\n%s"
+         status
+         (String.length (Json.to_string json))
+         (Json.to_string json))
+  in
+  match operation with
+  | "ListAvailableModels" ->
+      reply_json 200
+        (Json.Object
+           [ ( "models",
+               Json.Array
+                 (List.map
+                    (fun model ->
+                      Json.Object
+                        [ ("modelId", Json.String model);
+                          ("modelName", Json.String model);
+                          ("description", Json.String model);
+                          ("contextWindowTokens", num_int 200000);
+                          ("rateMultiplier", num_int 1);
+                          ("rateUnit", Json.String "Credit") ])
+                    models) );
+             ("defaultModel", Json.String default_model) ])
+  | "GetProfile" | "ListAvailableProfiles" ->
+      reply_json 200
+        (Json.Object
+           [ ("profileArn", Json.String profile_arn);
+             ("profileName", Json.String "Codex Ultra");
+             ("email", Json.String "local@codex-ultra");
+             ("authMethod", Json.String "ApiKey") ])
+  | "GetUserPreference" | "GetFeatureConfiguration"
+  | "GetEffectiveEnterpriseManagementResourceWithToken" ->
+      reply_json 200 (Json.Object [])
+  | "GetUsageLimits" ->
+      reply_json 200
+        (Json.Object [ ("usageLimits", Json.Array []) ])
+  | "InvokeMCP" ->
+      let rpc =
+        match Json.parse body with Ok json -> json | Error _ -> Json.Object []
+      in
+      let result =
+        match get_string "method" rpc with
+        | Some "tools/list" ->
+            Json.Object [ ("tools", Json.Array []) ]
+        | Some "initialize" ->
+            Json.Object
+              [ ("protocolVersion", Json.String "2024-11-05");
+                ( "capabilities",
+                  Json.Object [ ("tools", Json.Object []) ] );
+                ( "serverInfo",
+                  Json.Object
+                    [ ("name", Json.String "Codex Ultra");
+                      ("version", Json.String "1") ] ) ]
+        | _ -> Json.Object []
+      in
+      reply_json 200
+        (Json.Object
+           [ ("jsonrpc", Json.String "2.0");
+             ( "id",
+               Option.value (get "id" rpc) ~default:Json.Null );
+             ("result", result) ])
+  | "GenerateAssistantResponse" -> (
+      let parsed =
+        match Json.parse body with
+        | Ok json -> json
+        | Error _ -> Json.Object []
+      in
+      match kiro_chat_request parsed group with
+      | Error message ->
+          reply_json 400
+            (Json.Object [ ("message", Json.String message) ])
+      | Ok request ->
+          send_all sock
+            "HTTP/1.1 200 Status\r\nContent-Type: \
+             application/vnd.amazon.eventstream\r\n\
+             Transfer-Encoding: chunked\r\nConnection: \
+             close\r\n\r\n";
+          let send_frame event payload =
+            let frame =
+              aws_event_frame event (Json.to_string payload)
+            in
+            send_all sock
+              (Printf.sprintf "%x\r\n%s\r\n"
+                 (String.length frame) frame)
+          in
+          let model_id =
+            Option.value (get_string "model" request) ~default:""
+          in
+          let tools = Hashtbl.create 8 in
+          let tool_order = ref [] in
+          let port =
+            match Unix.getsockname sock with
+            | Unix.ADDR_INET (_, port) -> port
+            | _ -> 0
+          in
+          let result =
+            adapter_chat_stream ~port ~provider_name ~group_name
+              ~token ~request
+              ~on_text:(fun text ->
+                send_frame "assistantResponseEvent"
+                  (Json.Object
+                     [ ("content", Json.String text);
+                       ("modelId", Json.String model_id) ]))
+              ~on_reasoning:(fun text ->
+                send_frame "reasoningContentEvent"
+                  (Json.Object [ ("text", Json.String text) ]))
+              ~on_tool:(fun ~index ~id ~name ~args ->
+                let entry =
+                  match Hashtbl.find_opt tools index with
+                  | Some entry -> entry
+                  | None ->
+                      let entry = (ref id, ref name, Buffer.create 64) in
+                      Hashtbl.add tools index entry;
+                      tool_order := index :: !tool_order;
+                      entry
+                in
+                let id_ref, name_ref, buf = entry in
+                if id <> "" then id_ref := id;
+                if name <> "" then name_ref := name;
+                Buffer.add_string buf args)
+          in
+          (match result with
+           | Ok usage ->
+               List.iter
+                 (fun index ->
+                   let id_ref, name_ref, buf =
+                     Hashtbl.find tools index
+                   in
+                   if !name_ref <> "" then
+                     send_frame "toolUseEvent"
+                       (Json.Object
+                          [ ("name", Json.String !name_ref);
+                            ( "toolUseId",
+                              Json.String
+                                (if !id_ref = "" then
+                                   "call_" ^ secure_random_hex 6
+                                 else !id_ref) );
+                            ( "input",
+                              Json.String
+                                (let text = Buffer.contents buf in
+                                 if text = "" then "{}" else text) );
+                            ("stop", Json.Bool true) ]))
+                 (List.rev !tool_order);
+               let total =
+                 Option.value (get_int "total_tokens" usage)
+                   ~default:0
+               in
+               send_frame "meteringEvent"
+                 (Json.Object
+                    [ ("usage", num_int total);
+                      ("unit", Json.String "credit");
+                      ("unitPlural", Json.String "credits") ]);
+               send_frame "contextUsageEvent"
+                 (Json.Object
+                    [ ("contextUsagePercentage", num_int 0) ])
+           | Error message ->
+               send_frame "internalServerException"
+                 (Json.Object
+                    [ ("message", Json.String message) ]));
+          send_all sock "0\r\n\r\n")
+  | _ ->
+      reply_json 400
+        (Json.Object
+           [ ( "message",
+               Json.String
+                 ("unsupported operation: "
+                  ^ if target = "" then "(no target)" else target)
+             ) ])
+
+(* ---- auggie (Augment redirector) ---- *)
+
+let rec auggie_text_of = function
+  | Json.String text -> text
+  | Json.Array items ->
+      items
+      |> List.map (fun item ->
+             match item with
+             | Json.String text -> text
+             | Json.Object _ -> (
+                 match get_string "text" item with
+                 | Some text -> text
+                 | None -> (
+                     match get_string "content" item with
+                     | Some text -> text
+                     | None ->
+                         Option.value
+                           (get_string "message" item)
+                           ~default:""))
+             | _ -> "")
+      |> List.filter (fun text -> text <> "")
+      |> String.concat "\n"
+  | Json.Object _ as json -> (
+      match
+        List.find_map
+          (fun key -> get_string key json)
+          [ "text"; "content"; "message"; "prompt"; "query";
+            "input" ]
+      with
+      | Some text -> text
+      | None -> "")
+  | _ -> ""
+
+let auggie_node_text node =
+  match get "text_node" node with
+  | Some text_node ->
+      let text =
+        auggie_text_of
+          (Option.value (get "content" text_node)
+             ~default:
+               (Option.value (get "text" text_node)
+                  ~default:Json.Null))
+      in
+      if text <> "" then text
+      else
+        auggie_text_of
+          (Option.value (get "content" node)
+             ~default:Json.Null)
+  | None ->
+      auggie_text_of
+        (Option.value (get "content" node) ~default:Json.Null)
+
+let auggie_chat_request body group =
+  let messages = ref [] in
+  let push msg = messages := msg :: !messages in
+  let tool_result_of node =
+    let result =
+      List.find_map
+        (fun key -> get key node)
+        [ "tool_result_node"; "tool_result"; "tool_use_result";
+          "toolUseResult" ]
+    in
+    match result with
+    | None -> None
+    | Some result ->
+        let id =
+          List.find_map
+            (fun key -> get_string key result)
+            [ "tool_use_id"; "tool_call_id"; "id" ]
+        in
+        (match id with
+         | None -> None
+         | Some id ->
+             let content =
+               List.find_map
+                 (fun key ->
+                   match get key result with
+                   | Some (Json.String text) when text <> "" ->
+                       Some text
+                   | _ -> None)
+                 [ "content"; "result"; "output"; "text" ]
+             in
+             Some
+               (Json.Object
+                  [ ("role", Json.String "tool");
+                    ("tool_call_id", Json.String id);
+                    ( "content",
+                      Json.String
+                        (Option.value content
+                           ~default:(Json.to_string result)) ) ]))
+  in
+  let tool_use_of node =
+    match get "tool_use" node with
+    | None -> None
+    | Some tool_use ->
+        let name =
+          List.find_map
+            (fun key -> get_string key tool_use)
+            [ "tool_name"; "name" ]
+        in
+        (match name with
+         | None -> None
+         | Some name ->
+             let id =
+               Option.value
+                 (List.find_map
+                    (fun key -> get_string key tool_use)
+                    [ "tool_use_id"; "id" ])
+                 ~default:("call_" ^ secure_random_hex 6)
+             in
+             let args =
+               match
+                 List.find_map
+                   (fun key -> get key tool_use)
+                   [ "input_json"; "arguments"; "input" ]
+               with
+               | Some (Json.String text) -> text
+               | Some json -> Json.to_string json
+               | None -> "{}"
+             in
+             Some
+               (Json.Object
+                  [ ("id", Json.String id);
+                    ("type", Json.String "function");
+                    ( "function",
+                      Json.Object
+                        [ ("name", Json.String name);
+                          ("arguments", Json.String args) ] ) ]))
+  in
+  let history =
+    match get "chat_history" body with
+    | Some _ as found -> json_array found
+    | None -> json_array (get "history" body)
+  in
+  List.iter
+    (fun record ->
+      let request_nodes = json_array (get "request_nodes" record) in
+      let response_nodes =
+        json_array (get "response_nodes" record)
+      in
+      List.iter
+        (fun node ->
+          match tool_result_of node with
+          | Some msg -> push msg
+          | None -> ())
+        request_nodes;
+      let user_text =
+        let joined =
+          request_nodes |> List.map auggie_node_text
+          |> List.filter (fun text -> text <> "")
+          |> String.concat "\n"
+        in
+        if joined <> "" then joined
+        else
+          auggie_text_of
+            (Option.value (get "request_message" record)
+               ~default:Json.Null)
+      in
+      if user_text <> "" then
+        push
+          (Json.Object
+             [ ("role", Json.String "user");
+               ("content", Json.String user_text) ]);
+      let assistant_text =
+        let joined =
+          response_nodes |> List.map auggie_node_text
+          |> List.filter (fun text -> text <> "")
+          |> String.concat "\n"
+        in
+        if joined <> "" then joined
+        else
+          auggie_text_of
+            (Option.value (get "response_text" record)
+               ~default:Json.Null)
+      in
+      let calls =
+        List.filter_map tool_use_of response_nodes
+      in
+      if assistant_text <> "" || calls <> [] then
+        push
+          (Json.Object
+             ([ ("role", Json.String "assistant");
+                ( "content",
+                  if assistant_text = "" then Json.Null
+                  else Json.String assistant_text ) ]
+              @
+              if calls = [] then []
+              else [ ("tool_calls", Json.Array calls) ])))
+    history;
+  List.iter
+    (fun node ->
+      match tool_result_of node with
+      | Some msg -> push msg
+      | None -> ())
+    (json_array (get "nodes" body));
+  List.iter
+    (fun entry ->
+      let role_raw =
+        String.lowercase_ascii
+          (Option.value
+             (match get_string "role" entry with
+              | Some role -> Some role
+              | None -> get_string "speaker" entry)
+             ~default:"user")
+      in
+      let role =
+        match role_raw with
+        | "assistant" | "agent" | "bot" -> "assistant"
+        | "system" | "developer" -> "system"
+        | _ -> "user"
+      in
+      let content =
+        auggie_text_of
+          (Option.value (get "content" entry) ~default:Json.Null)
+      in
+      if content <> "" then
+        push
+          (Json.Object
+             [ ("role", Json.String role);
+               ("content", Json.String content) ]))
+    (json_array (get "messages" body));
+  let current =
+    let from_keys =
+      List.find_map
+        (fun key ->
+          let text =
+            String.trim
+              (auggie_text_of
+                 (Option.value (get key body) ~default:Json.Null))
+          in
+          if text = "" then None else Some text)
+        [ "message"; "request_message"; "current_message";
+          "prompt"; "query"; "input" ]
+    in
+    match from_keys with
+    | Some text -> text
+    | None ->
+        let nodes =
+          match json_array (get "request_nodes" body) with
+          | [] -> json_array (get "nodes" body)
+          | nodes -> nodes
+        in
+        nodes |> List.map auggie_node_text
+        |> List.filter (fun text -> text <> "")
+        |> String.concat "\n" |> String.trim
+  in
+  if current <> "" then begin
+    let duplicate =
+      match !messages with
+      | last :: _ -> get_string "content" last = Some current
+      | [] -> false
+    in
+    if not duplicate then
+      push
+        (Json.Object
+           [ ("role", Json.String "user");
+             ("content", Json.String current) ])
+  end;
+  if !messages = [] then
+    push
+      (Json.Object
+         [ ("role", Json.String "user");
+           ("content", Json.String "(empty request)") ]);
+  let tools =
+    json_array (get "tool_definitions" body)
+    |> List.filter_map (fun tool ->
+           match get_string "name" tool with
+           | None | Some "" -> None
+           | Some name ->
+               let schema =
+                 List.find_map
+                   (fun key ->
+                     match get key tool with
+                     | Some (Json.Object _ as schema) -> Some schema
+                     | Some (Json.String text) -> (
+                         match Json.parse text with
+                         | Ok (Json.Object _ as schema) ->
+                             Some schema
+                         | _ -> None)
+                     | _ -> None)
+                   [ "input_schema_json"; "input_schema";
+                     "parameters" ]
+               in
+               Some
+                 (Json.Object
+                    [ ("type", Json.String "function");
+                      ( "function",
+                        Json.Object
+                          [ ("name", Json.String name);
+                            ( "description",
+                              Json.String
+                                (Option.value
+                                   (get_string "description" tool)
+                                   ~default:"") );
+                            ( "parameters",
+                              Option.value schema
+                                ~default:
+                                  (Json.Object
+                                     [ ( "type",
+                                         Json.String "object" );
+                                       ( "properties",
+                                         Json.Object [] ) ]) ) ] ) ]))
+  in
+  Json.Object
+    ([ ("model", Json.String (adapter_default_model group));
+       ("messages", Json.Array (List.rev !messages));
+       ("stream", Json.Bool true);
+       ( "stream_options",
+         Json.Object [ ("include_usage", Json.Bool true) ] ) ]
+     @
+     if tools = [] then []
+     else
+       [ ("tools", Json.Array tools);
+         ("tool_choice", Json.String "auto") ])
+
+let auggie_fake_models group =
+  let model = adapter_default_model group in
+  let registry =
+    Json.Object
+      [ ( model,
+          Json.Object
+            [ ("humanName", Json.String model);
+              ( "description",
+                Json.String
+                  "OpenAI-compatible upstream model via \
+                   auggie-redirector" );
+              ("encoding", Json.String "o200k_base");
+              ("context", num_int 200000);
+              ("maxOutput", num_int 16000) ] ) ]
+  in
+  Json.Object
+    [ ("default_model", Json.String model);
+      ( "models",
+        Json.Array
+          (List.map
+             (fun name ->
+               Json.Object
+                 [ ("name", Json.String name);
+                   ("internal_name", Json.String name);
+                   ("suggested_prefix_char_count", num_int 12000);
+                   ("suggested_suffix_char_count", num_int 12000);
+                   ("completion_timeout_ms", num_int 600000) ])
+             (adapter_models group)) );
+      ( "feature_flags",
+        Json.Object
+          [ ("additional_chat_models", Json.String model);
+            ("agent_chat_model", Json.String model);
+            ("enable_model_registry", Json.Bool true);
+            ( "model_info_registry",
+              Json.String (Json.to_string registry) );
+            ("enable_hindsight", Json.Bool false);
+            ("bypass_language_filter", Json.Bool true);
+            ("small_sync_threshold", num_int 1048576);
+            ("big_sync_threshold", num_int 10485760);
+            ("max_upload_size_bytes", num_int 0);
+            ("cli_enable_sentry", Json.Bool false);
+            ("beachhead_enable_sentry", Json.Bool false);
+            ( "use_intake_service_for_file_walk",
+              Json.Bool false );
+            ( "cli_enable_worker_thread_path_filter",
+              Json.Bool false ) ] );
+      ("user_tier", Json.String "ENTERPRISE_TIER");
+      ( "user",
+        Json.Object
+          [ ("id", Json.String "user_auggie_launch_local");
+            ("email", Json.String "proxy@example.local") ] );
+      ( "bootstrap_settings",
+        Json.Object
+          [ ( "repository_allowlist_settings",
+              Json.Object
+                [ ("repository_urls", Json.Array []);
+                  ("is_deny_list", Json.Bool false) ] ) ] ) ]
+
+let auggie_fake_generic path =
+  if path = "get-credit-info" then
+    Json.Object
+      [ ( "credits",
+          Json.Object
+            [ ("remaining", num_int 999999);
+              ("used", num_int 0); ("limit", num_int 999999) ] );
+        ( "subscription",
+          Json.Object
+            [ ("status", Json.String "active");
+              ("tier", Json.String "enterprise") ] ) ]
+  else if path = "get-billing-summary" then
+    Json.Object
+      [ ( "billing_summary",
+          Json.Object
+            [ ("status", Json.String "active");
+              ("plan", Json.String "enterprise");
+              ("usage", num_int 0);
+              ("limit", num_int 999999) ] ) ]
+  else if path = "context-canvas/list" then
+    Json.Object
+      [ ("canvases", Json.Array []);
+        ("context_canvases", Json.Array []);
+        ("next_page_token", Json.String "") ]
+  else if adapter_starts_with path "settings/" then
+    Json.Object
+      [ ("settings", Json.Object []);
+        ("configs", Json.Array []);
+        ("permissions", Json.Array []);
+        ("allowed", Json.Bool true) ]
+  else if
+    adapter_starts_with path "tenant-secrets/"
+    || adapter_starts_with path "user-secrets/"
+  then
+    Json.Object
+      [ ("secrets", Json.Array []); ("ok", Json.Bool true) ]
+  else if adapter_starts_with path "remote-agents/" then
+    Json.Object
+      [ ("agents", Json.Array []);
+        ("remote_agents", Json.Array []);
+        ("messages", Json.Array []);
+        ("chat_history", Json.Array []) ]
+  else if adapter_starts_with path "cloud-agents/" then
+    Json.Object
+      [ ("agents", Json.Array []); ("messages", Json.Array []);
+        ("ok", Json.Bool true) ]
+  else if adapter_starts_with path "agent-workspace/" then
+    Json.Object
+      [ ("updates", Json.Array []); ("events", Json.Array []);
+        ("last_seq_id", num_int 0); ("ok", Json.Bool true) ]
+  else if path = "checkpoint-blobs" then
+    Json.Object
+      [ ( "new_checkpoint_id",
+          Json.String ("checkpoint_" ^ adapter_uuid ()) ) ]
+  else if
+    path = "agents/list-remote-tools"
+    || path = "agents/check-tool-safety"
+  then
+    Json.Object
+      [ ("tools", Json.Array []); ("is_safe", Json.Bool true);
+        ("ok", Json.Bool true) ]
+  else if path = "chat/exchanges/list" then
+    Json.Object [ ("chat_history", Json.Array []) ]
+  else Json.Object [ ("ok", Json.Bool true) ]
+
+let handle_auggie_adapter sock ~meth ~rest ~body ~provider_name
+    ~group_name ~group ~token =
+  let path = String.concat "/" rest in
+  let reply_json status json =
+    send_json sock status (Json.to_string json)
+  in
+  if meth = "HEAD" then
+    send_all sock
+      "HTTP/1.1 200 Status\r\nContent-Length: 0\r\n\
+       Connection: close\r\n\r\n"
+  else if meth = "GET" then
+    if path = "" || path = "health" then
+      reply_json 200
+        (Json.Object
+           [ ("ok", Json.Bool true);
+             ("service", Json.String "auggie-redirector");
+             ("indexing_mode", Json.String "complete") ])
+    else if
+      List.mem path [ "get-models"; "models"; "model-config" ]
+    then reply_json 200 (auggie_fake_models group)
+    else reply_json 200 (auggie_fake_generic path)
+  else if meth = "POST" then begin
+    let parsed =
+      match Json.parse body with
+      | Ok json -> json
+      | Error _ -> Json.Object []
+    in
+    if
+      path = "token" || path = "auth/token"
+      || Filename.check_suffix path "/token"
+    then
+      reply_json 200
+        (Json.Object
+           [ ("access_token", Json.String token);
+             ("token_type", Json.String "Bearer");
+             ("expires_in", num_int 31536000);
+             ( "scope",
+               Json.String "email profile offline_access" ) ])
+    else if
+      List.mem path [ "get-models"; "models"; "model-config" ]
+    then reply_json 200 (auggie_fake_models group)
+    else if path = "find-missing" then
+      reply_json 200
+        (Json.Object
+           [ ("unknown_memory_names", Json.Array []);
+             ("nonindexed_blob_names", Json.Array []) ])
+    else if path = "batch-upload" then
+      reply_json 200
+        (Json.Object [ ("blob_names", Json.Array []) ])
+    else if
+      List.mem path
+        [ "completion/resolve"; "completion/cancel";
+          "resolve-completions" ]
+    then reply_json 200 (Json.Object [ ("ok", Json.Bool true) ])
+    else if
+      List.mem path
+        [ "chat-stream"; "prompt-enhancer"; "chat";
+          "remote-agents/chat"; "completion";
+          "completion/request"; "completion/complete";
+          "chat-input-completion" ]
+    then begin
+      let streaming =
+        path = "chat-stream" || path = "prompt-enhancer"
+      in
+      let request = auggie_chat_request parsed group in
+      let request_id = adapter_uuid () in
+      let text_buf = Buffer.create 1024 in
+      let tools = Hashtbl.create 8 in
+      let tool_order = ref [] in
+      if streaming then begin
+        send_all sock
+          "HTTP/1.1 200 Status\r\nContent-Type: \
+           application/json; charset=utf-8\r\nCache-Control: \
+           no-cache\r\nTransfer-Encoding: chunked\r\n\
+           Connection: close\r\n\r\n";
+        let write_chunk json =
+          let line = Json.to_string json ^ "\n" in
+          send_all sock
+            (Printf.sprintf "%x\r\n%s\r\n"
+               (String.length line) line)
+        in
+        write_chunk
+          (Json.Object
+             [ ("text", Json.String "");
+               ("heartbeat", Json.Bool true);
+               ("request_id", Json.String request_id) ]);
+        let port =
+          match Unix.getsockname sock with
+          | Unix.ADDR_INET (_, port) -> port
+          | _ -> 0
+        in
+        let result =
+          adapter_chat_stream ~port ~provider_name ~group_name
+            ~token ~request
+            ~on_text:(fun text ->
+              Buffer.add_string text_buf text;
+              write_chunk
+                (Json.Object
+                   [ ("text", Json.String text);
+                     ("delta", Json.String text);
+                     ("request_id", Json.String request_id) ]))
+            ~on_reasoning:(fun _ -> ())
+            ~on_tool:(fun ~index ~id ~name ~args ->
+              let entry =
+                match Hashtbl.find_opt tools index with
+                | Some entry -> entry
+                | None ->
+                    let entry =
+                      (ref id, ref name, Buffer.create 64)
+                    in
+                    Hashtbl.add tools index entry;
+                    tool_order := index :: !tool_order;
+                    entry
+              in
+              let id_ref, name_ref, buf = entry in
+              if id <> "" then id_ref := id;
+              if name <> "" then name_ref := name;
+              Buffer.add_string buf args)
+        in
+        let text = Buffer.contents text_buf in
+        let nodes = ref [] in
+        if text <> "" then
+          nodes :=
+            Json.Object
+              [ ("id", num_int 1); ("type", num_int 0);
+                ("content", Json.String text) ]
+            :: !nodes;
+        let next_id = ref (List.length !nodes + 1) in
+        List.iter
+          (fun index ->
+            let id_ref, name_ref, buf = Hashtbl.find tools index in
+            if !name_ref <> "" then begin
+              nodes :=
+                Json.Object
+                  [ ("id", num_int !next_id);
+                    ("type", num_int 5);
+                    ( "tool_use",
+                      Json.Object
+                        [ ("tool_name", Json.String !name_ref);
+                          ( "tool_use_id",
+                            Json.String
+                              (if !id_ref = "" then
+                                 "call_" ^ secure_random_hex 6
+                               else !id_ref) );
+                          ( "input_json",
+                            Json.String
+                              (let args = Buffer.contents buf in
+                               if args = "" then "{}" else args) )
+                        ] ) ]
+                :: !nodes;
+              incr next_id
+            end)
+          (List.rev !tool_order);
+        let usage =
+          match result with Ok usage -> usage | Error _ -> Json.Null
+        in
+        let prompt_tokens =
+          Option.value (get_int "prompt_tokens" usage) ~default:0
+        in
+        let completion_tokens =
+          Option.value (get_int "completion_tokens" usage)
+            ~default:0
+        in
+        let token_usage =
+          Json.Object
+            [ ("input_tokens", num_int prompt_tokens);
+              ("output_tokens", num_int completion_tokens);
+              ("cache_read_input_tokens", num_int 0);
+              ("cache_creation_input_tokens", num_int 0);
+              ("system_prompt_tokens", num_int 0);
+              ("chat_history_tokens", num_int 0);
+              ("current_message_tokens", num_int prompt_tokens);
+              ("tool_definitions_tokens", num_int 0);
+              ("tool_result_tokens", num_int 0);
+              ( "assistant_response_tokens",
+                num_int completion_tokens );
+              ("max_context_tokens", num_int 200000);
+              ("max_output_tokens", num_int 16000) ]
+        in
+        nodes :=
+          Json.Object
+            [ ("id", num_int 10000); ("type", num_int 10);
+              ("token_usage", token_usage) ]
+          :: !nodes;
+        (match result with
+         | Error message ->
+             write_chunk
+               (Json.Object
+                  [ ("error", Json.String "upstream_error");
+                    ("message", Json.String message);
+                    ("request_id", Json.String request_id) ])
+         | Ok _ -> ());
+        write_chunk
+          (Json.Object
+             [ ("text", Json.String text);
+               ("response_text", Json.String text);
+               ("completion", Json.String text);
+               ("request_id", Json.String request_id);
+               ("requestId", Json.String request_id);
+               ( "stop_reason",
+                 Json.String
+                   (if !tool_order = [] then "stop"
+                    else "tool_use") );
+               ("token_usage", token_usage);
+               ( "total_tokens",
+                 num_int (prompt_tokens + completion_tokens) );
+               ("nodes", Json.Array (List.rev !nodes));
+               ("done", Json.Bool true) ]);
+        send_all sock "0\r\n\r\n"
+      end
+      else begin
+        let port =
+          match Unix.getsockname sock with
+          | Unix.ADDR_INET (_, port) -> port
+          | _ -> 0
+        in
+        let result =
+          adapter_chat_stream ~port ~provider_name ~group_name
+            ~token ~request
+            ~on_text:(Buffer.add_string text_buf)
+            ~on_reasoning:(fun _ -> ())
+            ~on_tool:(fun ~index ~id ~name ~args ->
+              let entry =
+                match Hashtbl.find_opt tools index with
+                | Some entry -> entry
+                | None ->
+                    let entry =
+                      (ref id, ref name, Buffer.create 64)
+                    in
+                    Hashtbl.add tools index entry;
+                    tool_order := index :: !tool_order;
+                    entry
+              in
+              let id_ref, name_ref, buf = entry in
+              if id <> "" then id_ref := id;
+              if name <> "" then name_ref := name;
+              Buffer.add_string buf args)
+        in
+        match result with
+        | Error message ->
+            reply_json 502
+              (Json.Object
+                 [ ("error", Json.String "upstream_error");
+                   ("message", Json.String message) ])
+        | Ok usage ->
+            let text = Buffer.contents text_buf in
+            let nodes = ref [] in
+            if text <> "" then
+              nodes :=
+                Json.Object
+                  [ ("id", num_int 1); ("type", num_int 0);
+                    ("content", Json.String text) ]
+                :: !nodes;
+            let next_id = ref (List.length !nodes + 1) in
+            List.iter
+              (fun index ->
+                let id_ref, name_ref, buf =
+                  Hashtbl.find tools index
+                in
+                if !name_ref <> "" then begin
+                  nodes :=
+                    Json.Object
+                      [ ("id", num_int !next_id);
+                        ("type", num_int 5);
+                        ( "tool_use",
+                          Json.Object
+                            [ ( "tool_name",
+                                Json.String !name_ref );
+                              ( "tool_use_id",
+                                Json.String
+                                  (if !id_ref = "" then
+                                     "call_" ^ secure_random_hex 6
+                                   else !id_ref) );
+                              ( "input_json",
+                                Json.String
+                                  (let args =
+                                     Buffer.contents buf
+                                   in
+                                   if args = "" then "{}"
+                                   else args) ) ] ) ]
+                    :: !nodes;
+                  incr next_id
+                end)
+              (List.rev !tool_order);
+            reply_json 200
+              (Json.Object
+                 [ ("text", Json.String text);
+                   ("response_text", Json.String text);
+                   ("completion", Json.String text);
+                   ("request_id", Json.String request_id);
+                   ("requestId", Json.String request_id);
+                   ( "stop_reason",
+                     Json.String
+                       (if !tool_order = [] then "stop"
+                        else "tool_use") );
+                   ("usage", usage);
+                   ("nodes", Json.Array (List.rev !nodes)) ])
+      end
+    end
+    else reply_json 200 (auggie_fake_generic path)
+  end
+  else reply_json 200 (auggie_fake_generic path)
+
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
   let segments =
@@ -8923,6 +10393,28 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
               reply 404
                 (error_body
                    ("cxu: provider in trash: " ^ provider_name))
+          | Some provider
+            when (match rest with
+                  | "kiro" :: _ | "auggie" :: _ -> true
+                  | _ -> false) -> (
+              match find_group provider group_name with
+              | None ->
+                  reply 404
+                    (error_body ("cxu: no group " ^ group_name))
+              | Some group ->
+                  let token =
+                    Option.value (gateway_token store) ~default:""
+                  in
+                  log_status := Some 200;
+                  (match rest with
+                   | "kiro" :: _ ->
+                       handle_kiro_adapter sock ~headers ~body
+                         ~provider_name ~group_name ~group ~token
+                   | "auggie" :: tail ->
+                       handle_auggie_adapter sock ~meth
+                         ~rest:tail ~body ~provider_name
+                         ~group_name ~group ~token
+                   | _ -> ()))
           | Some provider ->
               let rest =
                 (* /v2/... normalizes to /v1/... *)
@@ -10667,8 +12159,8 @@ let gateway_serve () =
    [off] restores the pre-on backup, [status] says exactly
    what is where. Clients whose original backend uses a
    private adapter instead of a public config (auggie
-   redirector, kiro AWS-JSON adapter) get an env record and
-   an explicit limitation note -- never a fake config. *)
+   redirector, kiro AWS-JSON adapter) get env pointing at
+   the gateway adapters above. *)
 
 type relay_client = {
   rc_id : string;
@@ -10719,10 +12211,10 @@ let relay_clients =
       rc_note = "writes ~/.config/kilo/kilo.json provider.codex-relay" };
     { rc_id = "kiro"; rc_label = "Kiro"; rc_icon = "👻";
       rc_kind = `Env;
-      rc_note = "LIMITATION: original kiro uses a private AWS-JSON adapter, gateway has no public kiro config; env record only" };
+      rc_note = "env KIRO_KAS_ENDPOINT/KIRO_KAS_CONTROL_PLANE_ENDPOINT/KIRO_API_KEY to gateway kiro AWS-JSON adapter" };
     { rc_id = "auggie"; rc_label = "Auggie"; rc_icon = "🦉";
       rc_kind = `Env;
-      rc_note = "LIMITATION: original auggie uses a private Augment redirector, gateway has no public auggie config; env record only" };
+      rc_note = "env AUGMENT_API_URL/API_TOKEN/SESSION_AUTH/INDEXING_MODE to gateway auggie redirector" };
     { rc_id = "generic-openai"; rc_label = "Generic OpenAI"; rc_icon = "○";
       rc_kind = `Env; rc_note = "env OPENAI_BASE_URL/OPENAI_API_KEY" };
     { rc_id = "generic-anthropic"; rc_label = "Generic Anthropic"; rc_icon = "✚";
@@ -10932,17 +12424,28 @@ let relay_env_lines client ~base ~token ~model ~protocol =
         export "COPILOT_PROVIDER_API_KEY" token;
         export "COPILOT_PROVIDER_WIRE_API" wire ]
   | "kiro" ->
-      [ "# LIMITATION: kiro speaks AWS-JSON via the original";
-        "# private adapter; the cxu gateway cannot serve it";
-        "# directly. This file only records the relay:";
-        export "CXU_KIRO_RELAY_BASE_URL" base;
-        export "CXU_KIRO_RELAY_API_KEY" token ]
+      [ export "KIRO_KAS_ENDPOINT" (base ^ "/kiro");
+        export "KIRO_KAS_CONTROL_PLANE_ENDPOINT"
+          (base ^ "/kiro");
+        export "KIRO_API_KEY" token ]
+      @ (if model = "" then [] else [ "# model: " ^ model ])
   | "auggie" ->
-      [ "# LIMITATION: auggie needs the original private";
-        "# Augment redirector; the cxu gateway cannot serve";
-        "# it directly. This file only records the relay:";
-        export "CXU_AUGGIE_RELAY_BASE_URL" base;
-        export "CXU_AUGGIE_RELAY_API_KEY" token ]
+      let session_auth =
+        Json.to_string
+          (Json.Object
+             [ ("accessToken", Json.String token);
+               ("tenantURL", Json.String (base ^ "/auggie"));
+               ( "scopes",
+                 Json.Array
+                   [ Json.String "email";
+                     Json.String "profile";
+                     Json.String "offline_access" ] ) ])
+      in
+      [ export "AUGMENT_API_URL" (base ^ "/auggie");
+        export "AUGMENT_API_TOKEN" token;
+        export "AUGMENT_SESSION_AUTH" session_auth;
+        export "AUGMENT_INDEXING_MODE" "complete" ]
+      @ (if model = "" then [] else [ "# model: " ^ model ])
   | "generic-anthropic" ->
       [ export "ANTHROPIC_BASE_URL" base;
         export "ANTHROPIC_API_KEY" token ]

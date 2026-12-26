@@ -166,6 +166,36 @@ let () =
     (not
        (Sys.file_exists
           (home ^ "/.config/opencode/cxu-export/agy.env")));
+  (* kiro/auggie adapters: env points at gateway routes *)
+  let out, ok = run "relay-client kiro on" in
+  check ("kiro on: " ^ out) ok;
+  let kiro =
+    read_file (home ^ "/.config/opencode/cxu-export/kiro.env")
+  in
+  check "kiro env endpoint"
+    (contains kiro "KIRO_KAS_ENDPOINT"
+    && contains kiro "/api/relay-gateway/mock/default/kiro"
+    && contains kiro "KIRO_API_KEY"
+    && not (contains kiro "LIMITATION"));
+  let out, ok = run "relay-client auggie on" in
+  check ("auggie on: " ^ out) ok;
+  let auggie =
+    read_file (home ^ "/.config/opencode/cxu-export/auggie.env")
+  in
+  check "auggie env endpoint"
+    (contains auggie "AUGMENT_API_URL"
+    && contains auggie "/api/relay-gateway/mock/default/auggie"
+    && contains auggie "AUGMENT_SESSION_AUTH"
+    && contains auggie "tenantURL"
+    && not (contains auggie "LIMITATION"));
+  check "adapter routes in common"
+    (contains common "handle_kiro_adapter"
+    && contains common "handle_auggie_adapter"
+    && contains common "aws_event_frame");
+  let _, ok = run "relay-client kiro off" in
+  check "kiro off" ok;
+  let _, ok = run "relay-client auggie off" in
+  check "auggie off" ok;
   let _, ok = run "gateway stop" in
   check "gateway stop" ok;
   print_endline "test_cxu_relay_export ok"
