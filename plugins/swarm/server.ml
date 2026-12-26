@@ -18,8 +18,10 @@ let swarm_tool =
     name = "swarm";
     description =
       "Coordinate a pool of worker agents in isolated git worktrees. \
-       Actions: pool.add/kill/retire/list (retired names are never \
-       reusable), board.post/claim/review/list (claims use git \
+       Actions: pool.add/kill/interrupt/retry/gate/retire/list \
+       (retired names auto-increment foo-2; pool full queues \
+       pending-pool unless queue:false), board.post/claim/review/list \
+       (claims use git \
        refs/claims/<taskId>), schedule (wakeup timer), quota, \
        workflow.agent (spawn one worker), workflow.parallel (wave: \
        spawn N in background, coordinator woken per worker-done; await:true joins capped; non-git dir auto git init, degrades to shared only without git), pool.land / land (auto-commit + merge worker branches), workflow.log, config/config.set (maxWorkers, threads concurrency 0..64, \
@@ -37,7 +39,8 @@ let swarm_tool =
                  [
                    ( "action",
                      string_prop
-                       "pool.add | pool.kill | pool.retire | pool.list \
+                       "pool.add | pool.kill | pool.interrupt | pool.retry | \
+                        pool.gate | pool.retire | pool.list | pool.land | land | \
                         | board.post | board.claim | board.review | \
                         board.list | schedule | schedule.list | \
                         schedule.cancel | quota | workflow.agent | \
@@ -146,9 +149,35 @@ let swarm_tool =
                    ("providerID", string_prop "Quota provider filter");
                    ( "scope",
                      string_prop
-                       "pool.list scope: session (default, only this                         coordinator session's workers) | all (explicit                         global view incl. other/legacy workers)" );
+                       "pool.list / pool.land all scope: session (default, only this                         coordinator session's workers) | all (explicit                         global view incl. other/legacy workers)" );
                    ( "limit",
                      Json.Object [ ("type", Json.String "integer") ] );
+                   ("names", Json.Object [ ("type", Json.String "array"); ("description", Json.String "pool.land batch worker names") ]);
+                   ("all", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "pool.land all done/retired unlanded workers of this coordinator session (scope all for global)") ]);
+                   ("target", string_prop "pool.land target branch (default current; alreadyLanded is per-target)");
+                   ("force", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "land error/killed/idle, or retire-remove dirty worktree") ]);
+                   ("push", Json.Object [ ("type", Json.String "boolean") ]);
+                   ("ignoreUntracked", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "land: ignore untracked main-worktree files") ]);
+                   ("stash", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "land: stash main-worktree dirt and pop it back after") ]);
+                   ("autoRetire", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "land: auto-retire + cleanup after verified land (default true)") ]);
+                   ("deleteBranch", Json.Object [ ("type", Json.String "boolean") ]);
+                   ("precheck", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "batch land merge-tree conflict precheck (default on for >1)") ]);
+                   ("partial", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "batch land clean workers despite precheck conflicts") ]);
+                   ("queue", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "pool full: queue pending-pool (default) or queue:false to error") ]);
+                   ("spawn", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "false: create idle, do not start the prompt") ]);
+                   ("gate", string_prop "pool.gate gate: review | test | acceptance");
+                   ("status", string_prop "pool.gate status: passed | failed | changes-requested | pending");
+                   ("by", string_prop "pool.gate reviewer identity (same reviewer re-reviews)");
+                   ("evidence", string_prop "pool.gate precise evidence for fail/changes (file:line and/or test output)");
+                   ("file", string_prop "pool.gate evidence file");
+                   ("line", Json.Object [ ("type", Json.String "integer") ]);
+                   ("classification", string_prop "test gate fail classification: test-error | product-error");
+                   ("reassign", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "pool.gate: change reviewer") ]);
+                   ("planChange", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "pool.gate: plan changed after loop cap") ]);
+                   ("gates", Json.Object [ ("type", Json.String "object"); ("description", Json.String "config.set gates {requireReview,requireTest,requireAcceptance,maxRounds}") ]);
+                   ("sinceSeq", Json.Object [ ("type", Json.String "integer"); ("description", Json.String "board.list cursor: only entries with seq > sinceSeq, returns nextSince/hasMore") ]);
+                   ("dedupeKey", string_prop "board.post idempotency key");
+                   ("recreateWorktree", Json.Object [ ("type", Json.String "boolean"); ("description", Json.String "pool.retry: re-add a removed worktree from its branch") ]);
                    ("meta", Json.Object [ ("description", Json.String "Board metadata") ]);
                  ] );
              ("required", Json.Array [ Json.String "action" ]);

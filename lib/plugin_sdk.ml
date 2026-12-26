@@ -961,6 +961,11 @@ let dispatch_session_id = ref ""
 
 let current_session_id () = !dispatch_session_id
 
+(* dispatch_result openSession: host switches to that session
+   (main TUI waterfall) after the command returns *)
+let open_session_request : string option ref = ref None
+let open_session session_id = open_session_request := Some session_id
+
 let default_tui_command ~key =
   {
     key;
@@ -989,25 +994,44 @@ let default_tui_command ~key =
    no exit/re-enter, no help-text-only commands. *)
 let dialog_seq = ref 0
 
-let dialog_emit fields =
-  incr dialog_seq;
-  let seq = !dialog_seq in
-  emit
-    (Json.Object
-       (("type", Json.String "dialog")
-        :: ("seq", Json.Number (string_of_int seq))
-        :: fields));
-  seq
+(* dialog_emit runs on the panel thread and on
+   dialog_loading work threads: an unguarded incr+read let
+   two dialogs share one seq, and each answer then matched
+   both awaits *)
+let dialog_seq_mutex = Mutex.create ()
 
-let dialog_await () =
+let dialog_emit fields =
+  Mutex.lock dialog_seq_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock dialog_seq_mutex)
+    (fun () ->
+      incr dialog_seq;
+      let seq = !dialog_seq in
+      emit
+        (Json.Object
+           (("type", Json.String "dialog")
+            :: ("seq", Json.Number (string_of_int seq))
+            :: fields));
+      seq)
+
+(* Await the answer to exactly this dialog: a stale
+   dialog_result (a queued ui.dialog.show answered after
+   the panel moved on, a setup dialog answered while a
+   panel dispatch started) carries another seq and must
+   never answer the dialog now open. *)
+let dialog_await seq =
+  let is_answer json =
+    string_field "type" json = Some "dialog_result"
+    &&
+    match Json.find "seq" json with
+    | Some (Json.Number n) -> int_of_string_opt n = Some seq
+    | _ -> false
+  in
   if !reader_started then
     (* Reader thread owns stdin: reverse-RPC replies and
        host requests stay queued for their own consumers
        instead of being read and discarded here. *)
-    match
-      take_matching (fun json ->
-          string_field "type" json = Some "dialog_result")
-    with
+    match take_matching is_answer with
     | Some json ->
         Option.value (Json.find "value" json) ~default:Json.Null
     | None -> Json.Null
@@ -1017,9 +1041,12 @@ let dialog_await () =
       | exception End_of_file -> Json.Null
       | line -> (
           match Json.parse line with
+          | Ok json when is_answer json ->
+              Option.value (Json.find "value" json) ~default:Json.Null
           | Ok json
             when string_field "type" json = Some "dialog_result" ->
-              Option.value (Json.find "value" json) ~default:Json.Null
+              (* stale answer for another dialog: drop it *)
+              await ()
           | Ok json ->
               Queue.push json stashed;
               await ()
@@ -1028,8 +1055,8 @@ let dialog_await () =
     await ()
 
 let dialog_request fields =
-  ignore (dialog_emit fields);
-  dialog_await ()
+  let seq = dialog_emit fields in
+  dialog_await seq
 
 (* Async panel work (user order 2026-12-25: every panel
    async): run [work] on a background thread while a loading
@@ -1109,7 +1136,7 @@ let dialog_loading ~title ?message ?(grace_ms = 80) work =
             poll ())
           ()
       in
-      ignore (dialog_await ());
+      ignore (dialog_await seq);
       (match !outcome with
        | Some (Ok value) -> Some value
        | Some (Error exn) -> raise exn
@@ -1320,6 +1347,18 @@ let command_json (command : tui_command) =
     | Some title -> [ ("contextMenu", Json.String title) ]
     | None -> [])
 
+(* Host reqId correlation: echo the request's reqId on its
+   result so the host can drop a late reply to a timed-out
+   request instead of accepting it as the next request's
+   same-type result. *)
+let req_id_fields json =
+  match json with
+  | Json.Object fields -> (
+      match List.assoc_opt "reqId" fields with
+      | Some value -> [ ("reqId", value) ]
+      | None -> [])
+  | _ -> []
+
 let serve_tui (plugin : tui_plugin) =
   emit
     (Json.Object
@@ -1368,6 +1407,27 @@ let serve_tui (plugin : tui_plugin) =
   in
   start_reader ();
   let rec loop () =
+    (* Drop stale dialog answers (queued ui.dialog.show
+       answered after the panel moved on): seq-matched
+       dialog_await never consumes another dialog's answer,
+       so without pruning they accumulate in [pending]
+       forever and every take_matching scans past them.
+       Only seq < latest emitted: the latest may still be
+       awaited by the running command. *)
+    with_inbox_lock (fun () ->
+        pending :=
+          List.filter
+            (fun json ->
+              not
+                (string_field "type" json = Some "dialog_result"
+                &&
+                match Json.find "seq" json with
+                | Some (Json.Number n) -> (
+                    match int_of_string_opt n with
+                    | Some seq -> seq < !dialog_seq
+                    | None -> true)
+                | _ -> true))
+            !pending);
     match
       take_matching (fun json ->
           match string_field "type" json with
@@ -1379,6 +1439,10 @@ let serve_tui (plugin : tui_plugin) =
     | Some json -> (
             match string_field "type" json with
             | Some "dispatch" ->
+                (* Only a request raised by this command may ride
+                   its dispatch_result; drop any stale one left by
+                   setup/slot rendering. *)
+                open_session_request := None;
                 let id =
                   Option.value (string_field "id" json) ~default:""
                 in
@@ -1396,14 +1460,20 @@ let serve_tui (plugin : tui_plugin) =
                  | None ->
                      emit
                        (Json.Object
-                          [
+                          ([
                             ("type", Json.String "dispatch_result");
                             ( "error",
                               Json.String ("Unknown command: " ^ id) );
                             ("toasts", Json.Array []);
                             ("slotTexts", slot_texts_json ());
                             ("commands", commands_json ());
-                          ])
+                          ]
+                          @ (match !open_session_request with
+                             | Some id ->
+                                 open_session_request := None;
+                                 [ ("openSession", Json.String id) ]
+                             | None -> [])
+                          @ req_id_fields json))
                  | Some command -> (
                      match
                        (let beating = ref true in
@@ -1453,52 +1523,83 @@ let serve_tui (plugin : tui_plugin) =
                                 ("slotTexts", slot_texts_json ());
                             ("commands", commands_json ());
                               ]
-                              @ (match command.run_theme input with
+                              @ (match (try command.run_theme input with _ -> None) with
                                  | Some theme -> [ ("theme", theme) ]
                                  | None -> [])
                               @
-(match command.run_layout input with
+(match (try command.run_layout input with _ -> None) with
                                | Some layout -> [ ("layout", layout) ]
                                | None -> [])
                               @
-                              (match command.run_mode input with
+                              (match (try command.run_mode input with _ -> None) with
                                | Some mode -> [ ("mode", Json.String mode) ]
                                | None -> [])
                               @
-                              (match command.run_permission input with
+                              (match (try command.run_permission input with _ -> None) with
                                | Some permission ->
                                    [ ("permission", Json.String permission) ]
                                | None -> [])
                               @
-                              match command.run_model input with
-                              | Some model ->
-                                  [ ("model", Json.String model) ]
-                              | None -> []))
+                              (match (try command.run_model input with _ -> None) with
+                               | Some model ->
+                                   [ ("model", Json.String model) ]
+                               | None -> [])
+                              @
+                              (match !open_session_request with
+                               | Some id ->
+                                   open_session_request := None;
+                                   [ ("openSession", Json.String id) ]
+                               | None -> [])
+                              @ req_id_fields json))
                      | Error message ->
                          emit
                            (Json.Object
-                              [
+                              ([
                                 ("type", Json.String "dispatch_result");
                                 ("error", Json.String message);
                                 ("toasts", Json.Array []);
                                 ("slotTexts", slot_texts_json ());
                             ("commands", commands_json ());
-                              ])));
+                              ]
+                              @ (match !open_session_request with
+                                 | Some id ->
+                                     open_session_request := None;
+                                     [ ("openSession", Json.String id) ]
+                                 | None -> [])
+                              @ req_id_fields json))));
                 loop ()
             | Some "slot_render" ->
+                (match json with
+                 | Json.Object fields -> (
+                     match List.assoc_opt "input" fields with
+                     | Some (Json.Object input) ->
+                         dispatch_session_id :=
+                           Option.value
+                             (string_field "sessionID"
+                                (Json.Object input))
+                             ~default:!dispatch_session_id
+                     | _ -> ())
+                 | _ -> ());
                 emit
                   (Json.Object
-                     [
-                       ("type", Json.String "slot_render_result");
-                       ("slotTexts", slot_texts_json ());
-                            ("commands", commands_json ());
-                     ]);
+                     ([
+                        ("type", Json.String "slot_render_result");
+                        ("slotTexts", slot_texts_json ());
+                        ("commands", commands_json ());
+                      ]
+                     @ req_id_fields json));
+                (* slot rendering cannot switch sessions *)
+                open_session_request := None;
                 loop ()
             | Some "cleanup" ->
-                plugin.on_cleanup ();
+                (* a raising cleanup must still answer: the host
+                   deactivate waits on cleanup_result, then on
+                   waitpid -- no reply wedged toggle-off *)
+                (try plugin.on_cleanup () with _ -> ());
                 emit
                   (Json.Object
-                     [ ("type", Json.String "cleanup_result") ])
+                     ([ ("type", Json.String "cleanup_result") ]
+                     @ req_id_fields json))
             | _ -> loop ())
   in
   loop ()

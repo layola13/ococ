@@ -82,18 +82,6 @@ let state_path () =
       | Some path -> path
       | None -> Filename.concat (config_dir ()) "swarm.json")
 
-let logs_dir () =
-  match env "OPENCODE_SWARM_LOG_DIR" with
-  | Some dir -> dir
-  | None -> Filename.concat (Filename.dirname (state_path ())) "swarm-logs"
-
-let rec mkdir_p dir =
-  if dir <> "" && dir <> "." && not (Sys.file_exists dir) then begin
-    mkdir_p (Filename.dirname dir);
-    try Unix.mkdir dir 0o755
-    with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
-  end
-
 let read_file_opt path =
   try
     let ic = open_in_bin path in
@@ -113,6 +101,501 @@ let read_file_opt path =
     close_in ic;
     Some (Buffer.contents buf)
   with _ -> None
+
+(* ---------- i18n (cxu global language) ----------
+   Plugin translation registration, following docs/I18N.md
+   and the cxu-lang semantics: the shared store
+   cxu-lang.json in the config dir (CXU_LANG_STORE
+   overrides, OPENCODE_LOCALE pins one process, generic
+   locale.json read behind it), aliases tc/zh-Hant/zh-HK
+   -> zh-TW and cn/zh-Hans/zh-CN -> zh, region suffixes
+   fold to the base, unsupported/unset -> en. Lookup is
+   pack[locale] ?? pack[en] ?? key with {name}
+   interpolation; a missing translation renders English,
+   never crashes. Packs register in code (embedded en/zh
+   below, so the plugin works with no files beside it)
+   and external locales/<code>.json packs (flat
+   key->string, cxu shape) override/extend them: beside
+   the executable, in the installed plugin dir, or
+   OPENCODE_SWARM_LOCALES. External packs and the store
+   are stamp-checked (mtime+size) so a /cxu-lang switch
+   or pack edit lands without restart. UI copy only:
+   never the system prompt, tool names/descriptions, or
+   model content. No plugin_sdk change was needed: the
+   registration abstraction lives here, shared by the
+   server and tui parts. *)
+
+let i18n_locale_options =
+  [
+    ("en", "English");
+    ("zh", "简体中文");
+    ("zh-TW", "繁體中文");
+    ("ja", "日本語");
+    ("ko", "한국어");
+    ("vi", "Tiếng Việt");
+    ("de", "Deutsch");
+    ("fr", "Français");
+    ("es", "Español");
+    ("pt", "Português");
+  ]
+
+let i18n_normalize raw =
+  let text = String.trim raw in
+  (* POSIX forms zh_TW.UTF-8 / en_US@euro fold to zh-TW/en *)
+  let text =
+    let cut_at sep text =
+      match String.index_opt text sep with
+      | Some i -> String.sub text 0 i
+      | None -> text
+    in
+    text |> cut_at '.' |> cut_at '@'
+    |> String.map (fun c -> if c = '_' then '-' else c)
+  in
+  let lower = String.lowercase_ascii text in
+  match lower with
+  | "tc" | "zh-hant" | "zh-hk" | "zh-tw" -> Some "zh-TW"
+  | "cn" | "zh-hans" | "zh-cn" | "zh" -> Some "zh"
+  | _ -> (
+      if List.mem_assoc text i18n_locale_options then Some text
+      else
+        match
+          List.find_opt
+            (fun (code, label) ->
+              String.lowercase_ascii code = lower || label = text)
+            i18n_locale_options
+        with
+        | Some (code, _) -> Some code
+        | None -> (
+            match String.index_opt lower '-' with
+            | Some i ->
+                let base = String.sub lower 0 i in
+                if List.mem_assoc base i18n_locale_options then Some base
+                else None
+            | None -> None))
+
+let i18n_store_paths () =
+  (match env "CXU_LANG_STORE" with Some path -> [ path ] | None -> [])
+  @ [
+      Filename.concat (config_dir ()) "cxu-lang.json";
+      Filename.concat (config_dir ()) "locale.json";
+    ]
+
+let i18n_stamp path =
+  try
+    let stat = Unix.stat path in
+    (stat.Unix.st_mtime, stat.Unix.st_size)
+  with _ -> (0., -1)
+
+let i18n_locale_cache : (string * (float * int) list) option ref =
+  ref None
+
+let i18n_locale_checked_at = ref 0.
+
+let i18n_locale () =
+  match env "OPENCODE_LOCALE" with
+  | Some raw ->
+      Option.value (i18n_normalize raw) ~default:"en"
+  | None ->
+      let now = Unix.gettimeofday () in
+      let stamp =
+        match !i18n_locale_cache with
+        | Some (_, stamp) when now -. !i18n_locale_checked_at < 0.25 ->
+            stamp
+        | _ ->
+            i18n_locale_checked_at := now;
+            List.map i18n_stamp (i18n_store_paths ())
+      in
+      (match !i18n_locale_cache with
+       | Some (code, cached) when cached = stamp -> code
+       | _ ->
+           let rec go = function
+             | [] -> "en"
+             | path :: rest ->
+                 if not (Sys.file_exists path) then go rest
+                 else
+                   (* first existing store wins outright, like
+                      cxu-lang/host: invalid -> en *)
+                   match read_file_opt path with
+                   | None -> "en"
+                   | Some text -> (
+                       match Json.parse text with
+                       | Ok json -> (
+                           match Json.find "locale" json with
+                           | Some (Json.String raw) ->
+                               Option.value (i18n_normalize raw)
+                                 ~default:"en"
+                           | _ -> "en")
+                       | Error _ -> "en")
+           in
+           let code = go (i18n_store_paths ()) in
+           i18n_locale_cache := Some (code, stamp);
+           code)
+
+(* Registered packs: locale -> (key -> text). Embedded
+   en/zh register at load; external JSON packs merge over
+   them. register_locale_pack is the plugin-facing
+   registration point (a future SDK hook can call the
+   same shape). *)
+let i18n_packs : (string, (string, string) Hashtbl.t) Hashtbl.t =
+  Hashtbl.create 8
+
+(* t() runs on panel, slot and dialog_loading work threads:
+   the external-pack rebuild clears/refills the Hashtbls, so
+   serialize lookup+rebuild (Hashtbl is not thread-safe). *)
+let i18n_mutex = Mutex.create ()
+
+let apply_locale_pack code entries =
+  let pack =
+    match Hashtbl.find_opt i18n_packs code with
+    | Some pack -> pack
+    | None ->
+        let pack = Hashtbl.create 64 in
+        Hashtbl.replace i18n_packs code pack;
+        pack
+  in
+  List.iter (fun (key, text) -> Hashtbl.replace pack key text) entries
+
+(* Registered packs are remembered so an external-pack
+   reload can rebuild from scratch: deleting/editing a pack
+   file must unload its keys, not merge over them forever.
+   That includes packs registered at runtime through
+   register_locale_pack, not only the embedded ones --
+   otherwise the first external stamp change silently
+   dropped every runtime registration. *)
+let i18n_embedded : (string * (string * string) list) list ref = ref []
+
+let register_locale_pack code entries =
+  Mutex.lock i18n_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock i18n_mutex)
+    (fun () ->
+      i18n_embedded := (code, entries) :: !i18n_embedded;
+      apply_locale_pack code entries)
+
+let register_embedded_pack = register_locale_pack
+
+let () =
+  register_embedded_pack "en"
+    [
+      ("swarm.panel.title", "swarm");
+      ("swarm.panel.loading", "Loading swarm state…\nEsc to cancel");
+      ("swarm.panel.working", "Working…\nEsc to cancel waiting");
+      ("swarm.panel.addWorker", "Add worker…");
+      ("swarm.panel.board", "Board tail…");
+      ("swarm.panel.wave", "Wave progress…");
+      ("swarm.panel.quota", "Quota: {status}");
+      ("swarm.panel.settings", "Settings…");
+      ("swarm.panel.refresh", "Refresh");
+      ("swarm.panel.close", "Close");
+      ("swarm.panel.back", "Back");
+      ("swarm.panel.showAll", "Show all sessions (global)…");
+      ("swarm.panel.showSession", "Show this session only");
+      ("swarm.worker.openSession", "Open live session");
+      ("swarm.worker.details", "Details");
+      ("swarm.worker.setModel", "Set model…");
+      ("swarm.worker.setRole", "Set role…");
+      ("swarm.worker.setTier", "Set tier…");
+      ("swarm.worker.land", "Land");
+      ("swarm.worker.kill", "Kill");
+      ("swarm.worker.retire", "Retire");
+      ("swarm.worker.gone", "worker {name} is gone (retired?)");
+      ("swarm.detail.model", "Model");
+      ("swarm.detail.workspace", "Workspace");
+      ("swarm.detail.task", "Task");
+      ("swarm.detail.session", "Session");
+      ("swarm.detail.gates", "Gates");
+      ("swarm.detail.allocations", "Allocation history");
+      ("swarm.detail.output", "Output tail");
+      ("swarm.settings.title", "swarm settings");
+      ("swarm.settings.maxWorkers", "pool cap (active workers)");
+      ("swarm.settings.threads", "concurrency cap (running workers, 0..64; excess queues)");
+      ("swarm.settings.rules", "Allocation rules");
+      ("swarm.settings.stateFile", "State file");
+      ("swarm.gate.review", "review");
+      ("swarm.gate.test", "test");
+      ("swarm.gate.acceptance", "acceptance");
+      ("swarm.gate.pending", "pending");
+      ("swarm.gate.passed", "passed");
+      ("swarm.gate.failed", "failed");
+      ("swarm.gate.changes-requested", "changes requested");
+      ("swarm.gate.stale-approve", "stale approve");
+      ("swarm.gate.test-error", "test error");
+      ("swarm.gate.product-error", "product error");
+      ("swarm.gate.off", "off");
+      ("swarm.gate.required", "required");
+      ("swarm.gate.pass", "Pass {gate} gate");
+      ("swarm.gate.fail", "Fail {gate} gate");
+      ("swarm.gate.blocked", "land blocked by gate(s): {gates}");
+      ("swarm.state.running", "running");
+      ("swarm.state.queued", "queued");
+      ("swarm.state.idle", "idle");
+      ("swarm.state.creating", "creating");
+      ("swarm.state.done", "done");
+      ("swarm.state.error", "error");
+      ("swarm.state.killed", "killed");
+      ("swarm.state.retired", "retired");
+    ];
+  register_embedded_pack "zh"
+    [
+      ("swarm.panel.title", "swarm 蜂群");
+      ("swarm.panel.loading", "正在加载 swarm 状态…\nEsc 取消");
+      ("swarm.panel.working", "处理中…\nEsc 取消等待");
+      ("swarm.panel.addWorker", "添加 worker…");
+      ("swarm.panel.board", "看板…");
+      ("swarm.panel.wave", "波次进度…");
+      ("swarm.panel.quota", "配额：{status}");
+      ("swarm.panel.settings", "设置…");
+      ("swarm.panel.refresh", "刷新");
+      ("swarm.panel.close", "关闭");
+      ("swarm.panel.back", "返回");
+      ("swarm.panel.showAll", "显示全部会话（全局）…");
+      ("swarm.panel.showSession", "仅显示本会话");
+      ("swarm.worker.openSession", "打开实时会话");
+      ("swarm.worker.details", "详情");
+      ("swarm.worker.setModel", "设置模型…");
+      ("swarm.worker.setRole", "设置角色…");
+      ("swarm.worker.setTier", "设置档位…");
+      ("swarm.worker.land", "落地合并");
+      ("swarm.worker.kill", "终止");
+      ("swarm.worker.retire", "退役");
+      ("swarm.worker.gone", "worker {name} 已不存在（已退役？）");
+      ("swarm.detail.model", "模型");
+      ("swarm.detail.workspace", "工作区");
+      ("swarm.detail.task", "任务");
+      ("swarm.detail.session", "会话");
+      ("swarm.detail.gates", "审核节点");
+      ("swarm.detail.allocations", "分配历史");
+      ("swarm.detail.output", "输出尾部");
+      ("swarm.settings.title", "swarm 设置");
+      ("swarm.settings.maxWorkers", "池上限（活跃 worker）");
+      ("swarm.settings.threads", "并发上限（运行中 worker，0..64；超出排队）");
+      ("swarm.settings.rules", "分配规则");
+      ("swarm.settings.stateFile", "状态文件");
+      ("swarm.gate.review", "需求审核");
+      ("swarm.gate.test", "独立测试");
+      ("swarm.gate.acceptance", "人工验收");
+      ("swarm.gate.pending", "待审");
+      ("swarm.gate.passed", "已通过");
+      ("swarm.gate.failed", "已驳回");
+      ("swarm.gate.changes-requested", "需修改");
+      ("swarm.gate.stale-approve", "批准已过期");
+      ("swarm.gate.test-error", "测试错误");
+      ("swarm.gate.product-error", "产品错误");
+      ("swarm.gate.off", "关");
+      ("swarm.gate.required", "必需");
+      ("swarm.gate.pass", "通过{gate}节点");
+      ("swarm.gate.fail", "驳回{gate}节点");
+      ("swarm.gate.blocked", "落地被节点阻断：{gates}");
+      ("swarm.state.running", "运行中");
+      ("swarm.state.queued", "排队中");
+      ("swarm.state.idle", "空闲");
+      ("swarm.state.creating", "创建中");
+      ("swarm.state.done", "已完成");
+      ("swarm.state.error", "出错");
+      ("swarm.state.killed", "已终止");
+      ("swarm.state.retired", "已退役");
+    ]
+
+let i18n_external_stamp : (float * int) list ref = ref []
+
+let i18n_external_checked_at = ref 0.
+
+let i18n_locales_dirs () =
+  (match env "OPENCODE_SWARM_LOCALES" with
+   | Some dir -> [ dir ]
+   | None -> [])
+  @ [
+      Filename.concat (Filename.dirname Sys.executable_name) "locales";
+      Filename.concat
+        (Filename.concat (Filename.concat (config_dir ()) "plugin")
+           "swarm")
+        "locales";
+      (* no cwd-relative dirs: a repo the user merely opens
+         must not plant locales/*.json that relabel panel
+         actions (Land/Kill) -- beside-exe and the config
+         plugin dir cover packaged and in-repo builds *)
+    ]
+
+let i18n_load_external () =
+  (* t() runs per worker_to_json, including inside state
+     saves under the lock: stamp-check at most 4x/s, the
+     same throttle as the locale store. *)
+  let now = Unix.gettimeofday () in
+  if now -. !i18n_external_checked_at >= 0.25 then begin
+  i18n_external_checked_at := now;
+  let dirs = i18n_locales_dirs () in
+  let files =
+    List.concat_map
+      (fun dir ->
+        List.map
+          (fun (code, _) -> (code, Filename.concat dir (code ^ ".json")))
+          i18n_locale_options)
+      dirs
+  in
+  let stamp = List.map (fun (_, path) -> i18n_stamp path) files in
+  if stamp <> !i18n_external_stamp then begin
+    i18n_external_stamp := stamp;
+    (* rebuild: embedded first, then external packs from
+       lowest to highest priority (dirs are listed highest
+       first -- OPENCODE_SWARM_LOCALES, beside exe, ...,
+       cwd locales last -- so apply them in reverse and
+       the highest-priority pack wins per key) *)
+    Hashtbl.clear i18n_packs;
+    List.iter
+      (fun (code, entries) -> apply_locale_pack code entries)
+      (List.rev !i18n_embedded);
+    List.iter
+      (fun (code, path) ->
+        match read_file_opt path with
+        | None -> ()
+        | Some text -> (
+            match Json.parse text with
+            | Ok (Json.Object fields) ->
+                apply_locale_pack code
+                  (List.filter_map
+                     (fun (key, value) ->
+                       match value with
+                       | Json.String text -> Some (key, text)
+                       | _ -> None)
+                     fields)
+            | _ -> ()))
+      (List.rev files)
+  end
+  end
+
+let i18n_interpolate text values =
+  List.fold_left
+    (fun acc (name, value) ->
+      let needle = "{" ^ name ^ "}" in
+      (* scan forward past each inserted value: a value
+         containing its own {name} must not loop forever *)
+      let nlen = String.length needle in
+      let rec replace_from pos text =
+        let tlen = String.length text in
+        let rec find i =
+          if i + nlen > tlen then None
+          else if String.sub text i nlen = needle then Some i
+          else find (i + 1)
+        in
+        match find pos with
+        | None -> text
+        | Some i ->
+            replace_from (i + String.length value)
+              (String.sub text 0 i ^ value
+              ^ String.sub text (i + nlen) (tlen - i - nlen))
+      in
+      replace_from 0 acc)
+    text values
+
+(* t(key): pack[locale] ?? pack[en] ?? key, interpolated.
+   zh-TW falls back to zh before en (same script family),
+   other locales straight to en. *)
+let t ?(values = []) key =
+  Mutex.lock i18n_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock i18n_mutex)
+    (fun () ->
+  i18n_load_external ();
+  let locale = i18n_locale () in
+  let lookup code =
+    match Hashtbl.find_opt i18n_packs code with
+    | Some pack -> Hashtbl.find_opt pack key
+    | None -> None
+  in
+  let text =
+    match lookup locale with
+    | Some text -> text
+    | None -> (
+        match (if locale = "zh-TW" then lookup "zh" else None) with
+        | Some text -> text
+        | None -> Option.value (lookup "en") ~default:key)
+  in
+  i18n_interpolate text values)
+
+(* Unknown states/statuses from a hand-edited or newer state
+   file must surface raw, never as the i18n key itself
+   (t falls back to the key when no pack defines it). *)
+let label_or_raw prefix value =
+  let key = prefix ^ value in
+  let label = t key in
+  if label = key then value else label
+
+let state_label state = label_or_raw "swarm.state." state
+
+let gate_status_label status =
+  if status = "" then t "swarm.gate.off"
+  else label_or_raw "swarm.gate." status
+
+let logs_dir () =
+  match env "OPENCODE_SWARM_LOG_DIR" with
+  | Some dir -> dir
+  | None -> Filename.concat (Filename.dirname (state_path ())) "swarm-logs"
+
+let rec mkdir_p dir =
+  if dir <> "" && dir <> "." && not (Sys.file_exists dir) then begin
+    mkdir_p (Filename.dirname dir);
+    try Unix.mkdir dir 0o755
+    with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  end
+
+(* UTF-8-safe truncation: a byte cut through a multibyte
+   character (Chinese task text in an auto-commit subject,
+   a queued-task preview) produced mojibake / invalid UTF-8
+   in git log and JSON. Cut at most [max_bytes], then back
+   off any incomplete trailing sequence; a leading run of
+   continuation bytes (tail read starting mid-character)
+   is dropped the same way. Invalid bytes elsewhere are
+   left as-is -- this only fixes the cut point. *)
+let utf8_truncate text max_bytes =
+  let len = String.length text in
+  if max_bytes <= 0 then ""
+  else if len <= max_bytes then text
+  else
+    (* walk whole characters while they fit *)
+    let rec walk i =
+      if i >= max_bytes then i
+      else
+        let lead = Char.code text.[i] in
+        let need =
+          if lead >= 0xF0 then 4
+          else if lead >= 0xE0 then 3
+          else if lead >= 0xC0 then 2
+          else 1
+        in
+        if i + need > max_bytes then i else walk (i + need)
+    in
+    String.sub text 0 (walk 0)
+
+let utf8_drop_leading_continuation text =
+  let len = String.length text in
+  let i = ref 0 in
+  while
+    !i < len
+    && (let c = Char.code text.[!i] in
+        c >= 0x80 && c < 0xC0)
+  do
+    incr i
+  done;
+  if !i = 0 then text else String.sub text !i (len - !i)
+
+(* output_tail is a tail: a host session's full last
+   assistant text stored whole would bloat every state
+   rewrite. Keep the last 4000 bytes, UTF-8 cut-safe. *)
+let output_tail_of text =
+  let len = String.length text in
+  if len <= 4000 then text
+  else
+    utf8_drop_leading_continuation
+      (String.sub text (len - 4000) 4000)
+
+(* One-line subject for commit messages: newlines in the
+   task text must not split the subject, and the cut must
+   not split a UTF-8 character. *)
+let commit_subject text max_bytes =
+  let flat =
+    String.map (fun c -> if c = '\n' || c = '\r' || c = '\t' then ' ' else c) text
+  in
+  utf8_truncate (String.trim flat) max_bytes
 
 (* Last [max_bytes] of [path], read by seeking to the tail:
    worker logs are append-only and unbounded during a run, so
@@ -140,7 +623,8 @@ let tail_of_file path max_bytes =
                 | 0 -> offset (* truncated under us: return what we have *)
                 | got -> fill (offset + got)
             in
-            Bytes.sub_string buf 0 (fill 0)
+            utf8_drop_leading_continuation
+              (Bytes.sub_string buf 0 (fill 0))
           end)
     with _ -> ""
 
@@ -201,6 +685,28 @@ let jstr name json =
 let jstr_any names json =
   List.find_map (fun name -> jstr name json) names
 
+(* Present-but-empty is a real value for clearable fields
+   (model/agent): the panel's "Clear — opencode default"
+   sends "", and [jstr] dropping it made the clear a silent
+   no-op (config kept the old model, a dispatch re-allocated
+   instead of using the default). Trimmed, so a whitespace
+   model/agent is a clear, never a stored " " id. *)
+let jstr_present name json =
+  match Json.find name json with
+  | Some (Json.String value) -> Some (String.trim value)
+  | _ -> None
+
+(* A whitespace-only prompt is no prompt: it spawned a
+   worker whose whole brief was blank, and shadowed a real
+   task in a later alias field. Skip blank aliases. *)
+let prompt_text input =
+  List.find_map
+    (fun name ->
+      match jstr name input with
+      | Some prompt when String.trim prompt <> "" -> Some prompt
+      | _ -> None)
+    [ "prompt"; "task"; "text"; "message" ]
+
 let jint name json =
   match Json.find name json with
   | Some value -> Json.as_int value
@@ -258,8 +764,65 @@ type config = {
   mutable tier_standard : string;
   mutable tier_strong : string;
   mutable wakeup_interval_ms : int;
+  mutable require_review : bool;
+  mutable require_test : bool;
+  mutable require_acceptance : bool;
+  mutable gate_max_rounds : int;
+    (* review/test/acceptance fail-fix-retest loop cap:
+       after this many failed/changes rounds on one gate,
+       the same reviewer may not simply re-review again --
+       change reviewer or record a plan change. 0 =
+       unlimited. Default 3. *)
+    (* optional land gates (default off): 需求审核 /
+       独立 test / 人工验收. When on, a worker's gate must
+       be passed before land; pending/failed blocks land
+       with the gate named. *)
   config_extras : (string * Json.t) list;
 }
+
+type gate = {
+  mutable gate_status : string;
+    (* "" (not required / not started) | pending | passed |
+       failed | changes-requested *)
+  mutable gate_note : string;
+  mutable gate_by : string;
+    (* reviewer who gave the last verdict; a failed/
+       changes gate is re-reviewed by the SAME reviewer
+       after the fix, until the round cap forces a change
+       of reviewer or plan *)
+  mutable gate_at : int;
+  mutable gate_evidence : string;
+    (* precise evidence for a fail/changes verdict:
+       file/line and/or test output, never a bare opinion *)
+  mutable gate_file : string;
+  mutable gate_line : int;
+  mutable gate_classification : string;
+    (* "" | test-error | product-error: a failing test
+       caused by the test itself vs the product code *)
+  mutable gate_rounds : int;
+    (* failed/changes rounds so far in this loop *)
+  mutable gate_run_id : int;
+    (* run the verdict applies to; a new run (new changes)
+       clears an old approve *)
+  mutable gate_committed_sha : string;
+    (* commit the verdict applies to; new commits after a
+       pass make the approve stale *)
+}
+
+let empty_gate () =
+  {
+    gate_status = "";
+    gate_note = "";
+    gate_by = "";
+    gate_at = 0;
+    gate_evidence = "";
+    gate_file = "";
+    gate_line = 0;
+    gate_classification = "";
+    gate_rounds = 0;
+    gate_run_id = 0;
+    gate_committed_sha = "";
+  }
 
 type worker = {
   name : string;
@@ -286,6 +849,12 @@ type worker = {
   mutable session_id : string;
   mutable worktree : string;
   mutable branch : string;
+  mutable base_ref : string;
+    (* ref the branch was created from (baseRef, default
+       HEAD); "" = shared/legacy record. Kept so a later
+       dispatch naming a different baseRef mismatch-checks
+       like branch/repo instead of silently reusing a
+       worktree branched off another ref. *)
   mutable repo : string;
   mutable task : string;
   mutable output_tail : string;
@@ -303,6 +872,9 @@ type worker = {
     (* "" | committed | landed | conflict | nothing-to-land *)
   mutable committed_sha : string;
   mutable landed_sha : string;
+  mutable landed_target : string;
+    (* branch the landed merge went into; a re-land naming a
+       different target is a new merge, not alreadyLanded *)
   mutable queued_order : int;
     (* FIFO order while state = "queued" (0 = not queued) *)
   mutable queued_input : Json.t;
@@ -323,6 +895,20 @@ type worker = {
     (* coordinator session that queued the dispatch;
        promotion must spawn under it, not under whoever
        happens to trigger the promotion *)
+  mutable interrupted : bool;
+    (* last run was interrupted (pool.interrupt / retry of a
+       running worker), not killed for good: pool.retry
+       re-dispatches it in the SAME worktree, uncommitted
+       changes kept. State stays "killed" so the panel and
+       land-force semantics do not need a new state. *)
+  gate_review : gate;
+  gate_test : gate;
+  gate_acceptance : gate;
+  mutable requested_name : string;
+    (* name the coordinator asked for when it differed from
+       [name]: a retired name is never reused, the new
+       worker is auto-incremented (foo -> foo-2 -> foo-3)
+       instead of erroring, and this records the ask. *)
   mutable run_id : int;
     (* task run generation (taskRunId): bumped on every
        new dispatch (queued or immediate) so a late
@@ -394,6 +980,10 @@ let default_config () =
     tier_standard = "";
     tier_strong = "";
     wakeup_interval_ms = 0;
+    require_review = false;
+    require_test = false;
+    require_acceptance = false;
+    gate_max_rounds = 3;
     config_extras = [];
   }
 
@@ -422,6 +1012,11 @@ let config_known =
     "coordinatorModel";
     "workerModel";
     "reviewerModel";
+    "gates";
+    "requireReview";
+    "requireTest";
+    "requireAcceptance";
+    "gateMaxRounds";
   ]
 
 let config_of_json json =
@@ -455,6 +1050,36 @@ let config_of_json json =
     tier_strong = pick [ "strong" ] [ tiers ] "";
     wakeup_interval_ms =
       Option.value (jint "wakeupIntervalMs" json) ~default:0;
+    require_review =
+      (let gates = Option.value (jobj "gates" json) ~default:(Json.Object []) in
+       Option.value
+         (match jbool "requireReview" gates with
+          | Some _ as v -> v
+          | None -> jbool "requireReview" json)
+         ~default:false);
+    require_test =
+      (let gates = Option.value (jobj "gates" json) ~default:(Json.Object []) in
+       Option.value
+         (match jbool "requireTest" gates with
+          | Some _ as v -> v
+          | None -> jbool "requireTest" json)
+         ~default:false);
+    require_acceptance =
+      (let gates = Option.value (jobj "gates" json) ~default:(Json.Object []) in
+       Option.value
+         (match jbool "requireAcceptance" gates with
+          | Some _ as v -> v
+          | None -> jbool "requireAcceptance" json)
+         ~default:false);
+    gate_max_rounds =
+      (let gates = Option.value (jobj "gates" json) ~default:(Json.Object []) in
+       match
+         match jint "maxRounds" gates with
+         | Some _ as v -> v
+         | None -> jint "gateMaxRounds" json
+       with
+       | Some value when value >= 0 -> value
+       | _ -> 3);
     config_extras = extras_of config_known json;
   }
 
@@ -478,6 +1103,14 @@ let config_to_json (cfg : config) =
              ("strong", str cfg.tier_strong);
            ] );
        ("wakeupIntervalMs", num cfg.wakeup_interval_ms);
+       ( "gates",
+         Json.Object
+           [
+             ("requireReview", Json.Bool cfg.require_review);
+             ("requireTest", Json.Bool cfg.require_test);
+             ("requireAcceptance", Json.Bool cfg.require_acceptance);
+             ("maxRounds", num cfg.gate_max_rounds);
+           ] );
      ]
     @ cfg.config_extras)
 
@@ -511,6 +1144,7 @@ let worker_known =
     "sessionID";
     "worktree";
     "branch";
+    "baseRef";
     "repo";
     "task";
     "outputTail";
@@ -526,12 +1160,36 @@ let worker_known =
     "landStatus";
     "committedSha";
     "landedSha";
+    "landedTarget";
     "queuedOrder";
     "queuedInput";
     "coordinatorSessionID";
     "queuedParentSessionID";
     "taskRunId";
+    "interrupted";
+    "requestedName";
+    "gates";
+    "stateLabel";
   ]
+
+let gate_of_json json name =
+  let gates = Option.value (jobj "gates" json) ~default:(Json.Object []) in
+  let g = Option.value (jobj name gates) ~default:(Json.Object []) in
+  {
+    gate_status = Option.value (jstr "status" g) ~default:"";
+    gate_note = Option.value (jstr "note" g) ~default:"";
+    gate_by = Option.value (jstr "by" g) ~default:"";
+    gate_at = Option.value (jint "at" g) ~default:0;
+    gate_evidence = Option.value (jstr "evidence" g) ~default:"";
+    gate_file = Option.value (jstr "file" g) ~default:"";
+    gate_line = Option.value (jint "line" g) ~default:0;
+    gate_classification =
+      Option.value (jstr "classification" g) ~default:"";
+    gate_rounds = Option.value (jint "rounds" g) ~default:0;
+    gate_run_id = Option.value (jint "runId" g) ~default:0;
+    gate_committed_sha =
+      Option.value (jstr "committedSha" g) ~default:"";
+  }
 
 let worker_of_json json =
   match jstr "name" json with
@@ -555,10 +1213,14 @@ let worker_of_json json =
           agent = text "agent";
           state =
             (match jstr "state" json with Some s -> s | None -> "idle");
-          pid = jint "pid" json;
+          pid =
+            (match jint "pid" json with
+             | Some pid when pid > 1 -> Some pid
+             | _ -> None);
           session_id = text "sessionID";
           worktree = text "worktree";
           branch = text "branch";
+          base_ref = text "baseRef";
           repo = text "repo";
           task = text "task";
           output_tail = text "outputTail";
@@ -575,6 +1237,7 @@ let worker_of_json json =
           land_status = text "landStatus";
           committed_sha = text "committedSha";
           landed_sha = text "landedSha";
+          landed_target = text "landedTarget";
           queued_order = Option.value (jint "queuedOrder" json) ~default:0;
           queued_input =
             (match Json.find "queuedInput" json with
@@ -585,11 +1248,17 @@ let worker_of_json json =
              | "" -> text "queuedParentSessionID"
              | id -> id);
           queued_parent_session_id = text "queuedParentSessionID";
+          gate_review = gate_of_json json "review";
+          gate_test = gate_of_json json "test";
+          gate_acceptance = gate_of_json json "acceptance";
+          interrupted =
+            Option.value (jbool "interrupted" json) ~default:false;
+          requested_name = text "requestedName";
           run_id = Option.value (jint "taskRunId" json) ~default:0;
           worker_extras = extras_of worker_known json;
         }
 
-let worker_to_json (w : worker) =
+let worker_to_json ?cfg (w : worker) =
   Json.Object
     ([
        ("name", str w.name);
@@ -605,6 +1274,7 @@ let worker_to_json (w : worker) =
        ("sessionID", str w.session_id);
        ("worktree", str w.worktree);
        ("branch", str w.branch);
+       ("baseRef", str w.base_ref);
        ("repo", str w.repo);
        ("task", str w.task);
        ("outputTail", str w.output_tail);
@@ -620,11 +1290,63 @@ let worker_to_json (w : worker) =
        ("landStatus", str w.land_status);
        ("committedSha", str w.committed_sha);
        ("landedSha", str w.landed_sha);
+       ("landedTarget", str w.landed_target);
        ("queuedOrder", num w.queued_order);
        ("queuedInput", w.queued_input);
        ("coordinatorSessionID", str w.coordinator_session_id);
        ("queuedParentSessionID", str w.queued_parent_session_id);
        ("taskRunId", num w.run_id);
+       ("interrupted", Json.Bool w.interrupted);
+       ("requestedName", str w.requested_name);
+       ("stateLabel", str (state_label w.state));
+       ( "gates",
+         Json.Object
+           (List.map
+              (fun (name, (g : gate)) ->
+                ( name,
+                  Json.Object
+                    [
+                      ("status", str g.gate_status);
+                      ( "statusLabel",
+                        str
+                          (gate_status_label
+                             (* effective status, as land/panel see
+                                it: required-but-unrecorded is
+                                pending (not "off"), a pass for an
+                                older run is stale *)
+                             (let required =
+                                match cfg with
+                                | None -> false
+                                | Some cfg -> (
+                                    match name with
+                                    | "review" -> cfg.require_review
+                                    | "test" -> cfg.require_test
+                                    | _ -> cfg.require_acceptance)
+                              in
+                              if g.gate_status = "" then
+                                if required then "pending" else ""
+                              else if
+                                g.gate_status = "passed" && required
+                                && g.gate_run_id <> 0
+                                && g.gate_run_id <> w.run_id
+                              then "stale-approve"
+                              else g.gate_status)) );
+                      ("note", str g.gate_note);
+                      ("by", str g.gate_by);
+                      ("at", num g.gate_at);
+                      ("evidence", str g.gate_evidence);
+                      ("file", str g.gate_file);
+                      ("line", num g.gate_line);
+                      ("classification", str g.gate_classification);
+                      ("rounds", num g.gate_rounds);
+                      ("runId", num g.gate_run_id);
+                      ("committedSha", str g.gate_committed_sha);
+                    ] ))
+              [
+                ("review", w.gate_review);
+                ("test", w.gate_test);
+                ("acceptance", w.gate_acceptance);
+              ]) );
      ]
     @ w.worker_extras)
 
@@ -774,7 +1496,7 @@ let state_to_json (st : state) =
     ([
        ("version", num 1);
        ("config", config_to_json st.config);
-       ("workers", Json.Array (List.map worker_to_json st.workers));
+       ("workers", Json.Array (List.map (worker_to_json ~cfg:st.config) st.workers));
        ( "retiredNames",
          Json.Array (List.map (fun name -> Json.String name) st.retired_names)
        );
@@ -895,9 +1617,19 @@ let transact f =
 let find_worker st name =
   List.find_opt (fun (w : worker) -> w.name = name) st.workers
 
+(* A pending-pool placeholder (pool was full at dispatch:
+   queued with its full creation input, no worktree yet)
+   does not consume a pool slot -- it is waiting for one. *)
+let is_pending_pool (w : worker) =
+  w.state = "queued" && w.isolation = "pending-pool"
+
 let active_count st =
   List.length
-    (List.filter (fun (w : worker) -> w.state <> "retired") st.workers)
+    (List.filter
+       (fun (w : worker) -> w.state <> "retired" && not (is_pending_pool w))
+       st.workers)
+
+let pool_cap st = max st.config.max_workers st.config.threads
 
 let touch (w : worker) = w.updated_at <- now_ms ()
 
@@ -1226,20 +1958,31 @@ let apply_allocation (w : worker) (alloc : allocation) =
 
 (* ---------- subprocess / git ---------- *)
 
+(* Null device spelling is platform-specific: opening
+   "/dev/null" on native Windows fails, which turned every
+   captured git command (and worker spawn) into a 127. *)
+let devnull_path = if Sys.os_type = "Win32" then "NUL" else "/dev/null"
+
 (* Run to completion capturing combined output (tail-capped).
    No shell: argv is exact. *)
 let run_capture prog args =
   let read_fd, write_fd = Unix.pipe () in
   try
     Unix.set_close_on_exec read_fd;
+    (* stdin is the plugin protocol pipe: a git hook /
+       credential prompt reading it would steal host frames
+       or block the land -- captured commands get /dev/null *)
+    let null_fd = Unix.openfile devnull_path [ Unix.O_RDONLY ] 0 in
     let pid =
       try
-        Unix.create_process prog (Array.of_list (prog :: args)) Unix.stdin
+        Unix.create_process prog (Array.of_list (prog :: args)) null_fd
           write_fd write_fd
       with exn ->
         (try Unix.close write_fd with _ -> ());
+        (try Unix.close null_fd with _ -> ());
         raise exn
     in
+    Unix.close null_fd;
     Unix.close write_fd;
     let buf = Buffer.create 4096 in
     let chunk = Bytes.create 8192 in
@@ -1392,7 +2135,34 @@ let canonical_path path =
 
 let is_root_or_home dir =
   let canonical = canonical_path dir in
-  canonical = "/" || canonical = Filename.dir_sep
+  (* Windows roots canonicalize to a drive root spelling
+     (realpath) or "/C:" (lexical fallback), a UNC share
+     root to "//server/share": none equals "/", so the
+     guard let auto-init loose on a whole drive/share. *)
+  let is_drive_root =
+    let len = String.length canonical in
+    let drive_at i =
+      i + 1 < len && canonical.[i + 1] = ':'
+      && ((canonical.[i] >= 'A' && canonical.[i] <= 'Z')
+         || (canonical.[i] >= 'a' && canonical.[i] <= 'z'))
+    in
+    (len = 2 && drive_at 0)
+    || (len = 3 && drive_at 0
+        && (canonical.[2] = '/' || canonical.[2] = '\\'))
+    || (len = 3 && canonical.[0] = '/' && drive_at 1)
+  in
+  let is_unc_share_root =
+    String.starts_with ~prefix:"//" canonical
+    &&
+    match
+      String.split_on_char '/' canonical
+      |> List.filter (fun part -> part <> "")
+    with
+    | [ _server; _share ] -> true
+    | _ -> false
+  in
+  canonical = "/" || canonical = Filename.dir_sep || is_drive_root
+  || is_unc_share_root
   ||
   match
     match env "HOME" with
@@ -1614,22 +2384,40 @@ let validate_name name =
     || (c >= '0' && c <= '9')
     || c = '-' || c = '_' || c = '.'
   in
+  (* the name becomes branch swarm/<name> and a worktree
+     directory: a leading dot, "..", or a trailing dot/.lock
+     is not a valid git ref component and only failed later
+     inside git worktree add with a cryptic message *)
   if
-    name = "" || name = "." || name = ".."
+    name = "" || name.[0] = '.'
+    || contains name ".."
+    || name.[String.length name - 1] = '.'
+    || (String.length name > 5
+       && String.sub name (String.length name - 5) 5 = ".lock")
     || not (String.for_all valid_char name)
   then
     fail
       "swarm: invalid worker name %S (allowed: letters, digits, '-', \
-       '_', '.')"
+       '_', '.'; no leading dot, '..', or trailing dot/.lock)"
       name
 
 let resolve_dir input context =
+  (* blank aliases are absent, not the cwd: repo:"" silently
+     creating the worker in the server's cwd (instead of the
+     context directory) is the prompt_text blank-alias bug
+     in path form *)
+  let nonblank = function
+    | Some dir when String.trim dir <> "" -> Some dir
+    | _ -> None
+  in
   match
-    jstr_any [ "repo"; "directory"; "workspace"; "cwd" ] input
+    List.find_map
+      (fun name -> nonblank (jstr name input))
+      [ "repo"; "directory"; "workspace"; "cwd" ]
   with
   | Some dir -> dir
   | None -> (
-      match jstr "directory" context with
+      match nonblank (jstr "directory" context) with
       | Some dir -> dir
       | None -> Sys.getcwd ())
 
@@ -1685,7 +2473,7 @@ let spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt =
       [ Unix.O_CREAT; Unix.O_WRONLY; Unix.O_APPEND ]
       0o644
   in
-  let null_fd = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
+  let null_fd = Unix.openfile devnull_path [ Unix.O_RDONLY ] 0 in
   let script = "cd \"$1\" || exit 127; shift; exec \"$@\"" in
   let prog, argv =
     if Sys.file_exists "/bin/sh" then
@@ -1727,8 +2515,39 @@ let host_session_enabled () =
 (* call_host reads the plugin stdin: only the main loop (tool
    call) may use it. The scheduler thread refreshes pid
    workers only; host-session workers refresh on the next
-   tool call / panel read through handle. *)
-let host_calls_allowed = ref false
+   tool call / panel read through handle. Thread-local, not
+   one global bool: handle runs on the server main loop, the
+   panel's dialog_loading work thread (a cancelled write
+   keeps running behind the next panel action) and the
+   scheduler/promotion threads concurrently -- a global
+   save/set/restore let one thread's tick suppress another
+   thread's host refresh, restore "allowed" after its
+   handle had ended, or re-enable host RPCs inside a tick
+   holding the state lock. *)
+let host_calls_allowed_table : (int, bool) Hashtbl.t = Hashtbl.create 8
+
+let host_calls_allowed_mutex = Mutex.create ()
+
+let host_calls_allowed () =
+  Mutex.lock host_calls_allowed_mutex;
+  let allowed =
+    Option.value
+      (Hashtbl.find_opt host_calls_allowed_table
+         (Thread.id (Thread.self ())))
+      ~default:false
+  in
+  Mutex.unlock host_calls_allowed_mutex;
+  allowed
+
+let set_host_calls_allowed allowed =
+  Mutex.lock host_calls_allowed_mutex;
+  (if allowed then
+     Hashtbl.replace host_calls_allowed_table
+       (Thread.id (Thread.self ()))
+       true
+   else
+     Hashtbl.remove host_calls_allowed_table (Thread.id (Thread.self ())));
+  Mutex.unlock host_calls_allowed_mutex
 
 (* Board subscription: established at plugin load (inside the
    load request, where the host services reverse RPCs) so
@@ -1759,7 +2578,7 @@ let ensure_board_subscription () =
 
 let refresh_worker (w : worker) =
   if w.state <> "running" then false
-  else if w.session_id <> "" && !host_calls_allowed then
+  else if w.session_id <> "" && host_calls_allowed () then
     (* Host child session: status via generic session.status
        reverse RPC; output tail is the child's last assistant
        text. A host error keeps the worker running (transient)
@@ -1773,18 +2592,27 @@ let refresh_worker (w : worker) =
     | Error _ -> false
     | Ok result -> (
         let output = Option.value (jstr "output" result) ~default:"" in
+        (* same 4k tail bound as refresh_host_workers: storing
+           the full last assistant text here bloated every
+           state rewrite, and comparing the full text against
+           the stored tail dirtied the state on every poll *)
+        let tail = output_tail_of output in
         match jstr "state" result with
         | Some "done" ->
             w.state <- "done";
             w.exit_code <- Some 0;
             w.finished_at <- Some (now_ms ());
-            w.output_tail <- output;
+            (* empty output on the settle poll must not erase
+               the tail accumulated while running (the
+               error/idle paths and refresh_host_workers
+               already preserve it) *)
+            if output <> "" then w.output_tail <- tail;
             touch w;
             true
         | Some "error" ->
             w.state <- (if w.kill_requested then "killed" else "error");
             w.finished_at <- Some (now_ms ());
-            if output <> "" then w.output_tail <- output;
+            if output <> "" then w.output_tail <- tail;
             touch w;
             true
         | Some "idle" ->
@@ -1798,12 +2626,12 @@ let refresh_worker (w : worker) =
                path; killRequested still wins. *)
             w.state <- (if w.kill_requested then "killed" else "done");
             w.finished_at <- Some (now_ms ());
-            if output <> "" then w.output_tail <- output;
+            if output <> "" then w.output_tail <- tail;
             touch w;
             true
         | _ ->
-            if output <> "" && output <> w.output_tail then begin
-              w.output_tail <- output;
+            if output <> "" && tail <> w.output_tail then begin
+              w.output_tail <- tail;
               touch w;
               true
             end
@@ -1925,16 +2753,120 @@ let refresh_all st =
    workers still settle via worker-done board events and
    explicit waits. *)
 let refresh_all_local st =
-  let saved = !host_calls_allowed in
-  host_calls_allowed := false;
+  let saved = host_calls_allowed () in
+  set_host_calls_allowed false;
   let dirty =
     try refresh_all st
     with exn ->
-      host_calls_allowed := saved;
+      set_host_calls_allowed saved;
       raise exn
   in
-  host_calls_allowed := saved;
+  set_host_calls_allowed saved;
   dirty
+
+(* Host-session settle without holding the state lock
+   across RPCs: snapshot running (name, session, run),
+   ask session.status for each outside the lock, then
+   apply under the lock if the record still matches.
+   Read paths stay local-only (panel snapshot, tick);
+   this runs where a stale "running" would block real
+   work -- pool.list (coordinator poll), land of that
+   worker, and queue promotion when the threads cap
+   looks full. If the worker-done event was lost, the
+   queue/land no longer stalls forever; the board entry
+   appended here dedupes against the late event by
+   session+run+state. No-op outside a tool call
+   (host_calls_allowed false: scheduler/panel). *)
+let refresh_host_workers ?only () =
+  if host_calls_allowed () && host_session_enabled () then begin
+    let targets =
+      transact (fun st ->
+          ( List.filter_map
+              (fun (w : worker) ->
+                if
+                  w.state = "running" && w.session_id <> ""
+                  && (match only with
+                      | Some name -> w.name = name
+                      | None -> true)
+                then Some (w.name, w.session_id, w.run_id)
+                else None)
+              st.workers,
+            false ))
+    in
+    List.iter
+      (fun (name, session_id, run_id) ->
+        match
+          (try
+             Plugin_sdk.call_host "session.status"
+               (Json.Object [ ("sessionID", str session_id) ])
+           with exn -> Error (Printexc.to_string exn))
+        with
+        | Error _ -> ()
+        | Ok result -> (
+            match jstr "state" result with
+            | Some ("done" | "error" | "idle") as state_opt ->
+                let state = Option.value state_opt ~default:"done" in
+                let output =
+                  Option.value (jstr "output" result) ~default:""
+                in
+                ignore
+                  (with_state (fun st ->
+                       match find_worker st name with
+                       | Some w
+                         when w.state = "running"
+                              && w.session_id = session_id
+                              && w.run_id = run_id ->
+                           w.state <-
+                             (if w.kill_requested then "killed"
+                              else if state = "error" then "error"
+                              else "done");
+                           (* match refresh_worker: a host done
+                              is exit 0; idle/error/killed stay
+                              unknown *)
+                           if state = "done" && not w.kill_requested
+                           then w.exit_code <- Some 0;
+                           w.finished_at <- Some (now_ms ());
+                           if output <> "" then
+                             w.output_tail <- output_tail_of output;
+                           touch w;
+                           (* the host event may already have
+                              appended this completion (its meta
+                              carries sessionID but no
+                              taskRunId): settle without a
+                              second notification *)
+                           if
+                             not
+                               (List.exists
+                                  (fun (entry : board_entry) ->
+                                    entry.kind = "worker-done"
+                                    && jstr "sessionID" entry.meta
+                                       = Some session_id
+                                    && (match jint "taskRunId" entry.meta with
+                                        | Some run -> run = run_id
+                                        | None -> true))
+                                  st.board)
+                           then
+                             ignore
+                               (append_board st ~channel:"swarm"
+                                  ~kind:"worker-done"
+                                ~text:
+                                  (Printf.sprintf "worker %s %s" name
+                                     w.state)
+                                ~from_:name ~to_:"coordinator"
+                                ~task_id:"" ~claim_ref:""
+                                ~meta:
+                                  (Json.Object
+                                     [
+                                       ("worker", str name);
+                                       ("sessionID", str session_id);
+                                       ("state", str w.state);
+                                       ("taskRunId", num run_id);
+                                     ]));
+                           ((), true)
+                       | _ -> ((), false)))
+            | _ -> ()))
+      targets
+  end
 
 (* Panel snapshot read that NEVER blocks on the state lock:
    a transact elsewhere can hold lockf across a host RPC
@@ -1972,7 +2904,12 @@ let read_snapshot_fast () =
       st
 
 let signal_worker pid signal =
-  try Unix.kill (-pid) signal
+  (* pid<=1 from a hand-edited/stale state file: kill(-1)
+     broadcasts to every process, kill(0) hits our own
+     process group -- never signal those *)
+  if pid <= 1 then ()
+  else
+    try Unix.kill (-pid) signal
   with _ -> ( try Unix.kill pid signal with _ -> ())
 
 let sleep_ms ms = Unix.sleepf (float_of_int ms /. 1000.0)
@@ -2089,26 +3026,330 @@ let allocation_of_input (cfg : config) st input ~task_text =
         fun model -> quota_status_for_model providers model
   in
   allocate cfg
-    ~explicit_model:(jstr "model" input)
+    ~explicit_model:(jstr_present "model" input)
     ~tier:(normalize_tier (jstr "tier" input))
     ~role:(normalize_role (jstr "role" input))
     ~kind:
       (normalize_kind (jstr_any [ "kind"; "taskKind" ] input))
     ~task_text ~quota_for_model
 
+(* Retired names stay burned (stale board signals must not
+   address a new worker), but asking for one is no longer
+   an error: the new worker auto-increments foo -> foo-2
+   -> foo-3 (skipping live and retired names; an explicit
+   foo-2 ask continues at foo-3). requestedName records
+   the ask so the coordinator sees the rename. *)
+let fresh_name_for st requested =
+  let taken candidate =
+    find_worker st candidate <> None
+    || List.mem candidate st.retired_names
+  in
+  if not (taken requested) then requested
+  else
+    let base, start =
+      match String.rindex_opt requested '-' with
+      | Some i when i > 0 && i + 1 < String.length requested -> (
+          let suffix =
+            String.sub requested (i + 1)
+              (String.length requested - i - 1)
+          in
+          match int_of_string_opt suffix with
+          (* cap the numeric suffix: an absurd retired name
+             like foo-4611686018427387903 would overflow
+             n+1 into a negative/garbage candidate *)
+          | Some n when n >= 2 && n < 1_000_000_000 ->
+              (String.sub requested 0 i, n + 1)
+          | _ -> (requested, 2))
+      | _ -> (requested, 2)
+    in
+    let rec go n =
+      let candidate = Printf.sprintf "%s-%d" base n in
+      if taken candidate then go (n + 1) else candidate
+    in
+    go start
+
+(* Absolute + lexically normalized ("." / ".." folded):
+   stored repo/worktree strings are compared for equality
+   (worktree = repo guards removal), so "/a/b/../c" and
+   "/a/c" naming one directory must not read as two.
+   Windows spellings fold the same way: backslashes, a
+   drive prefix (C:\a\..\b, drive-relative C:b, root-
+   relative \b) and UNC (\\server\share\..\b) -- without
+   this the equality guards and the precheck simulation
+   key silently split one repo into two on Win32. *)
+let absolutize_path path =
+  let is_win = Sys.os_type = "Win32" in
+  let slashes text =
+    if is_win then String.map (fun c -> if c = '\\' then '/' else c) text
+    else text
+  in
+  let cwd = slashes (Sys.getcwd ()) in
+  let drive_of text =
+    if
+      is_win && String.length text >= 2 && text.[1] = ':'
+      && ((text.[0] >= 'A' && text.[0] <= 'Z')
+         || (text.[0] >= 'a' && text.[0] <= 'z'))
+    then Some (String.make 1 (Char.uppercase_ascii text.[0]) ^ ":")
+    else None
+  in
+  let unc_prefix text =
+    if is_win && String.starts_with ~prefix:"//" text then
+      match
+        String.split_on_char '/' text
+        |> List.filter (fun part -> part <> "")
+      with
+      | server :: share :: _ -> Some ("//" ^ server ^ "/" ^ share)
+      | _ -> None
+    else None
+  in
+  let path = slashes path in
+  let prefix, rest =
+    match drive_of path with
+    | Some drive ->
+        let rest = String.sub path 2 (String.length path - 2) in
+        if String.starts_with ~prefix:"/" rest then (drive, rest)
+        else if drive_of cwd = Some drive then
+          (* drive-relative: relative to the cwd on that drive *)
+          (drive, String.sub cwd 2 (String.length cwd - 2) ^ "/" ^ rest)
+        else (drive, "/" ^ rest)
+    | None ->
+        if is_win && String.starts_with ~prefix:"//" path then
+          (* UNC: //server/share is the root, ".." cannot
+             pop above the share *)
+          match
+            String.split_on_char '/' path
+            |> List.filter (fun part -> part <> "")
+          with
+          | server :: share :: parts ->
+              ("//" ^ server ^ "/" ^ share, "/" ^ String.concat "/" parts)
+          | _ -> ("", path)
+        else if String.starts_with ~prefix:"/" path then
+          (* root-relative on Windows keeps the cwd drive/share *)
+          ( (match unc_prefix cwd with
+             | Some prefix -> prefix
+             | None -> Option.value (drive_of cwd) ~default:""),
+            path )
+        else
+          let joined = cwd ^ "/" ^ path in
+          (match (drive_of joined, unc_prefix joined) with
+           | Some drive, _ ->
+               (drive, String.sub joined 2 (String.length joined - 2))
+           | None, Some prefix ->
+               ( prefix,
+                 String.sub joined (String.length prefix)
+                   (String.length joined - String.length prefix) )
+           | None, None -> ("", joined))
+  in
+  let parts =
+    List.fold_left
+      (fun acc part ->
+        match part with
+        | "" | "." -> acc
+        | ".." -> ( match acc with [] -> [] | _ :: rest -> rest)
+        | part -> part :: acc)
+      [] (String.split_on_char '/' rest)
+  in
+  match List.rev parts with
+  | [] ->
+      (* UNC share root keeps no trailing slash, matching
+         the spelling git returns for the repo itself --
+         "//server/share/" vs "//server/share" split the
+         worktree = repo equality guard in two *)
+      if String.starts_with ~prefix:"//" prefix then prefix
+      else prefix ^ "/"
+  | parts -> prefix ^ "/" ^ String.concat "/" parts
+
+(* Finish creating a reserved worker: resolve the repo,
+   make the worktree, land idle. Shared by immediate
+   creation and pending-pool promotion. Raises Swarm_error
+   on worktree failure; the caller decides whether the
+   reservation is dropped (immediate) or kept as an error
+   record (queued dispatch must not vanish silently). *)
+let finish_creation ?(revive = false) name input context =
+  (* Absolutize at creation: a pending-pool dispatch is
+     promoted later, possibly by another process with a
+     different cwd, and a relative repo/worktree stored on
+     the record would then resolve to a different (or
+     nonexistent) directory at promotion/land time. *)
+  let absolutize = absolutize_path in
+  let dir = absolutize (resolve_dir input context) in
+  let explicit_worktree_path =
+    List.find_map
+      (fun field ->
+        match jstr field input with
+        | Some path when String.trim path <> "" -> Some path
+        | _ -> None)
+      [ "worktreePath"; "worktreeDir" ]
+  in
+  let explicit_worktree =
+    jbool "worktree" input = Some true
+    || explicit_worktree_path <> None
+    || (match Json.find "worktree" input with
+        (* whitespace is blank, not a path named " " under
+           the cwd -- same blank-alias rule as repo/baseRef *)
+        | Some (Json.String path) -> String.trim path <> ""
+        | _ -> false)
+    || jstr "isolation" input = Some "worktree"
+  in
+  let want_worktree =
+    match jbool "worktree" input with
+    | Some value -> value
+    | None -> (
+        match jstr "isolation" input with
+        | Some "none" -> false
+        | _ -> true)
+  in
+  let repo, worktree, branch, base_ref, isolation =
+    if not want_worktree then (dir, dir, "", "", "shared")
+    else
+      match ensure_git_repo dir with
+      | Error message when not explicit_worktree ->
+          ignore message;
+          (dir, dir, "", "", "degraded-shared")
+      | Error message -> raise (Swarm_error message)
+      | Ok (repo, auto_init) ->
+      let worktree =
+        match explicit_worktree_path with
+        | Some path -> absolutize path
+        | None -> (
+            match Json.find "worktree" input with
+            | Some (Json.String path) when String.trim path <> "" ->
+                absolutize path
+            | _ ->
+                Filename.concat
+                  (Filename.concat (Filename.dirname repo)
+                     (Filename.basename repo ^ "-swarm"))
+                  name)
+      in
+      let branch =
+        (* blank branch is absent (default), like baseRef:
+           " " only failed check-ref-format deep in creation *)
+        match jstr "branch" input with
+        | Some branch when String.trim branch <> "" -> branch
+        | _ -> "swarm/" ^ name
+      in
+      let base =
+        match
+          List.find_map
+            (fun field ->
+              match jstr field input with
+              | Some ref_ when String.trim ref_ <> "" ->
+                  Some (String.trim ref_)
+              | _ -> None)
+            [ "baseRef"; "base" ]
+        with
+        | Some ref_ -> ref_
+        | None -> "HEAD"
+      in
+      (* an explicit branch is passed to git as an argv
+         word in several places (worktree add -b, merge,
+         branch -d, rev-parse): a leading '-' reads as an
+         option there, and an invalid ref only fails deep
+         inside git -- refuse both up front *)
+      if
+        branch = "" || branch = "HEAD" || branch.[0] = '-'
+        || fst
+             (run_capture (git_bin ())
+                [ "check-ref-format"; "refs/heads/" ^ branch ])
+           <> 0
+      then
+        fail "swarm: invalid branch name %S for worker %S" branch name;
+      if base <> "" && base.[0] = '-' then
+        fail "swarm: invalid baseRef %S for worker %S" base name;
+      mkdir_p (Filename.dirname worktree);
+      let code, output =
+        run_capture (git_bin ())
+          [ "-C"; repo; "worktree"; "add"; "-b"; branch; worktree; base ]
+      in
+      (* Re-dispatch after a partial wave: the branch may
+         already exist from the first attempt. Reuse it
+         instead of failing the补派. *)
+      let code, output =
+        if code <> 0 && contains output "already exists" then
+          run_capture (git_bin ())
+            [ "-C"; repo; "worktree"; "add"; worktree; branch ]
+        else (code, output)
+      in
+      if code <> 0 then
+        fail
+          "swarm: git worktree add failed for worker %S (branch %s, \
+           path %s): %s"
+          name branch worktree
+          (if output = "" then "git produced no output" else output);
+      ( repo,
+        worktree,
+        branch,
+        base,
+        if auto_init then "worktree-auto-init" else "worktree" )
+  in
+  transact (fun st ->
+      match find_worker st name with
+      | None -> fail "swarm: worker %S vanished during creation" name
+      | Some w ->
+          w.repo <- repo;
+          w.worktree <- worktree;
+          w.branch <- branch;
+          w.base_ref <- base_ref;
+          w.isolation <- isolation;
+          (* A kill/retire that landed while the worktree was
+             being created (seconds of git) must not be
+             resurrected to idle -- and promotion must not
+             then start the stored task on a dead worker.
+             [revive] is pool.retry recreating a killed/error
+             pending dispatch on purpose; retry clears the
+             stale kill_requested before recreating, so a
+             kill_requested seen here is a fresh kill during
+             recreation and must win in revive too. Returns
+             whether the worker landed idle. *)
+          let landed_idle =
+            if
+              (not w.kill_requested)
+              && (revive
+                  && List.mem w.state [ "killed"; "error"; "creating" ]
+                  || (not revive)
+                     && (w.state = "creating"
+                         || w.state = "queued"
+                            && w.queued_input <> Json.Null))
+            then begin
+              w.state <- "idle";
+              w.kill_requested <- false;
+              w.queued_order <- 0;
+              w.queued_input <- Json.Null;
+              w.queued_parent_session_id <- "";
+              true
+            end
+            else begin
+              if
+                w.kill_requested
+                && List.mem w.state [ "creating"; "error" ]
+              then w.state <- "killed";
+              if List.mem w.state [ "killed"; "retired"; "error" ]
+              then w.queued_order <- 0;
+              false
+            end
+          in
+          touch w;
+          (landed_idle, true))
+
 (* Create a pool member: reserve the name, make the
    worktree, land idle. A worktree failure removes the
    reservation (name not burned) and is an explicit
-   error carrying git's output. Returns the worker name. *)
+   error carrying git's output. Returns (worker name,
+   pending_at_creation); the name auto-increments past
+   retired/live names.
+
+   Pool full is not an error either (unless queue:false):
+   the dispatch queues as a pending-pool placeholder --
+   state "queued", isolation "pending-pool", the full
+   creation input persisted in queuedInput -- and is
+   promoted (worktree created, task started) when a slot
+   frees via retire / land auto-retire / config raise.
+   The placeholder consumes no pool slot. *)
 let create_worker input context =
-  let task_text =
-    Option.value
-      (jstr_any [ "prompt"; "task"; "text" ] input)
-      ~default:""
-  in
-  let name, alloc, agent =
+  let task_text = Option.value (prompt_text input) ~default:"" in
+  let name, pending =
     transact (fun st ->
-        let name =
+        let requested =
           match jstr "name" input with
           | Some name -> name
           | None ->
@@ -2124,25 +3365,78 @@ let create_worker input context =
               st.next_worker <- st.next_worker + 1;
               candidate
         in
+        validate_name requested;
+        (* A live same-name member is a real clash for
+           pool.add (workflow dispatch reuses it before
+           reaching here); a retired name increments. *)
+        (match find_worker st requested with
+         | Some w when w.state <> "retired" ->
+             fail "swarm: worker %S already exists in the pool" requested
+         | _ -> ());
+        let name = fresh_name_for st requested in
         validate_name name;
-        if List.mem name st.retired_names then
+        let cap = pool_cap st in
+        let pending = active_count st >= cap in
+        if pending && jbool "queue" input = Some false then
           fail
-            "swarm: worker name %S is retired and cannot be reused \
-             (retired names stay burned so stale board signals cannot \
-             address a new worker)"
-            name;
-        if find_worker st name <> None then
-          fail "swarm: worker %S already exists in the pool" name;
-        (* Effective pool cap: threads (concurrency) above
-           maxWorkers must not be blocked by the pool cap. *)
-        let pool_cap = max st.config.max_workers st.config.threads in
-        if active_count st >= pool_cap then
-          fail
-            "swarm: pool is full (%d/%d workers); retire a worker or \
-             raise maxWorkers via config"
-            (active_count st) pool_cap;
+            "swarm: pool is full (%d/%d workers); retire a worker, \
+             raise maxWorkers via config, or drop queue:false to \
+             queue the dispatch"
+            (active_count st) cap;
         let alloc = allocation_of_input st.config st input ~task_text in
-        let agent = Option.value (jstr "agent" input) ~default:"" in
+        let agent = Option.value (jstr_present "agent" input) ~default:"" in
+        let queued_input =
+          if not pending then Json.Null
+          else
+            match input with
+            | Json.Object fields ->
+                (* Absolutize every path field NOW, in the
+                   dispatching process: promotion/retry may run
+                   in another process with a different cwd, and
+                   finish_creation absolutizing a stored
+                   relative repo/worktreePath there resolves it
+                   against the wrong directory (resolve_dir
+                   also prefers a stored repo over directory,
+                   so directory alone is not enough). *)
+                let absolutize = absolutize_path in
+                let fields =
+                  List.filter_map
+                    (fun (key, value) ->
+                      if
+                        List.mem key
+                          [ "name"; "directory"; "sessionID" ]
+                      then None
+                      else if
+                        List.mem key
+                          [
+                            "repo";
+                            "workspace";
+                            "cwd";
+                            "worktreePath";
+                            "worktreeDir";
+                            "worktree";
+                          ]
+                      then
+                        match value with
+                        | Json.String path when String.trim path <> "" ->
+                            Some (key, str (absolutize path))
+                        | _ -> Some (key, value)
+                      else Some (key, value))
+                    fields
+                in
+                Json.Object
+                  (fields
+                  @ [
+                      ("name", str name);
+                      ( "directory",
+                        str (absolutize (resolve_dir input context)) );
+                    ]
+                  @
+                  match jstr "sessionID" context with
+                  | Some id -> [ ("sessionID", str id) ]
+                  | None -> [])
+            | _ -> Json.Object [ ("name", str name) ]
+        in
         let worker =
           {
             name;
@@ -2153,159 +3447,96 @@ let create_worker input context =
             tier = alloc.alloc_tier;
             task_kind = alloc.alloc_kind;
             agent;
-            state = "creating";
+            state = (if pending then "queued" else "creating");
             pid = None;
             session_id = "";
             worktree = "";
             branch = "";
+            base_ref = "";
             repo = "";
             task = task_text;
             output_tail = "";
             exit_code = None;
-            log_path =
-              Filename.concat (logs_dir ()) (name ^ ".log");
+            log_path = Filename.concat (logs_dir ()) (name ^ ".log");
             created_at = now_ms ();
             updated_at = now_ms ();
             started_at = None;
             finished_at = None;
             kill_requested = false;
             allocations = [ allocation_json alloc ];
-            isolation = "";
+            isolation = (if pending then "pending-pool" else "");
             land_status = "";
             committed_sha = "";
             landed_sha = "";
-            queued_order = 0;
-            queued_input = Json.Null;
+            landed_target = "";
+            queued_order =
+              (if pending then begin
+                 let order = st.next_seq in
+                 st.next_seq <- st.next_seq + 1;
+                 order
+               end
+               else 0);
+            queued_input;
             coordinator_session_id =
               Option.value (jstr "sessionID" context) ~default:"";
-            queued_parent_session_id = "";
+            queued_parent_session_id =
+              (if pending then
+                 Option.value (jstr "sessionID" context) ~default:""
+               else "");
+            gate_review = empty_gate ();
+            gate_test = empty_gate ();
+            gate_acceptance = empty_gate ();
+            interrupted = false;
+            requested_name = (if name = requested then "" else requested);
             run_id = 0;
             worker_extras = [];
           }
         in
         st.workers <- st.workers @ [ worker ];
-        ((name, alloc, agent), true))
+        ((name, pending), true))
   in
-  ignore alloc;
-  ignore agent;
-  let remove_reservation () =
-    ignore
-      (with_state (fun st ->
-           st.workers <-
-             List.filter (fun (w : worker) -> w.name <> name) st.workers;
-           ((), true)))
-  in
-  let dir = resolve_dir input context in
-  (* Non-git directory: auto git init (user 2026-12-26)
-     so the worker gets real worktree isolation, marked
-     worktree-auto-init. Only when git is unavailable on
-     the system (or auto-init is refused for root/HOME)
-     does the DEFAULT degrade to degraded-shared instead
-     of losing the whole wave; an explicit worktree
-     demand then fails fast with the reason. *)
-  let explicit_worktree =
-    jbool "worktree" input = Some true
-    || jstr_any [ "worktreePath"; "worktreeDir" ] input <> None
-    || (match Json.find "worktree" input with
-        | Some (Json.String path) -> path <> ""
-        | _ -> false)
-    || jstr "isolation" input = Some "worktree"
-  in
-  let want_worktree =
-    match jbool "worktree" input with
-    | Some value -> value
-    | None -> (
-        match jstr "isolation" input with
-        | Some "none" -> false
-        | _ -> true)
-  in
-  try
-    let repo, worktree, branch, isolation =
-      if not want_worktree then (dir, dir, "", "shared")
-      else
-        match ensure_git_repo dir with
-        | Error message when not explicit_worktree ->
-            ignore message;
-            (dir, dir, "", "degraded-shared")
-        | Error message -> raise (Swarm_error message)
-        | Ok (repo, auto_init) ->
-        let repo = repo in
-        let worktree =
-          match jstr_any [ "worktreePath"; "worktreeDir" ] input with
-          | Some path -> path
-          | None -> (
-              match Json.find "worktree" input with
-              | Some (Json.String path) when path <> "" -> path
-              | _ ->
-                  Filename.concat
-                    (Filename.concat (Filename.dirname repo)
-                       (Filename.basename repo ^ "-swarm"))
-                    name)
-        in
-        let branch =
-          Option.value (jstr "branch" input) ~default:("swarm/" ^ name)
-        in
-        let base =
-          Option.value
-            (jstr_any [ "baseRef"; "base" ] input)
-            ~default:"HEAD"
-        in
-        mkdir_p (Filename.dirname worktree);
-        let code, output =
-          run_capture (git_bin ())
-            [
-              "-C";
-              repo;
-              "worktree";
-              "add";
-              "-b";
-              branch;
-              worktree;
-              base;
-            ]
-        in
-        (* Re-dispatch after a partial wave: the branch may
-           already exist from the first attempt. Reuse it
-           instead of failing the补派. *)
-        let code, output =
-          if code <> 0 && contains output "already exists" then
-            run_capture (git_bin ())
-              [ "-C"; repo; "worktree"; "add"; worktree; branch ]
-          else (code, output)
-        in
-        if code <> 0 then
-          fail
-            "swarm: git worktree add failed for worker %S (branch %s, \
-             path %s): %s"
-            name branch worktree
-            (if output = "" then "git produced no output" else output);
-        ( repo,
-          worktree,
-          branch,
-          if auto_init then "worktree-auto-init" else "worktree" )
-    in
-    transact (fun st ->
-        match find_worker st name with
-        | None -> fail "swarm: worker %S vanished during creation" name
-        | Some w ->
-            w.repo <- repo;
-            w.worktree <- worktree;
-            w.branch <- branch;
-            w.isolation <- isolation;
-            w.state <- "idle";
-            touch w;
-            ((), true));
-    name
-  with Swarm_error message ->
-    remove_reservation ();
-    raise (Swarm_error message)
+  (* pending is reported as decided at reservation time:
+     re-checking is_pending_pool after creation races the
+     scheduler promoting (and starting) the placeholder in
+     between, and the caller would then start_run the same
+     task a second time and fail "already running" *)
+  if pending then (name, true)
+  else
+    match
+      (try Ok (finish_creation name input context)
+       with
+       | Swarm_error message -> Error message
+       | exn ->
+           (* mkdir/git spawn failures are Unix_error, not
+              Swarm_error: leaving the reservation behind
+              stranded a "creating" worker holding a pool
+              slot and the name forever *)
+           Error ("swarm: " ^ Printexc.to_string exn))
+    with
+    | Error message ->
+        ignore
+          (with_state (fun st ->
+               st.workers <-
+                 List.filter (fun (w : worker) -> w.name <> name)
+                   st.workers;
+               ((), true)));
+        raise (Swarm_error message)
+    | Ok true -> (name, false)
+    | Ok false ->
+        (* killed/retired while creating: keep the record,
+           surface it, and never let the caller start a task
+           on the dead worker *)
+        fail
+          "swarm: worker %S was killed or retired during creation; \
+           not started"
+          name
 
 let worker_snapshot name =
   transact (fun st ->
       let dirty = refresh_all_local st in
       match find_worker st name with
       | None -> fail "swarm: no worker named %S" name
-      | Some w -> (worker_to_json w, dirty))
+      | Some w -> (worker_to_json ~cfg:st.config w, dirty))
 
 (* Layering with the SA-VM tool (user 2026-12-26): swarm and
    sa_vm_run do not conflict, they nest. Multi-task parallel
@@ -2355,7 +3586,7 @@ let apply_run_input st (w : worker) input task_prompt =
   if reallocates then
     apply_allocation w
       (allocation_of_input st.config st input ~task_text:task_prompt);
-  match jstr "agent" input with
+  match jstr_present "agent" input with
   | Some agent -> w.agent <- agent
   | None -> ()
 
@@ -2364,11 +3595,98 @@ let apply_run_input st (w : worker) input task_prompt =
    commit/land state, or land all:true (done + not
    landed) skips the new work forever because the old
    landStatus=landed and SHAs stuck (audit P1-4). *)
-let begin_run (w : worker) =
+(* Land gates: review （需求审核） / test （独立测试） /
+   acceptance （人工验收）, each optional in config. A new
+   run resets required gates to pending; land refuses
+   while a required gate is pending/failed (or never
+   recorded, e.g. gate enabled after the worker finished)
+   and names the blocking gates. *)
+let gate_names = [ "review"; "test"; "acceptance" ]
+
+let gate_of (w : worker) = function
+  | "review" -> w.gate_review
+  | "test" -> w.gate_test
+  | _ -> w.gate_acceptance
+
+let gate_required cfg = function
+  | "review" -> cfg.require_review
+  | "test" -> cfg.require_test
+  | _ -> cfg.require_acceptance
+
+(* New changes (a new run) clear any old approve: status
+   returns to pending. The reviewer, round count and last
+   evidence survive so the fix is re-reviewed by the same
+   reviewer against the same feedback, and the loop cap
+   keeps counting. *)
+let reset_gates cfg (w : worker) =
+  List.iter
+    (fun name ->
+      let g = gate_of w name in
+      g.gate_status <- (if gate_required cfg name then "pending" else "");
+      g.gate_run_id <- 0;
+      g.gate_committed_sha <- "")
+    gate_names
+
+let blocking_gates ?current_sha cfg (w : worker) =
+  List.filter_map
+    (fun name ->
+      if not (gate_required cfg name) then None
+      else
+        let g = gate_of w name in
+        if g.gate_status <> "passed" then
+          Some
+            ( name,
+              (if g.gate_status = "" then "pending" else g.gate_status),
+              g.gate_note )
+        else if g.gate_run_id <> 0 && g.gate_run_id <> w.run_id then
+          (* approve was for an older run: new changes
+             cleared it *)
+          Some (name, "stale-approve", "approved run is not current run")
+        else
+          match current_sha with
+          | Some sha
+            when sha <> "" && g.gate_committed_sha <> sha ->
+              Some
+                ( name,
+                  "stale-approve",
+                  "new commits after approve; re-review required" )
+          | _ -> None)
+    gate_names
+
+let gate_block_message name blocking =
+  (* the blocked clause is localized (swarm.gate.blocked);
+     the remediation stays explicit with the machine gate
+     names/statuses the coordinator must act on *)
+  Printf.sprintf
+    "swarm: %S %s -- pass each with \
+     pool.gate {name:%S,gate:\"review|test|acceptance\",status:\"passed\"} \
+     (or the /swarm panel), or disable the gate in config"
+    name
+    (t
+       ~values:
+         [
+           ( "gates",
+             String.concat ", "
+               (List.map
+                  (fun (gate, status, note) ->
+                    gate ^ "=" ^ status
+                    ^ (if note = "" then "" else " (" ^ note ^ ")"))
+                  blocking) );
+         ]
+       "swarm.gate.blocked")
+    name
+
+let begin_run cfg (w : worker) =
   w.run_id <- w.run_id + 1;
+  (* a new run must not show the previous run's output as
+     its own while queued/running (host refresh only
+     overwrites on non-empty output) *)
+  w.output_tail <- "";
   w.land_status <- "";
   w.committed_sha <- "";
   w.landed_sha <- "";
+  w.landed_target <- "";
+  reset_gates cfg w;
   w.run_id
 
 let queued_conflict (w : worker) =
@@ -2379,7 +3697,7 @@ let queued_conflict (w : worker) =
     w.name w.queued_order
     (let task = w.task in
      if String.length task <= 80 then task
-     else String.sub task 0 80 ^ "...")
+     else utf8_truncate task 80 ^ "...")
 
 (* Start a run on an existing pool member. Allocation
    fields in the input (model/tier/role/kind/quota)
@@ -2388,8 +3706,39 @@ let queued_conflict (w : worker) =
    a queued dispatch: its allocation/agent were applied
    at queue time (queued_input <> Null) and must not be
    re-inferred from an empty input. *)
-let start_run_now ?parent_session_id ?(from_queue = false) name input
-    task_prompt =
+let start_run_now ?parent_session_id ?(from_queue = false)
+    ?(from_pending = false) ?reserved_run_id name input task_prompt =
+  (* A kill/interrupt that landed after the reservation but
+     before this spawn set kill_requested on a running record
+     with no session/pid yet: its abort/signal had nothing to
+     hit, and spawning now would orphan the new session
+     behind the killed record its final transact writes.
+     Settle the reservation as killed here (saved, not
+     raised inside the transact, which would roll it back)
+     and refuse the spawn. A kill landing after this check
+     is caught by the reserved check below, the spawn
+     orphan guard, or the kill's own late-session capture. *)
+  (match reserved_run_id with
+   | Some reserved ->
+       let killed_before_spawn =
+         transact (fun st ->
+             match find_worker st name with
+             | Some w
+               when w.run_id = reserved && w.state = "running"
+                    && w.kill_requested && w.session_id = ""
+                    && w.pid = None ->
+                 w.state <- "killed";
+                 w.finished_at <- Some (now_ms ());
+                 touch w;
+                 (true, true)
+             | _ -> (false, false))
+       in
+       if killed_before_spawn then
+         fail
+           "swarm: worker %S was killed before its reserved run \
+            started; not started"
+           name
+   | None -> ());
   let prompt = worker_brief task_prompt in
   let worktree, log_path, model, agent, run_id =
     transact (fun st ->
@@ -2397,40 +3746,80 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
-            if w.state = "retired" then
-              fail "swarm: worker %S is retired and cannot run" name;
-            if w.state = "running" || w.state = "creating" then
-              fail "swarm: worker %S is already %s (pid %s)" name w.state
-                (match w.pid with
-                 | Some pid -> string_of_int pid
-                 | None -> "unknown");
-            if w.state = "queued" && not from_queue then
-              queued_conflict w;
-            if not (from_queue && w.queued_input <> Json.Null) then
-              apply_run_input st w input task_prompt;
+            (* start_run reserved this run atomically with
+               its threads-slot check (state running, this
+               run id, no session/pid yet): only spawn. A
+               kill/retire landing in between changed the
+               state -- honour it instead of spawning. *)
+            (match reserved_run_id with
+             | Some reserved ->
+                 if
+                   w.run_id <> reserved || w.state <> "running"
+                   || w.kill_requested
+                 then
+                   fail
+                     "swarm: worker %S changed before its reserved \
+                      run started (now %s, run %d); not started"
+                     name w.state w.run_id
+             | None ->
+                 if w.state = "retired" then
+                   fail "swarm: worker %S is retired and cannot run"
+                     name;
+                 if w.state = "running" || w.state = "creating" then
+                   fail "swarm: worker %S is already %s (pid %s)" name
+                     w.state
+                     (match w.pid with
+                      | Some pid -> string_of_int pid
+                      | None -> "unknown");
+                 if w.state = "queued" && not from_queue then
+                   queued_conflict w);
+            if w.worktree = "" then
+              fail
+                "swarm: worker %S has no worktree (its pool-full \
+                 dispatch never created one); pool.retry recreates \
+                 it from the queued dispatch, or retire the name \
+                 and dispatch again"
+                name;
+            (* from_pending: allocation was applied at
+               creation and the record is the truth since
+               (panel model/role/tier edits while queued for
+               a pool slot must survive promotion, exactly as
+               threads-queue promotion keeps them) *)
+            if
+              reserved_run_id = None
+              && not
+                   ((from_queue && w.queued_input <> Json.Null)
+                   || from_pending)
+            then apply_run_input st w input task_prompt;
             (* queued dispatch already began its run at
                queue time; promotion is that same run.
                A legacy queued record (run 0) begins here. *)
             let run_id =
-              if from_queue && w.run_id > 0 then w.run_id
-              else begin_run w
+              match reserved_run_id with
+              | Some reserved -> reserved
+              | None ->
+                  if from_queue && w.run_id > 0 then w.run_id
+                  else begin_run st.config w
             in
-            (match parent_session_id with
-             | Some id when id <> "" ->
-                 w.coordinator_session_id <- id
-             | _ -> ());
-            w.state <- "running";
-            w.queued_order <- 0;
-            w.queued_input <- Json.Null;
-            w.queued_parent_session_id <- "";
-            w.pid <- None;
-            w.session_id <- "";
-            w.task <- task_prompt;
-            w.exit_code <- None;
-            w.kill_requested <- false;
-            w.started_at <- Some (now_ms ());
-            w.finished_at <- None;
-            touch w;
+            if reserved_run_id = None then begin
+              (match parent_session_id with
+               | Some id when id <> "" ->
+                   w.coordinator_session_id <- id
+               | _ -> ());
+              w.state <- "running";
+              w.queued_order <- 0;
+              w.queued_input <- Json.Null;
+              w.queued_parent_session_id <- "";
+              w.pid <- None;
+              w.session_id <- "";
+              w.task <- task_prompt;
+              w.exit_code <- None;
+              w.kill_requested <- false;
+              w.interrupted <- false;
+              w.started_at <- Some (now_ms ());
+              w.finished_at <- None;
+              touch w
+            end;
             ((w.worktree, w.log_path, w.model, w.agent, run_id), true))
   in
   try
@@ -2466,18 +3855,35 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
     | Ok result -> (
         match jstr "sessionID" result with
         | Some session_id ->
-            transact (fun st ->
-                match find_worker st name with
-                | Some w when w.run_id = run_id ->
-                    w.session_id <- session_id;
-                    touch w;
-                    (* fast worker: its worker-done event may
-                       already be on the board before the
-                       sessionID lands here; settle now
-                       instead of showing running (audit R5) *)
-                    ignore (settle_from_board st w);
-                    ((), true)
-                | _ -> ((), false));
+            let settled_state =
+              transact (fun st ->
+                  match find_worker st name with
+                  | Some w when w.run_id = run_id ->
+                      w.session_id <- session_id;
+                      touch w;
+                      (* fast worker: its worker-done event may
+                         already be on the board before the
+                         sessionID lands here; settle now
+                         instead of showing running (audit R5) *)
+                      ignore (settle_from_board st w);
+                      (w.state, true)
+                  | _ -> ("gone", false))
+            in
+            (* killed/retired while session.spawn was in
+               flight: the kill saw no session to abort, so
+               abort the just-spawned session here instead
+               of leaving it running orphaned in the
+               worktree behind a killed record. A fast
+               done/error settle is not aborted. *)
+            if
+              settled_state <> "running" && settled_state <> "done"
+              && settled_state <> "error"
+            then
+              ignore
+                (try
+                   Plugin_sdk.call_host "session.abort"
+                     (Json.Object [ ("sessionID", str session_id) ])
+                 with exn -> Error (Printexc.to_string exn));
             0
         | None ->
             fail "swarm: host session.spawn returned no sessionID")
@@ -2487,22 +3893,44 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
         let pid =
           spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt
         in
-        transact (fun st ->
-            match find_worker st name with
-            | Some w when w.run_id = run_id ->
-                w.pid <- Some pid;
-                touch w;
-                ((), true)
-            | _ -> ((), false));
+        let settled_state =
+          transact (fun st ->
+              match find_worker st name with
+              | Some w when w.run_id = run_id ->
+                  w.pid <- Some pid;
+                  touch w;
+                  (w.state, true)
+              | _ -> ("gone", false))
+        in
+        (* Same orphan guard as the host-session path,
+           including its done/error exclusion: a fast worker
+           already reaped as done/error no longer owns this
+           pid, and signalling it could hit a reused pid /
+           process group. Only a kill/retire/gone record
+           means the subprocess may still be running
+           orphaned behind it. *)
+        if
+          settled_state <> "running" && settled_state <> "done"
+          && settled_state <> "error"
+        then signal_worker pid Sys.sigterm;
         pid
     | Error message ->
         fail "swarm: host session.spawn failed for worker %S: %s" name
           message
-  with Swarm_error message ->
+  with exn ->
+    (* spawn failures are not all Swarm_error (mkdir/log
+       open/opencode spawn are Unix_error): an unmarked
+       failure stranded the reservation "running" with no
+       pid/session, holding a threads slot forever *)
+    let message =
+      match exn with
+      | Swarm_error message -> message
+      | other -> "swarm: " ^ Printexc.to_string other
+    in
     ignore
       (with_state (fun st ->
            match find_worker st name with
-           | Some w when w.run_id = run_id ->
+           | Some w when w.run_id = run_id && w.state = "running" ->
                w.state <- "error";
                w.output_tail <- message;
                w.finished_at <- Some (now_ms ());
@@ -2535,13 +3963,13 @@ let queued_count st =
 let slot_free st =
   st.config.threads <= 0 || running_count st < st.config.threads
 
-let start_run ?parent_session_id name input prompt =
-  let queued =
+let start_run ?parent_session_id ?(from_pending = false) name input prompt =
+  let reserved_run_id =
     transact (fun st ->
         (* refresh dirty must propagate: discarding it left
            settled host workers persisted as "running"
            (audit R5) *)
-        let dirty = refresh_all_local st in
+        let _dirty = refresh_all_local st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
@@ -2553,21 +3981,62 @@ let start_run ?parent_session_id name input prompt =
                same-name dispatch must not silently replace
                it (audit R3) *)
             if w.state = "queued" then queued_conflict w;
-            if slot_free st then (false, dirty)
+            if slot_free st then begin
+              (* Reserve the slot in this same transaction:
+                 checking here and marking running in a
+                 second transaction (start_run_now) let a
+                 concurrent promoter/dispatch see the same
+                 free slot and overshoot the threads cap.
+                 The record lands running with the new run
+                 id; start_run_now only spawns. *)
+              if w.worktree = "" then
+                fail
+                  "swarm: worker %S has no worktree (its pool-full \
+                   dispatch never created one); pool.retry \
+                   recreates it from the queued dispatch, or \
+                   retire the name and dispatch again"
+                  name;
+              if not from_pending then
+                apply_run_input st w input prompt;
+              let run_id = begin_run st.config w in
+              (match parent_session_id with
+               | Some id when id <> "" ->
+                   w.coordinator_session_id <- id
+               | _ -> ());
+              w.state <- "running";
+              w.queued_order <- 0;
+              w.queued_input <- Json.Null;
+              w.queued_parent_session_id <- "";
+              w.pid <- None;
+              w.session_id <- "";
+              w.task <- prompt;
+              w.exit_code <- None;
+              w.kill_requested <- false;
+              w.interrupted <- false;
+              w.started_at <- Some (now_ms ());
+              w.finished_at <- None;
+              touch w;
+              (Some run_id, true)
+            end
             else begin
               (* record the dispatch exactly as asked:
                  allocation/agent applied now (visible in
                  pool.list, validated at dispatch), the
                  fields + parent session persisted for
                  promotion (audit R4) *)
-              apply_run_input st w input prompt;
-              ignore (begin_run w);
+              if not from_pending then
+                apply_run_input st w input prompt;
+              ignore (begin_run st.config w);
               w.state <- "queued";
               w.session_id <- "";
               w.pid <- None;
               w.task <- prompt;
               w.exit_code <- None;
               w.kill_requested <- false;
+              w.interrupted <- false;
+              (* queued has not started: the previous run's
+                 startedAt must not read as this run's *)
+              w.started_at <- None;
               w.finished_at <- None;
               w.queued_order <- st.next_seq;
               st.next_seq <- st.next_seq + 1;
@@ -2585,6 +4054,7 @@ let start_run ?parent_session_id name input prompt =
                                 "kind";
                                 "taskKind";
                                 "quota";
+                                "quotaState";
                                 "agent";
                               ])
                           fields)
@@ -2596,62 +4066,256 @@ let start_run ?parent_session_id name input prompt =
                    w.coordinator_session_id <- id
                | _ -> ());
               touch w;
-              (true, true)
+              (None, true)
             end)
   in
-  if queued then 0
-  else start_run_now ?parent_session_id name input prompt
+  match reserved_run_id with
+  | None -> 0
+  | Some run_id ->
+      start_run_now ?parent_session_id ~from_pending
+        ~reserved_run_id:run_id name input prompt
 
-let rec promote_queued ?parent_session_id () =
+(* Promote queued dispatches in FIFO order. Two kinds
+   share the queue: a run queued behind the threads cap
+   (member + worktree exist, needs a running slot) and a
+   pending-pool creation queued behind the pool cap
+   (needs a pool slot, plus a running slot when it carries
+   a prompt). The first promotable entry goes first; an
+   entry blocked on one cap does not block entries that
+   only need the other. *)
+let rec promote_queued ?parent_session_id ?(refreshed = false) () =
   let next =
     transact (fun st ->
         let dirty = refresh_all_local st in
-        if not (slot_free st) then (None, dirty)
-        else
-          let queued =
-            List.filter (fun (w : worker) -> w.state = "queued") st.workers
-            |> List.sort (fun a b -> compare a.queued_order b.queued_order)
-          in
-          match queued with
-          | [] -> (None, dirty)
-          | w :: _ ->
-              ( Some
-                  ( w.name,
-                    w.task,
-                    (if w.queued_input = Json.Null then Json.Object []
-                     else w.queued_input),
-                    w.queued_parent_session_id ),
-                dirty ))
+        (* A kill/interrupt that landed while queued set
+           kill_requested; the claim below used to clear it
+           and spawn anyway, so the kill's final transact
+           marked the record killed while the just-spawned
+           session/pid (never captured, flag cleared) ran
+           orphaned. Honour the flag here instead: settle
+           killed, never spawn. Also covers a flag persisted
+           by a crash between the kill's two transactions. *)
+        let settled_killed = ref false in
+        List.iter
+          (fun (w : worker) ->
+            if w.state = "queued" && w.kill_requested then begin
+              let pending = is_pending_pool w in
+              w.state <- "killed";
+              w.queued_order <- 0;
+              if not pending then begin
+                w.queued_input <- Json.Null;
+                w.queued_parent_session_id <- ""
+              end;
+              if w.finished_at = None then
+                w.finished_at <- Some (now_ms ());
+              touch w;
+              settled_killed := true
+            end)
+          st.workers;
+        let dirty = dirty || !settled_killed in
+        let queued =
+          List.filter (fun (w : worker) -> w.state = "queued") st.workers
+          |> List.sort (fun a b -> compare a.queued_order b.queued_order)
+        in
+        (* a pending dispatch stored before the message
+           alias was recorded in task: recover it from the
+           queued input instead of promoting to idle and
+           losing the task *)
+        let effective_task (w : worker) =
+          if String.trim w.task <> "" then w.task
+          else Option.value (prompt_text w.queued_input) ~default:""
+        in
+        let promotable (w : worker) =
+          if is_pending_pool w then
+            active_count st < pool_cap st
+            && (effective_task w = ""
+                || jbool "spawn" w.queued_input = Some false
+                || slot_free st)
+          else
+            (* a queued run with no worktree can never spawn
+               (legacy/hand-edited record): it stays queued
+               and visible instead of head-of-line blocking
+               every later promotable dispatch forever *)
+            w.worktree <> "" && slot_free st
+        in
+        match List.find_opt promotable queued with
+        | None -> (None, dirty)
+        | Some w ->
+            let pending = is_pending_pool w in
+            let task = effective_task w in
+            let queued_input =
+              if w.queued_input = Json.Null then Json.Object []
+              else w.queued_input
+            in
+            let queued_parent = w.queued_parent_session_id in
+            (* Claim a pending-pool entry before releasing the
+               lock: finish_creation runs git for seconds
+               outside it, and a second promoter (scheduler
+               thread vs tool-call head, or another server)
+               picking the same placeholder raced the worktree
+               add and could mark the winner's creation error.
+               "creating" also reserves the pool slot
+               (active_count excludes only queued pending). *)
+            let reserved_run_id =
+              if pending then begin
+                w.state <- "creating";
+                touch w;
+                None
+              end
+              else if w.worktree = "" then
+                (* no worktree to spawn in: leave it queued,
+                   start_run_now fails with the retry hint;
+                   claiming it running first would strand it
+                   running with no session/pid forever *)
+                None
+              else begin
+                (* Reserve the threads slot in this same
+                   transaction, exactly as start_run does:
+                   checking slot_free here and marking running
+                   in start_run_now let two promoters (scheduler
+                   thread vs tool call, or another server) each
+                   see the same free slot, pick different queued
+                   workers, and overshoot the threads cap.
+                   start_run_now only spawns the reserved run. *)
+                if w.run_id = 0 then ignore (begin_run st.config w);
+                (match
+                   if queued_parent <> "" then Some queued_parent
+                   else parent_session_id
+                 with
+                 | Some id when id <> "" ->
+                     w.coordinator_session_id <- id
+                 | _ -> ());
+                w.state <- "running";
+                w.queued_order <- 0;
+                w.queued_input <- Json.Null;
+                w.queued_parent_session_id <- "";
+                w.pid <- None;
+                w.session_id <- "";
+                w.task <- task;
+                w.exit_code <- None;
+                w.kill_requested <- false;
+                w.interrupted <- false;
+                w.started_at <- Some (now_ms ());
+                w.finished_at <- None;
+                touch w;
+                Some w.run_id
+              end
+            in
+            ( Some
+                ( w.name,
+                  pending,
+                  task,
+                  queued_input,
+                  queued_parent,
+                  reserved_run_id ),
+              dirty || pending || reserved_run_id <> None ))
   in
   match next with
-  | None -> ()
-  | Some (name, prompt, queued_input, queued_parent) -> (
-      (* spawn under the session that queued the dispatch,
-         not under whoever triggered this promotion *)
+  | None ->
+      (* queue blocked on a possibly-stale running record:
+         one host-status refresh, then re-check *)
+      if not refreshed then begin
+        (* Only a queue a settled running record could
+           actually unblock earns the host refresh: a
+           pending-pool entry blocked on the pool cap stays
+           blocked when a running worker settles to done
+           (done still occupies a pool slot), so refreshing
+           on every tool call while it waits is pure RPC
+           churn. *)
+        let blocked =
+          transact (fun st ->
+              let effective_task (w : worker) =
+                if String.trim w.task <> "" then w.task
+                else Option.value (prompt_text w.queued_input) ~default:""
+              in
+              ( (not (slot_free st))
+                && List.exists
+                     (fun (w : worker) ->
+                       w.state = "queued"
+                       && ((not (is_pending_pool w))
+                          || active_count st < pool_cap st
+                             && effective_task w <> ""
+                             && jbool "spawn" w.queued_input
+                                <> Some false))
+                     st.workers
+                && List.exists
+                     (fun (w : worker) ->
+                       w.state = "running" && w.session_id <> "")
+                     st.workers,
+                false ))
+        in
+        if blocked then begin
+          refresh_host_workers ();
+          promote_queued ?parent_session_id ~refreshed:true ()
+        end
+      end
+  | Some (name, pending, prompt, queued_input, queued_parent, reserved_run_id)
+    -> (
       let parent_session_id =
         if queued_parent <> "" then Some queued_parent
         else parent_session_id
       in
-      match
-        (try
-           Ok
-             (start_run_now ?parent_session_id ~from_queue:true name
-                queued_input prompt)
-         with Swarm_error message -> Error message)
-      with
-      | Ok _ -> promote_queued ?parent_session_id ()
-      | Error _ ->
-          (* raced another promoter or spawn failed (worker
-             already marked error by start_run_now); move on
-             only if it left the queue, else stop to avoid a
-             spin loop *)
+      let outcome =
+        try
+          if pending then begin
+            (* create the worktree now that a pool slot is
+               free, then start the stored task in it *)
+            let context =
+              Json.Object
+                (match jstr "sessionID" queued_input with
+                 | Some id -> [ ("sessionID", str id) ]
+                 | None -> [])
+            in
+            let landed_idle =
+              finish_creation name queued_input context
+            in
+            if
+              landed_idle && prompt <> ""
+              && jbool "spawn" queued_input <> Some false
+            then
+              ignore
+                (start_run ?parent_session_id ~from_pending:true name
+                   queued_input prompt)
+          end
+          else
+            ignore
+              (start_run_now ?parent_session_id ~from_queue:true
+                 ?reserved_run_id name queued_input prompt);
+          Ok ()
+        with
+        | Swarm_error message -> Error message
+        | exn ->
+            (* finish_creation mkdir/git failures are
+               Unix_error: uncaught, the pending record
+               stayed "creating" forever, unpromotable and
+               unretryable *)
+            Error ("swarm: " ^ Printexc.to_string exn)
+      in
+      match outcome with
+      | Ok () -> promote_queued ?parent_session_id ~refreshed ()
+      | Error message ->
+          (* A pending creation that fails keeps its record
+             as error (never silently dropped); a run spawn
+             failure is already marked error by
+             start_run_now. Move on only if it left the
+             queue, else stop to avoid a spin loop. *)
           let still =
             transact (fun st ->
                 match find_worker st name with
+                | Some w
+                  when pending && w.isolation = "pending-pool"
+                       && (w.state = "queued" || w.state = "creating") ->
+                    w.state <- "error";
+                    w.output_tail <- message;
+                    w.finished_at <- Some (now_ms ());
+                    w.queued_order <- 0;
+                    touch w;
+                    (false, true)
                 | Some w -> (w.state = "queued", false)
                 | None -> (false, false))
           in
-          if not still then promote_queued ?parent_session_id ())
+          if not still then
+            promote_queued ?parent_session_id ~refreshed ())
 
 
 (* Event-driven promotion from the scheduler thread. The host
@@ -2665,8 +4329,10 @@ let rec promote_queued ?parent_session_id () =
    the coordinator's next tool call to *start* promotion.
    One promotion thread at a time: if the host never sends
    another request it simply stays parked in call_host and
-   no threads pile up. Raced promoters are already safe
-   (start_run_now state check, audit R4 record fields). *)
+   no threads pile up. Raced promoters are safe: the
+   promotion transaction claims the entry (pending-pool ->
+   creating, threads-queue -> running reservation) before
+   releasing the state lock. *)
 let promotion_mutex = Mutex.create ()
 let promotion_in_flight = ref false
 
@@ -2721,7 +4387,7 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
           | None -> fail "swarm: no worker named %S" name
           | Some w ->
               let dirty = refresh_worker w in
-              ((worker_to_json w, w.state), dirty))
+              ((worker_to_json ~cfg:st.config w, w.state), dirty))
     in
     if
       state <> "running" && state <> "creating" && state <> "queued"
@@ -2739,39 +4405,77 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
       in
       if expired then
           if kill_on_timeout then begin
-            let pid, session_id =
+            let pid, session_id, run_id =
               transact (fun st ->
                   match find_worker st name with
-                  | Some w ->
+                  | Some w
+                    when w.state = "running" || w.state = "queued"
+                         || w.state = "creating" ->
                       w.kill_requested <- true;
-                      ((w.pid, w.session_id), true)
-                  | None -> ((None, ""), false))
+                      ((w.pid, w.session_id, w.run_id), true)
+                  | Some w -> ((None, "", w.run_id), false)
+                  | None -> ((None, "", -1), false))
             in
             (match pid with
              | Some pid -> signal_worker pid Sys.sigkill
              | None -> ());
             abort_host_session session_id;
             sleep_ms 100;
-            let snapshot, _ =
+            let snapshot, late_session, late_pid =
               transact (fun st ->
                   let dirty = refresh_all_local st in
                   match find_worker st name with
                   | Some w ->
+                      (* promoted+spawned after the snapshot:
+                         its session/pid was never aborted/
+                         signalled -- capture before marking
+                         killed, same as kill/interrupt *)
+                      let late_session =
+                        if
+                          w.run_id = run_id && w.kill_requested
+                          && (w.state = "running"
+                             || w.state = "killed")
+                          && w.session_id <> ""
+                          && w.session_id <> session_id
+                        then w.session_id
+                        else ""
+                      in
+                      let late_pid =
+                        if
+                          w.run_id = run_id && w.kill_requested
+                          && w.state = "running" && w.pid <> pid
+                        then w.pid
+                        else None
+                      in
+                      (* same run only: the waited run may have
+                         finished and the name been redispatched
+                         during the grace sleep -- marking that
+                         new run killed (without aborting its
+                         session, which the run-guarded late
+                         capture above rightly skips) orphans it
+                         behind a killed record *)
                       if
-                        w.state = "running" || w.state = "queued"
-                        || w.state = "creating"
+                        w.run_id = run_id && w.kill_requested
+                        && (w.state = "running" || w.state = "queued"
+                           || w.state = "creating")
                       then begin
                         w.state <- "killed";
                         w.queued_order <- 0;
-                        w.queued_input <- Json.Null;
-                        w.queued_parent_session_id <- "";
+                        if w.isolation <> "pending-pool" then begin
+                          w.queued_input <- Json.Null;
+                          w.queued_parent_session_id <- ""
+                        end;
                         w.finished_at <- Some (now_ms ());
                         touch w
                       end;
-                      ((worker_to_json w, w.state), true)
-                  | None -> fail "swarm: no worker named %S" name
-                  |> fun result -> (fst result, dirty || snd result))
+                      ((worker_to_json ~cfg:st.config w, late_session, late_pid),
+                       dirty || true)
+                  | None -> fail "swarm: no worker named %S" name)
             in
+            abort_host_session late_session;
+            (match late_pid with
+             | Some pid -> signal_worker pid Sys.sigkill
+             | None -> ());
             (snapshot, true)
           end
           else (snapshot, true)
@@ -2782,21 +4486,75 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
   in
   loop ()
 
-let kill_or_retire name ~retire ~remove_worktree =
-  let pid, state, repo, worktree, session_id =
+(* Worktree is kept until land: removing it before land
+   while it holds uncommitted changes would destroy the
+   only copy of that work (the branch cannot carry it).
+   Refuse unless force:true. A clean unlanded worktree may
+   go: the branch stays and land retired-branch merges it. *)
+let worktree_dirty worktree =
+  if worktree = "" || not (Sys.file_exists worktree) then false
+  else
+    let code, status =
+      run_capture (git_bin ()) [ "-C"; worktree; "status"; "--porcelain" ]
+    in
+    (* Unknown is dirty: a worktree git cannot even stat
+       (corrupt .git file, plain dir at the path) must not
+       read as clean and be force-removed with whatever
+       uncommitted work it holds. *)
+    code <> 0 || String.trim status <> ""
+
+let remove_worker_worktree ~repo ~worktree ~force ~land_status =
+  ignore land_status;
+  if worktree = "" || worktree = repo then ""
+  else if not (Sys.file_exists worktree) then ""
+  else if (not force) && worktree_dirty worktree then
+    (* Even after land: edits made in the worktree after
+       the merge are unlanded work, and a landed record
+       must not let retire --force-remove them silently. *)
+    Printf.sprintf
+      "worktree %s kept: uncommitted changes (land or commit them \
+       first, or retire with force:true to discard)"
+      worktree
+  else
+    let code, output =
+      run_capture (git_bin ())
+        [ "-C"; repo; "worktree"; "remove"; "--force"; worktree ]
+    in
+    if code = 0 then ""
+    else
+      Printf.sprintf "git worktree remove failed for %s: %s" worktree
+        output
+
+let kill_or_retire name ~retire ~remove_worktree ?(force = false) () =
+  let pid, state, repo, worktree, session_id, land_status, run_id =
     transact (fun st ->
         let _dirty = refresh_all_local st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
-            if w.state = "running" || w.state = "queued" then
-              w.kill_requested <- true;
-            ((w.pid, w.state, w.repo, w.worktree, w.session_id), true))
+            if
+              w.state = "running" || w.state = "queued"
+              || w.state = "creating"
+            then w.kill_requested <- true;
+            ( ( w.pid,
+                w.state,
+                w.repo,
+                w.worktree,
+                w.session_id,
+                w.land_status,
+                w.run_id ),
+              true ))
   in
   if state = "running" then abort_host_session session_id;
   if state = "retired" && retire then
-    (* idempotent retire: name already burned *)
-    (worker_snapshot name, "")
+    (* idempotent retire: name already burned; a repeated
+       retire with removeWorktree still cleans up *)
+    let warning =
+      if remove_worktree then
+        remove_worker_worktree ~repo ~worktree ~force ~land_status
+      else ""
+    in
+    (worker_snapshot name, warning)
   else begin
     (match (state, pid) with
      | "running", Some pid ->
@@ -2829,50 +4587,805 @@ let kill_or_retire name ~retire ~remove_worktree =
            sleep_ms 200
          end
      | _ -> ());
-    let snapshot =
+    let snapshot, late_session, late_pid, applied =
       transact (fun st ->
           let _ = refresh_all_local st in
           match find_worker st name with
           | None -> fail "swarm: no worker named %S" name
           | Some w ->
-              if w.state = "running" || not retire then begin
+              (* Same run only, like the late capture below:
+                 a done/idle snapshot carries no kill_requested,
+                 and a redispatch during the grace wait is a
+                 new run this kill/retire never saw -- marking
+                 it killed/retired without aborting its
+                 session orphans it behind a dead record, and
+                 removing its (clean) worktree under it is
+                 worse. The snapshot result shows the new run
+                 still alive instead. *)
+              let same_run = w.run_id = run_id in
+              (* A queued dispatch promoted (and spawned)
+                 after the snapshot above carries a session/pid
+                 the snapshot abort/signal never saw: capture
+                 it before marking killed/retired, or it keeps
+                 running orphaned behind the dead record. A
+                 natural done/error is not captured. *)
+              let late_session =
+                if
+                  w.run_id = run_id && w.kill_requested
+                  && (w.state = "running" || w.state = "killed")
+                  && w.session_id <> "" && w.session_id <> session_id
+                then w.session_id
+                else ""
+              in
+              let late_pid =
+                if
+                  w.run_id = run_id && w.kill_requested
+                  && w.state = "running" && w.pid <> pid
+                then w.pid
+                else None
+              in
+              if same_run && (w.state = "running" || not retire) then begin
                 (* kill (or a kill that raced a natural exit
-                   keeps the natural terminal state) *)
-                if w.state = "running" || w.state = "queued" then begin
+                   keeps the natural terminal state). Creating
+                   too: finish_creation honours kill_requested
+                   and never starts it, and a stale creating
+                   record (creator crashed) otherwise stayed
+                   creating forever, holding its pool slot
+                   against every later kill. *)
+                if
+                  w.state = "running" || w.state = "queued"
+                  || w.state = "creating"
+                then begin
                   w.state <- "killed";
                   w.queued_order <- 0;
-                  w.queued_input <- Json.Null;
-                  w.queued_parent_session_id <- "";
+                  (* a killed pending-pool dispatch keeps its
+                     creation input: pool.retry recreates the
+                     worktree from it instead of spawning in "" *)
+                  if w.isolation <> "pending-pool" then begin
+                    w.queued_input <- Json.Null;
+                    w.queued_parent_session_id <- ""
+                  end;
                   w.finished_at <- Some (now_ms ());
                   w.output_tail <- tail_of_file w.log_path 4000
                 end
               end;
-              if retire then begin
+              (* natural done/error racing the kill (a settle
+                 under kill_requested reads killed): clear the
+                 flag, or retry treats the finished run as an
+                 unsettled kill *)
+              if
+                w.run_id = run_id && w.kill_requested
+                && (w.state = "done" || w.state = "error")
+              then w.kill_requested <- false;
+              if same_run && retire then begin
                 w.state <- "retired";
+                (* a queued/creating worker retired before it
+                   ever ran kept its queue order/input and the
+                   kill flag: the retired record then read as
+                   still queued (queuedOrder > 0, a stored
+                   dispatch nobody will promote or retry --
+                   retry refuses retired names). Retire is
+                   terminal, clear the queue like kill does. *)
+                w.queued_order <- 0;
+                w.queued_input <- Json.Null;
+                w.queued_parent_session_id <- "";
+                w.kill_requested <- false;
                 if w.finished_at = None then
                   w.finished_at <- Some (now_ms ());
                 if not (List.mem name st.retired_names) then
                   st.retired_names <- st.retired_names @ [ name ]
               end;
-              touch w;
-              (worker_to_json w, true))
+              if same_run then touch w;
+              ( ( worker_to_json ~cfg:st.config w,
+                  late_session,
+                  late_pid,
+                  same_run ),
+                true ))
     in
+    abort_host_session late_session;
+    (match late_pid with
+     | Some pid -> signal_worker pid Sys.sigterm
+     | None -> ());
     let warning =
-      if retire && remove_worktree && worktree <> "" && worktree <> repo
-      then
-        let code, output =
-          run_capture (git_bin ())
-            [ "-C"; repo; "worktree"; "remove"; "--force"; worktree ]
-        in
-        if code = 0 then ""
-        else
-          Printf.sprintf
-            "worker retired but git worktree remove failed for %s: %s"
-            worktree output
+      if applied && retire && remove_worktree then
+        remove_worker_worktree ~repo ~worktree ~force ~land_status
+      else if retire && remove_worktree then
+        "worktree kept: worker was redispatched during retire"
       else ""
     in
     (snapshot, warning)
   end
+
+(* Interrupt: stop the current run but keep the worker,
+   its worktree and every uncommitted change in it, so
+   pool.retry can re-dispatch in the same worktree. A
+   queued dispatch is cancelled the same way (task kept
+   for retry). State is "killed" + interrupted:true. *)
+let interrupt_worker name =
+  let pid, state, session_id, run_id =
+    transact (fun st ->
+        let _ = refresh_all_local st in
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            (* validate before mutating: a refused interrupt
+               must not leave kill_requested set on a pending
+               or terminal worker *)
+            if is_pending_pool w then
+              fail
+                "swarm: worker %S is queued for a pool slot \
+                 (pending-pool); pool.kill cancels it, interrupt \
+                 applies to a running worker"
+                name;
+            if w.state <> "running" && w.state <> "queued" then
+              fail
+                "swarm: worker %S is %s, not running; nothing to \
+                 interrupt"
+                name w.state;
+            w.kill_requested <- true;
+            ((w.pid, w.state, w.session_id, w.run_id), true))
+  in
+  if state = "running" then abort_host_session session_id;
+  let pid_settled = ref true in
+  (match (state, pid) with
+   | "running", Some pid ->
+       signal_worker pid Sys.sigterm;
+       let current_state () =
+         transact (fun st ->
+             let dirty = refresh_all_local st in
+             match find_worker st name with
+             | Some w -> (w.state, dirty)
+             | None -> ("gone", dirty))
+       in
+       let wait_until deadline =
+         let rec loop () =
+           if
+             current_state () = "running"
+             && Unix.gettimeofday () < deadline
+           then begin
+             sleep_ms 50;
+             loop ()
+           end
+         in
+         loop ()
+       in
+       wait_until (Unix.gettimeofday () +. 2.0);
+       if current_state () = "running" then begin
+         signal_worker pid Sys.sigkill;
+         wait_until (Unix.gettimeofday () +. 1.0)
+       end;
+       (* SIGKILL did not reap it (uninterruptible sleep,
+          pid in another namespace): marking killed here let
+          pool.retry spawn a second process in the same
+          worktree -- the pid analogue of the host-session
+          unsettled guard below. Leave it running +
+          kill_requested and report unsettled. *)
+       if current_state () = "running" then pid_settled := false
+   | _ -> ());
+  (* host session: wait briefly for the abort to settle so
+     a following retry never runs two sessions in one
+     worktree; if it does not settle, say so in the result
+     and let retry refuse rather than double-run *)
+  let host_settled =
+    if state <> "running" || session_id = "" || not (host_session_enabled ())
+    then true
+    else
+      let deadline = Unix.gettimeofday () +. 3.0 in
+      let rec poll () =
+        match
+          (try
+             Plugin_sdk.call_host "session.status"
+               (Json.Object [ ("sessionID", str session_id) ])
+           with exn -> Error (Printexc.to_string exn))
+        with
+        | Ok result -> (
+            match jstr "state" result with
+            | Some ("done" | "error" | "idle") -> true
+            | _ ->
+                if Unix.gettimeofday () >= deadline then false
+                else begin
+                  sleep_ms 100;
+                  poll ()
+                end)
+        | Error _ ->
+            (* unknown is not settled: a transient status RPC
+               failure must not report settled and let retry
+               double-run the worktree; keep polling to the
+               deadline, then say unsettled *)
+            if Unix.gettimeofday () >= deadline then false
+            else begin
+              sleep_ms 100;
+              poll ()
+            end
+      in
+      poll ()
+  in
+  let snapshot, late_session, late_pid =
+    transact (fun st ->
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            (* A queued dispatch promoted and spawned after
+               the snapshot carries a session/pid the abort/
+               signal above never saw (snapshot state was
+               queued, so both were skipped): capture it
+               before marking killed, or it runs orphaned
+               behind the interrupted record. *)
+            let late_session =
+              if
+                w.run_id = run_id && w.kill_requested
+                && (w.state = "running" || w.state = "killed")
+                && w.session_id <> "" && w.session_id <> session_id
+              then w.session_id
+              else ""
+            in
+            let late_pid =
+              if
+                w.run_id = run_id && w.kill_requested
+                && w.state = "running" && w.pid <> pid
+              then w.pid
+              else None
+            in
+            (* The grace wait above can settle the record
+               first (refresh reaps the SIGTERM'd subprocess,
+               a worker-done event settles the host session
+               as killed under kill_requested): that settle
+               must not swallow the interrupted mark, or the
+               result reads as a plain kill. A natural done
+               in the same window is not an interrupt. *)
+            let marked =
+              !pid_settled && w.run_id = run_id
+              && (w.state = "running" || w.state = "queued"
+                 || (w.state = "killed" && w.kill_requested))
+            in
+            if marked then begin
+              w.state <- "killed";
+              w.queued_order <- 0;
+              w.queued_input <- Json.Null;
+              w.queued_parent_session_id <- "";
+              if w.finished_at = None then
+                w.finished_at <- Some (now_ms ());
+              if w.log_path <> "" then begin
+                let tail = tail_of_file w.log_path 4000 in
+                if tail <> "" then w.output_tail <- tail
+              end;
+              w.interrupted <- true;
+              touch w
+            end;
+            (* A natural done/error in the window (a settle
+               under kill_requested reads killed, never done)
+               must not keep the flag: pool.retry reads it as
+               an unsettled kill and refuses past a status
+               error forever. *)
+            let cleared =
+              (not marked) && w.run_id = run_id && w.kill_requested
+              && (w.state = "done" || w.state = "error")
+            in
+            if cleared then begin
+              w.kill_requested <- false;
+              touch w
+            end;
+            if marked then begin
+            ignore
+              (append_board st ~channel:"swarm" ~kind:"interrupted"
+                 ~text:
+                   (Printf.sprintf
+                      "worker %s interrupted; worktree %s kept for retry"
+                      name w.worktree)
+                 ~from_:"coordinator" ~to_:"coordinator" ~task_id:""
+                 ~claim_ref:""
+                 ~meta:
+                   (Json.Object
+                      [ ("worker", str name); ("taskRunId", num w.run_id) ]))
+            end;
+            ((worker_to_json ~cfg:st.config w, late_session, late_pid),
+             marked || cleared))
+  in
+  abort_host_session late_session;
+  (match late_pid with
+   | Some pid -> signal_worker pid Sys.sigterm
+   | None -> ());
+  (* a late session/pid was only just told to stop: not
+     settled yet, so retry refuses until it actually is *)
+  ( snapshot,
+    host_settled && !pid_settled && late_session = "" && late_pid = None )
+
+(* Retry: re-dispatch a killed/error/interrupted (or done)
+   worker in its SAME worktree -- uncommitted changes,
+   branch and partial output are exactly where the last
+   run left them; nothing is committed or cleaned first.
+   A running worker is interrupted first. Default prompt
+   is the original task. *)
+let retry_worker input context =
+  let name =
+    match jstr_any [ "name"; "worker" ] input with
+    | Some name -> name
+    | None -> fail "swarm: pool.retry needs a worker name"
+  in
+  let ( state,
+        worktree,
+        branch,
+        task,
+        pending,
+        session_id,
+        queued_input,
+        prev_pid,
+        prev_unsettled ) =
+    transact (fun st ->
+        let dirty = refresh_all_local st in
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            ( ( w.state,
+                w.worktree,
+                w.branch,
+                w.task,
+                is_pending_pool w,
+                w.session_id,
+                w.queued_input,
+                w.pid,
+                w.interrupted || w.kill_requested ),
+              dirty ))
+  in
+  if pending then
+    fail "swarm: worker %S is already queued for a pool slot" name;
+  if state = "retired" then
+    fail
+      "swarm: worker %S is retired; land its branch (pool.land) or \
+       dispatch the name again (it auto-increments)"
+      name;
+  if state = "queued" then
+    fail "swarm: worker %S already has a queued task" name;
+  if state = "creating" then
+    fail
+      "swarm: worker %S is still being created (worktree/promotion \
+       in flight); retry once it settles"
+      name;
+  let interrupted_first =
+    if state = "running" then begin
+      let _snapshot, settled = interrupt_worker name in
+      if not settled then
+        fail
+          "swarm: worker %S interrupted but its previous run has not \
+           settled (host session or subprocess still alive); retry \
+           again in a moment (refusing to run two runs in worktree %s)"
+          name worktree;
+      true
+    end
+    else false
+  in
+  (* A previous interrupt/kill whose host session never
+     settled must not double-run on the second retry either:
+     the first retry refuses, and so does every retry until
+     the old session is actually terminal. *)
+  if
+    (not interrupted_first) && session_id <> ""
+    && host_session_enabled ()
+  then begin
+    match
+      (try
+         Plugin_sdk.call_host "session.status"
+           (Json.Object [ ("sessionID", str session_id) ])
+       with exn -> Error (Printexc.to_string exn))
+    with
+    | Ok result when jstr "state" result = Some "running" ->
+        fail
+          "swarm: worker %S previous host session %s is still \
+           running; retry again once it settles (refusing to run \
+           two sessions in worktree %s)"
+          name session_id worktree
+    | Error message when prev_unsettled ->
+        (* unknown is not settled for an interrupted/killed
+           run (interrupt's own poll treats it the same): a
+           transient status failure must not let retry
+           double-run the worktree. A naturally done/error
+           worker may retry past a status error -- its
+           session may simply be gone. *)
+        fail
+          "swarm: worker %S previous host session %s settle state \
+           unknown (%s); retry again in a moment (refusing to run \
+           two sessions in worktree %s)"
+          name session_id message worktree
+    | _ -> ()
+  end;
+  (* subprocess analogue: kill marks killed after SIGKILL +
+     a short grace even if the process group is still alive
+     (uninterruptible sleep); retry must not spawn a second
+     process into the same worktree *)
+  (match prev_pid with
+   | Some pid
+     when (not interrupted_first) && prev_unsettled
+          && List.mem state [ "killed"; "error" ]
+          && (match Unix.waitpid [ Unix.WNOHANG ] pid with
+              | 0, _ -> true
+              | _, _ -> false
+              | exception Unix.Unix_error (Unix.ECHILD, _, _) ->
+                  (* not our child: zombie still answers
+                     kill(pid,0), /proc state Z is settled *)
+                  let zombie =
+                    match
+                      read_file_opt (Printf.sprintf "/proc/%d/stat" pid)
+                    with
+                    | Some text -> (
+                        match String.rindex_opt text ')' with
+                        | Some close ->
+                            String.length text > close + 2
+                            && text.[close + 2] = 'Z'
+                        | None -> false)
+                    | None -> false
+                  in
+                  (not zombie)
+                  && (try
+                        Unix.kill (-pid) 0;
+                        true
+                      with _ -> (
+                        try
+                          Unix.kill pid 0;
+                          true
+                        with _ -> false))
+              | exception _ -> false) ->
+       fail
+         "swarm: worker %S previous subprocess (pid %d) is still \
+          alive; retry again once it exits (refusing to run two \
+          processes in worktree %s)"
+         name pid worktree
+   | _ -> ());
+  (* Killed/errored pending-pool dispatch: no worktree was
+     ever created. Recreate it from the stored creation
+     input (the worker already occupies a pool slot as
+     killed/error, so this does not jump the pool cap). *)
+  let worktree =
+    if worktree <> "" then worktree
+    else
+      match queued_input with
+      | Json.Object _ ->
+          let context =
+            Json.Object
+              (match jstr "sessionID" queued_input with
+               | Some id -> [ ("sessionID", str id) ]
+               | None -> [])
+          in
+          (* clear the stale kill flag from the kill that
+             stranded this dispatch: finish_creation revive
+             treats a kill_requested it sees as a fresh kill
+             during recreation, which must not be resurrected *)
+          ignore
+            (transact (fun st ->
+                 match find_worker st name with
+                 | Some w
+                   when List.mem w.state [ "killed"; "error" ] ->
+                     w.kill_requested <- false;
+                     ((), true)
+                 | _ -> ((), false)));
+          if not (finish_creation ~revive:true name queued_input context)
+          then
+            fail
+              "swarm: worker %S was killed or retired while its \
+               worktree was being recreated; not retried"
+              name;
+          transact (fun st ->
+              match find_worker st name with
+              | Some w -> (w.worktree, false)
+              | None -> fail "swarm: no worker named %S" name)
+      | _ ->
+          fail
+            "swarm: worker %S has no worktree and no stored \
+             creation input to recreate it from; retire the name \
+             and dispatch again"
+            name
+  in
+  if branch <> "" && not (Sys.file_exists worktree) then
+    if jbool "recreateWorktree" input = Some true then begin
+      let repo =
+        transact (fun st ->
+            match find_worker st name with
+            | Some w -> (w.repo, false)
+            | None -> fail "swarm: no worker named %S" name)
+      in
+      mkdir_p (Filename.dirname worktree);
+      let code, output =
+        run_capture (git_bin ())
+          [ "-C"; repo; "worktree"; "add"; worktree; branch ]
+      in
+      if code <> 0 then
+        fail "swarm: cannot recreate worktree %s for retry: %s" worktree
+          output
+    end
+    else
+      fail
+        "swarm: worker %S worktree %s is gone; pass \
+         recreateWorktree:true to re-add it from branch %s"
+        name worktree branch;
+  let prompt =
+    match prompt_text input with
+    | Some prompt -> prompt
+    | None ->
+        if String.trim task = "" then
+          fail "swarm: worker %S has no task to retry; pass prompt" name
+        else task
+  in
+  let pid =
+    start_run ?parent_session_id:(jstr "sessionID" context) name input
+      prompt
+  in
+  (name, pid, interrupted_first, worktree)
+
+(* pool.gate: record a gate verdict for a worker.
+   status passed|failed|pending (aliases pass/approve,
+   fail/reject). Board entry kind "gate" so coordinators
+   polling board.list sinceSeq see verdicts as
+   notifications. *)
+let gate_action input context =
+  let name =
+    match jstr_any [ "name"; "worker" ] input with
+    | Some name -> name
+    | None -> fail "swarm: pool.gate needs a worker name"
+  in
+  let gate =
+    match jstr_any [ "gate"; "kind" ] input with
+    | Some raw -> (
+        match lowercase (String.trim raw) with
+        | "review" | "require-review" | "require_review" -> "review"
+        | "test" | "require-test" | "require_test" -> "test"
+        | "acceptance" | "accept" | "require-acceptance" -> "acceptance"
+        | other ->
+            fail
+              "swarm: unknown gate %S (expected review, test or \
+               acceptance)"
+              other)
+    | None -> fail "swarm: pool.gate needs gate: review|test|acceptance"
+  in
+  let status =
+    match jstr_any [ "status"; "verdict" ] input with
+    | Some raw -> (
+        match lowercase (String.trim raw) with
+        | "passed" | "pass" | "approved" | "approve" | "ok" -> "passed"
+        | "failed" | "fail" | "rejected" | "reject" -> "failed"
+        | "changes" | "changes-requested" | "request-changes" ->
+            "changes-requested"
+        | "pending" | "reset" -> "pending"
+        | other ->
+            fail
+              "swarm: unknown gate status %S (expected passed, failed, \
+               changes-requested or pending)"
+              other)
+    | None ->
+        fail
+          "swarm: pool.gate needs status: \
+           passed|failed|changes-requested|pending"
+  in
+  let note =
+    String.trim
+      (Option.value (jstr_any [ "note"; "text"; "reason" ] input)
+         ~default:"")
+  in
+  (* whitespace-only evidence/file/by must not satisfy the
+     precise-evidence rule or pose as a distinct reviewer *)
+  let evidence =
+    String.trim
+      (Option.value
+         (jstr_any [ "evidence"; "testOutput"; "output" ] input)
+         ~default:"")
+  in
+  let file =
+    String.trim (Option.value (jstr "file" input) ~default:"")
+  in
+  let line = Option.value (jint "line" input) ~default:0 in
+  let classification =
+    match
+      jstr_any [ "classification"; "failureKind"; "category" ] input
+    with
+    | Some raw -> (
+        match lowercase (String.trim raw) with
+        | "" -> ""
+        | "test-error" | "test" | "test_error" -> "test-error"
+        | "product-error" | "product" | "product_error" ->
+            "product-error"
+        | other ->
+            fail
+              "swarm: unknown gate classification %S (expected \
+               test-error or product-error)"
+              other)
+    | None -> ""
+  in
+  let by =
+    match
+      Option.map String.trim
+        (jstr_any [ "by"; "reviewer"; "from" ] input)
+    with
+    | Some by when by <> "" -> by
+    | _ ->
+        Option.value (jstr "sessionID" context) ~default:"coordinator"
+  in
+  let reassign = jbool "reassign" input = Some true in
+  let plan_change =
+    jbool "planChange" input = Some true
+    || (match jstr_any [ "plan"; "strategy" ] input with
+        | Some plan -> String.trim plan <> ""
+        | None -> false)
+  in
+  (* A fail/changes verdict needs precise evidence --
+     file/line and/or test output -- so the worker can fix
+     exactly that, and a test-gate failure must classify
+     test-error vs product-error. *)
+  if status = "failed" || status = "changes-requested" then begin
+    if evidence = "" && file = "" then
+      fail
+        "swarm: gate %s %s for %S needs precise evidence: pass \
+         evidence/testOutput and/or file+line (what exactly failed, \
+         where)"
+        gate status name;
+    if file <> "" && line <= 0 && evidence = "" then
+      fail
+        "swarm: gate %s %s for %S: file %S needs a line number (or \
+         testOutput evidence)"
+        gate status name file;
+    if gate = "test" && classification = "" then
+      fail
+        "swarm: test gate %s for %S needs classification: \
+         test-error (the test itself is wrong/flaky) or \
+         product-error (the product code is wrong)"
+        status name
+  end;
+  let snapshot, blocking, rounds =
+    transact (fun st ->
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            let g = gate_of w gate in
+            let max_rounds = st.config.gate_max_rounds in
+            let loop_capped =
+              max_rounds > 0 && g.gate_rounds >= max_rounds
+            in
+            (* Same reviewer re-reviews their own feedback
+               after the fix -- until the loop cap, where
+               continuing with the same reviewer and same
+               plan is refused: change reviewer (reassign /
+               different by) or record a plan change. *)
+            (* pending is a reset, not a verdict (below): a
+               coordinator resetting a failed gate must not
+               need reassign below the cap while the cap
+               path already allows it *)
+            if
+              status <> "pending" && g.gate_by <> "" && g.gate_by <> by
+              && List.mem g.gate_status
+                   [ "failed"; "changes-requested"; "pending" ]
+              && g.gate_rounds > 0 && not reassign && not loop_capped
+            then
+              fail
+                "swarm: gate %s for %S was last reviewed by %S \
+                 (round %d); the same reviewer re-reviews after the \
+                 fix -- pass by:%S, or reassign:true to change \
+                 reviewer"
+                gate name g.gate_by g.gate_rounds g.gate_by;
+            if
+              loop_capped && g.gate_by = by && not plan_change
+              && status <> "pending"
+            then
+              fail
+                "swarm: gate %s for %S hit the loop cap (%d rounds, \
+                 reviewer %S): change reviewer (different by / \
+                 reassign:true) or change plan (planChange:true with \
+                 a new strategy in note/plan) instead of another \
+                 same-reviewer round"
+                gate name max_rounds by;
+            g.gate_status <- status;
+            g.gate_note <- note;
+            (* pending is a reset of the verdict, not a new
+               verdict by its actor: overwriting gate_by
+               here made the loop-cap escape unreachable
+               (pending by the new reviewer, then their pass
+               read as another same-reviewer round at the
+               cap) and broke same-reviewer re-review after
+               a coordinator reset. The reviewer of record
+               changes at the next verdict (reassign there),
+               like reset_gates on a new run keeps
+               reviewer/rounds. *)
+            if not (status = "pending" && g.gate_by <> "") then
+              g.gate_by <- by;
+            g.gate_at <- now_ms ();
+            if status = "failed" || status = "changes-requested"
+            then begin
+              (* a fail verdict's evidence is exactly what
+                 this verdict supplied: retaining the previous
+                 round's evidence/file/classification reported
+                 stale failure detail as this round's *)
+              g.gate_evidence <- evidence;
+              g.gate_file <- file;
+              g.gate_line <- line;
+              g.gate_classification <- classification
+            end
+            else begin
+              if evidence <> "" then g.gate_evidence <- evidence;
+              if file <> "" then g.gate_file <- file;
+              if line > 0 then g.gate_line <- line;
+              if classification <> "" then
+                g.gate_classification <- classification
+            end;
+            if status = "failed" || status = "changes-requested" then
+              g.gate_rounds <- g.gate_rounds + 1;
+            if status = "passed" then begin
+              g.gate_run_id <- w.run_id;
+              (* Approve the branch tip as it stands now:
+                 committed_sha is the last auto-commit land
+                 recorded and lags a manual commit made after
+                 it, so preferring it recorded an approve for
+                 an older tip and the next land blocked it as
+                 stale-approve despite the reviewer having
+                 just passed the current branch. *)
+              g.gate_committed_sha <-
+                (if w.branch <> "" && w.repo <> "" then
+                   let code, sha =
+                     run_capture (git_bin ())
+                       [ "-C"; w.repo; "rev-parse"; w.branch ]
+                   in
+                   if code = 0 then String.trim sha
+                   else w.committed_sha
+                 else w.committed_sha);
+              g.gate_rounds <- 0
+            end;
+            touch w;
+            (* classification/evidence describe a fail
+               verdict and stay on the record after a later
+               pass (the re-review feedback history); the
+               board notification for a pass/pending must not
+               re-report them as this verdict's failure *)
+            let failing =
+              status = "failed" || status = "changes-requested"
+            in
+            ignore
+              (append_board st ~channel:"swarm" ~kind:"gate"
+                 ~text:
+                   (Printf.sprintf
+                      "gate %s for %s: %s by %s (round %d%s)%s" gate
+                      name status by g.gate_rounds
+                      (if (not failing) || g.gate_classification = ""
+                       then ""
+                       else ", " ^ g.gate_classification)
+                      (if note = "" then "" else " (" ^ note ^ ")"))
+                 ~from_:by ~to_:"coordinator" ~task_id:"" ~claim_ref:""
+                 ~meta:
+                   (Json.Object
+                      [
+                        ("worker", str name);
+                        ("gate", str gate);
+                        ("status", str status);
+                        ("by", str by);
+                        ("rounds", num g.gate_rounds);
+                        ( "classification",
+                          str
+                            (if failing then g.gate_classification
+                             else "") );
+                        ( "evidence",
+                          str (if failing then g.gate_evidence else "") );
+                        ("file", str (if failing then g.gate_file else ""));
+                        ("line", num (if failing then g.gate_line else 0));
+                        ("taskRunId", num w.run_id);
+                      ]));
+            ( ( worker_to_json ~cfg:st.config w,
+                blocking_gates st.config w,
+                g.gate_rounds ),
+              true ))
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("worker", snapshot);
+      ("gate", str gate);
+      ("status", str status);
+      ("rounds", num rounds);
+      ( "blockingGates",
+        Json.Array
+          (List.map
+             (fun (gate, status, note) ->
+               Json.Object
+                 [
+                   ("gate", str gate);
+                   ("status", str status);
+                   ("note", str note);
+                 ])
+             blocking) );
+    ]
 
 (* ---------- board / schedule ---------- *)
 
@@ -2882,28 +5395,70 @@ let board_post input =
     | Some text -> text
     | None -> fail "swarm: board post needs text"
   in
-  let entry =
-    transact (fun st ->
-        let entry =
-          append_board st
-            ~channel:
-              (Option.value (jstr "channel" input) ~default:"swarm")
-            ~kind:(Option.value (jstr "kind" input) ~default:"message")
-            ~text
-            ~from_:(Option.value (jstr_any [ "from"; "name" ] input) ~default:"")
-            ~to_:(Option.value (jstr "to" input) ~default:"")
-            ~task_id:
-              (Option.value
-                 (jstr_any [ "taskId"; "task_id" ] input)
-                 ~default:"")
-            ~claim_ref:""
-            ~meta:
-              (match Json.find "meta" input with
-               | Some value -> value
-               | None -> Json.Null)
-        in
-        (entry, true))
+  let channel = Option.value (jstr "channel" input) ~default:"swarm" in
+  let dedupe_key =
+    match jstr_any [ "dedupeKey"; "idempotencyKey"; "dedupe_key" ] input with
+    | Some "" -> None
+    | other -> other
   in
+  (* the key rides in meta.dedupeKey: a non-object meta
+     cannot carry it, and replacing the caller's meta
+     with just the key would silently drop their data *)
+  (match (Json.find "meta" input, dedupe_key) with
+   | Some (Json.Object _), _ | None, _ | _, None -> ()
+   | Some _, Some _ ->
+       fail
+         "swarm: board.post dedupeKey needs meta to be an object \
+          (or omitted); refusing to drop the non-object meta");
+  let entry, duplicate =
+    transact (fun st ->
+        let existing =
+          match dedupe_key with
+          | None -> None
+          | Some key ->
+              List.find_opt
+                (fun (entry : board_entry) ->
+                  entry.channel = channel
+                  && jstr "dedupeKey" entry.meta = Some key)
+                st.board
+        in
+        match existing with
+        | Some entry -> ((entry, true), false)
+        | None ->
+            let meta =
+              match (Json.find "meta" input, dedupe_key) with
+              | Some (Json.Object fields), Some key ->
+                  Json.Object (("dedupeKey", str key) :: fields)
+              | Some value, None -> value
+              | _, Some key -> Json.Object [ ("dedupeKey", str key) ]
+              | None, None -> Json.Null
+            in
+            let entry =
+              append_board st ~channel
+                ~kind:
+                  (Option.value (jstr "kind" input) ~default:"message")
+                ~text
+                ~from_:
+                  (Option.value (jstr_any [ "from"; "name" ] input)
+                     ~default:"")
+                ~to_:(Option.value (jstr "to" input) ~default:"")
+                ~task_id:
+                  (Option.value
+                     (jstr_any [ "taskId"; "task_id" ] input)
+                     ~default:"")
+                ~claim_ref:"" ~meta
+            in
+            ((entry, false), true))
+  in
+  if duplicate then
+    Json.Object
+      [
+        ("ok", Json.Bool true);
+        ("entry", board_to_json entry);
+        ("seq", num entry.seq);
+        ("duplicate", Json.Bool true);
+      ]
+  else
   (* Mirror to the host board so subscribers (and the
      coordinator wakeup surface) see it event-driven; the
      local board log stays the plugin truth. Host absence is
@@ -2920,13 +5475,31 @@ let board_post input =
                ("kind", str entry.kind);
                ("text", str entry.text);
                ( "meta",
+                 (* carry the caller's meta (dedupeKey and
+                    any payload subscribers key on) into the
+                    mirror; dropping it left host subscribers
+                    with a stripped entry the local board
+                    does not match. The routing fields below
+                    are authoritative, so caller copies of
+                    them do not shadow the real values. *)
                  Json.Object
-                   [
-                     ("from", str entry.from_);
-                     ("to", str entry.to_);
-                     ("taskId", str entry.task_id);
-                     ("localSeq", num entry.seq);
-                   ] );
+                   ([
+                      ("from", str entry.from_);
+                      ("to", str entry.to_);
+                      ("taskId", str entry.task_id);
+                      ("localSeq", num entry.seq);
+                    ]
+                   @
+                   match entry.meta with
+                   | Json.Object fields ->
+                       List.filter
+                         (fun (key, _) ->
+                           not
+                             (List.mem key
+                                [ "from"; "to"; "taskId"; "localSeq" ]))
+                         fields
+                   | Json.Null -> []
+                   | other -> [ ("detail", other) ]) );
              ])
       with exn -> Error (Printexc.to_string exn)
   in
@@ -2943,19 +5516,38 @@ let board_post input =
     ]
 
 let sanitize_ref_component raw =
-  let mapped =
-    String.map
-      (fun c ->
-        if
-          (c >= 'a' && c <= 'z')
-          || (c >= 'A' && c <= 'Z')
-          || (c >= '0' && c <= '9')
-          || c = '-' || c = '_' || c = '.'
-        then c
-        else '-')
-      raw
-  in
-  if mapped = "" || mapped = "." || mapped = ".." then
+  (* Injective percent-encoding, not a lossy char map:
+     mapping every unsafe byte to '-' made distinct task
+     ids collide on one claim ref ("a/b", "a b" and "a-b"
+     all claimed refs/claims/a-b, so the second task read
+     as already claimed). Safe bytes (and a dot that is
+     legal where it stands) pass through unchanged, so
+     ordinary ids keep their existing refs; everything
+     else -- including '%' itself and a leading/trailing/
+     doubled dot or the dot of a ".lock" suffix, which a
+     git ref component forbids -- encodes as %XX. *)
+  let len = String.length raw in
+  let buf = Buffer.create (len + 8) in
+  String.iteri
+    (fun i c ->
+      let safe =
+        (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c = '-' || c = '_'
+        || (c = '.' && i > 0 && raw.[i - 1] <> '.'
+            && i + 1 < len
+            && not
+                 (i + 5 = len
+                 && String.sub raw i 5 = ".lock"))
+      in
+      if safe then Buffer.add_char buf c
+      else
+        Buffer.add_string buf
+          (Printf.sprintf "%%%02X" (Char.code c)))
+    raw;
+  let mapped = Buffer.contents buf in
+  if mapped = "" then
     fail "swarm: invalid task id %S for a claim ref" raw;
   mapped
 
@@ -2966,9 +5558,11 @@ let sanitize_ref_component raw =
    claimRef is empty, source says which. *)
 let board_claim input context =
   let task_id =
-    match jstr_any [ "taskId"; "task_id"; "id" ] input with
-    | Some value -> value
-    | None -> fail "swarm: board claim needs taskId"
+    match
+      Option.map String.trim (jstr_any [ "taskId"; "task_id"; "id" ] input)
+    with
+    | Some value when value <> "" -> value
+    | _ -> fail "swarm: board claim needs taskId"
   in
   let claimant =
     Option.value (jstr_any [ "from"; "name"; "worker" ] input) ~default:""
@@ -3109,32 +5703,88 @@ let board_review input =
       ("verdict", str verdict);
     ]
 
+(* board.list: tail by default; with sinceSeq (aliases
+   since/afterSeq) it is an incremental cursor for
+   notification polling -- only entries with seq > since,
+   oldest first up to limit, plus nextSince to pass back
+   and hasMore. A poller that stores nextSince never sees
+   the same notification twice; seq is monotonic across
+   board trims, and gapPossible flags a cursor older than
+   the retained board (entries may have been trimmed). *)
 let board_list input =
-  let limit = Option.value (jint "limit" input) ~default:50 in
+  let limit =
+    max 1 (Option.value (jint "limit" input) ~default:50)
+  in
   let channel = jstr "channel" input in
-  let entries =
+  let kind = jstr "kind" input in
+  let since =
+    match jint "sinceSeq" input with
+    | Some _ as value -> value
+    | None -> (
+        match jint "since" input with
+        | Some _ as value -> value
+        | None -> jint "afterSeq" input)
+  in
+  let entries, total, latest, has_more, gap_possible =
     transact (fun st ->
         let filtered =
           List.filter
             (fun (entry : board_entry) ->
-              match channel with
-              | Some channel -> entry.channel = channel
-              | None -> true)
+              (match channel with
+               | Some channel -> entry.channel = channel
+               | None -> true)
+              && match kind with
+                 | Some kind -> entry.kind = kind
+                 | None -> true)
             st.board
         in
         let total = List.length filtered in
-        let tail =
-          if total <= limit then filtered
-          else
-            List.filteri (fun index _ -> index >= total - limit) filtered
+        let latest =
+          List.fold_left (fun acc (e : board_entry) -> max acc e.seq) 0
+            filtered
         in
-        ((tail, total), false))
+        let page, has_more =
+          match since with
+          | Some since ->
+              let unseen =
+                List.filter (fun (e : board_entry) -> e.seq > since) filtered
+              in
+              ( List.filteri (fun index _ -> index < limit) unseen,
+                List.length unseen > limit )
+          | None ->
+              ( (if total <= limit then filtered
+                 else
+                   List.filteri
+                     (fun index _ -> index >= total - limit)
+                     filtered),
+                false )
+        in
+        let oldest =
+          match st.board with
+          | first :: _ -> first.seq
+          | [] -> 0
+        in
+        let gap_possible =
+          match since with
+          | Some since -> oldest > 0 && since < oldest - 1
+          | None -> false
+        in
+        ((page, total, latest, has_more, gap_possible), false))
+  in
+  let next_since =
+    match List.rev entries with
+    | last :: _ -> last.seq
+    | [] -> Option.value since ~default:latest
   in
   Json.Object
     [
       ("ok", Json.Bool true);
-      ("entries", Json.Array (List.map board_to_json (fst entries)));
-      ("total", num (snd entries));
+      ("entries", Json.Array (List.map board_to_json entries));
+      ("total", num total);
+      ("latestSeq", num latest);
+      ("nextSince", num next_since);
+      ("hasMore", Json.Bool has_more);
+      ("gapPossible", Json.Bool gap_possible);
     ]
 
 (* ---------- land: auto-commit + merge (agy land.sh
@@ -3199,6 +5849,7 @@ let auto_commit_worker ?expected_run name =
         | Some w
           when w.state = "done" && w.branch <> ""
                && w.committed_sha = "" && w.land_status <> "landed"
+               && w.land_status <> "commit-error"
                && (match expected_run with
                    | Some run_id -> run_id = w.run_id
                    | None -> true) ->
@@ -3231,11 +5882,8 @@ let auto_commit_worker ?expected_run name =
                 commit_worktree ~name ~worktree
                   ~message:
                     (Printf.sprintf "swarm: %s%s" name
-                       (if task = "" then ""
-                        else
-                          ": "
-                          ^ String.sub task 0
-                              (min 72 (String.length task))))
+                       (let subject = commit_subject task 72 in
+                        if subject = "" then "" else ": " ^ subject))
               in
               transact (fun st ->
                   match find_worker st name with
@@ -3275,6 +5923,17 @@ let auto_commit_worker ?expected_run name =
                 (with_state (fun st ->
                      match find_worker st name with
                      | Some w when w.run_id = run_id ->
+                         (* mark it: tick re-collects every done
+                            worker with no committedSha, so an
+                            unmarked failure (sensitive file,
+                            git error) retried and re-posted
+                            commit-error on every tick/tool
+                            call forever. Land still commits
+                            directly once the cause is fixed;
+                            a new run clears the mark. *)
+                         if w.state = "done" then
+                           w.land_status <- "commit-error";
+                         touch w;
                          ignore
                            (append_board st ~channel:"swarm"
                               ~kind:"commit-error" ~text:message
@@ -3289,40 +5948,488 @@ let auto_commit_worker ?expected_run name =
                          ((), true)
                      | _ -> ((), false))))
 
+let land_bool input names default =
+  match List.find_map (fun name -> jbool name input) names with
+  | Some value -> value
+  | None -> default
+
+(* Porcelain lines that block a land. ignoreUntracked
+   drops "??" lines (main-worktree untracked files only;
+   the worker worktree still commits everything, new
+   files included). *)
+let blocking_dirty_lines status ignore_untracked =
+  String.split_on_char '\n' status
+  |> List.filter (fun line -> String.trim line <> "")
+  |> List.filter (fun line ->
+         not
+           (ignore_untracked && String.length line >= 2
+            && String.sub line 0 2 = "??"))
+
+let add_json_fields json fields =
+  match json with
+  | Json.Object existing -> Json.Object (existing @ fields)
+  | other -> other
+
+let land_snapshot name =
+  refresh_host_workers ~only:name ();
+  transact (fun st ->
+      let dirty = refresh_all_local st in
+      match find_worker st name with
+      | None -> fail "swarm: no worker named %S" name
+      | Some w ->
+          ( ( w.repo,
+              w.worktree,
+              w.branch,
+              w.state,
+              w.isolation,
+              w.run_id,
+              w.land_status,
+              w.landed_sha,
+              w.landed_target,
+              blocking_gates st.config w ),
+            dirty ))
+
+(* done lands; a retired worker's branch still lands
+   (retire-before-land must not strand the work -- the
+   branch and, unless removed, the worktree are kept
+   until land); force:true also lands error/killed/idle.
+   queued/running/creating never land. *)
+let landable_state force state =
+  state = "done" || state = "retired"
+  || (force && List.mem state [ "error"; "killed"; "idle" ])
+
+(* Format-only target validation (no repo needed): the
+   alreadyLanded and precheck paths must apply it too --
+   they used the requested target as a rev for
+   merge-base --is-ancestor and then as a push refspec,
+   so target:"HEAD" (or "main~0") reported alreadyLanded
+   for a non-branch and push:true pushed whatever HEAD
+   named instead of the landed branch. *)
+let valid_land_target_name target =
+  target <> "" && target <> "HEAD" && target.[0] <> '-'
+  && fst
+       (run_capture (git_bin ())
+          [ "check-ref-format"; "refs/heads/" ^ target ])
+     = 0
+
+let validate_land_target_name target =
+  (* target reaches git checkout/push/merge-tree as an
+     argv word: "-f" would force-checkout the current
+     branch and merge into it while reporting target
+     "-f"; an invalid ref fails deep inside git *)
+  if not (valid_land_target_name target) then
+    fail "swarm: invalid land target branch %S" target
+
+(* Format-valid is not a local branch: a tag or a
+   remote-tracking name ("v1", "origin/main") passes
+   check-ref-format, and [git checkout] of it detaches
+   HEAD -- the merge then lands on no branch at all while
+   land reports landed into that target (and cleanup may
+   delete the worker branch, stranding the merge on the
+   reflog). An explicit target must name an existing
+   local branch. Skipped when [repo] is not a git repo:
+   the nothing-to-land path names a target against a
+   shared non-git directory, and real land git ops report
+   that failure themselves. *)
+let require_land_target_branch repo target =
+  if
+    repo <> ""
+    && fst (git repo [ "rev-parse"; "--git-dir" ]) = 0
+    && fst
+         (git repo
+            [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ target ])
+       <> 0
+  then
+    fail
+      "swarm: land target %S is not an existing local branch in %s \
+       (a tag or remote-tracking ref would detach HEAD)"
+      target repo
+
+let land_target input repo =
+  match jstr_any [ "target"; "targetBranch"; "into" ] input with
+  | Some target ->
+      validate_land_target_name target;
+      require_land_target_branch repo target;
+      target
+  | None ->
+      let code, current = git repo [ "symbolic-ref"; "--short"; "HEAD" ] in
+      if code <> 0 then
+        fail
+          "swarm: land needs a target branch (repo %s is on a \
+           detached HEAD)"
+          repo;
+      String.trim current
+
+(* Commit the worker worktree if it still exists. A
+   retired worker whose worktree was removed lands from
+   its branch tip alone. *)
+let land_commit_worker input name repo worktree branch state run_id =
+  ignore input;
+  if Sys.file_exists worktree then begin
+    if state = "done" then auto_commit_worker ~expected_run:run_id name;
+    let commit_sha, _ =
+      commit_worktree ~name ~worktree
+        ~message:(Printf.sprintf "swarm: %s (land)" name)
+    in
+    commit_sha
+  end
+  else
+    let code, _ =
+      git repo [ "rev-parse"; "--verify"; "--quiet"; branch ]
+    in
+    if code <> 0 then
+      fail
+        "swarm: cannot land %S: worktree %s is gone and branch %s \
+         does not exist in %s"
+        name worktree branch repo
+    else None
+
+(* Gate approve applies to a commit: the branch tip being
+   landed, however it got there (land auto-commit, the
+   done auto-commit, or a manual commit after approve).
+   Checking only land's own new commit let an approve
+   recorded before the done auto-commit sail through. *)
+let gate_tip_blocking name repo branch commit_sha =
+  let tip =
+    match commit_sha with
+    | Some sha -> sha
+    | None ->
+        let code, sha = git repo [ "rev-parse"; "--verify"; branch ] in
+        if code = 0 then String.trim sha else ""
+  in
+  if tip = "" then ([], tip)
+  else
+    let blocking =
+      transact (fun st ->
+          match find_worker st name with
+          | Some w -> (blocking_gates ~current_sha:tip st.config w, false)
+          | None -> ([], false))
+    in
+    (blocking, tip)
+
+(* Run-guarded: a gate-blocked land recording its tip must
+   not stamp the old run's sha onto a worker redispatched
+   meanwhile (begin_run cleared it; a stale committedSha
+   suppresses the new run's done auto-commit and poisons
+   its gate approve). *)
+(* Record the branch tip a land/precheck actually saw.
+   A successful direct commit here also clears a stale
+   commit-error mark (auto-commit failed earlier, the cause
+   was fixed, land committed): without this the worker kept
+   reporting commit-error after its work was committed --
+   and after a gate-blocked land, forever. *)
+let record_committed_sha name ~run_id sha =
+  if sha <> "" then
+    transact (fun st ->
+        match find_worker st name with
+        | Some w when w.run_id = run_id ->
+            w.committed_sha <- sha;
+            if w.land_status = "" || w.land_status = "commit-error"
+            then w.land_status <- "committed";
+            touch w;
+            ((), true)
+        | _ -> ((), false))
+
+(* Post-land cleanup (worktree remove + branch delete)
+   under the state lock, with the still-this-run check in
+   the same transaction: checking first and removing after
+   left a window where a redispatch (autoRetire:false, same
+   worktree/branch, new run) started and then had its
+   worktree removed / branch deleted under it. A redispatch
+   now waits for the lock and finds the cleanup done (its
+   own start then fails on the missing worktree instead of
+   running in a deleted one). Returns (worktree_removed,
+   branch_deleted, warning). *)
+let land_cleanup_remove ~name ~run_id ~repo ~worktree ~branch
+    ~remove_worktree_opt ~delete_branch_opt =
+  transact (fun st ->
+      match find_worker st name with
+      | Some w when w.run_id = run_id && w.land_status = "landed" ->
+          let warning = ref "" in
+          let worktree_removed = ref false in
+          let branch_deleted = ref false in
+          (try
+             if remove_worktree_opt then begin
+               let w =
+                 remove_worker_worktree ~repo ~worktree ~force:false
+                   ~land_status:"landed"
+               in
+               if w = "" then
+                 worktree_removed := not (Sys.file_exists worktree)
+               else warning := w
+             end;
+             if delete_branch_opt && branch <> "" then
+               if Sys.file_exists worktree then
+                 warning :=
+                   !warning
+                   ^ Printf.sprintf
+                       " branch %s kept: worktree %s still exists"
+                       branch worktree
+               else if
+                 fst
+                   (git repo
+                      [ "rev-parse"; "--verify"; "--quiet"; branch ])
+                 = 0
+               then begin
+                 let code, output =
+                   git repo [ "branch"; "-d"; branch ]
+                 in
+                 if code = 0 then branch_deleted := true
+                 else
+                   warning :=
+                     !warning
+                     ^ Printf.sprintf " branch %s kept: %s" branch
+                         output
+               end
+           with exn ->
+             warning :=
+               !warning
+               ^ Printf.sprintf " cleanup failed: %s"
+                   (Printexc.to_string exn));
+          ((true, !worktree_removed, !branch_deleted, !warning), false)
+      | _ -> ((false, false, false, ""), false))
+
+(* Work added after a land (branch commits past the landed
+   merge, or uncommitted changes in the kept worktree) is
+   NOT landed, however the record reads: reporting
+   alreadyLanded for it stranded the new commits behind a
+   landed:true result with no warning (autoRetire:false
+   re-land). Such a worker re-lands as a fresh merge, like
+   naming a target that lacks the merge. A dirty shared
+   worktree (worktree = repo) is main-worktree dirt, not
+   worker work. *)
+let landed_new_work ~repo ~worktree ~branch ~landed_sha =
+  branch <> "" && repo <> ""
+  && fst (git repo [ "rev-parse"; "--verify"; "--quiet"; branch ]) = 0
+  && (landed_sha = ""
+      || fst
+           (git repo
+              [ "merge-base"; "--is-ancestor"; branch; landed_sha ])
+         <> 0
+      || (worktree <> "" && worktree <> repo
+          && Sys.file_exists worktree && worktree_dirty worktree))
+
 let land_one input name =
   let force = jbool "force" input = Some true in
-  let w_repo, w_worktree, w_branch, w_state, w_isolation, w_run_id =
-    transact (fun st ->
-        let dirty = refresh_all_local st in
-        match find_worker st name with
-        | None -> fail "swarm: no worker named %S" name
-        | Some w ->
-            ( ( w.repo,
-                w.worktree,
-                w.branch,
-                w.state,
-                w.isolation,
-                w.run_id ),
-              dirty ))
+  let ignore_untracked =
+    land_bool input [ "ignoreUntracked"; "ignore_untracked" ] false
   in
-  (* Only a finished (done) worker lands by default: a
-     queued task has not run yet and landing it merges
-     whatever stale branch state exists (audit P1-3).
-     force:true is the explicit escape for terminal
-     non-done states (error/killed/idle); queued,
-     running, creating and retired never land. *)
-  let landable state =
-    state = "done"
-    || (force && List.mem state [ "error"; "killed"; "idle" ])
+  let stash_dirty = land_bool input [ "stash"; "stashDirty" ] false in
+  let auto_retire = land_bool input [ "autoRetire" ] true in
+  let remove_worktree_opt =
+    land_bool input [ "removeWorktree" ] auto_retire
   in
-  if not (landable w_state) then
+  let delete_branch_opt = land_bool input [ "deleteBranch" ] auto_retire in
+  let ( w_repo,
+        w_worktree,
+        w_branch,
+        w_state,
+        w_isolation,
+        w_run_id,
+        w_land_status,
+        w_landed_sha,
+        w_landed_target,
+        w_blocking_gates ) =
+    land_snapshot name
+  in
+  (* alreadyLanded is per-target: landed into main does not
+     mean landed into a different requested target. Naming
+     another target that does not contain the landed merge
+     is a fresh merge of the (kept) branch; if cleanup
+     already deleted the branch it is an explicit error,
+     never a false landed:true for that target. *)
+  let requested_target = jstr_any [ "target"; "targetBranch"; "into" ] input in
+  (match requested_target with
+   | Some target ->
+       validate_land_target_name target;
+       require_land_target_branch w_repo target
+   | None -> ());
+  let branch_exists =
+    w_branch <> "" && w_repo <> ""
+    && fst (git w_repo [ "rev-parse"; "--verify"; "--quiet"; w_branch ]) = 0
+  in
+  let landed_in_requested =
+    match requested_target with
+    | None -> true
+    | Some target ->
+        w_landed_sha <> ""
+        && fst
+             (git w_repo
+                [ "merge-base"; "--is-ancestor"; w_landed_sha; target ])
+           = 0
+  in
+  let reland_other_target =
+    w_land_status = "landed" && requested_target <> None
+    && not landed_in_requested
+  in
+  let reland_new_work =
+    w_land_status = "landed"
+    && landed_new_work ~repo:w_repo ~worktree:w_worktree
+         ~branch:w_branch ~landed_sha:w_landed_sha
+  in
+  if reland_other_target && not branch_exists then
     fail
-      "swarm: worker %S is %s, not done; land refused (wait for it        to finish%s)"
+      "swarm: worker %S already landed into %s as %s, but that merge        is not in target %S and branch %s no longer exists to merge;        merge/cherry-pick %s into %S manually"
+      name
+      (if w_landed_target = "" then "its original target"
+       else w_landed_target)
+      w_landed_sha
+      (Option.value requested_target ~default:"")
+      w_branch w_landed_sha
+      (Option.value requested_target ~default:"");
+  if w_land_status = "landed" && not reland_other_target && not reland_new_work then begin
+    (* Idempotent: no second merge, no duplicate board
+       notification. But a first land whose verification
+       failed (worktree dirty / branch advanced after the
+       merge) kept the worker unretired with worktree and
+       branch, and a land with autoRetire:false kept them
+       on purpose: a re-land that asks for cleanup must
+       be able to finish it once verification passes now,
+       instead of alreadyLanded dead-ending the cleanup
+       forever. New post-land work (dirty worktree, branch
+       commits past the landed sha) still blocks it. *)
+    let cleanup_requested =
+      auto_retire || remove_worktree_opt || delete_branch_opt
+    in
+    let ancestor_ok =
+      (not branch_exists)
+      || w_landed_sha <> ""
+         && fst
+              (git w_repo
+                 [ "merge-base"; "--is-ancestor"; w_branch; w_landed_sha ])
+            = 0
+    in
+    let worktree_clean =
+      (not (Sys.file_exists w_worktree)) || not (worktree_dirty w_worktree)
+    in
+    let verified = ancestor_ok && worktree_clean in
+    let retired = ref (w_state = "retired") in
+    let worktree_removed = ref false in
+    let branch_deleted = ref false in
+    let cleanup_warning = ref "" in
+    (* The snapshot is stale by the git checks above: a
+       redispatch in between (new run clears land_status,
+       same worktree/branch) must not have its worktree
+       removed or branch deleted by this cleanup. *)
+    let still_ours =
+      transact (fun st ->
+          ( (match find_worker st name with
+             | Some w ->
+                 w.run_id = w_run_id && w.land_status = "landed"
+             | None -> false),
+            false ))
+    in
+    if cleanup_requested && verified && not still_ours then
+      cleanup_warning :=
+        "worker changed since the landed snapshot (redispatched?); \
+         worktree and branch kept"
+    else if cleanup_requested && verified then begin
+      if auto_retire && not !retired then
+        transact (fun st ->
+            match find_worker st name with
+            | Some w
+              when w.run_id = w_run_id && w.land_status = "landed" ->
+                w.state <- "retired";
+                retired := true;
+                if w.finished_at = None then
+                  w.finished_at <- Some (now_ms ());
+                if not (List.mem name st.retired_names) then
+                  st.retired_names <- st.retired_names @ [ name ];
+                touch w;
+                ((), true)
+            | _ -> ((), false));
+      if auto_retire && not !retired then
+        cleanup_warning :=
+          "worker changed during cleanup (redispatched?); worktree \
+           and branch kept"
+      else begin
+        (* check + remove atomically under the state lock:
+           a redispatch after the still_ours check above
+           (only possible unretired, autoRetire:false) must
+           not lose its worktree/branch to this cleanup *)
+        let ours, removed, deleted, warning =
+          land_cleanup_remove ~name ~run_id:w_run_id ~repo:w_repo
+            ~worktree:w_worktree ~branch:w_branch ~remove_worktree_opt
+            ~delete_branch_opt
+        in
+        if not ours then
+          cleanup_warning :=
+            "worker changed during cleanup (redispatched?); worktree \
+             and branch kept"
+        else begin
+          worktree_removed := removed;
+          branch_deleted := deleted;
+          cleanup_warning := warning
+        end
+      end
+    end
+    else if cleanup_requested && not verified then
+      cleanup_warning :=
+        Printf.sprintf
+          "already landed but cleanup verification failed (branch \
+           ancestor of landed sha: %s, worker worktree clean: %s); \
+           worker, worktree and branch kept"
+          (if ancestor_ok then "yes" else "no")
+          (if worktree_clean then "yes" else "no");
+    let push_note =
+      if jbool "push" input <> Some true then ""
+      else
+        let push_target =
+          match requested_target with
+          | Some target -> target
+          | None when w_landed_target <> "" -> w_landed_target
+          (* legacy record, original target unknown: pushing
+             the currently checked-out branch could push a
+             branch the land never went into *)
+          | None -> ""
+        in
+        if push_target = "" then
+          "push skipped: original landed target unknown"
+        else if not (valid_land_target_name push_target) then
+          (* a stored landedTarget is state-file data: never
+             hand an unvalidated word ("-f", "HEAD") to
+             git push as a refspec/option *)
+          "push skipped: stored landed target is not a valid branch name"
+        else
+          let code, output = git w_repo [ "push"; "origin"; push_target ] in
+          if code = 0 then "pushed origin/" ^ push_target
+          else "push failed: " ^ output
+    in
+    Json.Object
+      [
+        ("name", str name);
+        ("landed", Json.Bool true);
+        ("alreadyLanded", Json.Bool true);
+        ("landStatus", str "landed");
+        ("branch", str w_branch);
+        ( "target",
+          str
+            (match requested_target with
+             | Some target -> target
+             | None -> w_landed_target) );
+        ("landedSha", str w_landed_sha);
+        ("verified", Json.Bool verified);
+        ("retired", Json.Bool !retired);
+        ("worktreeRemoved", Json.Bool !worktree_removed);
+        ("branchDeleted", Json.Bool !branch_deleted);
+        ("cleanupWarning", str !cleanup_warning);
+        ( "note",
+          str
+            (if push_note = "" then "already landed; nothing re-merged"
+             else "already landed; nothing re-merged; " ^ push_note) );
+      ]
+  end
+  else if not (landable_state force w_state) then
+    (fail
+      "swarm: worker %S is %s, not done; land refused (wait for it \
+       to finish%s)"
       name w_state
       (if List.mem w_state [ "error"; "killed"; "idle" ] then
          ", or pass force:true to land its branch anyway"
-       else "");
-  if w_branch = "" then begin
+       else "") : Json.t)
+  else if w_blocking_gates <> [] then
+    (fail "%s" (gate_block_message name w_blocking_gates) : Json.t)
+  else if w_branch = "" then begin
     transact (fun st ->
         match find_worker st name with
         | Some w when w.run_id = w_run_id ->
@@ -3346,27 +6453,23 @@ let land_one input name =
   end
   else begin
     (* auto-commit first, outside the merge lock *)
-    auto_commit_worker ~expected_run:w_run_id name;
-    let commit_sha, _ =
-      try
-        commit_worktree ~name ~worktree:w_worktree
-          ~message:(Printf.sprintf "swarm: %s (land)" name)
-      with Swarm_error message -> fail "%s" message
+    let commit_sha =
+      land_commit_worker input name w_repo w_worktree w_branch w_state
+        w_run_id
     in
-    let target =
-      match jstr_any [ "target"; "targetBranch"; "into" ] input with
-      | Some target -> target
-      | None ->
-          let code, current =
-            git w_repo [ "symbolic-ref"; "--short"; "HEAD" ]
-          in
-          if code <> 0 then
-            fail
-              "swarm: land needs a target branch (repo %s is on a \
-               detached HEAD)"
-              w_repo;
-          String.trim current
+    (* re-check gates against the branch tip actually
+       being landed: new commits after an approve (whoever
+       made them) clear that approve *)
+    let blocking, tip =
+      gate_tip_blocking name w_repo w_branch commit_sha
     in
+    (* record the tip either way: re-review must pass
+       against it, not the stale sha, and a merge that
+       fails later still leaves an accurate committedSha *)
+    record_committed_sha name ~run_id:w_run_id tip;
+    if blocking <> [] then
+      fail "%s" (gate_block_message name blocking);
+    let target = land_target input w_repo in
     (* merge lock, one landing at a time (land.sh) *)
     let _, git_dir = git w_repo [ "rev-parse"; "--git-common-dir" ] in
     let git_dir =
@@ -3399,184 +6502,1021 @@ let land_one input name =
         (* recheck under the merge lock: the worker may
            have been redispatched (new run) or queued
            while this land waited for the lock / committed *)
-        let current_state, current_run =
+        let current_state, current_run, current_land =
           transact (fun st ->
               match find_worker st name with
               | None -> fail "swarm: no worker named %S" name
-              | Some w -> ((w.state, w.run_id), false))
+              | Some w -> ((w.state, w.run_id, w.land_status), false))
         in
-        if current_run <> w_run_id || not (landable current_state) then
-          fail
-            "swarm: worker %S changed during land (now %s, run %d;              was %s, run %d); land refused, retry when it is done"
-            name current_state current_run w_state w_run_id;
-        let code, status = git w_repo [ "status"; "--porcelain" ] in
-        if code <> 0 then fail "swarm: git status failed in %s: %s" w_repo status;
-        if String.trim status <> "" then
-          fail
-            "swarm: cannot land %S: main worktree %s is dirty (commit \
-             or stash first):\n%s"
-            name w_repo status;
-        let _, current = git w_repo [ "symbolic-ref"; "--short"; "HEAD" ] in
-        if String.trim current <> target then begin
-          let code, output = git w_repo [ "checkout"; target ] in
-          if code <> 0 then
-            fail "swarm: cannot checkout target %S in %s: %s" target w_repo
-              output
-        end;
-        let code, output =
-          run_capture (git_bin ())
-            (git_identity_args w_repo
-            @ [
-                "-C";
-                w_repo;
-                "merge";
-                "--no-ff";
-                "-m";
-                Printf.sprintf "swarm: land %s (%s)" name w_branch;
-                w_branch;
-              ])
-        in
-        if code <> 0 then begin
-          let _, conflicts =
-            git w_repo [ "diff"; "--name-only"; "--diff-filter=U" ]
-          in
-          ignore (git w_repo [ "merge"; "--abort" ]);
-          transact (fun st ->
-              match find_worker st name with
-              | Some w when w.run_id = w_run_id ->
-                  w.land_status <- "conflict";
-                  touch w;
-                  ignore
-                    (append_board st ~channel:"swarm" ~kind:"land-conflict"
-                       ~text:
-                         (Printf.sprintf
-                            "land %s into %s conflicts: %s" name target
-                            (String.trim conflicts))
-                       ~from_:"coordinator" ~to_:"coordinator" ~task_id:""
-                       ~claim_ref:"" ~meta:Json.Null);
-                  ((), true)
-              | _ -> ((), false));
-          Json.Object
-            [
-              ("name", str name);
-              ("landed", Json.Bool false);
-              ("landStatus", str "conflict");
-              ("branch", str w_branch);
-              ("target", str target);
-              ( "conflictFiles",
-                Json.Array
-                  (String.split_on_char '\n' (String.trim conflicts)
-                  |> List.filter (fun s -> s <> "")
-                  |> List.map str) );
-              ("error", str output);
-              ( "note",
-                str
-                  "merge aborted, main worktree untouched; resolve on \
-                   the worker branch, then land again" );
-            ]
-        end
-        else begin
-          let _, sha = git w_repo [ "rev-parse"; "HEAD" ] in
-          let sha = String.trim sha in
-          let push_note =
-            if jbool "push" input = Some true then
-              let code, output = git w_repo [ "push"; "origin"; target ] in
-              if code = 0 then "pushed origin/" ^ target
-              else "push failed: " ^ output
-            else ""
-          in
-          transact (fun st ->
-              match find_worker st name with
-              | Some w ->
-                  if w.run_id = w_run_id then begin
-                    w.land_status <- "landed";
-                    w.landed_sha <- sha;
-                    (match commit_sha with
-                     | Some c -> w.committed_sha <- c
-                     | None -> ());
-                    touch w
-                  end;
-                  ignore
-                    (append_board st ~channel:"swarm" ~kind:"landed"
-                       ~text:
-                         (Printf.sprintf "landed %s (%s) into %s as %s"
-                            name w_branch target sha)
-                       ~from_:"coordinator" ~to_:"coordinator" ~task_id:""
-                       ~claim_ref:"" ~meta:Json.Null);
-                  ((), true)
-              | None -> ((), false));
+        if current_land = "landed" && not reland_other_target && not reland_new_work then
           Json.Object
             [
               ("name", str name);
               ("landed", Json.Bool true);
+              ("alreadyLanded", Json.Bool true);
               ("landStatus", str "landed");
               ("branch", str w_branch);
               ("target", str target);
-              ("landedSha", str sha);
-              ("note", str push_note);
             ]
+        else begin
+          if current_run <> w_run_id || not (landable_state force current_state)
+          then
+            fail
+              "swarm: worker %S changed during land (now %s, run %d; \
+               was %s, run %d); land refused, retry when it is done"
+              name current_state current_run w_state w_run_id;
+          (* gates rechecked under the lock too: a verdict
+             flipped to failed, or a new commit on the
+             branch, while this land waited for the lock
+             must not merge on the pre-lock approve *)
+          let blocking_gates, tip =
+            gate_tip_blocking name w_repo w_branch None
+          in
+          record_committed_sha name ~run_id:w_run_id tip;
+          if blocking_gates <> [] then
+            fail "%s" (gate_block_message name blocking_gates);
+          (* main worktree dirt: refuse by default;
+             ignoreUntracked ignores ?? lines; stash:true
+             stashes the blocking dirt (untracked too,
+             unless ignoreUntracked) and pops it back after
+             the merge whatever happens -- a failed pop
+             keeps the stash and is reported, never lost *)
+          let code, status = git w_repo [ "status"; "--porcelain" ] in
+          if code <> 0 then
+            fail "swarm: git status failed in %s: %s" w_repo status;
+          let blocking = blocking_dirty_lines status ignore_untracked in
+          (* the dirt belongs to the branch checked out now:
+             when land switches to a different target, the
+             stash must pop back on this ref, not silently
+             apply onto the target branch *)
+          let original_ref =
+            let code, current =
+              git w_repo [ "symbolic-ref"; "--short"; "HEAD" ]
+            in
+            if code = 0 then String.trim current
+            else
+              let _, sha = git w_repo [ "rev-parse"; "HEAD" ] in
+              String.trim sha
+          in
+          let stashed = ref false in
+          let stash_message = ref "" in
+          let restore_stash result =
+            if not !stashed then result
+            else begin
+              stashed := false;
+              let _, current =
+                git w_repo [ "symbolic-ref"; "--short"; "HEAD" ]
+              in
+              let checkout_error =
+                if
+                  original_ref = ""
+                  || String.trim current = original_ref
+                then None
+                else
+                  let code, output =
+                    git w_repo [ "checkout"; original_ref ]
+                  in
+                  if code = 0 then None else Some output
+              in
+              match checkout_error with
+              | Some output ->
+                  add_json_fields result
+                    [
+                      ("stashRestored", Json.Bool false);
+                      ( "stashRestoreError",
+                        str
+                          (Printf.sprintf
+                             "cannot return to %s to restore the \
+                              stash (%s); your changes are kept in \
+                              the stash (git stash list)"
+                             original_ref output) );
+                    ]
+              | None ->
+                  (* Pop OUR stash entry, found by its unique
+                     message -- never a bare [stash pop]: a
+                     stash pushed by the user (or another
+                     tool) while the merge ran would otherwise
+                     be popped onto the target in its place,
+                     and ours left behind. *)
+                  let _, listing =
+                    git w_repo
+                      [ "stash"; "list"; "--format=%gd%x09%s" ]
+                  in
+                  let entry =
+                    String.split_on_char '\n' listing
+                    |> List.find_map (fun line ->
+                           match String.index_opt line '\t' with
+                           | Some tab
+                             (* subject is "On <branch>: <message>":
+                                suffix, not substring -- another
+                                entry whose timestamp merely starts
+                                with ours contains it too and, listed
+                                newer-first, would be popped instead *)
+                             when String.ends_with
+                                    ~suffix:!stash_message
+                                    (String.sub line (tab + 1)
+                                       (String.length line - tab - 1)) ->
+                               Some (String.sub line 0 tab)
+                           | _ -> None)
+                  in
+                  let code, output =
+                    match entry with
+                    | Some ref_ -> git w_repo [ "stash"; "pop"; ref_ ]
+                    | None ->
+                        ( 1,
+                          "stash entry " ^ !stash_message
+                          ^ " not found in git stash list" )
+                  in
+                  if code = 0 then
+                    add_json_fields result
+                      [ ("stashRestored", Json.Bool true) ]
+                  else
+                    add_json_fields result
+                      [
+                        ("stashRestored", Json.Bool false);
+                        ( "stashRestoreError",
+                          str
+                            (Printf.sprintf
+                               "git stash pop failed; your changes \
+                                are kept in the stash (git stash \
+                                list): %s"
+                               output) );
+                      ]
+            end
+          in
+          if blocking <> [] && not stash_dirty then
+            fail
+              "swarm: cannot land %S: main worktree %s is dirty \
+               (commit or stash first, or pass stash:true%s):\n%s"
+              name w_repo
+              (if ignore_untracked then ""
+               else ", or ignoreUntracked:true for untracked files")
+              (String.concat "\n" blocking);
+          if blocking <> [] && stash_dirty then begin
+            stash_message :=
+              Printf.sprintf "swarm-land %s run %d %d" name w_run_id
+                (now_ms ());
+            let args =
+              [ "stash"; "push" ]
+              @ (if ignore_untracked then [] else [ "-u" ])
+              @ [ "-m"; !stash_message ]
+            in
+            let code, output = git w_repo args in
+            if code <> 0 then
+              fail "swarm: git stash failed in %s: %s" w_repo output;
+            (* from here the dirt lives in the stash: every
+               exit path must pop it back or say where it is *)
+            stashed := true;
+            let _, after = git w_repo [ "status"; "--porcelain" ] in
+            if blocking_dirty_lines after ignore_untracked <> [] then begin
+              let restored =
+                restore_stash (Json.Object [ ("name", str name) ])
+              in
+              fail
+                "swarm: main worktree %s still dirty after stash:\n%s%s"
+                w_repo after
+                (match jstr "stashRestoreError" restored with
+                 | Some error -> "\n" ^ error
+                 | None -> "\n(stashed changes were restored)")
+            end
+          end;
+          let outcome =
+            try
+              Ok
+                (let _, current =
+                   git w_repo [ "symbolic-ref"; "--short"; "HEAD" ]
+                 in
+                 if String.trim current <> target then begin
+                   let code, output = git w_repo [ "checkout"; target ] in
+                   if code <> 0 then
+                     fail "swarm: cannot checkout target %S in %s: %s"
+                       target w_repo output
+                 end;
+                 let code, output =
+                   run_capture (git_bin ())
+                     (git_identity_args w_repo
+                     @ [
+                         "-C";
+                         w_repo;
+                         "merge";
+                         "--no-ff";
+                         "-m";
+                         Printf.sprintf "swarm: land %s (%s)" name w_branch;
+                         w_branch;
+                       ])
+                 in
+                 if code <> 0 then begin
+                   let _, conflicts =
+                     git w_repo
+                       [ "diff"; "--name-only"; "--diff-filter=U" ]
+                   in
+                   ignore (git w_repo [ "merge"; "--abort" ]);
+                   transact (fun st ->
+                       match find_worker st name with
+                       | Some w when w.run_id = w_run_id ->
+                           w.land_status <- "conflict";
+                           touch w;
+                           ignore
+                             (append_board st ~channel:"swarm"
+                                ~kind:"land-conflict"
+                                ~text:
+                                  (Printf.sprintf
+                                     "land %s into %s conflicts: %s" name
+                                     target (String.trim conflicts))
+                                ~from_:"coordinator" ~to_:"coordinator"
+                                ~task_id:"" ~claim_ref:""
+                                ~meta:
+                                  (Json.Object
+                                     [
+                                       ("worker", str name);
+                                       ("target", str target);
+                                       ("taskRunId", num w_run_id);
+                                     ]));
+                           ((), true)
+                       | _ -> ((), false));
+                   Json.Object
+                     [
+                       ("name", str name);
+                       ("landed", Json.Bool false);
+                       ("landStatus", str "conflict");
+                       ("branch", str w_branch);
+                       ("target", str target);
+                       ( "conflictFiles",
+                         Json.Array
+                           (String.split_on_char '\n'
+                              (String.trim conflicts)
+                           |> List.filter (fun s -> s <> "")
+                           |> List.map str) );
+                       ("error", str output);
+                       ( "note",
+                         str
+                           "merge aborted, main worktree untouched; \
+                            worker worktree kept until land -- resolve \
+                            on the worker branch, then land again" );
+                     ]
+                 end
+                 else begin
+                   let _, sha = git w_repo [ "rev-parse"; "HEAD" ] in
+                   let sha = String.trim sha in
+                   (* verify before any cleanup: the branch
+                      tip really is in the landed history
+                      and the worker worktree is clean *)
+                   let ancestor_code, _ =
+                     git w_repo
+                       [ "merge-base"; "--is-ancestor"; w_branch; sha ]
+                   in
+                   let worktree_clean =
+                     if Sys.file_exists w_worktree then
+                       not (worktree_dirty w_worktree)
+                     else true
+                   in
+                   let verified = ancestor_code = 0 && worktree_clean in
+                   let push_note =
+                     if jbool "push" input = Some true then
+                       let code, output =
+                         git w_repo [ "push"; "origin"; target ]
+                       in
+                       if code = 0 then "pushed origin/" ^ target
+                       else "push failed: " ^ output
+                     else ""
+                   in
+                   let cleanup_warning = ref "" in
+                   let retired = ref false in
+                   let still_ours = ref false in
+                   transact (fun st ->
+                       match find_worker st name with
+                       | Some w ->
+                           if w.run_id = w_run_id then begin
+                             still_ours := true;
+                             w.land_status <- "landed";
+                             w.landed_sha <- sha;
+                             w.landed_target <- target;
+                             (match commit_sha with
+                              | Some c -> w.committed_sha <- c
+                              | None -> ());
+                             if verified && auto_retire then begin
+                               w.state <- "retired";
+                               retired := true;
+                               if w.finished_at = None then
+                                 w.finished_at <- Some (now_ms ());
+                               if not (List.mem name st.retired_names)
+                               then
+                                 st.retired_names <-
+                                   st.retired_names @ [ name ]
+                             end;
+                             touch w
+                           end;
+                           ignore
+                             (append_board st ~channel:"swarm"
+                                ~kind:"landed"
+                                ~text:
+                                  (Printf.sprintf
+                                     "landed %s (%s) into %s as %s" name
+                                     w_branch target sha)
+                                ~from_:"coordinator" ~to_:"coordinator"
+                                ~task_id:"" ~claim_ref:""
+                                ~meta:
+                                  (Json.Object
+                                     [
+                                       ("worker", str name);
+                                       ("target", str target);
+                                       ("landedSha", str sha);
+                                       ("taskRunId", num w_run_id);
+                                     ]));
+                           ((), true)
+                       | None -> ((), false));
+                   (* cleanup only after verification *)
+                   let worktree_removed = ref false in
+                   let branch_deleted = ref false in
+                   (* explicit removeWorktree/deleteBranch are
+                      honored even when autoRetire:false keeps
+                      the worker record unretired; their
+                      defaults follow autoRetire, so nothing
+                      is cleaned unless asked. Cleanup also
+                      requires the record to still be this run:
+                      a redispatch during the merge/push (new
+                      run, same worktree/branch) must not have
+                      its worktree removed or branch deleted
+                      under it. *)
+                   (* recheck at cleanup time, not only in the
+                      landed transact above: an unretired
+                      (autoRetire:false) worker redispatched
+                      since then owns this worktree/branch *)
+                   if !still_ours then
+                     still_ours :=
+                       transact (fun st ->
+                           ( (match find_worker st name with
+                              | Some w ->
+                                  w.run_id = w_run_id
+                                  && w.land_status = "landed"
+                              | None -> false),
+                             false ));
+                   if
+                     verified && !still_ours
+                     && (remove_worktree_opt || delete_branch_opt)
+                   then begin
+                     (* check + remove atomically under the
+                        state lock (land_cleanup_remove): the
+                        recheck above alone left a window for
+                        a redispatch to start in this worktree
+                        and then lose it to the removal *)
+                     let ours, removed, deleted, warning =
+                       land_cleanup_remove ~name ~run_id:w_run_id
+                         ~repo:w_repo ~worktree:w_worktree
+                         ~branch:w_branch ~remove_worktree_opt
+                         ~delete_branch_opt
+                     in
+                     if not ours then
+                       cleanup_warning :=
+                         "worker was redispatched during land; \
+                          worktree and branch kept for the new run"
+                     else begin
+                       worktree_removed := removed;
+                       branch_deleted := deleted;
+                       cleanup_warning := warning
+                     end
+                   end
+                   else if not verified then
+                     cleanup_warning :=
+                       Printf.sprintf
+                         "land verification failed (branch ancestor: \
+                          %s, worker worktree clean: %s); worker not \
+                          retired, worktree and branch kept"
+                         (if ancestor_code = 0 then "yes" else "no")
+                         (if worktree_clean then "yes" else "no")
+                   else if
+                     (not !still_ours)
+                     && (remove_worktree_opt || delete_branch_opt)
+                   then
+                     cleanup_warning :=
+                       "worker was redispatched during land; \
+                        worktree and branch kept for the new run";
+                   Json.Object
+                     [
+                       ("name", str name);
+                       ("landed", Json.Bool true);
+                       ("landStatus", str "landed");
+                       ("branch", str w_branch);
+                       ("target", str target);
+                       ("landedSha", str sha);
+                       ("verified", Json.Bool verified);
+                       ("retired", Json.Bool !retired);
+                       ("worktreeRemoved", Json.Bool !worktree_removed);
+                       ("branchDeleted", Json.Bool !branch_deleted);
+                       ("cleanupWarning", str !cleanup_warning);
+                       ("note", str push_note);
+                     ]
+                 end)
+            with exn -> Error exn
+          in
+          match outcome with
+          | Ok result -> restore_stash result
+          | Error exn ->
+              (* any failure, not just Swarm_error: the dirt
+                 in the stash must come back or be named *)
+              let restored =
+                restore_stash (Json.Object [ ("name", str name) ])
+              in
+              (match jstr "stashRestoreError" restored with
+               | Some error ->
+                   raise
+                     (Swarm_error
+                        ((match exn with
+                          | Swarm_error message -> message
+                          | other -> Printexc.to_string other)
+                        ^ "\n" ^ error))
+               | None -> raise exn)
         end)
   end
 
-let land_action input =
+(* Batch conflict precheck: simulate the merges in order
+   with git merge-tree --write-tree (no main worktree
+   touched, no refs moved; a dangling commit-tree object
+   carries each simulated result into the next merge, so
+   worker-vs-worker conflicts are caught too, not just
+   worker-vs-target). Worker worktrees are auto-committed
+   first, exactly as land would, so uncommitted output is
+   part of the simulation. *)
+let land_precheck input names =
+  let force = jbool "force" input = Some true in
+  let sim_refs : (string * string, string) Hashtbl.t = Hashtbl.create 8 in
+  (* key by normalized repo path: legacy/differently-spelled
+     spellings of one repo must share one simulation chain,
+     or worker-vs-worker conflicts across them are missed *)
+  let sim_key repo target = (absolutize_path repo, target) in
+  let unavailable = ref false in
+  let entries =
+    List.map
+      (fun name ->
+        try
+          let ( repo,
+                worktree,
+                branch,
+                state,
+                _iso,
+                run_id,
+                land_status,
+                landed_sha,
+                _landed_target,
+                blocking ) =
+            land_snapshot name
+          in
+          (match jstr_any [ "target"; "targetBranch"; "into" ] input with
+           | Some target ->
+               validate_land_target_name target;
+               require_land_target_branch repo target
+           | None -> ());
+          (* per-target alreadyLanded, as land_one: a landed
+             worker named into a target lacking its merge
+             simulates a fresh merge (branch kept) or errors
+             (branch cleaned up), never prechecks clean *)
+          let reland_other_target =
+            land_status = "landed"
+            &&
+            match jstr_any [ "target"; "targetBranch"; "into" ] input with
+            | None -> false
+            | Some target ->
+                not
+                  (landed_sha <> ""
+                  && fst
+                       (git repo
+                          [ "merge-base"; "--is-ancestor"; landed_sha; target ])
+                     = 0)
+          in
+          let reland_new_work =
+            land_status = "landed"
+            && landed_new_work ~repo ~worktree ~branch
+                 ~landed_sha
+          in
+          if
+            land_status = "landed" && not reland_other_target
+            && not reland_new_work
+          then
+            ( name,
+              Json.Object
+                [
+                  ("name", str name);
+                  ("precheck", str "already-landed");
+                  ("branch", str branch);
+                ] )
+          else if
+            reland_other_target
+            && not
+                 (branch <> ""
+                 && fst
+                      (git repo
+                         [ "rev-parse"; "--verify"; "--quiet"; branch ])
+                    = 0)
+          then
+            ( name,
+              Json.Object
+                [
+                  ("name", str name);
+                  ("precheck", str "error");
+                  ( "error",
+                    str
+                      (Printf.sprintf
+                         "already landed as %s, but that merge is not                           in the requested target and branch %s no                           longer exists to merge"
+                         landed_sha branch) );
+                ] )
+          else if not (landable_state force state) then
+            ( name,
+              Json.Object
+                [
+                  ("name", str name);
+                  ("precheck", str "error");
+                  ( "error",
+                    str
+                      (Printf.sprintf "worker is %s, not landable" state)
+                  );
+                ] )
+          else if blocking <> [] then
+            ( name,
+              Json.Object
+                [
+                  ("name", str name);
+                  ("precheck", str "gate-blocked");
+                  ("error", str (gate_block_message name blocking));
+                  ( "blockingGates",
+                    Json.Array
+                      (List.map
+                         (fun (gate, status, _note) ->
+                           Json.Object
+                             [
+                               ("gate", str gate);
+                               ("status", str status);
+                             ])
+                         blocking) );
+                ] )
+          else if branch = "" then
+            ( name,
+              Json.Object
+                [
+                  ("name", str name);
+                  ("precheck", str "nothing-to-land");
+                ] )
+          else
+            let commit_sha =
+              land_commit_worker input name repo worktree branch state
+                run_id
+            in
+            let blocking, tip =
+              gate_tip_blocking name repo branch commit_sha
+            in
+            record_committed_sha name ~run_id tip;
+            if blocking <> [] then begin
+              ( name,
+                Json.Object
+                  [
+                    ("name", str name);
+                    ("precheck", str "gate-blocked");
+                    ("error", str (gate_block_message name blocking));
+                  ] )
+            end
+            else begin
+            let target = land_target input repo in
+            let current =
+              match Hashtbl.find_opt sim_refs (sim_key repo target) with
+              | Some ref_ -> ref_
+              | None -> target
+            in
+            (* "" = an earlier commit-tree failed and the
+               simulation chain for this target is broken:
+               simulating against the bare target again would
+               miss worker-vs-worker conflicts and report a
+               false clean precheck *)
+            let code, output =
+              if current = "" then (-1, "")
+              else
+              git repo
+                [
+                  "merge-tree";
+                  "--write-tree";
+                  "--name-only";
+                  current;
+                  branch;
+                ]
+            in
+            if code = 0 then begin
+              let tree =
+                match String.split_on_char '\n' output with
+                | first :: _ -> String.trim first
+                | [] -> ""
+              in
+              let chained =
+                if tree = "" then false
+                else
+                  let code, sim =
+                    run_capture (git_bin ())
+                      (git_identity_args repo
+                      @ [
+                          "-C";
+                          repo;
+                          "commit-tree";
+                          tree;
+                          "-p";
+                          current;
+                          "-p";
+                          branch;
+                          "-m";
+                          "swarm land precheck (dangling)";
+                        ])
+                  in
+                  if code = 0 && String.trim sim <> "" then begin
+                    Hashtbl.replace sim_refs (sim_key repo target)
+                      (String.trim sim);
+                    true
+                  end
+                  else false
+              in
+              if chained then
+                ( name,
+                  Json.Object
+                    [
+                      ("name", str name);
+                      ("precheck", str "ok");
+                      ("branch", str branch);
+                      ("target", str target);
+                    ] )
+              else begin
+                (* this merge simulated clean, but carrying it
+                   into the next simulation failed: report
+                   unavailable (sequential land, conflict abort
+                   protects main) instead of a clean batch
+                   precheck, and break the chain for the rest *)
+                unavailable := true;
+                Hashtbl.replace sim_refs (sim_key repo target) "";
+                ( name,
+                  Json.Object
+                    [
+                      ("name", str name);
+                      ("precheck", str "unavailable");
+                      ("branch", str branch);
+                      ("target", str target);
+                      ( "note",
+                        str
+                          "precheck simulation chain broke \
+                           (commit-tree failed); landing \
+                           sequentially without precheck" );
+                    ] )
+              end
+            end
+            else if code = -1 then begin
+              unavailable := true;
+              ( name,
+                Json.Object
+                  [
+                    ("name", str name);
+                    ("precheck", str "unavailable");
+                    ("branch", str branch);
+                    ("target", str target);
+                    ( "note",
+                      str
+                        "precheck simulation chain broke earlier \
+                         (commit-tree failed); landing \
+                         sequentially without precheck" );
+                  ] )
+            end
+            else if code = 1 then
+              let conflict_files =
+                match String.split_on_char '\n' output with
+                | _tree :: rest ->
+                    let rec take acc = function
+                      | [] -> List.rev acc
+                      | line :: _ when String.trim line = "" ->
+                          List.rev acc
+                      | line :: rest -> take (String.trim line :: acc) rest
+                    in
+                    take [] rest
+                | [] -> []
+              in
+              ( name,
+                Json.Object
+                  [
+                    ("name", str name);
+                    ("precheck", str "conflict");
+                    ("branch", str branch);
+                    ("target", str target);
+                    ( "conflictFiles",
+                      Json.Array (List.map str conflict_files) );
+                  ] )
+            else if
+              contains output "unknown option"
+              || contains output "usage:"
+            then begin
+              unavailable := true;
+              ( name,
+                Json.Object
+                  [
+                    ("name", str name);
+                    ("precheck", str "unavailable");
+                    ( "note",
+                      str
+                        "git merge-tree --write-tree unavailable \
+                         (git < 2.38); landing sequentially without \
+                         precheck" );
+                  ] )
+            end
+            else
+              ( name,
+                Json.Object
+                  [
+                    ("name", str name);
+                    ("precheck", str "error");
+                    ("error", str output);
+                  ] )
+            end
+        with
+        | Swarm_error message ->
+            ( name,
+              Json.Object
+                [
+                  ("name", str name);
+                  ("precheck", str "error");
+                  ("error", str message);
+                ] )
+        | exn ->
+            ( name,
+              Json.Object
+                [
+                  ("name", str name);
+                  ("precheck", str "error");
+                  ("error", str ("swarm: " ^ Printexc.to_string exn));
+                ] ))
+      names
+  in
+  let blocked =
+    List.exists
+      (fun (_, entry) ->
+        List.mem (jstr "precheck" entry)
+          [ Some "conflict"; Some "error"; Some "gate-blocked" ])
+      entries
+  in
+  (entries, blocked, !unavailable)
+
+let land_action input context =
+  (* all:true is session-scoped like pool.list: a new
+     coordinator conversation must not land (merge +
+     auto-retire) another session's finished workers as
+     residue. scope:"all" is the explicit global land;
+     no session in context (panel/CLI) keeps the global
+     selection. Explicit names always land as named. *)
+  let land_scope = ref "all" in
+  let skipped_other_session = ref 0 in
   let names =
     match jstr_any [ "name"; "worker" ] input with
     | Some name -> [ name ]
     | None -> (
         match jarr "names" input with
-        | Some items ->
-            List.filter_map
-              (function Json.String s -> Some s | _ -> None)
-              items
+        | Some items -> (
+            match
+              List.filter_map
+                (function Json.String s -> Some s | _ -> None)
+                items
+            with
+            | [] ->
+                fail
+                  "swarm: land names:[...] needs at least one worker \
+                   name (or all:true)"
+            | names -> names)
         | None -> (
             match jarr "workers" input with
-            | Some items ->
-                List.filter_map
-                  (function Json.String s -> Some s | _ -> None)
-                  items
+            | Some items -> (
+                match
+                  List.filter_map
+                    (function Json.String s -> Some s | _ -> None)
+                    items
+                with
+                | [] ->
+                    fail
+                      "swarm: land workers:[...] needs at least one \
+                       worker name (or all:true)"
+                | names -> names)
             | None ->
-                if jbool "all" input = Some true then
-                  transact (fun st ->
-                      let dirty = refresh_all_local st in
-                      ( List.filter_map
-                          (fun (w : worker) ->
-                            if
-                              w.state = "done" && w.branch <> ""
-                              && w.land_status <> "landed"
-                            then Some w.name
-                            else None)
-                          st.workers,
-                        dirty ))
+                if jbool "all" input = Some true then begin
+                  (* settle host workers first, like pool.list:
+                     a finished host worker whose worker-done
+                     event was lost still reads running and was
+                     silently excluded from land-all *)
+                  refresh_host_workers ();
+                  let scope_session =
+                    match jstr "scope" input with
+                    | Some "all" -> None
+                    | _ -> (
+                        match jstr "sessionID" context with
+                        | Some id when id <> "" -> Some id
+                        | _ -> None)
+                  in
+                  land_scope :=
+                    (match scope_session with
+                     | Some _ -> "session"
+                     | None -> "all");
+                  let candidates =
+                    transact (fun st ->
+                        let dirty = refresh_all_local st in
+                        ( List.filter_map
+                            (fun (w : worker) ->
+                              if
+                                (* all+force must select the
+                                   force-landable states too, not
+                                   silently skip error/killed/idle *)
+                                landable_state
+                                  (jbool "force" input = Some true)
+                                  w.state
+                                && w.branch <> ""
+                              then
+                                Some
+                                  ( w.name,
+                                    (match scope_session with
+                                     | Some id ->
+                                         w.coordinator_session_id = id
+                                     | None -> true),
+                                    w.land_status, w.repo,
+                                    w.worktree, w.branch,
+                                    w.landed_sha )
+                              else None)
+                            st.workers,
+                          dirty ))
+                  in
+                  (* a landed worker with post-land work is
+                     unlanded again (landed_new_work); the git
+                     checks run outside the state lock.
+                     alreadyLanded is per-target here too: with
+                     an explicit target, a worker landed into
+                     another branch whose merge the target
+                     lacks is unlanded for this land (kept
+                     branch re-merges; cleaned-up branch
+                     surfaces land_one's explicit error instead
+                     of a silent total:0). *)
+                  let requested_target =
+                    jstr_any [ "target"; "targetBranch"; "into" ] input
+                  in
+                  let selected, skipped =
+                    List.fold_left
+                      (fun (selected, skipped)
+                           ( name, in_scope, land_status, repo,
+                             worktree, branch, landed_sha ) ->
+                        if
+                          land_status <> "landed"
+                          || landed_new_work ~repo ~worktree
+                               ~branch ~landed_sha
+                          || (match requested_target with
+                              | Some target ->
+                                  not
+                                    (landed_sha <> ""
+                                    && fst
+                                         (git repo
+                                            [
+                                              "merge-base";
+                                              "--is-ancestor";
+                                              landed_sha;
+                                              target;
+                                            ])
+                                       = 0)
+                              | None -> false)
+                        then
+                          if in_scope then
+                            (name :: selected, skipped)
+                          else (selected, skipped + 1)
+                        else (selected, skipped))
+                      ([], 0) candidates
+                  in
+                  skipped_other_session := skipped;
+                  List.rev selected
+                end
                 else
                   fail
                     "swarm: land needs name, names:[...] or all:true \
-                     (land every done, unlanded worker)"))
+                     (land every done or retired, unlanded worker)"))
   in
+  (* duplicate names land once *)
+  let names =
+    List.fold_left
+      (fun acc name -> if List.mem name acc then acc else acc @ [ name ])
+      [] names
+  in
+  let precheck_enabled =
+    land_bool input [ "precheck" ] (List.length names > 1)
+  in
+  let partial = land_bool input [ "partial"; "landClean" ] false in
+  let precheck_entries, precheck_blocked, precheck_unavailable =
+    if precheck_enabled && names <> [] then
+      land_precheck input names
+    else ([], false, false)
+  in
+  let precheck_of name = List.assoc_opt name precheck_entries in
   let results =
-    List.map
-      (fun name ->
-        try land_one input name
-        with Swarm_error message ->
+    if precheck_blocked && not partial then
+      (* all-or-nothing: a predicted conflict/error stops
+         the batch before main is touched *)
+      List.map
+        (fun name ->
+          let entry = Option.value (precheck_of name) ~default:Json.Null in
           Json.Object
             [
               ("name", str name);
               ("landed", Json.Bool false);
-              ("landStatus", str "error");
-              ("error", str message);
+              ( "landStatus",
+                str
+                  (match jstr "precheck" entry with
+                   | Some "conflict" -> "precheck-conflict"
+                   | Some "gate-blocked" -> "gate-blocked"
+                   | Some "error" -> "precheck-error"
+                   | _ -> "precheck-ok-not-landed") );
+              ("precheck", entry);
             ])
-      names
+        names
+    else
+      List.map
+        (fun name ->
+          let entry = precheck_of name in
+          let skip =
+            match entry with
+            | Some entry ->
+                List.mem (jstr "precheck" entry)
+                  [ Some "conflict"; Some "error"; Some "gate-blocked" ]
+            | None -> false
+          in
+          if skip then
+            Json.Object
+              [
+                ("name", str name);
+                ("landed", Json.Bool false);
+                ( "landStatus",
+                  str
+                    (match entry with
+                     | Some e when jstr "precheck" e = Some "conflict" ->
+                         "precheck-conflict"
+                     | Some e
+                       when jstr "precheck" e = Some "gate-blocked" ->
+                         "gate-blocked"
+                     | _ -> "precheck-error") );
+                ("precheck", Option.value entry ~default:Json.Null);
+              ]
+          else
+            try land_one input name
+            with
+            | Swarm_error message ->
+                Json.Object
+                  [
+                    ("name", str name);
+                    ("landed", Json.Bool false);
+                    ("landStatus", str "error");
+                    ("error", str message);
+                  ]
+            | exn ->
+                (* one worker's git/fs failure must not abort
+                   the batch and lose earlier results *)
+                Json.Object
+                  [
+                    ("name", str name);
+                    ("landed", Json.Bool false);
+                    ("landStatus", str "error");
+                    ("error", str ("swarm: " ^ Printexc.to_string exn));
+                  ])
+        names
   in
+  (* land auto-retire frees pool slots: promote queued
+     pool-full dispatches now *)
+  (try promote_queued () with _ -> ());
   let landed =
     List.length
-      (List.filter (fun r -> Json.find "landed" r = Some (Json.Bool true)) results)
+      (List.filter
+         (fun r ->
+           Json.find "landed" r = Some (Json.Bool true)
+           && Json.find "alreadyLanded" r <> Some (Json.Bool true))
+         results)
   in
   Json.Object
-    [
-      ("ok", Json.Bool true);
-      ("landed", num landed);
-      ("total", num (List.length results));
-      ("results", Json.Array results);
-    ]
+    ([
+       ("ok", Json.Bool true);
+       ("landed", num landed);
+       ("total", num (List.length results));
+       ("scope", str !land_scope);
+       ("skippedOtherSession", num !skipped_other_session);
+       ("results", Json.Array results);
+     ]
+    @
+    if precheck_entries = [] then []
+    else
+      [
+        ( "precheck",
+          Json.Array (List.map snd precheck_entries) );
+        ("precheckBlocked", Json.Bool precheck_blocked);
+        ( "note",
+          str
+            (if precheck_blocked && not partial then
+               "batch precheck found conflicts/errors; nothing was \
+                landed (pass partial:true to land the clean workers, \
+                or precheck:false to land sequentially)"
+             else if precheck_blocked then
+               "partial land: precheck-conflicting workers were skipped"
+             else if precheck_unavailable then
+               "batch precheck unavailable for some workers \
+                (see per-worker precheck notes); landed \
+                sequentially without precheck for them"
+             else "batch precheck clean") );
+      ])
 
 (* Host wakeup timer registration. A schedule is not just a
    local board entry waiting for the next tool call: creating
@@ -3640,10 +7580,10 @@ let tick () =
      every tool call and on the scheduler thread, and a
      session.status RPC per running worker here made
      board/list calls queue behind host round-trips *)
-  let saved = !host_calls_allowed in
-  host_calls_allowed := false;
+  let saved = host_calls_allowed () in
+  set_host_calls_allowed false;
   Fun.protect
-    ~finally:(fun () -> host_calls_allowed := saved)
+    ~finally:(fun () -> set_host_calls_allowed saved)
     (fun () ->
   ignore
     (with_state (fun st ->
@@ -3718,6 +7658,7 @@ let tick () =
              if
                w.state = "done" && w.branch <> "" && w.committed_sha = ""
                && w.land_status <> "landed"
+               && w.land_status <> "commit-error"
                && not (List.mem w.name !finished_done)
              then finished_done := w.name :: !finished_done)
            st.workers;
@@ -3766,7 +7707,19 @@ let start_scheduler () =
              (try
                 let advance =
                   transact (fun st ->
-                      (queued_count st > 0 && slot_free st, false))
+                      ( List.exists
+                          (fun (w : worker) ->
+                            w.state = "queued"
+                            && if is_pending_pool w then
+                                 active_count st < pool_cap st
+                                 && ((String.trim w.task = ""
+                                      && prompt_text w.queued_input = None)
+                                     || jbool "spawn" w.queued_input
+                                        = Some false
+                                     || slot_free st)
+                               else w.worktree <> "" && slot_free st)
+                          st.workers,
+                        false ))
                 in
                 if advance then
                   if host_session_enabled () then promote_queued_async ()
@@ -3877,6 +7830,7 @@ let config_json st =
       ("queuedWorkers", num (queued_count st));
       ("threads", num st.config.threads);
       ("retiredNames", Json.Array (List.map str st.retired_names));
+      ("locale", str (i18n_locale ()));
     ]
 
 let config_get () =
@@ -3897,9 +7851,7 @@ let config_set input =
           Option.value (jobj "tiers" input) ~default:(Json.Object [])
         in
         let set_model field sources =
-          match List.find_map (fun source -> jstr field source) sources with
-          | Some value -> Some value
-          | None -> None
+          List.find_map (fun source -> jstr_present field source) sources
         in
         (match jint "maxWorkers" input with
          | Some value ->
@@ -3911,21 +7863,21 @@ let config_set input =
         (match
            set_model "coordinator" [ models ]
            |> Option.fold
-                ~none:(jstr "coordinatorModel" input)
+                ~none:(jstr_present "coordinatorModel" input)
                 ~some:(fun v -> Some v)
          with
          | Some value -> cfg.coordinator_model <- value
          | None -> ());
         (match
            set_model "worker" [ models ]
-           |> Option.fold ~none:(jstr "workerModel" input) ~some:(fun v -> Some v)
+           |> Option.fold ~none:(jstr_present "workerModel" input) ~some:(fun v -> Some v)
          with
          | Some value -> cfg.worker_model <- value
          | None -> ());
         (match
            set_model "reviewer" [ models ]
            |> Option.fold
-                ~none:(jstr "reviewerModel" input)
+                ~none:(jstr_present "reviewerModel" input)
                 ~some:(fun v -> Some v)
          with
          | Some value -> cfg.reviewer_model <- value
@@ -3954,6 +7906,32 @@ let config_set input =
          | None -> ());
         (match jint "wakeupIntervalMs" input with
          | Some value -> cfg.wakeup_interval_ms <- value
+         | None -> ());
+        let gates =
+          Option.value (jobj "gates" input) ~default:(Json.Object [])
+        in
+        let set_gate field apply =
+          match
+            match jbool field gates with
+            | Some _ as v -> v
+            | None -> jbool field input
+          with
+          | Some value -> apply value
+          | None -> ()
+        in
+        set_gate "requireReview" (fun v -> cfg.require_review <- v);
+        set_gate "requireTest" (fun v -> cfg.require_test <- v);
+        set_gate "requireAcceptance" (fun v ->
+            cfg.require_acceptance <- v);
+        (match
+           match jint "maxRounds" gates with
+           | Some _ as v -> v
+           | None -> jint "gateMaxRounds" input
+         with
+         | Some value ->
+             if value < 0 || value > 100 then
+               fail "swarm: gates.maxRounds must be 0..100 (0 = unlimited)";
+             cfg.gate_max_rounds <- value
          | None -> ());
         (config_json st, true))
   in
@@ -4053,21 +8031,312 @@ let quota_action input =
 (* ---------- workflow ---------- *)
 
 let prompt_of input =
-  match jstr_any [ "prompt"; "task"; "text"; "message" ] input with
+  match prompt_text input with
   | Some prompt -> prompt
   | None -> fail "swarm: this action needs a prompt/task"
 
 (* Ensure a worker for a workflow task: existing idle
    member by name, else create (worktree + allocation). *)
+(* Returns (name, pending_at_creation). A live member is
+   reused; a retired name creates a new auto-incremented
+   worker (foo-2) instead of erroring or resurrecting the
+   burned name. A freshly created worker may be a
+   pending-pool placeholder (pool full): its task is
+   already stored, the caller must not start_run it --
+   promotion owns the start, even if it already happened
+   by the time the caller looks. *)
 let ensure_worker input context =
   match jstr "name" input with
   | Some name ->
-      let exists =
+      let existing =
         transact (fun st ->
             let dirty = refresh_all_local st in
-            (find_worker st name <> None, dirty))
+            ( (match find_worker st name with
+               | Some w when w.state <> "retired" ->
+                   Some
+                     ( w.repo,
+                       w.worktree,
+                       w.branch,
+                       w.base_ref,
+                       is_pending_pool w
+                       && String.trim w.task = ""
+                       && prompt_text w.queued_input = None,
+                       w.queued_input )
+               | _ -> None),
+              dirty ))
       in
-      if exists then name else create_worker input context
+      (match existing with
+       | None -> create_worker input context
+       | Some (repo, worktree, branch, base_ref, pending_idle, queued_input) ->
+           (* Reuse is by name, but an explicit repo/worktree/
+              branch/isolation in this dispatch that names a
+              different workspace must not silently run in the
+              old worker's worktree and land into its repo.
+              The context directory is not explicit: dispatch
+              by name from another cwd still reuses. *)
+           let nonblank field =
+             match jstr field input with
+             | Some value when String.trim value <> "" -> Some value
+             | _ -> None
+           in
+           let mismatch what asked actual =
+             fail
+               "swarm: worker %S already exists with %s %S, but this \
+                dispatch asks for %S; retire it or dispatch a new \
+                name instead of silently reusing the old workspace"
+               name what actual asked
+           in
+           (match
+              List.find_map nonblank
+                [ "repo"; "directory"; "workspace"; "cwd" ]
+            with
+            | Some dir when repo <> "" ->
+                (* a worktree worker's repo is the git toplevel
+                   (asking from any subdir of it reuses); a
+                   shared worker's repo is the directory itself
+                   it runs in, so asking for that same subdir
+                   must compare directly -- toplevel-folding it
+                   refused reuse of the exact directory, and
+                   asking for a sibling subdir of one repo
+                   would have passed while running elsewhere *)
+                let asked =
+                  if branch = "" then absolutize_path dir
+                  else
+                    match git_toplevel (absolutize_path dir) with
+                    | Ok top -> absolutize_path (String.trim top)
+                    | Error _ -> absolutize_path dir
+                in
+                if asked <> absolutize_path repo then
+                  mismatch "repo" asked repo
+            | _ -> ());
+           (* finish_creation also accepts the worktree path
+              as a string in [worktree] itself: that spelling
+              must mismatch-check too, not silently reuse *)
+           let asked_worktree =
+             match
+               List.find_map nonblank [ "worktreePath"; "worktreeDir" ]
+             with
+             | Some _ as path -> path
+             | None -> nonblank "worktree"
+           in
+           (match asked_worktree with
+            | Some path when worktree <> "" ->
+                if absolutize_path path <> absolutize_path worktree then
+                  mismatch "worktree" (absolutize_path path) worktree
+            | Some path when repo <> "" ->
+                mismatch "worktree" (absolutize_path path) "(shared)"
+            | _ -> ());
+           (match nonblank "branch" with
+            | Some asked when branch <> "" && asked <> branch ->
+                mismatch "branch" asked branch
+            | Some asked when branch = "" && repo <> "" ->
+                mismatch "branch" asked "(shared)"
+            | _ -> ());
+           (match
+              List.find_map nonblank [ "baseRef"; "base" ]
+            with
+            | Some asked
+              when branch <> "" && base_ref <> ""
+                   && String.trim asked <> String.trim base_ref ->
+                mismatch "baseRef" asked base_ref
+            | Some asked when branch = "" && repo <> "" ->
+                mismatch "baseRef" asked "(shared)"
+            | _ -> ());
+           let want_shared =
+             jbool "worktree" input = Some false
+             || jstr "isolation" input = Some "none"
+           in
+           let want_worktree =
+             jbool "worktree" input = Some true
+             || jstr "isolation" input = Some "worktree"
+           in
+           if want_shared && branch <> "" then
+             mismatch "isolation" "shared" ("worktree branch " ^ branch);
+           if want_worktree && branch = "" && repo <> "" then
+             mismatch "isolation" "worktree" "shared";
+           (* A pending-pool placeholder created idle (pool
+              full, spawn:false / no prompt) has no queued
+              task to conflict with: dispatching its name
+              must fill the stored dispatch, not fail
+              queued_conflict over an empty task and strand
+              the name until promotion. Explicit workspace
+              fields compare against the stored creation
+              input (w.repo/worktree are still empty). *)
+           match (pending_idle, prompt_text input) with
+           | true, Some prompt ->
+               (match
+                  List.find_map nonblank
+                    [ "repo"; "directory"; "workspace"; "cwd" ]
+                with
+                | Some dir -> (
+                    match
+                      List.find_map
+                        (fun field -> jstr field queued_input)
+                        [ "repo"; "directory"; "workspace"; "cwd" ]
+                    with
+                    | Some stored ->
+                        (* stored shared dispatch runs in the
+                           stored directory itself: compare it
+                           directly, not toplevel-folded (same
+                           rule as an existing shared worker) *)
+                        let stored_shared =
+                          jbool "worktree" queued_input = Some false
+                          || jstr "isolation" queued_input
+                             = Some "none"
+                        in
+                        let canon d =
+                          if stored_shared then absolutize_path d
+                          else
+                            match git_toplevel (absolutize_path d) with
+                            | Ok top -> absolutize_path (String.trim top)
+                            | Error _ -> absolutize_path d
+                        in
+                        if canon dir <> canon stored then
+                          mismatch "repo" (canon dir) stored
+                    | _ -> ())
+                | None -> ());
+               (* branch/worktree/isolation likewise compare
+                  against the stored creation input (with
+                  finish_creation's defaults): the generic
+                  checks above see empty repo/worktree/branch
+                  on a placeholder and skip, so an explicit
+                  different branch/path was silently dropped
+                  and promotion created the stored one *)
+               let stored_nonblank field =
+                 match jstr field queued_input with
+                 | Some value when String.trim value <> "" -> Some value
+                 | _ -> None
+               in
+               (match nonblank "branch" with
+                | Some asked ->
+                    let stored =
+                      Option.value (stored_nonblank "branch")
+                        ~default:("swarm/" ^ name)
+                    in
+                    if asked <> stored then
+                      mismatch "branch" asked stored
+                | None -> ());
+               (* baseRef likewise: promotion creates the
+                  worktree from the stored base, so a fill
+                  dispatch naming another base was silently
+                  dropped and the worker branched off the
+                  stored ref instead *)
+               (match
+                  List.find_map nonblank [ "baseRef"; "base" ]
+                with
+                | Some asked ->
+                    let stored =
+                      Option.value
+                        (List.find_map stored_nonblank
+                           [ "baseRef"; "base" ])
+                        ~default:"HEAD"
+                    in
+                    if String.trim asked <> String.trim stored then
+                      mismatch "baseRef" asked stored
+                | None -> ());
+               (match asked_worktree with
+                | Some path -> (
+                    let stored =
+                      match
+                        List.find_map stored_nonblank
+                          [ "worktreePath"; "worktreeDir"; "worktree" ]
+                      with
+                      | Some stored -> Some (absolutize_path stored)
+                      | None -> (
+                          (* finish_creation's default path *)
+                          match
+                            List.find_map stored_nonblank
+                              [ "repo"; "directory"; "workspace"; "cwd" ]
+                          with
+                          | Some dir -> (
+                              match
+                                git_toplevel (absolutize_path dir)
+                              with
+                              | Ok top ->
+                                  let repo =
+                                    absolutize_path (String.trim top)
+                                  in
+                                  Some
+                                    (Filename.concat
+                                       (Filename.concat
+                                          (Filename.dirname repo)
+                                          (Filename.basename repo
+                                           ^ "-swarm"))
+                                       name)
+                              | Error _ -> None)
+                          | None -> None)
+                    in
+                    match stored with
+                    | Some stored
+                      when absolutize_path path = stored ->
+                        ()
+                    | Some stored ->
+                        mismatch "worktree" (absolutize_path path)
+                          stored
+                    | None ->
+                        mismatch "worktree" (absolutize_path path)
+                          "(stored default)")
+                | None -> ());
+               let stored_shared =
+                 jbool "worktree" queued_input = Some false
+                 || jstr "isolation" queued_input = Some "none"
+               in
+               if want_shared && not stored_shared then
+                 mismatch "isolation" "shared" "worktree";
+               if want_worktree && stored_shared then
+                 mismatch "isolation" "worktree" "shared";
+               transact (fun st ->
+                   match find_worker st name with
+                   | Some w
+                     when is_pending_pool w
+                          && String.trim w.task = ""
+                          && prompt_text w.queued_input = None ->
+                       apply_run_input st w input prompt;
+                       w.task <- prompt;
+                       (match jstr "sessionID" context with
+                        | Some id when id <> "" ->
+                            w.coordinator_session_id <- id;
+                            w.queued_parent_session_id <- id
+                        | _ -> ());
+                       w.queued_input <-
+                         (match w.queued_input with
+                          | Json.Object fields ->
+                              Json.Object
+                                (( "prompt", str prompt)
+                                 :: ("spawn", Json.Bool true)
+                                 :: List.filter
+                                      (fun (key, _) ->
+                                        not
+                                          (List.mem key
+                                             [
+                                               "prompt";
+                                               "task";
+                                               "text";
+                                               "message";
+                                               "spawn";
+                                               "sessionID";
+                                             ]))
+                                      fields
+                                @
+                                match jstr "sessionID" context with
+                                | Some id -> [ ("sessionID", str id) ]
+                                | None -> [])
+                          | _ ->
+                              Json.Object
+                                [
+                                  ("name", str name);
+                                  ("prompt", str prompt);
+                                  ("spawn", Json.Bool true);
+                                ]);
+                       touch w;
+                       ((name, true), true)
+                   | Some w when w.state = "idle" ->
+                       (* promoted between the check and here:
+                          caller starts it normally *)
+                       ((name, false), false)
+                   | Some w -> queued_conflict w
+                   | None -> fail "swarm: no worker named %S" name)
+           | _ -> (name, false))
   | None -> create_worker input context
 
 (* A synchronous join inside one tool call blocks the
@@ -4091,9 +8360,12 @@ let want_await input =
 
 let agent_action input context =
   let prompt = prompt_of input in
-  let name = ensure_worker input context in
+  let name, pending = ensure_worker input context in
   let pid =
-    start_run ?parent_session_id:(jstr "sessionID" context) name input prompt
+    if pending then 0
+    else
+      start_run ?parent_session_id:(jstr "sessionID" context) name input
+        prompt
   in
   if not (want_await input) then
     Json.Object
@@ -4169,21 +8441,40 @@ let parallel_action input context =
   let defaults =
     Json.Object
       (List.filter
-         (fun (key, _) ->
-           List.mem key
+         (fun (key, value) ->
+           (* worktree as a string is a path, like
+              worktreePath: sharing it across the wave made
+              every task fight over one worktree directory.
+              Only the boolean spelling is a wave default. *)
+           (key <> "worktree"
+           || match value with Json.Bool _ -> true | _ -> false)
+           && List.mem key
              [
+               (* every wave-level field a task may omit,
+                  aliases included: omitting cwd/quotaState/
+                  base/isolation/queue here silently ran the
+                  wave in the context directory, with the
+                  stored quota, off HEAD, worktree-isolated
+                  and queued, whatever the wave asked for.
+                  branch/worktreePath stay per-task: one
+                  shared value would collide across tasks. *)
                "repo";
                "directory";
                "workspace";
+               "cwd";
                "model";
                "tier";
                "role";
                "kind";
                "taskKind";
                "quota";
+               "quotaState";
                "agent";
                "worktree";
+               "isolation";
+               "queue";
                "baseRef";
+               "base";
              ])
          (match input with Json.Object fields -> fields | _ -> []))
   in
@@ -4221,10 +8512,12 @@ let parallel_action input context =
         in
         try
           let prompt = prompt_of item in
-          let name = ensure_worker item context in
+          let name, pending = ensure_worker item context in
           let pid =
-            start_run ?parent_session_id:(jstr "sessionID" context) name item
-              prompt
+            if pending then 0
+            else
+              start_run ?parent_session_id:(jstr "sessionID" context) name
+                item prompt
           in
           (name, Ok pid, spawn_ms ())
         with Swarm_error message ->
@@ -4374,6 +8667,8 @@ let parallel_action input context =
    explicit global view. No session in context (panel/CLI)
    keeps the global list, labelled scope "all". *)
 let pool_list input context =
+  refresh_host_workers ();
+  (try promote_queued () with _ -> ());
   let scope_session =
     match jstr "scope" input with
     | Some "all" -> None
@@ -4404,23 +8699,26 @@ let pool_list input context =
             ( "scopeSessionID",
               str (Option.value scope_session ~default:"") );
             ("otherSessionWorkers", num other);
-            ("workers", Json.Array (List.map worker_to_json visible));
+            ("workers", Json.Array (List.map (worker_to_json ~cfg:st.config) visible));
             ( "retiredNames",
               Json.Array (List.map str st.retired_names) );
             ("config", config_to_json st.config);
             ("allocationRules", allocation_rules_json);
             ("statePath", str (state_path ()));
+            ("locale", str (i18n_locale ()));
           ],
         dirty ))
 
 let pool_add input context =
-  let name = create_worker input context in
-  let prompt = jstr_any [ "prompt"; "task" ] input in
+  let name, pending = create_worker input context in
+  let prompt = prompt_text input in
   match prompt with
   | Some prompt when jbool "spawn" input <> Some false ->
       let pid =
-        start_run ?parent_session_id:(jstr "sessionID" context) name input
-          prompt
+        if pending then 0
+        else
+          start_run ?parent_session_id:(jstr "sessionID" context) name
+            input prompt
       in
       let await =
         Option.value (jbool "await" input) ~default:false
@@ -4474,6 +8772,9 @@ let normalize_action input =
   match action with
   | "add" -> "pool.add"
   | "kill" -> "pool.kill"
+  | "interrupt" -> "pool.interrupt"
+  | "gate" -> "pool.gate"
+  | "retry" -> "pool.retry"
   | "retire" -> "pool.retire"
   | "list" | "status" | "pool" | "pool.status" -> "pool.list"
   | "post" -> "board.post"
@@ -4494,19 +8795,21 @@ let help_json =
         Json.Array
           (List.map str
              [
-               "pool.add {name?,prompt?,role?,model?,tier?,kind?,repo?,worktree?,branch?,baseRef?,await?,spawn?}";
+               "pool.add {name?,prompt?,role?,model?,tier?,kind?,repo?,worktree?,branch?,baseRef?,await?,spawn?,queue?} (pool full queues pending-pool unless queue:false; retired name auto-increments foo-2)";
                "pool.kill {name}";
-               "pool.retire {name,removeWorktree?} (name burned, never reusable)";
+               "pool.gate {name,gate:review|test|acceptance,status:passed|failed|changes-requested|pending,note?,by?,evidence?/testOutput?,file?,line?,classification?:test-error|product-error,reassign?,planChange?} (land gates, config gates requireReview/requireTest/requireAcceptance default off, maxRounds default 3; fail/changes needs precise evidence, test fail needs classification, same reviewer re-reviews until loop cap then change reviewer/plan, new changes clear old approve)";
+               "pool.interrupt {name} (stop run, keep worktree+changes) / pool.retry {name,prompt?,recreateWorktree?} (re-dispatch same worktree; running worker interrupted first)";
+               "pool.retire {name,removeWorktree?,force?} (name burned, next use auto-increments; dirty unlanded worktree kept unless force:true)";
                "pool.list {scope? session|all} (default: this coordinator session only)";
-               "board.post {text,channel?,kind?,from?,to?,taskId?,meta?} (workflow log = kind log)";
+               "board.post {text,channel?,kind?,from?,to?,taskId?,meta?,dedupeKey?} (workflow log = kind log; dedupeKey post is idempotent)";
                "board.claim {taskId,from?,repo?} (git refs/claims/<taskId>)";
                "board.review {taskId?,verdict:approve|reject|changes|comment,text,from?}";
-               "board.list {channel?,limit?}";
+               "board.list {channel?,kind?,limit?,sinceSeq?} (sinceSeq cursor: only newer entries + nextSince/hasMore, no duplicate notifications)";
                "schedule {id?,atEpochMs|delayMs,event,channel?} / schedule.list / schedule.cancel {id}";
                "quota {providerID?}";
                "workflow.agent {name?,prompt,role?,model?,tier?,background?,timeoutMs?}";
                "workflow.parallel {tasks:[{name?,prompt,...}],await?,timeoutMs?} (spawn wave, background by default; await joins capped)";
-               "pool.land {name,force?} / land {names:[...]|all:true,target?,push?,force?} (done workers only by default, force:true lands error/killed/idle; auto-commit worker branch, merge into target under merge lock, conflict reported)";
+               "pool.land {name,force?,ignoreUntracked?,stash?,autoRetire?,removeWorktree?,deleteBranch?} / land {names:[...]|all:true (this session; scope:all global),target?,push?,force?,precheck?,partial?} (done+retired branches land, force:true also error/killed/idle; batch merge-tree conflict precheck, all-or-nothing unless partial:true; after verified land auto-retire+worktree/branch cleanup unless autoRetire:false; worktree kept until land)";
                "config / config.set {maxWorkers?,threads? (0..64 concurrency cap, 0=unlimited; /swarm-threads),models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
              ]) );
       ("allocationRules", allocation_rules_json);
@@ -4551,11 +8854,40 @@ let on_host_event event =
                  (match meta with
                   | Json.Object fields -> List.mem_assoc "localSeq" fields
                   | _ -> false)
+                 || (match jstr_any [ "eventId"; "dedupeKey" ] meta with
+                     | Some key ->
+                         List.exists
+                           (fun (entry : board_entry) ->
+                             jstr_any [ "eventId"; "dedupeKey" ] entry.meta
+                             = Some key)
+                           st.board
+                     | None -> false)
                  || kind = "worker-done"
-                 && List.exists
-                      (fun (entry : board_entry) ->
-                        entry.kind = "worker-done" && entry.text = text)
-                      st.board
+                    && List.exists
+                         (fun (entry : board_entry) ->
+                           entry.kind = "worker-done"
+                           && (match jstr "sessionID" meta with
+                               | Some _ ->
+                                   (* identified completion: dedupe
+                                      on session+run only. Same text
+                                      from a later run/session is a
+                                      new notification, and the state
+                                      label may differ (done vs
+                                      killed under killRequested). *)
+                                   jstr "sessionID" entry.meta
+                                   = jstr "sessionID" meta
+                                   && (match
+                                         ( jint "taskRunId" entry.meta,
+                                           jint "taskRunId" meta )
+                                       with
+                                       | Some a, Some b -> a = b
+                                       (* host meta carries no
+                                          taskRunId, the refresh
+                                          entry does: same session
+                                          is the same completion *)
+                                       | _ -> true)
+                               | None -> entry.text = text))
+                         st.board
                in
                (* board dedupe must not skip settling the
                   pool record: a redelivered worker-done (or
@@ -4714,9 +9046,10 @@ let worker_allowed_action = function
   | _ -> false
 
 let handle ~input ~context =
-  host_calls_allowed := true;
+  let saved_host_calls = host_calls_allowed () in
+  set_host_calls_allowed true;
   Fun.protect
-    ~finally:(fun () -> host_calls_allowed := false)
+    ~finally:(fun () -> set_host_calls_allowed saved_host_calls)
     (fun () ->
   try
     ensure_board_subscription ();
@@ -4724,7 +9057,9 @@ let handle ~input ~context =
     (try promote_queued () with _ -> ());
     let action = normalize_action input in
     if
-      (not (worker_allowed_action action)) && caller_is_worker context
+      (not (worker_allowed_action action))
+      && jbool "panel" context <> Some true
+      && caller_is_worker context
     then
       fail
         "swarm: workers do not dispatch nested swarm work \
@@ -4739,26 +9074,56 @@ let handle ~input ~context =
       | "pool.kill" ->
           let snapshot, warning =
             kill_or_retire (name_of input) ~retire:false
-              ~remove_worktree:false
+              ~remove_worktree:false ()
           in
+          (try promote_queued () with _ -> ());
           Json.Object
             [
               ("ok", Json.Bool true);
               ("worker", snapshot);
               ("warning", str warning);
+            ]
+      | "pool.interrupt" ->
+          let snapshot, settled = interrupt_worker (name_of input) in
+          (try promote_queued () with _ -> ());
+          Json.Object
+            [
+              ("ok", Json.Bool true);
+              ("worker", snapshot);
+              ("hostSettled", Json.Bool settled);
+              ( "note",
+                str
+                  "interrupted; worktree and uncommitted changes kept,                    pool.retry re-dispatches in the same worktree" );
+            ]
+      | "pool.retry" ->
+          let name, pid, interrupted_first, worktree =
+            retry_worker input context
+          in
+          Json.Object
+            [
+              ("ok", Json.Bool true);
+              ("worker", worker_snapshot name);
+              ("pid", num pid);
+              ("interruptedFirst", Json.Bool interrupted_first);
+              ("worktree", str worktree);
             ]
       | "pool.retire" ->
           let snapshot, warning =
             kill_or_retire (name_of input) ~retire:true
               ~remove_worktree:
                 (Option.value (jbool "removeWorktree" input) ~default:false)
+              ~force:(jbool "force" input = Some true)
+              ()
           in
+          (* retiring frees a pool slot *)
+          (try promote_queued () with _ -> ());
           Json.Object
             [
               ("ok", Json.Bool true);
               ("worker", snapshot);
               ("warning", str warning);
             ]
+      | "pool.gate" -> gate_action input context
       | "pool.list" -> pool_list input context
       | "board.post" ->
           (* workflow log is a board post with kind log *)
@@ -4784,7 +9149,7 @@ let handle ~input ~context =
       | "quota" -> quota_action input
       | "workflow.agent" -> agent_action input context
       | "workflow.parallel" -> parallel_action input context
-      | "pool.land" | "workflow.land" | "land" -> land_action input
+      | "pool.land" | "workflow.land" | "land" -> land_action input context
       | "config" -> config_get ()
       | "config.set" ->
           let result = config_set input in
@@ -4793,7 +9158,7 @@ let handle ~input ~context =
       | other ->
           fail
             "swarm: unknown action %S (try action:\"help\"; actions: \
-             pool.add/kill/retire/list, board.post/claim/review/list, \
+             pool.add/kill/interrupt/retry/retire/list, board.post/claim/review/list, \
              schedule, quota, workflow.agent/parallel/log, pool.land, config)"
             other
     in

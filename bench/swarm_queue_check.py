@@ -11,7 +11,7 @@ import subprocess, json, os, select, shutil, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.environ.get("SWARM_SERVER", os.path.join(HERE, "..", "plugins", "swarm", "server"))
-ROOT = "/tmp/swarm-queue-check"
+ROOT = os.environ.get("SWARM_QUEUE_ROOT", "/tmp/swarm-queue-check")
 shutil.rmtree(ROOT, ignore_errors=True)
 os.makedirs(ROOT + "/repo")
 env = dict(os.environ, OPENCODE_SWARM_STATE=ROOT + "/swarm.json",

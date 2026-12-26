@@ -8,9 +8,10 @@ VERSION="${1:?usage: package.sh <version>}"
 ./build.sh
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-mkdir -p "$stage/swarm/skills/swarm-coordinator" "$stage/swarm/lib"
+mkdir -p "$stage/swarm/skills/swarm-coordinator" "$stage/swarm/lib" "$stage/swarm/locales"
 cp server tui README.md build.sh package.sh swarm_common.ml server.ml tui.ml \
    "$stage/swarm/"
+cp locales/en.json locales/zh.json "$stage/swarm/locales/"
 cp skills/swarm-coordinator/SKILL.md \
    "$stage/swarm/skills/swarm-coordinator/"
 # build.sh compiles ../../lib/json.ml + plugin_sdk.ml;
