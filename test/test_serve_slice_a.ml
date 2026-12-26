@@ -137424,4 +137424,304 @@ None, None ));
        = ([], (ML470.zero_counts, 0)));
 
 
+  (* D471 (self-select): X25519 deep boundary remainder beyond
+     D116 (base/clamp/non-canonical u/iterated/extreme/error order),
+     D232 (small-order 0/1/p-1/p, DH symmetry) and D242 (RFC 7748
+     vectors, clamp edges, low-order set, canonical field ops,
+     length errors, wrappers). Explore-first, Python cross-checked.
+     Residuals pinned as-is for muse ruling: the exposed
+     field ops assume canonical inputs (< p, limbs < 2^16) and
+     only subtract p once, so non-canonical fe inputs can yield
+     non-canonical results (addmod (2^255-1)+(2^255-1) keeps the
+     top bit, submod 0-(2^255-1) keeps 0xff.. top byte, mulmod
+     p*2 = p not 0); decode_u/clamp silently ignore bytes past
+     32 and raise raw index-out-of-bounds below 32 (no length
+     check of their own); encode ignores limbs past 16 and
+     raises Char.chr on limbs >= 2^16 or negative; the twist
+     small-order candidates 5f9c../4c9c../cdff.. do NOT collapse
+     to zero under this ladder (nonzero outputs pinned). *)
+  let module X471 = X25519 in
+  let hex471 s =
+    String.concat ""
+      (List.init (String.length s) (fun i ->
+           Printf.sprintf "%02x" (Char.code s.[i])))
+  in
+  let unhex471 s =
+    String.init (String.length s / 2) (fun i ->
+        Char.chr (int_of_string ("0x" ^ String.sub s (2 * i) 2)))
+  in
+  let enc471 a = hex471 (X471.encode a) in
+  let fe471 s = X471.decode_u (unhex471 s) in
+  let err471 f =
+    try
+      ignore (f ());
+      "no-raise"
+    with
+    | Invalid_argument message -> "IA:" ^ message
+    | exn -> Printexc.to_string exn
+  in
+  let alice471 =
+    unhex471
+      "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"
+  in
+  let zero64_471 = String.make 64 '0' in
+  check "D471 p limbs and encode"
+    (Array.length X471.p = 16 && X471.p.(0) = 0xffed
+     && X471.p.(1) = 0xffff && X471.p.(14) = 0xffff
+     && X471.p.(15) = 0x7fff
+     && enc471 X471.p
+        = "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+     && X471.compare_fe X471.p
+          (fe471
+             "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+        = 1);
+  check "D471 zero one freshness"
+    ((let z = X471.zero () in
+      z.(0) <- 7;
+      ((X471.zero ()).(0) = 0 && Array.length z = 16))
+     && (let o = X471.one () in
+         o.(0) <- 7;
+         ((X471.one ()).(0) = 1 && (X471.one ()).(15) = 0))
+     && (let a = X471.one () in
+         let b = X471.copy a in
+         b.(0) <- 9;
+         (a.(0) = 1 && b.(0) = 9)));
+  check "D471 sub_raw borrow chains"
+    (X471.sub_raw (X471.zero ()) (X471.one ())
+     = Array.make 16 0xffff
+     && (let big = Array.make 16 0 in
+         big.(15) <- 0x8000;
+         enc471 (X471.sub_raw big (X471.one ()))
+         = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+     && X471.sub_raw X471.p X471.p = X471.zero ());
+  check "D471 addmod noncanonical single subtract"
+    (enc471 (X471.addmod X471.p (X471.zero ())) = zero64_471
+     && enc471 (X471.addmod X471.p (X471.one ()))
+        = "01" ^ String.make 62 '0'
+     && (let maxfe = Array.make 16 0xffff in
+         maxfe.(15) <- 0x7fff;
+         enc471 (X471.addmod maxfe (X471.one ()))
+         = "13" ^ String.make 62 '0'
+         && enc471 (X471.addmod maxfe maxfe)
+            = "11" ^ String.make 60 '0' ^ "80")
+     && enc471 (X471.addmod (Array.make 16 0xffff) (X471.one ()))
+        = "26" ^ String.make 62 '0'
+     && enc471
+          (X471.addmod (Array.make 16 0xffff) (Array.make 16 0xffff))
+        = "24" ^ String.make 62 '0');
+  check "D471 submod noncanonical and p"
+    (enc471 (X471.submod X471.p (X471.one ()))
+     = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+     && (let maxfe = Array.make 16 0xffff in
+         maxfe.(15) <- 0x7fff;
+         enc471 (X471.submod (X471.zero ()) maxfe)
+         = "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+     && enc471 (X471.submod X471.p X471.p) = zero64_471);
+  check "D471 mulmod noncanonical folds"
+    (enc471 (X471.mulmod X471.p X471.p) = zero64_471
+     && enc471
+          (X471.mulmod X471.p
+             (fe471
+                "0200000000000000000000000000000000000000000000000000000000000000"))
+        = "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+     && enc471
+          (X471.mulmod (Array.make 16 0xffff) (Array.make 16 0xffff))
+        = "5905" ^ String.make 60 '0'
+     && (let maxfe = Array.make 16 0xffff in
+         maxfe.(15) <- 0x7fff;
+         enc471 (X471.mulmod maxfe maxfe) = "4401" ^ String.make 60 '0'
+         && enc471 (X471.sqr maxfe) = "4401" ^ String.make 60 '0'));
+  check "D471 invmod edges"
+    (enc471
+       (X471.invmod
+          (fe471
+             "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+     = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+     && enc471
+          (X471.invmod
+             (fe471
+                "0900000000000000000000000000000000000000000000000000000000000000"))
+        = "12c7711cc7711cc7711cc7711cc7711cc7711cc7711cc7711cc7711cc7711c47"
+     && enc471 (X471.invmod X471.p) = zero64_471
+     && enc471 (X471.invmod (Array.make 16 0xffff))
+        = "00a6c867dd608a7cd60da6c867dd608a7cd60da6c867dd608a7cd60da6c8675d");
+  check "D471 decode_u length behaviour"
+    (err471 (fun () -> X471.decode_u (String.make 31 'a'))
+     = "IA:index out of bounds"
+     && err471 (fun () -> X471.decode_u "") = "IA:index out of bounds"
+     && enc471 (X471.decode_u (X471.base_point ^ "Z"))
+        = "09" ^ String.make 62 '0'
+     && enc471 (X471.decode_u (X471.base_point ^ String.make 32 '\255'))
+        = "09" ^ String.make 62 '0');
+  check "D471 clamp length behaviour"
+    (err471 (fun () -> X471.clamp (String.make 31 'a'))
+     = "IA:index out of bounds"
+     && err471 (fun () -> X471.clamp "") = "IA:index out of bounds"
+     && (let c = X471.clamp (String.make 33 '\255') in
+         Array.length c = 32 && c.(0) = 248 && c.(31) = 127)
+     && (let c =
+           X471.clamp (String.make 32 '\000' ^ String.make 32 '\255')
+         in
+         c.(0) = 0 && c.(31) = 64));
+  check "D471 encode shape behaviour"
+    (err471 (fun () -> X471.encode [| 1; 2 |])
+     = "IA:index out of bounds"
+     && err471 (fun () -> X471.encode [||]) = "IA:index out of bounds"
+     && (let long = Array.make 20 0 in
+         long.(0) <- 9;
+         long.(16) <- 0xffff;
+         long.(19) <- 123;
+         hex471 (X471.encode long) = "09" ^ String.make 62 '0')
+     && (let over = X471.zero () in
+         over.(0) <- 0x1ff;
+         hex471 (X471.encode over) = "ff01" ^ String.make 60 '0')
+     && err471 (fun () ->
+            let a = X471.zero () in
+            a.(0) <- 0x12345;
+            X471.encode a)
+        = "IA:Char.chr"
+     && err471 (fun () ->
+            let a = X471.zero () in
+            a.(0) <- -1;
+            X471.encode a)
+        = "IA:Char.chr");
+  check "D471 compare_fe and check_length direct"
+    ((let a = X471.zero () in
+      a.(15) <- 1;
+      let b = X471.zero () in
+      b.(0) <- 0xffff;
+      X471.compare_fe a b = 1 && X471.compare_fe b a = -1)
+     && err471 (fun () -> X471.compare_fe [| 1 |] (X471.one ()))
+        = "IA:index out of bounds"
+     && err471 (fun () -> X471.check_length "widget" (String.make 32 'x'))
+        = "no-raise"
+     && err471 (fun () -> X471.check_length "widget" "x")
+        = "IA:widget must be 32 bytes"
+     && err471 (fun () -> X471.check_length "" "x")
+        = "IA: must be 32 bytes");
+  check "D471 fe inputs unmutated p intact"
+    (let a =
+       fe471
+         "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+     in
+     let a0 = Array.copy a in
+     ignore (X471.addmod a a);
+     ignore (X471.mulmod a a);
+     ignore (X471.invmod a);
+     ignore (X471.submod (X471.zero ()) a);
+     (a = a0
+      && enc471 X471.p
+         = "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"));
+  check "D471 field identities sample"
+    (let x =
+       fe471
+         "2a00000000000000000000000000000000000000000000000000000000000000"
+     in
+     let y =
+       fe471
+         "3701000000000000000000000000000000000000000000000000000000000000"
+     in
+     X471.addmod x y = X471.addmod y x
+     && X471.mulmod x y = X471.mulmod y x
+     && X471.mulmod x (X471.addmod x y)
+        = X471.addmod (X471.mulmod x x) (X471.mulmod x y)
+     && enc471 (X471.mulmod (X471.invmod x) x)
+        = "01" ^ String.make 62 '0'
+     && enc471 (X471.invmod (X471.invmod x))
+        = "2a" ^ String.make 62 '0'
+     && enc471 (X471.submod x x) = zero64_471
+     && enc471 (X471.addmod x (X471.zero ()))
+        = "2a" ^ String.make 62 '0'
+     && enc471 (X471.mulmod x (X471.zero ())) = zero64_471
+     && enc471 (X471.mulmod x (X471.one ()))
+        = "2a" ^ String.make 62 '0'
+     && enc471 (X471.mulmod x y) = "0633" ^ String.make 60 '0'
+     && enc471 (X471.addmod x y) = "6101" ^ String.make 60 '0'
+     && enc471 (X471.submod y x) = "0d01" ^ String.make 60 '0'
+     && enc471 (X471.submod x y)
+        = "e0feffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+  check "D471 decode encode roundtrip sweep"
+    (List.for_all
+       (fun i ->
+         let s = Bytes.make 32 '\000' in
+         Bytes.set s 0 (Char.chr i);
+         Bytes.set s 15 (Char.chr ((i * 3) mod 128));
+         X471.encode (X471.decode_u (Bytes.to_string s))
+         = Bytes.to_string s)
+       (List.init 32 (fun i -> (i * 7 + 1) mod 200)));
+  check "D471 dh second party and symmetry"
+    (let bob471 =
+       unhex471
+         "5dab087eb51a8a4bb35e6fcb8951c94c6b4d1a3a2c8a3d1e0f0a1b2c3d4e5f60"
+     in
+     hex471 (X471.derive_public_key bob471)
+     = "dd3c1c6a911e6929db50b262f7c5d641581de9d60daa2a8ffa3b105bb5224c2d"
+     && hex471 (X471.scalar_mult alice471 (X471.derive_public_key bob471))
+        = "d77a261507d95e54e77d9a33eb4161718f895664ffde4f33d8f164ab8902d05e"
+     && X471.scalar_mult bob471 (X471.derive_public_key alice471)
+        = X471.scalar_mult alice471 (X471.derive_public_key bob471));
+  check "D471 twist candidates nonzero"
+    (hex471
+       (X471.scalar_mult alice471
+          (unhex471
+             "5f9c95bca3508c24b1d0b1559c83ef5b04455c5c7833787eac1777952d1b7c4d"))
+     = "f1a7d7f94b45f439857aac787268218e06eb53af692200991ac52db07e23714d"
+     && hex471
+          (X471.scalar_mult alice471
+             (unhex471
+                "4c9c95bca3508c24b1d0b1559c83ef5b04455c5c7833787eac1777952d1b7c7f"))
+        = "d99eea02f5aabc1bdf9b09700cc707c802ef77567f8632f063b5e71e9781406c"
+     && hex471
+          (X471.scalar_mult alice471
+             (unhex471
+                "cdffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+        = "e42c7e1876dcfd49747c678e5ae4552e99dd0283003cea01df67c3e97bbae65e"
+     && hex471
+          (X471.scalar_mult alice471
+             (unhex471
+                "d9ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+        = "174c2f0b5c626f6e5076568729062540ae08b83ef699c24b2cc95b1738ee7b32");
+  check "D471 noncanonical u equivalents"
+    (hex471
+       (X471.scalar_mult alice471
+          (unhex471
+             "efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+     = "e80c0be9d3a1c5d71edd6316e8c9115ca35397cd47109bd38e32864f1adecf4d"
+     && X471.scalar_mult alice471
+          (unhex471
+             "efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+        = X471.scalar_mult alice471
+            (unhex471
+               "0200000000000000000000000000000000000000000000000000000000000000")
+     && hex471
+          (X471.scalar_mult alice471
+             (unhex471
+                "ebffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))
+        = "b328d18015068c80add31daed448f4bd6d2e3a5a451a41df9c83394a1e24ee13");
+  check "D471 output shape determinism distinct"
+    (List.for_all
+       (fun i ->
+         let u = Bytes.make 32 '\000' in
+         Bytes.set u 0 (Char.chr ((i * 17 + 2) mod 256));
+         let out = X471.scalar_mult alice471 (Bytes.to_string u) in
+         String.length out = 32 && Char.code out.[31] land 0x80 = 0)
+       (List.init 16 (fun i -> i))
+     && X471.derive_public_key alice471
+        = X471.derive_public_key alice471
+     && (let pubs =
+           List.init 8 (fun i ->
+               hex471
+                 (X471.derive_public_key
+                    (String.make 32 (Char.chr (i * 31 + 1)))))
+         in
+         List.length (List.sort_uniq compare pubs) = 8
+         && List.hd pubs
+            = "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a209"
+         && List.nth pubs 7
+            = "09ea5c2c92b96b3fd6fe9d1c8179369a46bad84a400b862760d996a612c62153")
+     && (let r1 = X471.scalar_mult X471.base_point X471.base_point in
+         hex471 (X471.scalar_mult r1 X471.base_point)
+         = "31ba777a9ad3d8c25c0460ed05d01da00aac635720b29b8b793db832e01e3f5b"));
+
+
   print_endline "test_serve_slice_a ok"
