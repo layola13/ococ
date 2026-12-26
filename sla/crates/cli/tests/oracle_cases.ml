@@ -1399,6 +1399,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-paths-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-agents-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-heapdump-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6022,5 +6025,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-config-extra-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "config"; "extra"]))
+  );
+  ("ab7-debug-agents-extra-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "agents"; "extra"]))
+  );
+  ("ab7-debug-heapdump-extra-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "extra"]))
   );
 ]
