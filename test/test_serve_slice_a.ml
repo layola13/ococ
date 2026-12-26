@@ -94794,4 +94794,986 @@ None, None ));
           (simple304 "acme" "m1")
         = "Error provider.no-route Unsupported package for acme/m1: @opencode/ai/providers/unknown"
      && String.length (A304.datetime_now ()) = 16);
+  (* D305 Tui_message deep boundary (self-select): the pure TUI
+     transcript rendering layer -- verbosity/spinner/knight-rider/
+     interrupt hint, titlecase/duration/wrap/pad/visible-width/
+     wrap_styled/agent color and tail-list helpers, turn duration
+     and tokens-per-second metrics with the metrics cache, inline
+     markdown and syntax language normalization, markdown block
+     rendering (headings, lists, code, quote, hr, tables, setext,
+     source mode), unified/split diff parsing and rendering,
+     text/reasoning parts and reasoning summary/group, tool
+     canonical names/display/denied/json/state helpers, inline and
+     block tool rows, collapse_output and metadata_files,
+     tool_part_lines per tool and state, user lines/chips and the
+     assistant footer, message_lines_flat for every message
+     variant, verbosity/grouping transcript projection,
+     chunks/window/footer and summary rows, and the bounded
+     cache. test_serve_slice_a had seven Tui_message mentions
+     (all D292 verbosity/grouping/markdown enum conversions) and
+     no deep pin; muse 96193 ordered D305 self-select deep gap
+     with codemode skipped. All rendering is color:false plain
+     text except explicit color spot checks; messages are
+     constructed in memory, no terminal, no filesystem, no
+     network. Residuals pinned for muse ruling: verbosity_of_string
+     is case-sensitive (HIGH and unknown both fall to Low);
+     duration_ms renders 59999 as 60.0s; wrap preserves runs of
+     spaces inside a line; visible_width counts a tab as width 2;
+     agent_color takes abs of negative indexes; turn_duration
+     for a message absent from the list still returns a duration
+     from its own creation time; syntax_lang_keywords for an
+     unknown language returns the generic 92-keyword set while
+     None returns none; table_delimiter accepts a bare --- as a
+     one-column delimiter; markdown_lines of empty text is one
+     empty line and of two blank lines three empty lines and a narrow table wraps header cell text
+     across rows; diff_lines renders a garbage line as a numbered
+     context row and Wrap_none still emits the trailing empty
+     numbered row; reasoning_summary only extracts a bold summary
+     when a blank line follows it; collapse_output with
+     max_lines 0 keeps the last line under a (0 earlier lines)
+     header; completed question/skill tools still render the
+     pending spinner label; a completed grep without a pattern
+     input renders Searching in the expanded high-verbosity
+     projection; Grouping_none at Low verbosity renders the same
+     activity summaries as Grouping_auto; reasoning_group_keys
+     merges reasoning runs across adjacent assistant messages;
+     an oversize bounded-cache entry is dropped entirely. *)
+  let module A305 = Tui_message in
+  let base305 id t = { Message.id; metadata = None; time_created = t } in
+  let user305 ?files ?skills ?agents id t text =
+    Message.User { base = base305 id t; text; files; agents; skills }
+  in
+  let asst305 id t ?(agent = "build") ?finish ?error ?time_completed
+      ?tokens ?time_first_token ?time_streamed content =
+    Message.Assistant
+      { base = base305 id t; agent;
+        model = { Message.id = "m1"; providerID = "p1"; variant = None };
+        credentialID = None; content; snapshot = None; finish;
+        rawFinish = None; native = None; cost = None; tokens; error;
+        retry = None; time_first_token; time_streamed; time_completed }
+  in
+  let text305 text = Message.Text { text; native = None } in
+  let reason305 ?tc ?td text =
+    Message.Reasoning
+      { text; native = None; time_created = tc; time_completed = td }
+  in
+  let tool305 ?(state = Message.Streaming { input = "" }) name =
+    Message.Tool
+      { id = "call1"; name; executed = None; native = None; state;
+        time_created = 0L; time_ran = None; time_completed = None }
+  in
+  let completed305 ?(input = []) ?(metadata = None) texts =
+    Message.Completed
+      { input;
+        content = List.map (fun text -> Message.ToolText { text }) texts;
+        metadata }
+  in
+  let inp305 pairs =
+    List.map (fun (k, v) -> (k, Message.String v)) pairs
+  in
+  let rtrim305 s =
+    let len = ref (String.length s) in
+    while !len > 0 && s.[!len - 1] = ' ' do
+      decr len
+    done;
+    String.sub s 0 !len
+  in
+  let lines305 ls = String.concat "\n" (List.map rtrim305 ls) in
+  let io305 = function
+    | None -> "None" | Some n -> "Some(" ^ string_of_int n ^ ")"
+  in
+  let so305 = function None -> "None" | Some s -> "Some(" ^ s ^ ")" in
+  check "D305 verbosity spinner knight interrupt"
+    (List.map
+       (fun s ->
+         s ^ "->" ^ A305.string_of_verbosity (A305.verbosity_of_string s))
+       [ "low"; "medium"; "high"; "HIGH"; ""; "verbose" ]
+     = [ "low->low"; "medium->medium"; "high->high"; "HIGH->low";
+         "->low"; "verbose->low" ]
+     && A305.spinner_frames
+        = [ "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧"; "⠇"; "⠏" ]
+     && A305.spinner_interval_ms = 80
+     && List.map A305.spinner_frame [ -11; -1; 0; 1; 9; 10; 25 ]
+        = [ "⠏"; "⠏"; "⠋"; "⠙"; "⠏"; "⠋"; "⠴" ]
+     && [ A305.spinner_line ~color:false "working";
+          A305.spinner_line ~color:false ~frame:3 "";
+          A305.spinner_line ~color:false ~animations:false "x";
+          A305.spinner_line ~color:true "x" ]
+        = [ "⠋ working"; "⠸"; "⋯ x";
+            "\027[38;2;128;128;128m⠋ x\027[0m" ]
+     && A305.knight_rider_width = 8
+     && A305.knight_rider_total_frames = 54
+     && List.map A305.knight_rider_state
+          [ -1; 0; 7; 8; 16; 17; 23; 24; 53; 54; 100 ]
+        = [ (0, false, true, 29, 30, 0, 0);
+            (0, true, false, 0, 0, 0, 8);
+            (7, true, false, 0, 0, 7, 8);
+            (7, true, true, 0, 9, 0, 0);
+            (7, true, true, 8, 9, 0, 0);
+            (6, false, false, 0, 0, 0, 7);
+            (0, false, false, 0, 0, 6, 7);
+            (0, false, true, 0, 30, 0, 0);
+            (0, false, true, 29, 30, 0, 0);
+            (0, true, false, 0, 0, 0, 8);
+            (0, false, true, 22, 30, 0, 0) ]
+     && List.map A305.knight_rider_position [ 0; 17; 24 ]
+        = [ (0, true); (6, false); (0, false) ]
+     && [ A305.knight_rider_line ~color:false ~frame:0 ();
+          A305.knight_rider_line ~color:false ~frame:10 ();
+          A305.knight_rider_line ~color:false ~animations:false () ]
+        = [ "■⬝⬝⬝⬝⬝⬝⬝"; "⬝⬝⬝⬝■■■■"; "[⋯]" ]
+     && A305.visible_width (A305.knight_rider_line ~color:true ~frame:0 ())
+        = 8
+     && [ A305.interrupt_hint ~color:false ~armed:false ();
+          A305.interrupt_hint ~color:false ~armed:true ();
+          A305.interrupt_hint ~color:true ~armed:true () ]
+        = [ "esc interrupt"; "esc again to interrupt";
+            "\027[38;2;245;167;66mesc\027[0m \
+             \027[38;2;245;167;66magain to interrupt\027[0m" ]);
+  check "D305 helpers titlecase duration wrap width"
+    (List.map A305.titlecase
+       [ "hello world"; "build-agent_x 2fast"; "ALREADY CAPS"; "";
+         "a.b,c"; "9lives up" ]
+     = [ "Hello World"; "Build-Agent_x 2fast"; "ALREADY CAPS"; "";
+         "A.B,C"; "9lives Up" ]
+     && List.map
+          (fun n -> string_of_int n ^ "=" ^ A305.duration_ms n)
+          [ -5; 0; 999; 1000; 1500; 59999; 60000; 61000; 3599999;
+            3600000; 3660000; 86399999; 86400000; 90000000; 172800000 ]
+        = [ "-5=-5ms"; "0=0ms"; "999=999ms"; "1000=1.0s"; "1500=1.5s";
+            "59999=60.0s"; "60000=1m 0s"; "61000=1m 1s";
+            "3599999=59m 59s"; "3600000=1h 0m"; "3660000=1h 1m";
+            "86399999=23h 59m"; "86400000=1d 0h"; "90000000=1d 1h";
+            "172800000=2d 0h" ]
+     && A305.wrap 10 "the quick brown fox jumps over"
+        = [ "the quick"; "brown fox"; "jumps over" ]
+     && A305.wrap 5 "abcdefghij kl" = [ "abcde"; "fghij"; "kl" ]
+     && A305.wrap 10 "one two\n\nthree four five"
+        = [ "one two"; ""; "three four"; "five" ]
+     && A305.wrap 0 "ab cd" = [ "a"; "b"; "c"; "d" ]
+     && A305.wrap 10 "a  b   c" = [ "a  b   c" ]
+     && A305.wrap 4 "你好世界你好" = [ "你好"; "世界"; "你好" ]
+     && A305.pad_to 8 "hi" "hi" = "hi      "
+     && A305.pad_to 2 "hello" "hello" = "hello"
+     && A305.visible_width "hello" = 5
+     && A305.visible_width "\027[31mhello\027[0m" = 5
+     && A305.visible_width "你好" = 4
+     && A305.visible_width "a\tb" = 2
+     && A305.wrap_styled 5 "hello world again"
+        = [ "hello"; "world"; "again" ]
+     && A305.wrap_styled 5 "\027[31mhello world\027[0m again"
+        = [ "\027[31mhello"; "world\027[0m"; "again" ]
+     && A305.wrap_styled 4 "abcdefgh" = [ "abcd"; "efgh" ]
+     && (let c = A305.agent_color Tui_theme.default 0 in
+         (c.Tui_theme.r, c.Tui_theme.g, c.Tui_theme.b) = (118, 153, 254))
+     && (let c = A305.agent_color Tui_theme.default (-1) in
+         (c.Tui_theme.r, c.Tui_theme.g, c.Tui_theme.b) = (163, 131, 226))
+     && A305.agent_color Tui_theme.default 100
+        = A305.agent_color Tui_theme.default 0
+     && List.length Tui_theme.default.Tui_theme.categorical = 5
+     && A305.map_tail (fun x -> x + 1) [ 1; 2 ] = [ 2; 3 ]
+     && A305.concat_map_tail (fun x -> [ x; x ]) [ 1; 2 ] = [ 1; 1; 2; 2 ]
+     && A305.concat_tail [ [ 1 ]; []; [ 2; 3 ] ] = [ 1; 2; 3 ]
+     && A305.append_tail [ 1 ] [ 2 ] = [ 1; 2 ]
+     && A305.filter_map_tail
+          (fun x -> if x mod 2 = 0 then Some x else None)
+          [ 1; 2; 3; 4 ]
+        = [ 2; 4 ]
+     && A305.filteri_tail (fun i _ -> i <> 1) [ 10; 20; 30 ] = [ 10; 30 ]
+     && A305.mapi_tail (fun i x -> i + x) [ 10; 20 ] = [ 10; 21 ]
+     && [ A305.replace_all ~pattern:"ab" ~with_:"X" "ababab";
+          A305.replace_all ~pattern:"" ~with_:"X" "abc";
+          A305.replace_all ~pattern:"aa" ~with_:"b" "aaaaa" ]
+        = [ "XXX"; "abc"; "bba" ]
+     && A305.contains "abc" "" && not (A305.contains "abc" "d")
+     && A305.starts_with "ab" "abc" && A305.trim "  x  " = "x");
+  check "D305 turn metrics"
+    (let a1 =
+       asst305 "a1" 2000L ~time_completed:5000L [ text305 "hi" ]
+     in
+     let msgs = [ user305 "u1" 1000L "q"; a1 ] in
+     let idle =
+       Message.Idle
+         { base = base305 "i1" 1500L; outcome = "completed"; error = None }
+     in
+     let synth =
+       Message.Synthetic
+         { base = base305 "s1" 1200L; text = "n"; description = None }
+     in
+     let toks output reasoning =
+       { Message.input = 10.; output; reasoning; cache_read = 0.;
+         cache_write = 0. }
+     in
+     let a_tps =
+       asst305 "a1" 2000L ~time_completed:6000L ~time_first_token:3000L
+         ~time_streamed:5000L ~tokens:(toks 100. 0.) [ text305 "hi" ]
+     in
+     let map = A305.turn_metrics_map msgs in
+     A305.turn_duration msgs a1 = Some 4000
+     && A305.turn_legacy msgs
+     && A305.turn_input_index msgs 2 true = 0
+     && A305.turn_input_index msgs 2 false = 0
+     && A305.turn_duration [ user305 "u1" 1000L "q"; idle; a1 ] a1
+        = Some 3000
+     && not (A305.turn_legacy [ user305 "u1" 1000L "q"; idle; a1 ])
+     && A305.turn_input_index [ user305 "u1" 1000L "q"; idle; a1 ] 3 false
+        = -1
+     && A305.turn_duration [ user305 "u1" 1000L "q"; synth; a1 ] a1
+        = Some 3800
+     && A305.turn_input_index [ user305 "u1" 1000L "q"; synth; a1 ] 3 true
+        = 1
+     && A305.turn_input_index [ user305 "u1" 1000L "q"; synth; a1 ] 3 false
+        = 0
+     && A305.turn_duration msgs (asst305 "a1" 2000L [ text305 "x" ]) = None
+     && A305.turn_duration msgs (user305 "u1" 1000L "q") = None
+     && A305.turn_duration [] a1 = Some 3000
+     && A305.turn_tokens_per_second [ user305 "u1" 1000L "q"; a_tps ] a_tps
+        = Some 50.
+     && A305.turn_tokens_per_second
+          [ user305 "u1" 1000L "q";
+            asst305 "a1" 2000L ~time_completed:6000L
+              ~tokens:(toks 100. 50.) [ text305 "hi" ] ]
+          (asst305 "a1" 2000L ~time_completed:6000L
+             ~tokens:(toks 100. 50.) [ text305 "hi" ])
+        = None
+     && A305.turn_tokens_per_second [] a_tps = None
+     && Hashtbl.find_opt map "a1" = Some (Some 4000, None)
+     && Hashtbl.find_opt map "u1" = None
+     && Hashtbl.length map = 1
+     && A305.turn_metrics_map msgs == map);
+  check "D305 inline markdown syntax"
+    (let theme = Tui_theme.default in
+     let fg = theme.Tui_theme.text_base in
+     let inline ?(mode = A305.Rendered) s =
+       A305.inline_markdown ~color:false ~theme ~mode ~base_fg:fg s
+     in
+     List.map inline
+       [ "plain text"; "**bold** and *italic*"; "`code` span";
+         "[link](https://example.com)"; "~~strike~~"; "__bold2__ _it2_";
+         "**unclosed"; "a **b *c* d** e"; "\\*escaped\\*";
+         "![img](x.png)"; "<https://auto.example>"; "snake_case_name";
+         "**bold**tail"; "" ]
+     = [ "plain text"; "bold and italic"; "code span";
+         "link (https://example.com)"; "strike"; "bold2 it2";
+         "**unclosed"; "a b c d e"; "*escaped*"; "img";
+         "https://auto.example"; "snake_case_name"; "boldtail"; "" ]
+     && inline ~mode:A305.Source "**bold** `code`" = "**bold** `code`"
+     && A305.inline_markdown ~color:true ~theme ~mode:A305.Rendered
+          ~base_fg:fg "**bold** plain"
+        = "\027[1;38;2;245;167;66mbold\027[0m\027[38;2;255;255;255m \
+           plain\027[0m"
+     && List.map A305.normalize_syntax_lang
+          [ None; Some "ts"; Some "typescript"; Some "py"; Some "Python";
+            Some "ml"; Some "ocaml"; Some "sh"; Some "bash";
+            Some "unknown"; Some "" ]
+        = [ None; Some "typescript"; Some "typescript"; Some "python";
+            Some "python"; Some "ocaml"; Some "ocaml"; Some "bash";
+            Some "bash"; None; None ]
+     && List.length (A305.syntax_lang_keywords (Some "python")) = 34
+     && List.length (A305.syntax_lang_keywords (Some "ocaml")) = 47
+     && A305.syntax_lang_keywords None = []
+     && List.length (A305.syntax_lang_keywords (Some "unknown")) = 92
+     && A305.syntax_line ~lang:"python" ~color:false ~theme
+          "def f(x): return 1"
+        = "def f(x): return 1"
+     && A305.syntax_line ~color:false ~theme "let x = 1" = "let x = 1"
+     && contains
+          (A305.syntax_line ~lang:"python" ~color:true ~theme
+             "def f(x): return \"s\" # note")
+          "\027[");
+  check "D305 markdown blocks"
+    (let md ?(mode = A305.Rendered) ?(width = 40) s =
+       A305.markdown_lines ~color:false ~mode ~width s
+     in
+     List.map A305.heading_level
+       [ "# H"; "## H2"; "###### H6"; "####### H7"; "#no"; "  # ind";
+         "    # code"; "plain" ]
+     = [ Some (1, "H"); Some (2, "H2"); Some (6, "H6"); None; None;
+         Some (1, "ind"); None; None ]
+     && List.map A305.is_hr
+          [ "---"; "***"; "___"; "- - -"; "--"; "  ---  "; "-x-" ]
+        = [ true; true; true; true; false; true; false ]
+     && List.map A305.setext_level [ "==="; "---"; "="; "==x"; "  ==  " ]
+        = [ Some 1; Some 2; Some 1; None; Some 1 ]
+     && List.map
+          (fun s ->
+            match A305.list_item s with
+            | None -> "None"
+            | Some (indent, marker, rest) ->
+                Printf.sprintf "Some(%d,%s,%s)" indent
+                  (match marker with
+                   | `Bullet c -> "Bullet(" ^ String.make 1 c ^ ")"
+                   | `Number n -> "Number(" ^ n ^ ")")
+                  rest)
+          [ "- item"; "* item"; "1. item"; "12) item"; "  - nested";
+            "-no"; "plain"; "- [ ] task" ]
+        = [ "Some(0,Bullet(-),item)"; "Some(0,Bullet(*),item)";
+            "Some(0,Number(1.),item)"; "Some(0,Number(12)),item)";
+            "Some(2,Bullet(-),nested)"; "None"; "None";
+            "Some(0,Bullet(-),[ ] task)" ]
+     && A305.split_table_row "| a | b | c |" = [ "a"; "b"; "c" ]
+     && A305.split_table_row "a | b" = [ "a"; "b" ]
+     && A305.split_table_row "| a \\| b | c |" = [ "a \\| b"; "c" ]
+     && A305.table_delimiter "|---|---|"
+        = Some [ A305.Align_left; A305.Align_left ]
+     && A305.table_delimiter "|:--|:-:|--:|"
+        = Some [ A305.Align_left; A305.Align_center; A305.Align_right ]
+     && A305.table_delimiter "| a | b |" = None
+     && A305.table_delimiter "---" = Some [ A305.Align_left ]
+     && lines305 (md "# Title\n\nbody text here") = "Title\n\nbody text here"
+     && md ~width:12 "one two three four five six"
+        = [ "one two"; "three four"; "five six" ]
+     && md "- one\n- two\n  - nested\n1. first\n2. second"
+        = [ "- one"; "- two"; "  - nested"; "1. first"; "2. second" ]
+     && md "```python\ndef f():\n    return 1\n```"
+        = [ "def f():"; "    return 1" ]
+     && md "```\nraw **not bold**" = [ "raw **not bold**" ]
+     && md "> quoted line\n> more" = [ "│ quoted line"; "│ more" ]
+     && lines305 (md "above\n\n---\n\nbelow")
+        = "above\n\n"
+          ^ String.concat "" (List.init 40 (fun _ -> "─"))
+          ^ "\n\nbelow"
+     && md ~mode:A305.Source "# Title\n\n**bold**"
+        = [ "# Title"; ""; "**bold**" ]
+     && md "" = [ "" ] && md "\n\n" = [ ""; ""; "" ]
+     && md "Title\n===\n\nSub\n---" = [ "Title"; ""; "Sub" ]
+     && md "- [ ] todo\n- [x] done" = [ "- [ ] todo"; "- [x] done" ]
+     && md "see [docs](https://example.com) now"
+        = [ "see docs (https://example.com) now" ]
+     && (let rows = md "| A | B |\n|---|---|\n| 1 | 2 |\n| longer | x |" in
+         List.length rows = 7
+         && List.for_all (fun r -> A305.visible_width r = 40) rows
+         && contains (lines305 rows) "│ A"
+         && contains (lines305 rows) "│ longer")
+     && (let rows = md ~width:10 "| Alpha | Beta |\n|---|---|\n| 1 | 2 |" in
+         List.length rows = 8
+         && contains (lines305 rows) "│ Al │ B │"
+         && contains (lines305 rows) "│ ph │ e │")
+     && A305.lines_bytes [] = 64
+     && A305.lines_bytes [ "ab"; "c" ] = 131);
+  check "D305 diff parse render"
+    (let patch =
+       "--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n context\n-old line\n\
+        +new line\n tail\n"
+     in
+     List.map
+       (function
+         | A305.Hunk t -> "hunk " ^ t
+         | A305.Added (n, t) -> "add " ^ string_of_int n ^ " " ^ t
+         | A305.Removed (n, t) -> "rem " ^ string_of_int n ^ " " ^ t
+         | A305.Context (o, n, t) ->
+             "ctx " ^ string_of_int o ^ "/" ^ string_of_int n ^ " " ^ t
+         | A305.Meta t -> "meta " ^ t)
+       (A305.parse_diff patch)
+     = [ "hunk @@ -1,3 +1,3 @@"; "ctx 1/1 context"; "rem 2 old line";
+         "add 2 new line"; "ctx 3/3 tail" ]
+     && lines305
+          (A305.diff_lines ~color:false ~view:A305.Unified ~width:40 patch)
+        = " 1  context\n 2 -old line\n 2 +new line\n 3  tail"
+     && lines305
+          (A305.diff_lines ~color:false ~view:A305.Split ~width:60 patch)
+        = " 1  context                    1  context\n\
+           \ 2 -old line                   2 +new line\n\
+           \ 3  tail                       3  tail"
+     && A305.diff_lines ~color:false ~view:A305.Auto ~width:40 patch
+        = A305.diff_lines ~color:false ~view:A305.Unified ~width:40 patch
+     && List.length
+          (A305.diff_lines ~color:false ~view:A305.Auto ~width:130 patch)
+        = 3
+     && lines305
+          (A305.diff_lines ~color:false ~view:A305.Unified
+             ~wrap:A305.Wrap_none ~width:12
+             "@@ -1 +1 @@\n+this is a very long added line here\n")
+        = " 1 +this is\n 2"
+     && lines305
+          (A305.diff_lines ~color:false ~view:A305.Unified
+             ~wrap:A305.Wrap_word ~width:12
+             "@@ -1 +1 @@\n+this is a very long added line here\n")
+        = " 1 +this is\n    a very\n    long\n    added\n    line\n    here\n 2"
+     && A305.diff_lines ~color:false ~width:40 "" = []
+     && lines305
+          (A305.diff_lines ~color:false ~view:A305.Unified ~width:40
+             "not a diff\nplain")
+        = "    not a diff\n 1  plain");
+  check "D305 text reasoning parts"
+    (A305.text_part_lines ~color:false ~width:40 "  hello **world**  "
+     = [ "   hello world" ]
+     && A305.text_part_lines ~color:false ~width:40 "   " = []
+     && A305.text_part_lines ~color:false ~mode:A305.Source ~width:40
+          "**raw**"
+        = [ "   **raw**" ]
+     && List.map A305.reasoning_content
+          [ "thinking [REDACTED] more"; "[REDACTED][REDACTED] x";
+            "no marker"; "" ]
+        = [ "thinking  more"; "[REDACTED] x"; "no marker"; "" ]
+     && List.map
+          (fun t ->
+            let summary, body = A305.reasoning_summary t in
+            so305 summary ^ " | " ^ body)
+          [ "**Planning**\n\nbody text"; "**Only**"; "**A**\r\n\r\nB";
+            "**A** single\nline"; "****\n\nx"; "plain first\nsecond"; "" ]
+        = [ "Some(Planning) | body text"; "Some(Only) | ";
+            "Some(A) | B"; "None | **A** single\nline";
+            "None | ****\n\nx"; "None | plain first\nsecond"; "None | " ]
+     && (let rp = reason305 ~tc:1000L ~td:3500L "**Planning**\ndetails here" in
+         lines305 (A305.reasoning_part_lines ~color:false ~width:40 rp)
+         = "   ┃ Thought: 2.5s\n\n   ┃ Planning details here"
+         && A305.reasoning_part_lines ~color:false ~thinking:A305.Hide
+              ~width:40 rp
+            = [ "   + Thought: 2.5s" ]
+         && lines305
+              (A305.reasoning_part_lines ~color:false ~expanded:true
+                 ~width:40 rp)
+            = "   ┃ Thought: 2.5s\n\n   ┃ Planning details here")
+     && lines305
+          (A305.reasoning_part_lines ~color:false ~width:40
+             (reason305 ~tc:1000L "still thinking"))
+        = "   ┃ ⠋ Thinking\n\n   ┃ still thinking"
+     && A305.reasoning_part_lines ~color:false ~width:40 (text305 "x") = []
+     && A305.reasoning_group_lines ~color:false ~width:40
+          [ reason305 ~tc:0L ~td:1000L "**One** x";
+            reason305 ~tc:1000L ~td:3000L "**Two** y" ]
+        = [ "   + Thought · 2 steps · 3.0s" ]
+     && A305.reasoning_group_lines ~color:false ~width:40 [] = []
+     && A305.indent3 [ "a"; "b" ] = [ "   a"; "   b" ]);
+  check "D305 tool helpers"
+    (List.map
+       (fun n -> n ^ "->" ^ A305.canonical_tool_name n)
+       [ "bash"; "task"; "apply_patch"; "read"; "Bash"; "" ]
+     = [ "bash->shell"; "task->subagent"; "apply_patch->patch";
+         "read->read"; "Bash->Bash"; "->" ]
+     && List.map A305.tool_display
+          [ "shell"; "read"; "grep"; "glob"; "edit"; "write"; "webfetch";
+            "websearch"; "subagent"; "patch"; "todowrite"; "question";
+            "execute"; "skill"; "unknown_tool"; "bash" ]
+        = [ "shell"; "read"; "grep"; "glob"; "edit"; "write"; "webfetch";
+            "websearch"; "subagent"; "patch"; "todowrite"; "question";
+            "execute"; "skill"; "generic"; "shell" ]
+     && A305.denied_error "QuestionRejectedError: no"
+     && A305.denied_error "user rejected permission"
+     && A305.denied_error "specified a rule"
+     && A305.denied_error "user dismissed"
+     && not (A305.denied_error "boom")
+     && (let fields =
+           [ ("s", Message.String "v"); ("i", Message.Int 3);
+             ("f", Message.Float 1.5); ("b", Message.Bool true) ]
+         in
+         A305.json_string fields "s" = Some "v"
+         && A305.json_string fields "i" = None
+         && A305.json_number fields "i" = Some 3.
+         && A305.json_number fields "f" = Some 1.5
+         && A305.json_number fields "s" = None)
+     && (let states =
+           [ (Message.Streaming { input = "{\"a\":1}" }, 0, 0, None);
+             ( Message.Running
+                 { input = [ ("a", Message.Int 1) ];
+                   metadata = [ ("m", Message.String "x") ]; data = None },
+               1, 1, Some "" );
+             ( completed305 ~input:[ ("a", Message.Int 2) ]
+                 [ "out1"; "out2" ],
+               1, 0, Some "out1\nout2" );
+             ( completed305
+                 ~metadata:(Some [ ("m", Message.String "y") ]) [ "o" ],
+               0, 1, Some "o" );
+             ( Message.Error
+                 { input = [];
+                   error =
+                     { Message.type_ = "t"; message = "bad"; status = None;
+                       retryAfterMs = None };
+                   content = Some [ Message.ToolText { text = "partial" } ];
+                   metadata = None },
+               0, 0, Some "partial" ) ]
+         in
+         List.for_all
+           (fun (st, ni, nm, out) ->
+             List.length (A305.tool_input st) = ni
+             && List.length (A305.tool_metadata st) = nm
+             && A305.tool_output st = out)
+           states)
+     && A305.strikethrough ~color:true "gone" = "\027[9mgone\027[0m"
+     && A305.strikethrough ~color:false "gone" = "gone"
+     && List.concat
+          [ A305.inline_tool_row ~color:false ~icon:"→" ~pending:"Reading"
+              ~complete:true "file.txt";
+            A305.inline_tool_row ~color:false ~spinner:true ~icon:"→"
+              ~pending:"Reading" ~complete:false "file.txt";
+            A305.inline_tool_row ~color:false ~icon:"→" ~pending:"Reading"
+              ~complete:false "file.txt";
+            A305.inline_tool_row ~color:false ~failed:true ~icon:"→"
+              ~pending:"Reading" ~complete:true "file.txt";
+            A305.inline_tool_row ~color:false ~denied:true ~icon:"→"
+              ~pending:"Reading" ~complete:true "file.txt";
+            A305.inline_tool_row ~color:false ~error:"boom" ~icon:"→"
+              ~pending:"Reading" ~complete:true "file.txt";
+            A305.inline_tool_row ~color:false ~failed:true ~error:"boom"
+              ~error_expanded:true ~icon:"→" ~pending:"Reading"
+              ~complete:true "file.txt" ]
+        = [ "   → file.txt"; "   ⠋ file.txt"; "   ⠋ Reading";
+            "   → file.txt"; "   → file.txt"; "   → file.txt";
+            "   → file.txt"; "     boom" ]
+     && lines305
+          (A305.block_tool_lines ~color:false ~width:30 ~header:"$ ls"
+             [ ("file1", "file1"); ("file2", "file2") ])
+        = "┃\n┃  $ ls\n┃  file1\n┃  file2\n┃"
+     && lines305
+          (A305.block_tool_lines ~color:false ~width:30
+             [ ("only", "only") ])
+        = "┃\n┃  only\n┃"
+     && List.concat
+          [ A305.collapse_output "a\nb\nc" 5;
+            A305.collapse_output "1\n2\n3\n4\n5" 2;
+            A305.collapse_output "" 2; A305.collapse_output "x" 0;
+            A305.collapse_output "1\n2\n3" 2 ]
+        = [ "a"; "b"; "c"; "(4 earlier lines)"; "5"; "";
+            "(0 earlier lines)"; "x"; "(2 earlier lines)"; "3" ]
+     && A305.metadata_files
+          [ ( "files",
+              Message.Array
+                [ Message.Object
+                    [ ("relativePath", Message.String "a.txt");
+                      ("patch", Message.String "@@ -1 +1 @@") ];
+                  Message.Object [ ("patch", Message.String "p2") ];
+                  Message.Object [ ("path", Message.String "c.txt") ];
+                  Message.String "junk" ] ) ]
+        = [ (Some "a.txt", "@@ -1 +1 @@"); (None, "p2") ]
+     && A305.metadata_files [] = []
+     && A305.metadata_files [ ("files", Message.String "x") ] = []);
+  check "D305 tool part lines"
+    (let tp ?error_expanded name state =
+       A305.tool_part_lines ~color:false ?error_expanded ~width:60
+         (tool305 ~state name)
+     in
+     tp "read"
+       (completed305 ~input:(inp305 [ ("path", "src/main.ml") ])
+          [ "line1\nline2" ])
+     = [ "   → Read src/main.ml" ]
+     && tp "read"
+          (Message.Running
+             { input = inp305 [ ("path", "src/main.ml") ]; metadata = [];
+               data = None })
+        = [ "   ⠋ Read src/main.ml" ]
+     && tp "read" (Message.Streaming { input = "{" })
+        = [ "   ⠋ Reading file…" ]
+     && lines305
+          (tp "shell"
+             (completed305 ~input:(inp305 [ ("command", "ls -la") ])
+                [ "file1\nfile2" ]))
+        = "┃\n┃  $ ls -la\n┃\n┃  file1\n┃  file2\n┃"
+     && lines305
+          (tp "bash"
+             (completed305 ~input:(inp305 [ ("command", "pwd") ]) [ "/tmp" ]))
+        = "┃\n┃  $ pwd\n┃\n┃  /tmp\n┃"
+     && tp "grep"
+          (completed305
+             ~input:(inp305 [ ("pattern", "foo"); ("path", "src") ])
+             [ "src/a.ml:1:foo" ])
+        = [ "   ✱ Grep \"foo\" in src " ]
+     && tp "glob"
+          (completed305 ~input:(inp305 [ ("pattern", "*.ml") ]) [ "a.ml" ])
+        = [ "   ✱ Glob \"*.ml\" " ]
+     && lines305
+          (tp "edit"
+             (completed305 ~input:(inp305 [ ("path", "f.txt") ])
+                ~metadata:
+                  (Some
+                     [ ( "files",
+                         Message.Array
+                           [ Message.Object
+                               [ ("relativePath", Message.String "f.txt");
+                                 ( "patch",
+                                   Message.String
+                                     "@@ -1 +1 @@\n-old\n+new\n" ) ] ] ) ])
+                [ "edited" ]))
+        = "┃\n┃  ← Edit f.txt\n┃   1 -old\n┃   1 +new\n┃"
+     && lines305
+          (tp "write"
+             (completed305
+                ~input:
+                  (inp305 [ ("path", "new.txt"); ("content", "hello\nworld") ])
+                [ "wrote" ]))
+        = "┃\n┃  # Wrote new.txt\n┃    1 hello\n┃    2 world\n┃"
+     && tp "webfetch"
+          (completed305 ~input:(inp305 [ ("url", "https://example.com") ])
+             [ "page" ])
+        = [ "   % WebFetch https://example.com" ]
+     && tp "websearch"
+          (completed305 ~input:(inp305 [ ("query", "ocaml") ]) [ "result" ])
+        = [ "   ◈ Web Search \"ocaml\"" ]
+     && lines305
+          (tp "todowrite"
+             (completed305
+                ~input:
+                  [ ( "todos",
+                      Message.Array
+                        [ Message.Object
+                            [ ("content", Message.String "first");
+                              ("status", Message.String "completed") ];
+                          Message.Object
+                            [ ("content", Message.String "second");
+                              ("status", Message.String "in_progress") ];
+                          Message.Object
+                            [ ("content", Message.String "third");
+                              ("status", Message.String "pending") ] ] ) ]
+                [ "ok" ]))
+        = "┃\n┃  # Todos\n┃  [✓] first\n┃  [•] second\n┃  [ ] third\n┃"
+     && tp "question"
+          (completed305 ~input:(inp305 [ ("question", "Proceed?") ])
+             [ "yes" ])
+        = [ "   ⠋ Asking questions…" ]
+     && tp "task"
+          (completed305 ~input:(inp305 [ ("description", "explore code") ])
+             [ "done exploring" ])
+        = [ "   ✓ General Subagent — explore code" ]
+     && lines305
+          (tp "apply_patch"
+             (completed305 ~input:(inp305 [ ("patch", "*** Begin Patch") ])
+                [ "applied" ]))
+        = "┃\n┃  Patching\n┃"
+     && tp "skill"
+          (completed305 ~input:(inp305 [ ("name", "review") ]) [ "loaded" ])
+        = [ "   ⠋ Loading skill…" ]
+     && tp "mystery" (completed305 ~input:(inp305 [ ("x", "y") ]) [ "out" ])
+        = [ "   ✓ mystery [x=y]" ]
+     && tp "read"
+          (Message.Error
+             { input = inp305 [ ("path", "nope.txt") ];
+               error =
+                 { Message.type_ = "t"; message = "file not found";
+                   status = None; retryAfterMs = None };
+               content = None; metadata = None })
+        = [ "   → Read nope.txt" ]
+     && tp ~error_expanded:true "read"
+          (Message.Error
+             { input = inp305 [ ("path", "nope.txt") ];
+               error =
+                 { Message.type_ = "t"; message = "file not found\ndetail";
+                   status = None; retryAfterMs = None };
+               content = None; metadata = None })
+        = [ "   → Read nope.txt"; "     file not found"; "     detail" ]
+     && lines305
+          (tp "shell"
+             (Message.Error
+                { input = inp305 [ ("command", "rm -rf /") ];
+                  error =
+                    { Message.type_ = "t";
+                      message = "user rejected permission"; status = None;
+                      retryAfterMs = None };
+                  content = None; metadata = None }))
+        = "┃\n┃  $ rm -rf /\n┃"
+     && A305.tool_part_lines ~color:false ~width:60 (text305 "not a tool")
+        = []);
+  check "D305 user lines footer chip"
+    (lines305 (A305.user_lines ~color:false ~width:40 (user305 "u1" 0L "hello there"))
+     = "┃\n┃  hello there\n┃"
+     && lines305
+          (A305.user_lines ~color:false ~width:16
+             (user305 "u1" 0L "one two three four five"))
+        = "┃\n┃  one two\n┃  three four\n┃  five\n┃"
+     && lines305
+          (A305.user_lines ~color:false ~pending:true ~width:40
+             (user305 "u1" 0L "hi"))
+        = "┃\n┃  hi\n┃"
+     && lines305
+          (A305.user_lines ~color:false ~width:60
+             (user305 "u1" 0L
+                ~files:
+                  [ Message.Object
+                      [ ("filename", Message.String "a.txt");
+                        ("mime", Message.String "text/plain") ] ]
+                ~skills:
+                  [ Message.Object [ ("name", Message.String "review") ] ]
+                "check this"))
+        = "┃\n┃  check this\n┃   skill  review\n┃   file  attachment\n┃"
+     && A305.user_lines ~color:false ~width:40 (asst305 "a1" 0L [ text305 "x" ])
+        = []
+     && A305.chip ~color:false ~theme:Tui_theme.default ~label:"file"
+          ~value:"a.txt"
+        = " file  a.txt "
+     && (let done_msg =
+           asst305 "a1" 0L ~finish:"stop" ~time_completed:5000L
+             [ text305 "answer" ]
+         in
+         A305.assistant_footer_lines ~color:false ~width:60 done_msg
+         = [ "   Build · p1/m1" ]
+         && A305.assistant_footer_lines ~color:false ~model_name:"GPT-X"
+              ~duration:2500 ~width:60 done_msg
+            = [ "   Build · GPT-X · 2.5s" ]
+         && A305.assistant_footer_lines ~color:false
+              ~tokens_per_second:42.5 ~copy_icon:`Copy ~width:60 done_msg
+            = [ "   Build · p1/m1 · 42.5 tok/s ⧉" ]
+         && A305.assistant_footer_lines ~color:false ~copy_icon:`Check
+              ~width:60 done_msg
+            = [ "   Build · p1/m1 ✓" ]
+         && A305.assistant_footer_lines ~color:false ~width:20
+              ~duration:2500 done_msg
+            = [ "   Build · 2.5s" ]
+         && A305.assistant_footer_lines ~color:false ~width:30
+              ~duration:2500 done_msg
+            = [ "   Build · p1/m1" ])
+     && A305.assistant_footer_lines ~color:false ~width:60
+          (asst305 "a1" 0L ~finish:"error"
+             ~error:
+               { Message.type_ = "provider"; message = "rate limited";
+                 status = Some 429; retryAfterMs = None }
+             [ text305 "" ])
+        = [ "   Error: rate limited"; ""; "   Build · p1/m1" ]
+     && A305.assistant_footer_lines ~color:false ~width:60
+          (asst305 "a1" 0L
+             ~error:
+               { Message.type_ = "t"; message = "Step interrupted";
+                 status = None; retryAfterMs = None }
+             [ text305 "partial" ])
+        = [ "   Build · p1/m1 · interrupted" ]
+     && A305.assistant_footer_lines ~color:false ~width:60
+          (asst305 "a1" 0L [ text305 "streaming" ])
+        = [ "   Build · p1/m1" ]
+     && A305.assistant_footer_lines ~color:false ~width:60 (user305 "u1" 0L "q")
+        = []);
+  check "D305 message lines flat variants"
+    (let flat ?thinking msg =
+       A305.message_lines_flat ~color:false ?thinking ~width:60 msg
+     in
+     lines305 (flat (user305 "u1" 0L "question here"))
+     = "┃\n┃  question here\n┃"
+     && lines305
+          (flat
+             (asst305 "a1" 0L ~finish:"stop" ~time_completed:2000L
+                [ text305 "the answer" ]))
+        = "   the answer\n\n   Build · p1/m1 · 2.0s"
+     && lines305
+          (flat ~thinking:A305.Show
+             (asst305 "a1" 0L ~finish:"stop"
+                [ reason305 ~tc:0L ~td:1000L "**Plan**\n\nbody";
+                  text305 "answer" ]))
+        = "   ┃ Thought: 1.0s\n\n   ┃ Plan\n   ┃\n   ┃ body\n   answer\n\n   Build · p1/m1"
+     && lines305
+          (flat ~thinking:A305.Hide
+             (asst305 "a1" 0L ~finish:"stop"
+                [ reason305 ~tc:0L ~td:1000L "**Plan**\n\nbody";
+                  text305 "answer" ]))
+        = "   + Thought: Plan · 1.0s\n   answer\n\n   Build · p1/m1"
+     && flat
+          (Message.System
+             { base = base305 "s1" 0L; text = "system prompt";
+               description = None })
+        = [ "   ◈ Instructions updated" ]
+     && flat
+          (Message.Synthetic
+             { base = base305 "s1" 0L; text = "synthetic note";
+               description = Some "desc" })
+        = [ "   ◈ desc" ]
+     && flat
+          (Message.AgentSelected
+             { base = base305 "s1" 0L; agent = "plan";
+               previous = Some "build" })
+        = [ "   Switched agent from Build to Plan" ]
+     && flat
+          (Message.ModelSelected
+             { base = base305 "s1" 0L;
+               model =
+                 { Message.id = "m2"; providerID = "p2"; variant = None };
+               previous = None })
+        = [ "   Switched model to p2/m2" ]
+     && flat
+          (Message.Idle
+             { base = base305 "s1" 0L; outcome = "completed"; error = None })
+        = []
+     && flat
+          (Message.Idle
+             { base = base305 "s1" 0L; outcome = "error";
+               error =
+                 Some
+                   { Message.type_ = "t"; message = "went wrong";
+                     status = None; retryAfterMs = None } })
+        = [ "   Error: went wrong" ]
+     && (let rows =
+           flat
+             (Message.Compaction
+                { base = base305 "s1" 0L; reason = "auto";
+                  status =
+                    Message.Compaction_running { summary = "so far" } })
+         in
+         List.length rows = 3
+         && contains (List.hd rows) "⋯ Compaction"
+         && rtrim305 (List.nth rows 2) = "   so far")
+     && (let rows =
+           flat
+             (Message.Compaction
+                { base = base305 "s1" 0L; reason = "manual";
+                  status =
+                    Message.Compaction_completed
+                      { model = None; credentialID = None;
+                        native_messages = None; native_extra = [];
+                        summary = "summary text"; cost = None;
+                        tokens = None } })
+         in
+         List.length rows = 3
+         && contains (List.hd rows) " Compaction "
+         && rtrim305 (List.nth rows 2) = "   summary text")
+     && (let rows =
+           flat
+             (Message.Compaction
+                { base = base305 "s1" 0L; reason = "auto";
+                  status =
+                    Message.Compaction_failed
+                      { error =
+                          { Message.type_ = "t";
+                            message = "compact failed"; status = None;
+                            retryAfterMs = None };
+                        cost = None; tokens = None } })
+         in
+         List.length rows = 3
+         && contains (List.hd rows) "✗ Compaction"
+         && rtrim305 (List.nth rows 2) = "   compact failed")
+     && flat
+          (Message.LocationSwitched
+             { base = base305 "s1" 0L;
+               location =
+                 { Message.directory = "/tmp/proj"; workspaceID = None };
+               projectID = None; subpath = None; previous = None })
+        = [ "   ↳ Moved to /tmp/proj" ]
+     && flat
+          (Message.Skill
+             { base = base305 "s1" 0L; skill = "review"; name = "Review";
+               text = "skill body" })
+        = [ "   → Skill Review" ]
+     && lines305
+          (flat
+             (Message.Shell
+                { base = base305 "s1" 0L; shellID = "sh1";
+                  command = "make test"; status = "exited"; exit = Some 0.;
+                  output =
+                    Some
+                      { Message.output = "ok\n"; cursor = 3; size = 3;
+                        truncated = false };
+                  time_completed = Some 1000L }))
+        = "┃\n┃  $ make test\n┃\n┃  ok\n┃"
+     && lines305
+          (flat
+             (Message.Shell
+                { base = base305 "s1" 0L; shellID = "sh1";
+                  command = "sleep 9"; status = "running"; exit = None;
+                  output = None; time_completed = None }))
+        = "┃\n┃  ⠋ sleep 9\n┃");
+  check "D305 grouping projection"
+    (List.map
+       (fun n -> n ^ ":" ^ string_of_bool (A305.exploration_tool n))
+       [ "read"; "glob"; "grep"; "webfetch"; "websearch"; "shell"; "edit";
+         "Read"; "bash" ]
+     = [ "read:true"; "glob:true"; "grep:true"; "webfetch:true";
+         "websearch:true"; "shell:false"; "edit:false"; "Read:true";
+         "bash:false" ]
+     && (let tool_msg id name =
+           asst305 id 0L ~finish:"stop"
+             [ tool305 name
+                 ~state:
+                   (completed305 ~input:(inp305 [ ("path", "f.txt") ])
+                      [ "out" ]) ]
+         in
+         let msgs =
+           [ user305 "u1" 0L "do it"; tool_msg "a1" "read";
+             tool_msg "a2" "grep";
+             asst305 "a3" 0L ~finish:"stop" [ text305 "done" ] ]
+         in
+         let render verbosity grouping =
+           lines305
+             (A305.render_messages ~color:false ~verbosity ~grouping
+                ~width:60 msgs)
+         in
+         render A305.Low A305.Grouping_auto
+         = "┃\n┃  do it\n┃\n\n   + 1 read\n\n   Build · p1/m1\n\n   + 1 tool\n\n\
+            \   Build · p1/m1\n\n   done\n\n   Build · p1/m1\n"
+         && render A305.Medium A305.Grouping_auto
+            = "┃\n┃  do it\n┃\n\n   → Explored: 1 read\n\n   Build · p1/m1\n\n\
+               \   → Explored: 1 search\n\n   Build · p1/m1\n\n   done\n\n\
+               \   Build · p1/m1\n"
+         && render A305.High A305.Grouping_auto
+            = "┃\n┃  do it\n┃\n\n   → Explored: 1 read\n   → Read f.txt\n\n\
+               \   Build · p1/m1\n\n   → Explored: 1 search\n\
+               \   ⠋ Searching content…\n\n   Build · p1/m1\n\n   done\n\n\
+               \   Build · p1/m1\n"
+         && render A305.Low A305.Grouping_none
+            = render A305.Low A305.Grouping_auto)
+     && A305.reasoning_group_keys
+          [ asst305 "a1" 0L [ reason305 "one"; text305 "x"; reason305 "two" ];
+            asst305 "a2" 0L [ reason305 "three" ]; user305 "u1" 0L "q" ]
+        = [ "a1:0"; "a1:2" ]
+     && A305.reasoning_group_key "a1" 2 = "a1:2");
+  check "D305 chunks window rows"
+    (let tool_msg id name =
+       asst305 id 0L ~finish:"stop"
+         [ tool305 name
+             ~state:
+               (completed305 ~input:(inp305 [ ("path", "f.txt") ]) [ "out" ]) ]
+     in
+     let msgs =
+       [ user305 "u1" 0L "do it"; tool_msg "a1" "read"; tool_msg "a2" "grep";
+         asst305 "a3" 0L ~finish:"stop" [ text305 "done" ] ]
+     in
+     let chunks = A305.message_chunks ~color:false ~width:60 msgs in
+     List.length chunks = 4
+     && List.map A305.chunk_height chunks = [ 4; 4; 4; 4 ]
+     && A305.chunk_height [] = 0 && A305.chunk_height [ "x" ] = 2
+     && (let total, offset, visible =
+           A305.render_messages_window ~color:false ~width:60 ~height:3
+             ~offset:None msgs
+         in
+         total = 16 && offset = 13
+         && lines305 visible = "\n   Build · p1/m1\n")
+     && (let total, offset, visible =
+           A305.render_messages_window ~color:false ~width:60 ~height:2
+             ~offset:(Some 0) msgs
+         in
+         total = 16 && offset = 0
+         && lines305 visible = "┃\n┃  do it")
+     && (let _, offset, _ =
+           A305.render_messages_window ~color:false ~width:60 ~height:2
+             ~offset:(Some 999) msgs
+         in
+         offset = 14)
+     && A305.assistant_footer_rows ~color:false ~width:60 msgs
+        = [ ("a1", 6); ("a2", 10); ("a3", 14) ]
+     && A305.group_summary_rows ~color:false ~width:60 msgs
+        = [ ("activity:a1:0", 4); ("activity:a2:0", 8) ]
+     && lines305 (A305.message_lines ~color:false ~width:60 (user305 "u1" 0L "hi there"))
+        = "┃\n┃  hi there\n┃"
+     && A305.message_completed_of
+          (asst305 "a1" 0L ~time_completed:9000L [ text305 "x" ])
+        = Some 9000L
+     && A305.message_completed_of (user305 "u1" 0L "q") = None);
+  check "D305 bounded cache color"
+    (let cache =
+       A305.bounded_cache ~entry_cap:2 ~byte_cap:100000
+         ~size_of:String.length
+     in
+     A305.cache_put cache "a" "1";
+     A305.cache_put cache "b" "22";
+     A305.cache_find cache "a" = Some "1"
+     && A305.cache_stats cache = (2, 133, 100000)
+     && (A305.cache_put cache "c" "333";
+         A305.cache_find cache "a" = None
+         && A305.cache_find cache "b" = Some "22"
+         && A305.cache_find cache "c" = Some "333"
+         && A305.cache_stats cache = (2, 135, 100000))
+     && (A305.cache_put cache "c" "3333";
+         A305.cache_find cache "c" = Some "3333"
+         && A305.cache_stats cache = (2, 136, 100000))
+     && (let cache2 =
+           A305.bounded_cache ~entry_cap:100 ~byte_cap:200
+             ~size_of:String.length
+         in
+         A305.cache_put cache2 "big" (String.make 500 'x');
+         A305.cache_find cache2 "big" = None
+         && A305.cache_stats cache2 = (0, 0, 200))
+     && (let _, _, cap = A305.cache_stats A305.markdown_line_cache in
+         cap = 8388608)
+     && contains
+          (lines305
+             (A305.user_lines ~color:true ~width:40 (user305 "u1" 0L "hi")))
+          "\027["
+     && A305.visible_width
+          (List.nth
+             (A305.markdown_lines ~color:true ~width:40 "# Title")
+             0)
+        = 5);
   print_endline "test_serve_slice_a ok"
