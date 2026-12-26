@@ -124500,4 +124500,327 @@ None, None ));
      && not (PE426.is_context_overflow (PE426.make_reason "Provider" "m")));
 
 
+  (* D427 (self-select, serve P0, codemode skipped):
+     Plugin_transform deep boundary remainder. D237 pinned the
+     editor degenerates, registry replay, session.command
+     renaming, State batch/group/shutdown basics and the domain
+     seed/snapshot flow; this pins the remainder: reverse-handler
+     form/instructions/credential/reload routing and dotted-name
+     refusals, the *_of_json object/array shapes, registry seed
+     JSON omissions, agent_list_sorted duplicate-id loss,
+     provider model providerID laxity versus model forcing,
+     State revision accounting, batch error precedence, shutdown
+     nested in a batch, and failed-group re-registration.
+     Residuals pinned as-is: session.command keeps the original
+     name field next to the renamed command field, an object-form
+     agent seed keeps its key even when the inner id differs,
+     duplicate model ids survive indexing, a selected agent
+     whose id duplicates another entry drops that entry from the
+     sorted list, provider_models_update forces only id (a
+     foreign providerID survives) while model_update forces
+     both, disposing a State transform advances the revision by
+     two, a batch body error wins over a notify error, and a
+     shutdown nested in a batch still closes the State. *)
+  (let module T427 = Plugin_transform in
+   let j427 text =
+     match Json.parse text with Ok value -> value | Error _ -> Json.Null
+   in
+   let str427 = Json.to_string in
+   let client427 : T427.client =
+     {
+       session =
+         (fun name params ->
+           Ok
+             (Json.Object
+                [ ("m", Json.String name); ("p", params) ]));
+       credential_activate = (fun params -> Ok params);
+       agent_list = (fun params -> Ok params);
+       agent_get = (fun id -> Ok (Json.String ("agent:" ^ id)));
+       provider_list = (fun () -> Ok (Json.String "plist"));
+       provider_get = (fun id -> Ok (Json.String ("prov:" ^ id)));
+       model_list = (fun params -> Ok params);
+       model_default = (fun () -> Ok (Json.String "mdef"));
+       command_list = (fun () -> Ok (Json.String "clist"));
+       reload = (fun domain -> Ok (Json.String ("reload:" ^ domain)));
+     }
+   in
+   let rh427 method_name params =
+     match T427.reverse_handler client427 method_name (j427 params) with
+     | Ok value -> "ok:" ^ str427 value
+     | Error message -> "err:" ^ message
+   in
+   check "D427 command rename keeps name"
+     (rh427 "session.command" "{\"name\":\"build\",\"x\":1}"
+      = "ok:{\"m\":\"command\",\"p\":{\"command\":\"build\",\"name\":\"build\",\"x\":1}}"
+      && rh427 "session.command" "{\"x\":1}"
+         = "ok:{\"m\":\"command\",\"p\":{\"x\":1}}"
+      && rh427 "session.command" "\"str\""
+         = "ok:{\"m\":\"command\",\"p\":\"str\"}");
+   check "D427 form routing"
+     (rh427 "session.form.list" "{}"
+      = "ok:{\"m\":\"form.list\",\"p\":{}}"
+      && rh427 "session.form.nope" "{}"
+         = "err:Reverse RPC is not available: session.form.nope");
+   check "D427 instructions routing"
+     (rh427 "session.instructions.entry.put" "{}"
+      = "ok:{\"m\":\"instructions.entry.put\",\"p\":{}}"
+      && rh427 "session.instructions.entry.nope" "{}"
+         = "err:Reverse RPC is not available: \
+            session.instructions.entry.nope"
+      && rh427 "session.instructions.put" "{}"
+         = "err:Reverse RPC is not available: session.instructions.put");
+   check "D427 credential and reload domains"
+     (rh427 "credential.activate" "{\"a\":1}" = "ok:{\"a\":1}"
+      && rh427 "credential.list" "{}"
+         = "err:Reverse RPC is not available: credential.list"
+      && rh427 "agent.reload" "{}" = "ok:\"reload:agent\""
+      && rh427 "model.reload" "{}" = "ok:\"reload:model\""
+      && rh427 "session.reload" "{}"
+         = "err:Reverse RPC is not available: session.reload");
+   check "D427 dotted name refusals"
+     (rh427 "" "{}" = "err:Reverse RPC is not available: "
+      && rh427 "session." "{}"
+         = "err:Reverse RPC is not available: session."
+      && rh427 "agent.list.extra" "{}"
+         = "err:Reverse RPC is not available: agent.list.extra"
+      && rh427 "agent.get" "{\"agentID\":3}" = "err:Agent not found: "
+      && rh427 "provider.get" "{}" = "err:Provider not found: ");
+   check "D427 method tables"
+     (T427.session_form_methods
+      = [ "list"; "create"; "get"; "reply"; "cancel" ]
+      && T427.session_instruction_methods = [ "list"; "put"; "remove" ]
+      && T427.credential_methods = [ "activate" ]
+      && List.length T427.session_methods = 16
+      && T427.command_not_found "x" = "Command not found: x"
+      && T427.not_found "Agent" "y" = Error "Agent not found: y");
+   let agent_obj427 =
+     T427.agent_state_of_json
+       (j427 "{\"agents\":{\"x\":{\"id\":\"y\"}},\"default\":\"x\"}")
+   in
+   check "D427 agent object seed keeps key"
+     (List.map fst agent_obj427.T427.agents = [ "x" ]
+      && agent_obj427.T427.default = Some "x");
+   let agent_arr427 =
+     T427.agent_state_of_json
+       (j427
+          "{\"agents\":[{\"id\":\"a\"},{\"name\":\"b\"},{\"id\":3}],\"default\":5}")
+   in
+   check "D427 agent array seed filters"
+     (List.map fst agent_arr427.T427.agents = [ "a" ]
+      && agent_arr427.T427.default = None
+      && (T427.agent_state_of_json (j427 "\"nope\"")).T427.agents = []);
+   check "D427 command skill object seeds"
+     (List.map fst
+        (T427.command_state_of_json (j427 "{\"build\":{\"name\":\"other\"}}"))
+      = [ "build" ]
+      && List.map fst
+           (T427.skill_state_of_json (j427 "{\"s1\":{\"id\":\"other\"}}"))
+         = [ "s1" ]
+      && T427.command_state_of_json (j427 "42") = []
+      && T427.skill_state_of_json (j427 "null") = []);
+   let record427 =
+     T427.provider_record_of_json
+       (j427
+          "{\"provider\":{\"id\":\"p\"},\"models\":[{\"id\":\"m1\"},{\"id\":\"m1\",\"v\":2},{\"x\":1}],\"sourceConnection\":null}")
+   in
+   check "D427 provider record shapes"
+     (match record427 with
+      | Some record ->
+          List.map fst record.T427.models = [ "m1"; "m1" ]
+          && record.T427.source_connection = None
+      | None -> false);
+   check "D427 provider record degenerates"
+     (T427.provider_record_of_json (j427 "{\"models\":[]}") = None
+      && (match
+            T427.provider_record_of_json
+              (j427
+                 "{\"provider\":{\"id\":\"p\"},\"sourceConnection\":{\"k\":1}}")
+          with
+          | Some record ->
+              record.T427.source_connection = Some (j427 "{\"k\":1}")
+              && record.T427.models = []
+          | None -> false)
+      && List.map fst
+           (T427.provider_state_of_json
+              (j427
+                 "{\"p1\":{\"provider\":{\"id\":\"other\"}},\"p2\":{\"models\":[]}}"))
+         = [ "p1" ]);
+   check "D427 model state default partial"
+     ((T427.model_state_of_json []
+         (j427
+            "{\"models\":{\"p\":{\"m\":{\"id\":\"m\"}}},\"defaultModel\":{\"providerID\":\"p\"}}"))
+        .T427.default_model
+      = None
+      && (T427.model_state_of_json []
+            (j427
+               "{\"defaultModel\":{\"providerID\":\"p\",\"modelID\":\"m\"}}"))
+           .T427.default_model
+         = Some ("p", "m")
+      && (T427.model_state_of_json [] (j427 "\"junk\"")).T427.models = []);
+   let dup_state427 : T427.agent_state =
+     {
+       agents =
+         [
+           ("x", j427 "{\"id\":\"dup\"}");
+           ("y", j427 "{\"id\":\"dup\"}");
+           ("z", j427 "{\"id\":\"z\"}");
+         ];
+       default = Some "y";
+     }
+   in
+   check "D427 sorted duplicate id drops twin"
+     (str427 (Json.Array (T427.agent_list_sorted dup_state427))
+      = "[{\"id\":\"dup\"},{\"id\":\"z\"}]");
+   let provider_editor427, provider_get427 = T427.provider_editor [] in
+   provider_editor427.T427.provider_models_update "p1" "m1" (fun _ ->
+       j427 "{\"id\":\"zzz\",\"providerID\":\"evil\"}");
+   check "D427 provider model providerID lax"
+     (match provider_get427 () with
+      | [ (_, record) ] ->
+          str427 (Json.Array (List.map snd record.T427.models))
+          = "[{\"id\":\"m1\",\"providerID\":\"evil\"}]"
+      | _ -> false);
+   let model_editor427, _model_get427 =
+     T427.model_editor
+       { T427.models = [ ("p1", []) ]; default_model = None; providers = [] }
+   in
+   model_editor427.T427.model_update "p1" "m1" (fun _ ->
+       j427 "{\"id\":\"zzz\",\"providerID\":\"evil\"}");
+   check "D427 model update forces both ids"
+     (str427 (Json.Array (model_editor427.T427.model_list None))
+      = "[{\"providerID\":\"p1\",\"id\":\"m1\"}]"
+      && model_editor427.T427.model_list (Some "ghost") = []
+      && model_editor427.T427.model_get "ghost" "m1" = None);
+   let registry427 =
+     T427.create_registry
+       ~seed:
+         (j427
+            "{\"agent\":{\"agents\":{\"build\":{\"id\":\"build\"}},\"default\":\"build\"},\"provider\":{\"p1\":{\"provider\":{\"id\":\"p1\"},\"models\":{\"m1\":{\"id\":\"m1\"}}}}}") ()
+   in
+   check "D427 registry seed json omissions"
+     (str427 (T427.registry_seed_json registry427)
+      = "{\"agent\":{\"agents\":{\"build\":{\"id\":\"build\"}},\"default\":\"build\"},\"command\":{},\"skill\":{},\"provider\":{\"p1\":{\"provider\":{\"id\":\"p1\"},\"models\":{\"m1\":{\"id\":\"m1\"}}}},\"model\":{\"models\":{},\"providers\":{\"p1\":{\"provider\":{\"id\":\"p1\"},\"models\":{\"m1\":{\"id\":\"m1\"}}}}}}"
+      && T427.registry_events registry427 = []);
+   check "D427 registry junk seed"
+     (str427
+        (T427.registry_seed_json
+           (T427.create_registry ~seed:(j427 "\"junk\"") ()))
+      = "{\"agent\":{\"agents\":{}},\"command\":{},\"skill\":{},\"provider\":{},\"model\":{\"models\":{},\"providers\":{}}}");
+   let notify427 = ref 0 in
+   let state427 =
+     T427.State.create ~name:"t427" ~initial:(fun () -> ref 0)
+       ~editor:(fun cell -> cell)
+       ~notify:(fun _ -> incr notify427) ()
+   in
+   let rev0_427 = T427.State.revision state427 in
+   let dispose427 =
+     T427.State.transform state427 (fun cell -> cell := !cell + 5)
+   in
+   let value1_427 = !(T427.State.get state427) in
+   let rev1_427 = T427.State.revision state427 in
+   T427.State.reload state427;
+   let value2_427 = !(T427.State.get state427) in
+   let rev2_427 = T427.State.revision state427 in
+   dispose427 ();
+   let value3_427 = !(T427.State.get state427) in
+   let rev3_427 = T427.State.revision state427 in
+   dispose427 ();
+   check "D427 state revision accounting"
+     (rev0_427 = 0 && value1_427 = 5 && rev1_427 = 1 && value2_427 = 5
+      && rev2_427 = 2 && value3_427 = 0 && rev3_427 = 4
+      && T427.State.revision state427 = 4 && !notify427 = 3);
+   let batch_state427 =
+     T427.State.create ~name:"b427" ~initial:(fun () -> ref 0)
+       ~editor:(fun cell -> cell)
+       ~notify:(fun _ -> failwith "notify-boom") ()
+   in
+   let batch_body427 =
+     match
+       T427.State.batch (fun () ->
+           let _dispose =
+             T427.State.transform batch_state427 (fun cell -> cell := 1)
+           in
+           failwith "body-boom")
+     with
+     | () -> "none"
+     | exception Failure message -> message
+   in
+   let batch_notify427 =
+     match
+       T427.State.batch (fun () ->
+           let _dispose =
+             T427.State.transform batch_state427 (fun cell -> cell := 2)
+           in
+           ())
+     with
+     | () -> "none"
+     | exception Failure message -> message
+   in
+   let batch_value427 = !(T427.State.get batch_state427) in
+   check "D427 batch error precedence"
+     (batch_body427 = "body-boom" && batch_notify427 = "notify-boom"
+      && batch_value427 = 2);
+   let shut_state427 =
+     T427.State.create ~name:"s427" ~initial:(fun () -> ref 0)
+       ~editor:(fun cell -> cell) ()
+   in
+   let _dispose_shut427 =
+     T427.State.transform shut_state427 (fun cell -> cell := 7)
+   in
+   let shut_before427 = !(T427.State.get shut_state427) in
+   T427.State.batch (fun () ->
+       T427.State.shutdown (fun () ->
+           let _dispose =
+             T427.State.transform shut_state427 (fun cell -> cell := 9)
+           in
+           ()));
+   let shut_after427 = !(T427.State.get shut_state427) in
+   let _dispose_shut2_427 =
+     T427.State.transform shut_state427 (fun cell -> cell := 11)
+   in
+   check "D427 shutdown nested in batch closes"
+     (shut_before427 = 7 && shut_after427 = 7
+      && !(T427.State.get shut_state427) = 7);
+   let reports427 = ref [] in
+   let group427 =
+     T427.State.group (fun failure refresh ->
+         reports427 := failure.T427.State.state :: !reports427;
+         refresh ())
+   in
+   let group_state427 =
+     T427.State.create ~name:"g427" ~initial:(fun () -> ref 0)
+       ~editor:(fun cell -> cell) ()
+   in
+   T427.State.with_group group427 (fun () ->
+       let _dispose =
+         T427.State.transform group_state427 (fun cell ->
+             ignore !cell;
+             failwith "g-boom")
+       in
+       ());
+   let group_value427 = !(T427.State.get group_state427) in
+   let group_rev427 = T427.State.revision group_state427 in
+   T427.State.with_group group427 (fun () ->
+       let _dispose =
+         T427.State.transform group_state427 (fun cell -> cell := 3)
+       in
+       ());
+   check "D427 failed group reregister noop"
+     (group_value427 = 0 && T427.State.group_failed group427
+      && !reports427 = [ "g427" ]
+      && !(T427.State.get group_state427) = 0
+      && T427.State.revision group_state427 = group_rev427);
+   let replay427 = T427.registry (fun () -> ref []) in
+   let dispose_a427 =
+     T427.register replay427 (fun cell -> cell := !cell @ [ "a" ])
+   in
+   let _dispose_b427 =
+     T427.register replay427 (fun cell -> cell := !cell @ [ "b" ])
+   in
+   let replay1_427 = !(T427.rebuild replay427) in
+   dispose_a427 ();
+   dispose_a427 ();
+   check "D427 registry replay double dispose"
+     (replay1_427 = [ "a"; "b" ] && !(T427.reload replay427) = [ "b" ]));
+
   print_endline "test_serve_slice_a ok"
