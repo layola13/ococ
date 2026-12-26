@@ -1348,6 +1348,9 @@ let setups : (string * setup) list = [
 
   ("ab7-service-unset-theme-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-get-env-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-service-set-port-bad-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-set-disabled-maybe-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5869,5 +5872,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-service-get-env-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "get"; "env"]))
+  );
+  ("ab7-service-set-port-bad-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "port"; "bad"]))
+  );
+  ("ab7-service-set-disabled-maybe-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "disabled"; "maybe"]))
   );
 ]

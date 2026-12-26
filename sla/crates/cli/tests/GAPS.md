@@ -425,3 +425,4 @@
   S298 auth import string/number probe on seg295 carrier, zero-increment coverage.
   S299 debug paths bogus/config probe on seg295 carrier, zero-increment coverage.
   S300 service unset theme/get env probe on seg295 carrier, zero-increment coverage.
+  S301 service set port/disabled validation probe on seg295 carrier, zero-increment coverage.
