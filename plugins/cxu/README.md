@@ -252,7 +252,22 @@ There are no per-action commands:
                http://127.0.0.1:<port>/api/relay-gateway/<provider>/<group>
                (/v1/responses /v1/messages /v1/chat/completions
                /v1/models; exact gateway token required,
-               cross-protocol refused except anthropic->chat)
+               cross-protocol refused except anthropic->chat).
+               kiro/auggie use gateway adapters like the
+               original: kiro env KIRO_KAS_ENDPOINT +
+               KIRO_KAS_CONTROL_PLANE_ENDPOINT + KIRO_API_KEY
+               points at .../kiro (AWS-JSON x-amz-target +
+               AWS EventStream GenerateAssistantResponse,
+               ListAvailableModels/GetProfile/...), auggie
+               env AUGMENT_API_URL + AUGMENT_API_TOKEN +
+               AUGMENT_SESSION_AUTH + AUGMENT_INDEXING_MODE
+               points at .../auggie (Augment redirector:
+               get-models/chat-stream/chat/completion/...).
+               Both translate to OpenAI chat and re-enter the
+               gateway chat route, so rotation/quota/mapping
+               apply; source the written .env, then run the
+               CLI. Real kiro/auggie binaries not yet verified
+               against the adapters.
 ```
 
 Add-relay mirrors the web UI quick create: name -> base URL
