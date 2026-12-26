@@ -103218,5 +103218,194 @@ None, None ));
       && (not (F.refresh_registry r [ ("todo", st321 true) ]))
       && F.registry_rebuilds r = 1
       && List.mem "todowrite" (F.registry_gated r).F.registered))
+
 ;
+  (* D322 Ai_job_outcomes deep boundary (self-select): D94 pinned the
+     main status/failure tables; this face deepens the edges D94 did
+     not touch -- duplicate keys first-wins at every lookup layer,
+     case/whitespace/empty raw statuses never normalized, non-object
+     bodies and error values, MiniMax task shadowing the top level,
+     numeric-code spelling strictness, and the trailing-space
+     unfinished_message for terminal outcomes. Pure, in-memory. *)
+  (let module AJ = Ai_job_outcomes in
+   let obj322 fields = Json.Object fields in
+   let s322 k v = (k, Json.String v) in
+   check "D322 duplicate status key first wins"
+     (AJ.xai_video_status
+        (obj322 [ s322 "status" "done"; s322 "status" "failed" ])
+      = AJ.Completed
+      && AJ.xai_video_status
+           (obj322 [ s322 "status" "failed"; s322 "status" "done" ])
+         = AJ.Failed "Provider");
+   check "D322 duplicate error key first wins"
+     (AJ.xai_video_status
+        (obj322
+           [ s322 "status" "failed";
+             ("error", obj322 [ s322 "code" "permission_denied" ]);
+             ("error", obj322 [ s322 "code" "invalid_argument" ]) ])
+      = AJ.Failed "Authentication");
+   check "D322 raw status case and whitespace not normalized"
+     (AJ.xai_video_status (obj322 [ s322 "status" "Done" ])
+      = AJ.Invalid_output
+          "xAI Video reported an unknown job status: \"Done\""
+      && AJ.xai_video_status (obj322 [ s322 "status" " done" ])
+         = AJ.Invalid_output
+             "xAI Video reported an unknown job status: \" done\""
+      && AJ.xai_video_status (obj322 [ s322 "status" "DONE" ])
+         <> AJ.Completed);
+   check "D322 empty status is unknown not invalid response"
+     (AJ.xai_video_status (obj322 [ s322 "status" "" ])
+      = AJ.Invalid_output "xAI Video reported an unknown job status: \"\""
+      && AJ.queued_image_status (obj322 [ s322 "status" "" ])
+         = AJ.Invalid_output
+             "Queued Image reported an unknown job status: \"\"");
+   check "D322 non-object bodies invalid response"
+     (AJ.xai_video_status (Json.Array [ obj322 [ s322 "status" "done" ] ])
+      = AJ.Invalid_output "xAI Video returned an invalid response"
+      && AJ.minimax_video_status (Json.String "succeeded")
+         = AJ.Invalid_output "MiniMax Video returned an invalid response"
+      && AJ.assemblyai_status (Json.Bool true)
+         = AJ.Invalid_output "AssemblyAI returned an invalid response"
+      && AJ.queued_image_status (Json.Number "1")
+         = AJ.Invalid_output "Queued Image returned an invalid response");
+   check "D322 xai non-object error defaults Provider"
+     (AJ.xai_video_status
+        (obj322 [ s322 "status" "failed"; s322 "error" "permission_denied" ])
+      = AJ.Failed "Provider"
+      && AJ.xai_video_status
+           (obj322 [ s322 "status" "failed"; ("error", Json.Null) ])
+         = AJ.Failed "Provider"
+      && AJ.xai_video_status
+           (obj322
+              [ s322 "status" "failed";
+                ("error", Json.Array [ obj322 [ s322 "code" "x" ] ]) ])
+         = AJ.Failed "Provider");
+   check "D322 xai numeric error code ignored"
+     (AJ.xai_video_status
+        (obj322
+           [ s322 "status" "failed";
+             ("error", obj322 [ ("code", Json.Number "403") ]) ])
+      = AJ.Failed "Provider"
+      && AJ.xai_video_status
+           (obj322
+              [ s322 "status" "failed";
+                ("error", obj322 [ ("code", Json.Bool false) ]) ])
+         = AJ.Failed "Provider");
+   check "D322 xai full running alias set"
+     (List.for_all
+        (fun raw ->
+          AJ.xai_video_status (obj322 [ s322 "status" raw ]) = AJ.Running)
+        [ "pending"; "queued"; "running"; "processing"; "in_progress" ]
+      && AJ.xai_video_status (obj322 [ s322 "status" "cancelled" ])
+         = AJ.Cancelled);
+   check "D322 minimax task shadows top level status"
+     (AJ.minimax_video_status
+        (obj322
+           [ s322 "status" "failed";
+             ("task", obj322 [ s322 "status" "running" ]) ])
+      = AJ.Running
+      && AJ.minimax_video_status
+           (obj322
+              [ s322 "status" "succeeded";
+                ("task", obj322 [ s322 "status" "expired" ]) ])
+         = AJ.Expired);
+   check "D322 minimax non-object task no fallback"
+     (AJ.minimax_video_status
+        (obj322 [ s322 "task" "x"; s322 "status" "succeeded" ])
+      = AJ.Invalid_output "MiniMax Video returned an invalid response"
+      && AJ.minimax_video_status
+           (obj322 [ ("task", Json.Null); s322 "status" "succeeded" ])
+         = AJ.Invalid_output "MiniMax Video returned an invalid response");
+   check "D322 minimax numeric code spelling strict"
+     (AJ.minimax_video_status
+        (obj322
+           [ s322 "status" "failed";
+             ("error", obj322 [ ("code", Json.Number "01002") ]) ])
+      = AJ.Failed "Provider"
+      && AJ.minimax_video_status
+           (obj322
+              [ s322 "status" "failed";
+                ("error", obj322 [ ("code", Json.Number "1002.0") ]) ])
+         = AJ.Failed "Provider"
+      && AJ.minimax_video_status
+           (obj322
+              [ s322 "status" "failed";
+                ("error", obj322 [ ("code", Json.Number "+1002") ]) ])
+         = AJ.Failed "Provider");
+   check "D322 minimax typed code and full failure table"
+     (AJ.minimax_video_status
+        (obj322
+           [ s322 "status" "failed";
+             ("error", obj322 [ ("code", Json.Bool true) ]) ])
+      = AJ.Failed "Provider"
+      && List.for_all
+           (fun (code, tag) ->
+             AJ.failure_of AJ.minimax_video_failure_table (Some code) = tag)
+           [ ("1002", "RateLimit"); ("1004", "Authentication");
+             ("1026", "ContentFilter"); ("1027", "ContentFilter");
+             ("1039", "RateLimit"); ("2013", "InvalidRequest");
+             ("2049", "Authentication") ]);
+   check "D322 minimax unknown status message"
+     (AJ.minimax_video_status (obj322 [ s322 "status" "pending" ])
+      = AJ.Invalid_output
+          "MiniMax Video reported an unknown job status: \"pending\""
+      && AJ.minimax_video_status
+           (obj322 [ ("task", obj322 [ s322 "status" "done" ]) ])
+         = AJ.Invalid_output
+             "MiniMax Video reported an unknown job status: \"done\"");
+   check "D322 queued image narrow table"
+     (AJ.queued_image_status (obj322 [ s322 "status" "running" ])
+      = AJ.Invalid_output
+          "Queued Image reported an unknown job status: \"running\""
+      && AJ.queued_image_status (obj322 [ s322 "status" "queued" ])
+         = AJ.Invalid_output
+             "Queued Image reported an unknown job status: \"queued\""
+      && AJ.queued_image_status (obj322 [ s322 "status" "cancelled" ])
+         <> AJ.Cancelled);
+   check "D322 assemblyai narrow table"
+     (AJ.assemblyai_status (obj322 [ s322 "status" "cancelled" ])
+      = AJ.Invalid_output
+          "AssemblyAI reported an unknown job status: \"cancelled\""
+      && AJ.assemblyai_status (obj322 [ s322 "status" "failed" ])
+         = AJ.Invalid_output
+             "AssemblyAI reported an unknown job status: \"failed\""
+      && AJ.assemblyai_status (obj322 [ s322 "status" "expired" ])
+         <> AJ.Expired);
+   check "D322 unfinished message terminal trailing space"
+     (AJ.unfinished_message ~name:"V" ~id:"j" (AJ.Failed "X")
+      = "V generation j "
+      && AJ.unfinished_message ~name:"V" ~id:"j" AJ.Completed
+         = "V generation j "
+      && AJ.unfinished_message ~name:"V" ~id:"j"
+           (AJ.Invalid_output "m")
+         = "V generation j ");
+   check "D322 state_of and failure_of duplicate and empty"
+     (AJ.state_of [ ("a", "running"); ("a", "failed") ] "a" = "running"
+      && AJ.state_of [] "a" = "unknown"
+      && AJ.failure_of [ ("c", "RateLimit"); ("c", "Provider") ] (Some "c")
+         = "RateLimit"
+      && AJ.failure_of AJ.minimax_video_failure_table (Some "") = "Provider"
+      && AJ.failure_of [] (Some "1002") = "Provider");
+   check "D322 status duplicate table entry first wins"
+     (AJ.status ~name:"J" ~table:[ ("x", "paused"); ("x", "running") ]
+        ~raw:"x" ~failed_tag:"Provider"
+      = AJ.Invalid_output "J reported an unknown job status"
+      && AJ.status ~name:"J" ~table:[ ("x", "running"); ("x", "failed") ]
+           ~raw:"x" ~failed_tag:"Provider"
+         = AJ.Running);
+   check "D322 status failed tag passthrough verbatim"
+     (AJ.status ~name:"J" ~table:[ ("x", "failed") ] ~raw:"x"
+        ~failed_tag:""
+      = AJ.Failed ""
+      && AJ.result_failure (AJ.Failed "") = ""
+      && AJ.status ~name:"J" ~table:[ ("x", "failed") ] ~raw:"x"
+           ~failed_tag:"Custom"
+         = AJ.Failed "Custom");
+   check "D322 field helpers duplicate and typed"
+     (AJ.field (obj322 [ s322 "k" "1"; s322 "k" "2" ]) "k"
+      = Some (Json.String "1")
+      && AJ.field_string (obj322 [ ("k", Json.Number "1") ]) "k" = None
+      && AJ.field (Json.Array []) "k" = None
+      && AJ.field_string Json.Null "k" = None
+      && AJ.field (obj322 []) "k" = None));
   print_endline "test_serve_slice_a ok"
