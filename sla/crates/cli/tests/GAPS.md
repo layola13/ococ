@@ -418,3 +418,4 @@
   S291 session export unknown OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S292 session delete unknown OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S293 auth login openai OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S294 auth logout openai OPENCODE_CONFIG_CONTENT seeded segment coverage.
