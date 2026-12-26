@@ -106661,4 +106661,114 @@ None, None ));
       = [ "headers"; "body"; "extraBody" ]
       && r.P340.compatible_body = None));
 
+  (* D341 (self-select, D340 sent 96674 awaiting booking):
+     Server_auth deep remainder boundary. D110 pinned constants,
+     empty-password-as-none, base64url basics, ct_equal basics,
+     session issue/verify shape and rejections, no-expiry-check
+     characterization, file-ticket path binding and expiry
+     boundary, label separation and authorized basics. This face
+     pins the remainder: crafted leading-zero and zero stamps
+     verify (MAC is over the stamp string as written), huge
+     stamps overflow to rejection, plus/space stamps rejected,
+     whitespace password counts as a password, empty configured
+     username matches empty user, username is case-sensitive,
+     negative now_ms and sub-second truncation in issue stamps,
+     newline in ticket path stays bound to the whole path,
+     base64url lengths for every residue and all-0xff input,
+     verify_signature returning the parsed stamp including
+     leading zeros, empty label/password/payload signing, MAC
+     charset, future ticket verifying early, unicode password.
+     Codemode skipped. *)
+  (let module A341 = Server_auth in
+   let cfg341 pw user = { A341.password = pw; username = user } in
+   let c341 = cfg341 (Some "secret") "opencode" in
+   let crafted341 stamp = stamp ^ "." ^ A341.sign "secret" stamp in
+   check "D341 crafted leading-zero stamp verifies"
+     (A341.verify_session (crafted341 "000123") c341);
+   check "D341 crafted zero stamp verifies"
+     (A341.verify_session (crafted341 "0") c341);
+   check "D341 huge stamp overflows to rejection"
+     (not (A341.verify_session (crafted341 "99999999999999999999999") c341));
+   check "D341 plus and space stamps rejected"
+     (not (A341.verify_session (crafted341 "+123") c341)
+      && not (A341.verify_session (crafted341 " 123") c341)
+      && not (A341.verify_session (crafted341 "123 ") c341));
+   check "D341 whitespace password counts as password"
+     (A341.required (cfg341 (Some " ") "u")
+      && A341.password_of (cfg341 (Some " ") "u") = Some " ");
+   check "D341 empty configured username matches empty user"
+     (A341.authorized ~username:"" ~password:"secret"
+        (cfg341 (Some "secret") ""));
+   check "D341 username case sensitive"
+     (not
+        (A341.authorized ~username:"OpenCode" ~password:"secret" c341));
+   check "D341 negative now_ms stamp and verify"
+     (match A341.issue_session c341 ~now_ms:(-1_500) with
+      | Some t ->
+          String.sub t 0 (String.index t '.') = "34559999"
+          && A341.verify_session t c341
+      | None -> false);
+   check "D341 sub-second now_ms truncates"
+     (match A341.issue_session c341 ~now_ms:1_999 with
+      | Some t -> String.sub t 0 (String.index t '.') = "34560001"
+      | None -> false);
+   check "D341 newline path bound to whole path"
+     (match A341.issue_file_ticket c341 ~path:"a\nb" ~now_ms:0 with
+      | Some (t, _) ->
+          A341.verify_file_ticket t ~path:"a\nb" c341 ~now_ms:0
+          && not (A341.verify_file_ticket t ~path:"b" c341 ~now_ms:0)
+          && not (A341.verify_file_ticket t ~path:"a" c341 ~now_ms:0)
+      | None -> false);
+   check "D341 base64url every residue length"
+     (A341.base64url_encode "a" = "YQ"
+      && A341.base64url_encode "ab" = "YWI"
+      && A341.base64url_encode "abc" = "YWJj"
+      && A341.base64url_encode "abcd" = "YWJjZA");
+   check "D341 base64url all ff"
+     (A341.base64url_encode "\255\255\255" = "____");
+   check "D341 verify_signature returns parsed stamp"
+     (A341.verify_signature "42.mac" (fun _ -> "mac") = Some 42
+      && A341.verify_signature "0042.mac"
+           (fun s -> if s = "0042" then "mac" else "x")
+         = Some 42
+      && A341.verify_signature "42.mac" (fun _ -> "nope") = None);
+   check "D341 empty label password payload sign"
+     (String.length (A341.sign ~label:"" "secret" "p") = 43
+      && String.length (A341.sign "" "p") = 43
+      && A341.sign "secret" "" = A341.sign "secret" ""
+      && A341.sign ~label:"" "secret" "p" <> A341.sign "secret" "p");
+   check "D341 mac charset url safe"
+     (let t = crafted341 "123" in
+      let mac = String.sub t 4 (String.length t - 4) in
+      String.length mac = 43
+      && String.for_all
+           (fun ch ->
+             (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
+             || (ch >= '0' && ch <= '9') || ch = '-' || ch = '_')
+           mac);
+   check "D341 future ticket verifies before issue time"
+     (match A341.issue_file_ticket c341 ~path:"/x" ~now_ms:10_000_000 with
+      | Some (t, expires) ->
+          expires = 13_600_000
+          && A341.verify_file_ticket t ~path:"/x" c341 ~now_ms:0
+      | None -> false);
+   check "D341 unicode password authorized"
+     (A341.authorized ~username:"opencode" ~password:"\228\184\173"
+        (cfg341 (Some "\228\184\173") "opencode"));
+   check "D341 ct_equal prefix and suffix differ"
+     (not (A341.ct_equal "abc" "abcd")
+      && not (A341.ct_equal "xabc" "abc")
+      && A341.ct_equal "\000\255" "\000\255");
+   check "D341 equal_secret empty and space"
+     (A341.equal_secret "" "" && not (A341.equal_secret " " ""));
+   check "D341 session token for other username config rejected"
+     (match A341.issue_session c341 ~now_ms:0 with
+      | Some t ->
+          not
+            (A341.authorized ~username:"opencode" ~password:t
+               (cfg341 (Some "secret") "admin"))
+          && A341.authorized ~username:"admin" ~password:t
+               (cfg341 (Some "secret") "admin")
+      | None -> false));
+
   print_endline "test_serve_slice_a ok"
