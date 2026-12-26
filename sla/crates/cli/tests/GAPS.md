@@ -417,3 +417,4 @@
   S290 run --attach http://127.0.0.1:1 OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S291 session export unknown OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S292 session delete unknown OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S293 auth login openai OPENCODE_CONFIG_CONTENT seeded segment coverage.

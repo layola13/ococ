@@ -24742,6 +24742,46 @@ fn h_seg_298() {
     h_run_case(cl_s("ab7-session-delete-envcfg-model"), code, &st, &detail);
 }
 
+fn h_seg_299() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"theme\":\"dark\"}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("login"));
+    argv.push(cl_s("openai"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-auth-login-envcfg-theme"), code, &st, &detail);
+}
+
+fn h_seg_300() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("login"));
+    argv.push(cl_s("openai"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-auth-login-envcfg-model"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -25041,5 +25081,7 @@ fn main() -> i64 {
     h_seg_296();
     h_seg_297();
     h_seg_298();
+    h_seg_299();
+    h_seg_300();
     return 0;
 }
