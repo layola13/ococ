@@ -136948,4 +136948,252 @@ None, None ));
      = [ ("a", 1); ("a", 2); ("b", 1) ]
     && CD468.dedup [ true; true; false; true ] = [ true; false ]);
 
+  (* D469 (self-select): Push_crypto deep boundary remainder
+     beyond D131 (hkdf/agree/seal basics) and D241 (crypto
+     residuals inside the Push_sender face); 149 lines, last own
+     face D241, source md5 unchanged since D241. Residuals pinned
+     as-is for muse ruling: agree rejects non-canonical base64
+     (missing padding, whitespace, urlsafe alphabet) via its
+     re-encode check, but seal/open_sealed accept the same
+     non-canonical secret and sealed box because base64_decode
+     is lenient; compute_secret accepts a peer point with
+     trailing bytes past the 65-byte point and derives the same
+     shared secret; a seal nonce longer than 12 bytes produces
+     a box open_sealed can never open, and shorter than 12
+     raises raw index out of bounds. *)
+  let module P469 = Push_crypto in
+  let hex469 s =
+    let buf = Buffer.create (2 * String.length s) in
+    String.iter
+      (fun c -> Buffer.add_string buf (Printf.sprintf "%02x" (Char.code c)))
+      s;
+    Buffer.contents buf
+  in
+  check "D469 spki prefix exact"
+    (String.length P469.p256_spki = 26
+    && hex469 P469.p256_spki
+       = "3059301306072a8648ce3d020106082a8648ce3d030107034200");
+  check "D469 hkdf empty inputs vectors"
+    (hex469 (P469.hkdf_sha256 ~ikm:"" ~salt:"" ~info:"" 32)
+     = "eb70f01dede9afafa449eee1b1286504e1f62388b3f7dd4f956697b0e828fe18"
+    && hex469 (P469.hkdf_sha256 ~ikm:"" ~salt:"s" ~info:"n" 32)
+       = "03d60fcb7a0d9609f74dd36cc8e41189137c966f4653509e099f6c8cd031165d");
+  check "D469 hkdf long salt binary info vectors"
+    (hex469
+       (P469.hkdf_sha256 ~ikm:"i" ~salt:(String.make 100 's') ~info:"n" 32)
+     = "957bdbb730d53ed6a578a32a5fca4c1431432a3796d114534f704c6223203142"
+    && hex469 (P469.hkdf_sha256 ~ikm:"i\000k" ~salt:"s" ~info:"a\000b\255" 32)
+       = "60a1323c62c9175d21cab3faad0a828f9f8681f35f5b9d528920b3456576ecc5");
+  check "D469 hkdf prefix lengths ikm sensitivity"
+    (let full469 = P469.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n" 64 in
+     P469.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n" 1 = String.sub full469 0 1
+     && P469.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n" 31
+        = String.sub full469 0 31
+     && P469.hkdf_sha256 ~ikm:"i" ~salt:"s" ~info:"n" 33
+        = String.sub full469 0 33
+     && P469.hkdf_sha256 ~ikm:"i1" ~salt:"s" ~info:"n" 32
+        <> P469.hkdf_sha256 ~ikm:"i2" ~salt:"s" ~info:"n" 32);
+  let keys469 =
+    match (P469.new_server_key (), P469.new_server_key ()) with
+    | Some a, Some b -> Some (a, b)
+    | _ -> None
+  in
+  check "D469 new server key shape fresh"
+    (match keys469 with
+     | Some ((der1, pt1), (der2, pt2)) ->
+         String.length der1 = 121 && String.length pt1 = 65
+         && pt1.[0] = '\004' && der1 <> der2 && pt1 <> pt2
+     | None -> false);
+  check "D469 compute secret symmetric"
+    (match keys469 with
+     | Some ((der1, pt1), (der2, pt2)) -> (
+         match (P469.compute_secret der1 pt2, P469.compute_secret der2 pt1) with
+         | Some a, Some b -> String.length a = 32 && a = b
+         | _ -> false)
+     | None -> false);
+  check "D469 compute secret garbage shapes none"
+    (match keys469 with
+     | Some ((der1, _), (_, pt2)) ->
+         P469.compute_secret "garbage" pt2 = None
+         && P469.compute_secret "" pt2 = None
+         && P469.compute_secret der1 (String.make 65 'x') = None
+         && P469.compute_secret der1 (String.make 64 '\004') = None
+         && P469.compute_secret der1 "" = None
+         && P469.compute_secret der1 ("\004" ^ String.make 64 '\000') = None
+     | None -> false);
+  check "D469 compute secret trailing point bytes accepted"
+    (match keys469 with
+     | Some ((der1, _), (_, pt2)) -> (
+         match
+           (P469.compute_secret der1 pt2, P469.compute_secret der1 (pt2 ^ "XYZ"))
+         with
+         | Some a, Some b -> a = b
+         | _ -> false)
+     | None -> false);
+  let phone469 =
+    "BHvfS0e6+BsFNoL0ldAKxAk6+1rjghLIbSEzCM8lSNS5TRH+laD0BzThaKT1AjXJ7+kNUokkFtvnxui084Bdtxc="
+  in
+  check "D469 agree noncanonical base64 rejected"
+    (P469.agree
+       ~phone_key:(String.sub phone469 0 (String.length phone469 - 1))
+       ~id:"dev1"
+     = None
+    && P469.agree ~phone_key:(" " ^ phone469) ~id:"dev1" = None
+    && P469.agree ~phone_key:(phone469 ^ "\n") ~id:"dev1" = None
+    && P469.agree
+         ~phone_key:
+           (String.map
+              (fun c -> if c = '+' then '-' else if c = '/' then '_' else c)
+              phone469)
+         ~id:"dev1"
+       = None);
+  check "D469 agree point length offcurve rejected"
+    (match Machine_link.base64_decode phone469 with
+     | Some p ->
+         P469.agree
+           ~phone_key:(Machine_link.base64_encode (String.sub p 0 64))
+           ~id:"dev1"
+         = None
+         && P469.agree ~phone_key:(Machine_link.base64_encode (p ^ "x"))
+              ~id:"dev1"
+            = None
+         && P469.agree
+              ~phone_key:
+                (Machine_link.base64_encode ("\004" ^ String.make 64 '\001'))
+              ~id:"dev1"
+            = None
+     | None -> false);
+  check "D469 agree id shapes canonical outputs"
+    (match
+       (P469.agree ~phone_key:phone469 ~id:"", P469.agree ~phone_key:phone469
+          ~id:"dev:1\nx")
+     with
+     | Some a, Some b ->
+         String.length a.P469.server_key = 88
+         && String.length a.P469.secret = 44
+         && (match Machine_link.base64_decode a.P469.server_key with
+             | Some p -> Machine_link.base64_encode p = a.P469.server_key
+             | None -> false)
+         && (match Machine_link.base64_decode a.P469.secret with
+             | Some s ->
+                 String.length s = 32
+                 && Machine_link.base64_encode s = a.P469.secret
+             | None -> false)
+         && a.P469.secret <> b.P469.secret
+     | _ -> false);
+  let secret469 = Machine_link.base64_encode (String.make 32 'k') in
+  let nonce469 = String.make 12 'n' in
+  let nopad469 s = String.sub s 0 (String.length s - 1) in
+  check "D469 seal lenient secret canonical equal"
+    (P469.seal ~nonce:nonce469 ~secret:(nopad469 secret469) ~id:"dev1" "x"
+     = P469.seal ~nonce:nonce469 ~secret:secret469 ~id:"dev1" "x"
+    && P469.seal ~nonce:nonce469 ~secret:(secret469 ^ "\n") ~id:"dev1" "x"
+       = P469.seal ~nonce:nonce469 ~secret:secret469 ~id:"dev1" "x"
+    && P469.seal ~nonce:nonce469 ~secret:"" ~id:"dev1" "x" = None);
+  check "D469 seal zero nonce exact vector"
+    (P469.seal ~nonce:(String.make 12 '\000') ~secret:secret469 ~id:"dev1"
+       "hello"
+     = Some "AAAAAAAAAAAAAAAAiAucxahPkEGm8axkRH2KRzgFWEY/");
+  check "D469 seal all bytes and big roundtrip"
+    (let all469 = String.init 256 Char.chr in
+     let big469 = String.make 100000 'y' in
+     (match P469.seal ~nonce:nonce469 ~secret:secret469 ~id:"dev1" all469 with
+      | Some s -> P469.open_sealed ~secret:secret469 ~id:"dev1" s = Some all469
+      | None -> false)
+     && match P469.seal ~nonce:nonce469 ~secret:secret469 ~id:"dev1" big469 with
+        | Some s ->
+            (match Machine_link.base64_decode s with
+             | Some b -> String.length b = 12 + 100000 + 16
+             | None -> false)
+            && P469.open_sealed ~secret:secret469 ~id:"dev1" s = Some big469
+        | None -> false);
+  check "D469 seal random nonce differs both open"
+    (match
+       ( P469.seal ~secret:secret469 ~id:"dev1" "hi",
+         P469.seal ~secret:secret469 ~id:"dev1" "hi" )
+     with
+     | Some a, Some b ->
+         a <> b
+         && P469.open_sealed ~secret:secret469 ~id:"dev1" a = Some "hi"
+         && P469.open_sealed ~secret:secret469 ~id:"dev1" b = Some "hi"
+     | _ -> false);
+  check "D469 seal nonce length residuals"
+    ((try
+        ignore
+          (P469.seal ~nonce:"" ~secret:secret469 ~id:"dev1" "hi");
+        false
+      with Invalid_argument msg -> msg = "index out of bounds")
+    && (try
+          ignore
+            (P469.seal ~nonce:"n" ~secret:secret469 ~id:"dev1" "hi");
+          false
+        with Invalid_argument msg -> msg = "index out of bounds")
+    && List.for_all
+         (fun n ->
+           match
+             P469.seal ~nonce:(String.make n 'n') ~secret:secret469 ~id:"dev1"
+               "hi"
+           with
+           | Some s -> P469.open_sealed ~secret:secret469 ~id:"dev1" s = None
+           | None -> false)
+         [ 13; 16; 32 ]);
+  let sealed469 =
+    match P469.seal ~nonce:nonce469 ~secret:secret469 ~id:"dev1" "hello push" with
+    | Some s -> s
+    | None -> ""
+  in
+  check "D469 open lenient sealed exact28 empty"
+    (P469.open_sealed ~secret:secret469 ~id:"dev1" (nopad469 sealed469)
+     = Some "hello push"
+    && P469.open_sealed ~secret:secret469 ~id:"dev1" (sealed469 ^ "\n")
+       = Some "hello push"
+    && P469.open_sealed ~secret:secret469 ~id:"dev1" "" = None
+    && match P469.seal ~nonce:nonce469 ~secret:secret469 ~id:"dev1" "" with
+       | Some s ->
+           (match Machine_link.base64_decode s with
+            | Some b -> String.length b = 28
+            | None -> false)
+           && P469.open_sealed ~secret:secret469 ~id:"dev1" s = Some ""
+       | None -> false);
+  check "D469 open tamper nonce ciphertext appended"
+    (let tamper469 idx =
+       match Machine_link.base64_decode sealed469 with
+       | Some b ->
+           let t = Bytes.of_string b in
+           Bytes.set t idx (Char.chr (Char.code (Bytes.get t idx) lxor 1));
+           P469.open_sealed ~secret:secret469 ~id:"dev1"
+             (Machine_link.base64_encode (Bytes.to_string t))
+           = None
+       | None -> false
+     in
+     tamper469 0 && tamper469 12
+     && match Machine_link.base64_decode sealed469 with
+        | Some b ->
+            P469.open_sealed ~secret:secret469 ~id:"dev1"
+              (Machine_link.base64_encode (b ^ "x"))
+            = None
+        | None -> false);
+  check "D469 open secret shapes id exact"
+    (P469.open_sealed ~secret:"!!!not-b64!!!" ~id:"dev1" sealed469 = None
+    && P469.open_sealed
+         ~secret:(Machine_link.base64_encode (String.make 31 'k'))
+         ~id:"dev1" sealed469
+       = None
+    && P469.open_sealed
+         ~secret:(Machine_link.base64_encode (String.make 33 'k'))
+         ~id:"dev1" sealed469
+       = None
+    && P469.open_sealed ~secret:(nopad469 secret469) ~id:"dev1" sealed469
+       = Some "hello push"
+    && P469.open_sealed ~secret:(secret469 ^ "\n") ~id:"dev1" sealed469
+       = Some "hello push"
+    && P469.open_sealed ~secret:secret469 ~id:"DEV1" sealed469 = None
+    && P469.open_sealed ~secret:secret469 ~id:"dev1 " sealed469 = None);
+  check "D469 seal id colon newline roundtrip"
+    (match P469.seal ~nonce:nonce469 ~secret:secret469 ~id:"a:b\nc" "hi" with
+     | Some s ->
+         P469.open_sealed ~secret:secret469 ~id:"a:b\nc" s = Some "hi"
+         && P469.open_sealed ~secret:secret469 ~id:"a:b" s = None
+     | None -> false);
+
   print_endline "test_serve_slice_a ok"
