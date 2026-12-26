@@ -110,6 +110,13 @@ type server_plugin = {
     (Json.t, rpc_error) result;
   on_event : Json.t -> unit;
   on_dispose : unit -> unit;
+  (* Whether [on_load]/[transforms] read the seeded registry
+     [state]. The seed is the whole catalog JSON; plugins that
+     never read it set this false and the host skips sending it
+     (describe negotiation), which is most of server-plugin load
+     time with several plugins installed. Default true keeps
+     existing plugins receiving the full seed. *)
+  needs_state : bool;
 }
 
 let default_server ~id =
@@ -132,6 +139,7 @@ let default_server ~id =
         Error (rpc_error "rpc.internal" "RPC call failed"));
     on_event = (fun _ -> ());
     on_dispose = (fun () -> ());
+    needs_state = true;
   }
 
 let string_field name json =
@@ -554,6 +562,13 @@ let serve_server (plugin : server_plugin) =
       | None -> Json.Null
     in
     match string_field "method" json with
+    | Some "describe" ->
+        reply id
+          (Json.Object
+             [
+               ("id", Json.String plugin.id);
+               ("needsState", Json.Bool plugin.needs_state);
+             ])
     | Some "load" -> (
         match plugin.on_load params with
         | Ok () -> reply id (load_result plugin)

@@ -482,6 +482,18 @@ let load ?timeout_ms ?(options = Json.Object []) ?(location = Json.Object [])
   if not (Sys.file_exists path) then
     Error (Plugin.entrypoint_not_found path)
   else
+    (* describe negotiation: a plugin that never reads the seeded
+       registry state (whole-catalog JSON) opts out, and load
+       sends an empty state instead of serializing + shipping +
+       parsing megabytes per plugin. Old SDKs answer describe
+       with an unknown-method error and get the full seed. *)
+    let state =
+      match request ?timeout_ms host "describe" (Json.Object []) with
+      | Ok result
+        when Json.find "needsState" result = Some (Json.Bool false) ->
+          Json.Object []
+      | _ -> state
+    in
     let params =
       Json.Object
         [

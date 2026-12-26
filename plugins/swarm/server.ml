@@ -163,6 +163,7 @@ let () =
       (default_server ~id:"swarm") with
       tools = [ swarm_tool ];
       on_event = Swarm_common.on_host_event;
+      needs_state = false;
       on_load =
         (fun _ ->
           (* wakeup scheduler + worker reaper: fires due

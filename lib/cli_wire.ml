@@ -796,20 +796,45 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
        (core/state.ts initial state), so apply_snapshot merges over
        the real agent/command/provider/model state and later
        plugins load over the merged registry. *)
-    let registry_seed = plugin_seed_state ~agents ~catalog ~commands in
     (* Generation reuse: an unchanged plan+seed reloads against the
        retained wiring (unchanged target+revision plugins keep
        running, no host respawn); a changed plan supersedes and
-       disposes the previous generation. *)
+       disposes the previous generation. The fingerprint hashes
+       identity only (agent/command/provider/model ids): serializing
+       the full registry seed (whole catalog JSON, twice over) just
+       to hash it was a startup heap/time burst with plugins
+       installed, and the seed itself is only built on a miss. *)
     let fingerprint =
-      Digest.to_hex
-        (Digest.string
-           (Json.to_string registry_seed
-           ^ String.concat "\n"
-               (List.map
-                  (fun (item : Plugin_wiring.plan_item) ->
-                    item.target ^ Json.to_string (Json.Object item.options))
-                  plan.items)))
+      let buffer = Buffer.create 4096 in
+      List.iter
+        (fun (agent : Agent.info) ->
+          Buffer.add_string buffer agent.id;
+          Buffer.add_char buffer '\n')
+        agents.Agent.agents;
+      List.iter
+        (fun (snapshot : Models_catalog.snapshot) ->
+          Buffer.add_string buffer snapshot.provider.id;
+          Buffer.add_char buffer ':';
+          List.iter
+            (fun (model : Models_catalog.model_info) ->
+              Buffer.add_string buffer model.id;
+              Buffer.add_char buffer ',')
+            snapshot.models;
+          Buffer.add_char buffer '\n')
+        catalog;
+      List.iter
+        (fun (name, _description) ->
+          Buffer.add_string buffer name;
+          Buffer.add_char buffer '\n')
+        commands;
+      List.iter
+        (fun (item : Plugin_wiring.plan_item) ->
+          Buffer.add_string buffer item.target;
+          Buffer.add_string buffer
+            (Json.to_string (Json.Object item.options));
+          Buffer.add_char buffer '\n')
+        plan.items;
+      Digest.to_hex (Digest.string (Buffer.contents buffer))
     in
     let wiring =
       match !plugin_generation_cache with
@@ -822,6 +847,9 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
           (match previous with
            | Some (_, old) -> Plugin_wiring.dispose old
            | None -> ());
+          let registry_seed =
+            plugin_seed_state ~agents ~catalog ~commands
+          in
           let wiring = Plugin_wiring.load ~registry_seed plan in
           Plugin_wiring.retain wiring;
           plugin_generation_cache := Some (fingerprint, wiring);
