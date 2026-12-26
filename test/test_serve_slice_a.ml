@@ -120625,4 +120625,229 @@ None, None ));
       done;
       !total = 3 * 5050));
 
+  (* D406 (self-select, serve P0, codemode skipped):
+     Network_guard deep boundary remainder. D72 pinned the exact
+     host set, scheme stripping, userinfo last-@ wins, case and
+     trailing-dot rejection, bracket handling, query without
+     slash, empty authority and refuse semantics; D345 pinned
+     degenerate schemes, extra slashes, port colons, fragment and
+     query in authority, at-sign edges, bracket suffixes,
+     whitespace, alternate spellings, backslash and multi-refusal
+     ordering. This face deepens the remainder: host-list spine
+     identity, byte-level near misses, empty and punctuated
+     schemes, unchecked port text, at-signs in path/query/fragment
+     flipping the authority, bracketed non-IPv6 content, percent
+     and unicode spellings, hostname identity versus extraction,
+     and refuse_network result identity, exception identity,
+     violation-list snapshot stability, empty method/url message
+     shape, interleaved loopback/refusal ordering and refusal
+     scale.
+     Probe-verified against verbatim lib/network_guard.ml;
+     native deferred.
+     Residuals pinned as-is for muse ruling: an at-sign inside a
+     slash-less query or fragment replaces the host (evil?@localhost
+     is loopback, localhost?@evil is not); bracketed [localhost]
+     is loopback and any bracket suffix is ignored; port text is
+     never validated; percent-encoded and unicode spellings are
+     not decoded. *)
+  (let module N406 = Network_guard in
+   let loop406 = N406.is_loopback_url in
+   let host406 = N406.hostname_of_url in
+   check "D406 loopback_hosts spine stable distinct"
+     (N406.loopback_hosts == N406.loopback_hosts
+      && List.length N406.loopback_hosts = 3
+      && List.length (List.sort_uniq compare N406.loopback_hosts) = 3
+      && List.for_all (fun h -> loop406 ("http://" ^ h ^ "/"))
+           [ "localhost"; "127.0.0.1" ]
+      && loop406 "http://[::1]/");
+   check "D406 byte near misses rejected decimal escape accepted"
+     (List.for_all
+        (fun u -> not (loop406 u))
+        [ "http://localhost\000/"; "http://\000localhost/";
+          "http://localhos\116x/"; "http://localhost\226\128\139/";
+          "http://\tlocalhost/"; "http://localhost\n/";
+          "http:// localhost /"; "http://127.0.0.1\001/" ]
+      && loop406 "http://localhos\116/"
+      && loop406 "http://\108ocalhost/");
+   check "D406 empty and punctuated schemes strip"
+     (loop406 "://localhost/"
+      && loop406 "a+b-c.d://localhost/"
+      && loop406 "1://127.0.0.1/"
+      && not (loop406 "http: //localhost/")
+      && not (loop406 "http:/\\/localhost/")
+      && host406 "x://example.com/p" = "example.com");
+   check "D406 port text never validated"
+     (loop406 "http://localhost:abc/"
+      && loop406 "http://localhost:/"
+      && loop406 "http://localhost:4096:extra/"
+      && loop406 "http://localhost:-1/"
+      && loop406 "http://[::1]:notaport/"
+      && host406 "http://example.com:80:90/p" = "example.com");
+   check "D406 at-sign in path ignored"
+     (loop406 "http://localhost/@evil.example"
+      && not (loop406 "http://evil.example/@localhost")
+      && host406 "http://localhost/a@b@c" = "localhost");
+   check "D406 at-sign in slashless query flips host"
+     (loop406 "http://evil.example?@localhost"
+      && not (loop406 "http://localhost?@evil.example")
+      && host406 "http://evil.example?x=@localhost" = "localhost"
+      && not (loop406 "http://localhost?x=@evil.example"));
+   check "D406 at-sign in slashless fragment flips host"
+     (loop406 "http://evil.example#@localhost"
+      && not (loop406 "http://localhost#@evil.example")
+      && host406 "http://evil.example#@127.0.0.1" = "127.0.0.1");
+   check "D406 empty userinfo and bare at-signs"
+     (loop406 "http://@localhost/"
+      && loop406 "http://@@localhost/"
+      && not (loop406 "http://localhost@/")
+      && not (loop406 "http://@/")
+      && host406 "http://@@example.com/" = "example.com");
+   check "D406 colon before at-sign is userinfo"
+     (loop406 "evil.example:80@localhost"
+      && not (loop406 "localhost:80@evil.example")
+      && loop406 "user:pass:word@localhost:4096/x"
+      && host406 "a:b:c@example.com:8443/p" = "example.com");
+   check "D406 bracketed non-ipv6 content verbatim"
+     (loop406 "http://[localhost]/"
+      && loop406 "http://[127.0.0.1]/"
+      && not (loop406 "http://[LOCALHOST]/")
+      && host406 "http://[example.com]:80/p" = "example.com"
+      && host406 "http://[[::1]]/" = "[::1"
+      && not (loop406 "http://[[::1]]/"));
+   check "D406 bracket suffix ignored extra close kept out"
+     (loop406 "http://[::1]extra/"
+      && loop406 "http://[::1]]/"
+      && loop406 "http://[::1]:bad:port/"
+      && not (loop406 "http://[]::1/")
+      && host406 "http://[::1]junk" = "::1");
+   check "D406 ipv6 alternate spellings rejected"
+     (List.for_all
+        (fun u -> not (loop406 u))
+        [ "http://[::01]/"; "http://[0:0:0:0:0:0:0:1]/";
+          "http://[::1%25lo]/"; "http://[::ffff:127.0.0.1]/";
+          "http://::1/"; "http://[::2]/" ]
+      && host406 "http://[::ffff:127.0.0.1]/" = "::ffff:127.0.0.1");
+   check "D406 percent and unicode spellings not decoded"
+     (List.for_all
+        (fun u -> not (loop406 u))
+        [ "http://%6cocalhost/"; "http://localhost%2e/";
+          "http://127%2e0.0.1/"; "http://localh\239\189\191st/";
+          "http://\239\189\140ocalhost/" ]
+      && host406 "http://%6cocalhost/" = "%6cocalhost");
+   check "D406 hostname identity bare extraction fresh"
+     (let bare = "example" in
+      host406 bare == bare
+      && host406 "http://example.com/p" = "example.com"
+      && host406 "http://example.com/p" != "http://example.com/p"
+      && host406 (host406 "https://user@example.com:8443/p")
+         = "example.com"
+      && host406 "" = "");
+   check "D406 determinism repeated calls"
+     (List.for_all
+        (fun u ->
+          loop406 u = loop406 u && host406 u = host406 u)
+        [ "http://localhost/"; "http://evil.example?@localhost";
+          "http://[::1]x/"; ""; "://127.0.0.1/" ]);
+   check "D406 refuse loopback result identity"
+     (let sentinel = [ "payload406" ] in
+      let violations = ref [] in
+      match
+        N406.refuse_network ~violations
+          ~fetch:(fun ~method_:_ _ -> Ok sentinel)
+          ~method_:"GET" "http://localhost/x"
+      with
+      | Ok value -> value == sentinel && !violations = []
+      | Error _ -> false);
+   check "D406 refuse fetch exception identity no violation"
+     (let violations = ref [ "earlier406" ] in
+      let raised =
+        try
+          ignore
+            (N406.refuse_network ~violations
+               ~fetch:(fun ~method_:_ _ -> raise (Failure "boom406"))
+               ~method_:"GET" "http://127.0.0.1/x");
+          None
+        with Failure msg -> Some msg
+      in
+      raised = Some "boom406" && !violations = [ "earlier406" ]);
+   check "D406 refusal snapshot list unchanged append fresh"
+     (let violations = ref [ "first406"; "second406" ] in
+      let snapshot = !violations in
+      match
+        N406.refuse_network ~violations
+          ~fetch:(fun ~method_:_ _ -> Ok "unreached406")
+          ~method_:"POST" "https://evil.example/x"
+      with
+      | Error message ->
+          snapshot = [ "first406"; "second406" ]
+          && List.length !violations = 3
+          && List.nth !violations 2 = message
+          && !violations != snapshot
+      | Ok _ -> false);
+   check "D406 refusal empty method and url message shape"
+     (let violations = ref [] in
+      match
+        N406.refuse_network ~violations
+          ~fetch:(fun ~method_:_ _ -> Ok "unreached406")
+          ~method_:"" ""
+      with
+      | Error message ->
+          message
+          = "test attempted network request:   \226\128\148 provide an \
+             explicit HttpClient or disable the fetch"
+          && !violations = [ message ]
+      | Ok _ -> false);
+   check "D406 refusal method url verbatim controls"
+     (let violations = ref [] in
+      let method_ = "GE\000T" and url = "https://evil.example/\n\000" in
+      match
+        N406.refuse_network ~violations
+          ~fetch:(fun ~method_:_ _ -> Ok "unreached406")
+          ~method_ url
+      with
+      | Error message ->
+          String.length message
+          = String.length
+              ("test attempted network request: " ^ method_ ^ " " ^ url
+              ^ " \226\128\148 provide an explicit HttpClient or \
+                 disable the fetch")
+          && !violations = [ message ]
+      | Ok _ -> false);
+   check "D406 interleaved loopback refusal ordering"
+     (let violations = ref [] in
+      let fetched = ref [] in
+      let fetch ~method_ url =
+        fetched := (method_ ^ " " ^ url) :: !fetched;
+        Ok url
+      in
+      let results =
+        List.map
+          (fun url ->
+            N406.refuse_network ~violations ~fetch ~method_:"GET" url)
+          [ "http://localhost/a"; "https://evil.example/1";
+            "http://[::1]/b"; "https://evil.example/2";
+            "http://127.0.0.1/c" ]
+      in
+      List.length results = 5
+      && List.rev !fetched
+         = [ "GET http://localhost/a"; "GET http://[::1]/b";
+             "GET http://127.0.0.1/c" ]
+      && List.length !violations = 2
+      && List.nth !violations 0 < List.nth !violations 1);
+   check "D406 fifty refusals order fetch untouched"
+     (let violations = ref [] in
+      let calls = ref 0 in
+      let fetch ~method_:_ _ =
+        incr calls;
+        Ok "unreached406"
+      in
+      for i = 1 to 50 do
+        ignore
+          (N406.refuse_network ~violations ~fetch ~method_:"GET"
+             (Printf.sprintf "https://evil%02d.example/x" i))
+      done;
+      !calls = 0 && List.length !violations = 50
+      && List.hd !violations < List.nth !violations 49
+      && List.length (List.sort_uniq compare !violations) = 50));
+
   print_endline "test_serve_slice_a ok"
