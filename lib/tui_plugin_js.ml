@@ -14,6 +14,12 @@
 
 type command = {
   key : string;
+  (* owning TUI plugin id, tagged by the host when it
+     flattens per-plugin command lists: slash completion
+     gates on it so a toggled-off plugin's commands vanish
+     even from a candidates snapshot built before the
+     toggle landed *)
+  owner : string option;
   id : string option;
   title : string option;
   description : string option;
@@ -149,6 +155,7 @@ type loaded = {
   mutable pending_mode : string option;
   mutable pending_permission : string option;
   mutable pending_model : string option;
+  mutable pending_open_session : string option;
   mutable toasts : toast list; (* setup toasts, drained once by the host *)
   mutable pending_toasts : toast list; (* mid-dispatch ui.toast *)
   slots : string list; (* "placement:path" claims *)
@@ -167,7 +174,40 @@ type loaded = {
      loop and the dialog clear_poll drain -- otherwise the
      reply never comes and the dialog sticks forever. *)
   on_reverse : (string -> Json.t -> (Json.t, string) result) option;
+  request_mutex : Mutex.t;
+  mutable next_request_id : int;
+    (* reqId correlation: a timed-out request's late result
+       has the same type as the next request's result
+       (slot_render_result / dispatch_result), so type-only
+       matching accepted the stale reply as fresh -- one
+       cycle behind forever under a slow plugin, and a
+       stale dispatch_result could carry the previous
+       command's toasts/openSession. Native plugins echo
+       reqId; a reply without one is accepted (compat). *)
+  (* Serializes pipe writes only (not whole requests): a
+     pending-dialog answer from the idle tick can land
+     while a panel dispatch owns the request on another
+     thread, and two output_string+flush pairs must never
+     interleave bytes mid-line. *)
+  write_mutex : Mutex.t;
+  (* Serializes pipe reads (inbuf/pending_lines): the
+     dialog clear_poll runs on the ticker thread while a
+     mid-turn panel dispatch presents its dialog on the
+     panel thread, and a dialog search/action round-trip
+     reads on that thread -- two unguarded readers split
+     lines between them and the round-trip never rechecks
+     pending_lines, freezing search for its 120s deadline.
+     clear_poll try-locks and skips while a reader waits. *)
+  read_mutex : Mutex.t;
 }
+
+let write_line loaded text =
+  Mutex.lock loaded.write_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock loaded.write_mutex)
+    (fun () ->
+      output_string loaded.oc text;
+      flush loaded.oc)
 
 
 let string_field fields name =
@@ -205,6 +245,7 @@ let commands_of_json = function
           | Json.Object fields ->
               Some
                 {
+                  owner = None;
                   key =
                     Option.value (string_field fields "key")
                       ~default:
@@ -476,8 +517,13 @@ let resolve_entry path =
    every 4K read -- O(n^2) copying that froze the TUI for
    seconds between the loading dialog clearing and the
    panel painting, with Esc queued behind it. *)
-let host_read_line_status ?(timeout_s = 120.) ic inbuf pending_lines =
-  let deadline = Unix.gettimeofday () +. timeout_s in
+let host_read_line_status ?(timeout_s = 120.) ~read_mutex ic inbuf
+    pending_lines =
+  Mutex.lock read_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock read_mutex)
+    (fun () ->
+      let deadline = Unix.gettimeofday () +. timeout_s in
   match !pending_lines with
   | line :: rest ->
       pending_lines := rest;
@@ -527,17 +573,19 @@ let host_read_line_status ?(timeout_s = 120.) ic inbuf pending_lines =
                       inbuf := Buffer.contents buf;
                       `Eof)
           in
-          go ())
+          go ()))
 
-let host_read_line ?timeout_s ic inbuf pending_lines =
-  match host_read_line_status ?timeout_s ic inbuf pending_lines with
+let host_read_line ?timeout_s ~read_mutex ic inbuf pending_lines =
+  match
+    host_read_line_status ?timeout_s ~read_mutex ic inbuf pending_lines
+  with
   | `Line line -> Some line
   | `Timeout | `Eof -> None
 
 (* Service one reverse-RPC line {reverse_id, method, params}
    from the plugin, replying on the same pipe. True when the
    line was a reverse request (handled, never queued). *)
-let service_reverse_line ~oc ~on_reverse line =
+let service_reverse_line ~oc ~on_reverse ?write_mutex line =
   match Json.parse line with
   | Ok (Json.Object fields) -> (
       let reverse_key, reverse_id =
@@ -577,8 +625,17 @@ let service_reverse_line ~oc ~on_reverse line =
                   ]
           in
           (try
-             output_string oc (Json.to_string outcome ^ "\n");
-             flush oc
+             match write_mutex with
+             | Some mutex ->
+                 Mutex.lock mutex;
+                 Fun.protect
+                   ~finally:(fun () -> Mutex.unlock mutex)
+                   (fun () ->
+                     output_string oc (Json.to_string outcome ^ "\n");
+                     flush oc)
+             | None ->
+                 output_string oc (Json.to_string outcome ^ "\n");
+                 flush oc
            with Sys_error _ -> ());
           true
       | _ -> false)
@@ -589,6 +646,57 @@ let service_reverse_line ~oc ~on_reverse line =
    queues for the request loop. Host EOF clears (PluginBoundary
    onCrash dialog.clear). *)
 let host_poll_dialog ?(seq = 0) loaded =
+  if not (Mutex.try_lock loaded.read_mutex) then `None
+  else
+    Fun.protect
+      ~finally:(fun () -> Mutex.unlock loaded.read_mutex)
+      (fun () ->
+        (* a clear/set consumed by a search/action
+           round-trip reader is queued in pending_lines;
+           honor it before draining the fd *)
+        let rec take_pending kept = function
+          | [] -> (None, kept)
+          | line :: rest -> (
+              match Json.parse line with
+              | Ok (Json.Object fields)
+                when string_field fields "type"
+                     = Some "dialog_clear" -> (
+                  match List.assoc_opt "seq" fields with
+                  | Some (Json.Number n)
+                    when seq <> 0
+                         && int_of_string_opt n <> Some seq ->
+                      (* stale clear: drop it, keep scanning *)
+                      take_pending kept rest
+                  | _ ->
+                      loaded.pending_lines :=
+                        List.rev kept @ rest;
+                      (Some `Clear, kept))
+              | Ok (Json.Object fields)
+                when string_field fields "type"
+                     = Some "dialog_set" ->
+                  let size =
+                    Option.value (string_field fields "size")
+                      ~default:"medium"
+                  in
+                  let centered =
+                    match List.assoc_opt "centered" fields with
+                    | Some (Json.Bool b) -> b
+                    | _ -> false
+                  in
+                  loaded.dialog_size <- size;
+                  loaded.dialog_centered <- centered;
+                  loaded.pending_lines := List.rev kept @ rest;
+                  (Some (`Set (size, centered)), kept)
+              | _ -> take_pending (line :: kept) rest)
+        in
+        match take_pending [] !(loaded.pending_lines) with
+        | Some outcome, _ -> outcome
+        | None, kept ->
+            (* persist the stale-clear drops even when no
+               clear/set matched: leaving them queued made
+               every clear_poll re-parse the whole pending
+               list past the same stale clear forever *)
+            loaded.pending_lines := List.rev kept;
   let fd = Unix.descr_of_in_channel loaded.ic in
   let rec drain () =
     match Platform.Process.select [ fd ] [] [] 0. with
@@ -642,7 +750,8 @@ let host_poll_dialog ?(seq = 0) loaded =
                     | _ ->
                         if
                           service_reverse_line ~oc:loaded.oc
-                            ~on_reverse:loaded.on_reverse line
+                            ~on_reverse:loaded.on_reverse
+                            ~write_mutex:loaded.write_mutex line
                         then lines ()
                         else begin
                           loaded.pending_lines :=
@@ -653,7 +762,7 @@ let host_poll_dialog ?(seq = 0) loaded =
              lines ()
          | exception Unix.Unix_error _ -> `None)
   in
-  try drain () with Unix.Unix_error _ -> `None
+  try drain () with Unix.Unix_error _ -> `None)
 
 let load ?(version = "2.6.6") ?on_reverse entry =
   match resolve_entry entry with
@@ -717,10 +826,11 @@ let load ?(version = "2.6.6") ?on_reverse entry =
       let panel_events = ref [] in
       let inbuf = ref "" in
       let pending_lines = ref [] in
+      let read_mutex = Mutex.create () in
       let dialog_size = ref "medium" in
       let dialog_centered = ref false in
       let rec read_ready () =
-        match host_read_line ic inbuf pending_lines with
+        match host_read_line ~read_mutex ic inbuf pending_lines with
         | Some line -> (
             match Json.parse line with
             | Ok (Json.Object fields)
@@ -859,6 +969,7 @@ let load ?(version = "2.6.6") ?on_reverse entry =
                        pending_mode = None;
                        pending_permission = None;
                        pending_model = None;
+                       pending_open_session = None;
                        toasts =
                          toasts_of_json
                            (Option.value
@@ -886,6 +997,10 @@ let load ?(version = "2.6.6") ?on_reverse entry =
                        pid;
                        alive = true;
                        on_reverse;
+                       request_mutex = Mutex.create ();
+                       next_request_id = 1;
+                       write_mutex = Mutex.create ();
+                       read_mutex;
                      }
                | _ ->
                    Error
@@ -897,7 +1012,7 @@ let load ?(version = "2.6.6") ?on_reverse entry =
    answered through [on_dialog] (None answers undefined) and the
    run continues until its result line. *)
 let send_dialog_result loaded seq answer =
-  output_string loaded.oc
+  write_line loaded
     (Json.to_string
        (Json.Object
           [
@@ -905,8 +1020,26 @@ let send_dialog_result loaded seq answer =
             ("seq", Json.Number (string_of_int seq));
             ("value", answer);
           ])
-    ^ "\n");
-  flush loaded.oc
+    ^ "\n")
+
+(* Present one dialog and answer it. If the presenter
+   raises (draw/step bug, terminal teardown), still answer
+   Null before re-raising: the plugin is parked in
+   dialog_await for this seq, and an unanswered dialog
+   wedges every later dispatch/slot poll behind it until
+   the 120s deadline. The command then finishes and its
+   late dispatch_result is dropped as stale by reqId. *)
+let present_dialog loaded on_dialog seq request =
+  let answer =
+    match on_dialog with
+    | None -> Json.Null
+    | Some handler -> (
+        try handler request
+        with exn ->
+          (try send_dialog_result loaded seq Json.Null with _ -> ());
+          raise exn)
+  in
+  send_dialog_result loaded seq answer
 
 (* Answer a setup-time dialog queued in [pending_dialogs]. *)
 let answer_pending_dialog loaded seq answer =
@@ -922,12 +1055,20 @@ let answer_pending_dialog loaded seq answer =
    A timeout keeps the plugin alive; its late reply is a
    stale [*_result] line the next request skips via [expect]
    instead of mistaking it for its own result. *)
-let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
+let request_unlocked ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
   if not loaded.alive then Error "TUI plugin is not running"
   else
     try
-      output_string loaded.oc (Json.to_string payload ^ "\n");
-      flush loaded.oc;
+      let request_id = loaded.next_request_id in
+      loaded.next_request_id <- request_id + 1;
+      let payload =
+        match payload with
+        | Json.Object fields ->
+            Json.Object
+              (("reqId", Json.Number (string_of_int request_id)) :: fields)
+        | other -> other
+      in
+      write_line loaded (Json.to_string payload ^ "\n");
       let seq_of fields =
         match List.assoc_opt "seq" fields with
         | Some (Json.Number n) ->
@@ -936,7 +1077,8 @@ let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
       in
       let rec read () =
         match
-          host_read_line_status ?timeout_s loaded.ic loaded.inbuf
+          host_read_line_status ?timeout_s
+            ~read_mutex:loaded.read_mutex loaded.ic loaded.inbuf
             loaded.pending_lines
         with
         | `Timeout -> Error "TUI plugin request timed out"
@@ -945,18 +1087,24 @@ let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
             Error "TUI plugin exited"
         | `Line line
           when service_reverse_line ~oc:loaded.oc
-                 ~on_reverse:loaded.on_reverse line ->
+                 ~on_reverse:loaded.on_reverse
+                 ~write_mutex:loaded.write_mutex line ->
             read ()
         | `Line line -> (
             match Json.parse line with
             | Ok (Json.Object fields) -> (
                 match string_field fields "type" with
                 | Some result_type
-                  when (match expect with
-                        | Some wanted -> result_type <> wanted
-                        | None -> false)
-                       && String.ends_with ~suffix:"_result"
-                            result_type ->
+                  when String.ends_with ~suffix:"_result" result_type
+                       && ((match expect with
+                            | Some wanted -> result_type <> wanted
+                            | None -> false)
+                          ||
+                          match List.assoc_opt "reqId" fields with
+                          | Some (Json.Number n) ->
+                              int_of_string_opt n <> Some request_id
+                          | Some _ -> true
+                          | None -> false) ->
                     (* stale reply to an earlier timed-out
                        request (slot poll): drop, keep waiting
                        for this request's own result *)
@@ -1070,24 +1218,57 @@ let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
                        while the dialog is open: the host answers
                        on the same pipe before dialog_result *)
                     let round_trip payload result_type =
-                      output_string loaded.oc
+                      write_line loaded
                         (Json.to_string payload ^ "\n");
-                      flush loaded.oc;
+                      (* Lines that are not this round-trip's
+                         result (dialog_clear/set for the outer
+                         dialog, toasts, panel events, a queued
+                         ui.dialog.show) are deferred locally
+                         and only queued into pending_lines
+                         once the round-trip ends: queueing
+                         them straight into pending_lines made
+                         the next await() read the same line
+                         back out of pending (host_read_line
+                         drains pending first) and re-queue it
+                         forever -- a busy loop that never
+                         reached the fd or the search result. *)
+                      let deferred = ref [] in
+                      let finish outcome =
+                        (* deferred lines were read before
+                           everything still in pending_lines
+                           (host_read_line drains pending in
+                           order, and clear_poll appends later
+                           arrivals behind them): they go back
+                           in front, or a dialog_set/toast/
+                           panel event pair straddling the
+                           result replays in reverse order *)
+                        loaded.pending_lines :=
+                          List.rev !deferred @ !(loaded.pending_lines);
+                        outcome
+                      in
                       let rec await () =
                         match
-                          host_read_line loaded.ic loaded.inbuf
-                            loaded.pending_lines
+                          host_read_line
+                            ~read_mutex:loaded.read_mutex loaded.ic
+                            loaded.inbuf loaded.pending_lines
                         with
-                        | None -> None
+                        | None -> finish None
+                        | Some line
+                          when service_reverse_line ~oc:loaded.oc
+                                 ~on_reverse:loaded.on_reverse
+                                 ~write_mutex:loaded.write_mutex line ->
+                            await ()
                         | Some line -> (
                             match Json.parse line with
                             | Ok (Json.Object reply)
                               when string_field reply "type"
                                    = Some result_type ->
-                                Some reply
+                                finish (Some reply)
                             | Ok (Json.Object reply)
                               when string_field reply "type"
-                                   = Some "dialog" ->
+                                   = Some "dialog"
+                                   && string_field reply "kind"
+                                      <> Some "show" ->
                                 (* an action opened another dialog *)
                                 let nested_seq = seq_of reply in
                                 let nested =
@@ -1100,17 +1281,37 @@ let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
                                   (fun () ->
                                     host_poll_dialog ~seq:nested_seq
                                       loaded);
-                                let answer =
-                                  match on_dialog with
-                                  | Some handler -> handler nested
-                                  | None -> Json.Null
-                                in
-                                send_dialog_result loaded nested_seq
-                                  answer;
+                                present_dialog loaded on_dialog
+                                  nested_seq nested;
+                                await ()
+                            | Ok (Json.Object reply)
+                              when List.mem (string_field reply "type")
+                                     [
+                                       Some "dialog_clear";
+                                       Some "dialog_set";
+                                       Some "toast";
+                                       Some "panel_open";
+                                       Some "panel_close";
+                                       Some "panel_focus";
+                                       Some "panel_toggle";
+                                       Some "dialog";
+                                     ] ->
+                                (* honor after the round-trip:
+                                   clear_poll / the request loop
+                                   drain pending *)
+                                deferred := line :: !deferred;
                                 await ()
                             | _ -> await ())
                       in
-                      await ()
+                      (* a nested presenter / reverse-RPC raise
+                         must not drop the deferred lines with
+                         it: the outer dialog_clear, toasts and
+                         panel events queued behind this
+                         round-trip still have to replay *)
+                      (try await ()
+                       with exn ->
+                         ignore (finish ());
+                         raise exn)
                     in
                     if
                       match List.assoc_opt "hasSearch" fields with
@@ -1171,12 +1372,7 @@ let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
                                  "dialog_action_result"));
                     request.clear_poll <-
                       (fun () -> host_poll_dialog ~seq loaded);
-                    let answer =
-                      match on_dialog with
-                      | Some handler -> handler request
-                      | None -> Json.Null
-                    in
-                    send_dialog_result loaded seq answer;
+                    present_dialog loaded on_dialog seq request;
                     read ()
                 | _ -> Ok fields)
             | _ -> Error "TUI plugin protocol error")
@@ -1184,12 +1380,41 @@ let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
       read ()
     with Sys_error message -> Error message
 
+(* One in-flight request per plugin host: a panel dispatch
+   running on its own thread (mid-turn /swarm) must not
+   interleave pipe lines with the slot poll. Slot renders
+   try-lock and serve cached texts while a panel is open. *)
+let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
+  Mutex.lock loaded.request_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock loaded.request_mutex)
+    (fun () ->
+      request_unlocked ?on_dialog ?on_toast ?timeout_s ?expect loaded
+        payload)
+
+(* A dispatch (panel) is in flight on another thread: callers
+   that would write the pipe outside [request] (pending-dialog
+   answers) must wait for a later tick instead of interleaving
+   lines with the dispatch thread's dialog round-trips. *)
+let request_in_flight loaded =
+  if Mutex.try_lock loaded.request_mutex then begin
+    Mutex.unlock loaded.request_mutex;
+    false
+  end
+  else true
+
 (* Re-render slot claims with the real panel-host input
    (name/sessionID/width/presentation/focused): the plugin
    re-renders its slots for the new input and replies with
    fresh texts plus focus/close/toggle events raised during
    render. *)
 let render_slots loaded (input : slot_input) =
+  if not (Mutex.try_lock loaded.request_mutex) then
+    (loaded.slot_texts, [])
+  else
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock loaded.request_mutex)
+    (fun () ->
   let payload =
     Json.Object
       [
@@ -1206,7 +1431,7 @@ let render_slots loaded (input : slot_input) =
       ]
   in
   match
-    request ~timeout_s:0.2 ~expect:"slot_render_result" loaded payload
+    request_unlocked ~timeout_s:0.2 ~expect:"slot_render_result" loaded payload
   with
   | Error _ -> (loaded.slot_texts, [])
   | Ok fields ->
@@ -1218,11 +1443,21 @@ let render_slots loaded (input : slot_input) =
        | None -> ());
       let events = loaded.panel_events in
       loaded.panel_events <- [];
-      (loaded.slot_texts, events)
+      (loaded.slot_texts, events))
 
 (* keymap.dispatch: run a registered command in the plugin,
    returning toasts it showed and any error. *)
 let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
+  (* Clear the previous dispatch's requests up front: if this
+     dispatch raises (dialog presenter) or errors, a stale
+     pending_open_session/theme/model must not be read as this
+     command's result by a later caller. *)
+  loaded.pending_theme <- None;
+  loaded.pending_layout <- None;
+  loaded.pending_mode <- None;
+  loaded.pending_permission <- None;
+  loaded.pending_model <- None;
+  loaded.pending_open_session <- None;
   let payload =
     Json.Object
       ([ ("type", Json.String "dispatch"); ("id", Json.String id) ]
@@ -1268,6 +1503,10 @@ let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
         (match List.assoc_opt "model" fields with
          | Some (Json.String model) -> Some model
          | _ -> None);
+      loaded.pending_open_session <-
+        (match List.assoc_opt "openSession" fields with
+         | Some (Json.String id) when id <> "" -> Some id
+         | _ -> None);
       let collected = loaded.pending_toasts in
       loaded.pending_toasts <- [];
       let toasts =
@@ -1284,8 +1523,32 @@ let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
 let deactivate loaded =
   if loaded.alive then begin
     ignore
-      (request ~expect:"cleanup_result" loaded
+      (request ~timeout_s:5. ~expect:"cleanup_result" loaded
          (Json.Object [ ("type", Json.String "cleanup") ]));
     loaded.alive <- false;
-    (try ignore (Unix.waitpid [] loaded.pid) with Unix.Unix_error _ -> ())
+    (* A plugin that ignores cleanup (hung command, broken
+       loop) must not wedge toggle-off in waitpid forever:
+       grace, SIGTERM, grace, SIGKILL, then reap. *)
+    let reap_grace seconds =
+      let deadline = Unix.gettimeofday () +. seconds in
+      let rec poll () =
+        match Unix.waitpid [ Unix.WNOHANG ] loaded.pid with
+        | 0, _ ->
+            if Unix.gettimeofday () >= deadline then false
+            else begin
+              Thread.delay 0.05;
+              poll ()
+            end
+        | _, _ -> true
+        | exception Unix.Unix_error _ -> true
+      in
+      poll ()
+    in
+    if not (reap_grace 1.0) then begin
+      (try Unix.kill loaded.pid Sys.sigterm with _ -> ());
+      if not (reap_grace 1.0) then begin
+        (try Unix.kill loaded.pid Sys.sigkill with _ -> ());
+        ignore (reap_grace 2.0)
+      end
+    end
   end

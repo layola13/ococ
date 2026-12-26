@@ -483,13 +483,133 @@ let panel_commands () =
   @ [ relay_setall_command () ]
   @ split_context_menu ()
 
+(* slot_render polls this per render (80-125ms while the
+   host animates): cache the parsed list for 1s like the
+   relay text below, a sidebar.json edit lands next tick *)
+let sidebar_plugins_cache : (float * string list option) option ref =
+  ref None
+
+let sidebar_plugin_enabled name =
+  let now = Unix.gettimeofday () in
+  let listed =
+    match !sidebar_plugins_cache with
+    | Some (at, listed) when now -. at < 1. -> listed
+    | _ ->
+        let listed =
+          try
+            (* unified config resolution, same file the host
+               and swarm read/write -- not a hardcoded
+               $HOME/.config path (breaks on native Windows
+               and custom XDG_CONFIG_HOME) *)
+            let path =
+              Filename.concat (Cxu_common.config_dir ())
+                "sidebar.json"
+            in
+            if not (Sys.file_exists path) then None
+            else
+              let ic = open_in path in
+              let text =
+                Fun.protect ~finally:(fun () -> close_in ic) (fun () ->
+                    really_input_string ic (in_channel_length ic))
+              in
+              match Json.parse text with
+              | Ok (Json.Object fields) -> (
+                  match List.assoc_opt "plugins" fields with
+                  | Some (Json.Array items) ->
+                      Some
+                        (List.filter_map
+                           (function Json.String n -> Some n | _ -> None)
+                           items)
+                  | _ -> None)
+              | _ -> None
+          with _ -> None
+        in
+        sidebar_plugins_cache := Some (now, listed);
+        listed
+  in
+  match listed with None -> true | Some names -> List.mem name names
+
+(* Relay sidebar section. slot_render can arrive every
+   80ms while the host animates (200ms RPC timeout), and
+   load_store reads+parses the whole cxu store (keys,
+   models) with no cache -- cache the composed text for
+   1s; panel edits show up on the next tick after that.
+   Header keeps the literal "Relay": the host matches it
+   for click-to-open and section ordering. *)
+let relay_sidebar_cache : (float * (string * string * string) list) option ref =
+  ref None
+
+let sanitize_sidebar_text text =
+  String.map
+    (fun c -> if Char.code c < 0x20 || Char.code c = 0x7f then ' ' else c)
+    text
+
+let compute_relay_sidebar_text () =
+  if not (sidebar_plugin_enabled "cxu-relay") then []
+  else
+    try
+      let providers =
+        Cxu_common.active_providers (Cxu_common.load_store ())
+        |> List.filter (fun provider ->
+               Cxu_common.provider_id provider <> "")
+      in
+      if providers = [] then []
+      else
+        let rows =
+          List.filteri (fun i _ -> i < 6) providers
+          |> List.map (fun provider ->
+                 let groups =
+                   match Cxu_common.get "groups" provider with
+                   | Some (Json.Array items) -> List.length items
+                   | _ -> 0
+                 in
+                 Printf.sprintf "  ● %s · %d %s"
+                   (sanitize_sidebar_text
+                      (Cxu_common.provider_id provider))
+                   groups
+                   (tr "cxu.sidebar.groups"
+                      (if groups = 1 then "group" else "groups")))
+          |> fun rows ->
+          if List.length providers > 6 then
+            rows
+            @ [
+                Printf.sprintf "  +%d more (/cxu-replay)"
+                  (List.length providers - 6);
+              ]
+          else rows
+        in
+        [
+          ( "append",
+            "sidebar.content",
+            String.concat "\n"
+              (Printf.sprintf "\027[1mRelay\027[0m ▼  %d %s"
+                 (List.length providers)
+                 (tr "cxu.sidebar.relays"
+                    (if List.length providers = 1 then "relay"
+                     else "relays"))
+               :: rows) );
+        ]
+    with _ -> []
+
+let relay_sidebar_text () =
+  let now = Unix.gettimeofday () in
+  match !relay_sidebar_cache with
+  | Some (at, texts) when now -. at < 1. -> texts
+  | _ ->
+      let texts = compute_relay_sidebar_text () in
+      relay_sidebar_cache := Some (now, texts);
+      texts
+
 let () =
   (* live slot text + command descriptions: a language
      switch re-renders the sidebar slot and slash menu
      instead of freezing startup values *)
   set_slot_texts_provider (fun () ->
-      [
-        ("append", "sidebar.content", Cxu_lang_common.slot_text ());
+      relay_sidebar_text ()
+      @ (if sidebar_plugin_enabled "cxu-lang" then
+           [ ("append", "sidebar.content", Cxu_lang_common.slot_text ()) ]
+         else [])
+      @ [
         ( "append",
           "prompt.footer.indicator",
           Cxu_panels.access_indicator () );
@@ -502,10 +622,15 @@ let () =
       toasts = [];
       slots = [ "append:sidebar.content"; "append:prompt.footer.indicator" ];
       slot_texts =
-        [
-          ( "append",
-            "sidebar.content",
-            Cxu_lang_common.slot_text () );
+        relay_sidebar_text ()
+        @ (if sidebar_plugin_enabled "cxu-lang" then
+             [
+               ( "append",
+                 "sidebar.content",
+                 Cxu_lang_common.slot_text () );
+             ]
+           else [])
+        @ [
           ( "append",
             "prompt.footer.indicator",
             Cxu_panels.access_indicator () );

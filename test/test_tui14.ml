@@ -14,6 +14,7 @@ let contains haystack needle =
 let plugin_command : Tui_plugin_js.command =
   {
     key = "test.hello";
+    owner = Some "test-plugin";
     id = Some "test.hello";
     title = Some "Hello plugin";
     description = Some "Say hello";
@@ -21,6 +22,7 @@ let plugin_command : Tui_plugin_js.command =
     slash_name = Some "hello";
     slash_aliases = [ "hi" ];
     slash_arguments = true;
+    prompt_prefix = None;
     context_menu = None;
     bind = Some "ctrl+shift+h";
     palette = true;

@@ -104,7 +104,7 @@ type config = {
      stored OAuth credential is refreshed through
      Oauth_exec.resolve_credential before use, and a refreshed
      value is written back through [persist_credential]. *)
-  oauth_env : unit option;
+  oauth_env : Oauth_exec.env option;
   credential_lock_dir : string option;
   persist_credential :
     (string -> Credential.value -> (unit, string) result) option;
@@ -112,7 +112,7 @@ type config = {
      naming an identity sends its current token in headers and no
      configured key; {identity:<id>} header placeholders fill from
      the same service. *)
-  identity_service : unit option;
+  identity_service : Identity.service option;
   (* SessionContext.attachmentPaths: stored blob paths for user
      attachments decoded from stored refs, present only while the
      media_blob experimental flag is on. *)
@@ -1254,7 +1254,7 @@ let tool_schemas =
             bounded_integer
               "How long to watch from now, in minutes; the event \
                type's own default otherwise"
-              (Some 1) (Some Lite_stub.console_max_minutes) );
+              (Some 1) (Some Console_watch.max_minutes) );
           ( "unattended",
             boolean_schema
               "For a session whose job is to keep handling a \
@@ -1269,11 +1269,11 @@ let tool_schemas =
     ("console_watch_events", schema [] []);
   ]
   @ List.map
-      (fun (name, _description) ->
+      (fun (operation : Browser_rpc.operation) ->
         ( "browser_"
-          ^ String.map (fun c -> if c = '.' then '_' else c) name,
-          Lite_stub.browser_stub_schema ))
-      Lite_stub.browser_operations
+          ^ String.map (fun c -> if c = '.' then '_' else c) operation.name,
+          operation.tool_input_schema ))
+      Browser_rpc.operations
 
 (* Structured output schemas (tool/plugin/*.ts Output), feeding
    the Code Mode catalog signatures. Descriptions stripped in the
@@ -2042,11 +2042,11 @@ let tool_output_schemas =
         [ "types" ] );
   ]
   @ List.map
-      (fun (name, _description) ->
+      (fun (operation : Browser_rpc.operation) ->
         ( "browser_"
-          ^ String.map (fun c -> if c = '.' then '_' else c) name,
-          Lite_stub.browser_stub_schema ))
-      Lite_stub.browser_operations
+          ^ String.map (fun c -> if c = '.' then '_' else c) operation.name,
+          operation.output_schema ))
+      Browser_rpc.operations
 
 
 let direct_tool ?description ?(wait = false) ?(subagent_join = false)
@@ -2094,13 +2094,13 @@ let execute_tool ?(mode = Codemode.plain_mode) ?(wait = false)
     ?(codemode_shell_timeout = false) ?shell_name ?(local = true)
     ?(local_id = true) () : Provider_openai.tool =
   let entries =
-    Codemode_catalog.registry_entries ~mode ~input_schemas:tool_schemas
+    Codemode_exec.registry_entries ~mode ~input_schemas:tool_schemas
       ~output_schemas:tool_output_schemas ~gates ?artifact_description
       ~image ~video ~machines ~decision ~hidden ~denied_actions
       ~extra_entries ~subagent_join ~codemode_shell_timeout ?shell_name
       ~local ~local_id ()
   in
-  let definition = Codemode_catalog.definition ~mode ~wait ~entries () in
+  let definition = Codemode_exec.definition ~mode ~wait ~entries () in
   if mode = Codemode.plain_mode && not wait then
     match
       List.find_opt (fun (name, _, _) -> name = "execute") Tool_wire.overrides
@@ -2118,7 +2118,7 @@ let execute_tool ?(mode = Codemode.plain_mode) ?(wait = false)
         {
           Provider_openai.name = definition.name;
           description = definition.description;
-          input_schema = Codemode_catalog.input_schema ~mode ();
+          input_schema = Codemode_exec.input_schema ~mode ();
           async_ = None;
           native = None;
           freeform = None;
@@ -2127,7 +2127,7 @@ let execute_tool ?(mode = Codemode.plain_mode) ?(wait = false)
     {
       Provider_openai.name = definition.name;
       description = definition.description;
-      input_schema = Codemode_catalog.input_schema ~mode ();
+      input_schema = Codemode_exec.input_schema ~mode ();
       async_ = None;
       native = None;
       freeform = None;
@@ -2163,13 +2163,13 @@ let structured_output_tool schema : Provider_openai.tool =
 (* Simulated codemode entries from the latest model_tools call:
    the system-prompt catalog renders from the same inventory, so
    a Drive-registered tool is discoverable inside execute. *)
-let simulated_catalog_entries : Codemode_catalog.tool_entry list ref = ref []
+let simulated_catalog_entries : Codemode_exec.tool_entry list ref = ref []
 
 (* Plugin codemode entries from the latest model_tools call, same
    catalog-render contract as the simulated entries. Empty when no
    plugin tool is registered, so the catalog (and prompt shape)
    is unchanged. *)
-let plugin_catalog_entries : Codemode_catalog.tool_entry list ref = ref []
+let plugin_catalog_entries : Codemode_exec.tool_entry list ref = ref []
 
 (* Hidden / whole-tool-denied names from the latest model_tools
    call, for the same catalog render: tool.ts snapshot drops them
@@ -2283,7 +2283,7 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
         simulated_direct
   in
   let simulated_entries =
-    Codemode_catalog.entries_of_schemas
+    Codemode_exec.entries_of_schemas
       (List.map
          (fun (_, description, input_schema, output_schema, _, _,
                catalog_path) ->
@@ -2323,7 +2323,7 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
         plugin_direct
   in
   let plugin_entries =
-    Codemode_catalog.entries_of_schemas
+    Codemode_exec.entries_of_schemas
       (List.map
          (fun ((definition : Tool_loop.definition), input_schema) ->
            ( definition.name,
@@ -2903,8 +2903,9 @@ let connected_provider_ids config =
   List.filter_map
     (fun (snapshot : Models_catalog.snapshot) ->
       let identity_connected =
-        ignore config.identity_service;
-        false
+        match (snapshot.provider.identity, config.identity_service) with
+        | Some identity, Some service -> service.get identity <> None
+        | _ -> false
       in
       if
         (not identity_connected)
@@ -3360,32 +3361,84 @@ let auth_for_secret ?provider_id route secret =
    exists (Oauth_exec.resolve_credential), failures surface as
    AuthorizationError. Without an oauth env the stored value is
    used as-is, as before this wiring. *)
-let resolved_credential_value _config (entry : Credential.entry) =
-  match entry.value with
-  | Credential.OAuth _ ->
-      Error
-        (make_provider_error ~type_:"provider.auth"
-           ~message:
-             (Lite_stub.unavailable
-                "OAuth credentials (use an API key, or the full build)")
-           ())
-  | value -> Ok value
+let resolved_credential_value config (entry : Credential.entry) =
+  match (entry.value, config.oauth_env) with
+  | Credential.OAuth _, Some env -> (
+      match
+        Oauth_exec.resolve_credential env config.credentials
+          ?lock_dir:config.credential_lock_dir ~id:entry.id ()
+      with
+      | Ok (Some value) -> (
+          (* A refreshed credential that cannot be written back is
+             a failure, not a success: the next process would
+             replay the stale (possibly revoked) refresh token.
+             Original Credential.refresh/update orDie on DB error. *)
+          match
+            if value = entry.value then Ok ()
+            else
+              match config.persist_credential with
+              | None -> Ok ()
+              | Some persist -> persist entry.id value
+          with
+          | Ok () -> Ok value
+          | Error message ->
+              Error
+                (make_provider_error ~type_:"provider.auth"
+                   ~message:
+                     ("failed to save refreshed credential: " ^ message)
+                   ()))
+      | Ok None ->
+          Error
+            (make_provider_error ~type_:"provider.auth"
+               ~message:"Authorization failed" ())
+      | Error error ->
+          Error
+            (make_provider_error ~type_:"provider.auth"
+               ~message:(Oauth_refresh.error_message error) ()))
+  | value, _ -> Ok value
 
 (* model-resolver.ts prepare: read the identity token on every
    resolve; only an identity the provider names explicitly is used
    and an undefined one fails rather than falling back. Returns
    filled headers and, for a named identity, the auth override
    (no configured key; the bearer header carries the token). *)
-let identity_apply _config snapshot headers =
-  match snapshot.Models_catalog.provider.identity with
-  | None -> Ok (headers, None)
-  | Some _identity ->
-      Error
-        (make_provider_error ~type_:"provider.auth"
-           ~message:
-             (Lite_stub.unavailable
-                "identity/OIDC providers (use an API key, or the full build)")
-           ())
+let identity_apply config snapshot headers =
+  let provider = snapshot.Models_catalog.provider in
+  match config.identity_service with
+  | None -> (
+      match provider.identity with
+      | None -> Ok (headers, None)
+      | Some identity ->
+          Error
+            (make_provider_error ~type_:"provider.auth"
+               ~message:
+                 (Identity.error_message (Identity.Not_found identity))
+               ()))
+  | Some service -> (
+      match provider.identity with
+      | None -> (
+          match service.headers (Some headers) with
+          | Ok filled -> Ok (Option.value filled ~default:headers, None)
+          | Error error ->
+              Error
+                (make_provider_error ~type_:"provider.auth"
+                   ~message:(Identity.error_message error) ()))
+      | Some identity -> (
+          match
+            Identity_wire.provider_headers service ~identity
+              ~headers:(Some headers)
+          with
+          | Ok filled ->
+              Ok
+                ( filled,
+                  Some
+                    ( Provider_transport.No_auth,
+                      Identity_token identity,
+                      None ) )
+          | Error error ->
+              Error
+                (make_provider_error ~type_:"provider.auth"
+                   ~message:(Identity.error_message error) ())))
 
 let resolve_auth config snapshot model route settings =
   (* Claude Agent auth is the local `claude auth login`
@@ -5106,7 +5159,7 @@ let optimize_system config (request : Session_runner.request)
                namespace_description = [];
              }
             :: List.filter_map
-                 (fun (entry : Codemode_catalog.tool_entry) ->
+                 (fun (entry : Codemode_exec.tool_entry) ->
                    if
                      List.mem entry.path
                        [
@@ -5182,7 +5235,7 @@ let optimize_system config (request : Session_runner.request)
           if List.mem "execute" tools && config.catalog_state <> None then
             let state = Option.get config.catalog_state in
             let entries =
-              Codemode_catalog.registry_entries ~mode:config.catalog_mode
+              Codemode_exec.registry_entries ~mode:config.catalog_mode
                 ~input_schemas:tool_schemas
                 ~output_schemas:(catalog_output_schemas @ tool_output_schemas)
                 ~gates:config.catalog_gates
@@ -5195,7 +5248,7 @@ let optimize_system config (request : Session_runner.request)
                 ~local:(fst !catalog_local) ~local_id:(snd !catalog_local)
                 ()
             in
-            let inventory = Codemode_catalog.catalog_inventory entries in
+            let inventory = Codemode_exec.catalog_inventory entries in
             let source = Codemode.instructions_source (Some inventory) in
             let observed = Instructions.read_sources [ source ] in
             let previous_hashes =
@@ -5258,7 +5311,7 @@ let optimize_system config (request : Session_runner.request)
             if text = "" then [] else [ text ]
           else if List.mem "execute" tools then
             let entries =
-              Codemode_catalog.registry_entries ~mode:config.catalog_mode
+              Codemode_exec.registry_entries ~mode:config.catalog_mode
                 ~input_schemas:tool_schemas
                 ~output_schemas:(catalog_output_schemas @ tool_output_schemas)
                 ~gates:config.catalog_gates
