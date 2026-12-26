@@ -431,3 +431,4 @@
   S304 service get password/cors probe on seg295 carrier, true increment (get password generates+persists when unset; random value normalized in diff).
   S305 service unset password/cors probe on seg295 carrier, zero-increment coverage.
   S306 service get remote/disabled probe on seg295 carrier, zero-increment coverage.
+  S307 service get port/hostname probe on seg295 carrier, zero-increment coverage.
