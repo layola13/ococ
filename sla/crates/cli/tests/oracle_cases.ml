@@ -1270,6 +1270,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-paths-envdb-db", { env = [("OPENCODE_DB", "home/custom.db")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-paths-envdb-data", { env = [("OPENCODE_DB", "home/custom.db")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-paths-tmpdir-tmp", { env = [("TMPDIR", "home/tmpx")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-paths-tmpdir-data", { env = [("TMPDIR", "home/tmpx")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5634,6 +5637,12 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "db"]))
   );
   ("ab7-debug-paths-envdb-data", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "data"]))
+  );
+  ("ab7-debug-paths-tmpdir-tmp", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "tmp"]))
+  );
+  ("ab7-debug-paths-tmpdir-data", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "data"]))
   );
 ]
