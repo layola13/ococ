@@ -104024,4 +104024,103 @@ None, None ));
               = [ "id"; "title"; "command"; "args"; "cwd"; "status"; "pid" ]
           | _ -> false)
       | Error _ -> false));
+  (* D327 Provider_gateway deep boundary (self-select): D99 pinned
+     the main surface; this pins the remainder -- whitespace trim
+     set, scheme spelling, host/path non-validation, query/hash cut
+     before suffix removal, suffix stripping exactly once with no
+     boundary or result validation, and fingerprint vectors.
+     Pure, no IO. Residuals pinned as-is: an empty host with a
+     path (https:///v1) and a dot host are accepted; internal
+     space, backslash and NUL bytes pass through; suffix removal
+     can leave a bare scheme or even the empty string. *)
+  (let module G = Provider_gateway in
+   let gw s suffix = G.gateway_url (Some (Json.String s)) suffix in
+   check "D327 non-string suffix ignored"
+     (G.gateway_url None "/chat" = None
+      && G.gateway_url (Some (Json.Object [ ("url", Json.String "https://h/v1") ]))
+           "/v1"
+         = None
+      && G.gateway_url (Some (Json.Array [ Json.String "https://h/v1" ])) ""
+         = None);
+   check "D327 trim whitespace set"
+     (gw "\t\r\n https://h.example/v1 \t\n" "" = Some "https://h.example/v1"
+      && gw "\x0bhttps://h.example/v1" "" = None
+      && gw "\x0chttps://h.example/v1" "" = Some "https://h.example/v1");
+   check "D327 internal bytes preserved"
+     (gw "https://h.example/a b" "" = Some "https://h.example/a b"
+      && gw "https://h.example\\v1" "" = Some "https://h.example\\v1"
+      && gw "https://h.example/v1\x00x" "" = Some "https://h.example/v1\x00x"
+      && gw "https://h.example/a%20b" "" = Some "https://h.example/a%20b");
+   check "D327 scheme spelling exact"
+     (List.for_all
+        (fun s -> gw s "" = None)
+        [ "https:/h.example/v1"; "https: //h.example/v1"; "//h.example/v1";
+          "http ://h.example"; "\x00https://h.example/v1" ]
+      && gw "https://h.example\x00" "" = Some "https://h.example\x00");
+   check "D327 authority preserved verbatim"
+     (gw "https://USER@H.Example:8443/V1" ""
+      = Some "https://USER@H.Example:8443/V1"
+      && gw "https://[::1]:8080/v1" "" = Some "https://[::1]:8080/v1");
+   check "D327 query hash cut before suffix"
+     (gw "https://h.example/v1?x=/chat" "/chat" = Some "https://h.example/v1"
+      && gw "https://h.example/v1#/chat" "/chat" = Some "https://h.example/v1"
+      && gw "https://h.example/v1?y=2" "/v1" = Some "https://h.example");
+   check "D327 empty query hash dropped"
+     (gw "https://h.example/v1?" "" = Some "https://h.example/v1"
+      && gw "https://h.example/v1#" "" = Some "https://h.example/v1"
+      && gw "http://?" "" = None && gw "http://#" "" = None);
+   check "D327 trailing slashes stripped internal kept"
+     (gw "https://h.example/v1///" "" = Some "https://h.example/v1"
+      && gw "https://h.example//v1//chat" ""
+         = Some "https://h.example//v1//chat"
+      && gw "http://h/" "" = Some "http://h"
+      && gw "http://h///" "" = Some "http://h");
+   check "D327 minimal host accepted"
+     (gw "http://a" "" = Some "http://a"
+      && gw "https://a/" "" = Some "https://a"
+      && gw "http://." "" = Some "http://.");
+   check "D327 empty host with path accepted"
+     (gw "http:///path" "" = Some "http:///path"
+      && gw "https:///v1" "" = Some "https:///v1");
+   check "D327 suffix removed once"
+     (gw "https://h.example/chat/chat" "/chat"
+      = Some "https://h.example/chat");
+   check "D327 suffix case sensitive"
+     (gw "https://h.example/Chat" "/chat" = Some "https://h.example/Chat"
+      && gw "https://h.example/CHAT" "/chat" = Some "https://h.example/CHAT");
+   check "D327 suffix trailing slash mismatch"
+     (gw "https://h.example/chat/" "/chat/" = Some "https://h.example/chat"
+      && gw "https://h.example/v1" "/" = Some "https://h.example/v1");
+   check "D327 suffix no boundary required"
+     (gw "https://h.example/chat" "chat" = Some "https://h.example/"
+      && gw "https://h.example/v1" "1" = Some "https://h.example/v"
+      && gw "https://h.example" "example" = Some "https://h."
+      && gw "https://h.example" ".example" = Some "https://h"
+      && gw "http://h.example:80" ":80" = Some "http://h.example");
+   check "D327 suffix can strip to bare scheme or empty"
+     (gw "http://h.example" "h.example" = Some "http://"
+      && gw "https://h.example/chat" "/h.example/chat" = Some "https:/"
+      && gw "https://h.example/chat" "https://h.example/chat" = Some "");
+   check "D327 suffix longer than path no-op"
+     (gw "https://h.example/chat" "https://h.example/chat/extra"
+      = Some "https://h.example/chat"
+      && gw "https://h.example/v1" "/v1/chat" = Some "https://h.example/v1");
+   check "D327 suffix after trim"
+     (gw " https://h.example/v1 " "/v1" = Some "https://h.example");
+   check "D327 fingerprint vectors"
+     (G.fingerprint (Some "a") = "ca978112ca1bbdca"
+      && G.fingerprint (Some "abc") = "ba7816bf8f01cfea"
+      && G.fingerprint (Some "\t") = "2b4c342f5433ebe5");
+   check "D327 fingerprint binary and long"
+     (G.fingerprint (Some "\x00") = "6e340b9cffb37a98"
+      && G.fingerprint (Some "line\nfeed") = "f136a2a53b487878"
+      && G.fingerprint (Some (String.make 100 'x')) = "09ecb6ebc8bcefc7"
+      && G.fingerprint (Some "caf\xc3\xa9") = "850f7dc43910ff89");
+   check "D327 fingerprint shape deterministic"
+     (let fp = G.fingerprint (Some "another-secret") in
+      String.length fp = 16
+      && fp = G.fingerprint (Some "another-secret")
+      && String.for_all
+           (fun c -> ('0' <= c && c <= '9') || ('a' <= c && c <= 'f'))
+           fp));
   print_endline "test_serve_slice_a ok"
