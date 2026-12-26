@@ -119113,4 +119113,289 @@ None, None ));
    (try Unix.rmdir (path "stuck.log.trim") with Unix.Unix_error _ -> ());
    (try Unix.rmdir dir with Unix.Unix_error _ -> ()));
 
+  (* D399 (self-select, serve P0): Shell_cleanup deep boundary
+     remainder. D69 pinned retention value, pattern basics, strict
+     cutoff, running protection, terminate stale/gone/fresh matrix
+     and missing-root no-op; this face deepens the remainder:
+     pattern suffix shapes, cleanup_files duplicates/directories/
+     symlinks/broken links/readonly/nan/inf now, multi-project and
+     hidden-project sweep, nested dirs not recursed, symlinked
+     project and symlinked output file, fifo kept, duplicate
+     process entries (first entry wins the protection lookup),
+     fresh-exited process terminated after its old file is swept,
+     exited_at future/exact-cutoff, terminate order/duplicates/
+     raising, terminate still evaluated when the root is a file,
+     output path outside the tree, default arguments, and repeat
+     sweeps re-terminating. Probe-verified against verbatim
+     lib/shell_cleanup.ml; native deferred.
+     Residuals pinned as-is for muse ruling: with duplicate process
+     entries for one output path only the first decides file
+     protection, so a finished first entry lets the sweep remove a
+     file a later running entry still owns; a fresh-exited process
+     whose file expired is terminated because the sweep removed the
+     file before the existence check; terminate has no memory, so
+     every repeat sweep terminates the same stale process again. *)
+  (let module SC = Shell_cleanup in
+   let now = 1_800_000_000. in
+   let cutoff = now -. SC.retention_seconds in
+   let old = cutoff -. 100. in
+   check "D399 pattern suffix accepts"
+     (SC.is_output_file "sh_0123456789ab.out.out"
+      && SC.is_output_file "sh_0123456789ab-.out"
+      && SC.is_output_file "sh_0123456789ab .out"
+      && SC.is_output_file "sh_0123456789ab\xc3\xa9.out");
+   check "D399 pattern suffix rejects"
+     (not (SC.is_output_file "sh_0123456789ab.OUT")
+      && not (SC.is_output_file "")
+      && not (SC.is_output_file "sh_.out")
+      && not (SC.is_output_file "xsh_0123456789ab.out")
+      && not (SC.is_output_file "sh_0123456789ab.ou")
+      && not (SC.is_output_file "sh_0123456789ax.out")
+      && not (SC.is_output_file "sh_0123456789abxout"));
+   let root =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "ocaml-d399-%d-%d" (Unix.getpid ())
+          (Random.int 1_000_000))
+   in
+   let rec mkdir_p path =
+     if path <> "/" && path <> "." && not (Sys.file_exists path) then begin
+       mkdir_p (Filename.dirname path);
+       try Unix.mkdir path 0o755 with Unix.Unix_error _ -> ()
+     end
+   in
+   let write path mtime =
+     mkdir_p (Filename.dirname path);
+     let oc = open_out_bin path in
+     output_string oc "x";
+     close_out oc;
+     Unix.utimes path now mtime;
+     path
+   in
+   let lexists path =
+     try
+       ignore (Unix.lstat path);
+       true
+     with Unix.Unix_error _ -> false
+   in
+   let proc id output_path running started_at exited_at : SC.process =
+     { id; output_path; running; started_at; exited_at }
+   in
+   let at proj name = Filename.concat (Filename.concat root proj) name in
+   (* cleanup_files direct remainder *)
+   let dup = write (at "direct" "dup.txt") old in
+   SC.cleanup_files ~now [ dup; dup; at "direct" "missing.txt" ];
+   check "D399 cleanup_files duplicate and missing"
+     (not (lexists dup));
+   let dir_old = at "direct" "dir.txt" in
+   mkdir_p dir_old;
+   Unix.utimes dir_old now old;
+   SC.cleanup_files ~now [ dir_old ];
+   check "D399 cleanup_files old directory kept" (lexists dir_old);
+   let target_old = write (at "direct" "target-old.txt") old in
+   let link_old = at "direct" "link-old.txt" in
+   Unix.symlink target_old link_old;
+   SC.cleanup_files ~now [ link_old ];
+   check "D399 cleanup_files symlink unlinked target kept"
+     (not (lexists link_old) && lexists target_old);
+   let target_fresh = write (at "direct" "target-fresh.txt") now in
+   let link_fresh = at "direct" "link-fresh.txt" in
+   Unix.symlink target_fresh link_fresh;
+   let link_broken = at "direct" "link-broken.txt" in
+   Unix.symlink (at "direct" "no-such.txt") link_broken;
+   SC.cleanup_files ~now [ link_fresh; link_broken ];
+   check "D399 cleanup_files fresh and broken links kept"
+     (lexists link_fresh && lexists link_broken);
+   let nan_file = write (at "direct" "nan.txt") old in
+   SC.cleanup_files ~now:nan [ nan_file ];
+   let neginf_file = write (at "direct" "neginf.txt") old in
+   SC.cleanup_files ~now:neg_infinity [ neginf_file ];
+   check "D399 cleanup_files nan and neg-inf now remove nothing"
+     (lexists nan_file && lexists neginf_file);
+   let inf_file = write (at "direct" "inf.txt") now in
+   SC.cleanup_files ~now:infinity [ inf_file ];
+   check "D399 cleanup_files inf now removes fresh"
+     (not (lexists inf_file));
+   let readonly = write (at "direct" "readonly.txt") old in
+   Unix.chmod readonly 0o444;
+   SC.cleanup_files ~now [ readonly ];
+   check "D399 cleanup_files readonly old removed"
+     (not (lexists readonly));
+   SC.cleanup_files ~now [];
+   check "D399 cleanup_files empty list no-op" true;
+   (* multi-project, hidden project, nested not recursed, fifo *)
+   let p1 = write (at "data/shell/proj1" "sh_aaaaaaaaaaaa.out") old in
+   let p2 = write (at "data/shell/.hidden" "sh_bbbbbbbbbbbb.out") old in
+   let nested =
+     write (at "data/shell/proj1/nested" "sh_cccccccccccc.out") old
+   in
+   let fifo = at "data/shell/proj1" "sh_dddddddddddd.out" in
+   Unix.mkfifo fifo 0o644;
+   Unix.utimes fifo now old;
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now ();
+   check "D399 multi and hidden projects swept defaults"
+     (not (lexists p1) && not (lexists p2));
+   check "D399 nested dir not recursed fifo kept"
+     (lexists nested && lexists fifo);
+   (* symlinked project dir swept, symlinked output unlinked only *)
+   let ext_file = write (at "extproj" "sh_eeeeeeeeeeee.out") old in
+   Unix.symlink (at "extproj" ".") (at "data/shell" "linkproj");
+   let outside_target = write (at "outside" "keep.out") old in
+   let out_link = at "data/shell/proj1" "sh_ffffffffffff.out" in
+   Unix.symlink outside_target out_link;
+   let fileproj_target = write (at "outside" "fileproj.out") old in
+   Unix.symlink fileproj_target (at "data/shell" "fileproj");
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now ();
+   check "D399 symlinked project swept"
+     (not (lexists ext_file) && lexists (at "data/shell" "linkproj"));
+   check "D399 symlinked output unlinked target and fileproj kept"
+     (not (lexists out_link) && lexists outside_target
+      && lexists fileproj_target);
+   (* duplicate process entries: first wins protection lookup *)
+   let dup_run_file =
+     write (at "data/shell/proj1" "sh_111111111111.out") old
+   in
+   let term1 = ref [] in
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now
+     ~processes:
+       [
+         proc "dup-run" dup_run_file true old None;
+         proc "dup-fin" dup_run_file false now (Some now);
+       ]
+     ~terminate:(fun id -> term1 := id :: !term1)
+     ();
+   check "D399 duplicate first running protects"
+     (lexists dup_run_file && !term1 = []);
+   let dup_fin_file =
+     write (at "data/shell/proj1" "sh_222222222222.out") old
+   in
+   let term2 = ref [] in
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now
+     ~processes:
+       [
+         proc "dup-fin2" dup_fin_file false now (Some now);
+         proc "dup-run2" dup_fin_file true old None;
+       ]
+     ~terminate:(fun id -> term2 := id :: !term2)
+     ();
+   check "D399 duplicate first finished removes despite running"
+     (not (lexists dup_fin_file) && List.rev !term2 = [ "dup-fin2" ]);
+   (* fresh-exited but file expired: swept then terminated *)
+   let fresh_exit_file =
+     write (at "data/shell/proj1" "sh_333333333333.out") old
+   in
+   let term3 = ref [] in
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now
+     ~processes:
+       [ proc "fresh-exit" fresh_exit_file false now (Some now) ]
+     ~terminate:(fun id -> term3 := id :: !term3)
+     ();
+   check "D399 fresh exited swept file terminated"
+     (not (lexists fresh_exit_file) && List.rev !term3 = [ "fresh-exit" ]);
+   (* exited_at future and exact cutoff are not stale *)
+   let future_file =
+     write (at "data/shell/proj1" "sh_444444444444.out") now
+   in
+   let exact_file =
+     write (at "data/shell/proj1" "sh_555555555555.out") now
+   in
+   let term4 = ref [] in
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now
+     ~processes:
+       [
+         proc "future" future_file false old (Some (now +. 1000.));
+         proc "exact" exact_file false old (Some cutoff);
+       ]
+     ~terminate:(fun id -> term4 := id :: !term4)
+     ();
+   check "D399 exited future and exact cutoff kept"
+     (lexists future_file && lexists exact_file && !term4 = []);
+   (* terminate order and duplicates *)
+   let term5 = ref [] in
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now
+     ~processes:
+       [
+         proc "t-a" (at "gone" "a.out") false now (Some now);
+         proc "t-b" (at "gone" "b.out") false now (Some now);
+         proc "t-a" (at "gone" "c.out") false now (Some now);
+       ]
+     ~terminate:(fun id -> term5 := id :: !term5)
+     ();
+   check "D399 terminate order and duplicates"
+     (List.rev !term5 = [ "t-a"; "t-b"; "t-a" ]);
+   (* terminate raising propagates after sweep, later not called *)
+   let sweep_file =
+     write (at "data/shell/proj1" "sh_666666666666.out") old
+   in
+   let term6 = ref [] in
+   let raised =
+     try
+       SC.cleanup ~data_dir:(Filename.concat root "data") ~now
+         ~processes:
+           [
+             proc "r-1" (at "gone" "r1.out") false now (Some now);
+             proc "r-2" (at "gone" "r2.out") false now (Some now);
+             proc "r-3" (at "gone" "r3.out") false now (Some now);
+           ]
+         ~terminate:(fun id ->
+           term6 := id :: !term6;
+           if id = "r-2" then failwith "d399-terminate")
+         ();
+       false
+     with Failure msg -> msg = "d399-terminate"
+   in
+   check "D399 terminate raising propagates sweep done"
+     (raised && List.rev !term6 = [ "r-1"; "r-2" ]
+      && not (lexists sweep_file));
+   (* root is a file: sweep no-op, terminate still evaluated *)
+   let root_file = write (at "rootfile" "data") now in
+   let term7 = ref [] in
+   SC.cleanup ~data_dir:root_file ~now
+     ~processes:
+       [ proc "rootfile-stale" (at "gone" "x.out") false old None ]
+     ~terminate:(fun id -> term7 := id :: !term7)
+     ();
+   check "D399 data dir file terminate still evaluated"
+     (lexists root_file && List.rev !term7 = [ "rootfile-stale" ]);
+   (* output path outside tree: kept, stale terminate only *)
+   let outside_old = write (at "outside" "sh_777777777777.out") old in
+   let term8 = ref [] in
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now
+     ~processes:
+       [ proc "outside" outside_old false old (Some old) ]
+     ~terminate:(fun id -> term8 := id :: !term8)
+     ();
+   check "D399 outside output kept stale terminated"
+     (lexists outside_old && List.rev !term8 = [ "outside" ]);
+   (* repeat sweep re-terminates the same stale process *)
+   let term9 = ref [] in
+   let stale_proc =
+     proc "again" (at "gone" "again.out") false old None
+   in
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now ~processes:[ stale_proc ]
+     ~terminate:(fun id -> term9 := id :: !term9)
+     ();
+   SC.cleanup ~data_dir:(Filename.concat root "data") ~now ~processes:[ stale_proc ]
+     ~terminate:(fun id -> term9 := id :: !term9)
+     ();
+   check "D399 repeat sweep reterminates"
+     (List.rev !term9 = [ "again"; "again" ]);
+   (* empty shell dir no-op *)
+   mkdir_p (at "empty/shell" ".");
+   SC.cleanup ~data_dir:(at "empty" ".") ~now ();
+   check "D399 empty shell dir no-op" (lexists (at "empty/shell" "."));
+   let rec rm_rf path =
+     match Unix.lstat path with
+     | exception Unix.Unix_error _ -> ()
+     | stat ->
+         if stat.Unix.st_kind = Unix.S_DIR then begin
+           Array.iter
+             (fun name -> rm_rf (Filename.concat path name))
+             (Sys.readdir path);
+           try Unix.rmdir path with Unix.Unix_error _ -> ()
+         end
+         else try Unix.unlink path with Unix.Unix_error _ -> ()
+   in
+   rm_rf root)
+;
+
   print_endline "test_serve_slice_a ok"
