@@ -97960,4 +97960,207 @@ None, None ));
          = (Unix.stat (Filename.concat dir "c.txt")).Unix.st_ino
       && String.length (M.hash_file (Filename.concat dir "a.txt")) = 64))
 ;
+  (* D310 Jsonc_edit deep boundary (self-select): JSONC in-place
+     modify/remove mirroring jsonc-parser as used by plugin and mcp
+     add/remove -- only the edited value span is replaced so
+     comments and formatting elsewhere survive, replacement values
+     formatted tabSize 2 at the property depth, missing
+     intermediates created whole, non-object intermediates
+     replaced by the nested object, duplicate keys keep the last
+     occurrence, remove deletes the whole line when the property
+     sits alone on one and takes the preceding comma for the last
+     property, absent paths leave the text unchanged, and
+     unwalkable documents return None.  Pure text, no files, no
+     network. *)
+  (let module M = Jsonc_edit in
+   let n310 s = Json.Number s in
+   check "D310 modify replace scalar and array"
+     (M.modify {|{"a": 1, "b": 2}|} [ "a" ] (n310 "9")
+      = Some {|{"a": 9, "b": 2}|}
+      && M.modify "{\n  \"plugins\": [\"old\"],\n  \"model\": \"x/y\"\n}\n"
+           [ "plugins" ]
+           (Json.Array [ Json.String "plug-a"; Json.String "plug-b" ])
+         = Some
+             "{\n  \"plugins\": [\n    \"plug-a\",\n    \"plug-b\"\n  ],\n  \
+              \"model\": \"x/y\"\n}\n"
+      && M.modify {|{"a": {"x": [1, {"y": 2}]}, "b": 2}|} [ "a" ]
+           (n310 "0")
+         = Some {|{"a": 0, "b": 2}|}
+      && M.modify {|{"a": true, "b": null, "c": -1.5e3}|} [ "c" ]
+           (n310 "0")
+         = Some {|{"a": true, "b": null, "c": 0}|});
+   check "D310 modify insert into empty and comment-only"
+     (M.modify "{}" [ "a" ] (n310 "1") = Some "{\n  \"a\": 1\n}"
+      && M.modify "{ /* hi */ }" [ "a" ] (Json.String "v")
+         = Some "{ /* hi */ \n  \"a\": \"v\"\n}"
+      && M.modify "{}" [ "x"; "y" ] (n310 "3")
+         = Some "{\n  \"x\": {\n    \"y\": 3\n  }\n}");
+   check "D310 modify append formatting pinned"
+     (M.modify "{\n  \"a\": 1\n}\n" [ "b" ] (Json.Bool true)
+      = Some "{\n  \"a\": 1\n,\n  \"b\": true\n}\n"
+      && M.modify "{\n  \"a\": 1,\n}\n" [ "b" ] (Json.Bool true)
+         = Some "{\n  \"a\": 1,\n\n  \"b\": true,}\n"
+      && M.modify "{\n  \"a\": 1, // keep\n}\n" [ "b" ] (n310 "2")
+         = Some "{\n  \"a\": 1, // keep\n\n  \"b\": 2,}\n"
+      && M.modify "// hi\n{\"a\": 1}\n" [ "b" ] (n310 "2")
+         = Some "// hi\n{\"a\": 1,\n  \"b\": 2\n}\n");
+   check "D310 modify nested existing and missing"
+     (M.modify "{\n  \"mcp\": {\n    \"servers\": {}\n  }\n}\n"
+        [ "mcp"; "servers"; "srv" ]
+        (Json.Object
+           [ ("command", Json.String "run");
+             ("args", Json.Array [ Json.String "-x" ]) ])
+      = Some
+          "{\n  \"mcp\": {\n    \"servers\": {\n      \"srv\": {\n        \
+           \"command\": \"run\",\n        \"args\": [\n          \"-x\"\n        \
+           ]\n      }\n    }\n  }\n}\n"
+      && M.modify "{\n  \"a\": 1\n}\n" [ "mcp"; "servers"; "srv" ]
+           (n310 "3")
+         = Some
+             "{\n  \"a\": 1\n,\n  \"mcp\": {\n    \"servers\": {\n      \
+              \"srv\": 3\n    }\n  }\n}\n"
+      && M.modify {|{"a":{"b":{"c":{}}}}|} [ "a"; "b"; "c"; "d" ]
+           (Json.Array [ n310 "1" ])
+         = Some
+             "{\"a\":{\"b\":{\"c\":{\n        \"d\": [\n          1\n        \
+              ]\n      }}}}");
+   check "D310 modify non-object intermediate replaced"
+     (M.modify {|{"mcp": "str", "a": 1}|} [ "mcp"; "servers" ] (n310 "3")
+      = Some "{\"mcp\": {\n    \"servers\": 3\n  }, \"a\": 1}"
+      && M.modify {|{"mcp": [1,2]}|} [ "mcp"; "servers" ] (n310 "3")
+         = Some "{\"mcp\": {\n    \"servers\": 3\n  }}");
+   check "D310 modify comments and duplicates"
+     (M.modify "{\n  // lead\n  \"a\": /* mid */ 1, // trail\n  \"b\": 2\n}\n"
+        [ "a" ] (n310 "5")
+      = Some
+          "{\n  // lead\n  \"a\": /* mid */ 5, // trail\n  \"b\": 2\n}\n"
+      && M.modify {|{"a": 1, "a": 2}|} [ "a" ] (n310 "9")
+         = Some {|{"a": 1, "a": 9}|}
+      && M.modify "{\n  \"a\": /*c*/ [1, /*x*/ 2]\n}\n" [ "b" ] (n310 "2")
+         = Some "{\n  \"a\": /*c*/ [1, /*x*/ 2]\n,\n  \"b\": 2\n}\n");
+   check "D310 modify value shapes"
+     (M.modify "{}" [ "o" ]
+        (Json.Object
+           [ ("empty_arr", Json.Array []); ("empty_obj", Json.Object []);
+             ("nested", Json.Array [ Json.Object [ ("k", Json.Null) ] ]);
+             ("f", n310 "1.5"); ("neg", n310 "-3") ])
+      = Some
+          "{\n  \"o\": {\n    \"empty_arr\": [],\n    \"empty_obj\": {},\n    \
+           \"nested\": [\n      {\n        \"k\": null\n      }\n    ],\n    \
+           \"f\": 1.5,\n    \"neg\": -3\n  }\n}"
+      && M.modify "{}" [ "a\"b\\c" ] (n310 "1")
+         = Some "{\n  \"a\\\"b\\\\c\": 1\n}");
+   check "D310 modify unwalkable returns None"
+     (M.modify {|{"a":1}|} [] (n310 "1") = None
+      && M.modify "[1,2]" [ "a" ] (n310 "1") = None
+      && M.modify "" [ "a" ] (n310 "1") = None
+      && M.modify "// hi\n" [ "a" ] (n310 "1") = None
+      && M.modify {|{"a" 1}|} [ "a" ] (n310 "1") = None
+      && M.modify "{a: 1}" [ "a" ] (n310 "1") = None
+      && M.modify {|{"a": "x}|} [ "a" ] (n310 "1") = None
+      && M.modify {|{"a": 1|} [ "b" ] (n310 "2") = None);
+   check "D310 modify key scanning edges"
+     (M.modify {|{"a\"b": 1}|} [ "a\"b" ] (n310 "9")
+      = Some {|{"a\"b": 9}|}
+      && M.modify {|{"\u0061": 1}|} [ "a" ] (n310 "9")
+         = Some "{\"\\u0061\": 1,\n  \"a\": 9\n}"
+      && M.modify {|{"a": "}{[", "b": 2}|} [ "b" ] (n310 "9")
+         = Some {|{"a": "}{[", "b": 9}|});
+   check "D310 remove line properties"
+     (M.remove "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}\n" [ "b" ]
+      = Some "{\n  \"a\": 1,\n  \"c\": 3\n}\n"
+      && M.remove "{\n  \"a\": 1,\n  \"b\": 2\n}\n" [ "a" ]
+         = Some "{\n  \"b\": 2\n}\n"
+      && M.remove "{\n  \"a\": 1,\n  \"b\": 2\n}\n" [ "b" ]
+         = Some "{\n  \"a\": 1\n}\n"
+      && M.remove "{\n  \"a\": 1\n}\n" [ "a" ] = Some "{\n}\n"
+      && M.remove
+           "{\n  \"a\": {\n    \"x\": 1\n  },\n  \"b\": 2\n}\n" [ "a" ]
+         = Some "{\n  \"b\": 2\n}\n");
+   check "D310 remove inline properties"
+     (M.remove {|{"a": 1, "b": 2, "c": 3}|} [ "b" ]
+      = Some {|{"a": 1,  "c": 3}|}
+      && M.remove {|{"a": 1, "b": 2}|} [ "b" ] = Some {|{"a": 1}|}
+      && M.remove {|{"a": 1}|} [ "a" ] = Some "{}"
+      && M.remove "{\n  \"a\": 1,\n  \"b\": 2,\n}\n" [ "b" ]
+         = Some "{\n  \"a\": 1,\n}\n");
+   check "D310 remove absent and nested"
+     (M.remove {|{"a": 1}|} [ "z" ] = Some {|{"a": 1}|}
+      && M.remove {|{"a": 1}|} [ "x"; "y" ] = Some {|{"a": 1}|}
+      && M.remove {|{"a": 1}|} [ "a"; "y" ] = Some {|{"a": 1}|}
+      && M.remove
+           "{\n  \"mcp\": {\n    \"servers\": {\n      \"srv\": {},\n      \
+            \"keep\": {}\n    }\n  }\n}\n"
+           [ "mcp"; "servers"; "srv" ]
+         = Some
+             "{\n  \"mcp\": {\n    \"servers\": {\n      \"keep\": {}\n    \
+              }\n  }\n}\n");
+   check "D310 remove duplicates comments crlf"
+     (M.remove "{\n  \"a\": 1,\n  \"a\": 2\n}\n" [ "a" ]
+      = Some "{\n  \"a\": 1\n}\n"
+      && M.remove "{\n  \"a\": 1, // keep me\n  \"b\": 2\n}\n" [ "a" ]
+         = Some "{\n   // keep me\n  \"b\": 2\n}\n"
+      && M.remove "{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}\r\n" [ "a" ]
+         = Some "{\r\n  \"b\": 2\r\n}\r\n"
+      && M.modify "{\r\n  \"a\": 1\r\n}\r\n" [ "b" ] (n310 "2")
+         = Some "{\r\n  \"a\": 1\r\n,\n  \"b\": 2\n}\r\n");
+   check "D310 remove unwalkable returns None"
+     (M.remove {|{"a":1}|} [] = None
+      && M.remove "[1]" [ "a" ] = None
+      && M.remove "{a: 1}" [ "a" ] = None
+      && M.remove {|{"a": 1|} [ "a" ] = None);
+   check "D310 roundtrips pinned"
+     ((match M.modify "{\n  \"a\": 1\n}\n" [ "b" ] (n310 "2") with
+       | Some t -> M.remove t [ "b" ]
+       | None -> None)
+      = Some "{\n  \"a\": 1\n\n}\n"
+      && (match M.remove "{\n  \"a\": 1,\n  \"b\": 2\n}\n" [ "a" ] with
+          | Some t -> M.modify t [ "a" ] (n310 "9")
+          | None -> None)
+         = Some "{\n  \"b\": 2\n,\n  \"a\": 9\n}\n");
+   check "D310 format array of objects and escapes"
+     (M.modify "{}" [ "items" ]
+        (Json.Array
+           [ Json.Object
+               [ ("id", n310 "1");
+                 ("tags", Json.Array [ Json.String "x"; Json.String "y" ]) ];
+             Json.Object [ ("id", n310 "2") ] ])
+      = Some
+          "{\n  \"items\": [\n    {\n      \"id\": 1,\n      \"tags\": [\n        \"x\",\n        \"y\"\n      ]\n    },\n    {\n      \"id\": 2\n    }\n  ]\n}"
+      && M.modify "{}" [ "s" ] (Json.String "a\"b\\c\nd\te")
+         = Some "{\n  \"s\": \"a\\\"b\\\\c\\nd\\te\"\n}"
+      && M.modify "{}" [ "n" ] (n310 "1.50e+03")
+         = Some "{\n  \"n\": 1.50e+03\n}");
+   check "D310 tabs and comment positions"
+     (M.modify "{\n\t\"a\": 1,\n\t\"b\": 2\n}\n" [ "a" ] (n310 "9")
+      = Some "{\n\t\"a\": 9,\n\t\"b\": 2\n}\n"
+      && M.remove "{\n\t\"a\": 1,\n\t\"b\": 2\n}\n" [ "a" ]
+         = Some "{\n\t\"b\": 2\n}\n"
+      && M.modify {|{"a" /*c*/ : 1}|} [ "a" ] (n310 "9")
+         = Some {|{"a" /*c*/ : 9}|}
+      && M.modify {|{"a": /*c*/ 1}|} [ "b" ] (n310 "2")
+         = Some "{\"a\": /*c*/ 1,\n  \"b\": 2\n}");
+   check "D310 empty and dotted keys"
+     (M.modify "{}" [ "" ] (n310 "1") = Some "{\n  \"\": 1\n}"
+      && M.modify {|{"": 1}|} [ "" ] (n310 "9") = Some {|{"": 9}|}
+      && M.modify {|{"a.b c": 1}|} [ "a.b c" ] (n310 "9")
+         = Some {|{"a.b c": 9}|}
+      && M.modify {|{"z": 1, "a": 2, "m": 3}|} [ "a" ] (n310 "9")
+         = Some {|{"z": 1, "a": 9, "m": 3}|});
+   check "D310 deep missing and type replace"
+     (M.modify "{}" [ "a"; "b"; "c"; "d" ] (Json.String "v")
+      = Some
+          "{\n  \"a\": {\n    \"b\": {\n      \"c\": {\n        \"d\": \"v\"\n      }\n    }\n  }\n}"
+      && M.modify {|{"a": 1}|} [ "a" ] Json.Null = Some {|{"a": null}|}
+      && M.modify "{ /* never ends" [ "a" ] (n310 "1") = None
+      && M.modify {|{"a": 1} // tail|} [ "b" ] (n310 "2")
+         = Some "{\"a\": 1,\n  \"b\": 2\n} // tail");
+   check "D310 remove string values and comments"
+     (M.remove "{\n  \"a\": \"x,}\",\n  \"b\": 2\n}\n" [ "a" ]
+      = Some "{\n  \"b\": 2\n}\n"
+      && M.modify {|{"a": [1, /* ] */ 2], "b": 2}|} [ "b" ] (n310 "9")
+         = Some {|{"a": [1, /* ] */ 2], "b": 9}|}
+      && M.remove "{\n  // note\n  \"a\": 1\n}\n" [ "a" ]
+         = Some "{\n  // note\n}\n"))
+;
   print_endline "test_serve_slice_a ok"
