@@ -111809,4 +111809,359 @@ None, None ));
       && GE.git_executable "linux" (fun () -> failwith "d371 unused")
          = "git"));
 
+  (* D372 (self-select, no new muse message this round, codemode
+     skipped as a line): Private_executable deep boundary. D121
+     pinned modes, chmod repair, win32 suffix, verbatim
+     version/name, sha separation, empty/binary bytes, read and
+     embedded failure, short/empty/uppercase sha, file/symlink
+     root, symlink/dir destination and replace_invalid. This pins
+     the deep remainder: platform spelling strictness and double
+     .exe, empty/dot version and name shapes, slash escapes in
+     name/version/sha, parent-is-file errors, fifo and dangling
+     symlink destinations, planted version-dir link/file, extreme
+     mode repair incl. setuid/sticky and repair-on-failure side
+     effects, read call counts and Unix_error propagation, large
+     binary roundtrip, coexistence of names/platforms, the direct
+     helpers (mkdir_p/private_directory/read_file/validate/
+     validate_if_present/write), hardlink aliasing, and relative
+     root verbatim return. Residuals pinned as-is: a name or
+     version containing ../ escapes the version directory/root;
+     a slash inside the first 16 sha chars creates nested
+     directories; validate chmod through a hardlink changes the
+     other link's mode. *)
+  (let module PE = Private_executable in
+   let base =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d372-xhj1604-%d" (Unix.getpid ()))
+   in
+   let read_file p =
+     let c = open_in_bin p in
+     let s = really_input_string c (in_channel_length c) in
+     close_in c;
+     s
+   in
+   let write_file p s =
+     let c = open_out_bin p in
+     output_string c s;
+     close_out c
+   in
+   let perm p = (Unix.stat p).Unix.st_perm land 0o7777 in
+   let fails_with frag f =
+     match f () with
+     | _ -> false
+     | exception Failure m ->
+         let rec sub i =
+           i + String.length frag <= String.length m
+           && (String.sub m i (String.length frag) = frag || sub (i + 1))
+         in
+         sub 0
+     | exception _ -> false
+   in
+   let bytes = "#!/bin/sh\necho d372\n" in
+   let digest = PE.sha256 bytes in
+   let install root name version =
+     PE.install ~root ~name ~version ~sha256:digest
+       ~read:(fun () -> bytes) ()
+   in
+   check "D372 platform spelling strict double exe"
+     (let root = Filename.concat base "plat" in
+      let plain = install root "tool" "1" in
+      let linux =
+        PE.install ~platform:"linux" ~root ~name:"tool" ~version:"1"
+          ~sha256:digest ~read:(fun () -> failwith "d372 reuse") ()
+      in
+      let caps =
+        PE.install ~platform:"Win32" ~root ~name:"caps" ~version:"1"
+          ~sha256:digest ~read:(fun () -> bytes) ()
+      in
+      let spaced =
+        PE.install ~platform:"win32 " ~root ~name:"spaced" ~version:"1"
+          ~sha256:digest ~read:(fun () -> bytes) ()
+      in
+      let empty =
+        PE.install ~platform:"" ~root ~name:"empty" ~version:"1"
+          ~sha256:digest ~read:(fun () -> bytes) ()
+      in
+      let dbl =
+        PE.install ~platform:"win32" ~root ~name:"tool.exe" ~version:"1"
+          ~sha256:digest ~read:(fun () -> bytes) ()
+      in
+      linux = plain
+      && Filename.basename caps = "caps"
+      && Filename.basename spaced = "spaced"
+      && Filename.basename empty = "empty"
+      && Filename.basename dbl = "tool.exe.exe");
+   check "D372 empty and dot version dirs"
+     (let root = Filename.concat base "ver" in
+      let e = install root "tool" "" in
+      let d = install root "tool" "." in
+      Filename.basename (Filename.dirname e)
+      = "-" ^ String.sub digest 0 16
+      && Filename.basename (Filename.dirname d)
+         = ".-" ^ String.sub digest 0 16
+      && read_file e = bytes && read_file d = bytes);
+   check "D372 empty dot dotdot name unsafe"
+     (let root = Filename.concat base "names" in
+      fails_with "Unsafe  executable" (fun () -> install root "" "1")
+      && fails_with "Unsafe . executable" (fun () -> install root "." "1")
+      && fails_with "Unsafe .. executable" (fun () ->
+             install root ".." "1"));
+   check "D372 name slash missing subdir and escape"
+     (let root = Filename.concat base "slashname" in
+      let missing =
+        match install root "sub/tool" "1" with
+        | _ -> false
+        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> true
+        | exception _ -> false
+      in
+      let dir =
+        Filename.concat root ("1-" ^ String.sub digest 0 16)
+      in
+      let escaped = install root "../escape" "1" in
+      missing
+      && Sys.readdir dir = [||]
+      && escaped = Filename.concat dir "../escape"
+      && read_file (Filename.concat root "escape") = bytes);
+   check "D372 version slash escapes root"
+     (let root = Filename.concat base "slashver/root" in
+      let dest = install root "tool" "../v" in
+      dest
+      = Filename.concat
+          (Filename.concat root ("../v-" ^ String.sub digest 0 16))
+          "tool"
+      && read_file
+           (Filename.concat base
+              ("slashver/v-" ^ String.sub digest 0 16 ^ "/tool"))
+         = bytes);
+   check "D372 sha slash nested dirs sha16 truncation"
+     (let root = Filename.concat base "slashsha" in
+      let nested =
+        fails_with "Embedded tool checksum mismatch" (fun () ->
+            PE.install ~root ~name:"tool" ~version:"1"
+              ~sha256:"ab/cdef0123456789" ~read:(fun () -> bytes) ())
+      in
+      let mid = Filename.concat root "1-ab" in
+      let root2 = Filename.concat base "sha16" in
+      let s16 =
+        fails_with "Embedded tool checksum mismatch" (fun () ->
+            PE.install ~root:root2 ~name:"tool" ~version:"1"
+              ~sha256:"0123456789abcdef" ~read:(fun () -> bytes) ())
+      in
+      let s17 =
+        fails_with "Embedded tool checksum mismatch" (fun () ->
+            PE.install ~root:root2 ~name:"tool" ~version:"1"
+              ~sha256:"0123456789abcdefX" ~read:(fun () -> bytes) ())
+      in
+      nested && perm mid = 0o700
+      && Sys.file_exists (Filename.concat mid "cdef012345678")
+      && s16 && s17
+      && Sys.readdir root2 = [| "1-0123456789abcdef" |]);
+   check "D372 parent is file unix error"
+     (let f = Filename.concat base "parentfile" in
+      write_file f "x";
+      let enotdir root =
+        match install root "tool" "1" with
+        | _ -> false
+        | exception Unix.Unix_error (Unix.ENOTDIR, _, _) -> true
+        | exception _ -> false
+      in
+      enotdir (Filename.concat f "sub")
+      && enotdir (Filename.concat f "sub/deep"));
+   check "D372 fifo and dangling symlink dest"
+     (let root = Filename.concat base "fifo" in
+      let dest = install root "tool" "1" in
+      Sys.remove dest;
+      Unix.mkfifo dest 0o644;
+      let fifo_unsafe =
+        fails_with "Unsafe tool executable" (fun () ->
+            install root "tool" "1")
+      in
+      let repaired =
+        PE.install ~replace_invalid:true ~root ~name:"tool" ~version:"1"
+          ~sha256:digest ~read:(fun () -> bytes) ()
+      in
+      Sys.remove dest;
+      Unix.symlink (Filename.concat base "no-such-target") dest;
+      let dangling_unsafe =
+        fails_with "Unsafe tool executable" (fun () ->
+            install root "tool" "1")
+      in
+      let repaired2 =
+        PE.install ~replace_invalid:true ~root ~name:"tool" ~version:"1"
+          ~sha256:digest ~read:(fun () -> bytes) ()
+      in
+      fifo_unsafe && repaired = dest && dangling_unsafe
+      && repaired2 = dest && read_file dest = bytes
+      && (Unix.lstat dest).Unix.st_kind = Unix.S_REG);
+   check "D372 planted version dir link and file"
+     (let root = Filename.concat base "planted" in
+      Unix.mkdir root 0o755;
+      let vdir =
+        Filename.concat root ("1-" ^ String.sub digest 0 16)
+      in
+      let real = Filename.concat base "planted-real" in
+      Unix.mkdir real 0o755;
+      Unix.symlink real vdir;
+      let link_unsafe =
+        fails_with "Unsafe tool directory" (fun () ->
+            install root "tool" "1")
+      in
+      Sys.remove vdir;
+      write_file vdir "x";
+      let file_unsafe =
+        fails_with "Unsafe tool directory" (fun () ->
+            install root "tool" "1")
+      in
+      link_unsafe && file_unsafe && Sys.readdir real = [||]);
+   check "D372 extreme mode repair and repair on failure"
+     (let root = Filename.concat base "modes" in
+      let dest = install root "tool" "1" in
+      Unix.chmod root 0o777;
+      Unix.chmod (Filename.dirname dest) 0o1755;
+      Unix.chmod dest 0o4755;
+      let reused =
+        PE.install ~root ~name:"tool" ~version:"1" ~sha256:digest
+          ~read:(fun () -> failwith "d372 reuse") ()
+      in
+      let root2 = Filename.concat base "modes-fail" in
+      Unix.mkdir root2 0o777;
+      let failed =
+        fails_with "Embedded tool checksum mismatch" (fun () ->
+            PE.install ~root:root2 ~name:"tool" ~version:"1"
+              ~sha256:digest ~read:(fun () -> "nope") ())
+      in
+      reused = dest && perm root = 0o700
+      && perm (Filename.dirname dest) = 0o700 && perm dest = 0o755
+      && failed && perm root2 = 0o700);
+   check "D372 read counts and unix error propagation"
+     (let root = Filename.concat base "counts" in
+      let calls = ref 0 in
+      let read () =
+        incr calls;
+        bytes
+      in
+      let dest =
+        PE.install ~root ~name:"tool" ~version:"1" ~sha256:digest ~read
+          ()
+      in
+      let after_fresh = !calls in
+      ignore
+        (PE.install ~root ~name:"tool" ~version:"1" ~sha256:digest ~read
+           ());
+      let after_reuse = !calls in
+      write_file dest "corrupt";
+      ignore
+        (PE.install ~replace_invalid:true ~root ~name:"tool"
+           ~version:"1" ~sha256:digest ~read ());
+      let root2 = Filename.concat base "counts-err" in
+      let propagated =
+        match
+          PE.install ~root:root2 ~name:"tool" ~version:"1"
+            ~sha256:digest
+            ~read:(fun () ->
+              raise (Unix.Unix_error (Unix.EIO, "d372", "read")))
+            ()
+        with
+        | _ -> false
+        | exception Unix.Unix_error (Unix.EIO, "d372", "read") -> true
+        | exception _ -> false
+      in
+      let dir2 =
+        Filename.concat root2 ("1-" ^ String.sub digest 0 16)
+      in
+      after_fresh = 1 && after_reuse = 1 && !calls = 2 && propagated
+      && Sys.readdir dir2 = [||]);
+   check "D372 large binary roundtrip no tmp"
+     (let big = String.init (256 * 1024) (fun i -> Char.chr (i land 0xFF)) in
+      let root = Filename.concat base "big" in
+      let dest =
+        PE.install ~root ~name:"big" ~version:"1"
+          ~sha256:(PE.sha256 big) ~read:(fun () -> big) ()
+      in
+      read_file dest = big
+      && Sys.readdir (Filename.dirname dest) = [| "big" |]);
+   check "D372 coexistence names platforms verbatim chars"
+     (let root = Filename.concat base "coexist" in
+      let a = install root "a" "1" in
+      let b = install root "b" "1" in
+      let exe =
+        PE.install ~platform:"win32" ~root ~name:"a" ~version:"1"
+          ~sha256:digest ~read:(fun () -> bytes) ()
+      in
+      let weird = install root "tab\tname" "1" in
+      let listing =
+        Array.to_list (Sys.readdir (Filename.dirname a))
+        |> List.sort String.compare
+      in
+      Filename.dirname a = Filename.dirname b
+      && Filename.basename exe = "a.exe"
+      && Filename.basename weird = "tab\tname"
+      && listing = [ "a"; "a.exe"; "b"; "tab\tname" ]);
+   check "D372 direct helpers mkdir private read validate"
+     (PE.mkdir_p 0o700 "";
+      PE.mkdir_p 0o700 ".";
+      PE.mkdir_p 0o700 "/";
+      let f = Filename.concat base "helper-file" in
+      write_file f "data";
+      PE.mkdir_p 0o700 f;
+      let missing_read =
+        match PE.read_file (Filename.concat base "no-such-file") with
+        | _ -> false
+        | exception Sys_error _ -> true
+        | exception _ -> false
+      in
+      Unix.chmod f 0o600;
+      let validated = PE.validate f (PE.sha256 "data") "tool" in
+      let present = PE.validate_if_present f (PE.sha256 "data") "tool" in
+      let absent =
+        PE.validate_if_present (Filename.concat base "no-such-file")
+          digest "tool"
+      in
+      let corrupt_raises =
+        fails_with "Cached tool checksum mismatch" (fun () ->
+            PE.validate_if_present f digest "tool")
+      in
+      let private_file =
+        fails_with "Unsafe myname directory" (fun () ->
+            PE.private_directory f "myname")
+      in
+      PE.read_file f = "data" && missing_read && validated = f
+      && perm f = 0o755 && present && not absent && corrupt_raises
+      && private_file);
+   check "D372 direct write validates and cleans tmp"
+     (let dir = Filename.concat base "direct-write" in
+      Unix.mkdir dir 0o700;
+      let dest = Filename.concat dir "tool" in
+      let written =
+        PE.write ~directory:dir ~destination:dest ~name:"tool" ~bytes
+          ~sha256:digest
+      in
+      written = dest && read_file dest = bytes && perm dest = 0o755
+      && Sys.readdir dir = [| "tool" |]);
+   check "D372 hardlink aliasing and relative root verbatim"
+     (let root = Filename.concat base "hardlink" in
+      let dest = install root "tool" "1" in
+      let other = Filename.concat base "hardlink-other" in
+      Unix.link dest other;
+      Unix.chmod dest 0o600;
+      ignore
+        (PE.install ~root ~name:"tool" ~version:"1" ~sha256:digest
+           ~read:(fun () -> failwith "d372 reuse") ());
+      let alias_perm = perm other in
+      let cwd = Sys.getcwd () in
+      Unix.chdir base;
+      let rel =
+        try install "relroot" "tool" "1"
+        with exn ->
+          Unix.chdir cwd;
+          raise exn
+      in
+      Unix.chdir cwd;
+      alias_perm = 0o755 && read_file other = bytes
+      && rel
+         = Filename.concat
+             (Filename.concat "relroot" ("1-" ^ String.sub digest 0 16))
+             "tool"
+      && read_file (Filename.concat base rel) = bytes));
+
   print_endline "test_serve_slice_a ok"
