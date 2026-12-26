@@ -118720,4 +118720,170 @@ None, None ));
         (fun (n, _) -> S.name ("/usr/bin/" ^ n) = n && S.meta n <> None)
         S.meta_table));
 
+  (* D397 (self-select, serve P0): Tool_updates deep boundary.
+     D92 pinned fold/tool_names main face, D328 dup base, later-add
+     position, flatten collisions, empty names, withdrawn basics;
+     this face deepens the remainder: namespace replacement is
+     wholesale not merged, nested leaf names are invisible to
+     top-level remove/replace, schemas survive namespace rename,
+     sibling same-name namespaces, withdrawn description-only and
+     order shapes, empty-string removal, raw space/unicode names.
+     Pure functions, non-codemode. Probe-verified against verbatim
+     lib/json.ml + lib/tool_updates.ml copies; native deferred.
+     Residuals pinned as-is for muse ruling: fold/remove only see
+     top-level entry names, so a nested leaf cannot be removed or
+     replaced by its flattened name; a same-name namespace addition
+     drops the old namespace tools wholesale; withdrawn compares
+     names only, so a description/schema-only change withdraws
+     nothing. *)
+  (let module TU = Tool_updates in
+   let def name desc = TU.define name desc (Json.Object []) in
+   let names entries = List.map TU.entry_name entries in
+   let flat entries =
+     List.map
+       (fun (d : TU.definition) -> (d.TU.name, d.TU.description))
+       (TU.flatten_tools entries)
+   in
+   check "D397 fold namespace replace wholesale"
+     (flat
+        (TU.fold_tools
+           [ TU.namespace "crm" [ def "lookup" "1"; def "edit" "2" ] ]
+           [ TU.namespace "crm" [ def "search" "3" ] ] [])
+      = [ ("crm_search", "3") ]);
+   check "D397 fold nested leaf not removable"
+     (flat
+        (TU.fold_tools
+           [ TU.namespace "crm" [ def "lookup" "1" ]; def "a" "2" ] []
+           [ "lookup"; "crm_lookup" ])
+      = [ ("crm_lookup", "1"); ("a", "2") ]);
+   check "D397 fold flattened name add appends"
+     (flat
+        (TU.fold_tools
+           [ TU.namespace "crm" [ def "lookup" "1" ] ]
+           [ def "crm_lookup" "flat" ] [])
+      = [ ("crm_lookup", "flat") ]
+      && names
+           (TU.fold_tools
+              [ TU.namespace "crm" [ def "lookup" "1" ] ]
+              [ def "crm_lookup" "flat" ] [])
+         = [ "crm"; "crm_lookup" ]);
+   check "D397 fold replace plus append order"
+     (flat
+        (TU.fold_tools [ def "a" "1"; def "b" "2" ]
+           [ def "c" "3"; def "a" "new"; def "d" "4" ] [])
+      = [ ("a", "new"); ("b", "2"); ("c", "3"); ("d", "4") ]);
+   check "D397 fold remove empty name only"
+     (names
+        (TU.fold_tools [ def "" "e"; def "a" "1"; TU.namespace "" [] ] []
+           [ "" ])
+      = [ "a" ]);
+   check "D397 fold idempotent reapply"
+     (let once =
+        TU.fold_tools [ def "a" "1"; def "b" "2" ] [ def "b" "new" ]
+          [ "a" ]
+      in
+      flat once = [ ("b", "new") ]
+      && flat (TU.fold_tools once [ def "b" "new" ] [ "a" ])
+         = [ ("b", "new") ]);
+   check "D397 fold space name distinct"
+     (names
+        (TU.fold_tools [ def "a " "1"; def "a" "2" ] [] [ "a" ])
+      = [ "a " ]
+      && flat (TU.fold_tools [] [ def "a " "1"; def "a" "2" ] [])
+         = [ ("a ", "1"); ("a", "2") ]);
+   check "D397 flatten three levels"
+     (flat
+        [ TU.namespace "a"
+            [ TU.namespace "b" [ TU.namespace "c" [ def "d" "1" ] ] ] ]
+      = [ ("a_b_c_d", "1") ]);
+   check "D397 flatten sibling same namespace"
+     (flat
+        [ TU.namespace "n" [ def "x" "1" ];
+          def "mid" "m";
+          TU.namespace "n" [ def "y" "2"; def "x" "3" ] ]
+      = [ ("n_x", "3"); ("mid", "m"); ("n_y", "2") ]);
+   check "D397 flatten dup leaf same namespace"
+     (flat [ TU.namespace "n" [ def "x" "1"; def "z" "2"; def "x" "3" ] ]
+      = [ ("n_x", "3"); ("n_z", "2") ]);
+   check "D397 flatten schemas survive rename"
+     (match
+        TU.flatten_tools
+          [ TU.namespace "n"
+              [ TU.define ~output_schema:(Json.String "out") "x" "d"
+                  (Json.Number "7") ] ]
+      with
+      | [ d ] ->
+          d.TU.name = "n_x" && d.TU.description = "d"
+          && d.TU.input_schema = Json.Number "7"
+          && d.TU.output_schema = Some (Json.String "out")
+      | _ -> false);
+   check "D397 flatten empty middle namespace"
+     (flat
+        [ TU.namespace "a" [ TU.namespace "" [ def "x" "1" ] ] ]
+      = [ ("a__x", "1") ]);
+   check "D397 flatten raw space unicode names"
+     (flat
+        [ TU.namespace "my ns" [ def "caf\xc3\xa9 tool" "1" ] ]
+      = [ ("my ns_caf\xc3\xa9 tool", "1") ]);
+   check "D397 flatten interleaved dup order"
+     (flat [ def "a" "1"; def "b" "2"; def "a" "3"; def "c" "4" ]
+      = [ ("a", "3"); ("b", "2"); ("c", "4") ]);
+   check "D397 tool_names matches flatten"
+     (let entries =
+        [ TU.namespace "n" [ def "x" "1"; def "y" "2" ]; def "n_x" "f" ]
+      in
+      TU.tool_names entries
+      = List.map (fun (d : TU.definition) -> d.TU.name)
+          (TU.flatten_tools entries)
+      && TU.tool_names entries = [ "n_x"; "n_y" ]);
+   check "D397 withdrawn description only none"
+     (TU.withdrawn_tools [ def "a" "1" ] [ def "a" "changed" ] = []
+      && TU.withdrawn_tools
+           [ TU.define "a" "1" (Json.Object []) ]
+           [ TU.define ~output_schema:Json.Null "a" "1" (Json.Array []) ]
+         = []);
+   check "D397 withdrawn before empty"
+     (TU.withdrawn_tools [] [ def "a" "1" ] = []
+      && TU.withdrawn_tools [] [] = []);
+   check "D397 withdrawn additions only none"
+     (TU.withdrawn_tools [ def "a" "1" ] [ def "a" "1"; def "b" "2" ]
+      = []);
+   check "D397 withdrawn interleaved order"
+     (TU.withdrawn_tools
+        [ TU.namespace "n" [ def "x" "1" ]; def "a" "2";
+          TU.namespace "m" [ def "y" "3" ]; def "b" "4" ]
+        [ def "b" "4"; TU.namespace "n" [ def "x" "1" ] ]
+      = [ "a"; "m_y" ]);
+   check "D397 withdrawn dup after keeps"
+     (TU.withdrawn_tools [ def "a" "1" ] [ def "a" "2"; def "a" "3" ]
+      = []);
+   check "D397 entry_name shapes"
+     (TU.entry_name (def "" "d") = ""
+      && TU.entry_name (TU.namespace "ns" []) = "ns"
+      && TU.entry_name (TU.namespace "" [ def "x" "1" ]) = "");
+   check "D397 define verbatim fields"
+     (match TU.define " n " "" (Json.Array [ Json.Bool true ]) with
+      | TU.Definition d ->
+          d.TU.name = " n " && d.TU.description = ""
+          && d.TU.input_schema = Json.Array [ Json.Bool true ]
+          && d.TU.output_schema = None
+      | TU.Namespace _ -> false);
+   check "D397 fold remove then namespace readd appends"
+     (names
+        (TU.fold_tools [ def "crm" "flat"; def "a" "1" ]
+           [ TU.namespace "crm" [ def "x" "2" ] ] [ "crm" ])
+      = [ "a"; "crm" ]
+      && flat
+           (TU.fold_tools [ def "crm" "flat"; def "a" "1" ]
+              [ TU.namespace "crm" [ def "x" "2" ] ] [ "crm" ])
+         = [ ("a", "1"); ("crm_x", "2") ]);
+   check "D397 fold later namespace dup wins whole"
+     (flat
+        (TU.fold_tools []
+           [ TU.namespace "n" [ def "x" "1"; def "y" "2" ];
+             def "mid" "m";
+             TU.namespace "n" [ def "z" "3" ] ] [])
+      = [ ("mid", "m"); ("n_z", "3") ]));
+
+
   print_endline "test_serve_slice_a ok"
