@@ -109089,4 +109089,165 @@ None, None ));
       && count356 "\"" (C.invalid_message "x") = 14
       && String.length C.missing_message < String.length (C.invalid_message "x")));
 
+  (* D357 (self-select, D356 sent 96809 awaiting booking, codemode
+     skipped): Unicode_norm deep boundary. D60 pins combining_class
+     samples, latin1 and two-level decomposition, cedilla ordering,
+     equal-class stability, starter barrier, cafe equivalence,
+     unknown passthrough and idempotence on one input; this pins
+     the remainder: both tables exact size, key range, strict
+     sortedness and serialization digest (byte-for-byte alignment
+     guard), parts arity census (only singletons and pairs, never
+     empty or longer), class value census (55 distinct nonzero
+     values, 1..240, no zero entries), first and last entries,
+     the four keys that are both decomposable and combining
+     (832/833/835/836), singleton chains recursing through a
+     precomposed part (8049 -> 940 -> 945,769), four-codepoint
+     maximal expansion (8066) and whole-table idempotence with
+     total expanded length, Greek and Cyrillic precomposed,
+     canonical-only scope (Hangul syllables, ligatures, fullwidth
+     and compat forms pass through undecomposed, as do non-
+     decomposable latin1 letters), multi-mark canonical ordering
+     across three classes converging from any input order,
+     leading marks sorting among themselves with no starter,
+     negative and out-of-range codepoints as class-0 starters,
+     and combining_class gaps inside the mark block (847, 880).
+     Residual pinned as-is: Hangul syllable decomposition is
+     absent, so NFC/NFD equivalence for Hangul jamo sequences is
+     not provided by this table. *)
+  (let module U = Unicode_norm in
+   let dt = U.decomposition_table and ct = U.combining_class_table in
+   let sorted357 a =
+     let ok = ref true in
+     for i = 1 to Array.length a - 1 do
+       if fst a.(i) <= fst a.(i - 1) then ok := false
+     done;
+     !ok
+   in
+   check "D357 table sizes ranges sorted"
+     (Array.length dt = 2061 && Array.length ct = 922
+      && fst dt.(0) = 192 && fst dt.(Array.length dt - 1) = 195101
+      && fst ct.(0) = 768 && fst ct.(Array.length ct - 1) = 125258
+      && sorted357 dt && sorted357 ct);
+   check "D357 table serialization digests"
+     (let ser_d =
+        Array.fold_left
+          (fun a (k, v) ->
+            a ^ string_of_int k ^ ":"
+            ^ String.concat "," (List.map string_of_int v)
+            ^ ";")
+          "" dt
+      in
+      let ser_c =
+        Array.fold_left
+          (fun a (k, v) -> a ^ string_of_int k ^ ":" ^ string_of_int v ^ ";")
+          "" ct
+      in
+      String.length ser_d = 26790
+      && Digest.to_hex (Digest.string ser_d)
+         = "14d81527a5687a40fe06cca4b9a72273"
+      && String.length ser_c = 8326
+      && Digest.to_hex (Digest.string ser_c)
+         = "36ac6bb5e7de93f5446fba0fe90e3c18");
+   check "D357 parts arity census"
+     (Array.fold_left
+        (fun a (_, v) -> if List.length v = 1 then a + 1 else a)
+        0 dt
+      = 1035
+      && Array.fold_left
+           (fun a (_, v) -> if List.length v = 2 then a + 1 else a)
+           0 dt
+         = 1026
+      && Array.for_all (fun (_, v) -> v <> []) dt);
+   check "D357 class value census"
+     (let classes =
+        Array.fold_left
+          (fun acc (_, v) -> if List.mem v acc then acc else v :: acc)
+          [] ct
+        |> List.sort compare
+      in
+      List.length classes = 55 && List.hd classes = 1
+      && List.nth classes 54 = 240
+      && Array.for_all (fun (_, v) -> v <> 0) ct
+      && List.mem 202 classes && List.mem 230 classes
+      && List.mem 240 classes && not (List.mem 0 classes));
+   check "D357 first and last entries"
+     (dt.(0) = (192, [ 65; 768 ])
+      && dt.(Array.length dt - 1) = (195101, [ 173568 ])
+      && ct.(0) = (768, 230)
+      && ct.(Array.length ct - 1) = (125258, 7));
+   check "D357 decomposable combining keys exactly four"
+     (Array.fold_left
+        (fun a (k, _) -> if U.combining_class k <> 0 then k :: a else a)
+        [] dt
+      = [ 836; 835; 833; 832 ]
+      && U.decompose [ 832 ] = [ 768 ] && U.decompose [ 833 ] = [ 769 ]
+      && U.decompose [ 835 ] = [ 787 ]
+      && U.decompose [ 836 ] = [ 776; 769 ]
+      && U.combining_class 836 = 230);
+   check "D357 singleton chains recurse"
+     (U.decompose [ 8049 ] = [ 945; 769 ]
+      && U.decompose [ 8051 ] = [ 949; 769 ]
+      && U.decompose [ 884 ] = [ 697 ] && U.decompose [ 894 ] = [ 59 ]
+      && U.decompose [ 903 ] = [ 183 ]);
+   check "D357 maximal expansion and whole table idempotent"
+     (U.decompose [ 8066 ] = [ 945; 787; 768; 837 ]
+      && U.decompose [ 8070 ] = [ 945; 787; 834; 837 ]
+      &&
+      let bad = ref 0 and maxlen = ref 0 and total = ref 0 in
+      Array.iter
+        (fun (k, _) ->
+          let d = U.decompose [ k ] in
+          if U.decompose d <> d then incr bad;
+          maxlen := max !maxlen (List.length d);
+          total := !total + List.length d)
+        dt;
+      !bad = 0 && !maxlen = 4 && !total = 3406);
+   check "D357 greek cyrillic precomposed"
+     (U.decompose [ 940 ] = [ 945; 769 ]
+      && U.decompose [ 972 ] = [ 959; 769 ]
+      && U.decompose [ 1105 ] = [ 1077; 776 ]
+      && U.decompose [ 1025 ] = [ 1045; 776 ]
+      && U.decompose [ 1049 ] = [ 1048; 774 ]
+      && U.decompose [ 1081 ] = [ 1080; 774 ]);
+   check "D357 canonical only hangul compat passthrough"
+     (U.decompose [ 44032 ] = [ 44032 ]
+      && U.decompose [ 44033 ] = [ 44033 ]
+      && U.decompose [ 55203 ] = [ 55203 ]
+      && U.decompose [ 64257 ] = [ 64257 ]
+      && U.decompose [ 65281 ] = [ 65281 ]
+      && U.decompose [ 65313 ] = [ 65313 ]
+      && U.decompose [ 160 ] = [ 160 ] && U.decompose [ 181 ] = [ 181 ]);
+   check "D357 nondecomposable latin1 letters"
+     (List.for_all
+        (fun cp -> U.decompose [ cp ] = [ cp ] && U.combining_class cp = 0)
+        [ 198; 208; 215; 216; 223; 230; 240; 247; 248; 254; 305; 338; 339; 402 ]);
+   check "D357 three class ordering converges"
+     (U.decompose [ 97; 769; 837; 807 ] = [ 97; 807; 769; 837 ]
+      && U.decompose [ 97; 837; 807; 769 ] = [ 97; 807; 769; 837 ]
+      && U.decompose [ 97; 807; 837; 769 ] = [ 97; 807; 769; 837 ]
+      && U.decompose [ 97; 769; 768; 807; 808; 837 ]
+         = [ 97; 807; 808; 769; 768; 837 ]);
+   check "D357 leading marks sort without starter"
+     (U.decompose [ 769; 807 ] = [ 807; 769 ]
+      && U.decompose [ 769; 769; 807 ] = [ 807; 769; 769 ]
+      && U.decompose [ 97; 851; 769 ] = [ 97; 851; 769 ]
+      && U.decompose [ 97; 769; 851 ] = [ 97; 851; 769 ]);
+   check "D357 negative and out of range starters"
+     (U.combining_class (-1) = 0 && U.combining_class 0 = 0
+      && U.combining_class 1114112 = 0
+      && U.decompose [ -5 ] = [ -5 ]
+      && U.decompose [ 97; -1; 769 ] = [ 97; -1; 769 ]
+      && U.decompose [ 97; 769; -1 ] = [ 97; 769; -1 ]
+      && U.decompose [ 1114112; 233 ] = [ 1114112; 101; 769 ]);
+   check "D357 class gaps inside mark block"
+     (U.combining_class 801 = 202 && U.combining_class 837 = 240
+      && U.combining_class 839 = 220 && U.combining_class 847 = 0
+      && U.combining_class 856 = 232 && U.combining_class 860 = 233
+      && U.combining_class 861 = 234 && U.combining_class 880 = 0);
+   check "D357 ordering after expansion across boundary"
+     (U.decompose [ 469; 807 ] = [ 85; 807; 776; 772 ]
+      && U.decompose [ 432; 769 ] = [ 117; 795; 769 ]
+      && U.decompose [ 97; 769; 807; 808 ] = [ 97; 807; 808; 769 ]
+      && U.decompose [ 940; 807 ] = [ 945; 807; 769 ]));
+
   print_endline "test_serve_slice_a ok"
