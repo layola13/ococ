@@ -104364,4 +104364,148 @@ None, None ));
       e.S.updated = -1L && S.view e ~idle:(-100L) = e
       && not (S.unread e)));
 
+  (* D330 (self-select, serve P0): File_mutation deep boundary.
+     Main lock semantics pinned in test_ut_core20/21 and
+     test_codemode6; slice_a had zero refs. This deepens the
+     remainder: lexical key normalization spellings (trailing
+     slash/dot, double slash, dot/dotdot segments, root clamp,
+     relative vs absolute, "." vs ""), duplicate paths, nested
+     depth and exception release, multi-path hold, and the
+     lexical-only residuals (case-sensitive, symlink spellings
+     not unified). Non-codemode.
+     Probe-verified against verbatim lib/file_mutation.ml. *)
+  (let module FM = File_mutation in
+   let try_acquire path =
+     let got = ref false in
+     let t =
+       Thread.create
+         (fun () -> FM.with_path path (fun () -> got := true))
+         ()
+     in
+     Thread.delay 0.15;
+     (!got, t)
+   in
+   let dir = Filename.temp_file "d330" "" in
+   Sys.remove dir;
+   Unix.mkdir dir 0o755;
+   let p = Filename.concat dir "f.txt" in
+   let variant name v =
+     let bt = ref None in
+     FM.with_path p (fun () ->
+         let got, t = try_acquire v in
+         bt := Some t;
+         check name (not got));
+     match !bt with Some t -> Thread.join t | None -> ()
+   in
+   check "D330 return value" (FM.with_path p (fun () -> 42) = 42);
+   check "D330 empty lock list" (FM.with_lock [] (fun () -> "x") = "x");
+   check "D330 dup paths block other"
+     (let bt = ref None in
+      FM.with_lock [ p; p; p ] (fun () ->
+          let got, t = try_acquire p in
+          bt := Some t;
+          check "D330 dup paths held" (not got));
+      (match !bt with Some t -> Thread.join t | None -> ());
+      let got, t = try_acquire p in
+      Thread.join t;
+      got);
+   variant "D330 trailing slash same" (p ^ "/");
+   variant "D330 double slash same" (dir ^ "//f.txt");
+   variant "D330 dot segment same" (dir ^ "/./f.txt");
+   variant "D330 trailing dot same" (p ^ "/.");
+   variant "D330 dotdot same" (dir ^ "/sub/../f.txt");
+   check "D330 root clamp same"
+     (let bt = ref None in
+      FM.with_path "/tmp/d330clamp.txt" (fun () ->
+          let got, t = try_acquire "/../../tmp/d330clamp.txt" in
+          bt := Some t;
+          check "D330 root clamp held" (not got));
+      (match !bt with Some t -> Thread.join t | None -> ());
+      true);
+   check "D330 relative same as absolute"
+     (let bt = ref None in
+      FM.with_path "d330rel.txt" (fun () ->
+          let got, t = try_acquire (Sys.getcwd () ^ "/d330rel.txt") in
+          bt := Some t;
+          check "D330 relative held" (not got));
+      (match !bt with Some t -> Thread.join t | None -> ());
+      true);
+   check "D330 dot and empty same cwd"
+     (let bt = ref None in
+      FM.with_path "." (fun () ->
+          let got, t = try_acquire "" in
+          bt := Some t;
+          check "D330 dot empty held" (not got));
+      (match !bt with Some t -> Thread.join t | None -> ());
+      true);
+   check "D330 case differs proceeds"
+     (let r = ref false in
+      FM.with_path (dir ^ "/Case.txt") (fun () ->
+          let got, t = try_acquire (dir ^ "/case.txt") in
+          Thread.join t;
+          r := got);
+      !r);
+   check "D330 symlink spelling proceeds lexical"
+     (let real = Filename.concat dir "real" in
+      Unix.mkdir real 0o755;
+      Unix.symlink real (Filename.concat dir "link");
+      let r = ref false in
+      FM.with_path (dir ^ "/real/g.txt") (fun () ->
+          let got, t = try_acquire (dir ^ "/link/g.txt") in
+          Thread.join t;
+          r := got);
+      !r);
+   check "D330 inner exit keeps outer"
+     (let bt = ref None in
+      FM.with_path p (fun () ->
+          FM.with_path p (fun () -> FM.with_path p (fun () -> ()));
+          let got, t = try_acquire p in
+          bt := Some t;
+          check "D330 inner exit held" (not got));
+      (match !bt with Some t -> Thread.join t | None -> ());
+      let got, t = try_acquire p in
+      Thread.join t;
+      got);
+   check "D330 nested exception keeps outer"
+     (let bt = ref None in
+      FM.with_path p (fun () ->
+          (try FM.with_path p (fun () -> failwith "boom")
+           with Failure _ -> ());
+          let got, t = try_acquire p in
+          bt := Some t;
+          check "D330 nested exception held" (not got));
+      (match !bt with Some t -> Thread.join t | None -> ());
+      true);
+   check "D330 exception propagates and frees"
+     (let raised =
+        try
+          FM.with_path p (fun () -> failwith "top");
+          false
+        with Failure msg -> msg = "top"
+      in
+      let got, t = try_acquire p in
+      Thread.join t;
+      raised && got);
+   check "D330 multi holds both"
+     (let q = Filename.concat dir "q.txt" in
+      let bt1 = ref None and bt2 = ref None in
+      FM.with_lock [ q; p ] (fun () ->
+          let g1, t1 = try_acquire p in
+          let g2, t2 = try_acquire q in
+          bt1 := Some t1;
+          bt2 := Some t2;
+          check "D330 multi held" (not g1 && not g2));
+      (match !bt1 with Some t -> Thread.join t | None -> ());
+      (match !bt2 with Some t -> Thread.join t | None -> ());
+      true);
+   check "D330 root spellings same"
+     (let bt = ref None in
+      FM.with_path "/" (fun () ->
+          let got, t = try_acquire "//" in
+          bt := Some t;
+          check "D330 root held" (not got));
+      (match !bt with Some t -> Thread.join t | None -> ());
+      true));
+
+
   print_endline "test_serve_slice_a ok"
