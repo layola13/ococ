@@ -11530,6 +11530,101 @@ let relay_client_command store client_id action provider_group =
             ("usage: /cxu-relay-" ^ client_id
            ^ " on|off|status [provider group]"))
 
+(* /cxu-relay-setall on|off|status (user 2026-12-26):
+   one shot over every named CLI the original cxu
+   supports (14; generic-* env helpers excluded, and
+   opencode itself excluded -- it is /cxu-replay).
+   Per-client result summary: ok / skip / fail+reason;
+   one failure never stops the rest. *)
+let relay_setall_clients =
+  List.filter
+    (fun client ->
+      not
+        (String.length client.rc_id > 8
+        && String.sub client.rc_id 0 8 = "generic-"))
+    relay_clients
+
+let relay_setall_command store action provider_group =
+  match action with
+  | "status" ->
+      let rows =
+        List.map
+          (fun client ->
+            match relay_client_state client.rc_id with
+            | Some state when get_bool "on" state = Some true ->
+                Printf.sprintf "%s %-14s on  %s/%s model %s  %s"
+                  client.rc_icon client.rc_id
+                  (get_string_default "provider" "?" state)
+                  (get_string_default "group" "?" state)
+                  (get_string_default "model" "-" state)
+                  (get_string_default "path" "" state)
+            | _ ->
+                Printf.sprintf "%s %-14s off" client.rc_icon
+                  client.rc_id)
+          relay_setall_clients
+      in
+      let on_count =
+        List.length
+          (List.filter
+             (fun client ->
+               match relay_client_state client.rc_id with
+               | Some state -> get_bool "on" state = Some true
+               | None -> false)
+             relay_setall_clients)
+      in
+      Ok
+        (Printf.sprintf
+           "cxu-relay-setall status: %d/%d on (opencode excluded)"
+           on_count (List.length relay_setall_clients)
+         :: rows)
+  | "on" | "off" ->
+      let results =
+        List.map
+          (fun client ->
+            let already =
+              match relay_client_state client.rc_id with
+              | Some state -> get_bool "on" state = Some true
+              | None -> false
+            in
+            if action = "off" && not already then
+              (`Skip, client, "already off")
+            else
+              match
+                (try
+                   if action = "on" then
+                     relay_client_on store client provider_group
+                   else relay_client_off client
+                 with exn -> Error (Printexc.to_string exn))
+              with
+              | Ok lines ->
+                  ( `Ok, client,
+                    match lines with
+                    | first :: _ -> first
+                    | [] -> "done" )
+              | Error message -> (`Fail, client, message))
+          relay_setall_clients
+      in
+      let count tag =
+        List.length
+          (List.filter (fun (t, _, _) -> t = tag) results)
+      in
+      Ok
+        (Printf.sprintf
+           "cxu-relay-setall %s: %d ok, %d skipped, %d failed             (of %d; opencode excluded)"
+           action (count `Ok) (count `Skip) (count `Fail)
+           (List.length relay_setall_clients)
+         :: List.map
+              (fun (tag, client, detail) ->
+                Printf.sprintf "%s %s %-14s %s"
+                  (match tag with
+                   | `Ok -> "✓"
+                   | `Skip -> "–"
+                   | `Fail -> "✗")
+                  client.rc_icon client.rc_id detail)
+              results)
+  | _ ->
+      Error "usage: /cxu-relay-setall on|off|status [provider group]"
+
 (* info-bar icons for clients currently on *)
 let relay_clients_indicator () =
   let state = relay_clients_state () in
@@ -13614,8 +13709,11 @@ let exec_args_unlocked name args =
             Error
               "usage: cxu-relay-client <cli> on|off|status|preview [provider group]"
         | _ ->
-            relay_client_command store client_id action
-              provider_group)
+            if client_id = "setall" then
+              relay_setall_command store action provider_group
+            else
+              relay_client_command store client_id action
+                provider_group)
     | "cxu-relay-client", _ ->
         Error
           "usage: cxu-relay-client <cli> on|off|status|preview [provider group]"

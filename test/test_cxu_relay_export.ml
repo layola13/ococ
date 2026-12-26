@@ -166,6 +166,23 @@ let () =
     (not
        (Sys.file_exists
           (home ^ "/.config/opencode/cxu-export/agy.env")));
+  (* setall: one shot over all 14, opencode excluded *)
+  let out, ok = run "relay-client setall status" in
+  check ("setall status: " ^ out) ok;
+  check "setall status table"
+    (contains out "0/14 on" && contains out "auggie"
+    && contains out "opencode excluded");
+  let out, ok = run "relay-client setall on" in
+  check ("setall on: " ^ out) ok;
+  check "setall on summary" (contains out "14 ok, 0 skipped, 0 failed");
+  let out, ok = run "relay-client setall status" in
+  check "setall all on" (ok && contains out "14/14 on");
+  let out, ok = run "relay-client setall off" in
+  check ("setall off: " ^ out) ok;
+  check "setall off summary" (contains out "14 ok");
+  let out, ok = run "relay-client setall off" in
+  check "setall off skipped"
+    (ok && contains out "0 ok, 14 skipped, 0 failed");
   let _, ok = run "gateway stop" in
   check "gateway stop" ok;
   print_endline "test_cxu_relay_export ok"

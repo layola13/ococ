@@ -157,6 +157,53 @@ let relay_client_commands () =
   |> List.map relay_client_command
 
 
+(* /cxu-relay-setall on|off|status: one shot over all
+   14 named CLIs (opencode excluded, it is /cxu-replay);
+   per-client ok/skip/fail summary dialog. *)
+let relay_setall_command () =
+  let slash = "cxu-relay-setall" in
+  {
+    (default_tui_command ~key:slash) with
+    id = Some slash;
+    title = Some "cxu relay setall (all CLIs)";
+    description =
+      Some "All 14 CLIs via cxu gateway: on|off|status (opencode excluded)";
+    slash_name = Some slash;
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try
+          let args =
+            String.split_on_char ' '
+              (String.trim (Option.value input ~default:""))
+            |> List.filter (fun part -> part <> "")
+          in
+          let action, rest =
+            match args with
+            | [] -> ("status", [])
+            | action :: rest -> (action, rest)
+          in
+          (match
+             dialog_loading
+               ~title:("/" ^ slash ^ " " ^ action)
+               (fun () ->
+                 Cxu_common.exec_args "cxu-relay-client"
+                   ("setall" :: action :: rest))
+           with
+           | Some (Ok lines) ->
+               dialog_alert ~title:"cxu relay setall"
+                 ~message:(String.concat "\n" lines) ()
+           | Some (Error message) ->
+               dialog_alert ~title:"cxu relay setall"
+                 ~message ()
+           | None -> ());
+          Ok []
+        with exn ->
+          dialog_alert ~title:(slash ^ " failed")
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
+  }
+
 (* /cxu-logo on|off|status (user 2026-12-26): home first-screen
    wordmark OPENCODE <-> OPENFAST (openfast chosen over cxucode:
    cxu is the plugin name, fast is the product positioning).
@@ -271,6 +318,7 @@ let panel_commands () =
   ]
   @ [ logo_command () ]
   @ relay_client_commands ()
+  @ [ relay_setall_command () ]
   @ split_context_menu ()
 
 let () =

@@ -233,6 +233,10 @@ There are no per-action commands:
                Home first-screen wordmark: on = OPENFAST,
                off = opencode (default). Persists cli.json
                logo, swaps live without restart.
+/cxu-relay-setall on|off|status
+               One shot over all 14 CLIs below (opencode
+               excluded): per-client ok/skipped/failed
+               summary, status full table.
 /cxu-relay-<cli> on|off|status
                Point an external CLI at the cxu gateway +
                current relay: codex claude codebuddy agy pi
