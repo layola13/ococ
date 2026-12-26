@@ -114825,4 +114825,198 @@ None, None ));
       = Auth_login.OAuth_method
           { id = "identity:"; label = "Sign in with "; form = None }));
 
+   (* D380 Session_execution deep boundary (self-select): drain
+      registry, claim states, interrupt flag, await_idle, hooks. *)
+   let module SE380 = Session_execution in
+   check "D380 unknown session inactive unowned uninterrupted"
+     (not (SE380.is_active "d380-none")
+      && not (SE380.is_owner "d380-none")
+      && not (SE380.is_interrupted "d380-none")
+      && not (List.mem "d380-none" (SE380.active ())));
+   check "D380 interrupt unknown is false no-op"
+     (not (SE380.interrupt "d380-none")
+      && not (SE380.is_interrupted "d380-none")
+      && not (SE380.is_active "d380-none"));
+   check "D380 finish unknown no-op keeps others"
+     (SE380.begin_drain "d380-keep"
+      && (SE380.finish_drain "d380-none";
+          SE380.is_active "d380-keep")
+      && (SE380.finish_drain "d380-keep";
+          not (SE380.is_active "d380-keep")));
+   check "D380 begin drain active and owned by caller"
+     (SE380.begin_drain "d380-a" && SE380.is_active "d380-a"
+      && SE380.is_owner "d380-a"
+      && List.mem "d380-a" (SE380.active ()));
+   check "D380 begin drain twice coalesces single entry"
+     (not (SE380.begin_drain "d380-a")
+      && List.length (List.filter (( = ) "d380-a") (SE380.active ()))
+         = 1);
+   check "D380 interrupt active sets flag repeatably"
+     (SE380.interrupt "d380-a" && SE380.is_interrupted "d380-a"
+      && SE380.interrupt "d380-a" && SE380.is_interrupted "d380-a");
+   check "D380 rebegin does not clear interrupted"
+     (not (SE380.begin_drain "d380-a") && SE380.is_interrupted "d380-a");
+   check "D380 claim after begin same thread adopted"
+     (SE380.claim_drain "d380-a" = SE380.Adopted
+      && SE380.is_owner "d380-a" && SE380.is_interrupted "d380-a");
+   check "D380 claim after adopt is reentry"
+     (SE380.claim_drain "d380-a" = SE380.Reentry
+      && SE380.is_active "d380-a");
+   check "D380 finish clears active interrupted owner"
+     (SE380.finish_drain "d380-a";
+      not (SE380.is_active "d380-a")
+      && not (SE380.is_interrupted "d380-a")
+      && not (SE380.is_owner "d380-a")
+      && not (List.mem "d380-a" (SE380.active ())));
+   check "D380 finish twice harmless then rebegin fresh"
+     (SE380.finish_drain "d380-a";
+      SE380.begin_drain "d380-a" && not (SE380.is_interrupted "d380-a")
+      && (SE380.finish_drain "d380-a"; true));
+   check "D380 claim idle owned then reentry"
+     (SE380.claim_drain "d380-b" = SE380.Owned
+      && SE380.claim_drain "d380-b" = SE380.Reentry
+      && SE380.is_owner "d380-b");
+   check "D380 begin after claim coalesces"
+     (not (SE380.begin_drain "d380-b") && SE380.is_active "d380-b"
+      && (SE380.finish_drain "d380-b"; true));
+   check "D380 empty and unicode ids are plain keys"
+     (SE380.begin_drain "" && SE380.is_active ""
+      && SE380.begin_drain "d380-\228\184\173\230\150\135"
+      && SE380.is_active "d380-\228\184\173\230\150\135"
+      && (SE380.finish_drain "";
+          SE380.finish_drain "d380-\228\184\173\230\150\135";
+          not (SE380.is_active "")));
+   check "D380 sessions independent interrupt and finish"
+     (SE380.begin_drain "d380-x" && SE380.begin_drain "d380-y"
+      && SE380.interrupt "d380-x"
+      && not (SE380.is_interrupted "d380-y")
+      && (SE380.finish_drain "d380-x";
+          SE380.is_active "d380-y" && not (SE380.is_active "d380-x"))
+      && (SE380.finish_drain "d380-y"; true));
+   check "D380 await idle returns at once when idle"
+     (SE380.await_idle "d380-none"; true);
+   check "D380 await idle other session not blocked"
+     (SE380.begin_drain "d380-z"
+      && (SE380.await_idle "d380-none";
+          SE380.is_active "d380-z")
+      && (SE380.finish_drain "d380-z"; true));
+   check "D380 cross thread claim busy begin coalesces"
+     (let started = ref false in
+      let th =
+        Thread.create
+          (fun () ->
+            ignore (SE380.claim_drain "d380-c");
+            started := true;
+            Thread.delay 0.4;
+            SE380.finish_drain "d380-c")
+          ()
+      in
+      while not !started do
+        Thread.delay 0.01
+      done;
+      let busy =
+        SE380.claim_drain "d380-c" = SE380.Busy
+        && not (SE380.begin_drain "d380-c")
+        && not (SE380.is_owner "d380-c") && SE380.is_active "d380-c"
+      in
+      SE380.await_idle "d380-c";
+      Thread.join th;
+      busy && not (SE380.is_active "d380-c"));
+   check "D380 cross thread interrupt then await clears"
+     (let started = ref false in
+      let th =
+        Thread.create
+          (fun () ->
+            ignore (SE380.begin_drain "d380-d");
+            started := true;
+            Thread.delay 0.4;
+            SE380.finish_drain "d380-d")
+          ()
+      in
+      while not !started do
+        Thread.delay 0.01
+      done;
+      let flagged =
+        SE380.interrupt "d380-d" && SE380.is_interrupted "d380-d"
+      in
+      SE380.await_idle "d380-d";
+      Thread.join th;
+      flagged && not (SE380.is_interrupted "d380-d")
+      && SE380.claim_drain "d380-d" = SE380.Owned
+      && (SE380.finish_drain "d380-d"; true));
+   check "D380 cross thread begin adopted by claimer"
+     (let started = ref false in
+      let th =
+        Thread.create
+          (fun () ->
+            ignore (SE380.begin_drain "d380-e");
+            started := true)
+          ()
+      in
+      while not !started do
+        Thread.delay 0.01
+      done;
+      Thread.join th;
+      SE380.claim_drain "d380-e" = SE380.Adopted
+      && SE380.is_owner "d380-e"
+      && SE380.claim_drain "d380-e" = SE380.Reentry
+      && (SE380.finish_drain "d380-e"; true));
+   check "D380 deleted hooks order exception isolated duplicates"
+     (let log = ref [] in
+      SE380.on_deleted (fun id ->
+          if id = "d380-h1" then begin
+            log := "first" :: !log;
+            failwith "d380 boom"
+          end);
+      SE380.on_deleted (fun id ->
+          if id = "d380-h1" then log := "second" :: !log);
+      SE380.on_deleted (fun id ->
+          if id = "d380-h1" then log := "second" :: !log);
+      SE380.notify_deleted "d380-h1";
+      List.rev !log = [ "first"; "second"; "second" ]);
+   check "D380 deleted hooks fire for unknown id too"
+     (let seen = ref [] in
+      SE380.on_deleted (fun id ->
+          if id = "d380-ghost" then seen := id :: !seen);
+      SE380.notify_deleted "d380-ghost";
+      !seen = [ "d380-ghost" ] && not (SE380.is_active "d380-ghost"));
+   check "D380 settle hooks order exception isolated"
+     (let log = ref [] in
+      SE380.on_settle_asks (fun id ->
+          if id = "d380-s1" then begin
+            log := "first" :: !log;
+            failwith "d380 boom"
+          end);
+      SE380.on_settle_asks (fun id ->
+          if id = "d380-s1" then log := "second" :: !log);
+      SE380.settle_asks "d380-s1";
+      List.rev !log = [ "first"; "second" ]);
+   check "D380 settle does not touch drain state"
+     (SE380.begin_drain "d380-s2"
+      && (SE380.settle_asks "d380-s2";
+          SE380.is_active "d380-s2" && not (SE380.is_interrupted "d380-s2"))
+      && (SE380.finish_drain "d380-s2"; true));
+   check "D380 notify deleted does not finish drain"
+     (SE380.begin_drain "d380-h2"
+      && (SE380.notify_deleted "d380-h2"; SE380.is_active "d380-h2")
+      && (SE380.finish_drain "d380-h2"; true));
+   check "D380 long id key roundtrip"
+     (let id = "d380-" ^ String.make 4096 'k' in
+      SE380.claim_drain id = SE380.Owned && SE380.is_active id
+      && (SE380.finish_drain id; not (SE380.is_active id)));
+   check "D380 active lists both live sessions once"
+     (SE380.begin_drain "d380-m1" && SE380.begin_drain "d380-m2"
+      && List.mem "d380-m1" (SE380.active ())
+      && List.mem "d380-m2" (SE380.active ())
+      && (SE380.finish_drain "d380-m1";
+          SE380.finish_drain "d380-m2";
+          not (List.mem "d380-m1" (SE380.active ()))
+          && not (List.mem "d380-m2" (SE380.active ()))));
+   check "D380 claim after finish owned again interrupt reset"
+     (SE380.begin_drain "d380-r" && SE380.interrupt "d380-r"
+      && (SE380.finish_drain "d380-r";
+          SE380.claim_drain "d380-r" = SE380.Owned
+          && not (SE380.is_interrupted "d380-r"))
+      && (SE380.finish_drain "d380-r"; true));
+
   print_endline "test_serve_slice_a ok"
