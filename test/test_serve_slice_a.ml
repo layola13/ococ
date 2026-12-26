@@ -103861,4 +103861,167 @@ None, None ));
          = "setTimeout(function(){try{window.close()}catch(e){}},2500)"
       && not (contains (O.error "d") "<script>")
       && not (contains (O.cancelled ()) "<script>")));;
+
+  (* D326 Pty_info deep boundary (self-select): D71 pinned the main
+     decode surface; this pins the remainder -- number-spelling
+     acceptance through Json.as_int float parsing, the 2^53 bound,
+     exitCode without a 255 cap, empty strings, args order and
+     duplicates, duplicate-field first-wins for pid/exitCode,
+     case-sensitive keys, field order, and info_json key shape.
+     Pure, no IO. Residuals pinned as-is: pid/exitCode accept
+     non-JSON spellings (1e3, 3.0, +5, leading space, 0x10,
+     1_000, -0) because as_int parses via float; empty
+     title/command/cwd and a bare pty-space id are accepted. *)
+  (let base =
+     [
+       ("id", Json.String "pty_01J");
+       ("title", Json.String "demo");
+       ("command", Json.String "/bin/sh");
+       ("args", Json.Array [ Json.String "-l"; Json.String "-i" ]);
+       ("cwd", Json.String "/tmp");
+       ("status", Json.String "exited");
+       ("pid", Json.Number "4242");
+       ("exitCode", Json.Number "3");
+     ]
+   in
+   let set key value fields =
+     List.map (fun (k, v) -> if k = key then (k, value) else (k, v)) fields
+   in
+   let drop key fields = List.filter (fun (k, _) -> k <> key) fields in
+   let dec fields = Pty_info.decode (Json.Object fields) in
+   let pid_is raw n =
+     match dec (set "pid" (Json.Number raw) base) with
+     | Ok i -> i.Pty.pid = n
+     | Error _ -> false
+   in
+   let exit_is raw n =
+     match dec (set "exitCode" (Json.Number raw) base) with
+     | Ok i -> i.Pty.exit_code = Some n
+     | Error _ -> false
+   in
+   check "D326 pid exponent and decimal spellings"
+     (pid_is "1e3" 1000 && pid_is "3.0" 3 && pid_is "5." 5);
+   check "D326 pid sign space hex underscore spellings"
+     (pid_is "+5" 5 && pid_is " 5" 5 && pid_is "0x10" 16
+      && pid_is "1_000" 1000 && pid_is "007" 7);
+   check "D326 pid trailing space and binary rejected"
+     (dec (set "pid" (Json.Number "5 ") base)
+      = Error "Pty.Info: invalid info"
+      && dec (set "pid" (Json.Number "0b101") base)
+         = Error "Pty.Info: invalid info"
+      && dec (set "pid" (Json.Number ".5") base)
+         = Error "Pty.Info: invalid info");
+   check "D326 pid negative zero is zero" (pid_is "-0" 0);
+   check "D326 pid 2^53 bound"
+     (pid_is "9007199254740991" 9007199254740991
+      && dec (set "pid" (Json.Number "9007199254740992") base)
+         = Error "Pty.Info: invalid info"
+      && dec (set "pid" (Json.Number "1e100") base)
+         = Error "Pty.Info: invalid info");
+   check "D326 pid inf nan rejected"
+     (dec (set "pid" (Json.Number "inf") base)
+      = Error "Pty.Info: invalid info"
+      && dec (set "pid" (Json.Number "nan") base)
+         = Error "Pty.Info: invalid info");
+   check "D326 pid wrong json types"
+     (dec (set "pid" (Json.Bool true) base)
+      = Error "Pty.Info: invalid info"
+      && dec (set "pid" Json.Null base) = Error "Pty.Info: invalid info"
+      && dec (set "pid" (Json.Array []) base)
+         = Error "Pty.Info: invalid info");
+   check "D326 exitCode spellings and no 255 cap"
+     (exit_is "2e2" 200 && exit_is "-0" 0 && exit_is "255" 255
+      && exit_is "256" 256 && exit_is "999999" 999999);
+   check "D326 exitCode wrong json types distinct error"
+     (dec (set "exitCode" (Json.Bool false) base)
+      = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "exitCode" (Json.Array []) base)
+         = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "exitCode" (Json.Object []) base)
+         = Error "Pty.Info: invalid args or exitCode");
+   check "D326 empty title command cwd accepted"
+     (match
+        dec
+          (base |> set "title" (Json.String "")
+           |> set "command" (Json.String "") |> set "cwd" (Json.String ""))
+      with
+      | Ok i -> i.Pty.title = "" && i.Pty.command = "" && i.Pty.cwd = ""
+      | Error _ -> false);
+   check "D326 args empties duplicates order kept"
+     (match
+        dec
+          (set "args"
+             (Json.Array
+                [
+                  Json.String "";
+                  Json.String "a";
+                  Json.String "";
+                  Json.String "a";
+                ])
+             base)
+      with
+      | Ok i -> i.Pty.args = [ ""; "a"; ""; "a" ]
+      | Error _ -> false);
+   check "D326 args nested null bool distinct error"
+     (dec (set "args" (Json.Array [ Json.Null ]) base)
+      = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "args" (Json.Array [ Json.Bool true ]) base)
+         = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "args" (Json.Array [ Json.Array [] ]) base)
+         = Error "Pty.Info: invalid args or exitCode");
+   check "D326 id pty space and nul suffix accepted"
+     (Result.is_ok (dec (set "id" (Json.String "pty ") base))
+      && Result.is_ok (dec (set "id" (Json.String "pty\x00x") base))
+      && dec (set "id" (Json.String " pty_x") base)
+         = Error "Pty.Info: invalid info");
+   check "D326 status exact no trim"
+     (dec (set "status" (Json.String "running ") base)
+      = Error "Pty.Info: invalid info"
+      && dec (set "status" (Json.String " exited") base)
+         = Error "Pty.Info: invalid info"
+      && dec (set "status" (Json.String "") base)
+         = Error "Pty.Info: invalid info");
+   check "D326 duplicate pid first wins"
+     (dec (("pid", Json.Number "-1") :: base)
+      = Error "Pty.Info: invalid info"
+      && (match dec (("pid", Json.Number "7") :: base) with
+          | Ok i -> i.Pty.pid = 7
+          | Error _ -> false));
+   check "D326 duplicate exitCode first wins"
+     (dec (("exitCode", Json.Null) :: base)
+      = Error "Pty.Info: invalid args or exitCode"
+      && (match dec (("exitCode", Json.Number "9") :: base) with
+          | Ok i -> i.Pty.exit_code = Some 9
+          | Error _ -> false));
+   check "D326 keys case sensitive snake ignored"
+     (dec (("ID", Json.String "pty_y") :: drop "id" base)
+      = Error "Pty.Info: invalid info"
+      && (match dec (("exit_code", Json.Number "9") :: drop "exitCode" base) with
+          | Ok i -> i.Pty.exit_code = None
+          | Error _ -> false));
+   check "D326 field order irrelevant"
+     (match dec (List.rev base) with
+      | Ok i -> i.Pty.id = "pty_01J" && i.Pty.pid = 4242
+      | Error _ -> false);
+   check "D326 info_json key shape with exitCode"
+     (match dec base with
+      | Ok i -> (
+          match Pty.info_json i with
+          | Json.Object fs ->
+              List.map fst fs
+              = [
+                  "id"; "title"; "command"; "args"; "cwd"; "status"; "pid";
+                  "exitCode";
+                ]
+          | _ -> false)
+      | Error _ -> false);
+   check "D326 info_json omits exitCode when None"
+     (match dec (drop "exitCode" base) with
+      | Ok i -> (
+          match Pty.info_json i with
+          | Json.Object fs ->
+              List.map fst fs
+              = [ "id"; "title"; "command"; "args"; "cwd"; "status"; "pid" ]
+          | _ -> false)
+      | Error _ -> false));
   print_endline "test_serve_slice_a ok"
