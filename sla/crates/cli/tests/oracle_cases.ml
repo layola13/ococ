@@ -1294,6 +1294,9 @@ let setups : (string * setup) list = [
 
   ("ab7-machine-list-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-machine-list-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-heap-dump-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-heap-dump-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5707,5 +5710,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-machine-list-envcfg-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["machine"; "list"]))
+  );
+  ("ab7-debug-heap-dump-envcfg-theme", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"]))
+  );
+  ("ab7-debug-heap-dump-envcfg-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"]))
   );
 ]
