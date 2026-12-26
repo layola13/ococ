@@ -3,7 +3,10 @@
 # same options, install dir (~/.opencode/bin), opencode2 shim, PATH
 # handling and closing banner. Downloads come from
 # $OPENCODE_RELEASE_BASE_URL (a directory/URL serving
-# cli-<target>-<version>.tgz plus checksums.txt); the OCaml build is
+# cli-<target>-<version>.tgz plus checksums-<version>.txt, the
+# manifest name the release gate requires uploading; plain
+# checksums.txt from release/build.sh is accepted as fallback);
+# the OCaml build is
 # not published to the original npm packages, so no default download
 # source is invented.
 set -euo pipefail
@@ -216,21 +219,44 @@ check_version() {
 }
 
 verify_checksum() {
-    # $1 = directory holding checksums.txt and the tarball. Best
-    # effort: only when the release publishes checksums.txt.
+    # $1 = directory holding the tarball. The release gate
+    # (release/check_release_assets.sh) requires uploading
+    # checksums-<version>.txt with the assets, so look for that
+    # name first and fall back to build.sh's plain checksums.txt.
+    # Best effort only when the release publishes neither (the
+    # 0.1.194/0.1.204 releases uploaded no manifest): say so
+    # instead of silently skipping verification. A manifest that
+    # exists but has no entry for the tarball, or whose hash does
+    # not match, is a hard failure.
     local dir=$1
-    if curl -fsSL "$base_url/checksums.txt" -o "$dir/checksums.txt" 2>/dev/null; then
-        if command -v sha256sum >/dev/null 2>&1; then
-            (cd "$dir" && grep " $filename\$" checksums.txt | sha256sum -c - >/dev/null) || {
-                echo -e "${RED}Error: checksum verification failed for $filename${NC}" >&2
-                exit 1
-            }
-        elif command -v shasum >/dev/null 2>&1; then
-            (cd "$dir" && grep " $filename\$" checksums.txt | shasum -a 256 -c - >/dev/null) || {
-                echo -e "${RED}Error: checksum verification failed for $filename${NC}" >&2
-                exit 1
-            }
+    local manifest=""
+    local name
+    for name in "checksums-$specific_version.txt" "checksums.txt"; do
+        if curl -fsSL "$base_url/$name" -o "$dir/$name" 2>/dev/null; then
+            manifest="$name"
+            break
         fi
+    done
+    if [ -z "$manifest" ]; then
+        echo -e "${ORANGE}Warning: no checksums manifest at $base_url (tried checksums-$specific_version.txt, checksums.txt); skipping checksum verification for $filename${NC}" >&2
+        return 0
+    fi
+    if ! grep -q " $filename\$" "$dir/$manifest"; then
+        echo -e "${RED}Error: $manifest has no checksum entry for $filename${NC}" >&2
+        exit 1
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd "$dir" && grep " $filename\$" "$manifest" | sha256sum -c - >/dev/null) || {
+            echo -e "${RED}Error: checksum verification failed for $filename${NC}" >&2
+            exit 1
+        }
+    elif command -v shasum >/dev/null 2>&1; then
+        (cd "$dir" && grep " $filename\$" "$manifest" | shasum -a 256 -c - >/dev/null) || {
+            echo -e "${RED}Error: checksum verification failed for $filename${NC}" >&2
+            exit 1
+        }
+    else
+        echo -e "${ORANGE}Warning: no sha256sum/shasum found; cannot verify $filename against $manifest${NC}" >&2
     fi
 }
 
