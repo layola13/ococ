@@ -2450,6 +2450,14 @@ fn h_visual_screens() {
             h_dialogmcpwire6();
             h_dialogmcpwire7();
             h_dialogmcpwire8();
+            h_dialogskillwire();
+            h_dialogskillwire2();
+            h_dialogskillwire3();
+            h_dialogskillwire4();
+            h_dialogskillwire5();
+            h_dialogskillwire6();
+            h_dialogskillwire7();
+            h_dialogskillwire8();
         },
     }
 }
@@ -15861,6 +15869,102 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogmcpwire8();
                 return true;
             };
+            if th_eq(seg, th_s("dialogskillwire")) {
+                h_dialogskillwire();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwirea")) {
+                h_dialogskillwire_0a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwireb")) {
+                h_dialogskillwire_0b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire2")) {
+                h_dialogskillwire2();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire2a")) {
+                h_dialogskillwire_1a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire2b")) {
+                h_dialogskillwire_1b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire3")) {
+                h_dialogskillwire3();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire3a")) {
+                h_dialogskillwire_2a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire3b")) {
+                h_dialogskillwire_2b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire4")) {
+                h_dialogskillwire4();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire4a")) {
+                h_dialogskillwire_3a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire4b")) {
+                h_dialogskillwire_3b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire5")) {
+                h_dialogskillwire5();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire5a")) {
+                h_dialogskillwire_4a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire5b")) {
+                h_dialogskillwire_4b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire6")) {
+                h_dialogskillwire6();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire6a")) {
+                h_dialogskillwire_5a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire6b")) {
+                h_dialogskillwire_5b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire7")) {
+                h_dialogskillwire7();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire7a")) {
+                h_dialogskillwire_6a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire7b")) {
+                h_dialogskillwire_6b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire8")) {
+                h_dialogskillwire8();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire8a")) {
+                h_dialogskillwire_7a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogskillwire8b")) {
+                h_dialogskillwire_7b();
+                return true;
+            };
             if th_eq(seg, th_s("dialogmcpwire8a")) {
                 h_dialogmcpwire_7a();
                 return true;
@@ -25063,4 +25167,196 @@ fn h_dialogmcpwire_7b() {
     h_line("dialogmcpwire.mcp_final_leader_paste", th_dialogmcp_script(th_s("cmds|zeta!connected,alpha,mid!failed!error,beta^^intg1!needsauth,gamma!pending;cmdkind|mcps;reply|\\x18;reply|\\x10;reply|\\x1b[200~;type|hi;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
     h_line("dialogmcpwire.mcp_final_closed", th_dialogmcp_script(th_s("cmds|zeta!connected,alpha,mid!failed!error,beta^^intg1!needsauth,gamma!pending;cmdkind|mcps;reply|\\x10;reply|\\x0e;reply|\\x1b;type|hi;reply|\\x7f;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
     h_line("dialogmcpwire.mcp_final_signin_detail", th_dialogmcp_script(th_s("cmds|zeta!connected,alpha,mid!failed!error,beta^^intg1!needsauth,gamma!pending;cmdkind|mcps;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogskillwire() {
+    h_dialogskillwire_0a();
+    h_dialogskillwire_0b();
+}
+fn h_dialogskillwire2() {
+    h_dialogskillwire_1a();
+    h_dialogskillwire_1b();
+}
+fn h_dialogskillwire3() {
+    h_dialogskillwire_2a();
+    h_dialogskillwire_2b();
+}
+fn h_dialogskillwire4() {
+    h_dialogskillwire_3a();
+    h_dialogskillwire_3b();
+}
+fn h_dialogskillwire5() {
+    h_dialogskillwire_4a();
+    h_dialogskillwire_4b();
+}
+fn h_dialogskillwire6() {
+    h_dialogskillwire_5a();
+    h_dialogskillwire_5b();
+}
+fn h_dialogskillwire7() {
+    h_dialogskillwire_6a();
+    h_dialogskillwire_6b();
+}
+fn h_dialogskillwire8() {
+    h_dialogskillwire_7a();
+    h_dialogskillwire_7b();
+}
+fn h_dialogskillwire_0a() {
+    h_line("dialogskillwire.skill_nav0", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogskillwire.skill_nav1", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogskillwire.skill_nav2", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e")));
+    h_line("dialogskillwire.skill_nav3", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogskillwire.skill_nav4", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[A")));
+    h_line("dialogskillwire.skill_nav5", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[6~")));
+    h_line("dialogskillwire.skill_nav6", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[5~")));
+    h_line("dialogskillwire.skill_nav7", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+}
+fn h_dialogskillwire_0b() {
+    h_line("dialogskillwire.skill_nav8", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[A")));
+    h_line("dialogskillwire.skill_nav9", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogskillwire.skill_nav10", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogskillwire.skill_nav11", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x0e")));
+    h_line("dialogskillwire.skill_nav12", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x1b[A")));
+    h_line("dialogskillwire.skill_nav13", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogskillwire.skill_nav14", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogskillwire.skill_nav15", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F")));
+}
+fn h_dialogskillwire_1a() {
+    h_line("dialogskillwire.skill_return_first", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_return_last", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_return_recents", th_dialogskill_script(th_s("recents|one^One^uno,two^Two^dos,three^Three^tres;reckind|skills;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_bare_ids", th_dialogskill_script(th_s("cmds|alpha,beta,gamma;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_name_only", th_dialogskill_script(th_s("cmds|alpha^Alpha,beta^Beta;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_empty_desc", th_dialogskill_script(th_s("cmds|alpha^Alpha^,beta^Beta^bee;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_disabled_row", th_dialogskill_script(th_s("cmds|alpha^Alpha^a!disabled,beta^Beta^b;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_all_disabled", th_dialogskill_script(th_s("cmds|a^A^x!disabled,b^B^y!disabled;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogskillwire_1b() {
+    h_line("dialogskillwire.skill_current_row", th_dialogskill_script(th_s("cmds|alpha^Alpha^a,beta^Beta^b!current;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_category_rows", th_dialogskill_script(th_s("cmds|zeta@B^Zed^z,alpha@A^Al^a;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_suggested_row", th_dialogskill_script(th_s("cmds|alpha^Alpha^a!suggested,beta^Beta^b;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_dup_ids", th_dialogskill_script(th_s("cmds|alpha^One^a,alpha^Two^b,beta^Bee^c;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_both_dialogs", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;recents|one^One^uno,two^Two^dos,three^Three^tres;cmdkind|skills;reckind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_open_close_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_esc_close", th_dialogskill_script(th_s("cmds|one^One^uno,two^Two^dos,three^Three^tres;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_return_twice", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0d;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+}
+fn h_dialogskillwire_2a() {
+    h_line("dialogskillwire.skill_loading_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_nav", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[A;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_type", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;type|alp;reply|\\x7f;reply|\\x08;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_space", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x20;reply|\\x20;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_return", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x0d;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_ctrlc", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_recents", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;recload|loading;reply|\\x0f;reply|\\x0e;type|x;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_empty_table", th_dialogskill_script(th_s("cmds|;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogskillwire_2b() {
+    h_line("dialogskillwire.skill_loading_footer", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_then_loaded", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;cmdload|loaded;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loaded_then_loading", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;cmdload|loading;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_reopen", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_persist", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x1b;cmds|one^One^uno,two^Two^dos,three^Three^tres;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_independent", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reckind|skills;cmdload|loading;reply|\\x10;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_carried_filter", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|commands;reply|\\x10;type|alp;cmdkind|skills;cmdload|loading;reply|\\x0e;reply|\\x03")));
+    h_line("dialogskillwire.skill_loading_leader", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x18;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogskillwire_3a() {
+    h_line("dialogskillwire.skill_failed_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_msg_spaces", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:disk gone now;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_empty_msg", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_nav", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_type", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;type|alp;reply|\\x7f;reply|\\x20;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_return", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;reply|\\x0d;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_ctrlc", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_recents", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;recload|failed:net;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogskillwire_3b() {
+    h_line("dialogskillwire.skill_failed_empty_table", th_dialogskill_script(th_s("cmds|;cmdkind|skills;cmdload|failed:boom;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_footer", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_then_loaded", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;cmdload|loaded;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_then_loading", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;cmdload|loading;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_loading_then_failed", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;cmdload|failed:later;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_msg_change", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:one;reply|\\x10;cmdload|failed:two;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_failed_bogus_load", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|bogus;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_load_empty_value", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogskillwire_4a() {
+    h_line("dialogskillwire.skill_filter_type", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|alp;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_filter_name", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|BetaLong;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_filter_desc", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|second;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_filter_space", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|first;reply|\\x20;type|skill;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_filter_nomatch", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|qqq;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_empty_loaded", th_dialogskill_script(th_s("cmds|;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogskillwire.skill_empty_type", th_dialogskill_script(th_s("cmds|;cmdkind|skills;reply|\\x10;type|x;reply|\\x7f;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_empty_recents", th_dialogskill_script(th_s("recents|;reckind|skills;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogskillwire_4b() {
+    h_line("dialogskillwire.skill_ctrlc_clear_close", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|alp;reply|\\x03;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_ctrlc_recents", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;reply|\\x0f;type|alp;reply|\\x03;reply|\\x03;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_thr_zero", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdthr|0;reply|\\x10;type|alp;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_thr_high", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdthr|4;reply|\\x10;type|alp;reply|\\x1b")));
+    h_line("dialogskillwire.skill_flat_on", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdflat|on;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogskillwire.skill_filter_padded_name", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|G   ;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_filter_collapsed_desc", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|second skill here;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_page_wrap", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[5~;reply|\\x1b")));
+}
+fn h_dialogskillwire_5a() {
+    h_line("dialogskillwire.skill_skip_mode", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdmode|skip;reply|\\x10;type|alp;reply|\\x7f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_nofilter_mode", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdmode|nofilter;reply|\\x10;type|alp;reply|\\x7f;reply|\\x0e;reply|\\x03")));
+    h_line("dialogskillwire.skill_recents_skip", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;recmode|skip;reply|\\x0f;type|alp;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_recents_nofilter", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;recmode|nofilter;reply|\\x0f;type|alp;reply|\\x0e;reply|\\x03")));
+    h_line("dialogskillwire.skill_then_commands", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|commands;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_then_mcps", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|mcps;reply|\\x10;reply|\\x1b[H;reply|\\x20;reply|\\x1b")));
+    h_line("dialogskillwire.skill_then_variants", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_then_themes", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+}
+fn h_dialogskillwire_5b() {
+    h_line("dialogskillwire.skill_then_plugins", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|plugins;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_then_model", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|model;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_then_agent", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|agent;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_then_sessions", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|sessions;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_kind_bogus", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|bogus;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_commands_filter", th_dialogskill_script(th_s("cmds|alpha,beta;cmdkind|commands;reply|\\x10;type|alp;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_mode_switch_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;cmdmode|skip;type|alp;cmdmode|filter;type|x;reply|\\x1b")));
+    h_line("dialogskillwire.skill_kind_switch_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;cmdkind|commands;reply|\\x0e;cmdkind|skills;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogskillwire_6a() {
+    h_line("dialogskillwire.skill_replace_table_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[H;cmds|solo^Solo^s,duo^Duo^d;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_replace_empty", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[H;cmds|;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_replace_grow", th_dialogskill_script(th_s("cmds|alpha^Alpha^a;cmdkind|skills;reply|\\x10;reply|\\x1b;cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reply|\\x10;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogskillwire.skill_carried_filter", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|commands;reply|\\x10;type|alp;cmdkind|skills;reply|\\x0e;type|x;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_carried_filter_return", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|commands;reply|\\x10;type|beta;cmdkind|skills;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_load_persist_reopen", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|failed:boom;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b;cmdload|loaded;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_independent_loads", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reckind|skills;cmdload|loading;recload|failed:net;reply|\\x10;reply|\\x1b;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_recents_replace", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;reply|\\x0f;reply|\\x1b[H;reply|\\x1b;recents|solo^Solo^s;reply|\\x0f;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+}
+fn h_dialogskillwire_6b() {
+    h_line("dialogskillwire.skill_table_shrinks", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmds|alpha^Alpha^a;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_load_switch_recents", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;recload|loading;reply|\\x0f;recload|loaded;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_filter_then_load", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;type|alp;cmdload|loading;reply|\\x0e;cmdload|loaded;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_empty_then_fill", th_dialogskill_script(th_s("cmds|;cmdkind|skills;reply|\\x10;cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_fill_then_empty", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;cmds|;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_recents_kind_switch", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;reply|\\x0f;reply|\\x0e;reckind|commands;reply|\\x0e;reckind|skills;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_home_flag", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdhome|on;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_var_flag", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdvar|on;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogskillwire_7a() {
+    h_line("dialogskillwire.skill_leader_before_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x18;reply|\\x10;reply|\\x1b[H;reply|\\x0e")));
+    h_line("dialogskillwire.skill_leader_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x18;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_paste_open", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[200~;type|alp;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_paste_loading", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x1b[200~;type|alp;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_closed_keys", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;type|hi;reply|\\x7f;reply|\\x03;type|X;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_closed_ctrlp_empty", th_dialogskill_script(th_s("cmds|;cmdkind|commands;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_closed_ctrlo_empty", th_dialogskill_script(th_s("recents|;reckind|commands;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_mixed", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;recents|one^One^uno,two^Two^dos,three^Three^tres;cmdkind|skills;reckind|skills;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b;reply|\\x0f;reply|\\x1b[F;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+}
+fn h_dialogskillwire_7b() {
+    h_line("dialogskillwire.skill_final_wrap", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x1b[A;reply|\\x0e;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_type_bs", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;type|gamma;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_recents", th_dialogskill_script(th_s("recents|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;reckind|skills;reply|\\x0f;type|beta;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_states", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;cmdload|loading;reply|\\x10;reply|\\x0e;cmdload|failed:boom;reply|\\x0e;cmdload|loaded;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_disabled", th_dialogskill_script(th_s("cmds|alpha^Alpha^a!disabled,beta^Beta^b;cmdkind|skills;reply|\\x10;reply|\\x7f;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_leader_paste", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x18;reply|\\x10;reply|\\x1b[200~;type|hi;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_closed", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x1b;type|hi;reply|\\x7f;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogskillwire.skill_final_footer", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x06;reply|\\x0e;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
 }

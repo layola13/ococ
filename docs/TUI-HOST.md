@@ -14090,3 +14090,254 @@ not added to 25027; WIP not PASS
 cumulative 860 native pending
 bear serial rerun after TUI126,
 merge review via muse.
+
+Dialogskillwire wiring landed
+(TUI128, parent dcaac8e7077b
+TUI127 dialogmcpwire,
+cumulative 860, WIP not PASS,
+native serial rerun after TUI127,
+merge review via muse): segment
+dialogskillwire, tui_bin +
+tui_host orchestration only, no
+lib module re-ported, no new
+extern, payload/root untouched.
+Delta: lib skill_dialog
+(tui_dialogs.ml:143) Loaded
+title name right-padded to
+max_width, description
+collapse_ws (empty = none),
+value id, detail = description;
+Loading/Failed options=[] and
+render_filter=false, empty_view
+Loading skills / Could not load
+skills + message; Loaded empty
+No skills available, nomatch No
+skills found, kind Commands,
+size Large, placeholder Search.
+Select Skills (tui_app.ml:5806)
+Skill_selected value closes;
+prompt.skills opens (:4816).
+SLA palette/openmenu had no
+skills kind/load three states/
+render_filter gating/empty view
+semantics. ThHw gains a
+dialogskill switch, default off
+so every prior entry stays
+frozen and prior oracle lines
+stay byte-identical; the bin
+entry and the dialogskillwire
+script turn it on (trace appends
+dialogskill one digit).
+cmdkind|/reckind| gain skills
+(absent or any other value keeps
+prior kinds, palette/openmenu
+independently, persisting across
+open/close within a script);
+entry id^Name^Description (name
+absent = id, old entry formats
+compatible); new cmdload|/
+recload| loaded|loading|
+failed:<msg> (absent or other =
+loaded, independent, persisting
+across open/close). Dialogskill
+on, the skills kind in filter
+mode constructs padded title/
+collapsed description before
+the empty-filter ordered (no
+Suggested duplicates, no
+setting:/session: removal,
+!disabled keeps the TUI115
+removal caliber) and non-empty
+three-key scoring routes (padded
+title participates); space
+types into the filter Loaded;
+return label skill-selected:<id>
+closing. Loading/Failed: empty
+table, render_filter off --
+typing/backspace/space no-op
+label skill-loading /
+skill-failed:<msg> staying open,
+ctrl+c closes direct, nav/page/
+home/end/return modal continue
+(return label command-palette-
+continue / open-menu-continue),
+esc closes, open label skill-
+loading / skill-failed:<msg>.
+Loaded empty table label skill-
+empty staying open, nomatch
+label skill-nomatch:<filter>
+staying open. Footer ctrl+f/
+ctrl+a/ctrl+r/ctrl+u keep the
+modal continue. Commands/model/
+agent/sessions/plugins/themes/
+variants/mcps kinds, skip/
+nofilter ordered(enabled) and
+prior return/close, closed
+typing/backspace/ctrl+c, shift/
+ctrl/alt Char and modified
+backspace (modal continue),
+leader pending leader-consume,
+leader expiry fallthrough, paste
+literal never entering the
+filter and line mode never
+painting keep prior routes. The
+bin cmds/recents tables stay
+empty and kinds stay commands
+there, so neither dialog opens
+and skills is unreachable in the
+bin: ctrl+p/ctrl+o stay the
+empty no-ops, closed typing/
+backspace/ctrl+c unchanged;
+skills is script/oracle/native
+only. Deviations from lib,
+disclosed: load states and
+empty/nomatch views are labels
+only (no Large size/placeholder/
+detail/empty-view paint);
+category/field entry encodings
+keep the script group_order
+caliber on an empty filter;
+name padding counts bytes.
+Not wired, disclosed per item:
+skills real source in bin, id/
+name/description/load real
+fields persistence and paint
+(Large size/placeholder/detail/
+empty-noMatch view paint/current
+marker/scroll_reveal/scroll_
+offset sync), Skill_selected
+side effects, prompt.skills real
+opening key, mcp real source/
+fields persistence/paint, detail
+panel body and esc back to list,
+toggle/signin real side effects
+and settle, variants real
+source, Variant_selected
+persistence, variant.list
+opening key, themes real
+source/resolve/apply paint,
+Theme_selected persistence,
+settings return, mode toggle,
+plugins real source/fields/
+persistence/paint, check/update
+real side effects, fold table
+in full, scroll paint, other
+dialogs palette/order/footer/
+kind/mode/state/field/filter/
+threshold (worktrees etc),
+cmds/settings/sessions/models/
+agents/recents real sources and
+fields and paint, palette/home/
+connected/variants real fields,
+remote session lookup and
+searching no_match_view, setting
+selection side effects,
+shortcut/search_footer paint,
+favorite/recent rank, free and
+provider real fields, connected/
+integration/discovering real
+fields, detail_text/empty_view,
+provider.connect and model.list
+real opening, Model_selected/
+Session_selected/Agent_selected
+side effects, favorite/pinned/
+scope persistence,
+session_all_projects real
+rebuild table source,
+tabs_enabled real field,
+fuzzysort accents table vs the
+TUI112 fold subset caliber, JS
+whitespace in full, hide_list/
+buttons/footer paint, suggested
+real command set, disabled/
+current real fields, current
+marker paint, Open_selected real
+switching side effects, command
+real dispatch side effects,
+clipboard real read spawn in
+bin, image clipboard file chip,
+resolve_pasted attachment/SVG/
+video, oversized paste toast,
+paste folding thresholds full,
+ac refresh after paste,
+terminal.suspend ctrl+z (suspend
+label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all
+real side effects, synthetic
+queued message, footer/toast
+paint, msgs real source in bin,
+transcript real total/view/
+offset and paint sync in bin,
+mouse wheel/scrollbar offset
+sync, model variants real source
+in bin, agent.cycle.reverse, ac
+reverse move, dialog shift-tab
+reverse step, 1005 utf8 mouse,
+modifyOtherKeys, CSI E/non-1
+first field, private-marker
+bodies, super+z/super+shift+z
+undo/redo and super+a
+Select_all, legacy 0x1f alone,
+alt split across reads, ESC+NUL
+plain, kitty meta+shift select,
+chip snapshot, drive-phase
+poll-consumed, full UAX29 beyond
+th_graphe_next subset, word
+grapheme, transcript stitch/clip,
+dialog/tab/scrollbar/transcript
+mouse targets, edge autoscroll,
+clipboard spawn OSC52 only,
+editor real-exec, script
+injections reply| raw decoder
+bytes + cmds|/recents| long
+state tables + cmdmode|/
+recmode| + cmdflat|/recflat| +
+cmdthr|/recthr| + cmdkind|/
+reckind| + cmdload|/recload| +
+cmdhome|/cmdsess|/cmdconn|/
+cmdvar| + clip| + bgjobs| +
+msgs| + scroll| + models|/
+model| + variants|/variant| +
+now| + tabs|/tab|/unread|/
+closed|/hist|/histidx| +
+agents|/agent| + edit|/cursor|/
+resize| + tdirs|/tfile|/tclear/
+tdisc + cfg|/tui|/envc|/mux|/
+speed|/accel|/show|/dismiss/
+activate/tick + tp|; caps scheme
+recorded only, theme cli.json
+semantics, focus/resize
+invalidate, sync/truecolor
+disclosure, mouse status, enter
+1003h+1015h, selwire OSC52 and
+all prior wires kept; validation
+native only run-file disabled,
+oracle 19662->19790 (128 cases,
+prior 19662 byte-identical cmp
+prefix) double-run identical sha
+ORACLESHA, dump-sa DUMPSA fn
+peak FNPEAK over5000 0,
+segmented native concatenated
+0diff rc0, whole-harness heap
+arena 256MiB exhausts disclosed,
+bin main dump-sa BINDUMP peak
+BINPEAK smoke serve/daemon/root
+EOF/submit-EOF rc0,
+pty --script dialogskillwire
+self-test and real-bin pty
+57/57 closed-state unchanged,
+gen.py idempotent double-run no
+extra diff; toolchain
+ocaml-sci-merge c2ad753
+test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched,
+not added to 25027; WIP not PASS
+cumulative 860 native pending
+bear serial rerun after TUI127,
+merge review via muse.
