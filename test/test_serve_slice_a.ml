@@ -123221,4 +123221,224 @@ None, None ));
           ]
      && paths = [ "app"; "app"; "app.child"; "app.child" ]);
 
+  (* D418 (self-select, serve P0, codemode skipped): Server9
+     deep boundary remainder. D152 pinned the main follow queue,
+     backoff, reindex, race guard, stats SQL, static lists,
+     content types, CSP, theme preload, etag, If-None-Match and
+     brotli matrices. This pins the edges D152 left: brotli q
+     zero spellings and multi-entry existence, etag short and
+     ragged digests, weak tags inside lists and unterminated
+     quotes, theme-preload src position and first-occurrence
+     behaviour, content-type suffix precedence on bare
+     extensions, double-slash web paths, stats SQL interpolation
+     of negative and inverted bounds, reindex duplicate ids,
+     backoff moving retry_at earlier, catch-up at negative and
+     equal seq, repeated promote/demote generations, physical
+     identity in drop_head, and clear-while-draining. Residuals
+     pinned as-is: q=00 and empty q count as accepting brotli,
+     a src after the theme id is not seen, a first src-bearing
+     theme tag hides a later inline one, and clearing the queue
+     does not clear the draining flag. *)
+  let module S9 = Server9 in
+  check "D418 brotli q zero spellings"
+    (not (S9.accepts_brotli (Some "br;q=0"))
+     && not (S9.accepts_brotli (Some "br;q=0.000"))
+     && not (S9.accepts_brotli (Some "br;q=0."))
+     && not (S9.accepts_brotli (Some "br; q=0 ; x=1"))
+     && not (S9.accepts_brotli (Some " BR ; Q=0"))
+     && S9.accepts_brotli (Some "br;q=0.001")
+     && S9.accepts_brotli (Some "br;q=0.5")
+     && S9.accepts_brotli (Some "br;q=00")
+     && S9.accepts_brotli (Some "br;q=")
+     && S9.accepts_brotli (Some "br;foo=bar")
+     && S9.accepts_brotli (Some "BR"));
+  check "D418 brotli multi entry existence and near misses"
+    (S9.accepts_brotli (Some "gzip;q=0, br")
+     && S9.accepts_brotli (Some "br;q=0, br")
+     && S9.accepts_brotli (Some "br, br;q=0")
+     && not (S9.accepts_brotli (Some "gzip, deflate"))
+     && not (S9.accepts_brotli (Some "brx"))
+     && not (S9.accepts_brotli (Some "x-br"))
+     && not (S9.accepts_brotli (Some ""))
+     && not (S9.accepts_brotli (Some " , "))
+     && not (S9.accepts_brotli None));
+  check "D418 etag short ragged and saturated digests"
+    (S9.web_etag ~digest_hex:"" ~brotli:false = "\"\""
+     && S9.web_etag ~digest_hex:"" ~brotli:true = "\"-br\""
+     && S9.web_etag ~digest_hex:"000000" ~brotli:false = "\"AAAA\""
+     && S9.web_etag ~digest_hex:"00000000" ~brotli:false = "\"AAAA\""
+     && S9.web_etag ~digest_hex:"ffffff" ~brotli:false = "\"____\""
+     && S9.web_etag
+          ~digest_hex:
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ~brotli:false
+        = "\"AAAAAAAAAAAAAAAA\""
+     && S9.web_etag
+          ~digest_hex:
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ~brotli:true
+        = "\"AAAAAAAAAAAAAAAA-br\"");
+  check "D418 if none match weak list and malformed"
+    (S9.if_none_match_matches (Some "*") "\"anything\""
+     && S9.if_none_match_matches (Some "  *  ") "\"anything\""
+     && not (S9.if_none_match_matches (Some "*, \"x\"") "\"y\"")
+     && S9.if_none_match_matches (Some "\"abc\"") "W/\"abc\""
+     && S9.if_none_match_matches (Some "W/\"abc\"") "\"abc\""
+     && S9.if_none_match_matches (Some "\"a\", W/\"b\", \"c\"") "\"b\""
+     && not (S9.if_none_match_matches (Some "abc") "\"abc\"")
+     && not (S9.if_none_match_matches (Some "\"abc") "\"abc\"")
+     && not (S9.if_none_match_matches (Some "") "\"abc\"")
+     && S9.if_none_match_matches (Some "\"\"") "\"\""
+     && not (S9.if_none_match_matches None "\"abc\""));
+  check "D418 theme preload src position and first occurrence"
+    (S9.theme_preload_script
+       "<script id=\"oc-theme-preload-script\">BODY</script>"
+     = Some "BODY"
+     && S9.theme_preload_script
+          "<SCRIPT ID=\"OC-THEME-PRELOAD-SCRIPT\">KeptCase</SCRIPT>"
+        = Some "KeptCase"
+     && S9.theme_preload_script
+          "<script src=\"x.js\" id=\"oc-theme-preload-script\">B</script>"
+        = None
+     && S9.theme_preload_script
+          "<script id=\"oc-theme-preload-script\" src=\"x.js\">B</script>"
+        = Some "B"
+     && S9.theme_preload_script
+          ("<script src=\"x\" id=\"oc-theme-preload-script\">first</script>"
+           ^ "<script id=\"oc-theme-preload-script\">second</script>")
+        = None
+     && S9.theme_preload_script "<script id=\"oc-theme-preload-script\">open"
+        = None
+     && S9.theme_preload_script "<script id=\"oc-theme-preload-script\""
+        = None
+     && S9.theme_preload_script "oc-theme-preload-script>plain</script>"
+        = Some "plain"
+     && S9.theme_preload_script "<p>none</p>" = None);
+  check "D418 content type suffix precedence bare extensions"
+    (S9.asset_content_type "x.svg.body" = "image/svg+xml; charset=utf-8"
+     && S9.asset_content_type "x.SVG.BODY" = "image/svg+xml; charset=utf-8"
+     && S9.asset_content_type "x.body" = "application/octet-stream"
+     && S9.asset_content_type ".js" = "text/javascript"
+     && S9.asset_content_type "x.js.map" = "application/json"
+     && S9.asset_content_type "x.map.js" = "text/javascript"
+     && S9.asset_content_type "x.woff2" = "font/woff2"
+     && S9.asset_content_type "x.aff.txt" = "text/plain"
+     && S9.asset_content_type "x.tar.gz" = "application/octet-stream"
+     && S9.asset_content_type "" = "application/octet-stream"
+     && S9.asset_content_type "x." = "application/octet-stream"
+     && S9.asset_content_type "dir.html/x" = "application/octet-stream");
+  check "D418 web asset slash and case edges"
+    (S9.is_web_asset "/assets/x.js"
+     && not (S9.is_web_asset "//assets/x.js")
+     && S9.is_web_asset "/app.js"
+     && not (S9.is_web_asset "app.js/")
+     && not (S9.is_web_asset "assets")
+     && S9.is_web_asset "assets/"
+     && S9.is_web_asset "/LICENSE"
+     && not (S9.is_web_asset "license")
+     && not (S9.is_web_asset "fonts")
+     && S9.is_web_asset "fonts/"
+     && not (S9.is_web_asset "")
+     && not (S9.is_web_asset "/")
+     && not (S9.is_static_asset_path "assetsx/y")
+     && S9.is_static_asset_path "assets//y");
+  check "D418 static lists counts and uniqueness"
+    (List.length S9.static_asset_prefixes = 9
+     && List.length S9.static_asset_files = 13
+     && List.sort_uniq String.compare S9.static_asset_prefixes
+        = List.sort String.compare S9.static_asset_prefixes
+     && List.sort_uniq String.compare S9.static_asset_files
+        = List.sort String.compare S9.static_asset_files);
+  check "D418 stats sql negative and inverted bounds verbatim"
+    (let sql = S9.stats_main_sql ~from_ms:(-5L) ~to_ms:0L in
+     String.length sql > 0
+     && (let needle = ">= -5 AND s.time_created < 0" in
+         let rec find i =
+           i + String.length needle <= String.length sql
+           && (String.sub sql i (String.length needle) = needle
+               || find (i + 1))
+         in
+         find 0)
+     && S9.stats_main_sql ~from_ms:10L ~to_ms:5L
+        <> S9.stats_main_sql ~from_ms:5L ~to_ms:10L);
+  check "D418 csp hash verbatim and blank hash"
+    (S9.web_csp () = S9.web_csp ~hash:"" ()
+     && S9.web_csp ~hash:" " () <> S9.web_csp ()
+     && (let csp = S9.web_csp ~hash:"a'b" () in
+         let needle = "'sha256-a'b'" in
+         let rec find i =
+           i + String.length needle <= String.length csp
+           && (String.sub csp i (String.length needle) = needle
+               || find (i + 1))
+         in
+         find 0));
+  check "D418 reindex duplicate ids and order"
+    (let f = S9.make_follow () in
+     S9.reindex_result f ~message_ids:[ "a"; "a"; "b" ] ~unchecked:[ "a" ];
+     S9.unchecked_ids f = [ "a" ]
+     && (S9.reindex_result f ~message_ids:[ "a"; "b"; "b" ] ~unchecked:[ "b" ];
+         S9.unchecked_ids f = [ "b" ])
+     && (let g = S9.make_follow () in
+         S9.reindex_result g ~message_ids:[ "c"; "b"; "a" ]
+           ~unchecked:[ "a"; "b"; "c" ];
+         S9.unchecked_ids g = [ "a"; "b"; "c" ]));
+  check "D418 backoff moves retry earlier and due boundary"
+    (let f = S9.make_follow () in
+     S9.reindex_result f ~message_ids:[ "a" ] ~unchecked:[ "a" ];
+     S9.back_off f ~environment_ready:true ~unchecked_count:1 ~now_ms:1000;
+     not (S9.retry_due f ~now_ms:30999)
+     && S9.retry_due f ~now_ms:31000
+     && (S9.back_off f ~environment_ready:true ~unchecked_count:1 ~now_ms:0;
+         not (S9.retry_due f ~now_ms:29999)
+         && S9.retry_due f ~now_ms:30000)
+     && (S9.reindex_result f ~message_ids:[ "a" ] ~unchecked:[];
+         not (S9.retry_due f ~now_ms:999999)));
+  check "D418 catch up equal negative and behind seq"
+    (let f = S9.make_follow () in
+     S9.catch_up_needed f ~latest:(-1)
+     && (S9.set_follow_seq f 5;
+         not (S9.catch_up_needed f ~latest:5)
+         && not (S9.catch_up_needed f ~latest:4)
+         && S9.catch_up_needed f ~latest:6)
+     && (S9.reindex_result f ~message_ids:[ "a" ] ~unchecked:[ "a" ];
+         S9.catch_up_needed f ~latest:5
+         && S9.catch_up_needed f ~latest:4));
+  check "D418 race guard repeated promote demote"
+    (let g = S9.make_guard () in
+     S9.guard_generation g = 0 && not (S9.guard_leading g)
+     && S9.promote g = 1 && S9.may_run g 1
+     && S9.promote g = 2 && not (S9.may_run g 1) && S9.may_run g 2
+     && (S9.demote g;
+         S9.guard_generation g = 3 && not (S9.guard_leading g)
+         && not (S9.may_run g 3))
+     && (S9.demote g;
+         S9.guard_generation g = 4)
+     && S9.promote g = 5 && S9.may_run g 5 && not (S9.may_run g 2));
+  check "D418 drop head physical identity only"
+    (let f = S9.make_follow () in
+     let e1 : S9.follow_event =
+       { ev_type = "t"; ev_data = Json.Null; ev_seq = 1 }
+     in
+     let copy : S9.follow_event =
+       { ev_type = "t"; ev_data = Json.Null; ev_seq = 1 }
+     in
+     S9.follow_enqueue f e1
+     && (S9.follow_drop_head f copy;
+         S9.follow_pending_length f = 1 && S9.follow_peek f = Some e1)
+     && (S9.follow_drop_head f e1;
+         S9.follow_pending_length f = 0));
+  check "D418 clear while draining keeps flag until dequeue"
+    (let f = S9.make_follow () in
+     let ev n : S9.follow_event =
+       { ev_type = "t"; ev_data = Json.Number (string_of_int n); ev_seq = n }
+     in
+     S9.follow_enqueue f (ev 1)
+     && (S9.follow_clear f;
+         S9.follow_pending_length f = 0)
+     && not (S9.follow_enqueue f (ev 2))
+     && S9.follow_dequeue f = Some (ev 2)
+     && S9.follow_dequeue f = None
+     && S9.follow_enqueue f (ev 3)
+     && S9.follow_dequeue f = Some (ev 3));
+
   print_endline "test_serve_slice_a ok"
