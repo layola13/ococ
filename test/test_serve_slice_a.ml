@@ -147186,4 +147186,506 @@ None, None ));
      && C486.reason_to_string C486.Auto = "auto"
      && C486.reason_to_string C486.Manual = "manual"
      && C486.total { C486.measured = -5; estimated = 3 } = -2);
+  (* D487 (self-select): Provider_responses deep boundary remainder;
+     no prior own deep face (git log pin list has no
+     Provider_responses pin, only Responses_ws D263; test deep-face
+     comments double-checked with no Provider_responses deep face).
+     Larger unpinned candidates are hubs with far wider closures
+     (Cli/Tui_app/Server_gap/Mcp_wiring/Tool_loop/Server_events/
+     Session_runner), already deep in combined or split faces
+     (Stats_debug D238/Tui_util/Catalog_snapshot/Machine_link/
+     Config_load/Instructions), need notty (Tui_dialog/Tui_screens
+     via Tui), codemode (skipped), or need a C stub (Pty), so this
+     takes the 2219-line Provider_responses, whose verbatim closure
+     is 13 modules with no notty module and no C stub.
+     Explore-first against the verbatim lib copy.
+     Residuals pinned as-is for muse ruling: default_request maps
+     any provider other than exact alibaba/meta (including Alibaba
+     and the empty string) to the openai native key;
+     message_of_json turns a bogus number into Float 0. and 1e3
+     into Float 1000.; lower_system of two blank strings still
+     emits a developer message while lower_message drops an empty
+     User but keeps an empty System; lower_tool async:false is
+     omitted like None, a native declaration under the wrong key
+     or a non-object native raises the generic does-not-support
+     Failure; validate_hosted_tool rejects float
+     output_compression and negative size but ignores unknown
+     types and non-objects entirely; body omits empty include_
+     and an empty allowed_tools name list yet emits empty
+     metadata {}, drops tool_choice when there are no tools but
+     raises on a forced unknown function name, passes negative
+     max_output_tokens/temperature and context_management
+     thresholds through verbatim (None threshold = bare compaction
+     entry); map_usage of an empty object is Some all-None,
+     cached above input clamps nonCached to 0, negative tokens
+     pass through with nonCached clamped, an explicit total 0
+     wins over input+output, string token counts read as None;
+     step ignores unknown and untyped frames (error:null too),
+     a bare text delta without output_item.added yields no
+     events, bare response.error/response.failed frames surface
+     the raw payload as the error message; finish mapping:
+     incomplete without reason is Unknown, an unknown
+     incomplete reason is Unknown with raw kept,
+     reasoning_deadline_exceeded finishes Stop; provider_failure
+     empty message falls back to nested, int code prefixes,
+     float message stringifies; lower_media_part upper-case
+     IMAGE/PNG still lowers as input_image (Mime.essence
+     lowercases) and a non-string detail raises InvalidRequest;
+     body filters persistent timing items without a deadline
+     (non-object hosted items pass through), coalesces
+     consecutive configuration_updates newest-wins, declares
+     tools in place only without context_management, a
+     persistent deadline replaces reasoning effort and adds the
+     clock tool, allowed_tools names are not validated against
+     the request tools. *)
+  let module R487 = Provider_responses in
+  let module P487 = Provider_openai in
+  let js487 = R487.json_to_string in
+  let fails487 f =
+    try
+      ignore (f ());
+      None
+    with Failure m -> Some m
+  in
+  let tool487 ?async_ ?native name =
+    P487.make_tool ~name ~description:"d" ~input_schema:(R487.obj [])
+      ?async_ ?native ()
+  in
+  let base487 = R487.default_request ~provider:"openai" ~model:"m" [] in
+  check "D487 constants and native key mapping"
+    (R487.adapter = "openai-responses" && R487.name = "OpenAI Responses"
+     && R487.default_base_url = "https://api.openai.com/v1"
+     && R487.path = "/responses"
+     && (R487.default_request ~provider:"alibaba" ~model:"m" [])
+          .R487.native_tool_key
+        = Some "alibaba"
+     && (R487.default_request ~provider:"meta" ~model:"m" [])
+          .R487.native_tool_key
+        = Some "meta"
+     && (R487.default_request ~provider:"Alibaba" ~model:"m" [])
+          .R487.native_tool_key
+        = Some "openai"
+     && (R487.default_request ~provider:"" ~model:"m" [])
+          .R487.native_tool_key
+        = Some "openai");
+  check "D487 json roundtrip number edges"
+    (js487 (R487.message_of_json (R487.json_of_message (Message.Float 1.5)))
+     = "1.5"
+     && R487.message_of_json (Json.Number "1e3") = Message.Float 1000.
+     && R487.message_of_json (Json.Number "bogus") = Message.Float 0.
+     && R487.message_of_json (Json.Number "-0") = Message.Int 0
+     && R487.json_of_message (Message.Int (-3)) = Json.Number "-3");
+  check "D487 lower_system blank handling"
+    (R487.lower_system [] = []
+     && List.length (R487.lower_system [ ""; "" ]) = 1
+     && js487 (List.hd (R487.lower_system [ "a"; ""; "b" ]))
+        = "{\"type\":\"message\",\"role\":\"developer\",\"content\":\"a\\n\\nb\"}");
+  check "D487 lower_message empty user vs system"
+    (R487.lower_message ~provider:"openai" (P487.User "") = []
+     && js487 (List.hd (R487.lower_message ~provider:"openai" (P487.System "")))
+        = "{\"type\":\"message\",\"role\":\"developer\",\"content\":\"\"}");
+  check "D487 lower_tool async only true emitted"
+    (js487 (R487.lower_tool (tool487 ~async_:false "t"))
+     = "{\"type\":\"function\",\"name\":\"t\",\"description\":\"d\",\"parameters\":{},\"strict\":false}"
+     && js487 (R487.lower_tool (tool487 ~async_:true "t"))
+        = "{\"type\":\"function\",\"name\":\"t\",\"description\":\"d\",\"parameters\":{},\"strict\":false,\"async\":true}");
+  check "D487 lower_tool native wrong key and nonobject"
+    (fails487 (fun () ->
+         R487.lower_tool
+           (tool487
+              ~native:
+                (R487.obj
+                   [ ("meta", R487.obj [ ("type", R487.str "web_search") ]) ])
+              "t"))
+     = Some "OpenAI Responses does not support provider-native tool t"
+     && fails487 (fun () ->
+            R487.lower_tool (tool487 ~native:(Message.String "x") "t"))
+        = Some "OpenAI Responses does not support provider-native tool t");
+  check "D487 lower_tool generic and alibaba native"
+    (fails487 (fun () ->
+         R487.lower_tool ~native_tool_key:None
+           (tool487
+              ~native:
+                (R487.obj
+                   [ ("openai", R487.obj [ ("type", R487.str "web_search") ]) ])
+              "t"))
+     = Some "Open Responses does not support provider-native tool t"
+     && fails487 (fun () ->
+            R487.lower_tool ~provider:"alibaba"
+              (tool487
+                 ~native:
+                   (R487.obj
+                      [
+                        ( "alibaba",
+                          R487.obj [ ("type", R487.str "image_generation") ] );
+                      ])
+                 "t"))
+        = Some
+            "Alibaba Responses native tool type must be web_search, \
+             web_extractor, or code_interpreter"
+     && js487
+          (R487.lower_tool ~provider:"meta"
+             (tool487
+                ~native:
+                  (R487.obj
+                     [
+                       ( "meta",
+                         R487.obj [ ("type", R487.str "image_generation") ] );
+                     ])
+                "t"))
+        = "{\"type\":\"image_generation\"}");
+  check "D487 lower_tool_choice variants"
+    (js487 (R487.lower_tool_choice P487.Auto) = "\"auto\""
+     && js487 (R487.lower_tool_choice P487.None_choice) = "\"none\""
+     && js487 (R487.lower_tool_choice P487.Required) = "\"required\""
+     && js487 (R487.lower_tool_choice (P487.Function "t"))
+        = "{\"type\":\"function\",\"name\":\"t\"}");
+  check "D487 validate hosted image edges"
+    (fails487 (fun () ->
+         R487.validate_hosted_tool
+           (R487.obj
+              [ ("type", R487.str "image_generation"); ("size", R487.str "0x10") ]))
+     = Some "OpenAI Responses image generation tool options are invalid"
+     && fails487 (fun () ->
+            R487.validate_hosted_tool
+              (R487.obj
+                 [
+                   ("type", R487.str "image_generation");
+                   ("output_compression", Message.Float 50.);
+                 ]))
+        = Some "OpenAI Responses image generation tool options are invalid"
+     && fails487 (fun () ->
+            R487.validate_hosted_tool
+              (R487.obj
+                 [
+                   ("type", R487.str "image_generation");
+                   ("partial_images", Message.Int (-1));
+                 ]))
+        = Some "OpenAI Responses image generation tool options are invalid");
+  check "D487 validate hosted ignores unknown"
+    (fails487 (fun () ->
+         R487.validate_hosted_tool
+           (R487.obj
+              [ ("type", R487.str "whatever"); ("size", R487.str "bogus") ]))
+     = None
+     && fails487 (fun () -> R487.validate_hosted_tool (Message.String "x"))
+        = None
+     && fails487 (fun () ->
+            R487.validate_hosted_tool
+              (R487.obj
+                 [ ("type", R487.str "video_read"); ("execution", R487.str "client") ]))
+        = Some "OpenAI Responses video_read tool supports only server execution");
+  check "D487 body default and empty options"
+    (js487 (R487.body base487)
+     = "{\"model\":\"m\",\"input\":[],\"stream\":true}"
+     && js487
+          (R487.body
+             {
+               base487 with
+               R487.options =
+                 { R487.default_options with R487.include_ = Some [] };
+             })
+        = "{\"model\":\"m\",\"input\":[],\"stream\":true}"
+     && js487
+          (R487.body
+             {
+               base487 with
+               R487.options =
+                 { R487.default_options with R487.metadata = Some [] };
+             })
+        = "{\"model\":\"m\",\"input\":[],\"stream\":true,\"metadata\":{}}");
+  check "D487 body allowed empty and choice no tools"
+    (js487
+       (R487.body
+          {
+            base487 with
+            R487.tools = [ tool487 "t" ];
+            options =
+              {
+                R487.default_options with
+                R487.allowed_tools = Some ("auto", []);
+              };
+          })
+     = "{\"model\":\"m\",\"input\":[],\"stream\":true,\"tools\":[{\"type\":\"function\",\"name\":\"t\",\"description\":\"d\",\"parameters\":{},\"strict\":false}]}"
+     && js487 (R487.body { base487 with R487.tool_choice = Some P487.Required })
+        = "{\"model\":\"m\",\"input\":[],\"stream\":true}");
+  check "D487 body forced choice validation"
+    (fails487 (fun () ->
+         R487.body
+           { base487 with R487.tool_choice = Some (P487.Function "nope") })
+     = Some "Tool choice names \"nope\", which is not one of the request's tools"
+     && js487
+          (R487.body
+             {
+               base487 with
+               R487.hosted_tools =
+                 [ R487.obj [ ("type", R487.str "web_search") ] ];
+               tool_choice = Some (P487.Function "web_search");
+             })
+        = "{\"model\":\"m\",\"input\":[],\"stream\":true,\"tools\":[{\"type\":\"web_search\"}],\"tool_choice\":{\"type\":\"web_search\"}}");
+  check "D487 body negative passthrough"
+    (js487
+       (R487.body
+          {
+            base487 with
+            R487.context_management = [ None; Some (-5) ];
+            max_output_tokens = Some (-1);
+            temperature = Some (-0.5);
+          })
+     = "{\"model\":\"m\",\"input\":[],\"stream\":true,\"max_output_tokens\":-1,\"temperature\":-0.5,\"context_management\":[{\"type\":\"compaction\"},{\"type\":\"compaction\",\"compact_threshold\":-5}]}");
+  check "D487 lower_conversation strips settings"
+    (js487
+       (R487.lower_conversation
+          {
+            base487 with
+            R487.system = [ "s" ];
+            temperature = Some 1.;
+            tools = [ tool487 "t" ];
+          })
+     = "{\"model\":\"m\",\"input\":[{\"type\":\"message\",\"role\":\"developer\",\"content\":\"s\"}]}");
+  let usage487 j = R487.map_usage j in
+  check "D487 map_usage none null empty"
+    (usage487 None = None && usage487 (Some Message.Null) = None
+     &&
+     match usage487 (Some (R487.obj [])) with
+     | Some u ->
+         u.Turn.inputTokens = None && u.Turn.totalTokens = None
+         && u.Turn.nonCachedInputTokens = None
+     | None -> false);
+  check "D487 map_usage cached clamp and total"
+    (match
+       usage487
+         (Some
+            (R487.obj
+               [
+                 ("input_tokens", Message.Int 10);
+                 ("output_tokens", Message.Int 5);
+                 ( "input_tokens_details",
+                   R487.obj [ ("cached_tokens", Message.Int 30) ] );
+               ]))
+     with
+     | Some u ->
+         u.Turn.nonCachedInputTokens = Some 0.
+         && u.Turn.cacheReadInputTokens = Some 30.
+         && u.Turn.totalTokens = Some 15.
+     | None -> false);
+  check "D487 map_usage negative and explicit zero total"
+    ((match
+        usage487
+          (Some
+             (R487.obj
+                [
+                  ("input_tokens", Message.Int (-10));
+                  ("output_tokens", Message.Int (-5));
+                ]))
+      with
+      | Some u ->
+          u.Turn.inputTokens = Some (-10.)
+          && u.Turn.nonCachedInputTokens = Some 0.
+          && u.Turn.totalTokens = Some (-15.)
+      | None -> false)
+     &&
+     match
+       usage487
+         (Some
+            (R487.obj
+               [
+                 ("input_tokens", Message.Int 10);
+                 ("output_tokens", Message.Int 5);
+                 ("total_tokens", Message.Int 0);
+                 ("input_tokens_details", R487.obj []);
+               ]))
+     with
+     | Some u -> u.Turn.totalTokens = Some 0.
+     | None -> false);
+  check "D487 map_usage string counts unread"
+    (match
+       usage487 (Some (R487.obj [ ("input_tokens", R487.str "10") ]))
+     with
+     | Some u -> u.Turn.inputTokens = None
+     | None -> false);
+  let step487 payload =
+    let p = R487.create_parser () in
+    R487.step p payload
+  in
+  check "D487 step ignores unknown and untyped"
+    (step487 "{\"type\":\"response.future_thing\"}" = Ok []
+     && step487 "{}" = Ok [] && step487 "{\"error\":null}" = Ok []
+     && (match step487 "not json" with
+         | Error e -> e.P487.message = "Invalid openai-responses stream event"
+         | Ok _ -> false));
+  check "D487 step delta missing item and bare delta"
+    ((match
+        step487 "{\"type\":\"response.output_text.delta\",\"delta\":\"x\"}"
+      with
+      | Error e ->
+          e.P487.message = "response.output_text.delta is missing item_id"
+      | Ok _ -> false)
+     && step487
+          "{\"type\":\"response.output_text.delta\",\"item_id\":\"i1\",\"delta\":\"hi\"}"
+        = Ok []);
+  check "D487 step bare error frames raw message"
+    ((match step487 "{\"type\":\"error\"}" with
+      | Error e -> e.P487.message = "{\"type\":\"error\"}"
+      | Ok _ -> false)
+     &&
+     match step487 "{\"type\":\"response.failed\"}" with
+     | Error e -> e.P487.message = "{\"type\":\"response.failed\"}"
+     | Ok _ -> false);
+  let finish487 payload =
+    match step487 payload with
+    | Ok evs ->
+        List.filter_map
+          (function
+            | Turn.Finish { finish; _ } ->
+                Some
+                  ( Turn.finish_reason_to_string finish.Turn.reason,
+                    finish.Turn.raw )
+            | _ -> None)
+          evs
+    | Error _ -> []
+  in
+  check "D487 finish mapping completed incomplete"
+    (finish487 "{\"type\":\"response.completed\",\"response\":{}}"
+     = [ ("stop", None) ]
+     && finish487 "{\"type\":\"response.incomplete\",\"response\":{}}"
+        = [ ("unknown", None) ]);
+  check "D487 finish mapping reasons"
+    (finish487
+       "{\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}"
+     = [ ("length", Some "max_output_tokens") ]
+     && finish487
+          "{\"type\":\"response.completed\",\"response\":{\"incomplete_details\":{\"reason\":\"weird\"}}}"
+        = [ ("unknown", Some "weird") ]
+     && finish487
+          "{\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"reasoning_deadline_exceeded\"}}}"
+        = [ ("stop", Some "reasoning_deadline_exceeded") ]);
+  check "D487 provider_failure fallbacks"
+    ((match R487.provider_failure (R487.obj []) "fallback" with
+      | Error e -> e.P487.message = "fallback" && e.P487.problem = "unknown"
+      | Ok _ -> false)
+     &&
+     match
+       R487.provider_failure
+         (R487.obj
+            [
+              ("error", R487.obj [ ("message", R487.str "nested") ]);
+              ("message", R487.str "");
+            ])
+         "fb"
+     with
+     | Error e -> e.P487.message = "nested"
+     | Ok _ -> false);
+  check "D487 provider_failure code prefix float message"
+    ((match
+        R487.provider_failure
+          (R487.obj
+             [ ("code", Message.Int 429); ("message", R487.str "slow") ])
+          "fb"
+      with
+      | Error e -> e.P487.message = "429: slow"
+      | Ok _ -> false)
+     &&
+     match
+       R487.provider_failure
+         (R487.obj [ ("message", Message.Float 1.5) ]) "fb"
+     with
+     | Error e -> e.P487.message = "1.5"
+     | Ok _ -> false);
+  let asset487 mt =
+    {
+      Ai_core.Media.media_type = mt;
+      source =
+        Ai_core.Media.Url
+          { url = "http://x"; media_type = None; expires_at = None };
+    }
+  in
+  check "D487 media lowering case and detail"
+    (js487 (R487.lower_media_part (asset487 "IMAGE/PNG") None)
+     = "{\"type\":\"input_image\",\"image_url\":\"http://x\",\"detail\":\"auto\"}"
+     && js487 (R487.lower_media_part (asset487 "audio/mpeg") None)
+        = "{\"type\":\"input_audio\",\"audio_url\":\"http://x\"}"
+     && fails487 (fun () ->
+            R487.lower_media_part
+              ~native:
+                (R487.obj
+                   [ ("openai", R487.obj [ ("detail", Message.Int 3) ]) ])
+              (asset487 "image/png") None)
+        = Some "InvalidRequest: image detail must be a string");
+  check "D487 body persistent filter and coalesce"
+    (let hosted487 ty = R487.obj [ ("type", R487.str ty) ] in
+     let upd487 v =
+       R487.obj
+         [ ("type", R487.str "configuration_update"); ("v", Message.Int v) ]
+     in
+     js487
+       (R487.body
+          {
+            base487 with
+            R487.hosted_items =
+              [ hosted487 "clock_call"; hosted487 "web_search_call"; Message.String "raw" ];
+          })
+     = "{\"model\":\"m\",\"input\":[{\"type\":\"web_search_call\"},\"raw\"],\"stream\":true}"
+     && js487
+          (R487.body
+             {
+               base487 with
+               R487.hosted_items =
+                 [ upd487 1; upd487 2; hosted487 "x"; upd487 3 ];
+             })
+        = "{\"model\":\"m\",\"input\":[{\"type\":\"configuration_update\",\"v\":2},{\"type\":\"x\"},{\"type\":\"configuration_update\",\"v\":3}],\"stream\":true}");
+  check "D487 body declares deadline allowed"
+    (js487
+       (R487.body
+          {
+            base487 with
+            R487.tools = [ tool487 "t" ];
+            tool_updates = [ "add" ];
+            tool_update_extension = true;
+          })
+     = "{\"model\":\"m\",\"input\":[{\"type\":\"additional_tools\",\"role\":\"developer\",\"tools\":[{\"type\":\"function\",\"name\":\"t\",\"description\":\"d\",\"parameters\":{},\"strict\":false}]}],\"stream\":true}"
+     && js487
+          (R487.body
+             {
+               base487 with
+               R487.persistent_deadline = Some "2030";
+               options =
+                 {
+                   R487.default_options with
+                   R487.reasoning_effort = Some "high";
+                 };
+             })
+        = "{\"model\":\"m\",\"input\":[],\"stream\":true,\"reasoning\":{\"experimental\":{\"persistent\":{\"deadline\":\"2030\"}}},\"tools\":[{\"type\":\"clock\"}]}"
+     && js487
+          (R487.body
+             {
+               base487 with
+               R487.tools = [ tool487 "t" ];
+               tool_choice = Some P487.Required;
+               options =
+                 {
+                   R487.default_options with
+                   R487.allowed_tools = Some ("required", [ "t"; "ghost" ]);
+                 };
+             })
+        = "{\"model\":\"m\",\"input\":[],\"stream\":true,\"tools\":[{\"type\":\"function\",\"name\":\"t\",\"description\":\"d\",\"parameters\":{},\"strict\":false}],\"tool_choice\":{\"type\":\"allowed_tools\",\"mode\":\"required\",\"tools\":[{\"type\":\"function\",\"name\":\"t\"},{\"type\":\"function\",\"name\":\"ghost\"}]}}");
+  check "D487 parser hosted sets and terminal"
+    (R487.common_hosted
+     = [
+         "web_search_call";
+         "file_search_call";
+         "code_interpreter_call";
+         "mcp_call";
+       ]
+     && List.length (R487.create_parser ()).R487.hosted = 4
+     && List.length (R487.create_parser ~metadata_key:"openai" ()).R487.hosted
+        = 15
+     && R487.terminal_types
+        = [
+            "error";
+            "response.completed";
+            "response.incomplete";
+            "response.failed";
+          ]
+     && R487.parse_sse "" = Ok []);
   print_endline "test_serve_slice_a ok"
