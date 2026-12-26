@@ -104904,4 +104904,234 @@ None, None ));
    Unix.rmdir root);
 
 
+  (* D333 (self-select, serve P0): Shared_cache deep boundary.
+     Main face D130; slice refs 2 before this face. Deep remainder:
+     transient status edges, fingerprint vectors (empty/secret/x,
+     python3 hashlib), virtual clock negative advance and
+     non-positive sleep, zero/negative interval always reloads,
+     per-call interval, unread eviction at exactly 24h kept vs
+     24h+1 dropped despite huge caller interval, huge interval
+     stretches unread, concurrent/force join same handle, fresh
+     async handle pre-resolved, default keep, keep only over a
+     previous Success, Die does not refresh freshness, retry
+     backoff attempt times 0/1000/3000/7000, selective transient
+     predicate, empty/unicode keys, real clock. Exact values
+     probed against lib/shared_cache.ml verbatim (sha256 stubbed
+     to hashlib vectors); native deferred to muse rerun. *)
+  (let module C = Shared_cache in
+   check "D333 transient status edges"
+     (List.for_all
+        (fun code -> C.transient (C.Status code))
+        [ 408; 429; 500; 502; 503; 504 ]
+      && List.for_all
+           (fun code -> not (C.transient (C.Status code)))
+           [ -1; 0; 407; 409; 428; 430; 499; 501; 505 ]);
+   check "D333 fingerprint vectors"
+     (C.fingerprint "" = "e3b0c44298fc1c14"
+      && C.fingerprint "d333-secret" = "da34e81707cfe2f1"
+      && C.fingerprint "x" = "2d711642b726b044");
+   let fresh () =
+     let vc = C.Virtual_clock.make () in
+     (vc, C.make (C.Virtual_clock.clock vc))
+   in
+   let vc, _cache = fresh () in
+   C.Virtual_clock.advance vc 100;
+   C.Virtual_clock.advance vc (-40);
+   check "D333 virtual clock negative advance"
+     (C.Virtual_clock.now_ms vc = 60);
+   let clock = C.Virtual_clock.clock vc in
+   clock.C.sleep_ms 0;
+   clock.C.sleep_ms (-5);
+   check "D333 virtual sleep non-positive returns"
+     (C.Virtual_clock.now_ms vc = 60);
+   let _vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   ignore (C.get cache ~key:"k" ~interval_ms:0 ~load ());
+   ignore (C.get cache ~key:"k" ~interval_ms:0 ~load ());
+   check "D333 zero interval always reloads" (!count = 2);
+   ignore (C.get cache ~key:"k" ~interval_ms:(-1) ~load ());
+   check "D333 negative interval always reloads" (!count = 3);
+   let vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   ignore (C.get cache ~key:"k" ~load ());
+   C.Virtual_clock.advance vc 5000;
+   check "D333 per-call small interval expires"
+     (C.get cache ~key:"k" ~interval_ms:1000 ~load () = C.Success 2
+      && !count = 2);
+   check "D333 per-call large interval fresh"
+     (C.get cache ~key:"k" ~interval_ms:100000000 ~load ()
+      = C.Success 2
+      && !count = 2);
+   let vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   ignore (C.get cache ~key:"k" ~load ());
+   C.Virtual_clock.advance vc C.unread_ms;
+   check "D333 unread exact boundary kept"
+     (C.get cache ~key:"k" ~interval_ms:1000000000 ~load ()
+      = C.Success 1
+      && !count = 1);
+   let vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   ignore (C.get cache ~key:"k" ~load ());
+   C.Virtual_clock.advance vc (C.unread_ms + 1);
+   check "D333 unread past boundary dropped"
+     (C.get cache ~key:"k" ~interval_ms:1000000000 ~load ()
+      = C.Success 2
+      && !count = 2);
+   let vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   ignore (C.get cache ~key:"k" ~interval_ms:100000000 ~load ());
+   C.Virtual_clock.advance vc (C.unread_ms + 1);
+   check "D333 huge interval stretches unread"
+     (C.get cache ~key:"k" ~interval_ms:100000000 ~load ()
+      = C.Success 1
+      && !count = 1);
+   let _vc, cache = fresh () in
+   let count = ref 0 in
+   let gate_m = Mutex.create () in
+   let gate_c = Condition.create () in
+   let started = ref false in
+   let released = ref false in
+   let load () =
+     incr count;
+     Mutex.lock gate_m;
+     started := true;
+     Condition.broadcast gate_c;
+     while not !released do
+       Condition.wait gate_c gate_m
+     done;
+     Mutex.unlock gate_m;
+     C.Success !count
+   in
+   let h1 = C.get_async cache ~key:"k" ~load () in
+   Mutex.lock gate_m;
+   while not !started do
+     Condition.wait gate_c gate_m
+   done;
+   Mutex.unlock gate_m;
+   let h2 = C.get_async cache ~key:"k" ~force:true ~load () in
+   check "D333 force joins loading same handle" (h1 == h2);
+   check "D333 loading poll none" (C.poll h1 = None);
+   Mutex.lock gate_m;
+   released := true;
+   Condition.broadcast gate_c;
+   Mutex.unlock gate_m;
+   let joined = C.join cache h1 in
+   check "D333 joined single load" (joined = C.Success 1 && !count = 1);
+   let h3 =
+     C.get_async cache ~key:"k"
+       ~load:(fun () ->
+         incr count;
+         C.Success 99)
+       ()
+   in
+   check "D333 fresh async pre-resolved"
+     (C.poll h3 = Some (C.Success 1) && !count = 1);
+   let _vc, cache = fresh () in
+   let mode = ref (C.Success "good") in
+   let load () = !mode in
+   ignore (C.get cache ~key:"k" ~load ());
+   mode := C.Failure "boom";
+   check "D333 default keep delivers good"
+     (C.get cache ~key:"k" ~force:true ~load () = C.Success "good");
+   let _vc, cache = fresh () in
+   let mode = ref (C.Failure "first") in
+   let load () = !mode in
+   ignore (C.get cache ~key:"k" ~load ());
+   mode := C.Failure "second";
+   check "D333 keep only over previous success"
+     (C.get cache ~key:"k" ~force:true ~load () = C.Failure "second");
+   let vc, cache = fresh () in
+   let count = ref 0 in
+   let mode = ref (C.Success 1) in
+   let load () =
+     incr count;
+     !mode
+   in
+   ignore (C.get cache ~key:"k" ~load ());
+   C.Virtual_clock.advance vc 500000;
+   mode := C.Die "x";
+   ignore (C.get cache ~key:"k" ~force:true ~load ());
+   C.Virtual_clock.advance vc 100001;
+   mode := C.Success 2;
+   let after = C.get cache ~key:"k" ~load () in
+   check "D333 die does not refresh freshness"
+     (after = C.Success 2 && !count = 3);
+   let now = ref 0 in
+   let sleeps = ref [] in
+   let clock : C.clock =
+     {
+       C.now_ms = (fun () -> !now);
+       C.sleep_ms =
+         (fun ms ->
+           sleeps := ms :: !sleeps;
+           now := !now + ms);
+     }
+   in
+   let cache = C.make clock in
+   let times = ref [] in
+   let load () =
+     times := !now :: !times;
+     C.Failure "net"
+   in
+   let exhausted =
+     C.get cache ~key:"k" ~transient:(fun _ -> true) ~load ()
+   in
+   check "D333 retry backoff attempt times"
+     (exhausted = C.Failure "net"
+      && List.rev !times = [ 0; 1000; 3000; 7000 ]
+      && List.rev !sleeps = [ 1000; 2000; 4000 ]);
+   let now = ref 0 in
+   let clock : C.clock =
+     {
+       C.now_ms = (fun () -> !now);
+       C.sleep_ms = (fun ms -> now := !now + ms);
+     }
+   in
+   let cache = C.make clock in
+   let attempts = ref 0 in
+   let load () =
+     incr attempts;
+     if !attempts = 1 then C.Failure "net" else C.Failure "fatal"
+   in
+   let selective =
+     C.get cache ~key:"k" ~transient:(fun e -> e = "net") ~load ()
+   in
+   check "D333 selective transient stops"
+     (selective = C.Failure "fatal" && !attempts = 2 && !now = 1000);
+   let _vc, cache = fresh () in
+   let count = ref 0 in
+   let load () =
+     incr count;
+     C.Success !count
+   in
+   ignore (C.get cache ~key:"" ~load ());
+   ignore (C.get cache ~key:"\xc3\xa9" ~load ());
+   let again = C.get cache ~key:"" ~load () in
+   check "D333 empty and unicode keys"
+     (again = C.Success 1 && !count = 2);
+   check "D333 real clock positive" (C.real_clock.C.now_ms () > 0);
+   C.real_clock.C.sleep_ms 0;
+   check "D333 real sleep zero returns" true);
+
   print_endline "test_serve_slice_a ok"
