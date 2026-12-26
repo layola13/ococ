@@ -45,4 +45,15 @@ let () =
     Tui.footer_line ~width:40 ~home:true ~indicators:[ "🛠" ] tui
   in
   check "narrow keeps icon" (contains narrow "🛠");
+  (* all plugins on in a narrow column: indicators shed from
+     the end instead of the row truncating the commands hint *)
+  let crowded =
+    Tui.footer_line ~width:60 ~home:true ~memory:true
+      ~indicators:
+        [ "📁 a b c d e f +8"; "🛠"; "🛡"; "\027[34;1mP\027[0m" ]
+      tui
+  in
+  check "crowded fits row" (Tui.text_width crowded <= 60);
+  check "crowded keeps commands" (contains crowded "commands");
+  check "crowded keeps memory" (contains crowded "🧠");
   print_endline "test_savmtool_indicator ok"

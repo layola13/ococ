@@ -476,12 +476,12 @@ let resolve_entry path =
    every 4K read -- O(n^2) copying that froze the TUI for
    seconds between the loading dialog clearing and the
    panel painting, with Esc queued behind it. *)
-let host_read_line ?(timeout_s = 120.) ic inbuf pending_lines =
+let host_read_line_status ?(timeout_s = 120.) ic inbuf pending_lines =
   let deadline = Unix.gettimeofday () +. timeout_s in
   match !pending_lines with
   | line :: rest ->
       pending_lines := rest;
-      Some line
+      `Line line
   | [] -> (
       match String.index_opt !inbuf '\n' with
       | Some at ->
@@ -489,7 +489,7 @@ let host_read_line ?(timeout_s = 120.) ic inbuf pending_lines =
           inbuf :=
             String.sub !inbuf (at + 1)
               (String.length !inbuf - at - 1);
-          Some line
+          `Line line
       | None ->
           let buf = Buffer.create 8192 in
           Buffer.add_string buf !inbuf;
@@ -500,18 +500,18 @@ let host_read_line ?(timeout_s = 120.) ic inbuf pending_lines =
             let remaining = deadline -. Unix.gettimeofday () in
             if remaining <= 0. then begin
               inbuf := Buffer.contents buf;
-              None
+              `Timeout
             end
             else
               match Platform.Process.select [ fd ] [] [] remaining with
               | [], _, _ ->
                   inbuf := Buffer.contents buf;
-                  None
+                  `Timeout
               | _ -> (
                   match Unix.read fd chunk 0 65536 with
                   | 0 ->
                       inbuf := Buffer.contents buf;
-                      None
+                      `Eof
                   | count -> (
                       match Bytes.index_opt chunk '\n' with
                       | Some at when at < count ->
@@ -519,15 +519,20 @@ let host_read_line ?(timeout_s = 120.) ic inbuf pending_lines =
                           inbuf :=
                             Bytes.sub_string chunk (at + 1)
                               (count - at - 1);
-                          Some (Buffer.contents buf)
+                          `Line (Buffer.contents buf)
                       | _ ->
                           Buffer.add_subbytes buf chunk 0 count;
                           go ())
                   | exception Unix.Unix_error _ ->
                       inbuf := Buffer.contents buf;
-                      None)
+                      `Eof)
           in
           go ())
+
+let host_read_line ?timeout_s ic inbuf pending_lines =
+  match host_read_line_status ?timeout_s ic inbuf pending_lines with
+  | `Line line -> Some line
+  | `Timeout | `Eof -> None
 
 (* Service one reverse-RPC line {reverse_id, method, params}
    from the plugin, replying on the same pipe. True when the
@@ -910,7 +915,14 @@ let answer_pending_dialog loaded seq answer =
   if loaded.alive then
     try send_dialog_result loaded seq answer with Sys_error _ -> ()
 
-let request ?on_dialog ?on_toast loaded payload =
+(* [timeout_s] bounds one read wait (the slot poll passes a
+   short bound: it runs serially over every loaded plugin on
+   the UI thread, so one hung plugin must not freeze the TUI
+   for the 120s panel deadline, times the plugin count).
+   A timeout keeps the plugin alive; its late reply is a
+   stale [*_result] line the next request skips via [expect]
+   instead of mistaking it for its own result. *)
+let request ?on_dialog ?on_toast ?timeout_s ?expect loaded payload =
   if not loaded.alive then Error "TUI plugin is not running"
   else
     try
@@ -923,18 +935,32 @@ let request ?on_dialog ?on_toast loaded payload =
         | _ -> 0
       in
       let rec read () =
-        match host_read_line loaded.ic loaded.inbuf loaded.pending_lines with
-        | None ->
+        match
+          host_read_line_status ?timeout_s loaded.ic loaded.inbuf
+            loaded.pending_lines
+        with
+        | `Timeout -> Error "TUI plugin request timed out"
+        | `Eof ->
             loaded.alive <- false;
             Error "TUI plugin exited"
-        | Some line
+        | `Line line
           when service_reverse_line ~oc:loaded.oc
                  ~on_reverse:loaded.on_reverse line ->
             read ()
-        | Some line -> (
+        | `Line line -> (
             match Json.parse line with
             | Ok (Json.Object fields) -> (
                 match string_field fields "type" with
+                | Some result_type
+                  when (match expect with
+                        | Some wanted -> result_type <> wanted
+                        | None -> false)
+                       && String.ends_with ~suffix:"_result"
+                            result_type ->
+                    (* stale reply to an earlier timed-out
+                       request (slot poll): drop, keep waiting
+                       for this request's own result *)
+                    read ()
                 | Some "heartbeat" ->
                     (* plugin command still running (long
                        fetch/git): each heartbeat resets the
@@ -1179,7 +1205,9 @@ let render_slots loaded (input : slot_input) =
             ] );
       ]
   in
-  match request loaded payload with
+  match
+    request ~timeout_s:0.2 ~expect:"slot_render_result" loaded payload
+  with
   | Error _ -> (loaded.slot_texts, [])
   | Ok fields ->
       (match List.assoc_opt "slotTexts" fields with
@@ -1209,7 +1237,9 @@ let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
       | Some id when id <> "" -> [ ("sessionID", Json.String id) ]
       | _ -> [])
   in
-  match request ?on_dialog ?on_toast loaded payload with
+  match
+    request ?on_dialog ?on_toast ~expect:"dispatch_result" loaded payload
+  with
   | Error _ as error -> error
   | Ok fields ->
       (match List.assoc_opt "slotTexts" fields with
@@ -1254,7 +1284,8 @@ let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
 let deactivate loaded =
   if loaded.alive then begin
     ignore
-      (request loaded (Json.Object [ ("type", Json.String "cleanup") ]));
+      (request ~expect:"cleanup_result" loaded
+         (Json.Object [ ("type", Json.String "cleanup") ]));
     loaded.alive <- false;
     (try ignore (Unix.waitpid [] loaded.pid) with Unix.Unix_error _ -> ())
   end
