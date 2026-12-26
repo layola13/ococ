@@ -865,9 +865,14 @@ let yaml_number raw =
 (* The js-yaml !!float type resolves decimal float text only:
    no 0x/0b prefix, and a leading zero is decimal, not octal, so
    !!float 010 constructs 10 and !!float 0x10 / !!float 0b101 do
-   not resolve at all (par733). .nan resolves here too; the
-   remaining forms (.inf, sexagesimal, exponent) are the ones
-   yaml_number already constructs. *)
+   not resolve at all (par733). .nan resolves here too. Its
+   sexagesimal form is [-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*:
+   the fraction dot is required and each base-60 group after
+   the first is below 60, so !!float 1:30 and !!float 1:60.5 do
+   not resolve, even though yaml_number's sexagesimal branch
+   (the int type's form, which the untagged scalar uses)
+   constructs both (par738). The remaining forms (.inf,
+   exponent) are the ones yaml_number already constructs. *)
 let yaml_float_number raw =
   let text = String.concat "" (String.split_on_char '_' raw) in
   let body =
@@ -880,6 +885,65 @@ let yaml_float_number raw =
     String.length body > 2
     && (String.sub body 0 2 = "0x" || String.sub body 0 2 = "0b")
   then None
+  else if String.contains raw ':' then
+    (* Sexagesimal float, validated on the raw text: underscores
+       belong only to the first group and the fraction. *)
+    let sign, body =
+      if String.length raw > 1 && raw.[0] = '-' then
+        (-1., String.sub raw 1 (String.length raw - 1))
+      else if String.length raw > 1 && raw.[0] = '+' then
+        (1., String.sub raw 1 (String.length raw - 1))
+      else (1., raw)
+    in
+    let group part =
+      (* [0-5]?[0-9] *)
+      String.length part = 1 && yaml_is_digit part.[0]
+      || String.length part = 2
+         && part.[0] >= '0' && part.[0] <= '5'
+         && yaml_is_digit part.[1]
+    in
+    match List.rev (String.split_on_char ':' body) with
+    | last :: (_ :: _ as rest) -> (
+        let first = List.hd (List.rev rest) in
+        let middle = List.tl (List.rev rest) in
+        (* The last group carries the fraction: group, dot, then
+           digits/underscores (possibly none). *)
+        let last_group, fraction =
+          match String.index_opt last '.' with
+          | Some dot ->
+              ( String.sub last 0 dot,
+                String.sub last (dot + 1)
+                  (String.length last - dot - 1) )
+          | None -> (last, "")
+        in
+        if
+          String.contains last '.'
+          && first <> "" && yaml_is_digit first.[0]
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               first
+          && List.for_all group middle
+          && group last_group
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               fraction
+          && raw.[String.length raw - 1] <> '_'
+        then
+          let strip part =
+            String.concat "" (String.split_on_char '_' part)
+          in
+          Some
+            (sign
+            *. List.fold_left
+                 (fun acc part -> (acc *. 60.) +. part)
+                 (float_of_string (strip first))
+                 (List.map float_of_string middle
+                 @ [
+                     float_of_string
+                       (strip last_group ^ "." ^ strip fraction);
+                   ]))
+        else None)
+    | _ -> None
   else if body <> "" && String.for_all yaml_is_digit body then
     float_of_string_opt text
   else yaml_number raw
