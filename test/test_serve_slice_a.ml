@@ -109388,4 +109388,182 @@ None, None ));
       && lookup358 0x30 = None && lookup358 0x20 = None));
 
 
+  (* D359 (self-select, D358 sent 96820 awaiting booking, codemode
+     skipped): Flag_service deep boundary. No earlier face pins this
+     module (D315 pins Server_seed.resolve_flags itself). This pins
+     the live service around it: gated_tools_of_flags for all eight
+     artifacts/todo/full_codemode combinations (registered order and
+     the direct filter hiding interrupt/image/video/automation
+     always and shell/websearch only under full codemode, cancel
+     direct whenever registered), missing keys reading false,
+     duplicate keys first-wins and source ignored; the ten-key
+     gated snapshot (each key flip rebuilds, unrelated keys and
+     source-only changes do not, missing equals false); registry
+     rebuild counting with snapshot always advancing; and the
+     service lifecycle (initial resolve, gap-closing refresh with
+     no spurious notify, changes feed carrying only flipped keys in
+     registry order to subscribers in registration order, enabled
+     and all resolving fresh while current stays stale until the
+     update callback, session-search start on initial-on and on
+     flip-on only). Residual pinned as-is: refresh diffs only keys
+     present in the next snapshot against current, so a key that
+     disappears never notifies; resolve_flags always emits the full
+     registry, so this is unreachable through make. *)
+  (let module FS = Flag_service in
+   let st359 enabled = { Server_seed.enabled; source = "test" } in
+   let flags359 pairs = List.map (fun (k, v) -> (k, st359 v)) pairs in
+   let gated359 pairs =
+     let g = FS.gated_tools_of_flags (flags359 pairs) in
+     (g.FS.registered, g.FS.direct)
+   in
+   let base_reg359 =
+     [ "shell"; "opencode_session_interrupt"; "websearch";
+       "generate_image"; "generate_video"; "automation" ]
+   in
+   check "D359 gated none and missing keys"
+     (gated359 [] = (base_reg359, [ "shell"; "websearch" ])
+      && gated359 [ ("artifacts", false); ("todo", false);
+                    ("full_codemode", false) ]
+         = (base_reg359, [ "shell"; "websearch" ])
+      && gated359 [ ("unknown_flag", true) ]
+         = (base_reg359, [ "shell"; "websearch" ]));
+   check "D359 gated artifacts only"
+     (gated359 [ ("artifacts", true) ]
+      = ( [ "shell"; "opencode_session_interrupt";
+            "opencode_artifact_create"; "websearch"; "generate_image";
+            "generate_video"; "automation" ],
+          [ "shell"; "opencode_artifact_create"; "websearch" ] ));
+   check "D359 gated todo only"
+     (gated359 [ ("todo", true) ]
+      = ( [ "shell"; "opencode_session_interrupt"; "todowrite";
+            "websearch"; "generate_image"; "generate_video";
+            "automation" ],
+          [ "shell"; "todowrite"; "websearch" ] ));
+   check "D359 gated full codemode only"
+     (gated359 [ ("full_codemode", true) ]
+      = ( [ "shell"; "opencode_session_interrupt"; "cancel";
+            "websearch"; "generate_image"; "generate_video";
+            "automation" ],
+          [ "cancel" ] ));
+   check "D359 gated artifacts todo"
+     (gated359 [ ("artifacts", true); ("todo", true) ]
+      = ( [ "shell"; "opencode_session_interrupt";
+            "opencode_artifact_create"; "todowrite"; "websearch";
+            "generate_image"; "generate_video"; "automation" ],
+          [ "shell"; "opencode_artifact_create"; "todowrite";
+            "websearch" ] ));
+   check "D359 gated artifacts full and todo full"
+     (gated359 [ ("artifacts", true); ("full_codemode", true) ]
+      = ( [ "shell"; "opencode_session_interrupt";
+            "opencode_artifact_create"; "cancel"; "websearch";
+            "generate_image"; "generate_video"; "automation" ],
+          [ "opencode_artifact_create"; "cancel" ] )
+      && gated359 [ ("todo", true); ("full_codemode", true) ]
+         = ( [ "shell"; "opencode_session_interrupt"; "todowrite";
+               "cancel"; "websearch"; "generate_image";
+               "generate_video"; "automation" ],
+             [ "todowrite"; "cancel" ] ));
+   check "D359 gated all three and duplicate first wins"
+     (gated359
+        [ ("artifacts", true); ("todo", true); ("full_codemode", true) ]
+      = ( [ "shell"; "opencode_session_interrupt";
+            "opencode_artifact_create"; "todowrite"; "cancel";
+            "websearch"; "generate_image"; "generate_video";
+            "automation" ],
+          [ "opencode_artifact_create"; "todowrite"; "cancel" ] )
+      && gated359 [ ("todo", true); ("todo", false) ]
+         = gated359 [ ("todo", true) ]
+      && gated359 [ ("todo", false); ("todo", true) ]
+         = gated359 []);
+   check "D359 snapshot each of ten keys flips"
+     (List.for_all
+        (fun key ->
+          FS.gated_snapshot_changed [] (flags359 [ (key, true) ])
+          && FS.gated_snapshot_changed (flags359 [ (key, true) ]) [])
+        [ "todo"; "artifacts"; "full_codemode"; "codemode_wait";
+          "env_secrets"; "sqlite_fts"; "machines"; "home_memory";
+          "project_overlay"; "opencode_api" ]);
+   check "D359 snapshot unrelated source missing"
+     (not (FS.gated_snapshot_changed [] (flags359 [ ("mcp_apps", true) ]))
+      && not
+           (FS.gated_snapshot_changed
+              [ ("todo", { Server_seed.enabled = true; source = "env" }) ]
+              [ ("todo", { Server_seed.enabled = true; source = "config" }) ])
+      && not (FS.gated_snapshot_changed [] (flags359 [ ("todo", false) ]))
+      && not (FS.gated_snapshot_changed [] []));
+   check "D359 registry rebuild counting"
+     (let reg = FS.make_registry [] in
+      FS.registry_rebuilds reg = 1
+      && FS.registry_gated reg = FS.gated_tools_of_flags []
+      && not (FS.refresh_registry reg (flags359 [ ("mcp_apps", true) ]))
+      && FS.registry_rebuilds reg = 1
+      && FS.refresh_registry reg (flags359 [ ("todo", true) ])
+      && FS.registry_rebuilds reg = 2
+      && (FS.registry_gated reg).FS.registered
+         = (FS.gated_tools_of_flags (flags359 [ ("todo", true) ])).FS.registered
+      && not (FS.refresh_registry reg (flags359 [ ("todo", true) ]))
+      && FS.registry_rebuilds reg = 2
+      && FS.refresh_registry reg []
+      && FS.registry_rebuilds reg = 3);
+   check "D359 session search id"
+     (FS.session_search_id = "opencode.config.session-search");
+   let env359 = ref "" in
+   let update359 = ref (fun () -> ()) in
+   let svc359 =
+     FS.make ~entries:(fun () -> []) ~channel:"prod"
+       ~getenv:(fun _ -> Some !env359)
+       ~subscribe_updated:(fun cb -> update359 := cb) ()
+   in
+   let seen359 = ref [] in
+   FS.on_changes svc359 (fun keys -> seen359 := !seen359 @ [ ("a", keys) ]);
+   FS.on_changes svc359 (fun keys -> seen359 := !seen359 @ [ ("b", keys) ]);
+   check "D359 service initial and gap refresh quiet"
+     (List.length (FS.current svc359) = 30
+      && not (FS.enabled svc359 "sqlite_fts")
+      && not (FS.enabled svc359 "no_such_flag")
+      && (!update359 (); !seen359 = []));
+   check "D359 flip notifies flipped keys registry order"
+     (env359 := "sqlite_fts,todo";
+      !update359 ();
+      !seen359
+      = [ ("a", [ "todo"; "sqlite_fts" ]); ("b", [ "todo"; "sqlite_fts" ]) ]
+      && FS.enabled svc359 "todo" && FS.enabled svc359 "sqlite_fts"
+      && (!update359 ();
+          List.length !seen359 = 2));
+   check "D359 enabled fresh current stale until update"
+     (env359 := "";
+      FS.enabled svc359 "todo" = false
+      && (match List.assoc_opt "todo" (FS.current svc359) with
+          | Some s -> s.Server_seed.enabled
+          | None -> false)
+      && List.length (FS.all svc359) = 30
+      && (!update359 ();
+          !seen359
+          = [ ("a", [ "todo"; "sqlite_fts" ]);
+              ("b", [ "todo"; "sqlite_fts" ]);
+              ("a", [ "todo"; "sqlite_fts" ]);
+              ("b", [ "todo"; "sqlite_fts" ]) ]));
+   check "D359 session search flip on only"
+     (let starts = ref 0 in
+      FS.start_session_search ~flags:svc359 ~start:(fun () -> incr starts);
+      !starts = 0
+      && (env359 := "todo";
+          !update359 ();
+          !starts = 0)
+      && (env359 := "todo,sqlite_fts";
+          !update359 ();
+          !starts = 1)
+      && (env359 := "todo";
+          !update359 ();
+          !starts = 1)
+      && (env359 := "todo,sqlite_fts";
+          !update359 ();
+          !starts = 2));
+   check "D359 session search initial on"
+     (let starts = ref 0 in
+      env359 := "sqlite_fts";
+      FS.start_session_search ~flags:svc359 ~start:(fun () -> incr starts);
+      !starts = 1));
+
+
   print_endline "test_serve_slice_a ok"
