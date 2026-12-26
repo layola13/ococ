@@ -136107,4 +136107,240 @@ None, None ));
    Sqlite_store.close db465);
 
 
+  (* D466: Config_wire deep boundary remainder beyond D209.
+     Watcher duplicates/empties survive verbatim and a non-array
+     ignore keeps the last list; worktree resolution is purely
+     lexical (bare tilde and dot segments join the project,
+     tilde-slash joins home even with trailing-slash home);
+     websearch provider matching is case/space sensitive with
+     duplicate fields first-wins and extra keys case-sensitive;
+     tool-output numbers go through float parsing (1e3, +5,
+     leading space, hex) with the 2^53 integer bound; image and
+     compaction malformed fields clear only themselves while a
+     non-object keep/image leaves values; shell/snapshot latest
+     defining entry wins across document/wellknown/integration
+     with directories skipped; reload aliases the input list
+     into entries/current; a reentrant subscriber reload runs
+     nested notification and wins the final state; instances
+     are independent; empty directory joins relative worktree
+     bare. *)
+  let module CW466 = Config_wire in
+  let paths466 : Global_paths.t =
+    { home = "/home/d466/"; data = "/nonexistent-d466/data/";
+      cache = "/nonexistent-d466/cache";
+      config = "/nonexistent-d466/config";
+      state = "/nonexistent-d466/state"; tmp = "/nonexistent-d466/tmp";
+      bin = "/nonexistent-d466/bin"; log = "/nonexistent-d466/log";
+      repos = "/nonexistent-d466/repos";
+      db = "/nonexistent-d466/opencode.db" }
+  in
+  let cfg466 ?shell ?snapshots ?extra () : Config.t =
+    { Config.empty with shell; snapshots;
+      extra = Option.value extra ~default:[] }
+  in
+  let doc466 info = Config_load.Document { path = None; info } in
+  let obj466 fields = Json.Object fields in
+  let w466 =
+    CW466.create ~paths:paths466 ~directory:"/nonexistent-d466/proj"
+      ~project_id:"p466" ~entries:[]
+  in
+  let reload466 extra =
+    CW466.reload w466 [ doc466 (cfg466 ~extra ()) ]
+  in
+  check "D466 create trailing-slash paths snapshot fields"
+    (w466.CW466.tool_output.Tool_output.directory
+     = "/nonexistent-d466/data/tool-output"
+    && w466.snapshot.Snapshot.directory = "/nonexistent-d466/proj"
+    && w466.snapshot.project_directory = "/nonexistent-d466/proj"
+    && w466.snapshot.data = "/nonexistent-d466/data/"
+    && w466.snapshot.project_id = "p466" && w466.snapshot.local
+    && List.length !(w466.subscribers) = 1);
+  reload466
+    [ ( "watcher",
+        obj466
+          [ ( "ignore",
+              Json.Array
+                [ Json.String "a"; Json.String ""; Json.String "a" ] )
+          ] ) ];
+  check "D466 watcher duplicates empties verbatim nonarray keeps"
+    (!(w466.CW466.watcher_ignore) = [ "a"; ""; "a" ]
+    && (reload466
+          [ ("watcher", obj466 [ ("ignore", Json.String "x") ]) ];
+        !(w466.watcher_ignore) = [ "a"; ""; "a" ]));
+  let wt466 directory =
+    reload466
+      [ ("worktree", obj466 [ ("directory", Json.String directory) ]) ];
+    !(w466.CW466.worktree_directory)
+  in
+  check "D466 worktree lexical tilde dot slash variants"
+    (wt466 "~" = Some "/nonexistent-d466/proj/~"
+    && wt466 "~/" = Some "/home/d466/"
+    && wt466 "." = Some "/nonexistent-d466/proj/."
+    && wt466 ".." = Some "/nonexistent-d466/proj/.."
+    && wt466 "/" = Some "/"
+    && wt466 "a//b" = Some "/nonexistent-d466/proj/a//b"
+    && wt466 "~/x" = Some "/home/d466/x"
+    && wt466 "~466" = Some "/nonexistent-d466/proj/~466");
+  let ws466 value =
+    reload466 [ ("websearch", value) ];
+    w466.CW466.websearch.Config_observers.selection
+  in
+  check "D466 websearch provider case space duplicate field"
+    (ws466 (obj466 [ ("provider", Json.String "Random") ])
+     = Some (Config_observers.Provider "Random")
+    && ws466 (obj466 [ ("provider", Json.String " random") ])
+       = Some (Config_observers.Provider " random")
+    && ws466
+         (obj466
+            [ ("provider", Json.String "first");
+              ("provider", Json.String "second") ])
+       = Some (Config_observers.Provider "first"));
+  reload466
+    [ ("Websearch", obj466 [ ("provider", Json.String "x") ]) ];
+  check "D466 extra keys case sensitive selection resets"
+    (w466.CW466.websearch.Config_observers.selection = None);
+  let tool466 value =
+    reload466 [ ("tool_output", value) ];
+    ( w466.CW466.tool_output.Tool_output.limits.max_lines,
+      w466.tool_output.limits.max_bytes )
+  in
+  check "D466 tool output float-spelled numbers"
+    (tool466
+       (obj466
+          [ ("max_lines", Json.Number "1e3");
+            ("max_bytes", Json.Number "+5") ])
+     = (1000, 5)
+    && tool466
+         (obj466
+            [ ("max_lines", Json.Number " 5");
+              ("max_bytes", Json.Number "0x10") ])
+       = (5, 16));
+  check "D466 tool output 2^53 bound and nonnumbers default"
+    (tool466
+       (obj466
+          [ ("max_lines", Json.Number "9007199254740992");
+            ("max_bytes", Json.Number "9007199254740991") ])
+     = (Tool_output.max_lines, 9007199254740991)
+    && tool466
+         (obj466
+            [ ("max_lines", Json.String "5");
+              ("max_bytes", Json.Bool true) ])
+       = (Tool_output.max_lines, Tool_output.max_bytes));
+  reload466
+    [ ( "media",
+        obj466
+          [ ( "image",
+              obj466
+                [ ("auto_resize", Json.Bool true);
+                  ("max_width", Json.Number "-3");
+                  ("max_height", Json.Number "0");
+                  ("max_base64_bytes", Json.Number "1e3") ] ) ] ) ];
+  check "D466 image negative zero exponent values kept"
+    (w466.CW466.image_limits.Config_observers.auto_resize = Some true
+    && w466.image_limits.max_width = Some (-3)
+    && w466.image_limits.max_height = Some 0
+    && w466.image_limits.max_base64_bytes = Some 1000);
+  reload466
+    [ ( "media",
+        obj466
+          [ ( "image",
+              obj466
+                [ ("auto_resize", Json.String "yes");
+                  ("max_width", Json.Number "2.5") ] ) ] ) ];
+  check "D466 image malformed fields clear only themselves"
+    (w466.CW466.image_limits.Config_observers.auto_resize = None
+    && w466.image_limits.max_width = None
+    && w466.image_limits.max_height = Some 0
+    && w466.image_limits.max_base64_bytes = Some 1000
+    && (reload466 [ ("media", obj466 [ ("image", Json.String "x") ]) ];
+        w466.image_limits.max_height = Some 0));
+  reload466
+    [ ( "compaction",
+        obj466
+          [ ("auto", Json.Bool true); ("buffer", Json.Number "-1");
+            ( "keep",
+              obj466 [ ("tokens", Json.Number "0") ] ) ] ) ];
+  check "D466 compaction negative buffer zero keep"
+    (w466.CW466.compaction.Config_observers.auto = Some true
+    && w466.compaction.buffer = Some (-1)
+    && w466.compaction.keep = Some 0);
+  reload466
+    [ ( "compaction",
+        obj466
+          [ ("auto", Json.Number "1"); ("keep", Json.String "x") ] ) ];
+  check "D466 compaction malformed auto clears nonobject keep keeps"
+    (w466.CW466.compaction.Config_observers.auto = None
+    && w466.compaction.keep = Some 0
+    && w466.compaction.buffer = Some (-1)
+    && (reload466
+          [ ( "compaction",
+              obj466
+                [ ( "keep",
+                    obj466 [ ("tokens", Json.String "9") ] ) ] ) ];
+        w466.compaction.keep = None));
+  CW466.reload w466
+    [ doc466 (cfg466 ~shell:"  " ~snapshots:false ());
+      Config_load.Directory "/d466";
+      Config_load.Wellknown
+        { integration_id = "wk466";
+          info = cfg466 ~shell:"/bin/wk466" () };
+      Config_load.Integration
+        { integration_id = "org466"; organization = None;
+          info = cfg466 ~snapshots:true () } ];
+  check "D466 shell snapshot latest across kinds directory skipped"
+    (w466.CW466.shell.Shell_select.shell = Some "/bin/wk466"
+    && w466.snapshot.Snapshot.enabled
+    && List.length w466.loaded.Config_observers.entries = 4
+    && List.length w466.entries = 4);
+  let input466 = [ doc466 (cfg466 ~shell:"/bin/alias466" ()) ] in
+  CW466.reload w466 input466;
+  check "D466 reload aliases input list entries and current"
+    (w466.CW466.entries == input466 && !(w466.current) == input466
+    && w466.shell.Shell_select.shell = Some "/bin/alias466");
+  let order466 = ref [] in
+  let once466 = ref false in
+  w466.CW466.subscribers :=
+    [ (fun () ->
+        order466 := "a" :: !order466;
+        if not !once466 then begin
+          once466 := true;
+          CW466.reload w466
+            [ doc466 (cfg466 ~shell:"/bin/inner466" ()) ]
+        end);
+      (fun () -> order466 := "b" :: !order466) ];
+  CW466.reload w466 [ doc466 (cfg466 ~shell:"/bin/outer466" ()) ];
+  check "D466 reentrant subscriber nested notify inner wins"
+    (List.rev !order466 = [ "a"; "a"; "b"; "b" ]
+    && w466.CW466.shell.Shell_select.shell = Some "/bin/inner466"
+    && (match w466.entries with
+        | [ Config_load.Document { info; _ } ] ->
+            info.Config.shell = Some "/bin/inner466"
+        | _ -> false));
+  let w466b =
+    CW466.create ~paths:paths466
+      ~directory:"/nonexistent-d466/proj2" ~project_id:"p466b"
+      ~entries:[ doc466 (cfg466 ~shell:"/bin/two466" ()) ]
+  in
+  CW466.reload w466 [ doc466 (cfg466 ~shell:"/bin/one466" ()) ];
+  check "D466 instances independent records and subscribers"
+    (w466b.CW466.shell.Shell_select.shell = Some "/bin/two466"
+    && List.length !(w466b.subscribers) = 1
+    && not (w466.image_limits == w466b.image_limits)
+    && not (w466.compaction == w466b.compaction)
+    && w466b.directory = "/nonexistent-d466/proj2");
+  let w466c =
+    CW466.create ~paths:paths466 ~directory:"" ~project_id:""
+      ~entries:
+        [ doc466
+            (cfg466
+               ~extra:
+                 [ ( "worktree",
+                     obj466 [ ("directory", Json.String "rel") ] ) ]
+               ()) ]
+  in
+  check "D466 empty directory relative worktree bare"
+    (!(w466c.CW466.worktree_directory) = Some "rel"
+    && w466c.snapshot.Snapshot.directory = ""
+    && w466c.snapshot.project_id = "" && w466c.directory = "");
+
   print_endline "test_serve_slice_a ok"
