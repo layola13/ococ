@@ -1309,6 +1309,9 @@ let setups : (string * setup) list = [
 
   ("ab7-reload-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-reload-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-serve-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-serve-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5752,5 +5755,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-reload-envcfg-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["reload"]))
+  );
+  ("ab7-serve-envcfg-theme", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "99999"]))
+  );
+  ("ab7-serve-envcfg-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "99999"]))
   );
 ]

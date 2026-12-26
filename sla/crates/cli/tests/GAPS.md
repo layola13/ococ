@@ -412,3 +412,4 @@
   S285 upgrade --method npm 2.5.1 OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S286 pair OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S287 reload OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S288 serve --port 99999 OPENCODE_CONFIG_CONTENT seeded segment coverage.
