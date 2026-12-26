@@ -24004,6 +24004,46 @@ fn h_seg_260() {
     h_run_case(cl_s("ab7-debug-paths-xdgstate-tmp"), code, &st, &detail);
 }
 
+fn h_seg_261() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_DB"), cl_s("home/custom.db"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("debug"));
+    argv.push(cl_s("paths"));
+    argv.push(cl_s("db"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-debug-paths-envdb-db"), code, &st, &detail);
+}
+
+fn h_seg_262() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_env_set(&st, cl_s("OPENCODE_DB"), cl_s("home/custom.db"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("debug"));
+    argv.push(cl_s("paths"));
+    argv.push(cl_s("data"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-debug-paths-envdb-data"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -24265,5 +24305,7 @@ fn main() -> i64 {
     h_seg_258();
     h_seg_259();
     h_seg_260();
+    h_seg_261();
+    h_seg_262();
     return 0;
 }

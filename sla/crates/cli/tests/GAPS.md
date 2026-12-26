@@ -398,3 +398,4 @@
   S271 debug paths XDG_DATA_HOME seeded segment coverage.
   S272 debug paths XDG_CACHE_HOME seeded segment coverage.
   S273 debug paths XDG_STATE_HOME seeded segment coverage.
+  S274 debug paths OPENCODE_DB seeded segment coverage.
