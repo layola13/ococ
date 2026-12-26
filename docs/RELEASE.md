@@ -281,7 +281,12 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
    五平台大版本改 `--mode five-platform --with-plugins`。
    门禁对目录输入还验哈希值：清单生成后资产被替换/重收割
    会报 CHECKSUM MISMATCH 并点名。清单文件（每行一个名字）
-   输入只验条目名。checksums-<版本>.txt 随资产一并上传。
+   输入只验条目名。checksums-<版本>.txt 随资产一并上传；
+   install.sh 下载后先找这个名字验哈希、再退 plain
+   checksums.txt（此前只找后者，清单按新规上传时校验会被
+   静默跳过；无清单时警告、清单无条目/哈希不符硬失败，
+   自测 release/test_install_checksum.sh file:// 夹具 7 项，
+   test.yml 同挂）。
 3. 检查器报 extra 的文件（cli-*.tgz、install.sh、
    *.debug 等 dist 副产物）默认只报告不拦；确认它们
    不该进 Release，或用 --strict 让 extra 也变红。
