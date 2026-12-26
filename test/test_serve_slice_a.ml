@@ -90060,4 +90060,1235 @@ None, None ));
                goal_status = Tui_screens.Goal_active;
                goal_reason = Some "because" })
           "pause p");
+  (* D302 Tui_wiring deep boundary (self-select): the root TUI
+     wiring snapshot builders and state refresh -- empty_data,
+     model_detail token/modality formatting, models_of_catalog
+     (enabled chat only, deprecated dropped, free tiers, workspace
+     provider renaming, favorite/recent ranks from the preference
+     file), agent/color/mention registry views, session title
+     fallback and picker entries, session store listing, the
+     session-list/pinned JSON prefs under an isolated HOME,
+     tabs mode/scope settings, @file candidate walk (skip trees,
+     cap, prefix/kind, depth cap), candidates_of assembly
+     (agents/skills/references/slash commands incl. plugin and
+     server commands and the goal gate), usage/todos extraction
+     from session history, workspace limit parsing, sidebar
+     construction (percent, mcp states, previous-state carry,
+     home abbreviation and git branch suffix), palette commands
+     (plugin id/title/group fallbacks), onboarding gate, data_of
+     snapshot assembly (theme/settings resolution, context limits
+     and variants over the whole catalog, plugin failure count,
+     light vs file walk), create_state (agent/model/variant
+     resolution, draft tab), refresh_sidebar_usage identity,
+     refresh_data (default model fill, diff preservation, dialog
+     filter carry), default_hooks and hooks_of_env pure subsets
+     (pin toggle, rename/delete/lookup, activation materializing
+     unknown sessions). test_serve_slice_a had zero Tui_wiring
+     mentions; it is the last unmentioned face besides the
+     codemode pair (skipped per muse). run/hooks side-effect
+     surfaces (terminal loop, clipboard, fork/revert, diff
+     sources) are not exercised; external Notty is a probe-only
+     cell-grid stub in the probe, native rerun uses real notty.
+     All filesystem state lives under a fresh temp HOME with XDG
+     roots redirected, so no real user files are read or written.
+     Residuals pinned for muse ruling: model_detail is never None
+     (the token fact is always present, even "0"/"-5"), 999999
+     context renders "1000K" and 1500 renders "2K"; a negative
+     created_ms title renders ".-01Z"; a session at "/" gets
+     footer Some "/"; file_candidates lists the depth-9 directory
+     but not its files (walk depth cap 8); usage with zero tokens
+     hides tokens but keeps the model, while a cost-only message
+     keeps neither tokens nor model; limit_of_usage skips a first
+     matching row with an unparseable footer and takes a later
+     one, and "$ left" (6 chars) is None; sidebar percent is
+     unclamped (200); a plugin command without id gets a
+     synthesized "plugin.command:<key>" id/title and palette
+     forced false; onboarding is true with no models at all;
+     data_of context_limits includes deprecated/disabled/non-chat
+     models; create_state for a titled history-less session makes
+     a draft tab titled "New session" and leaves model/provider
+     as empty strings; refresh_data clamps the dialog selection
+     against the unfiltered option list, so after the filter is
+     restored selected can point past the visible options;
+     Model_preference.save silently no-ops when the state parent
+     directory does not exist yet. *)
+  let module W302 = Tui_wiring in
+  let root302 = Filename.temp_file "d302-home" "" in
+  Sys.remove root302;
+  Unix.mkdir root302 0o755;
+  let saved_env302 =
+    List.map
+      (fun name -> (name, Sys.getenv_opt name))
+      [ "HOME"; "XDG_STATE_HOME"; "XDG_CONFIG_HOME"; "XDG_DATA_HOME";
+        "XDG_CACHE_HOME"; "OPENCODE_CONFIG_DIR" ]
+  in
+  Unix.putenv "HOME" root302;
+  Unix.putenv "XDG_STATE_HOME" (root302 ^ "/state");
+  Unix.putenv "XDG_CONFIG_HOME" (root302 ^ "/config");
+  Unix.putenv "XDG_DATA_HOME" (root302 ^ "/data");
+  Unix.putenv "XDG_CACHE_HOME" (root302 ^ "/cache");
+  Unix.putenv "OPENCODE_CONFIG_DIR" "";
+  let proj302 = root302 ^ "/proj" in
+  Unix.mkdir proj302 0o755;
+  let mkfile302 path text =
+    let channel = open_out_bin path in
+    output_string channel text;
+    close_out channel
+  in
+  let mdl302 pid id = Models_catalog.empty_model pid id in
+  let cost302 input =
+    { Models_catalog.tier_size = None; input; output = 0.;
+      cache_read = 0.; cache_write = 0. }
+  in
+  let variant302 id =
+    { Models_catalog.id; settings = None; headers = None; body = None }
+  in
+  let snap302 pid name models =
+    { Models_catalog.provider =
+        { (Models_catalog.empty_provider pid) with name };
+      models; environment = [] }
+  in
+  let model_ids302 models =
+    List.map
+      (fun (m : Tui_dialog.model_entry) -> m.provider_id ^ "/" ^ m.model_id)
+      models
+  in
+  let pairs302 pairs =
+    List.map (fun (a, b) -> a ^ "=" ^ Option.value b ~default:"-") pairs
+  in
+  let sess302 ?title ?parent ?(dir = "/work/proj") ?(created = 0L) ?archived
+      id =
+    Session.create ?title ?parentID:parent ?time_archived:archived
+      ~time_created:created ~time_updated:(Int64.add created 1000L)
+      ~location:{ Session.directory = dir; workspaceID = None } id
+  in
+  let empty302 = W302.empty_data in
+  let detail302 model = W302.model_detail model in
+  let bare302 limit =
+    { (mdl302 "p" "m") with
+      Models_catalog.limit_context = limit;
+      capabilities =
+        { (mdl302 "p" "m").Models_catalog.capabilities with input = [] } }
+  in
+  check "D302 empty_data and model_detail"
+    (empty302.W302.models = []
+     && empty302.agents = [] && empty302.agent_colors = []
+     && empty302.sessions = [] && not empty302.session_all_projects
+     && empty302.session_pinned = [] && empty302.session_tabs_enabled
+     && List.length empty302.commands = 57
+     && empty302.theme_name = "opencode"
+     && empty302.theme_mode = Tui_theme.Dark
+     && empty302.usage_lines = []
+     && empty302.usage_view = Tui_dialogs.Usage_lines_view []
+     && empty302.integrations = [] && empty302.mcp_servers = []
+     && empty302.plugin_failed = 0 && empty302.debug_entries = []
+     && empty302.model_variants = [] && empty302.context_limits = []
+     && empty302.plugin_commands = [] && empty302.workspace_name = None
+     && empty302.default_model = None && empty302.goal = None
+     && empty302.candidates.Tui_input.files = []
+     && empty302.candidates.agents = []
+     && empty302.candidates.skills = []
+     && empty302.candidates.references = []
+     && empty302.candidates.commands = []
+     && empty302.skills = Tui_dialogs.Loaded []
+     && empty302.settings_stored (List.hd Tui_dialogs.settings) = None
+     && detail302 (mdl302 "p" "m") = Some "Text, Image \xc2\xb7 200K"
+     && detail302 (bare302 999) = Some "999"
+     && detail302 (bare302 1000) = Some "1K"
+     && detail302 (bare302 1500) = Some "2K"
+     && detail302 (bare302 999_999) = Some "1000K"
+     && detail302 (bare302 1_000_000) = Some "1.0M"
+     && detail302 (bare302 2_500_000) = Some "2.5M"
+     && detail302 (bare302 0) = Some "0"
+     && detail302 (bare302 (-5)) = Some "-5"
+     && detail302
+          { (mdl302 "p" "m") with
+            capabilities =
+              { (mdl302 "p" "m").Models_catalog.capabilities with
+                input = [ "pdf"; "audio"; "TEXT" ] } }
+        = Some "PDF, Audio, TEXT \xc2\xb7 200K"
+     && detail302 { (mdl302 "p" "m") with variants = [ variant302 "high" ] }
+        = Some "Text, Image \xc2\xb7 200K \xc2\xb7 Reasoning"
+     && detail302
+          { (bare302 0) with variants = [ variant302 "x" ] }
+        = Some "0 \xc2\xb7 Reasoning");
+  let catalog302 =
+    [ snap302 "opencode" "OpenCode"
+        [ { (mdl302 "opencode" "free1") with
+            cost = [ cost302 0. ]; released = 10. } ];
+      snap302 "acme" "Acme Inc"
+        [ { (mdl302 "acme" "paid1") with
+            cost = [ cost302 1.5; cost302 0. ]; released = 20.;
+            name = "Paid One" };
+          { (mdl302 "acme" "old1") with status = "deprecated";
+            released = 30. };
+          { (mdl302 "acme" "dis1") with enabled = false; released = 40. };
+          { (mdl302 "acme" "img1") with type_ = "image"; released = 50. };
+          { (mdl302 "acme" "nc1") with released = 5. } ] ]
+  in
+  let models302 = W302.models_of_catalog catalog302 in
+  let models_ws302 =
+    W302.models_of_catalog ~workspace_name:"MyWS" catalog302
+  in
+  let pref302 =
+    { Model_preference.recent =
+        [ { Model_preference.provider_id = "acme"; model_id = "nc1" };
+          { Model_preference.provider_id = "acme"; model_id = "paid1" } ];
+      favorite =
+        [ { Model_preference.provider_id = "opencode"; model_id = "free1" };
+          { Model_preference.provider_id = "acme"; model_id = "paid1" } ];
+      variant = [ ("acme/paid1", "high"); ("acme/nc1", "default") ] }
+  in
+  Model_preference.save pref302;
+  let models_pref_missing302 = W302.models_of_catalog catalog302 in
+  Unix.mkdir (root302 ^ "/state") 0o755;
+  Unix.mkdir (root302 ^ "/state/opencode") 0o755;
+  Model_preference.save pref302;
+  let models_pref302 = W302.models_of_catalog catalog302 in
+  let entry302 models pid mid =
+    List.find
+      (fun (m : Tui_dialog.model_entry) ->
+        m.provider_id = pid && m.model_id = mid)
+      models
+  in
+  check "D302 models_of_catalog"
+    (model_ids302 models302
+     = [ "acme/paid1"; "opencode/free1"; "acme/nc1" ]
+     && (entry302 models302 "acme" "paid1").Tui_dialog.name = "Paid One"
+     && (entry302 models302 "acme" "paid1").provider_name = "Acme Inc"
+     && not (entry302 models302 "acme" "paid1").free
+     && (entry302 models302 "opencode" "free1").free
+     && not (entry302 models302 "acme" "nc1").free
+     && (entry302 models302 "acme" "paid1").detail_text
+        = Some "Text, Image \xc2\xb7 200K"
+     && (entry302 models_ws302 "opencode" "free1").provider_name
+        = "MyWS / OpenCode"
+     && (entry302 models_ws302 "acme" "paid1").provider_name = "Acme Inc"
+     && (entry302
+           (W302.models_of_catalog ~workspace_name:"" catalog302)
+           "opencode" "free1").provider_name
+        = "OpenCode"
+     && (entry302
+           (W302.models_of_catalog ~workspace_name:"MyWS"
+              [ snap302 "opencode" "Renamed"
+                  [ { (mdl302 "opencode" "free1") with
+                      cost = [ cost302 0. ] } ] ])
+           "opencode" "free1").provider_name
+        = "Renamed"
+     && W302.models_of_catalog [] = []
+     && List.for_all
+          (fun (m : Tui_dialog.model_entry) ->
+            not m.favorite && m.favorite_rank = None
+            && m.recent_rank = None)
+          models_pref_missing302
+     && (entry302 models_pref302 "acme" "paid1").favorite
+     && (entry302 models_pref302 "acme" "paid1").favorite_rank = Some 1
+     && (entry302 models_pref302 "acme" "paid1").recent_rank = Some 1
+     && (entry302 models_pref302 "opencode" "free1").favorite_rank = Some 0
+     && (entry302 models_pref302 "opencode" "free1").recent_rank = None
+     && not (entry302 models_pref302 "acme" "nc1").favorite
+     && (entry302 models_pref302 "acme" "nc1").recent_rank = Some 0);
+  let agent302 id mode hidden description color =
+    { (Agent.default_info id) with Agent.mode; hidden; description; color }
+  in
+  let registry302 =
+    { Agent.agents =
+        [ agent302 "plan" Agent.Primary false (Some "Plan it") (Some "#111");
+          agent302 "build" Agent.Primary false (Some "Build it") None;
+          agent302 "explore" Agent.Subagent false (Some "Explore")
+            (Some "#222");
+          agent302 "secret" Agent.Primary true (Some "Hidden") (Some "#333");
+          agent302 "both" Agent.All false None None;
+          agent302 "ghost" Agent.Subagent true None (Some "#444") ];
+      default = None }
+  in
+  check "D302 agents of registry"
+    (pairs302 (W302.agents_of_registry registry302)
+     = [ "build=Build it"; "plan=Plan it"; "both=-" ]
+     && pairs302 (W302.agent_colors_of_registry registry302)
+        = [ "build=-"; "plan=#111"; "explore=#222"; "both=-" ]
+     && pairs302 (W302.mention_agents_of_registry registry302)
+        = [ "explore=-"; "both=-" ]
+     && W302.agents_of_registry (Agent.registry_of []) = []
+     && W302.agent_colors_of_registry (Agent.registry_of []) = []
+     && W302.mention_agents_of_registry (Agent.registry_of []) = []
+     && pairs302
+          (W302.agents_of_registry { registry302 with default = Some "plan" })
+        = [ "plan=Plan it"; "build=Build it"; "both=-" ]
+     && pairs302
+          (W302.agents_of_registry
+             { registry302 with default = Some "explore" })
+        = [ "build=Build it"; "plan=Plan it"; "both=-" ]);
+  let store302 = Session_store.create_store () in
+  let store_empty302 = W302.sessions_of_store store302 in
+  ignore
+    (Session_store.create store302 ~id:"ses_a" ~title:"A"
+       ~location:{ Session.directory = "/work/proj"; workspaceID = None }
+       ());
+  ignore
+    (Session_store.create store302 ~id:"ses_b" ~title:"B"
+       ~location:{ Session.directory = "/other/place"; workspaceID = None }
+       ());
+  let store_entries302 =
+    W302.sessions_of_store ~directory:"/work/proj" store302
+  in
+  let entry_a302 =
+    List.find (fun (e : Tui_dialog.session_entry) -> e.id = "ses_a")
+      store_entries302
+  in
+  let entry_b302 =
+    List.find (fun (e : Tui_dialog.session_entry) -> e.id = "ses_b")
+      store_entries302
+  in
+  check "D302 session title entry store"
+    (W302.session_title_fallback (sess302 ~title:"Hello" "s1") = "Hello"
+     && W302.session_title_fallback (sess302 ~title:"" "s1") = ""
+     && W302.session_title_fallback (sess302 "s1")
+        = "New session - 1970-01-01T00:00:00.000Z"
+     && W302.session_title_fallback
+          (sess302 ~parent:"p1" ~created:1_700_000_000_123L "s2")
+        = "Child session - 2023-11-14T22:13:20.123Z"
+     && W302.session_title_fallback (sess302 ~created:(-1L) "s3")
+        = "New session - 1970-01-01T00:00:00.-01Z"
+     && W302.sidebar_title (sess302 ~title:"Side" "s1") = "Side"
+     && (W302.session_entry_of (sess302 ~title:"T" "s1")).Tui_dialog.footer
+        = None
+     && (W302.session_entry_of ~directory:"/work/proj"
+           (sess302 ~title:"T" "s1")).footer
+        = None
+     && (W302.session_entry_of ~directory:"/else" (sess302 ~title:"T" "s1"))
+          .footer
+        = Some "proj"
+     && (W302.session_entry_of ~directory:"/else"
+           (sess302 ~title:"T"
+              ~dir:"/a/abcdefghijklmnopqrstuvwxyz0123456789" "s1")).footer
+        = Some "abcdefghijklmnopqrstuvwxy"
+     && (W302.session_entry_of ~directory:"/else"
+           (sess302 ~title:"T" ~dir:"" "s1")).footer
+        = None
+     && (W302.session_entry_of ~directory:"/else"
+           (sess302 ~title:"T" ~dir:"/" "s1")).footer
+        = Some "/"
+     && (W302.session_entry_of (sess302 ~title:"T" ~archived:5L "s1"))
+          .archived
+     && not (W302.session_entry_of (sess302 ~title:"T" "s1")).archived
+     && (W302.session_entry_of (sess302 ~title:"T" "s1")).gutter = None
+     && (W302.session_entry_of (sess302 ~title:"T" "s1")).project_id
+        = "global"
+     && (W302.session_entry_of (sess302 ~title:"T" "s1")).created_ms = 0L
+     && (W302.session_entry_of (sess302 ~title:"T" "s1")).updated_ms
+        = 1000L
+     && store_empty302 = []
+     && List.length store_entries302 = 2
+     && entry_a302.Tui_dialog.title = "A" && entry_a302.footer = None
+     && entry_b302.title = "B" && entry_b302.footer = Some "place"
+     && W302.sessions_of_store ~limit:0 store302 = []
+     && List.length (W302.sessions_of_store ~limit:1 store302) = 1);
+  let read_missing302 = W302.read_json_file (root302 ^ "/nope.json") in
+  W302.write_json_file (root302 ^ "/deep/nested/x.json")
+    (Json.Object [ ("a", Json.Number "1") ]);
+  let read_written302 = W302.read_json_file (root302 ^ "/deep/nested/x.json") in
+  mkfile302 (root302 ^ "/bad.json") "{bad";
+  let read_bad302 = W302.read_json_file (root302 ^ "/bad.json") in
+  let allproj_before302 =
+    ( W302.load_session_all_projects ~tabs_scope:"cwd",
+      W302.load_session_all_projects ~tabs_scope:"global",
+      W302.load_session_all_projects ~tabs_scope:"whatever",
+      W302.load_pinned () )
+  in
+  W302.save_session_all_projects true;
+  let allproj_true302 = W302.load_session_all_projects ~tabs_scope:"cwd" in
+  W302.save_session_all_projects false;
+  let allproj_false302 =
+    W302.load_session_all_projects ~tabs_scope:"global"
+  in
+  W302.save_pinned [ "a"; "b" ];
+  let pinned302 = W302.load_pinned () in
+  W302.save_pinned [];
+  let pinned_empty302 = W302.load_pinned () in
+  let stored302 path value (setting : Tui_dialogs.setting) =
+    if setting.path = path then value else None
+  in
+  check "D302 prefs json and tabs settings"
+    (W302.session_list_path ()
+     = root302 ^ "/state/opencode/latest/tui/session-list.json"
+     && W302.pinned_path () = root302 ^ "/state/opencode/session.json"
+     && read_missing302 = None
+     && Option.map Json.to_string read_written302 = Some "{\"a\":1}"
+     && read_bad302 = None
+     && allproj_before302 = (false, true, true, [])
+     && allproj_true302 && not allproj_false302
+     && pinned302 = [ "a"; "b" ] && pinned_empty302 = []
+     && W302.tabs_enabled_of (fun _ -> None)
+     && not
+          (W302.tabs_enabled_of
+             (stored302 [ "tabs"; "mode" ]
+                (Some (Tui_dialogs.SString "off"))))
+     && W302.tabs_enabled_of
+          (stored302 [ "tabs"; "mode" ] (Some (Tui_dialogs.SString "on")))
+     && W302.tabs_enabled_of
+          (stored302 [ "tabs"; "mode" ] (Some (Tui_dialogs.SBool false)))
+     && W302.tabs_enabled_of
+          (stored302 [ "tabs"; "mode" ] (Some (Tui_dialogs.SNumber 0.)))
+     && W302.tabs_scope_of (fun _ -> None) = "cwd"
+     && W302.tabs_scope_of
+          (stored302 [ "tabs"; "scope" ]
+             (Some (Tui_dialogs.SString "global")))
+        = "global"
+     && W302.tabs_scope_of
+          (stored302 [ "tabs"; "scope" ] (Some (Tui_dialogs.SString "cwd")))
+        = "cwd"
+     && W302.tabs_scope_of
+          (stored302 [ "tabs"; "scope" ]
+             (Some (Tui_dialogs.SString "GLOBAL")))
+        = "cwd"
+     && W302.tabs_scope_of
+          (stored302 [ "tabs"; "scope" ] (Some (Tui_dialogs.SBool true)))
+        = "cwd");
+  mkfile302 (proj302 ^ "/a.txt") "x";
+  mkfile302 (proj302 ^ "/b.md") "x";
+  Unix.mkdir (proj302 ^ "/sub") 0o755;
+  mkfile302 (proj302 ^ "/sub/c.txt") "x";
+  List.iter
+    (fun skip ->
+      Unix.mkdir (proj302 ^ "/" ^ skip) 0o755;
+      mkfile302 (proj302 ^ "/" ^ skip ^ "/inner") "x")
+    [ ".git"; "node_modules"; "_build"; ".opencode" ];
+  Unix.mkdir (proj302 ^ "/emptydir") 0o755;
+  let opt_values302 options =
+    List.map (fun (o : Tui_input.completion_option) -> o.value) options
+  in
+  let files302 = W302.file_candidates proj302 in
+  let deep302 = ref proj302 in
+  for i = 1 to 12 do
+    deep302 := !deep302 ^ "/d" ^ string_of_int i;
+    Unix.mkdir !deep302 0o755;
+    mkfile302 (!deep302 ^ "/f" ^ string_of_int i ^ ".txt") "x"
+  done;
+  let files_deep302 = W302.file_candidates proj302 in
+  check "D302 file candidates"
+    (opt_values302 files302
+     = [ "a.txt"; "b.md"; "emptydir/"; "sub/"; "sub/c.txt" ]
+     && List.for_all
+          (fun (o : Tui_input.completion_option) ->
+            o.display = o.value && o.description = None
+            && o.kind = Tui_input.OFile && o.aliases = []
+            && not o.queueable && not o.takes_arguments
+            && o.command_id = None)
+          files302
+     && (List.nth files302 2).Tui_input.is_directory
+     && not (List.hd files302).Tui_input.is_directory
+     && opt_values302 (W302.file_candidates ~cap:2 proj302)
+        = [ "a.txt"; "b.md" ]
+     && W302.file_candidates ~cap:0 proj302 = []
+     && opt_values302
+          (W302.file_candidates ~prefix:"ref/" ~kind:Tui_input.OReference
+             (proj302 ^ "/sub"))
+        = [ "ref/c.txt" ]
+     && (List.hd
+           (W302.file_candidates ~prefix:"ref/" ~kind:Tui_input.OReference
+              (proj302 ^ "/sub"))).Tui_input.kind
+        = Tui_input.OReference
+     && W302.file_candidates (root302 ^ "/no-such-dir") = []
+     && W302.file_candidates (proj302 ^ "/a.txt") = []
+     && List.length files_deep302 = 22
+     && List.mem "d1/d2/d3/d4/d5/d6/d7/d8/d9/" (opt_values302 files_deep302)
+     && List.mem "d1/d2/d3/d4/d5/d6/d7/d8/f8.txt"
+          (opt_values302 files_deep302)
+     && not
+          (List.mem "d1/d2/d3/d4/d5/d6/d7/d8/d9/f9.txt"
+             (opt_values302 files_deep302)));
+  let skill302 id description =
+    { Tui_dialogs.id; skill_name = id; description }
+  in
+  let plug302 id slash_name =
+    { Tui_plugin_js.key = "k1"; id; title = Some "Plug Title";
+      description = Some "Plug desc"; group = Some "Plugin"; slash_name;
+      slash_aliases = [ "pa" ]; slash_arguments = true;
+      bind = Some "ctrl+p"; bind_disabled = false; palette = true;
+      suggested = false; enabled = true; layer_mode = "base";
+      layer_priority = 0; layer_enabled = true; layer_target = None;
+      layer_target_active = true }
+  in
+  let ref302 =
+    { W302.ref_name = "docs"; ref_path = proj302 ^ "/sub";
+      ref_description = Some "Docs ref"; ref_hidden = false }
+  in
+  let ref_hidden302 =
+    { W302.ref_name = "hid"; ref_path = proj302; ref_description = None;
+      ref_hidden = true }
+  in
+  let cands302 =
+    W302.candidates_of ~files:false
+      ~skills:[ skill302 "sk1" (Some "Skill one"); skill302 "sk2" None ]
+      ~references:[ ref302; ref_hidden302 ]
+      ~server_commands:[ ("srv", Some "Server cmd"); ("srv2", None) ]
+      ~plugin_commands:
+        [ plug302 (Some "plug.one") (Some "plugone");
+          plug302 None (Some "noid"); plug302 (Some "plug.two") None ]
+      ~directory:proj302
+      ~agents:[ ("explore", Some "Explore"); ("both", None) ]
+      ~commands:[] ()
+  in
+  let cands_files302 =
+    W302.candidates_of ~files:true ~references:[ ref302; ref_hidden302 ]
+      ~plugin_commands:[] ~directory:(proj302 ^ "/sub") ~agents:[]
+      ~commands:[] ()
+  in
+  let cands_goal_off302 =
+    W302.candidates_of ~files:false ~goal_enabled:false ~plugin_commands:[]
+      ~directory:proj302 ~agents:[] ~commands:[] ()
+  in
+  let cands_goal_on302 =
+    W302.candidates_of ~files:false ~plugin_commands:[] ~directory:proj302
+      ~agents:[] ~commands:[] ()
+  in
+  let cmd_opt302 options value =
+    List.find
+      (fun (o : Tui_input.completion_option) -> o.value = value)
+      options
+  in
+  check "D302 candidates of"
+    (cands302.Tui_input.files = []
+     && opt_values302 cands302.agents = [ "explore"; "both" ]
+     && List.map
+          (fun (o : Tui_input.completion_option) -> o.display)
+          cands302.agents
+        = [ "@explore"; "@both" ]
+     && (List.hd cands302.agents).Tui_input.kind = Tui_input.OAgent
+     && (List.hd cands302.agents).description = Some "Explore"
+     && opt_values302 cands302.skills = [ "sk1"; "sk2" ]
+     && (List.hd cands302.skills).Tui_input.kind = Tui_input.OSkill
+     && opt_values302 cands302.references = [ "docs" ]
+     && (List.hd cands302.references).Tui_input.is_directory
+     && (List.hd cands302.references).description = Some "Docs ref"
+     && List.length cands302.commands = 43
+     && (cmd_opt302 cands302.commands "plugone").Tui_input.command_id
+        = Some "plug.one"
+     && (cmd_opt302 cands302.commands "plugone").aliases = [ "pa" ]
+     && (cmd_opt302 cands302.commands "plugone").takes_arguments
+     && (cmd_opt302 cands302.commands "srv").queueable
+     && (cmd_opt302 cands302.commands "srv").description
+        = Some "Server cmd"
+     && (cmd_opt302 cands302.commands "srv2").description = None
+     && not (List.mem "noid" (opt_values302 cands302.commands))
+     && opt_values302 cands_files302.Tui_input.files
+        = [ "c.txt"; "docs/c.txt" ]
+     && (List.nth cands_files302.files 1).Tui_input.kind
+        = Tui_input.OReference
+     && List.length cands_goal_off302.commands = 39
+     && List.length cands_goal_on302.commands = 40
+     && not (List.mem "goal" (opt_values302 cands_goal_off302.commands))
+     && List.mem "goal" (opt_values302 cands_goal_on302.commands));
+  let model_ref302 =
+    { Message.id = "m1"; providerID = "acme"; variant = None }
+  in
+  let toks302 input output reasoning cache_read cache_write =
+    { Message.input; output; reasoning; cache_read; cache_write }
+  in
+  let asst302 ?cost ?tokens ?(content = []) id =
+    Message.Assistant
+      { base = Message.base ~id (); agent = "build"; model = model_ref302;
+        credentialID = None; content; snapshot = None; finish = Some "stop";
+        rawFinish = None; native = None; cost; tokens; error = None;
+        retry = None; time_first_token = None; time_streamed = None;
+        time_completed = None }
+  in
+  let sess_msgs302 messages =
+    let session = sess302 ~title:"T" "sx" in
+    List.iter (fun m -> ignore (Session.add_message session m)) messages;
+    session
+  in
+  let usage302 session =
+    let tokens, cost, model = W302.usage_of_session session in
+    ( tokens, cost,
+      Option.map
+        (fun (r : Message.model_ref) -> r.providerID ^ "/" ^ r.id)
+        model )
+  in
+  let todo_tool302 id items =
+    Message.Tool
+      { id; name = "todowrite"; executed = None; native = None;
+        state =
+          Message.Completed
+            { input = [ ("todos", Message.Array items) ]; content = [];
+              metadata = None };
+        time_created = 0L; time_ran = None; time_completed = None }
+  in
+  let todo_item302 content status =
+    Message.Object
+      (("content", Message.String content)
+       :: (match status with
+           | None -> []
+           | Some s -> [ ("status", Message.String s) ]))
+  in
+  let todos302 session =
+    List.map
+      (fun (t : Tui_sidebar.todo) ->
+        t.content ^ ":"
+        ^ (match t.status with
+           | Tui_sidebar.Pending -> "pending"
+           | In_progress -> "in_progress"
+           | Completed -> "completed"
+           | Cancelled -> "cancelled"))
+      (W302.todos_of_session session)
+  in
+  check "D302 usage and todos of session"
+    (usage302 (sess_msgs302 []) = (None, 0., None)
+     && usage302 (sess_msgs302 [ Message.user ~id:"u1" "hi" ])
+        = (None, 0., None)
+     && usage302
+          (sess_msgs302
+             [ asst302 ~cost:0.5 ~tokens:(toks302 100. 50. 10. 5. 5.) "a1" ])
+        = (Some 170, 0.5, Some "acme/m1")
+     && usage302
+          (sess_msgs302
+             [ asst302 ~cost:0.5 ~tokens:(toks302 100. 0. 0. 0. 0.) "a1";
+               asst302 ~cost:0.25 ~tokens:(toks302 10. 5. 0. 0. 0.) "a2" ])
+        = (Some 15, 0.75, Some "acme/m1")
+     && usage302
+          (sess_msgs302
+             [ asst302 ~cost:1. ~tokens:(toks302 100. 0. 0. 0. 0.) "a1";
+               asst302 ~cost:2. ~tokens:(toks302 0. 0. 0. 0. 0.) "a2" ])
+        = (None, 3., Some "acme/m1")
+     && usage302 (sess_msgs302 [ asst302 ~cost:3. "a1" ])
+        = (None, 3., None)
+     && usage302
+          (sess_msgs302 [ asst302 ~tokens:(toks302 10.9 0. 0. 0. 0.) "a1" ])
+        = (Some 10, 0., Some "acme/m1")
+     && usage302
+          (sess_msgs302
+             [ asst302 ~cost:(-1.) ~tokens:(toks302 (-50.) 0. 0. 0. 0.)
+                 "a1" ])
+        = (None, -1., Some "acme/m1")
+     && todos302 (sess_msgs302 []) = []
+     && todos302
+          (sess_msgs302
+             [ asst302
+                 ~content:
+                   [ todo_tool302 "t1"
+                       [ todo_item302 "first" (Some "in_progress");
+                         todo_item302 "second" (Some "completed");
+                         todo_item302 "third" (Some "cancelled");
+                         todo_item302 "fourth" (Some "pending");
+                         todo_item302 "fifth" None;
+                         todo_item302 "sixth" (Some "weird") ] ]
+                 "a1" ])
+        = [ "first:in_progress"; "second:completed"; "third:cancelled";
+            "fourth:pending"; "fifth:pending"; "sixth:pending" ]
+     && todos302
+          (sess_msgs302
+             [ asst302
+                 ~content:[ todo_tool302 "t1" [ todo_item302 "old" None ] ]
+                 "a1";
+               asst302
+                 ~content:
+                   [ todo_tool302 "t2"
+                       [ todo_item302 "new" (Some "completed") ] ]
+                 "a2" ])
+        = [ "new:completed" ]
+     && todos302
+          (sess_msgs302
+             [ asst302
+                 ~content:
+                   [ todo_tool302 "t1"
+                       [ Message.String "junk";
+                         Message.Object
+                           [ ("status", Message.String "completed") ];
+                         Message.Object [ ("content", Message.Int 3) ];
+                         todo_item302 "ok" None ] ]
+                 "a1" ])
+        = [ "ok:pending" ]
+     && todos302
+          (sess_msgs302
+             [ asst302
+                 ~content:
+                   [ Message.Tool
+                       { id = "t9"; name = "todowrite"; executed = None;
+                         native = None;
+                         state =
+                           Message.Running
+                             { input =
+                                 [ ( "todos",
+                                     Message.Array
+                                       [ todo_item302 "run" None ] ) ];
+                               metadata = []; data = None };
+                         time_created = 0L; time_ran = None;
+                         time_completed = None } ]
+                 "a1" ])
+        = []
+     && todos302
+          (sess_msgs302
+             [ asst302
+                 ~content:
+                   [ Message.Tool
+                       { id = "t8"; name = "bash"; executed = None;
+                         native = None;
+                         state =
+                           Message.Completed
+                             { input =
+                                 [ ( "todos",
+                                     Message.Array
+                                       [ todo_item302 "bash" None ] ) ];
+                               content = []; metadata = None };
+                         time_created = 0L; time_ran = None;
+                         time_completed = None } ]
+                 "a1" ])
+        = []);
+  let row302 value footer danger =
+    Tui_dialogs.usage_row ~value ~title:"T" ?footer ~footer_danger:danger ()
+  in
+  let limits302 rows =
+    Tui_dialogs.Usage_limits_view { description = "d"; rows }
+  in
+  let used302 =
+    sess_msgs302
+      [ asst302 ~cost:0.5 ~tokens:(toks302 500. 0. 0. 0. 0.) "a1" ]
+  in
+  let sidebar302 ?context_limit ?context_limits ?usage_view ?provider ?model
+      ?previous ?mcp_servers ?onboarding ?(directory = "/work/proj") () =
+    W302.sidebar_of ?context_limit ?context_limits ?usage_view ?provider
+      ?model ?previous ?mcp_servers ?onboarding ~directory
+      ~theme:Tui_theme.default ~color_enabled:false used302
+  in
+  let mcp302 name status =
+    { Tui_dialogs.name; status; error = None; integration_id = None }
+  in
+  let prev302 =
+    { (sidebar302 ()) with
+      Tui_sidebar.visible = false; mcp_open = false; todo_open = false;
+      scroll = 7 }
+  in
+  mkfile302 (proj302 ^ "/.git/HEAD") "ref: refs/heads/feature-x\n";
+  let sidebar_git302 = sidebar302 ~directory:proj302 () in
+  mkfile302 (proj302 ^ "/.git/HEAD") "0123456789abcdef\n";
+  let sidebar_detached302 = sidebar302 ~directory:proj302 () in
+  check "D302 limit of usage and sidebar of"
+    (W302.limit_of_usage (Tui_dialogs.Usage_lines_view [ "x" ]) "acme" "m1"
+     = None
+     && W302.limit_of_usage Tui_dialogs.Usage_loading_view "acme" "m1"
+        = None
+     && W302.limit_of_usage Tui_dialogs.Usage_signed_out_view "acme" "m1"
+        = None
+     && W302.limit_of_usage
+          (limits302 [ row302 "acme/m1" (Some "$12.50 left") false ])
+          "acme" "m1"
+        = Some (12.5, false)
+     && W302.limit_of_usage
+          (limits302 [ row302 "acme/m1" (Some "$0 left") true ]) "acme" "m1"
+        = Some (0., true)
+     && W302.limit_of_usage
+          (limits302 [ row302 "acme/other" (Some "$5 left") false ])
+          "acme" "m1"
+        = None
+     && W302.limit_of_usage (limits302 [ row302 "acme/m1" None false ])
+          "acme" "m1"
+        = None
+     && W302.limit_of_usage
+          (limits302 [ row302 "acme/m1" (Some "$abc left") false ])
+          "acme" "m1"
+        = None
+     && W302.limit_of_usage
+          (limits302 [ row302 "acme/m1" (Some "$5 lef") false ]) "acme" "m1"
+        = None
+     && W302.limit_of_usage
+          (limits302 [ row302 "acme/m1" (Some "$ left") false ]) "acme" "m1"
+        = None
+     && W302.limit_of_usage
+          (limits302 [ row302 "acme/m1" (Some "$-3.25 left") true ])
+          "acme" "m1"
+        = Some (-3.25, true)
+     && W302.limit_of_usage
+          (limits302
+             [ row302 "acme/m1" (Some "nope") false;
+               row302 "acme/m1" (Some "$7 left") true ])
+          "acme" "m1"
+        = Some (7., true)
+     && (sidebar302 ()).Tui_sidebar.tokens = Some 500
+     && (sidebar302 ()).percent = None
+     && (sidebar302 ()).cost = 0.5
+     && (sidebar302 ()).title = "T"
+     && not (sidebar302 ()).title_pending
+     && (sidebar302 ()).directory = Some "/work/proj"
+     && (sidebar302 ~context_limit:1000 ()).percent = Some 50
+     && (sidebar302 ~context_limit:1000
+           ~context_limits:[ ("acme/m1", 250) ] ()).percent
+        = Some 200
+     && (sidebar302 ~context_limit:0 ()).percent = None
+     && (sidebar302 ~directory:(root302 ^ "/proj") ()).directory
+        = Some "~/proj"
+     && sidebar_git302.Tui_sidebar.directory = Some "~/proj:feature-x"
+     && sidebar_detached302.directory = Some "~/proj"
+     && (sidebar302
+           ~usage_view:
+             (limits302 [ row302 "acme/m1" (Some "$9.5 left") true ])
+           ~provider:"acme" ~model:"m1"
+           ~mcp_servers:
+             [ mcp302 "a" "connected"; mcp302 "b" "failed";
+               mcp302 "c" "disabled"; mcp302 "d" "needs_auth";
+               mcp302 "e" "starting" ]
+           ~onboarding:true ()).limit_left
+        = Some 9.5
+     && (sidebar302
+           ~usage_view:
+             (limits302 [ row302 "acme/m1" (Some "$9.5 left") true ])
+           ~provider:"acme" ~model:"m1" ()).limit_danger
+     && List.map
+          (fun (m : Tui_sidebar.mcp_server) ->
+            m.name ^ ":"
+            ^ (match m.status with
+               | Tui_sidebar.Connected -> "connected"
+               | Failed -> "failed"
+               | Disabled -> "disabled"
+               | Needs_auth -> "needs_auth"
+               | Pending_mcp -> "pending"))
+          (sidebar302
+             ~mcp_servers:
+               [ mcp302 "a" "connected"; mcp302 "b" "failed";
+                 mcp302 "c" "disabled"; mcp302 "d" "needs_auth";
+                 mcp302 "e" "starting" ]
+             ()).Tui_sidebar.mcp
+        = [ "a:connected"; "b:failed"; "c:disabled"; "d:needs_auth";
+            "e:pending" ]
+     && (sidebar302 ~onboarding:true ()).onboarding
+     && not (sidebar302 ~previous:prev302 ()).visible
+     && not (sidebar302 ~previous:prev302 ()).mcp_open
+     && not (sidebar302 ~previous:prev302 ()).todo_open
+     && (sidebar302 ~previous:prev302 ()).scroll = 7
+     && (W302.sidebar_of ~directory:"/work/proj" ~theme:Tui_theme.default
+           ~color_enabled:false (sess302 "s9")).title_pending
+     && (W302.sidebar_of ~directory:"/work/proj" ~theme:Tui_theme.default
+           ~color_enabled:false (sess302 "s9")).title
+        = "New session - 1970-01-01T00:00:00.000Z");
+  let palette302 =
+    W302.palette_commands
+      [ { (plug302 (Some "plug.one") (Some "plugone")) with
+          Tui_plugin_js.key = "binding:ctrl+x" };
+        { (plug302 None None) with
+          Tui_plugin_js.key = "k2"; title = None; group = None;
+          description = None; bind = None };
+        { (plug302 (Some "plug.off") None) with
+          Tui_plugin_js.palette = false; enabled = false;
+          bind_disabled = true; suggested = true; layer_mode = "global";
+          layer_priority = 5; layer_enabled = false;
+          layer_target_active = false } ]
+  in
+  let palette_tail302 =
+    List.filter
+      (fun (c : Tui_dialog.command) ->
+        String.length c.id >= 5
+        && (String.sub c.id 0 5 = "plug."
+            || String.sub c.id 0 7 = "plugin."))
+      palette302
+  in
+  let entry_free302 pid free =
+    { Tui_dialog.provider_id = pid; provider_name = pid; model_id = "m";
+      name = "M"; favorite = false; free; detail_text = None;
+      recent_rank = None; favorite_rank = None }
+  in
+  check "D302 palette commands and onboarding"
+    (List.length (W302.palette_commands []) = 57
+     && (List.hd (W302.palette_commands [])).Tui_dialog.id = "diff.open"
+     && List.length palette302 = 60
+     && List.map (fun (c : Tui_dialog.command) -> c.id) palette_tail302
+        = [ "plug.one"; "plugin.command:k2"; "plug.off" ]
+     && (List.nth palette_tail302 0).Tui_dialog.title = "Plug Title"
+     && (List.nth palette_tail302 0).group = "Plugin"
+     && (List.nth palette_tail302 0).shortcut = "ctrl+p"
+     && (List.nth palette_tail302 0).palette
+     && (List.nth palette_tail302 0).key_only
+     && (List.nth palette_tail302 1).title = "plugin.command:k2"
+     && (List.nth palette_tail302 1).group = ""
+     && (List.nth palette_tail302 1).shortcut = ""
+     && not (List.nth palette_tail302 1).palette
+     && not (List.nth palette_tail302 1).key_only
+     && not (List.nth palette_tail302 2).palette
+     && not (List.nth palette_tail302 2).enabled
+     && (List.nth palette_tail302 2).bind_disabled
+     && (List.nth palette_tail302 2).suggested
+     && (List.nth palette_tail302 2).layer_mode = "global"
+     && (List.nth palette_tail302 2).layer_priority = 5
+     && not (List.nth palette_tail302 2).layer_enabled
+     && not (List.nth palette_tail302 2).layer_target_active
+     && W302.onboarding_of empty302
+     && W302.onboarding_of
+          { empty302 with models = [ entry_free302 "opencode" true ] }
+     && not
+          (W302.onboarding_of
+             { empty302 with models = [ entry_free302 "opencode" false ] })
+     && not
+          (W302.onboarding_of
+             { empty302 with models = [ entry_free302 "acme" true ] })
+     && not
+          (W302.onboarding_of
+             { empty302 with
+               models =
+                 [ entry_free302 "opencode" true;
+                   entry_free302 "acme" true ] }));
+  let data302 =
+    W302.data_of ~light:true ~themes:Tui_themes.empty_registry
+      ~directory:proj302 ~catalog:catalog302 ~agents:registry302
+      ~store:store302 ()
+  in
+  let data_settings302 =
+    W302.data_of ~light:true ~themes:Tui_themes.empty_registry
+      ~settings_stored:(fun (s : Tui_dialogs.setting) ->
+        match s.path with
+        | [ "theme"; "name" ] -> Some (Tui_dialogs.SString "from-settings")
+        | [ "theme"; "mode" ] -> Some (Tui_dialogs.SString "light")
+        | [ "tabs"; "mode" ] -> Some (Tui_dialogs.SString "off")
+        | [ "tabs"; "scope" ] -> Some (Tui_dialogs.SString "global")
+        | _ -> None)
+      ~usage_lines:[ "u1"; "u2" ] ~plugin_failed:3
+      ~skills:(Tui_dialogs.Loaded [ skill302 "sk1" None ])
+      ~directory:proj302 ~catalog:catalog302 ~agents:registry302
+      ~store:store302 ()
+  in
+  let data_explicit302 =
+    W302.data_of ~light:true ~themes:Tui_themes.empty_registry
+      ~theme_name:"custom" ~theme_mode:Tui_theme.Light
+      ~settings_stored:(fun (s : Tui_dialogs.setting) ->
+        match s.path with
+        | [ "theme"; "name" ] -> Some (Tui_dialogs.SString "from-settings")
+        | _ -> None)
+      ~skills:Tui_dialogs.Loading ~directory:proj302 ~catalog:[]
+      ~agents:(Agent.registry_of []) ~store:store302 ()
+  in
+  let screens302 =
+    { Tui_screens.default_data with
+      Tui_screens.plugin_entries =
+        [ { Tui_feature.key = "k1"; runtime = `Tui; internal = false;
+            id = Some "p1"; target = "t"; status = "failed"; error = None;
+            error_ref = None; version = None; outdated = false;
+            updating = false; local = false; package_target = None };
+          { Tui_feature.key = "k2"; runtime = `Server; internal = false;
+            id = Some "p2"; target = "t"; status = "failed"; error = None;
+            error_ref = None; version = None; outdated = false;
+            updating = false; local = false; package_target = None };
+          { Tui_feature.key = "k3"; runtime = `Tui; internal = false;
+            id = Some "p3"; target = "t"; status = "active"; error = None;
+            error_ref = None; version = None; outdated = false;
+            updating = false; local = false; package_target = None } ] }
+  in
+  let data_screens302 =
+    W302.data_of ~light:false ~themes:Tui_themes.empty_registry
+      ~screens:screens302
+      ~plugin_slot_texts:[ ("slot", "text", "kind") ]
+      ~plugin_panel:("panel", "body", "kind")
+      ~commands:
+        [ Tui_dialog.make_command ~id:"only.cmd" ~title:"Only" ~group:"G"
+            () ]
+      ~usage_view:Tui_dialogs.Usage_loading_view
+      ~default_model:("acme", "paid1") ~workspace_name:"WS"
+      ~directory:(proj302 ^ "/sub") ~catalog:catalog302
+      ~agents:registry302 ~store:store302 ()
+  in
+  let data_variants302 =
+    W302.data_of ~light:true ~themes:Tui_themes.empty_registry
+      ~directory:proj302
+      ~catalog:
+        [ snap302 "acme" "Acme"
+            [ { (mdl302 "acme" "vm") with
+                variants = [ variant302 "low"; variant302 "high" ] } ] ]
+      ~agents:registry302 ~store:store302 ()
+  in
+  check "D302 data of"
+    (model_ids302 data302.W302.models
+     = [ "acme/paid1"; "opencode/free1"; "acme/nc1" ]
+     && pairs302 data302.agents
+        = [ "build=Build it"; "plan=Plan it"; "both=-" ]
+     && List.length data302.agent_colors = 4
+     && List.length data302.sessions = 2
+     && not data302.session_all_projects && data302.session_pinned = []
+     && data302.session_tabs_enabled && data302.theme_name = "opencode"
+     && data302.theme_mode = Tui_theme.Dark
+     && List.length data302.commands = 57
+     && data302.candidates.Tui_input.files = []
+     && List.length data302.candidates.agents = 2
+     && List.length data302.candidates.commands = 40
+     && data302.plugin_failed = 0
+     && data302.context_limits
+        = [ ("opencode/free1", 200000); ("acme/paid1", 200000);
+            ("acme/old1", 200000); ("acme/dis1", 200000);
+            ("acme/img1", 200000); ("acme/nc1", 200000) ]
+     && data302.model_variants = []
+     && data302.usage_view = Tui_dialogs.Usage_lines_view []
+     && data_settings302.theme_name = "from-settings"
+     && data_settings302.theme_mode = Tui_theme.Light
+     && not data_settings302.session_tabs_enabled
+     && data_settings302.usage_lines = [ "u1"; "u2" ]
+     && data_settings302.usage_view
+        = Tui_dialogs.Usage_lines_view [ "u1"; "u2" ]
+     && data_settings302.plugin_failed = 3
+     && List.length data_settings302.candidates.skills = 1
+     && data_explicit302.theme_name = "custom"
+     && data_explicit302.theme_mode = Tui_theme.Light
+     && data_explicit302.models = [] && data_explicit302.agents = []
+     && data_explicit302.candidates.skills = []
+     && data_screens302.plugin_failed = 2
+     && List.map
+          (fun (c : Tui_dialog.command) -> c.id)
+          data_screens302.commands
+        = [ "only.cmd" ]
+     && data_screens302.usage_view = Tui_dialogs.Usage_loading_view
+     && data_screens302.screens.Tui_screens.plugin_slot_texts
+        = [ ("slot", "text", "kind") ]
+     && data_screens302.screens.plugin_panel
+        = Some ("panel", "body", "kind")
+     && opt_values302 data_screens302.candidates.files = [ "c.txt" ]
+     && data_screens302.default_model = Some ("acme", "paid1")
+     && data_screens302.workspace_name = Some "WS"
+     && (W302.data_of ~light:true ~themes:Tui_themes.empty_registry
+           ~screens:screens302 ~plugin_failed:0 ~directory:proj302
+           ~catalog:catalog302 ~agents:registry302 ~store:store302 ())
+          .W302.plugin_failed
+        = 0
+     && data_variants302.model_variants
+        = [ ("acme/vm", [ "low"; "high" ]) ]
+     && data_variants302.context_limits = [ ("acme/vm", 200000) ]);
+  let state_sess302 = sess302 ~title:"State Sess" "ses_state" in
+  let state302 =
+    W302.create_state ~width:100 ~height:30 ~directory:proj302 ~data:data302
+      state_sess302
+  in
+  let state_agent302 =
+    W302.create_state ~agent:"explore" ~provider:"acme" ~model:"paid1"
+      ~variant:"high" ~directory:proj302 ~data:data302 state_sess302
+  in
+  let state_variant302 =
+    W302.create_state ~provider:"acme" ~model:"paid1" ~directory:proj302
+      ~data:data302 state_sess302
+  in
+  let state_variant_default302 =
+    W302.create_state ~provider:"acme" ~model:"nc1" ~directory:proj302
+      ~data:data302 state_sess302
+  in
+  let state_empty302 =
+    W302.create_state ~directory:proj302 ~data:empty302 (sess302 "ses_empty")
+  in
+  let tab302 state =
+    List.hd state.Tui_app.tabs.Tui_sidebar.tabs
+  in
+  check "D302 create state"
+    ((Tui_app.tui state302).Tui.agent = "build"
+     && (Tui_app.tui state302).model = ""
+     && (Tui_app.tui state302).provider = ""
+     && (Tui_app.tui state302).variant = None
+     && state302.Tui_app.sidebar.Tui_sidebar.title = "State Sess"
+     && List.length state302.Tui_app.tabs.Tui_sidebar.tabs = 1
+     && (tab302 state302).Tui_sidebar.session_id = "ses_state"
+     && (tab302 state302).title = Some "New session"
+     && (tab302 state302).draft
+     && state302.Tui_app.dialog = None && state302.Tui_app.panel = None
+     && (Tui_app.tui state_agent302).Tui.agent = "explore"
+     && (Tui_app.tui state_agent302).model = "paid1"
+     && (Tui_app.tui state_agent302).provider = "acme"
+     && (Tui_app.tui state_agent302).variant = Some "high"
+     && (Tui_app.tui state_variant302).variant = Some "high"
+     && (Tui_app.tui state_variant302).context_limit = Some 200000
+     && (Tui_app.tui state_variant_default302).variant = None
+     && (Tui_app.tui state_empty302).Tui.agent = "build"
+     && (Tui_app.tui state_empty302).model = ""
+     && (tab302 state_empty302).session_id = "ses_empty"
+     && (tab302 state_empty302).title = Some "New session"
+     && (tab302 state_empty302).draft);
+  let refresh_same302 = W302.refresh_sidebar_usage state302 data302 in
+  ignore
+    (Session.add_message state_sess302
+       (asst302 ~cost:1.5 ~tokens:(toks302 1000. 0. 0. 0. 0.) "a-late"));
+  let refresh_upd302 = W302.refresh_sidebar_usage state302 data302 in
+  let data_fresh302 =
+    { data302 with
+      W302.usage_lines = [ "fresh" ]; plugin_failed = 9;
+      default_model = Some ("acme", "paid1") }
+  in
+  let state_ref302 = W302.refresh_data refresh_upd302 data_fresh302 in
+  let diff_file302 =
+    { Tui_feature.file = "a.txt"; patch = ""; status = "modified";
+      additions = 1; deletions = 2 }
+  in
+  let screens_old302 =
+    { Tui_screens.default_data with
+      Tui_screens.diff_files = [ diff_file302 ]; diff_base = Some "base1";
+      diff_source = "branch"; diff_source_detail = Some "detail1";
+      diff_loading = true }
+  in
+  let state_old302 =
+    W302.create_state ~directory:proj302
+      ~data:{ data302 with W302.screens = screens_old302 } state_sess302
+  in
+  let state_diff_keep302 = W302.refresh_data state_old302 data302 in
+  let screens_fresh302 =
+    { Tui_screens.default_data with
+      Tui_screens.diff_files =
+        [ { diff_file302 with Tui_feature.file = "b.txt" } ];
+      diff_base = Some "base2"; diff_source = "committed";
+      diff_source_detail = Some "detail2"; diff_loading = true }
+  in
+  let state_diff_fresh302 =
+    W302.refresh_data state_old302
+      { data302 with W302.screens = screens_fresh302 }
+  in
+  let state_dialog302 = Tui_app.open_dialog state_variant302 Tui_app.Models in
+  let state_dialog302 =
+    match state_dialog302.Tui_app.dialog with
+    | Some (kind, dialog) ->
+        { state_dialog302 with
+          Tui_app.dialog =
+            Some (kind, { dialog with Tui_dialog.filter = "paid";
+                                      selected = 5 }) }
+    | None -> state_dialog302
+  in
+  let state_dialog_ref302 = W302.refresh_data state_dialog302 data302 in
+  check "D302 refresh usage and data"
+    (refresh_same302 == state302
+     && state302.Tui_app.sidebar.Tui_sidebar.tokens = None
+     && state302.Tui_app.sidebar.cost = 0.
+     && not (refresh_upd302 == state302)
+     && refresh_upd302.Tui_app.sidebar.tokens = Some 1000
+     && refresh_upd302.Tui_app.sidebar.percent = None
+     && refresh_upd302.Tui_app.sidebar.cost = 1.5
+     && state_ref302.Tui_app.usage_lines = [ "fresh" ]
+     && state_ref302.Tui_app.plugin_failed = 9
+     && (Tui_app.tui state_ref302).Tui.model = "paid1"
+     && (Tui_app.tui state_ref302).provider = "acme"
+     && state_ref302.Tui_app.sidebar.tokens = Some 1000
+     && List.length state_ref302.Tui_app.tabs.Tui_sidebar.tabs = 1
+     && (tab302 state_ref302).Tui_sidebar.title = Some "State Sess"
+     && not (tab302 state_ref302).draft
+     && List.length
+          state_diff_keep302.Tui_app.screens.Tui_screens.diff_files
+        = 1
+     && state_diff_keep302.Tui_app.screens.diff_base = Some "base1"
+     && state_diff_keep302.Tui_app.screens.diff_source = "branch"
+     && state_diff_keep302.Tui_app.screens.diff_source_detail
+        = Some "detail1"
+     && not state_diff_keep302.Tui_app.screens.diff_loading
+     && List.map
+          (fun (f : Tui_feature.diff_file) -> f.file)
+          state_diff_fresh302.Tui_app.screens.Tui_screens.diff_files
+        = [ "b.txt" ]
+     && state_diff_fresh302.Tui_app.screens.diff_base = Some "base2"
+     && state_diff_fresh302.Tui_app.screens.diff_source = "committed"
+     && state_diff_fresh302.Tui_app.screens.diff_source_detail
+        = Some "detail2"
+     && not state_diff_fresh302.Tui_app.screens.diff_loading
+     && (match state_dialog_ref302.Tui_app.dialog with
+         | Some (Tui_app.Models, dialog) ->
+             dialog.Tui_dialog.filter = "paid" && dialog.selected = 2
+             && List.length (Tui_dialog.visible_options dialog) = 1
+         | _ -> false));
+  let hooks302 = W302.default_hooks in
+  let env302 =
+    { Tui_data.paths = Global_paths.current (); directory = proj302;
+      version = "0"; channel = "test"; store = store302; deep = None;
+      current_session_id = None; server_urls = []; signed_in = false;
+      fetch_limits = (fun () -> None); project_info = None;
+      fetch_update = (fun _ -> Error "no"); model_name = None;
+      tokens = None; cost = 0. }
+  in
+  let env_hooks302 = W302.hooks_of_env env302 in
+  env_hooks302.W302.on_session_pin_toggle "ses_pin";
+  let pin_on302 = W302.load_pinned () in
+  env_hooks302.on_session_pin_toggle "ses_other";
+  let pin_two302 = W302.load_pinned () in
+  env_hooks302.on_session_pin_toggle "ses_pin";
+  let pin_off302 = W302.load_pinned () in
+  env_hooks302.on_session_all_projects true;
+  let allproj_hook302 = W302.load_session_all_projects ~tabs_scope:"cwd" in
+  ignore
+    (Session_store.create store302 ~id:"ses_env" ~title:"Env Sess"
+       ~location:{ Session.directory = proj302; workspaceID = None } ());
+  let lookup302 = env_hooks302.on_session_lookup "ses_env" in
+  let rename302 = env_hooks302.on_rename_submit "ses_env" "Renamed" in
+  let lookup_renamed302 = env_hooks302.on_session_lookup "ses_env" in
+  env_hooks302.on_session_pin_toggle "ses_env";
+  let pin_before_delete302 = W302.load_pinned () in
+  let delete302 = env_hooks302.on_session_delete "ses_env" in
+  let pin_after_delete302 = W302.load_pinned () in
+  let lookup_deleted302 = env_hooks302.on_session_lookup "ses_env" in
+  let activate_same302 =
+    env_hooks302.on_activate_session state302 (Session.id state_sess302)
+  in
+  let activate_new302 =
+    env_hooks302.on_activate_session state302 "ses_brand_new"
+  in
+  check "D302 default hooks and hooks of env"
+    (hooks302.W302.on_command "x"
+     && hooks302.on_service_restart () = Ok ()
+     && hooks302.on_location_reload () = Ok ()
+     && hooks302.on_activate_session state302 "ses_x" = None
+     && hooks302.on_session_lookup "ses_x" = None
+     && hooks302.on_shell "ls" = Ok ()
+     && snd (hooks302.on_connect_poll state302) = false
+     && fst (hooks302.on_connect_poll state302) == state302
+     && hooks302.on_connect_selected state302 "x" == state302
+     && hooks302.on_connect_prompt_warning state302 == state302
+     && hooks302.on_connect_action state302 Tui_app.Continue == state302
+     && hooks302.on_mcp_sign_in state302 "x" == state302
+     && hooks302.on_rename_submit "a" "b" = Ok ()
+     && hooks302.on_session_delete "a" = Ok ()
+     && hooks302.on_secret_submit "a" "b" = Ok ()
+     && hooks302.on_secret_remove "a" = Ok ()
+     && hooks302.on_open_selected (Tui_screens.Open_session "ses_x") = None
+     && hooks302.on_open_new_worktree "x" None
+        = Error "Worktrees unavailable"
+     && hooks302.on_stash_selected "x" = None
+     && hooks302.on_workspace_move state302 `Select
+          (Worktree.New "x")
+        = Error "Workspaces unavailable"
+     && hooks302.on_fork state302 None = Error "Fork unavailable"
+     && hooks302.on_revert state302 "m" = Error "Revert unavailable"
+     && hooks302.on_plugin_action "x" = Ok None
+     && hooks302.on_plugin_command (fun _ -> Json.Null) "x" None = []
+     && hooks302.on_plugin_slots Tui_plugin_js.default_slot_input
+        = ([], [])
+     && hooks302.on_diff_source state302 "x" = ([], None)
+     && hooks302.on_diff_base state302 "x" = ([], None)
+     && hooks302.on_refresh_data () = None
+     && hooks302.on_startup_data () = None
+     && not (hooks302.on_plugin_pending_dialogs (fun _ -> Json.Null))
+     && env_hooks302.W302.on_command "x"
+     && env_hooks302.on_shell "ls" = Ok ()
+     && env_hooks302.on_refresh_data () = None
+     && pin_on302 = [ "ses_pin" ]
+     && pin_two302 = [ "ses_pin"; "ses_other" ]
+     && pin_off302 = [ "ses_other" ]
+     && allproj_hook302
+     && env_hooks302.on_session_lookup "ses_nope" = None
+     && env_hooks302.on_open_selected (Tui_screens.Open_session "ses_nope")
+        = None
+     && env_hooks302.on_open_selected
+          (Tui_screens.Open_project
+             { directory = proj302; project_id = None })
+        = None
+     && env_hooks302.on_rename_submit "ses_nope" "New"
+        = Error "Session not found: ses_nope"
+     && env_hooks302.on_session_delete "ses_nope"
+        = Error "Session not found: ses_nope"
+     && env_hooks302.on_stash_selected "nope" = None
+     && Option.map (fun (e : Tui_dialog.session_entry) -> e.title) lookup302
+        = Some "Env Sess"
+     && rename302 = Ok ()
+     && Option.map
+          (fun (e : Tui_dialog.session_entry) -> e.title)
+          lookup_renamed302
+        = Some "Renamed"
+     && pin_before_delete302 = [ "ses_other"; "ses_env" ]
+     && delete302 = Ok ()
+     && pin_after_delete302 = [ "ses_other" ]
+     && lookup_deleted302 = None
+     && (match activate_same302 with
+         | Some session -> session == state_sess302
+         | None -> false)
+     && (match activate_new302 with
+         | Some session ->
+             Session.id session = "ses_brand_new"
+             && session.Session.location.directory = proj302
+         | None -> false)
+     && Session_store.get store302 "ses_brand_new" <> None);
+  List.iter
+    (fun (name, value) ->
+      Unix.putenv name (Option.value value ~default:""))
+    saved_env302;
   print_endline "test_serve_slice_a ok"
