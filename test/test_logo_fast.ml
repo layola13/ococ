@@ -70,5 +70,33 @@ let () =
   Tui.set_logo_variant (Some false);
   check "off restores"
     (Tui.logo_block ~width:80 ~height:24 state = wide);
+  (* DIY logo (/cxu-logo set MYCODE): original geometry,
+     left muted / right bold, red fast badge, live widths *)
+  Tui.set_logo_custom (Some "MYCODE");
+  let diy = Tui.logo_block ~width:80 ~height:24 state in
+  check "diy rows" (List.length diy = 4);
+  check "diy badge" (contains (strip_ansi (List.nth diy 0)) "𝓯𝓪𝓼𝓽");
+  check "diy width"
+    (List.for_all (fun l -> Tui.text_width (strip_ansi l) = 80) diy);
+  check "diy differs" (diy <> wide && diy <> fast);
+  check "diy logo_width" (Tui.logo_width ~width:80 ~height:24 = 29);
+  let diy_stacked = Tui.logo_block ~width:30 ~height:24 state in
+  check "diy stacked rows" (List.length diy_stacked = 7);
+  check "diy stacked width"
+    (List.for_all
+       (fun l -> Tui.text_width (strip_ansi l) = 30)
+       diy_stacked);
+  let diy_narrow = Tui.logo_block ~width:12 ~height:24 state in
+  check "diy go rows" (List.length diy_narrow = 3);
+  Tui.set_logo_custom (Some "AB");
+  let diy_short = Tui.logo_block ~width:80 ~height:24 state in
+  check "diy short rows" (List.length diy_short = 4);
+  check "diy short width"
+    (List.for_all
+       (fun l -> Tui.text_width (strip_ansi l) = 80)
+       diy_short);
+  Tui.set_logo_variant (Some false);
+  check "diy off restores"
+    (Tui.logo_block ~width:80 ~height:24 state = wide);
   Tui.set_logo_variant None;
   print_endline "test_logo_fast ok"

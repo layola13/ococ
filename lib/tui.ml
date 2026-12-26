@@ -473,17 +473,48 @@ let logo_right_fast =
     "\u{2588}\u{2580}\u{2580}  \u{2588}\u{2580}\u{2580}\u{2588} \u{2580}\u{2580}\u{2580}\u{2588}  \u{2588} ";
     "\u{2580}    \u{2580}  \u{2580} \u{2580}\u{2580}\u{2580}\u{2580}  \u{2580} " ]
 
-let logo_variant_override : bool option ref = ref None
-let set_logo_variant value = logo_variant_override := value
-let logo_cache = ref (0.0, 0.0, false)
+type logo_variant = Logo_opencode | Logo_openfast | Logo_custom of string
 
-let logo_openfast () =
+let logo_variant_override : logo_variant option ref = ref None
+let set_logo_variant value =
+  logo_variant_override :=
+    Option.map (fun on -> if on then Logo_openfast else Logo_opencode) value
+
+let set_logo_custom text =
+  logo_variant_override := Option.map (fun t -> Logo_custom t) text
+
+let logo_cache = ref (0.0, 0.0, Logo_opencode)
+
+(* DIY logo text: 1-8 chars A-Z 0-9 - _ . ! (uppercased).
+   Rendered below in the original logo.ts geometry: 4-cell
+   glyphs, 1-cell gap, 3 rows, left half text.muted, right
+   half text.base bold, _ ^ ~ shadow glyphs. *)
+let logo_custom_valid text =
+  let n = String.length text in
+  n >= 1 && n <= 8
+  && String.for_all
+       (fun c ->
+         (c >= 'A' && c <= 'Z')
+         || (c >= '0' && c <= '9')
+         || c = '-' || c = '_' || c = '.' || c = '!')
+       text
+
+let logo_variant () =
   match !logo_variant_override with
   | Some value -> value
   | None -> (
       match Sys.getenv_opt "OPENCODE_LOGO" with
-      | Some "openfast" -> true
-      | Some _ -> false
+      | Some "openfast" -> Logo_openfast
+      | Some env
+        when String.length env > 7
+             && String.sub env 0 7 = "custom:" ->
+          let text =
+            String.uppercase_ascii
+              (String.sub env 7 (String.length env - 7))
+          in
+          if logo_custom_valid text then Logo_custom text
+          else Logo_opencode
+      | Some _ -> Logo_opencode
       | None ->
           let now = Unix.gettimeofday () in
           let checked, mtime, value = !logo_cache in
@@ -515,16 +546,89 @@ let logo_openfast () =
                   match Json.parse text with
                   | Ok json -> (
                       match Json.find "logo" json with
-                      | Some (Json.String "openfast") -> true
-                      | _ -> false)
-                  | Error _ -> false
-                with _ -> false
+                      | Some (Json.String "openfast") -> Logo_openfast
+                      | Some (Json.String "custom") -> (
+                          match Json.find "logo_text" json with
+                          | Some (Json.String t) ->
+                              let t = String.uppercase_ascii t in
+                              if logo_custom_valid t then Logo_custom t
+                              else Logo_opencode
+                          | _ -> Logo_opencode)
+                      | _ -> Logo_opencode)
+                  | Error _ -> Logo_opencode
+                with _ -> Logo_opencode
               in
               logo_cache := (now, file_mtime, value);
               value)
 
+let logo_openfast () = logo_variant () = Logo_openfast
+
+let logo_custom_text () =
+  match logo_variant () with Logo_custom t -> Some t | _ -> None
+
 let logo_right_current () =
   if logo_openfast () then logo_right_fast else logo_right
+
+(* DIY glyphs in the original wordmark style (see logo_left /
+   logo_right / logo_right_fast): 4 cells wide, 3 rows, hollow
+   interiors as _, mid bars as ^^^, shadow feet as ~. *)
+let logo_glyph = function
+  | 'A' -> [ "█▀▀█"; "█▀▀█"; "▀  ▀" ]
+  | 'B' -> [ "█▀▀▄"; "█▀▀▄"; "▀▀▀▀" ]
+  | 'C' -> [ "█▀▀▀"; "█___"; "▀▀▀▀" ]
+  | 'D' -> [ "█▀▀█"; "█__█"; "▀▀▀▀" ]
+  | 'E' -> [ "█▀▀█"; "█^^^"; "▀▀▀▀" ]
+  | 'F' -> [ "█▀▀▀"; "█▀▀ "; "▀   " ]
+  | 'G' -> [ "█▀▀▀"; "█_▄█"; "▀▀▀▀" ]
+  | 'H' -> [ "█__█"; "█▀▀█"; "▀  ▀" ]
+  | 'I' -> [ "▀██▀"; " ██ "; "▀██▀" ]
+  | 'J' -> [ "   █"; "   █"; "▀▀▀▀" ]
+  | 'K' -> [ "█  █"; "█▀▄ "; "▀  ▀" ]
+  | 'L' -> [ "█   "; "█   "; "▀▀▀▀" ]
+  | 'M' -> [ "█▀▀█"; "█▄▄█"; "▀  ▀" ]
+  | 'N' -> [ "█▀▀▄"; "█__█"; "▀~~▀" ]
+  | 'O' -> [ "█▀▀█"; "█__█"; "▀▀▀▀" ]
+  | 'P' -> [ "█▀▀█"; "█__█"; "█▀▀▀" ]
+  | 'Q' -> [ "█▀▀█"; "█__█"; "▀▀▀▄" ]
+  | 'R' -> [ "█▀▀█"; "█▀▀▄"; "▀  ▀" ]
+  | 'S' -> [ "█▀▀▀"; "▀▀▀█"; "▀▀▀▀" ]
+  | 'T' -> [ "▀██▀"; " █  "; " ▀  " ]
+  | 'U' -> [ "█__█"; "█__█"; "▀▀▀▀" ]
+  | 'V' -> [ "█__█"; "█__█"; " ▀▀ " ]
+  | 'W' -> [ "█__█"; "█▄▄█"; "▀▀▀▀" ]
+  | 'X' -> [ "█__█"; " ▀▀ "; "▀  ▀" ]
+  | 'Y' -> [ "█__█"; "▀██▀"; "  ▀ " ]
+  | 'Z' -> [ "█▀▀█"; " ▄▀ "; "▀▀▀▀" ]
+  | '0' -> [ "█▀▀█"; "█▄▄█"; "▀▀▀▀" ]
+  | '1' -> [ " ▄█ "; "  █ "; " ▀▀▀" ]
+  | '2' -> [ "█▀▀▄"; " ▄▀ "; "▀▀▀▀" ]
+  | '3' -> [ "█▀▀▄"; "  ▄█"; "▀▀▀▀" ]
+  | '4' -> [ "█__█"; "█▀▀█"; "   ▀" ]
+  | '5' -> [ "█▀▀▀"; "▀▀▀█"; "▀▀▀▀" ]
+  | '6' -> [ "█▀▀▀"; "█▀▀█"; "▀▀▀▀" ]
+  | '7' -> [ "█▀▀█"; "   █"; "   ▀" ]
+  | '8' -> [ "█▀▀█"; "█▀▀█"; "▀▀▀▀" ]
+  | '9' -> [ "█▀▀█"; "█▀▀█"; "▀▀▀█" ]
+  | '-' -> [ "    "; " ▀▀▀"; "    " ]
+  | '_' -> [ "    "; "    "; "▀▀▀▀" ]
+  | '.' -> [ "    "; "    "; " ▀  " ]
+  | '!' -> [ " ██ "; " ██ "; " ▀  " ]
+  | _ -> [ "    "; "    "; "    " ]
+
+let logo_word_rows text =
+  let glyphs =
+    List.init (String.length text) (fun i -> logo_glyph text.[i])
+  in
+  List.init 3 (fun row ->
+      String.concat " " (List.map (fun g -> List.nth g row) glyphs))
+
+let logo_custom_halves text =
+  let n = String.length text in
+  let split = (n + 1) / 2 in
+  (String.sub text 0 split, String.sub text split (n - split))
+
+let logo_word_width text =
+  if text = "" then 0 else String.length text * 5 - 1
 
 (* /cxu-tips (user 2026-12-26): cli.json "tips": true enables
    composer ghost-text prompt prediction. Same mtime cache as
@@ -710,14 +814,84 @@ let go_right = [ "    "; "█▀▀█"; "█__█"; "▀▀▀▀" ]
    form while its [width] only centers it. *)
 let logo_width ~width ~height =
   if height < 12 then 0
-  else if width < 22 then 4
-  else if width < 44 then 19
-  else 39
+  else
+    match logo_custom_text () with
+    | Some text ->
+        let total = logo_word_width text in
+        let left, _ = logo_custom_halves text in
+        let half = logo_word_width left in
+        if width >= total + 2 then total
+        else if width >= half + 2 then half
+        else 4
+    | None ->
+        if width < 22 then 4 else if width < 44 then 19 else 39
+
+
+(* DIY logo block: same forms as the original (side by side,
+   stacked halves, single-glyph go form), left half muted,
+   right half bold, red fast badge on the top row. *)
+let logo_custom_block ?color ~width ~term_w state text =
+  let left_text, right_text = logo_custom_halves text in
+  let left_rows = logo_word_rows left_text in
+  let right_rows =
+    if right_text = "" then [ ""; ""; "" ] else logo_word_rows right_text
+  in
+  let total = logo_word_width text in
+  let half = logo_word_width left_text in
+  let center_line visible rendered =
+    let left_pad = max 0 ((width - visible + 1) / 2) in
+    String.make left_pad ' ' ^ rendered
+    ^ String.make (max 0 (width - left_pad - visible)) ' '
+  in
+  let badge_row visible =
+    (* badge replaces trailing blanks, as the original *)
+    if visible >= 6 then
+      String.make (visible - 6) ' ' ^ "▄ " ^ fast_badge
+    else String.make visible ' '
+  in
+  if term_w >= total + 2 then
+    center_line total
+      (logo_segment ?color state state.theme.text_base true
+         (badge_row total))
+    :: List.map2
+         (fun l r ->
+           center_line total
+             (logo_segment ?color state state.theme.text_muted false l
+              ^ " "
+              ^ logo_segment ?color state state.theme.text_base true r))
+         left_rows right_rows
+  else if term_w >= half + 2 then
+    List.map
+      (fun segment ->
+        center_line half
+          (logo_segment ?color state state.theme.text_muted false segment))
+      left_rows
+    @ (if right_text = "" then []
+       else
+         center_line half
+           (logo_segment ?color state state.theme.text_base true
+              (badge_row half))
+         :: List.map
+              (fun segment ->
+                center_line half
+                  (logo_segment ?color state state.theme.text_base true
+                     segment))
+              right_rows)
+  else
+    let glyph = logo_glyph text.[String.length text - 1] in
+    List.map
+      (fun segment ->
+        center_line 4
+          (logo_segment ?color state state.theme.text_base true segment))
+      glyph
 
 let logo_block ?color ?terminal_width ?terminal_height ~width ~height state =
   let term_w = Option.value terminal_width ~default:width in
   let term_h = Option.value terminal_height ~default:height in
   if term_h < 12 then []
+  else if logo_custom_text () <> None then
+    logo_custom_block ?color ~width ~term_w state
+      (Option.get (logo_custom_text ()))
   else if term_w < 22 then
     List.tl go_right
     |> List.map (fun segment ->
