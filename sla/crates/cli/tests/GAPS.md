@@ -443,3 +443,4 @@
   S316 service unset noargs/bogus probe on seg295 carrier, zero-increment coverage.
   S317 debug paths/config extra positional probe on seg295 carrier, zero-increment coverage.
   S318 debug agents/heap-dump extra positional probe on seg295 carrier, zero-increment coverage.
+  S319 session/auth import null probe on seg295 carrier, zero-increment coverage.

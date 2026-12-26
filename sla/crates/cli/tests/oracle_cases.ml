@@ -1402,6 +1402,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-agents-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-heapdump-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-null-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "null\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-null-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "null\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6031,5 +6034,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-heapdump-extra-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "extra"]))
+  );
+  ("ab7-session-import-null-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
+  );
+  ("ab7-auth-import-null-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
   );
 ]
