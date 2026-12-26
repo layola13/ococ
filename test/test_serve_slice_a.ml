@@ -128405,4 +128405,483 @@ None, None ));
          in
          contains442 n2.S442.text "part\n\nExit code: unknown"));
 
+  (* D443 (self-select, serve P0, codemode skipped): Bus deep
+     boundary remainder. D104 is the only prior D face
+     (git log --grep Bus: D104 alone) and D400-D442 did not
+     touch it; D104 pinned the happy shapes (per-aggregate seq
+     from 0, ephemeral no envelope, persist encode-once,
+     created/moved/forked/deleted routing, type filter, silent
+     replay seeding). This face pins the remainder: aggregate
+     extraction edges, failure side effects, listener snapshot
+     and duplicate-unlisten semantics, publish_all partial
+     failure, session-prefix exactness, explicit-location
+     delivery versus ownership claim, location JSON variants,
+     id counter consumption, replay variants, and workspace
+     distinction. Pure state only, no lib change: no true bug
+     found. Residuals pinned as-is: the seq counter is keyed
+     by aggregate_id alone across definitions, an encode
+     failure consumes a seq, a routing listener failure queues
+     subscribers but skips the ownership transition, one
+     unlisten removes duplicate registrations of the same
+     closure, an explicit id consumes an auto-id number, and
+     silent replay of session.forked does not seed ownership. *)
+  let module B443 = Bus in
+  let module R443 = Bus.Routing in
+  let obj443 fields = Json.Object fields in
+  let str443 s = Json.String s in
+  let loc443 d w : R443.location =
+    { R443.directory = d; R443.workspace_id = w }
+  in
+  let locj443 d = obj443 [ ("directory", str443 d) ] in
+  let seq443 p =
+    match p.B443.durable with Some e -> e.B443.seq | None -> -999
+  in
+  let agg443 p =
+    match p.B443.durable with Some e -> e.B443.aggregate_id | None -> "?"
+  in
+  let ver443 p =
+    match p.B443.durable with Some e -> e.B443.version | None -> 0
+  in
+  let counted443 =
+    B443.durable ~type_:"t.c" ~version:(-3) ~aggregate:"id" ()
+  in
+  let ping443 = B443.ephemeral ~type_:"t.ping" () in
+  check "D443 duplicate key first wins negative version empty aggregate"
+    (let bus = B443.create ~persist:true () in
+     let p =
+       B443.publish bus counted443
+         (obj443 [ ("id", str443 "first"); ("id", str443 "second") ])
+     in
+     agg443 p = "first" && seq443 p = 0 && ver443 p = -3
+     && seq443 (B443.publish bus counted443 (obj443 [ ("id", str443 "") ]))
+        = 0
+     && List.length (B443.stored bus) = 2);
+  check "D443 seq shared across definitions independent per bus"
+    (let bus = B443.create () in
+     let other =
+       B443.durable ~type_:"t.other" ~version:9 ~aggregate:"other_id" ()
+     in
+     ignore (B443.publish bus counted443 (obj443 [ ("id", str443 "a") ]));
+     seq443
+       (B443.publish bus other (obj443 [ ("other_id", str443 "a") ]))
+     = 1
+     && seq443
+          (B443.publish (B443.create ()) counted443
+             (obj443 [ ("id", str443 "a") ]))
+        = 0);
+  check "D443 failed publish consumes no seq listener or stored"
+    (let bus = B443.create ~persist:true () in
+     let seen = ref 0 in
+     ignore (B443.listen bus (fun _ -> incr seen) : unit -> unit);
+     let raises data =
+       try
+         ignore (B443.publish bus counted443 data);
+         false
+       with Failure m -> m = "Missing aggregate id for t.c"
+     in
+     ignore (B443.publish bus counted443 (obj443 [ ("id", str443 "a") ]));
+     raises (obj443 [ ("id", Json.Null) ])
+     && raises (obj443 [ ("x", obj443 [ ("id", str443 "a") ]) ])
+     && raises (Json.Array [ obj443 [ ("id", str443 "a") ] ])
+     && raises (str443 "a") && raises Json.Null
+     && raises (obj443 [ ("id", Json.Bool true) ])
+     && !seen = 1 && List.length (B443.stored bus) = 1
+     && seq443 (B443.publish bus counted443 (obj443 [ ("id", str443 "a") ]))
+        = 1);
+  check "D443 empty type and aggregate field max version"
+    (let bus = B443.create () in
+     let d = B443.durable ~type_:"" ~version:max_int ~aggregate:"" () in
+     let p = B443.publish bus d (obj443 [ ("", str443 "v") ]) in
+     p.B443.type_ = "" && ver443 p = max_int && agg443 p = "v"
+     && (try
+           ignore (B443.publish bus d (obj443 []));
+           false
+         with Failure m -> m = "Missing aggregate  for "));
+  check "D443 encode failure consumes seq skips stored and listeners"
+    (let bus = B443.create ~persist:true () in
+     let seen = ref 0 in
+     ignore (B443.listen bus (fun _ -> incr seen) : unit -> unit);
+     let bad =
+       B443.durable ~type_:"t.bad" ~version:1 ~aggregate:"id"
+         ~encode:(fun _ -> failwith "enc boom") ()
+     in
+     (try
+        ignore (B443.publish bus bad (obj443 [ ("id", str443 "e") ]));
+        false
+      with Failure m -> m = "enc boom")
+     && !seen = 0 && B443.stored bus = []
+     && seq443 (B443.publish bus counted443 (obj443 [ ("id", str443 "e") ]))
+        = 1);
+  check "D443 ephemeral encode never called stored order and transform"
+    (let bus = B443.create ~persist:true () in
+     let calls = ref 0 in
+     let eph =
+       B443.ephemeral ~type_:"t.eph"
+         ~encode:(fun d -> incr calls; d) ()
+     in
+     let enc =
+       B443.durable ~type_:"t.enc" ~version:1 ~aggregate:"id"
+         ~encode:(fun _ -> obj443 [ ("encoded", Json.Bool true) ]) ()
+     in
+     ignore (B443.publish bus eph (obj443 []));
+     let p = B443.publish bus enc (obj443 [ ("id", str443 "z") ]) in
+     ignore (B443.publish bus counted443 (obj443 [ ("id", str443 "z") ]));
+     !calls = 0
+     && p.B443.data = obj443 [ ("id", str443 "z") ]
+     && B443.stored bus
+        = [ ("t.enc", obj443 [ ("encoded", Json.Bool true) ]);
+            ("t.c", obj443 [ ("id", str443 "z") ]) ]);
+  check "D443 listener failure stops later listeners keeps stored seq"
+    (let bus = B443.create ~persist:true () in
+     let order = ref [] in
+     ignore (B443.listen bus (fun _ -> order := "a" :: !order) : unit -> unit);
+     ignore
+       (B443.listen bus
+          (fun _ -> order := "b" :: !order; failwith "lis boom")
+        : unit -> unit);
+     ignore (B443.listen bus (fun _ -> order := "c" :: !order) : unit -> unit);
+     (try
+        ignore (B443.publish bus counted443 (obj443 [ ("id", str443 "x") ]));
+        false
+      with Failure m -> m = "lis boom")
+     && List.rev !order = [ "a"; "b" ]
+     && List.length (B443.stored bus) = 1);
+  check "D443 duplicate listener one unlisten removes both idempotent"
+    (let bus = B443.create () in
+     let hits = ref 0 in
+     let f _ = incr hits in
+     let un1 = B443.listen bus f in
+     let _un2 = B443.listen bus f in
+     ignore (B443.publish bus ping443 (obj443 []));
+     let after_dup = !hits in
+     un1 ();
+     ignore (B443.publish bus ping443 (obj443 []));
+     un1 ();
+     ignore (B443.publish bus ping443 (obj443 []));
+     after_dup = 2 && !hits = 2);
+  check "D443 listen and unlisten during publish snapshot"
+    (let bus = B443.create () in
+     let log = ref [] in
+     let un_b = ref (fun () -> ()) in
+     ignore
+       (B443.listen bus (fun _ ->
+            log := "a" :: !log;
+            ignore
+              (B443.listen bus (fun _ -> log := "late" :: !log)
+               : unit -> unit);
+            !un_b ())
+        : unit -> unit);
+     un_b := B443.listen bus (fun _ -> log := "b" :: !log);
+     ignore (B443.publish bus ping443 (obj443 []));
+     let first = List.rev !log in
+     log := [];
+     ignore (B443.publish bus ping443 (obj443 []));
+     first = [ "a"; "b" ] && List.rev !log = [ "a"; "late" ]);
+  check "D443 publish_all partial failure and empty"
+    (let bus = B443.create () in
+     let got = ref [] in
+     ignore
+       (B443.listen bus (fun p -> got := p.B443.type_ :: !got)
+        : unit -> unit);
+     (try
+        ignore
+          (B443.publish_all bus
+             [ (ping443, obj443 []); (counted443, obj443 []);
+               (ping443, obj443 []) ]);
+        false
+      with Failure m -> m = "Missing aggregate id for t.c")
+     && List.rev !got = [ "t.ping" ] && B443.publish_all bus [] = []);
+  check "D443 session prefix exactness"
+    (let rt = R443.create () in
+     R443.seed rt "s1" (loc443 "/a" None);
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     let deltas ty =
+       let a0 = List.length (R443.received sa) in
+       let b0 = List.length (R443.received sb) in
+       ignore (R443.publish rt ~type_:ty (obj443 [ ("sessionID", str443 "s1") ]));
+       (List.length (R443.received sa) - a0,
+        List.length (R443.received sb) - b0)
+     in
+     deltas "session" = (1, 1) && deltas "session." = (1, 0)
+     && deltas "sessionx.updated" = (1, 1)
+     && deltas "Session.updated" = (1, 1) && deltas "" = (1, 1)
+     && deltas "session.updated" = (1, 0));
+  check "D443 explicit created delivery explicit claim from data"
+    (let rt = R443.create () in
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     ignore
+       (R443.publish rt ~location:(loc443 "/a" None)
+          ~type_:"session.created"
+          (obj443 [ ("sessionID", str443 "s2"); ("location", locj443 "/b") ]));
+     let first =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s2") ]));
+     first = (1, 0)
+     && (List.length (R443.received sa), List.length (R443.received sb))
+        = (1, 1));
+  check "D443 created nonstring session id routes but does not claim"
+    (let rt = R443.create () in
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     ignore
+       (R443.publish rt ~type_:"session.created"
+          (obj443
+             [ ("sessionID", Json.Number "7"); ("location", locj443 "/a") ]));
+     let first =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "7") ]));
+     first = (1, 0)
+     && (List.length (R443.received sa), List.length (R443.received sb))
+        = (2, 1));
+  check "D443 location json variants via route scopes"
+    (let rt = R443.create () in
+     let scopes sid location =
+       R443.route rt ~type_:"session.created"
+         (obj443 [ ("sessionID", str443 sid); ("location", location) ])
+     in
+     scopes "q1" (obj443 [ ("directory", Json.Number "1") ]) = [ None ]
+     && scopes "q2"
+          (obj443
+             [ ("directory", str443 "/a"); ("workspaceID", Json.Number "1") ])
+        = [ Some (loc443 "/a" None) ]
+     && scopes "q3"
+          (obj443 [ ("directory", str443 "/a"); ("workspaceID", str443 "") ])
+        = [ Some (loc443 "/a" (Some "")) ]
+     && scopes "q4" (locj443 "") = [ Some (loc443 "" None) ]
+     && scopes "q5" (str443 "/a") = [ None ]
+     && scopes "q6" Json.Null = [ None ]
+     && scopes "q7" (Json.Array []) = [ None ]);
+  check "D443 scope_matches empty and combinations"
+    (not (R443.scope_matches [] (Some (loc443 "/a" None)))
+     && R443.scope_matches [] None
+     && R443.scope_matches [ None ] (Some (loc443 "/a" None))
+     && R443.scope_matches [ Some (loc443 "/b" None) ] None
+     && not
+          (R443.scope_matches [ Some (loc443 "/b" None) ]
+             (Some (loc443 "/a" None)))
+     && R443.scope_matches
+          [ Some (loc443 "/b" None); Some (loc443 "/a" None) ]
+          (Some (loc443 "/a" None)));
+  check "D443 explicit id consumes counter empty id silent replay free"
+    (let rt = R443.create () in
+     let e1 = R443.publish rt ~type_:"x" (obj443 []) in
+     let e2 = R443.publish rt ~id:"custom" ~type_:"x" (obj443 []) in
+     let e3 = R443.publish rt ~id:"" ~type_:"x" (obj443 []) in
+     let rep =
+       R443.replay rt ~id:"rep1" ~type_:"session.created"
+         (obj443 [ ("sessionID", str443 "sr"); ("location", locj443 "/a") ])
+     in
+     let e4 = R443.publish rt ~type_:"x" (obj443 []) in
+     e1.R443.id = "evt_1" && e2.R443.id = "custom" && e3.R443.id = ""
+     && rep.R443.id = "rep1" && rep.R443.location = None
+     && e4.R443.id = "evt_4");
+  check "D443 silent replay forked no seed published replay claims"
+    (let rt = R443.create () in
+     R443.seed rt "parent" (loc443 "/a" None);
+     ignore
+       (R443.replay rt ~id:"r1" ~type_:"session.forked"
+          (obj443
+             [ ("sessionID", str443 "child"); ("parentID", str443 "parent") ]));
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "child") ]));
+     let forked =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     let ev =
+       R443.replay rt ~publish_event:true ~id:"rp1" ~type_:"session.created"
+         (obj443 [ ("sessionID", str443 "s4"); ("location", locj443 "/a") ])
+     in
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s4") ]));
+     forked = (1, 1) && ev.R443.id = "rp1" && ev.R443.location = None
+     && (List.length (R443.received sa), List.length (R443.received sb))
+        = (3, 1));
+  check "D443 silent replay moved and deleted update ownership"
+    (let rt = R443.create () in
+     R443.seed rt "s4" (loc443 "/a" None);
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     ignore
+       (R443.replay rt ~id:"rp2" ~type_:"session.moved"
+          (obj443 [ ("sessionID", str443 "s4"); ("location", locj443 "/b") ]));
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s4") ]));
+     let moved =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     ignore
+       (R443.replay rt ~id:"rp3" ~type_:"session.deleted"
+          (obj443 [ ("sessionID", str443 "s4") ]));
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s4") ]));
+     moved = (0, 1)
+     && (List.length (R443.received sa), List.length (R443.received sb))
+        = (1, 2));
+  check "D443 routing listener failure queues but skips transition"
+    (let rt = R443.create () in
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     let armed = ref true in
+     R443.listen rt (fun _ ->
+         if !armed then (armed := false; failwith "boom"));
+     (try
+        ignore
+          (R443.publish rt ~type_:"session.created"
+             (obj443
+                [ ("sessionID", str443 "s1"); ("location", locj443 "/a") ]));
+        false
+      with Failure m -> m = "boom")
+     && (ignore
+           (R443.publish rt ~type_:"session.updated"
+              (obj443 [ ("sessionID", str443 "s1") ]));
+         (List.length (R443.received sa), List.length (R443.received sb))
+         = (2, 1)));
+  check "D443 empty duplicate and case exact type filters"
+    (let rt = R443.create () in
+     let s_empty = R443.subscribe ~types:[] rt in
+     let s_dup = R443.subscribe ~types:[ "x"; "x" ] rt in
+     let s_case = R443.subscribe ~types:[ "X" ] rt in
+     ignore (R443.publish rt ~type_:"x" (obj443 []));
+     R443.received s_empty = [] && List.length (R443.received s_dup) = 1
+     && R443.received s_case = []);
+  check "D443 moved route scope variants"
+    (let rt = R443.create () in
+     R443.seed rt "m1" (loc443 "/a" None);
+     R443.route rt ~type_:"session.moved"
+       (obj443 [ ("sessionID", str443 "m1"); ("location", locj443 "/a") ])
+     = [ Some (loc443 "/a" None) ]
+     && R443.route rt ~type_:"session.moved"
+          (obj443 [ ("sessionID", str443 "m1"); ("location", str443 "/b") ])
+        = [ Some (loc443 "/a" None) ]
+     && R443.route rt ~type_:"session.moved"
+          (obj443
+             [ ("sessionID", str443 "ghost"); ("location", locj443 "/b") ])
+        = [ Some (loc443 "/b" None) ]
+     && R443.route rt ~location:(loc443 "/b" None) ~type_:"session.moved"
+          (obj443 [ ("sessionID", str443 "m1"); ("location", locj443 "/b") ])
+        = [ Some (loc443 "/b" None) ]
+     && R443.route rt ~location:(loc443 "/a" None) ~type_:"app.x" (obj443 [])
+        = [ Some (loc443 "/a" None) ]);
+  check "D443 deleted explicit location still releases ownership"
+    (let rt = R443.create () in
+     R443.seed rt "s2" (loc443 "/a" None);
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     ignore
+       (R443.publish rt ~location:(loc443 "/b" None)
+          ~type_:"session.deleted" (obj443 [ ("sessionID", str443 "s2") ]));
+     let first =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s2") ]));
+     first = (0, 1)
+     && (List.length (R443.received sa), List.length (R443.received sb))
+        = (1, 2));
+  check "D443 forked overwrites child unknown parent broadcasts"
+    (let rt = R443.create () in
+     R443.seed rt "parent" (loc443 "/b" None);
+     R443.seed rt "child" (loc443 "/a" None);
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     ignore
+       (R443.publish rt ~type_:"session.forked"
+          (obj443
+             [ ("sessionID", str443 "child"); ("parentID", str443 "parent") ]));
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "child") ]));
+     let forked =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     ignore
+       (R443.publish rt ~type_:"session.forked"
+          (obj443
+             [ ("sessionID", str443 "orphan"); ("parentID", str443 "ghost") ]));
+     forked = (0, 2)
+     && (List.length (R443.received sa), List.length (R443.received sb))
+        = (1, 3));
+  check "D443 created overwrites owner invalid location no claim"
+    (let rt = R443.create () in
+     R443.seed rt "s1" (loc443 "/a" None);
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     ignore
+       (R443.publish rt ~type_:"session.created"
+          (obj443 [ ("sessionID", str443 "s1"); ("location", locj443 "/b") ]));
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s1") ]));
+     let overwritten =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     ignore
+       (R443.publish rt ~type_:"session.created"
+          (obj443 [ ("sessionID", str443 "s9"); ("location", str443 "/a") ]));
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s9") ]));
+     overwritten = (0, 2)
+     && (List.length (R443.received sa), List.length (R443.received sb))
+        = (2, 4));
+  check "D443 workspace none versus empty string distinct scopes"
+    (let rt = R443.create () in
+     R443.seed rt "s5" (loc443 "/a" (Some ""));
+     let s_none = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let s_empty = R443.subscribe ~scope:(loc443 "/a" (Some "")) rt in
+     ignore
+       (R443.publish rt ~type_:"session.updated"
+          (obj443 [ ("sessionID", str443 "s5") ]));
+     R443.received s_none = [] && List.length (R443.received s_empty) = 1);
+  check "D443 routing publish_all order late subscriber no backlog"
+    (let rt = R443.create () in
+     let evs = R443.publish_all rt [ ("x", obj443 []); ("y", obj443 []) ] in
+     let late = R443.subscribe rt in
+     List.map (fun e -> e.R443.id) evs = [ "evt_1"; "evt_2" ]
+     && List.map (fun e -> e.R443.type_) evs = [ "x"; "y" ]
+     && R443.received late = []
+     && (ignore (R443.publish rt ~type_:"z" (obj443 []));
+         List.map (fun e -> e.R443.type_) (R443.received late) = [ "z" ]));
+  check "D443 explicit override and moved destination event location"
+    (let rt = R443.create () in
+     R443.seed rt "s1" (loc443 "/b" None);
+     let sa = R443.subscribe ~scope:(loc443 "/a" None) rt in
+     let sb = R443.subscribe ~scope:(loc443 "/b" None) rt in
+     let ev =
+       R443.publish rt ~location:(loc443 "/a" None)
+         ~type_:"session.updated" (obj443 [ ("sessionID", str443 "s1") ])
+     in
+     let first =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     ignore
+       (R443.publish rt ~location:(loc443 "/a" None)
+          ~type_:"session.moved"
+          (obj443 [ ("sessionID", str443 "s1"); ("location", locj443 "/b") ]));
+     let moved =
+       (List.length (R443.received sa), List.length (R443.received sb))
+     in
+     let ev2 =
+       R443.publish rt ~type_:"session.updated"
+         (obj443 [ ("sessionID", str443 "s1") ])
+     in
+     first = (1, 0) && moved = (2, 1)
+     && ev.R443.location = Some (loc443 "/a" None)
+     && ev2.R443.location = None);
+
   print_endline "test_serve_slice_a ok"
