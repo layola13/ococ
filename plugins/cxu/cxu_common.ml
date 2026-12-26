@@ -11796,23 +11796,47 @@ let exec_args_unlocked name args =
       when assignments <> [] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
+        (* Rename (name=...): the group id is derived from the
+           name at creation (default_group) and entry_id /
+           gateway path / fallback references all key off the
+           id, so a rename must move the id too -- changing
+           only the display name left the synced provider id
+           cxu-<provider>-<old-group> behind. *)
+        let rename_to =
+          List.find_map
+            (fun assignment ->
+              match String.index_opt assignment '=' with
+              | Some index
+                when field_alias
+                       (String.trim
+                          (String.sub assignment 0 index))
+                     = "name" ->
+                  Some
+                    (String.trim
+                       (String.sub assignment (index + 1)
+                          (String.length assignment - index - 1)))
+              | _ -> None)
+            assignments
+        in
         let* () =
-          (* rename must not collide with another group *)
-          match
-            List.find_map
-              (fun assignment ->
-                match String.index_opt assignment '=' with
-                | Some index
-                  when field_alias
-                         (String.trim
-                            (String.sub assignment 0 index))
-                       = "name" ->
-                    Some
-                      (String.sub assignment (index + 1)
-                         (String.length assignment - index - 1))
-                | _ -> None)
-              assignments
-          with
+          match rename_to with
+          | None -> Ok ()
+          | Some "" -> Error "group name must not be empty"
+          | Some new_name
+            when not
+                   (String.exists
+                      (fun c ->
+                        (c >= 'a' && c <= 'z')
+                        || (c >= 'A' && c <= 'Z')
+                        || (c >= '0' && c <= '9')
+                        || Char.code c >= 128)
+                      new_name) ->
+              Error
+                ("group name has no usable characters: "
+                ^ new_name)
+          | Some new_name when slug new_name = "auto" ->
+              Error
+                "group name auto is reserved (provider-wide auto entry)"
           | Some new_name
             when List.exists
                    (fun other ->
@@ -11822,10 +11846,23 @@ let exec_args_unlocked name args =
                          || group_id other = slug new_name))
                    (groups_of provider) ->
               Error ("group already exists: " ^ new_name)
-          | _ -> Ok ()
+          | Some _ -> Ok ()
         in
+        let old_group_id = group_id group in
+        let old_group_name =
+          get_string_default "name" "" group
+        in
+        let old_entry = entry_id provider group in
         let old_keys = get_strings "keys" group in
         let* group = assign_all assign_group group assignments in
+        let group =
+          match rename_to with
+          | None -> group
+          | Some new_name ->
+              group
+              |> set_field "name" (Json.String new_name)
+              |> set_field "id" (Json.String (slug new_name))
+        in
         (* re-enabling clears the auto-ban record: a stale
            banReason would resurface as a fake ban the next
            time the group is disabled by hand *)
@@ -11836,7 +11873,19 @@ let exec_args_unlocked name args =
             |> remove_field "bannedAt"
           else group
         in
-        let provider = replace_group provider group in
+        (* replace by the OLD id: after a rename the new id
+           matches nothing yet (replace_group keys off the
+           group object's own id) *)
+        let provider =
+          set_field "groups"
+            (Json.Array
+               (List.map
+                  (fun item ->
+                    if group_id item = old_group_id then group
+                    else item)
+                  (groups_of provider)))
+            provider
+        in
         (* keep the quick-create mirror in step: a group pool
            that was exactly [provider.apiKey] and is edited to
            a new single key updates provider.apiKey too *)
@@ -11849,10 +11898,112 @@ let exec_args_unlocked name args =
           | _ -> provider
         in
         let store = replace_provider store provider in
+        (* rename: point fallback references at the new id --
+           same-provider groups, and other providers whose
+           fallbackChannelId targets this provider *)
+        let store =
+          match rename_to with
+          | None -> store
+          | Some _ ->
+              let pid = provider_id provider in
+              let pname =
+                get_string_default "name" "" provider
+              in
+              with_providers store
+                (List.map
+                   (fun item ->
+                     let targets_this =
+                       provider_id item = pid
+                       || List.exists
+                            (fun g ->
+                              match
+                                get_string "fallbackChannelId" g
+                              with
+                              | Some channel ->
+                                  channel = pid
+                                  || channel = pname
+                                  || slug channel = pid
+                              | None -> false)
+                            (groups_of item)
+                     in
+                     if not targets_this then item
+                     else
+                       set_field "groups"
+                         (Json.Array
+                            (List.map
+                               (fun g ->
+                                 match
+                                   get_string
+                                     "fallbackGroupName" g
+                                 with
+                                 | Some ref_
+                                   when ref_ = old_group_id
+                                        || ref_
+                                           = old_group_name ->
+                                     set_field
+                                       "fallbackGroupName"
+                                       (Json.String
+                                          (group_id group))
+                                       g
+                                 | _ -> g)
+                               (groups_of item)))
+                         item)
+                   (providers_of store))
+        in
+        (* active model before sync: sync drops a dangling
+           cxu-* model reference, so remember it and remap
+           old entry -> new entry after sync instead of
+           silently losing the user's selected model *)
+        let active_model_before =
+          match rename_to with
+          | None -> None
+          | Some _ -> (
+              let path = opencode_config_path () in
+              if not (Sys.file_exists path) then None
+              else
+                match Json.parse (read_file path) with
+                | Ok config -> get_string "model" config
+                | Error _ -> None)
+        in
         save_store store;
-        let* _entries, warnings = sync store in
+        let* entries, warnings = sync store in
+        let () =
+          match active_model_before with
+          | Some model
+            when String.length model > String.length old_entry
+                 && String.sub model 0
+                      (String.length old_entry + 1)
+                    = old_entry ^ "/"
+                 && List.mem (entry_id provider group) entries ->
+              let path = opencode_config_path () in
+              (match Json.parse (read_file path) with
+               | Ok config ->
+                   let suffix =
+                     String.sub model
+                       (String.length old_entry)
+                       (String.length model
+                       - String.length old_entry)
+                   in
+                   write_file ~perm:0o600 path
+                     (Json.to_string_pretty
+                        (set_field "model"
+                           (Json.String
+                              (entry_id provider group ^ suffix))
+                           config)
+                     ^ "\n")
+               | Error _ -> ())
+          | _ -> ()
+        in
         Ok
-          (("cxu: group " ^ group_id group ^ " updated")
+          ((match rename_to with
+            | Some new_name
+              when group_id group <> old_group_id ->
+                Printf.sprintf
+                  "cxu: group %s renamed to %s (%s); synced entry %s -> %s"
+                  old_group_id new_name (group_id group)
+                  old_entry (entry_id provider group)
+            | _ ->
+                "cxu: group " ^ group_id group ^ " updated")
           :: warnings)
     | "cxu-group-remove", [ provider_name; group_name ] ->
         let* provider = require_provider store provider_name in

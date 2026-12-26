@@ -86,6 +86,13 @@ URL, API key, protocol and enabled status in one form
 models right away). Deeper fields stay under Edit provider
 fields / group → Edit group fields, models and the key
 rotation pool. Every edit saves and syncs immediately.
+Renaming a group is a first-level **Rename group** row in
+the group panel (also the `name` field under Edit group
+fields, or `cxu group-set <provider> <group> name=<new>`);
+the group id and synced `cxu-<provider>-<group>` entry
+follow the new name, the old entry is removed, the active
+model and fallback references are remapped, and duplicate
+names are rejected.
 
 Each group has its own independent settings that override
 the provider: **Add Group** asks for the group's API key
