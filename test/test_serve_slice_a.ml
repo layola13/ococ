@@ -123568,4 +123568,156 @@ None, None ));
      && MR419.parse "P/M#V" <> MR419.parse "p/m#v"
      && not (MR419.equal (ref419 "P" "M" None) (ref419 "p" "m" None)));
 
+
+  (* D420 (self-select, serve P0, codemode skipped): Config_watch
+     deep boundary remainder. D113/D207/D350 pinned tables,
+     contains basics, plan grouping and inputs membership. This
+     pins the edges left: contains relative/dotdot/root-escape
+     normalization, sibling-prefix non-coverage in plan, a file
+     equal to its directory keeping the parent entry, interleaved
+     parent first-seen order, ASCII name sorting, root-level and
+     relative parents, system-absent directory vs inputs root,
+     real_path applying only to references, and determinism.
+     Residuals pinned as-is: contains is case-sensitive while
+     inputs is not; plan does not normalize file paths, so a
+     trailing-slash directory still covers by contains but the
+     Directory target keeps the verbatim path. *)
+  let module CW420 = Config_watch in
+  let empty420 : Config_discovery.sources =
+    {
+      system = None;
+      global = None;
+      explicit = None;
+      direct = [];
+      project = [];
+      claude = [];
+      agents = [];
+    }
+  in
+  let dir420 path : CW420.target =
+    CW420.Directory { path; ignore = CW420.ignore_globs }
+  in
+  let ent420 path names : CW420.target =
+    CW420.Entries { path; names }
+  in
+  check "D420 contains relative and dotdot normalization"
+    (CW420.contains "a/b" "a/b/c"
+     && CW420.contains "a/./b" "a/x/../b/c"
+     && not (CW420.contains "a/b" "a/bc")
+     && not (CW420.contains "a/b/c" "a/b")
+     && CW420.contains "/../a" "/a/b"
+     && CW420.contains "/a/../../b" "/b"
+     && CW420.contains "" ""
+     && not (CW420.contains "/A" "/a/b"));
+  check "D420 ignore globs shape"
+    (List.length CW420.ignored_directories = 5
+     && List.length CW420.ignore_globs = 6
+     && List.hd (List.rev CW420.ignore_globs)
+        = "**/{node_modules,.git,.venv,venv,__pycache__}/**"
+     && List.filter (fun g -> g = "node_modules") CW420.ignore_globs
+        = [ "node_modules" ]);
+  check "D420 plan sibling prefix not covered"
+    (CW420.plan
+       { empty420 with
+         global = Some "/a/b";
+         direct = [ "/a/bc/opencode.json"; "/a/b/opencode.json" ]
+       }
+     = [ dir420 "/a/b"; ent420 "/a/bc" [ "opencode.json" ] ]);
+  check "D420 plan file equal directory keeps parent"
+    (CW420.plan
+       { empty420 with
+         global = Some "/a/b";
+         project = [ ("/a/b", true) ]
+       }
+     = [ dir420 "/a/b"; ent420 "/a" [ "b" ] ]);
+  check "D420 plan interleaved parent first seen order"
+    (CW420.plan
+       { empty420 with
+         direct =
+           [ "/x/z.json"; "/y/m.json"; "/x/a.json"; "/y/m.json" ]
+       }
+     = [ ent420 "/x" [ "a.json"; "z.json" ];
+         ent420 "/y" [ "m.json" ] ]);
+  check "D420 plan names ascii sort"
+    (CW420.plan
+       { empty420 with
+         direct = [ "/x/a.json"; "/x/Z.json"; "/x/1.json" ]
+       }
+     = [ ent420 "/x" [ "1.json"; "Z.json"; "a.json" ] ]);
+  check "D420 plan root and relative parents"
+    (CW420.plan
+       { empty420 with direct = [ "/opencode.json"; "rel.json" ] }
+     = [ ent420 "/" [ "opencode.json" ]; ent420 "." [ "rel.json" ] ]);
+  check "D420 plan system absent dir but parent entry"
+    (CW420.plan { empty420 with system = Some ("/sys/cfg", false) }
+     = [ ent420 "/sys" [ "cfg" ] ]
+     && CW420.plan { empty420 with system = Some ("/sys/cfg", true) }
+        = [ dir420 "/sys/cfg"; ent420 "/sys" [ "cfg" ] ]);
+  check "D420 plan trailing slash directory verbatim"
+    (CW420.plan
+       { empty420 with
+         global = Some "/a/b/";
+         direct = [ "/a/b/opencode.json" ]
+       }
+     = [ dir420 "/a/b/" ]);
+  check "D420 plan duplicate sources collapse"
+    (CW420.plan
+       { empty420 with
+         global = Some "/g";
+         explicit = Some "/x/opencode.json";
+         direct = [ "/x/opencode.json" ];
+         claude = [ "/x/opencode.json" ]
+       }
+     = [ dir420 "/g"; ent420 "/x" [ "opencode.json" ] ]);
+  check "D420 plan determinism and ignore identity"
+    (let src =
+       { empty420 with global = Some "/g"; project = [ ("/p", true) ] }
+     in
+     CW420.plan src = CW420.plan src
+     && List.for_all
+          (function
+            | CW420.Directory { ignore; _ } ->
+                ignore == CW420.ignore_globs
+            | CW420.Entries _ -> true)
+          (CW420.plan src));
+  check "D420 inputs system absent still root"
+    (let f =
+       CW420.inputs { empty420 with system = Some ("/Sys", false) } []
+     in
+     f "/sys" && f "/SYS/opencode.json" && f "/sys/opencode.jsonc"
+     && not (f "/sys/other.json") && not (f "/sysx/opencode.json"));
+  check "D420 inputs project absent still root names"
+    (let f =
+       CW420.inputs { empty420 with project = [ ("/P", false) ] } []
+     in
+     f "/p" && f "/p/opencode.json" && not (f "/p/.claude"));
+  check "D420 inputs real path only references"
+    (let f =
+       CW420.inputs
+         ~real_path:(fun p -> "/real" ^ p)
+         { empty420 with direct = [ "/d/opencode.json" ] }
+         [ "/ref/link.json" ]
+     in
+     f "/ref/link.json" && f "/real/ref/link.json"
+     && not (f "/real/d/opencode.json")
+     && f "/D/OPENCODE.JSON");
+  check "D420 inputs normalization queries"
+    (let f =
+       CW420.inputs { empty420 with explicit = Some "/a/b/cfg.json" } []
+     in
+     f "/a/x/../b/cfg.json" && f "/A/B/CFG.JSON"
+     && f "/a/b/cfg.json/" && not (f "/a/b"));
+  check "D420 inputs direct sibling and child rejected"
+    (let f =
+       CW420.inputs
+         { empty420 with
+           claude = [ "/c/settings.json" ];
+           agents = [ "/ag/AGENTS.md" ]
+         }
+         []
+     in
+     f "/c/settings.json" && f "/ag/agents.md"
+     && not (f "/c/opencode.json")
+     && not (f "/c/settings.json.bak"));
+
   print_endline "test_serve_slice_a ok"
