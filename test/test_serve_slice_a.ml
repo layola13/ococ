@@ -134401,4 +134401,235 @@ None, None ));
    rm_rf458 base458)
 ;
 
+  (* D459 (self-select, serve P0, codemode skipped): Which_util deep
+     boundary remainder. Prior D faces D73/D231/D362 only (git log
+     --grep Which_util), D400-D458 untouched; 48 lines, stdlib plus
+     Unix, no lib dependency. D73 pinned alias basics, kind and
+     permission basics, slash verbatim, Path fallback vs empty PATH,
+     empty segment dot, empty bin, duplicate env first wins. D231
+     pinned order before bin, empty-path bin/dot, permission bits,
+     kind and symlink targets, literal names, trailing-slash segment,
+     env-leak. D362 pinned alias spellings, fifo/dirlink/loop, bare
+     execute bits, relative slash, backslash/colon/space names, dot
+     commands, PATHEXT, PATH blocking Path, env key case, bin colon
+     splitting, segment spelling, empty-segment order, symlink
+     spelling, non-executable skip, root/trailing-slash commands.
+     This pins the remainder: permission-bit matrix with special
+     bits (uid-conditional: root accepts any execute bit, an owner
+     only its own), socket and character-device rejection, hardlink
+     and symlink-chain acceptance, fifo-link rejection, dot/dotdot/
+     root paths, NUL and overlong and through-file paths never
+     raising, sealed-directory traversal (uid-conditional), segment
+     spelling for double-slash forms, PATH and bin colon-only forms
+     resolving to dot segments, file and symlink-directory segments,
+     case-sensitive and hidden and hostile command names verbatim,
+     a five-kind skip chain, Path duplicate first-wins, empty PATH
+     or Path with bin searching bin only, host-environment behaviour
+     under a controlled putenv PATH (no-env search, empty-env leak
+     ordering host before bin, Path-only beating host, empty host
+     PATH searching dot), alias on NUL and long names, and the
+     255/256-byte name boundary. Probed first against a verbatim lib
+     copy (md5 matched); native deferred. Residuals as-is: a supplied
+     env without PATH or Path leaks the process PATH and searches it
+     before bin; an empty PATH (host or supplied) searches the
+     current directory via the empty segment; segment spelling is
+     never canonicalized; permission verdicts follow access(2), so
+     root accepts any execute bit and traverses sealed directories. *)
+  check "D459 alias NUL and long false"
+    (not (Which_util.is_app_execution_alias "x\000.exe")
+     && not (Which_util.is_app_execution_alias (String.make 1000 'x'))
+     && not (Which_util.is_app_execution_alias "\n\t%459"));
+  (let root459 = Filename.temp_file "d459-which" "" in
+   Sys.remove root459;
+   Unix.mkdir root459 0o755;
+   let mk459 dir name perm =
+     let path = Filename.concat dir name in
+     let oc = open_out path in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod path perm;
+     path
+   in
+   let rm_rf459 path =
+     let rec go p =
+       match (Unix.lstat p).Unix.st_kind with
+       | Unix.S_DIR ->
+           Unix.chmod p 0o755;
+           Array.iter (fun n -> go (Filename.concat p n)) (Sys.readdir p);
+           Unix.rmdir p
+       | _ -> Unix.unlink p
+     in
+     try go path with Unix.Unix_error _ -> ()
+   in
+   let a459 = Filename.concat root459 "a" in
+   let b459 = Filename.concat root459 "b" in
+   Unix.mkdir a459 0o755;
+   Unix.mkdir b459 0o755;
+   let cmd_a459 = mk459 a459 "cmd459" 0o755 in
+   let cmd_b459 = mk459 b459 "cmd459" 0o755 in
+   let root_uid459 = Unix.getuid () = 0 in
+   check "D459 permission bit matrix special bits"
+     (List.for_all
+        (fun perm ->
+          let p = mk459 a459 (Printf.sprintf "perm%o" perm) perm in
+          Which_util.is_executable p
+          = (perm land 0o111 <> 0 && (root_uid459 || perm land 0o100 <> 0)))
+        [ 0o100; 0o010; 0o001; 0o400; 0o200; 0o111; 0o000; 0o4755; 0o2755;
+          0o1755; 0o7777; 0o644; 0o755 ]);
+   Unix.mkfifo (Filename.concat a459 "fifo459") 0o755;
+   let sock459 = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+   Unix.bind sock459 (Unix.ADDR_UNIX (Filename.concat a459 "sock459"));
+   Unix.chmod (Filename.concat a459 "sock459") 0o755;
+   check "D459 socket and device and dot paths rejected"
+     (not (Which_util.is_executable (Filename.concat a459 "sock459"))
+      && not (Which_util.is_executable "/dev/null")
+      && not (Which_util.is_executable "/dev/zero")
+      && not (Which_util.is_executable ".")
+      && not (Which_util.is_executable "..")
+      && not (Which_util.is_executable "/"));
+   Unix.link cmd_a459 (Filename.concat a459 "hard459");
+   Unix.symlink "chain2-459" (Filename.concat a459 "chain1-459");
+   Unix.symlink cmd_a459 (Filename.concat a459 "chain2-459");
+   Unix.symlink (Filename.concat a459 "fifo459")
+     (Filename.concat a459 "fifolink459");
+   check "D459 hardlink chain accepted fifo link rejected"
+     (Which_util.is_executable (Filename.concat a459 "hard459")
+      && Which_util.is_executable (Filename.concat a459 "chain1-459")
+      && not (Which_util.is_executable (Filename.concat a459 "fifolink459")));
+   check "D459 NUL overlong through-file never raise"
+     (not (Which_util.is_executable "a\000b")
+      && not
+           (Which_util.is_executable
+              (Filename.concat a459 (String.make 300 'x')))
+      && not (Which_util.is_executable (cmd_a459 ^ "/sub"))
+      && Which_util.which ~env:[ ("PATH", a459) ] "cm\000d" = None
+      && Which_util.which ~env:[ ("PATH", a459) ] (String.make 300 'x')
+         = None);
+   let sealed459 = Filename.concat root459 "sealed" in
+   Unix.mkdir sealed459 0o755;
+   ignore (mk459 sealed459 "cmd459" 0o755);
+   Unix.chmod sealed459 0o000;
+   let sealed_exec459 =
+     Which_util.is_executable (Filename.concat sealed459 "cmd459")
+   in
+   let sealed_which459 =
+     Which_util.which ~env:[ ("PATH", sealed459) ] "cmd459"
+   in
+   Unix.chmod sealed459 0o755;
+   check "D459 sealed directory traversal uid conditional"
+     (sealed_exec459 = root_uid459
+      && sealed_which459
+         = (if root_uid459 then Some (Filename.concat sealed459 "cmd459")
+            else None));
+   check "D459 segment double slash spelling verbatim"
+     (Which_util.which ~env:[ ("PATH", a459 ^ "//") ] "cmd459"
+      = Some (a459 ^ "//cmd459")
+      && Which_util.which ~env:[ ("PATH", "/" ^ a459) ] "cmd459"
+         = Some ("/" ^ a459 ^ "/cmd459")
+      && Which_util.which ~env:[ ("PATH", a459 ^ "/.") ] "cmd459"
+         = Some (a459 ^ "/./cmd459"));
+   let cwd459 = Sys.getcwd () in
+   Sys.chdir a459;
+   let colon_path459 = Which_util.which ~env:[ ("PATH", ":") ] "cmd459" in
+   let colon_bin459 =
+     Which_util.which ~env:[ ("PATH", root459) ] ~bin:":" "cmd459"
+   in
+   Sys.chdir cwd459;
+   check "D459 colon only PATH and bin resolve to dot"
+     (colon_path459 = Some "./cmd459" && colon_bin459 = Some "./cmd459");
+   Unix.symlink a459 (Filename.concat root459 "alink459");
+   check "D459 file segment skipped symlink dir spelling kept"
+     (Which_util.which ~env:[ ("PATH", cmd_a459 ^ ":" ^ b459) ] "cmd459"
+      = Some cmd_b459
+      && Which_util.which
+           ~env:[ ("PATH", Filename.concat root459 "alink459") ]
+           "cmd459"
+         = Some (Filename.concat root459 "alink459/cmd459"));
+   ignore (mk459 a459 "Cmd459" 0o755);
+   ignore (mk459 a459 ".hidden459" 0o755);
+   ignore (mk459 a459 "new\nline459" 0o755);
+   ignore (mk459 a459 "tab\t459" 0o755);
+   ignore (mk459 a459 "utf8-\xc3\xa9459" 0o755);
+   ignore (mk459 a459 "%s%n%x459" 0o755);
+   ignore (mk459 a459 "-459" 0o755);
+   ignore (mk459 a459 "--help459" 0o755);
+   check "D459 case hidden hostile names verbatim"
+     (List.for_all
+        (fun name ->
+          Which_util.which ~env:[ ("PATH", a459) ] name
+          = Some (Filename.concat a459 name))
+        [ "Cmd459"; ".hidden459"; "new\nline459"; "tab\t459";
+          "utf8-\xc3\xa9459"; "%s%n%x459"; "-459"; "--help459" ]
+      && Which_util.which ~env:[ ("PATH", a459) ] "CMD459" = None
+      && Which_util.which ~env:[ ("PATH", a459) ] "cmd459 " = None
+      && Which_util.which ~env:[ ("PATH", a459) ] " cmd459" = None);
+   let chain_dirs459 =
+     List.map
+       (fun n ->
+         let d = Filename.concat root459 n in
+         Unix.mkdir d 0o755;
+         d)
+       [ "c1"; "c2"; "c3"; "c4"; "c5" ]
+   in
+   (match chain_dirs459 with
+    | [ c1; c2; c3; c4; c5 ] ->
+        Unix.mkfifo (Filename.concat c1 "k459") 0o755;
+        let s = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+        Unix.bind s (Unix.ADDR_UNIX (Filename.concat c2 "k459"));
+        Unix.chmod (Filename.concat c2 "k459") 0o755;
+        Unix.close s;
+        Unix.mkdir (Filename.concat c3 "k459") 0o755;
+        ignore (mk459 c4 "k459" 0o644);
+        ignore (mk459 c5 "k459" 0o755)
+    | _ -> ());
+   check "D459 five kind skip chain"
+     (Which_util.which
+        ~env:[ ("PATH", String.concat ":" chain_dirs459) ]
+        "k459"
+      = Some (Filename.concat (Filename.concat root459 "c5") "k459"));
+   check "D459 Path duplicate first wins"
+     (Which_util.which ~env:[ ("Path", b459); ("Path", a459) ] "cmd459"
+      = Some cmd_b459
+      && Which_util.which ~env:[ ("Path", a459); ("Path", b459) ] "cmd459"
+         = Some cmd_a459);
+   check "D459 empty PATH or Path with bin searches bin only"
+     (Which_util.which ~env:[ ("PATH", "") ] ~bin:b459 "cmd459"
+      = Some cmd_b459
+      && Which_util.which ~env:[ ("Path", "") ] ~bin:b459 "cmd459"
+         = Some cmd_b459
+      && Which_util.which
+           ~env:[ ("PATH", ""); ("Path", a459) ]
+           ~bin:b459 "cmd459"
+         = Some cmd_b459);
+   let saved_path459 = Sys.getenv_opt "PATH" in
+   Unix.putenv "PATH" a459;
+   let host_noenv459 = Which_util.which "cmd459" in
+   let host_leak459 = Which_util.which ~env:[] ~bin:b459 "cmd459" in
+   let host_pathonly459 =
+     Which_util.which ~env:[ ("Path", b459) ] "cmd459"
+   in
+   Unix.putenv "PATH" "";
+   Sys.chdir a459;
+   let host_empty459 = Which_util.which "cmd459" in
+   let host_empty_bin459 = Which_util.which ~env:[] ~bin:b459 "cmd459" in
+   Sys.chdir cwd459;
+   (match saved_path459 with
+    | Some v -> Unix.putenv "PATH" v
+    | None -> Unix.putenv "PATH" "");
+   check "D459 host PATH no-env and empty-env leak order"
+     (host_noenv459 = Some cmd_a459 && host_leak459 = Some cmd_a459
+      && host_pathonly459 = Some cmd_b459);
+   check "D459 empty host PATH searches dot bin suppresses dot"
+     (host_empty459 = Some "./cmd459" && host_empty_bin459 = Some cmd_b459);
+   let name255459 = String.make 255 'y' in
+   ignore (mk459 a459 name255459 0o755);
+   check "D459 name length 255 found 256 absent"
+     (Which_util.which ~env:[ ("PATH", a459) ] name255459
+      = Some (Filename.concat a459 name255459)
+      && Which_util.which ~env:[ ("PATH", a459) ] (String.make 256 'y')
+         = None);
+   Unix.close sock459;
+   rm_rf459 root459)
+;
+
   print_endline "test_serve_slice_a ok"
