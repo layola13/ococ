@@ -113187,4 +113187,767 @@ None, None ));
       && List.map (fun entry -> entry.W.origin) (W.snapshot svc3_376)
          = [ "https://z.test" ]));
 
+  (* D377 (muse96996 booked D376, D377 continue, codemode skipped):
+     Ai_loop deep boundary. Earlier coverage (D156) only touched
+     Ai_loop as Api_with.normalize/run_custom plumbing. This pins
+     the deep remainder: message/tool constructors, pending_calls
+     length and provider-executed filtering, step/next request
+     shaping and forced toolChoice decay, add_count/add_counts/
+     add_flow/add_cost/add_usage arithmetic, collect step folding
+     (finish-only, double finish, invalid-call injection, tool
+     results only between steps), planToolUpdates native vs folded
+     markers (cut rule, declarable/placeable gates, trimmed
+     removals, content-carrying markers), map_tool_updates,
+     validate_tools/validate_prompt_messages, text_answer, and the
+     run_loop runner (dispatch, result wrapping, namespace
+     matching, until/length stops, output-schema failure).
+     Residuals pinned as-is: add_counts keeps duplicate left keys
+     (both entries get the summed value); collect accepts a second
+     Finish and closes another step, and its collected usage is
+     the Finish usage only, never summed; step_messages raises
+     Failure "nth" when results are shorter than calls;
+     validate_tools allows two same-named namespaces and a dotted
+     definition colliding with a namespace path; run_loop matches
+     a namespaced tool against a plain call (and a dotted plain
+     tool name against a namespaced call) via the bare-name
+     fallback; plan drops empty/absent-remove markers even when
+     native, and a folded content-carrying marker keeps tool_name
+     while tool_id is cleared. *)
+  (let module A = Ai_loop in
+   let def377 name = Tool_updates.define name "d" (Json.Object []) in
+   let names377 entries = Tool_updates.tool_names entries in
+   let roles377 msgs =
+     List.map (fun (msg : A.message) -> msg.role) msgs
+   in
+   let call377 ?namespace ?provider_executed ?native id name : A.tool_call =
+     {
+       id;
+       name;
+       namespace;
+       input = Json.Object [];
+       provider_executed;
+       native;
+     }
+   in
+   let resp377 ?(reason = "tool-calls") content : A.response =
+     { message = A.assistant content; finish_reason = reason; usage = None }
+   in
+   check "D377 constructors defaults"
+     (let user = A.user "hi" in
+      user.role = "user" && user.content = [ A.Text "hi" ]
+      && user.tools = None && user.tool_id = None
+      && (A.system "s").role = "system"
+      && (A.assistant []).content = []
+      && (let marker = A.tools_message () in
+          marker.role = "system" && marker.content = []
+          && marker.tools = Some { A.add = []; remove = [] })
+      && (let marker =
+            A.tools_message ~add:[ def377 "a" ] ~remove:[ "b" ] ()
+          in
+          match marker.tools with
+          | Some changes ->
+              names377 changes.add = [ "a" ] && changes.remove = [ "b" ]
+          | None -> false)
+      && (let tool =
+            A.tool_message ~id:"1" ~name:"f" ~namespace:"ns"
+              ~native:(Json.String "nat") (Json.Number "3")
+          in
+          tool.role = "tool" && tool.content = []
+          && tool.tool_id = Some "1" && tool.tool_name = Some "f"
+          && tool.tool_namespace = Some "ns"
+          && tool.tool_result = Some (Json.Number "3")
+          && tool.tool_native = Some (Json.String "nat")));
+   check "D377 request defaults and tool_calls_of"
+     (let req = A.request ~model_id:"m" ~provider:"p" [] in
+      req.tools = [] && req.messages = [] && req.tool_choice = None
+      && req.tool_updates = None && req.encoding_kinds = None
+      && A.tool_calls_of
+           (A.assistant
+              [ A.Text "x";
+                A.Tool_call (call377 "1" "f");
+                A.Other (Json.Null);
+                A.Tool_call (call377 "2" "g") ])
+         |> List.map (fun (call : A.tool_call) -> call.id)
+         = [ "1"; "2" ]
+      && A.tool_calls_of (A.user "hi") = []);
+   check "D377 invalid_call shape"
+     (A.invalid_call
+        { A.id = "i"; name = "bad"; namespace = Some "ns"; raw = "{oops" }
+      = {
+          A.id = "i";
+          name = "bad";
+          namespace = Some "ns";
+          input = Json.Object [];
+          provider_executed = None;
+          native = None;
+        });
+   check "D377 pending_calls length drops all"
+     (A.pending_calls
+        (resp377 ~reason:"length" [ A.Tool_call (call377 "1" "f") ])
+        [ { A.id = "i"; name = "bad"; namespace = None; raw = "x" } ]
+      = []);
+   check "D377 pending_calls provider filter and invalid order"
+     (let pending =
+        A.pending_calls
+          (resp377
+             [ A.Tool_call (call377 "1" "f");
+               A.Tool_call
+                 (call377 ~provider_executed:true "2" "g");
+               A.Tool_call
+                 (call377 ~provider_executed:false "3" "h") ])
+          [ { A.id = "i"; name = "bad"; namespace = None; raw = "{oops" } ]
+      in
+      List.map (fun (item : A.pending_call) -> item.call.id) pending
+      = [ "1"; "3"; "i" ]
+      && (List.nth pending 0).error = None
+      && (List.nth pending 2).error
+         = Some
+             "Invalid tool arguments: the input is not valid JSON. \
+              Received: {oops"
+      && (List.nth pending 2).call.input = Json.Object []);
+   check "D377 with_invalid_calls and step_assistant"
+     (let msg = A.assistant [ A.Text "x" ] in
+      A.with_invalid_calls msg [] == msg
+      && (A.with_invalid_calls msg [ call377 "i" "bad" ]).content
+         = [ A.Text "x"; A.Tool_call (call377 "i" "bad") ]
+      && (A.step_assistant (resp377 [ A.Text "x" ])
+            [ { A.call = call377 "1" "f"; error = None };
+              { A.call = call377 "i" "bad"; error = Some "e" } ])
+           .content
+         = [ A.Text "x"; A.Tool_call (call377 "i" "bad") ]);
+   check "D377 step_messages shape and short results raise"
+     (let calls =
+        [ { A.call =
+              call377 ~namespace:"ns" ~native:(Json.String "nat") "1" "f";
+            error = None };
+          { A.call = call377 "i" "bad"; error = Some "e" } ]
+      in
+      let msgs =
+        A.step_messages (resp377 [ A.Text "x" ]) calls
+          [ { A.result = Json.Number "1"; events = [] };
+            { A.result = Json.String "err"; events = [] } ]
+      in
+      roles377 msgs = [ "assistant"; "tool"; "tool" ]
+      && (List.nth msgs 1).tool_namespace = Some "ns"
+      && (List.nth msgs 1).tool_native = Some (Json.String "nat")
+      && (List.nth msgs 1).tool_result = Some (Json.Number "1")
+      && (List.nth msgs 2).tool_id = Some "i"
+      && (try
+            ignore
+              (A.step_messages (resp377 []) calls
+                 [ { A.result = Json.Null; events = [] } ]);
+            false
+          with Failure msg -> msg = "nth"));
+   check "D377 next_request tool_choice decay"
+     (let next kind =
+        let req =
+          A.request ~model_id:"m" ~provider:"p"
+            ~tool_choice:{ A.kind; disable_parallel = Some true }
+            [ A.user "hi" ]
+        in
+        (A.next_request req (resp377 [ A.Text "x" ]) [] []).tool_choice
+      in
+      next "required" = Some { A.kind = "auto"; disable_parallel = Some true }
+      && next "tool" = Some { A.kind = "auto"; disable_parallel = Some true }
+      && next "auto" = Some { A.kind = "auto"; disable_parallel = Some true }
+      && next "none" = Some { A.kind = "none"; disable_parallel = Some true }
+      && next "weird" = Some { A.kind = "weird"; disable_parallel = Some true }
+      && (let req = A.request ~model_id:"m" ~provider:"p" [ A.user "hi" ] in
+          let next = A.next_request req (resp377 [ A.Text "x" ]) [] [] in
+          next.tool_choice = None
+          && roles377 next.messages = [ "user"; "assistant" ]
+          && next.model_id = "m" && next.provider = "p"));
+   check "D377 add_count and add_counts"
+     (A.add_count None None = None
+      && A.add_count (Some 1.5) None = Some 1.5
+      && A.add_count None (Some 2.) = Some 2.
+      && A.add_counts None None = None
+      && A.add_counts (Some [ ("x", Some 1.) ]) None
+         = Some [ ("x", Some 1.) ]
+      && A.add_counts None (Some [ ("x", None) ]) = Some [ ("x", None) ]
+      && A.add_counts
+           (Some [ ("x", Some 1.); ("y", None) ])
+           (Some [ ("y", Some 2.); ("z", None) ])
+         = Some [ ("x", Some 1.); ("y", Some 2.); ("z", None) ]
+      (* residual: duplicate left keys survive, both summed *)
+      && A.add_counts
+           (Some [ ("x", Some 1.); ("x", Some 10.) ])
+           (Some [ ("x", Some 2.) ])
+         = Some [ ("x", Some 3.); ("x", Some 3.) ]);
+   check "D377 add_flow and add_cost"
+     (let flow input output : A.flow = { input; output } in
+      A.add_flow None None = None
+      && A.add_flow (Some (flow (Some [ ("a", Some 1.) ]) None)) None
+         = Some (flow (Some [ ("a", Some 1.) ]) None)
+      && A.add_flow
+           (Some (flow (Some [ ("a", Some 1.) ]) (Some [ ("b", Some 2.) ])))
+           (Some (flow (Some [ ("a", Some 3.) ]) None))
+         = Some
+             (flow (Some [ ("a", Some 4.) ]) (Some [ ("b", Some 2.) ]))
+      && A.add_cost None None = None
+      && A.add_cost (Some (1., "provider")) None = Some (1., "provider")
+      && A.add_cost None (Some (2., "estimate")) = Some (2., "estimate")
+      && A.add_cost (Some (1., "provider")) (Some (2., "provider"))
+         = Some (3., "provider")
+      && A.add_cost (Some (1., "provider")) (Some (2., "estimate"))
+         = Some (3., "estimate")
+      && A.add_cost (Some (1., "estimate")) (Some (2., "provider"))
+         = Some (3., "estimate"));
+   check "D377 add_usage sums context latest native dropped"
+     (let total =
+        { A.empty_usage with
+          context_tokens = Some 100.;
+          input_tokens = Some 10.;
+          output_tokens = None;
+          cost = Some (1., "provider");
+          native = Some (Json.String "old");
+          experimental = Some [ ("e", Some 1.) ];
+          image =
+            Some { A.input = Some [ ("i", Some 1.) ]; output = None } }
+      in
+      let step =
+        { A.empty_usage with
+          context_tokens = Some 120.;
+          input_tokens = Some 5.;
+          output_tokens = Some 7.;
+          cost = Some (2., "estimate");
+          native = Some (Json.String "new");
+          experimental = Some [ ("e", Some 2.); ("f", None) ] }
+      in
+      A.add_usage None (Some step) = Some step
+      && A.add_usage (Some total) None = Some total
+      && A.add_usage None None = None
+      && (match A.add_usage (Some total) (Some step) with
+          | Some sum ->
+              sum.context_tokens = Some 120.
+              && sum.input_tokens = Some 15.
+              && sum.output_tokens = Some 7.
+              && sum.cost = Some (3., "estimate")
+              && sum.native = None
+              && sum.experimental
+                 = Some [ ("e", Some 3.); ("f", None) ]
+              && sum.image
+                 = Some { A.input = Some [ ("i", Some 1.) ]; output = None }
+          | None -> false)
+      && (match
+            A.add_usage (Some total)
+              (Some { A.empty_usage with input_tokens = Some 1. })
+          with
+          | Some sum -> sum.context_tokens = Some 100.
+          | None -> false));
+   check "D377 collect empty finish-only double-finish"
+     (A.collect [] = Error "The stream ended without a finish event."
+      && A.collect [ A.Text_delta "x" ]
+         = Error "The stream ended without a finish event."
+      && (match A.collect [ A.Finish { reason = "stop"; usage = None } ] with
+          | Ok got ->
+              List.length got.steps = 1 && List.length got.messages = 1
+              && got.message.content = [] && got.finish_reason = "stop"
+              && got.usage = None
+          | Error _ -> false)
+      (* residual: a second Finish closes another step *)
+      && (match
+            A.collect
+              [ A.Text_delta "x";
+                A.Finish { reason = "stop"; usage = None };
+                A.Text_delta "y";
+                A.Finish { reason = "length"; usage = None } ]
+          with
+          | Ok got ->
+              List.length got.steps = 2 && got.finish_reason = "length"
+              && got.message.content = [ A.Text "y" ]
+          | Error _ -> false));
+   check "D377 collect step flow and finish usage only"
+     (let usage = { A.empty_usage with input_tokens = Some 5. } in
+      match
+        A.collect
+          [ A.Step_start;
+            A.Text_delta "a";
+            A.Tool_call_event (call377 "1" "f");
+            A.Other_event;
+            A.Step_finish { reason = "tool-calls"; usage = Some usage };
+            A.Tool_result_event
+              { id = "1";
+                name = "f";
+                namespace = None;
+                result = Json.Number "1";
+                native = None };
+            A.Step_start;
+            A.Text_delta "done";
+            A.Finish { reason = "stop"; usage = None } ]
+      with
+      | Ok got ->
+          List.length got.steps = 2
+          && roles377 got.messages = [ "assistant"; "tool"; "assistant" ]
+          && (List.hd got.steps).message.content
+             = [ A.Text "a"; A.Tool_call (call377 "1" "f") ]
+          && (List.hd got.steps).usage = Some usage
+          (* residual: collected usage is the Finish usage, unsummed *)
+          && got.usage = None
+          && got.message.content = [ A.Text "done" ]
+      | Error _ -> false);
+   check "D377 collect invalid injection only between steps"
+     (let invalid =
+        { A.id = "i1"; name = "bad"; namespace = None; raw = "{oops" }
+      in
+      let result_event result =
+        A.Tool_result_event
+          { id = "i1"; name = "bad"; namespace = None; result; native = None }
+      in
+      match
+        A.collect
+          [ A.Text_delta "x";
+            A.Tool_input_error_event invalid;
+            result_event (Json.String "early");
+            A.Step_finish { reason = "tool-calls"; usage = None };
+            result_event (Json.String "r2");
+            A.Step_start;
+            A.Text_delta "done";
+            A.Finish { reason = "stop"; usage = None } ]
+      with
+      | Ok got ->
+          roles377 got.messages = [ "assistant"; "tool"; "assistant" ]
+          && (List.hd got.messages).content
+             = [ A.Text "x";
+                 A.Tool_call
+                   { A.id = "i1";
+                     name = "bad";
+                     namespace = None;
+                     input = Json.Object [];
+                     provider_executed = None;
+                     native = None } ]
+          && (List.nth got.messages 1).tool_result
+             = Some (Json.String "r2")
+      | Error _ -> false);
+   check "D377 tools_update adds_tools kinds"
+     (let marker = A.tools_message ~add:[ def377 "a" ] () in
+      A.tools_update marker <> None
+      && A.tools_update { marker with role = "user" } = None
+      && A.tools_update (A.system "s") = None
+      && A.adds_tools
+           (A.request ~model_id:"m" ~provider:"p" [ A.user "hi"; marker ])
+      && not
+           (A.adds_tools
+              (A.request ~model_id:"m" ~provider:"p"
+                 [ A.tools_message ~remove:[ "a" ] () ]))
+      && A.tool_update_kinds
+           (A.request ~model_id:"m" ~provider:"p"
+              ~tool_updates:[ "remove"; "add"; "remove"; "x" ]
+              ~encoding_kinds:[ "add"; "remove" ] [])
+         = [ "remove"; "add"; "remove" ]
+      && A.tool_update_kinds
+           (A.request ~model_id:"m" ~provider:"p"
+              ~tool_updates:[ "add" ] [])
+         = []
+      && A.tool_update_kinds (A.request ~model_id:"m" ~provider:"p" []) = []);
+   check "D377 plan identity fold before turn all-system"
+     (let plain = A.request ~model_id:"m" ~provider:"p" [ A.user "hi" ] in
+      A.plan_tool_updates plain == plain
+      && A.fold_tool_updates plain == plain
+      && (let req =
+            A.request ~model_id:"m" ~provider:"p" ~tools:[ def377 "a" ]
+              ~tool_updates:[ "add" ] ~encoding_kinds:[ "add" ]
+              [ A.tools_message ~add:[ def377 "b" ] (); A.user "hi" ]
+          in
+          let planned = A.plan_tool_updates req in
+          names377 planned.tools = [ "a"; "b" ]
+          && roles377 planned.messages = [ "user" ])
+      && (let req =
+            A.request ~model_id:"m" ~provider:"p"
+              ~tool_updates:[ "add" ] ~encoding_kinds:[ "add" ]
+              [ A.system "s"; A.tools_message ~add:[ def377 "b" ] () ]
+          in
+          let planned = A.plan_tool_updates req in
+          names377 planned.tools = [ "b" ]
+          && roles377 planned.messages = [ "system" ]));
+   check "D377 plan native add replace remove kept trimmed"
+     (let base kinds msgs =
+        A.request ~model_id:"m" ~provider:"p" ~tools:[ def377 "a" ]
+          ~tool_updates:kinds ~encoding_kinds:kinds msgs
+      in
+      (let planned =
+         A.plan_tool_updates
+           (base [ "add" ]
+              [ A.user "hi"; A.tools_message ~add:[ def377 "b" ] () ])
+       in
+       names377 planned.tools = [ "a" ]
+       && roles377 planned.messages = [ "user"; "system" ])
+      && (let planned =
+            A.plan_tool_updates
+              (base [ "replace" ]
+                 [ A.user "hi"; A.tools_message ~add:[ def377 "a" ] () ])
+          in
+          roles377 planned.messages = [ "user"; "system" ])
+      && (let planned =
+            A.plan_tool_updates
+              (base [ "add" ]
+                 [ A.user "hi"; A.tools_message ~add:[ def377 "a" ] () ])
+          in
+          roles377 planned.messages = [ "user" ])
+      && (let planned =
+            A.plan_tool_updates
+              (base [ "remove" ]
+                 [ A.user "hi";
+                   A.tools_message ~remove:[ "a"; "zz" ] () ])
+          in
+          roles377 planned.messages = [ "user"; "system" ]
+          && (match (List.nth planned.messages 1).tools with
+              | Some changes -> changes.remove = [ "a" ]
+              | None -> false)));
+   check "D377 plan cut folds earlier keeps later native"
+     (let req =
+        A.request ~model_id:"m" ~provider:"p" ~tools:[ def377 "a" ]
+          ~tool_updates:[ "add" ] ~encoding_kinds:[ "add" ]
+          [ A.user "hi";
+            A.tools_message ~remove:[ "a" ] ();
+            A.tools_message ~add:[ def377 "b" ] () ]
+      in
+      let planned = A.plan_tool_updates req in
+      names377 planned.tools = []
+      && roles377 planned.messages = [ "user"; "system" ]
+      && (match (List.nth planned.messages 1).tools with
+          | Some changes -> names377 changes.add = [ "b" ]
+          | None -> false));
+   check "D377 plan empty absent-remove content marker"
+     (let base msgs =
+        A.request ~model_id:"m" ~provider:"p" ~tools:[ def377 "a" ]
+          ~tool_updates:[ "add"; "remove"; "replace" ]
+          ~encoding_kinds:[ "add"; "remove"; "replace" ] msgs
+      in
+      roles377
+        (A.plan_tool_updates (base [ A.user "hi"; A.tools_message () ]))
+          .messages
+      = [ "user" ]
+      && roles377
+           (A.plan_tool_updates
+              (base [ A.user "hi"; A.tools_message ~remove:[ "zz" ] () ]))
+             .messages
+         = [ "user" ]
+      && (let marker =
+            { (A.tools_message ~add:[ def377 "b" ] ()) with
+              content = [ A.Text "note" ];
+              tool_id = Some "tid";
+              tool_name = Some "tn" }
+          in
+          let planned =
+            A.fold_tool_updates
+              (A.request ~model_id:"m" ~provider:"p"
+                 ~tools:[ def377 "a" ] [ marker; A.user "hi" ])
+          in
+          names377 planned.tools = [ "a"; "b" ]
+          && roles377 planned.messages = [ "system"; "user" ]
+          && (List.hd planned.messages).tools = None
+          (* residual: tool_id cleared, tool_name kept *)
+          && (List.hd planned.messages).tool_id = None
+          && (List.hd planned.messages).tool_name = Some "tn"
+          && (List.hd planned.messages).content = [ A.Text "note" ]));
+   check "D377 plan declarable placeable gates"
+     (let msgs = [ A.user "hi"; A.tools_message ~add:[ def377 "b" ] () ] in
+      let gated extra =
+        roles377
+          (A.plan_tool_updates
+             (extra
+                (A.request ~model_id:"m" ~provider:"p"
+                   ~tools:[ def377 "a" ] ~tool_updates:[ "add" ]
+                   ~encoding_kinds:[ "add" ] msgs)))
+            .messages
+      in
+      gated (fun req -> { req with declarable = Some (fun _ -> false) })
+      = [ "user" ]
+      && gated (fun req -> { req with declarable = Some (fun _ -> true) })
+         = [ "user"; "system" ]
+      && gated (fun req -> { req with placeable = Some (fun _ _ -> false) })
+         = [ "user" ]
+      && gated
+           (fun req ->
+             { req with placeable = Some (fun _ index -> index = 1) })
+         = [ "user"; "system" ]);
+   check "D377 map_tool_updates"
+     (let plain = A.request ~model_id:"m" ~provider:"p" [ A.user "hi" ] in
+      A.map_tool_updates plain (fun _ -> []) == plain
+      && (let marker = A.tools_message ~add:[ def377 "a" ] () in
+          let req =
+            A.request ~model_id:"m" ~provider:"p"
+              [ { marker with role = "user" }; marker ]
+          in
+          let mapped =
+            A.map_tool_updates req (fun _ -> [ def377 "z" ])
+          in
+          (match (List.nth mapped.messages 0).tools with
+           | Some changes -> names377 changes.add = [ "a" ]
+           | None -> false)
+          && match (List.nth mapped.messages 1).tools with
+             | Some changes -> names377 changes.add = [ "z" ]
+             | None -> false));
+   check "D377 validate_tools"
+     (let ns name tools = Tool_updates.namespace name tools in
+      A.validate_tools [] = Ok ()
+      && A.validate_tools [ def377 "a"; def377 "b" ] = Ok ()
+      && A.validate_tools [ def377 "a"; def377 "a" ]
+         = Error "Duplicate tool name: a"
+      && A.validate_tools [ ns "s" [ def377 "a"; def377 "a" ] ]
+         = Error "Duplicate tool name: s.a"
+      && A.validate_tools [ ns "s" [ ns "t" [ def377 "a"; def377 "a" ] ] ]
+         = Error "Duplicate tool name: s.t.a"
+      && A.validate_tools [ def377 "s"; ns "s" [ def377 "a" ] ] = Ok ()
+      (* residuals: same-named namespaces and dotted collisions pass *)
+      && A.validate_tools [ ns "s" [ def377 "a" ]; ns "s" [ def377 "a" ] ]
+         = Ok ()
+      && A.validate_tools [ def377 "s.a"; ns "s" [ def377 "a" ] ] = Ok ());
+   check "D377 validate_prompt and text_answer"
+     (A.validate_prompt_messages ~prompt:(Some "x") ~messages:None = Ok ()
+      && A.validate_prompt_messages ~prompt:None ~messages:(Some []) = Ok ()
+      && A.validate_prompt_messages ~prompt:(Some "x") ~messages:(Some [])
+         = Error
+             "Pass exactly one of `prompt` or `messages`, not both or \
+              neither"
+      && A.validate_prompt_messages ~prompt:None ~messages:None
+         = Error
+             "Pass exactly one of `prompt` or `messages`, not both or \
+              neither"
+      && A.text_answer ~finish_reason:"stop" ~partial:"" () = Ok ""
+      && A.text_answer ~finish_reason:"stop" ~partial:"hi" () = Ok "hi"
+      && A.text_answer ~finish_reason:"length" ~partial:"hi" ()
+         = Error ("Incomplete", "Incomplete response: length")
+      && A.text_answer ~finish_reason:"content-filter" ~raw:"refusal"
+           ~partial:"" ()
+         = Error ("Incomplete", "The model refused")
+      && A.text_answer ~built:true ~finish_reason:"stop" ~partial:"hi" ()
+         = Error
+             ( "InvalidRequest",
+               "ai.text does not accept tools; use ai.generate instead" )
+      && A.text_answer ~has_tool_messages:true ~finish_reason:"stop"
+           ~partial:"hi" ()
+         = Error
+             ( "InvalidRequest",
+               "ai.text does not accept tools; use ai.generate instead" ));
+   let step377 ?(reason = "tool-calls") ?usage ?(invalid = [])
+       ?stream_error events : A.step_input =
+     { events; finish_reason = reason; usage; invalid; stream_error }
+   in
+   let stop377 =
+     step377 ~reason:"stop" [ A.Text_delta "done" ]
+   in
+   let initial377 =
+     A.request ~model_id:"m" ~provider:"p" [ A.user "hi" ]
+   in
+   let run377 ?until tools steps =
+     A.run_loop ~initial:initial377 ~tools ~steps ?until ()
+   in
+   let last_result377 outcome =
+     let req = List.nth outcome.A.requests 1 in
+     (List.nth req.messages (List.length req.messages - 1)).tool_result
+   in
+   check "D377 run_loop empty stream error no-call stop"
+     (run377 [] [] = Error "The stream ended without a finish event."
+      && run377 [] [ step377 ~stream_error:"boom" [] ] = Error "boom"
+      && (match run377 [] [ stop377 ] with
+          | Ok outcome ->
+              outcome.finish_reason = "stop"
+              && List.length outcome.requests = 1
+              && List.length outcome.steps_done = 1
+              && outcome.total_usage = None
+              && (match List.rev outcome.events_out with
+                  | A.Finish { reason = "stop"; usage = None } :: _ -> true
+                  | _ -> false)
+              && (match outcome.events_out with
+                  | A.Step_start :: _ -> true
+                  | _ -> false)
+          | Error _ -> false));
+   check "D377 run_loop execute wrapping variants"
+     (let run_one tool =
+        match
+          run377 [ tool ]
+            [ step377 [ A.Tool_call_event (call377 "1" "f") ]; stop377 ]
+        with
+        | Ok outcome -> last_result377 outcome
+        | Error _ -> None
+      in
+      run_one (A.loop_tool "f" (fun _ -> Ok (Json.String "ran")))
+      = Some
+          (Json.Object
+             [ ("type", Json.String "text"); ("value", Json.String "ran") ])
+      && run_one (A.loop_tool "f" (fun _ -> Ok (Json.Number "3")))
+         = Some
+             (Json.Object
+                [ ("type", Json.String "json"); ("value", Json.Number "3") ])
+      && run_one
+           (A.loop_tool "f" (fun _ ->
+                Ok
+                  (Json.Object
+                     [ ("type", Json.String "error");
+                       ("value", Json.String "kept") ])))
+         = Some
+             (Json.Object
+                [ ("type", Json.String "error");
+                  ("value", Json.String "kept") ])
+      && run_one
+           (A.loop_tool
+              ~to_model_output:(fun _ -> Json.String "projected") "f"
+              (fun _ -> Ok (Json.Number "3")))
+         = Some
+             (Json.Object
+                [ ("type", Json.String "text");
+                  ("value", Json.String "projected") ]));
+   check "D377 run_loop unknown invalid execute-error continue"
+     (let error_value outcome =
+        match last_result377 outcome with
+        | Some (Json.Object fields) -> List.assoc_opt "value" fields
+        | _ -> None
+      in
+      (match
+         run377 []
+           [ step377
+               [ A.Tool_call_event
+                   (call377 ~namespace:"ns" "1" "foo") ];
+             stop377 ]
+       with
+       | Ok outcome ->
+           error_value outcome
+           = Some
+               (Json.String
+                  "No tool named \"ns.foo\" is currently available. \
+                   Please use a tool from the available tool list.")
+       | Error _ -> false)
+      && (match
+            run377 []
+              [ step377 ~invalid:
+                  [ { A.id = "i"; name = "bad"; namespace = None;
+                      raw = "{oops" } ]
+                  [ A.Text_delta "x" ];
+                stop377 ]
+          with
+          | Ok outcome ->
+              error_value outcome
+              = Some
+                  (Json.String
+                     "Invalid tool arguments: the input is not valid \
+                      JSON. Received: {oops")
+              && roles377 (List.nth outcome.requests 1).messages
+                 = [ "user"; "assistant"; "tool" ]
+          | Error _ -> false)
+      && (match
+            run377
+              [ A.loop_tool "f" (fun _ -> Error "kaput") ]
+              [ step377 [ A.Tool_call_event (call377 "1" "f") ]; stop377 ]
+          with
+          | Ok outcome -> error_value outcome = Some (Json.String "kaput")
+          | Error _ -> false));
+   check "D377 run_loop namespace matching matrix"
+     (let ran tool call =
+        match
+          run377 [ tool ]
+            [ step377 [ A.Tool_call_event call ]; stop377 ]
+        with
+        | Ok outcome -> (
+            match last_result377 outcome with
+            | Some (Json.Object fields) ->
+                List.assoc_opt "value" fields
+            | _ -> None)
+        | Error _ -> None
+      in
+      let plain = A.loop_tool "foo" (fun _ -> Ok (Json.String "plain")) in
+      let dotted =
+        A.loop_tool "ns.foo" (fun _ -> Ok (Json.String "dotted"))
+      in
+      let namespaced =
+        A.loop_tool ~namespace:"ns" "foo" (fun _ ->
+            Ok (Json.String "namespaced"))
+      in
+      let ns_call = call377 ~namespace:"ns" "1" "foo" in
+      ran namespaced ns_call = Some (Json.String "namespaced")
+      (* residuals: dotted plain name and bare-name fallback match *)
+      && ran dotted ns_call = Some (Json.String "dotted")
+      && ran namespaced (call377 "1" "foo")
+         = Some (Json.String "namespaced")
+      && (match ran plain ns_call with
+          | Some (Json.String text) ->
+              String.length text > 14
+              && String.sub text 0 14 = "No tool named "
+          | _ -> false));
+   check "D377 run_loop until and length stop before execute"
+     (let executed = ref 0 in
+      let tool =
+        A.loop_tool "f" (fun _ ->
+            incr executed;
+            Ok (Json.String "ran"))
+      in
+      (match
+         run377 ~until:(fun _ -> true) [ tool ]
+           [ step377 [ A.Tool_call_event (call377 "1" "f") ]; stop377 ]
+       with
+       | Ok outcome ->
+           outcome.finish_reason = "tool-calls"
+           && List.length outcome.requests = 1
+       | Error _ -> false)
+      && !executed = 0
+      && (match
+            run377 [ tool ]
+              [ step377 ~reason:"length"
+                  [ A.Tool_call_event (call377 "1" "f") ] ]
+          with
+          | Ok outcome -> outcome.finish_reason = "length"
+          | Error _ -> false)
+      && !executed = 0);
+   check "D377 run_loop output schema failure stops later tools"
+     (let executed = ref [] in
+      let bad =
+        A.loop_tool
+          ~output_valid:(fun _ -> false) "f" (fun _ ->
+            executed := "f" :: !executed;
+            Ok (Json.Number "1"))
+      in
+      let later =
+        A.loop_tool "g" (fun _ ->
+            executed := "g" :: !executed;
+            Ok (Json.Number "2"))
+      in
+      run377 [ bad; later ]
+        [ step377
+            [ A.Tool_call_event (call377 "1" "f");
+              A.Tool_call_event (call377 "2" "g") ];
+          stop377 ]
+      = Error
+          "Tool f returned a value that doesn't match its output schema"
+      && !executed = [ "f" ]);
+   check "D377 run_loop usage summed events order next request"
+     (let usage1 = { A.empty_usage with input_tokens = Some 10. } in
+      let usage2 = { A.empty_usage with input_tokens = Some 5. } in
+      match
+        run377
+          [ A.loop_tool "f" (fun _ -> Ok (Json.String "ran")) ]
+          [ step377 ~usage:usage1
+              [ A.Tool_call_event (call377 "1" "f") ];
+            step377 ~reason:"stop" ~usage:usage2
+              [ A.Text_delta "done" ] ]
+      with
+      | Ok outcome ->
+          (match outcome.total_usage with
+           | Some total -> total.input_tokens = Some 15.
+           | None -> false)
+          && List.length outcome.requests = 2
+          && roles377 (List.nth outcome.requests 1).messages
+             = [ "user"; "assistant"; "tool" ]
+          && (match
+                List.map
+                  (function
+                    | A.Step_start -> "start"
+                    | A.Step_finish _ -> "step-finish"
+                    | A.Tool_result_event _ -> "result"
+                    | A.Finish _ -> "finish"
+                    | A.Tool_call_event _ -> "call"
+                    | A.Text_delta _ -> "text"
+                    | _ -> "other")
+                  outcome.events_out
+              with
+              | [ "start"; "call"; "step-finish"; "result"; "start";
+                  "text"; "step-finish"; "finish" ] -> true
+              | _ -> false)
+      | Error _ -> false);
+   check "D377 loop_tool defaults"
+     (let tool = A.loop_tool "f" (fun input -> Ok input) in
+      tool.tool_name = "f" && tool.namespace = None
+      && tool.to_model_output = None && tool.output_valid = None
+      && tool.execute (Json.Number "1") = Ok (Json.Number "1")));
+
   print_endline "test_serve_slice_a ok"
