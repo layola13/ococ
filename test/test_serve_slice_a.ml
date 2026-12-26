@@ -120375,4 +120375,254 @@ None, None ));
       && P.current b = []
       && List.rev !seen_b = [ [ "x"; "y" ]; [] ]));
 
+  (* D405 (self-select, serve P0, codemode skipped):
+     Event_logger deep boundary remainder. D77 pinned listing/order
+     basics, D228 raising/reentrant publish basics and D370 exact
+     types, near misses, entry shape, aliasing, unsubscribe and
+     attach basics; this face deepens the remainder: event_types
+     spine identity and distinctness, byte-level near misses,
+     log_entry over every Json data variant with nested data and
+     type-string identity, entry freshness across calls, publish
+     identity/order/scale, unsubscribe idempotence and same-closure
+     removal beside a distinct listener, raising-middle recovery,
+     remove/add during publish, exact reentrant publish sequence,
+     attach filtering/order/raising-log propagation, double attach
+     and cross-instance isolation.
+     Probe-verified against verbatim lib/event_logger.ml with its
+     Json dependency; native deferred.
+     Residuals pinned as-is for muse ruling: log_entry embeds the
+     event data and type string themselves, not copies; removing a
+     listener during publish does not stop its in-flight call; one
+     unsubscribe of a twice-registered closure removes both
+     registrations; a raising log propagates out of publish and
+     stops later listeners. *)
+  (let module EL = Event_logger in
+   let drop405 (_ : unit -> unit) = () in
+   let ev405 type_ data : EL.event = { EL.type_; data } in
+   let data_of405 entry =
+     match entry with
+     | Some
+         (Json.Array
+            [ Json.String "event";
+              Json.Object
+                [ ( "event",
+                    Json.Object [ ("type", _); ("data", data) ] ) ] ]) ->
+         Some data
+     | _ -> None
+   in
+   check "D405 event_types spine stable distinct"
+     (EL.event_types == EL.event_types
+      && List.length EL.event_types = 5
+      && List.length (List.sort_uniq compare EL.event_types) = 5);
+   check "D405 is_logged byte near misses rejected"
+     (List.for_all
+        (fun t -> not (EL.is_logged t))
+        [ "agent.updated\000"; "\000agent.updated"; "agent\194\183updated";
+          "agent.updated\226\128\139"; String.make 200 'a' ^ ".updated";
+          "agent..updated"; "agent.updated."; "provider.updated\001" ]
+      && List.for_all EL.is_logged EL.event_types);
+   check "D405 log_entry scalar data variants verbatim"
+     (List.for_all
+        (fun data ->
+          data_of405 (EL.log_entry (ev405 "model.updated" data)) = Some data)
+        [ Json.Null; Json.Bool true; Json.Bool false; Json.Number "-0.5e+10";
+          Json.String "" ]);
+   check "D405 log_entry nested data identity"
+     (let data =
+        Json.Object
+          [ ("a", Json.Array [ Json.Number "1"; Json.Null ]);
+            ("b", Json.Object []) ]
+      in
+      match data_of405 (EL.log_entry (ev405 "config.updated" data)) with
+      | Some embedded -> embedded == data
+      | None -> false);
+   check "D405 log_entry type string identity"
+     (let type_ = String.concat "" [ "command"; ".updated" ] in
+      match EL.log_entry (ev405 type_ Json.Null) with
+      | Some
+          (Json.Array
+             [ Json.String "event";
+               Json.Object
+                 [ ( "event",
+                     Json.Object
+                       [ ("type", Json.String embedded); ("data", _) ] ) ] ])
+        ->
+          embedded == type_
+      | _ -> false);
+   check "D405 log_entry fresh entry each call"
+     (let event = ev405 "agent.updated" (Json.Array [ Json.Number "3" ]) in
+      match (EL.log_entry event, EL.log_entry event) with
+      | Some first, Some second -> first = second && not (first == second)
+      | _ -> false);
+   check "D405 log_entry unlisted none any data"
+     (List.for_all
+        (fun data -> EL.log_entry (ev405 "session.updated" data) = None)
+        [ Json.Null; Json.Bool true; Json.Array []; Json.Object [] ]);
+   check "D405 publish empty and fully unsubscribed"
+     (let bus = EL.create () in
+      let calls = ref 0 in
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      let unsub = EL.listen bus (fun _ -> incr calls) in
+      unsub ();
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      !calls = 0);
+   check "D405 fifty listener order"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      for i = 0 to 49 do
+        drop405 (EL.listen bus (fun _ -> seen := i :: !seen))
+      done;
+      EL.publish bus (ev405 "provider.updated" Json.Null);
+      List.rev !seen = List.init 50 (fun i -> i));
+   check "D405 same event identity to all listeners"
+     (let bus = EL.create () in
+      let event = ev405 "model.updated" (Json.Object [ ("x", Json.Bool true) ]) in
+      let seen = ref [] in
+      drop405 (EL.listen bus (fun e -> seen := e :: !seen));
+      drop405 (EL.listen bus (fun e -> seen := e :: !seen));
+      EL.publish bus event;
+      List.length !seen = 2 && List.for_all (fun e -> e == event) !seen);
+   check "D405 middle unsubscribe preserves order"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      drop405 (EL.listen bus (fun _ -> seen := "a" :: !seen));
+      let unsub_b = EL.listen bus (fun _ -> seen := "b" :: !seen) in
+      drop405 (EL.listen bus (fun _ -> seen := "c" :: !seen));
+      unsub_b ();
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      List.rev !seen = [ "a"; "c" ]);
+   check "D405 double unsubscribe idempotent"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let unsub = EL.listen bus (fun _ -> seen := "a" :: !seen) in
+      drop405 (EL.listen bus (fun _ -> seen := "b" :: !seen));
+      unsub ();
+      unsub ();
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      List.rev !seen = [ "b" ]);
+   check "D405 same closure removal spares distinct"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let listener _ = seen := "same" :: !seen in
+      let unsub = EL.listen bus listener in
+      drop405 (EL.listen bus listener);
+      drop405 (EL.listen bus (fun _ -> seen := "other" :: !seen));
+      unsub ();
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      List.rev !seen = [ "other" ]);
+   check "D405 raising middle stops later repeats"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      drop405 (EL.listen bus (fun _ -> seen := "a" :: !seen));
+      drop405 (EL.listen bus (fun _ -> failwith "d405-boom"));
+      drop405 (EL.listen bus (fun _ -> seen := "c" :: !seen));
+      let raises () =
+        try
+          EL.publish bus (ev405 "agent.updated" Json.Null);
+          false
+        with Failure msg -> msg = "d405-boom"
+      in
+      raises () && raises () && List.rev !seen = [ "a"; "a" ]);
+   check "D405 remove later during publish still runs"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let unsub_later = ref (fun () -> ()) in
+      drop405
+        (EL.listen bus (fun _ ->
+             seen := "a" :: !seen;
+             !unsub_later ()));
+      unsub_later := EL.listen bus (fun _ -> seen := "b" :: !seen);
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      let first = List.rev !seen in
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      first = [ "a"; "b" ] && List.rev !seen = [ "a"; "b"; "a" ]);
+   check "D405 add during publish waits next"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let added = ref false in
+      drop405
+        (EL.listen bus (fun _ ->
+             seen := "a" :: !seen;
+             if not !added then begin
+               added := true;
+               drop405 (EL.listen bus (fun _ -> seen := "b" :: !seen))
+             end));
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      let first = List.rev !seen in
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      first = [ "a" ] && List.rev !seen = [ "a"; "a"; "b" ]);
+   check "D405 reentrant publish exact sequence"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let nested = ref false in
+      drop405
+        (EL.listen bus (fun event ->
+             seen := ("a:" ^ event.EL.type_) :: !seen;
+             if not !nested then begin
+               nested := true;
+               EL.publish bus (ev405 "inner" Json.Null)
+             end));
+      drop405
+        (EL.listen bus (fun event ->
+             seen := ("b:" ^ event.EL.type_) :: !seen));
+      EL.publish bus (ev405 "outer" Json.Null);
+      List.rev !seen = [ "a:outer"; "a:inner"; "b:inner"; "b:outer" ]);
+   check "D405 attach filters order data identity"
+     (let bus = EL.create () in
+      let logged = ref [] in
+      let data = Json.Array [ Json.String "payload" ] in
+      drop405 (EL.attach ~bus ~log:(fun entry -> logged := entry :: !logged));
+      EL.publish bus (ev405 "session.updated" Json.Null);
+      EL.publish bus (ev405 "agent.updated" data);
+      EL.publish bus (ev405 "config.updated" (Json.Number "9"));
+      List.length !logged = 2
+      && (match data_of405 (Some (List.nth (List.rev !logged) 0)) with
+          | Some embedded -> embedded == data
+          | None -> false)
+      && data_of405 (Some (List.nth (List.rev !logged) 1))
+         = Some (Json.Number "9"));
+   check "D405 double attach unsubscribe one"
+     (let bus = EL.create () in
+      let logged = ref 0 in
+      let unsub = EL.attach ~bus ~log:(fun _ -> incr logged) in
+      drop405 (EL.attach ~bus ~log:(fun _ -> incr logged));
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      unsub ();
+      EL.publish bus (ev405 "agent.updated" Json.Null);
+      !logged = 3);
+   check "D405 raising log propagates stops later"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      drop405 (EL.attach ~bus ~log:(fun _ -> failwith "d405-log"));
+      drop405 (EL.listen bus (fun _ -> seen := "later" :: !seen));
+      let raises type_ =
+        try
+          EL.publish bus (ev405 type_ Json.Null);
+          false
+        with Failure msg -> msg = "d405-log"
+      in
+      raises "agent.updated" && not (raises "session.updated")
+      && List.rev !seen = [ "later" ]);
+   check "D405 cross instance isolation"
+     (let a = EL.create () and b = EL.create () in
+      let seen = ref [] in
+      let listener event = seen := event.EL.type_ :: !seen in
+      let unsub_a = EL.listen a listener in
+      drop405 (EL.listen b listener);
+      EL.publish a (ev405 "agent.updated" Json.Null);
+      unsub_a ();
+      EL.publish a (ev405 "model.updated" Json.Null);
+      EL.publish b (ev405 "config.updated" Json.Null);
+      List.rev !seen = [ "agent.updated"; "config.updated" ]);
+   check "D405 hundred listeners three publishes"
+     (let bus = EL.create () in
+      let total = ref 0 in
+      for i = 1 to 100 do
+        drop405 (EL.listen bus (fun _ -> total := !total + i))
+      done;
+      for _ = 1 to 3 do
+        EL.publish bus (ev405 "provider.updated" Json.Null)
+      done;
+      !total = 3 * 5050));
+
   print_endline "test_serve_slice_a ok"
