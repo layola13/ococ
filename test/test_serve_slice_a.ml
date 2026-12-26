@@ -104643,4 +104643,265 @@ None, None ));
       !log = [ "set1:d331-ghost"; "set2:d331-ghost" ]));
 
 
+
+  (* D332 (self-select, serve P0): Drive_manifest deep boundary.
+     Main face pinned D107; this pins the remainder: name charset
+     edges (single char and digit-first ok, underscore-first,
+     unicode, colon, at-sign rejected, trailing dot/dash and inner
+     double dot accepted), endpoint port canonicalisation (no upper
+     bound -- 65536/99999 accepted, overflow/query/fragment/
+     uppercase scheme/space/negative/00/hex/underscore rejected,
+     bare slash and path query accepted), decode shape edges (extra
+     fields ignored, non-object endpoints and numeric ui rejected,
+     viewport/recording present-but-null is an error not absence,
+     string/negative/missing/huge/float/exponent viewport rejected,
+     empty timeline rejected, root timeline ok, viewport error wins
+     over timeline error, non-object top level and empty input
+     rejected, JSONC trailing comma and comment accepted, duplicate
+     ui key last wins), resolve path composition (empty name config
+     error, "0"/"01" are file names not the default, XDG and HOME
+     fallback paths, registry dir precedence, no HOME yields a
+     relative .local/state path) and real file reads (good manifest
+     decodes, bad JSON is a decode error naming the file, a
+     directory in place of the file is a read error). Non-codemode. *)
+  (let module D = Drive_manifest in
+   check "D332 name single and digit first"
+     (D.valid_name "a" && D.valid_name "9x");
+   check "D332 name underscore first" (not (D.valid_name "_x"));
+   check "D332 name trailing dot dash"
+     (D.valid_name "a." && D.valid_name "a-");
+   check "D332 name inner double dot" (D.valid_name "a..b");
+   check "D332 name dotdot" (not (D.valid_name ".."));
+   check "D332 name unicode colon at"
+     (not (D.valid_name "caf\xc3\xa9")
+      && not (D.valid_name "a:b")
+      && not (D.valid_name "a@b"));
+   check "D332 endpoint port no upper bound"
+     (D.valid_endpoint "ws://127.0.0.1:65535"
+      && D.valid_endpoint "ws://127.0.0.1:65536"
+      && D.valid_endpoint "ws://127.0.0.1:99999");
+   check "D332 endpoint port overflow"
+     (not (D.valid_endpoint "ws://127.0.0.1:99999999999999999999"));
+   check "D332 endpoint query fragment"
+     (not (D.valid_endpoint "ws://127.0.0.1:80?x=1")
+      && not (D.valid_endpoint "ws://127.0.0.1:80#frag"));
+   check "D332 endpoint slash and path query"
+     (D.valid_endpoint "ws://127.0.0.1:80/"
+      && D.valid_endpoint "ws://127.0.0.1:80/p?q=1");
+   check "D332 endpoint scheme and spaces"
+     (not (D.valid_endpoint "WS://127.0.0.1:80")
+      && not (D.valid_endpoint "ws://127.0.0.1:80 ")
+      && not (D.valid_endpoint " ws://127.0.0.1:80"));
+   check "D332 endpoint port forms"
+     (not (D.valid_endpoint "ws://127.0.0.1:-80")
+      && not (D.valid_endpoint "ws://127.0.0.1:00")
+      && not (D.valid_endpoint "ws://127.0.0.1:0x50")
+      && not (D.valid_endpoint "ws://127.0.0.1:8_0"));
+   let ep = "\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"}" in
+   check "D332 decode extra fields ignored"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\",\"extra\":true},\"unknown\":[1,2]}"
+      with
+      | Ok m -> m.D.viewport = None && m.D.timeline = None
+      | Error _ -> false);
+   check "D332 decode endpoints not object"
+     (match D.decode "{\"endpoints\":\"x\"}" with
+      | Error msg ->
+          msg
+          = "endpoints.ui/backend must be loopback WebSocket endpoints \
+             with an explicit port"
+      | Ok _ -> false);
+   check "D332 decode ui numeric"
+     (match
+        D.decode "{\"endpoints\":{\"ui\":1,\"backend\":\"ws://127.0.0.1:2\"}}"
+      with
+      | Error _ -> true
+      | Ok _ -> false);
+   check "D332 decode viewport null is error"
+     (match D.decode ("{" ^ ep ^ ",\"viewport\":null}") with
+      | Error msg -> msg = "viewport cols/rows must be positive integers"
+      | Ok _ -> false);
+   check "D332 decode viewport forms"
+     (List.for_all
+        (fun vp ->
+          match D.decode ("{" ^ ep ^ ",\"viewport\":" ^ vp ^ "}") with
+          | Error msg -> msg = "viewport cols/rows must be positive integers"
+          | Ok _ -> false)
+        [
+          "{\"cols\":\"80\",\"rows\":24}";
+          "{\"cols\":-80,\"rows\":24}";
+          "{\"cols\":80}";
+          "{\"cols\":99999999999999999999,\"rows\":24}";
+          "{\"cols\":80.0,\"rows\":24}";
+          "{\"cols\":1e2,\"rows\":24}";
+        ]);
+   check "D332 decode recording null is error"
+     (match D.decode ("{" ^ ep ^ ",\"recording\":null}") with
+      | Error msg -> msg = "recording.timeline must be an absolute path"
+      | Ok _ -> false);
+   check "D332 decode timeline empty and numeric"
+     (List.for_all
+        (fun tl ->
+          match
+            D.decode ("{" ^ ep ^ ",\"recording\":{\"timeline\":" ^ tl ^ "}}")
+          with
+          | Error msg -> msg = "recording.timeline must be an absolute path"
+          | Ok _ -> false)
+        [ "\"\""; "5" ]);
+   check "D332 decode timeline root"
+     (match
+        D.decode ("{" ^ ep ^ ",\"recording\":{\"timeline\":\"/\"}}")
+      with
+      | Ok m -> m.D.timeline = Some "/"
+      | Error _ -> false);
+   check "D332 decode viewport error precedence"
+     (match
+        D.decode
+          ("{" ^ ep
+         ^ ",\"viewport\":{\"cols\":0,\"rows\":0},\"recording\":{\"timeline\":\"rel\"}}")
+      with
+      | Error msg -> msg = "viewport cols/rows must be positive integers"
+      | Ok _ -> false);
+   check "D332 decode top level shapes"
+     (List.for_all
+        (fun s -> match D.decode s with Error _ -> true | Ok _ -> false)
+        [ "[]"; "\"x\""; "" ]);
+   check "D332 decode jsonc trailing comma comment"
+     (match
+        D.decode
+          "{/* c */\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\",},}"
+      with
+      | Ok m -> m.D.ui = "ws://127.0.0.1:1"
+      | Error _ -> false);
+   check "D332 decode duplicate ui last wins"
+     (match
+        D.decode
+          "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"ui\":\"ws://127.0.0.1:9\",\"backend\":\"ws://127.0.0.1:2\"}}"
+      with
+      | Ok m -> m.D.ui = "ws://127.0.0.1:9"
+      | Error _ -> false);
+   let env pairs name = List.assoc_opt name pairs in
+   check "D332 resolve empty name"
+     (match D.resolve ~getenv:(env [ ("OPENCODE_DRIVE", "") ]) () with
+      | Error e ->
+          e.D.reason = "config" && e.D.path = None
+          && e.D.message
+             = "Invalid Drive configuration: OPENCODE_DRIVE must be a \
+                valid Drive instance name"
+      | Ok _ -> false);
+   check "D332 resolve zero names are files"
+     (List.for_all
+        (fun name ->
+          match
+            D.resolve
+              ~getenv:
+                (env
+                   [
+                     ("OPENCODE_DRIVE", name);
+                     ("DRIVE_REGISTRY_DIR", "/tmp/d332-xhj1249/reg");
+                   ])
+              ()
+          with
+          | Error e ->
+              e.D.reason = "not-found"
+              && e.D.path = Some ("/tmp/d332-xhj1249/reg/" ^ name ^ ".json")
+          | Ok _ -> false)
+        [ "0"; "01" ]);
+   check "D332 resolve xdg path"
+     (match
+        D.resolve
+          ~getenv:
+            (env
+               [
+                 ("OPENCODE_DRIVE", "inst");
+                 ("XDG_STATE_HOME", "/tmp/d332-xhj1249/state");
+               ])
+          ()
+      with
+      | Error e ->
+          e.D.path
+          = Some "/tmp/d332-xhj1249/state/opencode-drive/instances/inst.json"
+      | Ok _ -> false);
+   check "D332 resolve home fallback"
+     (match
+        D.resolve
+          ~getenv:
+            (env
+               [
+                 ("OPENCODE_DRIVE", "inst");
+                 ("HOME", "/tmp/d332-xhj1249/home");
+               ])
+          ()
+      with
+      | Error e ->
+          e.D.path
+          = Some
+              "/tmp/d332-xhj1249/home/.local/state/opencode-drive/instances/inst.json"
+      | Ok _ -> false);
+   check "D332 resolve registry precedence"
+     (match
+        D.resolve
+          ~getenv:
+            (env
+               [
+                 ("OPENCODE_DRIVE", "inst");
+                 ("DRIVE_REGISTRY_DIR", "/tmp/d332-xhj1249/reg");
+                 ("XDG_STATE_HOME", "/tmp/d332-xhj1249/state");
+               ])
+          ()
+      with
+      | Error e -> e.D.path = Some "/tmp/d332-xhj1249/reg/inst.json"
+      | Ok _ -> false);
+   check "D332 resolve no home relative"
+     (match D.resolve ~getenv:(env [ ("OPENCODE_DRIVE", "inst") ]) () with
+      | Error e ->
+          e.D.path = Some ".local/state/opencode-drive/instances/inst.json"
+      | Ok _ -> false);
+   let root = Filename.temp_file "d332-drive" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let write name contents =
+     let oc = open_out_bin (Filename.concat root name) in
+     output_string oc contents;
+     close_out oc
+   in
+   write "good.json"
+     "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:11\",\"backend\":\"ws://127.0.0.1:22\"},\"viewport\":{\"cols\":1,\"rows\":1}}";
+   write "bad.json" "not json";
+   Unix.mkdir (Filename.concat root "dirinst.json") 0o755;
+   let resolve_file name =
+     D.resolve
+       ~getenv:(env [ ("OPENCODE_DRIVE", name); ("DRIVE_REGISTRY_DIR", root) ])
+       ()
+   in
+   check "D332 resolve file good"
+     (match resolve_file "good" with
+      | Ok m ->
+          m.D.ui = "ws://127.0.0.1:11"
+          && m.D.backend = "ws://127.0.0.1:22"
+          && m.D.viewport = Some (1, 1)
+      | Error _ -> false);
+   check "D332 resolve file bad decode"
+     (match resolve_file "bad" with
+      | Error e ->
+          e.D.reason = "decode"
+          && e.D.path = Some (Filename.concat root "bad.json")
+          && String.length e.D.message > 24
+          && String.sub e.D.message 0 24 = "Invalid Drive manifest: "
+      | Ok _ -> false);
+   check "D332 resolve file directory read error"
+     (match resolve_file "dirinst" with
+      | Error e ->
+          e.D.reason = "read"
+          && e.D.message
+             = "Failed to read Drive manifest: "
+               ^ Filename.concat root "dirinst.json"
+      | Ok _ -> false);
+   Sys.remove (Filename.concat root "good.json");
+   Sys.remove (Filename.concat root "bad.json");
+   Unix.rmdir (Filename.concat root "dirinst.json");
+   Unix.rmdir root);
+
+
   print_endline "test_serve_slice_a ok"
