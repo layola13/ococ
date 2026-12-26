@@ -427,3 +427,4 @@
   S300 service unset theme/get env probe on seg295 carrier, zero-increment coverage.
   S301 service set port/disabled validation probe on seg295 carrier, zero-increment coverage.
   S302 service set cors/remote validation probe on seg295 carrier, zero-increment coverage.
+  S303 service set hostname/password validation probe on seg295 carrier, zero-increment coverage.
