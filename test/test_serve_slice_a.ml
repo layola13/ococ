@@ -112164,4 +112164,203 @@ None, None ));
              "tool"
       && read_file (Filename.concat base rel) = bytes));
 
+
+  (* D373 (self-select, no new muse message this round, codemode
+     skipped as a line): Plugin_ocaml deep boundary. D85 pinned the
+     extension table, suffix case edges, classify precedence,
+     executable probing, error wording fragments and entry order.
+     This pins the deep remainder: every extension in upper/mixed
+     case and stacked, trailing junk after the suffix, classify of
+     nonexistent paths (pure name check, no filesystem), directory
+     names carrying .js/.ml, symlink chains/dangling/loops, fifo
+     and device kinds, empty/ENOTDIR/overlong paths, name-based
+     (not target-based) classification through symlinks, resolve
+     bases that are subdir/absolute/dotdot escapes, empty/dot/
+     trailing-slash bases, a JS-named executable accepted by
+     resolve_entry, server/tui resolution skipping directory and
+     fifo entries and ignoring case variants, and the three error
+     strings byte-exact including format-specifier, quote, newline
+     and empty paths. Residuals pinned as-is: resolve_entry does
+     not classify, so an executable named hook.js resolves as an
+     entry; a ../ base escapes the plugin directory while an absolute
+     base is nested under it by Filename.concat and misses;
+     classify never stats JS/ML names, so a missing hook.js is
+     still Js_entry. *)
+  (let module PO = Plugin_ocaml in
+   let base =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d373-xhj1610-%d" (Unix.getpid ()))
+   in
+   let rec rm_rf p =
+     match (Unix.lstat p).Unix.st_kind with
+     | Unix.S_DIR ->
+         Array.iter (fun n -> rm_rf (Filename.concat p n)) (Sys.readdir p);
+         Unix.rmdir p
+     | _ -> Sys.remove p
+   in
+   (try rm_rf base with Unix.Unix_error _ -> ());
+   Unix.mkdir base 0o755;
+   let write name mode =
+     let path = Filename.concat base name in
+     let oc = open_out_bin path in
+     output_string oc "x";
+     close_out oc;
+     Unix.chmod path mode;
+     path
+   in
+   let exe = write "server" 0o755 in
+   let plain = write "plain" 0o644 in
+   check "D373 extension table shape"
+     (List.length PO.js_extensions = 8
+      && List.for_all
+           (fun e ->
+             String.length e >= 3 && e.[0] = '.'
+             && e = String.lowercase_ascii e)
+           PO.js_extensions
+      && List.sort_uniq compare PO.js_extensions
+         = List.sort compare PO.js_extensions);
+   check "D373 has_js_extension every ext upper and stacked"
+     (List.for_all
+          (fun e ->
+            PO.has_js_extension ("hook" ^ String.uppercase_ascii e)
+            && PO.has_js_extension ("a/b/hook" ^ e))
+          PO.js_extensions
+      && PO.has_js_extension "hook.jS"
+      && PO.has_js_extension "hook.ts.js"
+      && PO.has_js_extension "hook.js.ts"
+      && PO.has_js_extension ".tsx");
+   check "D373 has_js_extension trailing junk rejected"
+     (not (PO.has_js_extension "hook.js ")
+      && not (PO.has_js_extension "hook.js.")
+      && not (PO.has_js_extension "hook.js/")
+      && not (PO.has_js_extension "hook.js\n")
+      && not (PO.has_js_extension "js")
+      && not (PO.has_js_extension "hook.cjs\t")
+      && not (PO.has_js_extension "hook.jsx.bak"));
+   check "D373 classify nonexistent is name only"
+     (PO.classify (Filename.concat base "gone.js") = PO.Js_entry
+      && PO.classify (Filename.concat base "gone.ml") = PO.Ocaml_source
+      && PO.classify (Filename.concat base "gone") = PO.Other
+      && PO.classify "" = PO.Other
+      && PO.classify ".ml" = PO.Ocaml_source);
+   let js_dir = Filename.concat base "dir.js" in
+   Unix.mkdir js_dir 0o755;
+   let ml_dir = Filename.concat base "dir.ml" in
+   Unix.mkdir ml_dir 0o755;
+   check "D373 classify directory names by suffix"
+     (PO.classify js_dir = PO.Js_entry
+      && PO.classify ml_dir = PO.Ocaml_source
+      && not (PO.is_executable_file js_dir));
+   let link1 = Filename.concat base "link1" in
+   Unix.symlink exe link1;
+   let link2 = Filename.concat base "link2" in
+   Unix.symlink link1 link2;
+   let dangling = Filename.concat base "dangling" in
+   Unix.symlink (Filename.concat base "gone") dangling;
+   let loop_a = Filename.concat base "loop-a" in
+   let loop_b = Filename.concat base "loop-b" in
+   Unix.symlink loop_b loop_a;
+   Unix.symlink loop_a loop_b;
+   check "D373 executable through symlink chain only"
+     (PO.is_executable_file link2
+      && PO.classify link2 = PO.Ocaml_executable
+      && not (PO.is_executable_file dangling)
+      && PO.classify dangling = PO.Other
+      && not (PO.is_executable_file loop_a)
+      && PO.classify loop_a = PO.Other);
+   let fifo = Filename.concat base "fifo" in
+   Unix.mkfifo fifo 0o755;
+   check "D373 fifo device empty enotdir overlong not executable"
+     (not (PO.is_executable_file fifo)
+      && PO.classify fifo = PO.Other
+      && not (PO.is_executable_file "/dev/null")
+      && not (PO.is_executable_file "")
+      && not (PO.is_executable_file (Filename.concat plain "child"))
+      && not
+           (PO.is_executable_file
+              (Filename.concat base (String.make 300 'a'))));
+   let js_link = Filename.concat base "hook.js" in
+   Unix.symlink exe js_link;
+   let ml_exe = write "main.ml" 0o755 in
+   let ml_link = Filename.concat base "runner" in
+   Unix.symlink ml_exe ml_link;
+   check "D373 classify by link name not target"
+     (PO.classify js_link = PO.Js_entry
+      && PO.classify ml_link = PO.Ocaml_executable);
+   let sub = Filename.concat base "sub" in
+   Unix.mkdir sub 0o755;
+   let sub_exe = Filename.concat sub "server" in
+   let oc = open_out_bin sub_exe in
+   output_string oc "x";
+   close_out oc;
+   Unix.chmod sub_exe 0o755;
+   check "D373 resolve_entry subdir base and first wins"
+     (PO.resolve_entry base [ "sub/server" ] = Some sub_exe
+      && PO.resolve_entry base [ "server"; "sub/server" ] = Some exe
+      && PO.resolve_entry base [ "server"; "server" ] = Some exe);
+   check "D373 resolve_entry dotdot escapes absolute nests and misses"
+     (PO.resolve_entry sub [ "../server" ] = Some (sub ^ "/../server")
+      && PO.resolve_entry sub [ exe ] = None);
+   check "D373 resolve_entry empty dot slash bases miss"
+     (PO.resolve_entry base [ "" ] = None
+      && PO.resolve_entry base [ "." ] = None
+      && PO.resolve_entry base [ "server/" ] = None
+      && PO.resolve_entry base [ "plain"; "" ] = None);
+   check "D373 resolve_entry accepts js named executable"
+     (PO.resolve_entry base [ "hook.js" ] = Some js_link);
+   let plug = Filename.concat base "plug" in
+   Unix.mkdir plug 0o755;
+   Unix.mkdir (Filename.concat plug "server") 0o755;
+   Unix.mkfifo (Filename.concat plug "index") 0o755;
+   let plug_exe = Filename.concat plug "plugin" in
+   let oc = open_out_bin plug_exe in
+   output_string oc "x";
+   close_out oc;
+   Unix.chmod plug_exe 0o755;
+   let plug2 = Filename.concat base "plug2" in
+   Unix.mkdir plug2 0o755;
+   Unix.symlink exe (Filename.concat plug2 "server");
+   check "D373 resolve_server skips dir fifo accepts symlink"
+     (PO.resolve_server_entry plug = Some plug_exe
+      && PO.resolve_server_entry plug2
+         = Some (Filename.concat plug2 "server"));
+   let tui_js = Filename.concat plug "tui.js" in
+   let oc = open_out_bin tui_js in
+   output_string oc "x";
+   close_out oc;
+   Unix.chmod tui_js 0o755;
+   Unix.symlink exe (Filename.concat plug "Server");
+   check "D373 resolve_tui ignores tui.js and case variants"
+     (PO.resolve_tui_entry plug = None
+      && PO.resolve_server_entry plug = Some plug_exe);
+   Unix.symlink exe (Filename.concat plug "tui");
+   check "D373 resolve_tui finds tui symlink"
+     (PO.resolve_tui_entry plug = Some (Filename.concat plug "tui"));
+   check "D373 error strings byte exact hostile paths"
+     (PO.migration_error "%s%d%n\"x\"\n"
+      = "JS/TS plugin %s%d%n\"x\"\n is not supported: opencode-fast \
+         0.1.13 removed the Bun/Node plugin runtime. Migrate the \
+         plugin to OCaml: ship a compiled OCaml executable named \
+         \"server\" (and/or \"tui\") in the plugin directory speaking \
+         the NDJSON plugin protocol (see docs/PLUGIN-OCAML.md)."
+      && PO.tui_migration_error ""
+         = "JS/TS TUI plugin  is not supported: opencode-fast 0.1.13 \
+            removed the Bun/Node plugin runtime. Migrate the plugin \
+            to OCaml: ship a compiled OCaml executable named \"tui\" \
+            in the plugin directory speaking the NDJSON TUI plugin \
+            protocol (see docs/PLUGIN-OCAML.md)."
+      && PO.source_error "/p/%s.ml"
+         = "OCaml plugin source /p/%s.ml must be compiled first: \
+            build it with ocamlopt/dune and ship the executable as \
+            \"server\" (and/or \"tui\") in the plugin directory (see \
+            docs/PLUGIN-OCAML.md).");
+   check "D373 errors distinct no escape hatch anywhere"
+     (PO.migration_error "p" <> PO.tui_migration_error "p"
+      && PO.migration_error "p" <> PO.source_error "p"
+      && not (contains (PO.migration_error "p") "OPENCODE_PLUGIN_RUNTIME")
+      && not (contains (PO.source_error "p") "OPENCODE_PLUGIN_RUNTIME")
+      && contains (PO.migration_error "p") "NDJSON plugin protocol"
+      && not (contains (PO.migration_error "p") "NDJSON TUI"));
+   rm_rf base);
+
   print_endline "test_serve_slice_a ok"
