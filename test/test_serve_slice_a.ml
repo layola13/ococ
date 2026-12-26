@@ -155381,4 +155381,1298 @@ None, None ));
           | Ok [] -> List.mem "X-Tavily-Access-Mode" !headers_seen && not (List.mem "Authorization" !headers_seen)
           | _ -> false)))
   ;
+  (* D498 Provider_responses deep boundary remainder (self-select):
+     the module (2219 lines) had no deep face of its own; D261
+     Provider_meta and D262 Provider_compact only touched body
+     defaults/tools order through their own adapters. This
+     remainder pins adapter constants and the default_request
+     native-key matrix, Message/Json number conversion edges,
+     lower_system and message lowering basics, media lowering
+     (image detail sourcing and malformed detail, video ref
+     same/other provider, audio, file url/inline filename and
+     detail, ref failure), reasoning-part replay merge and
+     itemId/encrypted gating, tool-call replay id retention
+     across custom flips, custom-tool resolution and lowering,
+     assistant-content media flushing, compaction replay gating,
+     effort/tool-result lowering, lower_tool function/native
+     matrix per adapter key, tool-choice lowering, hosted-tool
+     validation tables, body field order and full options,
+     reasoning/persistent/context-management encoding, tool
+     choice selection rules, additional_tools declaration layout,
+     persistent timing-item filtering, configuration-update
+     coalescing, lower_conversation stripping, usage mapping,
+     and the stream parser: text/phase flow, reasoning flow and
+     overlap error, function/custom call lifecycles, done-only
+     and completed recovery, hosted item shapes for the common
+     and openai vocabularies, image result validation,
+     compaction dedupe, minted ids and output-slot adoption,
+     finish-reason mapping and refusal, provider-failure
+     precedence, and SSE parsing.
+     Residuals pinned as-is for muse ruling: message_of_json
+     accepts hex and underscore numerals as ints (0x10, 1_000)
+     and maps unparseable numbers to Float 0.; lower_system of
+     two empty strings emits a developer message holding a bare
+     newline; a forced tool choice naming an unknown tool
+     fails even when no tools are declared and the choice would
+     be omitted; allowed_tools names are not validated against
+     the declared tools; reasoning summary join keeps empty
+     parts, so a trailing empty summary_text leaves a trailing
+     blank line; a completed response recovers an omitted
+     output_item.done by output slot, so a slot already adopted
+     by an earlier item makes the recovery finish the pending
+     tool with its streamed arguments instead of the snapshot
+     arguments; a bare response.failed frame reports the raw
+     payload as its message rather than the fallback wording;
+     top-level code wins the failure message prefix while the
+     error code field keeps the nested code. *)
+  (let module R498 = Provider_responses in
+   let js498 = Provider_openai.json_to_string in
+   let obj498 fields = Message.Object fields in
+   let str498 s = Message.String s in
+   let fld498 name = function
+     | Message.Object fields -> List.assoc_opt name fields
+     | _ -> None
+   in
+   let keys498 = function
+     | Message.Object fields -> List.map fst fields
+     | _ -> []
+   in
+   let fails498 message f =
+     try
+       ignore (f ());
+       false
+     with Failure actual -> actual = message
+   in
+   let contains498 haystack needle =
+     let rec go i =
+       i + String.length needle <= String.length haystack
+       && (String.sub haystack i (String.length needle) = needle || go (i + 1))
+     in
+     go 0
+   in
+   let ev498 = function
+     | Turn.Text_start { id; native } ->
+         "TS " ^ id ^ " "
+         ^ (match native with Some e -> js498 (obj498 e) | None -> "-")
+     | Turn.Text_delta { id; text; _ } -> "TD " ^ id ^ " " ^ text
+     | Turn.Text_end { id; text; native } ->
+         "TE " ^ id ^ " "
+         ^ (match text with Some t -> t | None -> "-")
+         ^ " "
+         ^ (match native with Some e -> js498 (obj498 e) | None -> "-")
+     | Turn.Reasoning_start { id; native } ->
+         "RS " ^ id ^ " "
+         ^ (match native with Some e -> js498 (obj498 e) | None -> "-")
+     | Turn.Reasoning_delta { id; text; _ } -> "RD " ^ id ^ " " ^ text
+     | Turn.Reasoning_end { id; text; native } ->
+         "RE " ^ id ^ " "
+         ^ (match text with Some t -> t | None -> "-")
+         ^ " "
+         ^ (match native with Some e -> js498 (obj498 e) | None -> "-")
+     | Turn.Tool_input_start { id; name; _ } -> "TIS " ^ id ^ " " ^ name
+     | Turn.Tool_input_delta { id; text; _ } -> "TID " ^ id ^ " " ^ text
+     | Turn.Tool_input_end { id; _ } -> "TIE " ^ id
+     | Turn.Tool_call { id; name; input; providerExecuted; native; _ } ->
+         "TC " ^ id ^ " " ^ name ^ " " ^ js498 input ^ " pe="
+         ^ (match providerExecuted with
+            | Some b -> string_of_bool b
+            | None -> "-")
+         ^ " "
+         ^ (match native with Some e -> js498 (obj498 e) | None -> "-")
+     | Turn.Tool_input_error { id; raw; _ } -> "TIErr " ^ id ^ " " ^ raw
+     | Turn.Tool_result { id; name; result; _ } ->
+         "TR " ^ id ^ " " ^ name ^ " " ^ js498 result
+     | Turn.Compaction { provider; id; _ } ->
+         "COMP " ^ provider ^ " " ^ (match id with Some i -> i | None -> "-")
+     | Turn.Finish { finish; usage; native } ->
+         "FIN " ^ Turn.finish_reason_to_string finish.reason ^ " raw="
+         ^ (match finish.raw with Some r -> r | None -> "-")
+         ^ " usage="
+         ^ (match usage with
+            | Some u ->
+                Printf.sprintf "in=%s out=%s tot=%s"
+                  (match u.Turn.inputTokens with
+                   | Some f -> string_of_float f
+                   | None -> "-")
+                  (match u.outputTokens with
+                   | Some f -> string_of_float f
+                   | None -> "-")
+                  (match u.totalTokens with
+                   | Some f -> string_of_float f
+                   | None -> "-")
+            | None -> "-")
+         ^ " "
+         ^ (match native with Some e -> js498 (obj498 e) | None -> "-")
+     | Turn.Raw payload -> "RAW " ^ js498 payload
+     | _ -> "OTHER"
+   in
+   let step498 parser payload =
+     match R498.step parser payload with
+     | Ok events -> String.concat " | " (List.map ev498 events)
+     | Error e ->
+         "ERR " ^ e.Provider_openai.problem ^ " " ^ e.message ^ " code="
+         ^ (match e.code with Some c -> c | None -> "-")
+         ^ " status="
+         ^ (match e.status with Some s -> string_of_int s | None -> "-")
+   in
+   let asset498 media_type source : Ai_core.Media.asset =
+     { source; media_type }
+   in
+   let url498 u =
+     Ai_core.Media.Url { url = u; media_type = None; expires_at = None }
+   in
+   let fn_tool498 name =
+     Provider_openai.make_tool ~name ~description:"d"
+       ~input_schema:(obj498 []) ()
+   in
+   let req498 =
+     R498.default_request ~provider:"openai" ~model:"m498"
+       [ Provider_openai.User "hi" ]
+   in
+   check "D498 constants and default_request matrix"
+     (R498.adapter = "openai-responses" && R498.name = "OpenAI Responses"
+      && R498.default_base_url = "https://api.openai.com/v1"
+      && R498.path = "/responses"
+      && (R498.default_request ~provider:"alibaba" ~model:"m" [])
+           .native_tool_key
+         = Some "alibaba"
+      && (R498.default_request ~provider:"meta" ~model:"m" []).native_tool_key
+         = Some "meta"
+      && (R498.default_request ~provider:"openai" ~model:"m" [])
+           .native_tool_key
+         = Some "openai"
+      && (R498.default_request ~provider:"azure" ~model:"m" []).native_tool_key
+         = Some "openai"
+      && (R498.default_request ~provider:"" ~model:"m" []).native_tool_key
+         = Some "openai"
+      && (R498.default_request ~provider:"Meta" ~model:"m" []).native_tool_key
+         = Some "openai"
+      && req498.system = [] && req498.tools = [] && req498.tool_choice = None
+      && req498.context_management = [] && req498.hosted_tools = []
+      && req498.hosted_items = [] && req498.freeform_formats = []
+      && req498.tool_updates = [] && not req498.tool_update_extension
+      && req498.options = R498.default_options
+      && R498.default_options.store = None
+      && R498.default_options.allowed_tools = None
+      && R498.default_options.parallel_tool_calls = None);
+   check "D498 json conversion number edges"
+     (R498.message_of_json (Json.Number "1e3") = Message.Float 1000.
+      && R498.message_of_json (Json.Number "007") = Message.Int 7
+      && R498.message_of_json (Json.Number "0x10") = Message.Int 16
+      && R498.message_of_json (Json.Number "1_000") = Message.Int 1000
+      && R498.message_of_json (Json.Number "abc") = Message.Float 0.
+      && R498.message_of_json (Json.Number "-0") = Message.Int 0
+      && R498.message_of_json (Json.Number "3.0") = Message.Float 3.
+      && R498.message_of_json (Json.Number "+5") = Message.Int 5
+      && R498.message_of_json (Json.Number " 5") = Message.Float 5.
+      && R498.json_of_message (Message.Float 1e20) = Json.Number "1e+20"
+      && R498.json_of_message (Message.Int (-3)) = Json.Number "-3"
+      && R498.message_of_json
+           (R498.json_of_message
+              (obj498
+                 [
+                   ("a", Message.Array [ Message.Bool true; Message.Null ]);
+                   ("b", str498 "s");
+                 ]))
+         = obj498
+             [
+               ("a", Message.Array [ Message.Bool true; Message.Null ]);
+               ("b", str498 "s");
+             ]);
+   check "D498 lower_system and message basics"
+     (R498.lower_system [] = [] && R498.lower_system [ "" ] = []
+      && js498 (Message.Array (R498.lower_system [ ""; "" ]))
+         = "[{\"type\":\"message\",\"role\":\"developer\",\"content\":\"\\n\"}]"
+      && js498 (Message.Array (R498.lower_system [ "a"; "b" ]))
+         = "[{\"type\":\"message\",\"role\":\"developer\",\"content\":\"a\\nb\"}]"
+      && R498.lower_message ~provider:"openai" (Provider_openai.User "") = []
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (Provider_openai.System_update "s")))
+         = "[{\"type\":\"message\",\"role\":\"developer\",\"content\":\"s\"}]"
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (Provider_openai.Assistant
+                    {
+                      text = "t";
+                      reasoning = Some "why";
+                      reasoning_parts = [];
+                      tool_calls = [];
+                    })))
+         = "[{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"why\"}],\"encrypted_content\":null},{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"t\"}]}]"
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (Provider_openai.Assistant
+                    {
+                      text = "t";
+                      reasoning = Some "";
+                      reasoning_parts = [];
+                      tool_calls = [];
+                    })))
+         = "[{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"t\"}]}]"
+      && R498.lower_message ~provider:"openai"
+           (Provider_openai.User_content [])
+         = []);
+   check "D498 media image detail sourcing"
+     (js498
+        (R498.lower_media_part
+           (asset498 "image/png; charset=x" (url498 "http://i"))
+           None)
+      = "{\"type\":\"input_image\",\"image_url\":\"http://i\",\"detail\":\"auto\"}"
+      && js498
+           (R498.lower_media_part
+              ~native:(obj498 [ ("openai", obj498 [ ("detail", str498 "low") ]) ])
+              (asset498 "image/png" (url498 "http://i"))
+              None)
+         = "{\"type\":\"input_image\",\"image_url\":\"http://i\",\"detail\":\"low\"}"
+      && js498
+           (R498.lower_media_part
+              ~native:(obj498 [ ("meta", obj498 [ ("detail", str498 "low") ]) ])
+              (asset498 "image/png" (url498 "http://i"))
+              None)
+         = "{\"type\":\"input_image\",\"image_url\":\"http://i\",\"detail\":\"auto\"}"
+      && js498
+           (R498.lower_media_part ~provider:"meta"
+              ~native:(obj498 [ ("meta", obj498 [ ("detail", str498 "high") ]) ])
+              (asset498 "image/png" (url498 "http://i"))
+              None)
+         = "{\"type\":\"input_image\",\"image_url\":\"http://i\",\"detail\":\"high\"}"
+      && fails498 "InvalidRequest: image detail must be a string" (fun () ->
+             R498.lower_media_part
+               ~native:
+                 (obj498 [ ("openai", obj498 [ ("detail", Message.Int 3) ]) ])
+               (asset498 "image/png" (url498 "http://i"))
+               None)
+      && js498
+           (R498.lower_media_part ~native:(str498 "junk")
+              (asset498 "image/png" (url498 "http://i"))
+              None)
+         = "{\"type\":\"input_image\",\"image_url\":\"http://i\",\"detail\":\"auto\"}");
+   check "D498 media video audio file ref shapes"
+     (js498
+        (R498.lower_media_part
+           (asset498 "video/mp4"
+              (Ai_core.Media.Ref
+                 { provider = "openai"; id = "f1"; media_type = None }))
+           None)
+      = "{\"type\":\"input_video_reference\",\"execution\":\"server\",\"file_id\":\"f1\"}"
+      && fails498
+           "OpenAI Responses requires inline media (bytes or base64);                ref sources must be materialized first"
+           (fun () ->
+             R498.lower_media_part
+               (asset498 "video/mp4"
+                  (Ai_core.Media.Ref
+                     { provider = "meta"; id = "f1"; media_type = None }))
+               None)
+      && js498
+           (R498.lower_media_part
+              (asset498 "video/mp4" (url498 "http://v"))
+              None)
+         = "{\"type\":\"input_video\",\"video_url\":\"http://v\"}"
+      && js498
+           (R498.lower_media_part
+              (asset498 "audio/mpeg"
+                 (Ai_core.Media.Bytes { data = "hi"; media_type = "audio/mpeg" }))
+              None)
+         = "{\"type\":\"input_audio\",\"audio_url\":\"data:audio/mpeg;base64,aGk=\"}"
+      && js498
+           (R498.lower_media_part
+              (asset498 "application/pdf"
+                 (Ai_core.Media.Bytes
+                    { data = "hi"; media_type = "application/pdf" }))
+              None)
+         = "{\"type\":\"input_file\",\"filename\":\"document.pdf\",\"file_data\":\"data:application/pdf;base64,aGk=\"}"
+      && js498
+           (R498.lower_media_part
+              (asset498 "text/plain"
+                 (Ai_core.Media.Base64 { data = "aGk="; media_type = "text/plain" }))
+              None)
+         = "{\"type\":\"input_file\",\"filename\":\"file\",\"file_data\":\"data:text/plain;base64,aGk=\"}"
+      && js498
+           (R498.lower_media_part
+              ~native:(obj498 [ ("openai", obj498 [ ("detail", str498 "low") ]) ])
+              (asset498 "application/pdf" (url498 "http://f"))
+              None)
+         = "{\"type\":\"input_file\",\"file_url\":\"http://f\",\"detail\":\"low\"}"
+      && fails498
+           "OpenAI Responses requires inline media (bytes or base64);                ref sources must be materialized first"
+           (fun () ->
+             R498.lower_media_part
+               (asset498 "image/png"
+                  (Ai_core.Media.Ref
+                     { provider = "openai"; id = "f1"; media_type = None }))
+               None));
+   check "D498 reasoning parts merge and gating"
+     (let meta498 id enc =
+        Some
+          [
+            ( "openai",
+              obj498
+                ([ ("itemId", str498 id) ]
+                @ (match enc with
+                   | Some e -> [ ("reasoningEncryptedContent", e) ]
+                   | None -> [])) );
+          ]
+      in
+      let rp498 parts =
+        R498.lower_message ~provider:"openai"
+          (Provider_openai.Assistant
+             { text = ""; reasoning = None; reasoning_parts = parts; tool_calls = [] })
+      in
+      js498
+        (Message.Array
+           (rp498
+              [
+                ("a", meta498 "rs_1" (Some (str498 "E1")));
+                ("b", meta498 "rs_1" (Some Message.Null));
+                ("c", meta498 "rs_1" (Some (str498 "E2")));
+              ]))
+      = "[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"a\"},{\"type\":\"summary_text\",\"text\":\"b\"},{\"type\":\"summary_text\",\"text\":\"c\"}],\"encrypted_content\":\"E2\"}]"
+      && js498
+           (Message.Array
+              (rp498
+                 [
+                   ("a", meta498 "_1" None);
+                   ("b", meta498 "rs_" None);
+                   ("c", meta498 "rs" None);
+                   ("d", meta498 "a_b_c" None);
+                 ]))
+         = "[{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"a\"}]},{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"b\"}]},{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"c\"}]},{\"type\":\"reasoning\",\"id\":\"a_b_c\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"d\"}]}]"
+      && js498
+           (Message.Array
+              (rp498
+                 [
+                   ("", meta498 "rs_1" (Some (str498 "E")));
+                   ("", meta498 "rs_2" (Some Message.Null));
+                   ("", meta498 "rs_3" None);
+                 ]))
+         = "[{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[],\"encrypted_content\":\"E\"}]"
+      && rp498
+           [
+             ("a", Some [ ("meta", obj498 [ ("itemId", str498 "rs_1") ]) ]);
+             ("b", None);
+             ("c", Some [ ("openai", str498 "junk") ]);
+           ]
+         = []);
+   check "D498 tool call replay id and custom flip"
+     (let call498 native =
+        Provider_openai.Assistant
+          {
+            text = "";
+            reasoning = None;
+            reasoning_parts = [];
+            tool_calls =
+              [
+                {
+                  Provider_openai.id = "c1";
+                  name = "f";
+                  input = obj498 [ ("x", Message.Int 1) ];
+                  native;
+                };
+              ];
+          }
+      in
+      js498
+        (Message.Array
+           (R498.lower_message ~provider:"openai"
+              (call498
+                 (Some [ ("openai", obj498 [ ("itemId", str498 "fc_1") ]) ]))))
+      = "[{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\",\"status\":\"completed\"}]"
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (call498
+                    (Some
+                       [
+                         ( "openai",
+                           obj498
+                             [
+                               ("itemId", str498 "fc_1");
+                               ("custom", Message.Bool true);
+                             ] );
+                       ]))))
+         = "[{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\",\"status\":\"completed\"}]"
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (call498
+                    (Some
+                       [
+                         ("meta", str498 "junk");
+                         ("openai", obj498 [ ("itemId", str498 "fc_9") ]);
+                       ]))))
+         = "[{\"type\":\"function_call\",\"id\":\"fc_9\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\",\"status\":\"completed\"}]"
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (call498
+                    (Some [ ("openai", obj498 [ ("itemId", str498 "fc") ]) ]))))
+         = "[{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\",\"status\":\"completed\"}]");
+   check "D498 custom tools resolve lower and result"
+     (let schema498 =
+        obj498
+          [
+            ("type", str498 "object");
+            ( "properties",
+              obj498 [ ("input", obj498 [ ("type", str498 "string") ]) ] );
+            ("required", Message.Array [ str498 "input" ]);
+          ]
+      in
+      let tool498 =
+        Provider_openai.make_tool ~name:"ct" ~description:"d"
+          ~input_schema:schema498
+          ~freeform:(Ai_freeform.Text (Some "input"))
+          ()
+      in
+      let custom498 = R498.custom_tools [ tool498 ] [ "text" ] in
+      List.length custom498 = 1
+      && R498.custom_tools [ tool498 ] [] = []
+      && R498.custom_tools [ fn_tool498 "f" ] [ "text" ] = []
+      && (match custom498 with
+          | [ (_, custom) ] ->
+              js498 (R498.lower_custom_tool tool498 custom)
+              = "{\"type\":\"custom\",\"name\":\"ct\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}"
+              && js498
+                   (Message.Array
+                      (R498.lower_message ~provider:"openai" ~custom:custom498
+                         (Provider_openai.Assistant
+                            {
+                              text = "";
+                              reasoning = None;
+                              reasoning_parts = [];
+                              tool_calls =
+                                [
+                                  {
+                                    Provider_openai.id = "c2";
+                                    name = "ct";
+                                    input =
+                                      obj498 [ ("input", str498 "raw text") ];
+                                    native =
+                                      Some
+                                        [
+                                          ( "openai",
+                                            obj498
+                                              [
+                                                ("itemId", str498 "ctc_1");
+                                                ("custom", Message.Bool true);
+                                              ] );
+                                        ];
+                                  };
+                                ];
+                            })))
+                 = "[{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"c2\",\"name\":\"ct\",\"input\":\"raw text\",\"status\":\"completed\"}]"
+          | _ -> false)
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai" ~custom:custom498
+                 ~call_names:[ ("c1", "ct"); ("c2", "f") ]
+                 (Provider_openai.Tool_result { id = "c1"; content = "out" })))
+         = "[{\"type\":\"custom_tool_call_output\",\"call_id\":\"c1\",\"output\":\"out\"}]"
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai" ~custom:custom498
+                 ~call_names:[ ("c1", "ct") ]
+                 (Provider_openai.Tool_result { id = "zz"; content = "out" })))
+         = "[{\"type\":\"function_call_output\",\"call_id\":\"zz\",\"output\":\"out\"}]");
+   check "D498 assistant content compaction effort lowering"
+     (let img498 =
+        Ai_core.Content_part.Media
+          {
+            asset = asset498 "image/png" (url498 "http://i");
+            filename = None;
+            native = None;
+          }
+      in
+      js498
+        (Message.Array
+           (R498.lower_message ~provider:"openai"
+              (Provider_openai.Assistant_content
+                 [
+                   Ai_core.Content_part.Text "a";
+                   Ai_core.Content_part.Text "b";
+                   img498;
+                   Ai_core.Content_part.Text "c";
+                   img498;
+                 ])))
+      = "[{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"ab\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_image\",\"image_url\":\"http://i\",\"detail\":\"auto\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"c\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_image\",\"image_url\":\"http://i\",\"detail\":\"auto\"}]}]"
+      && R498.lower_message ~provider:"openai"
+           (Provider_openai.Assistant_content [])
+         = []
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (Provider_openai.Assistant_content
+                    [ Ai_core.Content_part.Text "" ])))
+         = "[{\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"\"}]}]"
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (Provider_openai.Assistant_compaction
+                    {
+                      provider = "openai";
+                      id = None;
+                      encrypted = Some "E";
+                      text = Some "t";
+                    })))
+         = "[{\"type\":\"compaction\",\"encrypted_content\":\"E\"}]"
+      && fails498
+           "Compaction state must be replayed to its originating provider and API"
+           (fun () ->
+             R498.lower_message ~provider:"openai"
+               (Provider_openai.Assistant_compaction
+                  {
+                    provider = "meta";
+                    id = Some "cmp_1";
+                    encrypted = Some "E";
+                    text = None;
+                  }))
+      && fails498
+           "Compaction state must be replayed to its originating provider and API"
+           (fun () ->
+             R498.lower_message ~provider:"openai"
+               (Provider_openai.Assistant_compaction
+                  {
+                    provider = "openai";
+                    id = Some "cmp_1";
+                    encrypted = None;
+                    text = Some "t";
+                  }))
+      && js498
+           (Message.Array
+              (R498.lower_message ~provider:"openai"
+                 (Provider_openai.Effort_update None)))
+         = "[{\"type\":\"configuration_update\",\"reasoning\":{\"effort\":\"medium\"}}]");
+   check "D498 lower_tool function and native matrix"
+     (let ntool498 native =
+        Provider_openai.make_tool ~name:"nt" ~description:"d"
+          ~input_schema:(obj498 []) ~native ()
+      in
+      js498 (R498.lower_tool (fn_tool498 "f"))
+      = "{\"type\":\"function\",\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}"
+      && js498
+           (R498.lower_tool
+              (Provider_openai.make_tool ~name:"f" ~description:"d"
+                 ~input_schema:(obj498 []) ~async_:true ()))
+         = "{\"type\":\"function\",\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false,\"async\":true}"
+      && js498
+           (R498.lower_tool
+              (Provider_openai.make_tool ~name:"f" ~description:"d"
+                 ~input_schema:(obj498 []) ~async_:false ()))
+         = "{\"type\":\"function\",\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}"
+      && js498
+           (R498.lower_tool ~provider:"meta"
+              (ntool498
+                 (obj498
+                    [
+                      ( "meta",
+                        obj498
+                          [ ("type", str498 "web_search"); ("x", Message.Int 1) ]
+                      );
+                    ])))
+         = "{\"type\":\"web_search\",\"x\":1}"
+      && fails498
+           "Alibaba Responses native tool type must be web_search, web_extractor, or code_interpreter"
+           (fun () ->
+             R498.lower_tool ~provider:"alibaba"
+               (ntool498
+                  (obj498
+                     [
+                       ( "alibaba",
+                         obj498 [ ("type", str498 "file_search") ] );
+                     ])))
+      && fails498
+           "Meta Responses native tool type must be web_search or image_generation"
+           (fun () ->
+             R498.lower_tool ~provider:"meta"
+               (ntool498
+                  (obj498
+                     [ ("meta", obj498 [ ("type", str498 "code_interpreter") ]) ])))
+      && fails498 "OpenAI Responses does not support provider-native tool nt"
+           (fun () ->
+             R498.lower_tool
+               (ntool498
+                  (obj498
+                     [ ("meta", obj498 [ ("type", str498 "web_search") ]) ])))
+      && fails498 "OpenAI Responses does not support provider-native tool nt"
+           (fun () -> R498.lower_tool (ntool498 (str498 "junk")))
+      && fails498 "Open Responses does not support provider-native tool nt"
+           (fun () ->
+             R498.lower_tool ~native_tool_key:None
+               (ntool498
+                  (obj498
+                     [ ("openai", obj498 [ ("type", str498 "web_search") ]) ])))
+      && js498
+           (R498.lower_tool ~native_tool_key:(Some "zzz")
+              (ntool498
+                 (obj498 [ ("zzz", obj498 [ ("type", str498 "anything") ]) ])))
+         = "{\"type\":\"anything\"}");
+   check "D498 tool choice and hosted validation table"
+     (js498 (R498.lower_tool_choice Provider_openai.Auto) = "\"auto\""
+      && js498 (R498.lower_tool_choice Provider_openai.None_choice) = "\"none\""
+      && js498 (R498.lower_tool_choice Provider_openai.Required) = "\"required\""
+      && js498 (R498.lower_tool_choice (Provider_openai.Function "f"))
+         = "{\"type\":\"function\",\"name\":\"f\"}"
+      && (let ok498 tool =
+            try
+              R498.validate_hosted_tool tool;
+              true
+            with Failure _ -> false
+          in
+          let img498 fields =
+            obj498 (("type", str498 "image_generation") :: fields)
+          in
+          ok498 (img498 [])
+          && ok498 (img498 [ ("action", str498 "edit") ])
+          && not (ok498 (img498 [ ("action", str498 "delete") ]))
+          && not (ok498 (img498 [ ("background", Message.Bool true) ]))
+          && ok498 (img498 [ ("input_fidelity", str498 "high") ])
+          && not (ok498 (img498 [ ("output_format", str498 "gif") ]))
+          && ok498 (img498 [ ("quality", str498 "low") ])
+          && ok498 (img498 [ ("output_compression", Message.Int 0) ])
+          && ok498 (img498 [ ("output_compression", Message.Int 100) ])
+          && not (ok498 (img498 [ ("output_compression", Message.Int 101) ]))
+          && not (ok498 (img498 [ ("output_compression", Message.Int (-1)) ]))
+          && not
+               (ok498 (img498 [ ("output_compression", Message.Float 50.) ]))
+          && ok498 (img498 [ ("partial_images", Message.Int 0) ])
+          && not (ok498 (img498 [ ("partial_images", Message.Int (-1)) ]))
+          && ok498 (img498 [ ("size", str498 "auto") ])
+          && ok498 (img498 [ ("size", str498 "1024x1024") ])
+          && not (ok498 (img498 [ ("size", str498 "0x10") ]))
+          && not (ok498 (img498 [ ("size", str498 "-5x10") ]))
+          && not (ok498 (img498 [ ("size", str498 "10x10 ") ]))
+          && not (ok498 (img498 [ ("size", str498 "10X10") ]))
+          && not (ok498 (img498 [ ("size", Message.Int 10) ]))));
+   check "D498 hosted validation video and passthrough"
+     (let ok498 tool =
+        try
+          R498.validate_hosted_tool tool;
+          true
+        with Failure _ -> false
+      in
+      ok498 (obj498 [ ("type", str498 "video_read") ])
+      && ok498
+           (obj498
+              [ ("type", str498 "video_read"); ("execution", str498 "server") ])
+      && fails498
+           "OpenAI Responses video_read tool supports only server execution"
+           (fun () ->
+             R498.validate_hosted_tool
+               (obj498
+                  [
+                    ("type", str498 "video_read");
+                    ("execution", str498 "client");
+                  ]))
+      && ok498
+           (obj498
+              [ ("type", str498 "web_search"); ("size", Message.Int 3) ])
+      && ok498 (str498 "junk") && ok498 (obj498 []));
+   check "D498 body minimal and full options order"
+     (js498 (R498.body req498)
+      = "{\"model\":\"m498\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]}],\"stream\":true}"
+      && keys498
+           (R498.body
+              {
+                req498 with
+                max_output_tokens = Some 10;
+                temperature = Some 0.5;
+                top_p = Some 0.9;
+                presence_penalty = Some 0.1;
+                frequency_penalty = Some 0.2;
+                prompt_cache_key = Some "k";
+                reasoning_mode = Some "pro";
+                reasoning_context = Some "all";
+                options =
+                  {
+                    R498.default_options with
+                    store = Some false;
+                    metadata = Some [ ("a", "b"); ("a", "c") ];
+                    safety_identifier = Some "sid";
+                    include_obfuscation = Some true;
+                    top_logprobs = Some 3;
+                    reasoning_effort = Some "high";
+                    reasoning_summary = Some "auto";
+                    include_ = Some [ "x" ];
+                    text_verbosity = Some "low";
+                    service_tier = Some "flex";
+                    truncation = Some "auto";
+                    max_tool_calls = Some 2;
+                    parallel_tool_calls = Some true;
+                  };
+              })
+         = [
+             "model";
+             "input";
+             "stream";
+             "max_output_tokens";
+             "temperature";
+             "top_p";
+             "presence_penalty";
+             "frequency_penalty";
+             "store";
+             "metadata";
+             "safety_identifier";
+             "stream_options";
+             "top_logprobs";
+             "prompt_cache_key";
+             "include";
+             "reasoning";
+             "text";
+             "service_tier";
+             "max_tool_calls";
+             "parallel_tool_calls";
+             "truncation";
+           ]
+      && fld498 "metadata"
+           (R498.body
+              {
+                req498 with
+                options =
+                  {
+                    R498.default_options with
+                    metadata = Some [ ("a", "b"); ("a", "c") ];
+                  };
+              })
+         = Some (obj498 [ ("a", str498 "b"); ("a", str498 "c") ])
+      && fld498 "include"
+           (R498.body
+              {
+                req498 with
+                options = { R498.default_options with include_ = Some [] };
+              })
+         = None);
+   check "D498 body reasoning persistent context management"
+     (fld498 "reasoning"
+        (R498.body
+           {
+             req498 with
+             persistent_deadline = Some "2030";
+             options =
+               {
+                 R498.default_options with
+                 reasoning_effort = Some "high";
+                 reasoning_summary = Some "auto";
+               };
+           })
+      = Some
+          (obj498
+             [
+               ("summary", str498 "auto");
+               ( "experimental",
+                 obj498
+                   [ ("persistent", obj498 [ ("deadline", str498 "2030") ]) ]
+               );
+             ])
+      && fld498 "tools"
+           (R498.body { req498 with persistent_deadline = Some "2030" })
+         = Some (Message.Array [ obj498 [ ("type", str498 "clock") ] ])
+      && fld498 "context_management"
+           (R498.body { req498 with context_management = [ Some 100; None ] })
+         = Some
+             (Message.Array
+                [
+                  obj498
+                    [
+                      ("type", str498 "compaction");
+                      ("compact_threshold", Message.Int 100);
+                    ];
+                  obj498 [ ("type", str498 "compaction") ];
+                ])
+      && fld498 "reasoning" (R498.body req498) = None
+      && fld498 "tools" (R498.body req498) = None);
+   check "D498 body tool choice selection rules"
+     (fails498
+        "Tool choice names \"nope\", which is not one of the request's tools"
+        (fun () ->
+          R498.body
+            { req498 with tool_choice = Some (Provider_openai.Function "nope") })
+      && fld498 "tool_choice"
+           (R498.body
+              { req498 with tool_choice = Some Provider_openai.None_choice })
+         = None
+      && fld498 "tool_choice"
+           (R498.body
+              {
+                req498 with
+                tools = [ fn_tool498 "f" ];
+                tool_choice = Some Provider_openai.Auto;
+                options =
+                  {
+                    R498.default_options with
+                    allowed_tools = Some ("auto", []);
+                  };
+              })
+         = Some (str498 "auto")
+      && fld498 "tool_choice"
+           (R498.body
+              {
+                req498 with
+                tools = [ fn_tool498 "f" ];
+                tool_choice = Some Provider_openai.Auto;
+                options =
+                  {
+                    R498.default_options with
+                    allowed_tools = Some ("required", [ "f"; "zz" ]);
+                  };
+              })
+         = Some
+             (obj498
+                [
+                  ("type", str498 "allowed_tools");
+                  ("mode", str498 "required");
+                  ( "tools",
+                    Message.Array
+                      [
+                        obj498
+                          [ ("type", str498 "function"); ("name", str498 "f") ];
+                        obj498
+                          [
+                            ("type", str498 "function"); ("name", str498 "zz");
+                          ];
+                      ] );
+                ])
+      && fld498 "tool_choice"
+           (R498.body
+              {
+                req498 with
+                hosted_tools = [ obj498 [ ("type", str498 "web_search") ] ];
+                tool_choice = Some (Provider_openai.Function "web_search");
+              })
+         = Some (obj498 [ ("type", str498 "web_search") ]));
+   check "D498 body additional tools declaration layout"
+     (let ntool498 =
+        Provider_openai.make_tool ~name:"nt" ~description:"d"
+          ~input_schema:(obj498 [])
+          ~native:(obj498 [ ("openai", obj498 [ ("type", str498 "web_search") ]) ])
+          ()
+      in
+      let declares498 =
+        R498.body
+          {
+            req498 with
+            tool_update_extension = true;
+            tool_updates = [ "add" ];
+            tools = [ fn_tool498 "f"; ntool498 ];
+          }
+      in
+      (match fld498 "input" declares498 with
+       | Some (Message.Array (head :: _)) ->
+           fld498 "type" head = Some (str498 "additional_tools")
+           && fld498 "role" head = Some (str498 "developer")
+       | _ -> false)
+      && fld498 "tools" declares498
+         = Some (Message.Array [ obj498 [ ("type", str498 "web_search") ] ])
+      && (let all_native498 =
+            R498.body
+              {
+                req498 with
+                tool_update_extension = true;
+                tool_updates = [ "add" ];
+                tools = [ ntool498 ];
+              }
+          in
+          fld498 "tools" all_native498
+          = Some (Message.Array [ obj498 [ ("type", str498 "web_search") ] ])
+          && not (contains498 (js498 all_native498) "additional_tools"))
+      && not
+           (contains498
+              (js498
+                 (R498.body
+                    {
+                      req498 with
+                      tool_update_extension = true;
+                      tool_updates = [ "add" ];
+                      context_management = [ None ];
+                      tools = [ fn_tool498 "f" ];
+                    }))
+              "additional_tools")
+      && not
+           (contains498
+              (js498
+                 (R498.body
+                    {
+                      req498 with
+                      tool_update_extension = true;
+                      tool_updates = [ "remove" ];
+                      tools = [ fn_tool498 "f" ];
+                    }))
+              "additional_tools"));
+   check "D498 body timing filter coalesce conversation"
+     (js498
+        (R498.body
+           {
+             req498 with
+             hosted_items =
+               [
+                 obj498 [ ("type", str498 "clock_call") ];
+                 obj498 [ ("type", Message.Int 3) ];
+                 str498 "junk";
+                 obj498 [ ("type", str498 "web_search_call") ];
+               ];
+           })
+      = "{\"model\":\"m498\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]},{\"type\":3},\"junk\",{\"type\":\"web_search_call\"}],\"stream\":true}"
+      && contains498
+           (js498
+              (R498.body
+                 {
+                   req498 with
+                   persistent_deadline = Some "2030";
+                   hosted_items = [ obj498 [ ("type", str498 "clock_call") ] ];
+                 }))
+           "\"type\":\"clock_call\""
+      && js498
+           (R498.body
+              {
+                (R498.default_request ~provider:"openai" ~model:"m498"
+                   [
+                     Provider_openai.Effort_update (Some "low");
+                     Provider_openai.Effort_update None;
+                     Provider_openai.User "x";
+                     Provider_openai.Effort_update (Some "high");
+                   ])
+                with
+                system = [ "sys" ];
+              })
+         = "{\"model\":\"m498\",\"input\":[{\"type\":\"message\",\"role\":\"developer\",\"content\":\"sys\"},{\"type\":\"configuration_update\",\"reasoning\":{\"effort\":\"medium\"}},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"x\"}]},{\"type\":\"configuration_update\",\"reasoning\":{\"effort\":\"high\"}}],\"stream\":true}"
+      && keys498
+           (R498.lower_conversation
+              {
+                req498 with
+                system = [ "s" ];
+                tools = [ fn_tool498 "f" ];
+                options = { R498.default_options with store = Some true };
+              })
+         = [ "model"; "input" ]);
+   check "D498 map usage shapes"
+     (R498.map_usage None = None && R498.map_usage (Some Message.Null) = None
+      && (match
+            R498.map_usage
+              (Some
+                 (obj498
+                    [
+                      ("input_tokens", Message.Int 10);
+                      ("output_tokens", Message.Int 5);
+                      ( "input_tokens_details",
+                        obj498
+                          [
+                            ("cached_tokens", Message.Int 8);
+                            ("cache_write_tokens", Message.Int 4);
+                          ] );
+                      ( "output_tokens_details",
+                        obj498 [ ("reasoning_tokens", Message.Int 2) ] );
+                    ]))
+          with
+          | Some u ->
+              u.Turn.inputTokens = Some 10. && u.outputTokens = Some 5.
+              && u.nonCachedInputTokens = Some 0.
+              && u.cacheReadInputTokens = Some 8.
+              && u.cacheWriteInputTokens = Some 4.
+              && u.reasoningTokens = Some 2. && u.totalTokens = Some 15.
+              && u.cost_usd = None && u.cost_source = None
+          | None -> false)
+      && (match
+            R498.map_usage
+              (Some
+                 (obj498
+                    [
+                      ("input_tokens", Message.Int 10);
+                      ("total_tokens", Message.Int 99);
+                    ]))
+          with
+          | Some u -> u.totalTokens = Some 99.
+          | None -> false)
+      && (match
+            R498.map_usage
+              (Some
+                 (obj498
+                    [
+                      ( "copilot_usage",
+                        obj498 [ ("total_nano_aiu", Message.Float 2e11) ] );
+                    ]))
+          with
+          | Some u -> u.cost_usd = Some 2. && u.cost_source = Some "provider"
+          | None -> false)
+      && (match
+            R498.map_usage (Some (obj498 [ ("cost", Message.Float (-1.)) ]))
+          with
+          | Some u -> u.cost_usd = None && u.inputTokens = None
+          | None -> false)
+      && (match R498.map_usage (Some (str498 "junk")) with
+          | Some u -> u.inputTokens = None && u.totalTokens = None
+          | None -> false));
+   check "D498 parser text phase flow"
+     (let p498 = R498.create_parser ~metadata_key:"openai" () in
+      step498 p498
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"msg_1\",\"phase\":\"commentary\"}}"
+      = ""
+      && step498 p498
+           "{\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"delta\":\"hel\"}"
+         = "TS msg_1 {\"openai\":{\"itemId\":\"msg_1\",\"phase\":\"commentary\"}} | TD msg_1 hel"
+      && step498 p498
+           "{\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"delta\":\"\"}"
+         = ""
+      && step498 p498
+           "{\"type\":\"response.output_text.delta\",\"item_id\":\"msg_2\",\"delta\":\"no\"}"
+         = ""
+      && step498 p498
+           "{\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"msg_2\",\"phase\":\"bogus\"}}"
+         = "TE msg_1 - {\"openai\":{\"itemId\":\"msg_1\",\"phase\":\"commentary\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"message\",\"id\":\"msg_2\",\"content\":[{\"type\":\"output_text\",\"text\":\"world\"},{\"type\":\"refusal\",\"refusal\":\"\"}]}}"
+         = "TS msg_2 {\"openai\":{\"itemId\":\"msg_2\"}} | TE msg_2 world {\"openai\":{\"itemId\":\"msg_2\"}}"
+      && step498 p498 "{\"type\":\"response.output_text.delta\",\"delta\":\"x\"}"
+         = "ERR invalid-output response.output_text.delta is missing item_id code=- status=-"
+      && step498 p498
+           "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"service_tier\":\"flex\",\"usage\":{\"input_tokens\":3,\"output_tokens\":4}}}"
+         = "FIN stop raw=- usage=in=3. out=4. tot=7. {\"openai\":{\"responseId\":\"resp_1\",\"serviceTier\":\"flex\"}}");
+   check "D498 parser reasoning flow and overlap"
+     (let p498 = R498.create_parser () in
+      step498 p498
+        "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"encrypted_content\":\"E\"}}"
+      = "RS rs_1:0 {\"openresponses\":{\"itemId\":\"rs_1\",\"reasoningEncryptedContent\":\"E\"}}"
+      && step498 p498
+           "{\"type\":\"response.reasoning_summary_text.delta\",\"item_id\":\"rs_1\",\"delta\":\"th\"}"
+         = "RD rs_1:0 th"
+      && step498 p498
+           "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"rs_2\"}}"
+         = "ERR invalid-output response.output_item.added started reasoning before the previous item ended code=- status=-"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"a\"},{\"type\":\"other\",\"text\":\"z\"},{\"type\":\"summary_text\",\"text\":\"\"}],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"c\"}]}}"
+         = "RE rs_1:0 a\n\n {\"openresponses\":{\"itemId\":\"rs_1\",\"reasoningEncryptedContent\":null}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"rs_9\",\"summary\":[],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"only\"}]}}"
+         = "RS rs_9 {\"openresponses\":{\"itemId\":\"rs_9\",\"reasoningEncryptedContent\":null}} | RE rs_9 only {\"openresponses\":{\"itemId\":\"rs_9\",\"reasoningEncryptedContent\":null}}"
+      && (let p498 = R498.create_parser () in
+          step498 p498
+            "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"\"}],\"content\":[{\"type\":\"reasoning_text\",\"text\":\"c1\"},{\"type\":\"reasoning_text\",\"text\":\"c2\"}]}}"
+          = "RS rs_1 {\"openresponses\":{\"itemId\":\"rs_1\",\"reasoningEncryptedContent\":null}} | RE rs_1 c1\n\nc2 {\"openresponses\":{\"itemId\":\"rs_1\",\"reasoningEncryptedContent\":null}}"));
+   check "D498 parser function call lifecycle"
+     (let p498 = R498.create_parser ~metadata_key:"openai" () in
+      step498 p498
+        "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{\\\"x\\\":\"}}"
+      = "TIS c1 f"
+      && step498 p498
+           "{\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_1\",\"delta\":\"1}\"}"
+         = "TID c1 1}"
+      && step498 p498
+           "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_1\",\"arguments\":\"{\\\"x\\\":1}\"}"
+         = ""
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{\\\"x\\\":2}\"}}"
+         = "TIE c1 | TC c1 f {\"x\":2} pe=- {\"openai\":{\"itemId\":\"fc_1\"}}"
+      && (let p498 = R498.create_parser () in
+          ignore
+            (step498 p498
+               "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\"}}");
+          step498 p498
+            "{\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_1\",\"arguments\":\"{\\\"y\\\":2}\"}"
+          = ""
+          && step498 p498
+               "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"c1\",\"name\":\"f\"}}"
+             = "TIE c1 | TC c1 f {\"y\":2} pe=- {\"openresponses\":{\"itemId\":\"fc_1\"}}"));
+   check "D498 parser done only invalid and completed recovery"
+     (let p498 = R498.create_parser ~metadata_key:"openai" () in
+      step498 p498
+        "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_2\",\"call_id\":\"c2\",\"name\":\"g\",\"arguments\":\"  \"}}"
+      = "TIS c2 g | TIE c2 | TC c2 g {} pe=- {\"openai\":{\"itemId\":\"fc_2\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_3\",\"call_id\":\"c3\",\"name\":\"h\",\"arguments\":\"{bad\"}}"
+         = "TIS c3 h | TIE c3 | TIErr c3 {bad"
+      && step498 p498
+           "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_4\",\"call_id\":\"c4\",\"name\":\"i\",\"arguments\":\"{}\"}}"
+         = "TIS c4 i"
+      && step498 p498
+           "{\"type\":\"response.completed\",\"response\":{\"output\":[{\"type\":\"function_call\",\"id\":\"fc_4\",\"call_id\":\"c4\",\"name\":\"i\",\"arguments\":\"{\\\"y\\\":9}\"}]}}"
+         = "TIE c4 | TC c4 i {\"y\":9} pe=- {\"openai\":{\"itemId\":\"fc_4\"}} | FIN tool-calls raw=- usage=- -");
+   check "D498 parser custom call lifecycle"
+     (let schema498 =
+        obj498
+          [
+            ("type", str498 "object");
+            ( "properties",
+              obj498 [ ("input", obj498 [ ("type", str498 "string") ]) ] );
+            ("required", Message.Array [ str498 "input" ]);
+          ]
+      in
+      let tool498 =
+        Provider_openai.make_tool ~name:"ct" ~description:"d"
+          ~input_schema:schema498
+          ~freeform:(Ai_freeform.Text (Some "input"))
+          ()
+      in
+      let custom498 = R498.custom_tools [ tool498 ] [ "text" ] in
+      let p498 = R498.create_parser ~custom_tools:custom498 () in
+      step498 p498
+        "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"c1\",\"name\":\"ct\",\"input\":\"hel\"}}"
+      = "TIS c1 ct | TID c1 {\"input\":\"hel"
+      && step498 p498
+           "{\"type\":\"response.custom_tool_call_input.delta\",\"item_id\":\"ctc_1\",\"delta\":\"lo\"}"
+         = "TID c1 lo"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"c1\",\"name\":\"ct\",\"input\":\"hello\"}}"
+         = "TID c1 \"} | TIE c1 | TC c1 ct {\"input\":\"hello\"} pe=- {\"openresponses\":{\"itemId\":\"ctc_1\",\"custom\":true}}"
+      && (let p498 = R498.create_parser ~custom_tools:custom498 () in
+          ignore
+            (step498 p498
+               "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"c1\",\"name\":\"ct\",\"input\":\"hel\"}}");
+          step498 p498
+            "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"c1\",\"name\":\"ct\",\"input\":\"bye\"}}"
+          = "TIE c1 | TC c1 ct {\"input\":\"bye\"} pe=- {\"openresponses\":{\"itemId\":\"ctc_1\",\"custom\":true}}"));
+   check "D498 parser hosted common shapes"
+     (let p498 = R498.create_parser ~metadata_key:"openai" () in
+      step498 p498
+        "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_call\",\"id\":\"ws_1\"}}"
+      = "TC ws_1 web_search {} pe=true {\"openai\":{\"itemId\":\"ws_1\"}} | TR ws_1 web_search {\"type\":\"json\",\"value\":{\"type\":\"web_search_call\",\"id\":\"ws_1\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"file_search_call\",\"id\":\"fs_1\",\"error\":{\"code\":\"x\"}}}"
+         = "TC fs_1 file_search {\"queries\":[]} pe=true {\"openai\":{\"itemId\":\"fs_1\"}} | TR fs_1 file_search {\"type\":\"error\",\"value\":{\"code\":\"x\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"container_id\":\"box\",\"code\":\"print(1)\",\"extra\":1}}"
+         = "TC ci_1 code_interpreter {\"code\":\"print(1)\",\"container_id\":\"box\"} pe=true {\"openai\":{\"itemId\":\"ci_1\"}} | TR ci_1 code_interpreter {\"type\":\"json\",\"value\":{\"type\":\"code_interpreter_call\",\"id\":\"ci_1\",\"container_id\":\"box\",\"code\":\"print(1)\",\"extra\":1}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"mcp_call\",\"id\":\"m_1\",\"server_label\":\"srv\",\"name\":\"tool\",\"arguments\":\"{}\"}}"
+         = "TC m_1 mcp {\"server_label\":\"srv\",\"name\":\"tool\",\"arguments\":\"{}\"} pe=true {\"openai\":{\"itemId\":\"m_1\"}} | TR m_1 mcp {\"type\":\"json\",\"value\":{\"type\":\"mcp_call\",\"id\":\"m_1\",\"server_label\":\"srv\",\"name\":\"tool\",\"arguments\":\"{}\"}}"
+      && (let p498 = R498.create_parser () in
+          step498 p498
+            "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"clock_call\",\"id\":\"ck_1\",\"call_id\":\"c9\"}}"
+          = ""
+          && step498 p498
+               "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"x_search_call\",\"id\":\"x_1\"}}"
+             = ""));
+   check "D498 parser hosted openai shapes and image result"
+     (let p498 = R498.create_parser ~metadata_key:"openai" () in
+      step498 p498
+        "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"id\":\"ig_1\",\"result\":\"aGk=\",\"output_format\":\"webp\"}}"
+      = "TC ig_1 image_generation {} pe=true {\"openai\":{\"itemId\":\"ig_1\"}} | TR ig_1 image_generation {\"type\":\"content\",\"value\":[{\"type\":\"file\",\"uri\":\"data:image/webp;base64,aGk=\",\"mime\":\"image/webp\"}]}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"id\":\"ig_2\",\"result\":\"!!!\"}}"
+         = "ERR invalid-output OpenAI Responses returned invalid image base64 code=- status=-"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"id\":\"ig_3\",\"result\":5}}"
+         = "ERR invalid-output OpenAI Responses returned a malformed image_generation_call item code=- status=-"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"computer_call\",\"id\":\"cp_1\"}}"
+         = "TC cp_1 computer_use {} pe=true {\"openai\":{\"itemId\":\"cp_1\"}} | TR cp_1 computer_use {\"type\":\"json\",\"value\":{\"type\":\"computer_call\",\"id\":\"cp_1\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"video_read_call\",\"id\":\"v_1\",\"file_id\":\"f1\",\"type2\":\"x\"}}"
+         = "TC v_1 video_read {\"file_id\":\"f1\",\"type2\":\"x\"} pe=true {\"openai\":{\"itemId\":\"v_1\"}} | TR v_1 video_read {\"type\":\"json\",\"value\":{\"type\":\"video_read_call\",\"id\":\"v_1\",\"file_id\":\"f1\",\"type2\":\"x\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning_deadline\",\"id\":\"d_2\",\"reason\":\"why\",\"deadline\":\"2030\"}}"
+         = "TC d_2 reasoning_deadline {\"reason\":\"why\",\"deadline\":\"2030\"} pe=true {\"openai\":{\"itemId\":\"d_2\"}} | TR d_2 reasoning_deadline {\"type\":\"json\",\"value\":{\"type\":\"reasoning_deadline\",\"id\":\"d_2\",\"reason\":\"why\",\"deadline\":\"2030\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"clock_call\",\"id\":\"ck_1\"}}"
+         = "TC ck_1 clock {} pe=true {\"openai\":{\"itemId\":\"ck_1\"}} | TR ck_1 clock {\"type\":\"json\",\"value\":{\"type\":\"clock_call\",\"id\":\"ck_1\"}}"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"web_search_preview_call\",\"id\":\"ws_2\",\"action\":{\"query\":\"q\"}}}"
+         = "TC ws_2 web_search_preview {\"query\":\"q\"} pe=true {\"openai\":{\"itemId\":\"ws_2\"}} | TR ws_2 web_search_preview {\"type\":\"json\",\"value\":{\"type\":\"web_search_preview_call\",\"id\":\"ws_2\",\"action\":{\"query\":\"q\"}}}");
+   check "D498 parser compaction mint and slot adoption"
+     (let p498 = R498.create_parser ~metadata_key:"openai" () in
+      step498 p498
+        "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"compaction\",\"id\":\"cmp_1\",\"encrypted_content\":\"E\"}}"
+      = "COMP openai cmp_1"
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"compaction\",\"id\":\"cmp_1\",\"encrypted_content\":\"E\"}}"
+         = ""
+      && step498 p498
+           "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"compaction\",\"id\":\"cmp_2\"}}"
+         = "ERR invalid-output Compaction output is missing its encrypted content code=- status=-"
+      && (let p498 = R498.create_parser () in
+          contains498
+            (step498 p498
+               "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"hi\"}]}}")
+            "TS msg_local")
+      && (let p498 = R498.create_parser () in
+          ignore
+            (step498 p498
+               "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{}\"}}");
+          step498 p498
+            "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_2\",\"call_id\":\"c2\",\"name\":\"g\",\"arguments\":\"{\\\"z\\\":3}\"}}"
+          = "TIE c1 | TC c1 f {\"z\":3} pe=- {\"openresponses\":{\"itemId\":\"fc_1\"}}"));
+   check "D498 finish mapping and refusal"
+     (let fin498 payload =
+        step498 (R498.create_parser ()) payload
+      in
+      fin498 "{\"type\":\"response.incomplete\"}"
+      = "FIN unknown raw=- usage=- -"
+      && fin498
+           "{\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"content_filter\"}}}"
+         = "FIN content-filter raw=content_filter usage=- -"
+      && fin498
+           "{\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"reasoning_deadline_exceeded\"}}}"
+         = "FIN stop raw=reasoning_deadline_exceeded usage=- -"
+      && fin498
+           "{\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"weird\"}}}"
+         = "FIN unknown raw=weird usage=- -"
+      && fin498
+           "{\"type\":\"response.completed\",\"response\":{\"incomplete_details\":{\"reason\":\"weird\"}}}"
+         = "FIN unknown raw=weird usage=- -"
+      && (let p498 = R498.create_parser () in
+          ignore
+            (step498 p498
+               "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"msg_1\"}}");
+          step498 p498
+            "{\"type\":\"response.refusal.delta\",\"item_id\":\"msg_1\",\"delta\":\"no\"}"
+          = "TS msg_1 {\"openresponses\":{\"itemId\":\"msg_1\"}} | TD msg_1 no"
+          && step498 p498 "{\"type\":\"response.completed\",\"response\":{}}"
+             = "TE msg_1 - - | FIN content-filter raw=refusal usage=- -")
+      && (let p498 = R498.create_parser () in
+          step498 p498
+            "{\"type\":\"response.refusal.delta\",\"item_id\":\"msg_9\",\"delta\":\"no\"}"
+          = ""
+          && step498 p498
+               "{\"type\":\"response.refusal.done\",\"item_id\":\"msg_9\"}"
+             = "ERR invalid-output response.refusal.done is malformed code=- status=-"));
+   check "D498 provider failure precedence"
+     (let fail498 payload = step498 (R498.create_parser ()) payload in
+      fail498 "{\"type\":\"error\"}"
+      = "ERR internal {\"type\":\"error\"} code=- status=-"
+      && fail498
+           "{\"type\":\"error\",\"message\":\"\",\"code\":429,\"error\":{\"message\":\"nested\",\"code\":\"inner\"}}"
+         = "ERR unknown 429: nested code=inner status=-"
+      && fail498
+           "{\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"boom\",\"code\":\"srv\"}},\"status\":500}"
+         = "ERR internal srv: boom code=srv status=500"
+      && fail498 "{\"error\":{\"message\":\"untyped\"}}"
+         = "ERR unknown untyped code=- status=-"
+      && fail498 "{\"error\":null}" = ""
+      && fail498 "{\"type\":\"response.created\"}" = ""
+      && fail498 "not json"
+         = "ERR invalid-output Invalid openai-responses stream event code=- status=-"
+      && fail498 "{\"type\":\"response.failed\"}"
+         = "ERR unknown {\"type\":\"response.failed\"} code=- status=-");
+   check "D498 sse terminal hosted lists and raw"
+     (R498.terminal_types
+      = [ "error"; "response.completed"; "response.incomplete"; "response.failed" ]
+      && R498.common_hosted
+         = [
+             "web_search_call";
+             "file_search_call";
+             "code_interpreter_call";
+             "mcp_call";
+           ]
+      && List.length R498.openai_hosted = 15
+      && (match
+            R498.parse_sse
+              "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"msg_1\"}}\n\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"delta\":\"hi\"}\n\ndata: [DONE]\n\n"
+          with
+          | Ok events ->
+              String.concat " | " (List.map ev498 events)
+              = "TS msg_1 {\"openresponses\":{\"itemId\":\"msg_1\"}} | TD msg_1 hi"
+          | Error _ -> false)
+      && step498 (R498.create_parser ~include_raw:true ())
+           "{\"type\":\"response.created\"}"
+         = "RAW {\"type\":\"response.created\"}"
+      && (let p498 = R498.create_parser () in
+          ignore
+            (step498 p498
+               "{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"msg_1\",\"phase\":\"final_answer\"}}");
+          step498 p498
+            "{\"type\":\"response.output_text.done\",\"item_id\":\"msg_1\",\"text\":\"full\"}"
+          = "TS msg_1 {\"openresponses\":{\"itemId\":\"msg_1\",\"phase\":\"final_answer\"}} | TD msg_1 full"
+          && step498 p498
+               "{\"type\":\"response.output_text.done\",\"item_id\":\"msg_1\",\"text\":\"full\"}"
+             = "")));
   print_endline "test_serve_slice_a ok"
