@@ -119898,4 +119898,194 @@ None, None ));
       a.App.name = "N N" && a.App.version = "V\tV" && a.App.channel = "C\nC"
       && ua402 a = "opencode/C\nC/V\tV/N N"));
 
+  (* D403 (self-select, serve P0, codemode skipped):
+     Session_environment deep boundary remainder. D100/D253/D368
+     pinned missing/empty/clear/isolation/global, copy spine vs
+     shared pairs, id byte-sensitivity, scale and churn; this
+     face deepens the remainder: feeding a snapshot back through
+     set (same id and across instances), order significance,
+     prefix ids, separator-bearing keys/values staying distinct,
+     invalid bytes, duplicate-heavy snapshots, interleavings and
+     get-not-creating. Probe-verified against verbatim
+     lib/session_environment.ml; native deferred. Residuals
+     pinned as-is for muse ruling: no key lookup or dedup helper
+     (duplicates kept whole), ids/keys/values unvalidated, and
+     get returns the stored list itself. *)
+  (let module E = Session_environment in
+   check "D403 feeding snapshot back into same id idempotent"
+     (let t = E.create () in
+      E.set t "s" [ ("A", "1"); ("B", "2") ];
+      (match E.get t "s" with
+       | Some snap -> E.set t "s" snap
+       | None -> ());
+      E.get t "s" = Some [ ("A", "1"); ("B", "2") ]);
+   check "D403 snapshot fed across instances survives source clear"
+     (let a = E.create () and b = E.create () in
+      E.set a "s" [ ("K", "v") ];
+      (match E.get a "s" with
+       | Some snap -> E.set b "s" snap
+       | None -> ());
+      E.clear a "s";
+      E.get a "s" = None && E.get b "s" = Some [ ("K", "v") ]);
+   check "D403 pair tuples shared across instances via feed"
+     (let a = E.create () and b = E.create () in
+      E.set a "s" [ ("K", "v") ];
+      (match E.get a "s" with
+       | Some snap -> E.set b "s" snap
+       | None -> ());
+      match (E.get a "s", E.get b "s") with
+      | Some x, Some y -> List.hd x == List.hd y && not (x == y)
+      | _ -> false);
+   check "D403 order significant reversed snapshot distinct"
+     (let t = E.create () in
+      E.set t "fwd" [ ("A", "1"); ("B", "2"); ("C", "3") ];
+      E.set t "rev" [ ("C", "3"); ("B", "2"); ("A", "1") ];
+      E.get t "fwd" <> E.get t "rev"
+      && E.get t "rev" = Some [ ("C", "3"); ("B", "2"); ("A", "1") ]);
+   check "D403 prefix and suffix ids all distinct"
+     (let t = E.create () in
+      List.iter
+        (fun id -> E.set t id [ ("ID", id) ])
+        [ "s"; "s1"; "s12"; "1s"; "12s" ];
+      List.for_all
+        (fun id -> E.get t id = Some [ ("ID", id) ])
+        [ "s"; "s1"; "s12"; "1s"; "12s" ]
+      && E.get t "s123" = None && E.get t "" = None);
+   check "D403 id equal to key and value strings no confusion"
+     (let t = E.create () in
+      E.set t "A" [ ("A", "A") ];
+      E.set t "B" [ ("A", "B") ];
+      E.get t "A" = Some [ ("A", "A") ]
+      && E.get t "B" = Some [ ("A", "B") ]);
+   check "D403 empty nonempty empty transitions"
+     (let t = E.create () in
+      E.set t "s" [];
+      let e1 = E.get t "s" = Some [] in
+      E.set t "s" [ ("A", "1") ];
+      let mid = E.get t "s" = Some [ ("A", "1") ] in
+      E.set t "s" [];
+      e1 && mid && E.get t "s" = Some []);
+   check "D403 clear missing between sets no effect"
+     (let t = E.create () in
+      E.set t "s" [ ("A", "1") ];
+      E.clear t "other";
+      E.clear t "";
+      E.get t "s" = Some [ ("A", "1") ]);
+   check "D403 duplicate keys every position kept"
+     (let t = E.create () in
+      E.set t "s"
+        [ ("A", "1"); ("A", "2"); ("B", "x"); ("A", "3"); ("A", "4") ];
+      match E.get t "s" with
+      | Some stored ->
+          List.length stored = 5
+          && List.filter (fun (k, _) -> k = "A") stored
+             = [ ("A", "1"); ("A", "2"); ("A", "3"); ("A", "4") ]
+      | None -> false);
+   check "D403 keys case distinct no folding"
+     (let t = E.create () in
+      E.set t "s" [ ("A", "upper"); ("a", "lower"); ("Aa", "mixed") ];
+      E.get t "s"
+      = Some [ ("A", "upper"); ("a", "lower"); ("Aa", "mixed") ]);
+   check "D403 separator bearing pairs stay distinct"
+     (let t = E.create () in
+      E.set t "x" [ ("A=B", "C") ];
+      E.set t "y" [ ("A", "B=C") ];
+      E.set t "z" [ ("A:B;C", "D=E") ];
+      E.get t "x" = Some [ ("A=B", "C") ]
+      && E.get t "y" = Some [ ("A", "B=C") ]
+      && E.get t "x" <> E.get t "y"
+      && E.get t "z" = Some [ ("A:B;C", "D=E") ]);
+   check "D403 invalid utf8 high and nul bytes verbatim"
+     (let t = E.create () in
+      let vars =
+        [ ("K\xff\xfe", "v\x80\x81"); ("N\000K", "a\000b");
+          ("\xc3\x28", "\xf0\x28\x8c\x28") ]
+      in
+      E.set t "s\xff" vars;
+      E.get t "s\xff" = Some vars && E.get t "s" = None);
+   check "D403 long key and value lengths exact"
+     (let t = E.create () in
+      let k = String.make 5000 'k' and v = String.make 7000 'v' in
+      E.set t "s" [ (k, v) ];
+      match E.get t "s" with
+      | Some [ (k2, v2) ] ->
+          String.length k2 = 5000 && String.length v2 = 7000
+          && k2 = k && v2 = v
+      | _ -> false);
+   check "D403 thousand identical pairs count kept"
+     (let t = E.create () in
+      E.set t "s" (List.init 1000 (fun _ -> ("K", "v")));
+      match E.get t "s" with
+      | Some stored ->
+          List.length stored = 1000
+          && List.for_all (fun p -> p = ("K", "v")) stored
+      | None -> false);
+   check "D403 interleaved ids final states independent"
+     (let t = E.create () in
+      for i = 1 to 50 do
+        E.set t "even" [ ("I", string_of_int (2 * i)) ];
+        E.set t "odd" [ ("I", string_of_int ((2 * i) - 1)) ]
+      done;
+      E.get t "even" = Some [ ("I", "100") ]
+      && E.get t "odd" = Some [ ("I", "99") ]);
+   check "D403 replacement same content new spine"
+     (let t = E.create () in
+      E.set t "s" [ ("A", "1") ];
+      let first = E.get t "s" in
+      E.set t "s" [ ("A", "1") ];
+      match (first, E.get t "s") with
+      | Some x, Some y -> x = y && not (x == y)
+      | _ -> false);
+   check "D403 get missing does not create entry"
+     (let t = E.create () in
+      let miss = E.get t "ghost" = None in
+      E.clear t "ghost";
+      miss && E.get t "ghost" = None
+      && (E.set t "ghost" [];
+          E.get t "ghost" = Some []));
+   check "D403 global feed and cleanup unique id"
+     (let t = E.create () in
+      E.set t "src" [ ("G", "1") ];
+      (match E.get t "src" with
+       | Some snap -> E.set E.global "d403-serve-slice-xhj1856" snap
+       | None -> ());
+      let seen =
+        E.get E.global "d403-serve-slice-xhj1856" = Some [ ("G", "1") ]
+      in
+      E.clear E.global "d403-serve-slice-xhj1856";
+      seen
+      && E.get E.global "d403-serve-slice-xhj1856" = None
+      && E.get t "src" = Some [ ("G", "1") ]);
+   check "D403 snapshot total byte arithmetic"
+     (let t = E.create () in
+      E.set t "s" [ ("AA", "111"); ("B", "22"); ("", "") ];
+      match E.get t "s" with
+      | Some stored ->
+          List.fold_left
+            (fun acc (k, v) -> acc + String.length k + String.length v)
+            0 stored
+          = 8
+      | None -> false);
+   check "D403 empty key duplicates kept in place"
+     (let t = E.create () in
+      E.set t "s" [ ("", "first"); ("A", "mid"); ("", "last") ];
+      E.get t "s" = Some [ ("", "first"); ("A", "mid"); ("", "last") ]);
+   check "D403 whitespace ids distinct from empty"
+     (let t = E.create () in
+      E.set t "" [ ("W", "empty") ];
+      E.set t " " [ ("W", "space") ];
+      E.set t "\t" [ ("W", "tab") ];
+      E.set t "\n" [ ("W", "newline") ];
+      E.get t "" = Some [ ("W", "empty") ]
+      && E.get t " " = Some [ ("W", "space") ]
+      && E.get t "\t" = Some [ ("W", "tab") ]
+      && E.get t "\n" = Some [ ("W", "newline") ]);
+   check "D403 fresh instance after global set sees nothing"
+     (E.set E.global "d403-fresh-xhj1856" [ ("G", "1") ];
+      let fresh = E.create () in
+      let isolated = E.get fresh "d403-fresh-xhj1856" = None in
+      E.clear E.global "d403-fresh-xhj1856";
+      isolated
+      && E.get E.global "d403-fresh-xhj1856" = None));
+
   print_endline "test_serve_slice_a ok"
