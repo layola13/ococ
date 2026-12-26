@@ -97541,4 +97541,423 @@ None, None ));
               T.mkdir_p ".";
               T.mkdir_p "/";
               true))));
+  (* D309 Migrations deep boundary (self-select): the migration
+     registry and runner -- 78 ids in order, foreign-keys-off set,
+     imperative set, declarative statement counts, legacy auth.json
+     value parsing and method mapping, blob id shape and media
+     sniffing, a full fresh-database apply of all 78 migrations in
+     a unique /tmp scratch (journal, table census, rerun applies
+     nothing), Drizzle journal seeding by name and by timestamp
+     prefix (unknown timestamp is an error, unknown named ids are
+     journaled and ignored), apply_one transaction rollback with
+     foreign_keys pragma restoration, exec CREATE TABLE/INDEX
+     idempotence rewrite (backtick form only), workspace-name and
+     session-metadata imperative bodies, legacy credential import
+     (existing rows kept, wellknown origins merged into kv), blob
+     catalog/hash/cleanup over scratch files, loose_psylocke
+     V1-only refusal, session_asset draft discard, and the
+     hash/copy/link file helpers.  No network, no real user files;
+     every database and file lives in a unique /tmp scratch. *)
+  (let module M = Migrations in
+   let scratch309 tag =
+     let dir =
+       "/tmp/d309-" ^ tag ^ "-" ^ string_of_int (Unix.getpid ()) ^ "-"
+       ^ string_of_int (int_of_float (Unix.time ()))
+     in
+     Unix.mkdir dir 0o755;
+     dir
+   in
+   let open309 dir =
+     match
+       Sqlite_store.open_store ~schema:false (Filename.concat dir "t.db")
+     with
+     | Ok db -> db
+     | Error e -> failwith (Sqlite_store.error_to_string e)
+   in
+   let q309 db cols rest =
+     match Sqlite_store.query db cols rest with
+     | Ok rows ->
+         String.concat ";"
+           (List.map
+              (fun r ->
+                String.concat ","
+                  (List.map (Option.value ~default:"NULL") r))
+              rows)
+     | Error e -> "ERR " ^ Sqlite_store.error_to_string e
+   in
+   let is_ok309 = function Ok _ -> true | Error _ -> false in
+   let err_has309 needle = function
+     | Error e ->
+         let s = Sqlite_store.error_to_string e in
+         let n = String.length needle and m = String.length s in
+         let rec go i =
+           i + n <= m && (String.sub s i n = needle || go (i + 1))
+         in
+         go 0
+     | Ok _ -> false
+   in
+   check "D309 registry shape"
+     (List.length M.ids = 78
+      && List.hd M.ids = "20260127222353_familiar_lady_ursula"
+      && List.nth M.ids 77 = "20261211112203_session_asset"
+      && M.ids = List.sort String.compare M.ids
+      && List.length (List.sort_uniq String.compare M.ids) = 78
+      && List.length M.all = 78
+      && M.wellknown_sources_key = "wellknown:sources"
+      && List.length M.transient_errors = 4
+      && List.mem Unix.EBUSY M.transient_errors
+      && List.mem Unix.ENFILE M.transient_errors);
+   check "D309 fkoff and imperative sets"
+     (List.filter_map
+        (fun m -> if m.M.foreign_keys then None else Some m.M.id)
+        M.all
+      = [ "20260410174513_workspace-name";
+          "20260604172448_event_sourced_session_input";
+          "20260612174303_project_dir_strategy";
+          "20260823191254_nullable_workspace_binding" ]
+      && List.filter_map
+           (fun m ->
+             match m.M.body with
+             | M.Imperative _ -> Some m.M.id
+             | M.Statements _ -> None)
+           M.all
+         = [ "20260410174513_workspace-name";
+             "20260511173437_session-metadata";
+             "20260804233008_loose_psylocke";
+             "20260805200742_import_legacy_credentials";
+             "20261130201611_blob_catalog";
+             "20261202041631_blob_hash";
+             "20261202051500_blob_hash_cleanup";
+             "20261211112203_session_asset" ]);
+   check "D309 statement counts"
+     (List.fold_left
+        (fun a m ->
+          match m.M.body with
+          | M.Statements s -> a + List.length s
+          | M.Imperative _ -> a)
+        0 M.all
+      = 219
+      && List.length M.session_asset_statements = 4
+      && (match List.hd M.all with
+          | { M.body = M.Statements s; _ } -> List.length s = 13
+          | _ -> false)
+      && List.for_all
+           (fun m ->
+             match m.M.body with
+             | M.Statements s -> s <> []
+             | M.Imperative _ -> true)
+           M.all);
+   check "D309 legacy oauth parse"
+     (let lv s =
+        match Json.parse s with
+        | Ok j -> M.legacy_value_of_json j
+        | Error _ -> None
+      in
+      (match
+         lv
+           {|{"type":"oauth","refresh":"r","access":"a","expires":0,"accountId":"acc","enterpriseUrl":"https://e"}|}
+       with
+       | Some
+           (M.Legacy_oauth
+              { refresh = "r"; access = "a"; expires = 0;
+                account_id = Some "acc";
+                enterprise_url = Some "https://e" }) ->
+           true
+       | _ -> false)
+      && (match lv {|{"type":"oauth","refresh":"r","access":"a","expires":5}|} with
+          | Some (M.Legacy_oauth { account_id = None; enterprise_url = None; _ }) ->
+              true
+          | _ -> false)
+      && lv {|{"type":"oauth","refresh":"r","access":"a","expires":-1}|} = None
+      && lv {|{"type":"oauth","refresh":"r","access":"a","expires":1.5}|} = None
+      && lv {|{"type":"oauth","refresh":"r","access":"a"}|} = None
+      && lv {|{"type":"oauth","refresh":"r","access":"a","expires":5,"accountId":3}|}
+         = None
+      && lv {|{"type":"oauth","access":"a","expires":5}|} = None);
+   check "D309 legacy api wellknown reject"
+     (let lv s =
+        match Json.parse s with
+        | Ok j -> M.legacy_value_of_json j
+        | Error _ -> None
+      in
+      (match lv {|{"type":"api","key":"k","metadata":{"a":"b","c":"d"}}|} with
+       | Some (M.Legacy_key { key = "k"; metadata = Some [ ("a", "b"); ("c", "d") ] }) ->
+           true
+       | _ -> false)
+      && (match lv {|{"type":"api","key":"k"}|} with
+          | Some (M.Legacy_key { key = "k"; metadata = None }) -> true
+          | _ -> false)
+      && lv {|{"type":"api","key":"k","metadata":{"a":1}}|} = None
+      && lv {|{"type":"api","key":"k","metadata":null}|} = None
+      && lv {|{"type":"api","metadata":{}}|} = None
+      && (match lv {|{"type":"wellknown","key":"k","token":"t"}|} with
+          | Some (M.Legacy_wellknown { key = "k"; token = "t" }) -> true
+          | _ -> false)
+      && lv {|{"type":"wellknown","key":"k"}|} = None
+      && lv {|{"type":"other","key":"k"}|} = None
+      && lv {|{"key":"k"}|} = None
+      && lv {|"str"|} = None
+      && M.legacy_value_of_json (Json.Array []) = None);
+   check "D309 method strip blob media"
+     (M.legacy_method_id "openai" = "chatgpt-browser"
+      && M.legacy_method_id "github-copilot" = "device"
+      && M.legacy_method_id "opencode" = "device"
+      && M.legacy_method_id "xai" = "device"
+      && M.legacy_method_id "anthropic" = "oauth"
+      && M.legacy_method_id "" = "oauth"
+      && M.strip_trailing_slashes "https://x.example///" = "https://x.example"
+      && M.strip_trailing_slashes "///" = ""
+      && M.strip_trailing_slashes "" = ""
+      && M.strip_trailing_slashes "a/b" = "a/b"
+      && M.is_blob_id "blob_0123456789abABCDEFGHIJKLMN"
+      && not (M.is_blob_id "blob_0123456789ABABCDEFGHIJKLMN")
+      && not (M.is_blob_id "blob_0123456789abABCDEFGHIJKLM")
+      && not (M.is_blob_id "blob_0123456789abABCDEFGHIJKLMNO")
+      && not (M.is_blob_id "blob_0123456789agABCDEFGHIJKLMN")
+      && not (M.is_blob_id "blob_0123456789abABCDEFGHIJKLM-")
+      && M.detect_media_type "\x89PNG\r\n\x1a\nxxxx" = Some "image/png"
+      && M.detect_media_type "hello" = None
+      && M.read_file_opt "/nonexistent/d309" = None);
+   check "D309 fresh apply all and rerun"
+     (let dir = scratch309 "apply" in
+      let db = open309 dir in
+      let r1 = M.apply ~data_dir:dir db in
+      let r2 = M.apply ~data_dir:dir db in
+      let ctx = { M.db; data_dir = dir } in
+      let completed = M.completed_ids ctx in
+      let tables = q309 db [ "count(*)" ] "FROM sqlite_master WHERE type='table'" in
+      let has_asset =
+        q309 db [ "count(*)" ]
+          "FROM sqlite_master WHERE type='table' AND name='session_asset'"
+      in
+      Sqlite_store.close db;
+      r1 = Ok M.ids && r2 = Ok []
+      && (match completed with
+          | Ok ids -> List.length ids = 78
+          | Error _ -> false)
+      && tables = "40" && has_asset = "1");
+   check "D309 drizzle named seed"
+     (let dir = scratch309 "drizzle-named" in
+      let db = open309 dir in
+      let ctx = { M.db; data_dir = dir } in
+      ignore
+        (M.exec ctx
+           "CREATE TABLE __drizzle_migrations (id INTEGER, name TEXT, \
+            created_at INTEGER); INSERT INTO __drizzle_migrations VALUES \
+            (1,'20260127222353_familiar_lady_ursula',1),(2,'unknown_future',2),(3,NULL,3); \
+            CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed \
+            INTEGER NOT NULL);");
+      let seeded = M.seed_from_drizzle ctx in
+      let journal = q309 db [ "id" ] "FROM migration ORDER BY id" in
+      Sqlite_store.close db;
+      is_ok309 seeded
+      && journal = "20260127222353_familiar_lady_ursula;unknown_future");
+   check "D309 drizzle timestamp seed"
+     (let dir = scratch309 "drizzle-ts" in
+      let db = open309 dir in
+      let ctx = { M.db; data_dir = dir } in
+      ignore
+        (M.exec ctx
+           "CREATE TABLE __drizzle_migrations (id INTEGER, created_at \
+            INTEGER); INSERT INTO __drizzle_migrations VALUES \
+            (1, 1769552633000); CREATE TABLE migration (id TEXT PRIMARY \
+            KEY, time_completed INTEGER NOT NULL);");
+      let seeded = M.seed_from_drizzle ctx in
+      let journal = q309 db [ "id" ] "FROM migration" in
+      ignore (M.exec ctx "DELETE FROM migration; UPDATE __drizzle_migrations SET created_at = 1000000000000;");
+      let unknown = M.seed_from_drizzle ctx in
+      Sqlite_store.close db;
+      is_ok309 seeded
+      && journal = "20260127222353_familiar_lady_ursula"
+      && unknown
+         = Error
+             (Sqlite_store.Sqlite_error
+                "Legacy migration timestamp 1000000000000 does not match \
+                 any known migration"));
+   check "D309 apply_one rollback and exec rewrite"
+     (let dir = scratch309 "rollback" in
+      let db = open309 dir in
+      let ctx = { M.db; data_dir = dir } in
+      ignore
+        (M.exec ctx
+           "CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed \
+            INTEGER NOT NULL); CREATE TABLE keepme (x); INSERT INTO \
+            keepme VALUES (1);");
+      let bad =
+        { M.id = "bad_one"; foreign_keys = false;
+          body =
+            M.Statements
+              [ "INSERT INTO keepme VALUES (2);";
+                "INSERT INTO nope309 VALUES (3);" ] }
+      in
+      let r = M.apply_one ctx bad in
+      let keepme = q309 db [ "x" ] "FROM keepme ORDER BY x" in
+      let journal = q309 db [ "count(*)" ] "FROM migration" in
+      let fk = q309 db [ "foreign_keys" ] "FROM pragma_foreign_keys" in
+      let bt1 = M.exec ctx "CREATE TABLE `dup309` (x)" in
+      let bt2 = M.exec ctx "CREATE TABLE `dup309` (x)" in
+      let plain1 = M.exec ctx "CREATE TABLE plain309 (x)" in
+      let plain2 = M.exec ctx "CREATE TABLE plain309 (x)" in
+      let idx1 = M.exec ctx "CREATE INDEX `dup309_idx` ON `dup309` (x)" in
+      let idx2 = M.exec ctx "CREATE UNIQUE INDEX `dup309_idx` ON `dup309` (x)" in
+      let empty = M.exec ctx "   " in
+      let cols = M.table_columns ctx "dup309" in
+      let missing = M.table_columns ctx "nope309" in
+      Sqlite_store.close db;
+      err_has309 "no such table: nope309" r
+      && keepme = "1" && journal = "0" && fk = "1"
+      && is_ok309 bt1 && is_ok309 bt2 && is_ok309 plain1
+      && err_has309 "already exists" plain2
+      && is_ok309 idx1 && is_ok309 idx2 && is_ok309 empty
+      && cols = Ok [ "x" ] && missing = Ok []);
+   check "D309 workspace_name session_metadata"
+     (let dir = scratch309 "ws" in
+      let db = open309 dir in
+      let ctx = { M.db; data_dir = dir } in
+      ignore
+        (M.exec ctx
+           "CREATE TABLE project (id text PRIMARY KEY); CREATE TABLE \
+            workspace (id text PRIMARY KEY, type text NOT NULL, branch \
+            text, directory text, extra text, project_id text NOT NULL); \
+            INSERT INTO project VALUES ('p1'); INSERT INTO workspace \
+            VALUES ('w1','local','main','/d',NULL,'p1'); CREATE TABLE \
+            session (id text);");
+      let r1 = M.workspace_name ctx in
+      let ws = q309 db [ "id"; "name"; "branch" ] "FROM workspace" in
+      let ws_cols = M.table_columns ctx "workspace" in
+      let r2 = M.session_metadata ctx in
+      let r3 = M.session_metadata ctx in
+      let sess_cols = M.table_columns ctx "session" in
+      Sqlite_store.close db;
+      is_ok309 r1 && ws = "w1,,main"
+      && ws_cols
+         = Ok [ "id"; "type"; "name"; "branch"; "directory"; "extra"; "project_id" ]
+      && is_ok309 r2 && is_ok309 r3 && sess_cols = Ok [ "id"; "metadata" ]);
+   check "D309 import legacy credentials"
+     (let dir = scratch309 "import" in
+      let db = open309 dir in
+      let ctx = { M.db; data_dir = dir } in
+      ignore
+        (M.exec ctx
+           "CREATE TABLE credential (id text PRIMARY KEY, integration_id \
+            text, label text, value text, time_created integer, \
+            time_updated integer); CREATE TABLE kv (key text PRIMARY KEY, \
+            value text NOT NULL, time_created integer NOT NULL, \
+            time_updated integer NOT NULL); INSERT INTO kv VALUES \
+            ('wellknown:sources','[\"https://old.example\"]',1,1); INSERT \
+            INTO credential VALUES ('c0','anthropic','API key','{}',1,1);");
+      let auth = Filename.concat dir "auth.json" in
+      let oc = open_out auth in
+      output_string oc
+        {|{"anthropic":{"type":"api","key":"sk-new"},"openai":{"type":"oauth","refresh":"r","access":"a","expires":99,"accountId":"acc"},"https://wk.example///":{"type":"wellknown","key":"k","token":"tok"},"junk":{"type":"nope"},"///":{"type":"api","key":"x"}}|};
+      close_out oc;
+      let r1 = M.import_legacy_credentials ctx auth in
+      let creds =
+        q309 db [ "integration_id"; "label" ]
+          "FROM credential ORDER BY integration_id"
+      in
+      let kv = q309 db [ "value" ] "FROM kv" in
+      let r2 = M.import_legacy_credentials ctx (Filename.concat dir "nope.json") in
+      let oc = open_out auth in
+      output_string oc "[1,2]";
+      close_out oc;
+      let r3 = M.import_legacy_credentials ctx auth in
+      let creds2 = q309 db [ "count(*)" ] "FROM credential" in
+      Sqlite_store.close db;
+      is_ok309 r1
+      && creds = "anthropic,API key;https://wk.example,API key;openai,OAuth"
+      && kv = {|["https://old.example","https://wk.example"]|}
+      && is_ok309 r2 && is_ok309 r3 && creds2 = "3");
+   check "D309 blob catalog hash cleanup"
+     (let dir = scratch309 "blob" in
+      let db = open309 dir in
+      let ctx = { M.db; data_dir = dir } in
+      let blobs = Filename.concat dir "blobs" in
+      Unix.mkdir blobs 0o755;
+      let write name content =
+        let oc = open_out_bin (Filename.concat blobs name) in
+        output_string oc content;
+        close_out oc
+      in
+      write "blob_0123456789abABCDEFGHIJKLMN" "\x89PNG\r\n\x1a\nhello";
+      write "blob_aaaaaaaaaaaabbbbbbbbbbbbbb" "plain text here";
+      write "notablob" "x";
+      let r1 = M.blob_catalog ctx in
+      let rows =
+        q309 db [ "id"; "mime"; "bytes" ] "FROM blob_v2 ORDER BY id"
+      in
+      let r2 = M.blob_hash ctx in
+      let hashed = q309 db [ "id"; "hash" ] "FROM blob_v2 ORDER BY id" in
+      let files1 =
+        Sys.readdir blobs |> Array.to_list |> List.sort String.compare
+      in
+      let r3 = M.blob_hash_cleanup ctx in
+      let files2 =
+        Sys.readdir blobs |> Array.to_list |> List.sort String.compare
+      in
+      let r4 = M.blob_hash_cleanup ctx in
+      Sqlite_store.close db;
+      is_ok309 r1
+      && rows
+         = "blob_0123456789abABCDEFGHIJKLMN,image/png,13;\
+            blob_aaaaaaaaaaaabbbbbbbbbbbbbb,application/octet-stream,15"
+      && is_ok309 r2
+      && hashed
+         = "blob_0123456789abABCDEFGHIJKLMN,\
+            0e8754cfeb908584f7a2f2ccd08e37fda8d3d540cbaf2e16ac559c7ea59a7151;\
+            blob_aaaaaaaaaaaabbbbbbbbbbbbbb,\
+            9cfe2b22fa73ce9a944ab20ac963ce87d27d0eaf5b2435b061c7f6728cb40014"
+      && List.length files1 = 5
+      && is_ok309 r3
+      && files2
+         = [ "0e8754cfeb908584f7a2f2ccd08e37fda8d3d540cbaf2e16ac559c7ea59a7151";
+             "9cfe2b22fa73ce9a944ab20ac963ce87d27d0eaf5b2435b061c7f6728cb40014";
+             "notablob" ]
+      && is_ok309 r4);
+   check "D309 loose session_asset file helpers"
+     (let dir = scratch309 "loose" in
+      let db = open309 dir in
+      let ctx = { M.db; data_dir = dir } in
+      ignore
+        (M.exec ctx
+           "CREATE TABLE migration (id text); INSERT INTO migration VALUES \
+            ('20260730195856_optional_session_title'); CREATE TABLE \
+            message (session_id text); CREATE TABLE session_message \
+            (session_id text); INSERT INTO message VALUES ('s1');");
+      let loose = M.loose_psylocke ctx in
+      Sqlite_store.close db;
+      let dir2 = scratch309 "asset" in
+      let db2 = open309 dir2 in
+      let ctx2 = { M.db = db2; data_dir = dir2 } in
+      ignore
+        (M.exec ctx2
+           "CREATE TABLE migration (id text); INSERT INTO migration \
+            VALUES ('20261210185440_session_asset'); CREATE TABLE \
+            session_asset (oldcol text); CREATE TABLE automation (id \
+            text); CREATE TABLE session_v2 (id text PRIMARY KEY); CREATE \
+            TABLE blob_v2 (id text PRIMARY KEY);");
+      let asset = M.session_asset ctx2 in
+      let asset_cols = M.table_columns ctx2 "session_asset" in
+      let auto_cols = M.table_columns ctx2 "automation" in
+      Sqlite_store.close db2;
+      let oc = open_out_bin (Filename.concat dir "a.txt") in
+      output_string oc "data123";
+      close_out oc;
+      M.copy_file (Filename.concat dir "a.txt") (Filename.concat dir "b.txt");
+      M.link_once (Filename.concat dir "a.txt") (Filename.concat dir "c.txt");
+      M.link_once (Filename.concat dir "a.txt") (Filename.concat dir "c.txt");
+      loose
+      = Error
+          (Sqlite_store.Sqlite_error
+             "Previous V2 database contains V1-only session history")
+      && is_ok309 asset
+      && (match asset_cols with
+          | Ok cols -> List.length cols = 21 && List.hd cols = "id"
+          | Error _ -> false)
+      && auto_cols = Ok [ "id"; "timeout" ]
+      && M.read_file_opt (Filename.concat dir "b.txt") = Some "data123"
+      && (Unix.stat (Filename.concat dir "a.txt")).Unix.st_ino
+         = (Unix.stat (Filename.concat dir "c.txt")).Unix.st_ino
+      && String.length (M.hash_file (Filename.concat dir "a.txt")) = 64))
+;
   print_endline "test_serve_slice_a ok"
