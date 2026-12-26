@@ -93,7 +93,14 @@ Methods: `load` (reply registers id/hooks/tools/commands/
 rpcs/transforms and optional artifact/vcs/worktree provider
 metadata), `hook`, `tool`, `command_execute`,
 `artifact_call`, `vcs_call`, `worktree_call`, `rpc_call`,
-`emit_event`, `dispose`, `ping`. The plugin may issue
+`emit_event`, `dispose`, `ping`. When a request times out
+the host settles it as terminated and sends a
+`{method:"cancel", params:{requestID, method}}`
+notification (no reply); long-running handlers poll
+`Plugin_sdk.cancelled ()` and stop cooperatively --
+including aborting any downstream host session -- instead
+of running to completion behind the terminated UI. The
+plugin may issue
 reverse requests `{reverse_id, method, params}` (storage,
 domain lists, reloads) via `Plugin_sdk.call_host`. One reverse
 method is `event.publish`: params are a `tui.*` bus event
