@@ -144455,4 +144455,222 @@ None, None ));
            (parse481 "{\"type\":\"resource\",\"resource\":{\"blob\":\"AA\"}}")
          = ""
       && M481.prompt_message_text (parse481 "\"x\"") = ""));
+  (* D481fix (muse 98748): evict_if_needed_locked must stop when
+     candidates are exhausted and report loudly. Pre-fix, cap 1
+     with a persistently failing save looped forever: the only
+     candidate failed, was touched, and was retried (D480 explore
+     timeout). Now each candidate is tried at most once per pass;
+     a pass that exhausts every candidate while still over the
+     caps stops, keeps the dirty histories resident, and reports
+     cap / candidate count / save failure on stderr (the backend
+     contract is total, so no exception crosses get/put). Staying
+     over cap with no save failure (drafts/pinned only) and a
+     save failure absorbed by evicting the next candidate stay
+     silent, as pinned in D480. *)
+  (let module S481f = Session_store in
+   let mk481f id =
+     let s =
+       Session.create
+         ~location:{ Session.directory = "/d"; workspaceID = None }
+         id
+     in
+     Session.add_user s ("hist " ^ id);
+     s
+   in
+   let backend481f ~save : S481f.backend =
+     { load =
+         (fun id ->
+           match id with
+           | "e1" | "e2" | "e3" -> Some (mk481f id)
+           | _ -> None);
+       load_metadata = (fun _ -> None);
+       list =
+         (fun ~order:_ ~parent:_ ~search:_ ~directory:_ ~project_id:_
+              ~subpath:_ ~archived:_ ~limit:_ -> []);
+       save;
+       remove = (fun _ -> ());
+       message_owner = (fun _ -> None) }
+   in
+   let count481f st id =
+     match S481f.cached st id with
+     | Some s -> Session.count s
+     | None -> -1
+   in
+   let capture_stderr481f f =
+     flush stderr;
+     let saved = Unix.dup Unix.stderr in
+     let read_end, write_end = Unix.pipe () in
+     Unix.dup2 write_end Unix.stderr;
+     Unix.close write_end;
+     let result =
+       Fun.protect
+         ~finally:(fun () ->
+           flush stderr;
+           Unix.dup2 saved Unix.stderr;
+           Unix.close saved)
+         f
+     in
+     let buf = Buffer.create 256 in
+     let chunk = Bytes.create 256 in
+     let rec drain () =
+       match Unix.read read_end chunk 0 256 with
+       | 0 -> ()
+       | n ->
+           Buffer.add_subbytes buf chunk 0 n;
+           drain ()
+     in
+     drain ();
+     Unix.close read_end;
+     (result, Buffer.contents buf)
+   in
+   check "D481fix cap1 persistent save failure terminates once"
+     (let saves = ref 0 in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f ~save:(fun _ -> incr saves; false));
+      S481f.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      (match S481f.get st "e1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      let got, err =
+        capture_stderr481f (fun () -> S481f.get st "e2")
+      in
+      got <> None && !saves = 1 && S481f.hydrated_count st = 2
+      && count481f st "e1" = 1 && count481f st "e2" = 1
+      && contains err "eviction stopped"
+      && contains err "candidates exhausted"
+      && contains err "hydrated count 2 (cap 1)"
+      && contains err "1 candidate(s) tried"
+      && contains err "backend.save returned false for: e1"
+      && contains err "dirty histories kept resident");
+   check "D481fix multi candidate all fail exhausted"
+     (let saves = ref [] in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f
+           ~save:(fun s ->
+             saves := Session.id s :: !saves;
+             false));
+      S481f.set_cache_limits st ~max_hydrated:2
+        ~max_hydrated_bytes:max_int;
+      List.iter
+        (fun id ->
+          match S481f.get st id with
+          | Some s -> s.Session.title <- Some "dirty"
+          | None -> ())
+        [ "e1"; "e2" ];
+      let got, err =
+        capture_stderr481f (fun () -> S481f.get st "e3")
+      in
+      got <> None && List.rev !saves = [ "e1"; "e2" ]
+      && S481f.hydrated_count st = 3 && count481f st "e1" = 1
+      && count481f st "e2" = 1
+      && contains err "hydrated count 3 (cap 2)"
+      && contains err "2 candidate(s) tried"
+      && contains err "backend.save returned false for: e1, e2");
+   check "D481fix save failure then next candidate evicted silent"
+     (let saves = ref 0 in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f ~save:(fun _ -> incr saves; false));
+      S481f.set_cache_limits st ~max_hydrated:2
+        ~max_hydrated_bytes:max_int;
+      (match S481f.get st "e1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      ignore (S481f.get st "e2");
+      let got, err =
+        capture_stderr481f (fun () -> S481f.get st "e3")
+      in
+      got <> None && !saves = 1 && err = ""
+      && S481f.hydrated_count st = 2 && count481f st "e1" = 1
+      && count481f st "e2" = 0 && count481f st "e3" = 1);
+   check "D481fix clean eviction never saves silent"
+     (let saves = ref 0 in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f ~save:(fun _ -> incr saves; true));
+      S481f.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      ignore (S481f.get st "e1");
+      let got, err =
+        capture_stderr481f (fun () -> S481f.get st "e2")
+      in
+      got <> None && !saves = 0 && err = ""
+      && S481f.hydrated_count st = 1 && count481f st "e1" = 0);
+   check "D481fix draft over cap silent never evicted"
+     (let saves = ref 0 in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f ~save:(fun _ -> incr saves; false));
+      S481f.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      ignore (S481f.create st ~id:"draft" ());
+      ignore
+        (S481f.append_message st "draft" (Message.user ~id:"d1" "keep"));
+      ignore (S481f.get st "e1");
+      let got, err =
+        capture_stderr481f (fun () -> S481f.get st "e2")
+      in
+      got <> None && !saves = 0 && err = ""
+      && S481f.hydrated_count st = 2 && count481f st "draft" = 1
+      && count481f st "e1" = 0);
+   check "D481fix byte cap save failure terminates loud"
+     (let saves = ref 0 in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f ~save:(fun _ -> incr saves; false));
+      S481f.set_cache_limits st ~max_hydrated:max_int
+        ~max_hydrated_bytes:0;
+      (match S481f.get st "e1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      let got, err =
+        capture_stderr481f (fun () -> S481f.get st "e2")
+      in
+      got <> None && !saves = 1 && count481f st "e1" = 1
+      && contains err "candidates exhausted"
+      && contains err "(cap 0)"
+      && contains err "backend.save returned false for: e1");
+   check "D481fix later pass retries after save recovers"
+     (let saves = ref 0 and failing = ref true in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f
+           ~save:(fun _ -> incr saves; not !failing));
+      S481f.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      (match S481f.get st "e1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      let _, err1 =
+        capture_stderr481f (fun () -> S481f.get st "e2")
+      in
+      failing := false;
+      let got, err2 =
+        capture_stderr481f (fun () -> S481f.get st "e3")
+      in
+      contains err1 "candidates exhausted" && got <> None
+      && err2 = "" && !saves = 2 && S481f.hydrated_count st = 1
+      && count481f st "e1" = 0 && count481f st "e3" = 1);
+   check "D481fix dirty save success evicts and updates fingerprint"
+     (let saves = ref 0 in
+      let st = S481f.create_store () in
+      S481f.set_backend st
+        (backend481f ~save:(fun _ -> incr saves; true));
+      S481f.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      (match S481f.get st "e1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      let got, err =
+        capture_stderr481f (fun () -> S481f.get st "e2")
+      in
+      got <> None && !saves = 1 && err = ""
+      && S481f.hydrated_count st = 1 && count481f st "e1" = 0
+      && (match S481f.get st "e1" with
+          | Some s -> Session.count s = 1
+          | None -> false)
+      && !saves = 1));
   print_endline "test_serve_slice_a ok"

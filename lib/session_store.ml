@@ -60,7 +60,10 @@
    draft's history is the only copy and is never dropped. Before
    dropping, a session whose fingerprint changed since load/save
    is written back through [backend.save]; if that fails the
-   session stays hydrated. Sessions with a running turn
+   session stays hydrated, the scan moves to the next candidate,
+   and a pass that exhausts every candidate while still over the
+   caps stops and reports the save failures loudly on stderr
+   rather than retrying them forever. Sessions with a running turn
    (Session_execution.is_active) are pinned. Without a backend
    nothing is evictable: the cache is the only store. *)
 
@@ -222,11 +225,24 @@ let evict_locked store backend entry =
    running turn are pinned; drafts (not persisted) and backend-less
    stores never evict. A single history larger than the byte cap
    stays resident until a later access makes it evictable, so the
-   caps bound the steady state, not one live session. *)
+   caps bound the steady state, not one live session.
+
+   Each candidate is tried at most once per pass ([tried]): a dirty
+   history whose save-on-evict fails stays resident and the scan
+   moves on to the next candidate, but when every candidate has
+   been tried and the caps still cannot be met the pass stops and
+   reports loudly on stderr instead of retrying the same failing
+   save forever. The failed histories are kept resident (never
+   silently dropped); a later pass may retry them. Staying over
+   the caps with no save failure at all (only drafts / pinned /
+   protected sessions resident) is the documented steady state
+   above and stays silent. *)
 let evict_if_needed_locked store ~protect =
   match store.backend with
   | None -> ()
   | Some backend ->
+      let tried = Hashtbl.create 8 in
+      let save_failures = ref [] in
       let rec loop () =
         let count = hydrated_count_locked store in
         if
@@ -239,27 +255,45 @@ let evict_if_needed_locked store ~protect =
               (fun id entry acc ->
                 if
                   entry.evicted || not entry.persisted || id = protect
+                  || Hashtbl.mem tried id
                   || Session_execution.is_active id
                 then acc
                 else
                   match acc with
-                  | None -> Some entry
-                  | Some best ->
+                  | None -> Some (id, entry)
+                  | Some (_, best) ->
                       if entry.last_access < best.last_access then
-                        Some entry
+                        Some (id, entry)
                       else acc)
               store.table None
           in
           match candidate with
-          | None -> ()
-          | Some entry ->
+          | None ->
+              if !save_failures <> [] then begin
+                Printf.eprintf
+                  "session_store: eviction stopped, candidates \
+                   exhausted, still over cap: hydrated count %d \
+                   (cap %d), hydrated bytes %d (cap %d); %d \
+                   candidate(s) tried, backend.save returned false \
+                   for: %s; dirty histories kept resident\n"
+                  count store.max_hydrated store.hydrated_bytes_total
+                  store.max_hydrated_bytes
+                  (List.length !save_failures)
+                  (String.concat ", " (List.rev !save_failures));
+                flush stderr
+              end
+          | Some (id, entry) ->
+              Hashtbl.replace tried id ();
               if evict_locked store backend entry then loop ()
-              else
-                (* Save failed: pin it for this pass by refreshing
-                   its access stamp so the scan moves on instead of
-                   retrying the same entry forever. *)
+              else begin
+                (* Save failed: keep the history resident, refresh
+                   its access stamp so later passes treat it as
+                   recently used, and move on to the next candidate
+                   instead of retrying it in this pass. *)
+                save_failures := id :: !save_failures;
                 touch store entry;
                 loop ()
+              end
       in
       loop ()
 
