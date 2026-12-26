@@ -123873,4 +123873,171 @@ None, None ));
   check "D421 hundred key churn accounting"
     (peak421 = 100 && KM421.size churn421 = 0);
 
+  (* D422 (self-select, serve P0, codemode skipped): Debug_log
+     deep boundary. The module had zero direct references in this
+     test: opt-in diagnostic log gating, credential redaction and
+     truncation. This pins args_enabled forms (separate and
+     --log-level=, case folding, first occurrence wins, empty
+     value scanning on, flag value consumed verbatim), env
+     opt-in spellings, contains_ci, truncate boundaries, redact
+     prefix and sensitive-key shapes with separators and token
+     charset, read_first_line, timestamp/clock shapes, mkdir_p,
+     os_description shape, and the Off-state lifecycle (init
+     stays off, second init is a no-op, log/write_line no-op,
+     path None, reset). Residuals pinned as-is: env spellings
+     are case-sensitive beyond TRUE, redact has no word boundary
+     (mytoken and tokenize both redact), authorization redacts
+     only the Bearer word and leaves the credential after it,
+     and a negative truncate max raises Invalid_argument. *)
+  let module DL422 = Debug_log in
+  check "D422 args empty and unrelated"
+    (not (DL422.args_enabled [])
+     && not (DL422.args_enabled [ "serve"; "--port"; "4096" ]));
+  check "D422 args separate debug all trace case folded"
+    (DL422.args_enabled [ "--log-level"; "debug" ]
+     && DL422.args_enabled [ "--log-level"; "ALL" ]
+     && DL422.args_enabled [ "serve"; "--log-level"; "Trace" ]);
+  check "D422 args separate info warn off"
+    (not (DL422.args_enabled [ "--log-level"; "info" ])
+     && not (DL422.args_enabled [ "--log-level"; "warn" ])
+     && not (DL422.args_enabled [ "--log-level" ]));
+  check "D422 args equals form"
+    (DL422.args_enabled [ "--log-level=debug" ]
+     && DL422.args_enabled [ "--log-level=DEBUG" ]
+     && not (DL422.args_enabled [ "--log-level=info" ])
+     && not (DL422.args_enabled [ "--log-level=debugx" ]));
+  check "D422 args empty equals scans on"
+    (not (DL422.args_enabled [ "--log-level=" ])
+     && DL422.args_enabled [ "--log-level="; "--log-level=debug" ]);
+  check "D422 args first occurrence wins"
+    (not
+       (DL422.args_enabled
+          [ "--log-level"; "info"; "--log-level"; "debug" ])
+     && not
+          (DL422.args_enabled
+             [ "--log-level=info"; "--log-level=debug" ]));
+  check "D422 args value consumed verbatim"
+    (not (DL422.args_enabled [ "--log-level"; "--log-level=debug" ])
+     && not (DL422.args_enabled [ "--log-leveldebug" ])
+     && not (DL422.args_enabled [ " --log-level"; "debug" ]));
+  let saved_env422 = Sys.getenv_opt "OPENCODE_DEBUG_LOG" in
+  let env_case422 value =
+    Unix.putenv "OPENCODE_DEBUG_LOG" value;
+    DL422.env_enabled ()
+  in
+  check "D422 env opt in spellings"
+    (env_case422 "1" && env_case422 "true" && env_case422 "TRUE"
+     && env_case422 "yes");
+  check "D422 env other spellings off"
+    (not (env_case422 "0") && not (env_case422 "True")
+     && not (env_case422 "YES") && not (env_case422 "")
+     && not (env_case422 "on"));
+  (match saved_env422 with
+   | Some value -> Unix.putenv "OPENCODE_DEBUG_LOG" value
+   | None -> Unix.putenv "OPENCODE_DEBUG_LOG" "0");
+  check "D422 contains ci"
+    (DL422.contains_ci "Hello World" "ELL"
+     && DL422.contains_ci "abc" "ABC"
+     && DL422.contains_ci "aaa" "aa"
+     && not (DL422.contains_ci "abc" "")
+     && not (DL422.contains_ci "" "a")
+     && not (DL422.contains_ci "ab" "abc"));
+  check "D422 truncate boundaries"
+    (DL422.truncate "abc" = "abc"
+     && DL422.truncate ~max:3 "abc" = "abc"
+     && DL422.truncate ~max:2 "abc" = "ab...[truncated]"
+     && DL422.truncate ~max:0 "abc" = "...[truncated]");
+  let long422 = String.make 501 'x' in
+  check "D422 truncate default 500"
+    (DL422.truncate (String.make 500 'x') = String.make 500 'x'
+     && String.length (DL422.truncate long422) = 514);
+  check "D422 truncate negative max raises"
+    (try
+       ignore (DL422.truncate ~max:(-1) "abc");
+       false
+     with Invalid_argument _ -> true);
+  check "D422 redact plain unchanged"
+    (DL422.redact "hello world, nothing here"
+     = "hello world, nothing here"
+     && DL422.redact "" = "");
+  check "D422 redact bearer prefix keeps case"
+    (DL422.redact "Bearer abc123 rest" = "Bearer [redacted] rest"
+     && DL422.redact "bearer abc.def-1_2" = "bearer [redacted]");
+  check "D422 redact known prefixes"
+    (DL422.redact "sk-abc123 rest" = "sk-[redacted] rest"
+     && DL422.redact "ghp_abc" = "ghp_[redacted]"
+     && DL422.redact "github_pat_abc" = "github_pat_[redacted]"
+     && DL422.redact "xoxb-123" = "xoxb-[redacted]"
+     && DL422.redact "akiaIOSFODNN7" = "akia[redacted]");
+  check "D422 redact token charset and stop"
+    (DL422.redact "sk-a+b/c=d~e.f" = "sk-[redacted]"
+     && DL422.redact "sk-abc,def" = "sk-[redacted],def");
+  check "D422 redact sensitive keys separators"
+    (DL422.redact "token=abc123" = "token=[redacted]"
+     && DL422.redact "token: abc" = "token: [redacted]"
+     && DL422.redact "api_key: \"abc\"" = "api_key: \"[redacted]\""
+     && DL422.redact "TOKEN=abc" = "TOKEN=[redacted]"
+     && DL422.redact "x-api-key: abc" = "x-api-key: [redacted]");
+  check "D422 redact key without value unchanged"
+    (DL422.redact "secret" = "secret"
+     && DL422.redact "password=" = "password=");
+  check "D422 redact no word boundary"
+    (DL422.redact "mytoken=abc" = "mytoken=[redacted]"
+     && DL422.redact "tokenize=abc" = "token[redacted]");
+  check "D422 redact authorization leaves credential"
+    (DL422.redact "authorization: Bearer abc"
+     = "authorization: [redacted] abc"
+     && DL422.redact "bearer token=abc" = "bearer [redacted]");
+  let tmp422 = Filename.temp_file "d422" ".txt" in
+  let oc422 = open_out tmp422 in
+  output_string oc422 "  first line  \nsecond\n";
+  close_out oc422;
+  check "D422 read first line trims"
+    (DL422.read_first_line tmp422 = "first line"
+     && DL422.read_first_line (tmp422 ^ ".missing422") = "");
+  Sys.remove tmp422;
+  let ts422 = DL422.timestamp () in
+  let clock422 = DL422.clock () in
+  check "D422 timestamp clock shapes"
+    (String.length ts422 = 15 && ts422.[8] = '-'
+     && String.length clock422 = 12 && clock422.[2] = ':'
+     && clock422.[5] = ':' && clock422.[8] = '.');
+  let dir422 = Filename.temp_file "d422dir" "" in
+  Sys.remove dir422;
+  let nested422 = Filename.concat (Filename.concat dir422 "a") "b" in
+  DL422.mkdir_p nested422;
+  DL422.mkdir_p nested422;
+  DL422.mkdir_p "";
+  DL422.mkdir_p "/";
+  check "D422 mkdir p nested idempotent" (Sys.is_directory nested422);
+  Sys.rmdir nested422;
+  Sys.rmdir (Filename.concat dir422 "a");
+  Sys.rmdir dir422;
+  let os422 = DL422.os_description () in
+  check "D422 os description shape"
+    (String.length os422 > 10
+     && String.sub os422 0 8 = "os_type="
+     && DL422.contains_ci os422 " wsl=");
+  DL422.reset_for_test ();
+  Unix.putenv "OPENCODE_DEBUG_LOG" "0";
+  check "D422 unset enabled follows env off path none"
+    (not (DL422.enabled ()) && DL422.path () = None);
+  DL422.init ~args:[ "--log-level"; "info" ] ();
+  check "D422 init info stays off"
+    (not (DL422.enabled ()) && DL422.path () = None);
+  DL422.init ~args:[ "--log-level"; "debug" ] ();
+  check "D422 second init no op while off"
+    (not (DL422.enabled ()) && DL422.path () = None);
+  DL422.log "d422 dropped";
+  DL422.logf "d422 dropped %d" 422;
+  DL422.write_line "d422 dropped";
+  DL422.ensure ();
+  check "D422 log paths no op while off" (DL422.path () = None);
+  DL422.reset_for_test ();
+  DL422.reset_for_test ();
+  (match saved_env422 with
+   | Some value -> Unix.putenv "OPENCODE_DEBUG_LOG" value
+   | None -> Unix.putenv "OPENCODE_DEBUG_LOG" "0");
+  check "D422 reset idempotent" (DL422.path () = None);
+
   print_endline "test_serve_slice_a ok"
