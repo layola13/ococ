@@ -22,7 +22,7 @@ let swarm_tool =
        reusable), board.post/claim/review/list (claims use git \
        refs/claims/<taskId>), schedule (wakeup timer), quota, \
        workflow.agent (spawn one worker), workflow.parallel (wave: \
-       spawn N, join), workflow.log, config/config.set (maxWorkers, \
+       spawn N, join), workflow.log, config/config.set (maxWorkers, threads concurrency 0..64, \
        coordinator/worker/reviewer models, cheap/standard/strong \
        tiers). Workers run as real host child sessions (session.spawn, permission inheritance, coordinator wakeup on settle; opencode run subprocess fallback only when the host has no session handler); model \
        allocation rules are explicit and recorded per worker (see \
@@ -118,6 +118,15 @@ let swarm_tool =
                      Json.Object [ ("type", Json.String "array") ] );
                    ( "maxWorkers",
                      Json.Object [ ("type", Json.String "integer") ] );
+                   ( "threads",
+                     Json.Object
+                       [
+                         ("type", Json.String "integer");
+                         ( "description",
+                           Json.String
+                             "concurrency cap 0..64 (0=unlimited); \
+                              excess workers queue" );
+                       ] );
                    ( "models",
                      Json.Object
                        [

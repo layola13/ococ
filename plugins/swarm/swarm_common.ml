@@ -163,6 +163,13 @@ let extras_of known = function
 
 type config = {
   mutable max_workers : int;
+  mutable threads : int;
+    (* concurrency cap: max simultaneously running workers.
+       0 = unlimited (pool cap only). User-named 2026-12-26
+       via /swarm-threads; range 0..64 so 32 is usable.
+       Setting threads above maxWorkers raises maxWorkers to
+       match, so the pool cap never blocks the concurrency
+       the user asked for. *)
   mutable coordinator_model : string;
   mutable worker_model : string;
   mutable reviewer_model : string;
@@ -198,6 +205,8 @@ type worker = {
   mutable finished_at : int option;
   mutable kill_requested : bool;
   mutable allocations : Json.t list;
+  mutable queued_order : int;
+    (* FIFO order while state = "queued" (0 = not queued) *)
   worker_extras : (string * Json.t) list;
 }
 
@@ -248,6 +257,13 @@ let default_config () =
            | Some value when value > 0 -> value
            | _ -> 12)
        | None -> 12);
+    threads =
+      (match env "OPENCODE_SWARM_THREADS" with
+       | Some raw -> (
+           match int_of_string_opt raw with
+           | Some value when value >= 0 && value <= 64 -> value
+           | _ -> 0)
+       | None -> 0);
     coordinator_model = "";
     worker_model = "";
     reviewer_model = "";
@@ -276,6 +292,7 @@ let empty_state () =
 let config_known =
   [
     "maxWorkers";
+    "threads";
     "models";
     "tiers";
     "wakeupIntervalMs";
@@ -300,6 +317,10 @@ let config_of_json json =
       (match jint "maxWorkers" json with
        | Some value when value > 0 -> value
        | _ -> base.max_workers);
+    threads =
+      (match jint "threads" json with
+       | Some value when value >= 0 && value <= 64 -> value
+       | _ -> base.threads);
     coordinator_model =
       pick [ "coordinator" ] [ models ] (pick [ "coordinatorModel" ] [ json ] "");
     worker_model =
@@ -318,6 +339,7 @@ let config_to_json (cfg : config) =
   Json.Object
     ([
        ("maxWorkers", num cfg.max_workers);
+       ("threads", num cfg.threads);
        ( "models",
          Json.Object
            [
@@ -361,6 +383,7 @@ let worker_known =
     "finishedAt";
     "allocations";
     "killRequested";
+    "queuedOrder";
   ]
 
 let worker_of_json json =
@@ -397,6 +420,7 @@ let worker_of_json json =
           kill_requested =
             Option.value (jbool "killRequested" json) ~default:false;
           allocations = Option.value (jarr "allocations" json) ~default:[];
+          queued_order = Option.value (jint "queuedOrder" json) ~default:0;
           worker_extras = extras_of worker_known json;
         }
 
@@ -426,6 +450,7 @@ let worker_to_json (w : worker) =
        ("finishedAt", opt_num w.finished_at);
        ("killRequested", Json.Bool w.kill_requested);
        ("allocations", Json.Array w.allocations);
+       ("queuedOrder", num w.queued_order);
      ]
     @ w.worker_extras)
 
@@ -1294,11 +1319,14 @@ let create_worker input context =
             name;
         if find_worker st name <> None then
           fail "swarm: worker %S already exists in the pool" name;
-        if active_count st >= st.config.max_workers then
+        (* Effective pool cap: threads (concurrency) above
+           maxWorkers must not be blocked by the pool cap. *)
+        let pool_cap = max st.config.max_workers st.config.threads in
+        if active_count st >= pool_cap then
           fail
             "swarm: pool is full (%d/%d workers); retire a worker or \
              raise maxWorkers via config"
-            (active_count st) st.config.max_workers;
+            (active_count st) pool_cap;
         let alloc = allocation_of_input st.config st input ~task_text in
         let agent = Option.value (jstr "agent" input) ~default:"" in
         let worker =
@@ -1327,6 +1355,7 @@ let create_worker input context =
             finished_at = None;
             kill_requested = false;
             allocations = [ allocation_json alloc ];
+            queued_order = 0;
             worker_extras = [];
           }
         in
@@ -1428,7 +1457,7 @@ let worker_snapshot name =
    fields in the input (model/tier/role/kind/quota)
    re-allocate and are recorded; without them the pool
    assignment is kept as-is. *)
-let start_run ?parent_session_id name input prompt =
+let start_run_now ?parent_session_id name input prompt =
   let worktree, log_path, model, agent =
     transact (fun st ->
         let _ = refresh_all st in
@@ -1463,6 +1492,7 @@ let start_run ?parent_session_id name input prompt =
              | Some agent -> w.agent <- agent
              | None -> ());
             w.state <- "running";
+            w.queued_order <- 0;
             w.pid <- None;
             w.session_id <- "";
             w.task <- prompt;
@@ -1546,6 +1576,94 @@ let start_run ?parent_session_id name input prompt =
            | None -> ((), false)));
     raise (Swarm_error message)
 
+(* ---------- concurrency (threads) gate ----------
+   threads = max simultaneously running workers (0 =
+   unlimited). A start beyond the cap does not fail and is
+   not dropped: the worker lands in state "queued" (task
+   stored, FIFO queuedOrder) and is promoted when a slot
+   frees -- at the head of every tool call, inside
+   wait_worker (parallel join), after config.set raises
+   threads, and from the scheduler tick when workers are
+   subprocesses (host-session promotion needs the main
+   loop's stdin, so the tick thread skips it then). *)
+
+let running_count st =
+  List.length
+    (List.filter (fun (w : worker) -> w.state = "running") st.workers)
+
+let queued_count st =
+  List.length
+    (List.filter (fun (w : worker) -> w.state = "queued") st.workers)
+
+let slot_free st =
+  st.config.threads <= 0 || running_count st < st.config.threads
+
+let start_run ?parent_session_id name input prompt =
+  let queued =
+    transact (fun st ->
+        let _ = refresh_all st in
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w ->
+            if w.state = "retired" then
+              fail "swarm: worker %S is retired and cannot run" name;
+            if w.state = "running" || w.state = "creating" then
+              fail "swarm: worker %S is already %s" name w.state;
+            if slot_free st then (false, false)
+            else begin
+              w.state <- "queued";
+              w.task <- prompt;
+              w.exit_code <- None;
+              w.kill_requested <- false;
+              w.finished_at <- None;
+              w.queued_order <- st.next_seq;
+              st.next_seq <- st.next_seq + 1;
+              touch w;
+              (true, true)
+            end)
+  in
+  if queued then 0
+  else start_run_now ?parent_session_id name input prompt
+
+let rec promote_queued ?parent_session_id () =
+  let next =
+    transact (fun st ->
+        let _ = refresh_all st in
+        if not (slot_free st) then (None, false)
+        else
+          let queued =
+            List.filter (fun (w : worker) -> w.state = "queued") st.workers
+            |> List.sort (fun a b -> compare a.queued_order b.queued_order)
+          in
+          match queued with
+          | [] -> (None, false)
+          | w :: _ -> (Some (w.name, w.task), false))
+  in
+  match next with
+  | None -> ()
+  | Some (name, prompt) -> (
+      match
+        (try
+           Ok
+             (start_run_now ?parent_session_id name
+                (Json.Object []) prompt)
+         with Swarm_error message -> Error message)
+      with
+      | Ok _ -> promote_queued ?parent_session_id ()
+      | Error _ ->
+          (* raced another promoter or spawn failed (worker
+             already marked error by start_run_now); move on
+             only if it left the queue, else stop to avoid a
+             spin loop *)
+          let still =
+            transact (fun st ->
+                match find_worker st name with
+                | Some w -> (w.state = "queued", false)
+                | None -> (false, false))
+          in
+          if not still then promote_queued ?parent_session_id ())
+
+
 let wait_worker name ~timeout_ms ~kill_on_timeout =
   let deadline =
     match timeout_ms with
@@ -1554,6 +1672,9 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
     | _ -> None
   in
   let rec loop () =
+    (* a queued worker (threads cap) is promoted here as
+       slots free, so a parallel join drains the queue *)
+    (try promote_queued () with _ -> ());
     let snapshot, state =
       transact (fun st ->
           let dirty = refresh_all st in
@@ -1561,7 +1682,9 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
           | None -> fail "swarm: no worker named %S" name
           | Some w -> ((worker_to_json w, w.state), dirty))
     in
-    if state <> "running" && state <> "creating" then (snapshot, false)
+    if
+      state <> "running" && state <> "creating" && state <> "queued"
+    then (snapshot, false)
     else
       match deadline with
       | Some limit when Unix.gettimeofday () >= limit ->
@@ -1583,8 +1706,9 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
                   let dirty = refresh_all st in
                   match find_worker st name with
                   | Some w ->
-                      if w.state = "running" then begin
+                      if w.state = "running" || w.state = "queued" then begin
                         w.state <- "killed";
+                        w.queued_order <- 0;
                         w.finished_at <- Some (now_ms ());
                         touch w
                       end;
@@ -1608,7 +1732,8 @@ let kill_or_retire name ~retire ~remove_worktree =
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
-            if w.state = "running" then w.kill_requested <- true;
+            if w.state = "running" || w.state = "queued" then
+              w.kill_requested <- true;
             ((w.pid, w.state, w.repo, w.worktree, w.session_id), true))
   in
   if state = "running" && session_id <> "" then
@@ -1661,8 +1786,9 @@ let kill_or_retire name ~retire ~remove_worktree =
               if w.state = "running" || not retire then begin
                 (* kill (or a kill that raced a natural exit
                    keeps the natural terminal state) *)
-                if w.state = "running" then begin
+                if w.state = "running" || w.state = "queued" then begin
                   w.state <- "killed";
+                  w.queued_order <- 0;
                   w.finished_at <- Some (now_ms ());
                   w.output_tail <- tail_of_file w.log_path 4000
                 end
@@ -2031,6 +2157,12 @@ let start_scheduler () =
          (fun () ->
            while true do
              (try tick () with _ -> ());
+             (* queued promotion from this thread only in
+                subprocess mode; host-session spawn needs the
+                main loop stdin and promotes on tool calls /
+                parallel joins instead *)
+             if not (host_session_enabled ()) then
+               (try promote_queued () with _ -> ());
              Unix.sleepf 0.5
            done)
          ())
@@ -2119,6 +2251,9 @@ let config_json st =
       ("allocationRules", allocation_rules_json);
       ("statePath", str (state_path ()));
       ("activeWorkers", num (active_count st));
+      ("runningWorkers", num (running_count st));
+      ("queuedWorkers", num (queued_count st));
+      ("threads", num st.config.threads);
       ("retiredNames", Json.Array (List.map str st.retired_names));
     ]
 
@@ -2181,6 +2316,19 @@ let config_set input =
          | None -> ());
         (match set_model "strong" [ tiers ] with
          | Some value -> cfg.tier_strong <- value
+         | None -> ());
+        (match jint "threads" input with
+         | Some value ->
+             if value < 0 || value > 64 then
+               fail
+                 "swarm: threads must be between 0 and 64 (0 = \
+                  unlimited, got %d)"
+                 value;
+             cfg.threads <- value;
+             (* pool cap must not block requested concurrency:
+                /swarm-threads 32 works even though maxWorkers
+                defaults to 12 *)
+             if value > cfg.max_workers then cfg.max_workers <- value
          | None -> ());
         (match jint "wakeupIntervalMs" input with
          | Some value -> cfg.wakeup_interval_ms <- value
@@ -2603,7 +2751,7 @@ let help_json =
                "quota {providerID?}";
                "workflow.agent {name?,prompt,role?,model?,tier?,background?,timeoutMs?}";
                "workflow.parallel {tasks:[{name?,prompt,...}],timeoutMs?} (wave join)";
-               "config / config.set {maxWorkers?,models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
+               "config / config.set {maxWorkers?,threads? (0..64 concurrency cap, 0=unlimited; /swarm-threads),models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
              ]) );
       ("allocationRules", allocation_rules_json);
       ("statePath", str (state_path ()));
@@ -2680,6 +2828,7 @@ let handle ~input ~context =
   try
     ensure_board_subscription ();
     tick ();
+    (try promote_queued () with _ -> ());
     let action = normalize_action input in
     let result =
       match action with
@@ -2734,7 +2883,10 @@ let handle ~input ~context =
       | "workflow.agent" -> agent_action input context
       | "workflow.parallel" -> parallel_action input context
       | "config" -> config_get ()
-      | "config.set" -> config_set input
+      | "config.set" ->
+          let result = config_set input in
+          (try promote_queued () with _ -> ());
+          result
       | other ->
           fail
             "swarm: unknown action %S (try action:\"help\"; actions: \

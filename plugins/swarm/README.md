@@ -1,7 +1,8 @@
 # swarm plugin (server segment)
 
 Independent plugin, design in `docs/SWARM-HOOKS.md`: one
-plugin, one slash `/swarm` (TUI panel, separate part), one
+plugin, `/swarm` panel plus user-named `/swarm-threads`
+concurrency slash (2026-12-26), one
 direct tool `swarm` (`codemode=false`, normal whole-tool
 permission named `swarm`). This package segment is the
 server part: pool / board / schedule / quota / workflow
@@ -67,9 +68,17 @@ All through the single `swarm` tool, `action` field:
   first, then join on terminal states; per-task spawn
   failures are recorded, not fatal to the wave. Also
   accepts `prompts:[...]` or `workers:[names]` + `prompt`.
-- `config` / `config.set {maxWorkers?, models:{coordinator,
+- `config` / `config.set {maxWorkers?, threads?, models:{coordinator,
   worker,reviewer}, tiers:{cheap,standard,strong},
-  wakeupIntervalMs?}`.
+  wakeupIntervalMs?}`. `threads` is the concurrency cap
+  (max simultaneously running workers, 0..64, 0 =
+  unlimited; `/swarm-threads` panel or `/swarm-threads 32`).
+  Starts beyond the cap queue FIFO in state `queued`
+  (visible in panel/pool.list) and are promoted as slots
+  free -- never dropped or timed out by the cap. Setting
+  threads above maxWorkers raises maxWorkers to match, so
+  `/swarm-threads 32` works despite the default pool cap
+  of 12.
 - `help` — action list + allocation rules.
 
 ## Workers
