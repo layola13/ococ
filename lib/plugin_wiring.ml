@@ -950,6 +950,56 @@ let source_of (item : plan_item) =
 let installed item ~directory ~name =
   { item with target = directory; name }
 
+(* Plugin revision: digest of the entrypoint bytes + options.
+   Reading and hashing a multi-MB binary on every load/reload
+   check is pure waste when the file is unchanged, so cache by
+   (path, mtime, size, options); a rebuilt binary changes at
+   least one of them. *)
+let revision_cache :
+    (string * float * int * string, string) Hashtbl.t =
+  Hashtbl.create 16
+
+let revision_of_item (item : plan_item) =
+  match entrypoint_of item with
+  | Error _ -> ""
+  | Ok path -> (
+      let options = Json.to_string (Json.Object item.options) in
+      let stamp =
+        match Unix.stat path with
+        | exception Unix.Unix_error _ -> None
+        | stat -> Some (stat.Unix.st_mtime, stat.Unix.st_size)
+      in
+      match stamp with
+      | Some (mtime, size) -> (
+          match
+            Hashtbl.find_opt revision_cache (path, mtime, size, options)
+          with
+          | Some revision -> revision
+          | None ->
+              (* Digest.file streams in C: no whole-binary string
+                 plus concat copy just to hash it. The revision
+                 is only compared inside this process. *)
+              let file_digest =
+                match Digest.file path with
+                | exception Sys_error _ -> Digest.string ""
+                | digest -> digest
+              in
+              let revision =
+                Digest.to_hex
+                  (Digest.string (Digest.to_hex file_digest ^ options))
+              in
+              Hashtbl.replace revision_cache
+                (path, mtime, size, options) revision;
+              revision)
+      | None ->
+          let file_digest =
+            match Digest.file path with
+            | exception Sys_error _ -> Digest.string ""
+            | digest -> digest
+          in
+          Digest.to_hex
+            (Digest.string (Digest.to_hex file_digest ^ options)))
+
 (* Load every planned plugin: each OCaml plugin spawns its own
    process; JS entries fail in [entrypoint_of] with a migration
    error. One plugin's failure is its own failed state; the
@@ -961,7 +1011,7 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
     match given_registry with
     | Some registry -> registry
     | None ->
-        Plugin_transform.create_registry ?seed:registry_seed
+        Plugin_transform.create_registry_lazy ?seed:registry_seed
           ?on_event:on_registry_event ()
   in
   (* Explicit [state] wins for every plugin; otherwise each plugin
@@ -976,6 +1026,8 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
   let plugins =
     List.map
       (fun (item : plan_item) ->
+        let load_started = Unix.gettimeofday () in
+        let plugin =
         let base_info =
           {
             Plugin.id = None;
@@ -984,22 +1036,12 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
             state = Plugin.Active;
           }
         in
-        let revision =
-          match entrypoint_of item with
-          | Ok path ->
-              let bytes =
-                match open_in_bin path with
-                | exception Sys_error _ -> ""
-                | channel ->
-                    Fun.protect
-                      ~finally:(fun () -> close_in_noerr channel)
-                      (fun () -> In_channel.input_all channel)
-              in
-              Digest.to_hex
-                (Digest.string
-                   (bytes ^ Json.to_string (Json.Object item.options)))
-          | Error _ -> ""
-        in
+        let revision_started = Unix.gettimeofday () in
+        let revision = revision_of_item item in
+        Tui_util.timing_log
+          ("plugins.server_revision " ^ Filename.basename item.target)
+          revision_started;
+        let spawn_started = Unix.gettimeofday () in
         let failed error =
           {
             info = { base_info with state = Plugin.failed_state error };
@@ -1022,13 +1064,22 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
               | Plugin_ocaml.Ocaml_source ->
                   Error (Plugin_ocaml.source_error path)
             in
+            Tui_util.timing_log
+              ("plugins.server_spawn " ^ Filename.basename item.target)
+              spawn_started;
+            let handshake_started = Unix.gettimeofday () in
             match host_result with
             | Error message -> failed message
             | Ok host -> (
-                match
-                  Plugin_js.load ?timeout_ms ~state:(state_of ())
+                let load_result =
+                  Plugin_js.load ?timeout_ms ~state:state_of
                     ~options:(Json.Object item.options) ~location host ~path
-                with
+                in
+                Tui_util.timing_log
+                  ("plugins.server_handshake "
+                   ^ Filename.basename item.target)
+                  handshake_started;
+                match load_result with
                 | Error message ->
                     shutdown_host host;
                     failed message
@@ -1052,7 +1103,12 @@ let load ?timeout_ms ?(location = Json.Object []) ?registry_seed
                       plugin_target = item.target;
                       plugin_revision = revision;
                       dispose_transforms;
-                    })))
+                    }))
+        in
+        Tui_util.timing_log
+          ("plugins.server_load_one " ^ Filename.basename item.target)
+          load_started;
+        plugin)
       plan.items
   in
   { plugins; diagnostics = plan.diagnostics; registry;
@@ -2145,21 +2201,7 @@ let registry_slots registry = registry.slots
    keeps the previously running plugin with a failed info. *)
 let reload ?timeout_ms ?(location = Json.Object []) (previous : t)
     (plan : plan) : t =
-  let revision_of (item : plan_item) =
-    match entrypoint_of item with
-    | Ok path ->
-        let bytes =
-          match open_in_bin path with
-          | exception Sys_error _ -> ""
-          | channel ->
-              Fun.protect
-                ~finally:(fun () -> close_in_noerr channel)
-                (fun () -> In_channel.input_all channel)
-        in
-        Digest.to_hex
-          (Digest.string (bytes ^ Json.to_string (Json.Object item.options)))
-    | Error _ -> ""
-  in
+  let revision_of = revision_of_item in
   let wanted =
     List.map (fun (item : plan_item) -> (item.target, revision_of item)) plan.items
   in

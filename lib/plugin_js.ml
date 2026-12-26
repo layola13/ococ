@@ -525,7 +525,7 @@ let apply_callback_reload (loaded : loaded) kind params =
 
 
 let load ?timeout_ms ?(options = Json.Object []) ?(location = Json.Object [])
-    ?(state = Json.Object []) host ~path =
+    ?(state = fun () -> Json.Object []) host ~path =
   if not (Sys.file_exists path) then
     Error (Plugin.entrypoint_not_found path)
   else
@@ -533,13 +533,16 @@ let load ?timeout_ms ?(options = Json.Object []) ?(location = Json.Object [])
        registry state (whole-catalog JSON) opts out, and load
        sends an empty state instead of serializing + shipping +
        parsing megabytes per plugin. Old SDKs answer describe
-       with an unknown-method error and get the full seed. *)
+       with an unknown-method error and get the full seed. The
+       state is a thunk: building the seed JSON per plugin only
+       to discard it here was most of server-plugin load time
+       with several needs_state=false plugins installed. *)
     let state =
       match request ?timeout_ms host "describe" (Json.Object []) with
       | Ok result
         when Json.find "needsState" result = Some (Json.Bool false) ->
           Json.Object []
-      | _ -> state
+      | _ -> state ()
     in
     let params =
       Json.Object

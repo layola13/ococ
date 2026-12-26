@@ -514,52 +514,40 @@ let agent_seed_json (agent : Agent.info) =
         ]
     | None -> [])
 
-let plugin_seed_state ~agents ~catalog ~commands =
-  let agent_map =
-    Json.Object
-      (List.map
-         (fun (agent : Agent.info) -> (agent.id, agent_seed_json agent))
-         agents.Agent.agents)
-  in
-  let provider_map =
-    Json.Object
-      (List.map
-         (fun (snapshot : Models_catalog.snapshot) ->
-           ( snapshot.provider.id,
-             Json.Object
-               [
-                 ("provider", Models_catalog.provider_to_json snapshot.provider);
-                 ( "models",
-                   Json.Object
-                     (List.map
-                        (fun (model : Models_catalog.model_info) ->
-                          (model.id, Models_catalog.model_to_json model))
-                        snapshot.models) );
-               ] ))
-         catalog)
-  in
-  let model_map =
-    Json.Object
+(* Per-domain seed thunks (Plugin_transform.seed_thunks): the
+   provider/model slices serialize the whole catalog, so they are
+   built only if a plugin actually reads that domain (describe
+   needsState) or a transform lands on it. Model JSON is built
+   once and shared between the provider and model slices. *)
+let plugin_seed_thunks ~agents ~catalog ~commands :
+    Plugin_transform.seed_thunks =
+  let model_jsons =
+    lazy
       (List.map
          (fun (snapshot : Models_catalog.snapshot) ->
            ( snapshot.provider.id,
-             Json.Object
-               (List.map
-                  (fun (model : Models_catalog.model_info) ->
-                    (model.id, Models_catalog.model_to_json model))
-                  snapshot.models) ))
+             List.map
+               (fun (model : Models_catalog.model_info) ->
+                 (model.id, Models_catalog.model_to_json model))
+               snapshot.models ))
          catalog)
   in
-  Json.Object
-    [
-      ( "agent",
+  {
+    agent_seed =
+      (fun () ->
         Json.Object
-          (("agents", agent_map)
+          (("agents",
+            Json.Object
+              (List.map
+                 (fun (agent : Agent.info) ->
+                   (agent.id, agent_seed_json agent))
+                 agents.Agent.agents))
           ::
           (match agents.default with
            | Some default -> [ ("default", Json.String default) ]
-           | None -> [])) );
-      ( "command",
+           | None -> [])));
+    command_seed =
+      (fun () ->
         Json.Object
           (List.map
              (fun (name, description) ->
@@ -571,10 +559,33 @@ let plugin_seed_state ~agents ~catalog ~commands =
                     | Some description ->
                         [ ("description", Json.String description) ]
                     | None -> [])) ))
-             commands) );
-      ("provider", provider_map);
-      ("model", Json.Object [ ("models", model_map) ]);
-    ]
+             commands));
+    skill_seed = (fun () -> Json.Object []);
+    provider_seed =
+      (fun () ->
+        Json.Object
+          (List.map2
+             (fun (snapshot : Models_catalog.snapshot) (_, models) ->
+               ( snapshot.provider.id,
+                 Json.Object
+                   [
+                     ( "provider",
+                       Models_catalog.provider_to_json snapshot.provider );
+                     ("models", Json.Object models);
+                   ] ))
+             catalog (Lazy.force model_jsons)));
+    model_seed =
+      (fun () ->
+        Json.Object
+          [
+            ( "models",
+              Json.Object
+                (List.map
+                   (fun (provider_id, models) ->
+                     (provider_id, Json.Object models))
+                   (Lazy.force model_jsons)) );
+          ]);
+  }
 
 let string_field name value =
   Option.bind (Json.find name value) Json.as_string
@@ -805,11 +816,35 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
        (description, provider settings, model fields) must
        miss, or reload serves the previous generation's
        registry snapshot and transform results computed over
-       the old seed. Records hash one at a time into a digest
-       buffer, so no whole-catalog JSON tree/string is built
-       just to hash it, and the seed itself is only built on
-       a miss. *)
+       the old seed. The fingerprint is only ever compared
+       inside this process (generation cache), so Marshal bytes
+       of the seed inputs are a sound, much cheaper hash input
+       than serializing every provider/model to JSON: any
+       content change changes the bytes, and a sharing-only
+       difference can only cause a safe reload, never a stale
+       reuse. If a value ever becomes unmarshalable, fall back
+       to hashing the JSON form record by record. *)
+    let fingerprint_started = Unix.gettimeofday () in
     let fingerprint =
+      match
+        (try
+           Some
+             (Digest.to_hex
+                (Digest.string
+                   (Marshal.to_string
+                      ( agents.Agent.agents,
+                        agents.default,
+                        catalog,
+                        commands,
+                        List.map
+                          (fun (item : Plugin_wiring.plan_item) ->
+                            (item.target, item.name, item.options))
+                          plan.items )
+                      [])))
+         with Invalid_argument _ -> None)
+      with
+      | Some fingerprint -> fingerprint
+      | None ->
       let buffer = Buffer.create 4096 in
       let add_json value =
         Buffer.add_string buffer
@@ -855,6 +890,8 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
         plan.items;
       Digest.to_hex (Digest.string (Buffer.contents buffer))
     in
+    Tui_util.timing_log "plugins.server_fingerprint" fingerprint_started;
+    let wiring_started = Unix.gettimeofday () in
     let wiring =
       match !plugin_generation_cache with
       | Some (cached_fingerprint, previous)
@@ -867,13 +904,15 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
            | Some (_, old) -> Plugin_wiring.dispose old
            | None -> ());
           let registry_seed =
-            plugin_seed_state ~agents ~catalog ~commands
+            plugin_seed_thunks ~agents ~catalog ~commands
           in
           let wiring = Plugin_wiring.load ~registry_seed plan in
           Plugin_wiring.retain wiring;
           plugin_generation_cache := Some (fingerprint, wiring);
           wiring
     in
+    Tui_util.timing_log "plugins.server_wiring_load" wiring_started;
+    let merge_started = Unix.gettimeofday () in
     let agents, catalog, commands, default_model =
       List.fold_left
         (fun (agents, catalog, commands, default_model)
@@ -892,6 +931,7 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
                 | None -> default_model ))
         (agents, catalog, commands, None) wiring.plugins
     in
+    Tui_util.timing_log "plugins.server_merge" merge_started;
     (* Push hook (plugin/host.ts push + push/watcher.ts): when a
        plugin registered push/send, watcher notifications thread
        through it; only title/body/attention/data are the hook's to

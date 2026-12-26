@@ -343,7 +343,7 @@ let () =
                  ] );
            ]
        in
-       (match Plugin_js.load ~state host ~path:plugin with
+       (match Plugin_js.load ~state:(fun () -> state) host ~path:plugin with
         | Error message -> failwith ("load: " ^ message)
         | Ok loaded ->
             check "command registered"
