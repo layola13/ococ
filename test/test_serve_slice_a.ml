@@ -135304,4 +135304,264 @@ None, None ));
       && a462.tokens.output = Float.infinity));
 
 
+  (* D463 (self-select, serve P0, codemode skipped):
+     Error_summary deep boundary remainder. Prior D faces
+     D76/D339/D383 only (git log --grep Error_summary),
+     D400-D462 untouched; 75 lines, pure, Message.json only.
+     D76 pinned tag-over-name, empty tag/name, space message,
+     basic to_json, None and the 8 cap; D339/D383 make
+     defaults/explicit fields, is_error ignored, verbatim
+     payloads, empty/signed-zero/NaN/infinite code and errno,
+     entry_json order/omissions, exact depth, self/two-node/
+     tail cycles and distinct-equal nodes. This pins the
+     remainder: mid-chain cycle repeat, cycle-versus-cap at
+     seven and eight distinct nodes, ninth full-field node
+     dropped whole, signed-zero errno, subnormal and
+     max_float code/errno, negative-NaN sign bits, NUL tag
+     and NUL/tab/DEL message (only the empty message is
+     filtered), NUL and 5000-char code/tag, entry_json
+     message-plus-one-field orders and direct negative-NaN/
+     subnormal/signed-zero floats, make cause physical
+     identity, from purity, to_json None versus Some default
+     and literal unknown, and is_error=false self-cycle.
+     Probed first against a verbatim lib copy (md5 matched)
+     with a verbatim Message json slice; native deferred.
+     Residuals as-is: is_error=false is still summarized;
+     a literal unknown tag is indistinguishable from the
+     fallback; entry_json direct keeps negative NaN. *)
+  (let module E463 = Error_summary in
+   let types463 es =
+     List.map (fun (e : E463.entry) -> e.E463.type_) es
+   in
+   check "D463 mid-chain cycle repeat stops before dup"
+     (let rec a463 = { E463.name = Some "a"; tag = None; message = None;
+       code = None; errno = None; cause = Some b463;
+       is_error = true }
+      and b463 = { E463.name = Some "b"; tag = None; message = None;
+       code = None; errno = None; cause = Some c463;
+       is_error = true }
+      and c463 = { E463.name = Some "c"; tag = None; message = None;
+       code = None; errno = None; cause = Some b463;
+       is_error = true } in
+      types463 (E463.from (Some a463)) = [ "a"; "b"; "c" ]
+      && types463 (E463.from (Some c463)) = [ "c"; "b" ]);
+   check "D463 seven distinct cycle back yields seven"
+     (let rec h463 =
+        { E463.name = Some "h"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n6"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n5"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n4"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n3"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n2"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n1"; tag = None; message = None;
+          code = None; errno = None; cause = Some h463;
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true }
+      in
+      types463 (E463.from (Some h463))
+      = [ "h"; "n6"; "n5"; "n4"; "n3"; "n2"; "n1" ]);
+   check "D463 eight distinct cycle back yields eight no dup"
+     (let rec h463 =
+        { E463.name = Some "h"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n7"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n6"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n5"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n4"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n3"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n2"; tag = None; message = None;
+          code = None; errno = None; cause = Some ({ E463.name = Some "n1"; tag = None; message = None;
+          code = None; errno = None; cause = Some h463;
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true });
+          is_error = true }
+      in
+      let ts463 = types463 (E463.from (Some h463)) in
+      List.length ts463 = 8
+      && ts463 = [ "h"; "n7"; "n6"; "n5"; "n4"; "n3"; "n2"; "n1" ]);
+   check "D463 cap drops ninth full-field node whole"
+     (let deep463 =
+        E463.make ~name:"n9" ~message:"m9" ~code:(`String "c9")
+          ~errno:9. ()
+      in
+      let rec chain463 n =
+        if n = 0 then deep463
+        else
+          E463.make ~name:("n" ^ string_of_int n)
+            ~message:("m" ^ string_of_int n)
+            ~cause:(chain463 (n - 1)) ()
+      in
+      let es463 = E463.from (Some (chain463 8)) in
+      List.length es463 = 8
+      && (List.nth es463 7).E463.type_ = "n1"
+      && (List.nth es463 7).E463.message = Some "m1"
+      && not (List.mem "n9" (types463 es463)));
+   check "D463 signed-zero errno entry and json"
+     (match E463.from (Some (E463.make ~name:"E" ~errno:(-0.) ())) with
+      | [ e463 ] -> (
+          (match e463.E463.errno with
+           | Some x463 -> x463 = 0. && Float.sign_bit x463
+           | None -> false)
+          &&
+          match E463.entry_json e463 with
+          | Message.Object
+              [ ("type", Message.String "E");
+                ("errno", Message.Float x463) ] ->
+              x463 = 0. && Float.sign_bit x463
+          | _ -> false)
+      | _ -> false);
+   check "D463 subnormal errno and code signs"
+     (match
+        E463.from
+          (Some
+             (E463.make ~errno:5e-324 ~code:(`Number (-5e-324)) ()))
+      with
+      | [ e463 ] ->
+          e463.E463.errno = Some 5e-324
+          &&
+          (match e463.E463.code with
+           | Some (`Number x463) ->
+               x463 = -5e-324 && Float.sign_bit x463
+               && classify_float x463 = FP_subnormal
+           | _ -> false)
+      | _ -> false);
+   check "D463 max-float errno and negative max code"
+     (match
+        E463.from
+          (Some
+             (E463.make ~errno:Float.max_float
+                ~code:(`Number (-.Float.max_float)) ()))
+      with
+      | [ e463 ] ->
+          e463.E463.errno = Some Float.max_float
+          && e463.E463.code = Some (`Number (-.Float.max_float))
+      | _ -> false);
+   check "D463 negative nan sign bits code and errno"
+     (match
+        E463.from
+          (Some
+             (E463.make ~code:(`Number (Float.neg Float.nan))
+                ~errno:(Float.neg Float.nan) ()))
+      with
+      | [ e463 ] ->
+          (match e463.E463.code with
+           | Some (`Number x463) ->
+               Float.is_nan x463 && Float.sign_bit x463
+           | _ -> false)
+          &&
+          (match e463.E463.errno with
+           | Some x463 -> Float.is_nan x463 && Float.sign_bit x463
+           | None -> false)
+      | _ -> false);
+   check "D463 nul tag beats name hostile message kept"
+     (match
+        E463.from
+          (Some
+             (E463.make ~tag:"\000" ~name:"Named"
+                ~message:"\000\t\127" ()))
+      with
+      | [ e463 ] ->
+          e463.E463.type_ = "\000"
+          && e463.E463.message = Some "\000\t\127"
+      | _ -> false);
+   check "D463 nul code and long tag code verbatim"
+     (let long463 = String.make 5000 't' in
+      match
+        E463.from
+          (Some (E463.make ~tag:long463 ~code:(`String "a\000b") ()))
+      with
+      | [ e463 ] ->
+          String.length e463.E463.type_ = 5000
+          && e463.E463.code = Some (`String "a\000b")
+          &&
+          (match
+             E463.from (Some (E463.make ~code:(`String long463) ()))
+           with
+           | [ f463 ] -> (
+               match f463.E463.code with
+               | Some (`String s463) -> String.length s463 = 5000
+               | _ -> false)
+           | _ -> false)
+      | _ -> false);
+   check "D463 entry json message plus one field orders"
+     (E463.entry_json
+        { E463.type_ = "T"; message = Some "m"; code = None;
+          errno = Some 1. }
+      = Message.Object
+          [ ("type", Message.String "T");
+            ("message", Message.String "m");
+            ("errno", Message.Float 1.) ]
+      && E463.entry_json
+           { E463.type_ = "T"; message = Some "m";
+             code = Some (`String "c"); errno = None }
+         = Message.Object
+             [ ("type", Message.String "T");
+               ("message", Message.String "m");
+               ("code", Message.String "c") ]);
+   check "D463 entry json direct hostile floats"
+     (match
+        E463.entry_json
+          { E463.type_ = "T"; message = Some "";
+            code = Some (`Number (Float.neg Float.nan));
+            errno = Some (-0.) }
+      with
+      | Message.Object
+          [ ("type", Message.String "T");
+            ("message", Message.String "");
+            ("code", Message.Float c463);
+            ("errno", Message.Float en463) ] ->
+          Float.is_nan c463 && Float.sign_bit c463 && en463 = 0.
+          && Float.sign_bit en463
+      | _ -> false);
+   check "D463 make cause physical and from pure"
+     (let inner463 = E463.make ~name:"in" () in
+      let outer463 = E463.make ~name:"out" ~cause:inner463 () in
+      (match outer463.E463.cause with
+       | Some x463 -> x463 == inner463
+       | None -> false)
+      && E463.from (Some outer463) = E463.from (Some outer463)
+      && types463 (E463.from (Some outer463)) = [ "out"; "in" ]
+      &&
+      match outer463.E463.cause with
+      | Some x463 -> x463 == inner463
+      | None -> false);
+   check "D463 to json none versus default literal unknown"
+     (E463.to_json None = Message.Array []
+      && E463.to_json (Some (E463.make ()))
+         = Message.Array
+             [ Message.Object [ ("type", Message.String "unknown") ] ]
+      && E463.to_json (Some (E463.make ~tag:"unknown" ()))
+         = E463.to_json (Some (E463.make ())));
+   check "D463 is-error false self cycle wrapped cycle"
+     (let rec f463 : E463.error =
+        { E463.name = Some "f"; tag = None; message = Some "";
+           code = None; errno = None; cause = Some f463;
+           is_error = false }
+      in
+      (match E463.from (Some f463) with
+       | [ e463 ] ->
+           e463.E463.type_ = "f" && e463.E463.message = None
+       | _ -> false)
+      &&
+      let rec s463 = { E463.name = Some "s"; tag = None; message = None;
+       code = None; errno = None; cause = Some y463;
+       is_error = true }
+      and y463 = { E463.name = Some "y"; tag = None; message = None;
+       code = None; errno = None; cause = Some s463;
+       is_error = true } in
+      types463 (E463.from (Some s463)) = [ "s"; "y" ]
+      && types463
+           (E463.from (Some (E463.make ~name:"w" ~cause:s463 ())))
+         = [ "w"; "s"; "y" ]));
+
+
   print_endline "test_serve_slice_a ok"
