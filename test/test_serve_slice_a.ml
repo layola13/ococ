@@ -111616,4 +111616,197 @@ None, None ));
       && EL.log_entry (ev370 (String.make 1000 'x') Json.Null) = None
       && EL.event_types = EL.event_types));
 
+  (* D371 (self-select, no new muse message this round, codemode
+     skipped as a line): Git_executable deep boundary. D84 pinned
+     constants, basic posix normalize/join, disguised shim via
+     dot segments, candidate order, explicit/env developer dir
+     trimming, link reading and which laziness. This pins the deep
+     remainder: normalize trailing/overflow/dotfile/backslash
+     shapes and idempotence at scale, join with empty/absolute/dot
+     parts, host_resolve dot forms, platform spelling strictness,
+     darwin empty/relative/trailing-slash shim spellings, candidate
+     filtering (root dir yields the shim itself, relative dirs
+     never probed, dotdot dirs normalized, duplicates probed in
+     order), exists/read_link/which raising propagation, explicit
+     empty developer_dir suppressing the env, whitespace-only
+     explicit dir kept verbatim, read_link argument and empty
+     result, and link reading of a regular file and a directory.
+     Residuals pinned as-is: posix_join does not reset on an
+     absolute file part and an empty dir yields an absolute path; darwin resolved Some "" returns the
+     working directory; an explicit empty developer_dir ignores
+     DEVELOPER_DIR and falls through to the link; a whitespace
+     explicit dir is kept verbatim. *)
+  (let module GE = Git_executable in
+   check "D371 normalize trailing overflow dotfile shapes"
+     (GE.posix_normalize "/a/b/" = "/a/b"
+      && GE.posix_normalize "a/../.." = "."
+      && GE.posix_normalize "../.." = "."
+      && GE.posix_normalize "/../../" = "/"
+      && GE.posix_normalize "a/.../b" = "a/.../b"
+      && GE.posix_normalize "a/.hidden/../b" = "a/b"
+      && GE.posix_normalize "a\\b/c" = "a\\b/c"
+      && GE.posix_normalize " a / b " = " a / b "
+      && GE.posix_normalize "//a///b//" = "/a/b");
+   check "D371 normalize idempotent scale"
+     (let deep =
+        "/" ^ String.concat "/" (List.init 200 (fun i -> "s" ^ string_of_int i))
+      in
+      GE.posix_normalize deep = deep
+      && GE.posix_normalize (GE.posix_normalize "/x/./y/../z//") = "/x/z");
+   check "D371 join empty absolute dot parts"
+     (GE.posix_join "" "usr/bin/git" = "/usr/bin/git"
+      && GE.posix_join "/opt/dev" "" = "/opt/dev"
+      && GE.posix_join "" "" = "/"
+      && GE.posix_join "." "git" = "git"
+      && GE.posix_join "/opt/dev" "/etc/git" = "/opt/dev/etc/git"
+      && GE.posix_join "/opt/dev" "." = "/opt/dev"
+      && GE.posix_join "rel/dir" "../../git" = "git");
+   check "D371 host_resolve dot forms"
+     (GE.host_resolve "." = Sys.getcwd ()
+      && GE.host_resolve "./git" = Sys.getcwd () ^ "/git"
+      && GE.host_resolve "a/../../git"
+         = Filename.dirname (Sys.getcwd ()) ^ "/git");
+   check "D371 platform spelling strict"
+     (GE.resolve_git_executable "WIN32" (Some "/tools/git.exe") = "git"
+      && GE.resolve_git_executable "win32 " (Some "/tools/git.exe") = "git"
+      && GE.resolve_git_executable "Darwin" (Some "/opt/bin/git") = "git"
+      && GE.resolve_git_executable "darwin\n" (Some "/opt/bin/git") = "git");
+   check "D371 win32 dot forms"
+     (GE.resolve_git_executable "win32" (Some ".") = Sys.getcwd ()
+      && GE.resolve_git_executable "win32" (Some "..")
+         = Filename.dirname (Sys.getcwd ()));
+   check "D371 darwin empty and relative resolved verbatim cwd"
+     (GE.resolve_git_executable "darwin" (Some "") = Sys.getcwd ()
+      && GE.resolve_git_executable "darwin" (Some "git")
+         = Sys.getcwd () ^ "/git"
+      && GE.resolve_git_executable "darwin" None = "git");
+   check "D371 darwin shim trailing slash dot double slash spellings"
+     (List.for_all
+        (fun resolved ->
+          GE.resolve_git_executable
+            ~developer_dirs:[ "/Library/Developer/CommandLineTools" ]
+            ~exists:(fun _ -> true) "darwin" (Some resolved)
+          = "/Library/Developer/CommandLineTools/usr/bin/git")
+        [ "/usr/bin/git/"; "/usr/bin/git/."; "//usr//bin//git";
+          "/usr/bin/../bin/git" ]);
+   check "D371 root developer dir candidate is shim filtered"
+     (let probed = ref [] in
+      GE.resolve_git_executable ~developer_dirs:[ "/" ]
+        ~exists:(fun candidate ->
+          probed := candidate :: !probed;
+          true)
+        "darwin" (Some "/usr/bin/git")
+      = "git"
+      && !probed = []);
+   check "D371 relative dirs never probed dotdot normalized"
+     (let probed = ref [] in
+      GE.resolve_git_executable
+        ~developer_dirs:[ "relative/dir"; "/opt/../Library/Developer" ]
+        ~exists:(fun candidate ->
+          probed := candidate :: !probed;
+          true)
+        "darwin" (Some "/usr/bin/git")
+      = "/Library/Developer/usr/bin/git"
+      && List.rev !probed = [ "/Library/Developer/usr/bin/git" ]);
+   check "D371 duplicate dirs probed in order exists raising propagates"
+     (let probed = ref [] in
+      let dup =
+        GE.resolve_git_executable ~developer_dirs:[ "/dup"; "/dup" ]
+          ~exists:(fun candidate ->
+            probed := candidate :: !probed;
+            false)
+          "darwin" (Some "/usr/bin/git")
+      in
+      let raised =
+        try
+          ignore
+            (GE.resolve_git_executable ~developer_dirs:[ "/x" ]
+               ~exists:(fun _ -> failwith "d371 exists") "darwin"
+               (Some "/usr/bin/git"));
+          false
+        with Failure msg -> msg = "d371 exists"
+      in
+      dup = "git"
+      && List.rev !probed = [ "/dup/usr/bin/git"; "/dup/usr/bin/git" ]
+      && raised);
+   check "D371 explicit empty developer_dir suppresses env"
+     (let saved = Sys.getenv_opt "DEVELOPER_DIR" in
+      Unix.putenv "DEVELOPER_DIR" "/Env/Developer";
+      let result =
+        GE.darwin_developer_dirs ~developer_dir:""
+          ~read_link:(fun _ -> Some "/selected") ()
+      in
+      (match saved with
+       | Some value -> Unix.putenv "DEVELOPER_DIR" value
+       | None -> Unix.putenv "DEVELOPER_DIR" "");
+      result = "/selected" :: GE.default_developer_dirs);
+   check "D371 whitespace explicit dir kept read_link arg and empty"
+     (let saved = Sys.getenv_opt "DEVELOPER_DIR" in
+      Unix.putenv "DEVELOPER_DIR" "";
+      let seen_arg = ref "" in
+      let whitespace =
+        GE.darwin_developer_dirs ~developer_dir:"   "
+          ~read_link:(fun _ -> Some "/selected") ()
+      in
+      let empty_link =
+        GE.darwin_developer_dirs
+          ~read_link:(fun link ->
+            seen_arg := link;
+            Some "")
+          ()
+      in
+      (match saved with
+       | Some value -> Unix.putenv "DEVELOPER_DIR" value
+       | None -> Unix.putenv "DEVELOPER_DIR" "");
+      whitespace = [ "   " ]
+      && empty_link = "" :: GE.default_developer_dirs
+      && !seen_arg = GE.xcode_select_link);
+   check "D371 read_link raising propagates env empty falls through"
+     (let saved = Sys.getenv_opt "DEVELOPER_DIR" in
+      Unix.putenv "DEVELOPER_DIR" "";
+      let fell_through =
+        GE.darwin_developer_dirs ~read_link:(fun _ -> None) ()
+        = GE.default_developer_dirs
+      in
+      let raised =
+        try
+          ignore
+            (GE.darwin_developer_dirs
+               ~read_link:(fun _ -> failwith "d371 link") ());
+          false
+        with Failure msg -> msg = "d371 link"
+      in
+      (match saved with
+       | Some value -> Unix.putenv "DEVELOPER_DIR" value
+       | None -> Unix.putenv "DEVELOPER_DIR" "");
+      fell_through && raised);
+   check "D371 read link regular file and directory"
+     (let root = Filename.temp_file "d371-git" "" in
+      Sys.remove root;
+      Unix.mkdir root 0o755;
+      let file = Filename.concat root "plain" in
+      let oc = open_out file in
+      close_out oc;
+      let file_result = GE.read_xcode_select_link file in
+      let file_real = Unix.realpath file in
+      let dir_result = GE.read_xcode_select_link root in
+      let dir_real = Unix.realpath root in
+      Sys.remove file;
+      Unix.rmdir root;
+      file_result = Some file_real && dir_result = Some dir_real);
+   check "D371 git_executable which raising and none forms"
+     (let raised =
+        try
+          ignore
+            (GE.git_executable "darwin" (fun () -> failwith "d371 which"));
+          false
+        with Failure msg -> msg = "d371 which"
+      in
+      raised
+      && GE.git_executable "darwin" (fun () -> None) = "git"
+      && GE.git_executable "win32" (fun () -> Some "rel/git.exe")
+         = Sys.getcwd () ^ "/rel/git.exe"
+      && GE.git_executable "linux" (fun () -> failwith "d371 unused")
+         = "git"));
+
   print_endline "test_serve_slice_a ok"
