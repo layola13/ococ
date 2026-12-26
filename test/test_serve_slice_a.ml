@@ -103509,4 +103509,260 @@ None, None ));
       Thread.join t1;
       Thread.join t2;
       !counter = 400));
+  (* D324 Tui_slot deep boundary (self-select): D117 pinned the
+     main placement policies; this pins the remainder -- unknown
+     placements landing on a boundary, pass order beating claim
+     order, slotted list ordering under the boundary fold, nested
+     boundary attribution, invalid/duplicate mounted paths,
+     degraded claim records, diagnostic ordering across passes,
+     and compose/lexical edges. Pure, no IO. *)
+  (let module T = Tui_slot in
+   let claim placement path text = { T.placement; path; text } in
+   let texts claims = List.map (fun (c : T.claim) -> c.text) claims in
+   let sup (s : T.suppressed) =
+     ( s.claim.text,
+       Option.map (fun (c : T.claim) -> c.text) s.by )
+   in
+   let paths =
+     [ "app"; "app.panel"; "app.panel.inner"; "side"; "side.deep" ]
+   in
+   (* unknown/empty/trailing-space placements on a boundary are
+      additive appends: they survive resolution but compose
+      hides them behind the replace winner *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "replace" "app.panel" "WIN";
+         claim "bogus" "app.panel" "BOG";
+         claim "" "app.panel" "EMPTYK";
+         claim "replace " "app.panel" "TRAIL";
+       ]
+   in
+   check "D324 unknown placement on boundary survives hidden"
+     (texts (T.slotted_for r "app.panel").append
+      = [ "BOG"; "EMPTYK"; "TRAIL" ]
+      && r.suppressed = [] && r.degraded = []
+      && T.compose_lines r "app.panel" [ "HOST" ] = [ "WIN" ]);
+   (* pass 1 runs before pass 2: a replace enabled after additive
+      claims still suppresses them, in claim order *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "append" "app.panel.inner" "EARLY";
+         claim "prepend" "app.panel" "PRE";
+         claim "replace" "app.panel" "LATE";
+       ]
+   in
+   check "D324 late replace suppresses earlier additive"
+     (List.map sup r.suppressed
+      = [ ("EARLY", Some "LATE"); ("PRE", Some "LATE") ]
+      && List.map fst r.slotted = [ "app.panel" ]);
+   (* slotted order: boundary fold conses each boundary (depth
+      order) to the front, non-boundary buckets keep creation
+      order behind them *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "append" "side" "S1";
+         claim "append" "app" "A1";
+         claim "replace" "side.deep" "RD";
+         claim "replace" "app.panel" "RP";
+         claim "before" "app.panel" "BP";
+       ]
+   in
+   check "D324 slotted boundary fold order"
+     (List.map fst r.slotted = [ "side.deep"; "app.panel"; "side"; "app" ]
+      && texts (T.slotted_for r "app.panel").before = [ "BP" ]);
+   let r =
+     T.resolve ~paths
+       [ claim "replace" "side" "RS"; claim "replace" "app" "RA" ]
+   in
+   check "D324 replace-only slotted order"
+     (List.map fst r.slotted = [ "side"; "app" ] && r.suppressed = []);
+   (* nested boundaries: middle and inner winners are both
+      attributed to the outermost boundary, shallow first *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "replace" "app.panel.inner" "IN";
+         claim "replace" "app.panel" "MID";
+         claim "replace" "app" "OUT";
+       ]
+   in
+   check "D324 nested boundary attribution outermost"
+     (List.map sup r.suppressed
+      = [ ("MID", Some "OUT"); ("IN", Some "OUT") ]
+      && List.map fst r.slotted = [ "app" ]);
+   (* an invalid path suppresses even when listed as mounted;
+      replace diagnostics precede additive ones *)
+   let r =
+     T.resolve ~paths:[ "bad..path"; "app" ]
+       [
+         claim "append" "bad..path" "X";
+         claim "replace" "bad..path" "Y";
+         claim "append" "app" "Z";
+       ]
+   in
+   check "D324 invalid mounted path still suppresses"
+     (List.map sup r.suppressed = [ ("Y", None); ("X", None) ]
+      && texts (T.slotted_for r "app").append = [ "Z" ]);
+   (* duplicate mounted paths create no duplicate buckets *)
+   let r =
+     T.resolve ~paths:[ "app"; "app"; "side" ]
+       [ claim "replace" "app" "R"; claim "append" "side" "S" ]
+   in
+   check "D324 duplicate mounted paths"
+     (List.map fst r.slotted = [ "app"; "side" ] && r.suppressed = []);
+   (* a degraded claim keeps its original placement and path in
+      the ancestor append bucket *)
+   let r = T.resolve ~paths [ claim "prepend" "app.missing" "DP" ] in
+   check "D324 degraded claim record unchanged"
+     (match (T.slotted_for r "app").append with
+      | [ c ] ->
+          c.placement = "prepend" && c.path = "app.missing"
+          && c.text = "DP"
+          && List.map
+               (fun (d : T.degraded) -> (d.claim.text, d.to_path))
+               r.degraded
+             = [ ("DP", "app") ]
+      | _ -> false);
+   (* diagnostics: pass-1 loser, then inner-boundary, then
+      pass-2 additive in claim order; degraded is its own list *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "append" "nowhere.x" "ORPHAN1";
+         claim "replace" "app" "R1";
+         claim "replace" "app" "R2";
+         claim "replace" "app.panel" "INNER";
+         claim "append" "app.panel.inner" "UNDER";
+         claim "append" "bad..p" "BAD";
+         claim "before" "side.missing" "DEG";
+       ]
+   in
+   check "D324 diagnostic ordering across passes"
+     (List.map sup r.suppressed
+      = [
+          ("R1", Some "R2");
+          ("INNER", Some "R2");
+          ("ORPHAN1", None);
+          ("UNDER", Some "R2");
+          ("BAD", None);
+        ]
+      && List.map
+           (fun (d : T.degraded) -> (d.claim.text, d.to_path))
+           r.degraded
+         = [ ("DEG", "side") ]
+      && List.map fst r.slotted = [ "app"; "side" ]);
+   (* no mounted paths: everything suppresses, nothing degrades *)
+   let r =
+     T.resolve ~paths:[]
+       [
+         claim "append" "app" "A";
+         claim "replace" "app" "R";
+         claim "before" "x.y" "B";
+       ]
+   in
+   check "D324 empty mounted paths"
+     (r.slotted = [] && r.degraded = []
+      && List.map sup r.suppressed
+         = [ ("R", None); ("A", None); ("B", None) ]);
+   (* compose bucket order is fixed regardless of claim order;
+      unknown path passes children through untouched *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "after" "app" "AF";
+         claim "append" "app" "AP";
+         claim "before" "app" "BE";
+         claim "prepend" "app" "PR";
+       ]
+   in
+   check "D324 compose fixed bucket order"
+     (T.compose_lines r "app" [ "HOST" ] = [ "BE"; "PR"; "HOST"; "AP"; "AF" ]
+      && T.compose_lines r "nope" [ "H1"; "" ] = [ "H1"; "" ]
+      && T.compose_inline r "nope" [] = "");
+   (* empty-text replace winner composes to one empty line,
+      inline drops it and the host children with it *)
+   let r = T.resolve ~paths [ claim "replace" "app" "" ] in
+   check "D324 empty replace winner compose"
+     (T.compose_lines r "app" [ "HOST" ] = [ "" ]
+      && T.compose_inline r "app" [ "HOST" ] = "");
+   (* line splitting keeps carriage returns; depth counts empty
+      segments; contains needs a strict dotted descent *)
+   check "D324 lexical edges"
+     (T.lines_of_claims [ claim "append" "app" "a\r\nb" ] = [ "a\r"; "b" ]
+      && T.depth ".." = 3 && T.depth "." = 2
+      && not (T.contains "a" "a.")
+      && T.contains "a." "a..x"
+      && not (T.contains "app" "apple.pie"));
+   check "D324 valid_path permissive segments"
+     (List.map T.valid_path
+        [ "a"; "a. "; " a"; "a\tb"; "-"; "a.-b"; "a_b.c-d" ]
+      = [ true; true; true; true; true; true; true ]);
+   (* ancestor search is segment-wise, not string prefix *)
+   check "D324 surviving ancestor segment-wise"
+     (T.surviving_ancestor "apple.pie" [ "app" ] = None
+      && T.surviving_ancestor "app.panel.x" [ "app"; "app.panel" ]
+         = Some "app.panel"
+      && T.surviving_ancestor "app.x" [ "app.x.y" ] = None);
+   (* a bucket created by degradation keeps its creation slot;
+      later direct claims append behind the degraded one *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "append" "app.missing" "DEG";
+         claim "append" "side" "S";
+         claim "append" "app" "A";
+       ]
+   in
+   check "D324 degraded bucket creation order"
+     (List.map fst r.slotted = [ "app"; "side" ]
+      && texts (T.slotted_for r "app").append = [ "DEG"; "A" ]);
+   (* before/after on a boundary parent and sibling survive;
+      only the boundary subtree is swallowed *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "replace" "app.panel" "WIN";
+         claim "before" "app" "PARENT-B";
+         claim "after" "side.deep" "SIB-A";
+         claim "append" "app.panel.inner" "UNDER";
+       ]
+   in
+   check "D324 boundary swallows subtree only"
+     (List.map sup r.suppressed = [ ("UNDER", Some "WIN") ]
+      && texts (T.slotted_for r "app").before = [ "PARENT-B" ]
+      && texts (T.slotted_for r "side.deep").after = [ "SIB-A" ]);
+   (* an additive claim under a boundary never degrades to the
+      boundary ancestor, even when its target is unmounted *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "replace" "app" "WIN";
+         claim "append" "app.missing.deep" "DEEP";
+       ]
+   in
+   check "D324 under boundary never degrades"
+     (List.map sup r.suppressed = [ ("DEEP", Some "WIN") ]
+      && r.degraded = []);
+   (* empty-text additive claim still creates its bucket *)
+   let r = T.resolve ~paths [ claim "append" "side" "" ] in
+   check "D324 empty text claim bucket"
+     (List.map fst r.slotted = [ "side" ]
+      && texts (T.slotted_for r "side").append = [ "" ]
+      && T.compose_lines r "side" [ "HOST" ] = [ "HOST"; "" ]);
+   (* multiline winner and before/after compose in place *)
+   let r =
+     T.resolve ~paths
+       [
+         claim "before" "app" "b1\nb2";
+         claim "replace" "app" "w1\nw2";
+         claim "after" "app" "a1";
+       ]
+   in
+   check "D324 multiline winner compose"
+     (T.compose_lines r "app" [ "HOST" ]
+      = [ "b1"; "b2"; "w1"; "w2"; "a1" ]
+      && T.compose_inline r "app" [ "HOST" ] = "b1  b2  w1  w2  a1"));
   print_endline "test_serve_slice_a ok"
