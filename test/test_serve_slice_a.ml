@@ -144673,4 +144673,705 @@ None, None ));
           | Some s -> Session.count s = 1
           | None -> false)
       && !saves = 1));
+  (* D482 (self-select): Sqlite_store deep boundary remainder; no
+     prior own deep face (git log pin list has no Sqlite_store pin,
+     only the original sla port; test deep-face comments
+     double-checked, the Sqlite_store.* references near the Kv and
+     Store_wiring slice cases are incidental). Larger unpinned
+     candidates are hubs with far wider closures
+     (Cli/Tui_app/Server_gap), codemode (skipped), or need the
+     pty_stubs.c C stub (Pty external spawn_native/resize_native,
+     not standalone ocamlc), so this takes the 3638-line
+     Sqlite_store, whose verbatim closure is 41 modules with no
+     notty module and no C stub (the sqlite3 CLI child process is
+     the runtime backend, as in the slice cases). Explore-first
+     against the verbatim lib copy. Residuals pinned as-is for
+     muse ruling: int64_of_text accepts 0x10 and 1_000 (OCaml
+     Int64.of_string) but rejects a leading space, and int_of_text
+     truncates 9223372036854775807 to -1; select_encoded with no
+     columns emits SELECT  FROM t; (invalid SQL, unguarded);
+     decode_row reads a bare V field as Some "" and raises
+     Invalid_argument on empty/bad-tag/bad-hex fields while
+     is_encoded_row accepts uppercase hex; stats_scope with no
+     session ids emits s.id IN () and stats_number reads bad,
+     missing and out-of-range cells as 0.; asset_basename of a
+     trailing-slash path is "" and splits on backslash too;
+     title_pattern maps % to *, _ to ?, escapes * ? [ as [*] [?]
+     [[] and wraps cased letters in [Hh]-style classes (upper
+     first), empty search is **; worktree_absolute accepts C:/
+     but rejects C:\; instruction_entries silently skips rows
+     whose value is bad JSON or empty; upsert_project on conflict
+     updates vcs only, keeping worktree and name; worktree_create
+     claims a NULL-strategy row only when a strategy is supplied,
+     a strategy-less rediscovery returns false, and replacing
+     another strategy needs ~replace; credential_list orders
+     inactive first (active ASC), credential_create with
+     ~activate:false still activates the first credential of an
+     integration, a legacy NULL-integration row is invisible to
+     credential_get/credential_all yet credential_remove deletes
+     it, and removing the active credential promotes the newest
+     remaining row; event seq starts at 0, event_log_read skips
+     rows whose data is bad JSON, and event_latest_seq reads the
+     sequence table so a directly-inserted seq 99 row does not
+     move it; create_session with an existing id returns the
+     recorded session unchanged, an unknown parent is Not_found,
+     and an unknown project_id fails with a foreign-key
+     Sqlite_error; append_message accepts a message id without
+     the msg_ prefix and only the read path rejects it
+     (Decode_error invalid message id, poisoning the whole
+     messages list); update_message for a missing id is Ok;
+     messages/list_sessions with limit -1 return everything
+     (SQLite LIMIT -1) while limit 0 returns nothing; a bad SQL
+     script kills the sqlite3 child, a file store respawns with
+     data intact and even reopens lazily after close, but a
+     :memory: store is then closed for good. *)
+  (let module S482 = Sqlite_store in
+   let raises482 f =
+     try ignore (f ()); false with Invalid_argument _ -> true
+   in
+   let ok482 = function Ok _ -> true | Error _ -> false in
+   check "D482 error strings cli_path hex sql literals"
+     (S482.error_to_string (S482.Sqlite_error "boom") = "boom"
+      && S482.error_to_string (S482.Not_found "x1") = "not found: x1"
+      && S482.error_to_string (S482.Decode_error "bad row") = "bad row"
+      && S482.error_to_string (S482.Invalid "nope") = "nope"
+      && S482.cli_path ":memory:" = ":memory:"
+      && S482.cli_path "" = ""
+      && S482.cli_path "-foo.db" = "./-foo.db"
+      && S482.cli_path "--x" = "./--x"
+      && S482.cli_path "/abs/-x.db" = "/abs/-x.db"
+      && S482.cli_path "rel.db" = "rel.db"
+      && S482.cli_path "-" = "./-"
+      && S482.hex_encode "" = ""
+      && S482.hex_encode "abc" = "616263"
+      && S482.hex_encode "\000\255\x7f'" = "00ff7f27"
+      && S482.hex_decode "AaBb09" = "\170\187\t"
+      && S482.hex_decode "" = ""
+      && raises482 (fun () -> S482.hex_decode "abc")
+      && raises482 (fun () -> S482.hex_decode "zz")
+      && raises482 (fun () -> S482.hex_decode "61 62")
+      && S482.sql_text "a'b\n" = "CAST(x'6127620a' AS TEXT)"
+      && S482.sql_text "" = "CAST(x'' AS TEXT)"
+      && S482.sql_text_opt None = "NULL"
+      && S482.sql_text_opt (Some "x") = "CAST(x'78' AS TEXT)"
+      && S482.sql_int64 Int64.min_int = "-9223372036854775808"
+      && S482.sql_bool true = "1" && S482.sql_bool false = "0");
+   check "D482 encoded column row codec"
+     (S482.encoded_column "title"
+      = "(CASE WHEN (title) IS NULL THEN 'N' ELSE 'V' || \
+         hex(CAST((title) AS TEXT)) END)"
+      && S482.select_encoded [] "FROM t" = "SELECT  FROM t;"
+      && S482.decode_row "V6162|N|V" = [ Some "ab"; None; Some "" ]
+      && raises482 (fun () -> S482.decode_row "V61||N")
+      && raises482 (fun () -> S482.decode_row "X61")
+      && raises482 (fun () -> S482.decode_row "V6g")
+      && raises482 (fun () -> S482.decode_row "")
+      && not (S482.is_encoded_row "")
+      && S482.is_encoded_row "N" && S482.is_encoded_row "V"
+      && S482.is_encoded_row "V61" && not (S482.is_encoded_row "V6")
+      && not (S482.is_encoded_row "V6g")
+      && not (S482.is_encoded_row "n")
+      && S482.is_encoded_row "V61|N"
+      && not (S482.is_encoded_row "V61|")
+      && not (S482.is_encoded_row "|N")
+      && S482.is_encoded_row "VAB" && S482.is_encoded_row "Vab");
+   check "D482 schema tables bootstrap"
+     (let count482 hay needle =
+        let n = ref 0 in
+        for i = 0 to String.length hay - String.length needle do
+          if String.sub hay i (String.length needle) = needle then
+            incr n
+        done;
+        !n
+      in
+      List.length S482.full_tables = 33
+      && List.hd S482.full_tables = "account_state"
+      && List.nth S482.full_tables 32 = "worktree"
+      && List.mem "kv" S482.full_tables
+      && List.mem "session_v2" S482.full_tables
+      && count482 S482.schema_sql "CREATE TABLE IF NOT EXISTS" = 33
+      && count482 S482.schema_sql "CREATE INDEX" = 32
+      && count482 S482.schema_sql "CREATE UNIQUE INDEX" = 6
+      && String.sub S482.bootstrap_sql 0 9 = ".bail on\n"
+      && count482 S482.bootstrap_sql "PRAGMA" = 5
+      && count482 S482.bootstrap_sql "CREATE TABLE" = 33);
+   check "D482 int text title pattern hash map delta"
+     (S482.int64_of_text (Some "-42") = Ok (-42L)
+      && S482.int64_of_text (Some "0x10") = Ok 16L
+      && S482.int64_of_text (Some "1_000") = Ok 1000L
+      && (match S482.int64_of_text (Some " 7") with
+          | Error (S482.Decode_error "bad integer:  7") -> true
+          | _ -> false)
+      && (match S482.int64_of_text None with
+          | Error (S482.Decode_error "missing integer") -> true
+          | _ -> false)
+      && S482.int_of_text (Some "9223372036854775807") = Ok (-1)
+      && S482.title_pattern "Hello" = "*[Hh][eE][lL][lL][oO]*"
+      && S482.title_pattern "a%b_c*d?e[f]g"
+         = "*[aA]*[bB]?[cC][*][dD][?][eE][[][fF]][gG]*"
+      && S482.title_pattern "" = "**"
+      && S482.title_pattern "v2" = "*[vV]2*"
+      && S482.hash_map_to_json_text [ ("a", "h1"); ("b", "h2") ]
+         = "{\"a\":\"h1\",\"b\":\"h2\"}"
+      && S482.hash_map_of_json_text "{\"a\":\"h1\"}"
+         = Some [ ("a", "h1") ]
+      && S482.hash_map_of_json_text "{\"a\":1}" = None
+      && S482.hash_map_of_json_text "[]" = None
+      && S482.hash_map_of_json_text "{" = None
+      && S482.hash_map_of_json_text "{}" = Some []
+      && S482.instruction_delta_of_json
+           (Json.Object
+              [ ("a", Json.String "removed"); ("b", Json.String "h") ])
+         = Some [ ("a", `Removed); ("b", `Hash "h") ]
+      && S482.instruction_delta_of_json
+           (Json.Object [ ("a", Json.Number "1") ])
+         = None
+      && S482.instruction_delta_of_json (Json.Array []) = None);
+   check "D482 stats asset worktree absolute"
+     (S482.stats_scope [] 10 20
+      = "s.id IN () AND m.time_created >= 10 AND m.time_created < 20 \
+         AND (s.fork_session_id IS NULL OR m.time_created >= \
+         s.time_created)"
+      && S482.stats_number [ Some "1.5"; Some "x"; None ] 0 = 1.5
+      && S482.stats_number [ Some "1.5"; Some "x"; None ] 1 = 0.
+      && S482.stats_number [ Some "1.5" ] 5 = 0.
+      && S482.stats_number [] 0 = 0.
+      && S482.asset_basename "/a/b/c.png" = "c.png"
+      && S482.asset_basename "a\\b\\c.png" = "c.png"
+      && S482.asset_basename "/a/b/" = ""
+      && S482.asset_basename "c.png" = "c.png"
+      && S482.asset_basename "" = ""
+      && S482.asset_check_timeout_ms = 10_000
+      && S482.find_asset_file [ "/nonexistent482/x.png" ]
+         = S482.Asset_absent
+      && S482.find_asset_file [ "/tmp" ] = S482.Asset_absent
+      && S482.find_asset_file [] = S482.Asset_absent
+      && (match S482.worktree_absolute "rel/path" with
+          | Error (S482.Invalid "Path is not absolute: rel/path") ->
+              true
+          | _ -> false)
+      && S482.worktree_absolute "C:/work" = Ok "C:/work"
+      && (match S482.worktree_absolute "C:\\work" with
+          | Error (S482.Invalid _) -> true
+          | _ -> false)
+      && S482.worktree_absolute "/" = Ok "/");
+   let dir482 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("d482-pin-" ^ string_of_int (Unix.getpid ()))
+   in
+   let path482 =
+     Filename.concat (Filename.concat dir482 "sub") "store.db"
+   in
+   let db482 =
+     match S482.open_store path482 with
+     | Ok db -> db
+     | Error e -> failwith (S482.error_to_string e)
+   in
+   let loc482 =
+     { S482.project_id = "prj482"; directory = "/work482";
+       slug = "work482"; version = "1"; workspace_id = None;
+       path = None }
+   in
+   check "D482 open file store exec query exists"
+     ((Unix.stat path482).Unix.st_perm land 0o777 = 0o600
+      && Filename.basename (S482.blob_dir_of db482) = "blobs"
+      && (S482.set_media_blob db482 ~enabled:true
+            ~blob_dir:(Some "/tmp/blobs482");
+          S482.blob_dir_of db482 = "/tmp/blobs482")
+      && (S482.set_media_blob db482 ~enabled:false ~blob_dir:None;
+          true)
+      && ok482
+           (S482.upsert_project db482 ~id:"prj482"
+              ~worktree:"/work482" ~vcs:"git" ~name:"Name482" ())
+      && (match
+            S482.create_session db482 ~id:"ses482"
+              ~title:"Hello World482" ~location:loc482 ()
+          with
+          | Ok s -> s.Session.id = "ses482"
+          | Error _ -> false)
+      && ok482
+           (S482.exec db482 "CREATE TABLE t482 (id TEXT, v TEXT);")
+      && ok482
+           (S482.exec db482
+              ("INSERT INTO t482 VALUES (" ^ S482.sql_text "a'b"
+             ^ ", NULL), (" ^ S482.sql_text "" ^ ", "
+             ^ S482.sql_text "x\ny" ^ ");"))
+      && S482.query db482 [ "id"; "v" ] "FROM t482 ORDER BY id"
+         = Ok
+             [ [ Some ""; Some "x\ny" ]; [ Some "a'b"; None ] ]
+      && S482.query_one db482 [ "id" ] "FROM t482 WHERE id='zz'"
+         = Ok None
+      && S482.exists db482 "t482" "a'b" = Ok true
+      && S482.exists db482 "t482" "zz" = Ok false
+      && (match S482.query db482 [ "'plain'" ] "" with
+          | Ok [ [ Some "plain" ] ] -> true
+          | _ -> false));
+   check "D482 instruction entries skip bad rows"
+     (ok482
+        (S482.instruction_entry_put db482 "ses482" "k1"
+           (Some (Json.Object [ ("a", Json.Number "1") ])))
+      && ok482
+           (S482.instruction_entry_put db482 "ses482" "k2"
+              (Some (Json.String "v")))
+      && (match S482.instruction_entries db482 "ses482" with
+          | Ok entries ->
+              List.sort compare entries
+              = [ ("k1", Json.Object [ ("a", Json.Number "1") ]);
+                  ("k2", Json.String "v") ]
+          | Error _ -> false)
+      && ok482 (S482.instruction_entry_put db482 "ses482" "k1" None)
+      && ok482
+           (S482.exec db482
+              "INSERT INTO instruction_entry \
+               (session_id,key,value,removed,time_created,\
+               time_updated) VALUES \
+               ('ses482','bad','{',0,0,0),\
+               ('ses482','empty','',0,0,0);")
+      && (match S482.instruction_entries db482 "ses482" with
+          | Ok entries -> List.map fst entries = [ "k2" ]
+          | Error _ -> false));
+   check "D482 project upsert conflict vcs only"
+     ((match S482.get_project db482 "prj482" with
+       | Ok (Some pr) ->
+           pr.S482.project_id = "prj482"
+           && pr.S482.worktree = "/work482" && pr.S482.vcs = Some "git"
+           && pr.S482.name = Some "Name482"
+       | _ -> false)
+      && ok482
+           (S482.upsert_project db482 ~id:"prj482"
+              ~worktree:"/other" ~vcs:"hg" ~name:"Other" ())
+      && (match S482.get_project db482 "prj482" with
+          | Ok (Some pr) ->
+              pr.S482.worktree = "/work482"
+              && pr.S482.vcs = Some "hg"
+              && pr.S482.name = Some "Name482"
+          | _ -> false)
+      && S482.get_project db482 "nope482" = Ok None);
+   check "D482 worktree claim replace rediscover"
+     (S482.worktree_create db482 ~project_id:"prj482"
+        ~directory:"/work482/wt" ()
+      = Ok true
+      && S482.worktree_create db482 ~project_id:"prj482"
+           ~directory:"/work482/wt" ~strategy:"copy" ()
+         = Ok true
+      && S482.worktree_create db482 ~project_id:"prj482"
+           ~directory:"/work482/wt" ~strategy:"other" ()
+         = Ok false
+      && S482.worktree_create db482 ~project_id:"prj482"
+           ~directory:"/work482/wt" ~strategy:"other" ~replace:true ()
+         = Ok true
+      && (match
+            S482.worktree_create db482 ~project_id:"prj482"
+              ~directory:"rel" ()
+          with
+          | Error (S482.Invalid "Path is not absolute: rel") -> true
+          | _ -> false)
+      && S482.worktree_create db482 ~project_id:"prj482"
+           ~directory:"/work482/wt2" ()
+         = Ok true
+      && S482.worktree_create db482 ~project_id:"prj482"
+           ~directory:"/work482/wt2" ()
+         = Ok false
+      && (match S482.worktree_list db482 ~project_id:"prj482" with
+          | Ok entries ->
+              List.exists
+                (fun e ->
+                  e.S482.directory = "/work482/wt"
+                  && e.S482.strategy = Some "other")
+                entries
+          | Error _ -> false)
+      && (match
+            S482.worktree_find db482 ~project_id:"prj482"
+              ~directory:"/work482/wt"
+          with
+          | Ok (Some e) -> e.S482.strategy = Some "other"
+          | _ -> false)
+      && S482.worktree_remove db482 ~project_id:"prj482"
+           ~directory:"/work482/wt"
+         = Ok true
+      && S482.worktree_remove db482 ~project_id:"prj482"
+           ~directory:"/work482/wt"
+         = Ok false
+      && S482.worktree_remove db482 ~project_id:"prj482"
+           ~directory:"/work482/wt2"
+         = Ok true);
+   let key482 v = Credential.Key { key = v; metadata = None } in
+   check "D482 credential create list active dup"
+     ((match
+         S482.credential_create db482 ~id:"cred482a"
+           ~integration_id:"int482" (key482 "k-a")
+       with
+       | Ok e ->
+           e.Credential.label = "default" && e.Credential.active
+       | Error _ -> false)
+      && (match
+            S482.credential_create db482 ~id:"cred482b"
+              ~label:"second" ~activate:false
+              ~integration_id:"int482" (key482 "k-b")
+          with
+          | Ok e ->
+              e.Credential.label = "second"
+              && not e.Credential.active
+          | Error _ -> false)
+      && (match
+            S482.credential_create db482 ~id:"cred482a"
+              ~integration_id:"int482" (key482 "k-x")
+          with
+          | Error
+              (S482.Invalid "credential already exists: cred482a") ->
+              true
+          | _ -> false)
+      && (match S482.credential_active db482 "int482" with
+          | Ok (Some e) -> e.Credential.id = "cred482a"
+          | _ -> false)
+      && (match S482.credential_list db482 "int482" with
+          | Ok entries ->
+              List.map
+                (fun e -> (e.Credential.id, e.Credential.active))
+                entries
+              = [ ("cred482b", false); ("cred482a", true) ]
+          | Error _ -> false));
+   check "D482 credential activate update legacy remove"
+     (S482.credential_activate db482 "cred482b" = Ok true
+      && (match S482.credential_active db482 "int482" with
+          | Ok (Some e) -> e.Credential.id = "cred482b"
+          | _ -> false)
+      && S482.credential_activate db482 "nope482" = Ok false
+      && S482.credential_update db482 "cred482b" () = Ok true
+      && S482.credential_update db482 "cred482b" ~label:"renamed" ()
+         = Ok true
+      && (match S482.credential_get db482 "cred482b" with
+          | Ok (Some e) -> e.Credential.label = "renamed"
+          | _ -> false)
+      && S482.credential_update db482 "nope482" ~label:"x" ()
+         = Ok false
+      && ok482
+           (S482.exec db482
+              "INSERT INTO credential \
+               (id,integration_id,label,value,active,time_created,\
+               time_updated) VALUES \
+               ('cred482legacy',NULL,'legacy','{}',1,0,0);")
+      && S482.credential_get db482 "cred482legacy" = Ok None
+      && (match S482.credential_all db482 with
+          | Ok entries ->
+              List.map (fun e -> e.Credential.id) entries
+              = [ "cred482a"; "cred482b" ]
+          | Error _ -> false)
+      && S482.credential_remove db482 "cred482b" = Ok true
+      && (match S482.credential_active db482 "int482" with
+          | Ok (Some e) ->
+              e.Credential.id = "cred482a" && e.Credential.active
+          | _ -> false)
+      && S482.credential_remove db482 "cred482legacy" = Ok true
+      && S482.credential_remove db482 "nope482" = Ok false);
+   check "D482 credential first noactivate oauth"
+     ((match
+         S482.credential_create db482 ~id:"cred482c"
+           ~activate:false ~integration_id:"int482c" (key482 "k-c")
+       with
+       | Ok e -> e.Credential.active
+       | Error _ -> false)
+      && ok482
+           (S482.credential_create db482 ~id:"cred482d"
+              ~integration_id:"int482d"
+              (Credential.OAuth
+                 { method_id = "m482"; refresh = "r482";
+                   access = "a482"; expires = 123; metadata = None }))
+      && (match S482.credential_get db482 "cred482d" with
+          | Ok (Some e) -> (
+              match e.Credential.value with
+              | Credential.OAuth o ->
+                  o.method_id = "m482" && o.expires = 123
+              | _ -> false)
+          | _ -> false));
+   check "D482 event append read scan bad row"
+     (S482.event_latest_seq db482 "agg482" = None
+      && (match
+            S482.event_append db482 ~aggregate_id:"agg482"
+              ~type_:"t.one"
+              ~data:(Json.Object [ ("n", Json.Number "1") ])
+          with
+          | Ok e -> e.S482.seq = 0
+          | Error _ -> false)
+      && (match
+            S482.event_append db482 ~aggregate_id:"agg482"
+              ~type_:"t.two" ~data:Json.Null
+          with
+          | Ok e -> e.S482.seq = 1
+          | Error _ -> false)
+      && S482.event_latest_seq db482 "agg482" = Some 1
+      && List.map
+           (fun e -> (e.S482.seq, e.S482.type_))
+           (S482.event_log_read db482 ~aggregate_id:"agg482"
+              ~after:(-1) ())
+         = [ (0, "t.one"); (1, "t.two") ]
+      && List.map
+           (fun e -> e.S482.seq)
+           (S482.event_log_read db482 ~aggregate_id:"agg482" ~after:0
+              ())
+         = [ 1 ]
+      && List.length
+           (S482.event_log_read db482 ~aggregate_id:"agg482"
+              ~after:(-1) ~limit:1 ())
+         = 1
+      && S482.event_log_read db482 ~aggregate_id:"agg482" ~after:(-1)
+           ~limit:0 ()
+         = []
+      && S482.event_log_read db482 ~aggregate_id:"nope482"
+           ~after:(-1) ()
+         = []
+      && List.map
+           (fun e -> (e.S482.aggregate_id, e.S482.seq))
+           (S482.event_scan_type db482 ~type_:"t.two")
+         = [ ("agg482", 1) ]
+      && ok482
+           (S482.exec db482
+              "INSERT INTO event \
+               (id,aggregate_id,seq,created,type,data) VALUES \
+               ('evt482bad','agg482',99,0,'t.bad','{');")
+      && List.map
+           (fun e -> e.S482.seq)
+           (S482.event_log_read db482 ~aggregate_id:"agg482"
+              ~after:(-1) ())
+         = [ 0; 1 ]
+      && S482.event_latest_seq db482 "agg482" = Some 1);
+   check "D482 transaction commit rollback nested"
+     (S482.transaction db482 (fun () ->
+          ignore
+            (S482.exec db482 "INSERT INTO t482 VALUES ('txn1','v');");
+          7)
+      = Ok 7
+      && S482.exists db482 "t482" "txn1" = Ok true
+      && (try
+            ignore
+              (S482.transaction db482 (fun () ->
+                   ignore
+                     (S482.exec db482
+                        "INSERT INTO t482 VALUES ('txn2','v');");
+                   failwith "boom482"));
+            false
+          with Failure _ -> true)
+      && S482.exists db482 "t482" "txn2" = Ok false
+      && S482.transaction db482 (fun () ->
+             match
+               S482.transaction db482 (fun () ->
+                   ignore
+                     (S482.exec db482
+                        "INSERT INTO t482 VALUES ('txn3','v');");
+                   1)
+             with
+             | Ok n -> n
+             | Error _ -> -1)
+         = Ok 1
+      && S482.exists db482 "t482" "txn3" = Ok true);
+   check "D482 session create dup parent project fk"
+     ((match
+         S482.create_session db482 ~id:"ses482" ~title:"Other"
+           ~location:loc482 ()
+       with
+       | Ok s -> s.Session.title = Some "Hello World482"
+       | Error _ -> false)
+      && (match
+            S482.create_session db482 ~id:"ses482orphan"
+              ~parentID:"nope482" ~location:loc482 ()
+          with
+          | Error (S482.Not_found "nope482") -> true
+          | _ -> false)
+      && (match
+            S482.create_session db482 ~id:"ses482child"
+              ~parentID:"ses482" ~title:"child482" ~location:loc482 ()
+          with
+          | Ok s -> s.Session.id = "ses482child"
+          | Error _ -> false)
+      && (match
+            S482.create_session db482 ~id:"ses482noproj"
+              ~location:{ loc482 with S482.project_id = "noproj482" }
+              ()
+          with
+          | Error (S482.Sqlite_error _) -> true
+          | _ -> false));
+   let msg_ids482 order ?limit ?type_ () =
+     match S482.messages db482 "ses482" ~order ?limit ?type_ () with
+     | Ok ms -> List.map Message.id ms
+     | Error _ -> [ "error" ]
+   in
+   check "D482 messages append order limit type"
+     (S482.append_message db482 "ses482"
+        (Message.user ~id:"msg_482a" "first482")
+      = Ok 0
+      && S482.append_message db482 "ses482"
+           (Message.user ~id:"msg_482b" "second482")
+         = Ok 1
+      && (match
+            S482.append_message db482 "nope482"
+              (Message.user ~id:"msg_482x" "x")
+          with
+          | Error (S482.Not_found "nope482") -> true
+          | _ -> false)
+      && msg_ids482 Session_store.Desc () = [ "msg_482b"; "msg_482a" ]
+      && msg_ids482 Session_store.Asc () = [ "msg_482a"; "msg_482b" ]
+      && msg_ids482 Session_store.Asc ~limit:1 () = [ "msg_482a" ]
+      && msg_ids482 Session_store.Asc ~limit:0 () = []
+      && msg_ids482 Session_store.Asc ~limit:(-1) ()
+         = [ "msg_482a"; "msg_482b" ]
+      && msg_ids482 Session_store.Asc ~type_:"user" ()
+         = [ "msg_482a"; "msg_482b" ]
+      && msg_ids482 Session_store.Asc ~type_:"assistant" () = []
+      && (match S482.messages db482 "nope482" () with
+          | Error (S482.Not_found "nope482") -> true
+          | _ -> false)
+      && (match S482.get_message db482 "msg_482a" with
+          | Ok (Some (sid, m)) ->
+              sid = "ses482" && Message.id m = "msg_482a"
+          | _ -> false)
+      && S482.get_message db482 "nope482" = Ok None
+      && S482.message_seq db482 "ses482" "msg_482b" = Some 1);
+   check "D482 list search children limits directory"
+     ((match
+         S482.list_sessions db482 ~parent:Session_store.Root ()
+       with
+       | Ok ss -> List.map (fun s -> s.Session.id) ss = [ "ses482" ]
+       | Error _ -> false)
+      && (match S482.children db482 "ses482" with
+          | Ok ss ->
+              List.map (fun s -> s.Session.id) ss = [ "ses482child" ]
+          | Error _ -> false)
+      && (match
+            S482.list_sessions db482 ~search:"hello world482" ()
+          with
+          | Ok ss -> List.map (fun s -> s.Session.id) ss = [ "ses482" ]
+          | Error _ -> false)
+      && (match S482.list_sessions db482 ~search:"Hello%482" () with
+          | Ok ss -> List.map (fun s -> s.Session.id) ss = [ "ses482" ]
+          | Error _ -> false)
+      && (match
+            S482.list_sessions db482 ~search:"Hello_World482" ()
+          with
+          | Ok ss -> List.map (fun s -> s.Session.id) ss = [ "ses482" ]
+          | Error _ -> false)
+      && (match S482.list_sessions db482 ~search:"" () with
+          | Ok ss -> List.length ss = 2
+          | Error _ -> false)
+      && (match S482.list_sessions db482 ~limit:0 () with
+          | Ok ss -> ss = []
+          | Error _ -> false)
+      && (match S482.list_sessions db482 ~limit:(-1) () with
+          | Ok ss -> List.length ss = 2
+          | Error _ -> false)
+      && (match S482.list_sessions db482 ~directory:"/work482" () with
+          | Ok ss -> List.length ss = 2
+          | Error _ -> false)
+      && (match S482.list_sessions db482 ~directory:"/nope" () with
+          | Ok ss -> ss = []
+          | Error _ -> false));
+   check "D482 update save metadata history"
+     ((match S482.get_session db482 "ses482" with
+       | Ok (Some s) ->
+           Session.count s = 2
+           && s.Session.title = Some "Hello World482"
+       | _ -> false)
+      && (match S482.get_session_metadata db482 "ses482" with
+          | Ok (Some s) -> Session.count s = 0
+          | _ -> false)
+      && ok482
+           (S482.update_message db482 "ses482"
+              (Message.user ~id:"msg_482a" "first482-edited"))
+      && (match S482.get_message db482 "msg_482a" with
+          | Ok (Some (_, Message.User u)) -> u.text = "first482-edited"
+          | _ -> false)
+      && ok482
+           (S482.update_message db482 "ses482"
+              (Message.user ~id:"msg_482zz" "x"))
+      && (match S482.get_session db482 "ses482" with
+          | Ok (Some s) ->
+              s.Session.title <- Some "Renamed482";
+              ok482 (S482.save_session db482 s)
+              && (match S482.get_session_metadata db482 "ses482" with
+                  | Ok (Some s2) ->
+                      s2.Session.title = Some "Renamed482"
+                  | _ -> false)
+          | _ -> false));
+   check "D482 delete bad id remove cascade"
+     (ok482 (S482.delete_message db482 "msg_482b")
+      && msg_ids482 Session_store.Asc () = [ "msg_482a" ]
+      && (match
+            S482.create_session db482 ~id:"ses482bad"
+              ~location:loc482 ()
+          with
+          | Ok s -> s.Session.id = "ses482bad"
+          | Error _ -> false)
+      && S482.append_message db482 "ses482bad"
+           (Message.user ~id:"msg482bad" "bad482")
+         = Ok 0
+      && (match S482.messages db482 "ses482bad" () with
+          | Error (S482.Decode_error "invalid message id: msg482bad")
+            ->
+              true
+          | _ -> false)
+      && ok482 (S482.remove_session db482 "ses482bad")
+      && ok482 (S482.remove_session db482 "ses482")
+      && S482.get_session db482 "ses482child" = Ok None
+      && (match S482.remove_session db482 "ses482" with
+          | Error (S482.Not_found "ses482") -> true
+          | _ -> false));
+   check "D482 bad sql respawn memory death close"
+     (ok482
+        (S482.exec db482
+           "CREATE TABLE keep482 (id TEXT); \
+            INSERT INTO keep482 VALUES ('v482');")
+      && (match S482.exec db482 "SELECT FROM WHERE;" with
+          | Error (S482.Sqlite_error _) -> true
+          | _ -> false)
+      && S482.query_one db482 [ "id" ] "FROM keep482"
+         = Ok (Some [ Some "v482" ])
+      && (S482.close db482;
+          S482.query_one db482 [ "id" ] "FROM keep482"
+          = Ok (Some [ Some "v482" ]))
+      && (S482.close db482;
+          match S482.open_store path482 with
+          | Ok db2 ->
+              let r = S482.query_one db2 [ "id" ] "FROM keep482" in
+              S482.close db2;
+              r = Ok (Some [ Some "v482" ])
+          | Error _ -> false)
+      && (match S482.open_store ":memory:" with
+          | Ok mdb ->
+              let blob = S482.blob_dir_of mdb in
+              let bad =
+                match S482.exec mdb "SELECT FROM WHERE;" with
+                | Error (S482.Sqlite_error _) -> true
+                | _ -> false
+              in
+              let dead =
+                match S482.exec mdb "SELECT 1;" with
+                | Error
+                    (S482.Sqlite_error
+                       "sqlite3 connection is closed and :memory: \
+                        cannot be reopened") ->
+                    true
+                | _ -> false
+              in
+              S482.close mdb;
+              Filename.basename blob = "opencode-blobs" && bad && dead
+              && (match S482.exec mdb "SELECT 1;" with
+                  | Error (S482.Sqlite_error _) -> true
+                  | _ -> false)
+          | Error _ -> false)
+      && (match
+            S482.open_store ~sqlite3:"/nonexistent482/sqlite3"
+              ":memory:"
+          with
+          | Error (S482.Sqlite_error msg) ->
+              String.length msg > 0
+          | _ -> false)
+      && (match S482.open_store ~schema:false ":memory:" with
+          | Ok d ->
+              let r =
+                S482.query_one d [ "name" ]
+                  "FROM sqlite_master WHERE type='table' AND \
+                   name='kv'"
+              in
+              S482.close d;
+              r = Ok None
+          | Error _ -> false)));
   print_endline "test_serve_slice_a ok"
