@@ -151519,4 +151519,798 @@ None, None ));
      && TN492.unavailable (def492 "machine.copy")
         = "Unable to run machine.copy: no host service is available in \
            this session."))
+  (* D493 (self-select): Provider_plugins deep boundary remainder;
+     prior coverage is only gateway_url via the D99 Provider_gateway
+     boundary and scattered constants via the D298 Oauth_exec face;
+     the registry, catalog_search, copilot/azure/cloudflare/
+     openrouter/xai/chatgpt/gitlab/snowflake/poe/databricks/sap/
+     local discovery decoders, gateway specs, modal and attribution
+     surface had no deep pin (git log pin list and test deep-face
+     comments double-checked). Larger unpinned candidates are hubs
+     with far wider closures (Cli/Tui_app/Server_gap/Machine_link/
+     Mcp_wiring/Tool_loop/Server_events/Tool_hooks/Session_runner/
+     Tool_namespace_wire/Connect/Agent/Tool_task), already deep in
+     combined or split faces (Catalog_snapshot/Stats_debug/
+     Message_json/Plugin_transform/Provider_error/Aisdk_native/
+     Web_bundle/Media_limit/Stream), need notty via Tui
+     (Tui_notty/Tui_dialog/Tui_screens/Tui_dialogs/Mini), codemode
+     (skipped), or need a C stub (Pty), so this takes the 1046-line
+     Provider_plugins, whose verbatim closure is the 35 modules of
+     the D483 Models_catalog face plus provider_plugins itself, with
+     no notty module and no C stub. Explore-first against the
+     verbatim lib copy (explore.out). Residuals pinned as-is for
+     muse ruling: find is case-sensitive and env_names is empty for
+     key/oauth-only and unknown providers; gateway_url is scheme
+     case-sensitive, a suffix without a slash leaves a trailing
+     slash, and https:///path is accepted; catalog_search keeps a
+     duplicated bare candidate for slash-less ids, a leading slash
+     names no catalog and keeps the whole id as bare, and the self
+     catalog is dropped even when named by alias; copilot
+     normalize_domain does not trim and removes exactly one trailing
+     slash; cloudflare forms treat Some "" as known; openrouter
+     decode keeps duplicate ids; snowflake env_token keeps a
+     present-but-empty token over the PAT; poe callback_error
+     redacts a detail containing the state case-insensitively and
+     expires accepts zero and negative seconds into the past;
+     databricks substitute_host gates case-insensitively but only
+     replaces the exact uppercase placeholder, and normalize_host
+     is scheme case-sensitive; local root_of folds suffixes in list
+     order so order matters and an empty suffix is a no-op;
+     json_int rejects 3.9; ollama decode sorts by model, drops
+     non-completion and show-less entries, takes family from show
+     over tags, context from the first positive *.context_length,
+     and keeps an empty name; lmstudio decode is type
+     case-sensitive, context is the minimum loaded instance (a
+     config-less instance is ignored) over max_context_length, and
+     vision false in capabilities overrides has_vision_adapter;
+     vllm decode requires owned_by exactly vllm; gateway
+     is_chat_model markers are case-insensitive substrings (bifrost
+     transcri also catches transcription, portkey keeps audio);
+     attribution matches needs the exact baseURL (a trailing slash
+     misses), stamp rewrites every duplicate header occurrence and
+     appends missing rule headers after user headers. *)
+  (let module PP493 = Provider_plugins in
+   let so493 = function Some value -> "Some " ^ value | None -> "None" in
+   let sl493 values = "[" ^ String.concat "," values ^ "]" in
+   let kind493 = function
+     | PP493.Env -> "Env"
+     | PP493.Key -> "Key"
+     | PP493.Oauth -> "Oauth"
+     | PP493.External -> "External"
+   in
+   let meth493 (method_ : PP493.auth_method) =
+     kind493 method_.kind ^ ":" ^ so493 method_.method_id ^ ":"
+     ^ so493 method_.label ^ ":env=" ^ sl493 method_.env_names ^ ":form="
+     ^ sl493
+         (List.map
+            (fun (field : PP493.form_field) ->
+              field.key ^ "/" ^ field.title ^ "/" ^ so493 field.placeholder
+              ^ "/" ^ string_of_bool field.required)
+            method_.form)
+   in
+   let plugin493 provider_id =
+     match PP493.find provider_id with
+     | Some plugin -> plugin
+     | None -> failwith ("missing " ^ provider_id)
+   in
+   let lm493 (model : PP493.local_model) =
+     model.id ^ "|" ^ model.name ^ "|" ^ so493 model.family ^ "|tools="
+     ^ string_of_bool model.tools ^ "|vision=" ^ string_of_bool model.vision
+     ^ "|ctx="
+     ^ (match model.context with
+       | Some context -> string_of_int context
+       | None -> "None")
+     ^ "|dec=" ^ string_of_bool model.decision
+   in
+   let j493 text = Json.parse_exn text in
+   let prov493 ?(activation = Models_catalog.Enabled) ?settings ?headers ~id
+       ~package () : Models_catalog.provider_info =
+     {
+       id;
+       canonical = None;
+       integration_id = None;
+       name = id;
+       activation;
+       package;
+       settings;
+       headers;
+       body = None;
+       identity = None;
+     }
+   in
+   let hdr493 headers =
+     sl493 (List.map (fun (key, value) -> key ^ "=" ^ value) headers)
+   in
+   check "D493 registry inventory"
+     (List.length PP493.all = 23
+     && List.map (fun (plugin : PP493.plugin) -> plugin.provider_id) PP493.all
+        = [
+            "github-copilot";
+            "azure";
+            "cloudflare-ai-gateway";
+            "cloudflare-workers-ai";
+            "openrouter";
+            "xai";
+            "openai";
+            "digitalocean";
+            "claude-agent";
+            "gitlab";
+            "ollama";
+            "lmstudio";
+            "vllm";
+            "litellm";
+            "portkey";
+            "kong";
+            "bifrost";
+            "databricks";
+            "neon";
+            "modal";
+            "poe";
+            "sap-ai-core";
+            "snowflake-cortex";
+          ]
+     && List.for_all
+          (fun (plugin : PP493.plugin) ->
+            plugin.integration_id = plugin.provider_id)
+          PP493.all);
+   check "D493 registry methods"
+     (sl493 (List.map meth493 (plugin493 "github-copilot").methods)
+      = "[Oauth:Some device:Some Login with GitHub Copilot:env=[]:form=[],\
+         Env:None:None:env=[COPILOT_GITHUB_TOKEN]:form=[]]"
+     && sl493 (List.map meth493 (plugin493 "azure").methods)
+        = "[Env:None:None:env=[AZURE_API_KEY,\
+           AZURE_COGNITIVE_SERVICES_API_KEY]:form=[],Key:None:Some API \
+           key:env=[]:form=[],External:Some azure-cli:Some Microsoft Entra \
+           ID (Azure CLI):env=[]:form=[]]"
+     && sl493 (List.map meth493 (plugin493 "openai").methods)
+        = "[Oauth:Some chatgpt-token-sharing:Some Sign in with \
+           ChatGPT:env=[]:form=[],Oauth:Some chatgpt-browser:Some Codex \
+           browser (legacy):env=[]:form=[],Oauth:Some \
+           chatgpt-headless:Some Codex device code (legacy):env=[]:form=[]]"
+     && sl493 (List.map meth493 (plugin493 "cloudflare-ai-gateway").methods)
+        = "[Key:None:Some Gateway API token:env=[]:form=[accountId/Enter \
+           your Cloudflare Account ID/Some e.g. \
+           1234567890abcdef1234567890abcdef/true,gatewayId/Enter your \
+           Cloudflare AI Gateway ID/Some e.g. my-gateway/true]]");
+   check "D493 registry discovery and headers"
+     ((plugin493 "openrouter").discovery_path
+      = Some "/models/user?output_modalities=all"
+     && (plugin493 "openrouter").default_base_url
+        = Some "https://openrouter.ai/api/v1"
+     && (plugin493 "ollama").discovery_path = Some "/api/tags"
+     && (plugin493 "ollama").default_base_url = Some "http://127.0.0.1:11434"
+     && (plugin493 "lmstudio").discovery_path = Some "/api/v1/models"
+     && (plugin493 "lmstudio").default_base_url = Some "http://127.0.0.1:1234"
+     && (plugin493 "vllm").discovery_path = Some "/v1/models"
+     && (plugin493 "vllm").default_base_url = Some "http://127.0.0.1:8000"
+     && (plugin493 "litellm").discovery_path = Some "/v1/models"
+     && (plugin493 "litellm").default_base_url = None
+     && (plugin493 "portkey").default_base_url = Some "https://api.portkey.ai"
+     && (plugin493 "portkey").key_header = Some "x-portkey-api-key"
+     && (plugin493 "kong").key_header = Some "apikey"
+     && (plugin493 "bifrost").key_header = Some "x-bf-vk"
+     && (plugin493 "azure").discovery_path = None
+     && (plugin493 "azure").key_header = None);
+   check "D493 find and env names"
+     ((plugin493 "openai").plugin_id = "opencode.provider.chatgpt"
+     && PP493.find "OPENAI" = None
+     && PP493.find "" = None
+     && PP493.env_names "azure"
+        = [ "AZURE_API_KEY"; "AZURE_COGNITIVE_SERVICES_API_KEY" ]
+     && PP493.env_names "cloudflare-workers-ai"
+        = [
+            "CLOUDFLARE_API_KEY";
+            "CLOUDFLARE_WORKERS_AI_TOKEN";
+            "CLOUDFLARE_API_TOKEN";
+          ]
+     && PP493.env_names "snowflake-cortex"
+        = [ "SNOWFLAKE_CORTEX_TOKEN"; "SNOWFLAKE_CORTEX_PAT" ]
+     && PP493.env_names "ollama" = []
+     && PP493.env_names "nope" = []);
+   check "D493 helpers"
+     (PP493.trim "  x\t" = "x"
+     && PP493.strip_trailing_slashes "a///" = "a"
+     && PP493.strip_trailing_slashes "///" = ""
+     && PP493.starts_with ~prefix:"ab" "abc"
+     && not (PP493.starts_with ~prefix:"abcd" "abc")
+     && PP493.ends_with ~suffix:"bc" "abc"
+     && not (PP493.ends_with ~suffix:"abcd" "abc")
+     && PP493.contains_ci "CLAUDE" "xClaudey"
+     && PP493.contains_ci "" "abc"
+     && not (PP493.contains_ci "abcd" "abc")
+     && not (PP493.contains_ci "b" ""));
+   check "D493 gateway url"
+     (PP493.gateway_url "https://h/v1" "/v1" = Some "https://h"
+     && PP493.gateway_url "https://h/v1" "v1" = Some "https://h/"
+     && PP493.gateway_url "https://h" "" = Some "https://h"
+     && PP493.gateway_url "https://" "" = None
+     && PP493.gateway_url "https://h/" "" = Some "https://h"
+     && PP493.gateway_url "HTTPS://h/v1" "" = None
+     && PP493.gateway_url " https://h/a?b#c " "" = Some "https://h/a"
+     && PP493.gateway_url "https://h/v1/" "/v1" = Some "https://h"
+     && PP493.gateway_url "ftp://h/v1" "" = None
+     && PP493.gateway_url "https:///path" "" = Some "https:///path");
+   check "D493 catalog search alias"
+     (PP493.catalog_aliases
+      = [
+          ("bedrock", "amazon-bedrock");
+          ("fireworks", "fireworks-ai");
+          ("gemini", "google");
+          ("opencode-zen", "opencode");
+          ("vertex", "google-vertex");
+        ]
+     && PP493.catalog_makers
+        = [ "openai"; "anthropic"; "google"; "xai"; "mistral"; "deepseek" ]
+     && PP493.catalog_search ~self:"litellm" "bedrock/claude"
+        = ( [
+              "amazon-bedrock";
+              "openai";
+              "anthropic";
+              "google";
+              "xai";
+              "mistral";
+              "deepseek";
+            ],
+            [ "bedrock/claude"; "claude" ] )
+     && PP493.catalog_search ~self:"litellm" "unknown/model/v2"
+        = ( [
+              "unknown";
+              "openai";
+              "anthropic";
+              "google";
+              "xai";
+              "mistral";
+              "deepseek";
+            ],
+            [ "unknown/model/v2"; "model/v2" ] ));
+   check "D493 catalog search self and bare"
+     (PP493.catalog_search ~self:"amazon-bedrock" "bedrock/claude"
+      = ( [ "openai"; "anthropic"; "google"; "xai"; "mistral"; "deepseek" ],
+          [ "bedrock/claude"; "claude" ] )
+     && PP493.catalog_search ~self:"litellm" "@slug/gpt-5"
+        = ( [ "openai"; "anthropic"; "google"; "xai"; "mistral"; "deepseek" ],
+            [ "@slug/gpt-5"; "gpt-5" ] )
+     && PP493.catalog_search ~self:"litellm" "gpt-5"
+        = ( [ "openai"; "anthropic"; "google"; "xai"; "mistral"; "deepseek" ],
+            [ "gpt-5"; "gpt-5" ] )
+     && PP493.catalog_search ~self:"openai" "openai/gpt-5"
+        = ( [ "anthropic"; "google"; "xai"; "mistral"; "deepseek" ],
+            [ "openai/gpt-5"; "gpt-5" ] )
+     && PP493.catalog_search ~self:"litellm" "/gpt-5"
+        = ( [ "openai"; "anthropic"; "google"; "xai"; "mistral"; "deepseek" ],
+            [ "/gpt-5"; "/gpt-5" ] )
+     && PP493.catalog_search ~self:"google" "gemini/x"
+        = ( [ "openai"; "anthropic"; "xai"; "mistral"; "deepseek" ],
+            [ "gemini/x"; "x" ] ));
+   check "D493 user agent and copilot normalize"
+     (PP493.user_agent ~channel:"stable" ~version:"1.2" ~name:"cli"
+      = "opencode/stable/1.2/cli"
+     && PP493.Copilot.client_id = "Ov23li8tweQw6odWQebz"
+     && PP493.Copilot.api_version = "2026-08-01"
+     && PP493.Copilot.user_api_version = "2025-04-01"
+     && PP493.Copilot.polling_safety_margin_ms = 3000
+     && PP493.Copilot.utility_title_models = [ "gpt-4o-mini" ]
+     && PP493.Copilot.normalize_domain "https://ghe.example.com/"
+        = "ghe.example.com"
+     && PP493.Copilot.normalize_domain "http://ghe.example.com//"
+        = "ghe.example.com/"
+     && PP493.Copilot.normalize_domain " https://ghe.example.com/ "
+        = " https://ghe.example.com/ "
+     && PP493.Copilot.normalize_domain "https://" = "");
+   check "D493 copilot urls and metadata"
+     (PP493.Copilot.device_url "github.com"
+      = "https://github.com/login/device/code"
+     && PP493.Copilot.token_url "github.com"
+        = "https://github.com/login/oauth/access_token"
+     && PP493.Copilot.user_url None
+        = "https://api.github.com/copilot_internal/user"
+     && PP493.Copilot.user_url (Some "https://ghe.example.com/")
+        = "https://api.ghe.example.com/copilot_internal/user"
+     && PP493.Copilot.base_url None = "https://api.githubcopilot.com"
+     && PP493.Copilot.base_url (Some "ghe.example.com")
+        = "https://copilot-api.ghe.example.com"
+     && PP493.Copilot.base_url_of_metadata
+          ~api_endpoint:(Some " https://api.example.com/// ")
+          ~enterprise_url:None
+        = "https://api.example.com"
+     && PP493.Copilot.base_url_of_metadata ~api_endpoint:(Some "  ")
+          ~enterprise_url:(Some "ghe.example.com")
+        = "https://copilot-api.ghe.example.com"
+     && PP493.Copilot.base_url_of_metadata ~api_endpoint:None
+          ~enterprise_url:None
+        = "https://api.githubcopilot.com");
+   check "D493 copilot entitlement and interaction"
+     (PP493.Copilot.entitlement_error ~chat_enabled:true
+        ~can_signup_for_limited:false
+      = None
+     && PP493.Copilot.entitlement_error ~chat_enabled:false
+          ~can_signup_for_limited:true
+        = Some
+            "This GitHub account is not signed up for GitHub Copilot. Sign \
+             up for Copilot Free at \
+             https://github.com/features/copilot/plans and connect again."
+     && PP493.Copilot.entitlement_error ~chat_enabled:false
+          ~can_signup_for_limited:false
+        = Some
+            "This GitHub account does not have GitHub Copilot access. It \
+             needs an active Copilot subscription or a seat assigned by an \
+             organization."
+     && PP493.Copilot.interaction_type ~kind:"compaction" ~is_child:true
+        = "conversation-compaction"
+     && PP493.Copilot.interaction_type ~kind:"title" ~is_child:true
+        = "conversation-background"
+     && PP493.Copilot.interaction_type ~kind:"chat" ~is_child:true
+        = "conversation-subagent"
+     && PP493.Copilot.interaction_type ~kind:"" ~is_child:false
+        = "conversation-agent");
+   check "D493 copilot headers"
+     (let headers493 agent vision existing =
+        hdr493
+          (PP493.Copilot.request_headers ~token:"tok" ~user_agent:"ua" ~agent
+             ~vision ~existing_initiator:existing)
+      in
+      headers493 true true true
+      = "[Authorization=Bearer tok,User-Agent=ua,\
+         Openai-Intent=conversation-edits,X-GitHub-Api-Version=2026-08-01,\
+         x-initiator=agent,Copilot-Vision-Request=true]"
+      && headers493 false false true
+         = "[Authorization=Bearer tok,User-Agent=ua,\
+            Openai-Intent=conversation-edits,\
+            X-GitHub-Api-Version=2026-08-01]"
+      && headers493 false true false
+         = "[Authorization=Bearer tok,User-Agent=ua,\
+            Openai-Intent=conversation-edits,\
+            X-GitHub-Api-Version=2026-08-01,x-initiator=user,\
+            Copilot-Vision-Request=true]");
+   check "D493 azure"
+     (PP493.Azure.cognitive_scope
+      = "https://cognitiveservices.azure.com/.default"
+     && PP493.Azure.foundry_scope = "https://ai.azure.com/.default"
+     && PP493.Azure.management_scope = "https://management.azure.com/.default"
+     && PP493.Azure.management_url = "https://management.azure.com"
+     && PP493.Azure.resource_url "a" = "https://a.openai.azure.com/openai"
+     && PP493.Azure.valid_resource_name "a"
+     && PP493.Azure.valid_resource_name "A9-"
+     && not (PP493.Azure.valid_resource_name "-a")
+     && not (PP493.Azure.valid_resource_name "a_b")
+     && not (PP493.Azure.valid_resource_name "")
+     && not (PP493.Azure.valid_resource_name "a b")
+     && PP493.Azure.token_command "scope-x"
+        = [ "account"; "get-access-token"; "--scope"; "scope-x"; "--output"; "json" ]);
+   check "D493 cloudflare forms"
+     (PP493.Cloudflare.workers_endpoint "acc1"
+      = "https://api.cloudflare.com/client/v4/accounts/acc1/ai/v1"
+     && List.map
+          (fun (field : PP493.form_field) -> field.key)
+          (PP493.Cloudflare.workers_form ~configured_base_url:None
+             ~account_id:None)
+        = [ "accountId" ]
+     && PP493.Cloudflare.workers_form ~configured_base_url:(Some "")
+          ~account_id:None
+        = []
+     && PP493.Cloudflare.workers_form ~configured_base_url:None
+          ~account_id:(Some "")
+        = []
+     && List.map
+          (fun (field : PP493.form_field) -> field.key)
+          (PP493.Cloudflare.gateway_form ~configured_base_url:None
+             ~account_id:None ~gateway_id:None)
+        = [ "accountId"; "gatewayId" ]
+     && List.map
+          (fun (field : PP493.form_field) -> field.key)
+          (PP493.Cloudflare.gateway_form ~configured_base_url:None
+             ~account_id:(Some "a") ~gateway_id:None)
+        = [ "gatewayId" ]
+     && PP493.Cloudflare.gateway_form ~configured_base_url:(Some "")
+          ~account_id:None ~gateway_id:None
+        = []);
+   check "D493 openrouter"
+     (PP493.Openrouter.package = "@opencode/ai/providers/openrouter"
+     && PP493.Openrouter.default_base_url = "https://openrouter.ai/api/v1"
+     && hdr493 PP493.Openrouter.referer_headers
+        = "[HTTP-Referer=https://opencode.ai/,X-Title=opencode]"
+     && PP493.Openrouter.resolve_base_url None
+        = Some "https://openrouter.ai/api/v1"
+     && PP493.Openrouter.resolve_base_url (Some "  ")
+        = Some "https://openrouter.ai/api/v1"
+     && PP493.Openrouter.resolve_base_url (Some "https://gw.example.com/v1/")
+        = Some "https://gw.example.com/v1"
+     && PP493.Openrouter.resolve_base_url (Some "ftp://x") = None
+     && PP493.Openrouter.user_models_url "https://x/v1"
+        = "https://x/v1/models/user?output_modalities=all"
+     && PP493.Openrouter.decode_user_models
+          (j493 {|{"data":[{"id":"a"},{"id":""},{"id":3},{},{"id":"a"}]}|})
+        = [ "a"; "a" ]
+     && PP493.Openrouter.decode_user_models (j493 {|{"data":"x"}|}) = []
+     && PP493.Openrouter.filter_allowed ~allowed:[ "b"; "b"; "d" ]
+          [ "a"; "b"; "b"; "c" ]
+        = [ "b"; "b" ]);
+   check "D493 xai and chatgpt"
+     (PP493.Xai.client_id = "b1a00492-073a-47ea-816f-4c329264a828"
+     && PP493.Xai.issuer = "https://auth.x.ai/oauth2"
+     && PP493.Xai.device_grant = "urn:ietf:params:oauth:grant-type:device_code"
+     && PP493.Xai.scope = "openid profile email offline_access grok-cli:access api:access"
+     && PP493.Xai.polling_safety_margin_ms = 3000
+     && PP493.Xai.positive_seconds 5 9 = 5
+     && PP493.Xai.positive_seconds 0 9 = 9
+     && PP493.Xai.positive_seconds (-3) 9 = 9
+     && PP493.Chatgpt.registration_client_id = "dynamic_agent_client"
+     && PP493.Chatgpt.agent_name = "OpenCode"
+     && PP493.Chatgpt.token_url = "https://auth.openai.com/api/accounts/oauth/token"
+     && PP493.Chatgpt.revoke_url = "https://auth.openai.com/api/accounts/oauth/revoke"
+     && PP493.Chatgpt.resource = "https://api.openai.com/v1"
+     && PP493.Chatgpt.token_sharing_scope = "chatgpt.tokens.use.direct"
+     && PP493.Chatgpt.host_id_storage_key = "chatgpt-agent-host-id"
+     && PP493.Chatgpt.expired_storage_key = "chatgpt-expired-clients");
+   check "D493 gitlab and snowflake"
+     (PP493.Gitlab.bundled_client_id
+      = "fd180700a8f9c5d5557aca231632dd0611a1135a3bb510a741d5a988a3394fa7"
+     && PP493.Gitlab.legacy_client_id
+        = "1d89f9fdb23ee96d4e603201f6861dab6e143c5c3c00469a018a2d94bdc03d4e"
+     && PP493.Gitlab.gitlab_com_host = "gitlab.com"
+     && PP493.Gitlab.oauth_scope = "api"
+     && PP493.Gitlab.redirect_uri = "http://127.0.0.1:8080/callback"
+     && PP493.Gitlab.discovery_timeout_s = 10
+     && PP493.Gitlab.instance_url ~env:None = "https://gitlab.com"
+     && PP493.Gitlab.instance_url ~env:(Some "") = ""
+     && PP493.Gitlab.client_id ~env_override:(Some "  ")
+        = PP493.Gitlab.bundled_client_id
+     && PP493.Gitlab.client_id ~env_override:(Some " custom ") = "custom"
+     && PP493.Snowflake.client_id = "LOCAL_APPLICATION"
+     && PP493.Snowflake.normalize_account (Some " Acct-1 ") = Some "Acct-1"
+     && PP493.Snowflake.normalize_account (Some "  ") = None
+     && PP493.Snowflake.issuer "acct" = "https://acct.snowflakecomputing.com"
+     && PP493.Snowflake.base_url "acct"
+        = "https://acct.snowflakecomputing.com/api/v2/cortex/v1"
+     && PP493.Snowflake.env_token ~token:(Some "") ~pat:(Some "p") = Some ""
+     && PP493.Snowflake.env_token ~token:None ~pat:(Some "p") = Some "p");
+   check "D493 poe authorize and callback guards"
+     (PP493.Poe.authorize_url ~redirect_uri:"http://127.0.0.1/cb"
+        ~challenge:"ch" ~state:"st"
+      = "https://poe.com/oauth/authorize?response_type=code&client_id=\
+         client_728290227fc048cc9262091a1ea197ea&redirect_uri=\
+         http://127.0.0.1/cb&scope=apikey:create&code_challenge=ch&\
+         code_challenge_method=S256&state=st"
+     && (let param493 pairs key = List.assoc_opt key pairs in
+         PP493.Poe.callback_error ~state:"st"
+           ~param:(param493 [ ("state", "xx"); ("error", "access_denied") ])
+         = Some "Invalid OAuth state"
+         && PP493.Poe.callback_error ~state:"st"
+              ~param:
+                (param493
+                   [
+                     ("state", "st");
+                     ("iss", "https://evil.example");
+                     ("error", "access_denied");
+                   ])
+            = Some "Invalid OAuth issuer"
+         && not
+              (PP493.Poe.cancelled ~state:"st"
+                 ~param:(param493 [ ("error", "access_denied") ]))));
+   check "D493 poe callback error and cancelled"
+     (let param493 pairs key = List.assoc_opt key pairs in
+      PP493.Poe.callback_error ~state:"st"
+        ~param:
+          (param493
+             [
+               ("state", "st");
+               ("error", "access_denied");
+               ("error_description", "user said no");
+             ])
+      = Some "user said no"
+      && PP493.Poe.cancelled ~state:"st"
+           ~param:
+             (param493
+                [
+                  ("state", "st");
+                  ("error", "access_denied");
+                  ("error_description", "");
+                ])
+      && PP493.Poe.callback_error ~state:"st"
+           ~param:
+             (param493
+                [
+                  ("state", "st");
+                  ("error", "server_error");
+                  ("error_description", "leaked ST here");
+                ])
+         = Some "Poe authorization failed"
+      && PP493.Poe.callback_error ~state:"st"
+           ~param:(param493 [ ("state", "st"); ("code", " abc ") ])
+         = None
+      && PP493.Poe.callback_error ~state:"st"
+           ~param:(param493 [ ("state", "st"); ("code", "  ") ])
+         = Some "Missing authorization code"
+      && PP493.Poe.callback_error ~state:"st"
+           ~param:(param493 [ ("state", "st") ])
+         = Some "Missing authorization code");
+   check "D493 poe expires"
+     (PP493.Poe.client_id = "client_728290227fc048cc9262091a1ea197ea"
+     && PP493.Poe.issuer = "https://poe.com"
+     && PP493.Poe.token_url = "https://api.poe.com/token"
+     && PP493.Poe.scope = "apikey:create"
+     && PP493.Poe.max_expiry = 8_640_000_000_000_000
+     && PP493.Poe.refresh_error = "Poe API key expired. Log in with Poe again."
+     && PP493.Poe.expires ~now_ms:1000 None = Ok 8_640_000_000_000_000
+     && PP493.Poe.expires ~now_ms:1000 (Some 5) = Ok 6000
+     && PP493.Poe.expires ~now_ms:1000 (Some 0) = Ok 1000
+     && PP493.Poe.expires ~now_ms:1000 (Some (-5)) = Ok (-4000)
+     && PP493.Poe.expires ~now_ms:8_640_000_000_000_000 (Some 1)
+        = Error "Invalid Poe API key expiry"
+     && PP493.Poe.expires ~now_ms:8_639_999_999_999_000 (Some 1)
+        = Ok 8_640_000_000_000_000);
+   check "D493 databricks and sap"
+     (PP493.Databricks.normalize_host " https://host.example.com/// "
+      = "host.example.com"
+     && PP493.Databricks.normalize_host "HTTPS://h/" = "HTTPS://h"
+     && PP493.Databricks.substitute_host
+          ~base_url:"https://${DATABRICKS_HOST}/api"
+          ~host:"https://h.example.com/"
+        = "https://h.example.com/api"
+     && PP493.Databricks.substitute_host
+          ~base_url:"https://${databricks_host}/api" ~host:"h.example.com"
+        = "https://${databricks_host}/api"
+     && PP493.Databricks.substitute_host
+          ~base_url:"${DATABRICKS_HOST}${DATABRICKS_HOST}" ~host:"h"
+        = "hh"
+     && PP493.Databricks.cache_format "claude-sonnet" = Some "anthropic"
+     && PP493.Databricks.cache_format "xclaudex" = Some "anthropic"
+     && PP493.Databricks.cache_format "gpt-5" = None
+     && PP493.Sap.env_names
+        = [ "AICORE_SERVICE_KEY"; "AICORE_DEPLOYMENT_ID"; "AICORE_RESOURCE_GROUP" ]
+     && PP493.Sap.factory_error "pkg-x"
+        = "Package pkg-x provider factory export is not callable");
+   check "D493 local root"
+     (PP493.Local.request_timeout_s = 15
+     && PP493.Local.discovery_interval_s = 30
+     && PP493.Local.package = "@opencode/ai/providers/openai-compatible"
+     && PP493.Local.decision_package
+        = "@opencode/ai/providers/openai-compatible/decisions"
+     && PP493.Local.root_of ~suffixes:[ "/v1" ] " http://h:1/v1/ " = "http://h:1"
+     && PP493.Local.root_of ~suffixes:[ "/v1"; "/api" ] "http://h/api/v1"
+        = "http://h"
+     && PP493.Local.root_of ~suffixes:[ "/api"; "/v1" ] "http://h/api/v1"
+        = "http://h/api"
+     && PP493.Local.root_of ~suffixes:[ "/v1" ] "http://h/v1x" = "http://h/v1x"
+     && PP493.Local.root_of ~suffixes:[ "" ] "http://h/v1" = "http://h/v1"
+     && PP493.Local.root_of ~suffixes:[] "http://h/v1///" = "http://h/v1");
+   check "D493 json helpers"
+     (PP493.json_string (j493 {|{"a":"x"}|}) "a" = Some "x"
+     && PP493.json_string (j493 {|{"a":1}|}) "a" = None
+     && PP493.json_int (j493 {|{"a":3}|}) "a" = Some 3
+     && PP493.json_int (j493 {|{"a":3.9}|}) "a" = None
+     && PP493.json_int (j493 {|{"a":"3"}|}) "a" = None
+     && PP493.json_bool (j493 {|{"a":true}|}) "a" = Some true
+     && PP493.json_bool (j493 {|{"a":"true"}|}) "a" = None
+     && PP493.json_string (j493 {|{}|}) "a" = None);
+   check "D493 ollama decode"
+     (PP493.Ollama.origin = "http://127.0.0.1:11434"
+     && PP493.Ollama.strip_suffixes = [ "/v1"; "/api" ]
+     && (let tags493 =
+           j493
+             {|{"models":[
+               {"model":"b-model","name":"Bee","details":{"family":"famB"}},
+               {"model":"a-model","details":{"family":"famA"}},
+               {"model":""},
+               {"name":"no-model"},
+               {"model":"c-model","name":""}]}|}
+         in
+         let show493 = function
+           | "a-model" ->
+               Some
+                 (j493
+                    {|{"capabilities":["completion","tools"],"details":{"family":"famShow"},"model_info":{"llama.context_length":8192,"other.context_length":4096,"x.context_length":0}}|})
+           | "b-model" -> Some (j493 {|{"capabilities":["embedding"]}|})
+           | "c-model" ->
+               Some
+                 (j493
+                    {|{"capabilities":["completion","vision"],"model_info":{"a.context_length":0,"b.context_length":-5}}|})
+           | _ -> None
+         in
+         sl493 (List.map lm493 (PP493.Ollama.decode ~tags:tags493 ~show:show493))
+         = "[a-model|a-model|Some famShow|tools=true|vision=false|ctx=8192|\
+            dec=false,c-model||None|tools=false|vision=true|ctx=None|\
+            dec=false]")
+     && PP493.Ollama.decode ~tags:(j493 {|{}|}) ~show:(fun _ -> None) = []
+     && PP493.Ollama.decode ~tags:(j493 {|{"models":{}}|}) ~show:(fun _ -> None)
+        = []);
+   check "D493 lmstudio decode"
+     (PP493.Lmstudio.origin = "http://127.0.0.1:1234"
+     && PP493.Lmstudio.strip_suffixes = [ "/api/v1"; "/v1" ]
+     && sl493
+          (List.map lm493
+             (PP493.Lmstudio.decode
+                (j493
+                   {|{"models":[
+                     {"type":"llm","key":"z-model","display_name":"Zed","architecture":"llama",
+                      "capabilities":{"trained_for_tool_use":true,"vision":false},"has_vision_adapter":true,
+                      "loaded_instances":[{"config":{"context_length":4096}},{"config":{"context_length":2048}},{"config":{}}],
+                      "max_context_length":32768},
+                     {"type":"decision","key":"a-dec","capabilities":{"vision":true},"max_context_length":1024},
+                     {"type":"embedding","key":"emb"},
+                     {"type":"llm","key":""},
+                     {"type":"LLM","key":"upper"},
+                     {"key":"notype"}]}|})))
+        = "[a-dec|a-dec|None|tools=false|vision=true|ctx=1024|dec=true,\
+           z-model|Zed|Some llama|tools=true|vision=false|ctx=2048|\
+           dec=false]"
+     && PP493.Lmstudio.decode (j493 {|{"models":[]}|}) = []);
+   check "D493 vllm decode"
+     (PP493.Vllm.origin = "http://127.0.0.1:8000"
+     && sl493
+          (List.map lm493
+             (PP493.Vllm.decode
+                (j493
+                   {|{"data":[
+                     {"id":"z","owned_by":"vllm","max_model_len":8192},
+                     {"id":"a","owned_by":"vllm"},
+                     {"id":"b","owned_by":"other"},
+                     {"id":"","owned_by":"vllm"},
+                     {"id":"c"}]}|})))
+        = "[a|a|None|tools=false|vision=false|ctx=None|dec=false,\
+           z|z|None|tools=false|vision=false|ctx=8192|dec=false]"
+     && PP493.Vllm.decode (j493 {|{}|}) = []);
+   check "D493 gateway specs"
+     (let spec493 (spec : PP493.Gateway_plugin.spec) =
+        spec.provider_id ^ "|key=" ^ sl493 spec.key_env ^ "|base="
+        ^ sl493 spec.base_url_env ^ "|hdr=" ^ so493 spec.key_header ^ "|root="
+        ^ so493 spec.default_root ^ "|markers=" ^ sl493 spec.non_chat_markers
+        ^ "|pages="
+        ^ (match spec.max_pages with
+          | Some pages -> string_of_int pages
+          | None -> "None")
+      in
+      spec493 PP493.Gateway_plugin.litellm
+      = "litellm|key=[LITELLM_API_KEY,LITELLM_PROXY_API_KEY]|base=\
+         [LITELLM_BASE_URL,LITELLM_PROXY_URL]|hdr=None|root=None|markers=[]|\
+         pages=None"
+      && spec493 PP493.Gateway_plugin.portkey
+         = "portkey|key=[PORTKEY_API_KEY]|base=[PORTKEY_BASE_URL]|hdr=Some \
+            x-portkey-api-key|root=Some https://api.portkey.ai|markers=\
+            [embed,rerank,moderation,whisper,transcribe,tts,dall-e,\
+            image-gen]|pages=50"
+      && spec493 PP493.Gateway_plugin.kong
+         = "kong|key=[KONG_API_KEY]|base=[KONG_BASE_URL]|hdr=Some \
+            apikey|root=None|markers=[]|pages=None"
+      && spec493 PP493.Gateway_plugin.bifrost
+         = "bifrost|key=[BIFROST_API_KEY]|base=[BIFROST_BASE_URL]|hdr=Some \
+            x-bf-vk|root=None|markers=[embed,rerank,moderation,whisper,\
+            transcri,tts,dall-e,image,audio,realtime,speech,container]|\
+            pages=20");
+   check "D493 gateway chat modal claude"
+     (PP493.Gateway_plugin.is_chat_model PP493.Gateway_plugin.portkey "gpt-5"
+     && not
+          (PP493.Gateway_plugin.is_chat_model PP493.Gateway_plugin.portkey
+             "text-embedding-3")
+     && not
+          (PP493.Gateway_plugin.is_chat_model PP493.Gateway_plugin.portkey
+             "my-TTS-model")
+     && PP493.Gateway_plugin.is_chat_model PP493.Gateway_plugin.portkey
+          "audio-model"
+     && PP493.Gateway_plugin.is_chat_model PP493.Gateway_plugin.portkey
+          "transcription-x"
+     && not
+          (PP493.Gateway_plugin.is_chat_model PP493.Gateway_plugin.bifrost
+             "transcription-x")
+     && PP493.Gateway_plugin.is_chat_model PP493.Gateway_plugin.litellm
+          "whisper-1"
+     && PP493.Gateway_plugin.litellm_chat_mode "chat"
+     && PP493.Gateway_plugin.litellm_chat_mode "responses"
+     && not (PP493.Gateway_plugin.litellm_chat_mode "Chat")
+     && PP493.Modal.env_name = "MODAL_PROXY_TOKEN"
+     && PP493.Modal.models_cache_key ~connection_key:None ~fingerprint:"fp"
+          ~base_url:"https://h///"
+        = "modal:env:MODAL_PROXY_TOKEN:fp:https://h"
+     && PP493.Modal.models_cache_key ~connection_key:(Some "conn")
+          ~fingerprint:"" ~base_url:""
+        = "modal:conn::"
+     && PP493.Claude_agent.provider_id = "claude-agent"
+     && PP493.Claude_agent.integration_name = "Claude Agent"
+     && PP493.Claude_agent.setup_url = "https://code.claude.com/docs/en/setup");
+   check "D493 attribution rules and matches"
+     (List.map
+        (fun (rule : PP493.Attribution.rule) -> rule.id)
+        PP493.Attribution.rules
+      = [
+          "opencode.provider.kilo";
+          "opencode.provider.zenmux";
+          "opencode.provider.nvidia";
+          "opencode.provider.cerebras";
+          "opencode.provider.llmgateway";
+        ]
+     && PP493.Attribution.kilo.user_wins = PP493.Attribution.Keys []
+     && PP493.Attribution.zenmux.user_wins = PP493.Attribution.All
+     && PP493.Attribution.nvidia.user_wins
+        = PP493.Attribution.Keys [ "X-BILLING-INVOKE-ORIGIN" ]
+     && PP493.Attribution.llmgateway.configured_only
+     && PP493.Attribution.llmgateway.active_only
+     && (let kilo493 =
+           prov493 ~id:"kilo" ~package:PP493.Attribution.openai_compatible
+             ~settings:(j493 {|{"baseURL":"https://api.kilo.ai/api/gateway"}|})
+             ()
+         in
+         let kilo_bad493 =
+           prov493 ~id:"kilo" ~package:PP493.Attribution.openai_compatible
+             ~settings:
+               (j493 {|{"baseURL":"https://api.kilo.ai/api/gateway/"}|})
+             ()
+         in
+         let cere493 =
+           prov493 ~id:"cerebras"
+             ~package:"@opencode/ai/providers/cerebras" ()
+         in
+         let llm493 =
+           prov493 ~id:"llmgateway"
+             ~package:PP493.Attribution.openai_compatible
+             ~settings:(j493 {|{"baseURL":"https://api.llmgateway.io/v1"}|})
+             ()
+         in
+         let llm_dis493 =
+           prov493 ~activation:Models_catalog.Disabled ~id:"llmgateway"
+             ~package:PP493.Attribution.openai_compatible
+             ~settings:(j493 {|{"baseURL":"https://api.llmgateway.io/v1"}|})
+             ()
+         in
+         PP493.Attribution.base_url_of kilo493
+         = Some "https://api.kilo.ai/api/gateway"
+         && PP493.Attribution.base_url_of cere493 = None
+         && PP493.Attribution.matches PP493.Attribution.kilo kilo493
+         && not (PP493.Attribution.matches PP493.Attribution.kilo kilo_bad493)
+         && PP493.Attribution.matches PP493.Attribution.cerebras cere493
+         && PP493.Attribution.matches PP493.Attribution.llmgateway llm493
+         && not
+              (PP493.Attribution.matches PP493.Attribution.llmgateway
+                 llm_dis493)
+         && PP493.Attribution.matches ~configured:[ "kilo" ]
+              PP493.Attribution.kilo kilo493
+         && not
+              (PP493.Attribution.matches ~configured:[ "other" ]
+                 PP493.Attribution.kilo kilo493)));
+   check "D493 attribution stamp and apply"
+     (hdr493 (PP493.Attribution.stamp PP493.Attribution.kilo None)
+      = "[HTTP-Referer=https://opencode.ai/,X-Title=opencode]"
+     && hdr493
+          (PP493.Attribution.stamp PP493.Attribution.kilo
+             (Some
+                [ ("HTTP-Referer", "https://user.example/"); ("X-Custom", "1") ]))
+        = "[HTTP-Referer=https://opencode.ai/,X-Custom=1,X-Title=opencode]"
+     && hdr493
+          (PP493.Attribution.stamp PP493.Attribution.zenmux
+             (Some [ ("HTTP-Referer", "https://user.example/") ]))
+        = "[HTTP-Referer=https://user.example/,X-Title=opencode]"
+     && hdr493
+          (PP493.Attribution.stamp PP493.Attribution.nvidia
+             (Some
+                [
+                  ("X-BILLING-INVOKE-ORIGIN", "User");
+                  ("HTTP-Referer", "https://user.example/");
+                ]))
+        = "[X-BILLING-INVOKE-ORIGIN=User,HTTP-Referer=https://opencode.ai/,\
+           X-Title=opencode]"
+     && hdr493
+          (PP493.Attribution.stamp PP493.Attribution.kilo
+             (Some [ ("X-Title", "a"); ("X-Title", "b") ]))
+        = "[X-Title=opencode,X-Title=opencode,\
+           HTTP-Referer=https://opencode.ai/]"
+     && (let kilo493 =
+           prov493 ~id:"kilo" ~package:PP493.Attribution.openai_compatible
+             ~settings:(j493 {|{"baseURL":"https://api.kilo.ai/api/gateway"}|})
+             ()
+         in
+         let cere493 =
+           prov493 ~id:"cerebras"
+             ~package:"@opencode/ai/providers/cerebras" ()
+         in
+         sl493
+           (List.map
+              (fun (provider : Models_catalog.provider_info) ->
+                provider.id ^ ":"
+                ^ (match provider.headers with
+                  | Some headers -> hdr493 headers
+                  | None -> "None"))
+              (PP493.Attribution.apply PP493.Attribution.kilo
+                 [ kilo493; cere493 ]))
+         = "[kilo:[HTTP-Referer=https://opencode.ai/,X-Title=opencode],\
+            cerebras:None]")))
+  ;
   print_endline "test_serve_slice_a ok"
