@@ -14587,13 +14587,13 @@ native only run-file disabled,
 oracle 19790->19918 (128 cases,
 prior 19790 byte-identical cmp
 prefix) double-run identical sha
-f38ea429, dump-sa DUMPSA fn
-peak FNPEAK over5000 0,
+f38ea429, dump-sa 859830 fn
+peak 4740 over5000 0,
 segmented native concatenated
 0diff rc0, whole-harness heap
 arena 256MiB exhausts disclosed,
-bin main dump-sa BINDUMP peak
-BINPEAK smoke serve/daemon/root
+bin main dump-sa 697589 peak
+4247 smoke serve/daemon/root
 EOF/submit-EOF rc0,
 pty --script dialogusagewire
 self-test and real-bin pty

@@ -59027,6 +59027,9 @@ fn th_hw_pal_filter_type(h: &ThHw,
     h.pal_sel = 0;
     let th_prev: Str = th_dthm_preview(h, 0);
     if th_prev.len > 0 { return th_prev; };
+    let th_ulab: Str =
+        th_dusg_label(h, 0);
+    if th_ulab.len > 0 { return th_ulab; };
     let th_slab: Str =
         th_dskl_label(h, 0);
     if th_slab.len > 0 { return th_slab; };
@@ -59051,6 +59054,9 @@ fn th_hw_om_filter_type(h: &ThHw,
     h.om_sel = 0;
     let th_prev: Str = th_dthm_preview(h, 1);
     if th_prev.len > 0 { return th_prev; };
+    let th_ulab: Str =
+        th_dusg_label(h, 1);
+    if th_ulab.len > 0 { return th_ulab; };
     let th_slab: Str =
         th_dskl_label(h, 1);
     if th_slab.len > 0 { return th_slab; };
@@ -59127,6 +59133,9 @@ fn th_hw_pal_filter_bs(h: &ThHw) -> Str {
     h.pal_sel = 0;
     let th_prev: Str = th_dthm_preview(h, 0);
     if th_prev.len > 0 { return th_prev; };
+    let th_ulab: Str =
+        th_dusg_label(h, 0);
+    if th_ulab.len > 0 { return th_ulab; };
     let th_slab: Str =
         th_dskl_label(h, 0);
     if th_slab.len > 0 { return th_slab; };
@@ -59154,6 +59163,9 @@ fn th_hw_om_filter_bs(h: &ThHw) -> Str {
     h.om_sel = 0;
     let th_prev: Str = th_dthm_preview(h, 1);
     if th_prev.len > 0 { return th_prev; };
+    let th_ulab: Str =
+        th_dusg_label(h, 1);
+    if th_ulab.len > 0 { return th_ulab; };
     let th_slab: Str =
         th_dskl_label(h, 1);
     if th_slab.len > 0 { return th_slab; };
@@ -59191,7 +59203,10 @@ fn th_hw_pal_filter_ctrlc(h: &ThHw) -> Str {
         h.pal_sel = 0;
         let th_prev: Str = th_dthm_preview(h, 0);
         if th_prev.len > 0 { return th_prev; };
-        let th_slab: Str =
+        let th_ulab: Str =
+        th_dusg_label(h, 0);
+    if th_ulab.len > 0 { return th_ulab; };
+    let th_slab: Str =
         th_dskl_label(h, 0);
     if th_slab.len > 0 { return th_slab; };
     return th_df_label(
@@ -59262,8 +59277,8 @@ fn th_hw_dialogfilter_key(h: &ThHw, which: i64,
         // Dialogusagewire (TUI129):
         // space no-op Loading/Failed,
         // filter input Loaded.
-        let ssp: Str = th_dusg_space(h, which);
-        if ssp.len > 0 { return ssp; };
+        let usp: Str = th_dusg_space(h, which);
+        if usp.len > 0 { return usp; };
         // Dialogskillwire (TUI128):
         // space no-op Loading/Failed,
         // filter input Loaded.

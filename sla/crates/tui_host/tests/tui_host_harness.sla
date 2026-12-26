@@ -15477,6 +15477,14 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogpalettewire_3b();
                 return true;
             };
+            if th_eq(seg, th_s("dialogpalettewire4b1")) {
+                h_dialogpalettewire_3b1();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogpalettewire4b2")) {
+                h_dialogpalettewire_3b2();
+                return true;
+            };
             if th_eq(seg, th_s("dialogpalettewire5")) {
                 h_dialogpalettewire5();
                 return true;
@@ -15977,6 +15985,14 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogusagewire_0b();
                 return true;
             };
+            if th_eq(seg, th_s("dialogusagewireb1")) {
+                h_dialogusagewire_0b1();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewireb2")) {
+                h_dialogusagewire_0b2();
+                return true;
+            };
             if th_eq(seg, th_s("dialogusagewire2")) {
                 h_dialogusagewire2();
                 return true;
@@ -16021,8 +16037,24 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogusagewire_4a();
                 return true;
             };
+            if th_eq(seg, th_s("dialogusagewire5a1")) {
+                h_dialogusagewire_4a1();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire5a2")) {
+                h_dialogusagewire_4a2();
+                return true;
+            };
             if th_eq(seg, th_s("dialogusagewire5b")) {
                 h_dialogusagewire_4b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire5b1")) {
+                h_dialogusagewire_4b1();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire5b2")) {
+                h_dialogusagewire_4b2();
                 return true;
             };
             if th_eq(seg, th_s("dialogusagewire6")) {
@@ -24415,10 +24447,16 @@ fn h_dialogpalettewire_3a() {
     h_line("dialogpalettewire.pal_exact_session7", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|session:xyz;reply|\\x0e;reply|\\x0e")));
 }
 fn h_dialogpalettewire_3b() {
+    h_dialogpalettewire_3b1();
+    h_dialogpalettewire_3b2();
+}
+fn h_dialogpalettewire_3b1() {
     h_line("dialogpalettewire.pal_exact_session8", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|ses_short;reply|\\x0e;reply|\\x0e")));
     h_line("dialogpalettewire.pal_exact_session9", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|@session:ses_short;reply|\\x0e;reply|\\x0d")));
     h_line("dialogpalettewire.pal_exact_session10", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|abcX;reply|\\x0e;reply|\\x0e")));
     h_line("dialogpalettewire.pal_exact_session11", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|session:missing;reply|\\x0e;reply|\\x0e")));
+}
+fn h_dialogpalettewire_3b2() {
     h_line("dialogpalettewire.pal_exact_session12", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|ses_12345678901234567890123456x;reply|\\x0e;reply|\\x0d")));
     h_line("dialogpalettewire.pal_exact_session13", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|@session:ses_1234567890123456789012345!;reply|\\x0e;reply|\\x0e")));
     h_line("dialogpalettewire.pal_exact_session14", th_dialogpalette_script(th_s("cmds|session.list@Session^List Sessions^browse history!suggested,session.new@Session^New Session^start fresh,provider.connect@Integration^Connect Provider^api key,opencode.settings@System^Settings^preferences!suggested,model.list@Agent^List Models^choose model!suggested!current,variant.list@Agent^Switch Variant^model variant!suggested,command.palette.show@System^Show Palette^commands!suggested,help.show@System^Show Help^keyboard shortcuts!nopalette,session.rename@Session^Rename Session^rename it!suggested,session.fork@Session^Fork Session^branch it,session.page.up@Session^Page Up^scroll up!nopalette,custom.do@Custom^Do Custom^thing!suggested,setting:theme@System^Theme Setting^colors,setting:model@Agent^Model Setting^choose model,session:abc@Session^Alpha Session^recent chat,session:ses_12345678901234567890123456@Session^Long Session^exact chat,session:xyz@Session^Nested Session^child chat!suggested;reply|\\x10;type|ses_12345678901234567890;reply|\\x0e;reply|\\x0e")));
@@ -25507,10 +25545,16 @@ fn h_dialogusagewire_0a() {
     h_line("dialogusagewire.usage_nav7", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
 }
 fn h_dialogusagewire_0b() {
+    h_dialogusagewire_0b1();
+    h_dialogusagewire_0b2();
+}
+fn h_dialogusagewire_0b1() {
     h_line("dialogusagewire.usage_nav8", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[A")));
     h_line("dialogusagewire.usage_nav9", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
     h_line("dialogusagewire.usage_nav10", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
     h_line("dialogusagewire.usage_nav11", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x0e")));
+}
+fn h_dialogusagewire_0b2() {
     h_line("dialogusagewire.usage_nav12", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x1b[A")));
     h_line("dialogusagewire.usage_nav13", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b[H")));
     h_line("dialogusagewire.usage_nav14", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10;reply|\\x1b[F")));
@@ -25577,20 +25621,32 @@ fn h_dialogusagewire_3b() {
     h_line("dialogusagewire.usage_view_empty_value", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|;reply|\\x10;reply|\\x0e;reply|\\x1b")));
 }
 fn h_dialogusagewire_4a() {
+    h_dialogusagewire_4a1();
+    h_dialogusagewire_4a2();
+}
+fn h_dialogusagewire_4a1() {
     h_line("dialogusagewire.usage_filter_type", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|alp;reply|\\x7f;reply|\\x1b")));
     h_line("dialogusagewire.usage_filter_name", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|Weekly;reply|\\x0d;reply|\\x10;reply|\\x1b")));
     h_line("dialogusagewire.usage_filter_desc", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|resets;reply|\\x0d;reply|\\x10;reply|\\x1b")));
     h_line("dialogusagewire.usage_filter_space", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|resets;reply|\\x20;type|mon;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+}
+fn h_dialogusagewire_4a2() {
     h_line("dialogusagewire.usage_filter_nomatch", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|qqq;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b")));
     h_line("dialogusagewire.usage_empty_loaded", th_dialogusage_script(th_s("cmds|;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
     h_line("dialogusagewire.usage_empty_type", th_dialogusage_script(th_s("cmds|;cmdkind|usage;reply|\\x10;type|x;reply|\\x7f;reply|\\x03;reply|\\x10;reply|\\x1b")));
     h_line("dialogusagewire.usage_empty_recents", th_dialogusage_script(th_s("recents|;reckind|usage;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
 }
 fn h_dialogusagewire_4b() {
+    h_dialogusagewire_4b1();
+    h_dialogusagewire_4b2();
+}
+fn h_dialogusagewire_4b1() {
     h_line("dialogusagewire.usage_ctrlc_clear_close", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|alp;reply|\\x03;reply|\\x03;reply|\\x10;reply|\\x1b")));
     h_line("dialogusagewire.usage_ctrlc_recents", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;reply|\\x0f;type|alp;reply|\\x03;reply|\\x03;reply|\\x0f;reply|\\x1b")));
     h_line("dialogusagewire.usage_thr_zero", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdthr|0;reply|\\x10;type|alp;reply|\\x0e;reply|\\x1b")));
     h_line("dialogusagewire.usage_thr_high", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdthr|4;reply|\\x10;type|alp;reply|\\x1b")));
+}
+fn h_dialogusagewire_4b2() {
     h_line("dialogusagewire.usage_flat_on", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdflat|on;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
     h_line("dialogusagewire.usage_filter_go_title", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|5-hour;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b")));
     h_line("dialogusagewire.usage_filter_go_desc", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|resets soon;reply|\\x0d;reply|\\x10;reply|\\x1b")));
