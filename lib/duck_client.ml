@@ -269,7 +269,16 @@ let auto_socket db_path =
                 "auto daemon socket path too long for a unix \
                  socket: %s (no embedded fallback)"
                 sock))
-      else Ok (file, sock)
+      else
+        (* phase 217: the derived socket, spawn lock and
+           daemon log all hang off this file name *)
+        match Duck_db.validate_write_path ~headroom:40 file with
+        | Error e ->
+            Error
+              { e with
+                Duck_db.message =
+                  e.Duck_db.message ^ " (no embedded fallback)" }
+        | Ok () -> Ok (file, sock)
 
 (* Spawn hook for tests: given the duck file and socket,
    start a daemon and return its pid when known.  The
@@ -638,6 +647,17 @@ let call_locked db_path raw_sock op args =
       match auto_socket db_path with
       | Ok (_file, derived) -> Ok derived
       | Error _ as e -> e
+    else if
+      String.length raw_sock <= 100
+      && Duck_db.validate_write_path raw_sock <> Ok ()
+    then
+      match Duck_db.validate_write_path raw_sock with
+      | Error e ->
+          Error
+            { e with
+              Duck_db.message =
+                e.Duck_db.message ^ " (no embedded fallback)" }
+      | Ok () -> assert false
     else if String.length raw_sock > 100 then
       (* phase 193: explicit sockets get the auto
          socket's length guard (sun_path bound), as a
@@ -710,7 +730,12 @@ let call db_path sock op args =
    wait), not merely that the op was acked. *)
 let stop_daemon_file duck_file =
   let sock = duck_file ^ ".sock" in
-  if String.length sock > 100 then
+  if Duck_db.validate_write_path ~headroom:40 duck_file <> Ok ()
+  then
+    match Duck_db.validate_write_path ~headroom:40 duck_file with
+    | Error _ as e -> e
+    | Ok () -> assert false
+  else if String.length sock > 100 then
     Error
       (Duck_db.classified Duck_db.Other_error
          (Printf.sprintf

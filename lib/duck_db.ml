@@ -1426,6 +1426,198 @@ let classified kind message = { kind; message }
 
 exception Classified_error of classified_error
 
+(* ---- Phase 217: Windows path guard ----
+
+   Duck files move between POSIX and Windows (the daemon
+   socket, attach mounts and every derived sidecar /
+   journal / intent / backup name beside the duck file
+   move with them), and several path shapes that are
+   legal POSIX names are silent-aliasing hazards on
+   Windows: a trailing dot or space is stripped by Win32
+   (so [foo.duck.] opens [foo.duck]), a colon starts an
+   alternate data stream, [C:foo] is drive-relative, a
+   reserved device stem ([CON.duck], [AUX.duck], ...)
+   opens a device instead of a file, and names differing
+   only by case are the same file.  [windows_path_error]
+   is the pure, strict check (both separators, drive and
+   UNC prefixes, reserved stems, trailing dot/space,
+   invalid characters, control characters, the 255-byte
+   component bound, the 259-byte MAX_PATH bound unless an
+   extended-length [\\?\] prefix is present, and
+   [headroom] bytes reserved in the final component for
+   the derived names the caller will append -- 40 covers
+   the longest, [.duck2pc-<txid>.bak]).
+
+   Enforcement ([validate_write_path], called by every
+   write entry point) rejects the silent-aliasing shapes
+   on every platform (trailing dot/space, ADS colon,
+   drive-relative, invalid characters, case collisions,
+   component/headroom overflow -- the last is a real
+   POSIX ENAMETOOLONG for derived names too).  Two
+   merely-incompatible shapes are enforced only on
+   Windows itself ([Sys.win32]): reserved device stems,
+   where opening one would silently reach a device, and
+   the MAX_PATH total length.  On POSIX [aux.duck] and
+   deep paths are legal names with existing databases
+   behind them (the phase-165/214 mount corpus), so
+   POSIX writes keep working and the strict check
+   remains available to warn before a move.  Reads
+   of existing files are never refused by the guard: a
+   database created before the guard, or on POSIX under a
+   Windows-unsafe name, still loads; only new writes to
+   such a path refuse.  Not verified on real Windows --
+   the logic is pinned by synthetic path fixtures
+   (phase 217). *)
+
+let windows_reserved_stems =
+  [ "CON"; "PRN"; "AUX"; "NUL"; "CONIN$"; "CONOUT$" ]
+  @ List.init 9 (fun i -> "COM" ^ string_of_int (i + 1))
+  @ List.init 9 (fun i -> "LPT" ^ string_of_int (i + 1))
+
+let windows_path_error_gen ~check_reserved ~check_total
+    ?(headroom = 0) path =
+  let n = String.length path in
+  let is_sep c = c = '/' || c = '\\' in
+  let is_alpha c =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+  in
+  if n = 0 then Some "empty path"
+  else if
+    String.exists (fun c -> Char.code c < 0x20 || Char.code c = 0x7f) path
+  then Some "control character in path"
+  else
+    (* Prefix forms.  [rest] is what component checks run
+       over; [extended] lifts the MAX_PATH bound. *)
+    let prefix =
+      if n >= 4 && String.sub path 0 4 = "\\\\?\\" then
+        (* extended-length: \\?\C:\... or \\?\UNC\server\share\... *)
+        let rest = String.sub path 4 (n - 4) in
+        if
+          String.length rest >= 3
+          && is_alpha rest.[0] && rest.[1] = ':' && is_sep rest.[2]
+        then Ok (String.sub rest 3 (String.length rest - 3), true, 1)
+        else if
+          String.length rest > 4
+          && String.uppercase_ascii (String.sub rest 0 4) = "UNC\\"
+        then Ok (String.sub rest 4 (String.length rest - 4), true, 3)
+        else Error "malformed extended-length path prefix"
+      else if n >= 4 && String.sub path 0 4 = "\\\\.\\" then
+        Error "device namespace path is not a database file"
+      else if n >= 2 && is_sep path.[0] && is_sep path.[1] then
+        (* UNC \\server\share\... (forward slashes too) *)
+        Ok (String.sub path 2 (n - 2), false, 3)
+      else if n >= 2 && is_alpha path.[0] && path.[1] = ':' then
+        if n >= 3 && is_sep path.[2] then
+          Ok (String.sub path 3 (n - 3), false, 1)
+        else Error "drive-relative path (C:foo) is ambiguous"
+      else if path.[0] = '\\' then
+        Error "root-relative path (\\foo) is ambiguous"
+      else Ok (path, false, 1)
+    in
+    match prefix with
+    | Error _ as e -> (match e with Error m -> Some m | Ok _ -> None)
+    | Ok (rest, extended, min_components) ->
+        if check_total && (not extended) && n > 259 then
+          Some
+            "path longer than 259 bytes (Windows MAX_PATH; \
+             use an extended-length \\\\?\\ prefix)"
+        else
+          let components =
+            String.split_on_char '/' rest
+            |> List.concat_map (String.split_on_char '\\')
+            |> List.filter (fun c -> c <> "")
+          in
+          let rec check_components = function
+            | [] -> None
+            | c :: tl ->
+                let last = tl = [] in
+                let clen = String.length c in
+                if c = "." || c = ".." then check_components tl
+                else if clen > 255 then
+                  Some ("path component longer than 255 bytes: " ^ c)
+                else if last && clen + headroom > 255 then
+                  Some
+                    (Printf.sprintf
+                       "final path component %d bytes leaves no \
+                        room for derived names (.duck-txn, \
+                        .duck2pc-<txid>.bak, .ftsidx, .sock): %s"
+                       clen c)
+                else if
+                  String.exists
+                    (fun ch ->
+                      ch = '<' || ch = '>' || ch = ':' || ch = '"'
+                      || ch = '|' || ch = '?' || ch = '*')
+                    c
+                then
+                  Some
+                    ("character Windows forbids in a file name \
+                      (<>:\"|?*, colon is an alternate data \
+                      stream): " ^ c)
+                else if c.[clen - 1] = '.' || c.[clen - 1] = ' ' then
+                  Some
+                    ("trailing dot or space Windows strips, \
+                      silently aliasing another file: " ^ c)
+                else if check_reserved then
+                  let stem =
+                    match String.index_opt c '.' with
+                    | Some i -> String.sub c 0 i
+                    | None -> c
+                  in
+                  if
+                    List.mem
+                      (String.uppercase_ascii stem)
+                      windows_reserved_stems
+                  then
+                    Some
+                      ("reserved Windows device name: " ^ c)
+                  else check_components tl
+                else check_components tl
+          in
+          if List.length components < min_components then
+            Some
+              "UNC path needs \\\\server\\share\\file"
+          else check_components components
+
+(* Strict pure check, reserved stems included. *)
+let windows_path_error ?headroom path =
+  windows_path_error_gen ~check_reserved:true ~check_total:true
+    ?headroom path
+
+(* Enforcement for write entry points: reserved stems
+   only on Windows (see the section note). *)
+let validate_write_path ?headroom path =
+  match
+    windows_path_error_gen ~check_reserved:Sys.win32
+      ~check_total:Sys.win32 ?headroom path
+  with
+  | None -> Ok ()
+  | Some reason ->
+      Error
+        (classified Other_error
+           ("windows-unsafe path: " ^ path ^ ": " ^ reason))
+
+(* Case-insensitive identity of a path for collision
+   checks: separators unified, empty and [.] components
+   dropped, [..] resolved lexically where possible, ASCII
+   case folded.  Non-ASCII case folding is not attempted
+   (Windows folds more; a mount pair differing only by a
+   non-ASCII case fold is not caught here). *)
+let windows_path_key path =
+  let parts =
+    String.split_on_char '/' path
+    |> List.concat_map (String.split_on_char '\\')
+  in
+  let rec go acc = function
+    | [] -> List.rev acc
+    | ("" | ".") :: tl -> go acc tl
+    | ".." :: tl -> (
+        match acc with
+        | _ :: rest -> go rest tl
+        | [] -> go (".." :: acc) tl)
+    | c :: tl -> go (String.lowercase_ascii c :: acc) tl
+  in
+  String.concat "/" (go [] parts)
+
 (* Phase 166: one savepoint's snapshot of the main db's
    mutable state (see the savepoint section near the end
    of the file for the semantics).  Table and index
@@ -19705,6 +19897,9 @@ let fsync_dir path = fsync_dirname (Filename.dirname path)
    fsync, rename, 0600); on failure the temp is removed and
    any existing file at [path] is untouched. *)
 let write_atomic path data =
+  match validate_write_path ~headroom:27 path with
+  | Error _ as e -> e
+  | Ok () ->
   let tmp = ref None in
   let unlink_tmp () =
     match !tmp with
@@ -19718,10 +19913,14 @@ let write_atomic path data =
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
         write_all fd data;
+        (* phase 217: settle the mode on the temp, before
+           the fsync and rename -- a chmod after the rename
+           is metadata a power cut can lose, leaving the
+           renamed file at the umask-stripped temp mode *)
+        (try Unix.fchmod fd 0o600 with Unix.Unix_error _ -> ());
         Unix.fsync fd);
     Unix.rename tmp_name path;
     fsync_dir path;
-    (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
@@ -20653,7 +20852,15 @@ let txn_intent_contents state txid participants =
            (if p.tp_truncate then "truncate" else "copy")
            p.tp_digest (txn_escape p.tp_path)))
     participants;
-  Buffer.contents buf
+  (* phase 217 completeness trailer: participant count
+     and a digest of everything before it, so an intent
+     torn at a line boundary (or with a participant line
+     lost) refuses instead of recovering a subset *)
+  Buffer.add_string buf
+    (Printf.sprintf "participants %d\n"
+       (List.length participants));
+  let body = Buffer.contents buf in
+  body ^ "end " ^ Digest.to_hex (Digest.string body) ^ "\n"
 
 let txn_parse_intent intent =
   try
@@ -20667,6 +20874,8 @@ let txn_parse_intent intent =
     | "DUCKTXN1" :: rest ->
         let state = ref None in
         let txid = ref None in
+        let declared = ref None in
+        let end_digest = ref None in
         let participants = ref [] in
         List.iter
           (fun line ->
@@ -20675,6 +20884,9 @@ let txn_parse_intent intent =
               match String.split_on_char ' ' line with
               | [ "state"; s ] -> state := Some s
               | [ "txid"; t ] -> txid := Some t
+              | [ "participants"; c ] ->
+                  declared := int_of_string_opt c
+              | [ "end"; dg ] -> end_digest := Some dg
               | [ "participant"; name; existed; size; mode;
                   digest; path ] ->
                   let path = txn_unescape path in
@@ -20702,10 +20914,31 @@ let txn_parse_intent intent =
                     :: !participants
               | _ -> raise (Corrupt "bad line in txn intent"))
           rest;
+        (* phase 217: the end digest covers every byte
+           before the end line; a missing or mismatched
+           trailer (torn write, lost participant line, a
+           pre-217 intent) refuses and touches nothing *)
+        let trailer_ok =
+          match !end_digest with
+          | None -> false
+          | Some dg ->
+              let marker = "\nend " ^ dg ^ "\n" in
+              let mlen = String.length marker in
+              let dlen = String.length data in
+              dlen > mlen
+              && String.sub data (dlen - mlen) mlen = marker
+              && Digest.to_hex
+                   (Digest.string
+                      (String.sub data 0 (dlen - mlen + 1)))
+                 = dg
+        in
+        if not trailer_ok then
+          raise (Corrupt "txn intent completeness trailer missing or bad");
         (match (!state, !txid, List.rev !participants) with
          | Some state, Some txid, (_ :: _ as ps)
-           when state = "preparing" || state = "prepared"
-                || state = "committed" ->
+           when (state = "preparing" || state = "prepared"
+                || state = "committed")
+                && !declared = Some (List.length ps) ->
              Ok (state, { th_intent = intent; th_txid = txid;
                           th_participants = ps })
          | _ -> raise (Corrupt "incomplete txn intent"))
@@ -20738,12 +20971,12 @@ let txn_copy_atomic src dst =
           end
         in
         go ());
+    (try Unix.fchmod out_fd 0o600 with Unix.Unix_error _ -> ());
     Unix.fsync out_fd;
     Unix.close out_fd;
     Unix.rename tmp_name dst;
     tmp := None;
     fsync_dir dst;
-    (try Unix.chmod dst 0o600 with Unix.Unix_error _ -> ());
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
@@ -20761,33 +20994,41 @@ let txn_unlink path =
   try Unix.unlink path with Unix.Unix_error _ -> ()
 
 let txn_cleanup handle =
-  (* intent first: a crash after this leaves only orphan
-     pointers/backups beside consistent files *)
-  txn_unlink handle.th_intent;
-  fsync_dir handle.th_intent;
+  (* phase 217: pointers and backups first, the intent
+     last (phase 214 deleted the intent first).  A crash
+     mid-cleanup now leaves the intent -- committed, or
+     prepared with rollback already applied idempotently
+     -- and recovery simply finishes the cleanup.  The
+     intent's absence beside a surviving pointer or
+     backup is therefore never a normal state: it means
+     a lost/torn intent, and recovery refuses rather
+     than guessing whether the transaction committed. *)
   List.iter
     (fun p ->
       txn_unlink (txn_ptr_path p.tp_path);
       txn_unlink p.tp_backup;
       fsync_dir p.tp_path)
-    handle.th_participants
+    handle.th_participants;
+  txn_unlink handle.th_intent;
+  fsync_dir handle.th_intent
 
-let txn_sweep_orphans path =
-  (* backups of [path] whose intent is gone (crash during
-     cleanup); single-writer contract makes this safe *)
+let txn_orphan_backups path =
+  (* phase 217: backups beside [path].  With the intent
+     deleted last, a backup whose intent is gone is a
+     lost-intent anomaly, not cleanup debris: callers
+     refuse and leave it for the operator instead of
+     sweeping the only rollback copy away. *)
   let dir = Filename.dirname path in
   let prefix = Filename.basename path ^ ".duck2pc-" in
   match Sys.readdir dir with
-  | exception Sys_error _ -> ()
+  | exception Sys_error _ -> []
   | names ->
-      Array.iter
-        (fun name ->
-          if
-            String.length name > String.length prefix + 4
-            && String.sub name 0 (String.length prefix) = prefix
-            && String.sub name (String.length name - 4) 4 = ".bak"
-          then txn_unlink (Filename.concat dir name))
-        names
+      Array.to_list names
+      |> List.filter (fun name ->
+             String.length name > String.length prefix + 4
+             && String.sub name 0 (String.length prefix) = prefix
+             && String.sub name (String.length name - 4) 4 = ".bak")
+      |> List.map (Filename.concat dir)
 
 let txn_restore_participant p =
   if not p.tp_existed then begin
@@ -20861,7 +21102,14 @@ let recover_txn_for_path path =
     if Sys.file_exists intent then txn_recover_intent intent
     else
       let ptr = txn_ptr_path path in
-      if not (Sys.file_exists ptr) then Ok ()
+      if not (Sys.file_exists ptr) then
+        match txn_orphan_backups (txn_abs path) with
+        | [] -> Ok ()
+        | orphan :: _ ->
+            Error
+              (classified Corrupt_file
+                 ("cross-file transaction backup " ^ orphan
+                  ^ " has no intent or pointer; files left                      untouched"))
       else
         let pointed =
           try
@@ -20878,12 +21126,16 @@ let recover_txn_for_path path =
         | Some intent when Sys.file_exists intent ->
             txn_recover_intent intent
         | _ ->
-            (* intent already decided and deleted; the
-               files are consistent, sweep the orphans *)
-            txn_unlink ptr;
-            txn_sweep_orphans (txn_abs path);
-            fsync_dir path;
-            Ok ()
+            (* phase 217: cleanup deletes the intent last,
+               so a pointer naming a missing intent is a
+               lost or torn intent -- the transaction may
+               or may not have committed, and guessing
+               either way can leave participants mixed.
+               Refuse, touching nothing. *)
+            Error
+              (classified Corrupt_file
+                 ("cross-file transaction pointer " ^ ptr
+                  ^ " names a missing intent; files left                      untouched"))
 
 (* [specs] is (name, path, truncate-rollback-ok). *)
 let txn_prepare ~main_path specs =
@@ -21826,10 +22078,10 @@ let save_snapshot db path =
           if db.snapshot_len > !cursor then
             punch_gap db.snapshot_len
         end;
+        (try Unix.fchmod fd 0o600 with Unix.Unix_error _ -> ());
         Unix.fsync fd);
     Unix.rename tmp_name path;
     fsync_dir path;
-    (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
     clear_journal db;
     db.journal_base_frames <- 0;
     db.journal_base_real_frames <- 0;
@@ -22324,6 +22576,9 @@ let appendable_base db path =
   | None -> false
 
 let save_classified db path =
+  match validate_write_path ~headroom:40 path with
+  | Error _ as e -> e
+  | Ok () ->
   if !txn_in_progress = 0 && txn_recovery_pending path then
     Error
       (classified Other_error
@@ -22403,8 +22658,11 @@ let save db path =
    it is [save_classified], which already rewrites the
    snapshot (format upgrade keeps its rollback copy). *)
 let compact_classified db path =
-  if appendable_base db path then save_snapshot db path
-  else save_classified db path
+  match validate_write_path ~headroom:40 path with
+  | Error _ as e -> e
+  | Ok () ->
+      if appendable_base db path then save_snapshot db path
+      else save_classified db path
 
 let compact db path =
   Result.map_error classified_error_to_string
@@ -23344,6 +23602,9 @@ let recover_report_to_lines report =
      else [])
 
 let recover_file src dst =
+  match validate_write_path ~headroom:40 dst with
+  | Error _ as e -> e
+  | Ok () ->
   let exists_error () =
     classified Other_error
       ("recover: destination exists: " ^ dst
@@ -24686,6 +24947,9 @@ let import_dump text =
   | Classified_error e -> Error e
 
 let import_dump_file dump_path dst =
+  match validate_write_path ~headroom:40 dst with
+  | Error _ as e -> e
+  | Ok () ->
   let exists_error () =
     classified Other_error
       ("import: destination exists: " ^ dst
@@ -24845,6 +25109,9 @@ let backup_same_file a b =
   with Unix.Unix_error _ -> a = b
 
 let backup_db db dst =
+  match validate_write_path ~headroom:40 dst with
+  | Error _ as e -> e
+  | Ok () ->
   if savepoint_active db then persist_refused "backup"
   else
   match db.base_path with
@@ -24955,6 +25222,9 @@ let backup_file src dst =
         backup_db db dst)
 
 let backup_rotate src dir keep_n =
+  match validate_write_path dir with
+  | Error _ as e -> e
+  | Ok () ->
   if keep_n < 1 then
     Error
       (classified Other_error
@@ -25914,6 +26184,9 @@ let attach_find db name =
    opened mount through [register_attachment], which
    re-validates under the db lock. *)
 let attach_validate db ~name ~path =
+  match validate_write_path ~headroom:40 path with
+  | Error _ as e -> e
+  | Ok () ->
   let lower = String.lowercase_ascii name in
   if name = "" || String.contains name '.' then
     Error
@@ -25939,6 +26212,26 @@ let attach_validate db ~name ~path =
     Error
       (classified Other_error
          ("database file already attached: " ^ path))
+  else if
+    (* phase 217: on a case-insensitive filesystem the
+       mount and an existing participant (or its derived
+       intent/pointer/backup names) would be one file;
+       refuse the collision on every platform so the
+       mount set stays portable *)
+    (match db.base_path with
+     | Some main_path ->
+         windows_path_key (attach_canon main_path)
+         = windows_path_key (attach_canon path)
+     | None -> false)
+    || List.exists
+         (fun a ->
+           windows_path_key (attach_canon a.a_path)
+           = windows_path_key (attach_canon path))
+         db.attachments
+  then
+    Error
+      (classified Other_error
+         ("database file already attached (case-insensitive            collision): " ^ path))
   else if
     (try Sys.is_directory path with Sys_error _ -> false)
   then
@@ -26203,6 +26496,21 @@ let save_all_classified db ~main_path ~main_opaque ~main_flush =
       @ [ ("main", main_path, db, main_flush, main_opaque) ]
     in
     if
+      (* phase 217: participant files must stay distinct
+         on a case-insensitive filesystem too *)
+      let keys =
+        List.map
+          (fun (_, path, _, _, _) ->
+            windows_path_key (attach_canon path))
+          participants
+      in
+      List.length keys
+      <> List.length (List.sort_uniq compare keys)
+    then
+      Error
+        (classified Other_error
+           ("save_all: participant files collide              case-insensitively for " ^ main_path))
+    else if
       !txn_in_progress = 0
       && List.exists
            (fun (_, path, _, _, _) -> txn_recovery_pending path)
@@ -26240,9 +26548,19 @@ let save_all_classified db ~main_path ~main_opaque ~main_flush =
                 participant_append_only pdb path opaque ))
             dirty
         in
-        List.iter
-          (fun (_, path, _, _, _) -> txn_sweep_orphans (txn_abs path))
-          dirty;
+        (match
+           List.concat_map
+             (fun (_, path, _, _, _) ->
+               txn_orphan_backups (txn_abs path))
+             dirty
+         with
+         | orphan :: _ ->
+             Error
+               (classified Corrupt_file
+                  ("save_all: cross-file transaction backup "
+                   ^ orphan
+                   ^ " has no intent or pointer; reopen the                       database to recover"))
+         | [] ->
         match txn_prepare ~main_path specs with
         | Error _ as e -> e
         | Ok handle ->
@@ -26267,7 +26585,7 @@ let save_all_classified db ~main_path ~main_opaque ~main_flush =
                          message =
                            e.message
                            ^ "; cross-file transaction left prepared, reopen the database to recover" }
-                 | Ok () -> flush_all clean))
+                 | Ok () -> flush_all clean)))
 
 let save_all db ~main_path ~main_opaque ~main_flush =
   Result.map_error classified_error_to_string

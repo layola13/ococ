@@ -206,7 +206,7 @@ let () =
   (* ---- three files ---- *)
   List.iter
     (fun (point, expected) ->
-      let d = sub ("three" ^ point) in
+      let d = sub ("three" ^ String.map (fun c -> if c = ':' then '-' else c) point) in
       let main = Filename.concat d "main.duck" in
       let aux = Filename.concat d "aux.duck" in
       let aux2 = Filename.concat d "aux2.duck" in
@@ -302,7 +302,7 @@ let () =
   (* ---- fresh main file created by the commit ---- *)
   List.iter
     (fun (point, main_exists, expected_aux) ->
-      let d = sub ("fresh" ^ point) in
+      let d = sub ("fresh" ^ String.map (fun c -> if c = ':' then '-' else c) point) in
       let main = Filename.concat d "main.duck" in
       let aux = Filename.concat d "aux.duck" in
       seed aux;
@@ -454,7 +454,7 @@ let () =
   (* ---- sealed mount + plain main (embedded twin) ---- *)
   List.iter
     (fun (point, expected) ->
-      let d = sub ("sealedmount" ^ point) in
+      let d = sub ("sealedmount" ^ String.map (fun c -> if c = ':' then '-' else c) point) in
       let main = Filename.concat d "main.duck" in
       let aux_plain = Filename.concat d "aux_plain.duck" in
       let aux = Filename.concat d "aux.duck" in

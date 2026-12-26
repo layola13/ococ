@@ -20454,3 +20454,124 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   门降级（sqlite 插入 NaN 盒的实际结果
   无 oracle 未验）。真实 opencode.db 本
   体差分未验；不声称 lion 合并门槛满足。
+
+## 第二百一十七阶段（2026-12-26，断电耐久等价验证收尾：torn write 注入全边界、fsync 审计补缺、Windows 路径防护）
+
+- 选题与红证：用户定「要全部完成才用」清单最后
+  一项。phase193 kill -9 五时点、phase214 崩溃点
+  全协议、phase201 sealed journal 已覆盖的不重复；
+  本段补 torn write 形状（部分写/截断/零填充/
+  乱序落盘的目录项丢失）与 Windows 路径。先写
+  test_duck_phase217 行为 fixture 在旧代码跑红
+  25/55：Windows 不安全路径全可写、attach 大小写
+  碰撞可挂、intent 丢失/ptr 撕裂/孤儿 backup 被
+  静默扫除留一新一旧、intent 行界截断按子集事务
+  恢复、sealed 基础段记录界截断静默返回部分明
+  文、sidecar 可预测 temp 跟随 symlink 且模式随
+  umask、sqlite 导出 temp 可预埋致 EEXIST 且模式
+  随 umask。
+- fsync 顺序审计（逐处复核）：journal append 整
+  帧写后 fsync 再 ack、撕裂尾丢弃；snapshot/压
+  实唯一 temp、fchmod、fsync、rename、fsync 目
+  录；write_atomic（intent/ptr/.bak 回滚副本/
+  dump/sealed 整封）同路；2PC backup 流式拷贝+
+  fsync+rename、恢复截断 ftruncate+fsync、恢复
+  拷贝原子、删不存在参与者 unlink+fsync 目录、
+  cleanup 逐 unlink+fsync 目录；sealed journal
+  帧 append+fsync、失败截回+fsync、torn 尾截断
+  +fsync；FTS sidecar 与 sqlite 导出 temp+fsync+
+  rename+fsync 目录；backup-rotate 建目录 fsync
+  父目录、轮转删除 fsync 目录；recover/import
+  hard link+unlink temp+fsync 目录；blob/
+  session_blob 发布（phase193）。本段补四缺口：
+  (1) chmod 原在 rename+fsync 目录之后，断电可
+  丢模式元数据留 umask 剥离的 temp 模式——改
+  fchmod temp 在 fsync 前（write_atomic/snapshot/
+  2PC backup）。(2) FTS sidecar temp 名可预测
+  （.tmp-<pid>）且 open_out_bin 跟随 symlink、模
+  式随 umask——改唯一 O_EXCL temp+0600+fchmod。
+  (3) sqlite 导出 temp 名可预测，预埋即 EEXIST
+  全导出失败——改唯一 temp+fchmod。(4)
+  sqlite_store mkdir_p 新建目录未 fsync 父目录，
+  断电可丢目录连同其内已 fsync 的 duck 文件——
+  补父目录 fsync。不 fsync 且明记：lock/spawn
+  lock/daemon.log/socket 文件（锁与日志非 ack
+  数据）、sealed work 目录/文件（临时物，耐久
+  物是 sealed 文件本身）、private_executable 暂
+  存（phase193 已记）。
+- torn write 注入（重开要么全旧要么全新要么分
+  类拒绝且不碰文件）：明文 journal 帧逐字节截
+  断全丢尾回旧、零填充尾与零 payload 完整帧与
+  位翻转均 Corrupt 拒绝（phase42 口径：完整但
+  无效不自动丢，防静默丢已提交行）；snapshot
+  各边界截断/位翻转永不静默出部分行；2PC：
+  intent 丢失、ptr 撕裂、孤儿 backup 单独存在
+  一律 Corrupt 拒绝不扫除——cleanup 改为先删
+  ptr/backup、intent 最后删（原 phase214 先删
+  intent），崩溃中途留 intent 恢复收尾，intent
+  缺席而 ptr/backup 在场必是丢失/撕裂、不可猜
+  裁决；intent 加完整性尾（participants 计数+
+  全文 MD5 end 行），行界截断/丢参与者行拒绝
+  （pre-217 intent 无尾同样拒绝，跨版本在途事
+  务须人工处置）；backup 位翻转摘要拒绝；
+  prepared 中参与者撕裂回滚全旧；committed 部
+  分 cleanup 手工模拟恢复全新。sealed：journal
+  帧逐偏移截断回旧/全新/统一拒绝，零填充/位
+  翻转统一拒绝；基础段加完整性终结记录（模式
+  字节 bit2 标记、末记录带明文长+MD5），记录
+  界截断统一拒绝不再静默部分明文，旧文件无终
+  结记录照读（其记录界截断靠内层 duck load 拒
+  绝）、新文件旧读者统一拒绝，none 模式终结
+  记录可伪造（与 journal MD5 同界）。sidecar
+  截断/位翻转指纹重建、预埋 temp symlink 不跟
+  随、模式 0600。原子写模式在 umask 0777/0 下
+  恒 0600。
+- Windows 路径防护（lib/duck_db.ml 纯校验器
+  windows_path_error + 写入口强制
+  validate_write_path）：双分隔符、盘符绝对
+  C:\ 与 C:/、UNC \\server\share\file、扩展长
+  \\?\C:\ 与 \\?\UNC\ 合法；盘符相对 C:foo、
+  根相对 \foo、设备命名空间 \\.\、UNC 缺
+  share、ADS 冒号、<>:"|?*、控制字符、尾随点/
+  空格（Win32 剥离静默别名）、组件 >255B、末
+  组件派生名余量（db 路径留 40B 覆盖
+  .duck2pc-<txid>.bak 等最长派生名、write_
+  atomic/sqlite 导出 27B、socket 11B 覆盖
+  .spawn.lock、sidecar 7B）全平台拒绝并报分类
+  Other 错误。强制落点：save/compact、attach
+  （含大小写不敏感碰撞：挂载与主库/已有挂载
+  windows_path_key 相等拒绝）、backup/recover/
+  import/dump/sqlite 导出/seal/unseal 目的地、
+  sealed 会话打开、serve 的 db+socket、client
+  auto 派生与显式 socket 与 stop、sidecar 读写
+  跳过不安全路径、write_atomic 本体（intent/
+  ptr/派生名同守卫）。两类仅不兼容形只在
+  Sys.win32 强制：保留设备名（CON/PRN/AUX/NUL/
+  COM1-9/LPT1-9/CONIN$/CONOUT$，严格校验器全
+  标）与 MAX_PATH 259B 总长——POSIX 上 aux.duck
+  与深路径是合法存量名（phase165/214 语料），
+  读已有文件永不被守卫拒绝；phase214 三处
+  fixture 目录名含冒号同步改名、计数不变。
+- 验证：新增 test_duck_phase217 106/106 ok（行
+  为红 25/55 转绿 + 纯路径 fixture：合法形
+  16、拒绝形 34、长路径/余量/大小写 key/保留
+  名口径）。phase19–216 与 test_duck_db 基线
+  7062 逐个亲跑全过，含 phase217 合计 7168
+  ok/0 fail（OPENCODE_DUCK_DAEMON=off；phase77
+  本轮一次全过、无计时抖动）。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon_main 与
+  duck_main）。TMPDIR 钉 .tmp-build217 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：真断电介质行为未验（盘写缓
+  存重排、fsync 语义之外的落盘顺序靠审计推
+  理，kill -9 与 torn fixture 只验 ack/恢复一
+  致性）；Windows 真机未验（保留名/MAX_PATH
+  的 win32 强制分支、AF_UNIX socket、信号、
+  lockf、fsync_dir 打不开目录时 rename 耐久、
+  rename 覆盖、chmod/ACL、realpath 盘符、.exe
+  后缀均沿 phase193 假设清单，防护逻辑以合成
+  路径字符串 fixture 验证）；非 ASCII 大小写
+  折叠碰撞未查；孤儿 backup/intent 丢失拒绝后
+  须人工删残留才可重开；真实 opencode.db 本
+  体差分、FTS 真实语料同序未验；不声称 lion
+  合并门槛满足。

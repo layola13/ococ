@@ -1842,7 +1842,10 @@ let index_of_saved name saved =
 (* ---- sidecar persistence (best-effort cache) ---- *)
 
 let load_sidecar mgr =
-  if not mgr.sidecar_loaded then begin
+  if
+    (not mgr.sidecar_loaded)
+    && D.windows_path_error ~headroom:7 mgr.db_path = None
+  then begin
     mgr.sidecar_loaded <- true;
     let path = sidecar_path mgr.db_path in
     (try
@@ -1895,25 +1898,58 @@ let persist mgr =
   in
   let payload = Marshal.to_string entries [] in
   let path = sidecar_path mgr.db_path in
-  let tmp =
-    Printf.sprintf "%s.tmp-%d" path (Unix.getpid ())
-  in
+  (* phase 217: unique O_EXCL temp at 0600, like every
+     other atomic write -- the old predictable
+     [<sidecar>.tmp-<pid>] name was opened with
+     [open_out_bin], following a planted symlink and
+     landing at the umask mode, for a cache whose
+     payload is indexed document text *)
+  let tmp = ref None in
   mgr.persisted <-
     (try
-       let oc = open_out_bin tmp in
-       (try
-          output_string oc sidecar_magic;
-          output_string oc
-            (Digest.to_hex (Digest.string payload));
-          output_char oc '\n';
-          output_string oc payload;
-          flush oc;
-          Unix.fsync (Unix.descr_of_out_channel oc);
-          close_out oc
-        with exn ->
-          close_out_noerr oc;
-          raise exn);
-       Unix.rename tmp path;
+       if D.windows_path_error ~headroom:7 mgr.db_path <> None
+       then raise Exit;
+       let rec open_tmp attempt =
+         if attempt <= 0 then raise Exit;
+         let name =
+           Printf.sprintf "%s.tmp.%d.%d.%d" path (Unix.getpid ())
+             attempt
+             (int_of_float (Unix.gettimeofday () *. 1e6)
+              land 0xffffff)
+         in
+         match
+           Unix.openfile name
+             [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600
+         with
+         | fd -> (name, fd)
+         | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
+             open_tmp (attempt - 1)
+       in
+       let tmp_name, fd = open_tmp 100 in
+       tmp := Some tmp_name;
+       Fun.protect
+         ~finally:(fun () -> Unix.close fd)
+         (fun () ->
+           let write_all data =
+             let bytes = Bytes.of_string data in
+             let rec go off =
+               if off < Bytes.length bytes then
+                 go
+                   (off
+                   + Unix.write fd bytes off
+                       (Bytes.length bytes - off))
+             in
+             go 0
+           in
+           write_all sidecar_magic;
+           write_all (Digest.to_hex (Digest.string payload));
+           write_all "\n";
+           write_all payload;
+           (try Unix.fchmod fd 0o600
+            with Unix.Unix_error _ -> ());
+           Unix.fsync fd);
+       Unix.rename tmp_name path;
+       tmp := None;
        (try
           let dir = Filename.dirname path in
           let fd = Unix.openfile dir [ Unix.O_RDONLY ] 0 in
@@ -1923,7 +1959,9 @@ let persist mgr =
         with _ -> ());
        true
      with _ ->
-       (try Unix.unlink tmp with _ -> ());
+       (match !tmp with
+        | Some t -> (try Unix.unlink t with _ -> ())
+        | None -> ());
        false)
 
 (* ---- ensure / search / stats ---- *)

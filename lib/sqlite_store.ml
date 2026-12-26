@@ -579,7 +579,22 @@ let mkdir_p dir =
     if path = "" || path = "." || Sys.file_exists path then ()
     else begin
       go (Filename.dirname path);
-      try Unix.mkdir path 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+      (try
+         Unix.mkdir path 0o755;
+         (* phase 217: make the new directory entry itself
+            durable, like a rename -- otherwise a power
+            cut can lose the directory (and the duck file
+            whose rename was fsynced inside it) *)
+         (try
+            let dfd =
+              Unix.openfile (Filename.dirname path)
+                [ Unix.O_RDONLY ] 0
+            in
+            Fun.protect
+              ~finally:(fun () -> Unix.close dfd)
+              (fun () -> Unix.fsync dfd)
+          with Unix.Unix_error _ -> ())
+       with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
     end
   in
   go dir

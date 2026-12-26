@@ -13643,15 +13643,32 @@ let write_sqlite_file_with_options_classified_core db options path =
     for pgno = 1 to n_pages do
       Buffer.add_bytes buf (ps_page ps pgno)
     done;
-    let tmp =
-      Printf.sprintf "%s.tmp-%d" path (Unix.getpid ())
-    in
+    (* phase 217: unique temp name -- the predictable
+       [<path>.tmp-<pid>] could be pre-planted (symlink
+       or plain file) to make every export fail EEXIST *)
+    let tmp = ref None in
     (try
-       let fd =
-         Unix.openfile tmp
-           [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ]
-           0o600
+       let rec open_tmp attempt =
+         if attempt <= 0 then
+           raise
+             (Unix.Unix_error (Unix.EEXIST, "export temp", path));
+         let name =
+           Printf.sprintf "%s.tmp.%d.%d.%d" path
+             (Unix.getpid ()) attempt
+             (int_of_float (Unix.gettimeofday () *. 1e6)
+              land 0xffffff)
+         in
+         match
+           Unix.openfile name
+             [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ]
+             0o600
+         with
+         | fd -> (name, fd)
+         | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
+             open_tmp (attempt - 1)
        in
+       let tmp_name, fd = open_tmp 100 in
+       tmp := Some tmp_name;
        Fun.protect
          ~finally:(fun () -> Unix.close fd)
          (fun () ->
@@ -13666,8 +13683,11 @@ let write_sqlite_file_with_options_classified_core db options path =
              end
            in
            write_all 0;
+           (try Unix.fchmod fd 0o600
+            with Unix.Unix_error _ -> ());
            Unix.fsync fd);
-       Unix.rename tmp path;
+       Unix.rename tmp_name path;
+       tmp := None;
        (* phase 193 fsync audit: the file bytes were
           fsynced but the rename was not -- a power cut
           could resurrect the previous export (or none).
@@ -13684,7 +13704,10 @@ let write_sqlite_file_with_options_classified_core db options path =
             (fun () -> Unix.fsync dfd)
         with Unix.Unix_error _ -> ())
      with e ->
-       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+       (match !tmp with
+        | Some t ->
+            (try Unix.unlink t with Unix.Unix_error _ -> ())
+        | None -> ());
        raise e);
     Ok
       { wr_tables =
@@ -13787,9 +13810,12 @@ let write_sqlite_file_with_options_classified_core db options path =
 
 let write_sqlite_file_with_options_classified db options
     path =
-  Duck_db.with_lock db (fun () ->
-      write_sqlite_file_with_options_classified_core db
-        options path)
+  match Duck_db.validate_write_path ~headroom:27 path with
+  | Error _ as e -> e
+  | Ok () ->
+      Duck_db.with_lock db (fun () ->
+          write_sqlite_file_with_options_classified_core db
+            options path)
 
 let write_sqlite_file_with_options db options path =
   Result.map_error Duck_db.classified_error_to_string

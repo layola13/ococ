@@ -148,12 +148,20 @@ let mode_byte = function
   | User_key -> 2
   | Machine_user_key -> 3
 
-let mode_of_byte = function
+let mode_of_byte b =
+  match b land 3 with
   | 0 -> Some None_mode
   | 1 -> Some Machine
   | 2 -> Some User_key
-  | 3 -> Some Machine_user_key
-  | _ -> None
+  | _ -> Some Machine_user_key
+
+(* Phase 217: mode-byte bit 2 marks a base-section
+   completeness terminator (see [seal_bytes_internal]).
+   A pre-217 reader rejects the unknown mode byte with
+   the unified refusal instead of silently returning a
+   partial plaintext. *)
+let terminator_flag = 4
+let terminator_magic = "DUCKDB8-END"
 
 let magic8 = "DUCKDB8\n"
 let verifier_plain = "DUCKDB8-VERIFY-OK"
@@ -258,15 +266,20 @@ type header = {
   h_salt : string;
   h_verifier : (string * string * string) option;
   h_header_len : int;
+  h_terminator : bool;
 }
 
 let parse_header data =
   if not (is_sealed_bytes data) then key_error
   else if String.length data < 61 then key_error
   else
-    match mode_of_byte (Char.code data.[8]) with
-    | None -> key_error
-    | Some mode ->
+    if Char.code data.[8] land lnot 7 <> 0 then key_error
+    else
+      let mode =
+        match mode_of_byte (Char.code data.[8]) with
+        | Some m -> m
+        | None -> assert false
+      in
         let iters = get_u32 data 9 in
         let vlen = get_u32 data 57 in
         if
@@ -287,7 +300,9 @@ let parse_header data =
                      ( String.sub data 29 12,
                        String.sub data 41 16,
                        String.sub data 61 vlen ));
-              h_header_len = 61 + vlen }
+              h_header_len = 61 + vlen;
+              h_terminator =
+                Char.code data.[8] land terminator_flag <> 0 }
 
 let verify_key hdr ~passphrase ~machine_id =
   match (hdr.h_mode, hdr.h_verifier) with
@@ -389,7 +404,8 @@ let seal_bytes_internal ~mode ~passphrase ~machine_id
                   Buffer.create (String.length plain + 1024)
                 in
                 Buffer.add_string buf magic8;
-                Buffer.add_char buf (Char.chr (mode_byte mode));
+                Buffer.add_char buf
+                  (Char.chr (mode_byte mode lor terminator_flag));
                 put_u32 buf iters;
                 Buffer.add_string buf salt;
                 let header_ok =
@@ -458,6 +474,21 @@ let seal_bytes_internal ~mode ~passphrase ~machine_id
                   (match tail with
                    | Some t -> emit t
                    | None -> ());
+                  (* phase 217 completeness terminator: the
+                     final base record carries the plaintext
+                     length and digest, so a base section
+                     truncated exactly at a record boundary
+                     (media loss past the atomic rename)
+                     refuses instead of unsealing to a
+                     partial plaintext.  Pre-217 files carry
+                     no terminator and still read; their
+                     record-boundary truncation bound is the
+                     inner duck load's refusal. *)
+                  let term = Buffer.create 35 in
+                  Buffer.add_string term terminator_magic;
+                  put_u64 term (String.length plain);
+                  Buffer.add_string term (Digest.string plain);
+                  emit (Buffer.contents term);
                   if !failed then
                     other "sealed mode: frame encryption failed"
                   else Ok (Buffer.contents buf, key, salt, iters))))
@@ -508,6 +539,30 @@ let unseal_full ~passphrase ~machine_id data =
             let journal_start = ref None in
             let journal_frames = ref 0 in
             let expected_seq = ref 1 in
+            (* phase 217: hold the latest base record back
+               one step; at the journal start or EOF it is
+               either the completeness terminator (flagged
+               files: validate and drop) or ordinary
+               plaintext (pre-217 files: append) *)
+            let pending_base = ref None in
+            let resolve_pending () =
+              match !pending_base with
+              | None -> if hdr.h_terminator then err := true
+              | Some unit ->
+                  pending_base := None;
+                  if hdr.h_terminator then begin
+                    let plain_so_far = Buffer.contents buf in
+                    if
+                      String.length unit <> 35
+                      || String.sub unit 0 11 <> terminator_magic
+                      || get_u64 unit 11
+                         <> String.length plain_so_far
+                      || String.sub unit 19 16
+                         <> Digest.string plain_so_far
+                    then err := true
+                  end
+                  else Buffer.add_string buf unit
+            in
             while (not !err) && !torn = 0 && !pos < n do
               let flags = Char.code data.[!pos] in
               let encrypted = flags land 2 <> 0 in
@@ -516,6 +571,8 @@ let unseal_full ~passphrase ~machine_id data =
                  || encrypted <> (key <> None)
               then err := true
               else if flags land journal_flag <> 0 then begin
+                if !journal_start = None && !journal_frames = 0
+                then resolve_pending ();
                 (* journal frame *)
                 if flags land 4 <> 0 then err := true
                 else if n - !pos < journal_header_len then
@@ -655,12 +712,19 @@ let unseal_full ~passphrase ~machine_id data =
                           else None
                         in
                         match unit with
-                        | Some u -> Buffer.add_string buf u
+                        | Some u -> (
+                            match !pending_base with
+                            | Some prev ->
+                                Buffer.add_string buf prev;
+                                pending_base := Some u
+                            | None -> pending_base := Some u)
                         | None -> err := true)
                   end
                 end
               end
             done;
+            if not !err && !journal_frames = 0 then
+              resolve_pending ();
             if !err then key_error
             else
               let base_bytes =
@@ -725,6 +789,18 @@ let info_bytes data =
         let journal_frames = ref 0 in
         let expected_seq = ref 1 in
         let plain_len = ref 0 in
+        let last_base_orig_len = ref 0 in
+        let terminator_adjusted = ref false in
+        let adjust_terminator () =
+          if hdr.h_terminator && not !terminator_adjusted then begin
+            terminator_adjusted := true;
+            if !frames = 0 then bad := true
+            else begin
+              decr frames;
+              plain_len := !plain_len - !last_base_orig_len
+            end
+          end
+        in
         while (not !bad) && !torn = 0 && !pos < n do
           let flags = Char.code data.[!pos] in
           let encrypted = flags land 2 <> 0 in
@@ -733,6 +809,7 @@ let info_bytes data =
             || encrypted <> (hdr.h_mode <> None_mode)
           then bad := true
           else if flags land journal_flag <> 0 then begin
+            adjust_terminator ();
             if flags land 4 <> 0 then bad := true
             else if n - !pos < journal_header_len then
               torn := n - !pos
@@ -778,10 +855,12 @@ let info_bytes data =
               incr frames;
               if flags land 1 <> 0 then incr comp;
               plain_len := !plain_len + orig_len;
+              last_base_orig_len := orig_len;
               pos := start + stored_len
             end
           end
         done;
+        adjust_terminator ();
         if !bad then key_error
         else
           let base_bytes =
@@ -798,6 +877,9 @@ let info_bytes data =
               info_torn_bytes = !torn }
 
 let seal_file ~mode ~passphrase ~machine_id ?iters src dst =
+  match D.validate_write_path ~headroom:40 dst with
+  | Error _ as e -> e
+  | Ok () ->
   try
     let plain = read_file src in
     match seal_bytes ~mode ~passphrase ~machine_id ?iters plain with
@@ -807,6 +889,9 @@ let seal_file ~mode ~passphrase ~machine_id ?iters src dst =
     Error (D.classified D.Io_error msg)
 
 let unseal_file ~passphrase ~machine_id src dst =
+  match D.validate_write_path ~headroom:40 dst with
+  | Error _ as e -> e
+  | Ok () ->
   try
     let data = read_file src in
     match unseal_bytes ~passphrase ~machine_id data with
@@ -1087,6 +1172,12 @@ let factors_of_env () =
    discarded in memory and the file is left exactly as
    found. *)
 let open_session_with factors ~read_only db_path =
+  match
+    if read_only then Ok ()
+    else D.validate_write_path ~headroom:40 db_path
+  with
+  | Error _ as e -> e
+  | Ok () ->
   let cfg = factors.f_cfg in
   (* phase 214: opening a sealed participant recovers a
      pending cross-file transaction (sealed bytes restored

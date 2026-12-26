@@ -991,7 +991,10 @@ let apply_op_attach srv name path read_only =
   in
   if
     List.exists
-      (fun p -> canon_path p = canon_path path)
+      (fun p ->
+        canon_path p = canon_path path
+        || D.windows_path_key (canon_path p)
+           = D.windows_path_key (canon_path path))
       served
   then other ("database file already attached: " ^ path)
   else
@@ -2099,6 +2102,19 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
       (Printf.sprintf
          "daemon socket path too long for a unix socket: %s"
          socket_path)
+  else if
+    (* phase 217 Windows path guard (socket headroom
+       covers the derived .spawn.lock name) *)
+    D.validate_write_path ~headroom:40 db_path <> Ok ()
+  then
+    match D.validate_write_path ~headroom:40 db_path with
+    | Error _ as e -> e
+    | Ok () -> assert false
+  else if D.validate_write_path ~headroom:11 socket_path <> Ok ()
+  then
+    match D.validate_write_path ~headroom:11 socket_path with
+    | Error _ as e -> e
+    | Ok () -> assert false
   else begin
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   match acquire ~db_path ~busy_timeout_ms with
