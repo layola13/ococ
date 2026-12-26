@@ -2017,3 +2017,26 @@ PASS claim. Oracle segmented splice
 (S111 oracle + S112 probe increment),
 no fresh full oracle double-run.
 Coverage-only, no SLA source gap.
+
+AE12-S113 run --server generic-env residual 45
+deterministic subset (8 new cases,
+1942 total): MLFLOW_TRACKING_URI=1,
+DVC_IGNORE_ISATTY=1, GIT_LFS_SKIP_SMUDGE=1,
+PIP_NO_CACHE_DIR=1, CONDA_DEFAULT_ENV=1,
+VIRTUAL_ENV_DISABLE_PROMPT=1,
+POETRY_VIRTUALENVS_CREATE=1, UV_NO_CACHE=1 (each set to 1 in harness/oracle env) all
+code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim. Oracle segmented splice
+(S112 oracle + S113 probe increment),
+no fresh full oracle double-run.
+Coverage-only, no SLA source gap.
