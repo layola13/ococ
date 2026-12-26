@@ -103408,4 +103408,105 @@ None, None ));
       && AJ.field (Json.Array []) "k" = None
       && AJ.field_string Json.Null "k" = None
       && AJ.field (obj322 []) "k" = None));
+  (* D323 File_mutation deep boundary (self-select): no prior face
+     referenced this module. Pins lexical key normalization (dot,
+     dotdot, empty segments, root escape clamped, relative joined
+     to cwd, no tilde/backslash/case folding) and the keyed-mutex
+     contract (re-entry by owning thread across spellings, empty
+     and duplicate path lists, exception release, sorted multi-path
+     locking under opposite order, mutual exclusion counter).
+     In-memory only; lock keys are fictional paths, no file IO. *)
+  (let module FM = File_mutation in
+   let cwd323 = Sys.getcwd () in
+   check "D323 key root and empty segments"
+     (FM.key_of "/" = "/" && FM.key_of "//" = "/"
+      && FM.key_of "/a/./b//c/" = "/a/b/c");
+   check "D323 key dotdot lexical"
+     (FM.key_of "/a/b/../c" = "/a/c" && FM.key_of "/a//../b" = "/b");
+   check "D323 key dotdot above root clamped"
+     (FM.key_of "/../a" = "/a" && FM.key_of "/a/../../b" = "/b"
+      && FM.key_of "/a/b/../../../.." = "/");
+   check "D323 key relative joined to cwd"
+     (FM.key_of "x" = cwd323 ^ "/x"
+      && FM.key_of "a/./b" = cwd323 ^ "/a/b");
+   check "D323 key empty and dot are cwd"
+     (FM.key_of "" = cwd323 && FM.key_of "." = cwd323
+      && FM.key_of "a/.." = cwd323);
+   check "D323 key parent of cwd"
+     (FM.key_of ".." = Filename.dirname cwd323);
+   check "D323 key no tilde expansion"
+     (FM.key_of "~/x" = cwd323 ^ "/~/x");
+   check "D323 key backslash not separator"
+     (FM.key_of "/a\\b" = "/a\\b" && FM.key_of "/a\\b" <> "/a/b");
+   check "D323 key case sensitive"
+     (FM.key_of "/A" = "/A" && FM.key_of "/A" <> FM.key_of "/a");
+   check "D323 key dotlike segments kept"
+     (FM.key_of "/.../x" = "/.../x"
+      && FM.key_of "/.hidden/x" = "/.hidden/x"
+      && FM.key_of "/..x/y" = "/..x/y");
+   check "D323 key spelling equivalence"
+     (FM.key_of "/tmp/d323/./a" = FM.key_of "/tmp/d323/a"
+      && FM.key_of "/tmp/d323/b/../a" = FM.key_of "/tmp/d323/a");
+   check "D323 with_lock empty runs body"
+     (FM.with_lock [] (fun () -> 42) = 42);
+   check "D323 with_path returns value"
+     (FM.with_path "/tmp/d323/v" (fun () -> "ok") = "ok");
+   check "D323 reentry same spelling nested"
+     (FM.with_path "/tmp/d323/r" (fun () ->
+          FM.with_path "/tmp/d323/r" (fun () ->
+              FM.with_path "/tmp/d323/r" (fun () -> 3)))
+      = 3);
+   check "D323 reentry across spellings"
+     (FM.with_path "/tmp/d323/s" (fun () ->
+          FM.with_path "/tmp/d323/./s" (fun () ->
+              FM.with_lock [ "/tmp/d323/x/../s"; "/tmp/d323/t" ]
+                (fun () -> 7)))
+      = 7);
+   check "D323 duplicate paths in one lock deduped"
+     (FM.with_lock
+        [ "/tmp/d323/d"; "/tmp/d323/./d"; "/tmp/d323/d" ]
+        (fun () -> 5)
+      = 5);
+   check "D323 exception releases single lock"
+     ((try
+         ignore
+           (FM.with_path "/tmp/d323/e" (fun () -> failwith "boom"));
+         false
+       with Failure _ -> true)
+      && FM.with_path "/tmp/d323/e" (fun () -> 9) = 9);
+   check "D323 exception releases multi lock"
+     ((try
+         ignore
+           (FM.with_lock [ "/tmp/d323/m1"; "/tmp/d323/m2" ]
+              (fun () -> failwith "boom"));
+         false
+       with Failure _ -> true)
+      && FM.with_lock [ "/tmp/d323/m2"; "/tmp/d323/m1" ] (fun () -> 11)
+         = 11);
+   check "D323 opposite order multi lock no deadlock"
+     (let work paths =
+        for _ = 1 to 100 do
+          FM.with_lock paths (fun () -> Thread.delay 0.0001)
+        done
+      in
+      let t1 = Thread.create work [ "/tmp/d323/p"; "/tmp/d323/q" ] in
+      let t2 = Thread.create work [ "/tmp/d323/q"; "/tmp/d323/p" ] in
+      Thread.join t1;
+      Thread.join t2;
+      true);
+   check "D323 mutual exclusion counter exact"
+     (let counter = ref 0 in
+      let inc () =
+        for _ = 1 to 200 do
+          FM.with_path "/tmp/d323/c" (fun () ->
+              let v = !counter in
+              Thread.delay 0.00001;
+              counter := v + 1)
+        done
+      in
+      let t1 = Thread.create inc () in
+      let t2 = Thread.create inc () in
+      Thread.join t1;
+      Thread.join t2;
+      !counter = 400));
   print_endline "test_serve_slice_a ok"
