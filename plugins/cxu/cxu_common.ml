@@ -5386,19 +5386,25 @@ let upstream_attempt ~timeout ~meth ~url ~headers ~body =
           else 30.0)
     in
     let pending = ref "" in
-    let fill () =
+    let rec fill () =
       let remaining = deadline -. Unix.gettimeofday () in
       if remaining <= 0.0 then
         raise (Upstream_error "upstream headers timed out after 30s");
       let ready, _, _ =
-        Unix.select [ stdout_rd ] [] [] remaining
+        try Unix.select [ stdout_rd ] [] [] remaining
+        with Unix.Unix_error (Unix.EINTR, _, _) -> ([], [], [])
       in
       if ready = [] then
-        raise (Upstream_error "upstream headers timed out after 30s");
+        (* EINTR before the deadline: retry, not a timeout. *)
+        if Unix.gettimeofday () < deadline then fill ()
+        else
+          raise (Upstream_error "upstream headers timed out after 30s")
+      else begin
       let chunk = Bytes.create 16384 in
       let got = Unix.read stdout_rd chunk 0 16384 in
       if got = 0 then raise End_of_file;
       pending := !pending ^ Bytes.sub_string chunk 0 got
+      end
     in
     let read_line () =
       let rec go () =
