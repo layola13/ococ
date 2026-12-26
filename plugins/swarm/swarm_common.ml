@@ -1703,11 +1703,35 @@ let worker_snapshot name =
       | None -> fail "swarm: no worker named %S" name
       | Some w -> (worker_to_json w, dirty))
 
+(* Layering with the SA-VM tool (user 2026-12-26): swarm and
+   sa_vm_run do not conflict, they nest. Multi-task parallel
+   work is dispatched by swarm first; inside a worker,
+   single-task reads/writes/commands prefer sa_vm_run when
+   that tool is present (with replaceExec on, native shell
+   is blocked anyway and the hook says so). The brief says
+   this explicitly so worker behaviour does not depend on
+   the coordinator remembering to write it, and workers do
+   not dispatch nested swarm waves (enforced in [handle]). *)
+let worker_brief prompt =
+  if contains prompt "[swarm worker]" then prompt
+  else
+    prompt
+    ^ "\n\n[swarm worker] You are one swarm worker in an \
+       isolated worktree; the coordinator dispatched this \
+       task, do not dispatch nested swarm waves or pool \
+       members. For your own reads/writes/commands prefer \
+       the sa_vm_run tool when it is available (batch with \
+       its parallel array, concurrent by default); native \
+       tools are the fallback when sa_vm_run is absent. Use \
+       the swarm tool only to report progress \
+       (workflow.log / board.post), claim, or review."
+
 (* Start a run on an existing pool member. Allocation
    fields in the input (model/tier/role/kind/quota)
    re-allocate and are recorded; without them the pool
    assignment is kept as-is. *)
-let start_run_now ?parent_session_id name input prompt =
+let start_run_now ?parent_session_id name input task_prompt =
+  let prompt = worker_brief task_prompt in
   let worktree, log_path, model, agent =
     transact (fun st ->
         let _ = refresh_all_local st in
@@ -1737,7 +1761,8 @@ let start_run_now ?parent_session_id name input prompt =
             in
             if reallocates then
               apply_allocation w
-                (allocation_of_input st.config st input ~task_text:prompt);
+                (allocation_of_input st.config st input
+                   ~task_text:task_prompt);
             (match jstr "agent" input with
              | Some agent -> w.agent <- agent
              | None -> ());
@@ -1745,7 +1770,7 @@ let start_run_now ?parent_session_id name input prompt =
             w.queued_order <- 0;
             w.pid <- None;
             w.session_id <- "";
-            w.task <- prompt;
+            w.task <- task_prompt;
             w.exit_code <- None;
             w.kill_requested <- false;
             w.started_at <- Some (now_ms ());
@@ -3494,6 +3519,15 @@ let help_json =
                "config / config.set {maxWorkers?,threads? (0..64 concurrency cap, 0=unlimited; /swarm-threads),models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
              ]) );
       ("allocationRules", allocation_rules_json);
+      ( "toolPriority",
+        str
+          "swarm and sa_vm_run layer, they do not conflict: \
+           single-task reads/writes/commands prefer sa_vm_run \
+           when present; multi-task parallel work is dispatched \
+           with swarm first and each worker then prefers \
+           sa_vm_run inside its worktree. Workers cannot \
+           dispatch nested swarm waves (board/log/claim/review \
+           only)." );
       ("statePath", str (state_path ()));
     ]
 
@@ -3592,6 +3626,32 @@ let on_host_event event =
     | _ -> ()
   with _ -> ()
 
+(* Is the caller itself a swarm worker? Host child sessions
+   are recognised by their sessionID in the pool record;
+   subprocess workers carry OPENCODE_SWARM_WORKER in the
+   environment their plugin host inherits. Workers keep
+   board/log/claim/review/list (progress reporting) but may
+   not dispatch nested waves, land, kill, or reconfigure --
+   dispatch is the coordinator's layer, sa_vm_run is the
+   worker's own execution layer. *)
+let caller_is_worker context =
+  env "OPENCODE_SWARM_WORKER" <> None
+  ||
+  match jstr "sessionID" context with
+  | None -> false
+  | Some session_id ->
+      transact (fun st ->
+          ( List.exists
+              (fun (w : worker) ->
+                w.session_id <> "" && w.session_id = session_id)
+              st.workers,
+            false ))
+
+let worker_allowed_action = function
+  | "help" | "pool.list" | "board.post" | "board.claim"
+  | "board.review" | "board.list" | "quota" | "config" -> true
+  | _ -> false
+
 let handle ~input ~context =
   host_calls_allowed := true;
   Fun.protect
@@ -3602,6 +3662,15 @@ let handle ~input ~context =
     tick ();
     (try promote_queued () with _ -> ());
     let action = normalize_action input in
+    if
+      (not (worker_allowed_action action)) && caller_is_worker context
+    then
+      fail
+        "swarm: workers do not dispatch nested swarm work \
+         (action %s is coordinator-only); do your own task, \
+         preferring sa_vm_run when available, and report via \
+         workflow.log/board.post"
+        action;
     let result =
       match action with
       | "help" -> help_json

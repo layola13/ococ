@@ -58,6 +58,14 @@ file) is the truth — never rely on memory of what a worker
    worker (`removeWorktree:true` once landed). Retired
    names are burned forever — always use fresh names.
 
+## Tool priority (swarm vs sa_vm_run)
+
+They layer, they do not conflict. Your own single-task
+reads/writes/commands prefer `sa_vm_run` when present. Use swarm
+only to dispatch multi-task parallel work; each worker then
+prefers `sa_vm_run` inside its worktree (its brief says so, and
+workers cannot dispatch nested swarm waves).
+
 ## Rules
 
 - Pool cap is `maxWorkers` (default 12). A full pool means

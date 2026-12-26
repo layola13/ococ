@@ -929,8 +929,11 @@ let batch1_actions =
 
 (* tool definition advertised to the model when enabled *)
 let tool_description =
-  "Run file, process and AST operations through the cxu \
-   SA-VM tool (OCaml engine). Pass action + path: read_file, \
+  "Preferred for single-task file, process and AST work: run \
+   operations through the cxu SA-VM tool (OCaml engine). \
+   Multi-task parallel work goes through the swarm tool \
+   first when present; each swarm worker then prefers this \
+   tool inside its worktree. Pass action + path: read_file, \
    read_lines (start_line/end_line), read_file_tail, \
    read_many (paths/files), list_dir, find_files (pattern), \
    grep_search (query), file_info, count_lines, exists, \
