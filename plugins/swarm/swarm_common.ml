@@ -226,6 +226,13 @@ type worker = {
     (* coordinator session that queued the dispatch;
        promotion must spawn under it, not under whoever
        happens to trigger the promotion *)
+  mutable run_id : int;
+    (* task run generation (taskRunId): bumped on every
+       new dispatch (queued or immediate) so a late
+       callback from the previous run -- worker-done
+       event, auto-commit, land, spawn record -- can
+       tell it is stale and must not touch the new run.
+       0 = never dispatched (pre-fix records too). *)
   worker_extras : (string * Json.t) list;
 }
 
@@ -409,6 +416,7 @@ let worker_known =
     "queuedOrder";
     "queuedInput";
     "queuedParentSessionID";
+    "taskRunId";
   ]
 
 let worker_of_json json =
@@ -455,6 +463,7 @@ let worker_of_json json =
              | Some value -> value
              | None -> Json.Null);
           queued_parent_session_id = text "queuedParentSessionID";
+          run_id = Option.value (jint "taskRunId" json) ~default:0;
           worker_extras = extras_of worker_known json;
         }
 
@@ -491,6 +500,7 @@ let worker_to_json (w : worker) =
        ("queuedOrder", num w.queued_order);
        ("queuedInput", w.queued_input);
        ("queuedParentSessionID", str w.queued_parent_session_id);
+       ("taskRunId", num w.run_id);
      ]
     @ w.worker_extras)
 
@@ -701,7 +711,12 @@ let state_mutex = Mutex.create ()
 
 let with_state f =
   Mutex.lock state_mutex;
-  let lock_fd =
+  (* The cross-process lock is not optional: if the lock
+     file cannot be opened/locked, fail before touching
+     state instead of degrading to an unlocked
+     load-modify-save that can lose the panel's (or
+     another server's) updates (audit P1-2). *)
+  let lock_result =
     try
       mkdir_p (Filename.dirname (state_path ()));
       let fd =
@@ -709,35 +724,44 @@ let with_state f =
           [ Unix.O_CREAT; Unix.O_RDWR ]
           0o644
       in
-      Unix.lockf fd Unix.F_LOCK 0;
-      Some fd
-    with _ -> None
+      (try Unix.lockf fd Unix.F_LOCK 0
+       with exn ->
+         (try Unix.close fd with _ -> ());
+         raise exn);
+      Ok fd
+    with exn ->
+      Error
+        (Printf.sprintf
+           "swarm: cannot lock state file %s.lock (%s); refusing             to read/write state unlocked"
+           (state_path ()) (Printexc.to_string exn))
   in
-  let release () =
-    (match lock_fd with
-     | Some fd ->
-         (* NB: [try .. with _ -> (); next] parses [next] into
-            the handler, so close must be sequenced outside
-            the try or the lock fd leaks per transaction
-            (audit 2026-12-26: +3 FD per pool.list). *)
-         (try Unix.lockf fd Unix.F_ULOCK 0 with _ -> ());
-         (try Unix.close fd with _ -> ())
-     | None -> ());
-    Mutex.unlock state_mutex
-  in
-  try
-    let st = load_state () in
-    let result, dirty = f st in
-    if dirty then save_state st;
-    release ();
-    Ok result
-  with
-  | Swarm_error message ->
-      release ();
+  match lock_result with
+  | Error message ->
+      Mutex.unlock state_mutex;
       Error message
-  | exn ->
-      release ();
-      Error ("swarm: " ^ Printexc.to_string exn)
+  | Ok lock_fd ->
+      let release () =
+        (* NB: [try .. with _ -> (); next] parses [next] into
+           the handler, so close must be sequenced outside
+           the try or the lock fd leaks per transaction
+           (audit 2026-12-26: +3 FD per pool.list). *)
+        (try Unix.lockf lock_fd Unix.F_ULOCK 0 with _ -> ());
+        (try Unix.close lock_fd with _ -> ());
+        Mutex.unlock state_mutex
+      in
+      (try
+         let st = load_state () in
+         let result, dirty = f st in
+         if dirty then save_state st;
+         release ();
+         Ok result
+       with
+       | Swarm_error message ->
+           release ();
+           Error message
+       | exn ->
+           release ();
+           Error ("swarm: " ^ Printexc.to_string exn))
 
 let transact f =
   match with_state f with
@@ -1147,11 +1171,174 @@ let default_gitignore =
    .env\n\
    .env.*\n\
    !.env.example\n\
+   *.pem\n\
+   *.key\n\
+   *.p12\n\
+   *.pfx\n\
+   id_rsa*\n\
+   id_dsa*\n\
+   id_ecdsa*\n\
+   id_ed25519*\n\
+   !*.pub\n\
+   credentials*\n\
+   .git-credentials\n\
+   .netrc\n\
+   .ssh/\n\
+   .aws/\n\
+   .gnupg/\n\
    node_modules/\n\
    .DS_Store\n\
    __pycache__/\n\
    *.pyc\n\
    .venv/\n"
+
+(* Canonical form for the root/HOME auto-init guard:
+   realpath when the path exists (resolves symlinks,
+   ".", "..", trailing slash), lexical normalization
+   otherwise. Comparing the raw spelling let "HOME/",
+   "HOME/.", "HOME/sub/.." and a symlink to HOME sail
+   past the guard and auto-init all of HOME (audit
+   P1-1). *)
+let canonical_path path =
+  let absolute =
+    if Filename.is_relative path then Filename.concat (Sys.getcwd ()) path
+    else path
+  in
+  match (try Some (Unix.realpath absolute) with _ -> None) with
+  | Some real -> real
+  | None ->
+      let path =
+        if Sys.os_type = "Win32" then
+          String.map (fun c -> if c = '\\' then '/' else c) absolute
+        else absolute
+      in
+      let parts =
+        List.fold_left
+          (fun acc part ->
+            match part with
+            | "" | "." -> acc
+            | ".." -> (match acc with [] -> [] | _ :: rest -> rest)
+            | part -> part :: acc)
+          [] (String.split_on_char '/' path)
+        |> List.rev
+      in
+      "/" ^ String.concat "/" parts
+
+let is_root_or_home dir =
+  let canonical = canonical_path dir in
+  canonical = "/" || canonical = Filename.dir_sep
+  ||
+  match
+    match env "HOME" with
+    | Some home -> Some home
+    | None -> env "USERPROFILE"
+  with
+  | Some home -> canonical = canonical_path home
+  | None -> false
+
+(* Files an auto-commit must never sweep in, whatever
+   .gitignore says (an existing .gitignore that does not
+   ignore them was enough to commit .env/id_rsa into the
+   auto initial commit, audit P1-1). Public keys and
+   .env templates are fine. *)
+let sensitive_path rel =
+  let parts =
+    String.split_on_char '/' rel
+    |> List.map lowercase
+    |> List.filter (fun part -> part <> "")
+  in
+  let base = match List.rev parts with [] -> "" | base :: _ -> base in
+  let starts prefix =
+    String.length base >= String.length prefix
+    && String.sub base 0 (String.length prefix) = prefix
+  in
+  let ends suffix =
+    String.length base >= String.length suffix
+    && String.sub base
+         (String.length base - String.length suffix)
+         (String.length suffix)
+       = suffix
+  in
+  List.exists (fun part -> List.mem part [ ".ssh"; ".aws"; ".gnupg" ]) parts
+  || base = ".netrc" || base = ".git-credentials"
+  || (starts ".env"
+      && not
+           (List.mem base
+              [ ".env.example"; ".env.sample"; ".env.template"; ".env.dist" ]))
+  || List.exists ends [ ".pem"; ".key"; ".p12"; ".pfx"; ".ppk"; ".keystore" ]
+  || ((starts "id_rsa" || starts "id_dsa" || starts "id_ecdsa"
+       || starts "id_ed25519")
+      && not (ends ".pub"))
+  || starts "credentials"
+
+(* Sensitive files currently staged in [dir]. The full
+   staged list is tail-capped by run_capture, so a huge
+   index falls back to a pathspec query (small output)
+   rather than letting a secret hide past the cap. *)
+let staged_sensitive dir =
+  let split_z output =
+    String.split_on_char '\000' output
+    |> List.map String.trim
+    |> List.filter (fun name -> name <> "")
+  in
+  let code, output =
+    run_capture (git_bin ())
+      [ "-C"; dir; "diff"; "--cached"; "--name-only"; "-z" ]
+  in
+  if code <> 0 then
+    fail "swarm: git diff --cached failed in %s: %s" dir output;
+  if String.length output < 60000 then
+    List.filter sensitive_path (split_z output)
+  else
+    let patterns =
+      [
+        ":(glob)**/.env";
+        ":(glob)**/.env.*";
+        ":(glob)**/*.pem";
+        ":(glob)**/*.key";
+        ":(glob)**/*.p12";
+        ":(glob)**/*.pfx";
+        ":(glob)**/*.ppk";
+        ":(glob)**/*.keystore";
+        ":(glob)**/id_rsa*";
+        ":(glob)**/id_dsa*";
+        ":(glob)**/id_ecdsa*";
+        ":(glob)**/id_ed25519*";
+        ":(glob)**/credentials*";
+        ":(glob)**/.netrc";
+        ":(glob)**/.git-credentials";
+        ":(glob).ssh/**";
+        ":(glob)**/.ssh/**";
+        ":(glob).aws/**";
+        ":(glob)**/.aws/**";
+        ":(glob).gnupg/**";
+        ":(glob)**/.gnupg/**";
+      ]
+    in
+    let code, output =
+      run_capture (git_bin ())
+        ([ "-C"; dir; "diff"; "--cached"; "--name-only"; "-z"; "--" ]
+        @ patterns)
+    in
+    if code <> 0 then
+      fail "swarm: git diff --cached failed in %s: %s" dir output;
+    List.filter sensitive_path (split_z output)
+
+(* Refuse an auto-commit that would include sensitive
+   files: unstage them (worktree untouched) and say
+   exactly which, so the user can gitignore/remove them
+   and retry. Never silently commit, never silently
+   drop them from an otherwise-successful commit. *)
+let refuse_staged_sensitive dir =
+  match staged_sensitive dir with
+  | [] -> ()
+  | files ->
+      ignore
+        (run_capture (git_bin ())
+           ([ "-C"; dir; "reset"; "-q"; "--" ] @ files));
+      fail
+        "swarm: refusing to auto-commit sensitive file(s) in %s: %s          (unstaged, left in place; add them to .gitignore or remove          them, then retry)"
+        dir (String.concat ", " files)
 
 let swarm_initial_commit dir =
   let gitignore = Filename.concat dir ".gitignore" in
@@ -1163,6 +1350,7 @@ let swarm_initial_commit dir =
   let code, output = run_capture (git_bin ()) [ "-C"; dir; "add"; "-A" ] in
   if code <> 0 then
     fail "swarm: auto git init: git add failed in %s: %s" dir output;
+  refuse_staged_sensitive dir;
   let code, output =
     run_capture (git_bin ())
       [
@@ -1200,6 +1388,12 @@ let ensure_git_repo dir =
           if not (Sys.is_directory dir) then
             Error (Printf.sprintf "swarm: %s is not a directory" dir)
           else
+            (* canonical root/HOME check guards the two
+               auto-commit paths below (fresh init and
+               unborn-HEAD initial commit): trailing
+               slash, ".", ".." and symlinks to HOME/root
+               must not bypass it. An existing repo with
+               a HEAD needs no auto-init and is fine. *)
             match git_toplevel dir with
             | Ok repo ->
                 let code, _ =
@@ -1207,30 +1401,23 @@ let ensure_git_repo dir =
                     [ "-C"; repo; "rev-parse"; "--verify"; "-q"; "HEAD" ]
                 in
                 if code = 0 then Ok (repo, false)
+                else if is_root_or_home repo then
+                  Error
+                    (Printf.sprintf
+                       "swarm: refusing to auto git init %s (root/HOME); \
+                        pass a project directory or worktree:false"
+                       (canonical_path repo))
                 else begin
                   swarm_initial_commit repo;
                   Ok (repo, true)
                 end
             | Error _ ->
-                let absolute =
-                  if Filename.is_relative dir then
-                    Filename.concat (Sys.getcwd ()) dir
-                  else dir
-                in
-                let home =
-                  match env "HOME" with
-                  | Some home -> Some home
-                  | None -> env "USERPROFILE"
-                in
-                if
-                  absolute = "/" || absolute = Filename.dir_sep
-                  || home = Some absolute
-                then
+                if is_root_or_home dir then
                   Error
                     (Printf.sprintf
                        "swarm: refusing to auto git init %s (root/HOME); \
                         pass a project directory or worktree:false"
-                       absolute)
+                       (canonical_path dir))
                 else begin
                   let code, output =
                     run_capture (git_bin ()) [ "init"; "-b"; "main"; dir ]
@@ -1509,7 +1696,10 @@ let settle_from_board st (w : worker) =
       List.find_opt
         (fun (entry : board_entry) ->
           entry.kind = "worker-done"
-          && jstr "sessionID" entry.meta = Some w.session_id)
+          && jstr "sessionID" entry.meta = Some w.session_id
+          && (match jint "taskRunId" entry.meta with
+              | Some run_id -> run_id = w.run_id
+              | None -> true))
         st.board
     with
     | None -> false
@@ -1661,6 +1851,7 @@ let create_worker input context =
             queued_order = 0;
             queued_input = Json.Null;
             queued_parent_session_id = "";
+            run_id = 0;
             worker_extras = [];
           }
         in
@@ -1838,6 +2029,18 @@ let apply_run_input st (w : worker) input task_prompt =
   | Some agent -> w.agent <- agent
   | None -> ()
 
+(* A new dispatch on a reused worker starts a new run:
+   bump the generation and clear the previous run's
+   commit/land state, or land all:true (done + not
+   landed) skips the new work forever because the old
+   landStatus=landed and SHAs stuck (audit P1-4). *)
+let begin_run (w : worker) =
+  w.run_id <- w.run_id + 1;
+  w.land_status <- "";
+  w.committed_sha <- "";
+  w.landed_sha <- "";
+  w.run_id
+
 let queued_conflict (w : worker) =
   fail
     "swarm: worker %S already has a queued task (queuedOrder %d: %S); \
@@ -1858,7 +2061,7 @@ let queued_conflict (w : worker) =
 let start_run_now ?parent_session_id ?(from_queue = false) name input
     task_prompt =
   let prompt = worker_brief task_prompt in
-  let worktree, log_path, model, agent =
+  let worktree, log_path, model, agent, run_id =
     transact (fun st ->
         let _ = refresh_all_local st in
         match find_worker st name with
@@ -1875,6 +2078,13 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
               queued_conflict w;
             if not (from_queue && w.queued_input <> Json.Null) then
               apply_run_input st w input task_prompt;
+            (* queued dispatch already began its run at
+               queue time; promotion is that same run.
+               A legacy queued record (run 0) begins here. *)
+            let run_id =
+              if from_queue && w.run_id > 0 then w.run_id
+              else begin_run w
+            in
             w.state <- "running";
             w.queued_order <- 0;
             w.queued_input <- Json.Null;
@@ -1887,7 +2097,7 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
             w.started_at <- Some (now_ms ());
             w.finished_at <- None;
             touch w;
-            ((w.worktree, w.log_path, w.model, w.agent), true))
+            ((w.worktree, w.log_path, w.model, w.agent, run_id), true))
   in
   try
     (* Prefer a real host child session (session.spawn reverse
@@ -1924,7 +2134,7 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
         | Some session_id ->
             transact (fun st ->
                 match find_worker st name with
-                | Some w ->
+                | Some w when w.run_id = run_id ->
                     w.session_id <- session_id;
                     touch w;
                     (* fast worker: its worker-done event may
@@ -1933,7 +2143,7 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
                        instead of showing running (audit R5) *)
                     ignore (settle_from_board st w);
                     ((), true)
-                | None -> ((), false));
+                | _ -> ((), false));
             0
         | None ->
             fail "swarm: host session.spawn returned no sessionID")
@@ -1945,11 +2155,11 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
         in
         transact (fun st ->
             match find_worker st name with
-            | Some w ->
+            | Some w when w.run_id = run_id ->
                 w.pid <- Some pid;
                 touch w;
                 ((), true)
-            | None -> ((), false));
+            | _ -> ((), false));
         pid
     | Error message ->
         fail "swarm: host session.spawn failed for worker %S: %s" name
@@ -1958,13 +2168,13 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
     ignore
       (with_state (fun st ->
            match find_worker st name with
-           | Some w ->
+           | Some w when w.run_id = run_id ->
                w.state <- "error";
                w.output_tail <- message;
                w.finished_at <- Some (now_ms ());
                touch w;
                ((), true)
-           | None -> ((), false)));
+           | _ -> ((), false)));
     raise (Swarm_error message)
 
 (* ---------- concurrency (threads) gate ----------
@@ -2015,7 +2225,10 @@ let start_run ?parent_session_id name input prompt =
                  fields + parent session persisted for
                  promotion (audit R4) *)
               apply_run_input st w input prompt;
+              ignore (begin_run w);
               w.state <- "queued";
+              w.session_id <- "";
+              w.pid <- None;
               w.task <- prompt;
               w.exit_code <- None;
               w.kill_requested <- false;
@@ -2573,16 +2786,29 @@ let commit_worktree ~name ~worktree ~message =
   else begin
     let code, output = git worktree [ "add"; "-A" ] in
     if code <> 0 then fail "swarm: git add failed in %s: %s" worktree output;
-    let code, output =
-      run_capture (git_bin ())
-        (git_identity_args worktree
-        @ [ "-C"; worktree; "commit"; "-m"; message ])
-    in
-    if code <> 0 then
-      fail "swarm: git commit failed for worker %S in %s: %s" name worktree
-        output;
-    let _, sha = git worktree [ "rev-parse"; "HEAD" ] in
-    (Some (String.trim sha), "committed")
+    refuse_staged_sensitive worktree;
+    (* nothing staged (e.g. only ignored/unstaged noise,
+       or a concurrent auto-commit just took it): not an
+       error, the branch tip is the commit *)
+    let staged_code, _ = git worktree [ "diff"; "--cached"; "--quiet" ] in
+    if staged_code = 0 then (None, "clean")
+    else begin
+      let code, output =
+        run_capture (git_bin ())
+          (git_identity_args worktree
+          @ [ "-C"; worktree; "commit"; "-m"; message ])
+      in
+      if code <> 0 then begin
+        (* scheduler auto-commit may have committed the
+           same tree between our status and commit *)
+        let _, status = git worktree [ "status"; "--porcelain" ] in
+        if String.trim status <> "" then
+          fail "swarm: git commit failed for worker %S in %s: %s" name
+            worktree output
+      end;
+      let _, sha = git worktree [ "rev-parse"; "HEAD" ] in
+      (Some (String.trim sha), "committed")
+    end
   end
 
 let auto_commit_inflight : (string, unit) Hashtbl.t = Hashtbl.create 16
@@ -2592,44 +2818,54 @@ let auto_commit_mutex = Mutex.create ()
    its output so land is a plain merge and nothing sits
    uncommitted on the branch (real-use gap). Runs outside
    the state lock; once per worker via committedSha. *)
-let auto_commit_worker name =
-  let claimed =
-    Mutex.lock auto_commit_mutex;
-    let fresh = not (Hashtbl.mem auto_commit_inflight name) in
-    if fresh then Hashtbl.replace auto_commit_inflight name ();
-    Mutex.unlock auto_commit_mutex;
-    fresh
+let auto_commit_worker ?expected_run name =
+  let target =
+    transact (fun st ->
+        match find_worker st name with
+        | Some w
+          when w.state = "done" && w.branch <> ""
+               && w.committed_sha = "" && w.land_status <> "landed"
+               && (match expected_run with
+                   | Some run_id -> run_id = w.run_id
+                   | None -> true) ->
+            (Some (w.worktree, w.branch, w.task, w.run_id), false)
+        | _ -> (None, false))
   in
-  if claimed then
-    Fun.protect
-      ~finally:(fun () ->
+  match target with
+  | None -> ()
+  | Some (worktree, branch, task, run_id) ->
+      (* inflight claim is per run: a stale auto-commit
+         for run N must not block (or write back into)
+         run N+1 of the same worker *)
+      let claim_key = Printf.sprintf "%s#%d" name run_id in
+      let claimed =
         Mutex.lock auto_commit_mutex;
-        Hashtbl.remove auto_commit_inflight name;
-        Mutex.unlock auto_commit_mutex)
-      (fun () ->
-        let target =
-          transact (fun st ->
-              match find_worker st name with
-              | Some w
-                when w.state = "done" && w.branch <> ""
-                     && w.committed_sha = "" && w.land_status <> "landed" ->
-                  (Some (w.worktree, w.branch, w.task), false)
-              | _ -> (None, false))
-        in
-        match target with
-        | None -> ()
-        | Some (worktree, branch, task) -> (
+        let fresh = not (Hashtbl.mem auto_commit_inflight claim_key) in
+        if fresh then Hashtbl.replace auto_commit_inflight claim_key ();
+        Mutex.unlock auto_commit_mutex;
+        fresh
+      in
+      if claimed then
+        Fun.protect
+          ~finally:(fun () ->
+            Mutex.lock auto_commit_mutex;
+            Hashtbl.remove auto_commit_inflight claim_key;
+            Mutex.unlock auto_commit_mutex)
+          (fun () ->
             try
               let sha, _note =
                 commit_worktree ~name ~worktree
                   ~message:
                     (Printf.sprintf "swarm: %s%s" name
                        (if task = "" then ""
-                        else ": " ^ String.sub task 0 (min 72 (String.length task))))
+                        else
+                          ": "
+                          ^ String.sub task 0
+                              (min 72 (String.length task))))
               in
               transact (fun st ->
                   match find_worker st name with
-                  | Some w ->
+                  | Some w when w.run_id = run_id && w.state = "done" ->
                       (match sha with
                        | Some sha ->
                            w.committed_sha <- sha;
@@ -2637,7 +2873,9 @@ let auto_commit_worker name =
                              w.land_status <- "committed"
                        | None ->
                            (* clean branch tip is the commit *)
-                           let _, tip = git worktree [ "rev-parse"; "HEAD" ] in
+                           let _, tip =
+                             git worktree [ "rev-parse"; "HEAD" ]
+                           in
                            w.committed_sha <- String.trim tip;
                            if w.land_status = "" then
                              w.land_status <- "committed");
@@ -2649,38 +2887,75 @@ let auto_commit_worker name =
                                 "worker %s committed %s on %s" name
                                 w.committed_sha branch)
                            ~from_:name ~to_:"coordinator" ~task_id:""
-                           ~claim_ref:"" ~meta:Json.Null);
+                           ~claim_ref:""
+                           ~meta:
+                             (Json.Object
+                                [
+                                  ("worker", str name);
+                                  ("taskRunId", num run_id);
+                                ]));
                       ((), true)
-                  | None -> ((), false))
+                  | _ -> ((), false))
             with Swarm_error message ->
               ignore
                 (with_state (fun st ->
-                     ignore
-                       (append_board st ~channel:"swarm"
-                          ~kind:"commit-error" ~text:message ~from_:name
-                          ~to_:"coordinator" ~task_id:"" ~claim_ref:""
-                          ~meta:Json.Null);
-                     ((), true)))))
+                     match find_worker st name with
+                     | Some w when w.run_id = run_id ->
+                         ignore
+                           (append_board st ~channel:"swarm"
+                              ~kind:"commit-error" ~text:message
+                              ~from_:name ~to_:"coordinator" ~task_id:""
+                              ~claim_ref:""
+                              ~meta:
+                                (Json.Object
+                                   [
+                                     ("worker", str name);
+                                     ("taskRunId", num run_id);
+                                   ]));
+                         ((), true)
+                     | _ -> ((), false))))
 
 let land_one input name =
-  let w_repo, w_worktree, w_branch, w_state, w_isolation =
+  let force = jbool "force" input = Some true in
+  let w_repo, w_worktree, w_branch, w_state, w_isolation, w_run_id =
     transact (fun st ->
         let dirty = refresh_all_local st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
-            ((w.repo, w.worktree, w.branch, w.state, w.isolation), dirty))
+            ( ( w.repo,
+                w.worktree,
+                w.branch,
+                w.state,
+                w.isolation,
+                w.run_id ),
+              dirty ))
   in
-  if w_state = "running" || w_state = "creating" then
-    fail "swarm: worker %S is still %s; land after it finishes" name w_state;
+  (* Only a finished (done) worker lands by default: a
+     queued task has not run yet and landing it merges
+     whatever stale branch state exists (audit P1-3).
+     force:true is the explicit escape for terminal
+     non-done states (error/killed/idle); queued,
+     running, creating and retired never land. *)
+  let landable state =
+    state = "done"
+    || (force && List.mem state [ "error"; "killed"; "idle" ])
+  in
+  if not (landable w_state) then
+    fail
+      "swarm: worker %S is %s, not done; land refused (wait for it        to finish%s)"
+      name w_state
+      (if List.mem w_state [ "error"; "killed"; "idle" ] then
+         ", or pass force:true to land its branch anyway"
+       else "");
   if w_branch = "" then begin
     transact (fun st ->
         match find_worker st name with
-        | Some w ->
+        | Some w when w.run_id = w_run_id ->
             w.land_status <- "nothing-to-land";
             touch w;
             ((), true)
-        | None -> ((), false));
+        | _ -> ((), false));
     Json.Object
       [
         ("name", str name);
@@ -2697,7 +2972,7 @@ let land_one input name =
   end
   else begin
     (* auto-commit first, outside the merge lock *)
-    auto_commit_worker name;
+    auto_commit_worker ~expected_run:w_run_id name;
     let commit_sha, _ =
       try
         commit_worktree ~name ~worktree:w_worktree
@@ -2747,6 +3022,19 @@ let land_one input name =
               acquire ()
         in
         acquire ();
+        (* recheck under the merge lock: the worker may
+           have been redispatched (new run) or queued
+           while this land waited for the lock / committed *)
+        let current_state, current_run =
+          transact (fun st ->
+              match find_worker st name with
+              | None -> fail "swarm: no worker named %S" name
+              | Some w -> ((w.state, w.run_id), false))
+        in
+        if current_run <> w_run_id || not (landable current_state) then
+          fail
+            "swarm: worker %S changed during land (now %s, run %d;              was %s, run %d); land refused, retry when it is done"
+            name current_state current_run w_state w_run_id;
         let code, status = git w_repo [ "status"; "--porcelain" ] in
         if code <> 0 then fail "swarm: git status failed in %s: %s" w_repo status;
         if String.trim status <> "" then
@@ -2781,7 +3069,7 @@ let land_one input name =
           ignore (git w_repo [ "merge"; "--abort" ]);
           transact (fun st ->
               match find_worker st name with
-              | Some w ->
+              | Some w when w.run_id = w_run_id ->
                   w.land_status <- "conflict";
                   touch w;
                   ignore
@@ -2826,12 +3114,14 @@ let land_one input name =
           transact (fun st ->
               match find_worker st name with
               | Some w ->
-                  w.land_status <- "landed";
-                  w.landed_sha <- sha;
-                  (match commit_sha with
-                   | Some c -> w.committed_sha <- c
-                   | None -> ());
-                  touch w;
+                  if w.run_id = w_run_id then begin
+                    w.land_status <- "landed";
+                    w.landed_sha <- sha;
+                    (match commit_sha with
+                     | Some c -> w.committed_sha <- c
+                     | None -> ());
+                    touch w
+                  end;
                   ignore
                     (append_board st ~channel:"swarm" ~kind:"landed"
                        ~text:
@@ -2991,6 +3281,7 @@ let tick () =
                         (Json.Object
                            [
                              ("worker", str w.name);
+                             ("taskRunId", num w.run_id);
                              ("state", str w.state);
                              ("exitCode", opt_num w.exit_code);
                            ]))
@@ -3712,7 +4003,7 @@ let help_json =
                "quota {providerID?}";
                "workflow.agent {name?,prompt,role?,model?,tier?,background?,timeoutMs?}";
                "workflow.parallel {tasks:[{name?,prompt,...}],await?,timeoutMs?} (spawn wave, background by default; await joins capped)";
-               "pool.land {name} / land {names:[...]|all:true,target?,push?} (auto-commit worker branch, merge into target under merge lock, conflict reported)";
+               "pool.land {name,force?} / land {names:[...]|all:true,target?,push?,force?} (done workers only by default, force:true lands error/killed/idle; auto-commit worker branch, merge into target under merge lock, conflict reported)";
                "config / config.set {maxWorkers?,threads? (0..64 concurrency cap, 0=unlimited; /swarm-threads),models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
              ]) );
       ("allocationRules", allocation_rules_json);
@@ -3789,7 +4080,11 @@ let on_host_event event =
                   | Some session_id, Some state ->
                       List.iter
                         (fun (w : worker) ->
-                          if w.session_id = session_id && w.state = "running"
+                          if
+                            w.session_id = session_id && w.state = "running"
+                            && (match jint "taskRunId" meta with
+                                | Some run_id -> run_id = w.run_id
+                                | None -> true)
                           then begin
                             w.state <-
                               (if w.kill_requested then "killed"
@@ -3809,12 +4104,20 @@ let on_host_event event =
                  transact (fun st ->
                      ( List.filter_map
                          (fun (w : worker) ->
-                           if w.session_id = session_id then Some w.name
+                           if
+                             w.session_id = session_id && w.state = "done"
+                             && (match jint "taskRunId" meta with
+                                 | Some run_id -> run_id = w.run_id
+                                 | None -> true)
+                           then Some (w.name, w.run_id)
                            else None)
                          st.workers,
                        false ))
                in
-               List.iter auto_commit_worker names
+               List.iter
+                 (fun (name, run_id) ->
+                   auto_commit_worker ~expected_run:run_id name)
+                 names
            | None -> ())
     | Some "wakeup" ->
         ignore

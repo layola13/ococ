@@ -87,8 +87,8 @@ All through the single `swarm` tool, `action` field:
   degrade to `degraded-shared` instead of failing every
   worker; explicit `worktree:true` then fails fast with
   the reason.
-- `pool.land {name, target?, push?}` / `land
-  {names:[...]|all:true, target?, push?}` — land worker
+- `pool.land {name, target?, push?, force?}` / `land
+  {names:[...]|all:true, target?, push?, force?}` — land worker
   output: auto-commit the worker worktree, then merge
   its branch into the target (default: repo current
   branch) one at a time under a merge lock (agy land.sh
@@ -98,7 +98,21 @@ All through the single `swarm` tool, `action` field:
   worktree are also auto-committed on settle
   (`landStatus: committed`), so output never sits
   uncommitted on the branch. Shared/degraded workers
-  report `nothing-to-land`.
+  report `nothing-to-land`. Only `done` workers land by
+  default (a queued/running worker is refused, rechecked
+  under the merge lock); `force:true` explicitly lands an
+  `error`/`killed`/`idle` worker's branch. Reusing a
+  worker for a new task clears its previous
+  `landStatus`/`committedSha`/`landedSha` and bumps
+  `taskRunId`, so `land all:true` sees the new work and
+  stale callbacks from the old run cannot settle it.
+  Auto-commits (initial commit and worker auto-commit)
+  refuse staged sensitive files (`.env*`, `*.pem`/`*.key`,
+  `id_rsa*`, `credentials*`, `.ssh/` etc., whatever
+  `.gitignore` says): they are unstaged, named in the
+  error, and left in place. The root/HOME auto-init
+  refusal compares canonical paths, so trailing slash,
+  `.`/`..` and symlinks do not bypass it.
 - `config` / `config.set {maxWorkers?, models:{coordinator,
   worker,reviewer}, tiers:{cheap,standard,strong},
   wakeupIntervalMs?}`. `threads` is the concurrency cap
