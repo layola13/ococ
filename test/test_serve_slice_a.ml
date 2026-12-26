@@ -150799,4 +150799,724 @@ None, None ));
        && P491.package_id (root491 ^ "/pkg1") = "pkg1"
        && P491.package_id (root491 ^ "/some/dirname") = "dirname"
        && P491.package_id ~name:"" (root491 ^ "/pkg1") = "")));
+  (* D492 (self-select): Tool_namespace deep boundary remainder;
+     prior own face is only the D181 boundary (definitions/lookup,
+     gates, content wording, summaries, mcp visibility); the
+     models_search/models_output_json, perm_target/external/leaf/
+     permission_requests, decode and validate/unavailable surface
+     had no deep pin (git log pin list and test deep-face comments
+     double-checked). Larger unpinned candidates are hubs with far
+     wider closures (Cli/Tui_app/Server_gap/Machine_link/
+     Mcp_wiring/Tool_loop/Server_events/Tool_hooks/Session_runner/
+     Connect/Provider_plugins/Agent), already deep in combined or
+     split faces (Catalog_snapshot/Stats_debug/Message_json/
+     Plugin_transform/Provider_error/Aisdk_native/Web_bundle/
+     Media_limit/Stream), need notty via Tui (Tui_notty/Tui_dialog/
+     Tui_screens/Tui_dialogs/Mini), codemode (skipped), or need a
+     C stub (Pty), so this takes the 1357-line Tool_namespace,
+     whose verbatim closure is 10 modules (json/message/location/
+     session_usage/session/mime/unicode_norm/file_access/tool_read/
+     tool_namespace) with no notty module and no C stub.
+     Explore-first against the verbatim lib copy
+     (explore.out/explore2.out). Residuals pinned as-is for muse
+     ruling: models_search own is case-sensitive (own Beta does
+     not rank beta first) while provider matching is
+     case-insensitive on id or name but never partial; browsing
+     keeps every family entry tied at the newest released, search
+     terms split on ASCII whitespace only and match provider/id
+     plus name as substrings; limit 0 yields next Some 0 and a
+     negative limit next Some (-1), negative offset still pages;
+     models_output_json takes variants/cost/status from the first
+     entry with the same provider/id but name/released from the
+     page entry; perm_target an unrooted gpu:file.txt is local
+     (always "*", no external), local: prefix is stripped, cwd
+     itself resources as "."; external_request dedupes by resource
+     first-wins and save is None if any pair lacks a save;
+     permission_requests forward truncates a float port, a string
+     port yields no request at all, missing fields yield none;
+     decode bare "ses" passes the session prefix, extra keys are
+     ignored, the first duplicate key wins, empty strings pass
+     req_string-only fields (mcp server/uri, copy from/to,
+     unforward id), session.search limit has no minimum while
+     models limit is 1..100, a model ref id may contain slashes;
+     validate copy with missing fields is Ok, interrupt with a
+     missing sessionID is Ok. *)
+  (let module TN492 = Tool_namespace in
+   let obj492 fields = Message.Object fields in
+   let s492 value = Message.String value in
+   let def492 path =
+     match TN492.find_path path with
+     | Some definition -> definition
+     | None -> failwith ("missing " ^ path)
+   in
+   let dec492 path input =
+     match TN492.decode (def492 path) input with
+     | Ok () -> "Ok"
+     | Error issues ->
+         "Err["
+         ^ String.concat ";"
+             (List.map (fun (path, message) -> path ^ ":" ^ message) issues)
+         ^ "]"
+   in
+   let entry492 provider_id provider_name id name released family :
+       TN492.model_entry =
+     { provider_id; provider_name; id; name; released; family }
+   in
+   let entries492 =
+     [
+       entry492 "Beta" "Beta Inc" "m2" "Model Two" 200 (Some "fam");
+       entry492 "alpha" "Alpha" "m1" "Model One" 100 (Some "fam");
+       entry492 "alpha" "Alpha" "m3" "Model Three" 300 (Some "fam");
+       entry492 "alpha" "Alpha" "mx" "Other" 50 None;
+       entry492 "beta" "Beta Inc" "m9" "Model Nine" 200 (Some "fam");
+     ]
+   in
+   let ids492 (page, total, next) =
+     String.concat ","
+       (List.map
+          (fun (entry : TN492.model_entry) ->
+            entry.provider_id ^ "/" ^ entry.id)
+          page)
+     ^ Printf.sprintf " total=%d next=%s" total
+         (match next with Some n -> string_of_int n | None -> "None")
+   in
+   let search492 ?own ?query ?provider ?(all = true) ?(limit = 10)
+       ?(offset = 0) entries =
+     ids492
+       (TN492.models_search ~own ~query ~provider ~all ~limit ~offset
+          entries)
+   in
+   let reqs492 requests =
+     String.concat " | "
+       (List.map
+          (fun (request : TN492.permission_request) ->
+            request.action ^ " res=["
+            ^ String.concat "," request.resources
+            ^ "] save="
+            ^ (match request.save with
+              | Some save -> "[" ^ String.concat "," save ^ "]"
+              | None -> "None"))
+          requests)
+   in
+   let cwd492 = Sys.getcwd () in
+   check "D492 definitions inventory"
+     (List.length TN492.definitions = 29
+     && List.map TN492.qualified_path TN492.definitions
+        = [
+            "opencode.session.rename"; "opencode.session.move";
+            "opencode.worktree_create"; "opencode.worktree_list";
+            "opencode.worktree_remove"; "opencode.models";
+            "opencode.session.create"; "opencode.session.prompt";
+            "opencode.session.search"; "opencode.session.read";
+            "opencode.session.interrupt"; "opencode.artifact_create";
+            "opencode.artifact_read"; "opencode.artifact_update";
+            "opencode.artifact_delete"; "opencode.list_mcp_resources";
+            "opencode.read_mcp_resource"; "opencode.list_mcp_events";
+            "machine.list"; "machine.copy"; "machine.move";
+            "machine.forward"; "machine.unforward"; "automation.create";
+            "automation.update"; "automation.list"; "automation.pause";
+            "automation.resume"; "automation.delete";
+          ]
+     && List.map fst TN492.namespace_descriptions
+        = [ "opencode"; "machine"; "automation" ]);
+   check "D492 definition flags"
+     (let pinned =
+        List.filter_map
+          (fun definition ->
+            if definition.TN492.pinned then
+              Some (TN492.qualified_path definition)
+            else None)
+          TN492.definitions
+      in
+      pinned
+      = [
+          "opencode.session.move"; "opencode.worktree_create";
+          "opencode.worktree_list"; "opencode.worktree_remove";
+          "opencode.session.create";
+        ]
+      && List.filter_map
+           (fun definition ->
+             if definition.TN492.idempotent then
+               Some (TN492.qualified_path definition)
+             else None)
+           TN492.definitions
+         = [
+             "opencode.worktree_list"; "opencode.models";
+             "opencode.session.search"; "opencode.session.read";
+             "opencode.artifact_read"; "opencode.list_mcp_resources";
+             "opencode.read_mcp_resource"; "opencode.list_mcp_events";
+             "machine.list"; "automation.list";
+           ]
+      && (def492 "opencode.worktree_remove").permission_action = "edit"
+      && (def492 "machine.copy").permission_action = "machine_copy"
+      && List.for_all
+           (fun definition ->
+             definition.TN492.async_ = None
+             && definition.TN492.native = None)
+           TN492.definitions);
+   check "D492 effective and lookup"
+     (TN492.effective_name (def492 "opencode.session.rename")
+      = "opencode_session_rename"
+     && (match TN492.find_effective "opencode_session_rename" with
+       | Some definition ->
+           TN492.qualified_path definition = "opencode.session.rename"
+       | None -> false)
+     && TN492.find_effective "opencode.session.rename" = None
+     && TN492.find_path "opencode.session" = None);
+   check "D492 models browse family"
+     (search492 ~all:false entries492
+      = "alpha/m3,alpha/mx,Beta/m2,beta/m9 total=4 next=None"
+     && search492 entries492
+        = "alpha/m3,alpha/m1,alpha/mx,Beta/m2,beta/m9 total=5 next=None"
+     && search492 ~all:false
+          [
+            entry492 "a" "A" "m1" "One" 100 (Some "f");
+            entry492 "a" "A" "m1" "One dup" 100 (Some "f");
+            entry492 "a" "A" "m0" "Zero" 100 (Some "f");
+          ]
+        = "a/m1,a/m1,a/m0 total=3 next=None");
+   check "D492 models own case"
+     (search492 ~own:"beta" entries492
+      = "beta/m9,alpha/m3,alpha/m1,alpha/mx,Beta/m2 total=5 next=None"
+     && search492 ~own:"Beta" entries492
+        = "Beta/m2,alpha/m3,alpha/m1,alpha/mx,beta/m9 total=5 next=None");
+   check "D492 models query terms"
+     (search492 ~query:"MODEL\ttwo" ~all:false entries492
+      = "Beta/m2 total=1 next=None"
+     && search492 ~query:"  " ~all:false entries492
+        = "alpha/m3,alpha/mx,Beta/m2,beta/m9 total=4 next=None"
+     && search492 ~query:"alpha/m" ~all:false entries492
+        = "alpha/m3,alpha/m1,alpha/mx total=3 next=None"
+     && search492 ~query:"model zzz" entries492 = " total=0 next=None");
+   check "D492 models provider match"
+     (search492 ~provider:"BETA INC" entries492
+      = "Beta/m2,beta/m9 total=2 next=None"
+     && search492 ~provider:"bet" entries492 = " total=0 next=None"
+     && search492 ~provider:"ALPHA" entries492
+        = "alpha/m3,alpha/m1,alpha/mx total=3 next=None");
+   check "D492 models paging"
+     (search492 ~limit:2 ~offset:1 entries492
+      = "alpha/m1,alpha/mx total=5 next=3"
+     && search492 ~limit:0 entries492 = " total=5 next=0"
+     && search492 ~limit:2 ~offset:99 entries492 = " total=5 next=None"
+     && search492 ~limit:(-1) entries492 = " total=5 next=-1"
+     && search492 ~limit:2 ~offset:(-1) entries492
+        = "alpha/m3 total=5 next=1");
+   check "D492 models output json"
+     (let entries =
+        List.map
+          (fun entry ->
+            ( entry,
+              [ "v1"; "v2" ],
+              Message.Object [ ("input", Message.Int 3) ],
+              "active" ))
+          entries492
+        @ [
+            ( entry492 "alpha" "Alpha" "m3" "Dup Three" 999 None,
+              [ "vx" ],
+              Message.Null,
+              "deprecated" );
+          ]
+      in
+      TN492.models_output_json ~own:(Some "alpha") ~query:None
+        ~provider:None ~all:true ~limit:2 ~offset:0 entries
+      = Message.Object
+          [
+            ( "providers",
+              Message.Array
+                [
+                  Message.Object
+                    [
+                      ("id", s492 "alpha");
+                      ("name", s492 "Alpha");
+                      ( "models",
+                        Message.Array
+                          [
+                            Message.Object
+                              [
+                                ("id", s492 "alpha/m3");
+                                ("name", s492 "Dup Three");
+                                ("released", Message.Int 999);
+                                ( "variants",
+                                  Message.Array [ s492 "v1"; s492 "v2" ] );
+                                ( "cost",
+                                  Message.Object
+                                    [ ("input", Message.Int 3) ] );
+                                ("status", s492 "active");
+                              ];
+                            Message.Object
+                              [
+                                ("id", s492 "alpha/m3");
+                                ("name", s492 "Model Three");
+                                ("released", Message.Int 300);
+                                ( "variants",
+                                  Message.Array [ s492 "v1"; s492 "v2" ] );
+                                ( "cost",
+                                  Message.Object
+                                    [ ("input", Message.Int 3) ] );
+                                ("status", s492 "active");
+                              ];
+                          ] );
+                    ];
+                ] );
+            ("total", Message.Int 6);
+            ("next", Message.Int 2);
+          ]
+      && TN492.models_output_json ~own:None ~query:(Some "zzz")
+           ~provider:None ~all:true ~limit:3 ~offset:0 entries
+         = Message.Object
+             [
+               ("providers", Message.Array []);
+               ("total", Message.Int 0);
+               ("next", Message.Null);
+             ]);
+   check "D492 perm target machine"
+     (let file =
+        TN492.perm_target ~cwd:cwd492 ~directory:false "gpu:~/proj/file.txt"
+      in
+      let dir =
+        TN492.perm_target ~cwd:cwd492 ~directory:true "gpu:/srv/dir"
+      in
+      file.resource = "gpu:~/proj/file.txt" && file.always = "gpu:*"
+      && file.external_resource = Some "gpu:~/proj/*"
+      && file.external_save = Some "gpu:~/proj/*"
+      && dir.resource = "gpu:/srv/dir"
+      && dir.external_resource = Some "gpu:/srv/dir/*");
+   check "D492 perm target local"
+     (let unrooted =
+        TN492.perm_target ~cwd:cwd492 ~directory:false "gpu:file.txt"
+      in
+      let local =
+        TN492.perm_target ~cwd:cwd492 ~directory:false "local:rel.txt"
+      in
+      let etc = TN492.perm_target ~cwd:cwd492 ~directory:false "/etc/passwd" in
+      let cwd = TN492.perm_target ~cwd:cwd492 ~directory:true cwd492 in
+      unrooted.resource = "gpu:file.txt" && unrooted.always = "*"
+      && unrooted.external_resource = None && local.resource = "rel.txt"
+      && local.external_resource = None && etc.resource = "/etc/passwd"
+      && etc.external_resource = Some "/etc/*"
+      && etc.external_save = Some "/etc/*" && cwd.resource = "."
+      && cwd.external_resource = None);
+   check "D492 external request"
+     (let mk resource external_resource external_save : TN492.perm_target =
+        { resource; always = "*"; external_resource; external_save }
+      in
+      reqs492
+        (TN492.external_request
+           [
+             mk "a" (Some "/a/*") None;
+             mk "b" (Some "/b/*") (Some "/b/*");
+           ])
+      = "external_directory res=[/a/*,/b/*] save=None"
+      && reqs492
+           (TN492.external_request
+              [
+                mk "a" (Some "/a/*") None;
+                mk "a2" (Some "/a/*") (Some "/a/*");
+              ])
+         = "external_directory res=[/a/*] save=None"
+      && TN492.external_request [ mk "a" None None ] = []
+      && reqs492
+           [
+             TN492.leaf_request "read"
+               (TN492.perm_target ~cwd:cwd492 ~directory:false
+                  "gpu:~/a.txt");
+           ]
+         = "read res=[gpu:~/a.txt] save=[gpu:*]");
+   check "D492 permission move and worktree"
+     (reqs492
+        (TN492.permission_requests ~cwd:cwd492
+           (def492 "opencode.session.move")
+           (obj492 [ ("directory", s492 "/etc") ]))
+      = "external_directory res=[/etc/*] save=[/etc/*]"
+     && TN492.permission_requests ~cwd:cwd492
+          (def492 "opencode.session.move")
+          (obj492 [ ("directory", s492 cwd492) ])
+        = []
+     && TN492.permission_requests ~cwd:cwd492
+          (def492 "opencode.session.move") (obj492 [])
+        = []
+     && reqs492
+          (TN492.permission_requests ~cwd:cwd492
+             (def492 "opencode.worktree_remove")
+             (obj492 [ ("directory", s492 "/etc/wt") ]))
+        = "edit res=[/etc/wt] save=[*]");
+   check "D492 permission copy move"
+     (reqs492
+        (TN492.permission_requests ~cwd:cwd492 (def492 "machine.copy")
+           (obj492
+              [ ("from", s492 "gpu:~/a.txt"); ("to", s492 "b.txt") ]))
+      = "external_directory res=[gpu:~/*] save=[gpu:~/*] | read \
+         res=[gpu:~/a.txt] save=[gpu:*] | edit res=[b.txt] save=[*]"
+     && reqs492
+          (TN492.permission_requests ~cwd:cwd492 (def492 "machine.move")
+             (obj492
+                [
+                  ("from", s492 "gpu:~/a.txt");
+                  ("to", s492 "gpu2:~/b.txt");
+                ]))
+        = "external_directory res=[gpu:~/*,gpu2:~/*] \
+           save=[gpu:~/*,gpu2:~/*] | read res=[gpu:~/a.txt] \
+           save=[gpu:*] | edit res=[gpu2:~/b.txt] save=[gpu2:*] | edit \
+           res=[gpu:~/a.txt] save=[gpu:*]"
+     && TN492.permission_requests ~cwd:cwd492 (def492 "machine.copy")
+          (obj492 [ ("from", s492 "gpu:~/a.txt") ])
+        = []);
+   check "D492 permission forward artifact"
+     (reqs492
+        (TN492.permission_requests ~cwd:cwd492 (def492 "machine.forward")
+           (obj492
+              [
+                ( "from",
+                  obj492
+                    [ ("machine", s492 "gpu"); ("port", Message.Int 8080) ]
+                );
+                ( "to",
+                  obj492
+                    [ ("machine", s492 "box"); ("port", Message.Float 90.9) ]
+                );
+              ]))
+      = "machine_forward res=[gpu:8080 box:90] save=[gpu:8080 box:90]"
+     && TN492.permission_requests ~cwd:cwd492 (def492 "machine.forward")
+          (obj492
+             [
+               ( "from",
+                 obj492 [ ("machine", s492 "gpu"); ("port", s492 "8080") ] );
+               ( "to",
+                 obj492 [ ("machine", s492 "box"); ("port", Message.Int 90) ]
+               );
+             ])
+        = []
+     && reqs492
+          (TN492.permission_requests ~cwd:cwd492
+             (def492 "opencode.artifact_create")
+             (obj492 [ ("directory", s492 "/etc/art") ]))
+        = "external_directory res=[/etc/art/*] save=[/etc/art/*] | read \
+           res=[/etc/art] save=[*]"
+     && TN492.permission_requests ~cwd:cwd492
+          (def492 "opencode.artifact_create")
+          (obj492 [ ("files", obj492 [ ("a", s492 "x") ]) ])
+        = []
+     && TN492.permission_requests ~cwd:cwd492 (def492 "opencode.models")
+          (obj492 [])
+        = []);
+   check "D492 decode rename"
+     (dec492 "opencode.session.rename" (obj492 [ ("title", s492 "T") ])
+      = "Ok"
+     && dec492 "opencode.session.rename"
+          (obj492 [ ("title", s492 ""); ("sessionID", s492 "x1") ])
+        = "Err[sessionID:Expected a string starting with \"ses\";title:\
+           Expected a length of at least 1]"
+     && dec492 "opencode.session.rename"
+          (obj492 [ ("title", s492 "T"); ("sessionID", s492 "ses") ])
+        = "Ok"
+     && dec492 "opencode.session.rename" (s492 "x")
+        = "Err[root:Expected an object]"
+     && dec492 "opencode.session.rename"
+          (obj492 [ ("title", Message.Int 1); ("title", s492 "T") ])
+        = "Err[title:Expected string]"
+     && dec492 "opencode.session.rename"
+          (obj492 [ ("title", s492 "T"); ("zzz", Message.Int 1) ])
+        = "Ok");
+   check "D492 decode worktree models"
+     (dec492 "opencode.worktree_create" (obj492 [ ("name", s492 "  ") ])
+      = "Err[name:Expected a length of at least 1]"
+     && dec492 "opencode.worktree_create"
+          (obj492 [ ("name", s492 "\xc2\xa0") ])
+        = "Err[name:Expected a length of at least 1]"
+     && dec492 "opencode.models"
+          (obj492
+             [
+               ("type", s492 "audio");
+               ("limit", Message.Int 0);
+               ("offset", Message.Float 1.5);
+               ("all", s492 "yes");
+             ])
+        = "Err[type:Expected \"chat\" | \"image\" | \"video\" | \
+           \"decision\";all:Expected boolean;limit:Expected a value \
+           greater than or equal to 1;offset:Expected integer]"
+     && dec492 "opencode.models"
+          (obj492
+             [
+               ("limit", Message.Float 100.0);
+               ("offset", Message.Float (-0.0));
+             ])
+        = "Ok"
+     && dec492 "opencode.models" (obj492 [ ("limit", Message.Int 101) ])
+        = "Err[limit:Expected a value less than or equal to 100]");
+   check "D492 decode search read create"
+     (dec492 "opencode.session.search"
+        (obj492 [ ("limit", Message.Int (-5)); ("scope", s492 "all") ])
+      = "Ok"
+     && dec492 "opencode.session.read"
+          (obj492
+             [
+               ("sessionID", s492 "ses1");
+               ("messageID", s492 "msg");
+               ("direction", s492 "sideways");
+             ])
+        = "Err[messageID:Expected a string starting with \
+           \"msg_\";direction:Expected \"around\" | \"before\" | \"after\"]"
+     && dec492 "opencode.session.create"
+          (obj492 [ ("title", s492 ""); ("model", s492 "p/m") ])
+        = "Err[title:Expected a length of at least 1]"
+     && dec492 "opencode.session.prompt" (obj492 [])
+        = "Err[sessionID:Missing key;text:Missing key]");
+   check "D492 decode artifact mcp"
+     (dec492 "opencode.artifact_create"
+        (obj492
+           [
+             ("title", s492 "");
+             ("files", obj492 [ ("a", Message.Int 1); ("b", s492 "x") ]);
+             ("visibility", s492 "secret");
+           ])
+      = "Err[files.a:Expected string;visibility:Expected \"local\" | \
+         \"private\" | \"public\"]"
+     && dec492 "opencode.artifact_read" (obj492 [ ("id", s492 "art") ])
+        = "Err[id:Expected a string starting with \"art_\"]"
+     && dec492 "opencode.read_mcp_resource"
+          (obj492 [ ("server", s492 ""); ("uri", s492 "") ])
+        = "Ok"
+     && dec492 "machine.copy"
+          (obj492 [ ("from", s492 ""); ("to", s492 "") ])
+        = "Ok"
+     && dec492 "machine.unforward" (obj492 [ ("id", s492 "") ]) = "Ok");
+   check "D492 decode forward"
+     (dec492 "machine.forward"
+        (obj492
+           [
+             ( "from",
+               obj492 [ ("machine", s492 "local"); ("port", Message.Int 0) ]
+             );
+             ( "to",
+               obj492 [ ("machine", s492 "G"); ("port", Message.Int 65536) ]
+             );
+           ])
+      = "Err[from.machine:Expected a name other than local;from.port:\
+         Expected a value greater than or equal to 1;to.machine:\
+         Expected a string matching the pattern \
+         ^[a-z][a-z0-9-]{1,62}$;to.port:Expected a value less than or \
+         equal to 65535]"
+     && dec492 "machine.forward" (obj492 [])
+        = "Err[from:Missing key;to:Missing key]"
+     && dec492 "machine.forward"
+          (obj492
+             [
+               ( "from",
+                 obj492
+                   [
+                     ("machine", s492 (String.make 63 'a'));
+                     ("port", Message.Int 1);
+                   ] );
+               ( "to",
+                 obj492 [ ("machine", s492 "ab"); ("port", Message.Int 2) ]
+               );
+             ])
+        = "Ok"
+     && dec492 "machine.forward"
+          (obj492
+             [
+               ( "from",
+                 obj492
+                   [
+                     ("machine", s492 (String.make 64 'a'));
+                     ("port", Message.Int 1);
+                   ] );
+               ( "to",
+                 obj492 [ ("machine", s492 "ab"); ("port", Message.Int 2) ]
+               );
+             ])
+        = "Err[from.machine:Expected a string matching the pattern \
+           ^[a-z][a-z0-9-]{1,62}$]");
+   check "D492 decode automation trigger"
+     (dec492 "automation.create"
+        (obj492
+           [
+             ("name", s492 "n");
+             ( "trigger",
+               obj492
+                 [
+                   ("type", s492 "event");
+                   ("server", s492 "");
+                   ("args", Message.Array []);
+                 ] );
+             ( "action",
+               obj492
+                 [
+                   ("type", s492 "prompt");
+                   ("prompt", s492 "hi");
+                   ( "to",
+                     obj492
+                       [ ("session", s492 "ses1"); ("model", s492 "p/m") ] );
+                 ] );
+           ])
+      = "Err[trigger.server:Expected a length of at least \
+         1;trigger.event:Missing key;trigger.args:Expected an \
+         object;action.to:Expected { session } or { subagent, model? }]"
+     && dec492 "automation.create"
+          (obj492
+             [
+               ("name", s492 "n");
+               ("trigger", obj492 [ ("type", s492 "weekly") ]);
+               ("action", s492 "x");
+             ])
+        = "Err[trigger.type:Expected \"at\" | \"every\" | \"cron\" | \
+           \"event\";action:Expected an object]"
+     && dec492 "automation.create"
+          (obj492
+             [
+               ("name", s492 "n");
+               ( "trigger",
+                 obj492
+                   [
+                     ("type", s492 "every");
+                     ("every", s492 "1h");
+                     ("tz", Message.Int 1);
+                   ] );
+               ( "action",
+                 obj492 [ ("type", s492 "shell"); ("command", s492 "") ] );
+             ])
+        = "Err[trigger.tz:Expected string;action.command:Expected a \
+           length of at least 1]");
+   check "D492 decode automation model"
+     (let auto492 model =
+        dec492 "automation.create"
+          (obj492
+             [
+               ("name", s492 "n");
+               ( "trigger",
+                 obj492 [ ("type", s492 "cron"); ("cron", s492 "*") ] );
+               ( "action",
+                 obj492
+                   [
+                     ("type", s492 "prompt");
+                     ("prompt", s492 "x");
+                     ( "to",
+                       obj492
+                         [ ("subagent", s492 "a"); ("model", s492 model) ] );
+                   ] );
+             ])
+      in
+      auto492 "p/m#v" = "Ok" && auto492 "p/m/n" = "Ok"
+      && auto492 "p/"
+         = "Err[action.to.model:Expected a string matching the pattern \
+            ^[^/#]+/[^#]+(?:#[^#]+)?$]"
+      && auto492 "p/m#v#x"
+         = "Err[action.to.model:Expected a string matching the pattern \
+            ^[^/#]+/[^#]+(?:#[^#]+)?$]");
+   check "D492 decode automation update"
+     (dec492 "automation.update"
+        (obj492
+           [
+             ("id", s492 "aut_1");
+             ("expires", Message.Bool true);
+             ("timeout", Message.Bool false);
+             ("name", s492 "");
+           ])
+      = "Err[name:Expected a length of at least 1;expires:Expected \
+         string | false]"
+     && dec492 "automation.update"
+          (obj492 [ ("id", s492 "aut_1"); ("trigger", Message.Null) ])
+        = "Err[trigger:Expected an object]"
+     && dec492 "automation.pause" (obj492 [ ("id", s492 "aut") ])
+        = "Err[id:Expected a string starting with \"aut_\"]");
+   check "D492 decode unknown and list"
+     (TN492.decode
+        (TN492.def ~namespace:"x" ~name:"y" ~id:"z" ~description:"d" ())
+        (obj492 [ ("a", Message.Int 1) ])
+      = Ok ()
+     && dec492 "opencode.worktree_list" (Message.Array [])
+        = "Err[root:Expected an object]"
+     && dec492 "automation.list" (obj492 [ ("zzz", Message.Int 1) ])
+        = "Ok");
+   check "D492 validate rename artifact"
+     (let validate492 path input =
+        TN492.validate ~session_id:"ses1" (def492 path) input
+      in
+      validate492 "opencode.session.rename"
+        (obj492 [ ("title", s492 "  ") ])
+      = Error "Session title must not be empty"
+      && validate492 "opencode.session.rename"
+           (obj492 [ ("title", s492 " T ") ])
+         = Ok ()
+      && validate492 "opencode.artifact_create"
+           (obj492 [ ("files", obj492 []); ("directory", s492 "/x") ])
+         = Error "Pass either files or directory");
+   check "D492 validate transfer interrupt"
+     (let validate492 path input =
+        TN492.validate ~session_id:"ses1" (def492 path) input
+      in
+      validate492 "machine.copy"
+        (obj492 [ ("from", s492 "a"); ("to", s492 "b") ])
+      = Error
+          "At least one path must be on a machine, such as `gpu:~/file`."
+      && validate492 "machine.copy"
+           (obj492 [ ("from", s492 "gpu:~/a"); ("to", s492 "gpu:~/b") ])
+         = Error
+             "Source and destination must be on different machines (or \
+              one on this server); use the shell tool to copy or move \
+              files within one machine."
+      && validate492 "machine.copy" (obj492 []) = Ok ()
+      && validate492 "opencode.session.interrupt"
+           (obj492 [ ("sessionID", s492 "ses1") ])
+         = Error "A session can't interrupt itself or a session above it"
+      && validate492 "opencode.session.interrupt"
+           (obj492 [ ("sessionID", s492 "ses2") ])
+         = Ok ()
+      && validate492 "opencode.session.interrupt" (obj492 []) = Ok ());
+   check "D492 models sort provider released"
+     (search492
+        [
+          entry492 "zeta" "Z" "old" "Old" 500 None;
+          entry492 "alpha" "A" "new" "New" 10 None;
+          entry492 "alpha" "A" "newer" "Newer" 20 None;
+        ]
+      = "alpha/newer,alpha/new,zeta/old total=3 next=None");
+   check "D492 decode move prompt queue"
+     (dec492 "opencode.session.move"
+        (obj492 [ ("directory", s492 ""); ("sessionID", s492 "sesx") ])
+      = "Err[directory:Expected a length of at least 1]"
+     && dec492 "opencode.session.prompt"
+          (obj492
+             [
+               ("sessionID", s492 "ses1");
+               ("text", s492 "hi");
+               ("queue", Message.Int 1);
+             ])
+        = "Err[queue:Expected boolean]"
+     && dec492 "opencode.worktree_remove"
+          (obj492 [ ("directory", s492 "/wt"); ("force", Message.Bool true) ])
+        = "Ok");
+   check "D492 decode automation code target session"
+     (dec492 "automation.create"
+        (obj492
+           [
+             ("name", s492 "n");
+             ( "trigger",
+               obj492 [ ("type", s492 "at"); ("at", s492 "2027-01-01") ] );
+             ("action", obj492 [ ("type", s492 "code"); ("code", s492 "") ]);
+           ])
+      = "Err[action.code:Expected a length of at least 1]"
+     && dec492 "automation.create"
+          (obj492
+             [
+               ("name", s492 "n");
+               ( "trigger",
+                 obj492 [ ("type", s492 "at"); ("at", s492 "2027-01-01") ] );
+               ( "action",
+                 obj492
+                   [
+                     ("type", s492 "prompt");
+                     ("prompt", s492 "x");
+                     ("to", obj492 [ ("session", s492 "bad") ]);
+                   ] );
+             ])
+        = "Err[action.to.session:Expected a string starting with \"ses\"]");
+   check "D492 unavailable"
+     (TN492.unavailable (def492 "opencode.models")
+      = "Unable to run opencode.models: no host service is available in \
+         this session."
+     && TN492.unavailable (def492 "machine.copy")
+        = "Unable to run machine.copy: no host service is available in \
+           this session."))
   print_endline "test_serve_slice_a ok"
