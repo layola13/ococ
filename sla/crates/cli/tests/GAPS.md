@@ -409,3 +409,4 @@
   S282 machine list OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S283 debug heap-dump OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S284 uninstall --dry-run OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S285 upgrade --method npm 2.5.1 OPENCODE_CONFIG_CONTENT seeded segment coverage.
