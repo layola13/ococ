@@ -55,16 +55,24 @@ let () =
      9448/6612/7320 KiB at 100k rows against
      10032/6648/7468 for 8k/20 at phase 220; list scan
      time rose about 0.25s -> 0.32s, import and point
-     times inside noise.  The trade is more frequent
+     times inside noise.  Phase 222, after the
+     tokenizer/client module splits: space_overhead 7
+     + minor heap 2k words measured import/point/list
+     medians about 9320/5920/6908 KiB at 100k rows
+     against 9568/6080/6952 for 10/4k, import time
+     inside noise; space_overhead 5 saved a little
+     more import peak but cost about a quarter more
+     import time, and 2 was slower still, so 7 is the
+     knee.  The trade is more frequent
      minor/major collections on allocation-heavy bulk
      work; the embedded library keeps the host's GC
      settings. *)
   Gc.set
     {
       (Gc.get ()) with
-      Gc.space_overhead = 10;
+      Gc.space_overhead = 7;
       Gc.max_overhead = 500;
-      Gc.minor_heap_size = 4096;
+      Gc.minor_heap_size = 2048;
     };
   let args = Array.to_list Sys.argv |> List.tl in
   let args =

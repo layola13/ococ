@@ -43,7 +43,7 @@
    (phase 202; bare rd2 then, bare rd1 since
    phase 215) is unicode61
    classification/folding (the phase-66/74/75 tables
-   in [Sqlite_file]: case folding plus Latin
+   in [Duck_tokenizer]: case folding plus Latin
    diacritic removal, combining marks dropped) plus
    a CJK layer sqlite does not have: a run of
    Han/kana/hangul codepoints emits interleaved
@@ -141,7 +141,7 @@
    remove_diacritics 2'] shape; other tokenizers
    and rd values are refused.  Stemming is the
    classic Porter algorithm as sqlite's porter
-   tokenizer applies it ([Sqlite_file.fts_porter_stem],
+   tokenizer applies it ([Duck_tokenizer.fts_porter_stem],
    differentially exact against sqlite 3.45.1
    since phase 66), byte-wise on the folded
    token, identically on index and query sides,
@@ -208,7 +208,7 @@
    codepoint), with or without [porter]
    ([porter unicode61 remove_diacritics 0]).
    Classification and folding reuse the
-   phase-66/75 tables in [Sqlite_file]
+   phase-66/75 tables in [Duck_tokenizer]
    ([fts_unicode61_is_token], [fts_fold_cp]):
    rd0 keeps diacritics and combining marks in
    the token with case folding still on, rd1
@@ -320,13 +320,13 @@ let other message = Error (D.classified D.Other_error message)
    is unicode61 with explicit options
    (remove_diacritics 0/1/2, categories,
    tokenchars/separators overrides -- the
-   phase-75 [Sqlite_file.unicode61_options]
+   phase-75 [Duck_tokenizer.unicode61_options]
    record); the plain rd1/no-options form
    normalizes to [Unicode61] / [Porter], and an
    explicit rd2 plain form stays
    [Unicode61_opts] so its canonical string
    carries the rd2. *)
-type unicode61_options = Sqlite_file.unicode61_options
+type unicode61_options = Duck_tokenizer.unicode61_options
 
 type tokenizer =
   | Unicode61
@@ -336,7 +336,7 @@ type tokenizer =
   | Trigram of bool * int
 
 let default_u61_options : unicode61_options =
-  { Sqlite_file.u61_remove_diacritics = 1;
+  { Duck_tokenizer.u61_remove_diacritics = 1;
     u61_categories = None;
     u61_overrides = [] }
 
@@ -349,7 +349,7 @@ let default_u61_options : unicode61_options =
    an explicit rd1 row), so both read back as
    these explicit-rd2 tokenizers forever. *)
 let legacy_u61_options : unicode61_options =
-  { Sqlite_file.u61_remove_diacritics = 2;
+  { Duck_tokenizer.u61_remove_diacritics = 2;
     u61_categories = None;
     u61_overrides = [] }
 
@@ -372,8 +372,8 @@ let string_of_tokenizer = function
   | Unicode61_opts (porter, opts) ->
       (if porter then "porter unicode61" else "unicode61")
       ^ " remove_diacritics "
-      ^ string_of_int opts.Sqlite_file.u61_remove_diacritics
-      ^ (match opts.Sqlite_file.u61_categories with
+      ^ string_of_int opts.Duck_tokenizer.u61_remove_diacritics
+      ^ (match opts.Duck_tokenizer.u61_categories with
          | None -> ""
          | Some entries ->
              " categories '" ^ String.concat " " entries ^ "'")
@@ -383,7 +383,7 @@ let string_of_tokenizer = function
                (if is_tokenchars then " tokenchars '"
                 else " separators '")
                ^ chars ^ "'")
-             opts.Sqlite_file.u61_overrides)
+             opts.Duck_tokenizer.u61_overrides)
   | Ascii -> "ascii"
   | Trigram (case_sensitive, rd) ->
       "trigram"
@@ -446,7 +446,7 @@ let tokenizer_of_string spec =
   (* categories value: whitespace-separated
      entries, each truncated to two characters
      and validated as sqlite's constructor does
-     ([Sqlite_file.fts_categories_entry_ok]) *)
+     ([Duck_tokenizer.fts_categories_entry_ok]) *)
   let parse_categories value =
     if
       String.contains value '\n' || String.contains value '\r'
@@ -463,7 +463,7 @@ let tokenizer_of_string spec =
             if String.length word < 2 then constructor_error
             else
               let entry = String.sub word 0 2 in
-              if Sqlite_file.fts_categories_entry_ok entry
+              if Duck_tokenizer.fts_categories_entry_ok entry
               then go (entry :: acc) rest
               else constructor_error
       in
@@ -492,7 +492,7 @@ let tokenizer_of_string spec =
             Ok
               (Unicode61_opts
                  ( porter,
-                   { Sqlite_file.u61_remove_diacritics = rd;
+                   { Duck_tokenizer.u61_remove_diacritics = rd;
                      u61_categories = categories;
                      u61_overrides = overrides } ))
       | (name, false) :: (value, quoted) :: rest -> (
@@ -510,7 +510,7 @@ let tokenizer_of_string spec =
               | Error _ as e -> e)
           | ("tokenchars" | "separators") as kind
             when quoted ->
-              if Sqlite_file.fts_override_chars_ok value
+              if Duck_tokenizer.fts_override_chars_ok value
               then
                 go rd categories
                   ((kind = "tokenchars", value) :: overrides)
@@ -586,8 +586,8 @@ let tokenizer_of_string spec =
       | [] -> constructor_error)
 
 (* Classic Porter stemmer as sqlite's FTS5 porter
-   tokenizer applies it (see Sqlite_file). *)
-let porter_stem = Sqlite_file.fts_porter_stem
+   tokenizer applies it (see Duck_tokenizer). *)
+let porter_stem = Duck_tokenizer.fts_porter_stem
 
 let defs db =
   if D.table_columns db registry = None then Ok []
@@ -645,7 +645,7 @@ let defs_with_tokenizer db =
       go [] all
 
 (* Phase 202 tokenizer: unicode61 (classification
-   [Sqlite_file.fts_is_token_cp], folding
+   [Duck_tokenizer.fts_is_token_cp], folding
    [fts_fold_cp] at the registered
    remove_diacritics -- bare rd1 since phase 215,
    rd2 before -- combining marks dropped as
@@ -691,7 +691,7 @@ let is_cjk cp =
    characters.
 
    Phase 208: the unicode61 options parameterize
-   classification ([Sqlite_file.
+   classification ([Duck_tokenizer.
    fts_unicode61_is_token]: categories plus
    tokenchars/separators overrides) and folding
    ([fts_fold_cp] at the option's
@@ -706,7 +706,7 @@ let is_cjk cp =
    to CJK codepoints classified as token
    characters. *)
 let tokenize_spans_u61 (opts : unicode61_options) text =
-  let rd = opts.Sqlite_file.u61_remove_diacritics in
+  let rd = opts.Duck_tokenizer.u61_remove_diacritics in
   let tokens = ref [] in
   let emit token lo hi = tokens := (token, lo, hi) :: !tokens in
   let word = Buffer.create 16 in
@@ -752,12 +752,12 @@ let tokenize_spans_u61 (opts : unicode61_options) text =
   let i = ref 0 in
   while !i < n do
     let lo = !i in
-    let cp, len = Sqlite_file.fts_utf8_decode text !i in
+    let cp, len = Duck_tokenizer.fts_utf8_decode text !i in
     i := !i + len;
     if cp < 0 then flush_all ()
-    else if Sqlite_file.fts_is_dropped_mark cp then begin
+    else if Duck_tokenizer.fts_is_dropped_mark cp then begin
       if !word_started || Buffer.length word > 0 then begin
-        if rd = 0 then Sqlite_file.fts_utf8_encode word cp;
+        if rd = 0 then Duck_tokenizer.fts_utf8_encode word cp;
         word_hi := !i
       end
       else if !run <> [] then begin
@@ -767,7 +767,7 @@ let tokenize_spans_u61 (opts : unicode61_options) text =
               if rd = 0 then begin
                 let buf = Buffer.create 8 in
                 Buffer.add_string buf chunk;
-                Sqlite_file.fts_utf8_encode buf cp;
+                Duck_tokenizer.fts_utf8_encode buf cp;
                 Buffer.contents buf
               end
               else chunk
@@ -776,26 +776,26 @@ let tokenize_spans_u61 (opts : unicode61_options) text =
         | [] -> ()
       end
       else if
-        match opts.Sqlite_file.u61_categories with
+        match opts.Duck_tokenizer.u61_categories with
         | None -> false
         | Some _ ->
-            Sqlite_file.fts_unicode61_is_token
-              { opts with Sqlite_file.u61_overrides = [] }
+            Duck_tokenizer.fts_unicode61_is_token
+              { opts with Duck_tokenizer.u61_overrides = [] }
               cp
       then begin
         word_started := true;
         word_lo := lo;
         word_hi := !i;
-        if rd = 0 then Sqlite_file.fts_utf8_encode word cp
+        if rd = 0 then Duck_tokenizer.fts_utf8_encode word cp
       end
       else flush_all ()
     end
-    else if Sqlite_file.fts_unicode61_is_token opts cp then begin
-      let folded = Sqlite_file.fts_fold_cp rd cp in
+    else if Duck_tokenizer.fts_unicode61_is_token opts cp then begin
+      let folded = Duck_tokenizer.fts_fold_cp rd cp in
       if is_cjk folded then begin
         flush_word ();
         let buf = Buffer.create 4 in
-        Sqlite_file.fts_utf8_encode buf folded;
+        Duck_tokenizer.fts_utf8_encode buf folded;
         run := (Buffer.contents buf, lo, !i) :: !run
       end
       else begin
@@ -804,7 +804,7 @@ let tokenize_spans_u61 (opts : unicode61_options) text =
           word_lo := lo;
         word_started := true;
         word_hi := !i;
-        Sqlite_file.fts_utf8_encode word folded
+        Duck_tokenizer.fts_utf8_encode word folded
       end
     end
     else flush_all ()
@@ -833,7 +833,7 @@ let stem_token tokenizer token =
       let rec has_cjk i =
         if i >= n then false
         else
-          let cp, len = Sqlite_file.fts_utf8_decode token i in
+          let cp, len = Duck_tokenizer.fts_utf8_decode token i in
           (cp >= 0 && is_cjk cp) || has_cjk (i + len)
       in
       if
@@ -882,7 +882,7 @@ let tokenize_spans_ascii text =
    3-character windows over the folded character
    stream, separators included, decoded and
    re-encoded with sqlite's trigram character
-   model ([Sqlite_file.fts_trigram_decode] /
+   model ([Duck_tokenizer.fts_trigram_decode] /
    [fts_trigram_encode], phase 68).  A token
    spans its first character's start to its
    third character's end; a combining mark
@@ -895,9 +895,9 @@ let tokenize_spans_trigram case_sensitive rd text =
   let i = ref 0 in
   while !i < n do
     let lo = !i in
-    let cp, len = Sqlite_file.fts_trigram_decode text !i in
+    let cp, len = Duck_tokenizer.fts_trigram_decode text !i in
     i := !i + len;
-    if rd >= 1 && Sqlite_file.fts_is_dropped_mark cp then begin
+    if rd >= 1 && Duck_tokenizer.fts_is_dropped_mark cp then begin
       match !chars with
       | (encoded, clo, _) :: rest ->
           chars := (encoded, clo, !i) :: rest
@@ -906,11 +906,11 @@ let tokenize_spans_trigram case_sensitive rd text =
     else begin
       let cp =
         if case_sensitive then cp
-        else if rd >= 1 then Sqlite_file.fts_fold_cp 2 cp
-        else Sqlite_file.fts_fold_cp 0 cp
+        else if rd >= 1 then Duck_tokenizer.fts_fold_cp 2 cp
+        else Duck_tokenizer.fts_fold_cp 0 cp
       in
       let one = Buffer.create 4 in
-      Sqlite_file.fts_trigram_encode one cp;
+      Duck_tokenizer.fts_trigram_encode one cp;
       chars := (Buffer.contents one, lo, !i) :: !chars
     end
   done;
@@ -1004,7 +1004,7 @@ let leaves_of_word tokenizer word =
       let rec has_cjk i =
         if i >= n then false
         else
-          let cp, len = Sqlite_file.fts_utf8_decode word i in
+          let cp, len = Duck_tokenizer.fts_utf8_decode word i in
           (cp >= 0 && is_cjk cp) || has_cjk (i + len)
       in
       if

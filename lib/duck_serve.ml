@@ -3012,3 +3012,136 @@ let call client op args =
       | Error _ as e -> e)
 
 let close_client client = Unix.close client.fd
+
+(* Phase 222 memory: the identify-checked connect and
+   the explicit daemon-stop core live here, with the
+   protocol, instead of in Duck_client.  Duck_cli's
+   [stop] command was the standalone duck binary's
+   only reference to Duck_client, and that one call
+   pulled the whole thin-client module (and
+   Duck_backend behind it) into duck -- about 889
+   frame descriptors and 70 KiB of symbols for a
+   command the daemon binary rarely runs.  The core
+   below is the phase-191 stop verbatim (hello +
+   identify must name exactly [duck_file], shutdown,
+   bounded wait for the socket to vanish); the
+   [before]/[after] hooks let Duck_client keep its
+   cache/spawned bookkeeping around it, and the hook
+   registry lets Duck_cli reach the client's wrapped
+   version in a process that links Duck_client
+   (embedded ococ, where the cache exists) while the
+   standalone duck binary, which links no client,
+   runs the core directly.  One semantics either
+   way; the registry is set once at Duck_client
+   module initialisation. *)
+
+let canon_path path =
+  let dir = Filename.dirname path in
+  let base = Filename.basename path in
+  match Unix.realpath dir with
+  | real -> Filename.concat real base
+  | exception Unix.Unix_error _ -> path
+
+(* [Wrong_db] is kept apart from a plain connect
+   failure: auto-start must refuse a live daemon
+   serving another file, never spawn over it or kill
+   it. *)
+type connect_result =
+  | Connected of client
+  | Wrong_db of D.classified_error
+  | Connect_failed of D.classified_error
+
+let connect_tagged sock expected =
+  let io_error msg =
+    Connect_failed (D.classified D.Io_error msg)
+  in
+  try
+    let client = connect sock in
+    match call client "hello" [ "1" ] with
+    | Error e ->
+        (try close_client client with Unix.Unix_error _ -> ());
+        Connect_failed e
+    | Ok _ -> (
+        match (expected, call client "identify" []) with
+        | None, _ -> Connected client
+        | Some want, Ok [ served ] ->
+            if canon_path served = canon_path want then
+              Connected client
+            else begin
+              (try close_client client
+               with Unix.Unix_error _ -> ());
+              Wrong_db
+                (D.classified D.Other_error
+                   (Printf.sprintf
+                      "daemon at %s serves %s, expected %s; \
+                       refusing (no embedded fallback)"
+                      sock served want))
+            end
+        | Some _, Ok _ ->
+            (try close_client client
+             with Unix.Unix_error _ -> ());
+            io_error
+              ("daemon at " ^ sock
+             ^ " gave malformed identify reply")
+        | Some _, Error e ->
+            (try close_client client
+             with Unix.Unix_error _ -> ());
+            Connect_failed e)
+  with
+  | Unix.Unix_error (e, _, _) ->
+      io_error
+        (Printf.sprintf
+           "daemon at %s unreachable: %s (no embedded fallback)"
+           sock (Unix.error_message e))
+
+let stop_daemon_file_core ?(before = fun () -> ())
+    ?(after = fun _sock -> ()) duck_file =
+  let sock = duck_file ^ ".sock" in
+  if D.validate_write_path ~headroom:40 duck_file <> Ok ()
+  then
+    match D.validate_write_path ~headroom:40 duck_file with
+    | Error _ as e -> e
+    | Ok () -> assert false
+  else if String.length sock > 100 then
+    Error
+      (D.classified D.Other_error
+         (Printf.sprintf
+            "daemon socket path too long for a unix socket: %s"
+            sock))
+  else begin
+    before ();
+    match connect_tagged sock (Some duck_file) with
+    | Wrong_db e -> Error e
+    | Connect_failed e -> Error e
+    | Connected client ->
+        let reply = call client "shutdown" [] in
+        (try close_client client with Unix.Unix_error _ -> ());
+        after sock;
+        let deadline = Unix.gettimeofday () +. 2.0 in
+        let rec wait_gone () =
+          if not (Sys.file_exists sock) then Ok ()
+          else if Unix.gettimeofday () >= deadline then
+            Error
+              (D.classified D.Io_error
+                 (Printf.sprintf
+                    "daemon at %s did not stop within 2 s%s"
+                    sock
+                    (match reply with
+                     | Ok _ -> ""
+                     | Error e -> ": " ^ e.D.message)))
+          else begin
+            Unix.sleepf 0.01;
+            wait_gone ()
+          end
+        in
+        wait_gone ()
+  end
+
+let stop_daemon_hook :
+    (string -> (unit, D.classified_error) result) option ref =
+  ref None
+
+let stop_daemon_file duck_file =
+  match !stop_daemon_hook with
+  | Some wrapped -> wrapped duck_file
+  | None -> stop_daemon_file_core duck_file

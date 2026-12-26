@@ -180,63 +180,15 @@ let disconnect () =
   drop_locked ();
   Mutex.unlock mutex
 
-let canon path =
-  let dir = Filename.dirname path in
-  let base = Filename.basename path in
-  match Unix.realpath dir with
-  | real -> Filename.concat real base
-  | exception Unix.Unix_error _ -> path
-
-(* [Wrong_db] is kept apart from a plain connect failure:
-   auto-start must refuse a live daemon serving another
-   file, never spawn over it or kill it. *)
-type connect_result =
+(* Phase 222: canon/connect_tagged moved to Duck_serve
+   (see there); aliases keep the call sites below
+   unchanged. *)
+type connect_result = Duck_serve.connect_result =
   | Connected of Duck_serve.client
   | Wrong_db of Duck_db.classified_error
   | Connect_failed of Duck_db.classified_error
 
-let connect_tagged sock expected =
-  let io_error msg =
-    Connect_failed (Duck_db.classified Duck_db.Io_error msg)
-  in
-  try
-    let client = Duck_serve.connect sock in
-    match Duck_serve.call client "hello" [ "1" ] with
-    | Error e ->
-        (try Duck_serve.close_client client
-         with Unix.Unix_error _ -> ());
-        Connect_failed e
-    | Ok _ -> (
-        match (expected, Duck_serve.call client "identify" []) with
-        | None, _ -> Connected client
-        | Some want, Ok [ served ] ->
-            if canon served = canon want then Connected client
-            else begin
-              (try Duck_serve.close_client client
-               with Unix.Unix_error _ -> ());
-              Wrong_db
-                (Duck_db.classified Duck_db.Other_error
-                   (Printf.sprintf
-                      "daemon at %s serves %s, expected %s; \
-                       refusing (no embedded fallback)"
-                      sock served want))
-            end
-        | Some _, Ok _ ->
-            (try Duck_serve.close_client client
-             with Unix.Unix_error _ -> ());
-            io_error
-              ("daemon at " ^ sock
-             ^ " gave malformed identify reply")
-        | Some _, Error e ->
-            (try Duck_serve.close_client client
-             with Unix.Unix_error _ -> ());
-            Connect_failed e)
-  with
-  | Unix.Unix_error (e, _, _) ->
-      io_error
-        (Printf.sprintf
-           "daemon at %s unreachable: %s (no embedded fallback)"
-           sock (Unix.error_message e))
+let connect_tagged = Duck_serve.connect_tagged
 
 let connect sock expected =
   match connect_tagged sock expected with
@@ -735,52 +687,19 @@ let call db_path sock op args =
    Success means the socket file is gone (bounded
    wait), not merely that the op was acked. *)
 let stop_daemon_file duck_file =
-  let sock = duck_file ^ ".sock" in
-  if Duck_db.validate_write_path ~headroom:40 duck_file <> Ok ()
-  then
-    match Duck_db.validate_write_path ~headroom:40 duck_file with
-    | Error _ as e -> e
-    | Ok () -> assert false
-  else if String.length sock > 100 then
-    Error
-      (Duck_db.classified Duck_db.Other_error
-         (Printf.sprintf
-            "daemon socket path too long for a unix socket: %s"
-            sock))
-  else begin
+  (* Phase 222: core in Duck_serve; this wrapper keeps
+     the client cache/spawned bookkeeping under the
+     client mutex, exactly as the phase-191 original. *)
   Mutex.lock mutex;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock mutex)
     (fun () ->
-      drop_locked ();
-      match connect_tagged sock (Some duck_file) with
-      | Wrong_db e -> Error e
-      | Connect_failed e -> Error e
-      | Connected client ->
-          let reply = Duck_serve.call client "shutdown" [] in
-          (try Duck_serve.close_client client
-           with Unix.Unix_error _ -> ());
+      Duck_serve.stop_daemon_file_core
+        ~before:(fun () -> drop_locked ())
+        ~after:(fun sock ->
           spawned :=
-            List.filter (fun (s, _) -> s <> sock) !spawned;
-          let deadline = Unix.gettimeofday () +. 2.0 in
-          let rec wait_gone () =
-            if not (Sys.file_exists sock) then Ok ()
-            else if Unix.gettimeofday () >= deadline then
-              Error
-                (Duck_db.classified Duck_db.Io_error
-                   (Printf.sprintf
-                      "daemon at %s did not stop within 2 s%s"
-                      sock
-                      (match reply with
-                       | Ok _ -> ""
-                       | Error e -> ": " ^ e.Duck_db.message)))
-            else begin
-              Unix.sleepf 0.01;
-              wait_gone ()
-            end
-          in
-          wait_gone ())
-  end
+            List.filter (fun (s, _) -> s <> sock) !spawned)
+        duck_file)
 
 let stop_daemon db_path =
   match Duck_backend.file_of db_path with
@@ -1739,3 +1658,9 @@ let row_delete_keys_qualified_embedded db qualified pairs =
 let row_delete_qualified_embedded db qualified key_column key =
   Duck_db.delete_by_key_qualified_classified db qualified key_column
     key
+
+(* Phase 222: register the wrapped stop so Duck_cli
+   reaches it in processes that link the client
+   (embedded ococ); the standalone duck binary links
+   no client and Duck_serve runs the core directly. *)
+let () = Duck_serve.stop_daemon_hook := Some stop_daemon_file

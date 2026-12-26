@@ -260,7 +260,7 @@ let serve db socket busy =
    derived socket [<db>.sock] must identify as serving
    exactly that file or nothing is stopped. *)
 let stop db =
-  match Duck_client.stop_daemon_file db with
+  match Duck_serve.stop_daemon_file db with
   | Ok () ->
       Printf.printf "stopped daemon for %s\n%!" db;
       0
