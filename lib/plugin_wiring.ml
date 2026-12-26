@@ -1557,11 +1557,53 @@ let normalize_result (result : Json.t) :
   | other ->
       (text_part (Json.to_string other), Some (message_of_json other))
 
+(* Permission resources for a plugin tool call: a multiplexed
+   tool (one name, many sub-operations selected by an [action]
+   field, optionally batched under [parallel]) asserts each
+   sub-action as its resource, so a user rule can ask/deny the
+   risky sub-actions without asking on every call; a plain tool
+   asserts the whole-tool resource. Without this assert the
+   whole-tool permission only filtered the model surface on
+   deny, and ask rules (e.g. a permission preset that asks
+   before shell) never applied to plugin tools that subsume
+   shell/write, while a denied name the model called anyway
+   still executed. *)
+let permission_resources (input : Message.json) =
+  let action_of = function
+    | Message.Object fields -> (
+        match List.assoc_opt "action" fields with
+        | Some (Message.String action) when action <> "" -> Some action
+        | _ -> None)
+    | _ -> None
+  in
+  let actions =
+    match input with
+    | Message.Object fields -> (
+        match List.assoc_opt "parallel" fields with
+        | Some (Message.Array items) ->
+            List.filter_map action_of items
+        | _ -> (
+            match action_of input with
+            | Some action -> [ action ]
+            | None -> []))
+    | _ -> []
+  in
+  match actions with
+  | [] -> [ "*" ]
+  | _ ->
+      List.fold_left
+        (fun acc action ->
+          if List.mem action acc then acc else acc @ [ action ])
+        [] actions
+
 (* Run a plugin-registered tool in its host process, without the
    execute.before/after hooks (the Code Mode runtime fires those
    itself for inner calls). [None] when no plugin tool claims the
    name, so the caller falls through to the built-ins. A plugin
-   tool shadowing a built-in name claims it (commit replacement). *)
+   tool shadowing a built-in name claims it (commit replacement).
+   The whole-tool permission assert runs here, after the
+   execute.before hooks (a hook rejection never asks) and before
+   the host call, settling deny/decline like a built-in leaf. *)
 let execute_plugin_tool ?timeout_ms wiring (context : Tool_loop.context)
     (call : Tool_loop.call) : Tool_loop.settled option =
   match find_plugin_tool wiring call.name with
@@ -1581,6 +1623,35 @@ let execute_plugin_tool ?timeout_ms wiring (context : Tool_loop.context)
                Tool_loop.failed call "tool.execution"
                  "Plugin host is not running"
            | Some host -> (
+               match
+                 let resources = permission_resources call.input in
+                 try
+                   ignore
+                     (Tool_loop.authorize context call
+                        ~action:
+                          (Option.value tool.info.permission
+                             ~default:tool.info.name)
+                        ~resources ~save:(Some resources));
+                   None
+                 with
+                 | Tool_loop.Blocked_call blocked ->
+                     Some
+                       (Tool_loop.failed call "permission.rejected"
+                          (Permission.blocked_message blocked))
+                 | Tool_loop.Corrected_call feedback ->
+                     Some
+                       (Tool_loop.failed call "permission.rejected"
+                          feedback)
+                 | Tool_loop.Declined_call ->
+                     Some (Tool_loop.settle call Tool_loop.Declined)
+                 | Tool_loop.Interrupted_call ->
+                     Some
+                       (Tool_loop.settle call
+                          (Tool_loop.Failed
+                             Tool_loop.tools_interrupted))
+               with
+               | Some settled -> settled
+               | None ->
                let tool_context =
                  Json.Object
                    [

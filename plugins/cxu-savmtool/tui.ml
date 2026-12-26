@@ -22,16 +22,26 @@ let savmtool_reload_note =
    take effect. OFF stops blocking/executing immediately; \
    the registered tool leaves the tool surface on reload."
 
+(* Multi-line status via dialog_alert: each Ok line becomes
+   its own host toast, so only the last line (engine-missing
+   warning / reload note) was visible and on/off state was
+   not (pty scan 2026-12-26). *)
+let show_lines title lines =
+  dialog_alert ~title ~message:(String.concat "\n" lines) ();
+  Ok []
+
 let savmtool_command args =
   let cfg = Savm_config.load_config () in
   match String.trim (String.lowercase_ascii args) with
-  | "" | "status" -> Ok (Savm_config.status_lines cfg)
+  | "" | "status" ->
+      show_lines "cxu-savmtool status"
+        (Savm_config.status_lines cfg)
   | "on" -> (
       match Savm_config.save_config { cfg with enabled = true } with
       | Error message -> Error message
       | Ok () ->
       let on_off b = if b then "on" else "off" in
-      Ok
+      show_lines "cxu-savmtool"
         [
           "cxu-savmtool: on (saved to "
           ^ Savm_config.config_path () ^ ")";

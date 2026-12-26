@@ -2776,6 +2776,17 @@ let share_command arg =
         let providers =
           Cxu_common.active_providers (Cxu_common.load_store ())
         in
+        if providers = [] then begin
+          (* empty select was a dead-end "No items available"
+             with no guidance (pty scan 2026-12-26) *)
+          dialog_alert ~title:"分享中转站"
+            ~message:
+              "还没有可分享的中转站。先在 /cxu-replay 里添加 \
+               relay, 再回来生成分享串。"
+            ();
+          Ok []
+        end
+        else
         match
           dialog_select ~title:"分享哪个中转站"
             (List.map
@@ -4602,7 +4613,11 @@ let theme_panel () =
       | None -> loop ()
       | Some (Ok lines) ->
           pending_theme_request := request;
-          Ok lines
+          (* Ok lines each become a host toast (only the
+             last was visible); show_result dialogs them *)
+          show_result
+            (tr "settings.appearance.theme" "Theme")
+            (Ok lines)
       | Some (Error message) ->
           dialog_alert
             ~title:(tr "settings.appearance.theme" "Theme")
@@ -4969,7 +4984,9 @@ let lang_panel () =
          dialog_loading ~title:"cxu lang"
            (fun () -> lang_exec_args "cxu-lang" [ code ])
        with
-       | Some result -> result
+       (* Ok lines each become a host toast; show_result
+          keeps multi-line results readable in one dialog *)
+       | Some result -> show_result "cxu lang" result
        | None -> Ok [])
 
 (* ---------- /cxu-splitview: split panel (cxu builtin) ---------- *)
@@ -5117,6 +5134,42 @@ let splitview_panel () =
    still win in dangerBypass (safeguards remain active). *)
 let pending_permission_request : string option ref = ref None
 
+(* Plugin tools that subsume native categories must follow the
+   same preset, or the preset is a lie when they are installed:
+   sa_vm_run covers read/write/patch/shell/webfetch in one tool
+   and swarm spawns worker sessions that write. The host
+   asserts the sub-action as the permission resource, so the
+   risky sub-actions ask exactly where their native twins ask
+   (run_host like shell, http_fetch like webfetch, deletes and
+   worker spawn/land like shell), reads/writes keep the preset's
+   edit/read level, and readonly denies both tools outright
+   (they also leave the model surface). savm-safe is separate:
+   its checked categories block in every preset, including
+   dangerBypass, as the bypass description already states. *)
+let access_ask_actions actions =
+  Json.Object
+    (List.map (fun action -> (action, Json.String "ask")) actions)
+
+let access_sa_vm_ask =
+  access_ask_actions
+    [ "run_host"; "http_fetch"; "delete_file"; "safe_delete" ]
+
+let access_sa_vm_full_ask =
+  access_ask_actions
+    [
+      "run_host"; "http_fetch"; "delete_file"; "safe_delete";
+      "write_file"; "edit_file"; "apply_patch"; "copy_file";
+      "move_file"; "move_file_with_imports"; "extract_to_file";
+      "add_import"; "organize_imports"; "rename_symbol";
+    ]
+
+let access_swarm_ask =
+  access_ask_actions
+    [
+      "workflow.agent"; "workflow.parallel"; "pool.land"; "land";
+      "pool.kill"; "pool.retire"; "config.set";
+    ]
+
 let access_presets =
   [
     ( "readonlyAsk", "🔒 Read-only + ask",
@@ -5124,25 +5177,35 @@ let access_presets =
        require changing permissions.",
       "prompt",
       [
-        ("*", "ask"); ("read", "allow"); ("grep", "allow");
-        ("glob", "allow"); ("edit", "deny"); ("shell", "deny");
-        ("external_directory", "deny");
+        ("*", Json.String "ask"); ("read", Json.String "allow");
+        ("grep", Json.String "allow");
+        ("glob", Json.String "allow");
+        ("edit", Json.String "deny"); ("shell", Json.String "deny");
+        ("external_directory", Json.String "deny");
+        ("sa_vm_run", Json.String "deny");
+        ("swarm", Json.String "deny");
       ] );
     ( "workspaceAsk", "📁 Workspace write + ask",
       "Default. Allows workspace edits while commands, \
        network, and extra paths request approval.",
       "prompt",
       [
-        ("edit", "allow"); ("shell", "ask");
-        ("external_directory", "ask"); ("webfetch", "ask");
+        ("edit", Json.String "allow"); ("shell", Json.String "ask");
+        ("external_directory", Json.String "ask");
+        ("webfetch", Json.String "ask");
+        ("sa_vm_run", access_sa_vm_ask);
+        ("swarm", access_swarm_ask);
       ] );
     ( "fullAsk", "🔓 Full access + ask",
       "Allows broad filesystem access, while still asking \
        before sensitive actions.",
       "prompt",
       [
-        ("edit", "ask"); ("shell", "ask");
-        ("external_directory", "allow"); ("webfetch", "ask");
+        ("edit", Json.String "ask"); ("shell", Json.String "ask");
+        ("external_directory", Json.String "allow");
+        ("webfetch", Json.String "ask");
+        ("sa_vm_run", access_sa_vm_full_ask);
+        ("swarm", access_swarm_ask);
       ] );
     ( "dangerBypass", "⚠ Safe bypass with full access",
       "Full local access without per-action approval \
@@ -5152,7 +5215,7 @@ let access_presets =
 
 let access_managed_keys =
   [ "*"; "read"; "grep"; "glob"; "edit"; "shell";
-    "external_directory"; "webfetch" ]
+    "external_directory"; "webfetch"; "sa_vm_run"; "swarm" ]
 
 let access_cli_path () =
   Filename.concat (Cxu_common.config_dir ()) "cli.json"
@@ -5224,11 +5287,7 @@ let access_apply (id, _label, _desc, mode, rules) =
           fields
     | _ -> []
   in
-  let permission =
-    Json.Object
-      (existing
-      @ List.map (fun (k, v) -> (k, Json.String v)) rules)
-  in
+  let permission = Json.Object (existing @ rules) in
   access_write_json config_path
     (Cxu_common.set_field "permission" permission config);
   (* cli.json: session.permissions mode + cxu.access preset *)
@@ -5266,16 +5325,27 @@ let access_panel () =
   let options =
     List.map
       (fun (id, label, desc, _mode, _rules) ->
+        (* current marker first: appended to the long
+           description it was truncated off-screen and the
+           panel showed no current preset (pty 2026-12-26) *)
         opt
           ~description:
-            (desc
-            ^ if id = current then " · ✓ current" else "")
-          label)
+            ((if id = current then "✓ current · " else "")
+            ^ desc)
+          ((if id = current then "✓ " else "") ^ label))
       access_presets
+  in
+  let current_index =
+    let rec go i = function
+      | [] -> None
+      | (id, _, _, _, _) :: _ when id = current -> Some i
+      | _ :: rest -> go (i + 1) rest
+    in
+    go 0 access_presets
   in
   match
     dialog_select ~title:"cxu access · permission preset"
-      options
+      ?current:current_index options
   with
   | None -> Ok []
   | Some index -> (

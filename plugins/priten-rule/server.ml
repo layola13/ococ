@@ -75,6 +75,14 @@ let step_hook =
       (fun event ->
         let cfg = Priten_common.load_config_cached () in
         if not cfg.enabled then Ok event
+        else if
+          (* child sessions (swarm workers, subagents) are not
+             the user's conversation: counting them would spawn
+             a handoff and select it in the TUI mid-wave *)
+          match Json.find "parentID" event with
+          | Some (Json.String parent) -> parent <> ""
+          | _ -> false
+        then Ok event
         else
           match Json.find "sessionID" event with
           | Some (Json.String session_id) ->
