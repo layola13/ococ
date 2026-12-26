@@ -26,6 +26,9 @@
 #     (checksums-<version>.txt, as in 0.1.204; plain
 #     checksums.txt, the release/build.sh output name, is also
 #     accepted) whose entries cover every payload asset present.
+#     With a directory input the recorded hashes are verified
+#     against the files on disk; generate the manifest for a
+#     harvested directory with release/make_checksums.sh.
 #
 # Asset naming (verified 2026-12-27 against the real GitHub
 # Release asset lists, after the first version of this gate
@@ -233,14 +236,38 @@ if [ -n "$MANIFEST" ]; then
     else
         # sha256sum format: "<hash>  <name>" (name may carry a
         # leading '*' binary marker or a path prefix).
-        ENTRIES="$(awk '{n=$2; sub(/^\*/,"",n); sub(/.*\//,"",n); print n}' "$MANIFEST")"
+        ENTRIES="$(awk '{n=$2; sub(/^\*/,"",n); sub(/.*\//,"",n); print $1, n}' "$MANIFEST")"
+        # With a directory input, also verify the recorded hash
+        # against the file on disk: a manifest generated before
+        # an asset was re-harvested/replaced must not pass on
+        # entry names alone.  List-file input has no files to
+        # hash, so it stays name-only (noted below).
+        SHA=""
+        if [ "$IS_DIR" -eq 1 ]; then
+            if command -v sha256sum >/dev/null 2>&1; then
+                SHA="sha256sum"
+            elif command -v shasum >/dev/null 2>&1; then
+                SHA="shasum -a 256"
+            else
+                echo "note    no sha256sum/shasum: checksum hashes not verified"
+            fi
+        fi
         for name in $FOUND_NAMES; do
             [ -n "$name" ] || continue
-            if printf '%s\n' "$ENTRIES" | grep -qxF "$name"; then
-                echo "ok      checksum entry: $name"
-            else
+            want="$(printf '%s\n' "$ENTRIES" | awk -v n="$name" '$2 == n {print $1; exit}')"
+            if [ -z "$want" ]; then
                 FAIL=1
                 echo "MISSING checksum entry for: $name (in $MANIFEST)"
+            elif [ -n "$SHA" ]; then
+                got="$(cd "$TARGET" && $SHA -- "$name" | awk '{print $1}')"
+                if [ "$got" = "$want" ]; then
+                    echo "ok      checksum entry: $name (hash verified)"
+                else
+                    FAIL=1
+                    echo "CHECKSUM MISMATCH for: $name (manifest $want, file $got; regenerate with release/make_checksums.sh)"
+                fi
+            else
+                echo "ok      checksum entry: $name"
             fi
         done
     fi

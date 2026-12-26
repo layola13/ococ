@@ -263,10 +263,17 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
 
 1. hi 闸门（真实 TUI + iceman，含旧 HOME）与 stabcheck
    照旧，本门不替代。
-2. 收割资产到一个目录后，发布前跑完整性门，FAIL 不许发：
-   `release/check_release_assets.sh --version <版本> --mode linux-x64 <目录>`
+2. 收割资产到一个目录（恰为上传集）后，先生成 checksums
+   清单再跑完整性门，FAIL 不许发：
+   `release/make_checksums.sh --version <版本> <目录>` 写
+   `checksums-<版本>.txt`（覆盖目录内全部 payload，排除旧
+   清单自身；build.sh 的 checksums.txt 只覆盖单平台产物，
+   收割目录必须用这个生成，194/204 清单没上传正是缺此步）。
+   然后 `release/check_release_assets.sh --version <版本> --mode linux-x64 <目录>`，
    五平台大版本改 `--mode five-platform --with-plugins`。
-   也可传保存好的资产清单文件（每行一个名字）。
+   门禁对目录输入还验哈希值：清单生成后资产被替换/重收割
+   会报 CHECKSUM MISMATCH 并点名。清单文件（每行一个名字）
+   输入只验条目名。checksums-<版本>.txt 随资产一并上传。
 3. 检查器报 extra 的文件（cli-*.tgz、install.sh、
    *.debug 等 dist 副产物）默认只报告不拦；确认它们
    不该进 Release，或用 --strict 让 extra 也变红。
@@ -281,4 +288,6 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
    （fixture 覆盖：linux-x64 完整集通过、五平台缺
    darwin-arm64 full 变红并点名、缺 checksum 条目变红、
    extra 报告/--strict 变红、清单文件输入、真实
-   0.1.194/0.1.204 资产清单回归）。
+   0.1.194/0.1.204 资产清单回归、make_checksums 生成/
+   幂等/空目录拒绝、资产替换后哈希不符变红点名；
+   test.yml 已挂此自测）。
