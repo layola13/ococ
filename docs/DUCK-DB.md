@@ -24126,3 +24126,186 @@ test_duck_phase232，100 项。
   zeroblob 往返成空 text 型（phase237）；
   view/trigger 导出丢失（phase234）；不声称
   lion 合并门槛满足。
+
+## 第二百四十三阶段（2026-12-27，差分/矩阵再扩、文档收口、打包冒烟、预算守成，保持 PIE）
+
+人话：不改产品代码（纯测试+文档），把剩余未
+验证项里本机可做的再扩一轮并逐项量读数。
+新增 test_duck_phase243，452 项。
+
+- 差分再扩（新形第 14 轮）：FK 指向复合
+  UNIQUE 父表 up3_t 30 行 + uc3_t 60 行
+  （含 5 行 NULL 外键、ON UPDATE SET NULL /
+  ON DELETE CASCADE）+ FK 指向 WITHOUT
+  ROWID DESC 主键父表 wrp3_t 25 / wrc3_t
+  50 + 自引用 SET NULL 树 tree3_t 41 行 +
+  部分唯一 AND 阈值（flag=1 AND n>=0）索引
+  part3_t 70 行 + 表达式索引 expr5_t 65 行
+  （lower/length/abs/coalesce/(a+1)/
+  COLLATE NOCASE DESC/a ASC+name DESC/部分
+  唯一 ASC 共 8 索引）+ 生成列 gen5_t
+  55 行（STORED int、VIRTUAL text）+ 列
+  CHECK LIKE 与表 CHECK 取模/OR、实数上界
+  combo5_t 55 行（默认 'qq'/8/0.5/
+  X'FF00'）+ WITHOUT ROWID 三列
+  DESC/DESC/ASC 主键含 REAL wr5_t 90 行 +
+  int64 极值/unicode/空串/NULL/非法 UTF-8
+  blob ext3_t 36 行 + 关键字列名 kw3_t
+  30 行 + DEFERRABLE INITIALLY IMMEDIATE
+  外键 def3_t 30 行 + 宽表 40 列类型序再
+  轮换 wide5_t 18 行（含 40 万字大文本、
+  40000 字节大 blob）+ 空/单行 WITHOUT
+  ROWID 表 + 复合唯一含 NULL nullcomp3_t
+  40 行 + UPSERT 条件增量 up6_t 15 行
+  （sum(n)=810、sum(m)=1770）与复合目标
+  条件更新 up6n_t 60 行（sum=1770）；两轮
+  import→export→回导入→再导出 19 表逐表
+  quote dump 逐格等（gen5 排除 VIRTUAL
+  列）、索引名集按钉死形差等（见下）、
+  integrity ok、foreign_key_check 空，
+  import 无跳过（精确钉死）。形差精确钉死
+  （本轮实测）：复合 UNIQUE 父 FK
+  SET NULL/CASCADE 动作、WR DESC 父 FK、
+  自引用 SET NULL/CASCADE 双动作、部分
+  AND 阈值唯一索引、lower/length/abs/
+  coalesce/(a+1)/ASC-DESC/部分唯一 ASC
+  索引全部保留（本组无表达式索引丢失）、
+  COLLATE NOCASE 与 DESC 保留、列 CHECK
+  LIKE 与表 CHECK 取模/OR、实数上界保留、
+  字面 DEFAULT、WR 三列 DESC/DESC/ASC
+  主键、复合唯一索引、DEFERRABLE
+  INITIALLY IMMEDIATE、关键字列名、int64
+  ±极值与 unicode 逐格等；复合 UNIQUE
+  约束导出为命名唯一索引
+  up3_t_a_b_unique_idx；生成列定义丢失、
+  VIRTUAL 文本值导出变 NULL（55/55，
+  STORED 整数值逐格等）；42 列宽表 import
+  以 over 40 columns 拒绝（40 列上限界，
+  已钉死）。本机 sqlite3（3.45.1 alt1）
+  拒绝复合 UNIQUE FK/WR 父 FK/自引用 FK
+  违规、部分阈值唯一重复、部分唯一 ASC
+  重复、生成列直插、CHECK LIKE/取模/实数
+  上界、WR 主键重复、复合 UNIQUE 重复，
+  均已钉死（非 duck 侧结论）。
+- 差分再扩（生成库扩规模）：store API 生成
+  300 会话×12 轮（phase242 为 280×12），
+  含一条 60 万字长消息，session_message
+  3600 行、33 表逐格等共 52814 格。诚实界
+  不变：合成真实形态，未跑模型、未碰真实
+  库，不是真实 opencode.db 本体差分。
+- FTS 再扩：unicode61 remove_diacritics 0
+  tokenchars '-' separators '.' 400 文档
+  5 查询 600 hits（权重 3.0/1.0）、porter
+  unicode61 remove_diacritics 2 categories
+  'L* N*' 380 文档 570 hits（权重
+  1.0/2.0）、unicode61 remove_diacritics 1
+  tokenchars '_' separators '-' 420 文档
+  630 hits（权重 2.0/1.5），三组均与
+  sqlite FTS5 同序同分。CJK 超集偏离沿
+  phase231 明记；FTS 真实语料同序仍未验。
+- 矩阵再扩（CLI 第十一轮）：duck 二进制对
+  合成文件逐项实跑 phase242 全项加 pragma
+  soft_heap_limit/threads/foreign_keys=2/
+  journal_mode=wal/reverse_unordered_
+  selects=ON/cache_size=2000 共 6 项
+  rc=1、max_spill/hard_heap_limit/
+  synchronous=full/user_version=0x10
+  rc=0、integrity_check(0)/quick_check(1)
+  rc=0 输出 ok、user_version=007 设值 7、
+  checkpoint Truncate/TRUNCATE 大小写不
+  敏感 rc=0 输出 0|0|0、.pragma/
+  .checkpoint/.analyze/.reindex/
+  .sealed-info 多余参数 rc=1。
+- CI 草案复核：.github/workflows/
+  duck-ci-draft.yml 静态钉死仍在（DRAFT —
+  NOT RUN、仅 workflow_dispatch、三 runner、
+  4.14.1、四二进制冒烟），草案未实跑，
+  Windows/macOS 仍未验证。
+- 预算守成：预算门复测绿，daemon idle
+  VmHWM 4372<4864、reader open
+  3904<4608、reader point 3992<4608
+  （KiB，本轮单跑读数）。五项路由打平
+  口径仍以 phase228/229 定版 harness
+  为准；daemon 单独仍高于 sqlite，不
+  声称 daemon 打平。
+- 打包冒烟（全链实跑）：release/build.sh
+  --out 临时目录 rc=0，stage guard ok（四
+  二进制齐、无捆绑 sqlite3），checksums
+  8/8 OK，tgz 11162690B、standalone
+  tar.gz 11161469B、四 debug 齐；解包四
+  二进制均 pie executable stripped
+  （opencode 28503368、duck 3089256、
+  duck-reader 2227848、sqrequest 1694600），
+  四者 GLIBC 最高 2.29 低于 2.31 地板；
+  隔离 HOME --version（opencode v2.5.1）、
+  session list、duck help、duck-reader help
+  均 rc=0。
+
+剩余未验证清单（逐项现状）：
+- 真实 opencode.db 本体差分：未满足。生成库
+  差分已扩至 300 会话/33 表/52814 格逐格
+  等，但内容为合成；卡在无真实内容库可碰
+  （本机真实库为空壳），须有真实内容库本体
+  才能关。
+- FTS 真实语料同序：未验。合成语料已扩至
+  rd0 tokenchars '-' separators '.' /
+  porter rd2 categories 'L* N*' / rd1
+  tokenchars '_' separators '-' 同序同分，
+  CJK 为已知超集偏离；卡在无真实会话语料。
+- Windows/macOS 真机：未验。CI 草案文件已
+  入仓（手动触发）但未实跑；本机只验 Linux。
+- 真断电耐久：未验（无断电注入）；fsync
+  静态审计 + ack-then-kill 行为半边已钉，
+  目录 fsync best-effort，Windows 目录
+  fsync 语义不同未验。
+- geopoly oracle：无真差分，本机 sqlite3
+  无 geopoly 模块，维持实验性标注，不声称
+  与 sqlite geopoly 逐格等价。geopoly 实验性。
+- 全量 runtest：本地只跑 test_duck_*，全量
+  归 CI（AGENTS.md 口径）。
+- 多机共享同一库文件不支持（单机数据库，
+  每机一份库靠上层同步）。
+
+- 验证：新增 test_duck_phase243 452/452 ok
+  （CI 草案静态钉死、差分新形两轮+形差钉死、
+  FTS rd0-tokenchars-dash-separators-dot
+  400 文档 600 hits + porter-rd2-categories-
+  wildcard-num 380 文档 570 hits +
+  rd1-tokenchars-underscore-separators-dash
+  420 文档 630 hits、生成库差分 33 表
+  52814 格、CLI 矩阵第十一轮、预算门三项）。
+  lib+bin 构建 rc=0（4.14.1 -j2，四二进制
+  pie）。全量 test_duck_* 226 个可执行文件
+  逐个亲跑 10793 ok/2 fail（名义基线
+  10343 + 本阶段 452 = 10795；2 fail 为
+  phase77 计时项与 phase229 sealed reopen
+  项，单跑复核均绿 18/18、68/68，属计时/
+  负载抖动如实记录；口径
+  OPENCODE_DUCK_DAEMON=off、隔离 HOME）。
+  TMPDIR 钉 .tmp243 并清理。
+- 未验证/诚实界：真实 opencode.db 本体差分
+  未满足（生成库为合成真实形态、未跑模型、
+  未碰真实库）；FTS 真实语料同序未验、CJK
+  查询为超集偏离；Windows/macOS 真机未验
+  （CI 草案已入仓但未实跑）；全量 runtest
+  未跑（本地只跑 test_duck_*，全量归 CI）；
+  真断电耐久未验、目录 fsync best-effort；
+  geopoly 实验性、无真差分；多机共享同一
+  库文件不支持；42 列 import 超 40 列界
+  拒绝、复合 UNIQUE 变命名唯一索引、生成
+  列定义丢失且 VIRTUAL 值变 NULL（已
+  钉死）；trim/round/instr/replace 表达式
+  索引导出丢失、COLLATE BINARY 丢失、列
+  CHECK length/GLOB 丢失（phase242）；
+  Inf/-Inf 导出变 text 型、DEFAULT 表达式
+  丢失（phase241）；substr/CASE 表达式索引
+  导出丢失、列级 COLLATE 丢失（phase240）；
+  coalesce||lower 部分唯一表达式索引导出
+  丢失、合法 UTF-8 blob 导出变 text 型
+  （phase239）；STRICT/CHECK GLOB 导出
+  丢失、文件头 pragma 不保留、TEXT 主键表
+  显式 rowid 重编号（phase238）；ON
+  CONFLICT 导出丢失、zeroblob 往返成空
+  text 型（phase237）；view/trigger 导出
+  丢失（phase234）；不声称 lion 合并门槛
+  满足。
