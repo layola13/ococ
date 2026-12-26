@@ -115562,4 +115562,191 @@ None, None ));
       && C382.get s "a"
          = Some { C382.name = "a"; description = Some "50" }));
 
+  (* D383 (self-select, D382 delivered sent97104 awaiting booking):
+     Error_summary deep boundary. D76 pinned two-level tag/name
+     precedence, empty tag/name, space message, basic to_json,
+     None and the 8-entry cap on a 12-chain. This pins the deep
+     remainder: make defaults and explicit fields, is_error
+     ignored by from, verbatim type/message payloads, code and
+     errno edge values (empty, signed zero, NaN, infinities),
+     entry_json field order and omission combinations, exact
+     depth boundaries, physical cycles (self, two-node, tail
+     into cycle), structurally equal distinct errors, and
+     per-level code/errno independence. Residuals pinned as-is:
+     from ignores is_error=false; entry_json called directly
+     keeps Some "" message that from would filter out. *)
+  (let module E383 = Error_summary in
+   let types383 es = List.map (fun (e : E383.entry) -> e.E383.type_) es in
+   let rec chain383 n =
+     if n = 0 then E383.make ~name:"n0" ()
+     else
+       E383.make ~name:("n" ^ string_of_int n) ~cause:(chain383 (n - 1)) ()
+   in
+   check "D383 make defaults"
+     (let d = E383.make () in
+      d.E383.is_error && d.E383.name = None && d.E383.tag = None
+      && d.E383.message = None && d.E383.code = None && d.E383.errno = None
+      && d.E383.cause = None);
+   check "D383 make explicit fields preserved"
+     (let inner = E383.make ~name:"in" () in
+      let d =
+        E383.make ~name:"N" ~tag:"T" ~message:"M" ~code:(`String "C")
+          ~errno:2.5 ~cause:inner ~is_error:false ()
+      in
+      d.E383.name = Some "N" && d.E383.tag = Some "T"
+      && d.E383.message = Some "M" && d.E383.code = Some (`String "C")
+      && d.E383.errno = Some 2.5 && d.E383.cause = Some inner
+      && not d.E383.is_error);
+   check "D383 is_error false still summarized"
+     (types383 (E383.from (Some (E383.make ~name:"F" ~is_error:false ())))
+      = [ "F" ]);
+   check "D383 explicit None optionals stay None"
+     (let d = E383.make ?name:None ?tag:None ?message:None ?code:None
+         ?errno:None ?cause:None () in
+      types383 (E383.from (Some d)) = [ "unknown" ]);
+   check "D383 whitespace tag beats name"
+     (types383
+        (E383.from (Some (E383.make ~tag:"  " ~name:"Named" ())))
+      = [ "  " ]);
+   check "D383 type payload verbatim unicode slash hash"
+     (types383
+        (E383.from (Some (E383.make ~name:"a/b#c \228\184\173\230\150\135" ())))
+      = [ "a/b#c \228\184\173\230\150\135" ]);
+   check "D383 message newline tab verbatim"
+     (match E383.from (Some (E383.make ~message:"l1\nl2\tend" ())) with
+      | [ e ] -> e.E383.message = Some "l1\nl2\tend"
+      | _ -> false);
+   check "D383 long message verbatim"
+     (let m = String.make 5000 'x' in
+      match E383.from (Some (E383.make ~message:m ())) with
+      | [ e ] -> e.E383.message = Some m
+      | _ -> false);
+   check "D383 empty string code preserved entry and json"
+     (match E383.from (Some (E383.make ~name:"E" ~code:(`String "") ())) with
+      | [ e ] ->
+          e.E383.code = Some (`String "")
+          && E383.entry_json e
+             = Message.Object
+                 [ ("type", Message.String "E"); ("code", Message.String "") ]
+      | _ -> false);
+   check "D383 numeric code signed zero preserved"
+     (match E383.from (Some (E383.make ~code:(`Number (-0.)) ())) with
+      | [ e ] -> (
+          match e.E383.code with
+          | Some (`Number x) -> x = 0. && 1. /. x = neg_infinity
+          | _ -> false)
+      | _ -> false);
+   check "D383 numeric code nan and infinities preserved"
+     (let probe v =
+        match E383.from (Some (E383.make ~code:(`Number v) ())) with
+        | [ e ] -> (
+            match e.E383.code with Some (`Number x) -> x | _ -> 0.)
+        | _ -> 0.
+      in
+      classify_float (probe nan) = FP_nan && probe infinity = infinity
+      && probe neg_infinity = neg_infinity);
+   check "D383 errno zero and negative preserved"
+     (let probe v =
+        match E383.from (Some (E383.make ~errno:v ())) with
+        | [ e ] -> e.E383.errno = Some v
+        | _ -> false
+      in
+      probe 0. && probe (-2.) && probe 1e300);
+   check "D383 errno nan infinity reach json as float"
+     (match
+        E383.to_json
+          (Some (E383.make ~name:"E" ~code:(`Number nan) ~errno:infinity ()))
+      with
+      | Message.Array
+          [ Message.Object
+              [ ("type", Message.String "E"); ("code", Message.Float c);
+                ("errno", Message.Float en) ] ] ->
+          classify_float c = FP_nan && en = infinity
+      | _ -> false);
+   check "D383 json field order type message code errno"
+     (E383.to_json
+        (Some
+           (E383.make ~name:"E" ~message:"m" ~code:(`String "c") ~errno:3.
+              ()))
+      = Message.Array
+          [ Message.Object
+              [ ("type", Message.String "E");
+                ("message", Message.String "m");
+                ("code", Message.String "c"); ("errno", Message.Float 3.) ] ]);
+   check "D383 json only code omits message errno"
+     (E383.to_json (Some (E383.make ~name:"E" ~code:(`Number 7.) ()))
+      = Message.Array
+          [ Message.Object
+              [ ("type", Message.String "E"); ("code", Message.Float 7.) ] ]);
+   check "D383 json only errno omits message code"
+     (E383.to_json (Some (E383.make ~name:"E" ~errno:(-1.) ()))
+      = Message.Array
+          [ Message.Object
+              [ ("type", Message.String "E"); ("errno", Message.Float (-1.)) ] ]);
+   check "D383 entry_json direct keeps empty message"
+     (E383.entry_json
+        { E383.type_ = "T"; message = Some ""; code = None; errno = None }
+      = Message.Object
+          [ ("type", Message.String "T"); ("message", Message.String "") ]);
+   check "D383 entry_json direct empty type kept"
+     (E383.entry_json
+        { E383.type_ = ""; message = None; code = None; errno = None }
+      = Message.Object [ ("type", Message.String "") ]);
+   check "D383 depth exactly eight kept whole"
+     (types383 (E383.from (Some (chain383 7)))
+      = [ "n7"; "n6"; "n5"; "n4"; "n3"; "n2"; "n1"; "n0" ]);
+   check "D383 depth nine truncates to eight"
+     (types383 (E383.from (Some (chain383 8)))
+      = [ "n8"; "n7"; "n6"; "n5"; "n4"; "n3"; "n2"; "n1" ]);
+   check "D383 huge chain caps at eight"
+     (let ts = types383 (E383.from (Some (chain383 1000))) in
+      List.length ts = 8 && List.hd ts = "n1000"
+      && List.nth ts 7 = "n993");
+   check "D383 self cycle yields one entry"
+     (let rec cyc : E383.error =
+        { E383.name = Some "cyc"; tag = None; message = Some "m";
+          code = None; errno = None; cause = Some cyc; is_error = true }
+      in
+      types383 (E383.from (Some cyc)) = [ "cyc" ]);
+   check "D383 two node cycle yields two entries"
+     (let rec a : E383.error =
+        { E383.name = Some "a"; tag = None; message = None; code = None;
+          errno = None; cause = Some b; is_error = true }
+      and b : E383.error =
+        { E383.name = Some "b"; tag = None; message = None; code = None;
+          errno = None; cause = Some a; is_error = true }
+      in
+      types383 (E383.from (Some a)) = [ "a"; "b" ]
+      && types383 (E383.from (Some b)) = [ "b"; "a" ]);
+   check "D383 tail into cycle stops at repeat"
+     (let rec a : E383.error =
+        { E383.name = Some "a"; tag = None; message = None; code = None;
+          errno = None; cause = Some b; is_error = true }
+      and b : E383.error =
+        { E383.name = Some "b"; tag = None; message = None; code = None;
+          errno = None; cause = Some a; is_error = true }
+      in
+      types383 (E383.from (Some (E383.make ~name:"x" ~cause:a ())))
+      = [ "x"; "a"; "b" ]);
+   check "D383 structurally equal distinct errors both kept"
+     (let inner () = E383.make ~name:"same" ~message:"m" () in
+      types383
+        (E383.from
+           (Some (E383.make ~name:"same" ~message:"m" ~cause:(inner ()) ())))
+      = [ "same"; "same" ]);
+   check "D383 per level code errno independent in json order"
+     (E383.to_json
+        (Some
+           (E383.make ~name:"outer" ~code:(`String "O") ~errno:1.
+              ~cause:
+                (E383.make ~name:"inner" ~code:(`Number 2.) ~errno:(-3.) ())
+              ()))
+      = Message.Array
+          [ Message.Object
+              [ ("type", Message.String "outer");
+                ("code", Message.String "O"); ("errno", Message.Float 1.) ];
+            Message.Object
+              [ ("type", Message.String "inner");
+                ("code", Message.Float 2.); ("errno", Message.Float (-3.)) ] ]));
+
   print_endline "test_serve_slice_a ok"
