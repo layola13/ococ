@@ -796,7 +796,7 @@ let read_handshake fd key =
     | None ->
         if Buffer.length buffer > 65536 then None
         else
-          match Unix.select [ fd ] [] [] 5.0 with
+          match Platform.Process.select [ fd ] [] [] 5.0 with
           | [], _, _ -> None
           | _ ->
               let received = Unix.recv fd chunk 0 (Bytes.length chunk) [] in
@@ -860,7 +860,7 @@ let run_session handle connection =
             else
               match
                 if pending = "" then
-                  match Unix.select [ fd ] [] [] 0.5 with
+                  match Platform.Process.select [ fd ] [] [] 0.5 with
                   | [], _, _ -> `Timeout
                   | _ ->
                       let received =
