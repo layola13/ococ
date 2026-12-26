@@ -403,3 +403,4 @@
   S276 debug paths OPENCODE_TEST_HOME seeded segment coverage.
   S277 plugin add OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S278 auth export OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S279 session list OPENCODE_CONFIG_CONTENT seeded segment coverage.
