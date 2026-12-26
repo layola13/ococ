@@ -1372,6 +1372,9 @@ let setups : (string * setup) list = [
 
   ("ab7-service-unset-port-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-unset-hostname-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-service-unset-remote-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-unset-disabled-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5941,5 +5944,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-service-unset-hostname-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "unset"; "hostname"]))
+  );
+  ("ab7-service-unset-remote-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "unset"; "remote"]))
+  );
+  ("ab7-service-unset-disabled-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "unset"; "disabled"]))
   );
 ]
