@@ -132232,4 +132232,404 @@ None, None ));
       && M452.load ~path:(Filename.concat dir452 "gone.json") ()
          = M452.empty
       && M452.load ~path:"" () = M452.empty));
+
+  (* D453 (self-select, serve P0, codemode skipped):
+     Drive_manifest deep boundary remainder. Prior D faces
+     D107/D332 only (git log --grep Drive_manifest),
+     D400-D452 untouched. Remainder pinned: name range
+     edges, endpoint port int boundary and path byte
+     freedom, duplicate top keys last wins, case-sensitive
+     fields, viewport max_int, number-syntax parse errors,
+     timeline verbatim, BOM/CRLF/trailing, exact parse
+     messages, getenv call sequence, empty-env paths,
+     defaults sharing, symlink/empty/BOM files, getenv
+     exception passthrough. Probed first against verbatim
+     lib/json.ml + lib/drive_manifest.ml copies (md5
+     matched); native deferred (memory), muse rerun. *)
+  (let module D453 = Drive_manifest in
+   let ep453 ui backend =
+     "{\"endpoints\":{\"ui\":" ^ ui ^ ",\"backend\":" ^ backend ^ "}}"
+   in
+   let good453 = ep453 "\"ws://127.0.0.1:1\"" "\"ws://127.0.0.1:2\"" in
+   let inner453 = String.sub good453 1 (String.length good453 - 2) in
+   let with453 extra = "{" ^ inner453 ^ "," ^ extra ^ "}" in
+   let ok453 s = match D453.decode s with Ok m -> Some m | Error _ -> None in
+   let err453 s = match D453.decode s with Ok _ -> None | Error msg -> Some msg in
+   let ep_err453 =
+     "endpoints.ui/backend must be loopback WebSocket endpoints \
+      with an explicit port"
+   in
+   (* name charset: characters just outside each allowed
+      range are rejected at the head, backslash/newline/DEL
+      inside, digit names and a trailing dot at exactly 64
+      accepted, 65 rejected *)
+   check "D453 name range edges rejected"
+     (List.for_all
+        (fun s -> not (D453.valid_name s))
+        [ "/x"; ":x"; "@x"; "[x"; "`x"; "{x"; "a\\b"; "a\nb";
+          "a\127b"; String.make 64 'a' ^ "." ]);
+   check "D453 name digit and dot edges accepted"
+     (List.for_all D453.valid_name
+        [ "1x"; "11"; "Z"; "0"; "a_b-c.d9";
+          String.make 63 'a' ^ "." ]);
+   (* endpoint port is a canonical OCaml int with no
+      16-bit bound: max_int accepted, max_int+1 rejected,
+      userinfo/second-colon/host mutations rejected *)
+   check "D453 endpoint port int boundary"
+     (D453.valid_endpoint
+        ("ws://127.0.0.1:" ^ string_of_int max_int)
+      && not
+           (D453.valid_endpoint "ws://127.0.0.1:4611686018427387904")
+      && List.for_all
+           (fun s -> not (D453.valid_endpoint s))
+           [ "ws://127.0.0.1:80@evil"; "ws://127.0.0.1:80:90";
+             "ws://127.0.0.1"; "ws://127.0.0.11:80";
+             "ws://127.0.0.1.:80"; "ws://127.0.0.1:/path";
+             "ws://127.0.0.1:80\\path" ]);
+   (* once a slash starts the path, its bytes are free:
+      empty segments, spaces, UTF-8 and NUL all accepted,
+      and port zero with a bare slash is accepted *)
+   check "D453 endpoint path bytes free"
+     (List.for_all D453.valid_endpoint
+        [ "ws://127.0.0.1:0/"; "ws://127.0.0.1:80//double";
+          "ws://127.0.0.1:80/a b"; "ws://127.0.0.1:80/\195\169";
+          "ws://127.0.0.1:80/\000x" ]);
+   (* ui and backend may be identical; decode preserves
+      both strings verbatim and leaves optionals absent *)
+   check "D453 decode identical endpoints"
+     (match
+        ok453 (ep453 "\"ws://127.0.0.1:7\"" "\"ws://127.0.0.1:7\"")
+      with
+      | Some m ->
+          m.D453.ui = "ws://127.0.0.1:7"
+          && m.D453.backend = "ws://127.0.0.1:7"
+          && m.D453.viewport = None && m.D453.timeline = None
+      | None -> false);
+   (* duplicate top-level keys are last-wins for endpoints,
+      viewport and recording alike (the JSON parser folds
+      before decode looks fields up) *)
+   check "D453 decode duplicate top keys last wins"
+     (match
+        ok453
+          ("{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\
+            \"backend\":\"ws://127.0.0.1:2\"},\
+            \"endpoints\":{\"ui\":\"ws://127.0.0.1:3\",\
+            \"backend\":\"ws://127.0.0.1:4\"}}")
+      with
+      | Some m ->
+          m.D453.ui = "ws://127.0.0.1:3"
+          && m.D453.backend = "ws://127.0.0.1:4"
+      | None -> false);
+   check "D453 decode duplicate viewport recording last wins"
+     ((match
+         ok453
+           (with453
+              "\"viewport\":{\"cols\":1,\"rows\":2},\
+               \"viewport\":{\"cols\":3,\"rows\":4}")
+       with
+       | Some m -> m.D453.viewport = Some (3, 4)
+       | None -> false)
+      && match
+           ok453
+             (with453
+                "\"recording\":{\"timeline\":\"/a\"},\
+                 \"recording\":{\"timeline\":\"/b\"}")
+         with
+         | Some m -> m.D453.timeline = Some "/b"
+         | None -> false);
+   (* field names are case-sensitive at both levels, and
+      non-object endpoints / non-object top levels all
+      collapse to the one endpoints error message *)
+   check "D453 decode case and shape collapse"
+     (List.for_all
+        (fun s -> err453 s = Some ep_err453)
+        [ "{\"Endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\
+             \"backend\":\"ws://127.0.0.1:2\"}}";
+          "{\"endpoints\":{\"UI\":\"ws://127.0.0.1:1\",\
+             \"backend\":\"ws://127.0.0.1:2\"}}";
+          "{\"endpoints\":null}"; "{\"endpoints\":[]}";
+          "null"; "42"; "true" ]);
+   (* viewport cols accepts max_int and ignores extra
+      fields; bool/null cols/rows are the viewport error *)
+   check "D453 viewport max int and extra fields"
+     ((match
+         ok453
+           (with453
+              ("\"viewport\":{\"cols\":"
+              ^ string_of_int max_int
+              ^ ",\"rows\":1,\"extra\":true}"))
+       with
+       | Some m -> m.D453.viewport = Some (max_int, 1)
+       | None -> false)
+      && err453
+           (with453 "\"viewport\":{\"cols\":true,\"rows\":null}")
+         = Some "viewport cols/rows must be positive integers");
+   (* a plus sign or leading zero in a viewport number is
+      not a viewport error at all: JSON syntax rejects it
+      first and the parser message surfaces verbatim *)
+   check "D453 viewport number syntax is parse error"
+     (err453 (with453 "\"viewport\":{\"cols\":+80,\"rows\":24}")
+      = Some "Unexpected character '+'"
+      && err453 (with453 "\"viewport\":{\"cols\":080,\"rows\":24}")
+         = Some "Expected ',' or '}'");
+   (* timeline is kept byte-verbatim once absolute: double
+      slash, dotdot and spaces survive, extra recording
+      fields ignored; a recording without timeline errors *)
+   check "D453 timeline verbatim"
+     ((match
+         ok453
+           (with453
+              "\"recording\":{\"timeline\":\"//a/../b c\",\
+               \"extra\":1}")
+       with
+       | Some m -> m.D453.timeline = Some "//a/../b c"
+       | None -> false)
+      && err453 (with453 "\"recording\":{\"other\":\"/x\"}")
+         = Some "recording.timeline must be an absolute path");
+   (* BOM and CRLF are accepted, trailing whitespace is
+      accepted, trailing garbage is a parse error; a
+      unicode escape inside the ui string decodes before
+      endpoint validation *)
+   check "D453 decode bom crlf trailing escape"
+     ((match ok453 ("\239\187\191" ^ good453) with
+       | Some m -> m.D453.ui = "ws://127.0.0.1:1"
+       | None -> false)
+      && (match
+            ok453
+              "{\r\n\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\
+               \"backend\":\"ws://127.0.0.1:2\"}\r\n}"
+          with
+          | Some m -> m.D453.backend = "ws://127.0.0.1:2"
+          | None -> false)
+      && ok453 (good453 ^ "  \n\t") <> None
+      && err453 (good453 ^ " x")
+         = Some "Unexpected trailing content"
+      && match
+           ok453
+             (ep453 "\"ws://127.0.0.1:\\u0031\""
+                "\"ws://127.0.0.1:2\"")
+         with
+         | Some m -> m.D453.ui = "ws://127.0.0.1:1"
+         | None -> false);
+   (* exact parser messages for malformed input, and the
+      endpoints error takes precedence over a bad viewport
+      when both are wrong *)
+   check "D453 decode exact parse errors precedence"
+     (err453 "{" = Some "Expected string key"
+      && err453 "not json" = Some "Expected null"
+      && err453 "{\"a\":}" = Some "Unexpected character '}'"
+      && err453 "{'endpoints':{}}" = Some "Expected string key"
+      && err453 "{endpoints:{}}" = Some "Expected string key"
+      && err453
+           "{\"endpoints\":{\"ui\":\"x\",\"backend\":\"y\"},\
+            \"viewport\":{\"cols\":0,\"rows\":0}}"
+         = Some ep_err453);
+   let trace453 pairs =
+     let calls = ref [] in
+     let getenv name =
+       calls := name :: !calls;
+       List.assoc_opt name pairs
+     in
+     let result = D453.resolve ~getenv () in
+     (List.rev !calls, result)
+   in
+   (* getenv sequence: unset, invalid and the default name
+      each query OPENCODE_DRIVE only; the default result is
+      the physically shared defaults record, and names with
+      surrounding spaces are config errors, not trimmed *)
+   check "D453 resolve getenv sequence defaults shared"
+     (let calls, result = trace453 [] in
+      calls = [ "OPENCODE_DRIVE" ]
+      && (match result with
+          | Error e -> e.D453.reason = "config" && e.D453.path = None
+          | Ok _ -> false)
+      && (let calls, result =
+            trace453 [ ("OPENCODE_DRIVE", "1") ]
+          in
+          calls = [ "OPENCODE_DRIVE" ]
+          && match result with
+             | Ok m -> m == D453.defaults
+             | Error _ -> false)
+      && List.for_all
+           (fun name ->
+             let calls, result =
+               trace453 [ ("OPENCODE_DRIVE", name) ]
+             in
+             calls = [ "OPENCODE_DRIVE" ]
+             && match result with
+                | Error e ->
+                    e.D453.reason = "config"
+                    && e.D453.message
+                       = "Invalid Drive configuration: \
+                          OPENCODE_DRIVE must be a valid Drive \
+                          instance name"
+                | Ok _ -> false)
+           [ "1 "; " 1"; "a/b" ]);
+   (* a file name queries HOME before XDG_STATE_HOME (the
+      default argument is evaluated first) and queries both
+      even when DRIVE_REGISTRY_DIR is set and wins *)
+   check "D453 resolve file getenv order registry wins"
+     (let calls, result =
+        trace453
+          [
+            ("OPENCODE_DRIVE", "inst");
+            ("DRIVE_REGISTRY_DIR", "/tmp/d453-none/reg");
+            ("XDG_STATE_HOME", "/tmp/d453-none/state");
+            ("HOME", "/tmp/d453-none/home");
+          ]
+      in
+      calls
+      = [ "OPENCODE_DRIVE"; "HOME"; "XDG_STATE_HOME";
+          "DRIVE_REGISTRY_DIR" ]
+      && match result with
+         | Error e ->
+             e.D453.reason = "not-found"
+             && e.D453.path = Some "/tmp/d453-none/reg/inst.json"
+             && e.D453.message
+                = "Drive manifest not found: \
+                   /tmp/d453-none/reg/inst.json"
+         | Ok _ -> false);
+   (* empty env values are values, not absence: an empty
+      registry dir yields a bare relative file name, an
+      empty XDG_STATE_HOME yields a relative state path,
+      and a trailing slash on the registry dir does not
+      double *)
+   check "D453 resolve empty env composition"
+     ((let _calls, result =
+         trace453
+           [
+             ("OPENCODE_DRIVE", "inst");
+             ("DRIVE_REGISTRY_DIR", "");
+           ]
+       in
+       match result with
+       | Error e ->
+           e.D453.reason = "not-found"
+           && e.D453.path = Some "inst.json"
+       | Ok _ -> false)
+      && (let _calls, result =
+            trace453
+              [
+                ("OPENCODE_DRIVE", "inst");
+                ("XDG_STATE_HOME", "");
+                ("HOME", "/tmp/d453-none/home");
+              ]
+          in
+          match result with
+          | Error e ->
+              e.D453.path
+              = Some "opencode-drive/instances/inst.json"
+          | Ok _ -> false)
+      && (let _calls, result =
+            trace453
+              [
+                ("OPENCODE_DRIVE", "inst");
+                ("DRIVE_REGISTRY_DIR", "/tmp/d453-none/reg/");
+              ]
+          in
+          match result with
+          | Error e ->
+              e.D453.path = Some "/tmp/d453-none/reg/inst.json"
+          | Ok _ -> false)
+      && let _calls, result =
+           trace453
+             [ ("OPENCODE_DRIVE", "inst"); ("HOME", "") ]
+         in
+         match result with
+         | Error e ->
+             e.D453.path
+             = Some ".local/state/opencode-drive/instances/inst.json"
+         | Ok _ -> false);
+   (* real files: a symlinked manifest resolves through the
+      link, a BOM manifest decodes, an empty manifest is a
+      decode error naming the file with the parser message *)
+   let root453 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("d453-drive-" ^ string_of_int (Unix.getpid ()))
+   in
+   (try Unix.mkdir root453 0o755 with _ -> ());
+   let write453 name contents =
+     let oc = open_out_bin (Filename.concat root453 name) in
+     output_string oc contents;
+     close_out oc
+   in
+   write453 "real453.json" good453;
+   (try
+      Unix.symlink
+        (Filename.concat root453 "real453.json")
+        (Filename.concat root453 "link453.json")
+    with Unix.Unix_error _ -> ());
+   write453 "bom453.json" ("\239\187\191" ^ good453);
+   write453 "empty453.json" "";
+   let resolve453 name =
+     D453.resolve
+       ~getenv:(fun key ->
+         List.assoc_opt key
+           [
+             ("OPENCODE_DRIVE", name);
+             ("DRIVE_REGISTRY_DIR", root453);
+           ])
+       ()
+   in
+   check "D453 resolve symlink and bom files"
+     ((match resolve453 "link453" with
+       | Ok m -> m.D453.ui = "ws://127.0.0.1:1"
+       | Error _ -> false)
+      && match resolve453 "bom453" with
+         | Ok m -> m.D453.backend = "ws://127.0.0.1:2"
+         | Error _ -> false);
+   check "D453 resolve empty file decode error"
+     (match resolve453 "empty453" with
+      | Error e ->
+          e.D453.reason = "decode"
+          && e.D453.path
+             = Some (Filename.concat root453 "empty453.json")
+          && e.D453.message
+             = "Invalid Drive manifest: "
+               ^ Filename.concat root453 "empty453.json"
+               ^ ": Unexpected end of input"
+      | Ok _ -> false);
+   (* a raising getenv propagates untouched, for the drive
+      name and for a later registry lookup alike *)
+   check "D453 resolve getenv exception passthrough"
+     ((try
+         ignore
+           (D453.resolve
+              ~getenv:(fun _ -> failwith "boom453")
+              ());
+         false
+       with Failure msg -> msg = "boom453")
+      && try
+           ignore
+             (D453.resolve
+                ~getenv:(fun key ->
+                  if key = "OPENCODE_DRIVE" then Some "inst"
+                  else failwith "late453")
+                ());
+           false
+         with Failure msg -> msg = "late453");
+   (* defaults record update copies: deriving a variant
+      leaves the shared defaults untouched for the next
+      resolve of the default name *)
+   check "D453 defaults copy isolation"
+     (let derived =
+        { D453.defaults with D453.ui = "ws://127.0.0.1:9" }
+      in
+      derived.D453.ui = "ws://127.0.0.1:9"
+      && D453.defaults.D453.ui = "ws://127.0.0.1:40900"
+      && D453.defaults.D453.backend = "ws://127.0.0.1:40950"
+      && match
+           D453.resolve
+             ~getenv:(fun key ->
+               if key = "OPENCODE_DRIVE" then Some "1" else None)
+             ()
+         with
+         | Ok m -> m == D453.defaults
+         | Error _ -> false);
+   List.iter
+     (fun name ->
+       try Sys.remove (Filename.concat root453 name) with _ -> ())
+     [ "real453.json"; "link453.json"; "bom453.json"; "empty453.json" ];
+   (try Unix.rmdir root453 with _ -> ()));
+
   print_endline "test_serve_slice_a ok"
