@@ -2266,3 +2266,25 @@ PASS claim. Oracle segmented splice
 (S122 oracle + S123 probe increment),
 no fresh full oracle double-run.
 Coverage-only, no SLA source gap.
+
+AE12-S124 run --server generic-env residual 56
+deterministic subset (8 new cases,
+2030 total): PYTHONPATH=1, PYTHONHOME=1,
+PYTHONSTARTUP=1, PYTHONDONTWRITEBYTECODE=1,
+PYTHONHASHSEED=1, PYTHONIOENCODING=1,
+PYTHONWARNINGS=1, PYTHONBREAKPOINT=1 (each set to 1 in harness/oracle env) all
+code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim. Oracle segmented splice
+(S123 oracle + S124 probe increment),
+no fresh full oracle double-run.
+Coverage-only, no SLA source gap.
