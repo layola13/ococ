@@ -1308,7 +1308,13 @@ let slash_head_js text =
 (* prompt/autocomplete.tsx: fuzzysort.go over value (trimEnd),
    description for slash commands only, and aliases joined with a
    space; threshold 0.5 for references, 0 for commands, limit 10;
-   a prefix or alias match doubles the score. The scoreFn's
+   a prefix or alias match doubles the score. User-ordered
+   deviation (2026-12-26): plugin command families (/cxu-...,
+   /cxu-relay-...) outgrew the limit, so command prefix matches are
+   never truncated -- all of them list first (the popup scrolls),
+   and non-prefix fuzzy matches only fill the list up to the
+   original 10. Reference filtering keeps the original limit.
+   The scoreFn's
    1 + frecency factor reads obj.path, which no non-file option
    carries -- skills, reference aliases, agents and commands are
    built without one (the alias's name is the inserted part's
@@ -1347,7 +1353,18 @@ let filter_options mode query options =
         (trim_end
            (if starts_with prefix opt.display then opt.display else opt.value))
     in
-    Fuzzy.go ~threshold ~limit:10
+    let is_prefix (opt : completion_option) =
+      starts_with (prefix ^ query) (target opt)
+      || matched_alias query opt <> None
+    in
+    (* command mode ranks every candidate so no prefix match can
+       fall below the cut; reference/directory keep limit 10 *)
+    let limit =
+      match mode with
+      | Command -> List.length options
+      | Reference | Directory -> 10
+    in
+    Fuzzy.go ~threshold ~limit
       ~keys:(fun (opt : completion_option) ->
         [
           Some (target opt);
@@ -1355,14 +1372,19 @@ let filter_options mode query options =
           Some (String.concat " " opt.aliases);
         ])
       ~score_fn:(fun _scores combined index ->
-        let opt = arr.(index) in
-        if
-          starts_with (prefix ^ query) (target opt)
-          || matched_alias query opt <> None
-        then combined *. 2.0
-        else combined)
+        if is_prefix arr.(index) then combined *. 2.0 else combined)
       search options
     |> List.map (fun i -> arr.(i))
+    |> (fun ranked ->
+         match mode with
+         | Reference | Directory -> ranked
+         | Command ->
+             (* prefix matches first, all of them; fuzzy matches
+                fill only up to the original 10 rows total *)
+             let prefix_matches, rest = List.partition is_prefix ranked in
+             let fill = max 0 (10 - List.length prefix_matches) in
+             prefix_matches
+             @ List.filteri (fun i _ -> i < fill) rest)
     |> List.map (fun (opt : completion_option) ->
            match matched_alias query opt with
            | None -> opt
@@ -1699,7 +1721,7 @@ let take n list = List.filteri (fun i _ -> i < n) list
    trigger opens reference completion; whitespace or moving before the
    trigger hides it. Options: reference = skills, references, agents
    (fuzzy) then files (pre-ranked), capped at 10; command = commands
-   sorted by display. *)
+   sorted by display, prefix matches uncapped (filter_options). *)
 let refresh_autocomplete state candidates =
   if state.dismissed = Some state.text then { state with autocomplete = None }
   else
@@ -1753,7 +1775,7 @@ let refresh_autocomplete state candidates =
               candidates.commands
           in
           if query = "" then commands
-          else take 10 (filter_options Command query commands)
+          else filter_options Command query commands
       | Reference -> (
           (* reference-completion.ts matchReferenceQuery: exact
              @alias lists only that reference -- every row the
