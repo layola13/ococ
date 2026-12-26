@@ -126296,4 +126296,268 @@ None, None ));
       | exception Invalid_argument message ->
           message = "Text is too long for a QR Code: 2954 bytes"));
 
+  (* D436 (self-select, serve P0, codemode skipped): Websocket
+     deep boundary remainder. D132 pinned the RFC accept vector,
+     handshake text, base64/hex spots, opcode roundtrip spots,
+     small/length-form encodes, close spot, masked hello,
+     incremental split, unmasked error, RSV, 126/127 masked feeds
+     and too-large; D337 pinned odd/invalid hex, binary base64,
+     untrimmed accept, Other-opcode wrap/raise, close extremes,
+     control opcodes, nonminimal lengths, error-then-reuse,
+     pending retention, exactly-64MiB wait, all-ones length and
+     mask rotation. This face pins the remainder: base64 output
+     for every length residue 0..7 and the full 0..255 byte sweep
+     (length, prefix, suffix), mixed-case hex, accept/handshake
+     lengths, encode header bytes and totals at 125/126/127/255/
+     256/65535/65536, fin=false text and continuation, exact
+     ping/pong/binary bytes, close code 0 and reason payload,
+     close_code on 1-byte and 3-byte payloads, opcode mapping
+     for all of 0..15 plus negative Other, mask key split across
+     feeds, 126-form header split at 3 bytes, fragmented
+     text+continuation sequence, ping/pong/close in one chunk,
+     64MiB+1 declared length error, unmasked empty frame, zero
+     mask key, server (unmasked) frame rejection, byte-at-a-time
+     feeding, many frames in one chunk, and a 256-byte all-values
+     masked payload roundtrip. Residuals pinned as-is: Other 16
+     encodes into the RSV1 bit (0x90) with no validation, and
+     close_frame with a negative or >65535 code raises
+     Invalid_argument "Char.chr" rather than a domain message. *)
+  let hex436 s =
+    String.concat ""
+      (List.init (String.length s) (fun i ->
+           Printf.sprintf "%02x" (Char.code s.[i])))
+  in
+  let masked436 ?(fin = true) opcode payload mask =
+    let len = String.length payload in
+    let b0 = (if fin then 0x80 else 0) lor opcode in
+    let header =
+      if len < 126 then
+        String.init 2 (fun i ->
+            Char.chr (if i = 0 then b0 else 0x80 lor len))
+      else if len <= 0xffff then
+        String.init 4 (fun i ->
+            Char.chr
+              (match i with
+              | 0 -> b0
+              | 1 -> 0x80 lor 126
+              | 2 -> len lsr 8
+              | _ -> len land 0xff))
+      else
+        String.init 10 (fun i ->
+            Char.chr
+              (match i with
+              | 0 -> b0
+              | 1 -> 0x80 lor 127
+              | _ -> (len lsr (8 * (9 - i))) land 0xff))
+    in
+    header ^ mask
+    ^ String.init len (fun i ->
+          Char.chr (Char.code payload.[i] lxor Char.code mask.[i mod 4]))
+  in
+  let frames436 = function
+    | Websocket.Frames fs -> Some fs
+    | Websocket.Protocol_error _ -> None
+  in
+  check "D436 base64 every length residue"
+    (List.map
+       (fun n ->
+         Websocket.base64_encode (String.init n (fun i -> Char.chr (65 + i))))
+       [ 0; 1; 2; 3; 4; 5; 6; 7 ]
+    = [ ""; "QQ=="; "QUI="; "QUJD"; "QUJDRA=="; "QUJDREU="; "QUJDREVG";
+        "QUJDREVGRw==" ]);
+  check "D436 base64 all byte values sweep"
+    (let encoded = Websocket.base64_encode (String.init 256 Char.chr) in
+     String.length encoded = 344
+     && String.sub encoded 0 16 = "AAECAwQFBgcICQoL"
+     && String.sub encoded 336 8 = "/P3+/w==");
+  check "D436 hex mixed case and empty"
+    (hex436 (Websocket.hex_to_bytes "00Ff10aB") = "00ff10ab"
+    && Websocket.hex_to_bytes "" = "");
+  check "D436 accept and handshake lengths"
+    (String.length (Websocket.accept_key "x") = 28
+    && String.length (Websocket.handshake_response "x") = 129
+    && Websocket.accept_key "dGhlIHNhbXBsZSBub25jZQ=="
+       = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+  check "D436 encode short length boundary 125 126 127"
+    (let f125 = Websocket.text_frame (String.make 125 'a') in
+     let f126 = Websocket.text_frame (String.make 126 'a') in
+     let f127 = Websocket.text_frame (String.make 127 'a') in
+     String.length f125 = 127
+     && hex436 (String.sub f125 0 2) = "817d"
+     && String.length f126 = 130
+     && hex436 (String.sub f126 0 4) = "817e007e"
+     && String.length f127 = 131
+     && hex436 (String.sub f127 0 4) = "817e007f");
+  check "D436 encode 255 256 length headers"
+    (let f255 = Websocket.text_frame (String.make 255 'a') in
+     let f256 = Websocket.text_frame (String.make 256 'a') in
+     String.length f255 = 259
+     && hex436 (String.sub f255 0 4) = "817e00ff"
+     && String.length f256 = 260
+     && hex436 (String.sub f256 0 4) = "817e0100");
+  check "D436 encode 65535 65536 length forms"
+    (let f65535 = Websocket.text_frame (String.make 65535 'a') in
+     let f65536 = Websocket.text_frame (String.make 65536 'a') in
+     String.length f65535 = 65539
+     && hex436 (String.sub f65535 0 4) = "817effff"
+     && String.length f65536 = 65546
+     && hex436 (String.sub f65536 0 10) = "817f0000000000010000");
+  check "D436 encode fin false text continuation"
+    (hex436 (Websocket.encode_frame ~fin:false Websocket.Text "hi") = "01026869"
+    && hex436 (Websocket.encode_frame ~fin:false Websocket.Continuation "")
+       = "0000"
+    && hex436 (Websocket.encode_frame Websocket.Continuation "x") = "800178");
+  check "D436 ping pong binary exact bytes"
+    (hex436 (Websocket.encode_frame Websocket.Ping "ab") = "89026162"
+    && hex436 (Websocket.pong_frame "") = "8a00"
+    && hex436 (Websocket.binary_frame "\x00\xff") = "820200ff"
+    && hex436 (Websocket.text_frame "") = "8100");
+  check "D436 close zero and reason payload"
+    (hex436 (Websocket.close_frame 0) = "88020000"
+    && hex436 (Websocket.close_frame ~reason:"bye" 1001) = "880503e9627965"
+    && hex436 (Websocket.close_frame 65535) = "8802ffff");
+  check "D436 close code short and long payload"
+    (Websocket.close_code "" = None
+    && Websocket.close_code "\x03" = None
+    && Websocket.close_code "\x03\xe8x" = Some 1000
+    && Websocket.close_code "\xff\xff" = Some 65535);
+  check "D436 close code out of range raises char chr"
+    ((try
+        ignore (Websocket.close_frame (-1));
+        false
+      with Invalid_argument message -> message = "Char.chr")
+    && (try
+          ignore (Websocket.close_frame 65536);
+          false
+        with Invalid_argument message -> message = "Char.chr"));
+  check "D436 opcode mapping all sixteen"
+    (List.init 16 (fun i ->
+         Websocket.int_of_opcode (Websocket.opcode_of_int i))
+    = List.init 16 Fun.id
+    && Websocket.opcode_of_int 3 = Websocket.Other 3
+    && Websocket.opcode_of_int 11 = Websocket.Other 11
+    && Websocket.int_of_opcode (Websocket.opcode_of_int (-3)) = -3);
+  check "D436 encode other 15 and 16 rsv spill"
+    (hex436 (Websocket.encode_frame (Websocket.Other 15) "") = "8f00"
+    && hex436 (Websocket.encode_frame (Websocket.Other 16) "") = "9000"
+    && (try
+          ignore (Websocket.encode_frame (Websocket.Other (-1)) "");
+          false
+        with Invalid_argument message -> message = "Char.chr"));
+  check "D436 feed mask key split across chunks"
+    (let parser = Websocket.make_parser () in
+     let wire = masked436 1 "hello" "\x01\x02\x03\x04" in
+     frames436 (Websocket.feed parser (String.sub wire 0 4)) = Some []
+     && (match
+           frames436
+             (Websocket.feed parser
+                (String.sub wire 4 (String.length wire - 4)))
+         with
+        | Some [ frame ] ->
+            frame.Websocket.fin && frame.opcode = Websocket.Text
+            && frame.payload = "hello"
+        | _ -> false));
+  check "D436 feed 126 header split at three bytes"
+    (let parser = Websocket.make_parser () in
+     let wire = masked436 2 (String.make 126 'b') "\x01\x02\x03\x04" in
+     frames436 (Websocket.feed parser (String.sub wire 0 3)) = Some []
+     && (match
+           frames436
+             (Websocket.feed parser
+                (String.sub wire 3 (String.length wire - 3)))
+         with
+        | Some [ frame ] ->
+            frame.opcode = Websocket.Binary
+            && frame.payload = String.make 126 'b'
+        | _ -> false));
+  check "D436 feed fragmented text continuation"
+    (let parser = Websocket.make_parser () in
+     match
+       frames436
+         (Websocket.feed parser
+            (masked436 ~fin:false 1 "hel" "\x01\x02\x03\x04"
+            ^ masked436 0 "lo" "\x05\x06\x07\x08"))
+     with
+    | Some [ first; second ] ->
+        (not first.fin) && first.opcode = Websocket.Text
+        && first.payload = "hel" && second.fin
+        && second.opcode = Websocket.Continuation && second.payload = "lo"
+    | _ -> false);
+  check "D436 feed ping pong close one chunk"
+    (let parser = Websocket.make_parser () in
+     match
+       frames436
+         (Websocket.feed parser
+            (masked436 9 "x" "\x01\x02\x03\x04"
+            ^ masked436 10 "y" "\x01\x02\x03\x04"
+            ^ masked436 8 "\x03\xe8" "\x01\x02\x03\x04"))
+     with
+    | Some [ ping; pong; close ] ->
+        ping.opcode = Websocket.Ping && ping.payload = "x"
+        && pong.opcode = Websocket.Pong && pong.payload = "y"
+        && close.opcode = Websocket.Close
+        && Websocket.close_code close.payload = Some 1000
+    | _ -> false);
+  check "D436 feed declared 64mib plus one too large"
+    (let parser = Websocket.make_parser () in
+     let header =
+       String.init 14 (fun i ->
+           Char.chr
+             (match i with
+             | 0 -> 0x82
+             | 1 -> 0xff
+             | 6 -> 0x04
+             | 9 -> 0x01
+             | _ -> 0))
+     in
+     Websocket.feed parser header
+     = Websocket.Protocol_error "frame too large");
+  check "D436 feed unmasked empty and server frame rejected"
+    (Websocket.feed (Websocket.make_parser ()) "\x81\x00"
+     = Websocket.Protocol_error "unmasked client frame"
+    && Websocket.feed (Websocket.make_parser ()) (Websocket.text_frame "hi")
+       = Websocket.Protocol_error "unmasked client frame");
+  check "D436 feed zero mask key"
+    (let parser = Websocket.make_parser () in
+     match
+       frames436
+         (Websocket.feed parser (masked436 1 "abc" "\x00\x00\x00\x00"))
+     with
+    | Some [ frame ] -> frame.payload = "abc"
+    | _ -> false);
+  check "D436 feed byte at a time"
+    (let parser = Websocket.make_parser () in
+     let wire = masked436 1 "hello" "\x0a\x0b\x0c\x0d" in
+     let results =
+       List.init (String.length wire) (fun i ->
+           frames436 (Websocket.feed parser (String.sub wire i 1)))
+     in
+     List.for_all (fun r -> r = Some []) (List.filteri (fun i _ -> i < String.length wire - 1) results)
+     && (match List.nth results (String.length wire - 1) with
+        | Some [ frame ] -> frame.payload = "hello"
+        | _ -> false));
+  check "D436 feed many frames one chunk"
+    (let parser = Websocket.make_parser () in
+     let wire =
+       String.concat ""
+         (List.init 50 (fun i ->
+              masked436 1 (string_of_int i) "\x01\x02\x03\x04"))
+     in
+     match frames436 (Websocket.feed parser wire) with
+    | Some frames ->
+        List.length frames = 50
+        && List.map (fun f -> f.Websocket.payload) frames
+           = List.init 50 string_of_int
+    | None -> false);
+  check "D436 feed all byte values masked roundtrip"
+    (let parser = Websocket.make_parser () in
+     let payload = String.init 256 Char.chr in
+     match
+       frames436
+         (Websocket.feed parser (masked436 2 payload "\xaa\x55\xf0\x0f"))
+     with
+    | Some [ frame ] ->
+        frame.opcode = Websocket.Binary && frame.payload = payload
+    | _ -> false);
+
   print_endline "test_serve_slice_a ok"
