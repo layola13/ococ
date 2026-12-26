@@ -108924,4 +108924,169 @@ None, None ));
           answers = [ ("extra", Json.String "x"); ("a", Json.Bool true) ]
       | _ -> false));
 
+  (* D356 (self-select, D355 sent 96804 awaiting booking, codemode
+     skipped): Completions deep boundary. D203 pins shells order,
+     the six normalize aliases, tcsh/quote messages and script
+     aliasing/distinctness; this pins the remainder: exact script
+     byte lengths, digests and line counts for all four scripts
+     (byte-for-byte alignment guard), first/installation lines
+     (zsh alone puts #compdef before the begin marker), exactly
+     one begin/end marker each, a single trailing newline with no
+     CR/tab/NUL bytes, opencode mention counts, longest-line and
+     empty-line counts, normalize rejecting case/whitespace/NUL/
+     suffix variants with no trimming, script None for the same
+     variants, shells duplicate-free with every entry normalizing
+     and scripting, invalid_message %S escaping of backslash,
+     newline, tab and non-ASCII bytes (and firing even for a
+     valid shell name), and missing_message carrying no quotes
+     where invalid_message quotes every choice. Residual pinned
+     as-is: invalid_message escapes non-ASCII as decimal byte
+     escapes, so a UTF-8 shell name reads as byte numbers. *)
+  (let module C = Completions in
+   let script356 sh =
+     match C.script sh with Some s -> s | None -> failwith "D356 script"
+   in
+   let count356 sub s =
+     let ls = String.length sub and n = String.length s in
+     let c = ref 0 in
+     for i = 0 to n - ls do
+       if String.sub s i ls = sub then incr c
+     done;
+     !c
+   in
+   let lines356 s = String.split_on_char '\n' s in
+   let digest356 s = Digest.to_hex (Digest.string s) in
+   check "D356 bash script exact shape"
+     (let s = script356 "bash" in
+      String.length s = 33080
+      && digest356 s = "100e665d8335c2afadbd42f86dfcddf4"
+      && List.length (lines356 s) = 1433
+      && List.nth (lines356 s) 0 = "###-begin-opencode-completions-###"
+      && List.nth (lines356 s) 2 = "# Static completion script for Bash"
+      && List.nth (lines356 s) 5
+         = "#   opencode --completions bash >> ~/.bashrc");
+   check "D356 zsh script exact shape compdef first"
+     (let s = script356 "zsh" in
+      String.length s = 22725
+      && digest356 s = "6a0aabd19d81d3ca98e0a0170cc9ca89"
+      && List.length (lines356 s) = 887
+      && List.nth (lines356 s) 0 = "#compdef opencode"
+      && List.nth (lines356 s) 1 = "###-begin-opencode-completions-###"
+      && List.nth (lines356 s) 3 = "# Static completion script for Zsh");
+   check "D356 fish script exact shape"
+     (let s = script356 "fish" in
+      String.length s = 54981
+      && digest356 s = "5396cf662fe09bbdf540647e21cd77ad"
+      && List.length (lines356 s) = 323
+      && List.nth (lines356 s) 2 = "# Static completion script for Fish"
+      && List.nth (lines356 s) 5
+         = "#   opencode --completions fish > \
+            ~/.config/fish/completions/opencode.fish");
+   check "D356 powershell script exact shape"
+     (let s = script356 "powershell" in
+      String.length s = 33654
+      && digest356 s = "52c375de481e13ed55ecb17aed7a2cfc"
+      && List.length (lines356 s) = 691
+      && List.nth (lines356 s) 2
+         = "# Static completion script for PowerShell"
+      && List.nth (lines356 s) 5
+         = "#   opencode --completions powershell > \
+            opencode-completion.ps1");
+   check "D356 alias scripts physically shared"
+     (script356 "sh" == script356 "bash"
+      && script356 "pwsh" == script356 "powershell"
+      && script356 "bash" != script356 "zsh"
+      && script356 "fish" != script356 "powershell");
+   check "D356 markers exactly once each"
+     (List.for_all
+        (fun sh ->
+          let s = script356 sh in
+          count356 "###-begin-opencode-completions-###" s = 1
+          && count356 "###-end-opencode-completions-###" s = 1)
+        [ "bash"; "zsh"; "fish"; "powershell" ]);
+   check "D356 single trailing newline end marker last"
+     (List.for_all
+        (fun sh ->
+          let s = script356 sh in
+          let n = String.length s in
+          s.[n - 1] = '\n'
+          && String.sub s (n - 2) 2 <> "\n\n"
+          && List.nth (lines356 s) (List.length (lines356 s) - 2)
+             = "###-end-opencode-completions-###"
+          && List.nth (lines356 s) (List.length (lines356 s) - 1) = "")
+        [ "bash"; "zsh"; "fish"; "powershell"; "sh"; "pwsh" ]);
+   check "D356 no cr tab nul bytes"
+     (List.for_all
+        (fun sh ->
+          let s = script356 sh in
+          count356 "\r" s = 0 && count356 "\t" s = 0
+          && count356 "\x00" s = 0)
+        [ "bash"; "zsh"; "fish"; "powershell" ]);
+   check "D356 opencode mention counts"
+     (count356 "opencode" (script356 "bash") = 121
+      && count356 "opencode" (script356 "zsh") = 115
+      && count356 "opencode" (script356 "fish") = 316
+      && count356 "opencode" (script356 "powershell") = 62);
+   check "D356 longest and empty line counts"
+     (let stat sh =
+        let ls = lines356 (script356 sh) in
+        ( List.fold_left (fun a l -> max a (String.length l)) 0 ls,
+          List.length (List.filter (fun l -> l = "") ls) )
+      in
+      stat "bash" = (160, 194) && stat "zsh" = (172, 88)
+      && stat "fish" = (314, 3) && stat "powershell" = (281, 22));
+   check "D356 normalize rejects case whitespace nul suffix"
+     (List.for_all
+        (fun v -> C.normalize v = None)
+        [
+          "BASH"; "SH"; "Pwsh"; "powerShell"; " bash"; "bash "; "\tzsh";
+          "zsh\n"; "fish\x00"; "powershell7"; "shh"; "-bash"; "--bash";
+          "ba sh"; "pws"; "power"; "z"; "fishy";
+        ]);
+   check "D356 script none for rejected variants"
+     (List.for_all
+        (fun v -> C.script v = None)
+        [ "BASH"; ""; " bash"; "bash "; "tcsh"; "cmd"; "elvish"; "nu" ]);
+   check "D356 shells duplicate free all resolve"
+     (List.length C.shells = 6
+      && List.sort_uniq String.compare C.shells
+         = List.sort String.compare C.shells
+      && List.for_all
+           (fun sh ->
+             match C.normalize sh with
+             | Some canon ->
+                 List.mem canon [ "bash"; "zsh"; "fish"; "powershell" ]
+                 && C.script sh = C.script canon
+             | None -> false)
+           C.shells);
+   check "D356 invalid message escapes"
+     (let tail =
+        ". Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \
+         \"sh\" | \"pwsh\""
+      in
+      C.invalid_message "" = "Invalid value for flag --completions: \"\"" ^ tail
+      && C.invalid_message "a\\b"
+         = "Invalid value for flag --completions: \"a\\\\b\"" ^ tail
+      && C.invalid_message "a\nb"
+         = "Invalid value for flag --completions: \"a\\nb\"" ^ tail
+      && C.invalid_message "a\tb"
+         = "Invalid value for flag --completions: \"a\\tb\"" ^ tail);
+   check "D356 invalid message nonascii byte escapes valid name"
+     (C.invalid_message "\xc3\xa9"
+      = "Invalid value for flag --completions: \"\\195\\169\". Expected: \
+         \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""
+      && C.invalid_message "\xff"
+         = "Invalid value for flag --completions: \"\\255\". Expected: \
+            \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""
+      && C.invalid_message "bash"
+         = "Invalid value for flag --completions: \"bash\". Expected: \
+            \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\"");
+   check "D356 missing message unquoted choices"
+     (C.missing_message
+      = "Missing value for flag --completions. Expected: bash | zsh | \
+         fish | powershell | sh | pwsh"
+      && count356 "\"" C.missing_message = 0
+      && count356 "\"" (C.invalid_message "x") = 14
+      && String.length C.missing_message < String.length (C.invalid_message "x")));
+
   print_endline "test_serve_slice_a ok"
