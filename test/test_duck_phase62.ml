@@ -130,7 +130,7 @@ let make_main () =
       wo_indexes = [ idx "par_code" "par" [ "code" ] true ];
       wo_without_rowid = [ ("worp", [ "a"; "b" ]) ];
       wo_without_rowid_order = [];
-      wo_fts5 = []; wo_rtree = [];
+      wo_fts5 = []; wo_rtree = []; wo_geopoly = [];
       wo_constraints =
         [ ("par", tc ~pk:[ "id" ] ());
           ("parc", tc ~pk:[ "a"; "b" ] ());

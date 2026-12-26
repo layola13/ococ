@@ -39,7 +39,11 @@
    likewise rebuilds an rtree/rtree_i32 table's logical
    rows from its _node/_rowid/_parent shadows under a
    structural validation gate, and the writer
-   re-synthesizes a balanced rtree on export), VIRTUAL generated
+   re-synthesizes a balanced rtree on export; phase
+   216 does the same for a geopoly table, whose
+   _shape polygon blob rides in the _rowid shadow's
+   a0 column -- see Duck_geopoly for the polygon
+   semantics), VIRTUAL generated
    column values (filled NULL and flagged), expression
    defaults, index btrees (schema indexes are listed in
    the schema but not scanned; table scan is the read
@@ -2009,9 +2013,11 @@ let rtree_node_size ~page_size ~reserved dims =
   let cell_size = 8 + (8 * dims) in
   min (4 + (51 * cell_size)) (page_size - reserved - 64)
 
-let reconstruct_rtree img ti decl find_ti =
+let reconstruct_rtree ?module_name img ti decl find_ti =
   let module_name =
-    if decl.rt_i32 then "rtree_i32" else "rtree"
+    match module_name with
+    | Some name -> name
+    | None -> if decl.rt_i32 then "rtree_i32" else "rtree"
   in
   let skip detail =
     Error
@@ -2339,6 +2345,164 @@ let reconstruct_rtree img ti decl find_ti =
                 in
                 Int id :: values @ aux))
 
+(* ---- geopoly declaration parsing + shadow rebuild
+   (phase 216) ----
+
+   CREATE VIRTUAL TABLE geo USING geopoly(label,
+   weight): the declared columns are _shape (hidden,
+   the polygon blob) plus the auxiliary columns named
+   in the argument list, which may be empty or absent
+   entirely.  Geopoly is an rtree interface with two
+   dimensions: the shadows are the rtree ones
+   (<name>_node/_rowid/_parent), each leaf cell holds
+   the polygon's bounding box as float32 min/max
+   pairs, and _rowid's a0 column holds the _shape
+   blob itself, a1.. the auxiliary values.  The
+   rebuild reuses the rtree structural validation
+   gate, then checks each row the way sqlite's insert
+   would have produced it: _shape is a blob (a valid
+   polygon blob whose bounding box equals the leaf
+   cell, or a malformed blob, which sqlite accepts
+   with a zero bounding box) or GeoJSON text naming a
+   valid polygon with a matching box (sqlite converts
+   text to the blob on insert, so text in the shadow
+   only arrives by hand); anything else -- NULL or
+   numeric _shape, invalid JSON text, a box that
+   disagrees with the shape -- demotes to a named
+   skip and the shadows import as ordinary tables.
+   Logical rows are _shape plus auxiliary values in
+   rowid order; rowids themselves are not stored,
+   like the FTS5 rebuilds, so export reassigns them
+   1..n in row order.  The polygon semantics live in
+   Duck_geopoly. *)
+
+type geopoly_decl = { gp_aux_columns : string list }
+
+let geopoly_columns decl = "_shape" :: decl.gp_aux_columns
+
+let parse_geopoly_decl sql =
+  let args =
+    match virtual_table_args sql with
+    | Ok args -> Ok args
+    | Error "no module argument list" -> Ok []
+    | Error detail -> Error detail
+  in
+  match args with
+  | Error detail -> Error detail
+  | Ok [ arg ] when trim arg = "" -> Ok { gp_aux_columns = [] }
+  | Ok args ->
+      let parse_arg arg =
+        let arg = trim arg in
+        if arg = "" then Error "empty argument"
+        else if arg.[0] = '+' then
+          Error
+            ("auxiliary marker in geopoly argument: " ^ arg)
+        else
+          let name_rest =
+            match parse_quoted_at arg 0 with
+            | Some (name, past) ->
+                Some
+                  ( name,
+                    String.sub arg past
+                      (String.length arg - past) )
+            | None ->
+                let m = String.length arg in
+                let j = ref 0 in
+                while !j < m && is_ident_char arg.[!j] do
+                  incr j
+                done;
+                if
+                  !j = 0
+                  || (arg.[0] >= '0' && arg.[0] <= '9')
+                then None
+                else
+                  Some
+                    ( String.sub arg 0 !j,
+                      String.sub arg !j (m - !j) )
+          in
+          match name_rest with
+          | None -> Error ("unparseable argument: " ^ arg)
+          | Some (name, _rest) ->
+              if name = "" then Error "empty column name"
+              else Ok name
+      in
+      let rec collect acc = function
+        | [] -> Ok (List.rev acc)
+        | arg :: rest -> (
+            match parse_arg arg with
+            | Error detail -> Error detail
+            | Ok name -> collect (name :: acc) rest)
+      in
+      (match collect [] args with
+       | Error detail -> Error detail
+       | Ok names ->
+           let lowered =
+             List.map lowercase ("_shape" :: names)
+           in
+           if
+             List.length lowered
+             <> List.length (List.sort_uniq compare lowered)
+           then Error "duplicate column name"
+           else Ok { gp_aux_columns = names })
+
+let reconstruct_geopoly img ti decl find_ti =
+  let skip detail =
+    Error
+      ("virtual table (module geopoly): " ^ detail
+       ^ "; shadow tables imported as ordinary tables")
+  in
+  let rtree_decl =
+    { rt_i32 = false;
+      rt_id_column = "rowid";
+      rt_coord_columns = [ "x0"; "x1"; "y0"; "y1" ];
+      rt_aux_columns = "_shape" :: decl.gp_aux_columns }
+  in
+  match
+    reconstruct_rtree ~module_name:"geopoly" img ti
+      rtree_decl find_ti
+  with
+  | Error reason -> Error reason
+  | Ok rows ->
+      let rec validate acc = function
+        | [] -> Ok (List.rev acc)
+        | row :: rest -> (
+            match row with
+            | Int _id
+              :: Float mnx :: Float mxx :: Float mny
+              :: Float mxy :: shape :: aux ->
+                let expected =
+                  match shape with
+                  | Blob bytes -> (
+                      match Duck_geopoly.parse_blob bytes with
+                      | Some polygon ->
+                          Some
+                            (Duck_geopoly.bbox_coords polygon)
+                      | None -> Some (0.0, 0.0, 0.0, 0.0))
+                  | Text text -> (
+                      match Duck_geopoly.parse_json text with
+                      | Some polygon ->
+                          Some
+                            (Duck_geopoly.bbox_coords polygon)
+                      | None -> None)
+                  | Null | Int _ | Float _ -> None
+                in
+                (match expected with
+                 | Some (emnx, emxx, emny, emxy)
+                   when emnx = mnx && emxx = mxx
+                        && emny = mny && emxy = mxy ->
+                     validate ((shape :: aux) :: acc) rest
+                 | Some _ ->
+                     skip
+                       "_shape bounding box does not match \
+                        the leaf cell, not rebuilt"
+                 | None ->
+                     skip
+                       "_shape does not contain a valid \
+                        polygon, not rebuilt")
+            | _ -> skip "unexpected leaf row shape, not rebuilt")
+      in
+      validate [] rows
+
 (* Phases 63/65: shadow-aware import planning, shared
    by [import_to_duck] and the phase-64 schema
    derivation so both agree on which shadow tables a
@@ -2445,6 +2609,9 @@ type fts_rebuild =
   (* declaration, reconstructed logical rows in id
      order (phase 69; validation already passed) *)
   | Rtree_rebuild of rtree_decl * value list list
+  (* declaration, reconstructed logical rows in
+     rowid order (phase 216) *)
+  | Geopoly_rebuild of geopoly_decl * value list list
 
 let contentful_shadow_suffixes =
   [ "_data"; "_idx"; "_content"; "_docsize"; "_config" ]
@@ -3732,6 +3899,23 @@ let plan_virtual_tables img entries tis =
                     claim ti rtree_shadow_suffixes
                       (Rtree_rebuild (decl, rows))
                 | Error reason -> Error reason)
+          else if lowercase module_name = "geopoly" then
+            match parse_geopoly_decl ti.ti_sql with
+            | Error detail ->
+                Error
+                  ("virtual table (module " ^ module_name
+                   ^ "): unparseable declaration ("
+                   ^ detail
+                   ^ "); shadow tables imported as \
+                      ordinary tables")
+            | Ok decl -> (
+                match
+                  reconstruct_geopoly img ti decl find_ti
+                with
+                | Ok rows ->
+                    claim ti rtree_shadow_suffixes
+                      (Geopoly_rebuild (decl, rows))
+                | Error reason -> Error reason)
           else if lowercase module_name <> "fts5" then
             Error
               ("virtual table (module " ^ module_name
@@ -3996,6 +4180,8 @@ let import_to_duck_classified path =
                       (List.map fst decl_columns, rows)
                   | Rtree_rebuild (decl, rows) ->
                       (rtree_columns decl, rows)
+                  | Geopoly_rebuild (decl, rows) ->
+                      (geopoly_columns decl, rows)
                 in
                 count_floats logical;
                 create_and_import ti.ti_name columns
@@ -4771,13 +4957,15 @@ type write_options = {
   wo_fts5 : (string * write_fts5) list;
   (* table -> rtree virtual-table spec (phase 69) *)
   wo_rtree : (string * write_rtree) list;
+  (* table -> geopoly virtual-table spec (phase 216) *)
+  wo_geopoly : (string * geopoly_decl) list;
 }
 
 let no_write_options =
   { wo_column_types = []; wo_indexes = [];
     wo_without_rowid = []; wo_constraints = [];
     wo_without_rowid_order = []; wo_fts5 = [];
-    wo_rtree = [] }
+    wo_rtree = []; wo_geopoly = [] }
 
 type write_report = {
   wr_tables : int;
@@ -4819,6 +5007,9 @@ type write_report = {
   (* rtree virtual tables produced (phase 69); their
      shadow tables are included in [wr_tables] *)
   wr_rtree_tables : int;
+  (* geopoly virtual tables produced (phase 216);
+     their shadow tables are included in [wr_tables] *)
+  wr_geopoly_tables : int;
 }
 
 let write_page_size = 4096
@@ -10930,6 +11121,16 @@ let rtree_create_sql name decl =
     (if decl.rt_i32 then "rtree_i32" else "rtree")
     (String.concat ", " column_defs)
 
+let geopoly_create_sql name decl =
+  match decl.gp_aux_columns with
+  | [] ->
+      Printf.sprintf "CREATE VIRTUAL TABLE %s USING geopoly"
+        (quote_ident name)
+  | aux ->
+      Printf.sprintf "CREATE VIRTUAL TABLE %s USING geopoly(%s)"
+        (quote_ident name)
+        (String.concat ", " (List.map quote_ident aux))
+
 (* Emit one rtree virtual table and its shadows.
    [entries] is (id, coordinate values, numeric
    coordinates, auxiliary write values) per row, ids
@@ -10944,7 +11145,7 @@ type rtree_node = {
   rn_children : rtree_node list;
 }
 
-let rtree_emit ps add_schema_row name decl entries =
+let rtree_emit ps add_schema_row name decl ~create_sql entries =
   let dims = List.length decl.rt_coord_columns / 2 in
   let cell_size = 8 + (8 * dims) in
   let node_size = 4 + (51 * cell_size) in
@@ -11134,8 +11335,7 @@ let rtree_emit ps add_schema_row name decl entries =
     let blob = Buffer.contents buf in
     blob ^ String.make (node_size - String.length blob) '\000'
   in
-  add_schema_row "table" name name 0
-    (Some (rtree_create_sql name decl));
+  add_schema_row "table" name name 0 (Some create_sql);
   let shadow suffix sql rows =
     let rootpage =
       build_btree ps ~root:None rows
@@ -11757,6 +11957,10 @@ let write_sqlite_file_with_options_classified_core db options path =
     let rtree_spec_of name =
       List.assoc_opt name options.wo_rtree
     in
+    let geopoly_shadow_tables = ref 0 in
+    let geopoly_spec_of name =
+      List.assoc_opt name options.wo_geopoly
+    in
     let shadow_names = ref [] in
     (let seen = ref [] in
      List.iter
@@ -12026,6 +12230,89 @@ let write_sqlite_file_with_options_classified_core db options path =
                        | _ -> ())
                    | _ -> ())))
        options.wo_fts5);
+    (* geopoly specs (phase 216): validate up front,
+       then emit in duck table order below *)
+    (let seen = ref [] in
+     List.iter
+       (fun (tname, decl) ->
+         if not (List.mem tname table_names) then
+           bad
+             ("sqlite export geopoly spec for unknown \
+               table: " ^ tname);
+         if List.mem (lowercase tname) !seen then
+           bad
+             ("sqlite export duplicate geopoly spec for \
+               table: " ^ tname);
+         seen := lowercase tname :: !seen;
+         if fts_spec_of tname <> None then
+           bad
+             ("sqlite export table " ^ tname
+              ^ " has both an fts5 and a geopoly spec");
+         if rtree_spec_of tname <> None then
+           bad
+             ("sqlite export table " ^ tname
+              ^ " has both a geopoly and an rtree spec");
+         let lowered =
+           List.map lowercase (geopoly_columns decl)
+         in
+         if
+           List.length (List.sort_uniq compare lowered)
+           <> List.length lowered
+         then
+           bad
+             ("sqlite export geopoly duplicate column \
+               name in " ^ tname);
+         if geopoly_columns decl <> columns_of tname then
+           bad
+             ("sqlite export geopoly columns for " ^ tname
+              ^ " do not match the duck table columns");
+         let conflict what =
+           bad
+             (Printf.sprintf
+                "sqlite export %s for geopoly table %s: a \
+                 virtual table takes no %s"
+                what tname what)
+         in
+         if List.mem_assoc tname options.wo_column_types
+         then conflict "declared types";
+         if List.mem_assoc tname options.wo_without_rowid
+         then conflict "WITHOUT ROWID key";
+         if
+           List.mem_assoc tname
+             options.wo_without_rowid_order
+         then conflict "WITHOUT ROWID key order";
+         if List.mem_assoc tname options.wo_constraints
+         then conflict "constraints";
+         if
+           List.exists
+             (fun ix -> ix.wi_table = tname)
+             options.wo_indexes
+         then conflict "indexes";
+         List.iter
+           (fun suffix ->
+             let shadow = tname ^ suffix in
+             if
+               List.exists
+                 (fun other ->
+                   lowercase other = lowercase shadow)
+                 table_names
+               || List.mem (lowercase shadow) !shadow_names
+               || List.exists
+                    (fun ix ->
+                      lowercase ix.wi_name
+                      = lowercase shadow)
+                    options.wo_indexes
+             then
+               bad
+                 (Printf.sprintf
+                    "sqlite export geopoly shadow table %s \
+                     collides with an existing table or \
+                     index name"
+                    shadow);
+             shadow_names :=
+               lowercase shadow :: !shadow_names)
+           rtree_shadow_suffixes)
+       options.wo_geopoly);
     (* rtree specs (phase 69): validate up front, then
        emit in duck table order in the loop below *)
     (let seen = ref [] in
@@ -12208,7 +12495,106 @@ let write_sqlite_file_with_options_classified_core db options path =
       total_rows := !total_rows + List.length entries;
       rtree_shadow_tables :=
         !rtree_shadow_tables
-        + rtree_emit ps add_schema_row name decl entries
+        + rtree_emit ps add_schema_row name decl
+            ~create_sql:(rtree_create_sql name decl) entries
+    in
+    let emit_geopoly_table name decl =
+      check_name "table" name;
+      if
+        String.length name >= 7
+        && lowercase (String.sub name 0 7) = "sqlite_"
+      then
+        bad
+          ("sqlite export refuses reserved table name: "
+           ^ name);
+      List.iter (check_name "column") (geopoly_columns decl);
+      let rows =
+        match Duck_db.select_all_classified db name with
+        | Ok rows -> rows
+        | Error e -> bad_classified e
+      in
+      (* The _shape cell as sqlite's insert treats it:
+         GeoJSON text (a duck Text whose first
+         non-space byte is '[') converts to the blob
+         form and must name a valid polygon; any other
+         bytes are the blob form stored as-is, with the
+         polygon's bounding box, or a zero box for a
+         malformed blob, which sqlite accepts.  Duck
+         Text cannot distinguish an invalid-JSON text
+         from a malformed blob, so the '[' test is the
+         boundary: '['-led text is JSON-checked, other
+         bytes round-trip as the blob sqlite stored.
+         NULL and integer shapes refuse with sqlite's
+         own message.  Rowids are reassigned 1..n in
+         row order (the logical rows carry none). *)
+      let shape_of_cell = function
+        | Duck_db.Text bytes ->
+            let n = String.length bytes in
+            let i = ref 0 in
+            while
+              !i < n
+              && (bytes.[!i] = ' ' || bytes.[!i] = '\t'
+                  || bytes.[!i] = '\n' || bytes.[!i] = '\r')
+            do
+              incr i
+            done;
+            if !i < n && bytes.[!i] = '[' then
+              match Duck_geopoly.parse_json bytes with
+              | Some polygon ->
+                  ( WBlob (Duck_geopoly.to_blob polygon),
+                    Duck_geopoly.bbox_coords polygon )
+              | None ->
+                  bad
+                    (Printf.sprintf
+                       "sqlite export geopoly table %s: \
+                        _shape does not contain a valid \
+                        polygon"
+                       name)
+            else
+              ( WBlob bytes,
+                match Duck_geopoly.parse_blob bytes with
+                | Some polygon ->
+                    Duck_geopoly.bbox_coords polygon
+                | None -> (0.0, 0.0, 0.0, 0.0) )
+        | Duck_db.Null | Duck_db.Int _ ->
+            bad
+              (Printf.sprintf
+                 "sqlite export geopoly table %s: _shape \
+                  does not contain a valid polygon"
+                 name)
+      in
+      let entries =
+        List.mapi
+          (fun i cells ->
+            match cells with
+            | shape_cell :: aux_cells ->
+                let shape, (mnx, mxx, mny, mxy) =
+                  shape_of_cell shape_cell
+                in
+                let numeric = [ mnx; mxx; mny; mxy ] in
+                ( Int64.of_int (i + 1),
+                  List.map (fun f -> Float f) numeric,
+                  numeric,
+                  shape
+                  :: List.map (value_of_cell blob_cells)
+                       aux_cells )
+            | [] ->
+                bad
+                  ("sqlite export geopoly table " ^ name
+                   ^ ": row with no _shape cell"))
+          rows
+      in
+      total_rows := !total_rows + List.length entries;
+      geopoly_shadow_tables :=
+        !geopoly_shadow_tables
+        + rtree_emit ps add_schema_row name
+            { rt_i32 = false;
+              rt_id_column = "rowid";
+              rt_coord_columns = [ "x0"; "x1"; "y0"; "y1" ];
+              rt_aux_columns =
+                "_shape" :: decl.gp_aux_columns }
+            ~create_sql:(geopoly_create_sql name decl)
+            entries
     in
     let emit_fts_table name spec =
       check_name "table" name;
@@ -12364,10 +12750,15 @@ let write_sqlite_file_with_options_classified_core db options path =
     in
     List.iter
       (fun name ->
-        match (fts_spec_of name, rtree_spec_of name) with
-        | Some spec, _ -> emit_fts_table name spec
-        | None, Some decl -> emit_rtree_table name decl
-        | None, None -> begin
+        match
+          ( fts_spec_of name, rtree_spec_of name,
+            geopoly_spec_of name )
+        with
+        | Some spec, _, _ -> emit_fts_table name spec
+        | None, Some decl, _ -> emit_rtree_table name decl
+        | None, None, Some decl ->
+            emit_geopoly_table name decl
+        | None, None, None -> begin
         check_name "table" name;
         if String.length name >= 7
            && lowercase (String.sub name 0 7) = "sqlite_"
@@ -13298,7 +13689,7 @@ let write_sqlite_file_with_options_classified_core db options path =
     Ok
       { wr_tables =
           List.length table_names + !fts_shadow_tables
-          + !rtree_shadow_tables;
+          + !rtree_shadow_tables + !geopoly_shadow_tables;
         wr_rows = !total_rows;
         wr_pages = n_pages;
         wr_blob_cells = !blob_cells;
@@ -13382,7 +13773,9 @@ let write_sqlite_file_with_options_classified_core db options path =
                      tc.wtc_foreign_keys))
             0 options.wo_constraints;
         wr_fts5_tables = List.length options.wo_fts5;
-        wr_rtree_tables = List.length options.wo_rtree }
+        wr_rtree_tables = List.length options.wo_rtree;
+        wr_geopoly_tables =
+          List.length options.wo_geopoly }
   with
   | Bad e -> Error e
   | Sys_error msg ->
@@ -13490,6 +13883,9 @@ type schema_options_report = {
   sor_fts5_tables : int;
   (* rtree virtual tables derived for export (phase 69) *)
   sor_rtree_tables : int;
+  (* geopoly virtual tables derived for export
+     (phase 216) *)
+  sor_geopoly_tables : int;
 }
 
 type dtok =
@@ -14184,6 +14580,7 @@ type dstate = {
   mutable ds_index_names : string list;
   mutable ds_fts5 : (string * write_fts5) list;
   mutable ds_rtree : (string * write_rtree) list;
+  mutable ds_geopoly : (string * geopoly_decl) list;
 }
 
 let dskip st object_ reason =
@@ -15054,7 +15451,7 @@ let write_options_of_sqlite_file_classified path =
           ds_wor_order = []; ds_constraints = [];
           ds_tables = []; ds_converted = [];
           ds_skipped = []; ds_index_names = [];
-          ds_fts5 = []; ds_rtree = [] }
+          ds_fts5 = []; ds_rtree = []; ds_geopoly = [] }
       in
       (* index names first, so converted-unique naming
          cannot collide with a declared index *)
@@ -15113,6 +15510,10 @@ let write_options_of_sqlite_file_classified path =
                         as a virtual table again *)
                      st.ds_rtree <-
                        (ti.ti_name, decl) :: st.ds_rtree
+                 | Some (Ok (Geopoly_rebuild (decl, _rows))) ->
+                     (* phase 216: same for geopoly *)
+                     st.ds_geopoly <-
+                       (ti.ti_name, decl) :: st.ds_geopoly
                  | Some (Ok rebuild) ->
                      (* phase 66: a rebuilt FTS5 table
                         derives a writer spec and exports
@@ -15153,7 +15554,7 @@ let write_options_of_sqlite_file_classified path =
                              Wfts_external
                                ( content_ti.ti_name,
                                  rowid_column ) )
-                       | Rtree_rebuild _ ->
+                       | Rtree_rebuild _ | Geopoly_rebuild _ ->
                            (* handled above *)
                            assert false
                      in
@@ -15169,7 +15570,8 @@ let write_options_of_sqlite_file_classified path =
                        match rebuild with
                        | Fts_contentful _
                        | Fts_contentless _
-                       | Rtree_rebuild _ ->
+                       | Rtree_rebuild _
+                       | Geopoly_rebuild _ ->
                            None
                        | Fts_external
                            (_, _, content_ti, _, Some _) -> (
@@ -15275,7 +15677,8 @@ let write_options_of_sqlite_file_classified path =
           wo_without_rowid_order =
             List.rev st.ds_wor_order;
           wo_fts5 = List.rev st.ds_fts5;
-          wo_rtree = List.rev st.ds_rtree }
+          wo_rtree = List.rev st.ds_rtree;
+          wo_geopoly = List.rev st.ds_geopoly }
       in
       let report =
         { sor_tables = List.length tables;
@@ -15302,7 +15705,8 @@ let write_options_of_sqlite_file_classified path =
             List.rev st.ds_converted;
           sor_skipped = List.rev st.ds_skipped;
           sor_fts5_tables = List.length st.ds_fts5;
-          sor_rtree_tables = List.length st.ds_rtree }
+          sor_rtree_tables = List.length st.ds_rtree;
+          sor_geopoly_tables = List.length st.ds_geopoly }
       in
       (options, report))
 

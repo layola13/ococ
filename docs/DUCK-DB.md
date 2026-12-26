@@ -20327,3 +20327,130 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   明拒（sqlite 接受）；真实 opencode.db
   本体差分、FTS 真实语料同序未验；不声
   称 lion 合并门槛满足。
+
+## 第二百一十六阶段（2026-12-26，geopoly：多边形 blob 格式与 geopoly_* 函数、虚拟表导入导出）
+
+- 选题与红证：geopoly 是历阶段明记的未做
+  虚拟表本体（rtree 已产、geopoly 本机无
+  模块）。本机 sqlite3 3.45.1 亲核：compile_
+  options 有 ENABLE_RTREE、无 GEOPOLY，
+  `CREATE VIRTUAL TABLE … USING geopoly` 报
+  no such module: geopoly，geopoly_area 报
+  no such function——无差分 oracle。语义按
+  sqlite geopoly 文档与 geopoly.c 所述口径
+  实现，合成期望钉入测试，不编造差分读数；
+  仅 printf %!g 形状（6 位有效数字、恒带
+  小数点、-0.0 渲染 0.0）以本机 sqlite3
+  printf 实测核对。修前红：新增
+  test_duck_phase216 在旧代码上编译失败
+  （Duck_geopoly 模块缺失，rc=1）。
+- 机制（新 lib/duck_geopoly.ml）：多边形 =
+  ≥3 顶点 float32 坐标、隐式闭合。blob
+  格式 4 字节头（flag 0=大端/1=小端、其余
+  值非法；3 字节大端顶点数）+ 2n 个
+  float32 坐标，长度须精确、≥3 顶点；
+  输出恒小端（与小端机 sqlite 逐字节同），
+  大端输入重发小端。GeoJSON 解析取 sqlite
+  宽松文法：≥4 顶点、首尾 float32 相等、
+  每顶点 ≥2 数（多余数解析后丢弃）、尾逗
+  号与空白接受；数字拒绝前导 +/前导零/
+  裸小数/尾点。TEXT 只读 GeoJSON、BLOB
+  只读二进制、其余类型非多边形（NULL）。
+  函数全集：geopoly_area（带符号，CW 为
+  负；边乘积 float32 中间量、和 double，
+  NaN 结果为 NULL）、blob/json（%!g 6 位
+  有效数字）、svg（%g、附加属性）、bbox、
+  group_bbox 聚合（非法 TEXT/其他跳过，
+  非法 BLOB 按 sqlite 口径贡献零包围盒、
+  无贡献者为 NULL）、contains_point
+  （2 内/1 边界/0 外）、overlap（0 相离/
+  1 部分重叠/2 P1 在 P2 内/3 P2 在 P1
+  内/4 相同，sweep-line 分类与 sqlite 同
+  算法同 tie 序）、within（1 包含/2 相
+  同/0 其他）、ccw、xform、regular
+  （sqlite sine 近似、n 上限 1000、n<3
+  或 r≤0 为 NULL）、debug（无操作）。
+  数值参数按 sqlite3_value_double/int 强
+  制（NULL→0、文本数字前缀、int 截 32 位）。
+- 导入（lib/sqlite_file.ml）：geopoly 表按
+  rtree 影子重建——_node/_rowid/_parent，
+  叶格为多边形包围盒 float32 min/max，
+  _rowid 的 a0 存 _shape blob、a1.. 存辅
+  助列；复用 phase69 结构校验门，再逐行
+  核 _shape：合法 blob 须包围盒与叶格逐
+  值相等，畸形 blob 须零包围盒（sqlite
+  接受畸形 blob 插入、盒为零），GeoJSON
+  文本须合法且盒相等；NULL/数值 _shape、
+  非法 JSON 文本、盒不一致一律具名降级、
+  影子按普通表导入。逻辑行 = _shape +
+  辅助列（rowid 序），rowid 本身不存
+  （同 FTS5 重建口径），导出按行序重派
+  1..n。无参 `USING geopoly` 与空参
+  `geopoly()` 均接受；辅助列名重复或与
+  _shape 重名、+ 前缀拒绝解析。
+- 导出：wo_geopoly 规格（wr_geopoly_
+  tables / sor_geopoly_tables 计数，派生
+  自导入计划），writer 合成平衡 rtree 影
+  子（fanout 51）+ CREATE VIRTUAL TABLE
+  … USING geopoly(辅助列)。_shape 格按
+  sqlite 插入口径：首个非空白字节为 [
+  的文本作 GeoJSON 校验并转 blob 存储，
+  非法报 sqlite 原文 `_shape does not
+  contain a valid polygon`；其余字节作
+  blob 原样存储、包围盒由多边形算（畸形
+  blob 零盒）；NULL/整数同报该错。duck
+  Text 分不清非法 JSON 文本与畸形 blob，
+  [ 测试即分界（诚实界，见下）。规格校
+  验镜像 rtree：未知/重复表、与 fts5/
+  rtree 规格冲突、列不匹配、重名列、声
+  明类型/WITHOUT ROWID/约束/索引冲突、
+  影子名碰撞均具名拒绝。phase55–59/62
+  旧测试 write_options 字面量同步新增
+  wo_geopoly 字段、计数不变。
+- 验证：新增 test_duck_phase216 81/81
+  ok（标量语义 62 项：blob 字节钉死/大
+  端重发/畸形拒绝、JSON 宽松与严格面、
+  面积符号与 float32 舍入、json/svg 渲
+  染、bbox/group_bbox 零盒口径、
+  contains_point 内/边界/顶点/凹口/
+  bowtie/强制、overlap 0–4 全码与贴边/
+  贴点/共线/绕向无关、within 0–2、ccw/
+  xform/regular 上限与拒绝；导入导出
+  19 项：手工按 geopoly 布局造 fixture
+  文件——影子表 + writable_schema 写
+  schema 行，python3 sqlite3 测试侧种入
+  （本机 CLI 在 writable_schema 下仍拒写
+  sqlite_master、库接受，已亲核），产品
+  代码不 spawn sqlite3——含辅助列/无参/
+  空表/畸形 blob 行重建、盒不一致与
+  NULL _shape 具名降级、派生规格、导出
+  后 integrity_check ok + 影子 a0 字节核
+  对 + 再导入逻辑行逐格相同、手工
+  203 行（含 JSON 文本转 blob、多节点
+  树）往返、五类具名拒绝）。
+  phase19–215 与 test_duck_db 基线 6981
+  逐个亲跑全过，含 phase216 合计
+  7062 ok/0 fail（OPENCODE_DUCK_DAEMON=
+  off；phase77 本轮 18/18 一次全过、无
+  计时抖动）。lib+bin 构建 rc=0（4.14.1
+  -j2，含 pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build216 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：本机无 geopoly 模块，
+  全部函数语义未经真 sqlite 差分——期望
+  源于文档与 geopoly.c 口径的人工推导，
+  sweep-line tie 序、group_bbox 零盒、
+  畸形 blob 零盒插入、within 返回 2 等
+  细节均按源码语义钉住、未经 oracle 复
+  核；有 geopoly 的 sqlite 上应再做一轮
+  真差分。duck Text 分不清非法 JSON 与
+  畸形 blob：[ 开头的畸形 blob 导出会
+  被当 JSON 拒绝、非 [ 开头的非法 JSON
+  文本会作 blob 原样导出，与 sqlite 按
+  存储类区分的口径有此一格偏差。导出
+  rowid 重派 1..n、原 rowid 不保；辅助
+  列类型词不保（声明规范化为列名）。
+  NaN 坐标多边形的包围盒叶格会被结构
+  门降级（sqlite 插入 NaN 盒的实际结果
+  无 oracle 未验）。真实 opencode.db 本
+  体差分未验；不声称 lion 合并门槛满足。

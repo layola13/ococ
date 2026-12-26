@@ -95,7 +95,7 @@ let () =
               ("v", "VARCHAR(10)"); ("b", "BLOB") ] ) ];
       wo_indexes = [];
       wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
   in
   let path = Filename.concat dir "typed.db" in
   let report =
@@ -250,7 +250,7 @@ let () =
               [ ("f", [ ("x", "INTEGER") ]) ];
             wo_indexes = [ idx "f_x" "f" [ "x" ] false ];
             wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
           pf));
   check "int/real index order, equal keys by rowid"
     (scan_index pf "f_x"
@@ -425,7 +425,7 @@ let () =
     { Sqlite_file.wo_column_types = [ ("t", [ ("a", decl) ]) ];
       wo_indexes = [];
       wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
   in
   List.iteri
     (fun i decl ->
@@ -442,21 +442,21 @@ let () =
         [ ("nope", [ ("a", "TEXT") ]) ];
       wo_indexes = [];
       wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
     "r1.db";
   refuse "declared type unknown column refused" (simple_db ())
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("nope", "TEXT") ]) ];
       wo_indexes = [];
       wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
     "r2.db";
   refuse "duplicate declared type refused" (simple_db ())
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("a", "TEXT"); ("a", "INTEGER") ]) ];
       wo_indexes = [];
       wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
     "r3.db";
   let with_index ix =
     { Sqlite_file.no_write_options with wo_indexes = [ ix ] }
@@ -504,7 +504,7 @@ let () =
         [ ("t", [ ("a", "INTEGER") ]) ];
       wo_indexes = [ idx "ix" "t" [ "a" ] true ];
       wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
     "r12.db";
   check "unique refusal names the index"
     (match
@@ -569,7 +569,7 @@ let () =
                      idx "ov_k" "ov" [ "k" ] true;
                      idx "u_ab" "u" [ "a"; "b" ] true ];
                  wo_without_rowid = []; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = []; wo_geopoly = [] }
                out)));
   Printf.printf "%d ok, %d fail\n" (!total - !failures) !failures;
   if !failures > 0 then exit 1
