@@ -153102,4 +153102,768 @@ None, None ));
             "Error problem=unknown message=x status=- code=- \
              body={\"error\":{\"message\":\"x\"}} retry=- http=- cause=-" ]))
   ;
+  (* D495 Tool_bash deep boundary remainder (self-select): the
+     D278 face pinned description/background wording, lexical
+     paths, split/save basics, shell name/args, utf8 lossy,
+     counts/sizes/windows, truncate_output and signal/notice/
+     model/timed_out basics. This remainder pins the description
+     shell/persistent/timeout combinations and constants,
+     normalize/resolve/contains/dirname edges, split_commands
+     escapes and nested quotes, permission_requests(_result)
+     through the real Shell_analysis/Tool_read (external workdir,
+     opaque commands, has_shell_deny Unverifiable and the
+     ask-exact fallback), select_shell/installed_rg robust
+     shapes, shell_environment injection and extra_env order,
+     utf8 overlong/truncated combinations, split_character/
+     start_end/end_start/truncate windows (CRLF, odd and zero or
+     negative limits, exact boundaries), read_range/truncate_file
+     on temp files, the full positive signal table and Sys codes,
+     notice/model killed and unknown-signal shapes, the shell_id
+     counter, and timed_out_message truncation/blank/multiline
+     edges. Execute integration is not repeated.
+     Residuals pinned as-is for muse ruling: an empty shell name
+     still renders "using ."; resolve with an empty cwd anchors
+     at "/" and "local:~/x" does not expand the tilde after the
+     prefix; contains with an empty root contains "/a" but not
+     "a", and a trailing-slash root contains nothing below it;
+     dirname "a//b" is "a/"; split_commands treats a backslash as
+     an ordinary character, so "a\;b" splits and an escaped quote
+     still opens a quote that swallows the separator;
+     save_pattern splits only on a space, never a tab; a plain
+     operand outside the cwd (ls /tmp, ls ..) asks no
+     external_directory, only directory commands and the workdir
+     do; the permission_requests fallback for an Unverifiable
+     command drops the reason metadata and any workdir external
+     request, asking "*" instead; split_character with a cut
+     past the end (or into an empty string) raises
+     Invalid_argument instead of returning None;
+     truncate_output with negative max_bytes raises
+     Invalid_argument while negative max_lines truncates to the
+     note alone; notice with killed = Some "" is Some "";
+     to_model_content Running ignores killed; timed_out_message
+     keeps trailing spaces of the first line, renders a blank
+     command as empty backticks, and counts an emoji as two
+     UTF-16 units toward the 80 limit while utf8_prefix keeps
+     80 whole code points, so 41 emoji all survive plus the ellipsis. *)
+  let module A495 = Tool_bash in
+  check "D495 description combinations"
+    (A495.persistent_marker
+     = "Set persistent: true only when someone will use the process \
+        after you finish your task; a process started only to help \
+        you complete the task is not persistent."
+     && A495.persistent_cleanup
+        = "Before your final message, stop any background process \
+           you started that nobody needs after you finish."
+     && List.mem A495.os_name [ "Linux"; "macOS"; "Windows" ]
+     && contains (A495.description ~shell:"/bin/zsh" ())
+          ("Commands run on " ^ A495.os_name ^ " using /bin/zsh.")
+     && not (contains (A495.description ~shell:"/bin/zsh" ())
+               A495.persistent_cleanup)
+     && contains (A495.description ~persistent:true ())
+          A495.persistent_cleanup
+     && not (contains (A495.description ~persistent:true ())
+               "Commands run on")
+     && contains (A495.description ~shell:"" ()) "using . Quote"
+     && A495.codemode_description ()
+        = "Execute a shell command and return its output. Quote file \
+           paths containing spaces or special characters. Prefer \
+           dedicated tools over shell commands when possible. When \
+           output is large, the full result is saved to a file and a \
+           truncated preview is returned. Rely on automatic \
+           truncation unless filtering the output is more useful. \
+           Commands run until they exit. The current session ID is \
+           available in the OPENCODE_SESSION_ID environment variable."
+     && contains (A495.codemode_description ~shell:"fish" ())
+          ("Commands run on " ^ A495.os_name ^ " using fish.")
+     && contains
+          (A495.codemode_description ~shell:"fish" ~timeout:true
+             ~persistent:true ())
+          "A command still running after its timeout is stopped and \
+           the call throws."
+     && contains
+          (A495.codemode_description ~shell:"fish" ~timeout:true
+             ~persistent:true ())
+          A495.persistent_cleanup
+     && not
+          (contains
+             (A495.codemode_description ~timeout:true ~persistent:true ())
+             "move to the background")
+     && contains (A495.codemode_description ~persistent:true ())
+          "Commands run until they exit."
+     && A495.background_instruction () = A495.background_instruction_text
+     && contains (A495.background_instruction ())
+          "DO NOT poll for completion"
+     && not (contains (A495.background_instruction ()) "call `wait`"));
+  check "D495 normalize edges"
+    (List.map A495.normalize
+       [ "//"; "///a///"; "a/.."; "a/../.."; ".."; "../.."; "./a";
+         "a/././b"; "a/b/../../c"; "/a/b/../../../c"; "....//x";
+         ".../x"; "a//..//b"; "x y/z"; "a/b/c/../../.."; "/."; "/..";
+         "./"; "../" ]
+     = [ "/"; "/a"; "."; "."; "."; "."; "a"; "a/b"; "c"; "/c";
+         "..../x"; ".../x"; "b"; "x y/z"; "."; "/"; "/"; "."; "." ]);
+  check "D495 resolve edges"
+    (A495.resolve ~cwd:"/work/proj" "local:x" = "/work/proj/x"
+     && A495.resolve ~cwd:"/work/proj" "local:./x" = "/work/proj/x"
+     && A495.resolve ~cwd:"/work/proj" "local:../x" = "/work/x"
+     && A495.resolve ~cwd:"/work/proj" "local:~/x" = "/work/proj/~/x"
+     && A495.resolve ~cwd:"/work/proj" "LOCAL:x" = "/work/proj/LOCAL:x"
+     && A495.resolve ~cwd:"/work/proj" "local :x" = "/work/proj/local :x"
+     && A495.resolve ~cwd:"" "a" = "/a"
+     && A495.resolve ~cwd:"" "" = "/"
+     && A495.resolve ~cwd:"/" "a" = "/a"
+     && A495.resolve ~cwd:"/" "" = "/"
+     && A495.resolve ~cwd:"/work/proj/" "a" = "/work/proj/a"
+     && A495.resolve ~cwd:"/work/proj" "" = "/work/proj"
+     && A495.resolve ~cwd:"/work/proj" "." = "/work/proj"
+     && A495.resolve ~cwd:"/work/proj" ".." = "/work"
+     && A495.resolve ~cwd:"relative/cwd" "a" = "relative/cwd/a"
+     && A495.resolve ~cwd:"relative/cwd" "../a" = "relative/a"
+     && A495.resolve ~cwd:"/work/proj" "a/../../b" = "/work/b"
+     && (match Sys.getenv_opt "HOME" with
+         | Some home ->
+             A495.resolve ~cwd:"/work/proj" "~/x"
+             = A495.normalize (home ^ "/x")
+             && A495.resolve ~cwd:"/work/proj" "~/x/y"
+                = A495.normalize (home ^ "/x/y")
+             && A495.resolve ~cwd:"/work/proj" "~//x"
+                = A495.normalize (home ^ "/x")
+         | None ->
+             A495.resolve ~cwd:"/work/proj" "~/x" = "/work/proj/~/x"));
+  check "D495 contains dirname edges"
+    (A495.contains ~root:"" "" && A495.contains ~root:"" "/a"
+     && not (A495.contains ~root:"" "a")
+     && A495.contains ~root:"/" "/"
+     && A495.contains ~root:"/a" "/a/"
+     && not (A495.contains ~root:"/a/" "/a/b")
+     && not (A495.contains ~root:"/a/" "/a")
+     && A495.contains ~root:"a" "a/b"
+     && not (A495.contains ~root:"a" "ab")
+     && A495.contains ~root:"/a/b" "/a/b/"
+     && not (A495.contains ~root:"/a/b" "/a")
+     && A495.contains ~root:"/a/b" "/a/b/c/d"
+     && List.map A495.dirname
+          [ "//"; "a//b"; "a/b/c"; "/a/b/c/"; "."; ".."; "./a"; "../a";
+            "a/."; "a/.." ]
+        = [ "/"; "a/"; "a/b"; "/a/b/c"; "."; "."; "."; ".."; "a"; "a" ]);
+  check "D495 split escapes nested quotes"
+    (A495.split_commands "" = [] && A495.split_commands "   " = []
+     && A495.split_commands "a\\;b" = [ "a\\"; "b" ]
+     && A495.split_commands "echo \"a'b;c\"; d"
+        = [ "echo \"a'b;c\""; "d" ]
+     && A495.split_commands "echo 'a\"b;c'; d"
+        = [ "echo 'a\"b;c'"; "d" ]
+     && A495.split_commands "echo a\\'b;c" = [ "echo a\\'b;c" ]
+     && A495.split_commands "x=\"a;b\"; y" = [ "x=\"a;b\""; "y" ]
+     && A495.split_commands "echo 'a'\"b;c\"; d"
+        = [ "echo 'a'\"b;c\""; "d" ]
+     && A495.split_commands "cmd > out; next" = [ "cmd > out"; "next" ]
+     && A495.split_commands "  ls  -la  " = [ "ls  -la" ]);
+  check "D495 split operators save tab"
+    (A495.split_commands "a && b & c" = [ "a"; "b & c" ]
+     && A495.split_commands "a &" = [ "a &" ]
+     && A495.split_commands "& a" = [ "& a" ]
+     && A495.split_commands "a&&" = [ "a" ]
+     && A495.split_commands "&&a" = [ "a" ]
+     && A495.split_commands "a||" = [ "a" ]
+     && A495.split_commands "a|" = [ "a" ]
+     && A495.split_commands "|a" = [ "a" ]
+     && A495.split_commands "a\r\nb" = [ "a"; "b" ]
+     && A495.split_commands "a\t;\tb" = [ "a"; "b" ]
+     && A495.split_commands "a ; ; b" = [ "a"; "b" ]
+     && A495.split_commands "a\n\nb" = [ "a"; "b" ]
+     && A495.split_commands "a | | b" = [ "a"; "b" ]
+     && A495.split_commands "a &&& b" = [ "a"; "& b" ]
+     && A495.split_commands "a |||| b" = [ "a"; "b" ]
+     && A495.save_pattern "git\tstatus" = "git\tstatus *"
+     && A495.save_pattern "git  status" = "git *"
+     && A495.save_pattern "\tgit status" = "\tgit *"
+     && A495.save_pattern "a b c" = "a *"
+     && A495.save_pattern "*" = "* *"
+     && A495.save_pattern "rm -rf /" = "rm *");
+  let req495 (r : A495.permission_request) =
+    (r.action, r.resources, r.save, r.metadata)
+  in
+  let perm495 ?has_shell_deny ?workdir command =
+    let input : A495.input =
+      { command; workdir; timeout = None; background = None }
+    in
+    ( (match
+         A495.permission_requests_result ?has_shell_deny
+           ~cwd:"/work/proj495" input
+       with
+       | Ok reqs -> Ok (List.map req495 reqs)
+       | Error msg -> Error msg),
+      List.map req495
+        (A495.permission_requests ?has_shell_deny ~cwd:"/work/proj495"
+           input) )
+  in
+  check "D495 permission basic"
+    (perm495 "ls -la"
+     = ( Ok [ ("shell", [ "ls -la" ], Some [ "ls *" ], []) ],
+         [ ("shell", [ "ls -la" ], Some [ "ls *" ], []) ] )
+     && fst (perm495 "git status")
+        = Ok [ ("shell", [ "git status" ], Some [ "git status *" ], []) ]
+     && fst (perm495 "git commit -m x")
+        = Ok
+            [ ( "shell", [ "git commit -m x" ],
+                Some [ "git commit *" ], [] ) ]
+     && fst (perm495 "")
+        = Ok [] && snd (perm495 "") = []
+     && fst (perm495 "FOO=bar") = Ok []
+     && fst (perm495 "FOO=bar ls")
+        = Ok [ ("shell", [ "FOO=bar ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 "ls; git status && echo hi")
+        = Ok
+            [ ( "shell", [ "ls"; "git status"; "echo hi" ],
+                Some [ "ls *"; "git status *"; "echo *" ], [] ) ]
+     && fst (perm495 "ls | grep x")
+        = Ok [ ("shell", [ "ls"; "grep x" ], Some [ "ls *"; "grep *" ], []) ]
+     && fst (perm495 "echo $(date)")
+        = Ok
+            [ ( "shell", [ "echo $(date)"; "date" ],
+                Some [ "echo *"; "date *" ], [] ) ]
+     && fst (perm495 "echo hi > out.txt")
+        = Ok [ ("shell", [ "echo hi > out.txt" ], Some [ "echo *" ], []) ]
+     && fst (perm495 "cd sub && ls")
+        = Ok [ ("shell", [ "ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 "ls /tmp")
+        = Ok [ ("shell", [ "ls /tmp" ], Some [ "ls *" ], []) ]
+     && fst (perm495 "ls ..")
+        = Ok [ ("shell", [ "ls .." ], Some [ "ls *" ], []) ]);
+  check "D495 permission external workdir"
+    (fst (perm495 ~workdir:"/tmp" "ls")
+     = Ok
+         [ ("external_directory", [ "/tmp/*" ], Some [ "/tmp/*" ], []);
+           ("shell", [ "ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 ~workdir:"sub" "ls")
+        = Ok [ ("shell", [ "ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 ~workdir:"/work/proj495/sub" "ls")
+        = Ok [ ("shell", [ "ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 ~workdir:"/work/proj495" "ls")
+        = Ok [ ("shell", [ "ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 ~workdir:"/" "ls")
+        = Ok
+            [ ("external_directory", [ "/*" ], Some [ "/*" ], []);
+              ("shell", [ "ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 "cd /tmp && ls")
+        = Ok
+            [ ("external_directory", [ "/tmp/*" ], Some [ "/tmp/*" ], []);
+              ("shell", [ "ls" ], Some [ "ls *" ], []) ]);
+  check "D495 permission opaque no deny"
+    (perm495 "alias ll='ls -la'"
+     = ( Ok
+           [ ("external_directory", [ "*" ], None, []);
+             ( "shell", [ "alias ll='ls -la'" ], None,
+               [ ("reason", "dynamic-execution") ] ) ],
+         [ ("external_directory", [ "*" ], None, []);
+           ( "shell", [ "alias ll='ls -la'" ], None,
+             [ ("reason", "dynamic-execution") ] ) ] )
+     && fst (perm495 "echo 'x")
+        = Ok
+            [ ("external_directory", [ "*" ], None, []);
+              ( "shell", [ "echo 'x" ], None,
+                [ ("reason", "unterminated-quote") ] ) ]);
+  check "D495 permission deny unverifiable fallback"
+    (perm495 ~has_shell_deny:true "alias ll='ls -la'"
+     = ( Error
+           "Portable shell scanner cannot analyze command: \
+            dynamic-execution. A shell deny rule is configured and \
+            the command cannot be checked against it; rewrite it \
+            without eval or other dynamic execution.",
+         [ ("external_directory", [ "*" ], None, []);
+           ("shell", [ "alias ll='ls -la'" ], None, []) ] )
+     && fst (perm495 ~has_shell_deny:true "echo 'x")
+        = Error
+            "Portable shell scanner cannot analyze command: \
+             unterminated-quote. A shell deny rule is configured and \
+             the command cannot be checked against it; rewrite it \
+             without eval or other dynamic execution."
+     && snd
+          (perm495 ~has_shell_deny:true ~workdir:"/tmp" "alias ll='ls'")
+        = [ ("external_directory", [ "*" ], None, []);
+            ("shell", [ "alias ll='ls'" ], None, []) ]
+     && fst (perm495 ~has_shell_deny:true "ls")
+        = Ok [ ("shell", [ "ls" ], Some [ "ls *" ], []) ]
+     && fst (perm495 ~has_shell_deny:true "") = Ok []);
+  check "D495 select shell installed rg"
+    (A495.select_shell () <> ""
+     && A495.select_shell () = A495.select_shell ()
+     && (A495.shell_args (A495.select_shell ()) "echo hi").(0)
+        = A495.select_shell ()
+     && Array.length (A495.shell_args (A495.select_shell ()) "echo hi")
+        >= 3
+     && (match A495.installed_rg () with
+         | None -> true
+         | Some rg ->
+             Sys.file_exists rg && Filename.basename rg = "rg"));
+  let env495 arr =
+    Array.to_list arr
+    |> List.filter_map (fun entry ->
+           match String.index_opt entry '=' with
+           | Some i ->
+               Some
+                 ( String.sub entry 0 i,
+                   String.sub entry (i + 1)
+                     (String.length entry - i - 1) )
+           | None -> None)
+  in
+  check "D495 shell environment forced keys"
+    (let env = env495 (A495.shell_environment ()) in
+     List.assoc_opt "TERM" env = Some "xterm-256color"
+     && List.assoc_opt "OPENCODE_TERMINAL" env = Some "1"
+     && List.assoc_opt "AGENT" env = Some "1"
+     && List.assoc_opt "OPENCODE" env = Some "1"
+     && List.length (List.filter (fun (k, _) -> k = "TERM") env) = 1
+     && (match Sys.getenv_opt "AI_AGENT" with
+         | Some existing ->
+             List.assoc_opt "AI_AGENT" env = Some existing
+         | None -> List.assoc_opt "AI_AGENT" env = Some "opencode")
+     && (match (Sys.getenv_opt "PATH", A495.installed_rg ()) with
+         | Some path, Some rg ->
+             let dir = Filename.dirname rg in
+             List.assoc_opt "PATH" env = Some (path ^ ":" ^ dir)
+             || List.assoc_opt "PATH" env = Some dir
+         | Some path, None -> List.assoc_opt "PATH" env = Some path
+         | None, _ -> true));
+  check "D495 shell environment session extra order"
+    (let env =
+       env495
+         (A495.shell_environment ~session_id:"sess495"
+            ~extra_env:
+              [ ("TERM", "dumb"); ("X495", "1"); ("X495", "2");
+                ("AI_AGENT", "custom495") ]
+            ())
+     in
+     List.assoc_opt "OPENCODE_SESSION_ID" env = Some "sess495"
+     && List.assoc_opt "TERM" env = Some "dumb"
+     && List.assoc_opt "X495" env = Some "2"
+     && List.length (List.filter (fun (k, _) -> k = "X495") env) = 1
+     && List.assoc_opt "AI_AGENT" env = Some "custom495"
+     && List.assoc_opt "OPENCODE_SESSION_ID"
+          (env495
+             (A495.shell_environment ~session_id:"sess495"
+                ~extra_env:[ ("OPENCODE_SESSION_ID", "from-extra") ] ()))
+        = Some "from-extra"
+     && List.assoc_opt "OPENCODE_SESSION_ID"
+          (env495
+             (A495.shell_environment
+                ~extra_env:[ ("OPENCODE_SESSION_ID", "from-extra") ] ()))
+        = Some "from-extra");
+  check "D495 utf8 valid boundaries"
+    (A495.utf8_lossy "" = ""
+     && A495.utf8_lossy "\xc2\x80" = "\xc2\x80"
+     && A495.utf8_lossy "\xdf\xbf" = "\xdf\xbf"
+     && A495.utf8_lossy "\xe0\xa0\x80" = "\xe0\xa0\x80"
+     && A495.utf8_lossy "\xed\x9f\xbf" = "\xed\x9f\xbf"
+     && A495.utf8_lossy "\xee\x80\x80" = "\xee\x80\x80"
+     && A495.utf8_lossy "\xef\xbf\xbd" = "\xef\xbf\xbd"
+     && A495.utf8_lossy "\xf0\x90\x80\x80" = "\xf0\x90\x80\x80"
+     && A495.utf8_lossy "\xf4\x8f\xbf\xbf" = "\xf4\x8f\xbf\xbf");
+  check "D495 utf8 invalid truncated combos"
+    (let r = "\xef\xbf\xbd" in
+     A495.utf8_lossy "\xc1\xbf" = r ^ r
+     && A495.utf8_lossy "\xc2" = r
+     && A495.utf8_lossy "\xc2\x41" = r ^ "A"
+     && A495.utf8_lossy "\xe0\x9f\x80" = r ^ r ^ r
+     && A495.utf8_lossy "\xf0\x8f\x80\x80" = r ^ r ^ r ^ r
+     && A495.utf8_lossy "\xf5\x80\x80\x80" = r ^ r ^ r ^ r
+     && A495.utf8_lossy "\xe2\x82\x41" = r ^ "A"
+     && A495.utf8_lossy "\xe2\x41\xac" = r ^ "A" ^ r
+     && A495.utf8_lossy "\xf0\x9f\x98" = r
+     && A495.utf8_lossy "\xf0\x9f\x41\x80" = r ^ "A" ^ r
+     && A495.utf8_lossy "a\xc3\xa9\x80b" = "a\xc3\xa9" ^ r ^ "b"
+     && A495.utf8_lossy "\xfe" = r
+     && A495.utf8_lossy "\xbf\xbf\xbf" = r ^ r ^ r);
+  check "D495 counts sizes more"
+    (A495.count_newlines "a\r\nb\r\n" = 2
+     && A495.line_count "a\rb" = 1 && A495.line_count "\n" = 1
+     && List.map A495.format_size
+          [ 512; 1025; 1535; 1537; 1048575; 1572864; 1073741823;
+            -1024; -1 ]
+        = [ "512 bytes"; "1 KB"; "1 KB"; "2 KB"; "1024 KB"; "1.5 MB";
+            "1024.0 MB"; "-1024 bytes"; "-1 bytes" ]);
+  check "D495 split character windows"
+    (A495.split_character "ab\xe2\x82\xaccd" 3 false = Some (2, Some 5)
+     && A495.split_character "ab\xe2\x82\xaccd" 4 false = Some (2, Some 5)
+     && A495.split_character "ab\xe2\x82\xaccd" 5 false = None
+     && A495.split_character "ab\xf0\x9f\x98\x80cd" 4 false
+        = Some (2, Some 6)
+     && A495.split_character "ab\xf0\x9f\x98\x80cd" 5 false
+        = Some (2, Some 6)
+     && A495.split_character "ab\xf0\x9f\x98\x80" 6 true = None
+     && A495.split_character "ab\x80\x80cd" 3 false = None
+     && A495.split_character "ab\xc3\x28cd" 3 false = None
+     && A495.split_character "abcd" (-1) false = None
+     && A495.split_character "ab\xe2\x82" 4 true = Some (2, None)
+     && A495.split_character "ab\xe2\x82" 4 false = None
+     && A495.split_character "\xc3\xa9" 1 false = Some (0, Some 2)
+     && (try
+           ignore (A495.split_character "abcd" 100 false);
+           false
+         with Invalid_argument _ -> true)
+     && (try
+           ignore (A495.split_character "" 1 true);
+           false
+         with Invalid_argument _ -> true));
+  check "D495 start end windows"
+    (A495.start_end "l1\nl2\nl3\n" ~limit:100 ~count:0 ~whole:true
+       ~tail_start:100
+     = 0
+     && A495.start_end "l1\nl2\nl3\n" ~limit:100 ~count:10 ~whole:true
+          ~tail_start:100
+        = 9
+     && A495.start_end "l1\nl2\nl3\n" ~limit:0 ~count:2 ~whole:false
+          ~tail_start:100
+        = 0
+     && A495.start_end "l1\nl2\nl3\n" ~limit:(-5) ~count:2 ~whole:false
+          ~tail_start:100
+        = 0
+     && A495.start_end "aaaa\nbbbb\n" ~limit:5 ~count:5 ~whole:false
+          ~tail_start:100
+        = 5
+     && A495.start_end "aaaa\nbbbb\n" ~limit:4 ~count:5 ~whole:false
+          ~tail_start:100
+        = 5
+     && A495.start_end "aaaaaaaaaa" ~limit:4 ~count:5 ~whole:true
+          ~tail_start:100
+        = 4
+     && A495.start_end "ab\r\ncd\r\nef" ~limit:4 ~count:5 ~whole:false
+          ~tail_start:100
+        = 4
+     && A495.start_end "ab\r\ncd\r\nef" ~limit:3 ~count:5 ~whole:false
+          ~tail_start:3
+        = 2
+     && A495.start_end "ab\ncd" ~limit:3 ~count:5 ~whole:false
+          ~tail_start:3
+        = 3
+     && A495.start_end "\xc3\xa9\xc3\xa9\xc3\xa9" ~limit:3 ~count:5
+          ~whole:false ~tail_start:100
+        = 2
+     && A495.start_end "l1\r\nl2\r\nl3\r\n" ~limit:100 ~count:2
+          ~whole:true ~tail_start:100
+        = 8);
+  check "D495 end start windows"
+    (A495.end_start "l1\nl2\nl3\n" ~from:0 ~count:3 = 0
+     && A495.end_start "l1\nl2\nl3\n" ~from:0 ~count:10 = 0
+     && A495.end_start "l1\nl2\nl3" ~from:0 ~count:1 = 6
+     && A495.end_start "abcdef" ~from:6 ~count:1 = 6
+     && A495.end_start "abcdef" ~from:100 ~count:1 = 6
+     && A495.end_start "abcdef" ~from:(-3) ~count:1 = 0
+     && A495.end_start "" ~from:0 ~count:1 = 0
+     && A495.end_start "a\nb\nc" ~from:2 ~count:1 = 4
+     && A495.end_start "a\nb\nc" ~from:1 ~count:1 = 4
+     && A495.end_start "aaaa\nbbbb" ~from:3 ~count:1 = 5
+     && A495.end_start "ab\r\ncd\r\nef" ~from:0 ~count:1 = 8
+     && A495.end_start "ab\r\ncd\r\nef" ~from:5 ~count:1 = 8
+     && A495.end_start "\xc3\xa9\xc3\xa9\xc3\xa9" ~from:3 ~count:1 = 4
+     && A495.end_start "abcdef" ~from:2 ~count:0 = 6
+     && A495.end_start "l1\nl2\n" ~from:3 ~count:1 = 3);
+  check "D495 truncate exact odd"
+    (A495.truncate_output ~max_bytes:5 ~max_lines:10
+       ~full_output_path:"/tmp/full495" "12345"
+     = ("12345", false)
+     && A495.truncate_output ~max_bytes:5 ~max_lines:10
+          ~full_output_path:"/tmp/full495" "123456"
+        = ( "123\n\n[part of line 1 of 1 cut (1 byte); full output \
+             saved to /tmp/full495]\n\n56",
+            true )
+     && A495.truncate_output ~max_bytes:1000 ~max_lines:2
+          ~full_output_path:"/tmp/full495" "a\nb\n"
+        = ("a\nb\n", false)
+     && A495.truncate_output ~max_bytes:1000 ~max_lines:2
+          ~full_output_path:"/tmp/full495" "a\nb\nc\n"
+        = ( "a\n\n[line 2 of 3 cut (2 bytes); full output saved to \
+             /tmp/full495]\n\nc",
+            true )
+     && A495.truncate_output ~max_bytes:21 ~max_lines:100
+          ~full_output_path:"/tmp/full495" (String.make 101 'y')
+        = ( String.make 11 'y'
+            ^ "\n\n[part of line 1 of 1 cut (80 bytes); full output \
+               saved to /tmp/full495]\n\n"
+            ^ String.make 10 'y',
+            true )
+     && A495.truncate_output ~max_bytes:10000 ~max_lines:5
+          ~full_output_path:"/tmp/full495"
+          (String.concat ""
+             (List.init 21 (fun i -> Printf.sprintf "L%02d\n" i)))
+        = ( "L00\nL01\nL02\n\n[lines 4-19 of 21 cut (64 bytes); full \
+             output saved to /tmp/full495]\n\nL19\nL20",
+            true ));
+  check "D495 truncate zero negative crlf utf8"
+    (A495.truncate_output ~max_bytes:0 ~max_lines:100
+       ~full_output_path:"/tmp/full495" "hello"
+     = ( "[line 1 of 1 cut (5 bytes); full output saved to \
+          /tmp/full495]",
+         true )
+     && A495.truncate_output ~max_bytes:1000 ~max_lines:0
+          ~full_output_path:"/tmp/full495" "a\nb\n"
+        = ( "[lines 1-2 of 2 cut (4 bytes); full output saved to \
+             /tmp/full495]",
+            true )
+     && A495.truncate_output ~max_bytes:1000 ~max_lines:(-1)
+          ~full_output_path:"/tmp/full495" "a\nb\nc\n"
+        = ( "[lines 1-3 of 3 cut (6 bytes); full output saved to \
+             /tmp/full495]",
+            true )
+     && (try
+           ignore
+             (A495.truncate_output ~max_bytes:(-10) ~max_lines:100
+                ~full_output_path:"/tmp/full495" "hello world hello");
+           false
+         with Invalid_argument _ -> true)
+     && A495.truncate_output ~max_bytes:10000 ~max_lines:2
+          ~full_output_path:"/tmp/full495" "a\r\nb\r\nc\r\nd\r\n"
+        = ( "a\n\n[lines 2-3 of 4 cut (6 bytes); full output saved to \
+             /tmp/full495]\n\nd",
+            true )
+     && A495.truncate_output ~full_output_path:"/tmp/full495" ""
+        = ("", false)
+     && A495.truncate_output ~full_output_path:"/tmp/full495" "a\xffb"
+        = ("a\xef\xbf\xbdb", false)
+     && A495.truncate_output ~max_bytes:10 ~max_lines:100
+          ~full_output_path:"/tmp/full495"
+          (String.concat "" (List.init 20 (fun _ -> "\xc3\xa9")))
+        = ( "\xc3\xa9\xc3\xa9\n\n[part of line 1 of 1 cut (32 bytes); \
+             full output saved to /tmp/full495]\n\n\xc3\xa9\xc3\xa9",
+            true )
+     && A495.truncate_output ~max_bytes:1000 ~max_lines:1
+          ~full_output_path:"/tmp/full495" "only"
+        = ("only", false));
+  check "D495 read range truncate file basics"
+    (let tmp495 = Filename.temp_file "d495" ".out" in
+     let write495 text =
+       let oc = open_out_bin tmp495 in
+       output_string oc text;
+       close_out oc
+     in
+     write495 "0123456789";
+     let fd = Unix.openfile tmp495 [ Unix.O_RDONLY ] 0 in
+     let ranges =
+       ( A495.read_range fd 2 3, A495.read_range fd 8 100,
+         A495.read_range fd 0 0, A495.read_range fd 50 10 )
+     in
+     Unix.close fd;
+     write495 "";
+     let empty =
+       A495.truncate_file ~full_output_path:"/tmp/full495" tmp495
+     in
+     write495 "hello\n";
+     let small =
+       A495.truncate_file ~full_output_path:"/tmp/full495" tmp495
+     in
+     write495 "12345";
+     let exact =
+       A495.truncate_file ~max_bytes:5 ~max_lines:10
+         ~full_output_path:"/tmp/full495" tmp495
+     in
+     Sys.remove tmp495;
+     ranges = ("234", "89", "", "")
+     && empty = ("", false) && small = ("hello\n", false)
+     && exact = ("12345", false)
+     && A495.truncate_file ~full_output_path:"/tmp/full495"
+          "/tmp/d495-no-such-file-xyz"
+        = ("", false));
+  check "D495 truncate file consistency"
+    (let tmp495 = Filename.temp_file "d495" ".out" in
+     let write495 text =
+       let oc = open_out_bin tmp495 in
+       output_string oc text;
+       close_out oc
+     in
+     write495 (String.make 100 'x');
+     let big =
+       A495.truncate_file ~max_bytes:20 ~max_lines:100
+         ~full_output_path:"/tmp/full495" tmp495
+     in
+     let big_lines =
+       String.concat ""
+         (List.init 20 (fun i -> Printf.sprintf "line%02d\n" i))
+     in
+     write495 big_lines;
+     let lines =
+       A495.truncate_file ~max_bytes:10000 ~max_lines:4
+         ~full_output_path:"/tmp/full495" tmp495
+     in
+     Sys.remove tmp495;
+     big
+     = A495.truncate_output ~max_bytes:20 ~max_lines:100
+         ~full_output_path:"/tmp/full495" (String.make 100 'x')
+     && lines
+        = A495.truncate_output ~max_bytes:10000 ~max_lines:4
+            ~full_output_path:"/tmp/full495" big_lines
+     && snd big && snd lines);
+  check "D495 signal positive table"
+    (List.map A495.signal_name (List.init 33 (fun i -> i + 1))
+     = [ "SIGHUP"; "SIGINT"; "SIGQUIT"; "SIGILL"; "SIGTRAP"; "SIGABRT";
+         "SIGBUS"; "SIGFPE"; "SIGKILL"; "SIGUSR1"; "SIGSEGV"; "SIGUSR2";
+         "SIGPIPE"; "SIGALRM"; "SIGTERM"; "SIGSTKFLT"; "SIGCHLD";
+         "SIGCONT"; "SIGSTOP"; "SIGTSTP"; "SIGTTIN"; "SIGTTOU";
+         "SIGURG"; "SIGXCPU"; "SIGXFSZ"; "SIGVTALRM"; "SIGPROF";
+         "SIGWINCH"; "SIGIO"; "SIGPWR"; "SIGSYS"; "SIG32"; "SIG33" ]);
+  check "D495 signal sys codes"
+    (List.map A495.signal_name
+       [ Sys.sighup; Sys.sigint; Sys.sigquit; Sys.sigill; Sys.sigtrap;
+         Sys.sigabrt; Sys.sigbus; Sys.sigfpe; Sys.sigusr1; Sys.sigsegv;
+         Sys.sigusr2; Sys.sigpipe; Sys.sigalrm; Sys.sigchld; Sys.sigcont;
+         Sys.sigstop; Sys.sigtstp; Sys.sigttin; Sys.sigttou; Sys.sigurg;
+         Sys.sigxcpu; Sys.sigxfsz; Sys.sigvtalrm; Sys.sigprof;
+         Sys.sigpoll; Sys.sigsys ]
+     = [ "SIGHUP"; "SIGINT"; "SIGQUIT"; "SIGILL"; "SIGTRAP"; "SIGABRT";
+         "SIGBUS"; "SIGFPE"; "SIGUSR1"; "SIGSEGV"; "SIGUSR2"; "SIGPIPE";
+         "SIGALRM"; "SIGCHLD"; "SIGCONT"; "SIGSTOP"; "SIGTSTP";
+         "SIGTTIN"; "SIGTTOU"; "SIGURG"; "SIGXCPU"; "SIGXFSZ";
+         "SIGVTALRM"; "SIGPROF"; "SIGPOLL"; "SIGSYS" ]);
+  let out495 ?(status = A495.Completed) ?exit_code ?signal
+      ?(timeout = false) output : A495.output =
+    { status; exit_code; signal; truncated = false;
+      full_output_path = None; shell_id = None; pid = None;
+      wall_time_seconds = 0.; output; timeout }
+  in
+  check "D495 notice killed timeout unknown"
+    (A495.notice ~killed:"killed495" (out495 ~exit_code:3 "hi") 1000
+     = Some "killed495"
+     && A495.notice ~killed:"killed495"
+          (out495 ~signal:"SIGTERM" ~timeout:true "hi") 1500
+        = Some "killed495"
+     && A495.notice ~killed:"" (out495 ~exit_code:0 "hi") 1000 = Some ""
+     && A495.notice (out495 ~timeout:true "hi") 2000
+        = Some
+            "Command timed out after 2 seconds. If it needs longer \
+             and isn't waiting for input, rerun with a larger \
+             timeout.\nExit code: unknown"
+     && A495.notice (out495 ~signal:"SIGKILL" ~timeout:true "hi") 0
+        = Some
+            "Command timed out. If it needs longer and isn't waiting \
+             for input, rerun with a larger timeout.\nExit code: 137 \
+             (SIGKILL)"
+     && A495.notice (out495 ~signal:"SIGWTF" ~timeout:true "hi") 2500
+        = Some
+            "Command timed out after 2.5 seconds. If it needs longer \
+             and isn't waiting for input, rerun with a larger \
+             timeout.\nExit code: unknown"
+     && A495.notice (out495 ~signal:"SIGWTF" "hi") 1000
+        = Some "Exit code: unknown"
+     && A495.notice (out495 ~exit_code:7 ~signal:"SIGTERM" "hi") 1000
+        = Some "Exit code: 7"
+     && A495.notice (out495 ~signal:"SIGWINCH" "hi") 1000
+        = Some "Exit code: 156 (SIGWINCH)"
+     && A495.notice (out495 ~timeout:true "hi") 999
+        = Some
+            "Command timed out after 0.999 seconds. If it needs \
+             longer and isn't waiting for input, rerun with a larger \
+             timeout.\nExit code: unknown"
+     && A495.notice (out495 ~timeout:true "hi") 1001
+        = Some
+            "Command timed out after 1.001 seconds. If it needs \
+             longer and isn't waiting for input, rerun with a larger \
+             timeout.\nExit code: unknown");
+  check "D495 model content shapes"
+    (A495.to_model_content (out495 ~status:A495.Running "") 1000
+     = [ ""; A495.background_instruction_text ]
+     && A495.to_model_content ~wait:true
+          (out495 ~status:A495.Running "part") 1000
+        = [ "part"; A495.background_instruction ~wait:true () ]
+     && A495.to_model_content ~killed:"k"
+          (out495 ~status:A495.Running "part") 1000
+        = [ "part"; A495.background_instruction_text ]
+     && A495.to_model_content (out495 ~exit_code:1 "") 1000
+        = [ "(no output)"; "Exit code: 1" ]
+     && A495.to_model_content (out495 "") 1000 = [ "(no output)" ]
+     && A495.to_model_content ~killed:"user495"
+          (out495 ~exit_code:0 "hi") 1000
+        = [ "hi"; "user495" ]);
+  check "D495 shell id counter"
+    (let id1 = A495.shell_id_of_pid 42 in
+     let id2 = A495.shell_id_of_pid 42 in
+     let id3 = A495.shell_id_of_pid (0x1000000 + 42) in
+     let counter id = int_of_string ("0x" ^ String.sub id 9 6) in
+     String.length id1 = 15
+     && String.sub id1 0 9 = "sh_00002a"
+     && String.sub id3 0 9 = "sh_00002a"
+     && (counter id2 - counter id1) land 0xffffff = 1
+     && (counter id3 - counter id2) land 0xffffff = 1);
+  check "D495 timed out truncation blank multiline"
+    (A495.timed_out_message ~command:(String.make 81 'a') ~timeout:5000
+       ~output:"" ~full_output_path:None ~capped:false
+     = "`" ^ String.make 80 'a'
+       ^ "\xe2\x80\xa6` was stopped at its 5-second timeout. If it \
+          needs longer, pass a larger timeout.\n\nIt printed nothing."
+     && A495.timed_out_message ~command:(String.make 80 'a')
+          ~timeout:5000 ~output:"" ~full_output_path:None ~capped:false
+        = "`" ^ String.make 80 'a'
+          ^ "` was stopped at its 5-second timeout. If it needs \
+             longer, pass a larger timeout.\n\nIt printed nothing."
+     && A495.timed_out_message ~command:"   " ~timeout:5000 ~output:""
+          ~full_output_path:None ~capped:false
+        = "`` was stopped at its 5-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nIt printed nothing."
+     && A495.timed_out_message ~command:"" ~timeout:5000 ~output:"x"
+          ~full_output_path:None ~capped:false
+        = "`` was stopped at its 5-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nOutput so far:\nx"
+     && A495.timed_out_message ~command:"\nls -la\npwd" ~timeout:5000
+          ~output:"" ~full_output_path:None ~capped:false
+        = "`ls -la` was stopped at its 5-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nIt printed nothing."
+     && A495.timed_out_message ~command:"  ls -la  \n pwd" ~timeout:5000
+          ~output:"" ~full_output_path:None ~capped:false
+        = "`ls -la  ` was stopped at its 5-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nIt printed nothing.");
+  check "D495 timed out output capped utf16"
+    (A495.timed_out_message ~command:"sleep 1" ~timeout:1500
+       ~output:"part" ~full_output_path:None ~capped:false
+     = "`sleep 1` was stopped at its 1-second timeout. If it needs \
+        longer, pass a larger timeout.\n\nOutput so far:\npart"
+     && A495.timed_out_message ~command:"sleep 1" ~timeout:1500
+          ~output:"part\n\n" ~full_output_path:None ~capped:false
+        = "`sleep 1` was stopped at its 1-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nOutput so far:\npart\n"
+     && A495.timed_out_message ~command:"sleep 1" ~timeout:1500
+          ~output:"\n" ~full_output_path:None ~capped:false
+        = "`sleep 1` was stopped at its 1-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nOutput so far:\n"
+     && A495.timed_out_message ~command:"sleep 1" ~timeout:7199999
+          ~output:"" ~full_output_path:None ~capped:true
+        = "`sleep 1` was stopped at its 7199-second timeout. If it \
+           needs longer, pass a larger timeout (max 7200000).\n\nIt \
+           printed nothing."
+     && A495.timed_out_message ~command:"sleep 1" ~timeout:7200001
+          ~output:"" ~full_output_path:None ~capped:true
+        = "`sleep 1` was stopped at its 7200-second timeout, the \
+           maximum.\n\nIt printed nothing."
+     && A495.timed_out_message ~command:"sleep 1" ~timeout:9999000
+          ~output:"" ~full_output_path:(Some "/tmp/f495") ~capped:false
+        = "`sleep 1` was stopped at its 9999-second timeout. If it \
+           needs longer, pass a larger timeout.\n\nIt printed \
+           nothing.\n\nFull output: /tmp/f495"
+     && A495.timed_out_message ~command:"sleep 1" ~timeout:999
+          ~output:"" ~full_output_path:None ~capped:false
+        = "`sleep 1` was stopped at its 0-second timeout. If it needs \
+           longer, pass a larger timeout.\n\nIt printed nothing."
+     && (let eacute =
+           String.concat "" (List.init 81 (fun _ -> "\xc3\xa9"))
+         in
+         A495.timed_out_message ~command:eacute ~timeout:5000
+           ~output:"" ~full_output_path:None ~capped:false
+         = "`"
+           ^ String.concat "" (List.init 80 (fun _ -> "\xc3\xa9"))
+           ^ "\xe2\x80\xa6` was stopped at its 5-second timeout. If \
+              it needs longer, pass a larger timeout.\n\nIt printed \
+              nothing.")
+     && (let emoji n =
+           String.concat "" (List.init n (fun _ -> "\xf0\x9f\x98\x80"))
+         in
+         A495.timed_out_message ~command:(emoji 41) ~timeout:5000
+           ~output:"" ~full_output_path:None ~capped:false
+         = "`" ^ emoji 41
+           ^ "\xe2\x80\xa6` was stopped at its 5-second timeout. If \
+              it needs longer, pass a larger timeout.\n\nIt printed \
+              nothing."
+         && A495.timed_out_message ~command:(emoji 40) ~timeout:5000
+              ~output:"" ~full_output_path:None ~capped:false
+            = "`" ^ emoji 40
+              ^ "` was stopped at its 5-second timeout. If it needs \
+                 longer, pass a larger timeout.\n\nIt printed nothing."))
+  ;
   print_endline "test_serve_slice_a ok"
