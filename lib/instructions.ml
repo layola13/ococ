@@ -2100,19 +2100,21 @@ let parse_flow ?(js = false) text =
           incr pos
         done;
       let token = String.sub text start (!pos - start) in
-      (* !!int and !!float resolve on the plain scalar text
-         itself (par732/par733), as in yaml_scalar: [!!int 1.0]
-         and [!!float 0x10] are parse errors even though the
-         untagged scalars are numbers. Capture the raw text (and
-         an anchor after the tag) before the untagged resolution
-         loses it; quoted, aliased and collection nodes keep the
-         yaml_apply_tag path. *)
+      (* !!int, !!float and !!binary resolve on the plain scalar
+         text itself (par732/par733/par736), as in yaml_scalar:
+         [!!int 1.0] and [!!float 0x10] are parse errors even
+         though the untagged scalars are numbers, and
+         [!!binary ~] / [!!binary 1e3] do not resolve while
+         [!!binary 0012] constructs a Buffer. Capture the raw
+         text (and an anchor after the tag) before the untagged
+         resolution loses it; quoted, aliased and collection
+         nodes keep the yaml_apply_tag path. *)
       let flow_anchor = ref None in
       let plain_text =
         if
           (not js) && token.[0] = '!'
           && List.mem (yaml_normalize_tag (Some token))
-               [ Some "!!int"; Some "!!float" ]
+               [ Some "!!int"; Some "!!float"; Some "!!binary" ]
         then begin
           skip_space ();
           if !pos < length && text.[!pos] = '&' then begin
