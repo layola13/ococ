@@ -2004,6 +2004,14 @@ let setups : (string * setup) list = [
   ("run-remote-genv51-fnm-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("FNM_DIR", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-genv51-mise-data-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("MISE_DATA_DIR", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-genv51-asdf-data-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("ASDF_DATA_DIR", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-poetry-home", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("POETRY_HOME", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-corepack-home", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("COREPACK_HOME", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-android-sdk-root", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("ANDROID_SDK_ROOT", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-pub-cache", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("PUB_CACHE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-hex-home", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("HEX_HOME", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-mix-home", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("MIX_HOME", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-opamroot", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPAMROOT", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-genv52-cabal-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("CABAL_DIR", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -8888,6 +8896,30 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
   );
   ("run-remote-genv51-asdf-data-dir", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-poetry-home", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-corepack-home", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-android-sdk-root", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-pub-cache", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-hex-home", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-mix-home", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-opamroot", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-genv52-cabal-dir", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
   );
 ]

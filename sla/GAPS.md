@@ -9933,3 +9933,30 @@ Oracle segmented splice (S118 oracle +
 S119 probe increment), no fresh full
 oracle double-run. Coverage-only,
 no SLA source gap.
+
+AE12-S120 run --server generic-env residual 52
+deterministic subset (8 new cases,
+1998 total): POETRY_HOME=1,
+COREPACK_HOME=1, ANDROID_SDK_ROOT=1,
+PUB_CACHE=1, HEX_HOME=1, MIX_HOME=1,
+OPAMROOT=1, CABAL_DIR=1 (each set to 1 in harness/oracle env)
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
+Oracle segmented splice (S119 oracle +
+S120 probe increment), no fresh full
+oracle double-run. Coverage-only,
+no SLA source gap.
