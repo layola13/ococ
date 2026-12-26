@@ -255,7 +255,11 @@ let parse_media_count_limit message =
     Option.map
       (fun value ->
         if String.lowercase_ascii value = "one" then 1
-        else int_of_string value)
+        else
+          (* A provider message with an absurdly long digit run
+             must not crash the retry path: clamp an overflowing
+             cap to max_int (effectively no cap). *)
+          Option.value (int_of_string_opt value) ~default:max_int)
       raw
   in
   (found_kinds, max)

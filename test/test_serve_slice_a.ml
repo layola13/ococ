@@ -126560,4 +126560,249 @@ None, None ));
         frame.opcode = Websocket.Binary && frame.payload = payload
     | _ -> false);
 
+  (* D437 (self-select, serve P0, codemode skipped): Media_limit
+     deep boundary remainder, with a fix. Earlier faces only
+     touched this module through Media_limit_wire (D136 route/
+     of_history/removed_notes/measure_history/learned caps via
+     the wire, D251 wire remainder); the direct core --
+     parse_media_count_limit, media_kind, removed_note,
+     media_bytes, measure_media, replace_media, bound_media,
+     to_window, merge_counts, next_cap and the service record
+     paths -- had no direct pins. This face pins that remainder:
+     kind order and count_of, parse fallbacks (no kind word
+     means all four kinds, kind order pdf/video/audio/image),
+     every max-count pattern shape, boundary sensitivity,
+     mime essence handling, removed-note labels, base64 byte
+     rounding, measure over media/tool-file/system parts,
+     replace_media system exemption and size plumbing,
+     bound_media count/total/remote-prefix cuts, to_window
+     flooring, merge_counts precedence and order, the next_cap
+     Reuse/Explicit/Halved matrix, route_key shape, budget
+     constants, and service explicit-shared vs scoped vs
+     halved recording, payload tightening and clear_session.
+     Fix: parse_media_count_limit raised Failure int_of_string
+     on a digit run overflowing int (provider-controlled text
+     reaching record_count_failure); an overflowing cap now
+     clamps to max_int. Residuals pinned as-is: a scoped
+     phrase between kind and cap (maximum number of images
+     per turn is 2) defeats the max pattern and falls back to
+     halving; kind words glued to word chars (ximage, _image_)
+     match no kind yet the cap still parses; next_cap with
+     count 0 and max 0 halves to 0; to_window passes negative
+     triggers through; route_key None and Some empty collide. *)
+  let module M437 = Media_limit in let parse437 s =
+    let kinds, cap = M437.parse_media_count_limit s in (List.map M437.kind_name kinds, cap) in
+  let msg437 role content : M437.message = { role; content } in let media437 mime source =
+    M437.Media { mime; name = None; source } in let notes437 messages = List.fold_left
+      (fun acc (message : M437.message) -> acc + List.length (List.filter
+               (function M437.Text _ -> true | _ -> false) message.content)) 0 messages in
+  check "D437 kinds order names zero counts" (List.map M437.kind_name M437.kinds
+     = [ "image"; "pdf"; "video"; "audio" ] && M437.count_of
+         { M437.image = 1; pdf = 2; video = 3; audio = 4 } M437.Pdf = 2
+    && M437.count_of M437.zero_counts M437.Audio = 0);
+  check "D437 parse no kind word falls back all kinds"
+    (parse437 "" = ([ "image"; "pdf"; "video"; "audio" ], None) && parse437 "hello world"
+       = ([ "image"; "pdf"; "video"; "audio" ], None) && parse437 "limit of 9"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 9) && parse437 "limit(9"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 9) && parse437 "limit of 0"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 0));
+  check "D437 parse kind detection order and case"
+    (parse437 "too many images" = ([ "image" ], None)
+    && parse437 "TOO_MANY_IMAGES" = ([ "image" ], None)
+    && parse437 "too_many_pdfs and too_many_videos" = ([ "pdf"; "video" ], None)
+    && parse437 "documents and audios" = ([ "pdf"; "audio" ], None)
+    && parse437 "max videos 2 max images 9" = ([ "video"; "image" ], Some 2));
+  check "D437 parse max pattern shapes" (parse437 "maximum allowed number of images is 20"
+     = ([ "image" ], Some 20) && parse437 "max images: 5" = ([ "image" ], Some 5)
+    && parse437 "max(7" = ([ "image"; "pdf"; "video"; "audio" ], Some 7)
+    && parse437 "max 0 images" = ([ "image" ], Some 0)
+    && parse437 "maximum for model gpt-x of: 6 images" = ([ "image" ], Some 6)
+    && parse437 "max allowed 8" = ([ "image"; "pdf"; "video"; "audio" ], Some 8)
+    && parse437 "max\timages\n:\t11" = ([ "image" ], Some 11));
+  check "D437 parse at-most greater-than may-include shapes"
+    (parse437 "at most 3 new pdfs" = ([ "pdf" ], Some 3)
+    && parse437 "at most 3 image(s)" = ([ "image" ], Some 3)
+    && parse437 "at most 03 images" = ([ "image" ], Some 3) && parse437 "10 > 4"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 4)
+    && parse437 "images > 4" = ([ "image" ], Some 4) && parse437 "pages > 12"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 12)
+    && parse437 "may include one image" = ([ "image" ], Some 1)
+    && parse437 "may include ONE audio" = ([ "audio" ], Some 1)
+    && parse437 "may include 2 videos" = ([ "video" ], Some 2));
+  check "D437 parse boundary glued kind words residual" (parse437 "at most 3 imagesx"
+     = ([ "image"; "pdf"; "video"; "audio" ], None) && parse437 "ximage max 5"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 5) && parse437 "imagex max 5"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 5) && parse437 "_image_ max 5"
+       = ([ "image"; "pdf"; "video"; "audio" ], Some 5));
+  check "D437 parse scoped phrase defeats cap residual"
+    (parse437 "maximum number of images per turn is 2" = ([ "image" ], None)
+    && parse437 "max images per turn 2" = ([ "image" ], None)
+    && parse437 "maximum number of images is 2 per turn" = ([ "image" ], Some 2)
+    && parse437 "per turn max images 4" = ([ "image" ], Some 4));
+  check "D437 parse overflowing cap clamps max_int fix"
+    (parse437 "image limit of 100000000000000000000" = ([ "image" ], Some max_int)
+    && parse437 "image limit of 999999999999999999" = ([ "image" ], Some 999999999999999999)
+    && parse437 "limit of 00000000000000000000000001 images" = ([ "image" ], Some 1));
+  check "D437 media_kind essence and case" (M437.media_kind "image/png" = Some M437.Image
+    && M437.media_kind "image/" = Some M437.Image && M437.media_kind "image" = None
+    && M437.media_kind "IMAGE/PNG" = Some M437.Image
+    && M437.media_kind " image/png " = Some M437.Image
+    && M437.media_kind "image/png; charset=x" = Some M437.Image
+    && M437.media_kind "application/pdf" = Some M437.Pdf
+    && M437.media_kind "application/pdf;x" = Some M437.Pdf
+    && M437.media_kind "application/pdfx" = None && M437.media_kind "audio/" = Some M437.Audio
+    && M437.media_kind "video/mp4" = Some M437.Video && M437.media_kind "text/plain" = None
+    && M437.media_kind "" = None); check "D437 removed_note labels and names"
+    (M437.removed_note ~mime:"image/png" ~name:None = M437.image_removed
+    && String.length M437.image_removed = 216 && M437.removed_note ~mime:"application/pdf"
+         ~name:(Some "a.pdf") = "[This PDF was removed to reduce the request size and \
+          is no longer available. Do not make claims about its \
+          contents from memory. If needed, read a.pdf again or \
+          ask the user to attach it again.]" && M437.removed_note ~mime:"video/mp4" ~name:None
+       = "[This video was removed to reduce the request size \
+          and is no longer available. Do not make claims about \
+          its contents from memory. If needed, read the file \
+          again or ask the user to attach it again.]"
+    && M437.removed_note ~mime:"text/plain" ~name:None
+       = "[This attachment was removed to reduce the request \
+          size and is no longer available. Do not make claims \
+          about its contents from memory. If needed, read the \
+          file again or ask the user to attach it again.]");
+  check "D437 media_bytes base64 rounding remote zero" (List.map (fun n ->
+         ( M437.media_bytes (M437.Bytes (String.make n 'x')),
+           M437.media_bytes (M437.Base64 (String.make n 'x')), M437.media_bytes M437.Remote ))
+       [ 0; 1; 2; 3; 4; 5; 6; 7 ] = [ (0, 0, 0); (4, 1, 0); (4, 2, 0); (4, 3, 0); (8, 4, 0);
+         (8, 5, 0); (8, 6, 0); (12, 7, 0) ]);
+  check "D437 measure_media counts bytes tool and system" (let messages = [ msg437 "user"
+           [ media437 "image/png" (M437.Base64 "AAAA"); media437 "image/png" M437.Remote;
+             media437 "application/pdf" (M437.Bytes "12345");
+             media437 "text/plain" (M437.Base64 "AAAAAAAA"); M437.Text "hi"; M437.Tool_result
+               [ M437.Tool_text "t"; M437.Tool_file { uri = "data:image/png;base64,AAAA";
+                     mime = "image/png"; name = None }; M437.Tool_file
+                   { uri = "file:///x.png"; mime = "image/png"; name = None }; M437.Tool_file
+                   { uri = "data:application/pdf;base64,AA";
+                     mime = "application/pdf"; name = None } ] ]; msg437 "system"
+           [ media437 "video/mp4" (M437.Bytes "123") ] ] in
+     let counts, bytes = M437.measure_media messages in counts
+     = { M437.image = 4; pdf = 2; video = 1; audio = 0 } && bytes = 72
+     && M437.measure_media [] = (M437.zero_counts, 0));
+  check "D437 replace_media system exempt sizes plumbed" (let messages = [ msg437 "user"
+           [ media437 "image/png" (M437.Base64 "AAAA");
+             media437 "application/pdf" (M437.Bytes "12345"); M437.Tool_result [ M437.Tool_file
+                   { uri = "data:image/png;base64,AAAA"; mime = "image/png"; name = None };
+                 M437.Tool_file { uri = "file:///x.png"; mime = "image/png"; name = None } ] ];
+         msg437 "system" [ media437 "image/png" (M437.Base64 "AAAA") ] ] in let replaced =
+       M437.replace_media messages (fun ~mime ~name:_ ~size -> if mime = "image/png" then
+             Some (Printf.sprintf "NOTE%d" size) else None) in (List.nth replaced 0).content
+     = [ M437.Text "NOTE4"; media437 "application/pdf" (M437.Bytes "12345"); M437.Tool_result
+           [ M437.Tool_text "NOTE26"; M437.Tool_text "NOTE0" ] ]
+     && (List.nth replaced 1).content = [ media437 "image/png" (M437.Base64 "AAAA") ]);
+  check "D437 bound_media count override cuts" (let images n = [ msg437 "user"
+           (List.init n (fun i -> M437.Media { mime = "image/png";
+                    name = Some (string_of_int i); source = M437.Base64 "AAAA" })) ] in
+     let override trigger target = Some { M437.counts =
+             [ (M437.Image, { M437.trigger; target }) ]; total_bytes = None } in List.map
+       (fun (n, trigger, target) -> notes437 (M437.bound_media (images n)
+                     (override trigger target)))
+       [ (3, 3, 1); (4, 3, 1); (5, 3, 2); (5, 3, 3); (1, 0, 0);
+         (2, 0, 0); (0, 0, 0); (10, 4, 2); (10, 4, 4) ] = [ 0; 3; 2; 2; 1; 2; 0; 6; 6 ]);
+  check "D437 bound_media total bytes and remote prefix" (let images n = [ msg437 "user"
+           (List.init n (fun _ -> media437 "image/png" (M437.Base64 "AAAA"))) ] in
+     let total trigger target = Some { M437.counts = [];
+           total_bytes = Some { M437.trigger; target } } in List.map (fun (trigger, target) ->
+         notes437 (M437.bound_media (images 4) (total trigger target)))
+       [ (16, 8); (15, 8); (12, 4); (4, 0); (0, 0); (100, 0) ] = [ 0; 2; 3; 4; 4; 0 ]
+     && notes437 (M437.bound_media [ msg437 "user" [ media437 "image/png" M437.Remote;
+                   media437 "image/png" (M437.Base64 "AAAAAAAA");
+                   media437 "image/png" (M437.Base64 "AAAAAAAA") ] ] (total 8 8)) = 1);
+  check "D437 to_window flooring negative passthrough" (List.map (fun trigger ->
+         let window = M437.to_window trigger in (window.M437.trigger, window.M437.target))
+       [ -5; 0; 1; 2; 3; 4; 5; 8; 100; 101 ]
+     = [ (-5, -5); (0, 0); (1, 1); (2, 1); (3, 2); (4, 3);
+         (5, 3); (8, 6); (100, 75); (101, 75) ]); check "D437 merge_counts precedence and order"
+    (let window trigger = { M437.trigger; target = trigger } in let show = function | None -> []
+       | Some entries -> List.map (fun (kind, win) -> (M437.kind_name kind, win.M437.trigger))
+             entries in show (M437.merge_counts None None) = []
+     && M437.merge_counts None None = None
+     && show (M437.merge_counts (Some [ (M437.Image, window 5) ]) None) = [ ("image", 5) ]
+     && show (M437.merge_counts None (Some [ (M437.Pdf, window 3) ])) = [ ("pdf", 3) ] && show
+          (M437.merge_counts (Some [ (M437.Image, window 5); (M437.Pdf, window 7) ])
+             (Some [ (M437.Image, window 3) ])) = [ ("image", 3); ("pdf", 7) ] && show
+          (M437.merge_counts (Some [ (M437.Image, window 5) ])
+             (Some [ (M437.Image, window 9) ])) = [ ("image", 5) ] && show
+          (M437.merge_counts (Some [ (M437.Image, window 5) ]) (Some [ (M437.Audio, window 2);
+                     (M437.Video, window 1) ])) = [ ("audio", 2); ("video", 1); ("image", 5) ]);
+  check "D437 next_cap reuse explicit halved matrix" (List.map (fun (count, cap, prev) ->
+         M437.next_cap ~count ~max:cap ~prev) [ (10, Some 4, max_int); (10, None, max_int);
+         (1, None, max_int); (1, Some 0, max_int);
+         (1, Some 0, 0); (2, None, max_int); (3, None, max_int);
+         (10, None, 6); (10, Some 8, 6); (10, Some 5, 6);
+         (10, Some 12, 6); (0, None, max_int); (0, Some 0, 5);
+         (5, Some 5, max_int); (5, Some 4, 4); (5, None, 5); (5, None, 4); (100, None, 3) ]
+     = [ Some (M437.Explicit 4); Some (M437.Halved 5); None;
+         Some (M437.Explicit 0); Some M437.Reuse; Some (M437.Halved 1); Some (M437.Halved 1);
+         Some M437.Reuse; Some M437.Reuse; Some (M437.Explicit 5); Some M437.Reuse; None;
+         Some (M437.Halved 0); Some (M437.Halved 2);
+         Some M437.Reuse; Some (M437.Halved 2); Some M437.Reuse; Some M437.Reuse ]);
+  check "D437 route_key and budget constants"
+    (M437.route_key ~provider_id:"p" ~model_id:"m" ~base_url:None = "p/m/"
+    && M437.route_key ~provider_id:"p" ~model_id:"m" ~base_url:(Some "") = "p/m/"
+    && M437.route_key ~provider_id:"a/b" ~model_id:"c" ~base_url:(Some "d/e") = "a/b/c/d/e"
+    && M437.image_bytes_trigger = 26214400 && M437.image_bytes_target = 15728640
+    && M437.audio_video_trigger = { M437.bytes = 62914560; count = Some 4 }
+    && M437.audio_video_target = { M437.bytes = 31457280; count = Some 2 });
+  check "D437 service explicit cap shared across route" (let service = M437.make_service () in
+     let sent = { M437.zero_counts with image = 10 } in
+     M437.bounds service ~session_id:"s1" ~route:"r1" = None
+     && M437.record_count_failure service ~session_id:"s1" ~route:"r1"
+          ~message:"maximum number of images is 4" ~sent
+     && (match M437.bounds service ~session_id:"s2" ~route:"r1" with | Some bounds ->
+             bounds.M437.counts = [ (M437.Image, { M437.trigger = 4; target = 3 }) ]
+             && bounds.M437.total_bytes = None | None -> false));
+  check "D437 service scoped cap stays in session" (let service = M437.make_service () in
+     let sent = { M437.zero_counts with image = 10 } in
+     M437.record_count_failure service ~session_id:"s1" ~route:"r2"
+       ~message:"maximum number of images is 2 per turn" ~sent
+     && M437.bounds service ~session_id:"s9" ~route:"r2" = None
+     && (match M437.bounds service ~session_id:"s1" ~route:"r2" with | Some bounds ->
+             bounds.M437.counts = [ (M437.Image, { M437.trigger = 2; target = 1 }) ]
+         | None -> false)); check "D437 service halved zero and single sent"
+    (let service = M437.make_service () in
+     M437.record_count_failure service ~session_id:"s3" ~route:"r3" ~message:"too many images"
+       ~sent:{ M437.zero_counts with image = 10 }
+     && (match M437.bounds service ~session_id:"s3" ~route:"r3" with | Some bounds ->
+             bounds.M437.counts = [ (M437.Image, { M437.trigger = 5; target = 3 }) ]
+         | None -> false) && not (M437.record_count_failure service ~session_id:"s4"
+             ~route:"r4" ~message:"too many images" ~sent:M437.zero_counts) && not
+          (M437.record_count_failure service ~session_id:"s5"
+             ~route:"r5" ~message:"too many images" ~sent:{ M437.zero_counts with image = 1 }));
+  check "D437 service payload tightening and clear" (let service = M437.make_service () in
+     let sent = { M437.zero_counts with image = 10 } in let _ =
+       M437.record_count_failure service ~session_id:"s1"
+         ~route:"r1" ~message:"maximum number of images is 4" ~sent in
+     M437.record_payload_failure service ~session_id:"s1" ~route:"r1" ~sent_bytes:100
+     && M437.record_payload_failure service ~session_id:"s1" ~route:"r1" ~sent_bytes:100 && not
+          (M437.record_payload_failure service ~session_id:"s1" ~route:"r1" ~sent_bytes:0)
+     && M437.record_payload_failure service ~session_id:"s6" ~route:"r6" ~sent_bytes:1
+     && (match M437.bounds service ~session_id:"s1" ~route:"r1" with | Some bounds ->
+             bounds.M437.total_bytes = Some { M437.trigger = 98; target = 49 }
+             && List.length bounds.M437.counts = 1 | None -> false)
+     && (M437.clear_session service "s1";
+         match M437.bounds service ~session_id:"s1" ~route:"r1" with
+         | Some bounds -> bounds.M437.total_bytes = None | None -> false)
+     && M437.bounds service ~session_id:"s2" ~route:"r1" <> None);
+  check "D437 set_session patch merge semantics" (let service = M437.make_service () in
+     let window trigger = { M437.trigger; target = trigger } in
+     M437.set_session service "sx" "rx" { M437.counts = [ (M437.Image, window 5) ];
+         total_bytes = Some (window 100) }; M437.set_session service "sx" "rx"
+       { M437.counts = []; total_bytes = None }; let kept =
+       match M437.session_bounds service "sx" "rx" with | Some bounds ->
+           List.length bounds.M437.counts = 1 && bounds.M437.total_bytes = Some (window 100)
+       | None -> false in M437.set_session service "sx" "rx"
+       { M437.counts = [ (M437.Pdf, window 2) ]; total_bytes = None }; kept
+     && (match M437.session_bounds service "sx" "rx" with | Some bounds ->
+             List.map (fun (kind, _) -> M437.kind_name kind) bounds.M437.counts = [ "pdf" ]
+             && bounds.M437.total_bytes = Some (window 100) | None -> false)
+     && M437.session_bounds service "nobody" "rx" = None);
+
   print_endline "test_serve_slice_a ok"
