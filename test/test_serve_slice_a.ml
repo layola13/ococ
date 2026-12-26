@@ -101223,4 +101223,676 @@ None, None ));
            | Error _ -> false));
     W.remove_recursive root316;
     check "D316 temp tree cleaned" (not (W.exists root316))));
+  (* D317 Embedding deep boundary (self-select): second deep face on
+     lib/embedding.ml after D236, pinning what D236 left open --
+     model constructors (openai/google defaults and custom fields,
+     unescaped model id in the google path, vertex express predict,
+     access-token precedence and its project requirement, tuned
+     express refusal even with a base_url, gemini-embedding-001
+     prefix cap), vertex_host shapes, deep merge key-order and
+     replace semantics, http_body/body_defaults layering per
+     protocol (openai dimensions duplicated, google requests and
+     vertex instances replaced wholesale, native taskType null
+     wins), gemini media empty uri/data acceptance, decode shapes
+     (float/negative/string index, non-array payloads, base64
+     float32 values, usage/native envelopes per protocol, predict
+     token sum), generate wiring (send error verbatim, body error
+     before any send, chunked dimensions/input_type preserved,
+     max_values equal/negative), join/add_usage/chunks degenerates,
+     base64 padding laxity and media_bytes padding. Injected send
+     only, no network. *)
+  (let module E = Embedding in
+   let js317 j = Json.to_string j in
+   let obj317 fields = Json.Object fields in
+   let s317 x = Json.String x in
+   let n317 x = Json.Number x in
+   let err317 = function
+     | Ok _ -> "Ok"
+     | Error (e : E.error) -> e.tag ^ ":" ^ e.message
+   in
+   let body317 req =
+     match E.body_of req with Ok v -> js317 v | Error e -> "Error:" ^ e.tag
+   in
+   check "D317 openai google model constructors"
+     (let plain317 = E.openai_model "m1" in
+      plain317.provider = "openai" && plain317.metadata_key = "openai"
+      && plain317.api_name = "openai-embeddings"
+      && plain317.base_url = "https://api.openai.com/v1"
+      && plain317.path = "/embeddings" && plain317.auth_header = None
+      && plain317.headers = [] && plain317.body_defaults = None
+      && plain317.max_values = None
+      && (let custom317 =
+            E.openai_model ~provider:"azure" ~metadata_key:"mk"
+              ~base_url:"https://x/" ~api_key:"k"
+              ~headers:[ ("x-a", "1") ]
+              ~body_defaults:(obj317 [ ("d", n317 "1") ]) "m2"
+          in
+          custom317.provider = "azure" && custom317.metadata_key = "mk"
+          && custom317.auth_header = Some ("authorization", "Bearer k")
+          && custom317.headers = [ ("x-a", "1") ]
+          && custom317.body_defaults = Some (obj317 [ ("d", n317 "1") ]))
+      && (let google317 = E.google_model "gem" in
+          google317.provider = "google" && google317.metadata_key = "google"
+          && google317.api_name = "google-embed-content"
+          && google317.base_url
+             = "https://generativelanguage.googleapis.com/v1beta"
+          && google317.path = "/models/gem:batchEmbedContents"
+          && google317.auth_header = None && google317.max_values = Some 100)
+      && (E.google_model ~api_key:"k" "a/b c").path
+         = "/models/a/b c:batchEmbedContents"
+      && (E.google_model ~api_key:"k" "gem").auth_header
+         = Some ("x-goog-api-key", "k"));
+   check "D317 vertex model express token tuned caps"
+     ((match E.vertex_model ~api_key:"k" "text-embedding-005" with
+       | Ok m ->
+           m.provider = "google-vertex" && m.metadata_key = "vertex"
+           && m.api_name = "google-vertex-predict-embeddings"
+           && m.base_url = "https://aiplatform.googleapis.com/v1/publishers/google"
+           && m.path = "/models/text-embedding-005:predict"
+           && m.auth_header = Some ("x-goog-api-key", "k")
+           && m.headers = [] && m.body_defaults = None
+           && m.max_values = Some 250
+       | Error _ -> false)
+      && (match
+            E.vertex_model ~api_key:"k" ~access_token:"t" ~project:"p"
+              "text-embedding-005"
+          with
+          | Ok m ->
+              m.base_url
+              = "https://aiplatform.googleapis.com/v1beta1/projects/p/\
+                 locations/global/publishers/google"
+              && m.auth_header = Some ("authorization", "Bearer t")
+          | Error _ -> false)
+      && err317
+           (E.vertex_model ~api_key:"k" ~access_token:"t"
+              "text-embedding-005")
+         = "InvalidRequest:Google Vertex requires a project when baseURL \
+            is not configured"
+      && err317
+           (E.vertex_model ~api_key:"k" ~base_url:"https://x" "endpoints/9")
+         = "InvalidRequest:Google Vertex tuned models do not support \
+            Express Mode API keys"
+      && (match
+            E.vertex_model ~access_token:"t" ~base_url:"https://x/"
+              "gemini-embedding-2"
+          with
+          | Ok m ->
+              m.api_name = "google-vertex-embed-content"
+              && m.path = "/models/gemini-embedding-2:embedContent"
+              && m.auth_header = Some ("authorization", "Bearer t")
+              && m.max_values = Some 1
+          | Error _ -> false)
+      && (match E.vertex_model ~project:"p" "gemini-embedding-001x" with
+          | Ok m ->
+              m.api_name = "google-vertex-predict-embeddings"
+              && m.max_values = Some 1 && m.auth_header = None
+          | Error _ -> false));
+   check "D317 vertex host shapes"
+     (E.vertex_host "global" = "aiplatform.googleapis.com"
+      && E.vertex_host "eu" = "aiplatform.eu.rep.googleapis.com"
+      && E.vertex_host "us" = "aiplatform.us.rep.googleapis.com"
+      && E.vertex_host "asia-northeast1"
+         = "asia-northeast1-aiplatform.googleapis.com"
+      && E.vertex_host "" = "-aiplatform.googleapis.com"
+      && E.vertex_host "EU" = "EU-aiplatform.googleapis.com");
+   check "D317 merge deep order and replace"
+     (let merged317 items =
+        match E.merge_json_records items with
+        | Some v -> js317 v
+        | None -> "None"
+      in
+      merged317
+        [ Some
+            (obj317
+               [ ( "a",
+                   obj317
+                     [ ( "b",
+                         obj317 [ ("c", n317 "1"); ("d", n317 "2") ] ) ] );
+                 ("arr", Json.Array [ n317 "1" ]); ("x", n317 "1") ]);
+          Some
+            (obj317
+               [ ("a", obj317 [ ("b", obj317 [ ("c", n317 "9") ]) ]);
+                 ("arr", Json.Array [ n317 "2"; n317 "3" ]);
+                 ("x", obj317 [ ("y", n317 "1") ]) ]) ]
+      = "{\"a\":{\"b\":{\"d\":2,\"c\":9}},\"arr\":[2,3],\"x\":{\"y\":1}}"
+      && merged317
+           [ Some (obj317 [ ("a", obj317 [ ("b", n317 "1") ]) ]);
+             Some (obj317 [ ("a", s317 "z") ]) ]
+         = "{\"a\":\"z\"}"
+      && (match E.merge_native_options [ Some (obj317 [ ("a", n317 "1") ]) ] with
+          | Some v -> js317 v = "{\"a\":1}"
+          | None -> false));
+   let om317 = E.openai_model ~api_key:"k" "m1" in
+   let oreq317 values = E.request ~model:om317 ~values () in
+   check "D317 openai http body layering"
+     (body317
+        { (oreq317 [ E.text "hi" ]) with
+          http_body =
+            Some
+              (obj317
+                 [ ("encoding_format", s317 "base64");
+                   ("model", s317 "evil"); ("input", s317 "evil");
+                   ("dimensions", n317 "7");
+                   ("extra", obj317 [ ("a", n317 "1") ]) ]);
+          dimensions = Some 3 }
+      = "{\"encoding_format\":\"base64\",\"dimensions\":7,\"extra\":\
+         {\"a\":1},\"model\":\"m1\",\"input\":[\"hi\"],\"dimensions\":3}"
+      && body317
+           (E.request
+              ~model:
+                { om317 with
+                  body_defaults =
+                    Some
+                      (obj317
+                         [ ( "extra",
+                             obj317 [ ("a", n317 "1"); ("b", n317 "2") ] );
+                           ("keep", n317 "1") ]) }
+              ~values:[ E.text "hi" ]
+              ~http_body:(obj317 [ ("extra", obj317 [ ("b", n317 "9") ]) ])
+              ())
+         = "{\"encoding_format\":\"float\",\"keep\":1,\"extra\":\
+            {\"a\":1,\"b\":9},\"model\":\"m1\",\"input\":[\"hi\"]}"
+      && body317
+           (E.request
+              ~model:{ om317 with body_defaults = Some (s317 "x") }
+              ~values:[ E.text "hi" ] ~http_body:(n317 "5") ())
+         = "{\"encoding_format\":\"float\",\"model\":\"m1\",\
+            \"input\":[\"hi\"]}"
+      && (match
+            E.effective_http_body
+              { (oreq317 []) with
+                http_body = Some (obj317 [ ("a", n317 "1") ]) }
+          with
+          | Some v -> js317 v = "{\"a\":1}"
+          | None -> false));
+   let gm317 = E.google_model ~api_key:"k" "gem" in
+   check "D317 google http and native layering"
+     (body317
+        (E.request ~model:gm317 ~values:[ E.text "a" ]
+           ~http_body:
+             (obj317 [ ("requests", Json.Array []); ("extra", n317 "1") ])
+           ())
+      = "{\"requests\":[],\"extra\":1}"
+      && body317
+           (E.request ~model:gm317 ~values:[ E.text "a" ]
+              ~input_type:"document" ~dimensions:8
+              ~native:
+                (obj317
+                   [ ("outputDimensionality", n317 "9");
+                     ("taskType", Json.Null) ])
+              ())
+         = "{\"requests\":[{\"model\":\"models/gem\",\"content\":\
+            {\"parts\":[{\"text\":\"a\"}]},\"outputDimensionality\":9,\
+            \"taskType\":null}]}"
+      && E.task_type_of (Some "document") = Some "RETRIEVAL_DOCUMENT"
+      && E.task_type_of (Some "classification") = None
+      && E.task_type_of None = None);
+   check "D317 vertex embed content http layering"
+     (match E.vertex_model ~project:"p" "gemini-embedding-2" with
+      | Error _ -> false
+      | Ok vm317 ->
+          body317
+            (E.request ~model:vm317 ~values:[ E.text "a" ]
+               ~input_type:"query" ~dimensions:8
+               ~http_body:
+                 (obj317
+                    [ ( "embedContentConfig",
+                        obj317 [ ("outputDimensionality", n317 "9") ] );
+                      ("content", obj317 [ ("parts", Json.Array []) ]) ])
+               ())
+          = "{\"embedContentConfig\":{\"taskType\":\"RETRIEVAL_QUERY\",\
+             \"outputDimensionality\":9},\"content\":{\"parts\":[]}}");
+   check "D317 vertex predict layering and media error"
+     (match E.vertex_model ~project:"p" "text-embedding-005" with
+      | Error _ -> false
+      | Ok vm317 ->
+          body317
+            (E.request ~model:vm317 ~values:[ E.text "a" ]
+               ~input_type:"query"
+               ~native:
+                 (obj317
+                    [ ("autoTruncate", Json.Bool true); ("title", s317 "T") ])
+               ())
+          = "{\"instances\":[{\"content\":\"a\",\"task_type\":\
+             \"RETRIEVAL_QUERY\",\"title\":\"T\"}],\"parameters\":\
+             {\"autoTruncate\":true}}"
+          && body317
+               (E.request ~model:vm317 ~values:[ E.text "a" ]
+                  ~native:(s317 "x") ())
+             = "{\"instances\":[{\"content\":\"a\"}]}"
+          && body317
+               (E.request ~model:vm317 ~values:[ E.text "a" ] ~dimensions:5
+                  ~http_body:
+                    (obj317
+                       [ ("instances", Json.Array []);
+                         ( "parameters",
+                           obj317 [ ("outputDimensionality", n317 "9") ] ) ])
+                  ())
+             = "{\"instances\":[],\"parameters\":\
+                {\"outputDimensionality\":9}}"
+          && (match
+                E.body_of
+                  (E.request ~model:vm317
+                     ~values:
+                       [ E.media_base64 ~media_type:"image/png" "AA==" ]
+                     ())
+              with
+              | Error (e : E.error) ->
+                  e.tag = "Unsupported"
+                  && e.operation = Some "embedding.media"
+                  && e.provider = Some "google-vertex"
+                  && e.route = Some "google-vertex-predict-embeddings"
+                  && e.message
+                     = "text-embedding-005 on Vertex :predict embeds text \
+                        only; use gemini-embedding-2 for media values"
+              | Ok _ -> false));
+   check "D317 gemini content empty media fields"
+     ((match E.gemini_content "N" (E.text "hi") with
+       | Ok v -> js317 v = "{\"parts\":[{\"text\":\"hi\"}]}"
+       | Error _ -> false)
+      && (match
+            E.gemini_content "N"
+              (E.Media
+                 { media_type = "image/png"; kind = "audio";
+                   data = Some "AA"; file_uri = Some "";
+                   source_type = "url" })
+          with
+          | Ok v ->
+              js317 v
+              = "{\"parts\":[{\"fileData\":{\"mimeType\":\"image/png\",\
+                 \"fileUri\":\"\"}}]}"
+          | Error _ -> false)
+      && (match
+            E.gemini_content "N"
+              (E.Media
+                 { media_type = ""; kind = "x"; data = Some "";
+                   file_uri = None; source_type = "bytes" })
+          with
+          | Ok v ->
+              js317 v
+              = "{\"parts\":[{\"inlineData\":{\"mimeType\":\"\",\
+                 \"data\":\"\"}}]}"
+          | Error _ -> false)
+      && err317
+           (E.gemini_content "Google Vertex embedContent"
+              (E.Media
+                 { media_type = "image/png"; kind = "image"; data = None;
+                   file_uri = None; source_type = "file" }))
+         = "InvalidRequest:Google Vertex embedContent requires inline \
+            media (bytes or base64); file sources must be materialized \
+            first"
+      && E.texts_only (oreq317 [ E.text "a"; E.text "" ]) "OpenAI Embeddings"
+         = Ok [ "a"; "" ]);
+   check "D317 decode openai index and envelope"
+     ((match
+         E.decode
+           (oreq317 [ E.text "a"; E.text "b"; E.text "c" ])
+           (obj317
+              [ ( "data",
+                  Json.Array
+                    [ obj317
+                        [ ("index", n317 "1.9");
+                          ("embedding", Json.Array [ n317 "2" ]) ];
+                      obj317
+                        [ ("index", n317 "-1");
+                          ("embedding", Json.Array [ n317 "1" ]) ];
+                      obj317
+                        [ ("index", s317 "0");
+                          ("embedding", Json.Array [ n317 "3" ]) ] ] );
+                ("model", s317 "mm");
+                ("usage", obj317 [ ("prompt_tokens", n317 "4") ]) ])
+       with
+       | Ok r ->
+           r.embeddings = [ [ 1. ]; [ 2. ]; [ 3. ] ]
+           && (match r.usage with
+               | Some u ->
+                   u.input_tokens = Some 4. && u.total_tokens = None
+               | None -> false)
+           && (match r.native with
+               | Some v ->
+                   js317 v
+                   = "{\"openai\":{\"model\":\"mm\",\"usage\":\
+                      {\"prompt_tokens\":4}}}"
+               | None -> false)
+       | Error _ -> false)
+      && (match
+            E.decode (oreq317 [ E.text "a" ])
+              (obj317 [ ("data", obj317 []) ])
+          with
+          | Ok r ->
+              r.embeddings = [] && r.usage = None
+              && r.native = Some (obj317 [ ("openai", obj317 []) ])
+          | Error _ -> false)
+      && (match
+            E.decode (oreq317 [ E.text "a" ])
+              (obj317
+                 [ ( "data",
+                     Json.Array
+                       [ obj317 [ ("embedding", n317 "5") ] ] ) ])
+          with
+          | Ok r -> r.embeddings = [ [] ]
+          | Error _ -> false));
+   check "D317 decode openai base64 float32 values"
+     (match
+        E.decode (oreq317 [ E.text "a" ])
+          (obj317
+             [ ( "data",
+                 Json.Array
+                   [ obj317 [ ("embedding", s317 "AACAPwAAAIA=") ] ] ) ])
+      with
+      | Ok r -> (
+          match r.embeddings with
+          | [ [ one; negzero ] ] -> one = 1. && 1. /. negzero < 0.
+          | _ -> false)
+      | Error _ -> false);
+   check "D317 decode google usage and shapes"
+     ((match
+         E.decode
+           (E.request ~model:gm317 ~values:[ E.text "a" ] ())
+           (obj317
+              [ ( "embeddings",
+                  Json.Array
+                    [ obj317
+                        [ ( "values",
+                            Json.Array
+                              [ n317 "1"; Json.Bool true; Json.Array [] ] )
+                        ] ] );
+                ( "usageMetadata",
+                  obj317
+                    [ ("promptTokenCount", n317 "7");
+                      ("totalTokenCount", n317 "9") ] ) ])
+       with
+       | Ok r ->
+           r.embeddings = [ [ 1. ] ]
+           && (match r.usage with
+               | Some u ->
+                   u.input_tokens = Some 7. && u.total_tokens = None
+               | None -> false)
+           && (match r.native with
+               | Some v ->
+                   js317 v
+                   = "{\"google\":{\"usageMetadata\":\
+                      {\"promptTokenCount\":7,\"totalTokenCount\":9}}}"
+               | None -> false)
+       | Error _ -> false)
+      && (match
+            E.decode
+              (E.request ~model:gm317 ~values:[ E.text "a" ] ())
+              (obj317 [ ("embeddings", obj317 []) ])
+          with
+          | Ok r -> r.embeddings = [] && r.usage = None
+          | Error _ -> false));
+   check "D317 decode vertex embed content envelope"
+     (match E.vertex_model ~project:"p" "gemini-embedding-2" with
+      | Error _ -> false
+      | Ok vm317 ->
+          (match
+             E.decode
+               (E.request ~model:vm317 ~values:[ E.text "a" ] ())
+               (obj317
+                  [ ( "embedding",
+                      obj317
+                        [ ("values", Json.Array [ n317 "1"; n317 "2" ]) ] );
+                    ( "usageMetadata",
+                      obj317 [ ("promptTokenCount", n317 "3") ] );
+                    ("truncated", Json.Bool true) ])
+           with
+           | Ok r ->
+               r.embeddings = [ [ 1.; 2. ] ]
+               && (match r.usage with
+                   | Some u ->
+                       u.input_tokens = Some 3. && u.total_tokens = None
+                   | None -> false)
+               && (match r.native with
+                   | Some v ->
+                       js317 v
+                       = "{\"vertex\":{\"usageMetadata\":\
+                          {\"promptTokenCount\":3},\"truncated\":true}}"
+                   | None -> false)
+           | Error _ -> false)
+          && (match
+                E.decode
+                  (E.request ~model:vm317 ~values:[ E.text "a" ] ())
+                  (obj317 [ ("embedding", s317 "x") ])
+              with
+              | Ok r ->
+                  r.embeddings = [ [] ]
+                  && r.native = Some (obj317 [ ("vertex", obj317 []) ])
+              | Error _ -> false));
+   check "D317 decode vertex predict usage sum"
+     (match E.vertex_model ~project:"p" "text-embedding-005" with
+      | Error _ -> false
+      | Ok vm317 ->
+          let pred317 v t =
+            obj317
+              [ ( "embeddings",
+                  obj317
+                    [ ("values", Json.Array [ n317 v ]);
+                      ("statistics", obj317 [ ("token_count", t) ]) ] ) ]
+          in
+          (match
+             E.decode
+               (E.request ~model:vm317
+                  ~values:[ E.text "a"; E.text "b" ] ())
+               (obj317
+                  [ ( "predictions",
+                      Json.Array
+                        [ pred317 "1" (n317 "3"); pred317 "2" (n317 "4.5") ]
+                    );
+                    ( "metadata",
+                      obj317 [ ("billableCharacterCount", n317 "10") ] ) ])
+           with
+           | Ok r ->
+               r.embeddings = [ [ 1. ]; [ 2. ] ]
+               && (match r.usage with
+                   | Some u ->
+                       u.input_tokens = Some 7.5 && u.total_tokens = None
+                   | None -> false)
+               && (match r.native with
+                   | Some v ->
+                       js317 v
+                       = "{\"vertex\":{\"statistics\":[{\"token_count\":3},\
+                          {\"token_count\":4.5}],\"metadata\":\
+                          {\"billableCharacterCount\":10}}}"
+                   | None -> false)
+           | Error _ -> false)
+          && (match
+                E.decode (E.request ~model:vm317 ~values:[] ()) (obj317 [])
+              with
+              | Ok r ->
+                  r.embeddings = [] && r.usage = None
+                  && (match r.native with
+                      | Some v ->
+                          js317 v = "{\"vertex\":{\"statistics\":[]}}"
+                      | None -> false)
+              | Error _ -> false)
+          && (match
+                E.decode
+                  (E.request ~model:vm317 ~values:[ E.text "a" ] ())
+                  (obj317
+                     [ ( "predictions",
+                         Json.Array [ pred317 "1" (s317 "3") ] ) ])
+              with
+              | Ok r -> r.embeddings = [ [ 1. ] ] && r.usage = None
+              | Error _ -> false));
+   check "D317 decode unknown api error fields"
+     (match
+        E.decode
+          (E.request ~model:{ om317 with api_name = "bogus" } ~values:[] ())
+          (obj317 [])
+      with
+      | Error (e : E.error) ->
+          e.tag = "Unsupported" && e.operation = None && e.provider = None
+          && e.route = None && e.message = "unknown embedding api bogus"
+      | Ok _ -> false);
+   check "D317 generate send wiring and errors"
+     (let seen317 = ref [] in
+      let send317 url headers body =
+        seen317 := (url, headers, js317 body) :: !seen317;
+        Ok
+          (obj317
+             [ ( "data",
+                 Json.Array
+                   [ obj317
+                       [ ("embedding", Json.Array [ n317 "1" ]) ] ] ) ])
+      in
+      (match E.generate ~send:send317 (oreq317 [ E.text "a" ]) with
+       | Ok r -> r.embeddings = [ [ 1. ] ]
+       | Error _ -> false)
+      && !seen317
+         = [ ( "https://api.openai.com/v1/embeddings",
+               [ ("authorization", "Bearer k") ],
+               "{\"encoding_format\":\"float\",\"model\":\"m1\",\
+                \"input\":[\"a\"]}" ) ]
+      && err317
+           (E.generate
+              ~send:(fun _ _ _ ->
+                Error (E.make_error ~tag:"Http" ~operation:"send" "boom"))
+              (oreq317 [ E.text "a" ]))
+         = "Http:boom"
+      && (let calls317 = ref 0 in
+          err317
+            (E.generate
+               ~send:(fun _ _ _ ->
+                 incr calls317;
+                 Ok (obj317 []))
+               (oreq317
+                  [ E.media_base64 ~media_type:"image/png" "AA==" ]))
+          = "Unsupported:OpenAI Embeddings embeds text only; pass media \
+             values to a host with a multimodal embedding API"
+          && !calls317 = 0));
+   check "D317 generate chunking preserves options"
+     (let bodies317 = ref [] in
+      let send317 _ _ body =
+        bodies317 := js317 body :: !bodies317;
+        Ok
+          (obj317
+             [ ( "embeddings",
+                 Json.Array
+                   [ obj317 [ ("values", Json.Array [ n317 "1" ]) ] ] ) ])
+      in
+      (match
+         E.generate ~send:send317
+           (E.request ~model:{ gm317 with max_values = Some 1 }
+              ~values:[ E.text "a"; E.text "b" ] ~dimensions:8
+              ~input_type:"query" ())
+       with
+       | Ok r ->
+           r.embeddings = [ [ 1. ]; [ 1. ] ] && r.usage = None
+           && (match r.native with
+               | Some v ->
+                   js317 v = "{\"google\":{\"responses\":[{},{}]}}"
+               | None -> false)
+       | Error _ -> false)
+      && List.rev !bodies317
+         = [ "{\"requests\":[{\"model\":\"models/gem\",\"content\":\
+              {\"parts\":[{\"text\":\"a\"}]},\"taskType\":\
+              \"RETRIEVAL_QUERY\",\"outputDimensionality\":8}]}";
+             "{\"requests\":[{\"model\":\"models/gem\",\"content\":\
+              {\"parts\":[{\"text\":\"b\"}]},\"taskType\":\
+              \"RETRIEVAL_QUERY\",\"outputDimensionality\":8}]}" ]
+      && err317
+           (E.generate ~send:send317
+              (E.request ~model:{ gm317 with max_values = Some 2 }
+                 ~values:[ E.text "a"; E.text "b" ] ()))
+         = "InvalidOutput:Expected 2 embeddings, got 1"
+      && List.length !bodies317 = 3
+      && err317
+           (E.generate
+              ~send:(fun _ _ _ ->
+                Ok
+                  (obj317
+                     [ ( "data",
+                         Json.Array
+                           [ obj317
+                               [ ("embedding", Json.Array [ n317 "1" ]) ]
+                           ] ) ]))
+              (E.request ~model:{ om317 with max_values = Some (-1) }
+                 ~values:[ E.text "a"; E.text "b" ] ()))
+         = "InvalidOutput:Expected 2 embeddings, got 1");
+   check "D317 join add usage chunks degenerates"
+     (let resp317 emb usage native : E.response =
+        { embeddings = emb; usage; native }
+      in
+      let u317 a b : E.usage option =
+        Some { input_tokens = a; total_tokens = b }
+      in
+      (match
+         (E.join_responses
+            [ resp317 [ [ 1. ] ] None (Some (s317 "x"));
+              resp317 [ [ 2. ] ] None
+                (Some (obj317 [ ("k", n317 "1"); ("k", n317 "2") ])) ])
+           .native
+       with
+       | Some v -> js317 v = "{\"k\":{\"responses\":[{},1]}}"
+       | None -> false)
+      && (match
+            (E.join_responses
+               [ resp317 [ [ 1. ] ] (u317 None None) None;
+                 resp317 [ [ 2. ] ] (u317 None None) None ])
+              .usage
+          with
+          | Some u -> u.input_tokens = None && u.total_tokens = None
+          | None -> false)
+      && (match
+            (E.join_responses
+               [ resp317 [] None
+                   (Some (obj317 [ ("b", n317 "1"); ("a", n317 "2") ]));
+                 resp317 [] None
+                   (Some (obj317 [ ("c", n317 "3"); ("a", n317 "4") ])) ])
+              .native
+          with
+          | Some v ->
+              js317 v
+              = "{\"b\":{\"responses\":[1,{}]},\"a\":{\"responses\":\
+                 [2,4]},\"c\":{\"responses\":[{},3]}}"
+          | None -> false)
+      && E.add_usage None (u317 (Some 1.) None) = u317 (Some 1.) None
+      && E.add_usage (u317 (Some 1.) None) None = u317 (Some 1.) None
+      && E.add_usage (u317 (Some 1.) (Some 2.)) (u317 None (Some 3.))
+         = u317 (Some 1.) (Some 5.)
+      && E.chunks_of 2 [] = []
+      && E.chunks_of 10 [ 1; 2 ] = [ [ 1; 2 ] ]
+      && E.chunks_of 2 [ 1; 2; 3; 4 ] = [ [ 1; 2 ]; [ 3; 4 ] ]);
+   check "D317 base64 padding and media bytes"
+     (E.base64_decode "QQ==" = Some "A"
+      && E.base64_decode "QUE=" = Some "AA"
+      && E.base64_decode "QUJD" = Some "ABC"
+      && E.base64_decode "Q=Q=" = Some "@\004"
+      && E.base64_decode "QQ=Q" = Some "A\000\016"
+      && E.base64_decode "\tQ\r\nUJD" = Some "ABC"
+      && E.base64_decode "QUJDRA==" = Some "ABCD"
+      && E.base64_decode "QUJDRA" = None
+      && (let bytes317 data =
+            match E.media_bytes ~media_type:"image/png" data with
+            | E.Media m -> (m.data, m.kind, m.source_type, m.file_uri)
+            | E.Text _ -> (None, "", "", None)
+          in
+          bytes317 "A" = (Some "QQ==", "image", "bytes", None)
+          && bytes317 "AB" = (Some "QUI=", "image", "bytes", None)
+          && bytes317 "ABC" = (Some "QUJD", "image", "bytes", None)
+          && bytes317 "ABCD" = (Some "QUJDRA==", "image", "bytes", None)
+          && bytes317 "\251\255" = (Some "+/8=", "image", "bytes", None)));
+   check "D317 error request defaults headers url"
+     (let e317 = E.make_error ~tag:"T" "msg" in
+      e317.tag = "T" && e317.operation = None && e317.provider = None
+      && e317.route = None && e317.message = "msg"
+      && (let rq317 = E.request ~model:om317 ~values:[ E.text "a" ] () in
+          rq317.dimensions = None && rq317.input_type = None
+          && rq317.native = None && rq317.http_body = None)
+      && E.headers_of
+           (E.request
+              ~model:
+                { om317 with
+                  auth_header = None;
+                  headers = [ ("x-a", "1"); ("X-A", "2") ] }
+              ~values:[] ())
+         = [ ("x-a", "1"); ("X-A", "2") ]
+      && E.url_of
+           (E.request ~model:{ om317 with base_url = "/" } ~values:[] ())
+         = "/embeddings"
+      && E.url_of
+           (E.request
+              ~model:{ om317 with base_url = "https://x/v1" } ~values:[] ())
+         = "https://x/v1/embeddings"));
   print_endline "test_serve_slice_a ok"
