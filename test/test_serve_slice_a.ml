@@ -138976,4 +138976,733 @@ None, None ));
      AL473.import_text store3 ("[" ^ entry_json "only" "foo" true "k" ^ "]")
      = Ok "Imported 1 credential");
 
+  (* D474 (self-select): Permission deep boundary remainder; no
+     prior own deep face. Explore-first against the verbatim lib
+     closure (json/message/permission). Residuals pinned as-is
+     for muse ruling: effect_of_string is exact lowercase only;
+     wildcard trailing " *" makes the space optional too, an
+     astral char and even a single invalid UTF-8 byte each count
+     as two UTF-16 units (one ? misses, ?? hits), backslashes
+     normalize on both sides, case folding covers Kelvin/long-s/
+     Y-diaeresis/Greek/Cyrillic but not sharp-s or dotted I;
+     is_universal_pattern accepts star runs and "* *" forms only;
+     ignores_case on Linux: windows/UNC/machine/workspace/local
+     prefixed windows rests ignore case, a workspace prefix
+     forces sensitive even with the option on, non-path actions
+     never ignore case off Windows even with the option on, a
+     one-char prefix before the colon falls through to the
+     option; rules_of_json drops malformed entries silently;
+     evaluate last match wins, a wildcard Allow never satisfies
+     the explicit artifact_publish action (even artifact-star),
+     while wildcard Deny/Ask do; evaluate_all of no resources
+     is Allow; fallback keeps a non-Ask base verdict, relevant
+     lists secondary rules before base rules and scoped_rules
+     of a fallback can be empty when a universal rule clears
+     the scope; reachable_effects universal rule resets the
+     set; expand_home treats a non-slash home as Windows (a
+     relative home joins with backslashes), an empty home drops
+     the prefix, ~user and $HOMEx are untouched, drive-only
+     home collapsing to the parent yields C:.; site returns
+     the whole URL for userinfo/space/empty-host forms and
+     nothing for a starred host, preserving scheme/host case;
+     metadata webfetch timeout becomes a number only when it
+     parses as a float, native metadata replaces string pairs,
+     files ride along, Message.Float serializes with %g
+     (1e+06); decide allows an empty resource list under an
+     empty policy, saved approvals never lift a configured
+     Deny, unattended Ask/Deny rules both deny with the
+     nobody-present reason, a managed auto deny forces a
+     required Ask with save stripped (or that same denial when
+     unattended), a save-denied managed statement strips save
+     and disables saved approvals; cascade_reaches with both
+     scopes empty is false even in the same session, while one
+     missing scope falls back to session equality; the store
+     Always cascade settles same-session asks the saved rule
+     now allows but not other sessions, Reject cascades only
+     within session+message (both-None sources cascade),
+     required Always saves nothing; the waiter registry
+     resolve Always cascades by save-pattern match and emits
+     replied events for cascaded waiters before the answered
+     one, reject_session removes without a replied event, and
+     wait_reply on a pre-resolved waiter returns at once. *)
+  let module P474 = Permission in
+  let r474 action resource effect : P474.rule =
+    { action; resource; effect }
+  in
+  let eff474 policy action resource =
+    (P474.evaluate policy action resource).P474.effect
+  in
+  let req474 ?id ?save ?source ?message ?scope ?(required = false)
+      ?(metadata = []) ?metadata_json ?files ~session_id ~action
+      ~resources () =
+    P474.make_request ?id ?save ?source ?message ?scope ~required
+      ~metadata ?metadata_json ?files ~session_id ~action ~resources
+      ()
+  in
+  let dec474 = function
+    | P474.Allowed -> "Allowed"
+    | P474.Denied blocked ->
+        "Denied:" ^ P474.blocked_message blocked ^ ":rules="
+        ^ string_of_int (List.length blocked.P474.rules)
+    | P474.Asking request ->
+        "Asking:req=" ^ string_of_bool request.P474.required
+        ^ ":save="
+        ^ (match request.P474.save with
+          | None -> "None"
+          | Some save -> String.concat "," save)
+  in
+  check "D474 effect and reply string residuals"
+    (P474.effect_of_string "allow" = Some P474.Allow
+    && P474.effect_of_string "deny" = Some P474.Deny
+    && P474.effect_of_string "ask" = Some P474.Ask
+    && P474.effect_of_string "Allow" = None
+    && P474.effect_of_string " ask" = None
+    && P474.effect_of_string "" = None
+    && P474.effect_to_string P474.Deny = "deny"
+    && P474.reply_to_string P474.Once = "once"
+    && P474.reply_to_string P474.Always = "always"
+    && P474.reply_to_string P474.Reject = "reject"
+    && String.sub (P474.create_id ()) 0 4 = "per_");
+  check "D474 wildcard star quest and trailing space residuals"
+    (P474.wildcard_match "foobar" "foo*"
+    && not (P474.wildcard_match "foo" "foo?")
+    && P474.wildcard_match "fooo" "foo?"
+    && P474.wildcard_match "" "*"
+    && not (P474.wildcard_match "" "?")
+    && P474.wildcard_match "foo" "foo *"
+    && not (P474.wildcard_match "fooX" "foo *")
+    && P474.wildcard_match "foo " "foo *"
+    && P474.wildcard_match "foo bar" "foo *"
+    && P474.wildcard_match "" " *"
+    && P474.wildcard_match " x" " *"
+    && P474.wildcard_match "abc" "**c"
+    && P474.wildcard_match "a\nb" "a*b"
+    && P474.wildcard_match "a\nb" "a?b");
+  check "D474 wildcard units backslash and case fold residuals"
+    (P474.wildcard_match "a\\b" "a/b"
+    && P474.wildcard_match "a/b" "a\\b"
+    && not (P474.wildcard_match "\240\159\152\128" "?")
+    && P474.wildcard_match "\240\159\152\128" "??"
+    && P474.wildcard_match "\195\169" "?"
+    && P474.wildcard_match "\255" "\255"
+    && not (P474.wildcard_match "\255" "?")
+    && P474.wildcard_match "\255" "??"
+    && P474.wildcard_match ~ignore_case:true "\226\132\170" "k"
+    && P474.wildcard_match ~ignore_case:true "\197\191" "s"
+    && P474.wildcard_match ~ignore_case:true "\197\184" "\195\191"
+    && P474.wildcard_match ~ignore_case:true "\206\145" "\206\177"
+    && P474.wildcard_match ~ignore_case:true "\208\144" "\208\176"
+    && not (P474.wildcard_match ~ignore_case:true "\195\159" "ss")
+    && not (P474.wildcard_match ~ignore_case:true "\196\176" "i")
+    && P474.wildcard_match ~ignore_case:true "AbC" "aBc");
+  check "D474 universal pattern residuals"
+    (P474.is_universal_pattern "*"
+    && P474.is_universal_pattern "**"
+    && P474.is_universal_pattern "* *"
+    && P474.is_universal_pattern "** *"
+    && not (P474.is_universal_pattern "a*")
+    && not (P474.is_universal_pattern "*a")
+    && not (P474.is_universal_pattern "")
+    && not (P474.is_universal_pattern "?*")
+    && not (P474.is_universal_pattern "*  *"));
+  check "D474 ignores case linux residuals"
+    (let opt_true : P474.evaluate_options =
+       { case_insensitive = Some true; machine_case_insensitive = None }
+     in
+     P474.ignores_case "read" (Some "C:/Foo")
+     && P474.ignores_case "read" (Some "//srv/Foo")
+     && P474.ignores_case "read" (Some "\\\\srv\\Foo")
+     && not (P474.ignores_case "read" (Some "/tmp/Foo"))
+     && P474.ignores_case ~options:opt_true "read" (Some "/tmp/Foo")
+     && not (P474.ignores_case "shell" (Some "C:/Foo"))
+     && not (P474.ignores_case ~options:opt_true "shell" (Some "x"))
+     && P474.ignores_case ~options:opt_true "read" None
+     && P474.ignores_case "read" (Some "box-1:C:/Foo")
+     && P474.ignores_case "read" (Some "wrk_abc:C:/Foo")
+     && not
+          (P474.ignores_case ~options:opt_true "read"
+             (Some "wrk_abc:/tmp/Foo"))
+     && P474.ignores_case "read" (Some "local:C:/Foo")
+     && P474.ignores_case
+          ~options:
+            {
+              P474.case_insensitive = None;
+              machine_case_insensitive =
+                Some (fun m -> if m = "box-1" then Some true else None);
+            }
+          "read" (Some "box-1:/tmp/Foo")
+     && P474.ignores_case
+          ~options:
+            {
+              P474.case_insensitive = Some true;
+              machine_case_insensitive = Some (fun _ -> None);
+            }
+          "read" (Some "box-1:/tmp/Foo")
+     && P474.ignores_case ~options:opt_true "read" (Some "a:/tmp/Foo"));
+  check "D474 rules of json drops malformed residuals"
+    (let parsed =
+       match
+         Json.parse
+           "[{\"action\":\"read\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"*\",\"effect\":\"Allow\"},{\"action\":\"read\"},{\"action\":1,\"resource\":\"*\",\"effect\":\"deny\"},\"x\",{\"action\":\"edit\",\"resource\":\"/a\",\"effect\":\"deny\",\"extra\":1}]"
+       with
+       | Ok value -> value
+       | Error _ -> Json.Null
+     in
+     P474.rules_of_json (Some parsed)
+     = [
+         r474 "read" "*" P474.Allow;
+         r474 "edit" "/a" P474.Deny;
+       ]
+     && P474.rules_of_json None = []
+     && P474.rules_of_json (Some Json.Null) = []
+     && P474.policy_for [ r474 "read" "*" P474.Ask ] (Some parsed)
+        = P474.from_rules
+            [
+              [
+                r474 "read" "*" P474.Ask;
+                r474 "read" "*" P474.Allow;
+                r474 "edit" "/a" P474.Deny;
+              ];
+            ]);
+  check "D474 evaluate last match and explicit action residuals"
+    (let policy =
+       P474.from_rules
+         [
+           [
+             r474 "read" "*" P474.Allow;
+             r474 "read" "*.env" P474.Ask;
+             r474 "read" ".env" P474.Deny;
+           ];
+         ]
+     in
+     eff474 policy "read" "a.txt" = P474.Allow
+     && eff474 policy "read" "x.env" = P474.Ask
+     && eff474 policy "read" ".env" = P474.Deny
+     && eff474 policy "shell" "ls" = P474.Ask
+     && eff474 policy "read" "" = P474.Allow
+     && (P474.evaluate policy "shell" "ls").P474.resource = "*"
+     && eff474 (P474.from_rules [ [ r474 "*" "*" P474.Allow ] ])
+          "artifact_publish" "x"
+        = P474.Ask
+     && eff474 (P474.from_rules [ [ r474 "*" "*" P474.Allow ] ]) "read"
+          "x"
+        = P474.Allow
+     && eff474 (P474.from_rules [ [ r474 "*" "*" P474.Deny ] ])
+          "artifact_publish" "x"
+        = P474.Deny
+     && eff474 (P474.from_rules [ [ r474 "artifact_*" "*" P474.Allow ] ])
+          "artifact_publish" "x"
+        = P474.Ask
+     && eff474
+          (P474.from_rules [ [ r474 "artifact_publish" "*" P474.Allow ] ])
+          "artifact_publish" "x"
+        = P474.Allow);
+  check "D474 evaluate all and empty policy residuals"
+    (let policy =
+       P474.from_rules
+         [
+           [
+             r474 "read" "*" P474.Allow;
+             r474 "read" "*.env" P474.Ask;
+             r474 "read" ".env" P474.Deny;
+           ];
+         ]
+     in
+     P474.evaluate_all policy "read" [] = P474.Allow
+     && P474.evaluate_all policy "read" [ "a.txt"; "x.env" ] = P474.Ask
+     && P474.evaluate_all policy "read" [ "x.env"; ".env" ] = P474.Deny
+     && P474.evaluate_all policy "read" [ "a.txt"; "b.txt" ] = P474.Allow
+     && P474.is_empty P474.empty
+     && P474.is_empty (P474.from_rules [ []; [] ])
+     && P474.is_empty (P474.override P474.empty [ [] ])
+     && P474.is_empty (P474.fallback P474.empty P474.empty)
+     && not (P474.is_empty (P474.fallback P474.empty policy))
+     && P474.fallback policy P474.empty = policy
+     && P474.override policy [ [] ] = policy);
+  check "D474 fallback override reachable scoped residuals"
+    (let base = P474.from_rules [ [ r474 "read" "*" P474.Ask ] ] in
+     let fallback =
+       P474.fallback base (P474.from_rules [ [ r474 "read" "*" P474.Allow ] ])
+     in
+     let reachable_policy =
+       P474.from_rules
+         [
+           [
+             r474 "read" "*.env" P474.Allow;
+             r474 "read" "*" P474.Deny;
+             r474 "read" "x" P474.Allow;
+             r474 "shell" "*" P474.Allow;
+           ];
+         ]
+     in
+     eff474 fallback "read" "x" = P474.Allow
+     && eff474
+          (P474.fallback
+             (P474.from_rules [ [ r474 "read" "*" P474.Deny ] ])
+             (P474.from_rules [ [ r474 "read" "*" P474.Allow ] ]))
+          "read" "x"
+        = P474.Deny
+     && eff474
+          (P474.override base [ [ r474 "read" "a.txt" P474.Deny ] ])
+          "read" "a.txt"
+        = P474.Deny
+     && eff474
+          (P474.override base [ [ r474 "shell" "*" P474.Deny ] ])
+          "read" "a.txt"
+        = P474.Ask
+     && P474.reachable_effects reachable_policy "read"
+        = [ P474.Deny; P474.Allow ]
+     && P474.reachable_effects reachable_policy "shell" = [ P474.Allow ]
+     && P474.reachable_effects reachable_policy "edit" = [ P474.Ask ]
+     && not (P474.is_action_denied reachable_policy "read")
+     && P474.has_deny reachable_policy "read"
+     && List.length (P474.relevant reachable_policy "read") = 3
+     && P474.scoped_rules reachable_policy "read"
+        = [ r474 "read" "x" P474.Allow ]
+     && P474.scoped_rules fallback "read" = []
+     && P474.relevant fallback "read"
+        = [ r474 "read" "*" P474.Allow; r474 "read" "*" P474.Ask ]);
+  check "D474 builtin permissions and normalize residuals"
+    (eff474 (P474.from_rules [ P474.missing_agent_permissions ])
+       "anything" "x"
+     = P474.Deny
+    && eff474 (P474.from_rules [ P474.build_permissions ]) "question" "x"
+       = P474.Allow
+    && eff474 (P474.from_rules [ P474.general_permissions ]) "question"
+         "x"
+       = P474.Deny
+    && eff474 (P474.from_rules [ P474.explore_permissions ]) "read" ".env"
+       = P474.Ask
+    && eff474 (P474.from_rules [ P474.explore_permissions ]) "read"
+         "a.env.local"
+       = P474.Ask
+    && eff474 (P474.from_rules [ P474.explore_permissions ]) "read"
+         ".env.example"
+       = P474.Allow
+    && eff474 (P474.from_rules [ P474.explore_permissions ]) "subagent"
+         "x"
+       = P474.Deny
+    && eff474 (P474.from_rules [ P474.explore_permissions ])
+         "external_directory" "/etc"
+       = P474.Allow
+    && P474.normalize_action "write" = "edit"
+    && P474.normalize_action "patch" = "edit"
+    && P474.normalize_action "apply_patch" = "edit"
+    && P474.normalize_action "task" = "subagent"
+    && P474.normalize_action "bash" = "shell"
+    && P474.normalize_action "experimental_image_generate"
+       = "generate_image"
+    && P474.normalize_action "experimental_video_generate"
+       = "generate_video"
+    && P474.normalize_action "Write" = "Write");
+  check "D474 expand home residuals"
+    (P474.expand_home ~home:"/home/u" "~" = "/home/u"
+    && P474.expand_home ~home:"/home/u" "~/a/b" = "/home/u/a/b"
+    && P474.expand_home ~home:"/home/u" "$HOME" = "/home/u"
+    && P474.expand_home ~home:"/home/u" "$HOME/a" = "/home/u/a"
+    && P474.expand_home ~home:"/home/u" "~/../x" = "/home/x"
+    && P474.expand_home ~home:"/home/u" "~/./x" = "/home/u/x"
+    && P474.expand_home ~home:"/home/u" "~//x//y" = "/home/u/x/y"
+    && P474.expand_home ~home:"/home/u" "~/x/" = "/home/u/x"
+    && P474.expand_home ~home:"/home/u" "~other/x" = "~other/x"
+    && P474.expand_home ~home:"/home/u" "$HOMEx" = "$HOMEx"
+    && P474.expand_home ~home:"C:\\Users\\u" "~/a/b"
+       = "C:\\Users\\u\\a\\b"
+    && P474.expand_home ~home:"C:\\Users\\u" "~/../../x" = "C:\\x"
+    && P474.expand_home ~home:"C:" "~/.." = "C:."
+    && P474.expand_home ~home:"rel/home" "~/../x" = "rel\\x"
+    && P474.expand_home ~home:"" "~/x" = "x"
+    && P474.expand_permissions ~home:"/home/u"
+         [ r474 "shell" "~/x" P474.Allow; r474 "read" "~/x" P474.Allow ]
+       = [ r474 "shell" "~/x" P474.Allow; r474 "read" "/home/u/x" P474.Allow ]);
+  check "D474 site residuals"
+    (P474.site "https://example.com/a/b?x=1"
+     = [ "https://example.com"; "https://example.com/*" ]
+    && P474.site "http://example.com:8080/a"
+       = [ "http://example.com:8080"; "http://example.com:8080/*" ]
+    && P474.site "HTTPS://Example.COM/a"
+       = [ "HTTPS://Example.COM"; "HTTPS://Example.COM/*" ]
+    && P474.site "https://user@example.com/a"
+       = [ "https://user@example.com/a" ]
+    && P474.site "https://*.example.com/a" = []
+    && P474.site "example.com/a" = [ "example.com/a" ]
+    && P474.site "*.example.com" = []
+    && P474.site "https:///a" = [ "https:///a" ]
+    && P474.site "https://example.com?x=1"
+       = [ "https://example.com"; "https://example.com/*" ]
+    && P474.site "https://example.com\\a"
+       = [ "https://example.com"; "https://example.com/*" ]
+    && P474.site "https://exa mple.com/a"
+       = [ "https://exa mple.com/a" ]
+    && P474.site "ftp://example.com/a" = [ "ftp://example.com/a" ]
+    && P474.site "https:example.com" = [ "https:example.com" ]);
+  check "D474 metadata json residuals"
+    (let show request =
+       match P474.metadata_json request with
+       | None -> "None"
+       | Some json -> Json.to_string json
+     in
+     show
+       (req474 ~session_id:"s" ~action:"webfetch" ~resources:[ "u" ]
+          ~metadata:[ ("timeout", "30"); ("other", "30") ] ())
+     = "{\"timeout\":30,\"other\":\"30\"}"
+     && show
+          (req474 ~session_id:"s" ~action:"webfetch" ~resources:[ "u" ]
+             ~metadata:[ ("timeout", "abc") ] ())
+        = "{\"timeout\":\"abc\"}"
+     && show
+          (req474 ~session_id:"s" ~action:"read" ~resources:[ "x" ]
+             ~metadata:[ ("timeout", "30") ]
+             ~files:
+               (Message.Array
+                  [ Message.Object [ ("path", Message.String "a") ] ])
+             ())
+        = "{\"timeout\":\"30\",\"files\":[{\"path\":\"a\"}]}"
+     && show
+          (req474 ~session_id:"s" ~action:"read" ~resources:[ "x" ]
+             ~metadata:[ ("a", "1") ]
+             ~metadata_json:
+               [
+                 ("n", Message.Float 1.5);
+                 ("i", Message.Int 3);
+                 ("b", Message.Bool true);
+                 ("z", Message.Null);
+               ]
+             ())
+        = "{\"n\":1.5,\"i\":3,\"b\":true,\"z\":null}"
+     && show (req474 ~session_id:"s" ~action:"read" ~resources:[ "x" ] ())
+        = "None"
+     && Json.to_string (P474.json_of_message (Message.Float 1000000.0))
+        = "1e+06");
+  check "D474 error auto and noninteractive residuals"
+    (let request =
+       req474 ~session_id:"s" ~action:"read" ~resources:[ "a"; "b" ] ()
+     in
+     let required =
+       req474 ~session_id:"s" ~action:"read" ~resources:[ "a" ]
+         ~required:true ()
+     in
+     P474.error_message
+       (P474.Blocked
+          {
+            P474.rules = [];
+            permission = "read";
+            resources = [ "x" ];
+            reason = None;
+          })
+     = "Permission denied: read"
+     && P474.error_message P474.Declined = "Permission declined"
+     && P474.error_message (P474.Corrected "fix it") = "fix it"
+     && P474.error_message (P474.Not_found "per_1")
+        = "Permission request not found: per_1"
+     && P474.error_message (P474.Already_exists "per_1")
+        = "Permission request already pending: per_1"
+     && P474.mode_of ~auto:true ~config_mode:P474.Prompt
+        = P474.Autoaccept
+     && P474.mode_of ~auto:false ~config_mode:P474.Autoaccept
+        = P474.Autoaccept
+     && P474.auto_reply ~mode:P474.Autoaccept request = Some P474.Once
+     && P474.auto_reply ~mode:P474.Autoaccept required = None
+     && P474.auto_reply ~mode:P474.Prompt request = None
+     && P474.noninteractive_reply ~auto:true request = (P474.Once, None)
+     && fst (P474.noninteractive_reply ~auto:true required) = P474.Reject
+     && snd (P474.noninteractive_reply ~auto:false request)
+        = Some P474.permission_rejected_feedback
+     && P474.noninteractive_requested_message request
+        = "permission requested: read (a, b); auto-rejecting");
+  check "D474 managed statement residuals"
+    (let statement m_action m_resource m_effect m_message :
+           P474.managed_statement =
+       { m_action; m_resource; m_effect; m_message }
+     in
+     let statements =
+       [
+         statement "tool.use" "shell:*" "allow" "ok";
+         statement "tool.use" "shell:rm *" "deny" "no rm";
+       ]
+     in
+     (match P474.managed_match statements "tool.use" "shell:rm -rf" with
+     | Some found -> found.P474.m_effect = "allow"
+     | None -> false)
+     && P474.managed_decision statements "other" "x" = "allow"
+     && P474.policy_blocked_message (Some "Acme")
+        = "Blocked by Acme's policy"
+     && P474.policy_blocked_message (Some "")
+        = "Blocked by your organization's policy"
+     && P474.policy_blocked_message None
+        = "Blocked by configuration policy"
+     && not (P474.opaque_shell_denied statements "tool.use")
+     && P474.opaque_shell_denied
+          [ statement "tool.use" "shell:rm" "deny" "x" ] "tool.use"
+     && P474.opaque_shell_denied
+          [ statement "tool.use" "shell:*" "deny" "x" ] "tool.use"
+     && P474.managed_tool_policy
+          [ statement "tool.use" "shell:rm *" "deny" "no" ]
+          (req474 ~session_id:"s" ~action:"shell" ~resources:[ "rm x" ]
+             ~metadata:[ ("reason", "opaque") ] ())
+        = Some (P474.Managed_deny "no")
+     && P474.managed_tool_policy
+          [ statement "experimental.tool.auto" "shell:*" "deny" "no" ]
+          (req474 ~session_id:"s" ~action:"shell" ~resources:[ "rm x" ]
+             ~metadata:[ ("reason", "opaque") ] ())
+        = Some P474.Managed_ask
+     && P474.managed_save_denied
+          [
+            statement "experimental.permission.save" "read:/secret"
+              "deny" "no";
+          ]
+          (req474 ~session_id:"s" ~action:"read" ~resources:[ "/a" ]
+             ~save:[ "/secret" ] ()));
+  check "D474 decide residuals"
+    (let statement m_action m_resource m_effect m_message :
+           P474.managed_statement =
+       { m_action; m_resource; m_effect; m_message }
+     in
+     let allow_policy =
+       P474.from_rules [ [ r474 "read" "*" P474.Allow ] ]
+     in
+     let deny_policy = P474.from_rules [ [ r474 "read" "*" P474.Deny ] ] in
+     let request =
+       req474 ~session_id:"s" ~action:"read" ~resources:[ "/a" ]
+         ~save:[ "/a" ] ()
+     in
+     dec474 (P474.decide ~policy:allow_policy ~saved:[] request)
+     = "Allowed"
+     && dec474 (P474.decide ~policy:deny_policy ~saved:[] request)
+        = "Denied:Permission denied: read:rules=1"
+     && dec474 (P474.decide ~policy:P474.empty ~saved:[] request)
+        = "Asking:req=false:save=/a"
+     && dec474
+          (P474.decide ~policy:P474.empty ~saved:[ ("read", "/a") ]
+             request)
+        = "Allowed"
+     && dec474
+          (P474.decide ~policy:deny_policy ~saved:[ ("read", "/a") ]
+             request)
+        = "Denied:Permission denied: read:rules=1"
+     && dec474
+          (P474.decide ~policy:P474.empty ~saved:[]
+             (req474 ~session_id:"s" ~action:"read" ~resources:[] ()))
+        = "Allowed"
+     && dec474
+          (P474.decide ~policy:P474.empty ~saved:[]
+             ~unattended:[ r474 "read" "*" P474.Allow ] request)
+        = "Allowed"
+     && dec474
+          (P474.decide ~policy:P474.empty ~saved:[]
+             ~unattended:[ r474 "read" "*" P474.Ask ] request)
+        = "Denied:Permission read needs approval, and nobody is \
+           present to give it:rules=0"
+     && dec474
+          (P474.decide ~policy:allow_policy ~saved:[]
+             ~managed:
+               [ statement "experimental.tool.auto" "read:*" "deny" "no" ]
+             request)
+        = "Asking:req=true:save=None"
+     && dec474
+          (P474.decide ~policy:P474.empty ~saved:[ ("read", "/a") ]
+             ~managed:
+               [
+                 statement "experimental.permission.save" "read:/a"
+                   "deny" "no";
+               ]
+             request)
+        = "Asking:req=false:save=None");
+  check "D474 cascade reaches residuals"
+    (let scoped =
+       req474 ~session_id:"s1" ~action:"read" ~resources:[ "/a" ]
+         ~scope:"proj" ()
+     in
+     P474.cascade_reaches scoped
+       (req474 ~session_id:"s2" ~action:"read" ~resources:[ "/a" ]
+          ~scope:"proj" ())
+     && not
+          (P474.cascade_reaches scoped
+             (req474 ~session_id:"s1" ~action:"read" ~resources:[ "/a" ]
+                ~scope:"other" ()))
+     && not
+          (P474.cascade_reaches
+             (req474 ~session_id:"s1" ~action:"read" ~resources:[ "/a" ]
+                ~scope:"" ())
+             (req474 ~session_id:"s1" ~action:"read" ~resources:[ "/a" ]
+                ~scope:"" ()))
+     && P474.cascade_reaches scoped
+          (req474 ~session_id:"s1" ~action:"read" ~resources:[ "/a" ] ())
+     && not
+          (P474.cascade_reaches scoped
+             (req474 ~session_id:"s2" ~action:"read" ~resources:[ "/a" ]
+                ()))
+     && P474.cascade_reaches
+          (req474 ~session_id:"s1" ~action:"read" ~resources:[ "/a" ] ())
+          (req474 ~session_id:"s1" ~action:"read" ~resources:[ "/a" ] ()));
+  check "D474 store ask always cascade residuals"
+    (let store = P474.create_store ~policy:P474.empty in
+     let source : P474.source = { message_id = "m1"; id = "t1" } in
+     let first =
+       req474 ~id:"d474p1" ~session_id:"s1" ~action:"read"
+         ~resources:[ "/a" ] ~save:[ "/a" ] ~source ()
+     in
+     let asked = P474.ask store first in
+     let duplicate = P474.ask store first in
+     ignore
+       (P474.ask store
+          (req474 ~id:"d474p2" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/a" ] ~source ()));
+     ignore
+       (P474.ask store
+          (req474 ~id:"d474p3" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/b" ]
+             ~source:{ P474.message_id = "m2"; id = "t2" } ()));
+     ignore
+       (P474.ask store
+          (req474 ~id:"d474p4" ~session_id:"s2" ~action:"read"
+             ~resources:[ "/a" ] ()));
+     let replied =
+       P474.reply store ~request_id:"d474p1" ~reply:P474.Always ()
+     in
+     let pending =
+       List.map
+         (fun (request : P474.request) -> request.P474.id)
+         (P474.list_pending store)
+     in
+     let again =
+       P474.reply store ~request_id:"d474p1" ~reply:P474.Once ()
+     in
+     asked = Ok P474.Ask
+     && duplicate = Error (P474.Already_exists "d474p1")
+     && replied = Ok ()
+     && pending = [ "d474p3"; "d474p4" ]
+     && store.P474.saved = [ ("read", "/a") ]
+     && again = Error (P474.Not_found "d474p1")
+     && P474.ask
+          (P474.create_store
+             ~policy:(P474.from_rules [ [ r474 "read" "*" P474.Allow ] ]))
+          first
+        = Ok P474.Allow
+     && P474.ask
+          (P474.create_store
+             ~policy:(P474.from_rules [ [ r474 "read" "*" P474.Deny ] ]))
+          first
+        = Ok P474.Deny);
+  check "D474 store reject cascade and required residuals"
+    (let source : P474.source = { message_id = "m1"; id = "t1" } in
+     let store = P474.create_store ~policy:P474.empty in
+     ignore
+       (P474.ask store
+          (req474 ~id:"d474q1" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/a" ] ~source ()));
+     ignore
+       (P474.ask store
+          (req474 ~id:"d474q2" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/b" ] ~source ()));
+     ignore
+       (P474.ask store
+          (req474 ~id:"d474q3" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/c" ] ()));
+     ignore
+       (P474.ask store
+          (req474 ~id:"d474q4" ~session_id:"s2" ~action:"read"
+             ~resources:[ "/d" ] ~source ()));
+     ignore
+       (P474.reply store ~request_id:"d474q1" ~reply:P474.Reject
+          ~message:"no" ());
+     let pending =
+       List.map
+         (fun (request : P474.request) -> request.P474.id)
+         (P474.list_pending store)
+     in
+     let store2 = P474.create_store ~policy:P474.empty in
+     ignore
+       (P474.ask store2
+          (req474 ~id:"d474r1" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/a" ] ()));
+     ignore
+       (P474.ask store2
+          (req474 ~id:"d474r2" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/b" ] ()));
+     ignore
+       (P474.reply store2 ~request_id:"d474r1" ~reply:P474.Reject ());
+     let store3 = P474.create_store ~policy:P474.empty in
+     ignore
+       (P474.ask store3
+          (req474 ~id:"d474s1" ~session_id:"s1" ~action:"read"
+             ~resources:[ "/a" ] ~save:[ "/a" ] ~required:true ()));
+     ignore
+       (P474.reply store3 ~request_id:"d474s1" ~reply:P474.Always ());
+     pending = [ "d474q3"; "d474q4" ]
+     && P474.list_pending store2 = []
+     && store3.P474.saved = []);
+  check "D474 waiter registry residuals"
+    (let events = ref [] in
+     P474.set_event_hook (fun event ->
+         events :=
+           (match event with
+           | P474.Asked request -> "asked:" ^ request.P474.id
+           | P474.Replied replied -> "replied:" ^ replied.request_id)
+           :: !events);
+     let first =
+       req474 ~id:"d474w1" ~session_id:"d474s1" ~action:"read"
+         ~resources:[ "/a" ] ~save:[ "/a" ] ()
+     in
+     let second =
+       req474 ~id:"d474w2" ~session_id:"d474s1" ~action:"read"
+         ~resources:[ "/a" ] ()
+     in
+     let third =
+       req474 ~id:"d474w3" ~session_id:"d474s2" ~action:"read"
+         ~resources:[ "/a" ] ()
+     in
+     let registered = P474.register_pending first in
+     let duplicate = P474.register_pending first in
+     ignore (P474.register_pending second);
+     ignore (P474.register_pending third);
+     let for_session =
+       List.map
+         (fun (request : P474.request) -> request.P474.id)
+         (P474.for_session "d474s1")
+     in
+     let resolved =
+       P474.resolve_pending ~request_id:"d474w1" ~reply:P474.Always ()
+     in
+     let pending =
+       List.filter
+         (fun id -> String.length id >= 5 && String.sub id 0 5 = "d474w")
+         (List.map
+            (fun (request : P474.request) -> request.P474.id)
+            (P474.pending_requests ()))
+     in
+     let again =
+       P474.resolve_pending ~request_id:"d474w1" ~reply:P474.Once ()
+     in
+     let unknown =
+       P474.resolve_pending ~request_id:"d474nope" ~reply:P474.Once ()
+     in
+     let answer, _ = P474.wait_reply second in
+     P474.reject_session "d474s2";
+     let found_third = P474.find_pending "d474w3" in
+     P474.set_event_hook (fun _ -> ());
+     P474.leaf_authorizer := Some (fun _ -> Error "blocked-leaf");
+     let leaf_blocked =
+       P474.assert_leaf
+         { P474.action = "x"; resources = []; save = None; metadata = [] }
+     in
+     P474.leaf_authorizer := None;
+     let leaf_open =
+       P474.assert_leaf
+         { P474.action = "x"; resources = []; save = None; metadata = [] }
+     in
+     registered && not duplicate
+     && for_session = [ "d474w1"; "d474w2" ]
+     && resolved && pending = [ "d474w3" ] && not again && not unknown
+     && answer = P474.Always && found_third = None
+     && List.rev !events
+        = [
+            "asked:d474w1";
+            "asked:d474w2";
+            "asked:d474w3";
+            "replied:d474w2";
+            "replied:d474w1";
+          ]
+     && leaf_blocked = Error "blocked-leaf" && leaf_open = Ok ());
+
   print_endline "test_serve_slice_a ok"
