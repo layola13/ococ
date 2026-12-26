@@ -111222,4 +111222,199 @@ None, None ));
       first = E.get t "s" && E.get t "s" = Some [ ("A", "1"); ("B", "2") ]));
 
 
+
+  (* D369 (self-select, muse96916 booked D368 and directed D369
+     continue, codemode skipped as a line):
+     Location_watcher_policy deep boundary. D81 pinned basics and
+     D227 pinned listener order, observe/dispose during notify,
+     reentrant transform, raising transform poisoning, captured
+     editor ghost adds and verbatim empty/control patterns. This
+     pins the deep remainder: replay order with editor.list
+     visibility, empty-add notification with no dedup, duplicate
+     patterns, middle-transform disposal replay, dispose
+     idempotence, late observe, same-listener double registration,
+     raising listener skipping later listeners, reload on empty,
+     rebuild caching run counts, editor.list snapshot aliasing,
+     scale and glob-character verbatim patterns.
+     Residuals pinned as-is: disposing one registration of the
+     same listener closure removes both registrations (physical
+     filter); an empty add and a no-op reload still notify;
+     editor.list hands back the stored list itself. *)
+  (let module P = Location_watcher_policy in
+   let drop369 (_ : unit -> unit) = () in
+   check "D369 fresh empty and instances independent"
+     (let a = P.create () and b = P.create () in
+      let fresh = P.current a = [] && P.current b = [] in
+      drop369 (P.transform a (fun e -> e.P.add [ "only-a" ]));
+      fresh && P.current a = [ "only-a" ] && P.current b = []);
+   check "D369 replay order editor list sees prior adds"
+     (let p = P.create () in
+      let seen = ref [] in
+      drop369 (P.transform p (fun e -> e.P.add [ "a" ]));
+      drop369
+        (P.transform p (fun e ->
+             seen := e.P.list ();
+             e.P.add [ "b" ]));
+      let first = (!seen, P.current p) in
+      P.reload p;
+      first = ([ "a" ], [ "a"; "b" ]) && !seen = [ "a" ]
+      && P.current p = [ "a"; "b" ]);
+   check "D369 empty add and noop reload still notify no dedup"
+     (let p = P.create () in
+      let seen = ref [] in
+      drop369 (P.observe p (fun v -> seen := v :: !seen));
+      drop369 (P.transform p (fun e -> e.P.add []));
+      P.reload p;
+      List.rev !seen = [ []; [] ] && P.current p = []);
+   check "D369 duplicate patterns kept in order"
+     (let p = P.create () in
+      drop369 (P.transform p (fun e -> e.P.add [ "x"; "y"; "x" ]));
+      drop369 (P.transform p (fun e -> e.P.add [ "x" ]));
+      P.current p = [ "x"; "y"; "x"; "x" ]);
+   check "D369 dispose middle transform replays remainder"
+     (let p = P.create () in
+      let seen = ref [] in
+      drop369 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let dispose_b = P.transform p (fun e -> e.P.add [ "b" ]) in
+      drop369 (P.transform p (fun e -> e.P.add [ "c" ]));
+      drop369 (P.observe p (fun v -> seen := v :: !seen));
+      dispose_b ();
+      P.current p = [ "a"; "c" ] && !seen = [ [ "a"; "c" ] ]);
+   check "D369 double dispose transform idempotent no renotify"
+     (let p = P.create () in
+      let seen = ref [] in
+      let dispose = P.transform p (fun e -> e.P.add [ "a" ]) in
+      drop369 (P.observe p (fun v -> seen := v :: !seen));
+      dispose ();
+      let after_first = !seen in
+      dispose ();
+      dispose ();
+      after_first = [ [] ] && !seen = [ [] ] && P.current p = []);
+   check "D369 late observe not immediate next change full"
+     (let p = P.create () in
+      drop369 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let seen = ref [] in
+      drop369 (P.observe p (fun v -> seen := v :: !seen));
+      let immediate = !seen in
+      drop369 (P.transform p (fun e -> e.P.add [ "b" ]));
+      immediate = [] && !seen = [ [ "a"; "b" ] ]);
+   check "D369 same listener twice dispose one removes both"
+     (let p = P.create () in
+      let calls = ref 0 in
+      let listener _ = incr calls in
+      let dispose_first = P.observe p listener in
+      drop369 (P.observe p listener);
+      drop369 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let both = !calls in
+      dispose_first ();
+      drop369 (P.transform p (fun e -> e.P.add [ "b" ]));
+      both = 2 && !calls = 2 && P.current p = [ "a"; "b" ]);
+   check "D369 observe self dispose during notify and idempotent"
+     (let p = P.create () in
+      let seen = ref [] in
+      let dispose = ref (fun () -> ()) in
+      dispose :=
+        P.observe p (fun v ->
+            seen := v :: !seen;
+            !dispose ());
+      drop369 (P.transform p (fun e -> e.P.add [ "a" ]));
+      !dispose ();
+      drop369 (P.transform p (fun e -> e.P.add [ "b" ]));
+      !seen = [ [ "a" ] ] && P.current p = [ "a"; "b" ]);
+   check "D369 raising listener skips later state intact recovers"
+     (let p = P.create () in
+      let raising = ref true in
+      let later = ref [] in
+      drop369
+        (P.observe p (fun _ ->
+             if !raising then failwith "d369 listener boom"));
+      drop369 (P.observe p (fun v -> later := v :: !later));
+      let outcome =
+        try
+          drop369 (P.transform p (fun e -> e.P.add [ "a" ]));
+          "no"
+        with Failure m -> m
+      in
+      let skipped = !later in
+      raising := false;
+      drop369 (P.transform p (fun e -> e.P.add [ "b" ]));
+      outcome = "d369 listener boom" && skipped = []
+      && !later = [ [ "a"; "b" ] ] && P.current p = [ "a"; "b" ]);
+   check "D369 reload empty notifies and reload replays order"
+     (let p = P.create () in
+      let seen = ref [] in
+      drop369 (P.observe p (fun v -> seen := v :: !seen));
+      P.reload p;
+      drop369 (P.transform p (fun e -> e.P.add [ "a" ]));
+      drop369 (P.transform p (fun e -> e.P.add [ "b" ]));
+      P.reload p;
+      List.rev !seen = [ []; [ "a" ]; [ "a"; "b" ]; [ "a"; "b" ] ]);
+   check "D369 rebuild caching run counts"
+     (let p = P.create () in
+      let runs = ref 0 in
+      let dispose =
+        P.transform p (fun e ->
+            incr runs;
+            e.P.add [ "a" ])
+      in
+      let after_register = !runs in
+      ignore (P.current p);
+      ignore (P.current p);
+      ignore (P.current p);
+      let after_currents = !runs in
+      P.reload p;
+      let after_reload = !runs in
+      dispose ();
+      after_register = 1 && after_currents = 1 && after_reload = 2
+      && !runs = 2 && P.current p = []);
+   check "D369 editor list snapshot aliasing"
+     (let p = P.create () in
+      let captured = ref None in
+      drop369
+        (P.transform p (fun e ->
+             captured := Some e;
+             e.P.add [ "a" ]));
+      match !captured with
+      | None -> false
+      | Some ed ->
+          let snapshot = ed.P.list () in
+          let physical = ed.P.list () == snapshot in
+          ed.P.add [ "ghost" ];
+          snapshot = [ "a" ] && physical
+          && ed.P.list () = [ "a"; "ghost" ]
+          && P.current p = [ "a"; "ghost" ]);
+   check "D369 many transforms scale order ends"
+     (let p = P.create () in
+      for i = 0 to 99 do
+        let i = i in
+        drop369
+          (P.transform p (fun e ->
+               e.P.add
+                 (List.init 10 (fun j -> Printf.sprintf "p%d-%d" i j))))
+      done;
+      let cur = P.current p in
+      List.length cur = 1000 && List.hd cur = "p0-0"
+      && List.nth cur 500 = "p50-0" && List.nth cur 999 = "p99-9");
+   check "D369 glob characters and long pattern verbatim"
+     (let p = P.create () in
+      let long = String.make 1000 '*' in
+      let pats =
+        [ "**/*.ml"; "?.txt"; "[a-z]"; "a\\b"; "dir/"; " lead";
+          "trail "; "#hash"; "!neg"; long ]
+      in
+      drop369 (P.transform p (fun e -> e.P.add pats));
+      P.current p = pats
+      && List.nth (P.current p) 9 = long);
+   check "D369 deterministic reload and listener isolation"
+     (let a = P.create () and b = P.create () in
+      let seen_a = ref [] and seen_b = ref [] in
+      drop369 (P.observe a (fun v -> seen_a := v :: !seen_a));
+      drop369 (P.observe b (fun v -> seen_b := v :: !seen_b));
+      drop369 (P.transform a (fun e -> e.P.add [ "a" ]));
+      P.reload a;
+      P.reload a;
+      List.rev !seen_a = [ [ "a" ]; [ "a" ]; [ "a" ] ]
+      && !seen_b = [] && P.current b = []));
+
+
   print_endline "test_serve_slice_a ok"
