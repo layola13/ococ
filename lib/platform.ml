@@ -1296,8 +1296,30 @@ external wait_handles : Unix.file_descr array -> int -> int
    1-2ms timer slice (anonymous pipes have no waitable
    data-ready handle; 1-2ms keeps chunk latency at Linux
    levels for a negligible peek rate). *)
+(* EINTR-safe Unix.select: a signal (SIGWINCH on terminal
+   resize, SIGCHLD, ...) interrupting the wait must not crash
+   the caller -- user crash 2026-12-26: EINTR in select via
+   Tui_plugin_js.host_read_line/render_slots killed the TUI.
+   Retry with the remaining timeout so the deadline is kept;
+   timeout < 0 waits forever. *)
+let unix_select readers writers except timeout =
+  let deadline =
+    if timeout < 0. then None else Some (Unix.gettimeofday () +. timeout)
+  in
+  let rec go () =
+    let remaining =
+      match deadline with
+      | None -> -1.
+      | Some d -> max 0. (d -. Unix.gettimeofday ())
+    in
+    match Unix.select readers writers except remaining with
+    | result -> result
+    | exception Unix.Unix_error (Unix.EINTR, _, _) -> go ()
+  in
+  go ()
+
 let select readers writers except timeout =
-  if not is_windows then Unix.select readers writers except timeout
+  if not is_windows then unix_select readers writers except timeout
   else
     let deadline =
       if timeout < 0. then infinity else Unix.gettimeofday () +. timeout
@@ -1311,7 +1333,7 @@ let select readers writers except timeout =
        pipe/console/file raises. *)
     let classify fd =
       try
-        ignore (Unix.select [ fd ] [ fd ] [ fd ] 0.0);
+        ignore (unix_select [ fd ] [ fd ] [ fd ] 0.0);
         `Socket fd
       with Unix.Unix_error _ -> (
         match fd_kind fd with
@@ -1328,7 +1350,7 @@ let select readers writers except timeout =
     in
     if all_socket && (readers <> [] || writers <> [] || except <> [])
     then
-      Unix.select
+      unix_select
         (List.map (function `Socket fd -> fd | _ -> assert false) readers)
         (List.map (function `Socket fd -> fd | _ -> assert false) writers)
         (List.map (function `Socket fd -> fd | _ -> assert false) except)
@@ -1345,7 +1367,7 @@ let select readers writers except timeout =
     else
       let socket_ready fd =
         try
-          let r, w, e = Unix.select [ fd ] [ fd ] [ fd ] 0.0 in
+          let r, w, e = unix_select [ fd ] [ fd ] [ fd ] 0.0 in
           (r <> [], w <> [], e <> [])
         with Unix.Unix_error _ -> (false, false, false)
       in

@@ -1916,6 +1916,41 @@ let refresh_all_local st =
   host_calls_allowed := saved;
   dirty
 
+(* Panel snapshot read that NEVER blocks on the state lock:
+   a transact elsewhere can hold lockf across a host RPC
+   chain (5 running workers), and the panel then waited
+   minutes behind it (user report 2026-12-26). save_state
+   is tmp+rename atomic, so an unlocked read is a
+   consistent snapshot; try the lock briefly first for
+   freshness, else read unlocked and refresh locally in
+   memory only (no save). *)
+let read_snapshot_fast () =
+  let try_locked () =
+    try
+      mkdir_p (Filename.dirname (state_path ()));
+      let fd =
+        Unix.openfile (state_path () ^ ".lock")
+          [ Unix.O_CREAT; Unix.O_RDWR ] 0o644
+      in
+      (try
+         Unix.lockf fd Unix.F_TLOCK 0;
+         let st = load_state () in
+         ignore (refresh_all_local st);
+         (try Unix.lockf fd Unix.F_ULOCK 0 with _ -> ());
+         (try Unix.close fd with _ -> ());
+         Some st
+       with exn ->
+         (try Unix.close fd with _ -> ());
+         raise exn)
+    with _ -> None
+  in
+  match try_locked () with
+  | Some st -> st
+  | None ->
+      let st = load_state () in
+      ignore (refresh_all_local st);
+      st
+
 let signal_worker pid signal =
   try Unix.kill (-pid) signal
   with _ -> ( try Unix.kill pid signal with _ -> ())
@@ -2480,7 +2515,7 @@ let start_run ?parent_session_id name input prompt =
         (* refresh dirty must propagate: discarding it left
            settled host workers persisted as "running"
            (audit R5) *)
-        let dirty = refresh_all st in
+        let dirty = refresh_all_local st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
@@ -2540,7 +2575,7 @@ let start_run ?parent_session_id name input prompt =
 let rec promote_queued ?parent_session_id () =
   let next =
     transact (fun st ->
-        let dirty = refresh_all st in
+        let dirty = refresh_all_local st in
         if not (slot_free st) then (None, dirty)
         else
           let queued =

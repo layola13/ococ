@@ -273,6 +273,19 @@ let () =
           | None -> false);
        Plugin_wiring.dispose wiring
    | None -> check "r9 wiring present" false);
+  (* known plugin slash absent: install hint, not bare
+     no-matching (swarm panel user report 2026-12-26) *)
+  check "known plugin slash swarm"
+    (Tui_input.known_plugin_slash "swarm"
+     && Tui_input.known_plugin_slash "cxu-relay-codex"
+     && not (Tui_input.known_plugin_slash "models"));
+  check "empty popup hint for swarm"
+    (let msg =
+       Tui_input.autocomplete_empty_message ~query:"swarm"
+         Tui_input.Command
+     in
+     String.length msg > 20
+     && msg <> "No matching commands");
   if !failures <> [] then begin
     Printf.printf "audit_r89 FAILURES: %s\n%!"
       (String.concat ", " (List.rev !failures));

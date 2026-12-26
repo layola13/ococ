@@ -156,6 +156,122 @@ let relay_client_commands () =
            && String.sub client.rc_id 0 8 = "generic-"))
   |> List.map relay_client_command
 
+
+(* /cxu-relay-setall on|off|status: one shot over all
+   14 named CLIs (opencode excluded, it is /cxu-replay);
+   per-client ok/skip/fail summary dialog. *)
+let relay_setall_command () =
+  let slash = "cxu-relay-setall" in
+  {
+    (default_tui_command ~key:slash) with
+    id = Some slash;
+    title = Some "cxu relay setall (all CLIs)";
+    description =
+      Some "All 14 CLIs via cxu gateway: on|off|status (opencode excluded)";
+    slash_name = Some slash;
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try
+          let args =
+            String.split_on_char ' '
+              (String.trim (Option.value input ~default:""))
+            |> List.filter (fun part -> part <> "")
+          in
+          let action, rest =
+            match args with
+            | [] -> ("status", [])
+            | action :: rest -> (action, rest)
+          in
+          (match
+             dialog_loading
+               ~title:("/" ^ slash ^ " " ^ action)
+               (fun () ->
+                 Cxu_common.exec_args "cxu-relay-client"
+                   ("setall" :: action :: rest))
+           with
+           | Some (Ok lines) ->
+               dialog_alert ~title:"cxu relay setall"
+                 ~message:(String.concat "\n" lines) ()
+           | Some (Error message) ->
+               dialog_alert ~title:"cxu relay setall"
+                 ~message ()
+           | None -> ());
+          Ok []
+        with exn ->
+          dialog_alert ~title:(slash ^ " failed")
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
+  }
+
+(* /cxu-logo on|off|status (user 2026-12-26): home first-screen
+   wordmark OPENCODE <-> OPENFAST (openfast chosen over cxucode:
+   cxu is the plugin name, fast is the product positioning).
+   Persists cli.json "logo"; core reads it live (mtime cache),
+   so the home logo swaps without restart and first frame
+   never waits on this plugin. *)
+let logo_command () =
+  let cli_path =
+    Filename.concat (Cxu_common.config_dir ()) "cli.json"
+  in
+  let current () =
+    match Cxu_common.read_json_file cli_path with
+    | Some json -> (
+        match Json.find "logo" json with
+        | Some (Json.String "openfast") -> true
+        | _ -> false)
+    | None -> false
+  in
+  let apply on =
+    let cli =
+      Option.value (Cxu_common.read_json_file cli_path)
+        ~default:(Json.Object [])
+    in
+    Cxu_common.write_file ~perm:0o644 cli_path
+      (Json.to_string_pretty
+         (Cxu_common.set_field "logo"
+            (Json.String (if on then "openfast" else "opencode"))
+            cli)
+      ^ "\n")
+  in
+  {
+    (default_tui_command ~key:"cxu-logo") with
+    id = Some "cxu-logo";
+    title = Some "cxu logo";
+    description =
+      Some "Home logo OPENFAST on|off|status";
+    slash_name = Some "cxu-logo";
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try
+          let arg =
+            String.trim (Option.value input ~default:"")
+            |> String.lowercase_ascii
+          in
+          match arg with
+          | "on" ->
+              apply true;
+              Ok [ "logo: OPENFAST (home first screen)" ]
+          | "off" ->
+              apply false;
+              Ok [ "logo: opencode (home first screen)" ]
+          | "" | "status" ->
+              Ok
+                [
+                  (if current () then
+                     "logo: OPENFAST on (/cxu-logo off to restore)"
+                   else
+                     "logo: opencode off (/cxu-logo on for OPENFAST)");
+                ]
+          | other ->
+              Error
+                ("usage: /cxu-logo on|off|status (got '" ^ other
+               ^ "')")
+        with exn ->
+          Error ("cxu-logo failed: " ^ Printexc.to_string exn));
+  }
+
 let panel_commands () =
   [
     command ~slash:"cxu-replay" ~title:"cxu replay"
@@ -200,7 +316,9 @@ let panel_commands () =
         request)
       Cxu_panels.access_panel;
   ]
+  @ [ logo_command () ]
   @ relay_client_commands ()
+  @ [ relay_setall_command () ]
   @ split_context_menu ()
 
 let () =

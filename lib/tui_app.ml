@@ -4106,7 +4106,9 @@ let candidates_for state =
         (fun (o : Tui_input.completion_option) ->
           o.queueable || o.command_id <> None
           || (gated o.value
-              && not (home && Tui_slash.is_session_command_name o.value)))
+              && not
+                   (home && o.value <> "rename"
+                   && Tui_slash.is_session_command_name o.value)))
         state.candidates.commands;
   }
 let set_commands state commands = { state with commands }
@@ -8684,7 +8686,7 @@ let argument_slash state raw =
   | None -> false
   | Some (name, _) ->
       name = "cd"
-      || (name = "rename" && not (is_home state))
+      || name = "rename"
       || (name = "btw"
           && not (List.mem "opencode.btw" state.plugin_disabled))
       || List.exists
@@ -13133,6 +13135,11 @@ and dispatch_command state command =
             "Session transcript copied to clipboard!",
             "Failed to copy session transcript" ) )
   | "session.export" -> (open_export state, Continue)
+  | "session.rename" when is_home state ->
+      ( show_toast state
+          (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
+             "Open a session first"),
+        Continue )
   | "session.rename" ->
       let state =
         {
@@ -14932,6 +14939,42 @@ let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true)
       Submit text )
   end
 
+(* Optimistic rename feedback (user 2026-12-26: /rename felt
+   dead-slow): the new title shows in the session list, tab and
+   sidebar on the same frame the command is submitted, while the
+   persist runs off the TUI loop (tui_wiring Rename_submit) and
+   the next data refresh reconciles. The original gets this from
+   its reactive store beside the void client call. *)
+let rename_optimistic state session_id title =
+  let sessions =
+    List.map
+      (fun (entry : Tui_dialog.session_entry) ->
+        if entry.id = session_id then { entry with title } else entry)
+      state.sessions
+  in
+  let tabs =
+    {
+      state.tabs with
+      Tui_sidebar.tabs =
+        List.map
+          (fun (tab : Tui_sidebar.tab) ->
+            if tab.session_id = session_id then
+              { tab with title = Some title }
+            else tab)
+          state.tabs.Tui_sidebar.tabs;
+    }
+  in
+  let sidebar =
+    if Session.id (tui state).Tui.session = session_id then
+      {
+        state.sidebar with
+        Tui_sidebar.title;
+        title_pending = false;
+      }
+    else state.sidebar
+  in
+  { state with sessions; tabs; sidebar }
+
 (* typed slash command (autocomplete dismissed, pasted, or with
    arguments): dispatch, never send to the model as a prompt.
    Resolution order mirrors prompt/index.tsx submitInner:
@@ -15006,14 +15049,25 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
       match Tui_slash.resolve name with
       | Some command -> (
           match command.Tui_slash.id with
+          | "session.rename" when is_home state ->
+              (* home has only a draft placeholder session: say so
+                 instead of fuzzy-completing to another command or
+                 failing with Session not found (user 2026-12-26) *)
+              ( show_toast state
+                  (Tui_screens.toast_make
+                     ~variant:Tui_screens.Toast_warning
+                     "Open a session first"),
+                Continue )
           | "session.rename" ->
               (* routes/session rename run(input): the slash form
                  always carries an argument (prompt/index.tsx
                  argumentSlash, "" when bare), and an empty title
                  regenerates via title.generate; only the palette/
                  ctrl+r form (input undefined) opens the dialog *)
-              ( state,
-                Rename_submit (Session.id (tui state).Tui.session, args) )
+              let session_id = Session.id (tui state).Tui.session in
+              ( (if args = "" then state
+                 else rename_optimistic state session_id args),
+                Rename_submit (session_id, args) )
           | "session.cd" ->
               if args = "" then
                 ( show_toast state
@@ -15097,6 +15151,15 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                   ( "plugin.command:"
                     ^ Option.value option.command_id ~default:name
                     ^ "\n" ^ raw_args ) )
+          | None when Tui_input.known_plugin_slash name ->
+              (* known official plugin slash but no plugin owns
+                 it: not installed / disabled / lite build.
+                 Explicit install hint, never the model. *)
+              ( show_toast state
+                  (Tui_screens.toast_make ~duration_ms:8000
+                     ~variant:Tui_screens.Toast_warning
+                     (Tui_input.plugin_slash_install_hint name)),
+                Continue )
           | None -> (
               (* server command (init/review/automation, config,
                  MCP prompt, plugin transform): execute through
@@ -17271,7 +17334,23 @@ and step_input_inner state key =
                        ^ Option.value option.command_id
                            ~default:option.value
                        ^ "\n" ) )
-           | None -> (state, Continue))
+           | None -> (
+               (* known plugin slash, plugin absent: explicit
+                  install hint instead of swallowed Enter *)
+               match
+                 Tui_input.slash_head_js
+                   (Tui_input.normalize_cd_slash
+                      input.Tui_input.text)
+               with
+               | Some (name, _)
+                 when Tui_input.known_plugin_slash name ->
+                   ( show_toast state
+                       (Tui_screens.toast_make ~duration_ms:8000
+                          ~variant:Tui_screens.Toast_warning
+                          (Tui_input.plugin_slash_install_hint
+                             name)),
+                     Continue )
+               | _ -> (state, Continue)))
        | _ -> (state, Continue))
   | Tui_input.Exit -> (state, Exit)
   | Tui_input.Remove_directory_recent directory ->
@@ -19371,7 +19450,7 @@ let autocomplete_lines ?color ?(max_rows = 10) ~width state =
         let message =
           let raw =
             Tui_input.autocomplete_empty_message ~failed:ac.failed
-              ac.mode
+              ~query:ac.query ac.mode
           in
           if new_designs state then
             Tui_screens.truncate_locale (max 1 (width - 4)) raw
@@ -27679,18 +27758,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                        Option.value state.rename_target
                          ~default:(Session.id (tui state).Tui.session)
                      in
-                     let sessions =
-                       List.map
-                         (fun (entry : Tui_dialog.session_entry) ->
-                           if entry.id = session_id then
-                             { entry with title }
-                           else entry)
-                         state.sessions
-                     in
                      ( close_dialog
                          {
-                           state with
-                           sessions;
+                           (rename_optimistic state session_id title)
+                           with
                            rename_target = None;
                            rename_text = "";
                          },
@@ -29515,18 +29586,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                           Option.value state.rename_target
                             ~default:(Session.id (tui state).Tui.session)
                         in
-                        let sessions =
-                          List.map
-                            (fun (entry : Tui_dialog.session_entry) ->
-                              if entry.id = session_id then
-                                { entry with title }
-                              else entry)
-                            state.sessions
-                        in
                         ( close_dialog
                             {
-                              state with
-                              sessions;
+                              (rename_optimistic state session_id
+                                 title)
+                              with
                               rename_target = None;
                               rename_text = "";
                             },

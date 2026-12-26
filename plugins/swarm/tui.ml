@@ -57,12 +57,14 @@ type snapshot = {
 }
 
 let load_snapshot () : snapshot =
-  S.transact (fun st ->
+  (* never block on the state lock: fast snapshot read *)
+  let st = S.read_snapshot_fast () in
+  begin
       (* settle finished pid/board-evidence workers before
          rendering: a bare state read showed completed
          tasks as running in the panel (audit R5). Local
          only -- no host round-trip from the panel load. *)
-      let dirty = S.refresh_all_local st in
+      ignore (S.refresh_all_local st);
       let workers =
         List.map
           (fun (w : S.worker) ->
@@ -88,7 +90,7 @@ let load_snapshot () : snapshot =
             })
           st.workers
       in
-      ( {
+      {
           cfg = st.config;
           workers;
           retired = st.retired_names;
@@ -96,12 +98,12 @@ let load_snapshot () : snapshot =
           schedules = st.schedules;
           last_quota = st.last_quota;
           quota_checked_at = st.quota_checked_at;
-        },
-        dirty ))
+        }
+  end
 
 (* Async load: None = Esc cancelled the wait. *)
 let load_async () =
-  dialog_loading ~title:"swarm" ~message:"Loading swarm state…\nEsc to cancel"
+  dialog_loading ~title:"swarm" ~grace_ms:0 ~message:"Loading swarm state…\nEsc to cancel"
     load_snapshot
 
 let call_action fields =
