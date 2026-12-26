@@ -115749,4 +115749,136 @@ None, None ));
               [ ("type", Message.String "inner");
                 ("code", Message.Float 2.); ("errno", Message.Float (-3.)) ] ]));
 
+  (* D384 (self-select, D383 delivered sent97115 awaiting booking):
+     Config_model deep boundary. D87/D119 pinned validator tables,
+     short-form slash/hash/space/unicode edges, duplicate keys
+     first-wins and variant type rejects. This pins the deep
+     remainder: whitespace-only and control-byte ids kept verbatim
+     (no trimming anywhere), punctuation-rich ids, slash-only
+     model/variant, 5000-char ids, object key order independence,
+     duplicate variant/provider first-wins even when the first is
+     invalid, case-sensitive key names, variant null/number
+     rejects, nested extra keys ignored, and non-string
+     non-object dispatch. Residuals pinned as-is: whitespace-only
+     and NUL-bearing ids are valid; only empty, slash in provider
+     and hash in model/variant reject. *)
+  (let module CM384 = Config_model in
+   let sel384 p m v : CM384.selection =
+     { provider_id = p; model = m; variant = v }
+   in
+   let obj384 fields = Json.Object fields in
+   let str384 s = Json.String s in
+   check "D384 short whitespace-only ids kept"
+     (CM384.decode_short " / # " = Ok (sel384 " " " " (Some " ")));
+   check "D384 short tab newline carriage kept"
+     (CM384.decode_short "p\t/m\n#v\r"
+      = Ok (sel384 "p\t" "m\n" (Some "v\r")));
+   check "D384 short NUL bytes kept"
+     (CM384.decode_short "p\000/m\000#v\000"
+      = Ok (sel384 "p\000" "m\000" (Some "v\000")));
+   check "D384 short punctuation ids kept"
+     (CM384.decode_short "p.x-y_z:1@h/m.1-2_3:4@5#v.1-2"
+      = Ok (sel384 "p.x-y_z:1@h" "m.1-2_3:4@5" (Some "v.1-2")));
+   check "D384 short variant slash only"
+     (CM384.decode_short "p/m#/" = Ok (sel384 "p" "m" (Some "/")));
+   check "D384 short model slashes only"
+     (CM384.decode_short "p///#v" = Ok (sel384 "p" "//" (Some "v")));
+   check "D384 short 5000 char ids"
+     (CM384.decode_short (String.make 5000 'p' ^ "/" ^ String.make 5000 'm')
+      = Ok (sel384 (String.make 5000 'p') (String.make 5000 'm') None));
+   check "D384 validators accept whitespace nul del"
+     (CM384.valid_provider_id " " && CM384.valid_model_id "\000"
+      && CM384.valid_variant_id "\127" && CM384.valid_provider_id "\t\n");
+   check "D384 object key order independent"
+     (CM384.decode
+        (obj384
+           [ ("variant", str384 "v"); ("model", str384 "m");
+             ("providerID", str384 "p") ])
+      = Ok (sel384 "p" "m" (Some "v")));
+   check "D384 object duplicate variant first wins"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 "p"); ("model", str384 "m");
+             ("variant", str384 "first"); ("variant", str384 "second") ])
+      = Ok (sel384 "p" "m" (Some "first")));
+   check "D384 object duplicate provider bad first rejects"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 "a/b"); ("providerID", str384 "p");
+             ("model", str384 "m") ])
+      = Error "Invalid model selection");
+   check "D384 object providerId case rejected"
+     (CM384.decode
+        (obj384 [ ("providerId", str384 "p"); ("model", str384 "m") ])
+      = Error "Invalid model selection");
+   check "D384 object modelID key rejected"
+     (CM384.decode
+        (obj384 [ ("providerID", str384 "p"); ("modelID", str384 "m") ])
+      = Error "Invalid model selection");
+   check "D384 object variant null rejected"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 "p"); ("model", str384 "m");
+             ("variant", Json.Null) ])
+      = Error "Invalid model selection");
+   check "D384 object variant number rejected"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 "p"); ("model", str384 "m");
+             ("variant", Json.Number "1") ])
+      = Error "Invalid model selection");
+   check "D384 object nested extra key ignored"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 "p"); ("model", str384 "m");
+             ( "extra",
+               Json.Object [ ("x", Json.Array [ Json.Bool true ]) ] ) ])
+      = Ok (sel384 "p" "m" None));
+   check "D384 object whitespace ids kept"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 " "); ("model", str384 "\t");
+             ("variant", str384 "\n") ])
+      = Ok (sel384 " " "\t" (Some "\n")));
+   check "D384 object model hash rejected"
+     (CM384.decode
+        (obj384 [ ("providerID", str384 "p"); ("model", str384 "m#v") ])
+      = Error "Invalid model selection");
+   check "D384 object variant slash kept"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 "p"); ("model", str384 "m");
+             ("variant", str384 "a/b") ])
+      = Ok (sel384 "p" "m" (Some "a/b")));
+   check "D384 decode array rejected"
+     (CM384.decode (Json.Array [ str384 "p/m" ])
+      = Error "Invalid model selection");
+   check "D384 decode bool and null and number rejected"
+     (CM384.decode (Json.Bool true) = Error "Invalid model selection"
+      && CM384.decode Json.Null = Error "Invalid model selection"
+      && CM384.decode (Json.Number "1") = Error "Invalid model selection");
+   check "D384 decode string dispatches to short"
+     (CM384.decode (str384 "p/m#v") = Ok (sel384 "p" "m" (Some "v"))
+      && CM384.decode (str384 "bad")
+         = Error "Invalid model selection: bad");
+   check "D384 short error echoes control bytes verbatim"
+     (CM384.decode_short "p\000#x"
+      = Error "Invalid model selection: p\000#x");
+   check "D384 object empty rejected"
+     (CM384.decode (obj384 []) = Error "Invalid model selection");
+   check "D384 object variant empty rejected"
+     (CM384.decode
+        (obj384
+           [ ("providerID", str384 "p"); ("model", str384 "m");
+             ("variant", str384 "") ])
+      = Error "Invalid model selection");
+   check "D384 object provider hash rejected model slash kept"
+     (CM384.decode
+        (obj384 [ ("providerID", str384 "p#x"); ("model", str384 "a/b") ])
+      = Error "Invalid model selection"
+      && CM384.decode
+           (obj384 [ ("providerID", str384 "p"); ("model", str384 "a/b") ])
+         = Ok (sel384 "p" "a/b" None)));
+
+
   print_endline "test_serve_slice_a ok"
