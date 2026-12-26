@@ -107706,4 +107706,148 @@ None, None ));
       && PE.getenv "XIAOHUOJI_D349_UNSET_9F3K" = None));
 
 
+  (* D350 (self-select, muse 96736 routine progress call, D349 sent
+     96735 awaiting booking, codemode skipped): Config_watch deep
+     remainder boundary. D113/D207 pinned the basic plan grouping;
+     this face pins the remainder: ignored/glob tables verbatim,
+     contains normalization and case sensitivity, system present
+     vs absent, global-only plan shape, project present filtering,
+     covered-file dropping, duplicate directory collapse, entries
+     sorting/dedup with first-seen parent order, root-level files,
+     and inputs case-insensitivity, normalization, reference and
+     real_path handling. Residuals pinned as-is: contains is
+     case-sensitive while inputs is not, and a global-only source
+     gets no parent Entries watch. *)
+  (let module CW = Config_watch in
+   let empty : Config_discovery.sources =
+     {
+       system = None;
+       global = None;
+       explicit = None;
+       direct = [];
+       project = [];
+       claude = [];
+       agents = [];
+     }
+   in
+   check "D350 ignored and glob tables verbatim"
+     (CW.ignored_directories
+      = [ "node_modules"; ".git"; ".venv"; "venv"; "__pycache__" ]
+      && CW.ignore_globs
+         = [
+             "node_modules";
+             ".git";
+             ".venv";
+             "venv";
+             "__pycache__";
+             "**/{node_modules,.git,.venv,venv,__pycache__}/**";
+           ]);
+   check "D350 contains self child sibling"
+     (CW.contains "/a/b" "/a/b"
+      && CW.contains "/a/b" "/a/b/c"
+      && not (CW.contains "/a/b" "/a/bc")
+      && not (CW.contains "/a/b" "/a"));
+   check "D350 contains root and trailing slash"
+     (CW.contains "/" "/anything"
+      && CW.contains "/" "/"
+      && CW.contains "/a/b/" "/a/b/c"
+      && CW.contains "/a/b" "/a/b/");
+   check "D350 contains normalization and case"
+     (CW.contains "/a/./b" "/a/b/c"
+      && CW.contains "/a/x/../b" "/a/b"
+      && not (CW.contains "/A/B" "/a/b/c"));
+   check "D350 plan empty and system absent"
+     (CW.plan empty = []
+      && CW.plan { empty with system = Some ("/sys/cfg", false) }
+         = [ CW.Entries { path = "/sys"; names = [ "cfg" ] } ]);
+   check "D350 plan system present keeps parent"
+     (CW.plan { empty with system = Some ("/sys/cfg", true) }
+      = [
+          CW.Directory { path = "/sys/cfg"; ignore = CW.ignore_globs };
+          CW.Entries { path = "/sys"; names = [ "cfg" ] };
+        ]);
+   check "D350 plan global only no parent entry"
+     (CW.plan { empty with global = Some "/g/cfg" }
+      = [ CW.Directory { path = "/g/cfg"; ignore = CW.ignore_globs } ]);
+   check "D350 plan project present filtering"
+     (CW.plan
+        {
+          empty with
+          project = [ ("/p/.opencode", true); ("/q/.opencode", false) ];
+        }
+      = [
+          CW.Directory { path = "/p/.opencode"; ignore = CW.ignore_globs };
+          CW.Entries { path = "/p"; names = [ ".opencode" ] };
+          CW.Entries { path = "/q"; names = [ ".opencode" ] };
+        ]);
+   check "D350 plan covered file dropped"
+     (CW.plan
+        {
+          empty with
+          global = Some "/g";
+          direct = [ "/g/opencode.json"; "/other/x.json" ];
+        }
+      = [
+          CW.Directory { path = "/g"; ignore = CW.ignore_globs };
+          CW.Entries { path = "/other"; names = [ "x.json" ] };
+        ]);
+   check "D350 plan duplicate directory collapse"
+     (CW.plan
+        { empty with global = Some "/g"; project = [ ("/g", true) ] }
+      = [
+          CW.Directory { path = "/g"; ignore = CW.ignore_globs };
+          CW.Entries { path = "/"; names = [ "g" ] };
+        ]);
+   check "D350 plan entries sort dedup parent order"
+     (CW.plan
+        {
+          empty with
+          direct = [ "/b/z.json"; "/a/m.json"; "/b/a.json"; "/b/z.json" ];
+          claude = [ "/a/.claude" ];
+        }
+      = [
+          CW.Entries { path = "/b"; names = [ "a.json"; "z.json" ] };
+          CW.Entries { path = "/a"; names = [ ".claude"; "m.json" ] };
+        ]);
+   check "D350 plan root file and explicit only"
+     (CW.plan { empty with direct = [ "/opencode.json" ] }
+      = [ CW.Entries { path = "/"; names = [ "opencode.json" ] } ]
+      && CW.plan { empty with explicit = Some "/e/my.json" }
+         = [ CW.Entries { path = "/e"; names = [ "my.json" ] } ]);
+   let src : Config_discovery.sources =
+     {
+       system = Some ("/Sys", false);
+       global = Some "/G";
+       explicit = Some "/E/my.json";
+       direct = [ "/D/x.json" ];
+       project = [ ("/P/.opencode", false) ];
+       claude = [ "/C/.claude" ];
+       agents = [ "/A/.agents" ];
+     }
+   in
+   let is_in = CW.inputs src [ "/ref/file.md" ] in
+   check "D350 inputs roots names and sources"
+     (is_in "/sys"
+      && is_in "/SYS/opencode.json"
+      && is_in "/g/opencode.jsonc"
+      && is_in "/p/.opencode/opencode.json"
+      && is_in "/p/.opencode"
+      && is_in "/e/my.json"
+      && is_in "/d/x.json"
+      && is_in "/c/.claude"
+      && is_in "/a/.agents");
+   check "D350 inputs case normalize reference real path"
+     (is_in "/ref/file.md"
+      && is_in "/REF/FILE.MD"
+      && is_in "/g/./opencode.json"
+      && is_in "/g//opencode.json"
+      && is_in "/g/sub/../opencode.json"
+      && not (is_in "/g/other.json")
+      && not (is_in "/nope")
+      &&
+      let is_in2 =
+        CW.inputs ~real_path:(fun p -> "/real" ^ p) src [ "/ref/file.md" ]
+      in
+      is_in2 "/real/ref/file.md" && is_in2 "/ref/file.md"));
+
   print_endline "test_serve_slice_a ok"
