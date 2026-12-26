@@ -123720,4 +123720,157 @@ None, None ));
      && not (f "/c/opencode.json")
      && not (f "/c/settings.json.bak"));
 
+
+  (* D421 (self-select, serve P0, codemode skipped): Keyed_mutex
+     deep boundary remainder. D90 pinned single-threaded basics:
+     fresh size, with_lock value/exception, unknown release/cancel,
+     two keys, instance independence, nested different keys. This
+     pins the threaded edges left: same-thread double acquire,
+     nested same-key with_lock accounting, cancel of the holder id,
+     non-string keys, custom exception identity, FIFO waiter order,
+     cancel_waiter true path raising Interrupted in the waiter with
+     the holder intact, re-acquire after cancel, release by a
+     non-holder thread, a waiter blocking until release, a
+     different key proceeding while one is held, and key churn.
+     Residuals pinned as-is: acquire by the current owner returns
+     at once (no recursion count), one release after a double
+     acquire leaves the entry with a stale queue slot until
+     balanced, and release performs no owner check. *)
+  let module KM421 = Keyed_mutex in
+  let m421 = KM421.make () in
+  KM421.acquire m421 "dup";
+  KM421.acquire m421 "dup";
+  check "D421 same thread double acquire returns size 1"
+    (KM421.size m421 = 1);
+  KM421.release m421 "dup";
+  check "D421 one release after double leaves entry"
+    (KM421.size m421 = 1);
+  KM421.acquire m421 "dup";
+  KM421.release m421 "dup";
+  KM421.release m421 "dup";
+  check "D421 balanced releases remove entry" (KM421.size m421 = 0);
+  let nested421 =
+    KM421.with_lock m421 "same" (fun () ->
+        let inner = KM421.with_lock m421 "same" (fun () -> KM421.size m421) in
+        (inner, KM421.size m421))
+  in
+  check "D421 nested same key accounting"
+    (nested421 = (1, 1) && KM421.size m421 = 0);
+  KM421.acquire m421 "held421";
+  check "D421 cancel holder id false"
+    (not
+       (KM421.cancel_waiter m421 "held421"
+          (Thread.id (Thread.self ())))
+     && KM421.size m421 = 1);
+  KM421.release m421 "held421";
+  let mi421 = KM421.make () in
+  KM421.acquire mi421 7;
+  KM421.acquire mi421 8;
+  KM421.release mi421 7;
+  check "D421 int keys independent"
+    (KM421.size mi421 = 1
+     && KM421.with_lock mi421 9 (fun () -> KM421.size mi421) = 2);
+  KM421.release mi421 8;
+  check "D421 int keys drained" (KM421.size mi421 = 0);
+  let module E421 = struct exception Boom421 of int end in
+  let identity421 =
+    try
+      ignore (KM421.with_lock m421 "exn" (fun () -> raise (E421.Boom421 421)));
+      false
+    with E421.Boom421 n -> n = 421
+  in
+  check "D421 with_lock custom exception identity"
+    (identity421 && KM421.size m421 = 0);
+  let order421 = ref [] in
+  let om421 = Mutex.create () in
+  let record421 x =
+    Mutex.lock om421;
+    order421 := !order421 @ [ x ];
+    Mutex.unlock om421
+  in
+  KM421.acquire m421 "fifo";
+  let waiter421 name =
+    Thread.create
+      (fun () ->
+        KM421.with_lock m421 "fifo" (fun () -> record421 name))
+      ()
+  in
+  let w1_421 = waiter421 "first" in
+  Thread.delay 0.15;
+  let w2_421 = waiter421 "second" in
+  Thread.delay 0.15;
+  let queued_size421 = KM421.size m421 in
+  KM421.release m421 "fifo";
+  Thread.join w1_421;
+  Thread.join w2_421;
+  check "D421 fifo waiter order" (!order421 = [ "first"; "second" ]);
+  check "D421 queued waiters one entry then drained"
+    (queued_size421 = 1 && KM421.size m421 = 0);
+  KM421.acquire m421 "cancel421";
+  let waiter_id421 = ref (-1) in
+  let outcome421 = ref "pending" in
+  let cw421 =
+    Thread.create
+      (fun () ->
+        waiter_id421 := Thread.id (Thread.self ());
+        try
+          KM421.acquire m421 "cancel421";
+          outcome421 := "acquired";
+          KM421.release m421 "cancel421"
+        with KM421.Interrupted -> outcome421 := "interrupted")
+      ()
+  in
+  Thread.delay 0.15;
+  let cancel1_421 = KM421.cancel_waiter m421 "cancel421" !waiter_id421 in
+  Thread.join cw421;
+  check "D421 cancel waiter true raises interrupted"
+    (cancel1_421 && !outcome421 = "interrupted");
+  check "D421 holder intact and double cancel false"
+    (KM421.size m421 = 1
+     && not (KM421.cancel_waiter m421 "cancel421" !waiter_id421));
+  KM421.release m421 "cancel421";
+  check "D421 reacquire after cancel"
+    (KM421.with_lock m421 "cancel421" (fun () -> KM421.size m421) = 1
+     && KM421.size m421 = 0);
+  KM421.acquire m421 "steal421";
+  let stole421 = ref false in
+  let sw421 =
+    Thread.create
+      (fun () ->
+        KM421.with_lock m421 "steal421" (fun () -> stole421 := true))
+      ()
+  in
+  Thread.delay 0.15;
+  let blocked421 = not !stole421 in
+  let releaser421 =
+    Thread.create (fun () -> KM421.release m421 "steal421") ()
+  in
+  Thread.join releaser421;
+  Thread.join sw421;
+  check "D421 waiter blocks until release" blocked421;
+  check "D421 release by non holder frees waiter"
+    (!stole421 && KM421.size m421 = 0);
+  KM421.acquire m421 "busy421";
+  let free421 = ref false in
+  let fw421 =
+    Thread.create
+      (fun () ->
+        KM421.with_lock m421 "free421" (fun () -> free421 := true))
+      ()
+  in
+  Thread.join fw421;
+  KM421.release m421 "busy421";
+  check "D421 different key proceeds while held"
+    (!free421 && KM421.size m421 = 0);
+  let churn421 = KM421.make () in
+  for i = 1 to 100 do
+    KM421.acquire churn421 i
+  done;
+  let peak421 = KM421.size churn421 in
+  for i = 1 to 100 do
+    KM421.release churn421 i
+  done;
+  check "D421 hundred key churn accounting"
+    (peak421 = 100 && KM421.size churn421 = 0);
+
   print_endline "test_serve_slice_a ok"
