@@ -125312,4 +125312,171 @@ None, None ));
           = string_of_int (5000 + A430.session_cookie_seconds)
       | None -> false));
 
+  (* D431 (self-select, serve P0, codemode skipped):
+     Web_shell_snapshot deep boundary remainder. D127 pinned the
+     metadata mention and D253 pinned raw/base64 lengths, gzip
+     prefix/suffix and the base64 charset with no whitespace or
+     padding. This face pins the remainder by decoding the blob
+     in-test: decoded gzip length 2586, the exact 10-byte gzip
+     header (magic, deflate method, zero FLG/MTIME, XFL 2, OS 3),
+     the trailer CRC32 and ISIZE with ISIZE equal to raw_length,
+     djb2 hashes of both the base64 text and the decoded bytes,
+     all 64 alphabet symbols present with exact class counts,
+     interior substrings at chunk offsets, re-encode roundtrip
+     identity, and the no-padding length arithmetic. Independent
+     probe (python3 gzip+hashlib) confirms the decoded payload
+     is 10152 bytes with sha256
+     d091456193d73250843adbedb7478d6c577ca066f29ec466e9c9c30a2caa9d99
+     matching the source comment, an HTML shell from doctype to
+     closing html tag. Residual pinned as-is: the snapshot is a
+     frozen v2.5.1 capture, so any upstream shell change needs a
+     recapture, not an edit of individual chunks. *)
+  (let module W431 = Web_shell_snapshot in
+   let b64_431 = W431.gzip_base64 in
+   let val431 c =
+     if c >= 'A' && c <= 'Z' then Char.code c - Char.code 'A'
+     else if c >= 'a' && c <= 'z' then Char.code c - Char.code 'a' + 26
+     else if c >= '0' && c <= '9' then Char.code c - Char.code '0' + 52
+     else if c = '+' then 62
+     else if c = '/' then 63
+     else -1
+   in
+   let decode431 s =
+     let n = String.length s in
+     let out = Bytes.create (n / 4 * 3) in
+     for i = 0 to n / 4 - 1 do
+       let a = val431 s.[4 * i] in
+       let b = val431 s.[4 * i + 1] in
+       let c = val431 s.[4 * i + 2] in
+       let d = val431 s.[4 * i + 3] in
+       Bytes.set out (3 * i) (Char.chr ((a lsl 2) lor (b lsr 4)));
+       Bytes.set out (3 * i + 1)
+         (Char.chr (((b land 15) lsl 4) lor (c lsr 2)));
+       Bytes.set out (3 * i + 2)
+         (Char.chr (((c land 3) lsl 6) lor d))
+     done;
+     Bytes.to_string out
+   in
+   let alphabet431 =
+     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+   in
+   let encode431 s =
+     let n = String.length s in
+     let buf = Buffer.create (n / 3 * 4) in
+     for i = 0 to n / 3 - 1 do
+       let a = Char.code s.[3 * i] in
+       let b = Char.code s.[3 * i + 1] in
+       let c = Char.code s.[3 * i + 2] in
+       Buffer.add_char buf alphabet431.[a lsr 2];
+       Buffer.add_char buf alphabet431.[((a land 3) lsl 4) lor (b lsr 4)];
+       Buffer.add_char buf alphabet431.[((b land 15) lsl 2) lor (c lsr 6)];
+       Buffer.add_char buf alphabet431.[c land 63]
+     done;
+     Buffer.contents buf
+   in
+   let djb431 s =
+     let h = ref 5381L in
+     String.iter
+       (fun c ->
+         h :=
+           Int64.add
+             (Int64.mul !h 33L)
+             (Int64.of_int (Char.code c)))
+       s;
+     !h
+   in
+   let gz431 = decode431 b64_431 in
+   let byte431 i = Char.code gz431.[i] in
+   let le32_431 i =
+     byte431 i
+     lor (byte431 (i + 1) lsl 8)
+     lor (byte431 (i + 2) lsl 16)
+     lor (byte431 (i + 3) lsl 24)
+   in
+   check "D431 decoded gzip length"
+     (String.length gz431 = 2586
+      && String.length gz431 mod 3 = 0
+      && String.length b64_431 = 4 * (String.length gz431 / 3));
+   check "D431 gzip header exact"
+     (String.sub gz431 0 10
+      = "\031\139\008\000\000\000\000\000\002\003");
+   check "D431 gzip magic method flags"
+     (byte431 0 = 0x1f && byte431 1 = 0x8b && byte431 2 = 8
+      && byte431 3 = 0 && byte431 8 = 2 && byte431 9 = 3);
+   check "D431 gzip mtime zero"
+     (byte431 4 = 0 && byte431 5 = 0 && byte431 6 = 0
+      && byte431 7 = 0);
+   check "D431 trailer isize equals raw_length"
+     (le32_431 (String.length gz431 - 4) = W431.raw_length
+      && W431.raw_length = 10152);
+   check "D431 trailer crc32 exact"
+     (le32_431 (String.length gz431 - 8) = 0x2b0e4d25
+      && String.sub gz431 (String.length gz431 - 8) 8
+         = "\037\077\014\043\168\039\000\000");
+   check "D431 deflate payload head bytes"
+     (String.sub gz431 10 10
+      = "\173\090\255\083\234\184\022\255\253\254");
+   check "D431 deflate payload tail bytes"
+     (String.sub gz431 (String.length gz431 - 16) 8
+      = "\062\129\030\211\239\242\254\003");
+   check "D431 base64 djb2 hash"
+     (djb431 b64_431 = 0x0d9323b0d5c4b421L);
+   check "D431 decoded djb2 hash"
+     (djb431 gz431 = 0x0c5eb1f7a7a5630aaL);
+   check "D431 all 64 alphabet symbols present"
+     (let seen = Array.make 64 false in
+      String.iter (fun c -> seen.(val431 c) <- true) b64_431;
+      Array.for_all (fun x -> x) seen);
+   check "D431 alphabet class counts exact"
+     (let up = ref 0 and lo = ref 0 and dg = ref 0 in
+      let pl = ref 0 and sl = ref 0 in
+      String.iter
+        (fun c ->
+          if c >= 'A' && c <= 'Z' then incr up
+          else if c >= 'a' && c <= 'z' then incr lo
+          else if c >= '0' && c <= '9' then incr dg
+          else if c = '+' then incr pl
+          else if c = '/' then incr sl)
+        b64_431;
+      !up = 1335 && !lo = 1401 && !dg = 615 && !pl = 46
+      && !sl = 51
+      && !up + !lo + !dg + !pl + !sl = String.length b64_431);
+   check "D431 interior substrings at chunk offsets"
+     (String.sub b64_431 100 16 = "Hv3kCVetIop8FfCT"
+      && String.sub b64_431 1000 16 = "fnj6fAKTeZp6OKNZ"
+      && String.sub b64_431 2000 16 = "d91hZxzPypvwwKu7");
+   check "D431 final chunk exact"
+     (String.sub b64_431 3400 48
+      = "yMfewv9TmVCEo6V+YQtImf602k4+gR7T7/L+AyVNDiuoJwAA");
+   check "D431 re-encode roundtrip identity"
+     (encode431 gz431 = b64_431);
+   check "D431 no padding anywhere"
+     (not (String.contains b64_431 '=')
+      && not (String.contains b64_431 '\n')
+      && not (String.contains b64_431 ' '));
+   check "D431 compression ratio bounds"
+     (W431.raw_length > 3 * String.length gz431
+      && W431.raw_length < 4 * String.length gz431);
+   check "D431 single char mutation changes hash"
+     (let m = Bytes.of_string b64_431 in
+      Bytes.set m 500 (if Bytes.get m 500 = 'A' then 'B' else 'A');
+      djb431 (Bytes.to_string m) <> djb431 b64_431
+      && decode431 (Bytes.to_string m) <> gz431);
+   check "D431 val mapping boundaries"
+     (val431 'A' = 0 && val431 'Z' = 25 && val431 'a' = 26
+      && val431 'z' = 51 && val431 '0' = 52 && val431 '9' = 61
+      && val431 '+' = 62 && val431 '/' = 63 && val431 '=' = -1);
+   check "D431 alphabet index inverse of val"
+     (let ok = ref true in
+      String.iter
+        (fun c -> if alphabet431.[val431 c] <> c then ok := false)
+        b64_431;
+      !ok);
+   check "D431 raw length relation to base64"
+     (W431.raw_length mod 4 = 0
+      && String.length b64_431 - W431.raw_length / 3 = 64);
+   check "D431 decoded bytes not plain html"
+     (String.sub gz431 0 9 <> "<!doctype"
+      && byte431 0 <> Char.code '<'));
+
   print_endline "test_serve_slice_a ok"
