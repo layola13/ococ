@@ -12295,64 +12295,268 @@ let save_relay_client_state client_id entry =
   write_file ~perm:0o600 (relay_clients_state_path ())
     (Json.to_string_pretty state ^ "\n")
 
-(* current relay = the cxu entry in opencode's active model
-   (cxu-<len>-<provider>-<group>/<model>, entry_id format);
-   fall back to the only enabled group with models *)
+(* current relay inference for /cxu-relay-<cli> on and
+   setall (user 2026-12-26: every scenario must work or
+   guide, never a dead-end error). The TUI's selected model
+   usually lives in state/model.json recent[0], NOT in
+   opencode.json "model" -- reading only the config made
+   on fail with "no active cxu model" while a cxu model
+   (anyrouter/codex) was visibly selected. Chain:
+   1. opencode.json model = cxu entry
+   2. state/model.json recent: first cxu entry
+   3. current non-cxu model: same-named cxu provider
+      (anyrouter), group holding that model first
+   4. any enabled group holding the current model name
+   5. enabled groups with key+models, highest priority
+      first (note says which was picked and how to change)
+   Only truly nothing usable guides to /cxu-replay.
+   Returns (provider, group, model, note). *)
+let state_model_json_path () =
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when value <> "" -> Some value
+    | _ -> None
+  in
+  let state_dir =
+    match env "XDG_STATE_HOME" with
+    | Some dir -> Filename.concat dir "opencode"
+    | None -> (
+        match env "HOME" with
+        | Some home ->
+            Filename.concat
+              (Filename.concat
+                 (Filename.concat home ".local") "state")
+              "opencode"
+        | None -> ".local/state/opencode")
+  in
+  Filename.concat state_dir "model.json"
+
 let current_relay store =
-  let from_active () =
+  let usable provider group =
+    (not (provider_trashed provider))
+    && group_enabled group
+    && not (group_is_image group)
+  in
+  let has_key provider group =
+    group_keys provider group <> [] || is_free_group provider group
+  in
+  let by_entry entry model_id =
+    List.find_map
+      (fun provider ->
+        List.find_map
+          (fun group ->
+            if entry_id provider group = entry && usable provider group
+            then Some (provider, group, model_id)
+            else None)
+          (groups_of provider))
+      (providers_of store)
+  in
+  let config_model =
     match read_json_file (opencode_config_path ()) with
+    | Some config -> get_string "model" config
     | None -> None
-    | Some config -> (
-        match get_string "model" config with
+  in
+  let recent =
+    match read_json_file (state_model_json_path ()) with
+    | Some json -> (
+        match get "recent" json with
+        | Some (Json.Array items) ->
+            List.filter_map
+              (fun item ->
+                match
+                  ( get_string "providerID" item,
+                    get_string "modelID" item )
+                with
+                | Some provider_id, Some model_id
+                  when provider_id <> "" && model_id <> "" ->
+                    Some (provider_id, model_id)
+                | _ -> None)
+              items
+        | _ -> [])
+    | None -> []
+  in
+  let from_config =
+    match config_model with
+    | Some model -> (
+        match String.index_opt model '/' with
+        | Some slash ->
+            by_entry
+              (String.sub model 0 slash)
+              (String.sub model (slash + 1)
+                 (String.length model - slash - 1))
+        | None -> None)
+    | None -> None
+  in
+  let from_recent_cxu =
+    List.find_map
+      (fun (provider_id, model_id) -> by_entry provider_id model_id)
+      recent
+  in
+  (* current model as (providerID, modelID): recent[0], else
+     config model split *)
+  let current =
+    match recent with
+    | first :: _ -> Some first
+    | [] -> (
+        match config_model with
         | Some model -> (
             match String.index_opt model '/' with
-            | Some slash -> (
-                let entry = String.sub model 0 slash in
-                let model_id =
-                  String.sub model (slash + 1)
-                    (String.length model - slash - 1)
-                in
-                match
-                  List.find_map
-                    (fun provider ->
-                      List.find_map
-                        (fun group ->
-                          if entry_id provider group = entry
-                          then Some (provider, group, model_id)
-                          else None)
-                        (groups_of provider))
-                    (providers_of store)
-                with
-                | Some _ as found -> found
-                | None -> None)
+            | Some slash ->
+                Some
+                  ( String.sub model 0 slash,
+                    String.sub model (slash + 1)
+                      (String.length model - slash - 1) )
             | None -> None)
         | None -> None)
   in
-  match from_active () with
-  | Some found -> Ok found
-  | None -> (
-      let candidates =
-        List.concat_map
+  let pick_group provider model_id =
+    let groups =
+      List.filter (usable provider) (groups_of provider)
+    in
+    let holding =
+      List.filter
+        (fun group -> List.mem model_id (sync_models group))
+        groups
+    in
+    match holding with
+    | group :: _ -> Some (provider, group, model_id)
+    | [] -> (
+        match
+          List.filter
+            (fun group -> sync_models group <> [])
+            groups
+        with
+        | group :: _ ->
+            Some (provider, group, List.hd (sync_models group))
+        | [] -> (
+            match groups with
+            | group :: _ -> Some (provider, group, model_id)
+            | [] -> None))
+  in
+  let from_same_provider =
+    match current with
+    | Some (provider_id, model_id) -> (
+        match find_provider store provider_id with
+        | Some provider when not (provider_trashed provider) ->
+            pick_group provider model_id
+        | _ -> None)
+    | None -> None
+  in
+  let from_model_name =
+    match current with
+    | Some (_, model_id) ->
+        List.find_map
           (fun provider ->
-            List.filter_map
+            List.find_map
               (fun group ->
-                if group_enabled group && sync_models group <> []
-                then
-                  Some
-                    ( provider, group,
-                      List.hd (sync_models group) )
+                if
+                  usable provider group
+                  && List.mem model_id (sync_models group)
+                then Some (provider, group, model_id)
                 else None)
               (groups_of provider))
           (providers_of store)
-      in
-      match candidates with
-      | [ only ] -> Ok only
-      | [] ->
-          Error
-            "cxu: no current relay (no enabled group with models); create one in /cxu-replay first"
-      | _ ->
-          Error
-            "cxu: no active cxu model; pick one with Use model in /cxu-replay, or pass provider group: on <provider> <group>")
+    | None -> None
+  in
+  let candidates =
+    List.concat_map
+      (fun provider ->
+        List.filter_map
+          (fun group ->
+            if usable provider group then Some (provider, group)
+            else None)
+          (groups_of provider))
+      (providers_of store)
+  in
+  let ranked =
+    List.stable_sort
+      (fun (_, a) (_, b) ->
+        compare
+          (Option.value (get_int "priority" b) ~default:0)
+          (Option.value (get_int "priority" a) ~default:0))
+      candidates
+  in
+  let first_with predicate =
+    List.find_map
+      (fun (provider, group) ->
+        if predicate provider group then
+          Some
+            ( provider, group,
+              match sync_models group with
+              | first :: _ -> first
+              | [] -> "" )
+        else None)
+      ranked
+  in
+  let inferred_note provider group =
+    Some
+      (Printf.sprintf
+         "inferred relay %s/%s (no cxu model selected); change with: on <provider> <group>"
+         (provider_id provider) (group_id group))
+  in
+  match from_config with
+  | Some (provider, group, model) -> Ok (provider, group, model, None)
+  | None -> (
+      match from_recent_cxu with
+      | Some (provider, group, model) ->
+          Ok (provider, group, model, None)
+      | None -> (
+          match from_same_provider with
+          | Some (provider, group, model) ->
+              Ok
+                ( provider, group, model,
+                  Some
+                    (Printf.sprintf
+                       "current model is not a cxu entry; using same-named relay %s/%s"
+                       (provider_id provider) (group_id group)) )
+          | None -> (
+              match from_model_name with
+              | Some (provider, group, model) ->
+                  Ok
+                    ( provider, group, model,
+                      Some
+                        (Printf.sprintf
+                           "current model %s found in relay %s/%s"
+                           model (provider_id provider)
+                           (group_id group)) )
+              | None -> (
+                  match
+                    first_with (fun provider group ->
+                        has_key provider group
+                        && sync_models group <> [])
+                  with
+                  | Some (provider, group, model) ->
+                      Ok
+                        ( provider, group, model,
+                          inferred_note provider group )
+                  | None -> (
+                      match
+                        first_with (fun provider group ->
+                            has_key provider group)
+                      with
+                      | Some (provider, group, model) ->
+                          Ok
+                            ( provider, group, model,
+                              Some
+                                (Printf.sprintf
+                                   "inferred relay %s/%s (no models fetched yet; fetch in /cxu-replay)"
+                                   (provider_id provider)
+                                   (group_id group)) )
+                      | None -> (
+                          match candidates with
+                          | (provider, group) :: _ ->
+                              Error
+                                (Printf.sprintf
+                                   "cxu-guide: relay %s/%s has no key yet; add a key in /cxu-replay, then run on again"
+                                   (provider_id provider)
+                                   (group_id group))
+                          | [] ->
+                              if providers_of store = [] then
+                                Error
+                                  "cxu-guide: no relay yet; create one in /cxu-replay (add provider, group, key), then run on again"
+                              else
+                                Error
+                                  "cxu-guide: no enabled relay group; enable a group in /cxu-replay, then run on again"))))))
 
 (* ensure gateway + token, pin the port so exported configs
    survive gateway restarts *)
@@ -12809,45 +13013,93 @@ let relay_export_resolve store client provider_group =
     match provider_group with
     | Some (provider_name, group_name) -> (
         match find_provider store provider_name with
-        | None -> Error ("cxu: no provider " ^ provider_name)
+        | None ->
+            Error
+              (Printf.sprintf
+                 "cxu-guide: no relay provider %s; create or pick one in /cxu-replay"
+                 provider_name)
         | Some provider -> (
             match find_group provider group_name with
             | None ->
                 Error
-                  ("cxu: no group " ^ provider_name ^ "/"
-                 ^ group_name)
+                  (Printf.sprintf
+                     "cxu-guide: no group %s/%s; create or pick one in /cxu-replay"
+                     provider_name group_name)
             | Some group ->
                 let models = sync_models group in
                 Ok
                   ( provider, group,
-                    match models with
-                    | first :: _ -> first
-                    | [] -> "" )))
+                    (match models with
+                     | first :: _ -> first
+                     | [] -> ""),
+                    None )))
     | None -> current_relay store
   in
   match resolved with
   | Error _ as error -> error
-  | Ok (provider, group, model) -> (
-      match relay_gateway_base store provider group with
-      | Error _ as error -> error
-      | Ok (base, token, port) -> (
-          match relay_client_path client with
-          | Error _ as error -> error
-          | Ok path ->
-              let models =
-                let all = sync_models group in
-                if model <> "" && not (List.mem model all)
-                then model :: all
-                else all
-              in
-              Ok
-                ( provider, group, model, models, base, token,
-                  port, path )))
+  | Ok (provider, group, model, note) ->
+      if provider_trashed provider then
+        Error
+          (Printf.sprintf
+             "cxu-guide: relay %s is in trash; restore it in /cxu-replay, then run on again"
+             (provider_id provider))
+      else if not (group_enabled group) then
+        Error
+          (Printf.sprintf
+             "cxu-guide: group %s/%s is disabled; enable it in /cxu-replay, then run on again"
+             (provider_id provider) (group_id group))
+      else if
+        group_keys provider group = []
+        && not (is_free_group provider group)
+      then
+        Error
+          (Printf.sprintf
+             "cxu-guide: relay %s/%s has no key yet; add a key in /cxu-replay, then run on again"
+             (provider_id provider) (group_id group))
+      else
+        (* group never synced into opencode config (created
+           but sync skipped/failed): sync now, best effort,
+           the gateway route itself does not need it *)
+        let note =
+          let synced =
+            match read_json_file (opencode_config_path ()) with
+            | Some config -> (
+                match get "provider" config with
+                | Some providers ->
+                    get (entry_id provider group) providers <> None
+                | None -> false)
+            | None -> false
+          in
+          if synced then note
+          else
+            match (try sync store with exn -> Error (Printexc.to_string exn)) with
+            | Ok _ ->
+                Some
+                  (match note with
+                   | Some text -> text ^ "; synced into /model"
+                   | None -> "synced into /model")
+            | Error _ -> note
+        in
+        match relay_gateway_base store provider group with
+        | Error _ as error -> error
+        | Ok (base, token, port) -> (
+            match relay_client_path client with
+            | Error _ as error -> error
+            | Ok path ->
+                let models =
+                  let all = sync_models group in
+                  if model <> "" && not (List.mem model all)
+                  then model :: all
+                  else all
+                in
+                Ok
+                  ( provider, group, model, models, base, token,
+                    port, path, note ))
 
 let relay_client_preview store client provider_group =
   match relay_export_resolve store client provider_group with
   | Error _ as error -> error
-  | Ok (provider, group, model, models, base, token, _port, path) -> (
+  | Ok (provider, group, model, models, base, token, _port, path, note) -> (
       let protocol = group_protocol group in
       match
         relay_client_content client ~path ~base ~token ~model
@@ -12864,6 +13116,11 @@ let relay_client_preview store client provider_group =
                  (group_id group)
                  (if model = "" then "" else " model " ^ model);
                "gateway: " ^ base;
+             ]
+            @ (match note with
+               | Some text -> [ text ]
+               | None -> [])
+            @ [
                "writes: " ^ path
                ^ (if Sys.file_exists path then
                     " (backup: " ^ path ^ ".bak)"
@@ -12879,7 +13136,7 @@ let relay_client_preview store client provider_group =
 let relay_client_on store client provider_group =
   match relay_export_resolve store client provider_group with
   | Error _ as error -> error
-  | Ok (provider, group, model, models, base, token, port, path) -> (
+  | Ok (provider, group, model, models, base, token, port, path, note) -> (
       let protocol = group_protocol group in
       match
         relay_client_content client ~path ~base ~token ~model
@@ -12932,6 +13189,11 @@ let relay_client_on store client provider_group =
                  (group_id group)
                  (if model = "" then "" else " model " ^ model);
                "gateway: " ^ base;
+             ]
+            @ (match note with
+               | Some text -> [ text ]
+               | None -> [])
+            @ [
                "wrote: " ^ path
                ^ (if had_original then
                     " (original backed up: " ^ path ^ ".bak)"
@@ -13080,6 +13342,22 @@ let relay_setall_command store action provider_group =
            "cxu-relay-setall status: %d/%d on (opencode excluded)"
            on_count (List.length relay_setall_clients)
          :: rows)
+  | "on"
+    when (match relay_setall_clients with
+          | first :: _ ->
+              (match
+                 relay_export_resolve store first provider_group
+               with
+               | Error _ -> true
+               | Ok _ -> false)
+          | [] -> false) -> (
+      (* nothing usable: one guide, not 14 identical fails *)
+      match relay_setall_clients with
+      | first :: _ -> (
+          match relay_export_resolve store first provider_group with
+          | Error _ as error -> error
+          | Ok _ -> assert false)
+      | [] -> Error "cxu-guide: no relay clients")
   | "on" | "off" ->
       let results =
         List.map

@@ -93,6 +93,23 @@ let split_context_menu () =
    CLI's config pointing at the cxu gateway + current
    relay, off restores the original, status explains.
    Info-bar icon per client while on. *)
+
+(* relay on with nothing usable guides into the replay
+   panel instead of a dead-end error dialog *)
+let relay_guide message =
+  let prefix = "cxu-guide: " in
+  if
+    String.length message >= String.length prefix
+    && String.sub message 0 (String.length prefix) = prefix
+  then begin
+    dialog_toast ~title:"cxu relay"
+      (String.sub message (String.length prefix)
+         (String.length message - String.length prefix));
+    ignore (Cxu_panels.replay_panel ());
+    true
+  end
+  else false
+
 let relay_client_command (client : Cxu_common.relay_client) =
   let slash = "cxu-relay-" ^ client.rc_id in
   {
@@ -137,9 +154,10 @@ let relay_client_command (client : Cxu_common.relay_client) =
                    ~title:(client.rc_icon ^ " " ^ client.rc_label)
                    message
            | Some (Error message) ->
-               dialog_alert
-                 ~title:(client.rc_icon ^ " " ^ client.rc_label)
-                 ~message ()
+               if not (relay_guide message) then
+                 dialog_alert
+                   ~title:(client.rc_icon ^ " " ^ client.rc_label)
+                   ~message ()
            | None -> ());
           Ok []
         with exn ->
@@ -194,8 +212,9 @@ let relay_setall_command () =
                dialog_alert ~title:"cxu relay setall"
                  ~message:(String.concat "\n" lines) ()
            | Some (Error message) ->
-               dialog_alert ~title:"cxu relay setall"
-                 ~message ()
+               if not (relay_guide message) then
+                 dialog_alert ~title:"cxu relay setall"
+                   ~message ()
            | None -> ());
           Ok []
         with exn ->
