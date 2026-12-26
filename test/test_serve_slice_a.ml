@@ -115019,4 +115019,278 @@ None, None ));
           && not (SE380.is_interrupted "d380-r"))
       && (SE380.finish_drain "d380-r"; true));
 
+   (* D381 Managed_policy deep boundary (self-select): D93/D230
+      pinned filtering, defaults, entry reversal, earliest match,
+      account precedence and plugin scheme rules. This pins the
+      deep remainder: duplicate-key first-wins, verbatim fields,
+      empty-message kept, entry-kind message sources, ask-effect
+      passthrough, account duplicate/whitespace handling, active
+      credential selection and plugin allow/ask matching.
+      Residuals pinned as-is: a manually built ask-effect
+      statement is returned by decision and blocks later plugin
+      denies; duplicate orgID first entry wins even when empty,
+      hiding later orgID values; allow statements never match
+      the spec, only deny statements do. *)
+   (let module MP381 = Managed_policy in
+    let obj381 fields = Json.Object fields in
+    let s381 f v = (f, Json.String v) in
+    let show381 stmts =
+      List.map
+        (fun (x : Permission.managed_statement) ->
+          (x.m_action, x.m_resource, x.m_effect, x.m_message))
+        stmts
+    in
+    let stmt381 action resource eff : Permission.managed_statement =
+      { Permission.m_action = action; m_resource = resource;
+        m_effect = eff; m_message = "m" }
+    in
+    check "D381 duplicate action key first wins extra ignored"
+      (show381
+         (MP381.statements_of_json
+            [ obj381
+                [ s381 "action" "first"; s381 "action" "second";
+                  s381 "resource" "r"; s381 "effect" "deny";
+                  s381 "extra" "x" ] ])
+       = [ ("first", "r", "deny", "Blocked by configuration policy") ]);
+    check "D381 duplicate effect first bad drops whole"
+      (MP381.statements_of_json
+         [ obj381
+             [ s381 "action" "a"; s381 "resource" "r";
+               s381 "effect" "bogus"; s381 "effect" "deny" ] ]
+       = []);
+    check "D381 empty message kept not fallback"
+      (show381
+         (MP381.statements_of_json ~message:"fb"
+            [ obj381
+                [ s381 "action" "a"; s381 "resource" "r";
+                  s381 "effect" "deny"; s381 "message" "" ] ])
+       = [ ("a", "r", "deny", "") ]);
+    check "D381 null and bool message fall back"
+      (show381
+         (MP381.statements_of_json ~message:"fb"
+            [ obj381
+                [ s381 "action" "a"; s381 "resource" "r";
+                  s381 "effect" "deny"; ("message", Json.Null) ];
+              obj381
+                [ s381 "action" "a"; s381 "resource" "r2";
+                  s381 "effect" "allow"; ("message", Json.Bool true) ] ])
+       = [ ("a", "r", "deny", "fb"); ("a", "r2", "allow", "fb") ]);
+    check "D381 effect with spaces dropped"
+      (MP381.statements_of_json
+         [ obj381
+             [ s381 "action" "a"; s381 "resource" "r";
+               s381 "effect" " deny" ];
+           obj381
+             [ s381 "action" "a"; s381 "resource" "r";
+               s381 "effect" "deny " ] ]
+       = []);
+    check "D381 action resource whitespace case verbatim"
+      (show381
+         (MP381.statements_of_json
+            [ obj381
+                [ s381 "action" " Provider.Use ";
+                  s381 "resource" " OpenAI "; s381 "effect" "allow" ] ])
+       = [ ( " Provider.Use ", " OpenAI ", "allow",
+             "Blocked by configuration policy" ) ]);
+    check "D381 nested and array fields dropped empty list"
+      (MP381.statements_of_json
+         [ obj381
+             [ ("action", obj381 [ s381 "x" "y" ]);
+               s381 "resource" "r"; s381 "effect" "deny" ];
+           obj381
+             [ s381 "action" "a"; ("resource", Json.Array []);
+               s381 "effect" "deny" ] ]
+       = []
+       && MP381.statements_of_json [] = []);
+    check "D381 many statements order preserved"
+      (let policies =
+         List.init 200 (fun i ->
+             obj381
+               [ s381 "action" "a";
+                 s381 "resource" (Printf.sprintf "r%d" i);
+                 s381 "effect" (if i mod 2 = 0 then "allow" else "deny") ])
+       in
+       let stmts = MP381.statements_of_json policies in
+       List.length stmts = 200
+       && (List.hd stmts).Permission.m_resource = "r0"
+       && (List.nth stmts 199).m_resource = "r199"
+       && (List.nth stmts 199).m_effect = "deny");
+    let pol381 resource message =
+      obj381
+        ([ s381 "action" "provider.use"; s381 "resource" resource;
+           s381 "effect" "deny" ]
+         @ (match message with
+            | Some m -> [ s381 "message" m ]
+            | None -> []))
+    in
+    let info381 ps = { Config.empty with Config.policies = ps } in
+    check "D381 wellknown reversed default message"
+      (show381
+         (MP381.statements_of_entries
+            [ Config_load.Wellknown
+                { integration_id = "i";
+                  info = info381 (Some [ pol381 "a" None; pol381 "b" None ]) }
+            ])
+       = [ ("provider.use", "b", "deny", "Blocked by configuration policy");
+           ("provider.use", "a", "deny", "Blocked by configuration policy") ]);
+    check "D381 integration custom message wins over org"
+      (show381
+         (MP381.statements_of_entries
+            [ Config_load.Integration
+                { integration_id = "i"; organization = Some "Acme";
+                  info = info381 (Some [ pol381 "a" (Some "mine") ]) } ])
+       = [ ("provider.use", "a", "deny", "mine") ]);
+    check "D381 integration empty org generic message"
+      (show381
+         (MP381.statements_of_entries
+            [ Config_load.Integration
+                { integration_id = "i"; organization = Some "";
+                  info = info381 (Some [ pol381 "a" None ]) } ])
+       = [ ( "provider.use", "a", "deny",
+             "Blocked by your organization's policy" ) ]);
+    check "D381 entries none empty directory all empty"
+      (MP381.statements_of_entries
+         [ Config_load.Document { path = None; info = info381 None };
+           Config_load.Document { path = None; info = info381 (Some []) };
+           Config_load.Directory "/x" ]
+       = []
+       && MP381.statements_of_entries [] = []);
+    check "D381 entries invalid filtered before reversal order"
+      (List.map
+         (fun (x : Permission.managed_statement) -> x.m_resource)
+         (MP381.statements_of_entries
+            [ Config_load.Document
+                { path = None;
+                  info =
+                    info381
+                      (Some
+                         [ pol381 "a" None;
+                           obj381
+                             [ s381 "action" "x"; s381 "resource" "bad";
+                               s381 "effect" "ask" ];
+                           pol381 "b" None ]) };
+              Config_load.Wellknown
+                { integration_id = "i";
+                  info = info381 (Some [ pol381 "c" None ]) } ])
+       = [ "b"; "a"; "c" ]);
+    check "D381 decision ask effect passthrough not denied"
+      (MP381.decision [ stmt381 "a" "*" "ask" ] "a" "r" = "ask"
+       && not (MP381.denied [ stmt381 "a" "*" "ask" ] "a" "r"));
+    check "D381 decision action case sensitive"
+      (MP381.decision [ stmt381 "Provider.use" "*" "deny" ]
+         "provider.use" "r"
+       = "allow"
+       && MP381.decision [ stmt381 "Provider.use" "*" "deny" ]
+            "Provider.use" "r"
+          = "deny");
+    check "D381 decision question wildcard single char"
+      (MP381.decision [ stmt381 "a" "svc?" "deny" ] "a" "svc1" = "deny"
+       && MP381.decision [ stmt381 "a" "svc?" "deny" ] "a" "svc12"
+          = "allow"
+       && MP381.decision [ stmt381 "a" "svc?" "deny" ] "a" "svc"
+          = "allow");
+    check "D381 decision backslash slash normalized"
+      (MP381.decision [ stmt381 "a" "x\\y" "deny" ] "a" "x/y" = "deny"
+       && MP381.decision [ stmt381 "a" "x/y" "deny" ] "a" "x\\y" = "deny");
+    let key381 metadata = Credential.Key { key = "k"; metadata } in
+    check "D381 account duplicate org empty first hides second"
+      (MP381.account_of_value
+         (key381
+            (Some
+               [ s381 "orgID" ""; s381 "orgID" "second";
+                 s381 "accountID" "acct" ]))
+       = Some "acct");
+    check "D381 account duplicate org first wins"
+      (MP381.account_of_value
+         (key381 (Some [ s381 "orgID" "first"; s381 "orgID" "second" ]))
+       = Some "first");
+    check "D381 account nonstring org falls to account"
+      (MP381.account_of_value
+         (key381
+            (Some
+               [ ("orgID", Json.Number "7"); s381 "accountID" "acct" ]))
+       = Some "acct");
+    check "D381 account whitespace kept key case ignored"
+      (MP381.account_of_value (key381 (Some [ s381 "orgID" "  " ]))
+       = Some "  "
+       && MP381.account_of_value (key381 (Some [ s381 "OrgID" "x" ]))
+          = None
+       && MP381.account_of_value (key381 (Some [])) = None);
+    check "D381 integration denied latest active credential"
+      (let store = Credential.create_store () in
+       ignore
+         (Credential.create store ~id:"d381c1" ~integration_id:"svc"
+            (key381 (Some [ s381 "orgID" "org1" ])));
+       ignore
+         (Credential.create store ~id:"d381c2" ~integration_id:"svc"
+            (key381 (Some [ s381 "orgID" "org2" ])));
+       MP381.integration_denied
+         [ stmt381 "integration.use" "svc#org2" "deny" ] store "svc"
+       && not
+            (MP381.integration_denied
+               [ stmt381 "integration.use" "svc#org1" "deny" ] store "svc"));
+    check "D381 integration allow earliest wildcard account"
+      (let store = Credential.create_store () in
+       ignore
+         (Credential.create store ~id:"d381c3" ~integration_id:"svc"
+            (key381 (Some [ s381 "orgID" "org" ])));
+       not
+         (MP381.integration_denied
+            [ stmt381 "integration.use" "svc#*" "allow";
+              stmt381 "integration.use" "*" "deny" ]
+            store "svc"));
+    check "D381 integration other credential not consulted"
+      (let store = Credential.create_store () in
+       ignore
+         (Credential.create store ~id:"d381c4" ~integration_id:"svc"
+            (key381 (Some [ s381 "orgID" "org" ])));
+       not
+         (MP381.integration_denied
+            [ stmt381 "integration.use" "other#org" "deny" ] store "other")
+       && MP381.integration_denied
+            [ stmt381 "integration.use" "other" "deny" ] store "other");
+    check "D381 plugin allow exact scheme target matches"
+      (not
+         (MP381.plugin_denied
+            [ stmt381 "plugin.use" "https://example.com/p" "allow";
+              stmt381 "plugin.use" "*" "deny" ]
+            ~target:"https://example.com/p" ~spec:"p"));
+    check "D381 plugin allow wildcard absolute colon matches"
+      (not
+         (MP381.plugin_denied
+            [ stmt381 "plugin.use" "/opt/*" "allow";
+              stmt381 "plugin.use" "*" "deny" ]
+            ~target:"/opt/a:b" ~spec:"x")
+       && MP381.plugin_denied
+            [ stmt381 "plugin.use" "rel/*" "allow";
+              stmt381 "plugin.use" "*" "deny" ]
+            ~target:"rel/a:b" ~spec:"x");
+    check "D381 plugin ask effect blocks later deny"
+      (not
+         (MP381.plugin_denied
+            [ stmt381 "plugin.use" "plug" "ask";
+              stmt381 "plugin.use" "*" "deny" ]
+            ~target:"plug" ~spec:"plug"));
+    check "D381 plugin deny spec only allow spec ignored"
+      (MP381.plugin_denied [ stmt381 "plugin.use" "specname" "deny" ]
+         ~target:"resolved/path" ~spec:"specname"
+       && MP381.plugin_denied
+            [ stmt381 "plugin.use" "specname" "allow";
+              stmt381 "plugin.use" "*" "deny" ]
+            ~target:"resolved" ~spec:"specname");
+    check "D381 plugin action case and star question scheme"
+      (not
+         (MP381.plugin_denied [ stmt381 "Plugin.use" "*" "deny" ]
+            ~target:"x" ~spec:"x")
+       && MP381.plugin_denied
+            [ stmt381 "plugin.use" "*?" "allow";
+              stmt381 "plugin.use" "*" "deny" ]
+            ~target:"git:x" ~spec:"x");
+    check "D381 plugin deny question single char"
+      (MP381.plugin_denied [ stmt381 "plugin.use" "plug?" "deny" ]
+         ~target:"plug1" ~spec:"other"
+       && not
+            (MP381.plugin_denied [ stmt381 "plugin.use" "plug?" "deny" ]
+               ~target:"plug12" ~spec:"other")));
+
   print_endline "test_serve_slice_a ok"
