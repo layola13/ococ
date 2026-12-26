@@ -122897,4 +122897,328 @@ None, None ));
         = Some (Json.Object [ ("temperature", Json.Number "1") ])
      && settings = Some (Json.Object []));
 
+
+  (* D417 (self-select, serve P0, codemode skipped): Tui_slot
+     deep boundary. No earlier face pins slot-tree resolution.
+     This pins contains as strict segment prefix, valid_path
+     edges, depth and surviving_ancestor, replace suppression
+     for unmounted/invalid targets (never degraded), last-wins
+     per target, shallow boundary swallowing deeper winners in
+     either enable order, additive suppression inside a boundary
+     with before/after on the boundary surviving, mounted bucket
+     order, degradation to the nearest mounted ancestor as append
+     regardless of kind, suppressed/degraded chronological order,
+     slotted path ordering, lines/compose/inline composition and
+     mounted_paths for all four route combinations. Residuals
+     pinned as-is: unknown or miscased placements fall into the
+     append bucket (and survive on a boundary, where compose then
+     ignores them), and contains "" ".x" holds. *)
+  let claim417 placement path text : Tui_slot.claim =
+    { placement; path; text }
+  in
+  let texts417 claims =
+    List.map (fun (c : Tui_slot.claim) -> c.text) claims
+  in
+  let supp417 (r : Tui_slot.resolved) =
+    List.map
+      (fun (s : Tui_slot.suppressed) ->
+        ( s.claim.text,
+          Option.map (fun (c : Tui_slot.claim) -> c.text) s.by ))
+      r.suppressed
+  in
+  check "D417 contains strict segment prefix only"
+    (Tui_slot.contains "a" "a.b"
+     && Tui_slot.contains "a.b" "a.b.c.d"
+     && not (Tui_slot.contains "a" "a")
+     && not (Tui_slot.contains "a" "ab")
+     && not (Tui_slot.contains "a.b" "a.bc")
+     && not (Tui_slot.contains "a.b" "a.b")
+     && Tui_slot.contains "" ".x"
+     && not (Tui_slot.contains "" "x"));
+  check "D417 valid_path dot edges and permissive segments"
+    (List.for_all Tui_slot.valid_path
+       [ "a"; "a.b"; "a b"; "a/b"; "a-b_c"; "a.b-c_d.e" ]
+     && not
+          (List.exists Tui_slot.valid_path
+             [ ""; "."; ".a"; "a."; "a..b"; ".."; ".a.b"; "a.b." ]));
+  check "D417 depth and surviving ancestor nearest mounted"
+    (Tui_slot.depth "" = 1 && Tui_slot.depth "a" = 1
+     && Tui_slot.depth "a.b.c" = 3 && Tui_slot.depth "a..b" = 3
+     && Tui_slot.surviving_ancestor "a.b.c" [ "a"; "a.b" ] = Some "a.b"
+     && Tui_slot.surviving_ancestor "a.b.c" [ "a" ] = Some "a"
+     && Tui_slot.surviving_ancestor "a.b.c" [ "a.b.c" ] = None
+     && Tui_slot.surviving_ancestor "a" [ "a" ] = None
+     && Tui_slot.surviving_ancestor "a.b" [ "a.x"; "b" ] = None
+     && Tui_slot.surviving_ancestor "a.b.c" [ "a.b.x"; "a" ] = Some "a");
+  check "D417 empty claims and no mounted paths"
+    (let r = Tui_slot.resolve ~paths:[ "app" ] [] in
+     r.slotted = [] && r.suppressed = [] && r.degraded = []
+     && let r2 =
+          Tui_slot.resolve ~paths:[] [ claim417 "append" "app" "x" ]
+        in
+        r2.slotted = [] && r2.degraded = []
+        && supp417 r2 = [ ("x", None) ]);
+  check "D417 replace unmounted or invalid suppressed never degraded"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app" ]
+         [
+           claim417 "replace" "nope" "unmounted";
+           claim417 "replace" ".bad" "leading";
+           claim417 "replace" "app." "trailing";
+           claim417 "replace" "app..child" "double";
+         ]
+     in
+     r.slotted = [] && r.degraded = []
+     && supp417 r
+        = [
+            ("unmounted", None);
+            ("leading", None);
+            ("trailing", None);
+            ("double", None);
+          ]);
+  check "D417 replace last wins per target priors suppressed by winner"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app" ]
+         [
+           claim417 "replace" "app" "first";
+           claim417 "replace" "app" "second";
+           claim417 "replace" "app" "third";
+         ]
+     in
+     (match (Tui_slot.slotted_for r "app").replace with
+      | Some winner -> winner.text = "third"
+      | None -> false)
+     && supp417 r
+        = [ ("first", Some "second"); ("second", Some "third") ]
+     && r.degraded = []);
+  check "D417 shallow boundary swallows deep winner either order"
+    (let paths = [ "app"; "app.child"; "app.child.grand" ] in
+     let deep_first =
+       Tui_slot.resolve ~paths
+         [
+           claim417 "replace" "app.child" "deep";
+           claim417 "replace" "app" "shallow";
+         ]
+     in
+     let shallow_first =
+       Tui_slot.resolve ~paths
+         [
+           claim417 "replace" "app" "shallow";
+           claim417 "replace" "app.child.grand" "deep";
+         ]
+     in
+     supp417 deep_first = [ ("deep", Some "shallow") ]
+     && supp417 shallow_first = [ ("deep", Some "shallow") ]
+     && (match (Tui_slot.slotted_for deep_first "app").replace with
+         | Some winner -> winner.text = "shallow"
+         | None -> false)
+     && Tui_slot.slotted_for deep_first "app.child"
+        = Tui_slot.empty_slotted);
+  check "D417 additive inside boundary suppressed before after survive"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app"; "app.child" ]
+         [
+           claim417 "replace" "app" "winner";
+           claim417 "prepend" "app" "pre-on";
+           claim417 "append" "app" "app-on";
+           claim417 "before" "app" "before-on";
+           claim417 "after" "app" "after-on";
+           claim417 "append" "app.child" "child-append";
+           claim417 "before" "app.child" "child-before";
+         ]
+     in
+     supp417 r
+     = [
+         ("pre-on", Some "winner");
+         ("app-on", Some "winner");
+         ("child-append", Some "winner");
+         ("child-before", Some "winner");
+       ]
+     && texts417 (Tui_slot.slotted_for r "app").before = [ "before-on" ]
+     && texts417 (Tui_slot.slotted_for r "app").after = [ "after-on" ]
+     && Tui_slot.compose_lines r "app" [ "host" ]
+        = [ "before-on"; "winner"; "after-on" ]);
+  check "D417 mounted buckets keep enable order per kind"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app"; "sidebar" ]
+         [
+           claim417 "append" "sidebar" "s1";
+           claim417 "append" "app" "a1";
+           claim417 "before" "app" "b1";
+           claim417 "append" "app" "a2";
+           claim417 "prepend" "app" "p1";
+           claim417 "after" "app" "t1";
+           claim417 "before" "app" "b2";
+         ]
+     in
+     List.map fst r.slotted = [ "sidebar"; "app" ]
+     && texts417 (Tui_slot.slotted_for r "app").append = [ "a1"; "a2" ]
+     && texts417 (Tui_slot.slotted_for r "app").before = [ "b1"; "b2" ]
+     && texts417 (Tui_slot.slotted_for r "app").prepend = [ "p1" ]
+     && texts417 (Tui_slot.slotted_for r "app").after = [ "t1" ]
+     && r.suppressed = [] && r.degraded = []);
+  check "D417 degrade nearest ancestor as append regardless kind"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app"; "app.panel" ]
+         [
+           claim417 "before" "app.panel.deep.x" "deep-before";
+           claim417 "prepend" "app.other" "other-prepend";
+         ]
+     in
+     List.map
+       (fun (d : Tui_slot.degraded) -> (d.claim.text, d.to_path))
+       r.degraded
+     = [ ("deep-before", "app.panel"); ("other-prepend", "app") ]
+     && texts417 (Tui_slot.slotted_for r "app.panel").append
+        = [ "deep-before" ]
+     && (Tui_slot.slotted_for r "app.panel").before = []
+     && texts417 (Tui_slot.slotted_for r "app").append
+        = [ "other-prepend" ]
+     && r.suppressed = []);
+  check "D417 degrade without ancestor suppressed by none"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app" ]
+         [
+           claim417 "append" "other.deep" "lost-append";
+           claim417 "before" "zzz" "lost-before";
+           claim417 "append" "appx.child" "near-miss";
+         ]
+     in
+     r.slotted = [] && r.degraded = []
+     && supp417 r
+        = [
+            ("lost-append", None);
+            ("lost-before", None);
+            ("near-miss", None);
+          ]);
+  check "D417 unknown and miscased placements fall to append"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app" ]
+         [
+           claim417 "Replace" "app" "miscased";
+           claim417 "sideways" "app" "unknown";
+           claim417 "" "app" "empty-kind";
+         ]
+     in
+     texts417 (Tui_slot.slotted_for r "app").append
+     = [ "miscased"; "unknown"; "empty-kind" ]
+     && (Tui_slot.slotted_for r "app").replace = None
+     && r.suppressed = []
+     && let r2 =
+          Tui_slot.resolve ~paths:[ "app" ]
+            [
+              claim417 "replace" "app" "winner";
+              claim417 "sideways" "app" "survivor";
+            ]
+        in
+        texts417 (Tui_slot.slotted_for r2 "app").append = [ "survivor" ]
+        && Tui_slot.compose_lines r2 "app" [ "host" ] = [ "winner" ]);
+  check "D417 suppressed degraded chronological across passes"
+    (let r =
+       Tui_slot.resolve ~paths:[ "app"; "app.child"; "side" ]
+         [
+           claim417 "append" "app.child" "inside";
+           claim417 "replace" "nope" "unmounted";
+           claim417 "replace" "app" "first";
+           claim417 "replace" "app" "winner";
+           claim417 "append" "side.deep" "degraded-one";
+           claim417 "append" "elsewhere.deep" "lost";
+         ]
+     in
+     supp417 r
+     = [
+         ("unmounted", None);
+         ("first", Some "winner");
+         ("inside", Some "winner");
+         ("lost", None);
+       ]
+     && List.map
+          (fun (d : Tui_slot.degraded) -> (d.claim.text, d.to_path))
+          r.degraded
+        = [ ("degraded-one", "side") ]);
+  check "D417 slotted order boundaries front then first touch"
+    (let r =
+       Tui_slot.resolve ~paths:[ "a"; "b"; "c" ]
+         [
+           claim417 "append" "c" "c-append";
+           claim417 "append" "b" "b-append";
+           claim417 "replace" "a" "a-winner";
+           claim417 "replace" "b" "b-winner";
+         ]
+     in
+     List.map fst r.slotted = [ "a"; "b"; "c" ]
+     && texts417 (Tui_slot.slotted_for r "c").append = [ "c-append" ]);
+  check "D417 lines compose and inline composition"
+    (Tui_slot.lines_of_claims [ claim417 "append" "app" "" ] = [ "" ]
+     && Tui_slot.lines_of_claims [ claim417 "append" "app" "x\n\ny\n" ]
+        = [ "x"; ""; "y"; "" ]
+     && Tui_slot.lines_of_claims [] = []
+     && let r =
+          Tui_slot.resolve ~paths:[ "app" ]
+            [
+              claim417 "before" "app" "b1\nb2";
+              claim417 "prepend" "app" "pre";
+              claim417 "append" "app" "post\n";
+              claim417 "after" "app" "tail";
+            ]
+        in
+        Tui_slot.compose_lines r "app" [ "host1"; "host2" ]
+        = [ "b1"; "b2"; "pre"; "host1"; "host2"; "post"; ""; "tail" ]
+        && Tui_slot.compose_inline r "app" [ "host1"; ""; "host2" ]
+           = "b1  b2  pre  host1  host2  post  tail"
+        && Tui_slot.slotted_for r "missing" = Tui_slot.empty_slotted
+        && Tui_slot.compose_lines r "missing" [ "only" ] = [ "only" ]);
+  check "D417 mounted paths all four route combinations"
+    (Tui_slot.mounted_paths ~home:true ~sidebar:true
+     = [
+         "app";
+         "prompt.footer";
+         "prompt.footer.status";
+         "prompt.footer.file";
+         "home.footer";
+         "home.footer.status";
+       ]
+     && Tui_slot.mounted_paths ~home:true ~sidebar:false
+        = Tui_slot.mounted_paths ~home:true ~sidebar:true
+     && Tui_slot.mounted_paths ~home:false ~sidebar:true
+        = [
+            "app";
+            "prompt.footer";
+            "prompt.footer.status";
+            "prompt.footer.file";
+            "session.composer.top";
+            "session.panel";
+            "sidebar.content";
+            "sidebar.footer";
+          ]
+     && Tui_slot.mounted_paths ~home:false ~sidebar:false
+        = [
+            "app";
+            "prompt.footer";
+            "prompt.footer.status";
+            "prompt.footer.file";
+            "session.composer.top";
+            "session.panel";
+          ]);
+  check "D417 duplicate paths deterministic inputs unchanged"
+    (let claims =
+       [
+         claim417 "replace" "app" "winner";
+         claim417 "append" "app.child" "inside";
+         claim417 "before" "app" "before-on";
+       ]
+     in
+     let paths = [ "app"; "app"; "app.child"; "app.child" ] in
+     let r1 = Tui_slot.resolve ~paths claims in
+     let r2 = Tui_slot.resolve ~paths claims in
+     r1 = r2
+     && supp417 r1 = [ ("inside", Some "winner") ]
+     && claims
+        = [
+            claim417 "replace" "app" "winner";
+            claim417 "append" "app.child" "inside";
+            claim417 "before" "app" "before-on";
+          ]
+     && paths = [ "app"; "app"; "app.child"; "app.child" ]);
+
   print_endline "test_serve_slice_a ok"
