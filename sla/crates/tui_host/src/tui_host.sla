@@ -56186,8 +56186,13 @@ struct ThHw {
     dialogvariant: i64,
     dialogmcp: i64,
     dialogskill: i64,
+    dialogusage: i64,
     pal_load: Str,
     om_load: Str,
+    pal_view: Str,
+    om_view: Str,
+    pal_usage_init: Str,
+    om_usage_init: Str,
     pal_mcp_init: Str,
     om_mcp_init: Str,
     pal_var_cur: Str,
@@ -56339,8 +56344,13 @@ fn th_hw_new() -> ThHw {
         dialogvariant: 0,
         dialogmcp: 0,
         dialogskill: 0,
+        dialogusage: 0,
         pal_load: th_s(""),
         om_load: th_s(""),
+        pal_view: th_s(""),
+        om_view: th_s(""),
+        pal_usage_init: th_s(""),
+        om_usage_init: th_s(""),
         pal_mcp_init: th_s(""),
         om_mcp_init: th_s(""),
         pal_var_cur: th_s(""),
@@ -58531,6 +58541,21 @@ fn th_dst_strip_one(s: Str) -> Str {
         return th_df_slice(s, 0,
             s.len as i64 - 8);
     };
+    if th_dst_ends(s, th_s("!go")) != 0 {
+        // Dialogusagewire (TUI129):
+        // trailing usage markers,
+        // combinable.
+        return th_df_slice(s, 0,
+            s.len as i64 - 3);
+    };
+    if th_dst_ends(s, th_s("!danger")) != 0 {
+        return th_df_slice(s, 0,
+            s.len as i64 - 7);
+    };
+    if th_dst_ends(s, th_s("!left")) != 0 {
+        return th_df_slice(s, 0,
+            s.len as i64 - 5);
+    };
     let rank_cut: Str =
         th_dmor_strip_rank(s);
     if rank_cut.len != s.len {
@@ -58828,6 +58853,13 @@ fn th_dor_visible(h: &ThHw, rows: Vec<Str>,
 }
 
 fn th_hw_pal_visible(h: &ThHw) -> Vec<Str> {
+    if th_dusg_is(h, 0) != 0
+            && th_dusg_state(h, 0) != 0 {
+        // Dialogusagewire (TUI129):
+        // Loading/Failed options=[].
+        let none: Vec<Str> = Vec::new();
+        return none;
+    };
     if th_dskl_is(h, 0) != 0
             && th_dskl_state(h, 0) != 0 {
         // Dialogskillwire (TUI128):
@@ -58914,6 +58946,11 @@ fn th_hw_pal_visible(h: &ThHw) -> Vec<Str> {
 }
 
 fn th_hw_om_visible(h: &ThHw) -> Vec<Str> {
+    if th_dusg_is(h, 1) != 0
+            && th_dusg_state(h, 1) != 0 {
+        let none: Vec<Str> = Vec::new();
+        return none;
+    };
     if th_dskl_is(h, 1) != 0
             && th_dskl_state(h, 1) != 0 {
         let none: Vec<Str> = Vec::new();
@@ -58973,6 +59010,8 @@ fn th_hw_om_visible(h: &ThHw) -> Vec<Str> {
 
 fn th_hw_pal_filter_type(h: &ThHw,
                          text: Str) -> Str {
+    let th_unoop: Str = th_dusg_noop(h, 0);
+    if th_unoop.len > 0 { return th_unoop; };
     let th_snoop: Str = th_dskl_noop(h, 0);
     if th_snoop.len > 0 { return th_snoop; };
     let th_noop: Str = th_dvar_noop(h, 0);
@@ -58997,6 +59036,8 @@ fn th_hw_pal_filter_type(h: &ThHw,
 
 fn th_hw_om_filter_type(h: &ThHw,
                         text: Str) -> Str {
+    let th_unoop: Str = th_dusg_noop(h, 1);
+    if th_unoop.len > 0 { return th_unoop; };
     let th_snoop: Str = th_dskl_noop(h, 1);
     if th_snoop.len > 0 { return th_snoop; };
     let th_noop: Str = th_dvar_noop(h, 1);
@@ -59065,6 +59106,8 @@ fn th_df_drop_last_hw(h: &ThHw, s: Str) -> Str {
 }
 
 fn th_hw_pal_filter_bs(h: &ThHw) -> Str {
+    let th_unoop: Str = th_dusg_noop(h, 0);
+    if th_unoop.len > 0 { return th_unoop; };
     let th_snoop: Str = th_dskl_noop(h, 0);
     if th_snoop.len > 0 { return th_snoop; };
     let th_noop: Str = th_dvar_noop(h, 0);
@@ -59092,6 +59135,8 @@ fn th_hw_pal_filter_bs(h: &ThHw) -> Str {
 }
 
 fn th_hw_om_filter_bs(h: &ThHw) -> Str {
+    let th_unoop: Str = th_dusg_noop(h, 1);
+    if th_unoop.len > 0 { return th_unoop; };
     let th_snoop: Str = th_dskl_noop(h, 1);
     if th_snoop.len > 0 { return th_snoop; };
     let th_noop: Str = th_dvar_noop(h, 1);
@@ -59117,6 +59162,12 @@ fn th_hw_om_filter_bs(h: &ThHw) -> Str {
 }
 
 fn th_hw_pal_filter_ctrlc(h: &ThHw) -> Str {
+    if th_dusg_noop(h, 0).len > 0 {
+        // Dialogusagewire (TUI129):
+        // render_filter off, ctrl+c
+        // closes direct.
+        return th_hw_palette_close(h);
+    };
     if th_dskl_noop(h, 0).len > 0 {
         // Dialogskillwire (TUI128):
         // render_filter off, ctrl+c
@@ -59151,6 +59202,9 @@ fn th_hw_pal_filter_ctrlc(h: &ThHw) -> Str {
 }
 
 fn th_hw_om_filter_ctrlc(h: &ThHw) -> Str {
+    if th_dusg_noop(h, 1).len > 0 {
+        return th_hw_openmenu_close(h);
+    };
     if th_dskl_noop(h, 1).len > 0 {
         return th_hw_openmenu_close(h);
     };
@@ -59205,6 +59259,11 @@ fn th_hw_dialogfilter_key(h: &ThHw, which: i64,
         // into the filter below.
         let sp: Str = th_dpl_space(h, which);
         if sp.len > 0 { return sp; };
+        // Dialogusagewire (TUI129):
+        // space no-op Loading/Failed,
+        // filter input Loaded.
+        let ssp: Str = th_dusg_space(h, which);
+        if ssp.len > 0 { return ssp; };
         // Dialogskillwire (TUI128):
         // space no-op Loading/Failed,
         // filter input Loaded.
@@ -61508,6 +61567,324 @@ fn th_dskl_run(h: &ThHw, which: i64) -> Str {
         th_dg_strip_run(h, vis[sel as u64]));
 }
 
+// Dialogusagewire (TUI129): lib
+// usage_dialog (tui_dialogs.ml:704)
+// kind Commands empty_view;
+// usage_view_of_json (tui_data.ml:591)
+// Go windows category OpenCode Go
+// danger limited first, model rows
+// name asc danger out/reached,
+// category Console limits when Go
+// present. open_usage
+// (tui_app.ml:3123) limits select,
+// other views panel; Usage_select
+// (:5855) go: stays open, model
+// opens Usage_model detail.
+// ThHw.dialogusage default 0 keeps
+// prior kinds; the bin entry and
+// th_dialogusage_script turn it on.
+// Entry value^Title^Description
+// markers !go/!danger/!left,
+// cmdview/recview limits|loading|
+// signedout|lines. Real usage
+// source/fetch/fields, paint,
+// Usage_model detail panel and
+// open_usage opening key stay
+// unwired, disclosed.
+fn th_dusg_is(h: &ThHw, which: i64) -> i64 {
+    if h.dialogusage == 0 { return 0; };
+    if which != 0 {
+        if h.om_mode == 0 && h.om_kind == 10 {
+            return 1;
+        };
+        return 0;
+    };
+    if h.pal_mode == 0 && h.pal_kind == 10 {
+        return 1;
+    };
+    return 0;
+}
+
+fn th_dusg_state(h: &ThHw, which: i64) -> i64 {
+    let view: Str = h.pal_view;
+    if which != 0 { view = h.om_view; };
+    if th_eq(view, th_s("loading")) {
+        return 1;
+    };
+    if th_eq(view, th_s("signedout")) {
+        return 2;
+    };
+    if th_eq(view, th_s("lines")) {
+        return 3;
+    };
+    return 0;
+}
+
+fn th_dusg_is_go(entry: Str) -> i64 {
+    if th_dst_has(entry, th_s("!go")) != 0 {
+        return 1;
+    };
+    let id: Str = th_dfi_id(th_dst_base(entry));
+    if id.len >= 3
+            && th_eq(th_df_slice(id, 0, 3),
+                th_s("go:")) {
+        return 1;
+    };
+    return 0;
+}
+
+fn th_dusg_rebuild(entry: Str,
+                   has_go: i64) -> Str {
+    let base: Str = th_dst_base(entry);
+    let id: Str = th_dfi_id(base);
+    let title: Str = th_dfi_title(base);
+    let desc: Str = th_dfi_search(base);
+    let cat: Str = th_dfi_cat(base);
+    if th_dusg_is_go(entry) != 0 {
+        cat = th_s("OpenCode Go");
+    } else if has_go != 0 {
+        cat = th_s("Console limits");
+    };
+    let rebuilt: Str = id;
+    if cat.len > 0 {
+        rebuilt = th_cat(th_cat(rebuilt,
+            th_s("@")), cat);
+    };
+    rebuilt = th_cat(th_cat(th_cat(rebuilt,
+        th_s("^")), title),
+        th_cat(th_s("^"), desc));
+    let marks: Vec<Str> = Vec::new();
+    marks.push(th_s("!suggested"));
+    marks.push(th_s("!disabled"));
+    marks.push(th_s("!current"));
+    marks.push(th_s("!favorite"));
+    marks.push(th_s("!pinned"));
+    marks.push(th_s("!free"));
+    marks.push(th_s("!nopalette"));
+    marks.push(th_s("!internal"));
+    marks.push(th_s("!error"));
+    marks.push(th_s("!updatable"));
+    marks.push(th_s("!updating"));
+    marks.push(th_s("!off"));
+    marks.push(th_s("!connected"));
+    marks.push(th_s("!failed"));
+    marks.push(th_s("!needsauth"));
+    marks.push(th_s("!pending"));
+    marks.push(th_s("!loading"));
+    marks.push(th_s("!go"));
+    marks.push(th_s("!danger"));
+    marks.push(th_s("!left"));
+    let m: i64 = 0;
+    while m < len(marks) as i64 {
+        if th_dst_has(entry, marks[m as u64]) != 0 {
+            rebuilt = th_cat(rebuilt,
+                marks[m as u64]);
+        };
+        m = m + 1;
+    }
+    return rebuilt;
+}
+
+fn th_dusg_construct(rows: Vec<Str>) -> Vec<Str> {
+    let has_go: i64 = 0;
+    let i: i64 = 0;
+    while i < len(rows) as i64 {
+        if th_dusg_is_go(rows[i as u64]) != 0 {
+            has_go = 1;
+        };
+        i = i + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(rows) as i64 {
+        if th_dusg_is_go(rows[i as u64]) != 0 {
+            out.push(th_dusg_rebuild(
+                rows[i as u64], has_go));
+        };
+        i = i + 1;
+    }
+    let models: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(rows) as i64 {
+        if th_dusg_is_go(rows[i as u64]) == 0 {
+            models.push(th_dusg_rebuild(
+                rows[i as u64], has_go));
+        };
+        i = i + 1;
+    }
+    let a: u64 = 1;
+    while a < len(models) {
+        let key: Str = models[a];
+        let b: u64 = a;
+        while b > 0 && th_str_cmp(
+                th_dfi_title(th_dst_base(key)),
+                th_dfi_title(th_dst_base(
+                    models[b - 1]))) < 0 {
+            models[b] = models[b - 1];
+            b = b - 1;
+        }
+        models[b] = key;
+        a = a + 1;
+    }
+    i = 0;
+    while i < len(models) as i64 {
+        out.push(models[i as u64]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_dusg_init_index(h: &ThHw,
+                      which: i64) -> i64 {
+    if th_dusg_is(h, which) == 0 {
+        return 0;
+    };
+    let vis: Vec<Str> = th_hw_pal_visible(h);
+    let stored: Str = h.pal_usage_init;
+    if which != 0 {
+        vis = th_hw_om_visible(h);
+        stored = h.om_usage_init;
+    };
+    let i: i64 = 0;
+    while i < len(vis) as i64 {
+        if stored.len > 0
+                && th_eq(th_dg_strip_run(h,
+                    vis[i as u64]), stored) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn th_dusg_label(h: &ThHw, which: i64) -> Str {
+    if th_dusg_is(h, which) == 0 {
+        return th_s("");
+    };
+    let state: i64 = th_dusg_state(h, which);
+    if state == 1 {
+        return th_s("usage-loading");
+    };
+    if state == 2 {
+        return th_s("usage-signedout");
+    };
+    if state == 3 {
+        return th_s("usage-lines");
+    };
+    let vis: Vec<Str> = th_hw_pal_visible(h);
+    let filter: Str = h.pal_filter;
+    if which != 0 {
+        vis = th_hw_om_visible(h);
+        filter = h.om_filter;
+    };
+    if len(vis) as i64 <= 0 {
+        if filter.len > 0 {
+            return th_cat(
+                th_s("usage-nomatch:"), filter);
+        };
+        return th_s("usage-empty");
+    };
+    return th_s("");
+}
+
+fn th_dusg_open(h: &ThHw, which: i64) -> Str {
+    if th_dusg_is(h, which) == 0 {
+        return th_s("");
+    };
+    let label: Str = th_dusg_label(h, which);
+    if label.len == 0 {
+        return th_s("");
+    };
+    if which != 0 {
+        h.om_open = 1;
+        h.om_sel = 0;
+    } else {
+        h.pal_open = 1;
+        h.pal_sel = 0;
+    };
+    return label;
+}
+
+fn th_dusg_nav(h: &ThHw, which: i64) -> Str {
+    let label: Str = th_dusg_label(h, which);
+    if label.len == 0 {
+        return th_s("");
+    };
+    if which != 0 {
+        h.om_sel = 0;
+    } else {
+        h.pal_sel = 0;
+    };
+    return label;
+}
+
+fn th_dusg_noop(h: &ThHw, which: i64) -> Str {
+    if th_dusg_is(h, which) == 0 {
+        return th_s("");
+    };
+    if th_dusg_state(h, which) == 0 {
+        return th_s("");
+    };
+    return th_dusg_label(h, which);
+}
+
+fn th_dusg_space(h: &ThHw, which: i64) -> Str {
+    return th_dusg_noop(h, which);
+}
+
+fn th_dusg_run(h: &ThHw, which: i64) -> Str {
+    if th_dusg_is(h, which) == 0 {
+        return th_s("");
+    };
+    if th_dusg_state(h, which) != 0 {
+        if which != 0 {
+            return th_s("open-menu-continue");
+        };
+        return th_s("command-palette-continue");
+    };
+    let label: Str = th_dusg_label(h, which);
+    if label.len > 0 {
+        if which != 0 {
+            h.om_sel = 0;
+        } else {
+            h.pal_sel = 0;
+        };
+        return label;
+    };
+    let vis: Vec<Str> = th_hw_pal_visible(h);
+    let sel: i64 = h.pal_sel;
+    if which != 0 {
+        vis = th_hw_om_visible(h);
+        sel = h.om_sel;
+    };
+    if sel < 0 { sel = 0; };
+    if sel >= len(vis) as i64 {
+        sel = len(vis) as i64 - 1;
+    };
+    let id: Str = th_dg_strip_run(h,
+        vis[sel as u64]);
+    if id.len >= 3
+            && th_eq(th_df_slice(id, 0, 3),
+                th_s("go:")) {
+        if which != 0 {
+            h.om_sel = sel;
+        } else {
+            h.pal_sel = sel;
+        };
+        return th_cat(th_s("usage-go:"), id);
+    };
+    if which != 0 {
+        h.om_sel = sel;
+        h.om_open = 0;
+        h.om_usage_init = id;
+    } else {
+        h.pal_sel = sel;
+        h.pal_open = 0;
+        h.pal_usage_init = id;
+    };
+    return th_cat(th_s("usage-model:"), id);
+}
+
 // Palettewire (TUI104): command.palette
 // over the injected cmds table (lib
 // command.palette.show = ctrl+p,
@@ -61607,6 +61984,15 @@ fn th_hw_palette_rows(h: &ThHw) -> Vec<Str> {
         // for the skills kind.
         return th_dskl_construct(rows);
     };
+    if h.dialogusage != 0
+            && h.pal_mode == 0
+            && h.pal_kind == 10 {
+        // Dialogusagewire (TUI129):
+        // lib go-first/model name-asc
+        // construction for the usage
+        // kind.
+        return th_dusg_construct(rows);
+    };
     return rows;
 }
 
@@ -61618,6 +62004,8 @@ fn th_hw_palette_open(h: &ThHw) -> Str {
     // filter cannot offset the
     // initial selection on reopen.
     h.pal_filter = th_s("");
+    let th_uopen: Str = th_dusg_open(h, 0);
+    if th_uopen.len > 0 { return th_uopen; };
     let th_sopen: Str = th_dskl_open(h, 0);
     if th_sopen.len > 0 { return th_sopen; };
     let rows: Vec<Str> = th_hw_palette_rows(h);
@@ -61659,6 +62047,9 @@ fn th_hw_palette_open(h: &ThHw) -> Str {
     if th_dmcp_is(h, 0) != 0 {
         h.pal_sel = th_dmcp_init_index(h, 0);
     };
+    if th_dusg_is(h, 0) != 0 {
+        h.pal_sel = th_dusg_init_index(h, 0);
+    };
     let show: i64 = h.pal_sel;
     if show < 0 { show = 0; };
     if show >= len(vis) as i64 {
@@ -61669,6 +62060,8 @@ fn th_hw_palette_open(h: &ThHw) -> Str {
 }
 
 fn th_hw_palette_move(h: &ThHw, dir: i64) -> Str {
+    let th_unav: Str = th_dusg_nav(h, 0);
+    if th_unav.len > 0 { return th_unav; };
     let th_snav: Str = th_dskl_nav(h, 0);
     if th_snav.len > 0 { return th_snav; };
     // Dialogfilterwire (TUI109): move
@@ -61708,6 +62101,8 @@ fn th_hw_palette_close(h: &ThHw) -> Str {
 }
 
 fn th_hw_palette_run(h: &ThHw) -> Str {
+    let th_urun: Str = th_dusg_run(h, 0);
+    if th_urun.len > 0 { return th_urun; };
     let th_srun: Str = th_dskl_run(h, 0);
     if th_srun.len > 0 { return th_srun; };
     let th_mrun: Str = th_dmcp_run(h, 0);
@@ -61766,7 +62161,8 @@ fn th_hw_palette_cmds_set(h: &ThHw, csv: Str) {
     let all: Vec<Str> = th_hw_palette_rows(h);
     let rows: Vec<Str> = th_hw_pal_visible(h);
     if len(all) as i64 <= 0
-            && th_dskl_is(h, 0) == 0 {
+            && th_dskl_is(h, 0) == 0
+            && th_dusg_is(h, 0) == 0 {
         h.pal_open = 0;
         h.pal_sel = 0;
         return;
@@ -61857,12 +62253,22 @@ fn th_hw_openmenu_rows(h: &ThHw) -> Vec<Str> {
         // menu.
         return th_dskl_construct(rows);
     };
+    if h.dialogusage != 0
+            && h.om_mode == 0
+            && h.om_kind == 10 {
+        // Dialogusagewire (TUI129):
+        // usage construction, open
+        // menu.
+        return th_dusg_construct(rows);
+    };
     return rows;
 }
 
 fn th_hw_openmenu_open(h: &ThHw) -> Str {
     let rows: Vec<Str> = th_hw_openmenu_rows(h);
     h.om_filter = th_s("");
+    let th_uopen: Str = th_dusg_open(h, 1);
+    if th_uopen.len > 0 { return th_uopen; };
     let th_sopen: Str = th_dskl_open(h, 1);
     if th_sopen.len > 0 { return th_sopen; };
     if len(rows) as i64 <= 0 {
@@ -61900,6 +62306,9 @@ fn th_hw_openmenu_open(h: &ThHw) -> Str {
     if th_dmcp_is(h, 1) != 0 {
         h.om_sel = th_dmcp_init_index(h, 1);
     };
+    if th_dusg_is(h, 1) != 0 {
+        h.om_sel = th_dusg_init_index(h, 1);
+    };
     let show: i64 = h.om_sel;
     if show < 0 { show = 0; };
     if show >= len(vis) as i64 {
@@ -61910,6 +62319,8 @@ fn th_hw_openmenu_open(h: &ThHw) -> Str {
 }
 
 fn th_hw_openmenu_move(h: &ThHw, dir: i64) -> Str {
+    let th_unav: Str = th_dusg_nav(h, 1);
+    if th_unav.len > 0 { return th_unav; };
     let th_snav: Str = th_dskl_nav(h, 1);
     if th_snav.len > 0 { return th_snav; };
     // Dialogfilterwire (TUI109): move
@@ -61948,6 +62359,8 @@ fn th_hw_openmenu_close(h: &ThHw) -> Str {
 }
 
 fn th_hw_openmenu_run(h: &ThHw) -> Str {
+    let th_urun: Str = th_dusg_run(h, 1);
+    if th_urun.len > 0 { return th_urun; };
     let th_srun: Str = th_dskl_run(h, 1);
     if th_srun.len > 0 { return th_srun; };
     let th_mrun: Str = th_dmcp_run(h, 1);
@@ -62002,7 +62415,8 @@ fn th_hw_openmenu_recents_set(h: &ThHw, csv: Str) {
     let all: Vec<Str> = th_hw_openmenu_rows(h);
     let rows: Vec<Str> = th_hw_om_visible(h);
     if len(all) as i64 <= 0
-            && th_dskl_is(h, 1) == 0 {
+            && th_dskl_is(h, 1) == 0
+            && th_dusg_is(h, 1) == 0 {
         h.om_open = 0;
         h.om_sel = 0;
         return;
@@ -62147,6 +62561,8 @@ fn th_hw_paste(h: &ThHw) -> Str {
 // disclosed.
 fn th_hw_palette_jump(h: &ThHw,
                       to_end: i64) -> Str {
+    let th_unav: Str = th_dusg_nav(h, 0);
+    if th_unav.len > 0 { return th_unav; };
     let th_snav: Str = th_dskl_nav(h, 0);
     if th_snav.len > 0 { return th_snav; };
     // Dialogfilterwire (TUI109): home/
@@ -62177,6 +62593,8 @@ fn th_hw_palette_jump(h: &ThHw,
 
 fn th_hw_openmenu_jump(h: &ThHw,
                        to_end: i64) -> Str {
+    let th_unav: Str = th_dusg_nav(h, 1);
+    if th_unav.len > 0 { return th_unav; };
     let th_snav: Str = th_dskl_nav(h, 1);
     if th_snav.len > 0 { return th_snav; };
     // Dialogfilterwire (TUI109): home/
@@ -62388,6 +62806,9 @@ fn th_hw_plain(h: &ThHw, loop: &ThLoop, session: &ThSession,
                 // filter type below.
                 label = th_dpl_space(h, 0);
                 if label.len == 0 {
+                    label = th_dusg_space(h, 0);
+                };
+                if label.len == 0 {
                     label = th_dskl_space(h, 0);
                 };
                 if label.len == 0 {
@@ -62500,6 +62921,9 @@ fn th_hw_plain(h: &ThHw, loop: &ThLoop, session: &ThSession,
                 // error detail, else
                 // filter type below.
                 label = th_dpl_space(h, 1);
+                if label.len == 0 {
+                    label = th_dusg_space(h, 1);
+                };
                 if label.len == 0 {
                     label = th_dskl_space(h, 1);
                 };
@@ -67806,6 +68230,40 @@ fn th_dialogskill_trace(td: &ThTd,
         dec, idx, label);
     out = th_cat(out, th_s(":"));
     out = th_cat(out, th_dl_i(h.dialogskill));
+    return out;
+}
+
+// ---------- dialogusagewire (TUI129)
+// ThHw.dialogusage default 0 (prior
+// entries frozen); the bin entry
+// and th_dialogusage_script turn it
+// on. Lib usage_dialog Loaded
+// padded title/collapsed
+// description, Loading/Failed
+// render_filter off, select closes
+// (see th_dusg_construct note).
+// Other kinds, skip/nofilter
+// modes, closed routes, leader
+// pending/expiry, paste literal
+// and line mode unchanged. Bin
+// tables empty, usage unreachable
+// there. Real usage source/fields,
+// paint, Skill_selected side
+// effects and other dialogs stay
+// unwired, disclosed.
+fn th_dialogusage_trace(td: &ThTd,
+               t: &ThToast, sel: &ThSel,
+               mw: &ThMw, tw: &ThTw,
+               cw: &ThCw, pw: &ThPw,
+               h: &ThHw, sw: &ThSw,
+               loop: &ThLoop,
+               dec: &ThDecoder,
+               idx: i64, label: Str) -> Str {
+    let out: Str = th_dialogskill_trace(td,
+        t, sel, mw, tw, cw, pw, h, sw, loop,
+        dec, idx, label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.dialogusage));
     return out;
 }
 
@@ -108426,6 +108884,1040 @@ fn th_dialogskill_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_dialogskill_trace(&td, &toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, &dec, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+// Script ops as th_dialogusage_script
+// (dialogusagewire TUI129):
+// h.dialogskill = 1,
+// h.dialogusage = 1;
+// cmdkind/reckind usage
+// limits go-first/model asc,
+// cmdview/recview three
+// states, return usage-
+// selected, other kinds
+// and skip/nofilter prior;
+// trace129 appends hw
+// dialogusage (dialogskill
+// in trace128).
+fn th_dialogusage_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    pw.wide = 1;
+    pw.graphe = 1;
+    h.ke.edit.graphe = 1;
+    h.ke.undo = 1;
+    let dec: ThDecoder = th_decoder_new();
+    dec.legacy = 1;
+    dec.alt = 1;
+    dec.fnkey = 1;
+    dec.x10 = 1;
+    dec.urxvt = 1;
+    dec.altctrl = 1;
+    dec.keypad = 1;
+    dec.alttab = 1;
+    dec.unread = 1;
+    dec.tabselect = 1;
+    dec.reopen = 1;
+    dec.tabhist = 1;
+    dec.leader = 1;
+    dec.variant = 1;
+    dec.modelcycle = 1;
+    dec.scrollkey = 1;
+    dec.homeend = 1;
+    dec.palette = 1;
+    dec.openmenu = 1;
+    dec.bg = 1;
+    dec.pastewire = 1;
+    h.ke.altctrl = 1;
+    h.ke.alt = 1;
+    h.ke.ctrlshift = 1;
+    h.acmove = 1;
+    h.visual = 1;
+    h.shiftab = 1;
+    h.ctrltab = 1;
+    // Alttabwire (TUI94): alt+down/up
+    // session tab cycle, see trace note.
+    h.alttab = 1;
+    // Unreadwire (TUI95):
+    // alt+shift+down/up unread tab
+    // cycle, see trace note.
+    h.unread = 1;
+    // Tabselectwire (TUI96):
+    // ctrl+digit tab select, see
+    // trace note.
+    h.tabselect = 1;
+    // Reopenwire (TUI97):
+    // ctrl+shift+t tab reopen, see
+    // trace note.
+    h.reopen = 1;
+    // Tabhistwire (TUI98):
+    // ctrl+i tab history forward,
+    // see trace note.
+    h.tabhist = 1;
+    // Leaderwire (TUI99):
+    // ctrl+x pending layer,
+    // see trace note.
+    h.leader = 1;
+    // Variantwire (TUI100):
+    // ctrl+t variant cycle,
+    // see trace note.
+    h.variant = 1;
+    h.variant_csv = th_s("default,low,high");
+    h.variant_cur = th_s("");
+    // Modelcyclewire (TUI101):
+    // f2/shift+f2 model cycle,
+    // see trace note.
+    h.modelcycle = 1;
+    h.models_csv = th_s("model-a,model-b,model-c");
+    h.model_cur = th_s("");
+    // Scrollkeywire (TUI102):
+    // session scroll keys,
+    // see trace note.
+    h.scrollkey = 1;
+    h.scroll_total = 100;
+    h.scroll_view = 20;
+    h.scroll_offset = 80;
+    h.scroll_sticky = 1;
+    // Homeendwire (TUI103):
+    // home/alt+home/end/alt+end,
+    // see trace note.
+    h.homeend = 1;
+    h.msgs_csv = th_s("msg-u1:user:hello,msg-a1:assistant:hi,msg-u2:user:again,msg-a2:assistant:done");
+    h.msg_target = th_s("");
+    // Palettewire (TUI104):
+    // ctrl+p command palette,
+    // see trace note.
+    h.palette = 1;
+    h.cmds_csv = th_s("cmd-new,cmd-open,cmd-quit");
+    h.pal_sel = 0;
+    h.pal_open = 0;
+    // Openmenuwire (TUI105):
+    // ctrl+o open menu,
+    // see trace note.
+    h.openmenu = 1;
+    h.recents_csv = th_s("recent-a,recent-b,recent-c");
+    h.om_sel = 0;
+    h.om_open = 0;
+    // Bgwire (TUI106):
+    // ctrl+b session.background,
+    // see trace note.
+    h.bg = 1;
+    h.bgjobs_csv = th_s("job-a,job-b");
+    h.bg_running = 1;
+    h.bg_done = 0;
+    // Pastewire (TUI107):
+    // ctrl+v prompt.paste,
+    // see trace note.
+    h.pastewire = 1;
+    h.clip_text = th_s("clip-text");
+    // Dialognavwire (TUI108):
+    // dialog page/home/end,
+    // see trace note.
+    h.dialognav = 1;
+    // Dialogfilterwire (TUI109):
+    // dialog filter editing,
+    // see trace note.
+    h.dialogfilter = 1;
+    // Dialoggrapheme (TUI110):
+    // filter backspace drops one
+    // grapheme cluster, see trace
+    // note.
+    h.dialoggrapheme = 1;
+    // Dialogfuzzywire (TUI111):
+    // non-empty filter visible
+    // subset in scored order, see
+    // trace note.
+    h.dialogfuzzy = 1;
+    // Dialogaccentwire (TUI112):
+    // filter/id accent fold +
+    // space segments, see
+    // trace note.
+    h.dialogaccent = 1;
+    // Dialoggroupwire (TUI113):
+    // Suggested duplication +
+    // group_order, see trace note.
+    h.dialoggroup = 1;
+    // Dialogfieldwire (TUI114):
+    // title/category/searchText
+    // field scoring, see trace note.
+    h.dialogfield = 1;
+    // Dialogstatewire (TUI115):
+    // disabled removal + current
+    // initial sel, see trace note.
+    h.dialogstate = 1;
+    // Dialogskipwire (TUI116):
+    // skip/nofilter modes, see
+    // trace note.
+    h.dialogskip = 1;
+    // Dialogorderwire (TUI117):
+    // ordered(enabled) + flat, see
+    // trace note.
+    h.dialogorder = 1;
+    // Dialogthresholdwire (TUI118):
+    // visible_scored threshold, see
+    // trace note.
+    h.dialogthreshold = 1;
+    // Dialogmodelwire (TUI119):
+    // Model kind visible, see
+    // trace note.
+    h.dialogmodel = 1;
+    // Dialogkindwire (TUI120):
+    // Agent/Sessions kinds, see
+    // trace note.
+    h.dialogkind = 1;
+    // Dialogfooterwire (TUI121):
+    // footer dispatch, see
+    // trace note.
+    h.dialogfooter = 1;
+    // Dialogmodelorderwire (TUI122):
+    // construction order, see
+    // trace note.
+    h.dialogmodelorder = 1;
+    // Dialogpalettewire (TUI123):
+    // command_palette
+    // construction, see
+    // trace note.
+    h.dialogpalette = 1;
+    // Dialogpluginwire (TUI124):
+    // plugins construction/
+    // internal/return/footer,
+    // see trace note.
+    h.dialogplugin = 1;
+    // Dialogthemewire (TUI125):
+    // themes locale-base order,
+    // initial preview/restore/
+    // confirm, see trace note.
+    h.dialogtheme = 1;
+    // Dialogvariantwire (TUI126):
+    // variants Default prepend,
+    // render_filter off, see
+    // trace note.
+    h.dialogvariant = 1;
+    // Dialogmcpwire (TUI127):
+    // mcps name-asc, space
+    // toggle, return signin/
+    // detail, see trace note.
+    h.dialogmcp = 1;
+    // Dialogskillwire (TUI128):
+    // skills Loaded padded/
+    // collapsed, Loading/Failed
+    // render_filter off, see
+    // trace note.
+    h.dialogskill = 1;
+    // Dialogusagewire (TUI129):
+    // usage limits go-first/
+    // model name-asc, non-limits
+    // render_filter off, see
+    // trace note.
+    h.dialogusage = 1;
+    h.tabs_csv = th_s("tab-a,tab-b");
+    h.unread_csv = th_s("tab-b");
+    h.closed_csv = th_s("tab-c@1");
+    h.tabhist_csv = th_s("tab-a,tab-c,tab-b");
+    h.tabhist_idx = 0;
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let td: ThTd = th_td_new();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_dialogusage_trace(&td, &toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, &dec, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_multi_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_multi_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tdirs|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 6, raw.len - 6), 44);
+            td.config = th_dl_f(&f, 0);
+            if th_eq(td.config, th_s("-")) {
+                td.config = th_s("");
+            };
+            td.cwd = th_dl_f(&f, 1);
+            if th_eq(td.cwd, th_s("-")) {
+                td.cwd = th_s("");
+            };
+            label = th_s("tdirs");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tfile|")) {
+            let rest: Str = str_sub(raw, 6,
+                raw.len - 6);
+            let c1: i64 = 0 - 1;
+            let c2: i64 = 0 - 1;
+            let c3: i64 = 0 - 1;
+            let ci: i64 = 0;
+            while ci < rest.len as i64 {
+                if str_byte(rest, ci as u64) == 44 {
+                    if c1 < 0 { c1 = ci; }
+                    else if c2 < 0 { c2 = ci; }
+                    else if c3 < 0 { c3 = ci; };
+                };
+                ci = ci + 1;
+            }
+            if c3 >= 0 {
+                th_push_str(&td.inj_dir,
+                    str_sub(rest, 0, c1 as u64));
+                th_push_str(&td.inj_name, str_sub(rest,
+                    (c1 + 1) as u64,
+                    (c2 - c1 - 1) as u64));
+                let kind: Str = str_sub(rest,
+                    (c2 + 1) as u64,
+                    (c3 - c2 - 1) as u64);
+                let kv: i64 = 0;
+                if th_eq(kind, th_s("d")) { kv = 1; };
+                if th_eq(kind, th_s("x")) { kv = 2; };
+                th_push_i64(&td.inj_kind, kv);
+                th_push_str(&td.inj_text, str_sub(rest,
+                    (c3 + 1) as u64,
+                    rest.len - (c3 + 1) as u64));
+            };
+            label = th_s("tfile");
+        } else if th_eq(raw, th_s("tclear")) {
+            td.inj_dir = Vec::new();
+            td.inj_name = Vec::new();
+            td.inj_kind = Vec::new();
+            td.inj_text = Vec::new();
+            label = th_s("tclear");
+        } else if th_eq(raw, th_s("tdisc")) {
+            th_td_discover(&td);
+            th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if td.state == 1 {
+                label = th_s("v2-applied");
+            } else if td.state == 2 {
+                label = th_s("v2-fallback");
+            } else if td.state == 4 {
+                label = th_s("v2-v2");
+            } else if td.state == 6 {
+                label = th_s("v2-error");
+            } else if td.state == 5 {
+                label = th_s("v2-invalid");
+            } else {
+                label = th_s("v2-notfound");
+            };
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            let tw_changed: i64 =
+                th_tw_apply_pw(&tw, &pw);
+            th_td_discover(&td);
+            let td_changed: i64 =
+                th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if tw_changed != 0 || td_changed != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            // Leaderwire (TUI99):
+            // script now injection is
+            // the leader clock.
+            h.leader_now = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("edit|")) {
+            label = th_edit_step(&h.ke.edit,
+                str_sub(raw, 5, raw.len - 5),
+                th_s(""));
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("cursor|")) {
+            let pos: i64 = th_dl_int(
+                str_sub(raw, 7, raw.len - 7));
+            if pos < 0 { pos = 0; };
+            if pos > h.ke.edit.text.len as i64 {
+                pos = h.ke.edit.text.len as i64;
+            };
+            h.ke.edit.cursor = pos;
+            label = th_s("cursor-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("agents|")) {
+            // Shiftabwire (TUI92) script
+            // injection: agents table csv
+            // (empty clears, the bin shape).
+            th_hw_agents_set(&h,
+                str_sub(raw, 7, raw.len - 7));
+            label = th_s("agents-set");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("agent|")) {
+            // Shiftabwire (TUI92) script
+            // injection: current agent id.
+            h.agent_cur = str_sub(raw, 6,
+                raw.len - 6);
+            label = th_s("agent-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("tabs|")) {
+            // Ctrltabwire (TUI93) script
+            // injection: tabs table csv
+            // (empty clears, the bin shape).
+            h.tabs_csv = str_sub(raw, 5,
+                raw.len - 5);
+            label = th_s("tabs-set");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tab|")) {
+            // Ctrltabwire (TUI93) script
+            // injection: current tab id.
+            h.tab_cur = str_sub(raw, 4,
+                raw.len - 4);
+            label = th_s("tab-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("unread|")) {
+            // Unreadwire (TUI95) script
+            // injection: unread table csv
+            // (empty clears, the bin shape).
+            h.unread_csv = str_sub(raw, 7,
+                raw.len - 7);
+            label = th_s("unread-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("closed|")) {
+            // Reopenwire (TUI97) script
+            // injection: closed stack csv of
+            // id@index entries in record order
+            // (empty clears, the bin shape).
+            h.closed_csv = str_sub(raw, 7,
+                raw.len - 7);
+            label = th_s("closed-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("histidx|")) {
+            // Tabhistwire (TUI98) script
+            // injection: history index
+            // (lib tab_history.index, -1 is
+            // the empty-history start).
+            h.tabhist_idx = th_dl_int(
+                str_sub(raw, 8, raw.len - 8));
+            label = th_s("histidx-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("hist|")) {
+            // Tabhistwire (TUI98) script
+            // injection: history entries csv
+            // in record order (empty clears,
+            // the bin shape).
+            h.tabhist_csv = str_sub(raw, 5,
+                raw.len - 5);
+            label = th_s("hist-set");
+        } else if raw.len >= 9
+                && th_eq(str_sub(raw, 0, 9),
+                    th_s("variants|")) {
+            // Variantwire (TUI100) script
+            // injection: variants csv in
+            // model order (empty clears,
+            // the bin shape).
+            h.variant_csv = str_sub(raw, 9,
+                raw.len - 9);
+            label = th_s("variants-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("variant|")) {
+            // Variantwire (TUI100) script
+            // injection: current variant
+            // (empty is None/default).
+            h.variant_cur = str_sub(raw, 8,
+                raw.len - 8);
+            label = th_s("variant-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("models|")) {
+            // Modelcyclewire (TUI101) script
+            // injection: recent models csv
+            // in recent_rank order (empty
+            // clears, the bin shape).
+            h.models_csv = str_sub(raw, 7,
+                raw.len - 7);
+            label = th_s("models-set");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("model|")) {
+            // Modelcyclewire (TUI101) script
+            // injection: current model
+            // (empty is outside the table).
+            h.model_cur = str_sub(raw, 6,
+                raw.len - 6);
+            label = th_s("model-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("scroll|")) {
+            // Scrollkeywire (TUI102) script
+            // injection: transcript
+            // total,view,offset,sticky
+            // (0,0,0,1 is the bin shape).
+            let sf: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 44);
+            h.scroll_total =
+                th_dl_int(th_dl_f(&sf, 0));
+            h.scroll_view =
+                th_dl_int(th_dl_f(&sf, 1));
+            h.scroll_offset =
+                th_dl_int(th_dl_f(&sf, 2));
+            h.scroll_sticky =
+                th_dl_int(th_dl_f(&sf, 3));
+            label = th_s("scroll-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("msgs|")) {
+            // Homeendwire (TUI103) script
+            // injection: messages csv of
+            // id:role:text rows (empty
+            // clears, the bin shape).
+            h.msgs_csv = str_sub(raw, 5,
+                raw.len - 5);
+            label = th_s("msgs-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("cmds|")) {
+            // Palettewire (TUI104) script
+            // injection: command ids csv
+            // (empty clears, the bin
+            // shape; open selection
+            // clamps, empty closes).
+            th_hw_palette_cmds_set(&h,
+                str_sub(raw, 5, raw.len - 5));
+            label = th_s("cmds-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdmode|")) {
+            // Dialogskipwire (TUI116)
+            // script injection: palette
+            // dialog mode skip|nofilter|
+            // filter (other = filter).
+            let mv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.pal_mode = 0;
+            if th_eq(mv, th_s("skip")) {
+                h.pal_mode = 1;
+            };
+            if th_eq(mv, th_s("nofilter")) {
+                h.pal_mode = 2;
+            };
+            label = th_s("cmdmode-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("recmode|")) {
+            let mv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.om_mode = 0;
+            if th_eq(mv, th_s("skip")) {
+                h.om_mode = 1;
+            };
+            if th_eq(mv, th_s("nofilter")) {
+                h.om_mode = 2;
+            };
+            label = th_s("recmode-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdflat|")) {
+            // Dialogorderwire (TUI117)
+            // script injection: palette
+            // flat on|off (other = off).
+            let fv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.pal_flat = 0;
+            if th_eq(fv, th_s("on")) {
+                h.pal_flat = 1;
+            };
+            label = th_s("cmdflat-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("recflat|")) {
+            let fv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.om_flat = 0;
+            if th_eq(fv, th_s("on")) {
+                h.om_flat = 1;
+            };
+            label = th_s("recflat-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("cmdthr|")) {
+            // Dialogthresholdwire (TUI118)
+            // script injection: palette
+            // threshold decimal (absent =
+            // 0.7, non-decimal keeps prior).
+            let tv: Str = str_sub(raw, 7,
+                raw.len - 7);
+            if th_dth_valid(tv) != 0 {
+                h.pal_thr = tv;
+            };
+            label = th_s("cmdthr-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("recthr|")) {
+            let tv: Str = str_sub(raw, 7,
+                raw.len - 7);
+            if th_dth_valid(tv) != 0 {
+                h.om_thr = tv;
+            };
+            label = th_s("recthr-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdkind|")) {
+            // Dialogmodelwire (TUI119)
+            // script injection: palette
+            // dialog kind commands|model|
+            // modelfree (absent or any
+            // other value = commands).
+            let kv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.pal_kind = 0;
+            if th_eq(kv, th_s("model")) {
+                h.pal_kind = 1;
+            };
+            if th_eq(kv, th_s("modelfree")) {
+                h.pal_kind = 2;
+            };
+            if th_eq(kv, th_s("agent")) {
+                h.pal_kind = 3;
+            };
+            if th_eq(kv, th_s("sessions")) {
+                h.pal_kind = 4;
+            };
+            if th_eq(kv, th_s("plugins")) {
+                h.pal_kind = 5;
+            };
+            if th_eq(kv, th_s("themes")) {
+                h.pal_kind = 6;
+            };
+            if th_eq(kv, th_s("variants")) {
+                h.pal_kind = 7;
+            };
+            if th_eq(kv, th_s("mcps")) {
+                h.pal_kind = 8;
+            };
+            if th_eq(kv, th_s("skills")) {
+                h.pal_kind = 9;
+            };
+            if th_eq(kv, th_s("usage")) {
+                h.pal_kind = 10;
+            };
+            label = th_s("cmdkind-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("reckind|")) {
+            let kv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.om_kind = 0;
+            if th_eq(kv, th_s("model")) {
+                h.om_kind = 1;
+            };
+            if th_eq(kv, th_s("modelfree")) {
+                h.om_kind = 2;
+            };
+            if th_eq(kv, th_s("agent")) {
+                h.om_kind = 3;
+            };
+            if th_eq(kv, th_s("sessions")) {
+                h.om_kind = 4;
+            };
+            if th_eq(kv, th_s("plugins")) {
+                h.om_kind = 5;
+            };
+            if th_eq(kv, th_s("themes")) {
+                h.om_kind = 6;
+            };
+            if th_eq(kv, th_s("variants")) {
+                h.om_kind = 7;
+            };
+            if th_eq(kv, th_s("mcps")) {
+                h.om_kind = 8;
+            };
+            if th_eq(kv, th_s("skills")) {
+                h.om_kind = 9;
+            };
+            if th_eq(kv, th_s("usage")) {
+                h.om_kind = 10;
+            };
+            label = th_s("reckind-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdhome|")) {
+            // Dialogpalettewire (TUI123)
+            // script injection: palette
+            // cmdhome on|off (other =
+            // off, palette only).
+            let fv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.pal_home = 0;
+            if th_eq(fv, th_s("on")) {
+                h.pal_home = 1;
+            };
+            label = th_s("cmdhome-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdsess|")) {
+            // Dialogpalettewire (TUI123)
+            // script injection: palette
+            // cmdsess on|off (other =
+            // off, palette only).
+            let fv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.pal_sess = 0;
+            if th_eq(fv, th_s("on")) {
+                h.pal_sess = 1;
+            };
+            label = th_s("cmdsess-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdconn|")) {
+            // Dialogpalettewire (TUI123)
+            // script injection: palette
+            // cmdconn on|off (other =
+            // off, palette only).
+            let fv: Str = str_sub(raw, 8,
+                raw.len - 8);
+            h.pal_conn = 0;
+            if th_eq(fv, th_s("on")) {
+                h.pal_conn = 1;
+            };
+            label = th_s("cmdconn-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("cmdvar|")) {
+            // Dialogpalettewire (TUI123)
+            // script injection: palette
+            // cmdvar on|off (other =
+            // off, palette only).
+            let fv: Str = str_sub(raw, 7,
+                raw.len - 7);
+            h.pal_var = 0;
+            if th_eq(fv, th_s("on")) {
+                h.pal_var = 1;
+            };
+            label = th_s("cmdvar-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdload|")) {
+            // Dialogskillwire (TUI128)
+            // script injection: palette
+            // load loaded|loading|
+            // failed:<msg> (other =
+            // loaded).
+            h.pal_load = str_sub(raw, 8,
+                raw.len - 8);
+            label = th_s("cmdload-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("recload|")) {
+            h.om_load = str_sub(raw, 8,
+                raw.len - 8);
+            label = th_s("recload-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("cmdview|")) {
+            // Dialogusagewire (TUI129)
+            // script injection: palette
+            // view limits|loading|
+            // signedout|lines (other =
+            // limits).
+            h.pal_view = str_sub(raw, 8,
+                raw.len - 8);
+            label = th_s("cmdview-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("recview|")) {
+            h.om_view = str_sub(raw, 8,
+                raw.len - 8);
+            label = th_s("recview-set");
+        } else if raw.len >= 8
+                && th_eq(str_sub(raw, 0, 8),
+                    th_s("recents|")) {
+            // Openmenuwire (TUI105) script
+            // injection: recent ids csv
+            // (empty clears, the bin
+            // shape; open selection
+            // clamps, empty closes).
+            th_hw_openmenu_recents_set(&h,
+                str_sub(raw, 8, raw.len - 8));
+            label = th_s("recents-set");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("bgjobs|")) {
+            // Bgwire (TUI106) script
+            // injection: job ids csv
+            // (non-empty is running,
+            // empty clears, the bin
+            // shape).
+            th_hw_bg_jobs_set(&h,
+                str_sub(raw, 7, raw.len - 7));
+            label = th_s("bgjobs-set");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("clip|")) {
+            // Pastewire (TUI107) script
+            // injection: clipboard text
+            // (empty clears, the bin
+            // shape).
+            h.clip_text =
+                str_sub(raw, 5, raw.len - 5);
+            label = th_s("clip-set");
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_dialogusage_trace(&td, &toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, &dec, oi as i64 + 1,
             label));
         oi = oi + 1;

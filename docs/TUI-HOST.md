@@ -14341,3 +14341,272 @@ not added to 25027; WIP not PASS
 cumulative 860 native pending
 bear serial rerun after TUI127,
 merge review via muse.
+
+Dialogusagewire wiring landed
+(TUI129, parent ebd974765d63
+TUI128 dialogskillwire,
+cumulative 860, WIP not PASS,
+native serial rerun after TUI128,
+merge review via muse): segment
+dialogusagewire, tui_bin +
+tui_host orchestration only, no
+lib module re-ported, no new
+extern, payload/root untouched.
+Delta: lib usage_dialog
+(tui_dialogs.ml:704) kind Commands,
+empty_view, description;
+usage_view_of_json (tui_data.ml:591)
+Go windows fiveHour/weekly/monthly
+category OpenCode Go footer % used
+danger limited first, model rows
+name asc footer $ left
+selected-only danger out/reached,
+category Console limits when Go
+present. open_usage
+(tui_app.ml:3123) limits opens
+select, other views panel; select
+Usage_select (:5855) go: row stays
+open reopen, model row opens
+Usage_model detail. SLA palette/
+openmenu had no usage kind/
+construction order/footer/view
+semantics. ThHw gains a
+dialogusage switch, default off
+so every prior entry stays
+frozen and prior oracle lines
+stay byte-identical; the bin
+entry and the dialogusagewire
+script turn it on (trace appends
+dialogusage one digit).
+cmdkind|/reckind| gain usage
+(absent or any other value keeps
+prior kinds, palette/openmenu
+independently, persisting across
+open/close within a script);
+entry value^Title^Description
+markers !go/!danger/!left
+combinable in any order (old
+entry formats compatible); new
+cmdview|/recview| limits|loading|
+signedout|lines (absent or other
+= limits, independent, persisting
+across open/close). Dialogusage
+on, the usage kind in filter
+mode constructs go rows first in
+table (window) order with
+category OpenCode Go, then model
+rows title asc stable with
+category Console limits when any
+go row is present (original
+category kept otherwise), before
+the empty-filter ordered (no
+Suggested duplicates, no
+setting:/session: removal,
+!disabled keeps the TUI115
+removal caliber) and non-empty
+three-key scoring routes; space
+types into the filter in limits;
+return go: label usage-go:<value>
+staying open, model label
+usage-model:<value> closing and
+becoming reopen current (stored
+per dialog, open sel follows).
+Loading/signedout/lines: empty
+table, render_filter off --
+typing/backspace/space no-op
+label usage-loading /
+usage-signedout / usage-lines
+staying open, ctrl+c closes
+direct, nav/page/home/end/return
+modal continue (return label
+command-palette-continue /
+open-menu-continue), esc closes,
+open label usage-loading /
+usage-signedout / usage-lines.
+Limits empty table label
+usage-empty staying open, nomatch
+label usage-nomatch:<filter>
+staying open. Footer ctrl+f/
+ctrl+a/ctrl+r/ctrl+u keep the
+modal continue. Commands/model/
+agent/sessions/plugins/themes/
+variants/mcps/skills kinds, skip/
+nofilter ordered(enabled) and
+prior return/close, closed
+typing/backspace/ctrl+c, shift/
+ctrl/alt Char and modified
+backspace (modal continue),
+leader pending leader-consume,
+leader expiry fallthrough, paste
+literal never entering the
+filter and line mode never
+painting keep prior routes. The
+bin cmds/recents tables stay
+empty and kinds stay commands
+there, so neither dialog opens
+and usage is unreachable in the
+bin: ctrl+p/ctrl+o stay the
+empty no-ops, closed typing/
+backspace/ctrl+c unchanged;
+usage is script/oracle/native
+only. Deviations from lib,
+disclosed: view states and
+empty/nomatch views are labels
+only (no description/empty-view/
+footer paint); go window order is
+table order (script injection, no
+fiveHour/weekly/monthly fixed
+order enforced); category/field
+entry encodings keep the script
+group_order caliber on an empty
+filter; model detail is a label
+plus reopen-current storage, no
+panel. Not wired, disclosed per
+item: usage real source JSON/
+fetch in bin, value/title/
+description/category/footer/
+danger/left/view real fields
+persistence and paint (footer %
+used/$ left selected-only/danger
+paint/current marker/scroll_
+reveal/scroll_offset sync),
+Usage_model detail panel body and
+esc back to list, open_usage and
+usage.show real opening key,
+skills real source/fields
+persistence/paint, Skill_selected
+side effects, prompt.skills
+opening key, mcp real source/
+fields persistence/paint, detail
+panel body, toggle/signin real
+side effects and settle, variants
+real source, Variant_selected
+persistence, variant.list
+opening key, themes real
+source/resolve/apply paint,
+Theme_selected persistence,
+settings return, mode toggle,
+plugins real source/fields/
+persistence/paint, check/update
+real side effects, fold table
+in full, scroll paint, other
+dialogs palette/order/footer/
+kind/mode/state/field/filter/
+threshold (worktrees etc),
+cmds/settings/sessions/models/
+agents/recents real sources and
+fields and paint, palette/home/
+connected/variants real fields,
+remote session lookup and
+searching no_match_view, setting
+selection side effects,
+shortcut/search_footer paint,
+favorite/recent rank, free and
+provider real fields, connected/
+integration/discovering real
+fields, detail_text/empty_view,
+provider.connect and model.list
+real opening, Model_selected/
+Session_selected/Agent_selected
+side effects, favorite/pinned/
+scope persistence,
+session_all_projects real
+rebuild table source,
+tabs_enabled real field,
+fuzzysort accents table vs the
+TUI112 fold subset caliber, JS
+whitespace in full, hide_list/
+buttons/footer paint, suggested
+real command set, disabled/
+current real fields, current
+marker paint, Open_selected real
+switching side effects, command
+real dispatch side effects,
+clipboard real read spawn in
+bin, image clipboard file chip,
+resolve_pasted attachment/SVG/
+video, oversized paste toast,
+paste folding thresholds full,
+ac refresh after paste,
+terminal.suspend ctrl+z (suspend
+label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all
+real side effects, synthetic
+queued message, footer/toast
+paint, msgs real source in bin,
+transcript real total/view/
+offset and paint sync in bin,
+mouse wheel/scrollbar offset
+sync, model variants real source
+in bin, agent.cycle.reverse, ac
+reverse move, dialog shift-tab
+reverse step, 1005 utf8 mouse,
+modifyOtherKeys, CSI E/non-1
+first field, private-marker
+bodies, super+z/super+shift+z
+undo/redo and super+a
+Select_all, legacy 0x1f alone,
+alt split across reads, ESC+NUL
+plain, kitty meta+shift select,
+chip snapshot, drive-phase
+poll-consumed, full UAX29 beyond
+th_graphe_next subset, word
+grapheme, transcript stitch/clip,
+dialog/tab/scrollbar/transcript
+mouse targets, edge autoscroll,
+clipboard spawn OSC52 only,
+editor real-exec, script
+injections reply| raw decoder
+bytes + cmds|/recents| long
+state tables + cmdmode|/
+recmode| + cmdflat|/recflat| +
+cmdthr|/recthr| + cmdkind|/
+reckind| + cmdload|/recload| +
+cmdview|/recview| + cmdhome|/
+cmdsess|/cmdconn|/cmdvar| +
+clip| + bgjobs| + msgs| +
+scroll| + models|/model| +
+variants|/variant| + now| +
+tabs|/tab|/unread|/closed|/
+hist|/histidx| + agents|/
+agent| + edit|/cursor|/resize| +
+tdirs|/tfile|/tclear/tdisc +
+cfg|/tui|/envc|/mux|/speed|/
+accel|/show|/dismiss/activate/
+tick + tp|; caps scheme
+recorded only, theme cli.json
+semantics, focus/resize
+invalidate, sync/truecolor
+disclosure, mouse status, enter
+1003h+1015h, selwire OSC52 and
+all prior wires kept; validation
+native only run-file disabled,
+oracle 19790->19918 (128 cases,
+prior 19790 byte-identical cmp
+prefix) double-run identical sha
+f38ea429, dump-sa DUMPSA fn
+peak FNPEAK over5000 0,
+segmented native concatenated
+0diff rc0, whole-harness heap
+arena 256MiB exhausts disclosed,
+bin main dump-sa BINDUMP peak
+BINPEAK smoke serve/daemon/root
+EOF/submit-EOF rc0,
+pty --script dialogusagewire
+self-test and real-bin pty
+57/57 closed-state unchanged,
+gen.py idempotent double-run no
+extra diff; toolchain
+ocaml-sci-merge c2ad753
+test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched,
+not added to 25027; WIP not PASS
+cumulative 860 native pending
+bear serial rerun after TUI128,
+merge review via muse.

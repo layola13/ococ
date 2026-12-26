@@ -2458,6 +2458,14 @@ fn h_visual_screens() {
             h_dialogskillwire6();
             h_dialogskillwire7();
             h_dialogskillwire8();
+            h_dialogusagewire();
+            h_dialogusagewire2();
+            h_dialogusagewire3();
+            h_dialogusagewire4();
+            h_dialogusagewire5();
+            h_dialogusagewire6();
+            h_dialogusagewire7();
+            h_dialogusagewire8();
         },
     }
 }
@@ -15957,6 +15965,102 @@ fn h_segment(seg: Str) -> bool {
                 h_dialogskillwire8();
                 return true;
             };
+            if th_eq(seg, th_s("dialogusagewire")) {
+                h_dialogusagewire();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewirea")) {
+                h_dialogusagewire_0a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewireb")) {
+                h_dialogusagewire_0b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire2")) {
+                h_dialogusagewire2();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire2a")) {
+                h_dialogusagewire_1a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire2b")) {
+                h_dialogusagewire_1b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire3")) {
+                h_dialogusagewire3();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire3a")) {
+                h_dialogusagewire_2a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire3b")) {
+                h_dialogusagewire_2b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire4")) {
+                h_dialogusagewire4();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire4a")) {
+                h_dialogusagewire_3a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire4b")) {
+                h_dialogusagewire_3b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire5")) {
+                h_dialogusagewire5();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire5a")) {
+                h_dialogusagewire_4a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire5b")) {
+                h_dialogusagewire_4b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire6")) {
+                h_dialogusagewire6();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire6a")) {
+                h_dialogusagewire_5a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire6b")) {
+                h_dialogusagewire_5b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire7")) {
+                h_dialogusagewire7();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire7a")) {
+                h_dialogusagewire_6a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire7b")) {
+                h_dialogusagewire_6b();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire8")) {
+                h_dialogusagewire8();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire8a")) {
+                h_dialogusagewire_7a();
+                return true;
+            };
+            if th_eq(seg, th_s("dialogusagewire8b")) {
+                h_dialogusagewire_7b();
+                return true;
+            };
             if th_eq(seg, th_s("dialogskillwire8a")) {
                 h_dialogskillwire_7a();
                 return true;
@@ -25359,4 +25463,196 @@ fn h_dialogskillwire_7b() {
     h_line("dialogskillwire.skill_final_leader_paste", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x18;reply|\\x10;reply|\\x1b[200~;type|hi;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
     h_line("dialogskillwire.skill_final_closed", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x0e;reply|\\x1b;type|hi;reply|\\x7f;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
     h_line("dialogskillwire.skill_final_footer", th_dialogskill_script(th_s("cmds|alpha^Alpha^first skill,beta^BetaLong^second  skill   here,gamma^G^third,delta;cmdkind|skills;reply|\\x10;reply|\\x06;reply|\\x0e;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+}
+fn h_dialogusagewire() {
+    h_dialogusagewire_0a();
+    h_dialogusagewire_0b();
+}
+fn h_dialogusagewire2() {
+    h_dialogusagewire_1a();
+    h_dialogusagewire_1b();
+}
+fn h_dialogusagewire3() {
+    h_dialogusagewire_2a();
+    h_dialogusagewire_2b();
+}
+fn h_dialogusagewire4() {
+    h_dialogusagewire_3a();
+    h_dialogusagewire_3b();
+}
+fn h_dialogusagewire5() {
+    h_dialogusagewire_4a();
+    h_dialogusagewire_4b();
+}
+fn h_dialogusagewire6() {
+    h_dialogusagewire_5a();
+    h_dialogusagewire_5b();
+}
+fn h_dialogusagewire7() {
+    h_dialogusagewire_6a();
+    h_dialogusagewire_6b();
+}
+fn h_dialogusagewire8() {
+    h_dialogusagewire_7a();
+    h_dialogusagewire_7b();
+}
+fn h_dialogusagewire_0a() {
+    h_line("dialogusagewire.usage_nav0", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogusagewire.usage_nav1", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogusagewire.usage_nav2", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e")));
+    h_line("dialogusagewire.usage_nav3", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogusagewire.usage_nav4", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[A")));
+    h_line("dialogusagewire.usage_nav5", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[6~")));
+    h_line("dialogusagewire.usage_nav6", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[5~")));
+    h_line("dialogusagewire.usage_nav7", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+}
+fn h_dialogusagewire_0b() {
+    h_line("dialogusagewire.usage_nav8", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b[A;reply|\\x1b[A")));
+    h_line("dialogusagewire.usage_nav9", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogusagewire.usage_nav10", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0e;reply|\\x0e;reply|\\x0e")));
+    h_line("dialogusagewire.usage_nav11", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x0e")));
+    h_line("dialogusagewire.usage_nav12", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x1b[A")));
+    h_line("dialogusagewire.usage_nav13", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b[H")));
+    h_line("dialogusagewire.usage_nav14", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x1b;reply|\\x10;reply|\\x1b[F")));
+    h_line("dialogusagewire.usage_nav15", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F")));
+}
+fn h_dialogusagewire_1a() {
+    h_line("dialogusagewire.usage_return_first", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_return_last", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_return_recents", th_dialogusage_script(th_s("recents|two^Two^dos,go:monthly^Monthly^resets may!go,one^One^uno;reckind|usage;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_bare_ids", th_dialogusage_script(th_s("cmds|alpha,beta,gamma;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_name_only", th_dialogusage_script(th_s("cmds|alpha^Alpha,beta^Beta;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_empty_desc", th_dialogusage_script(th_s("cmds|alpha^Alpha^,beta^Beta^bee;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_disabled_row", th_dialogusage_script(th_s("cmds|alpha^Alpha^a!disabled,beta^Beta^b;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_all_disabled", th_dialogusage_script(th_s("cmds|a^A^x!disabled,b^B^y!disabled;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogusagewire_1b() {
+    h_line("dialogusagewire.usage_current_row", th_dialogusage_script(th_s("cmds|alpha^Alpha^a,beta^Beta^b!current;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_category_rows", th_dialogusage_script(th_s("cmds|zeta@B^Zed^z,alpha@A^Al^a;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_suggested_row", th_dialogusage_script(th_s("cmds|alpha^Alpha^a!suggested,beta^Beta^b;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_dup_ids", th_dialogusage_script(th_s("cmds|alpha^One^a,alpha^Two^b,beta^Bee^c;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_both_dialogs", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;recents|two^Two^dos,go:monthly^Monthly^resets may!go,one^One^uno;cmdkind|usage;reckind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_open_close_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_esc_close", th_dialogusage_script(th_s("cmds|two^Two^dos,go:monthly^Monthly^resets may!go,one^One^uno;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_return_twice", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0d;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+}
+fn h_dialogusagewire_2a() {
+    h_line("dialogusagewire.usage_loading_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_nav", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[A;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_type", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;type|alp;reply|\\x7f;reply|\\x08;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_space", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x20;reply|\\x20;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_return", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x0d;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_ctrlc", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_recents", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;recview|loading;reply|\\x0f;reply|\\x0e;type|x;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_empty_table", th_dialogusage_script(th_s("cmds|;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogusagewire_2b() {
+    h_line("dialogusagewire.usage_loading_footer", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_then_limits", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;cmdview|limits;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_limits_then_loading", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;cmdview|loading;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_reopen", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_persist", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x1b;cmds|two^Two^dos,go:monthly^Monthly^resets may!go,one^One^uno;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_independent", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reckind|usage;cmdview|loading;reply|\\x10;reply|\\x1b;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_carried_filter", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|commands;reply|\\x10;type|alp;cmdkind|usage;cmdview|loading;reply|\\x0e;reply|\\x03")));
+    h_line("dialogusagewire.usage_loading_leader", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x18;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogusagewire_3a() {
+    h_line("dialogusagewire.usage_signedout_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_msg_spaces", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|lines;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_empty_msg", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_nav", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_type", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;type|alp;reply|\\x7f;reply|\\x20;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_return", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x0d;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_ctrlc", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_recents", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;recview|signedout;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogusagewire_3b() {
+    h_line("dialogusagewire.usage_signedout_empty_table", th_dialogusage_script(th_s("cmds|;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_footer", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x06;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_then_loaded", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;cmdview|limits;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_then_loading", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;cmdview|loading;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_loading_then_lines", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;cmdview|lines;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_msg_change", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;cmdview|lines;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_signedout_bogus_load", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|bogus;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_view_empty_value", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogusagewire_4a() {
+    h_line("dialogusagewire.usage_filter_type", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|alp;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_filter_name", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|Weekly;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_filter_desc", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|resets;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_filter_space", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|resets;reply|\\x20;type|mon;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_filter_nomatch", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|qqq;reply|\\x0e;reply|\\x0d;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_empty_loaded", th_dialogusage_script(th_s("cmds|;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+    h_line("dialogusagewire.usage_empty_type", th_dialogusage_script(th_s("cmds|;cmdkind|usage;reply|\\x10;type|x;reply|\\x7f;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_empty_recents", th_dialogusage_script(th_s("recents|;reckind|usage;reply|\\x0f;reply|\\x0e;reply|\\x0d;reply|\\x1b")));
+}
+fn h_dialogusagewire_4b() {
+    h_line("dialogusagewire.usage_ctrlc_clear_close", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|alp;reply|\\x03;reply|\\x03;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_ctrlc_recents", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;reply|\\x0f;type|alp;reply|\\x03;reply|\\x03;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_thr_zero", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdthr|0;reply|\\x10;type|alp;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_thr_high", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdthr|4;reply|\\x10;type|alp;reply|\\x1b")));
+    h_line("dialogusagewire.usage_flat_on", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdflat|on;reply|\\x10;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogusagewire.usage_filter_go_title", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|5-hour;reply|\\x7f;reply|\\x7f;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_filter_go_desc", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|resets soon;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_page_wrap", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[6~;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[5~;reply|\\x1b")));
+}
+fn h_dialogusagewire_5a() {
+    h_line("dialogusagewire.usage_skip_mode", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdmode|skip;reply|\\x10;type|alp;reply|\\x7f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_nofilter_mode", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdmode|nofilter;reply|\\x10;type|alp;reply|\\x7f;reply|\\x0e;reply|\\x03")));
+    h_line("dialogusagewire.usage_recents_skip", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;recmode|skip;reply|\\x0f;type|alp;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_recents_nofilter", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;recmode|nofilter;reply|\\x0f;type|alp;reply|\\x0e;reply|\\x03")));
+    h_line("dialogusagewire.usage_then_commands", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|commands;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_then_mcps", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|mcps;reply|\\x10;reply|\\x1b[H;reply|\\x20;reply|\\x1b")));
+    h_line("dialogusagewire.usage_then_variants", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|variants;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_then_themes", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|themes;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+}
+fn h_dialogusagewire_5b() {
+    h_line("dialogusagewire.usage_then_plugins", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|plugins;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_then_model", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|model;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_then_agent", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|agent;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_then_sessions", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|sessions;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_kind_bogus", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmdkind|bogus;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_commands_filter", th_dialogusage_script(th_s("cmds|alpha,beta;cmdkind|commands;reply|\\x10;type|alp;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_mode_switch_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;cmdmode|skip;type|alp;cmdmode|filter;type|x;reply|\\x1b")));
+    h_line("dialogusagewire.usage_kind_switch_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;cmdkind|commands;reply|\\x0e;cmdkind|usage;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogusagewire_6a() {
+    h_line("dialogusagewire.usage_replace_table_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;cmds|solo^Solo^s,duo^Duo^d;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_replace_empty", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[H;cmds|;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_replace_grow", th_dialogusage_script(th_s("cmds|alpha^Alpha^a;cmdkind|usage;reply|\\x10;reply|\\x1b;cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reply|\\x10;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogusagewire.usage_carried_filter", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|commands;reply|\\x10;type|alp;cmdkind|usage;reply|\\x0e;type|x;reply|\\x7f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_carried_filter_return", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|commands;reply|\\x10;type|beta;cmdkind|usage;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_view_persist_reopen", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|signedout;reply|\\x10;reply|\\x1b;reply|\\x10;reply|\\x1b;cmdview|limits;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_independent_views", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reckind|usage;cmdview|loading;recview|signedout;reply|\\x10;reply|\\x1b;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_recents_replace", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;reply|\\x0f;reply|\\x1b[H;reply|\\x1b;recents|solo^Solo^s;reply|\\x0f;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+}
+fn h_dialogusagewire_6b() {
+    h_line("dialogusagewire.usage_table_shrinks", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[F;reply|\\x1b;cmds|alpha^Alpha^a;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_view_switch_recents", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;recview|loading;reply|\\x0f;recview|limits;reply|\\x0e;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_filter_then_view", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;type|alp;cmdview|loading;reply|\\x0e;cmdview|limits;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_empty_then_fill", th_dialogusage_script(th_s("cmds|;cmdkind|usage;reply|\\x10;cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_fill_then_empty", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;cmds|;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_recents_kind_switch", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;reply|\\x0f;reply|\\x0e;reckind|commands;reply|\\x0e;reckind|usage;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_home_flag", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdhome|on;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_var_flag", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdvar|on;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+}
+fn h_dialogusagewire_7a() {
+    h_line("dialogusagewire.usage_leader_before_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x18;reply|\\x10;reply|\\x1b[H;reply|\\x0e")));
+    h_line("dialogusagewire.usage_leader_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x18;reply|\\x1b[H;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_paste_open", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[200~;type|alp;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_paste_loading", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x1b[200~;type|alp;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_closed_keys", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;type|hi;reply|\\x7f;reply|\\x03;type|X;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_closed_ctrlp_empty", th_dialogusage_script(th_s("cmds|;cmdkind|commands;reply|\\x10;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_closed_ctrlo_empty", th_dialogusage_script(th_s("recents|;reckind|commands;reply|\\x0f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_mixed", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;recents|two^Two^dos,go:monthly^Monthly^resets may!go,one^One^uno;cmdkind|usage;reckind|usage;reply|\\x10;reply|\\x1b[H;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b;reply|\\x0f;reply|\\x1b[F;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+}
+fn h_dialogusagewire_7b() {
+    h_line("dialogusagewire.usage_final_wrap", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x1b[A;reply|\\x0e;reply|\\x1b[6~;reply|\\x1b[5~;reply|\\x1b[H;reply|\\x1b[F;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_type_bs", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;type|gamma;reply|\\x7f;reply|\\x7f;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_recents", th_dialogusage_script(th_s("recents|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;reckind|usage;reply|\\x0f;type|beta;reply|\\x0d;reply|\\x0f;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_states", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;cmdview|loading;reply|\\x10;reply|\\x0e;cmdview|signedout;reply|\\x0e;cmdview|limits;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_disabled", th_dialogusage_script(th_s("cmds|alpha^Alpha^a!disabled,beta^Beta^b;cmdkind|usage;reply|\\x10;reply|\\x7f;reply|\\x0e;reply|\\x0d;reply|\\x10;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_leader_paste", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x18;reply|\\x10;reply|\\x1b[200~;type|hi;reply|\\x1b[201~;reply|\\x0e;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_closed", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x0e;reply|\\x1b;type|hi;reply|\\x7f;reply|\\x10;reply|\\x1b[H;reply|\\x1b")));
+    h_line("dialogusagewire.usage_final_footer", th_dialogusage_script(th_s("cmds|zeta^Zeta^z desc,go:weekly^Weekly^resets mon!go,alpha^Alpha^a desc,go:fiveHour^5-hour^resets soon!go!danger,beta^Beta^b desc!left;cmdkind|usage;reply|\\x10;reply|\\x06;reply|\\x0e;reply|\\x01;reply|\\x12;reply|\\x15;reply|\\x1b")));
 }
