@@ -145931,4 +145931,328 @@ None, None ));
       && M483.most_common [ "a"; "b" ] = Some "b"
       && M483.known_freeform_formats [ "apply_patch"; "bogus"; "lark" ]
          = [ "lark" ]));
+  (* D484 (self-select): Ai_core deep boundary remainder; no prior
+     own deep face (git log pin list has no Ai_core pin, test
+     deep-face comments double-checked with no Ai_core deep face;
+     Ai_core only rode along inside other closures, e.g. D483).
+     Larger unpinned candidates are hubs with far wider closures
+     (Cli/Tui_app/Server_gap), already deep in a combined face
+     (Catalog_snapshot), codemode (skipped), or need a C stub
+     (Pty), so this takes the 3060-line Ai_core, whose verbatim
+     closure is 12 modules with no notty module and no C stub.
+     Explore-first against the verbatim lib copy. Residuals
+     pinned as-is for muse ruling: token arithmetic propagates
+     NaN and negative sums unclamped (only subtraction/visible
+     clamp at 0); is_tool_result_value reads the first duplicate
+     type but any value, and empty content is valid;
+     sanitize_surrogates leaves truncated CESU-8 and overlong
+     encodings byte-identical; repair_json leaves a bad unicode
+     escape untouched for the fallback parser; parse_partial
+     accepts trailing junk after a complete atom (truex is true),
+     a colon-less object member drops the whole object to {},
+     unknown atoms report invalid number, and empty input raises
+     Failure with the raw input in the message; merge_json keeps
+     the base when field and collapses duplicate base keys to the
+     patch value; cost_matches is Some true for a non-object when
+     and for {}, any with an unknown branch is None even when
+     another branch is true, and gt/lt together only need one
+     side to hold (OR, not AND); cost_factor_at stops at a scalar
+     mid-path and takes the first field of an object node;
+     estimate_cost with negative input tokens still charges the
+     cache-read/output/search parts; valid_url accepts a
+     digit-leading scheme and any single-char scheme; apply_query
+     removing every value leaves a bare trailing question mark;
+     partial_of_json takes the last duplicate text (assoc_opt on
+     reversed parse order as stored); Auth.set_header lowercases
+     the name and moves it last, get_header takes the first
+     case-insensitive match; Request_encoding.of_string is
+     case-sensitive and identity is unknown; Cache_policy
+     is_cacheable is case-sensitive (Compaction is cacheable);
+     Media.is_base64 accepts empty and unpadded input, kind_of
+     maps text/plain to document and empty to other. *)
+  let module A484 = Ai_core in
+  let parse484 s =
+    match Json.parse s with Ok j -> j | Error _ -> failwith "parse484"
+  in
+  let js484 = Json.to_string in
+  let hex484 s =
+    String.concat ""
+      (List.init (String.length s)
+         (fun i -> Printf.sprintf "%02x" (Char.code s.[i])))
+  in
+  check "D484 token arithmetic clamps and nan"
+    (A484.subtract_tokens None (Some 3.) = None
+     && A484.subtract_tokens (Some 2.) (Some 5.) = Some 0.
+     && (match A484.subtract_tokens (Some nan) None with
+         | Some f -> Float.is_nan f | None -> false)
+     && A484.sum_tokens [ None; None ] = None
+     && A484.sum_tokens [ Some 1.5; None; Some (-2.) ] = Some (-0.5)
+     && (match A484.sum_tokens [ Some nan ] with
+         | Some f -> Float.is_nan f | None -> false));
+  check "D484 visible output and tool result value"
+    (let usage : Turn.usage =
+       { contextTokens = None; inputTokens = Some 10.;
+         outputTokens = Some 5.; nonCachedInputTokens = None;
+         cacheReadInputTokens = None; cacheWriteInputTokens = None;
+         reasoningTokens = Some 7.; totalTokens = None;
+         cost_usd = None; cost_source = None }
+     in
+     A484.visible_output_tokens usage = 0.
+     && js484 (A484.tool_result_value (Json.String "x"))
+        = {|{"type":"text","value":"x"}|}
+     && js484 (A484.tool_result_value (Json.Number "3"))
+        = {|{"type":"json","value":3}|}
+     && js484 (A484.tool_result_value ~result_type:"error" (Json.Number "3"))
+        = {|{"type":"error","value":3}|});
+  check "D484 is_tool_result_value shapes"
+    (A484.is_tool_result_value (parse484 {|{"type":"json","value":null}|})
+     && not (A484.is_tool_result_value (parse484 {|{"type":"text","value":3}|}))
+     && A484.is_tool_result_value (parse484 {|{"type":"content","value":[]}|})
+     && not
+          (A484.is_tool_result_value
+             (parse484 {|{"type":"content","value":[{"type":"file","uri":"u"}]}|}))
+     && A484.is_tool_result_value
+          (parse484
+             {|{"type":"content","value":[{"type":"file","uri":"u","mime":"m"}]}|})
+     && not (A484.is_tool_result_value (parse484 {|{"type":"JSON","value":1}|}))
+     && A484.is_tool_result_value
+          (parse484 {|{"value":1,"type":"text","value":"x"}|}));
+  check "D484 sanitize surrogates cesu8"
+    (hex484 (A484.sanitize_surrogates "\xed\xa0\x80") = "efbfbd"
+     && hex484 (A484.sanitize_surrogates "\xed\xb0\x80") = "efbfbd"
+     && hex484 (A484.sanitize_surrogates "\xed\xa0\x80\xed\xb0\x80")
+        = "f0908080"
+     && A484.sanitize_surrogates "abc" = "abc"
+     && hex484 (A484.sanitize_surrogates "\xed\xa0") = "eda0"
+     && hex484 (A484.sanitize_surrogates "\xc0\xaf") = "c0af");
+  check "D484 sanitize json sharing and allow bits"
+    (let clean = parse484 {|{"a":[1,"x"]}|} in
+     A484.sanitize_json clean == clean
+     && A484.Allow.all = 511 && A484.Allow.atom = 499
+     && A484.Allow.collection = 12 && A484.Allow.special = 496);
+  check "D484 repair json escapes"
+    (A484.repair_json {|"a\qb"|} = {|"a\\qb"|}
+     && A484.repair_json "\"a\x01b\"" = "\"a\\u0001b\""
+     && A484.repair_json {|"\q" \q|} = {|"\\q" \q|}
+     && A484.repair_json {|"A"|} = {|"A"|}
+     && A484.repair_json {|"\uzzzz"|} = {|"\uzzzz"|});
+  check "D484 parse partial truncation"
+    (js484 (A484.parse_partial {|"abc|}) = {|"abc"|}
+     && js484 (A484.parse_partial {|{"a":1,"b":|}) = {|{"a":1}|}
+     && js484 (A484.parse_partial {|[1,2,|}) = "[1,2]"
+     && js484 (A484.parse_partial {|{"a":1,"a":2|}) = {|{"a":2}|}
+     && js484 (A484.parse_partial "[1e") = "[1]");
+  check "D484 parse partial atoms"
+    (js484 (A484.parse_partial "tru") = "true"
+     && js484 (A484.parse_partial "Infinit") = "Infinity"
+     && js484 (A484.parse_partial "-Infinit") = "-Infinity"
+     && js484 (A484.parse_partial "Na") = "NaN"
+     && js484 (A484.parse_partial "1e") = "1"
+     && js484 (A484.parse_partial "truex") = "true"
+     && js484 (A484.parse_partial {|{"a" 1}|}) = "{}");
+  check "D484 parse partial failures"
+    ((try ignore (A484.parse_partial "  "); false
+      with Failure msg -> msg = "   is empty")
+     && (try ignore (A484.parse_partial ~allow:0 {|"abc|}); false
+         with A484.Partial_json _ -> true)
+     && (try ignore (A484.parse_partial ~allow:0 "tru"); false
+         with A484.Malformed_json _ -> true)
+     && (try ignore (A484.parse_partial "nulx"); false
+         with A484.Malformed_json _ -> true)
+     && (try ignore (A484.parse_partial "-"); false
+         with A484.Malformed_json msg ->
+           msg = "Not sure what '-' is at position 0")
+     && (try ignore (A484.parse_partial ~allow:0 "1e"); false
+         with A484.Malformed_json _ -> true));
+  check "D484 json number and merge"
+    ((match A484.json_number (Some (Json.Number "nan")) with
+      | Some f -> Float.is_nan f | None -> false)
+     && A484.json_number (Some (Json.Number "1x")) = None
+     && js484
+          (A484.merge_json (parse484 {|{"a":1,"a":2,"when":1}|})
+             (parse484 {|{"a":9,"when":2,"b":3}|}))
+        = {|{"a":9,"when":1,"b":3}|}
+     && js484 (A484.merge_json (parse484 {|{"a":1}|}) (Json.Number "5"))
+        = "5"
+     && js484
+          (A484.merge_json (parse484 {|{"a":{"x":1,"y":2}}|})
+             (parse484 {|{"a":{"y":9}}|}))
+        = {|{"a":{"x":1,"y":9}}|});
+  check "D484 cost matches logic"
+    (let facts =
+       [ ("tier", A484.Fact_string "fast"); ("ctx", A484.Fact_number 100.);
+         ("batch", A484.Fact_bool false) ]
+     in
+     A484.cost_matches (parse484 {|{}|}) facts = Some true
+     && A484.cost_matches (Json.Number "1") facts = Some true
+     && A484.cost_matches (parse484 {|{"tier":{"equals":"FAST"}}|}) facts
+        = Some false
+     && A484.cost_matches (parse484 {|{"missing":{"equals":1}}|}) facts
+        = None
+     && A484.cost_matches (parse484 {|{"ctx":{"gt":50,"lt":10}}|}) facts
+        = Some true
+     && A484.cost_matches (parse484 {|{"ctx":{"gte":100}}|}) facts
+        = Some true
+     && A484.cost_matches (parse484 {|{"batch":{"equals":false}}|}) facts
+        = Some true
+     && A484.cost_matches
+          (parse484
+             {|{"any":[{"tier":{"equals":"fast"}},{"missing":{"equals":1}}]}|})
+          facts
+        = None
+     && A484.cost_matches (parse484 {|{"not":{"missing":{"equals":1}}}|})
+          facts
+        = None
+     && A484.cost_matches (parse484 {|{"all":[]}|}) facts = Some true
+     && A484.cost_matches (parse484 {|{"any":[]}|}) facts = Some false
+     && A484.cost_matches (parse484 {|{"ctx":{"in":[99,100]}}|}) facts
+        = Some true
+     && A484.cost_matches (parse484 {|{"ctx":{"equals":"100"}}|}) facts
+        = Some false);
+  check "D484 cost factor paths"
+    (A484.cost_factor_at (parse484 {|{"a":2}|}) [ "b" ] = 1.
+     && A484.cost_factor_at (parse484 {|{"a":2}|}) [ "a"; "b" ] = 2.
+     && A484.cost_factor_at (parse484 {|{"a":{"x":3,"y":4}}|}) [ "a" ] = 3.
+     && A484.cost_factor_at (Json.Number "junk") [] = 1.);
+  check "D484 estimate cost totals"
+    (let usage2 =
+       { A484.empty_cost_usage with input_tokens = Some 1000000.;
+         output_tokens = Some 500000.; reasoning_tokens = Some 100000.;
+         cache_read_input_tokens = Some 200000.; web_searches = Some 2. }
+     in
+     let cost =
+       parse484
+         {|{"text":{"input":{"price":3,"cache":{"read":0.3}},"output":{"price":15}},"webSearch":{"price":10}}|}
+     in
+     Float.abs (A484.estimate_cost cost usage2 [] -. 9.98) < 1e-9
+     && A484.estimate_cost (parse484 {|{}|}) usage2 [] = 0.
+     && Float.abs
+          (A484.estimate_cost cost
+             { usage2 with input_tokens = Some (-1000000.) } []
+           -. 7.58)
+        < 1e-9);
+  check "D484 cost facts shaping"
+    (let usage : Turn.usage =
+       { contextTokens = None; inputTokens = Some 10.;
+         outputTokens = None; nonCachedInputTokens = None;
+         cacheReadInputTokens = None; cacheWriteInputTokens = None;
+         reasoningTokens = None; totalTokens = None; cost_usd = None;
+         cost_source = None }
+     in
+     List.map fst
+       (A484.cost_facts ~usage ~body:(parse484 {|{"speed":"fast"}|})
+          ~date:"2026-01-01" ~utc_days:"4" ~utc_hours:"12" ())
+     = [ "context"; "serviceTier"; "batch"; "date"; "utcDays"; "utcHours" ]
+     && List.map fst
+          (A484.cost_facts
+             ~usage:{ usage with contextTokens = Some 42. }
+             ~body:(parse484 {|{"service_tier":7,"speed":"slow"}|})
+             ~date:"d" ~utc_days:"1" ~utc_hours:"2" ~cache_ttl:"5m" ())
+        = [ "context"; "cacheTTL"; "batch"; "date"; "utcDays"; "utcHours" ]);
+  check "D484 endpoint trim encode valid"
+    (A484.trim_base_url "https://x///" = "https://x"
+     && A484.trim_base_url "///" = ""
+     && A484.encode_uri_component "a b/c?d=e&f~!'()*"
+        = "a%20b%2Fc%3Fd%3De%26f~!'()*"
+     && A484.encode_uri_component "\xc3\xa9" = "%C3%A9"
+     && A484.valid_url "https://x" && not (A484.valid_url "https://")
+     && not (A484.valid_url "https:///p") && A484.valid_url "a://h"
+     && A484.valid_url "1http://h" && not (A484.valid_url "http://h h")
+     && not (A484.valid_url "http:/h") && not (A484.valid_url "://h")
+     && A484.valid_url "http://h/p?q=1");
+  check "D484 apply query and endpoint render"
+    (A484.apply_query "https://x/p?a=1&b=2&a=3"
+       [ ("a", [ "9"; "8" ]); ("c", [ "x y" ]) ]
+     = "https://x/p?a=9&a=8&b=2&c=x%20y"
+     && A484.apply_query "https://x/p?a=1" [ ("a", []) ] = "https://x/p?"
+     && A484.apply_query "https://x/p?flag&b=2" [ ("flag", [ "1" ]) ]
+        = "https://x/p?flag=1&b=2"
+     && A484.endpoint_render ~base_url:"https://x/" ~path:"/v1"
+          ~query:[ ("k", [ "v" ]) ] ()
+        = Ok "https://x/v1?k=v"
+     && A484.endpoint_render ~path:"/v1" ()
+        = Error "InvalidRequest: Invalid request URL: /v1");
+  check "D484 secret and auth headers"
+    (A484.Secret.to_string (A484.Secret.make "k") = "<redacted>"
+     && js484 (A484.Secret.to_json (A484.Secret.make "k"))
+        = {|"<redacted>"|}
+     && A484.Secret.is_placeholder (A484.Secret.make "<redacted>")
+     && (let m = A484.Auth.missing "env:X" in
+         m.source = "env:X"
+         && m.message = "Missing auth credential: env:X")
+     && A484.Auth.set_header
+          [ ("Authorization", "a"); ("authorization", "b"); ("X", "1") ]
+          "AUTHORIZATION" "c"
+        = [ ("X", "1"); ("authorization", "c") ]
+     && A484.Auth.get_header [ ("X-A", "1"); ("x-a", "2") ] "X-A"
+        = Some "1");
+  check "D484 partial response codec"
+    ((match A484.partial_of_json (parse484 {|{"text":"a","text":"b"}|}) with
+      | Some x -> x.text = "b" | None -> false)
+     && (let e : A484.ai_error =
+           { reason_tag = "t"; message = "m"; partial = None }
+         in
+         A484.with_partial e None == e)
+     && js484 (A484.partial_to_json { A484.text = "hi" })
+        = {|{"text":"hi"}|});
+  check "D484 extraction and compaction gates"
+    (A484.Extraction.answer_types
+     = [ "text"; "number"; "date"; "time"; "datetime"; "duration";
+         "list"; "estimate"; "forecast" ]
+     && A484.Extraction.is_answer_type "date"
+     && not (A484.Extraction.is_answer_type "Date")
+     && A484.Compaction.can_compact A484.Compaction.responses_api
+     && not
+          (A484.Compaction.can_compact ~mechanism:"trigger"
+             A484.Compaction.xai_responses_api)
+     && not
+          (A484.Compaction.can_compact ~mechanism:"bogus"
+             A484.Compaction.responses_api)
+     && not
+          (A484.Compaction.can_compact ~mechanism:"ENDPOINT"
+             A484.Compaction.responses_api)
+     && (match
+           A484.Compaction.unsupported_compaction ~provider:"p" ~route:"r"
+             ~mechanism:"bogus" ()
+         with
+         | Error e -> e = "Unknown compaction mechanism: bogus"
+         | Ok _ -> false));
+  check "D484 request encoding names"
+    (A484.Request_encoding.of_string "gzip"
+     = Some A484.Request_encoding.Gzip
+     && A484.Request_encoding.of_string "GZIP" = None
+     && A484.Request_encoding.of_string "zstd"
+        = Some A484.Request_encoding.Zstd
+     && A484.Request_encoding.of_string "identity" = None
+     && A484.Request_encoding.of_string "" = None
+     && A484.Request_encoding.to_string A484.Request_encoding.None_encoding
+        = "none"
+     && A484.Request_encoding.fast_gzip_threshold = 2097152);
+  check "D484 cache policy breakpoints"
+    (A484.Cache_policy.is_cacheable
+       { A484.Cache_policy.kind = "text"; cache = None }
+     && not
+          (A484.Cache_policy.is_cacheable
+             { A484.Cache_policy.kind = "compaction"; cache = None })
+     && A484.Cache_policy.is_cacheable
+          { A484.Cache_policy.kind = "Compaction"; cache = None }
+     && (let bp = A484.Cache_policy.new_breakpoints ~cap:1 () in
+         let first = A484.Cache_policy.take bp in
+         let second = A484.Cache_policy.take bp in
+         first && not second && bp.remaining = 0 && bp.dropped = 1)
+     && (let bp0 = A484.Cache_policy.new_breakpoints ~cap:(-1) () in
+         let took = A484.Cache_policy.take bp0 in
+         not took && bp0.remaining = -1 && bp0.dropped = 1));
+  check "D484 media kind base64 encode"
+    (A484.Media.kind_of "IMAGE/PNG" = "image"
+     && A484.Media.kind_of "text/plain" = "document"
+     && A484.Media.kind_of "" = "other"
+     && A484.Media.is_base64 "aGVsbG8="
+     && A484.Media.is_base64 "aGVsbG8"
+     && A484.Media.is_base64 ""
+     && not (A484.Media.is_base64 "a==b")
+     && A484.Media.base64_encode "hello" = "aGVsbG8="
+     && A484.Media.base64_encode "" = ""
+     && A484.Media.base64_encode "f" = "Zg=="
+     && A484.Media.base64_encode "fo" = "Zm8=");
   print_endline "test_serve_slice_a ok"
