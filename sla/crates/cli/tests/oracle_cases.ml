@@ -1303,6 +1303,9 @@ let setups : (string * setup) list = [
 
   ("ab7-upgrade-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-pair-envcfg-theme", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-pair-envcfg-model", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"model\":\"anthropic/claude-sonnet-4-5\"}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5734,5 +5737,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-envcfg-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "npm"; "2.5.1"]))
+  );
+  ("ab7-pair-envcfg-theme", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"]))
+  );
+  ("ab7-pair-envcfg-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"]))
   );
 ]
