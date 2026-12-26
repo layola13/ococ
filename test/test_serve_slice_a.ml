@@ -118324,4 +118324,190 @@ None, None ));
       && c.P.compatible_body = Some [ ("custom", Json.Number "7") ]));
 
 
+  (* D395 (self-select, serve P0): Model_ref deep boundary.
+     D175 pinned headline make/parse_exn/equal/to_string/parse_model;
+     this face deepens the remainder: model ids with many slashes,
+     variants containing slashes, hash placement (before the slash,
+     doubled, trailing), every empty-component shape, whitespace and
+     control characters kept verbatim (no trim), dot segments,
+     unicode components, the exact invalid-input message, parse_exn
+     failure text, to_string of hand-built refs parse would reject,
+     equal across variant None vs Some "", and parse vs parse_model
+     divergence. Extracted probe verified locally against lib source
+     (model_ref byte copy); native deferred.
+     Residuals pinned as-is for muse ruling: a variant may contain
+     slashes but never a second hash; whitespace is never trimmed so
+     padded components are distinct refs; make can build refs
+     (empty provider/model/variant) whose to_string parse rejects,
+     so to_string is not a parse inverse off the valid subset;
+     parse_model keeps the hash inside the model id and accepts
+     empty provider/model where parse rejects both. *)
+  (let module M = Model_ref in
+   let ok395 input =
+     match M.parse input with Ok ref -> Some ref | Error _ -> None
+   in
+   let err395 input =
+     match M.parse input with
+     | Error message -> Some message
+     | Ok _ -> None
+   in
+   let fields395 ref =
+     (ref.M.provider_id, ref.M.model_id, ref.M.variant)
+   in
+   check "D395 parse plain and slashed model"
+     (Option.map fields395 (ok395 "p395/m395") = Some ("p395", "m395", None)
+      && Option.map fields395 (ok395 "p395/a/b/c")
+         = Some ("p395", "a/b/c", None)
+      && Option.map fields395 (ok395 "p395//m395")
+         = Some ("p395", "/m395", None));
+   check "D395 parse variant and slashed variant"
+     (Option.map fields395 (ok395 "p395/m395#v395")
+      = Some ("p395", "m395", Some "v395")
+      && Option.map fields395 (ok395 "p395/a/b#v/w")
+         = Some ("p395", "a/b", Some "v/w")
+      && Option.map fields395 (ok395 "p395/m395#/")
+         = Some ("p395", "m395", Some "/"));
+   check "D395 parse empty components rejected"
+     (ok395 "" = None && ok395 "p395" = None && ok395 "/m395" = None
+      && ok395 "p395/" = None && ok395 "/" = None
+      && ok395 "p395/#v395" = None && ok395 "p395/m395#" = None
+      && ok395 "#" = None && ok395 "#v395" = None);
+   check "D395 parse hash placement rejected"
+     (ok395 "p395#x/m395" = None && ok395 "#p395/m395" = None
+      && ok395 "p395/m395#v#w" = None && ok395 "p395/m395#v/w#x" = None
+      && ok395 "p395/m395##" = None && ok395 "##/m395" = None);
+   check "D395 parse whitespace verbatim no trim"
+     (Option.map fields395 (ok395 " p395 / m395 # v395 ")
+      = Some (" p395 ", " m395 ", Some " v395 ")
+      && Option.map fields395 (ok395 "\tp395\n/m395\r#v395 ")
+         = Some ("\tp395\n", "m395\r", Some "v395 ")
+      && Option.map fields395 (ok395 " / ")
+         = Some (" ", " ", None));
+   check "D395 parse dot segments kept"
+     (Option.map fields395 (ok395 "./m395") = Some (".", "m395", None)
+      && Option.map fields395 (ok395 "p395/../m395")
+         = Some ("p395", "../m395", None)
+      && Option.map fields395 (ok395 "../..#v395")
+         = Some ("..", "..", Some "v395"));
+   check "D395 parse unicode components"
+     (Option.map fields395
+        (ok395 "\xe4\xbe\x9b\xe5\xba\x94/\xe6\xa8\xa1\xe5\x9e\x8b#\xe9\xab\x98")
+      = Some
+          ( "\xe4\xbe\x9b\xe5\xba\x94",
+            "\xe6\xa8\xa1\xe5\x9e\x8b",
+            Some "\xe9\xab\x98" ));
+   check "D395 invalid message exact"
+     (err395 "p395" = Some "Invalid model reference: p395"
+      && err395 "" = Some "Invalid model reference: "
+      && err395 "/m395" = Some "Invalid model reference: /m395"
+      && err395 "p395/m395#" = Some "Invalid model reference: p395/m395#");
+   check "D395 invalid message input verbatim"
+     (err395 "a\nb\tc" = Some "Invalid model reference: a\nb\tc"
+      && err395 " p395 " = Some "Invalid model reference:  p395 ");
+   check "D395 parse_exn ok and failure text"
+     (fields395 (M.parse_exn "p395/a/b#v/w") = ("p395", "a/b", Some "v/w")
+      && (try
+            ignore (M.parse_exn "p395#x/m395");
+            false
+          with Failure message ->
+            message = "Invalid model reference: p395#x/m395"));
+   check "D395 make defaults and explicit variant"
+     (fields395 (M.make ~provider_id:"p395" ~model_id:"m395" ())
+      = ("p395", "m395", None)
+      && fields395
+           (M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"" ())
+         = ("p395", "m395", Some ""));
+   check "D395 to_string shapes"
+     (M.to_string (M.make ~provider_id:"p395" ~model_id:"a/b" ())
+      = "p395/a/b"
+      && M.to_string
+           (M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"v/w" ())
+         = "p395/m395#v/w"
+      && M.to_string
+           (M.make ~provider_id:"" ~model_id:"" ~variant:"" ())
+         = "/#");
+   check "D395 to_string parse roundtrip valid subset"
+     (List.for_all
+        (fun input ->
+          match ok395 input with
+          | Some ref -> M.to_string ref = input
+          | None -> false)
+        [ "p395/m395"; "p395/a/b/c"; "p395/m395#v395"; "p395/a/b#v/w";
+          " p395 / m395 # v395 "; "./..#v395" ]);
+   check "D395 hand-built to_string parse rejects"
+     (ok395
+        (M.to_string
+           (M.make ~provider_id:"" ~model_id:"m395" ()))
+      = None
+      && ok395
+           (M.to_string
+              (M.make ~provider_id:"p395" ~model_id:"" ()))
+         = None
+      && ok395
+           (M.to_string
+              (M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"" ()))
+         = None);
+   check "D395 equal exact components"
+     (let a = M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"v" () in
+      M.equal a a
+      && M.equal a
+           (M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"v" ())
+      && not
+           (M.equal a (M.make ~provider_id:"P395" ~model_id:"m395"
+                         ~variant:"v" ()))
+      && not
+           (M.equal a (M.make ~provider_id:"p395" ~model_id:"M395"
+                         ~variant:"v" ()))
+      && not
+           (M.equal a (M.make ~provider_id:"p395" ~model_id:"m395"
+                         ~variant:"V" ())));
+   check "D395 equal variant none vs some empty"
+     (not
+        (M.equal
+           (M.make ~provider_id:"p395" ~model_id:"m395" ())
+           (M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"" ()))
+      && M.equal
+           (M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"" ())
+           (M.make ~provider_id:"p395" ~model_id:"m395" ~variant:"" ()));
+   check "D395 parse_model headline shapes"
+     (M.parse_model "p395/m395" = ("p395", "m395")
+      && M.parse_model "p395/a/b" = ("p395", "a/b")
+      && M.parse_model "p395" = ("p395", "")
+      && M.parse_model "" = ("", ""));
+   check "D395 parse_model empty components accepted"
+     (M.parse_model "/m395" = ("", "m395")
+      && M.parse_model "p395/" = ("p395", "")
+      && M.parse_model "/" = ("", "")
+      && M.parse_model "//" = ("", "/"));
+   check "D395 parse_model hash untouched"
+     (M.parse_model "p395/m395#v395" = ("p395", "m395#v395")
+      && M.parse_model "p395/m395#v#w" = ("p395", "m395#v#w")
+      && M.parse_model "#x395" = ("#x395", "")
+      && M.parse_model "p395#x/m395" = ("p395#x", "m395"));
+   check "D395 parse_model whitespace verbatim"
+     (M.parse_model " p395 / m395 " = (" p395 ", " m395 ")
+      && M.parse_model "\tp395\n/m395" = ("\tp395\n", "m395"));
+   check "D395 parse vs parse_model divergence"
+     (ok395 "/m395" = None && M.parse_model "/m395" = ("", "m395")
+      && ok395 "p395" = None && M.parse_model "p395" = ("p395", "")
+      && ok395 "p395/m395#v#w" = None
+      && M.parse_model "p395/m395#v#w" = ("p395", "m395#v#w"));
+   check "D395 parse first slash splits provider"
+     (Option.map fields395 (ok395 "a/b/c/d#e/f")
+      = Some ("a", "b/c/d", Some "e/f")
+      && M.parse_model "a/b/c/d#e/f" = ("a", "b/c/d#e/f"));
+   check "D395 parse first hash splits variant"
+     (Option.map fields395 (ok395 "p395/m395#v395/w395")
+      = Some ("p395", "m395", Some "v395/w395")
+      && ok395 "p395/m395#v395#w395" = None);
+   check "D395 long components kept whole"
+     (let long395 = String.make 500 'x' in
+      Option.map fields395 (ok395 (long395 ^ "/" ^ long395 ^ "#" ^ long395))
+      = Some (long395, long395, Some long395)
+      && String.length
+           (M.to_string
+              (M.make ~provider_id:long395 ~model_id:long395
+                 ~variant:long395 ()))
+         = 1502));
+
   print_endline "test_serve_slice_a ok"
