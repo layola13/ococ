@@ -137196,4 +137196,232 @@ None, None ));
          && P469.open_sealed ~secret:secret469 ~id:"a:b" s = None
      | None -> false);
 
+  (* D470 (self-select): Media_limit_wire deep boundary remainder
+     beyond D136 (route/of_history/notes/bound/record basics) and
+     D251 (whitespace route, duplicate attachment keys, empty
+     data/mime, empty texts). Residuals pinned as-is for muse
+     ruling: ordinary history text starting with the removed-note
+     prefix is duplicated by bound_history even when nothing is
+     dropped; append_notes raises raw List.map2 on length
+     mismatch, treats an empty-string note as a real note
+     (clearing user files), and silently drops notes addressed
+     to system/skill/shell messages; an explicit count cap at or
+     above the sent count (or an unparseable message) still
+     records a session-scoped halving cap, while a cap below the
+     sent count is route-shared; a dropped assistant tool file
+     stays in the bound history (only a note is appended), so
+     re-measuring the bound history counts it again. *)
+  let module MW470 = Media_limit_wire in
+  let module ML470 = Media_limit in
+  check "D470 route slash ids tab base recoverable exact"
+    (MW470.route ~provider_id:"a/b" ~model_id:"c/d" ~base_url:"http://x/y?z=1"
+     = "a/b/c/d/http://x/y?z=1" && MW470.route ~provider_id:"p" ~model_id:"m" ~base_url:"\t"
+       = "p/m/\t" && not (MW470.recoverable "media-limitx")
+    && not (MW470.recoverable "xmedia-limit") && not (MW470.recoverable "payload_too_large")
+    && not (MW470.recoverable "media-limit\n"));
+  let att470 fields = Message.Object fields in
+  let img470 ?(mime = "image/png") ?(data = "AAAA") name = att470
+      [ ("mime", Message.String mime); ("data", Message.String data);
+        ("name", Message.String name) ] in
+  let mime470 = Message.user ~files: [ att470 [ ("mime", Message.String "IMAGE/PNG");
+              ("data", Message.String "AAAA") ];
+          att470 [ ("mime", Message.String "image/png; charset=binary");
+              ("data", Message.String "AAAAAA") ];
+          att470 [ ("mime", Message.String " image/png");
+              ("data", Message.String "AAAA") ];
+          att470 [ ("mime", Message.String "application/pdf;charset=x");
+              ("data", Message.String "AAA") ];
+          att470 [ ("mime", Message.String "application/PDF");
+              ("data", Message.String "AAA") ];
+          att470 [ ("MIME", Message.String "image/png");
+              ("data", Message.String "AAAA") ];
+          att470 [ ("mime", Message.String "image/png");
+              ("data", Message.Null);
+              ("name", Message.String "n.png");
+              ("extra", Message.Bool true) ];
+          att470 [ ("mime", Message.String "image/png");
+              ("data", Message.Object []); ("name", Message.Null) ];
+          Message.Array [ Message.String "image/png" ]; Message.Null;
+          Message.Bool true; Message.Int 5 ] "  " in
+  check "D470 attachment mime essence case params key exact" (MW470.measure_history [ mime470 ]
+     = ({ ML470.image = 5; pdf = 2; video = 0; audio = 0 }, 20)
+    && (match MW470.of_history [ mime470 ] with
+       | [ { ML470.content = ML470.Text "  " :: media; _ } ] -> List.length media = 7 | _ -> false));
+  let dup470 = Message.user ~files: [ img470 "a.png"; img470 "a.png";
+          img470 ~mime:"image/jpeg" "b.jpg" ] "" in
+  check "D470 of_history duplicate order preserved" (match MW470.of_history [ dup470 ] with
+     | [ { ML470.content; _ } ] -> List.map (function
+             | ML470.Media { name; _ } -> Option.value name ~default:"-" | _ -> "?") content
+         = [ "a.png"; "a.png"; "b.jpg" ] | _ -> false);
+  let model470 : Message.model_ref = { id = "m470"; providerID = "p470"; variant = None } in
+  let tool470 content : Message.assistant_content = Message.Tool
+      { id = "c470"; name = "read"; executed = None; native = None;
+        state = Message.Completed { input = []; content; metadata = None };
+        time_created = 0L; time_ran = None; time_completed = None } in
+  let asst470 = Message.assistant ~agent:"a470" ~model:model470
+      [ Message.Text { text = ""; native = None };
+        tool470 [ Message.ToolFile { uri = "data:image/png;base64,AAAA"; mime = "image/png";
+                name = None };
+            Message.ToolFile { uri = "DATA:image/png;base64,AAAA"; mime = "image/png";
+                name = None };
+            Message.ToolFile { uri = "datax"; mime = "image/png"; name = None };
+            Message.ToolFile { uri = "https://x/y.png"; mime = "image/png";
+                name = None };
+            Message.ToolFile { uri = "data:application/pdf;base64,AAA";
+                mime = "application/pdf"; name = Some "d.pdf" };
+            Message.ToolText { text = "[This image was removed x" } ] ] in
+  check "D470 assistant empty text tool uri measure notes" (MW470.measure_history [ asst470 ]
+     = ({ ML470.image = 4; pdf = 1; video = 0; audio = 0 }, 57)
+    && (match MW470.of_history [ asst470 ] with
+        | [ { ML470.content = ML470.Text "" :: _; _ } ] -> true | _ -> false)
+    && MW470.removed_notes (MW470.of_history [ asst470 ]) = [ [ "[This image was removed x" ] ]);
+  check "D470 removed_notes duplicates order roles" (MW470.removed_notes [ { ML470.role = "system";
+           content = [ ML470.Text "[This a"; ML470.Text "[This a";
+               ML470.Text "[This b" ] };
+         { ML470.role = "user";
+           content = [ ML470.Tool_result [ ML470.Tool_text "[This c";
+                   ML470.Tool_file { uri = "x"; mime = "image/png"; name = None };
+                   ML470.Tool_text "[This c" ] ] } ]
+     = [ [ "[This a"; "[This a"; "[This b" ]; [ "[This c"; "[This c" ] ]
+    && not (MW470.is_removed_note "[Thisx") && not (MW470.is_removed_note "[This\xc2\xa0x"));
+  check "D470 append_notes length mismatch raises map2" ((try ignore (MW470.append_notes
+             [ Message.user "a"; Message.user "b" ] [ [ "n" ] ]);
+        false with Invalid_argument msg -> msg = "List.map2") && (try
+         ignore (MW470.append_notes [ Message.user "a" ] [ [ "n" ]; [ "m" ] ]);
+         false with Invalid_argument msg -> msg = "List.map2"));
+  check "D470 append_notes empty note clears files" ((match MW470.append_notes
+         [ Message.user ~files:[ img470 "a.png" ] "hello" ] [ [ "" ] ] with
+     | [ Message.User u ] -> u.text = "hello\n\n" && u.files = None | _ -> false)
+    && (match MW470.append_notes [ Message.user "hello" ] [ [ ""; "" ] ] with
+       | [ Message.User u ] -> u.text = "hello\n\n\n\n" | _ -> false));
+  check "D470 append_notes system skill shell dropped"
+    ((match MW470.append_notes [ Message.system "sys" ] [ [ "note" ] ] with
+        | [ Message.System s ] -> s.text = "sys" | _ -> false) && (match
+          MW470.append_notes [ Message.skill ~skill:"s470" ~name:"n470" "txt" ] [ [ "note" ] ] with
+        | [ Message.Skill s ] -> s.text = "txt" | _ -> false) && (match MW470.append_notes
+            [ Message.shell ~shellID:"sh470" ~command:"ls" ~status:"exited" () ] [ [ "note" ] ] with
+        | [ Message.Shell s ] -> s.command = "ls" && s.output = None | _ -> false)
+    && MW470.append_notes [] [] = [] && (match MW470.append_notes
+           [ Message.assistant ~agent:"a470" ~model:model470 [] ] [ [ "n" ] ] with
+       | [ Message.Assistant a ] -> List.length a.content = 1 | _ -> false));
+  let route470 = MW470.route ~provider_id:"p470" ~model_id:"m470" ~base_url:"" in
+  let vids470 = List.init 6 (fun i -> Message.user
+          ~files:[ img470 ~mime:"video/mp4" (Printf.sprintf "v%d.mp4" i) ] "") in
+  let bound_v470, sent_v470 = MW470.bound_history ~session_id:"ses470v" ~route:route470 vids470 in
+  check "D470 bound default video hysteresis keeps three"
+    (sent_v470 = ({ ML470.image = 0; pdf = 0; video = 3; audio = 0 }, 12) && List.map (function
+           | Message.User u -> if MW470.is_removed_note u.text then "note" else "kept" | _ -> "?")
+         bound_v470 = [ "note"; "note"; "note"; "kept"; "kept"; "kept" ] && (match bound_v470 with
+       | Message.User u :: _ -> u.text
+           = "[This video was removed to reduce the request size and is \
+              no longer available. Do not make claims about its contents \
+              from memory. If needed, read v0.mp4 again or ask the user \
+              to attach it again.]"
+       | _ -> false));
+  let pdfs470 = List.init 6 (fun i -> Message.user ~files:
+            [ img470 ~mime:"application/pdf" (Printf.sprintf "d%d.pdf" i) ] "") in
+  let bound_p470, sent_p470 = MW470.bound_history ~session_id:"ses470p" ~route:route470 pdfs470 in
+  let av470 = List.init 3 (fun i -> Message.user
+          ~files:[ img470 ~mime:"audio/mpeg" (Printf.sprintf "a%d" i) ] "") @ List.init 3 (fun i ->
+          Message.user ~files:[ img470 ~mime:"video/mp4" (Printf.sprintf "v%d" i) ] "") in
+  let _, sent_av470 = MW470.bound_history ~session_id:"ses470av" ~route:route470 av470 in
+  check "D470 bound pdf uncapped audio video combined" (bound_p470 = pdfs470
+    && sent_p470 = ({ ML470.image = 0; pdf = 6; video = 0; audio = 0 }, 24) && sent_av470
+       = ({ ML470.image = 0; pdf = 0; video = 3; audio = 0 }, 12));
+  let falsepos470 = [ Message.user "[This is my own bracketed text";
+      Message.assistant_text ~agent:"a470" ~model:model470 "[This assistant note-looking" ] in
+  let bound_f470, sent_f470 = MW470.bound_history ~session_id:"ses470f" ~route:route470 falsepos470
+  in
+  check "D470 bound ordinary note-looking text duplicated" (sent_f470 = (ML470.zero_counts, 0)
+    && (match bound_f470 with | [ Message.User u; Message.Assistant a ] -> u.text
+           = "[This is my own bracketed text\n\n[This is my own bracketed text"
+           && List.length a.content = 2 | _ -> false));
+  let six470 = List.init 6 (fun i -> Message.user ~files:[ img470 (Printf.sprintf "i%d.png" i) ] "")
+  in
+  let sent6_470 = ({ ML470.image = 6; pdf = 0; video = 0; audio = 0 }, 24) in
+  let halve_case470 label message =
+    let r = MW470.route ~provider_id:("p470" ^ label) ~model_id:"m470" ~base_url:"" in
+    let ok = MW470.record_failure ~session_id:("ses470" ^ label) ~route:r
+        ~problem:"media-limit" ~message ~sent:sent6_470 in
+    let _, s = MW470.bound_history ~session_id:("ses470" ^ label) ~route:r six470 in
+    let _, s_other = MW470.bound_history ~session_id:"ses470other" ~route:r six470 in
+    (ok, s, s_other) in
+  check "D470 record cap above sent halving session only"
+    (halve_case470 "capbig" "maximum of 100 images per request" = ( true,
+         ({ ML470.image = 2; pdf = 0; video = 0; audio = 0 }, 8), sent6_470 )
+    && halve_case470 "cap6eq" "maximum of 6 images per request" = ( true,
+           ({ ML470.image = 2; pdf = 0; video = 0; audio = 0 }, 8), sent6_470 )
+    && halve_case470 "nomsg" "" = ( true, ({ ML470.image = 2; pdf = 0; video = 0; audio = 0 }, 8),
+           sent6_470 ));
+  check "D470 record explicit cap route shared"
+    (halve_case470 "cap4" "maximum of 4 images per request" = ( true,
+         ({ ML470.image = 4; pdf = 0; video = 0; audio = 0 }, 16),
+         ({ ML470.image = 4; pdf = 0; video = 0; audio = 0 }, 16) )
+    && halve_case470 "cap0" "maximum of 0 images per request"
+       = (true, (ML470.zero_counts, 0), (ML470.zero_counts, 0)));
+  check "D470 record problem exact payload negative" (not
+       (MW470.record_failure ~session_id:"ses470case" ~route:
+            (MW470.route ~provider_id:"p470case" ~model_id:"m470" ~base_url:"")
+          ~problem:"Media-Limit" ~message:"maximum of 4 images" ~sent:sent6_470) && not
+         (MW470.record_failure ~session_id:"ses470space" ~route:
+              (MW470.route ~provider_id:"p470space" ~model_id:"m470" ~base_url:"")
+            ~problem:" media-limit" ~message:"maximum of 4 images" ~sent:sent6_470) && not
+         (MW470.record_failure ~session_id:"ses470neg" ~route:
+              (MW470.route ~provider_id:"p470neg" ~model_id:"m470" ~base_url:"")
+            ~problem:"payload-too-large" ~message:"x" ~sent:(ML470.zero_counts, -5)));
+  let route_pdf470 = MW470.route ~provider_id:"p470pdf" ~model_id:"m470" ~base_url:"" in
+  let pdfs5_470 = List.filteri (fun i _ -> i < 5) pdfs470 in
+  check "D470 record pdf cap bound note shared"
+    (MW470.record_failure ~session_id:"ses470pdf" ~route:route_pdf470
+       ~problem:"media-limit" ~message:"maximum of 2 PDFs per request"
+       ~sent:({ ML470.image = 0; pdf = 5; video = 0; audio = 0 }, 20) && (let bound, sent =
+          MW470.bound_history ~session_id:"ses470pdf" ~route:route_pdf470 pdfs5_470 in
+        sent = ({ ML470.image = 0; pdf = 1; video = 0; audio = 0 }, 4) && (match bound with
+           | Message.User u :: _ -> u.text = "[This PDF was removed to reduce the request size and \
+                  is no longer available. Do not make claims about its \
+                  contents from memory. If needed, read d0.pdf again or \
+                  ask the user to attach it again.]" | _ -> false)) && snd
+         (MW470.bound_history ~session_id:"ses470other2" ~route:route_pdf470 pdfs5_470)
+       = ({ ML470.image = 0; pdf = 1; video = 0; audio = 0 }, 4));
+  let route_tool470 = MW470.route ~provider_id:"p470tool" ~model_id:"m470" ~base_url:"" in
+  let hist_tool470 = List.init 6 (fun _ -> Message.assistant ~agent:"a470" ~model:model470 [ tool470
+              [ Message.ToolFile { uri = "data:image/png;base64,AAAA";
+                    mime = "image/png"; name = Some "t.png" } ] ]) in
+  check "D470 bound dropped tool file stays remeasures"
+    (MW470.record_failure ~session_id:"ses470tool" ~route:route_tool470 ~problem:"media-limit"
+       ~message:"maximum of 4 images per request" ~sent:sent6_470 && (let bound, sent =
+         MW470.bound_history ~session_id:"ses470tool" ~route:route_tool470 hist_tool470 in
+       sent = ({ ML470.image = 4; pdf = 0; video = 0; audio = 0 }, 104)
+       && MW470.measure_history bound = ({ ML470.image = 6; pdf = 0; video = 0; audio = 0 }, 156)
+       && (match bound with | Message.Assistant a :: _ -> List.length a.content = 2 | _ -> false)));
+  let route_pl470 = MW470.route ~provider_id:"p470pl" ~model_id:"m470" ~base_url:"" in
+  check "D470 record payload repeat tightens to floor" (List.map (fun bytes ->
+         MW470.record_failure ~session_id:"ses470pl" ~route:route_pl470
+           ~problem:"payload-too-large" ~message:"x" ~sent:(ML470.zero_counts, bytes))
+       [ 100; 100; 50; 2; 1; 1 ] = [ true; true; true; true; true; false ] && snd
+         (MW470.bound_history ~session_id:"ses470pl" ~route:route_pl470 six470)
+       = (ML470.zero_counts, 0));
+  let route_one470 = MW470.route ~provider_id:"p470one" ~model_id:"m470" ~base_url:"" in
+  check "D470 record payload one byte drops all"
+    (MW470.record_failure ~session_id:"ses470one" ~route:route_one470
+       ~problem:"payload-too-large" ~message:"x" ~sent:(ML470.zero_counts, 1) && (match
+         MW470.bound_history ~session_id:"ses470one" ~route:route_one470
+           [ Message.user ~files:[ img470 "a.png" ] "hi" ] with | [ Message.User u ], sent ->
+           sent = (ML470.zero_counts, 0) && String.length u.text > 2 && MW470.is_removed_note
+                (String.sub u.text 4 (String.length u.text - 4)) | _ -> false));
+  check "D470 measure unknown mime excluded clear noop" (MW470.measure_history [ Message.user
+           ~files: [ img470 ~mime:"text/plain" ~data:(String.make 40 'x') "a.txt" ] "";
+         Message.assistant ~agent:"a470" ~model:model470 [ tool470 [ Message.ToolFile
+                   { uri = "data:text/plain;base64,AAAA";
+                     mime = "text/plain"; name = None } ] ] ] = (ML470.zero_counts, 0)
+    && (MW470.clear_session "ses470-never";
+        MW470.clear_session "";
+        MW470.clear_session "ses470nomsg";
+        MW470.clear_session "ses470nomsg";
+        snd (MW470.bound_history ~session_id:"ses470nomsg" ~route:
+               (MW470.route ~provider_id:"p470nomsg" ~model_id:"m470" ~base_url:"") six470)
+        = sent6_470) && MW470.bound_history ~session_id:"ses470e" ~route:route470 []
+       = ([], (ML470.zero_counts, 0)));
+
+
   print_endline "test_serve_slice_a ok"
