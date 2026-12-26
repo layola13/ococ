@@ -151,11 +151,15 @@ fn dl_redact(text: Str) -> Str {
                     // D424: an auth scheme is not the credential;
                     // keep Bearer/Basic and redact the token after
                     // it (mirrors lib/debug_log.ml).
+                    let is_digest: bool =
+                        dl_starts_with_at(lower, j, dl_lit("digest"));
                     let scheme_len: u64 = 0;
                     if dl_starts_with_at(lower, j, dl_lit("bearer")) {
                         scheme_len = 6;
                     } else if dl_starts_with_at(lower, j, dl_lit("basic")) {
                         scheme_len = 5;
+                    } else if is_digest {
+                        scheme_len = 6;
                     };
                     let after: u64 = j + scheme_len;
                     let handled: bool = false;
@@ -172,7 +176,19 @@ fn dl_redact(text: Str) -> Str {
                             && dl_is_token_char(str_byte(text, k)) {
                             out = dl_push_range(out, text, j, k - j);
                             out = dl_push_str(out, dl_lit("[redacted]"));
-                            i = dl_skip_token(text, k);
+                            if is_digest {
+                                // D425: Digest parameters carry
+                                // the response hash; skip to end
+                                // of line (mirrors lib).
+                                let e: u64 = k;
+                                while e < text.len
+                                    && str_byte(text, e) != 10 {
+                                    e = e + 1;
+                                }
+                                i = e;
+                            } else {
+                                i = dl_skip_token(text, k);
+                            };
                             handled = true;
                         };
                     };

@@ -124253,7 +124253,7 @@ None, None ));
   check "D424 non scheme value unchanged shape"
     (DL424.redact "authorization: abc123" = "authorization: [redacted]"
      && DL424.redact "authorization: Digest abc123"
-        = "authorization: [redacted] abc123");
+        = "authorization: Digest [redacted]");
   check "D424 bearer credential charset stop"
     (DL424.redact "authorization: Bearer abc123, next"
      = "authorization: Bearer [redacted], next");
@@ -124262,5 +124262,43 @@ None, None ));
      && DL424.redact "bearer abc123 rest" = "bearer [redacted] rest");
   check "D424 plain bearer word no key"
     (DL424.redact "the bearer of news" = "the bearer [redacted] news");
+
+  (* D425 (muse 97718): fix Debug_log.redact Digest credential
+     retention, the section after D424 Bearer/Basic. Digest
+     parameters are a comma-separated key="value" list whose
+     response hash is credential material, so keeping the
+     scheme and redacting only the first token would still
+     leave it in the log: the whole rest of the line is
+     skipped, in both lib/debug_log.ml and the SLA mirror.
+     Scheme alone or glued still redacts as one value, and
+     the next line is untouched. *)
+  let module DL425 = Debug_log in
+  check "D425 digest params whole line"
+    (DL425.redact
+       "authorization: Digest username=\"alice\", realm=\"r\", \
+        nonce=\"n1\", uri=\"/x\", response=\"deadbeefcafe\""
+     = "authorization: Digest [redacted]");
+  check "D425 digest case and tab"
+    (DL425.redact "AUTHORIZATION:\tDIGEST\tresponse=\"abc123\""
+     = "AUTHORIZATION:\tDIGEST\t[redacted]"
+     && DL425.redact "authorization: digest response=abc123, qop=auth"
+        = "authorization: digest [redacted]");
+  check "D425 digest next line untouched"
+    (DL425.redact
+       "authorization: Digest response=\"abc123\"\nstatus 401 retry"
+     = "authorization: Digest [redacted]\nstatus 401 retry");
+  check "D425 digest scheme alone and glued"
+    (DL425.redact "authorization: Digest"
+     = "authorization: [redacted]"
+     && DL425.redact "authorization: Digestabc123"
+        = "authorization: [redacted]");
+  check "D425 digest other key"
+    (DL425.redact "secret: Digest response=\"abc123\""
+     = "secret: Digest [redacted]");
+  check "D425 bearer basic unchanged"
+    (DL425.redact "authorization: Bearer abc123 rest"
+     = "authorization: Bearer [redacted] rest"
+     && DL425.redact "authorization: Basic dXNlcjpwYXNz end"
+        = "authorization: Basic [redacted] end");
 
   print_endline "test_serve_slice_a ok"

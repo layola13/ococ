@@ -171,9 +171,11 @@ let redact text =
                    and redact the token after it, instead of
                    eating "Bearer" as the value and leaving the
                    credential in the log (D424, muse 97695). *)
+                let is_digest = starts_with_at !j "digest" in
                 let scheme_len =
                   if starts_with_at !j "bearer" then 6
                   else if starts_with_at !j "basic" then 5
+                  else if is_digest then 6
                   else 0
                 in
                 let after = !j + scheme_len in
@@ -188,7 +190,19 @@ let redact text =
                   if !k < n && is_token_char text.[!k] then begin
                     Buffer.add_string buf (String.sub text !j (!k - !j));
                     Buffer.add_string buf "[redacted]";
-                    go (skip_token !k)
+                    if is_digest then begin
+                      (* Digest parameters are a comma-separated
+                         key="value" list whose response hash is
+                         credential material (D425, muse 97718):
+                         redacting only the first token would leave
+                         it in the log, so skip to end of line. *)
+                      let e = ref !k in
+                      while !e < n && text.[!e] <> '\n' do
+                        incr e
+                      done;
+                      go !e
+                    end
+                    else go (skip_token !k)
                   end
                   else begin
                     Buffer.add_string buf "[redacted]";
