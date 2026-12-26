@@ -117572,5 +117572,345 @@ None, None ));
       && M.string_field "a" (obj392 [ ("a", Json.Bool false) ]) = None
       && M.string_field "missing" (obj392 []) = None));
 
+  (* D393 (self-select, serve P0): Drive_ui deep boundary.
+     D144 pinned headline handshake/handle/dispatch/endpoint/header
+     shapes; this face deepens the remainder: non-object and
+     non-string handshake fields, exact version-token matching,
+     duplicate/missing capability wording, method case sensitivity,
+     execute params passthrough, dispatch id shapes (explicit null
+     is answered, absent id is not), non-object requests, harness
+     Failure vs non-Failure propagation, parse_endpoint int syntax,
+     header_value duplicate/empty/CR edges, and start/stop/bind
+     lifecycle. Extracted probe verified locally against lib source
+     (json, project_id, websocket, drive_ui byte copies); native
+     deferred.
+     Residuals pinned as-is for muse ruling: offeredVersions matches
+     the raw token "1" only ("1.0"/"01" rejected); duplicate missing
+     capabilities repeat in the error; explicit "id":null is
+     answered while a missing id is a silent notification;
+     parse_endpoint accepts int_of_string syntax (+80, 0x50, 8_080,
+     -1) and raises bare Failure "int_of_string" on overflow/junk;
+     header_value does not trim the queried name; Json.parse keeps the\n     last duplicate key while Json.find on a hand-built object\n     returns the first; capability-only
+     ui.click.semantic/ui.recording.pointer stay unknown to handle
+     (already D144). *)
+  (let module DU = Drive_ui in
+   let exec393 = ref [] in
+   let harness393 : DU.harness =
+     {
+       DU.capture = (fun () -> Json.String "cap393");
+       state = (fun () -> Json.String "state393");
+       snapshot = (fun () -> Json.String "snap393");
+       matches = (fun text -> text = "hit393" || text = "");
+       execute =
+         (fun action params ->
+           exec393 := (action, params) :: !exec393;
+           if action = "ui.press" then Ok (Json.String "pressed393")
+           else if action = "ui.click" then raise (Failure "click393")
+           else if action = "ui.mouse" then raise Not_found
+           else Ok (Json.String ("exec:" ^ action)));
+     }
+   in
+   let ui393 =
+     DU.start ~endpoint:"ws://127.0.0.1:0" ~version:"9.9.393" harness393
+   in
+   let fails393 f message =
+     match (try ignore (f ()); None with Failure m -> Some m) with
+     | Some m -> m = message
+     | None -> false
+   in
+   let hs393 params = DU.handshake ui393 params in
+   let ok393 extra =
+     Json.Object
+       ([
+          ("expectedRole", Json.String "ui");
+          ("offeredVersions", Json.Array [ Json.Number "1" ]);
+        ]
+       @ extra)
+   in
+   check "D393 handshake non-object params role empty"
+     (fails393 (fun () -> hs393 (Json.Array []))
+        "Expected simulation endpoint role , received ui"
+      && fails393 (fun () -> hs393 (Json.String "ui"))
+           "Expected simulation endpoint role , received ui"
+      && fails393
+           (fun () ->
+             hs393
+               (Json.Object
+                  [
+                    ("expectedRole", Json.Number "7");
+                    ("offeredVersions", Json.Array [ Json.Number "1" ]);
+                  ]))
+           "Expected simulation endpoint role , received ui");
+   check "D393 handshake role case and space sensitive"
+     (fails393
+        (fun () ->
+          hs393
+            (Json.Object
+               [
+                 ("expectedRole", Json.String "UI");
+                 ("offeredVersions", Json.Array [ Json.Number "1" ]);
+               ]))
+        "Expected simulation endpoint role UI, received ui"
+      && fails393
+           (fun () ->
+             hs393
+               (Json.Object
+                  [
+                    ("expectedRole", Json.String " ui");
+                    ("offeredVersions", Json.Array [ Json.Number "1" ]);
+                  ]))
+           "Expected simulation endpoint role  ui, received ui");
+   check "D393 handshake version raw token only"
+     (List.for_all
+        (fun token ->
+          fails393
+            (fun () ->
+              hs393
+                (Json.Object
+                   [
+                     ("expectedRole", Json.String "ui");
+                     ("offeredVersions", Json.Array [ Json.Number token ]);
+                   ]))
+            "No mutually supported simulation protocol version")
+        [ "1.0"; "01"; " 1"; "+1" ]
+      && fails393
+           (fun () ->
+             hs393
+               (Json.Object
+                  [
+                    ("expectedRole", Json.String "ui");
+                    ("offeredVersions", Json.Array [ Json.String "1" ]);
+                  ]))
+           "No mutually supported simulation protocol version");
+   check "D393 handshake duplicate keys first wins"
+     (match
+        hs393
+          (Json.Object
+             [
+               ("expectedRole", Json.String "ui");
+               ("expectedRole", Json.String "core");
+               ("offeredVersions", Json.Array [ Json.Number "1" ]);
+               ("offeredVersions", Json.Array [ Json.Number "2" ]);
+             ])
+      with
+     | Json.Object fields ->
+         List.assoc_opt "role" fields = Some (Json.String "ui")
+     | _ -> false);
+   check "D393 handshake duplicate missing caps repeat"
+     (fails393
+        (fun () ->
+          hs393
+            (ok393
+               [
+                 ( "requiredCapabilities",
+                   Json.Array
+                     [
+                       Json.String "ui.nope";
+                       Json.String "ui.type";
+                       Json.String "ui.nope";
+                     ] );
+               ]))
+        "Simulation endpoint is missing required capabilities: ui.nope, \
+         ui.nope");
+   check "D393 handshake capability case sensitive and empty ok"
+     (fails393
+        (fun () ->
+          hs393
+            (ok393
+               [
+                 ( "requiredCapabilities",
+                   Json.Array [ Json.String "UI.TYPE" ] );
+               ]))
+        "Simulation endpoint is missing required capabilities: UI.TYPE"
+      && (match
+            hs393
+              (ok393 [ ("requiredCapabilities", Json.Array []) ])
+          with
+         | Json.Object fields ->
+             List.assoc_opt "surface" fields = Some (Json.String "terminal")
+         | _ -> false));
+   check "D393 string_field helper shapes"
+     (DU.string_field (Json.Object [ ("a", Json.String "v") ]) "a"
+      = Some "v"
+      && DU.string_field (Json.Object [ ("a", Json.Number "1") ]) "a" = None
+      && DU.string_field (Json.Array []) "a" = None
+      && DU.string_field Json.Null "a" = None);
+   check "D393 handle method case and space sensitive"
+     (fails393 (fun () -> DU.handle ui393 "UI.STATE" (Json.Object []))
+        "Unknown simulation method: UI.STATE"
+      && fails393 (fun () -> DU.handle ui393 " ui.state" (Json.Object []))
+           "Unknown simulation method:  ui.state"
+      && fails393 (fun () -> DU.handle ui393 "ui.state " (Json.Object []))
+           "Unknown simulation method: ui.state ");
+   check "D393 handle matches explicit empty text"
+     (DU.handle ui393 "ui.matches"
+        (Json.Object [ ("text", Json.String "") ])
+      = Json.Bool true
+      && DU.handle ui393 "ui.matches" (Json.String "hit393")
+         = Json.Bool true);
+   check "D393 handle press ok and params passthrough"
+     (let params =
+        Json.Object [ ("key", Json.String "Enter"); ("n", Json.Number "3") ]
+      in
+      DU.handle ui393 "ui.press" params = Json.String "pressed393"
+      && !exec393 = [ ("ui.press", params) ]);
+   check "D393 handle execute failure propagates"
+     (fails393 (fun () -> DU.handle ui393 "ui.click" (Json.Object []))
+        "click393");
+   check "D393 handle non-failure propagates"
+     (match
+        (try
+           ignore (DU.handle ui393 "ui.mouse" (Json.Object []));
+           `None
+         with
+        | Not_found -> `Not_found
+        | Failure _ -> `Failure)
+      with
+     | `Not_found -> true
+     | _ -> false);
+   let sent393 = ref [] in
+   let send393 text = sent393 := text :: !sent393 in
+   let dispatch393 input =
+     sent393 := [];
+     DU.dispatch ui393 send393 input;
+     List.rev !sent393
+   in
+   check "D393 dispatch explicit null id answered"
+     (dispatch393 "{\"id\":null,\"method\":\"ui.state\"}"
+      = [ "{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":\"state393\"}" ]);
+   check "D393 dispatch id shapes preserved"
+     (dispatch393 "{\"id\":0,\"method\":\"ui.capture\"}"
+      = [ "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":\"cap393\"}" ]
+      && dispatch393 "{\"id\":false,\"method\":\"ui.snapshot\"}"
+         = [ "{\"jsonrpc\":\"2.0\",\"id\":false,\"result\":\"snap393\"}" ]
+      && dispatch393 "{\"id\":[1,\"x\"],\"method\":\"ui.state\"}"
+         = [ "{\"jsonrpc\":\"2.0\",\"id\":[1,\"x\"],\"result\":\"state393\"}" ]);
+   check "D393 dispatch non-object request error id null"
+     (match dispatch393 "[1,2]" with
+     | [ text ] -> (
+         match Json.parse text with
+         | Ok (Json.Object fields) -> (
+             List.assoc_opt "id" fields = Some Json.Null
+             &&
+             match List.assoc_opt "error" fields with
+             | Some (Json.Object error) ->
+                 List.assoc_opt "message" error
+                 = Some (Json.String "Unknown simulation method: ")
+             | _ -> false)
+         | _ -> false)
+     | _ -> false);
+   check "D393 dispatch non-string method defaults empty"
+     (match dispatch393 "{\"id\":5,\"method\":7}" with
+     | [ text ] -> (
+         match Json.parse text with
+         | Ok (Json.Object fields) -> (
+             List.assoc_opt "id" fields = Some (Json.Number "5")
+             &&
+             match List.assoc_opt "error" fields with
+             | Some (Json.Object error) ->
+                 List.assoc_opt "message" error
+                 = Some (Json.String "Unknown simulation method: ")
+             | _ -> false)
+         | _ -> false)
+     | _ -> false);
+   check "D393 dispatch params non-object passthrough"
+     (exec393 := [];
+      dispatch393 "{\"id\":6,\"method\":\"ui.type\",\"params\":[\"a\"]}"
+      = [ "{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":\"exec:ui.type\"}" ]
+      && !exec393 = [ ("ui.type", Json.Array [ Json.String "a" ]) ]);
+   check "D393 dispatch harness failure envelope"
+     (match dispatch393 "{\"id\":7,\"method\":\"ui.click\"}" with
+     | [ text ] -> (
+         match Json.parse text with
+         | Ok (Json.Object fields) -> (
+             match List.assoc_opt "error" fields with
+             | Some (Json.Object error) ->
+                 List.assoc_opt "code" error = Some (Json.Number "-32000")
+                 && List.assoc_opt "message" error
+                    = Some (Json.String "click393")
+             | _ -> false)
+         | _ -> false)
+     | _ -> false);
+   check "D393 dispatch notification error still sent"
+     (match dispatch393 "{\"method\":\"ui.nope\"}" with
+     | [ text ] -> (
+         match Json.parse text with
+         | Ok (Json.Object fields) ->
+             List.assoc_opt "id" fields = Some Json.Null
+             && List.mem_assoc "error" fields
+         | _ -> false)
+     | _ -> false);
+   check "D393 dispatch duplicate keys parser last wins"
+     (match
+        dispatch393
+          "{\"id\":1,\"id\":2,\"method\":\"ui.state\",\"method\":\"ui.nope\"}"
+      with
+     | [ text ] -> (
+         match Json.parse text with
+         | Ok (Json.Object fields) -> (
+             List.assoc_opt "id" fields = Some (Json.Number "2")
+             &&
+             match List.assoc_opt "error" fields with
+             | Some (Json.Object error) ->
+                 List.assoc_opt "message" error
+                 = Some (Json.String "Unknown simulation method: ui.nope")
+             | _ -> false)
+         | _ -> false)
+     | _ -> false);
+   check "D393 parse_endpoint int syntax accepted"
+     (DU.parse_endpoint "ws://127.0.0.1:+80" = 80
+      && DU.parse_endpoint "ws://127.0.0.1:0x50" = 80
+      && DU.parse_endpoint "ws://127.0.0.1:8_080" = 8080
+      && DU.parse_endpoint "ws://127.0.0.1:-1" = -1
+      && DU.parse_endpoint "ws://127.0.0.1:08080/" = 8080);
+   check "D393 parse_endpoint junk bare int failure"
+     (List.for_all
+        (fun endpoint ->
+          fails393 (fun () -> DU.parse_endpoint endpoint) "int_of_string")
+        [
+          "ws://127.0.0.1:80x";
+          "ws://127.0.0.1: 80";
+          "ws://127.0.0.1:80?x=1";
+          "ws://127.0.0.1:99999999999999999999";
+          "ws://127.0.0.1:/path";
+        ]);
+   check "D393 header_value duplicate first and empty value"
+     (DU.header_value [ "X-A: first"; "X-A: second" ] "x-a" = Some "first"
+      && DU.header_value [ "X-Empty:" ] "x-empty" = Some ""
+      && DU.header_value [ "X-Empty:   " ] "x-empty" = Some "");
+   check "D393 header_value crlf and tab trim"
+     (DU.header_value [ "Host: h393\r" ] "host" = Some "h393"
+      && DU.header_value [ "X-T:\tv393\t" ] "x-t" = Some "v393");
+   check "D393 header_value query name not trimmed"
+     (DU.header_value [ "Host: h393" ] " host" = None
+      && DU.header_value [ "Host: h393" ] "HOST" = Some "h393"
+      && DU.header_value [ ": v393" ] "" = Some "v393");
+   check "D393 start invalid endpoint raises"
+     (fails393
+        (fun () ->
+          DU.start ~endpoint:"ws://localhost:0" ~version:"v" harness393)
+        "Invalid Drive ui endpoint: ws://localhost:0");
+   check "D393 bind same port raises unix error"
+     (let port_text =
+        let u = DU.url ui393 in
+        String.sub u 15 (String.length u - 15)
+      in
+      match
+        (try
+           ignore
+             (DU.start
+                ~endpoint:("ws://127.0.0.1:" ^ port_text)
+                ~version:"v" harness393);
+           `None
+         with Unix.Unix_error (Unix.EADDRINUSE, _, _) -> `In_use)
+      with
+      | `In_use -> true
+      | `None -> false);
+   DU.stop ui393;
+   check "D393 stop idempotent url unchanged"
+     (DU.stop ui393;
+      let u = DU.url ui393 in
+      String.length u > 15 && String.sub u 0 15 = "ws://127.0.0.1:"));
+
 
   print_endline "test_serve_slice_a ok"
