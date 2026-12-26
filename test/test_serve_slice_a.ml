@@ -128062,4 +128062,347 @@ None, None ));
            G441.result_events (started441 "s" G441.Completed route)
              (fun _ -> failwith "expand boom")));
 
+  (* D442 (self-select, serve P0, codemode skipped): Shell_result
+     deep boundary remainder. D86 is the only prior D face
+     (git log --grep Shell_result: D86 alone) and D400-D441 did
+     not touch it; D86 plus test_ut_core5/14 pinned the happy
+     shapes. This face pins the remainder: output projection
+     exactness, interrupted branch precedence and trim edges,
+     the full signal table, notice timeout rendering at the
+     fractional/large/negative edges, metadata omission with
+     empty strings, utf16_length on invalid UTF-8, background
+     and notification passthrough, and user_notification
+     status/state composition at the case and missing-capture
+     edges. Pure functions only, no lib change: no true bug
+     found. Residuals pinned as-is: a negative timeout_ms
+     renders negative seconds, a large timeout_ms rounds via
+     %g (123456789 -> 123457 seconds), utf16_length swallows
+     the byte after a lone continuation byte and counts 0xff
+     as a surrogate pair, and notification attributes are not
+     escaped. *)
+  let module S442 = Shell_result in
+  let out442 ?(output = "") ?(truncated = false) ?exit ?signal
+      ?(timeout = false) ?killed () : S442.output =
+    { S442.output = output; S442.truncated = truncated; S442.exit = exit;
+      S442.signal = signal; S442.timeout = timeout; S442.killed = killed }
+  in
+  let info442 ?(id = "sh1") ?(status = "completed") ?(command = "make")
+      ?(file = "/tmp/sh1.out") ?exit ?signal () : S442.info =
+    { S442.id = id; S442.status = status; S442.command = command;
+      S442.cwd = "/tmp"; S442.shell = "/bin/sh"; S442.file = file;
+      S442.exit = exit; S442.signal = signal }
+  in
+  let cap442 ?(truncated = false) ?killed output : S442.capture option =
+    Some
+      { S442.output = output; S442.truncated = truncated;
+        S442.killed = killed }
+  in
+  let contains442 hay needle =
+    let hl = String.length hay and nl = String.length needle in
+    let rec go i =
+      i + nl <= hl && (String.sub hay i nl = needle || go (i + 1))
+    in
+    nl = 0 || go 0
+  in
+  check "D442 output projection capture passthrough timeout exact"
+    (let o =
+       S442.output
+         { S442.info =
+             info442 ~status:"timeout" ~exit:124 ~signal:"SIGTERM" ();
+           S442.capture =
+             cap442 ~truncated:true ~killed:"daemon gone" "part\n" }
+     in
+     o.S442.output = "part\n" && o.S442.truncated
+     && o.S442.exit = Some 124 && o.S442.signal = Some "SIGTERM"
+     && o.S442.timeout && o.S442.killed = Some "daemon gone");
+  check "D442 output none capture defaults status case empty capture"
+    (let o =
+       S442.output
+         { S442.info = info442 ~status:"Timeout" ~exit:0 (); S442.capture = None }
+     in
+     o.S442.output = S442.missing && not o.S442.truncated
+     && o.S442.exit = Some 0 && o.S442.signal = None && not o.S442.timeout
+     && o.S442.killed = None
+     && (let o2 =
+           S442.output
+             { S442.info = info442 ~status:"timeout " ();
+               S442.capture = cap442 "" }
+         in
+         o2.S442.output = "" && not o2.S442.timeout));
+  check "D442 interrupted truncated branch beats empty and trim"
+    (let r =
+       S442.interrupted
+         { S442.info = info442 (); S442.capture = cap442 ~truncated:true "" }
+     in
+     r.S442.output = ""
+     && r.S442.notice = "Command interrupted by the user (shell ID: sh1)."
+     && r.S442.message = r.S442.notice
+     && (let r2 =
+           S442.interrupted
+             { S442.info = info442 ();
+               S442.capture = cap442 ~truncated:true "x\n" }
+         in
+         r2.S442.output = "x\n"
+         && r2.S442.message = "x\n\n\n" ^ r2.S442.notice));
+  check "D442 interrupted trims exactly one trailing newline"
+    (let r =
+       S442.interrupted { S442.info = info442 (); S442.capture = cap442 "\n" }
+     in
+     r.S442.output = ""
+     && r.S442.notice
+        = "[full output saved to /tmp/sh1.out]\n\n\
+           Command interrupted by the user (shell ID: sh1)."
+     && r.S442.message = r.S442.notice
+     && (let r2 =
+           S442.interrupted
+             { S442.info = info442 (); S442.capture = cap442 "x\n\n" }
+         in
+         r2.S442.output = "x\n"
+         && r2.S442.message = "x\n\n\n" ^ r2.S442.notice));
+  check "D442 interrupted cr crlf space output kept"
+    (let get s =
+       (S442.interrupted { S442.info = info442 (); S442.capture = cap442 s })
+         .S442.output
+     in
+     get "x\r" = "x\r" && get "x\r\n" = "x\r" && get " " = " "
+     && get "\r\n" = "\r");
+  check "D442 interrupted running exact empty id and file"
+    (let notice status =
+       (S442.interrupted
+          { S442.info = info442 ~status (); S442.capture = cap442 "x" })
+         .S442.notice
+     in
+     not (contains442 (notice "Running") "still being stopped")
+     && not (contains442 (notice "running ") "still being stopped")
+     && contains442 (notice "running") "still being stopped"
+     && (let r =
+           S442.interrupted
+             { S442.info = info442 ~id:"" ~file:"" ~status:"running" ();
+               S442.capture = cap442 "" }
+         in
+         r.S442.output = ""
+         && r.S442.notice
+            = "[no output; output file: ]\n\n\
+               Command interrupted by the user (shell ID: ); it is still \
+               being stopped."
+         && r.S442.message = r.S442.notice));
+  check "D442 interrupted none capture running and completed"
+    (let r =
+       S442.interrupted
+         { S442.info = info442 ~status:"running" (); S442.capture = None }
+     in
+     r.S442.output = S442.missing
+     && r.S442.notice
+        = "Command interrupted by the user (shell ID: sh1); it is still \
+           being stopped."
+     && r.S442.message = S442.missing ^ "\n\n" ^ r.S442.notice
+     && (let r2 =
+           S442.interrupted { S442.info = info442 (); S442.capture = None }
+         in
+         r2.S442.notice = "Command interrupted by the user (shell ID: sh1)."));
+  check "D442 signal number full table"
+    (List.map
+       (fun name -> S442.signal_number name)
+       [ "SIGHUP"; "SIGINT"; "SIGQUIT"; "SIGILL"; "SIGTRAP"; "SIGABRT";
+         "SIGIOT"; "SIGBUS"; "SIGFPE"; "SIGKILL"; "SIGUSR1"; "SIGSEGV";
+         "SIGUSR2"; "SIGPIPE"; "SIGALRM"; "SIGTERM"; "SIGSTKFLT";
+         "SIGCHLD"; "SIGCONT"; "SIGSTOP"; "SIGTSTP"; "SIGTTIN"; "SIGTTOU";
+         "SIGURG"; "SIGXCPU"; "SIGXFSZ"; "SIGVTALRM"; "SIGPROF";
+         "SIGWINCH"; "SIGIO"; "SIGPOLL"; "SIGLOST"; "SIGPWR"; "SIGSYS";
+         "SIGUNUSED" ]
+     = List.map
+         (fun n -> Some n)
+         [ 1; 2; 3; 4; 5; 6; 6; 7; 8; 9; 10; 11; 12; 13; 14; 15; 16; 17;
+           18; 19; 20; 21; 22; 23; 24; 25; 26; 27; 28; 29; 29; 29; 30; 31;
+           31 ]);
+  check "D442 signal number rejects realtime cld case space"
+    (List.for_all
+       (fun name -> S442.signal_number name = None)
+       [ "SIGRTMIN"; "SIGRTMAX"; "SIGCLD"; "Sigterm"; "SIGTERM ";
+         " SIGTERM"; "TERM"; "SIG"; "SIG0"; "SIG32" ]);
+  check "D442 exit code negative zero with signal empty alias"
+    (S442.exit_code (out442 ~exit:(-2) ~signal:"SIGKILL" ()) = "-2"
+     && S442.exit_code (out442 ~exit:0 ~signal:"SIGKILL" ()) = "0"
+     && S442.exit_code (out442 ~signal:"" ()) = "unknown"
+     && S442.exit_code (out442 ~signal:"SIGIOT" ()) = "134 (SIGIOT)"
+     && S442.exit_code (out442 ~signal:"SIGLOST" ()) = "157 (SIGLOST)");
+  check "D442 notice empty killed beats timeout and signal"
+    (S442.notice ~timeout_ms:5000
+       (out442 ~signal:"SIGKILL" ~timeout:true ~killed:"" ())
+     = Some "");
+  check "D442 notice timeout fractional rendering"
+    (let n ms = S442.notice ~timeout_ms:ms (out442 ~exit:124 ~timeout:true ()) in
+     (match n 1 with
+      | Some s -> contains442 s "after 0.001 seconds"
+      | None -> false)
+     && (match n 999 with
+         | Some s -> contains442 s "after 0.999 seconds"
+         | None -> false)
+     && (match n 1001 with
+         | Some s -> contains442 s "after 1.001 seconds"
+         | None -> false)
+     && (match n 59999 with
+         | Some s -> contains442 s "after 59.999 seconds"
+         | None -> false));
+  check "D442 notice timeout integer and large rounding residual"
+    (let n ms = S442.notice ~timeout_ms:ms (out442 ~exit:124 ~timeout:true ()) in
+     (match n 3600000 with
+      | Some s -> contains442 s "after 3600 seconds"
+      | None -> false)
+     && (match n 123456789 with
+         | Some s -> contains442 s "after 123457 seconds"
+         | None -> false));
+  check "D442 notice timeout negative renders negative residual"
+    (let n ms = S442.notice ~timeout_ms:ms (out442 ~exit:124 ~timeout:true ()) in
+     (match n (-1) with
+      | Some s -> contains442 s "after -0.001 seconds"
+      | None -> false)
+     && (match n (-1000) with
+         | Some s -> contains442 s "after -1 seconds"
+         | None -> false)
+     && (match n (-1500) with
+         | Some s -> contains442 s "after -1.5 seconds"
+         | None -> false));
+  check "D442 notice unknown signal negative exit timeout exit zero"
+    (S442.notice (out442 ~signal:"SIGFOO" ()) = Some "Exit code: unknown"
+     && S442.notice (out442 ~exit:(-2) ()) = Some "Exit code: -2"
+     && (match S442.notice (out442 ~exit:0 ~timeout:true ()) with
+         | Some s ->
+             contains442 s "Command timed out. If" && contains442 s "Exit code: 0"
+         | None -> false)
+     && S442.notice ~timeout_ms:5000 (out442 ~exit:0 ())
+        = None);
+  check "D442 metadata absent empty strings negative exit"
+    (S442.metadata (out442 ()) = [ ("truncated", Json.Bool false) ]
+     && S442.metadata (out442 ~exit:(-2) ~signal:"" ~killed:"" ())
+        = [ ("truncated", Json.Bool false); ("exit", Json.Number "-2");
+            ("signal", Json.String ""); ("killed", Json.Bool true) ]);
+  check "D442 utf16 invalid lone and truncated swallow residual"
+    (S442.utf16_length "\x80" = 1 && S442.utf16_length "\x80a" = 1
+     && S442.utf16_length "\x80\x80" = 1
+     && S442.utf16_length "\xe2\x82" = 1
+     && S442.utf16_length "\xf0\x9f\x98" = 2
+     && S442.utf16_length "a\xc2" = 2);
+  check "D442 utf16 invalid ff five byte overlong surrogate"
+    (S442.utf16_length "\xff" = 2
+     && S442.utf16_length "\xf8\x88\x80\x80\x80" = 3
+     && S442.utf16_length "\xc0\x80" = 1
+     && S442.utf16_length "\xed\xa0\x80" = 1
+     && S442.utf16_length "a\x80b\xff c" = 4);
+  check "D442 background metadata space empty variants astral"
+    (S442.background_metadata (out442 ~output:" " ())
+     = [ ("outputLength", Json.Number "1") ]
+     && S442.background_metadata (out442 ())
+        = [ ("outputLength",
+             Json.Number (string_of_int (String.length "(no output)"))) ]
+     && S442.background_metadata (out442 ~exit:1 ())
+        = [ ("outputLength",
+             Json.Number (string_of_int (String.length "(no output)"))) ]
+     && S442.background_metadata (out442 ~output:"\xf0\x9f\x98\x80" ())
+        = [ ("outputLength", Json.Number "2") ]);
+  check "D442 background render empty and passthrough"
+    (S442.background_render "" ""
+     = "<background-result >\n\n</background-result>"
+     && S442.background_render "a=\"b\"" "</background-result>"
+        = "<background-result a=\"b\">\n</background-result>\n\
+           </background-result>");
+  check "D442 notification empty job wins unescaped attributes"
+    (let n =
+       S442.notification ~shell_id:"sh\"1" ~job_id:"" ~command:"a\"b\nc"
+         ~state:"weird\"state" ~text:"body"
+         ~output:(out442 ~output:"hi" ()) ()
+     in
+     n.S442.text
+     = "<background-result kind=\"shell\" id=\"\" state=\"weird\"state\" \
+        command=\"a\"b\nc\">\nbody\n</background-result>"
+     && List.map fst n.S442.metadata
+        = [ "source"; "shellID"; "jobID"; "state"; "truncated";
+            "outputLength" ]
+     && List.assoc_opt "jobID" n.S442.metadata = Some (Json.String "")
+     && List.assoc_opt "shellID" n.S442.metadata
+        = Some (Json.String "sh\"1"));
+  check "D442 notification output length needs job and output"
+    (let keys n = List.map fst n.S442.metadata in
+     keys
+       (S442.notification ~shell_id:"sh1" ~command:"ls" ~state:"completed"
+          ~text:"t" ~output:(out442 ~output:"hi" ~exit:0 ()) ())
+     = [ "source"; "shellID"; "state"; "truncated"; "exit" ]
+     && keys
+          (S442.notification ~shell_id:"sh1" ~job_id:"job1" ~command:"ls"
+             ~state:"completed" ~text:"t" ())
+        = [ "source"; "shellID"; "jobID"; "state" ]
+     && List.assoc_opt "outputLength"
+          (S442.notification ~shell_id:"sh1" ~job_id:"job1" ~command:"ls"
+             ~state:"completed" ~text:"t"
+             ~output:(out442 ~exit:0 ()) ())
+            .S442.metadata
+        = Some
+            (Json.Number
+               (string_of_int
+                  (String.length "(no output, exit code 0)"))));
+  check "D442 user notification timeout signal completed state"
+    (let n =
+       S442.user_notification
+         { S442.info = info442 ~status:"timeout" ~signal:"SIGTERM" ();
+           S442.capture = cap442 "part" }
+     in
+     contains442 n.S442.text "state=\"completed\""
+     && contains442 n.S442.text
+          "part\n\nCommand timed out. If it needs longer"
+     && contains442 n.S442.text "Exit code: 143 (SIGTERM)"
+     && List.map fst n.S442.metadata
+        = [ "source"; "shellID"; "state"; "truncated"; "signal"; "timeout" ]);
+  check "D442 user notification killed exit zero capital killed"
+    (let n =
+       S442.user_notification
+         { S442.info = info442 ~status:"killed" ~exit:0 ();
+           S442.capture = cap442 "part" }
+     in
+     contains442 n.S442.text "state=\"cancelled\""
+     && contains442 n.S442.text "part\n\nCancelled"
+     && (let n2 =
+           S442.user_notification
+             { S442.info = info442 ~status:"Killed" ~exit:0 ();
+               S442.capture = cap442 "part" }
+         in
+         contains442 n2.S442.text "state=\"completed\""
+         && not (contains442 n2.S442.text "Cancelled")));
+  check "D442 user notification none capture unknown and clean"
+    (let n =
+       S442.user_notification { S442.info = info442 (); S442.capture = None }
+     in
+     contains442 n.S442.text
+       (S442.missing ^ "\n\nExit code: unknown")
+     && (let n2 =
+           S442.user_notification
+             { S442.info = info442 ~exit:0 (); S442.capture = None }
+         in
+         contains442 n2.S442.text (S442.missing ^ "\n</background-result>")
+         && not (contains442 n2.S442.text "Exit code")));
+  check "D442 user notification empty exit zero negative space"
+    (let body exit output =
+       (S442.user_notification
+          { S442.info = info442 ~exit (); S442.capture = cap442 output })
+         .S442.text
+     in
+     contains442 (body 0 "") "(no output, exit code 0)\n</background-result>"
+     && contains442 (body (-2) "") "(no output)\n\nExit code: -2"
+     && contains442 (body 2 " ") "\n \n\nExit code: 2");
+  check "D442 user notification killed capture unknown signal"
+    (let n =
+       S442.user_notification
+         { S442.info = info442 ~exit:0 ();
+           S442.capture =
+             cap442 ~truncated:true ~killed:"daemon gone" "part" }
+     in
+     contains442 n.S442.text "state=\"completed\""
+     && contains442 n.S442.text "part\n</background-result>"
+     && List.assoc_opt "killed" n.S442.metadata = Some (Json.Bool true)
+     && (let n2 =
+           S442.user_notification
+             { S442.info = info442 ~signal:"SIGFOO" ();
+               S442.capture = cap442 "part" }
+         in
+         contains442 n2.S442.text "part\n\nExit code: unknown"));
+
   print_endline "test_serve_slice_a ok"
