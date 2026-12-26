@@ -99444,4 +99444,358 @@ None, None ));
       Unix.rmdir root;
       ok))
 ;
+  (* D314 Tool_patch deep boundary (self-select): the patch tool
+     mirroring core/src/tool/plugin/patch.ts, patch.txt,
+     patch-grammar.txt, util/src/patch.ts and bom.ts -- JS-space
+     trim (Unicode separators plus BOM), heredoc stripping,
+     envelope parse (Add/Delete/Update/Move, Environment ID
+     skip, CRLF, empty Add, End of File chunks) with line-numbered
+     invalid-hunk errors, four-tier seek (exact, trim-end, trim,
+     normalized) with EOF anchoring, derive (context seek,
+     append-on-empty-old, blank-line errors, trailing-blank
+     retry, BOM in/out), lossy UTF-8 for diffs versus strict
+     editable reads, node-shaped cause messages, diff indent
+     trim, and execute over a temp tree (add/update/move/delete,
+     same-patch chaining, permission order external then edit,
+     denied leaves nothing, formatter sync). Temp files only,
+     cleaned up, no network. *)
+  (let module T = Tool_patch in
+   let q314 s = Printf.sprintf "%S" s in
+   let chunk314 (c : T.chunk) =
+     Printf.sprintf "ctx=%s eof=%b old=[%s] new=[%s]"
+       (match c.change_context with Some s -> q314 s | None -> "-")
+       c.end_of_file
+       (String.concat "," (List.map q314 c.old_lines))
+       (String.concat "," (List.map q314 c.new_lines))
+   in
+   let hunk314 = function
+     | T.Add { path; contents } ->
+         Printf.sprintf "Add %s %s" (q314 path) (q314 contents)
+     | T.Delete { path } -> "Delete " ^ q314 path
+     | T.Update { path; move_path; chunks } ->
+         Printf.sprintf "Update %s move=%s [%s]" (q314 path)
+           (match move_path with Some s -> q314 s | None -> "-")
+           (String.concat "; " (List.map chunk314 chunks))
+   in
+   let parse314 s =
+     match T.parse s with
+     | Ok hs -> "Ok [" ^ String.concat "; " (List.map hunk314 hs) ^ "]"
+     | Error e -> "Err " ^ q314 e
+   in
+   let ch314 ?ctx ?(eof = false) old_lines new_lines : T.chunk =
+     { old_lines; new_lines; change_context = ctx; end_of_file = eof }
+   in
+   let derive314 chunks orig =
+     match T.derive "f" chunks orig with
+     | Ok (text, bom) -> Printf.sprintf "Ok %s bom=%b" (q314 text) bom
+     | Error e -> "Err " ^ q314 e
+   in
+   check "D314 identity constants descriptions"
+     (T.name = "patch" && T.id = "opencode.tool.patch"
+      && T.permission_action = "edit" && not T.codemode
+      && String.length T.description = 1092
+      && String.length T.codemode_description = 307
+      && String.length T.grammar = 578
+      && T.boundary_error "first"
+         = "The first line of the patch must be '*** Begin Patch'"
+      && T.boundary_error "last"
+         = "The last line of the patch must be '*** End Patch'"
+      && T.is_boundary "*** End Patch"
+      && T.is_boundary "*** Add File: a"
+      && not (T.is_boundary "*** Add File:a")
+      && not (T.is_boundary "*** Move to: b"));
+   check "D314 js trim and space set"
+     (List.map T.trim
+        [ "  a b  "; "\xc2\xa0x\xe3\x80\x80"; "\xef\xbb\xbfy\xe2\x80\xa8";
+          ""; "   "; "\t\r\nz\x0b\x0c" ]
+      = [ "a b"; "x"; "y"; ""; ""; "z" ]
+      && List.map T.trim_end [ "  a b  "; "\xc2\xa0x\xe3\x80\x80" ]
+         = [ "  a b"; "\xc2\xa0x" ]
+      && T.is_js_space 0xfeff && T.is_js_space 0xa0 && T.is_js_space 0x202f
+      && T.is_js_space 0x1680 && not (T.is_js_space 0x200b)
+      && not (T.is_js_space 0x61)
+      && T.starts_with "abc" "ab" && T.starts_with "abc" ""
+      && not (T.starts_with "ab" "abc") && T.ends_with "abc" "bc"
+      && not (T.ends_with "ab" "abc"));
+   check "D314 heredoc stripping"
+     (List.map T.strip_heredoc
+        [ "<<EOF\nbody\nEOF"; "cat <<'P'\na\nb\nP\n"; "cat<<EOF\nx\nEOF";
+          "<<EOF x\nbody\nEOF"; "<<EOF\nbody\nEOF extra"; "<<\nbody\n";
+          "plain"; "<<EOF\nbody\nEOF\n\n"; "cat  <<\"Q\"  \nbody\nQ";
+          "<<EOF\nEOF\nEOF" ]
+      = [ "body"; "a\nb"; "cat<<EOF\nx\nEOF"; "<<EOF x\nbody\nEOF";
+          "<<EOF\nbody\nEOF extra"; "<<\nbody\n"; "plain"; "body"; "body";
+          "EOF" ]);
+   check "D314 parse add delete update move"
+     (parse314 "*** Begin Patch\n*** Add File: a.txt\n+hello\n+\n+world\n*** End Patch"
+      = {|Ok [Add "a.txt" "hello\n\nworld\n"]|}
+      && parse314
+           "*** Begin Patch\n*** Add File:  spaced.txt \n+x\n*** Delete File: b.txt\n*** End Patch"
+         = {|Ok [Add "spaced.txt" "x\n"; Delete "b.txt"]|}
+      && parse314
+           "*** Begin Patch\n*** Update File: f.ml\n@@ def f\n-a\n+b\n ctx\n*** End Patch"
+         = {|Ok [Update "f.ml" move=- [ctx="def f" eof=false old=["a","ctx"] new=["b","ctx"]]]|}
+      && parse314
+           "*** Begin Patch\n*** Update File: f.ml\n*** Move to: g.ml\n@@\n-a\n+b\n*** End of File\n*** End Patch"
+         = {|Ok [Update "f.ml" move="g.ml" [ctx=- eof=true old=["a"] new=["b"]]]|}
+      && parse314 "*** Begin Patch\n*** End Patch" = "Ok []"
+      && parse314 "*** Begin Patch\n*** Add File: a\n*** End Patch"
+         = {|Ok [Add "a" ""]|}
+      && parse314
+           "*** Begin Patch\n*** Environment ID: env-1\n*** Add File: a\n+x\n*** End Patch"
+         = {|Ok [Add "a" "x\n"]|}
+      && parse314 "*** Begin Patch\r\n*** Add File: a\r\n+x\r\n*** End Patch\r\n"
+         = {|Ok [Add "a" "x\n"]|}
+      && parse314
+           "  *** Begin Patch  \n*** Add File: a\n+x\n  *** End Patch  "
+         = {|Ok [Add "a" "x\n"]|});
+   check "D314 parse update chunk shapes"
+     (parse314
+        "*** Begin Patch\n*** Update File: a\n\n-a\n+b\n*** End Patch"
+      = {|Ok [Update "a" move=- [ctx=- eof=false old=["","a"] new=["","b"]]]|}
+      && parse314
+           "*** Begin Patch\n*** Update File: a\n-a\n*** End of File\n@@\n-b\n*** End Patch"
+         = {|Ok [Update "a" move=- [ctx=- eof=true old=["a"] new=[]; ctx=- eof=false old=["b"] new=[]]]|}
+      && parse314
+           "*** Begin Patch\n*** Update File: a\n*** End of File\n*** Move to: b\n-x\n+y\n*** End Patch"
+         = {|Ok [Update "a" move="b" [ctx=- eof=false old=["x"] new=["y"]]]|}
+      && List.map T.hunk_path
+           (match
+              T.parse
+                "*** Begin Patch\n*** Add File: a\n+x\n*** Delete File: b\n*** Update File: c\n@@\n-x\n*** End Patch"
+            with
+            | Ok hs -> hs
+            | Error _ -> [])
+         = [ "a"; "b"; "c" ]);
+   check "D314 parse boundary and header errors"
+     (parse314 "" = {|Err "The first line of the patch must be '*** Begin Patch'"|}
+      && parse314 "junk\n*** End Patch"
+         = {|Err "The first line of the patch must be '*** Begin Patch'"|}
+      && parse314 "*** Begin Patch\njunk"
+         = {|Err "The last line of the patch must be '*** End Patch'"|}
+      && parse314 "*** Begin Patch\n*** Foo: x\n*** End Patch"
+         = {|Err "Invalid hunk at line 2: '*** Foo: x' is not a valid hunk header. Valid hunk headers: '*** Add File: {path}', '*** Delete File: {path}', '*** Update File: {path}'"|});
+   check "D314 parse body errors"
+     (parse314 "*** Begin Patch\n*** Add File: a\nnotplus\n*** End Patch"
+      = {|Err "Invalid hunk at line 3: Invalid Add File line for 'a': expected a line starting with '+', got 'notplus'"|}
+      && parse314 "*** Begin Patch\n*** Delete File: a\nbody\n*** End Patch"
+         = {|Err "Invalid hunk at line 3: Unexpected line after Delete File 'a': 'body'. Delete hunks do not contain body lines"|}
+      && parse314 "*** Begin Patch\n*** Delete File: a\n*** Foo\n*** End Patch"
+         = {|Err "Invalid hunk at line 3: '*** Foo' is not a valid hunk header. Valid hunk headers: '*** Add File: {path}', '*** Delete File: {path}', '*** Update File: {path}'"|}
+      && parse314 "*** Begin Patch\n*** Update File: a\n*** End Patch"
+         = {|Err "Invalid hunk at line 2: Update file hunk for path 'a' is empty"|}
+      && parse314 "*** Begin Patch\n*** Update File: a\n@@\n*** End Patch"
+         = {|Err "Invalid hunk at line 4: Update hunk does not contain any lines"|}
+      && parse314
+           "*** Begin Patch\n*** Update File: a\n@@ ctx\n@@ other\n-a\n*** End Patch"
+         = {|Err "Invalid hunk at line 4: Unexpected line found in update hunk: '@@ other'. Every line should start with ' ' (context line), '+' (added line), or '-' (removed line)"|}
+      && parse314 "*** Begin Patch\n*** Update File: a\nbad line\n*** End Patch"
+         = {|Err "Invalid hunk at line 3: Unexpected line found in update hunk: 'bad line'. Every line should start with ' ' (context line), '+' (added line), or '-' (removed line)"|}
+      && parse314 "*** Begin Patch\n*** Update File: a\n-a\nbad\n*** End Patch"
+         = {|Err "Invalid hunk at line 4: Expected update hunk to start with a @@ context marker, got: 'bad'"|}
+      && parse314
+           "*** Begin Patch\n*** Update File: a\n*** Move to:\n-a\n*** End Patch"
+         = {|Err "Invalid hunk at line 3: Move destination for 'a' must not be empty"|}
+      && parse314
+           "*** Begin Patch\n*** Update File: a\n-a\n*** End of File\njunk\n*** End Patch"
+         = {|Err "Invalid hunk at line 5: Expected update hunk to start with a @@ context marker, got: 'junk'"|});
+   check "D314 seek tiers and eof anchor"
+     (T.seek [ "a"; "b"; "a" ] [ "a" ] 1 false = 2
+      && T.seek [ "a  "; "b" ] [ "a" ] 0 false = 0
+      && T.seek [ "  a"; "b" ] [ "a" ] 0 false = 0
+      && T.seek [ "a"; "b" ] [ "b" ] 0 true = 1
+      && T.seek [ "a"; "b" ] [ "a" ] 0 true = -1
+      && T.seek [ "a" ] [] 0 false = -1
+      && T.seek [ "x"; "a"; "b" ] [ "a"; "b" ] 0 true = 1
+      && T.seek [ "a"; "b" ] [ "a"; "b"; "c" ] 0 false = -1
+      && T.normalize_line "  A\xcc\x81 " = [ 65; 769 ]
+      && T.drop_last [ 1; 2; 3 ] = [ 1; 2 ] && T.drop_last [] = []
+      && T.last_opt [ 1; 2 ] = Some 2 && T.last_opt [] = None);
+   check "D314 derive replacements"
+     (derive314 [ ch314 [ "a" ] [ "b" ] ] "a\nc\n" = {|Ok "b\nc\n" bom=false|}
+      && derive314 [ ch314 [] [ "tail" ] ] "a\n" = {|Ok "a\ntail\n" bom=false|}
+      && derive314 [ ch314 ~ctx:"hdr" [ "a" ] [ "b" ] ] "hdr\na\nz\n"
+         = {|Ok "hdr\nb\nz\n" bom=false|}
+      && derive314 [ ch314 ~eof:true [ "b" ] [ "B" ] ] "a\nb\n"
+         = {|Ok "a\nB\n" bom=false|}
+      && derive314 [ ch314 [ "a  " ] [ "b" ] ] "a\n" = {|Ok "b\n" bom=false|}
+      && derive314 [ ch314 [ "a" ] [ "b" ]; ch314 [ "c" ] [ "d" ] ] "a\nc\n"
+         = {|Ok "b\nd\n" bom=false|}
+      && derive314 [ ch314 [ ""; "" ] [ "x" ] ] "a\n\n\nb\n"
+         = {|Ok "a\nx\nb\n" bom=false|}
+      && derive314 [ ch314 [ "a"; "" ] [ "b"; "" ] ] "a"
+         = {|Ok "b\n" bom=false|});
+   check "D314 derive errors and bom"
+     (derive314 [ ch314 ~ctx:"nope" [ "a" ] [ "b" ] ] "a\n"
+      = {|Err "Failed to find context 'nope' in f"|}
+      && derive314 [ ch314 [ "zzz" ] [ "b" ] ] "a\n"
+         = {|Err "Failed to find expected lines in f:\nzzz"|}
+      && derive314 [ ch314 [ "" ] [ "x" ] ] "a\nb\n"
+         = {|Err "Failed to find an expected blank line in f"|}
+      && derive314 [ ch314 [ "a" ] [ "b" ] ] "\xef\xbb\xbfa\n"
+         = {|Ok "b\n" bom=true|}
+      && derive314 [ ch314 [ "a" ] [ "\xef\xbb\xbfb" ] ] "a\n"
+         = {|Ok "b\n" bom=true|});
+   check "D314 lossy cause trimdiff dedup"
+     (T.decode_lossy "abc" = "abc"
+      && T.decode_lossy "a\xffb\xc3\x28"
+         = "a\xef\xbf\xbdb\xef\xbf\xbd("
+      && T.decode_lossy "\xf0\x9f\x98\x80\xe2\x82"
+         = "\xf0\x9f\x98\x80\xef\xbf\xbd\xef\xbf\xbd"
+      && T.cause_message Unix.EACCES "open" "/x"
+         = "EACCES: permission denied, open '/x'"
+      && T.cause_message Unix.ENOENT "stat" "y"
+         = "ENOENT: no such file or directory, stat 'y'"
+      && T.cause_message Unix.EINVAL "open" "z"
+         = "EIO: invalid argument, open 'z'"
+      && T.trim_diff "--- a\n+++ b\n@@\n-  old\n+  new\n  ctx"
+         = "--- a\n+++ b\n@@\n- old\n+ new\n ctx"
+      && T.trim_diff "--- a\n+++ b\n@@\n-old\n+new"
+         = "--- a\n+++ b\n@@\n-old\n+new"
+      && T.trim_diff "no content lines" = "no content lines"
+      && T.dedup [ "b"; "a"; "b"; "c"; "a" ] = [ "b"; "a"; "c" ]
+      && String.length T.invalid_utf8_message > 100);
+   check "D314 execute temp tree"
+     (let root = Filename.temp_file "d314" "" in
+      Sys.remove root;
+      Unix.mkdir root 0o755;
+      let write314 path s =
+        let oc = open_out_bin path in
+        output_string oc s;
+        close_out oc
+      in
+      let read314 path =
+        if Sys.file_exists path then
+          let ic = open_in_bin path in
+          let s = really_input_string ic (in_channel_length ic) in
+          close_in ic;
+          q314 s
+        else "<missing>"
+      in
+      let reqs = ref [] in
+      let auth314 (r : Tool_edit.permission_request) =
+        reqs :=
+          (r.action ^ ":" ^ String.concat "," r.resources ^ ":"
+           ^ String.concat "," r.save ^ ":"
+           ^ (match r.files with
+              | Some fs -> string_of_int (List.length fs)
+              | None -> "-")
+           ^ ":"
+           ^ (match r.metadata with
+              | Some m ->
+                  String.concat ","
+                    (List.map (fun (k, v) -> k ^ "=" ^ v) m)
+              | None -> "-"))
+          :: !reqs;
+        true
+      in
+      let enc314 = function
+        | Ok (r : T.result) ->
+            Printf.sprintf "Ok out=%s files=[%s]" (q314 r.output)
+              (String.concat "; "
+                 (List.map
+                    (fun (f : Tool_edit.file_diff) ->
+                      Printf.sprintf "%s +%d -%d %s" f.file f.additions
+                        f.deletions
+                        (match f.status with
+                         | Tool_edit.Added -> "A"
+                         | Tool_edit.Deleted -> "D"
+                         | Tool_edit.Modified -> "M"))
+                    r.files))
+        | Error e -> "Err " ^ q314 e
+      in
+      let run314 ?format_file text =
+        reqs := [];
+        let r =
+          T.execute ~cwd:root ~authorize:auth314 ?format_file
+            { patch_text = text }
+        in
+        enc314 r ^ " reqs=[" ^ String.concat "; " (List.rev !reqs) ^ "]"
+      in
+      let ok =
+        run314 "" = {|Err "patchText is required" reqs=[]|}
+        && run314 "*** Begin Patch\n*** End Patch"
+           = {|Err "patch rejected: empty patch" reqs=[]|}
+        && run314
+             "*** Begin Patch\n*** Add File: new.txt\n+hello\n+world\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nA new.txt" files=[new.txt +2 -0 A] reqs=[edit:new.txt:*:1:-]|}
+        && read314 (root ^ "/new.txt") = {|"hello\nworld\n"|}
+        && run314
+             "*** Begin Patch\n*** Update File: new.txt\n@@\n-hello\n+hi\n world\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nM new.txt" files=[new.txt +1 -1 M] reqs=[edit:new.txt:*:1:-]|}
+        && run314
+             "*** Begin Patch\n*** Update File: new.txt\n*** Move to: sub/moved.txt\n@@\n-hi\n+yo\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nM sub/moved.txt" files=[sub/moved.txt +1 -1 M] reqs=[edit:new.txt,sub/moved.txt:*:1:-]|}
+        && read314 (root ^ "/new.txt") = "<missing>"
+        && read314 (root ^ "/sub/moved.txt") = {|"yo\nworld\n"|}
+        && run314 "*** Begin Patch\n*** Delete File: sub/moved.txt\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nD sub/moved.txt" files=[sub/moved.txt +0 -2 D] reqs=[edit:sub/moved.txt:*:1:-]|}
+        && run314 "*** Begin Patch\n*** Delete File: ghost.txt\n*** End Patch"
+           = {|Err "patch verification failed: Failed to delete ghost.txt: file does not exist" reqs=[]|}
+        && run314
+             "*** Begin Patch\n*** Add File: chain.txt\n+one\n*** Update File: chain.txt\n@@\n-one\n+two\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nA chain.txt\nM chain.txt" files=[chain.txt +1 -0 A; chain.txt +1 -1 M] reqs=[edit:chain.txt:*:2:-]|}
+        && read314 (root ^ "/chain.txt") = {|"two\n"|}
+        && run314
+             "*** Begin Patch\n*** Add File: temp.txt\n+x\n*** Delete File: temp.txt\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nA temp.txt\nD temp.txt" files=[temp.txt +1 -0 A; temp.txt +0 -1 D] reqs=[edit:temp.txt:*:2:-]|}
+        && read314 (root ^ "/temp.txt") = "<missing>"
+        && run314
+             "*** Begin Patch\n*** Delete File: chain.txt\n*** Delete File: chain.txt\n*** End Patch"
+           = {|Err "patch verification failed: Failed to delete chain.txt: file does not exist" reqs=[]|}
+      in
+      let denied =
+        enc314
+          (T.execute ~cwd:root ~authorize:(fun _ -> false)
+             { patch_text =
+                 "*** Begin Patch\n*** Add File: nope.txt\n+x\n*** End Patch" })
+        = {|Err "Permission denied: edit"|}
+        && read314 (root ^ "/nope.txt") = "<missing>"
+        && enc314
+             (T.execute ~cwd:root ~authorize:(fun _ -> false)
+                { patch_text =
+                    "*** Begin Patch\n*** Add File: /etc/d314-nope.txt\n+x\n*** End Patch" })
+           = {|Err "Permission denied: external_directory"|}
+      in
+      write314 (root ^ "/bin.dat") "a\xffb\n";
+      write314 (root ^ "/bom.txt") "\xef\xbb\xbfa\n";
+      write314 (root ^ "/fmt.txt") "a\n";
+      Unix.mkdir (root ^ "/dir1") 0o755;
+      let ok2 =
+        run314 "*** Begin Patch\n*** Update File: bin.dat\n@@\n-a\n+b\n*** End Patch"
+        = {|Err "patch verification failed: Failed to read file to update |}
+          ^ root
+          ^ {|/bin.dat: file is not valid UTF-8. It was left unchanged because rewriting it as text would replace every byte that is not UTF-8 with U+FFFD; change it with a tool that preserves its bytes, or convert it to UTF-8 first" reqs=[]|}
+        && read314 (root ^ "/bin.dat") = {|"a\255b\n"|}
+        && run314 "*** Begin Patch\n*** Update File: bom.txt\n@@\n-a\n+b\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nM bom.txt" files=[bom.txt +1 -1 M] reqs=[edit:bom.txt:*:1:-]|}
+        && read314 (root ^ "/bom.txt") = {|"\239\187\191b\n"|}
+        && run314
+             ~format_file:(fun p -> write314 p "formatted\n"; true)
+             "*** Begin Patch\n*** Update File: fmt.txt\n@@\n-a\n+b\n*** End Patch"
+           = {|Ok out="Success. Updated the following files:\nM fmt.txt" files=[fmt.txt +1 -1 M] reqs=[edit:fmt.txt:*:1:-]|}
+        && read314 (root ^ "/fmt.txt") = {|"formatted\n"|}
+        && run314 "*** Begin Patch\n*** Update File: dir1\n@@\n-a\n+b\n*** End Patch"
+           = {|Err "patch verification failed: Failed to read file to update |}
+             ^ root ^ {|/dir1: path is a directory" reqs=[]|}
+        && run314 "*** Begin Patch\n*** Delete File: dir1\n*** End Patch"
+           = {|Err "patch verification failed: Failed to delete dir1: path is a directory" reqs=[]|}
+        && (match T.read_bytes (root ^ "/ghost") with
+            | Error e -> e = "file does not exist"
+            | Ok _ -> false)
+        && (match T.read_bytes (root ^ "/dir1") with
+            | Error e -> e = "path is a directory"
+            | Ok _ -> false)
+      in
+      List.iter
+        (fun p ->
+          let full = root ^ "/" ^ p in
+          if Sys.file_exists full then Sys.remove full)
+        [ "bin.dat"; "bom.txt"; "fmt.txt"; "chain.txt" ];
+      Unix.rmdir (root ^ "/dir1");
+      Unix.rmdir (root ^ "/sub");
+      Unix.rmdir root;
+      ok && denied && ok2))
+
+;
   print_endline "test_serve_slice_a ok"
