@@ -1550,6 +1550,30 @@ fn main() -> i64 {
     // variant.list opening key,
     // paint and the other dialogs
     // stay unwired, disclosed.
+    // Dialogmcpwire (TUI127):
+    // hw.dialogmcp = 1 below --
+    // lib mcp_dialog name-asc
+    // construction, initial,
+    // space toggle busy/signin/
+    // connect/disconnect, return
+    // signin/detail/continue.
+    // Other kinds, skip/nofilter
+    // and closed routes keep prior
+    // routes. The bin cmds/recents
+    // tables stay empty until their
+    // faces wire and neither dialog
+    // opens: closed typing/
+    // backspace/ctrl+c keep prior
+    // routes, ctrl+p/ctrl+o stay
+    // the empty no-ops. Leader
+    // pending is leader-consume,
+    // paste bytes stay plain
+    // literal, line mode never
+    // paints. Real mcp source/
+    // fields, detail panel body,
+    // toggle/signin side effects
+    // and the other dialogs stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -1606,6 +1630,7 @@ fn main() -> i64 {
     hw.dialogplugin = 1;
     hw.dialogtheme = 1;
     hw.dialogvariant = 1;
+    hw.dialogmcp = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);

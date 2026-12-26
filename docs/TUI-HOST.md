@@ -13575,7 +13575,11 @@ prefix) double-run identical sha
 158b79a6, dump-sa 823558 fn
 peak 4740 over5000 0,
 segmented native concatenated
-0diff rc0, whole-harness heap
+0diff rc0 (prior dialogskipwire
+32-case and remaining 16-case
+dialog segments split a/b in
+this round after heap exhaust,
+output unchanged), whole-harness heap
 arena 256MiB exhausts disclosed,
 bin main dump-sa 667608 peak
 3999 smoke serve/daemon/root
@@ -13808,7 +13812,11 @@ prefix) double-run identical sha
 351162e5, dump-sa 830495 fn
 peak 4741 over5000 0,
 segmented native concatenated
-0diff rc0, whole-harness heap
+0diff rc0 (prior dialogskipwire
+32-case and remaining 16-case
+dialog segments split a/b in
+this round after heap exhaust,
+output unchanged), whole-harness heap
 arena 256MiB exhausts disclosed,
 bin main dump-sa 673371 peak
 4025 smoke serve/daemon/root
@@ -13827,4 +13835,258 @@ untouched, mini Kit untouched,
 not added to 25027; WIP not PASS
 cumulative 860 native pending
 bear serial rerun after TUI125,
+merge review via muse.
+
+Dialogmcpwire wiring landed
+(TUI127, parent f15463813365
+TUI126 dialogvariantwire,
+cumulative 860, WIP not PASS,
+native serial rerun after TUI126,
+merge review via muse): segment
+dialogmcpwire, tui_bin +
+tui_host orchestration only, no
+lib module re-ported, no new
+extern, payload/root untouched.
+Delta: lib mcp_dialog
+(tui_dialogs.ml:230) name stable
+asc construction, status footer,
+search_in_title, current=
+initial; space toggle
+(tui_app.ml:14620) loading/
+pending busy, needs_auth+
+integration sign-in, connected
+disconnect, other connect, then
+loading; enter select (:5787)
+needs_auth+integration sign-in
+close, failed/needs_auth+error
+detail, other nothing stay open.
+SLA palette/openmenu had no mcps
+kind/name-asc construction/
+status toggle semantics. ThHw
+gains a dialogmcp switch,
+default off so every prior entry
+stays frozen and prior oracle
+lines stay byte-identical; the
+bin entry and the dialogmcpwire
+script turn it on (trace appends
+dialogmcp one digit).
+cmdkind|/reckind| gain mcps
+(absent or any other value keeps
+prior kinds, palette/openmenu
+independently, persisting across
+open/close within a script); the
+entry name is the server name,
+markers !connected/!failed/
+!needsauth/!pending/!loading/
+!error combinable in any order,
+^SearchText is the integration
+id, !current marks initial
+(absent: first enabled row in
+construction order; a disabled
+!current falls back the same
+way), old entry formats
+compatible. Dialogmcp on, the
+mcps kind in filter mode
+constructs name-asc stable
+before the empty-filter ordered
+(no Suggested duplicates, no
+setting:/session: removal,
+!disabled keeps the TUI115
+removal caliber) and non-empty
+three-key scoring routes; open
+captures initial and selects its
+row. Space toggles the selected
+row and never types into the
+filter for this kind: loading/
+pending label mcp-busy:<name>
+no-op staying open, needsauth+
+integration label
+mcp-signin:<integration>
+closing, connected label
+mcp-toggle:<name>:disconnect and
+every other status
+mcp-toggle:<name>:connect,
+both staying open and marking
+the row !loading (status markers
+replaced, other markers kept;
+script caliber). Return:
+needsauth+integration signin
+closing, failed/needsauth+error
+label mcp-detail:<name> staying
+open, other rows the modal
+continue staying open; nomatch
+space/return keeps the nomatch
+label staying open. Footer
+ctrl+f/ctrl+a/ctrl+r/ctrl+u keep
+the modal continue. Commands/
+model/agent/sessions/plugins/
+themes/variants kinds, skip/
+nofilter ordered(enabled) and
+prior return/close, closed
+typing/backspace/ctrl+c, shift/
+ctrl/alt Char and modified
+backspace (modal continue),
+leader pending leader-consume,
+leader expiry fallthrough, paste
+literal never entering the
+filter and line mode never
+painting keep prior routes. The
+bin cmds/recents tables stay
+empty and kinds stay commands
+there, so neither dialog opens
+and mcps is unreachable in the
+bin: ctrl+p/ctrl+o stay the
+empty no-ops, closed typing/
+backspace/ctrl+c unchanged; mcps
+is script/oracle/native only.
+Deviations from lib, disclosed:
+busy/continue/detail are labels
+only (no settle, no detail panel
+body, esc does not return to a
+list); category/field entry
+encodings keep the script
+group_order caliber on an empty
+filter; duplicate names toggle
+the first enabled matching row.
+Not wired, disclosed per item:
+mcp real source in bin, status/
+integration/error/loading real
+fields persistence and paint
+(footer status/footer actions/
+current marker/scroll_reveal/
+scroll_offset sync), detail
+panel body and esc back to list,
+toggle/signin real side effects
+and settle, variants real
+source, Variant_selected
+persistence, variant.list
+opening key, themes real
+source/resolve/apply paint,
+Theme_selected persistence,
+settings return, mode toggle,
+plugins real source/fields/
+persistence/paint, check/update
+real side effects, fold table
+in full, scroll paint, other
+dialogs palette/order/footer/
+kind/mode/state/field/filter/
+threshold (worktrees etc),
+cmds/settings/sessions/models/
+agents/recents real sources and
+fields and paint, palette/home/
+connected/variants real fields,
+remote session lookup and
+searching no_match_view, setting
+selection side effects,
+shortcut/search_footer paint,
+favorite/recent rank, free and
+provider real fields, connected/
+integration/discovering real
+fields, detail_text/empty_view,
+provider.connect and model.list
+real opening, Model_selected/
+Session_selected/Agent_selected
+side effects, favorite/pinned/
+scope persistence,
+session_all_projects real
+rebuild table source,
+tabs_enabled real field,
+fuzzysort accents table vs the
+TUI112 fold subset caliber, JS
+whitespace in full, hide_list/
+buttons/footer paint, suggested
+real command set, disabled/
+current real fields, current
+marker paint, Open_selected real
+switching side effects, command
+real dispatch side effects,
+clipboard real read spawn in
+bin, image clipboard file chip,
+resolve_pasted attachment/SVG/
+video, oversized paste toast,
+paste folding thresholds full,
+ac refresh after paste,
+terminal.suspend ctrl+z (suspend
+label only, no SIGTSTP),
+session.rename ctrl+r (no rename
+panel), session.child composer,
+app.clear, running/bgjobs real
+source in bin, background_all
+real side effects, synthetic
+queued message, footer/toast
+paint, msgs real source in bin,
+transcript real total/view/
+offset and paint sync in bin,
+mouse wheel/scrollbar offset
+sync, model variants real source
+in bin, agent.cycle.reverse, ac
+reverse move, dialog shift-tab
+reverse step, 1005 utf8 mouse,
+modifyOtherKeys, CSI E/non-1
+first field, private-marker
+bodies, super+z/super+shift+z
+undo/redo and super+a
+Select_all, legacy 0x1f alone,
+alt split across reads, ESC+NUL
+plain, kitty meta+shift select,
+chip snapshot, drive-phase
+poll-consumed, full UAX29 beyond
+th_graphe_next subset, word
+grapheme, transcript stitch/clip,
+dialog/tab/scrollbar/transcript
+mouse targets, edge autoscroll,
+clipboard spawn OSC52 only,
+editor real-exec, script
+injections reply| raw decoder
+bytes + cmds|/recents| long
+state tables + cmdmode|/
+recmode| + cmdflat|/recflat| +
+cmdthr|/recthr| + cmdkind|/
+reckind| + cmdhome|/cmdsess|/
+cmdconn|/cmdvar| + clip| +
+bgjobs| + msgs| + scroll| +
+models|/model| + variants|/
+variant| + now| + tabs|/tab|/
+unread|/closed|/hist|/histidx| +
+agents|/agent| + edit|/cursor|/
+resize| + tdirs|/tfile|/tclear/
+tdisc + cfg|/tui|/envc|/mux|/
+speed|/accel|/show|/dismiss/
+activate/tick + tp|; caps scheme
+recorded only, theme cli.json
+semantics, focus/resize
+invalidate, sync/truecolor
+disclosure, mouse status, enter
+1003h+1015h, selwire OSC52 and
+all prior wires kept; validation
+native only run-file disabled,
+oracle 19534->19662 (128 cases,
+prior 19534 byte-identical cmp
+prefix) double-run identical sha
+3759f63b, dump-sa 840704 fn
+peak 4741 over5000 0,
+segmented native concatenated
+0diff rc0 (prior dialogskipwire
+32-case and remaining 16-case
+dialog segments split a/b in
+this round after heap exhaust,
+output unchanged), whole-harness heap
+arena 256MiB exhausts disclosed,
+bin main dump-sa 681000 peak
+4050 smoke serve/daemon/root
+EOF/submit-EOF rc0,
+pty --script dialogmcpwire
+self-test and real-bin pty
+57/57 closed-state unchanged,
+gen.py idempotent double-run no
+extra diff; toolchain
+ocaml-sci-merge c2ad753
+test_sla/main build-asm
+SA_STD_PATH sci_local;
+video_generation dirty kept out,
+oracle .cmo churn excluded, AJ2
+untouched, mini Kit untouched,
+not added to 25027; WIP not PASS
+cumulative 860 native pending
+bear serial rerun after TUI126,
 merge review via muse.
