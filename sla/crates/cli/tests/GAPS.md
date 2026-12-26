@@ -437,3 +437,4 @@
   S310 service set/unset env probe on seg295 carrier, zero-increment coverage.
   S311 service get env FOO/set cors origin probe on seg295 carrier, zero-increment coverage.
   S312 service set port/hostname valid probe on seg295 carrier, zero-increment coverage.
+  S313 service set password/remote valid probe on seg295 carrier, zero-increment coverage (random route normalized).
