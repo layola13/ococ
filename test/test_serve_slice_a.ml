@@ -135564,4 +135564,269 @@ None, None ));
          = [ "w"; "s"; "y" ]));
 
 
+  (* D464 (self-select, marker d464-impl-xhj0107, covers muse
+     98409 routine): Tool_wire deep boundary remainder. D109
+     pinned names/order/required sets, D365 pinned top key order,
+     property type map, nested question shape, prefixes, bounds
+     presence, enum-only-on-format, recursive closure and counts.
+     This pins the remainder: exact description lengths and
+     newline census, full per-property key-order map, execute
+     code as sole description-less property, recursive leaf
+     census, exact required arrays, exact enum, nested question
+     key orders and descriptions, websearch dynamic year splice,
+     description tails, first-ten alphabetical with execute
+     appended, schema depth map, property-description census,
+     and table purity. Residuals as-is: execute code carries no
+     description, websearch description is time-dependent (year
+     spliced at module init), defaults remain prose-only. *)
+  (let ov464 = Tool_wire.overrides in
+   let field464 k = function
+     | Message.Object fields -> List.assoc_opt k fields
+     | _ -> None
+   in
+   let keys464 = function
+     | Message.Object fields -> List.map fst fields
+     | _ -> []
+   in
+   let props464 schema =
+     match field464 "properties" schema with
+     | Some (Message.Object fields) -> fields
+     | _ -> []
+   in
+   let entry464 name = List.find_opt (fun (n, _, _) -> n = name) ov464 in
+   let desc464 name =
+     match entry464 name with Some (_, d, _) -> d | None -> ""
+   in
+   let schema464 name =
+     match entry464 name with Some (_, _, s) -> s | None -> Message.Null
+   in
+   let year464 =
+     string_of_int ((Unix.localtime (Unix.time ())).Unix.tm_year + 1900)
+   in
+   let count464 c s =
+     let n = ref 0 in
+     String.iter (fun x -> if x = c then incr n) s;
+     !n
+   in
+   check "D464 description exact lengths"
+     (List.map (fun (n, d, _) -> (n, String.length d)) ov464
+      = [ ("edit", 950); ("glob", 77); ("grep", 255);
+          ("question", 754); ("read", 436); ("shell", 600);
+          ("skill", 220); ("webfetch", 287);
+          ("websearch", 212 + String.length year464);
+          ("write", 232); ("execute", 1234) ]);
+   check "D464 description newline census, no tab or CR"
+     (List.map (fun (n, d, _) -> (n, count464 '\n' d)) ov464
+      = [ ("edit", 0); ("glob", 0); ("grep", 0); ("question", 10);
+          ("read", 0); ("shell", 0); ("skill", 2); ("webfetch", 2);
+          ("websearch", 2); ("write", 4); ("execute", 7) ]
+      && List.for_all
+           (fun (_, d, _) -> count464 '\t' d = 0 && count464 '\r' d = 0)
+           ov464);
+   check "D464 per-property key order map"
+     (List.for_all
+        (fun (name, _, schema) ->
+          List.for_all
+            (fun (k, p) ->
+              keys464 p
+              = (match (name, k) with
+                 | ("glob", "limit") | ("grep", "limit")
+                 | ("read", "limit") | ("shell", "timeout") ->
+                     if name = "glob" || name = "grep" then
+                       [ "type"; "exclusiveMinimum"; "description" ]
+                     else [ "type"; "minimum"; "description" ]
+                 | ("grep", "pattern") ->
+                     [ "type"; "minLength"; "description" ]
+                 | ("question", "questions") ->
+                     [ "type"; "items"; "minItems"; "description" ]
+                 | ("webfetch", "format") ->
+                     [ "type"; "enum"; "description" ]
+                 | ("webfetch", "timeout") ->
+                     [ "type"; "exclusiveMinimum"; "maximum";
+                       "description" ]
+                 | ("execute", "code") -> [ "type" ]
+                 | _ -> [ "type"; "description" ]))
+            (props464 schema))
+        ov464);
+   check "D464 execute code sole description-less property"
+     (let missing =
+        List.concat_map
+          (fun (name, _, schema) ->
+            List.filter_map
+              (fun (k, p) ->
+                if field464 "description" p = None then
+                  Some (name, k)
+                else None)
+              (props464 schema))
+          ov464
+      in
+      missing = [ ("execute", "code") ]
+      && List.fold_left
+           (fun acc (_, _, s) -> acc + List.length (props464 s))
+           0 ov464
+         = 30);
+   check "D464 recursive leaf census"
+     (let ints = ref [] and bools = ref [] and strs = ref 0 in
+      let nulls = ref 0 and floats = ref 0 in
+      let objs = ref 0 and arrs = ref 0 in
+      let rec walk = function
+        | Message.Null -> incr nulls
+        | Message.Bool b -> bools := b :: !bools
+        | Message.Int i -> ints := i :: !ints
+        | Message.Float _ -> incr floats
+        | Message.String _ -> incr strs
+        | Message.Array xs -> incr arrs; List.iter walk xs
+        | Message.Object f ->
+            incr objs; List.iter (fun (_, v) -> walk v) f
+      in
+      List.iter (fun (_, _, s) -> walk s) ov464;
+      List.sort compare !ints = [ 0; 0; 0; 0; 0; 1; 1; 120 ]
+      && List.length !bools = 13
+      && List.for_all (fun b -> not b) !bools
+      && !strs = 106 && !nulls = 0 && !floats = 0 && !objs = 62
+      && !arrs = 14);
+   check "D464 required arrays exact every tool"
+     (List.map
+        (fun (name, _, schema) ->
+          ( name,
+            match field464 "required" schema with
+            | Some (Message.Array xs) ->
+                List.map
+                  (function Message.String x -> x | _ -> "?")
+                  xs
+            | _ -> [] ))
+        ov464
+      = [ ("edit", [ "path"; "oldString"; "newString" ]);
+          ("glob", [ "pattern" ]); ("grep", [ "pattern" ]);
+          ("question", [ "questions" ]); ("read", [ "path" ]);
+          ("shell", [ "command" ]); ("skill", [ "id" ]);
+          ("webfetch", [ "url" ]); ("websearch", [ "query" ]);
+          ("write", [ "path"; "content" ]);
+          ("execute", [ "code" ]) ]);
+   check "D464 webfetch enum exact and key order"
+     (match List.assoc_opt "format" (props464 (schema464 "webfetch")) with
+      | Some p ->
+          keys464 p = [ "type"; "enum"; "description" ]
+          && field464 "enum" p
+             = Some
+                 (Message.Array
+                    [ Message.String "text"; Message.String "markdown";
+                      Message.String "html" ])
+      | None -> false);
+   check "D464 nested question key orders and descriptions"
+     (let items =
+        match
+          List.assoc_opt "questions" (props464 (schema464 "question"))
+        with
+        | Some p -> field464 "items" p
+        | None -> None
+      in
+      match items with
+      | Some it ->
+          List.map (fun (k, p) -> (k, keys464 p)) (props464 it)
+          = [ ("question", [ "type"; "description" ]);
+              ("header", [ "type"; "description" ]);
+              ("options", [ "type"; "items"; "description" ]);
+              ("multiple", [ "type"; "description" ]) ]
+          && List.map
+               (fun (k, p) -> (k, field464 "description" p))
+               (props464 it)
+             = [ ("question", Some (Message.String "Complete question"));
+                 ( "header",
+                   Some
+                     (Message.String "Very short label (max 30 chars)") );
+                 ("options", Some (Message.String "Available choices"));
+                 ( "multiple",
+                   Some (Message.String "Allow selecting multiple choices") ) ]
+          && (match List.assoc_opt "options" (props464 it) with
+              | Some o -> (
+                  match field464 "items" o with
+                  | Some oi ->
+                      List.map
+                        (fun (k, p) ->
+                          (k, keys464 p, field464 "description" p))
+                        (props464 oi)
+                      = [ ( "label", [ "type"; "description" ],
+                            Some
+                              (Message.String
+                                 "Display text (1-5 words, concise)") );
+                          ( "description", [ "type"; "description" ],
+                            Some (Message.String "Explanation of choice") ) ]
+                  | None -> false)
+              | None -> false)
+      | None -> false);
+   check "D464 websearch dynamic year splice exact"
+     (desc464 "websearch"
+      = "Search the web using the user's selected search integration. \
+         Use this for current information beyond knowledge cutoff.\n\n\
+         The current year is " ^ year464
+        ^ ". Use this year when searching for recent information or \
+           current events.");
+   check "D464 description tails exact"
+     (let tail s n = String.sub s (String.length s - n) n in
+      tail (desc464 "execute") 90
+      = "th all [fun () -> tools.a ..; fun () -> tools.b ..]. Do as \
+         much as you can in one program."
+      && tail (desc464 "question") 90
+         = "on, make that the first option in the list and add \
+            \"(Recommended)\" at the end of the label"
+      && tail (desc464 "write") 47
+         = "For partial changes, use the edit tool instead.");
+   check "D464 first ten alphabetical, execute appended last"
+     (let names = List.map (fun (n, _, _) -> n) ov464 in
+      names
+      = [ "edit"; "glob"; "grep"; "question"; "read"; "shell";
+          "skill"; "webfetch"; "websearch"; "write"; "execute" ]
+      && List.filteri (fun i _ -> i < 10) names
+         = List.sort String.compare
+             (List.filteri (fun i _ -> i < 10) names)
+      && names <> List.sort String.compare names);
+   check "D464 schema depth map"
+     (let rec depth = function
+        | Message.Object f ->
+            1 + List.fold_left (fun a (_, v) -> max a (depth v)) 0 f
+        | Message.Array xs ->
+            1 + List.fold_left (fun a v -> max a (depth v)) 0 xs
+        | _ -> 0
+      in
+      List.map (fun (n, _, s) -> (n, depth s)) ov464
+      = [ ("edit", 3); ("glob", 3); ("grep", 3); ("question", 9);
+          ("read", 3); ("shell", 3); ("skill", 3); ("webfetch", 4);
+          ("websearch", 3); ("write", 3); ("execute", 3) ]);
+   check "D464 property description census"
+     (let descs =
+        List.concat_map
+          (fun (_, _, s) ->
+            List.filter_map
+              (fun (_, p) ->
+                match field464 "description" p with
+                | Some (Message.String d) -> Some d
+                | _ -> None)
+              (props464 s))
+          ov464
+      in
+      List.length descs = 29
+      && List.length
+           (List.filter
+              (fun d -> d.[String.length d - 1] = '.')
+              descs)
+         = 11
+      && List.fold_left (fun a d -> a + String.length d) 0 descs = 2128
+      && List.fold_left (fun a d -> max a (String.length d)) 0 descs
+         = 263
+      && List.for_all (fun d -> String.length d > 0) descs);
+   check "D464 total description length"
+     (List.fold_left (fun a (_, d, _) -> a + String.length d) 0 ov464
+      = 5045 + 212 + String.length year464);
+   check "D464 table purity and physical identity"
+     (Tool_wire.overrides == ov464
+      && List.rev (List.rev ov464) = ov464
+      && List.length ov464 = 11
+      && (match entry464 "execute" with
+          | Some (n, _, _) -> n = "execute"
+          | None -> false)
+      && entry464 "codemode" = None && entry464 "" = None
+      && entry464 "EDIT" = None));
+
+
   print_endline "test_serve_slice_a ok"
