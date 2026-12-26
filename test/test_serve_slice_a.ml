@@ -106880,4 +106880,131 @@ None, None ));
    Sys.remove (Filename.concat root342 ".npmrc");
    Unix.rmdir root342);
 
+  (* D343 (self-select, D342 sent 96690 awaiting booking):
+     Model_ref deep remainder boundary. Basic parse/invalid list in
+     test_model_ref; D175 pinned make/equal/to_string/parse_model,
+     variant slash, double-slash model, whitespace preserved and
+     hash-after-first-slash. This face pins the remainder:
+     slash-only model ids, variant slash edges (trailing, leading,
+     slash-only), second hash after a slash variant, leading-slash
+     providers, NUL and unicode bytes in every part, tab/newline
+     kept in model/variant, space-only model vs space-only variant
+     asymmetry, empty model before hash variants, case preserved,
+     parse_model double-slash/hash edges, and empty-variant
+     equality. Codemode skipped. *)
+  (let module MR = Model_ref in
+   let ok343 input =
+     match MR.parse input with Ok r -> Some r | Error _ -> None
+   in
+   let err343 input =
+     match MR.parse input with
+     | Ok _ -> None
+     | Error m -> Some m
+   in
+   check "D343 slash only model id"
+     (ok343 "p//"
+      = Some { MR.provider_id = "p"; model_id = "/"; variant = None });
+   check "D343 slash run model with variant"
+     (ok343 "p///#v"
+      = Some
+          { MR.provider_id = "p"; model_id = "//"; variant = Some "v" });
+   check "D343 variant trailing slash kept"
+     (ok343 "p/m#v/"
+      = Some
+          { MR.provider_id = "p"; model_id = "m"; variant = Some "v/" });
+   check "D343 variant leading slash kept"
+     (ok343 "p/m#/v"
+      = Some
+          { MR.provider_id = "p"; model_id = "m"; variant = Some "/v" });
+   check "D343 variant slash only"
+     (ok343 "p/m#//"
+      = Some
+          { MR.provider_id = "p"; model_id = "m"; variant = Some "//" });
+   check "D343 empty model hash slash variant invalid"
+     (err343 "p/#/v" = Some "Invalid model reference: p/#/v"
+      && err343 "p/# " = Some "Invalid model reference: p/# ");
+   check "D343 second hash after slash variant invalid"
+     (err343 "p/m#v/w#x" = Some "Invalid model reference: p/m#v/w#x"
+      && err343 "p/m#v#w/x" = Some "Invalid model reference: p/m#v#w/x");
+   check "D343 hash provider with variant invalid"
+     (err343 "p#x/m#v" = Some "Invalid model reference: p#x/m#v");
+   check "D343 leading slash provider invalid"
+     (err343 "/p/m" = Some "Invalid model reference: /p/m"
+      && err343 "//m" = Some "Invalid model reference: //m");
+   check "D343 nul bytes in every part"
+     (ok343 "p\000/m\000x#v\000"
+      = Some
+          {
+            MR.provider_id = "p\000";
+            model_id = "m\000x";
+            variant = Some "v\000";
+          });
+   check "D343 unicode bytes in every part"
+     (ok343 "\195\169/m\195\169#v\195\169"
+      = Some
+          {
+            MR.provider_id = "\195\169";
+            model_id = "m\195\169";
+            variant = Some "v\195\169";
+          });
+   check "D343 tab newline kept model variant"
+     (ok343 "p/m\t#v\n"
+      = Some
+          {
+            MR.provider_id = "p";
+            model_id = "m\t";
+            variant = Some "v\n";
+          });
+   check "D343 space only model and variant valid"
+     (ok343 "p/ #v"
+      = Some
+          { MR.provider_id = "p"; model_id = " "; variant = Some "v" }
+      && ok343 "p/m# "
+         = Some
+             { MR.provider_id = "p"; model_id = "m"; variant = Some " " });
+   check "D343 double hash invalid both sides"
+     (err343 "p/m##" = Some "Invalid model reference: p/m##"
+      && err343 "p/##v" = Some "Invalid model reference: p/##v");
+   check "D343 nested model slash variant roundtrip"
+     (match ok343 "a/b/c#d/e" with
+      | Some r ->
+          r.MR.model_id = "b/c" && r.MR.variant = Some "d/e"
+          && MR.to_string r = "a/b/c#d/e"
+      | None -> false);
+   check "D343 case preserved everywhere"
+     (ok343 "P/M#V"
+      = Some
+          { MR.provider_id = "P"; model_id = "M"; variant = Some "V" }
+      && ok343 "p/m#V/v"
+         = Some
+             {
+               MR.provider_id = "p";
+               model_id = "m";
+               variant = Some "V/v";
+             });
+   check "D343 parse_model double slash edges"
+     (MR.parse_model "//m" = ("", "/m")
+      && MR.parse_model "p//m" = ("p", "/m")
+      && MR.parse_model "//" = ("", "/"));
+   check "D343 parse_model hash edges"
+     (MR.parse_model "#/m" = ("#", "m")
+      && MR.parse_model "p/#v" = ("p", "#v")
+      && MR.parse_model "p/m#v/w" = ("p", "m#v/w"));
+   check "D343 empty variant not equal none"
+     (not
+        (MR.equal
+           (MR.make ~provider_id:"p" ~model_id:"m" ~variant:"" ())
+           (MR.make ~provider_id:"p" ~model_id:"m" ()))
+      && MR.to_string
+           (MR.make ~provider_id:"p" ~model_id:"a/b" ~variant:"v/w" ())
+         = "p/a/b#v/w");
+   check "D343 slash variant render reparses same"
+     (match
+        ok343
+          (MR.to_string
+             (MR.make ~provider_id:"p" ~model_id:"a/b" ~variant:"v/w" ()))
+      with
+      | Some r -> r.MR.model_id = "a/b" && r.MR.variant = Some "v/w"
+      | None -> false));
+
   print_endline "test_serve_slice_a ok"
