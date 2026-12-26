@@ -15097,6 +15097,15 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
                   ( "plugin.command:"
                     ^ Option.value option.command_id ~default:name
                     ^ "\n" ^ raw_args ) )
+          | None when Tui_input.known_plugin_slash name ->
+              (* known official plugin slash but no plugin owns
+                 it: not installed / disabled / lite build.
+                 Explicit install hint, never the model. *)
+              ( show_toast state
+                  (Tui_screens.toast_make ~duration_ms:8000
+                     ~variant:Tui_screens.Toast_warning
+                     (Tui_input.plugin_slash_install_hint name)),
+                Continue )
           | None -> (
               (* server command (init/review/automation, config,
                  MCP prompt, plugin transform): execute through
@@ -17271,7 +17280,23 @@ and step_input_inner state key =
                        ^ Option.value option.command_id
                            ~default:option.value
                        ^ "\n" ) )
-           | None -> (state, Continue))
+           | None -> (
+               (* known plugin slash, plugin absent: explicit
+                  install hint instead of swallowed Enter *)
+               match
+                 Tui_input.slash_head_js
+                   (Tui_input.normalize_cd_slash
+                      input.Tui_input.text)
+               with
+               | Some (name, _)
+                 when Tui_input.known_plugin_slash name ->
+                   ( show_toast state
+                       (Tui_screens.toast_make ~duration_ms:8000
+                          ~variant:Tui_screens.Toast_warning
+                          (Tui_input.plugin_slash_install_hint
+                             name)),
+                     Continue )
+               | _ -> (state, Continue)))
        | _ -> (state, Continue))
   | Tui_input.Exit -> (state, Exit)
   | Tui_input.Remove_directory_recent directory ->
@@ -19371,7 +19396,7 @@ let autocomplete_lines ?color ?(max_rows = 10) ~width state =
         let message =
           let raw =
             Tui_input.autocomplete_empty_message ~failed:ac.failed
-              ac.mode
+              ~query:ac.query ac.mode
           in
           if new_designs state then
             Tui_screens.truncate_locale (max 1 (width - 4)) raw
