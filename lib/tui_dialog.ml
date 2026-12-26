@@ -4167,18 +4167,26 @@ let spinner_glyph ~frame ~animations =
        + List.length spinner_frames)
       mod List.length spinner_frames)
 
-(* prompt text with a visible cursor block at filter_cursor;
-   secret prompts show a fixed eight stars whatever the real
-   length (length must not leak), cursor after the stars *)
+(* prompt text as typed; the original DialogPrompt textarea
+   shows only the hardware cursor at the edit position, no
+   in-text cursor glyph (a drawn block next to the hardware
+   cursor read as a double cursor). Secret prompts show a
+   fixed eight stars whatever the real length (length must
+   not leak), hardware cursor after the stars. *)
 let prompt_display (state : state) =
   if state.filter = "" then state.title_placeholder
-  else if state.mask_filter then "********▌"
+  else if state.mask_filter then "********"
+  else state.filter
+
+(* hardware-cursor column inside the dialog input row, from
+   the input's left edge: edit position for plain text, after
+   the fixed stars for secret prompts, 0 over the placeholder *)
+let prompt_cursor_col (state : state) =
+  if state.filter = "" then 0
+  else if state.mask_filter then 8
   else
     let cursor = clamp_cursor state in
-    String.sub state.filter 0 cursor
-    ^ "▌"
-    ^ String.sub state.filter cursor
-        (String.length state.filter - cursor)
+    text_width (String.sub state.filter 0 cursor)
 
 let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
     (state : state) =

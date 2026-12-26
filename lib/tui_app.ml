@@ -8056,6 +8056,7 @@ let rebuild_open_dialog ?previous_value ?(keep_selection = false) state =
               {
                 rebuilt with
                 Tui_dialog.filter = dialog.filter;
+                filter_cursor = dialog.filter_cursor;
                 selected;
                 navigated = dialog.navigated;
                 scroll_offset = dialog.scroll_offset;
@@ -8901,6 +8902,7 @@ let rebuild_palette_dialog state =
                        (if count = 0 then dialog.selected
                         else max 0 (min dialog.selected (count - 1)));
                      selection_memory = dialog.selection_memory;
+                     filter_cursor = dialog.filter_cursor;
                      navigated = dialog.navigated;
                      scroll_offset = dialog.scroll_offset;
                      scroll_reveal = dialog.scroll_reveal;
@@ -11051,8 +11053,12 @@ let rebuild_plugins_dialog state dialog =
     dialog =
       Some
         ( Plugins_list,
-          plugins_dialog state ~filter:dialog.Tui_dialog.filter
-            ~selected () );
+          {
+            (plugins_dialog state ~filter:dialog.Tui_dialog.filter
+               ~selected ())
+            with
+            Tui_dialog.filter_cursor = dialog.Tui_dialog.filter_cursor;
+          } );
     panel = None;
   }
 
@@ -33291,21 +33297,28 @@ let cursor_of_state state =
      | _ -> None)
   else if dialog_open state then
     match state.dialog with
-    | Some (_, dialog) ->
-        (* search input cursor at the end of the filter *)
+    | Some (_, dialog) when dialog.render_filter ->
+        (* the one hardware cursor in the dialog input row, at
+           the edit position (prompt_display draws no cursor
+           glyph of its own). Generic prompt dialogs pad to
+           dialog_inset, select dialogs to the list inset --
+           using the list inset for both put the cursor one
+           cell past the text, beside the old drawn block. *)
         let lay =
           Tui_dialog.layout ~width:(width state) ~height:(height state)
             dialog
         in
         let y =
-          if dialog.search_in_title then lay.header_y
+          if Tui_dialog.search_in_title dialog then lay.header_y
           else lay.header_y + lay.header_height - 1
         in
-        Some
-          ( lay.box_x + Tui_dialog.dialog_list_inset
-            + Tui.text_width dialog.filter,
-            y )
-    | None -> None
+        let inset = Tui_dialog.inset_of dialog in
+        let inner = max 1 (lay.box_width - (2 * inset)) in
+        let col =
+          min (Tui_dialog.prompt_cursor_col dialog) (inner - 1)
+        in
+        Some (lay.box_x + inset + col, y)
+    | _ -> None
   else if awaiting_visible_permission state then None
   else if composer_visible state then None
   else if visible_form state <> None then form_cursor state
