@@ -102624,4 +102624,319 @@ None, None ));
       = [ "/:mcp"; "/Compact"; "/a/b:mcp"; "/compact"; "/editor";
           "/exit"; "/new"; "/q"; "/quit"; "/settings" ]))
 ;
+  (* D320 Credential deep boundary (self-select): lib/credential.ml
+     (439 lines) had no D-face pin before; this face pins the value /
+     entry JSON codec incl. legacy configuration merge, expiring,
+     in-memory store create/activate/update/remove ordering and
+     switched events, unique_label, and connection resolution.
+     Pure in-memory functions only, fake keys only. *)
+  (let module C = Credential in
+   let key320 k = C.Key { key = k; metadata = None } in
+   let ids320 es =
+     List.map
+       (fun (e : C.entry) ->
+         e.id ^ (if e.active then "*" else "") ^ ":" ^ e.label)
+       es
+   in
+   let vshow320 r =
+     match r with Ok v -> "Ok " ^ C.value_to_string v | Error e -> "Err " ^ e
+   in
+   check "D320 method_name and info_of_entry"
+     (C.method_name (key320 "k") = "key"
+      && C.method_name
+           (C.OAuth
+              { method_id = "m"; refresh = "r"; access = "a"; expires = 1;
+                metadata = None })
+         = "oauth"
+      && C.method_name (C.External { method_id = "m"; metadata = None })
+         = "external"
+      && (let info =
+            C.info_of_entry
+              { C.id = "i"; integration_id = "g"; label = "l"; active = true;
+                value = key320 "k" }
+          in
+          info.C.info_id = "i" && info.C.info_integration_id = "g"
+          && info.C.info_label = "l"
+          && C.method_name info.C.info_value = "key"));
+   check "D320 create_id prefix and length"
+     (let a = C.create_id () in
+      let b = C.create_id () in
+      String.length a = 31 && String.length b = 31
+      && String.sub a 0 5 = "cred_" && String.sub b 0 5 = "cred_" && a <> b);
+   check "D320 expiring oauth boundaries"
+     (let oauth exp =
+        C.OAuth
+          { method_id = "m"; refresh = "r"; access = "a"; expires = exp;
+            metadata = None }
+      in
+      (* expires 0 means no lifetime *)
+      not (C.expiring ~now_ms:100000 (oauth 0))
+      && C.expiring ~now_ms:0 (oauth 1000)
+      (* default margin is exactly five minutes, inclusive *)
+      && C.expiring ~now_ms:0 (oauth 300000)
+      && not (C.expiring ~now_ms:0 (oauth 300001))
+      && C.expiring ~margin_ms:0 ~now_ms:100 (oauth 100)
+      && not (C.expiring ~margin_ms:0 ~now_ms:100 (oauth 101))
+      && C.expiring ~margin_ms:(-60) ~now_ms:100 (oauth 40)
+      && not (C.expiring ~margin_ms:(-60) ~now_ms:100 (oauth 50)));
+   check "D320 expiring key and external never"
+     (not (C.expiring ~now_ms:999999999 (key320 "k"))
+      && not
+           (C.expiring ~now_ms:999999999
+              (C.External { method_id = "m"; metadata = None })));
+   check "D320 value encode exact shapes"
+     (C.value_to_string (key320 "k1") = {|{"type":"key","key":"k1"}|}
+      && C.value_to_string
+           (C.OAuth
+              { method_id = "m"; refresh = "r"; access = "a"; expires = 42;
+                metadata =
+                  Some [ ("z", Json.Number "1"); ("a", Json.Bool true) ] })
+         = {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":42,"metadata":{"z":1,"a":true}}|}
+      && C.value_to_string (C.External { method_id = "m"; metadata = None })
+         = {|{"type":"external","methodID":"m"}|}
+      (* empty metadata still encodes as an object *)
+      && C.value_to_string (C.Key { key = "k"; metadata = Some [] })
+         = {|{"type":"key","key":"k","metadata":{}}|});
+   check "D320 value decode key and legacy configuration merge"
+     (vshow320 (C.value_of_string {|{"type":"key","key":"k1"}|})
+      = {|Ok {"type":"key","key":"k1"}|}
+      (* configuration merges over metadata: same-name replaced in
+         place order base-then-configuration, new names appended *)
+      && vshow320
+           (C.value_of_string
+              {|{"type":"key","key":"k1","metadata":{"a":1,"b":2},"configuration":{"b":9,"c":3}}|})
+         = {|Ok {"type":"key","key":"k1","metadata":{"a":1,"b":9,"c":3}}|}
+      && vshow320
+           (C.value_of_string
+              {|{"type":"key","key":"k1","configuration":{"b":9}}|})
+         = {|Ok {"type":"key","key":"k1","metadata":{"b":9}}|});
+   check "D320 value decode public drops configuration"
+     (let pub text =
+        match Json.parse text with
+        | Ok j -> vshow320 (C.value_of_json_public j)
+        | Error _ -> "parse err"
+      in
+      pub {|{"type":"key","key":"k1","metadata":{"a":1},"configuration":{"b":9}}|}
+      = {|Ok {"type":"key","key":"k1","metadata":{"a":1}}|}
+      (* even a non-object configuration is dropped, not an error *)
+      && pub {|{"type":"key","key":"k","configuration":3}|}
+         = {|Ok {"type":"key","key":"k"}|});
+   check "D320 value decode oauth expires forms"
+     (vshow320
+        (C.value_of_string
+           {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":0}|})
+      = {|Ok {"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":0}|}
+      (* integral floats are accepted as integers *)
+      && vshow320
+           (C.value_of_string
+              {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":10.0}|})
+         = {|Ok {"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":10}|}
+      && vshow320
+           (C.value_of_string
+              {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":1e3}|})
+         = {|Ok {"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":1000}|});
+   check "D320 value decode rejects"
+     (List.map vshow320
+        [ C.value_of_string {|{"type":"key","metadata":{}}|};
+          C.value_of_string {|{"type":"key","key":3}|};
+          C.value_of_string {|{"key":"k"}|};
+          C.value_of_string {|{"type":3,"key":"k"}|};
+          C.value_of_string {|{"type":"KEY","key":"k"}|};
+          C.value_of_string
+            {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":-1}|};
+          C.value_of_string
+            {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":1.5}|};
+          C.value_of_string
+            {|{"type":"oauth","methodID":"m","refresh":"r","access":"a"}|};
+          C.value_of_string
+            {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":"10"}|};
+          C.value_of_string {|{"type":"external"}|};
+          C.value_of_string {|[]|};
+          C.value_of_string {|{"type":"key","key":"k","metadata":[]}|};
+          C.value_of_string {|{"type":"key","key":"k","configuration":3}|} ]
+      = [ "Err missing key"; "Err key must be a string"; "Err missing type";
+          "Err type must be a string"; "Err unknown credential type: KEY";
+          "Err expires must be a non-negative integer";
+          "Err expires must be a non-negative integer"; "Err missing expires";
+          "Err expires must be a non-negative integer"; "Err missing methodID";
+          "Err credential value must be an object";
+          "Err metadata must be an object";
+          "Err configuration must be an object" ]);
+   check "D320 value decode lenient edges"
+     ((* extra fields are ignored *)
+      vshow320 (C.value_of_string {|{"type":"external","methodID":"m","extra":1}|})
+      = {|Ok {"type":"external","methodID":"m"}|}
+      (* configuration on oauth/external is ignored silently *)
+      && vshow320
+           (C.value_of_string
+              {|{"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":10,"configuration":3}|})
+         = {|Ok {"type":"oauth","methodID":"m","refresh":"r","access":"a","expires":10}|}
+      && vshow320
+           (C.value_of_string
+              {|{"type":"external","methodID":"m","configuration":3}|})
+         = {|Ok {"type":"external","methodID":"m"}|}
+      (* duplicate object keys: the last type wins *)
+      && vshow320
+           (C.value_of_string
+              {|{"type":"key","type":"external","key":"k","methodID":"m"}|})
+         = {|Ok {"type":"external","methodID":"m"}|});
+   check "D320 entry codec roundtrip and rejects"
+     (let eshow r =
+        match r with
+        | Ok e -> "Ok " ^ C.entry_to_string e
+        | Error e -> "Err " ^ e
+      in
+      eshow
+        (C.entry_of_string
+           {|{"id":"i1","integrationID":"g","label":"l","active":true,"value":{"type":"key","key":"k"},"extra":1}|})
+      = {|Ok {"id":"i1","integrationID":"g","label":"l","active":true,"value":{"type":"key","key":"k"}}|}
+      && List.map eshow
+           [ C.entry_of_string
+               {|{"id":"i1","integrationID":"g","label":"l","active":"yes","value":{"type":"key","key":"k"}}|};
+             C.entry_of_string
+               {|{"id":"i1","integrationID":"g","label":"l","value":{"type":"key","key":"k"}}|};
+             C.entry_of_string
+               {|{"integrationID":"g","label":"l","active":true,"value":{"type":"key","key":"k"}}|};
+             C.entry_of_string
+               {|{"id":"i1","integrationID":"g","label":"l","active":true}|};
+             C.entry_of_string {|42|} ]
+         = [ "Err active must be a boolean"; "Err missing active";
+             "Err missing id"; "Err missing value";
+             "Err credential entry must be an object" ]);
+   check "D320 store create ordering and activation"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"a1" ~integration_id:"g" (key320 "k1"));
+      ignore (C.create s ~id:"a2" ~label:"second" ~integration_id:"g" (key320 "k2"));
+      ignore (C.create s ~id:"a3" ~activate:false ~integration_id:"g" (key320 "k3"));
+      (* first credential of an integration activates even with
+         activate:false *)
+      ignore (C.create s ~id:"b1" ~activate:false ~integration_id:"h" (key320 "k4"));
+      (* all: inactive first by creation order, then active *)
+      ids320 (C.all s) = [ "a1:default"; "a3:default"; "a2*:second"; "b1*:default" ]
+      && ids320 (C.list s "g") = [ "a1:default"; "a3:default"; "a2*:second" ]
+      && C.list s "nope" = []
+      && (match C.active_entry s "g" with Some e -> e.id = "a2" | None -> false)
+      && (match C.active_entry s "h" with Some e -> e.id = "b1" | None -> false)
+      && C.active_entry s "nope" = None
+      && (match C.get s "a3" with Some e -> not e.active | None -> false)
+      && C.get s "zz" = None);
+   check "D320 store create duplicate id raises"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"dup" ~integration_id:"g" (key320 "k"));
+      (try
+         ignore (C.create s ~id:"dup" ~integration_id:"other" (key320 "k2"));
+         false
+       with Invalid_argument msg ->
+         msg = "credential already exists: dup")
+      && ids320 (C.all s) = [ "dup*:default" ]);
+   check "D320 store switched events lifecycle"
+     (let events = ref [] in
+      let s = C.create_store () in
+      C.subscribe_switched s (fun ~integration_id cid ->
+          events := (integration_id, cid) :: !events);
+      (* a raising subscriber does not break publishing *)
+      C.subscribe_switched s (fun ~integration_id:_ _ -> failwith "boom");
+      ignore (C.create s ~id:"a1" ~integration_id:"g" (key320 "k1"));
+      ignore (C.create s ~id:"a2" ~label:"second" ~integration_id:"g" (key320 "k2"));
+      ignore (C.create s ~id:"a3" ~activate:false ~integration_id:"g" (key320 "k3"));
+      ignore (C.create s ~id:"b1" ~activate:false ~integration_id:"h" (key320 "k4"));
+      let r1 = C.activate s "a1" in
+      let r2 = C.activate s "a1" in
+      let r3 = C.activate s "zz" in
+      let u1 = C.update s "a2" ~label:"renamed" () in
+      let d1 = C.remove s "a1" in
+      let d2 = C.remove s "a2" in
+      let d3 = C.remove s "zz" in
+      let d4 = C.remove s "a3" in
+      let d5 = C.remove s "b1" in
+      r1 && r2 && not r3 && u1 && d1 && d2 && not d3 && d4 && d5
+      && C.all s = []
+      (* create-activating, activate-change, remove-selected publish;
+         re-activate same, update, remove-inactive/missing do not *)
+      && List.rev !events
+         = [ ("g", Some "a1"); ("g", Some "a2"); ("h", Some "b1");
+             ("g", Some "a1"); ("g", Some "a3"); ("g", None); ("h", None) ]);
+   check "D320 store remove active picks newest remaining"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"m1" ~integration_id:"g" (key320 "k"));
+      ignore (C.create s ~id:"m2" ~integration_id:"g" (key320 "k"));
+      ignore (C.create s ~id:"m3" ~activate:false ~integration_id:"g" (key320 "k"));
+      ids320 (C.all s) = [ "m1:default"; "m3:default"; "m2*:default" ]
+      && C.remove s "m2"
+      && ids320 (C.all s) = [ "m1:default"; "m3*:default" ]
+      && (match C.active_entry s "g" with Some e -> e.id = "m3" | None -> false));
+   check "D320 store update label and value"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"a2" ~label:"second" ~integration_id:"g" (key320 "k2"));
+      C.update s "a2" ~label:"renamed" ()
+      && (match C.get s "a2" with Some e -> e.label = "renamed" | None -> false)
+      && C.update s "a2" ~value:(key320 "newkey") ()
+      && (match C.get s "a2" with
+          | Some e ->
+              e.label = "renamed"
+              && C.value_to_string e.value = {|{"type":"key","key":"newkey"}|}
+          | None -> false)
+      && C.update s "a2" ()
+      && not (C.update s "zz" ~label:"x" ()));
+   check "D320 unique_label sequence and gaps"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"x1" ~label:"base" ~integration_id:"g" (key320 "k"));
+      C.unique_label s ~integration_id:"g" "fresh" = "fresh"
+      && C.unique_label s ~integration_id:"g" "base" = "base 2"
+      && (ignore (C.create s ~id:"x2" ~label:"base 3" ~integration_id:"g" (key320 "k"));
+          (* gap at 2 is reused before extending *)
+          C.unique_label s ~integration_id:"g" "base" = "base 2")
+      && (ignore (C.create s ~id:"x3" ~label:"base 2" ~integration_id:"g" (key320 "k"));
+          C.unique_label s ~integration_id:"g" "base" = "base 4")
+      (* labels of other integrations do not count *)
+      && C.unique_label s ~integration_id:"h" "base" = "base");
+   check "D320 connection own active wins over newer inactive"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"o1" ~integration_id:"own" (key320 "k"));
+      ignore (C.create s ~id:"o2" ~activate:false ~integration_id:"own" (key320 "k"));
+      C.connection_credential_id s ~integration_id:"own" () = Some "o1"
+      && (match C.connection_entry s ~integration_id:"own" () with
+          | Some e -> e.id = "o1"
+          | None -> false)
+      && C.activate s "o2"
+      && C.connection_credential_id s ~integration_id:"own" () = Some "o2");
+   check "D320 connection shared precedence and order"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"o1" ~integration_id:"own" (key320 "k"));
+      ignore (C.create s ~id:"s1a" ~integration_id:"shA" (key320 "k"));
+      ignore (C.create s ~id:"s2a" ~activate:false ~integration_id:"shA" (key320 "k"));
+      ignore (C.create s ~id:"s1b" ~integration_id:"shB" (key320 "k"));
+      C.connection_credential_id s ~integration_id:"own"
+        ~shared_integration_ids:[ "shA"; "shB" ] ()
+      = Some "s1a"
+      && C.connection_credential_id s ~integration_id:"own"
+           ~shared_integration_ids:[ "shB"; "shA" ] ()
+         = Some "s1b"
+      (* unknown shared ids are skipped, own is the fallback *)
+      && C.connection_credential_id s ~integration_id:"own"
+           ~shared_integration_ids:[ "nope" ] ()
+         = Some "o1"
+      && (match
+            C.connection_entry s ~integration_id:"own"
+              ~shared_integration_ids:[ "shA"; "shB" ] ()
+          with
+          | Some e -> e.id = "s1a"
+          | None -> false)
+      && C.connection_entry s ~integration_id:"nope" () = None);
+   check "D320 connection identity and env leave id unset"
+     (let s = C.create_store () in
+      ignore (C.create s ~id:"o1" ~integration_id:"own" (key320 "k"));
+      (* a provider naming an identity does not consult credentials *)
+      C.connection_credential_id s ~integration_id:"own" ~identity_named:true ()
+      = None
+      (* env-only connection carries no credentialID *)
+      && C.connection_credential_id (C.create_store ()) ~integration_id:"own"
+           ~env_names:[ "FOO" ] ~getenv:(fun _ -> Some "v") ()
+         = None
+      && C.connection_credential_id (C.create_store ()) ~integration_id:"own"
+           ~env_names:[ "FOO" ] ~getenv:(fun _ -> Some "") ()
+         = None
+      && C.connection_credential_id (C.create_store ()) ~integration_id:"own" ()
+         = None))
+;
   print_endline "test_serve_slice_a ok"
