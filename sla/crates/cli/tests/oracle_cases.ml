@@ -1420,6 +1420,9 @@ let setups : (string * setup) list = [
 
   ("ab7-session-import-trail-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "{}x\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-trail-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "[]x\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-dir2-probe", { env = []; dirs = ["cwd"; "cwd/sess.json"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-dir-probe", { env = []; dirs = ["cwd"; "cwd/creds.json"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6084,6 +6087,12 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
   );
   ("ab7-auth-import-trail-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
+  );
+  ("ab7-session-import-dir2-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
+  );
+  ("ab7-auth-import-dir-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
   );
 ]

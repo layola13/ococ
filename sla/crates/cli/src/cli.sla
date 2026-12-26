@@ -4389,6 +4389,13 @@ fn cl_auth_import_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
         } else {
             cl_cat3(st.cwd, cl_s("/"), path)
         };
+        if cl_fs_is_dir(st, full) {
+            let frames: Vec<Str> = Vec::new();
+            frames.push(cl_s(
+                "at Raised by primitive operation at unknown location"));
+            return cl_flow_handler_error(1, cl_s(
+                "Sys_error(\"Invalid argument\")"), frames);
+        };
         let content: Option<Str> = cl_fs_read(st, full);
         match content {
             Some(c) => { text = c; },
