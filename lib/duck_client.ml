@@ -1570,9 +1570,18 @@ let row_delete_qualified (call : call) qualified key_column key =
 (* Embedded twins: same semantics directly on an
    embedded db (off mode); the caller owns saving
    main, attached files save at [save_schema_embedded]
-   / [detach_embedded] exactly as embedded. *)
+   / [detach_embedded] exactly as embedded.  Phase 212:
+   attach is sealed-aware exactly as the daemon op --
+   the embedded main has no sealed session, so the
+   factor source is the operator environment / key file
+   read at attach time (the daemon reads its config
+   once at startup instead), the mount header is
+   authoritative, and a declared mode must match it. *)
 let attach_embedded db ~name ~path ?read_only () =
-  Duck_db.attach_db_classified db ~name ~path ?read_only ()
+  match Duck_sealed.factors_of_env () with
+  | Error _ as e -> e
+  | Ok factors ->
+      Duck_sealed.attach_mount db ~factors ~name ~path ?read_only ()
 
 let detach_embedded db ~name =
   Duck_db.detach_db_classified db ~name

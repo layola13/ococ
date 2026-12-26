@@ -19926,3 +19926,93 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   （phase209/210 同界）；真实
   opencode.db 本体差分、FTS 真实语料
   同序未验；不声称 lion 合并门槛满足。
+
+## 第二百一十二阶段（2026-12-26，sealed 挂载库支持）
+
+- 选题：phase210/211 明记诚实界——sealed
+  （DUCKDB8）挂载文件内嵌与 daemon 两路都
+  拒绝、主库 sealed 不延伸到挂载。本段给
+  每挂载一份 sealed session。修前红：新增
+  test_duck_phase212 行为红 9/53（sealed
+  attach 双路被拒），实施后 64/64。
+- 因子口径（钉死）：因子沿用主库。主库
+  sealed 时挂载必须与主库同模式、用主库
+  session 的同一因子（machine / user-key /
+  machine+user-key 皆然），模式不符与错钥
+  同为统一拒绝；主库明文时（daemon 与内
+  嵌双子同口径）走同一因子来源——操作者
+  配置（env / key file / machine code，因
+  子不走 argv、无内嵌密钥），挂载头为准、
+  声明模式（OPENCODE_DUCK_SEALED_MODE）
+  设定时须与挂载头匹配，与主库
+  open_session 的判定逐字同形。daemon 在
+  启动时读一次配置（scrub env key 之前）
+  并保留，attach 不重读环境（测试钉死启
+  动后改 env 不生效）；内嵌双子在 attach
+  时读配置。缺失挂载文件在主库 sealed 或
+  声明非 none 模式时创建为 sealed（同模
+  式同因子），否则明文创建；既有明文库
+  挂到 sealed 主库仍明文、既有 sealed 库
+  仍 sealed，双向不静默转换。
+- 机制：Duck_sealed.attach_mount 先跑
+  Duck_db.attach_validate（重名/上限/同
+  文件/目录在触文件前拒，不分配 work
+  dir、不探因子），sealed 文件 unseal 到
+  私有 work 文件（0700 dir、0600 文件、
+  /dev/shm 优先，同 phase197 主库），挂
+  载 db 值住 work 文件，经
+  register_attachment 注册 flush/cleanup
+  钩子（Duck_db 不依赖 Duck_sealed，钩子
+  是唯一接缝）；明文挂载走 phase165 原路
+  径。错钥/篡改/模式不符统一 classified
+  corrupt + "file is not a database
+  (incorrect key, passphrase, or machine
+  binding)"，不泄露细节；attach 任一步失
+  败清 session、不留半挂载、同名可立即重
+  试。只读 sealed 挂载不截断 torn journal
+  尾（内存丢弃、文件原样），写拒绝同
+  phase210 文案 "attempt to write a
+  readonly database"。
+- 五路封装清理：commit 与 save-before-ack
+  先存每可写挂载（work 文件保存 + sealed
+  commit：journal 帧或整体重封、fsync 后
+  ack）再存主库；save_schema、detach 走
+  同一 flush 钩子，detach 成功后清 work
+  dir、再 attach 同文件可重开；reload 先
+  drop 旧挂载清 work dir 再从已 ack 文件
+  重挂，挂载文件外部消失明报 io 不重造空
+  库；shutdown/信号/serve 返回 drop 全部
+  挂载清 work dir。事务回滚与断开回滚不
+  碰 sealed 文件：未提交挂载写只在挂载
+  db 值里、save_schema 事务中途拒绝
+  （phase209），文件不落未提交写，测试以
+  字节不含合成明文串 + unseal 行集钉死。
+  事务内 attach sealed、写后 detach 报
+  "database <name> is locked"、回滚保留
+  挂载撤销写，同 phase209 语义。限定
+  put/replace/delete/batch 经 sealed 挂载
+  同语义，内嵌/daemon/薄客户端错误文案
+  逐字一致；hello 不降级、classified 六
+  类透传不变。Duck_db.attach_db 本身仍是
+  明文 attach（sealed 文件按 corrupt 拒
+  绝），sealed-aware 入口是 attach_mount
+  （daemon op 与 attach_embedded 双子）。
+- 新增 test_duck_phase212 64/64 ok。
+  phase19–211 与 test_duck_db 基线 6390
+  逐个亲跑计数不变全过
+  （OPENCODE_DUCK_DAEMON=off 基线环境），
+  含 phase212 合计 6454 ok 全过。lib+bin
+  构建 rc=0（4.14.1 -j2，含
+  pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build212 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：per-mount 独立因子不支
+  持（因子口径就是沿用主库/同一配置源，
+  异钥挂载统一拒绝）；挂载 daemon 全局而
+  非 per-connection、无跨文件两阶段提交
+  （phase209/210 同界，commit 中途崩溃可
+  留挂载新主库旧）；限定 op 仍无
+  row_get_many/exists/lookup/FTS/kv 限定
+  形；真实 opencode.db 本体差分、FTS 真
+  实语料同序未验；不声称 lion 合并门槛
+  满足。

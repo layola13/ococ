@@ -87,7 +87,23 @@
    on their first append commit.  The derived key is
    cached in the daemon session's memory only (same
    sensitivity as the passphrase it already holds);
-   it never reaches argv, the log, or disk. *)
+   it never reaches argv, the log, or disk.
+
+   Phase 212: sealed attached databases.  Every mount
+   gets its own session (work file, journal state,
+   derived key) through [attach_mount] below; the
+   factor source follows main (see [factors]), flush
+   and cleanup ride the Duck_db attachment hooks, so
+   commit / save-before-ack / save_schema / detach seal
+   the mount exactly as main seals, reload re-attaches
+   from the acked sealed file, and detach / reload /
+   shutdown drop the private work dir.  Rollback and
+   disconnect never touch the sealed file: uncommitted
+   mount writes live only in the attached db value
+   until a flush, and save_schema refuses
+   mid-transaction (phase 209), so there is no path
+   that lands an uncommitted write or a plaintext copy
+   beside the sealed mount. *)
 
 module D = Duck_db
 
@@ -1030,20 +1046,49 @@ let adopt_unsealed s ~key ~iters ~meta ~sealed_len =
     (try Some (Unix.stat s.s_work_path).Unix.st_ino
      with Unix.Unix_error _ -> None)
 
+(* Phase 212: the factor source a mount opens with.
+   [f_pinned_mode] is [Some] when the main database is
+   sealed: the mount must be the main mode and opens
+   with the main session's exact factors, so a sealed
+   main never silently extends to a differently-keyed
+   mount.  [None] is a plaintext main (daemon or
+   embedded): the operator config is the factor source
+   (the daemon reads it once at startup, before the
+   environment key is scrubbed), the mount header is
+   authoritative, and a declared mode, when set, must
+   match it -- the same decision [open_session] makes
+   for main.  Either way factors never arrive by argv
+   and there is no embedded key. *)
+type factors = { f_cfg : config; f_pinned_mode : mode option }
+
+let factors_of_config cfg = { f_cfg = cfg; f_pinned_mode = None }
+
+let factors_of_session s =
+  { f_cfg =
+      { cfg_mode = None; cfg_passphrase = s.s_passphrase;
+        cfg_machine_id = s.s_machine_id };
+    f_pinned_mode = Some s.s_mode }
+
+let factors_of_env () =
+  Result.map factors_of_config (config_of_env ())
+
 (* Decide sealed vs plaintext for [db_path] and, when
    sealed, verify the factors by unsealing into the
    work file.  The header is authoritative: an
-   existing sealed file stays sealed (env mode, when
-   set, must match it -- mismatch is the unified key
-   error); an existing plaintext file stays plaintext
-   even when a sealed mode is configured (no silent
-   conversion either way; [duck seal] converts
-   explicitly); a missing file is created sealed only
-   when a non-none mode is configured. *)
-let open_session_inner db_path =
-  match config_of_env () with
-  | Error _ as e -> e
-  | Ok cfg -> (
+   existing sealed file stays sealed (a pinned main
+   mode, or the declared env mode when set, must match
+   it -- mismatch is the unified key error); an
+   existing plaintext file stays plaintext even when a
+   sealed mode is configured (no silent conversion
+   either way; [duck seal] converts explicitly); a
+   missing file is created sealed only when a non-none
+   mode is pinned or configured.  A readonly open never
+   truncates a torn journal tail: the torn bytes are
+   discarded in memory and the file is left exactly as
+   found. *)
+let open_session_with factors ~read_only db_path =
+  let cfg = factors.f_cfg in
+  (
       let existing =
         if Sys.file_exists db_path then Some (read_file db_path)
         else None
@@ -1054,8 +1099,10 @@ let open_session_inner db_path =
           | Error _ as e -> e
           | Ok hdr ->
               if
-                cfg.cfg_mode <> None
-                && cfg.cfg_mode <> Some hdr.h_mode
+                (factors.f_pinned_mode <> None
+                 && factors.f_pinned_mode <> Some hdr.h_mode)
+                || (cfg.cfg_mode <> None
+                    && cfg.cfg_mode <> Some hdr.h_mode)
               then key_error
               else
                 (* verify before allocating anything *)
@@ -1073,7 +1120,8 @@ let open_session_inner db_path =
                       String.length data - meta.jm_torn_bytes
                     in
                     let recovered =
-                      if meta.jm_torn_bytes = 0 then Ok ()
+                      if meta.jm_torn_bytes = 0 || read_only
+                      then Ok ()
                       else truncate_sealed db_path sealed_len
                     in
                     match recovered with
@@ -1099,7 +1147,11 @@ let open_session_inner db_path =
                                  e))))
       | Some _ -> Ok None
       | None -> (
-          match cfg.cfg_mode with
+          match
+            (match factors.f_pinned_mode with
+             | Some _ as pinned -> pinned
+             | None -> cfg.cfg_mode)
+          with
           | None | Some None_mode -> Ok None
           | Some mode ->
               if
@@ -1347,6 +1399,83 @@ let commit_work s db_path =
   | Failure msg -> other msg
 
 let open_session db_path =
-  try open_session_inner db_path
+  try
+    match config_of_env () with
+    | Error _ as e -> e
+    | Ok cfg ->
+        open_session_with (factors_of_config cfg)
+          ~read_only:false db_path
   with Sys_error msg ->
     Error (D.classified D.Io_error msg)
+
+(* Phase 212: attach [path] as schema [name] on [db],
+   sealed-aware.  Validation runs before the file is
+   touched, so a duplicate / over-cap / same-file attach
+   allocates no work dir and probes no factor.  A sealed
+   file (or a missing file under a pinned/declared
+   mode) gets its own session: the mount db value lives
+   on the private work file, the flush hook saves the
+   work file and seals the commit to [path] (journal
+   frame or whole reseal, fsync before return, exactly
+   the main-file commit), and the cleanup hook drops
+   the work dir on detach / drop_attachments.  A
+   plaintext file mounts through the phase-165 entry
+   unchanged.  Every failure -- wrong factor, mode
+   mismatch, tampering (the unified corrupt refusal),
+   a corrupt inner file, a lost registration race --
+   cleans the session up and leaves no half-mounted
+   schema, so the same name can retry at once. *)
+let attach_mount db ~factors ~name ~path ?(read_only = false) () =
+  match D.attach_validate db ~name ~path with
+  | Error _ as e -> e
+  | Ok () ->
+      if read_only && not (Sys.file_exists path) then
+        Error
+          (D.classified D.Io_error
+             ("attach: no such file: " ^ path))
+      else
+        (match
+           (try open_session_with factors ~read_only path
+            with Sys_error msg ->
+              Error (D.classified D.Io_error msg))
+         with
+         | Error _ as e -> e
+         | Ok None ->
+             D.attach_db_classified db ~name ~path ~read_only ()
+         | Ok (Some session) ->
+             let work = session_work_path session in
+             let loaded =
+               if Sys.file_exists work then D.load_classified work
+               else
+                 (* fresh sealed mount: create the empty
+                    database on the work file and seal it
+                    to [path] before registering, so an
+                    acked attach means the sealed file
+                    exists *)
+                 let fresh = D.open_db () in
+                 Result.bind (D.save_classified fresh work)
+                   (fun () ->
+                     Result.map (fun () -> fresh)
+                       (commit_work session path))
+             in
+             (match loaded with
+              | Error _ as e ->
+                  cleanup_session session;
+                  e
+              | Ok attached ->
+                  let flush attached_db =
+                    Result.bind
+                      (D.save_classified attached_db work)
+                      (fun () -> commit_work session path)
+                  in
+                  (match
+                     D.register_attachment db ~name ~path
+                       ~read_only ~attached ~flush
+                       ~cleanup:(fun () ->
+                         cleanup_session session)
+                       ()
+                   with
+                   | Ok () -> Ok ()
+                   | Error _ as e ->
+                       cleanup_session session;
+                       e)))

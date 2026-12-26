@@ -1348,6 +1348,84 @@ type compaction_stats = {
   cs_index_merge_old_streamed_bytes : int;
 }
 
+(* Phase 212: the error types live before [db] because
+   an attachment's flush hook (below) returns a
+   classified result. *)
+type error = string
+
+(* Phase 71: discriminable open/save errors (bear's ask);
+   phase 85 extends the same contract to the generic
+   query paths ([select_all_classified],
+   [lookup_by_classified] and twins,
+   [prefetch_index_classified],
+   [materialize_table_classified]); phase 86 extends it
+   to the keyed write paths ([update_by_key_classified]
+   and twins, [keyed_batch_classified]) and the
+   change-detection paths ([sync_rows_classified],
+   [upsert_changed_rows_classified],
+   [sync_hashes_classified], [list_key_hashes_classified]).
+   The string [error] results above stay exactly as they
+   were; the [_classified] entry points (and
+   Duck_backend's lock path) return
+   the same message tagged with a stable [error_kind] so a
+   caller can branch programmatically instead of matching
+   English text.  Classification happens where the failure
+   is raised, never by parsing the message afterwards:
+
+   - [Corrupt_file]: the bytes on disk fail validation
+     (bad magic, checksum mismatch, truncated snapshot /
+     directory / header, a complete-but-invalid journal
+     tail frame -- phase 42: that is not auto-dropped).
+   - [Incomplete_tail]: a torn journal append past the
+     snapshot (short frame header, or a plausible length
+     whose payload/trailer never landed).  Per phase 42
+     this is NOT an error: the frame was never
+     fsync-acknowledged, load drops it and the next save
+     truncates it.  No load/save path returns this kind
+     today; a successful load reports it through
+     [tail_status] instead.  The constructor exists so
+     the label set is complete and stable if a future
+     strict mode ever refuses a torn tail.
+   - [Lock_timeout]: Duck_backend's sidecar advisory lock
+     wait exceeded OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS
+     (phase 37).  Direct Duck_db load/save take no lock,
+     so they never return this kind.
+   - [Io_error]: the OS refused the operation (missing
+     file on [load], missing directory / permission /
+     full disk on save, short write, lock file cannot be
+     opened, ...).
+   - [Unsupported_file]: the file is intact but newer
+     than this build (future format magic or schema
+     version, unknown column from a newer schema).
+   - [Other_error]: anything that is honestly none of
+     the above (in-memory bound violations while
+     encoding a save, schema-migration shape refusals).
+     Unclassifiable failures land here, never in
+     [Corrupt_file]. *)
+type error_kind =
+  | Corrupt_file
+  | Incomplete_tail
+  | Lock_timeout
+  | Io_error
+  | Unsupported_file
+  | Other_error
+
+type classified_error = { kind : error_kind; message : string }
+
+let error_kind_to_string = function
+  | Corrupt_file -> "corrupt"
+  | Incomplete_tail -> "incomplete-tail"
+  | Lock_timeout -> "lock-timeout"
+  | Io_error -> "io"
+  | Unsupported_file -> "unsupported"
+  | Other_error -> "other"
+
+let classified_error_to_string (e : classified_error) = e.message
+
+let classified kind message = { kind; message }
+
+exception Classified_error of classified_error
+
 (* Phase 166: one savepoint's snapshot of the main db's
    mutable state (see the savepoint section near the end
    of the file for the semantics).  Table and index
@@ -1398,7 +1476,31 @@ type savepoint_state = {
   mutable sp_attachments : (string * savepoint_state) list;
 }
 
-type db = {
+(* Phase 212: one ATTACHed schema.  [a_flush] /
+   [a_cleanup] are the sealed-mount hooks installed by
+   Duck_sealed.attach_mount (this module cannot depend
+   on Duck_sealed): a sealed mount's db value lives on a
+   private plaintext work file, so flushing means
+   saving that work file and sealing the commit to
+   [a_path], and cleanup drops the private work dir.
+   Plaintext mounts carry [None] hooks and flush by
+   saving straight to [a_path], exactly as phase 165.
+   [a_cleanup] runs on detach (after a successful
+   flush, or immediately for a readonly mount) and on
+   [drop_attachments] (reload / shutdown discarding the
+   mount without flushing); it never runs while the
+   mount stays attached, so rollback and disconnect
+   keep the work file for the still-mounted schema. *)
+type attachment = {
+  a_name : string;
+  a_path : string;
+  a_read_only : bool;
+  a_db : db;
+  a_flush : (db -> (unit, classified_error) result) option;
+  a_cleanup : (unit -> unit) option;
+}
+
+and db = {
   mutable tables : table list;
   mutable schema_version : int;
   (* phase 164: sqlite PRAGMA user_version -- an
@@ -1618,7 +1720,7 @@ type db = {
      sqlite: never persisted in the main file, and the
      main [save] never writes attached files --
      [detach_db] / [save_schema] flush them. *)
-  mutable attachments : (string * string * bool * db) list;
+  mutable attachments : attachment list;
   (* phase 166: savepoint stack, newest first; non-empty
      means a transaction is open (the outermost savepoint
      opened it).  Connection state only, never persisted,
@@ -1626,80 +1728,6 @@ type db = {
   mutable savepoints : (string * savepoint_state) list;
 }
 
-type error = string
-
-(* Phase 71: discriminable open/save errors (bear's ask);
-   phase 85 extends the same contract to the generic
-   query paths ([select_all_classified],
-   [lookup_by_classified] and twins,
-   [prefetch_index_classified],
-   [materialize_table_classified]); phase 86 extends it
-   to the keyed write paths ([update_by_key_classified]
-   and twins, [keyed_batch_classified]) and the
-   change-detection paths ([sync_rows_classified],
-   [upsert_changed_rows_classified],
-   [sync_hashes_classified], [list_key_hashes_classified]).
-   The string [error] results above stay exactly as they
-   were; the [_classified] entry points (and
-   Duck_backend's lock path) return
-   the same message tagged with a stable [error_kind] so a
-   caller can branch programmatically instead of matching
-   English text.  Classification happens where the failure
-   is raised, never by parsing the message afterwards:
-
-   - [Corrupt_file]: the bytes on disk fail validation
-     (bad magic, checksum mismatch, truncated snapshot /
-     directory / header, a complete-but-invalid journal
-     tail frame -- phase 42: that is not auto-dropped).
-   - [Incomplete_tail]: a torn journal append past the
-     snapshot (short frame header, or a plausible length
-     whose payload/trailer never landed).  Per phase 42
-     this is NOT an error: the frame was never
-     fsync-acknowledged, load drops it and the next save
-     truncates it.  No load/save path returns this kind
-     today; a successful load reports it through
-     [tail_status] instead.  The constructor exists so
-     the label set is complete and stable if a future
-     strict mode ever refuses a torn tail.
-   - [Lock_timeout]: Duck_backend's sidecar advisory lock
-     wait exceeded OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS
-     (phase 37).  Direct Duck_db load/save take no lock,
-     so they never return this kind.
-   - [Io_error]: the OS refused the operation (missing
-     file on [load], missing directory / permission /
-     full disk on save, short write, lock file cannot be
-     opened, ...).
-   - [Unsupported_file]: the file is intact but newer
-     than this build (future format magic or schema
-     version, unknown column from a newer schema).
-   - [Other_error]: anything that is honestly none of
-     the above (in-memory bound violations while
-     encoding a save, schema-migration shape refusals).
-     Unclassifiable failures land here, never in
-     [Corrupt_file]. *)
-type error_kind =
-  | Corrupt_file
-  | Incomplete_tail
-  | Lock_timeout
-  | Io_error
-  | Unsupported_file
-  | Other_error
-
-type classified_error = { kind : error_kind; message : string }
-
-let error_kind_to_string = function
-  | Corrupt_file -> "corrupt"
-  | Incomplete_tail -> "incomplete-tail"
-  | Lock_timeout -> "lock-timeout"
-  | Io_error -> "io"
-  | Unsupported_file -> "unsupported"
-  | Other_error -> "other"
-
-let classified_error_to_string (e : classified_error) = e.message
-
-let classified kind message = { kind; message }
-
-exception Classified_error of classified_error
 
 (* What load found past the snapshot end.  [Clean_tail]
    also covers fresh / in-memory dbs and legacy formats
@@ -25263,8 +25291,7 @@ let rec capture_savepoint db =
     sp_change_seq = db.change_seq;
     sp_attachments =
       List.map
-        (fun (name, _, _, attached) ->
-          (name, capture_savepoint attached))
+        (fun a -> (a.a_name, capture_savepoint a.a_db))
         db.attachments }
 
 (* ---- Phase 165: ATTACH / DETACH (sqlite multi-db) ----
@@ -25306,7 +25333,16 @@ let rec capture_savepoint db =
      FK checks see only the owning schema's tables.
    - a table name containing a dot is unreachable
      through the qualified entries (first dot splits);
-     the unqualified entries still address it in main. *)
+     the unqualified entries still address it in main.
+   Phase 212: this entry is the plaintext attach -- a
+   sealed (DUCKDB8) file refuses here as corrupt, as it
+   always has.  The sealed-aware attach is
+   Duck_sealed.attach_mount (daemon op and the
+   Duck_client embedded twin), which unseals the mount
+   into a private work file and registers it through
+   [register_attachment] with flush/cleanup hooks, so
+   [detach_db] / [save_schema] above seal and clean up
+   without this module knowing the envelope. *)
 
 type attached_database = {
   att_name : string;
@@ -25318,9 +25354,9 @@ let max_attached = 10
 
 let attached_databases db =
   List.map
-    (fun (name, path, read_only, _) ->
-      { att_name = name; att_path = path;
-        att_read_only = read_only })
+    (fun a ->
+      { att_name = a.a_name; att_path = a.a_path;
+        att_read_only = a.a_read_only })
     db.attachments
 
 let attach_canon path =
@@ -25333,10 +25369,17 @@ let attach_canon path =
 let attach_find db name =
   let wanted = String.lowercase_ascii name in
   List.find_opt
-    (fun (n, _, _, _) -> String.lowercase_ascii n = wanted)
+    (fun a -> String.lowercase_ascii a.a_name = wanted)
     db.attachments
 
-let attach_db_classified db ~name ~path ?(read_only = false) () =
+(* Phase 212: the name/count/same-file/directory checks
+   every attach runs before the file is touched, split
+   out so Duck_sealed.attach_mount can refuse a duplicate
+   or over-cap attach before unsealing anything (no work
+   dir allocated, no factor probed) and then register the
+   opened mount through [register_attachment], which
+   re-validates under the db lock. *)
+let attach_validate db ~name ~path =
   let lower = String.lowercase_ascii name in
   if name = "" || String.contains name '.' then
     Error
@@ -25356,7 +25399,7 @@ let attach_db_classified db ~name ~path ?(read_only = false) () =
      | Some main_path -> attach_canon main_path = attach_canon path
      | None -> false)
     || List.exists
-         (fun (_, p, _, _) -> attach_canon p = attach_canon path)
+         (fun a -> attach_canon a.a_path = attach_canon path)
          db.attachments
   then
     Error
@@ -25368,34 +25411,77 @@ let attach_db_classified db ~name ~path ?(read_only = false) () =
     Error
       (classified Io_error
          ("attach: " ^ path ^ " is a directory"))
-  else
-    let loaded =
-      if Sys.file_exists path then load_classified path
-      else if read_only then
-        Error
-          (classified Io_error
-             ("attach: no such file: " ^ path))
-      else
-        (* sqlite ATTACH creates a missing database *)
-        let fresh = open_db () in
-        Result.map (fun () -> fresh) (save_classified fresh path)
-    in
-    Result.map
-      (fun attached ->
-        db.attachments <-
-          db.attachments @ [ (name, path, read_only, attached) ];
-        (* phase 209: attaching inside a transaction
-           keeps the schema mounted across a rollback
-           (sqlite) but its writes roll back to the
-           attach-time state, so register that state
-           in every active savepoint *)
-        List.iter
-          (fun (_, sp) ->
-            sp.sp_attachments <-
-              sp.sp_attachments
-              @ [ (name, capture_savepoint attached) ])
-          db.savepoints)
-      loaded
+  else Ok ()
+
+(* Phase 212: register an already-opened mount (the
+   sealed path in Duck_sealed, which owns the work file
+   and installs the flush/cleanup hooks).  Validation
+   runs again here, so a registration that loses a race
+   refuses with the same message and the caller drops
+   its session -- no half-mounted schema either way. *)
+let register_attachment db ~name ~path ~read_only ~attached
+    ?flush ?cleanup () =
+  match attach_validate db ~name ~path with
+  | Error _ as e -> e
+  | Ok () ->
+      db.attachments <-
+        db.attachments
+        @ [ { a_name = name; a_path = path;
+              a_read_only = read_only; a_db = attached;
+              a_flush = flush; a_cleanup = cleanup } ];
+      (* phase 209: attaching inside a transaction
+         keeps the schema mounted across a rollback
+         (sqlite) but its writes roll back to the
+         attach-time state, so register that state
+         in every active savepoint *)
+      List.iter
+        (fun (_, sp) ->
+          sp.sp_attachments <-
+            sp.sp_attachments
+            @ [ (name, capture_savepoint attached) ])
+        db.savepoints;
+      Ok ()
+
+(* Flush one mount to its file: the sealed hook when
+   installed (save the private work file, seal the
+   commit), else the phase-165 plaintext save. *)
+let flush_attachment a =
+  match a.a_flush with
+  | Some flush -> flush a.a_db
+  | None -> save_classified a.a_db a.a_path
+
+let cleanup_attachment a =
+  drop_snap_fd a.a_db;
+  match a.a_cleanup with Some cleanup -> cleanup () | None -> ()
+
+(* Phase 212: drop every mount without flushing -- the
+   daemon reload/shutdown path, where the db value is
+   being discarded and re-attached from the acked files.
+   Sealed mounts' private work dirs are cleaned here;
+   unacked writes die with the discarded db value,
+   exactly as a reload has always meant. *)
+let drop_attachments db =
+  let mounts = db.attachments in
+  db.attachments <- [];
+  List.iter cleanup_attachment mounts
+
+let attach_db_classified db ~name ~path ?(read_only = false) () =
+  match attach_validate db ~name ~path with
+  | Error _ as e -> e
+  | Ok () ->
+      let loaded =
+        if Sys.file_exists path then load_classified path
+        else if read_only then
+          Error
+            (classified Io_error
+               ("attach: no such file: " ^ path))
+        else
+          (* sqlite ATTACH creates a missing database *)
+          let fresh = open_db () in
+          Result.map (fun () -> fresh) (save_classified fresh path)
+      in
+      Result.bind loaded (fun attached ->
+          register_attachment db ~name ~path ~read_only ~attached ())
 
 let attach_db db ~name ~path ?read_only () =
   Result.map_error classified_error_to_string
@@ -25412,7 +25498,8 @@ let detach_db_classified db ~name =
     | None ->
         Error
           (classified Other_error ("no such database: " ^ name))
-    | Some (_, path, read_only, attached) ->
+    | Some a ->
+        let attached = a.a_db in
         (* phase 209: sqlite refuses DETACH of a schema
            written inside the open transaction
            ("database <name> is locked"); an untouched
@@ -25450,15 +25537,14 @@ let detach_db_classified db ~name =
                ("database " ^ name ^ " is locked"))
         else
           let flushed =
-            if read_only then Ok ()
-            else save_classified attached path
+            if a.a_read_only then Ok () else flush_attachment a
           in
           Result.map
             (fun () ->
               db.attachments <-
                 List.filter
-                  (fun (n, _, _, _) ->
-                    String.lowercase_ascii n <> lower)
+                  (fun x ->
+                    String.lowercase_ascii x.a_name <> lower)
                   db.attachments;
               List.iter
                 (fun (_, sp) ->
@@ -25468,7 +25554,10 @@ let detach_db_classified db ~name =
                         String.lowercase_ascii n <> lower)
                       sp.sp_attachments)
                 db.savepoints;
-              drop_snap_fd attached)
+              (* phase 212: the sealed work dir goes only
+                 after the flush landed; a failed flush
+                 keeps the mount (and its work file) *)
+              cleanup_attachment a)
             flushed
 
 let detach_db db ~name =
@@ -25488,16 +25577,16 @@ let save_schema_classified db ~name =
     | None ->
         Error
           (classified Other_error ("no such database: " ^ name))
-    | Some (_, _, true, _) ->
+    | Some { a_read_only = true; _ } ->
         Error
           (classified Other_error
              "attempt to write a readonly database")
-    | Some (_, path, false, attached) ->
+    | Some a ->
         (* phase 209: flushing an attached file
            mid-transaction would break cross-schema
            atomicity exactly as a main [save] would *)
         if savepoint_active db then persist_refused "save_schema"
-        else save_classified attached path
+        else flush_attachment a
 
 let save_schema db ~name =
   Result.map_error classified_error_to_string
@@ -25524,8 +25613,7 @@ let resolve_qualified db qualified =
         Ok (db, false, table)
       else
         match attach_find db schema with
-        | Some (_, _, read_only, attached) ->
-            Ok (attached, read_only, table)
+        | Some a -> Ok (a.a_db, a.a_read_only, table)
         | None ->
             Error
               (classified Other_error
@@ -25593,8 +25681,9 @@ let select_all_qualified db qualified =
    [delete_by_key].  Replace is the p15_put shape (every
    row matching the key columns' values in [cells] is
    replaced, insert when none matches; FK checks on the
-   owning schema only).  Sealed attached files still
-   refuse at [attach_db] -- not extended here. *)
+   owning schema only).  Phase 212: sealed mounts ride
+   the same entries -- the owning db value is the
+   mount's work-file db, so no qualified op changes. *)
 let qualified_columns owner table key_cols =
   match table_columns owner table with
   | None ->
@@ -25809,8 +25898,7 @@ let rec restore_savepoint db sp =
   List.iter
     (fun (name, sub) ->
       match attach_find db name with
-      | Some (_, _, _, attached) ->
-          restore_savepoint attached sub
+      | Some a -> restore_savepoint a.a_db sub
       | None -> ())
     sp.sp_attachments
 
@@ -28374,6 +28462,19 @@ let save_schema_classified db ~name =
 
 let save_schema db ~name =
   with_db_lock db (fun () -> save_schema db ~name)
+
+(* Phase 212: sealed-mount registration face, same lock *)
+let attach_validate db ~name ~path =
+  with_db_lock db (fun () -> attach_validate db ~name ~path)
+
+let register_attachment db ~name ~path ~read_only ~attached
+    ?flush ?cleanup () =
+  with_db_lock db (fun () ->
+      register_attachment db ~name ~path ~read_only ~attached
+        ?flush ?cleanup ())
+
+let drop_attachments db =
+  with_db_lock db (fun () -> drop_attachments db)
 
 let create_table_qualified_classified db a1 a2 =
   with_db_lock db (fun () ->

@@ -1,4 +1,21 @@
-(* Phase 211: qualified get/replace/delete ops
+(* Phase 212: sealed attached databases.  [attach] of a
+   sealed (DUCKDB8) file -- or of a missing file while
+   main is sealed / a sealed mode is declared -- gives
+   the mount its own sealed session (Duck_sealed
+   .attach_mount): factors follow main (a sealed main
+   pins the mount to the main mode with the main
+   factors; a plaintext main uses the operator config
+   read once at startup, mount header authoritative,
+   declared mode required to match), wrong factor /
+   mode mismatch / tampering is the unified corrupt
+   refusal with no half-mounted schema, and every flush
+   (commit, save-before-ack, save_schema, detach) saves
+   the mount work file and seals the commit before ack.
+   Reload drops the old mounts' work dirs and
+   re-attaches from the acked files; shutdown and
+   signal cleanup drop them too; rollback and
+   disconnect never land an uncommitted mount write.
+   Phase 211: qualified get/replace/delete ops
    ([row_get_qualified] / [row_replace_qualified] /
    [row_delete_keys_qualified] / [row_delete_qualified]),
    completing the qualified row face phase 210 left at
@@ -8,9 +25,8 @@
    daemon messages are byte-identical, readonly mounts
    refuse writes with sqlite's message, and the writes
    are batchable, idem-wrappable and transaction-usable
-   exactly as [row_put_qualified].  Sealed attached
-   files still refuse at attach (phase 210 bound, not
-   extended).  Phase 210: attach/detach ops + cross-schema
+   exactly as [row_put_qualified].  Phase 210:
+   attach/detach ops + cross-schema
    transactions over the daemon.  [attach name path
    [ro|rw]] / [detach name] / [attached] /
    [save_schema name] and the qualified row ops
@@ -47,12 +63,7 @@
    client absolutizes before sending); attaching the
    served main file itself refuses even before the
    first main save, when the embedded base-path check
-   cannot see it yet.  A sealed (DUCKDB8) attached
-   file refuses exactly as embedded attach refuses
-   it -- attached schemas are plaintext duck files,
-   the main file's sealed mode does not extend to
-   them (no new sealed-attach semantics invented).
-   Phase 197: sealed (encrypted) files -- when
+   cannot see it yet.  Phase 197: sealed (encrypted) files -- when
    [db_path] is a DUCKDB8 sealed file (or a new file
    with a sealed mode configured), the daemon
    unseals it into a private temp work file (0700
@@ -323,6 +334,12 @@ type server = {
      [db] then lives on the session work file and
      [db_path] only ever holds sealed bytes. *)
   sealed : Duck_sealed.session option;
+  (* Phase 212: factor source for sealed mounts -- the
+     main session's factors when main is sealed, else
+     the operator config read once at startup (before
+     the environment key is scrubbed), so attach never
+     re-reads the environment. *)
+  mount_factors : Duck_sealed.factors;
   mutable db : D.db;
   mutable dirty : bool;
   fts : Duck_fts.manager;
@@ -379,6 +396,11 @@ let reload_core srv =
    recreated as an empty database. *)
 let reload srv =
   let mounts = D.attached_databases srv.db in
+  (* phase 212: the old db value is discarded below;
+     drop its mounts first so sealed mounts' private
+     work dirs are cleaned, then re-attach fresh
+     sessions from the acked files *)
+  D.drop_attachments srv.db;
   match reload_core srv with
   | Error _ as e -> e
   | Ok () ->
@@ -391,7 +413,8 @@ let reload srv =
                  ^ mount.D.att_path)
             else
               (match
-                 D.attach_db_classified srv.db
+                 Duck_sealed.attach_mount srv.db
+                   ~factors:srv.mount_factors
                    ~name:mount.D.att_name ~path:mount.D.att_path
                    ~read_only:mount.D.att_read_only ()
                with
@@ -981,7 +1004,8 @@ let apply_op_attach srv name path read_only =
   else
     Result.map
       (fun () -> [])
-      (D.attach_db_classified srv.db ~name ~path ~read_only ())
+      (Duck_sealed.attach_mount srv.db
+         ~factors:srv.mount_factors ~name ~path ~read_only ())
 
 (* One generic-layer op against the in-memory db.
    Returns payload fields; writes only mark [dirty] --
@@ -2029,6 +2053,7 @@ let handle_client srv fd =
             if shutdown then begin
               (try Unix.unlink srv.socket_path
                with Unix.Unix_error _ -> ());
+              D.drop_attachments srv.db;
               (match srv.sealed with
                | Some session ->
                    Duck_sealed.cleanup_session session
@@ -2096,7 +2121,14 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
              process then scrubs the key from its
              environment so spawned children do not
              inherit it. *)
-          match Duck_sealed.open_session db_path with
+          match Duck_sealed.config_of_env () with
+          | Error _ as e -> e
+          | Ok cfg -> (
+          match
+            Duck_sealed.open_session_with
+              (Duck_sealed.factors_of_config cfg)
+              ~read_only:false db_path
+          with
           | Error _ as e -> e
           | Ok sealed ->
           if install_signal_handlers then
@@ -2112,6 +2144,11 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
             { db_path; socket_path;
               allow_shutdown = install_signal_handlers;
               sealed;
+              mount_factors =
+                (match sealed with
+                 | Some session ->
+                     Duck_sealed.factors_of_session session
+                 | None -> Duck_sealed.factors_of_config cfg);
               db = D.open_db (); dirty = false;
               fts =
                 Duck_fts.create_manager
@@ -2147,6 +2184,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                     let on_signal _ =
                       (try Unix.unlink socket_path
                        with Unix.Unix_error _ -> ());
+                      D.drop_attachments srv.db;
                       (match sealed with
                        | Some session ->
                            Duck_sealed.cleanup_session session
@@ -2217,7 +2255,12 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                       Ok ()
                     end
                   in
-                  accept_loop ()))))
+                  let result = accept_loop () in
+                  (* phase 212: serving is over; sealed
+                     mounts' work dirs go with the main
+                     session cleanup in the protect above *)
+                  D.drop_attachments srv.db;
+                  result)))))
   end
 
 (* ---- thin client (ococ side seed) ---- *)
