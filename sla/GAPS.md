@@ -9877,3 +9877,31 @@ Oracle segmented splice (S116 oracle +
 S117 probe increment), no fresh full
 oracle double-run. Coverage-only,
 no SLA source gap.
+
+AE12-S118 run --server generic-env residual 50
+deterministic subset (8 new cases,
+1982 total): MAVEN_HOME=1,
+M2_HOME=1, SBT_HOME=1,
+DOTNET_ROOT=1, GOMODCACHE=1,
+ANT_HOME=1, CARGO_TARGET_DIR=1,
+SCCACHE_DIR=1 (each set to 1 in harness/oracle env)
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
+Oracle segmented splice (S117 oracle +
+S118 probe increment), no fresh full
+oracle double-run. Coverage-only,
+no SLA source gap.
