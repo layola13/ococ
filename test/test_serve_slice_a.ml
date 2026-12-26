@@ -142687,4 +142687,402 @@ None, None ));
                   "alternates")
       | None -> false);
    S478.remove_recursive base478);
+  (* D479 (self-select): Message deep boundary remainder; no prior
+     own deep face (git log pin list and test deep-face comments
+     double-checked; Message_json D-face and incidental Message.*
+     references near D2/D4/D5 are other faces). 800-2000 line
+     candidates were already deep, cascade to the models_catalog
+     hub closure (Agent/Connect/Plugin/Provider_plugins/Mini/
+     Web_bundle), or need uninstalled notty.unix via Tui
+     (Tui_dialog/Tui_dialogs/Tui_screens), so this takes the
+     611-line Message, whose closure is itself alone (only
+     Unix/Random). Explore-first against the verbatim lib copy.
+     Residuals pinned as-is for muse ruling: parse_model_ref
+     keeps slashes and spaces inside the id/provider verbatim
+     ("a/b/c" id "b/c", "a//b" id "/b") but rejects any second
+     '#' and '#' in the provider; model_ref_to_string happily
+     emits a trailing '#' for Some "" and slashes in the id;
+     error_of_message matches the two free-limit needles
+     case-sensitively anywhere in the string, everything else
+     unknown with status/retry dropped to None; normalize_error
+     passes provider./compaction./tool. prefixes and
+     unknown/aborted/output-limit through, maps the legacy kinds
+     (several collapse to provider.invalid-request,
+     provider-configuration becomes unknown), and prefixes any
+     other string verbatim, so "" becomes "provider." and
+     "Provider.auth" becomes "provider.Provider.auth";
+     content_visibly_empty treats only space/tab/LF/CR as blank
+     (VT/FF text is visible), reasoning alone is empty, tool and
+     compaction parts never are; llm_user_text is Some only for
+     location-switched/skill/non-background shell, background is
+     exactly metadata background=Bool true (first assoc wins, a
+     string "true" does not count); fail_unsettled_tools drops a
+     streaming tool's partial input, keeps a running tool's input
+     and non-empty metadata (empty metadata becomes None), and
+     stamps time_completed, leaving completed/error/text/
+     reasoning untouched; trailing_empty_assistants counts only
+     finish stop/tool-calls with no error and visibly empty
+     content, skips synthetic messages anywhere in the streak,
+     and any other tail message breaks it; truncate_title counts
+     UTF-16 units by lead byte only, so 101 invalid 0xff bytes
+     and a truncated UTF-8 tail pass through untruncated while
+     51 emoji cut to 48 plus "...". *)
+  (let module M479 = Message in
+   let err479 t =
+     { M479.type_ = t; message = "m"; status = Some 7;
+       retryAfterMs = Some 9 }
+   in
+   let model479 = { M479.id = "m1"; providerID = "prov"; variant = None } in
+   let txt479 t = M479.Text { text = t; native = None } in
+   let rsn479 t =
+     M479.Reasoning
+       { text = t; native = None; time_created = None;
+         time_completed = None }
+   in
+   let tool479 st =
+     M479.Tool
+       { id = "t1"; name = "bash"; executed = None; native = None;
+         state = st; time_created = 100L; time_ran = None;
+         time_completed = None }
+   in
+   check "D479 identifier shape"
+     (let a = M479.create_id () in
+      let s = M479.create_session_id () in
+      String.length a = 30 && String.length s = 30
+      && String.sub a 0 4 = "msg_" && String.sub s 0 4 = "ses_"
+      && String.for_all
+           (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+           (String.sub a 4 12)
+      && String.for_all
+           (fun c -> String.contains M479.Identifier.chars c)
+           (String.sub a 16 14)
+      && String.length M479.Identifier.chars = 62 && a <> s);
+   check "D479 identifier monotonic rapid"
+     (let hexes =
+        List.map (fun x -> String.sub x 4 12)
+          (List.init 50 (fun _ -> M479.create_id ()))
+      in
+      let shexes =
+        List.map (fun x -> String.sub x 4 12)
+          (List.init 50 (fun _ -> M479.create_session_id ()))
+      in
+      List.sort compare hexes = hexes
+      && List.sort (fun x y -> compare y x) shexes = shexes);
+   check "D479 parse_model_ref normal"
+     (M479.parse_model_ref "openai/gpt-5"
+      = { M479.id = "gpt-5"; providerID = "openai"; variant = None }
+      && M479.parse_model_ref "openai/gpt-5#high"
+         = { M479.id = "gpt-5"; providerID = "openai";
+             variant = Some "high" }
+      && M479.parse_model_ref "a/b/c"
+         = { M479.id = "b/c"; providerID = "a"; variant = None }
+      && M479.parse_model_ref "a//b"
+         = { M479.id = "/b"; providerID = "a"; variant = None }
+      && M479.parse_model_ref " prov / model "
+         = { M479.id = " model "; providerID = " prov "; variant = None }
+      && M479.parse_model_ref "a/b/c#v"
+         = { M479.id = "b/c"; providerID = "a"; variant = Some "v" });
+   check "D479 parse_model_ref invalid"
+     (List.for_all
+        (fun s ->
+          try
+            ignore (M479.parse_model_ref s);
+            false
+          with Invalid_argument msg ->
+            msg = "Invalid model reference: " ^ s)
+        [ "a/b#c#d"; "a#/b"; "/gpt"; "openai/"; "openai/#v";
+          "openai/gpt#"; "gpt"; ""; "/"; "#a/b" ]);
+   check "D479 model_ref_to_string"
+     (M479.model_ref_to_string
+        { M479.id = "i"; providerID = "p"; variant = None } = "p/i"
+      && M479.model_ref_to_string
+           { M479.id = "i"; providerID = "p"; variant = Some "v" }
+         = "p/i#v"
+      && M479.model_ref_to_string
+           { M479.id = "i"; providerID = "p"; variant = Some "" }
+         = "p/i#"
+      && M479.model_ref_to_string
+           { M479.id = "a/b"; providerID = "p"; variant = None }
+         = "p/a/b"
+      && M479.model_ref_to_string (M479.parse_model_ref "a/b/c#v")
+         = "a/b/c#v");
+   check "D479 error_of_message"
+     (let e = M479.error_of_message "FreeUsageLimitError: x" in
+      e.type_ = "provider.free-limit" && e.status = None
+      && e.retryAfterMs = None && e.message = "FreeUsageLimitError: x"
+      && (M479.error_of_message "xx Free usage limit reached yy").type_
+         = "provider.free-limit"
+      && (M479.error_of_message "freeusagelimiterror").type_ = "unknown"
+      && (M479.error_of_message "Free usage limit").type_ = "unknown"
+      && (M479.error_of_message "").type_ = "unknown"
+      && (M479.error_of_message "boom").message = "boom");
+   check "D479 normalize_error legacy map"
+     (List.for_all
+        (fun (input, expected) ->
+          let e = M479.normalize_error (err479 input) in
+          e.type_ = expected && e.message = "m" && e.status = Some 7
+          && e.retryAfterMs = Some 9)
+        [ ("rate-limit", "provider.rate-limit");
+          ("quota", "provider.quota");
+          ("context-overflow", "provider.invalid-request");
+          ("payload-too-large", "provider.invalid-request");
+          ("media-limit", "provider.invalid-request");
+          ("invalid-reasoning", "provider.invalid-request");
+          ("invalid-request", "provider.invalid-request");
+          ("auth", "provider.auth");
+          ("content-policy", "provider.content-filter");
+          ("content-filter", "provider.content-filter");
+          ("internal", "provider.internal");
+          ("unknown-provider", "provider.unknown");
+          ("invalid-output", "provider.invalid-output");
+          ("incomplete-stream", "provider.invalid-output");
+          ("timeout", "provider.transport");
+          ("network", "provider.transport");
+          ("unsupported", "provider.unsupported-operation");
+          ("provider-configuration", "unknown") ]);
+   check "D479 normalize_error passthrough residuals"
+     (List.for_all
+        (fun (input, expected) ->
+          (M479.normalize_error (err479 input)).type_ = expected)
+        [ ("provider.rate-limit", "provider.rate-limit");
+          ("provider.", "provider."); ("compaction.x", "compaction.x");
+          ("tool.y", "tool.y"); ("unknown", "unknown");
+          ("aborted", "aborted"); ("output-limit", "output-limit");
+          ("weird", "provider.weird"); ("", "provider.");
+          ("Provider.auth", "provider.Provider.auth");
+          ("providerx", "provider.providerx");
+          ("tool", "provider.tool"); ("compaction", "provider.compaction") ]);
+   check "D479 status and content type names"
+     (M479.tool_state_status (M479.Streaming { input = "" }) = "streaming"
+      && M479.tool_state_status
+           (M479.Running { input = []; metadata = []; data = None })
+         = "running"
+      && M479.tool_state_status
+           (M479.Completed { input = []; content = []; metadata = None })
+         = "completed"
+      && M479.tool_state_status
+           (M479.Error
+              { input = []; error = err479 "x"; content = None;
+                metadata = None })
+         = "error"
+      && M479.assistant_content_type (txt479 "x") = "text"
+      && M479.assistant_content_type (rsn479 "x") = "reasoning"
+      && M479.assistant_content_type
+           (M479.Compaction_part
+              { provider = "p"; id = None; encrypted = None; text = None })
+         = "compaction"
+      && M479.assistant_content_type (tool479 (M479.Streaming { input = "" }))
+         = "tool");
+   check "D479 content_visibly_empty"
+     (M479.content_visibly_empty []
+      && M479.content_visibly_empty [ txt479 "" ]
+      && M479.content_visibly_empty [ txt479 " \t\n\r" ]
+      && M479.content_visibly_empty [ rsn479 "hello" ]
+      && M479.content_visibly_empty [ txt479 " "; rsn479 "r" ]
+      && not (M479.content_visibly_empty [ txt479 "\x0b" ])
+      && not (M479.content_visibly_empty [ txt479 "\x0c" ])
+      && not (M479.content_visibly_empty [ txt479 " x" ])
+      && not
+           (M479.content_visibly_empty
+              [ M479.Compaction_part
+                  { provider = "p"; id = None; encrypted = None;
+                    text = None } ])
+      && not
+           (M479.content_visibly_empty
+              [ tool479 (M479.Streaming { input = "" }) ])
+      && not (M479.content_visibly_empty [ txt479 " "; txt479 "y" ]));
+   check "D479 continuation and base defaults"
+     (M479.empty_response_continuation
+      = "Your last response was empty. Do not apologize or recap. \
+         Provide the response now."
+      && (let b = M479.base ~metadata:[ ("k", M479.Int 1) ] () in
+          b.metadata = Some [ ("k", M479.Int 1) ]
+          && String.sub b.id 0 4 = "msg_" && b.time_created > 0L)
+      && (let b = M479.base ~id:"fixed" ~time_created:42L () in
+          b.id = "fixed" && b.time_created = 42L && b.metadata = None)
+      && M479.now_ms () > 1700000000000L);
+   check "D479 constructors type_name text_of"
+     (let u = M479.user ~id:"u1" ~time_created:42L "hello" in
+      M479.type_name u = "user" && M479.id u = "u1"
+      && M479.time_created u = 42L && M479.text_of u = "hello"
+      && M479.type_name (M479.assistant_text ~agent:"b" ~model:model479 "a")
+         = "assistant"
+      && M479.text_of (M479.system "sys") = "sys"
+      && M479.type_name (M479.synthetic "syn") = "synthetic"
+      && M479.type_name (M479.model_selected model479) = "model-switched"
+      && M479.type_name
+           (M479.AgentSelected
+              { base = M479.base (); agent = "a"; previous = None })
+         = "agent-switched"
+      && M479.type_name (M479.idle "done") = "idle"
+      && M479.type_name
+           (M479.Compaction
+              { base = M479.base (); reason = "auto";
+                status = M479.Compaction_running { summary = "s" } })
+         = "compaction"
+      && M479.type_name
+           (M479.location_switched
+              { directory = "/tmp/x"; workspaceID = None })
+         = "location-switched"
+      && M479.text_of (M479.skill ~skill:"sk" ~name:"S" "skill text")
+         = "skill text"
+      && M479.type_name
+           (M479.shell ~shellID:"sh1" ~command:"ls" ~status:"exited" ())
+         = "shell"
+      && M479.text_of (M479.idle "done") = ""
+      && M479.text_of (M479.model_selected model479) = "");
+   check "D479 assistant text_of mixed"
+     (M479.text_of
+        (M479.assistant ~agent:"b" ~model:model479
+           [ txt479 "a"; rsn479 "r"; txt479 "b";
+             tool479 (M479.Streaming { input = "" }); txt479 "c" ])
+      = "abc"
+      && M479.text_of
+           (M479.assistant ~agent:"b" ~model:model479 [ rsn479 "only" ])
+         = ""
+      && M479.text_of (M479.assistant ~agent:"b" ~model:model479 []) = "");
+   check "D479 llm_user_text variants"
+     (M479.llm_user_text
+        (M479.location_switched { directory = "/tmp/x"; workspaceID = None })
+      = Some "The working directory has been changed to /tmp/x."
+      && M479.llm_user_text (M479.skill ~skill:"sk" ~name:"S" "skill text")
+         = Some "skill text"
+      && M479.llm_user_text (M479.user "hi") = None
+      && M479.llm_user_text
+           (M479.assistant_text ~agent:"b" ~model:model479 "a") = None
+      && M479.llm_user_text (M479.system "s") = None
+      && M479.llm_user_text (M479.synthetic "s") = None
+      && M479.llm_user_text (M479.model_selected model479) = None
+      && M479.llm_user_text (M479.idle "done") = None);
+   check "D479 llm_user_text shell background"
+     (let sh ?metadata ?output () =
+        M479.shell ?metadata ?output ~shellID:"s" ~command:"echo hi"
+          ~status:"exited" ()
+      in
+      M479.llm_user_text (sh ())
+      = Some
+          "The following shell command was executed by the user:\n\n\
+           Command:\necho hi\n\nOutput:\n"
+      && M479.llm_user_text
+           (sh
+              ~output:
+                { M479.output = "hi\n"; cursor = 3; size = 3;
+                  truncated = false }
+              ())
+         = Some
+             "The following shell command was executed by the user:\n\n\
+              Command:\necho hi\n\nOutput:\nhi\n"
+      && M479.llm_user_text
+           (sh ~metadata:[ ("background", M479.Bool true) ] ()) = None
+      && M479.llm_user_text
+           (sh ~metadata:[ ("background", M479.Bool false) ] ()) <> None
+      && M479.llm_user_text
+           (sh ~metadata:[ ("background", M479.String "true") ] ()) <> None
+      && M479.llm_user_text
+           (sh
+              ~metadata:
+                [ ("background", M479.Bool false);
+                  ("background", M479.Bool true) ]
+              ())
+         <> None
+      && M479.llm_user_text (sh ~metadata:[] ()) <> None);
+   check "D479 fail_unsettled streaming running"
+     (match
+        M479.fail_unsettled_tools
+          [ tool479 (M479.Streaming { input = "partial" });
+            tool479
+              (M479.Running
+                 { input = [ ("k", M479.Int 1) ]; metadata = [];
+                   data = Some M479.Null });
+            tool479
+              (M479.Running
+                 { input = [ ("k", M479.Int 1) ];
+                   metadata = [ ("m", M479.Bool true) ]; data = None }) ]
+      with
+      | [ M479.Tool t1; M479.Tool t2; M479.Tool t3 ] ->
+          (match (t1.state, t2.state, t3.state) with
+           | ( M479.Error e1, M479.Error e2, M479.Error e3 ) ->
+               e1.input = [] && e1.content = None && e1.metadata = None
+               && e1.error = M479.tools_interrupted_error
+               && t1.time_completed <> None
+               && e2.input = [ ("k", M479.Int 1) ] && e2.metadata = None
+               && e3.metadata = Some [ ("m", M479.Bool true) ]
+               && e3.error.type_ = "aborted"
+           | _ -> false)
+      | _ -> false);
+   check "D479 fail_unsettled untouched and interrupted error"
+     (let completed =
+        tool479
+          (M479.Completed
+             { input = []; content = [ M479.ToolText { text = "ok" } ];
+               metadata = None })
+      in
+      let errored =
+        tool479
+          (M479.Error
+             { input = []; error = err479 "x"; content = None;
+               metadata = None })
+      in
+      M479.fail_unsettled_tools [ txt479 "keep"; completed; errored; rsn479 "r" ]
+      = [ txt479 "keep"; completed; errored; rsn479 "r" ]
+      && M479.tools_interrupted_error
+         = { M479.type_ = "aborted";
+             message = "Tool execution interrupted"; status = None;
+             retryAfterMs = None });
+   check "D479 trailing_empty_assistants basics"
+     (let empty ?finish ?error () =
+        M479.assistant ~agent:"a" ~model:model479 ?finish ?error
+          [ txt479 " " ]
+      in
+      M479.trailing_empty_assistants [] = 0
+      && M479.trailing_empty_assistants [ empty ~finish:"stop" () ] = 1
+      && M479.trailing_empty_assistants [ empty ~finish:"tool-calls" () ] = 1
+      && M479.trailing_empty_assistants
+           [ empty ~finish:"stop" (); empty ~finish:"stop" () ] = 2
+      && M479.trailing_empty_assistants
+           [ M479.assistant ~agent:"a" ~model:model479 ~finish:"stop"
+               [ rsn479 "thinking" ] ] = 1
+      && M479.trailing_empty_assistants
+           [ M479.assistant_text ~agent:"a" ~model:model479 "real";
+             empty ~finish:"stop" () ] = 1);
+   check "D479 trailing_empty_assistants breaks"
+     (let empty ?finish ?error () =
+        M479.assistant ~agent:"a" ~model:model479 ?finish ?error
+          [ txt479 " " ]
+      in
+      let syn = M479.synthetic M479.empty_response_continuation in
+      M479.trailing_empty_assistants [ empty () ] = 0
+      && M479.trailing_empty_assistants [ empty ~finish:"length" () ] = 0
+      && M479.trailing_empty_assistants
+           [ empty ~finish:"stop" ~error:(err479 "x") () ] = 0
+      && M479.trailing_empty_assistants
+           [ empty ~finish:"stop" (); syn; empty ~finish:"stop" () ] = 2
+      && M479.trailing_empty_assistants [ empty ~finish:"stop" (); syn ] = 1
+      && M479.trailing_empty_assistants
+           [ empty ~finish:"stop" ();
+             M479.assistant_text ~agent:"a" ~model:model479 "real" ] = 0
+      && M479.trailing_empty_assistants
+           [ empty ~finish:"stop" (); M479.user "hi" ] = 0
+      && M479.trailing_empty_assistants
+           [ empty ~finish:"stop" (); syn; M479.user "hi" ] = 0);
+   check "D479 truncate_title boundaries"
+     (let rep n s = String.concat "" (List.init n (fun _ -> s)) in
+      M479.truncate_title "" = "" && M479.truncate_title "hello" = "hello"
+      && M479.truncate_title (rep 100 "a") = rep 100 "a"
+      && M479.truncate_title (rep 101 "a") = rep 97 "a" ^ "..."
+      && M479.truncate_title (rep 97 "a" ^ "\xf0\x9f\x98\x80")
+         = rep 97 "a" ^ "\xf0\x9f\x98\x80"
+      && M479.truncate_title (rep 50 "\xf0\x9f\x98\x80")
+         = rep 50 "\xf0\x9f\x98\x80"
+      && M479.truncate_title (rep 51 "\xf0\x9f\x98\x80")
+         = rep 48 "\xf0\x9f\x98\x80" ^ "..."
+      && M479.truncate_title (rep 100 "\xe4\xb8\xad")
+         = rep 100 "\xe4\xb8\xad"
+      && M479.truncate_title (rep 101 "\xe4\xb8\xad")
+         = rep 97 "\xe4\xb8\xad" ^ "..."
+      && M479.truncate_title (rep 101 "\xff") = rep 101 "\xff"
+      && M479.truncate_title (rep 99 "a" ^ "\xe4\xb8")
+         = rep 99 "a" ^ "\xe4\xb8"
+      && M479.truncate_title (rep 101 "\xc3\xa9")
+         = rep 97 "\xc3\xa9" ^ "..."));
   print_endline "test_serve_slice_a ok"
