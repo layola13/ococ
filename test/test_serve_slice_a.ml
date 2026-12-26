@@ -95776,4 +95776,627 @@ None, None ));
              (A305.markdown_lines ~color:true ~width:40 "# Title")
              0)
         = 5);
+  (* D306 Server_handlers deep boundary (self-select): the pure /
+     in-memory boundary of the serve handler core -- data/location/
+     no-content envelopes and location resolution from query/header,
+     the TaggedError envelope constructors with their per-tag field
+     ordering and protocol statuses (error, session_not_found,
+     closed_conflict, require_open, unknown/defect refs,
+     invalid_request, payload_error, invalid_cursor, kind_error,
+     skill_load_error, message_not_found, session_busy, form and
+     permission errors), base64url encode/decode for cursors,
+     parse_body, payload_expected/payload_missing wording,
+     string_field/required_string_field/model_ref_field/
+     delivery_field payload decoding, param/query_int/
+     duplicate_query query decoding, list_cursor_make/parse and
+     message_cursor_encode, find_by_id, permission_request_json,
+     and the in-memory context surface (make_context defaults,
+     default_location/location_of/info_json, project_id_for_directory
+     on the pure branches, config_get/set_config_entries,
+     refresh_catalog_lists, publish_enqueued, with_mutation_lock).
+     test_serve_slice_a had only a dozen Server_handlers mentions
+     (make_context/handler end-to-end at the top and in later
+     slices) and no deep pin of this boundary. Contexts and
+     sessions are constructed in memory with a nonexistent scratch
+     directory; make_context is a pure record constructor, and no
+     network, terminal or real filesystem writes are touched.
+     Residuals pinned for muse ruling: base64url_decode is lenient
+     about padding anywhere (a lone Z or ==== decode to the empty
+     string, Zg==Zg== decodes past the padding to garbage bytes)
+     while standard +/ alphabet and whitespace are rejected;
+     query_int maps an empty value to 0, accepts hex 0x10 and
+     underscore 1_000 spellings, rejects surrounding spaces, and
+     duplicate parameters keep the first value while
+     duplicate_query only reports the repetition; model_ref_field
+     silently drops a non-string variant and reports a non-string
+     providerID as Expected Model.ID at ["model"]["id"], and a
+     non-string id beside a missing providerID reports the missing
+     providerID first; list_cursor_make strips project/subpath
+     when a directory is present, list_cursor_parse accepts the
+     bare anchor id "ses", ignores excess keys, keeps the last of
+     duplicate JSON keys, falls through a wrongly-typed directory
+     to the project variant, and strips project entirely when
+     subpath is wrongly typed; payload_expected/payload_missing
+     with an empty path render a trailing "at " with nothing
+     after it; refresh_catalog_lists swallows refresh exceptions
+     and keeps the previous catalog. *)
+  let module A306 = Server_handlers in
+  let resp306 (r : Http_server.response) =
+    string_of_int r.status ^ " " ^ r.body
+  in
+  let req306 ?(query = []) ?(headers = []) ?(body = "") () :
+      Http_server.request =
+    { method_ = "GET"; path = "/x"; query; headers; body }
+  in
+  let obj306 s =
+    match Json.parse s with Ok v -> v | Error _ -> Json.Null
+  in
+  let ctx306 =
+    A306.make_context ~directory:"/nonexistent-d306/scratch"
+      ~project_id:"proj306" (Session_store.create_store ())
+  in
+  let err306 = function
+    | Ok _ -> "Ok"
+    | Error (r : Http_server.response) -> resp306 r
+  in
+  check "d306-envelopes data location no-content"
+    (resp306 (A306.data_response (Json.String "v"))
+     = "200 {\"data\":\"v\"}"
+     && resp306 (A306.data_response ~status:201 (Json.Array []))
+        = "201 {\"data\":[]}"
+     && resp306 (A306.data_response Json.Null) = "200 {\"data\":null}"
+     && (A306.data_response Json.Null).headers
+        = [ ("content-type", "application/json") ]
+     && resp306 (A306.location_response ctx306 (Json.Number "3"))
+        = "200 {\"location\":{\"directory\":\"/nonexistent-d306/scratch\"},\"data\":3}"
+     && resp306
+          (A306.location_response_for ctx306
+             (req306 ~query:[ ("location[directory]", "/q dir") ] ())
+             (Json.Bool true))
+        = "200 {\"location\":{\"directory\":\"/q dir\"},\"data\":true}"
+     && resp306
+          (A306.location_response_for ctx306
+             (req306 ~query:[ ("location[directory]", "") ]
+                ~headers:[ ("x-opencode-directory", "/h%20dir") ] ())
+             Json.Null)
+        = "200 {\"location\":{\"directory\":\"/h dir\"},\"data\":null}"
+     && resp306
+          (A306.location_response_for ctx306
+             (req306
+                ~headers:[ ("x-opencode-directory", "/h%2Fdir") ] ())
+             Json.Null)
+        = "200 {\"location\":{\"directory\":\"/h/dir\"},\"data\":null}"
+     && resp306 (A306.location_response_for ctx306 (req306 ()) Json.Null)
+        = "200 {\"location\":{\"directory\":\"/nonexistent-d306/scratch\"},\"data\":null}"
+     && resp306
+          (A306.location_response_for ctx306
+             (req306 ~headers:[ ("x-opencode-directory", "") ] ())
+             Json.Null)
+        = "200 {\"location\":{\"directory\":\"/nonexistent-d306/scratch\"},\"data\":null}"
+     && A306.no_content.status = 204 && A306.no_content.headers = []
+     && A306.no_content.body = "");
+  check "d306-error envelope ordering and statuses"
+    (resp306
+       (A306.error "SessionNotFoundError"
+          [ ("sessionID", Json.String "s1") ] "msg")
+     = "404 {\"_tag\":\"SessionNotFoundError\",\"sessionID\":\"s1\",\"message\":\"msg\"}"
+     && resp306
+          (A306.error "InvalidRequestError"
+             [ ("field", Json.String "f") ] "bad")
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"bad\",\"field\":\"f\"}"
+     && resp306
+          (A306.error "ConflictError" [ ("resource", Json.String "r") ]
+             "conf")
+        = "409 {\"_tag\":\"ConflictError\",\"message\":\"conf\",\"resource\":\"r\"}"
+     && resp306
+          (A306.error "ServiceUnavailableError"
+             [ ("retry", Json.Bool true) ] "down")
+        = "503 {\"_tag\":\"ServiceUnavailableError\",\"message\":\"down\",\"retry\":true}"
+     && resp306
+          (A306.error "UnknownError"
+             [ ("ref", Json.String "err_12345678") ] "oops")
+        = "500 {\"_tag\":\"UnknownError\",\"message\":\"oops\",\"ref\":\"err_12345678\"}"
+     && resp306
+          (A306.error "RpcError"
+             [ ("data", Json.String "d"); ("type", Json.String "T") ]
+             "rpcmsg")
+        = "400 {\"_tag\":\"RpcError\",\"type\":\"T\",\"message\":\"rpcmsg\",\"data\":\"d\"}"
+     && resp306
+          (A306.error "RpcInternalError"
+             [ ("data", Json.String "d") ] "rpcmsg")
+        = "500 {\"_tag\":\"RpcInternalError\",\"message\":\"rpcmsg\",\"data\":\"d\"}"
+     && resp306
+          (A306.error "NopeError" [ ("x", Json.Number "1") ] "huh")
+        = "500 {\"_tag\":\"NopeError\",\"x\":1,\"message\":\"huh\"}"
+     && (A306.error "NopeError" [] "huh").headers
+        = [ ("content-type", "application/json") ]);
+  check "d306-named errors and unknown refs"
+    (resp306 (A306.session_not_found "ses_1")
+     = "404 {\"_tag\":\"SessionNotFoundError\",\"sessionID\":\"ses_1\",\"message\":\"Session not found: ses_1\"}"
+     && resp306 (A306.closed_conflict "ses_1")
+        = "409 {\"_tag\":\"ConflictError\",\"message\":\"Session is closed and read-only: ses_1\",\"resource\":\"ses_1\"}"
+     && resp306 (A306.invalid_request "bad req")
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"bad req\"}"
+     && resp306 (A306.invalid_request ~field:"name" "bad name")
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"bad name\",\"field\":\"name\"}"
+     && resp306 (A306.payload_error "pay")
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"pay\",\"kind\":\"Payload\"}"
+     && resp306 (A306.invalid_cursor "cur")
+        = "400 {\"_tag\":\"InvalidCursorError\",\"message\":\"cur\"}"
+     && resp306 (A306.kind_error "Query" "qmsg")
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"qmsg\",\"kind\":\"Query\"}"
+     && resp306 (A306.kind_error "Params" "pmsg")
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"pmsg\",\"kind\":\"Params\"}"
+     && resp306 (A306.skill_load_error "sk1" "no skill")
+        = "502 {\"_tag\":\"SkillLoadError\",\"skill\":\"sk1\",\"message\":\"no skill\"}"
+     && resp306 (A306.message_not_found "ses_1" "msg_2")
+        = "404 {\"_tag\":\"MessageNotFoundError\",\"sessionID\":\"ses_1\",\"messageID\":\"msg_2\",\"message\":\"Message not found: msg_2\"}"
+     && resp306 (A306.session_busy "ses_1")
+        = "409 {\"_tag\":\"SessionBusyError\",\"sessionID\":\"ses_1\",\"message\":\"Session is busy: ses_1\"}"
+     && resp306 (A306.form_not_found "frm_1")
+        = "404 {\"_tag\":\"FormNotFoundError\",\"id\":\"frm_1\",\"message\":\"Form not found: frm_1\"}"
+     && resp306 (A306.form_already_settled "frm_1")
+        = "409 {\"_tag\":\"FormAlreadySettledError\",\"id\":\"frm_1\",\"message\":\"Form already settled: frm_1\"}"
+     && resp306 (A306.permission_not_found "per_1")
+        = "404 {\"_tag\":\"PermissionNotFoundError\",\"requestID\":\"per_1\",\"message\":\"Permission request not found: per_1\"}"
+     && (let r = A306.unknown_error_ref () in
+         String.length r = 12 && String.sub r 0 4 = "err_"
+         && String.for_all
+              (fun c ->
+                (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+              (String.sub r 4 8))
+     && (A306.unknown_error ()).status = 500
+     && contains (A306.unknown_error ()).body
+          "\"message\":\"Unexpected server error. Check server logs for details.\",\"ref\":\"err_"
+     && (A306.defect_error ()).status = 500
+     && contains (A306.defect_error ()).body
+          "\"message\":\"Server failed to handle the request. Check server logs for details.\",\"ref\":\"err_");
+  check "d306-base64url encode"
+    (List.map A306.base64url_encode
+       [ ""; "f"; "fo"; "foo"; "foob"; "fooba"; "foobar"; "\251\255\254";
+         "hello world?"; "\000\001\002" ]
+     = [ ""; "Zg"; "Zm8"; "Zm9v"; "Zm9vYg"; "Zm9vYmE"; "Zm9vYmFy";
+         "-__-"; "aGVsbG8gd29ybGQ_"; "AAEC" ]
+     && List.for_all
+          (fun s -> A306.base64url_decode (A306.base64url_encode s) = Some s)
+          [ ""; "f"; "fo"; "foo"; "foob"; "fooba"; "foobar";
+            "\251\255\254"; "hello world?"; "\000\001\002";
+            String.make 100 'x' ]);
+  check "d306-base64url decode lenient and invalid"
+    (List.map A306.base64url_decode
+       [ "Zg=="; "Zg"; "Zg="; "Z==="; "===="; "Z"; "ZZ"; "Zm8="; "Zm9v";
+         "Zm9v!"; "Zm9v Yg=="; "-_-_"; "+/+/"; "Zg==Zg=="; "\nZg=="; "" ]
+     = [ Some "f"; Some "f"; Some "f"; Some ""; Some ""; Some "";
+         Some "e"; Some "fo"; Some "foo"; None; None;
+         Some "\251\255\191"; None; Some "f\006`"; None; Some "" ]);
+  check "d306-parse_body"
+    (let pb b =
+       match A306.parse_body (req306 ~body:b ()) with
+       | Ok v -> "Ok " ^ Json.to_string v
+       | Error r -> "Error " ^ resp306 r
+     in
+     List.map pb
+       [ ""; "   "; "\t\r"; "{}"; " {\"a\":1} "; "[1]"; "\"s\""; "42";
+         "null"; "true"; "{bad"; "{\"a\":}"; "\n{}"; "{}\n" ]
+     = [ "Ok {}"; "Ok {}"; "Ok {}"; "Ok {}"; "Ok {\"a\":1}";
+         "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+         "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+         "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+         "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+         "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected object\",\"kind\":\"Payload\"}";
+         "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected a valid JSON body\",\"kind\":\"Payload\"}";
+         "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected a valid JSON body\",\"kind\":\"Payload\"}";
+         "Ok {}"; "Ok {}" ]);
+  check "d306-payload wording and string fields"
+    (resp306 (A306.payload_expected "string" [ "a"; "b" ])
+     = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"a\\\"][\\\"b\\\"]\",\"kind\":\"Payload\"}"
+     && resp306 (A306.payload_expected "number" [])
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected number\\n  at \",\"kind\":\"Payload\"}"
+     && resp306 (A306.payload_missing [ "model"; "id" ])
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"model\\\"][\\\"id\\\"]\",\"kind\":\"Payload\"}"
+     && resp306 (A306.payload_missing [])
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at \",\"kind\":\"Payload\"}"
+     && resp306 (A306.payload_expected "string" [ "a\"b" ])
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"a\\\\\\\"b\\\"]\",\"kind\":\"Payload\"}"
+     && (let sf p =
+           match A306.string_field (obj306 p) "a" with
+           | Ok (Some v) -> "Some " ^ v
+           | Ok None -> "None"
+           | Error r -> "Error " ^ resp306 r
+         in
+         List.map sf
+           [ "{}"; "{\"a\":null}"; "{\"a\":\"v\"}"; "{\"a\":\"\"}";
+             "{\"a\":1}"; "{\"a\":true}"; "{\"a\":[]}" ]
+         = [ "None"; "None"; "Some v"; "Some ";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string | null\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string | null\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string | null\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}" ])
+     && err306
+          (A306.string_field ~expected:"Model.ID" (obj306 "{\"a\":1}")
+             "a")
+        = "400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Model.ID\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}"
+     && (let rf p =
+           match A306.required_string_field (obj306 p) "a" with
+           | Ok v -> "Ok " ^ v
+           | Error r -> "Error " ^ resp306 r
+         in
+         List.map rf
+           [ "{}"; "{\"a\":null}"; "{\"a\":\"v\"}"; "{\"a\":\"\"}";
+             "{\"a\":1}" ]
+         = [ "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}";
+             "Ok v"; "Ok ";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected string\\n  at [\\\"a\\\"]\",\"kind\":\"Payload\"}" ]));
+  check "d306-model_ref and delivery fields"
+    ((let mf p =
+        match A306.model_ref_field (obj306 p) with
+        | Ok None -> "None"
+        | Ok (Some m) ->
+            Printf.sprintf "Some %s/%s/%s" m.Message.providerID
+              m.Message.id
+              (Option.value m.Message.variant ~default:"-")
+        | Error r -> "Error " ^ resp306 r
+      in
+      List.map mf
+        [ "{}"; "{\"model\":null}";
+          "{\"model\":{\"id\":\"m\",\"providerID\":\"p\"}}";
+          "{\"model\":{\"id\":\"m\",\"providerID\":\"p\",\"variant\":\"v\"}}";
+          "{\"model\":{\"id\":\"m\",\"providerID\":\"p\",\"variant\":1}}";
+          "{\"model\":{\"id\":\"m\",\"providerID\":\"p\",\"variant\":null}}";
+          "{\"model\":{\"providerID\":\"p\"}}";
+          "{\"model\":{\"id\":\"m\"}}"; "{\"model\":{}}";
+          "{\"model\":{\"id\":1,\"providerID\":\"p\"}}";
+          "{\"model\":{\"id\":\"m\",\"providerID\":2}}";
+          "{\"model\":{\"id\":1}}"; "{\"model\":\"m\"}";
+          "{\"model\":[]}" ]
+      = [ "None"; "None"; "Some p/m/-"; "Some p/m/v"; "Some p/m/-";
+          "Some p/m/-";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"model\\\"][\\\"id\\\"]\",\"kind\":\"Payload\"}";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"model\\\"][\\\"providerID\\\"]\",\"kind\":\"Payload\"}";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"model\\\"][\\\"id\\\"]\",\"kind\":\"Payload\"}";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Model.ID\\n  at [\\\"model\\\"][\\\"id\\\"]\",\"kind\":\"Payload\"}";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Model.ID\\n  at [\\\"model\\\"][\\\"id\\\"]\",\"kind\":\"Payload\"}";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Missing key\\n  at [\\\"model\\\"][\\\"providerID\\\"]\",\"kind\":\"Payload\"}";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Model.Ref | null\\n  at [\\\"model\\\"]\",\"kind\":\"Payload\"}";
+          "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected Model.Ref | null\\n  at [\\\"model\\\"]\",\"kind\":\"Payload\"}" ])
+     && (let df p =
+           match A306.delivery_field (obj306 p) with
+           | Ok v -> "Ok " ^ v
+           | Error r -> "Error " ^ resp306 r
+         in
+         List.map df
+           [ "{}"; "{\"delivery\":\"steer\"}";
+             "{\"delivery\":\"queue\"}"; "{\"delivery\":\"later\"}";
+             "{\"delivery\":null}"; "{\"delivery\":1}";
+             "{\"delivery\":\"STEER\"}" ]
+         = [ "Ok steer"; "Ok steer"; "Ok queue";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"delivery must be steer or queue\",\"field\":\"delivery\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"delivery must be steer or queue\",\"field\":\"delivery\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"delivery must be steer or queue\",\"field\":\"delivery\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"delivery must be steer or queue\",\"field\":\"delivery\"}" ]));
+  check "d306-param query_int duplicate_query"
+    (A306.param [ ("a", "1"); ("a", "2") ] "a" = Some "1"
+     && A306.param [ ("a", "1") ] "b" = None
+     && A306.param [] "a" = None
+     && (let qi q =
+           match A306.query_int (req306 ~query:q ()) "limit" with
+           | Ok None -> "None"
+           | Ok (Some n) -> "Some " ^ string_of_int n
+           | Error r -> "Error " ^ resp306 r
+         in
+         List.map qi
+           [ []; [ ("limit", "") ]; [ ("limit", "0") ];
+             [ ("limit", "-5") ]; [ ("limit", "+5") ];
+             [ ("limit", "007") ]; [ ("limit", " 5") ];
+             [ ("limit", "5 ") ]; [ ("limit", "5.0") ];
+             [ ("limit", "abc") ]; [ ("limit", "0x10") ];
+             [ ("limit", "1_000") ];
+             [ ("limit", "99999999999999999999") ];
+             [ ("limit", "3"); ("limit", "9") ]; [ ("other", "3") ] ]
+         = [ "None"; "Some 0"; "Some 0"; "Some -5"; "Some 5";
+             "Some 7";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected an integer\\n  at [\\\"limit\\\"]\",\"kind\":\"Query\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected an integer\\n  at [\\\"limit\\\"]\",\"kind\":\"Query\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected an integer\\n  at [\\\"limit\\\"]\",\"kind\":\"Query\"}";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected an integer\\n  at [\\\"limit\\\"]\",\"kind\":\"Query\"}";
+             "Some 16"; "Some 1000";
+             "Error 400 {\"_tag\":\"InvalidRequestError\",\"message\":\"Expected an integer\\n  at [\\\"limit\\\"]\",\"kind\":\"Query\"}";
+             "Some 3"; "None" ])
+     && List.map
+          (fun q -> A306.duplicate_query (req306 ~query:q ()) "limit")
+          [ []; [ ("limit", "1") ];
+            [ ("limit", "1"); ("limit", "2") ];
+            [ ("limit", "1"); ("x", "2"); ("limit", "3") ];
+            [ ("x", "1"); ("x", "2") ] ]
+        = [ false; false; true; true; false ]);
+  check "d306-find_by_id"
+    ((let items =
+        List.map obj306
+          [ "{\"id\":\"a\",\"v\":1}"; "{\"v\":2}"; "{\"id\":\"b\"}";
+            "{\"id\":1}"; "{\"id\":\"a\",\"v\":9}" ]
+      in
+      List.map
+        (fun id ->
+          match A306.find_by_id items id with
+          | Some v -> Json.to_string v
+          | None -> "None")
+        [ "a"; "b"; "c"; "1"; "" ]
+      = [ "{\"id\":\"a\",\"v\":1}"; "{\"id\":\"b\"}"; "None"; "None";
+          "None" ])
+     && A306.find_by_id [] "a" = None);
+  check "d306-list_cursor make and roundtrip"
+    ((let cur : A306.list_cursor =
+        { search = Some "q"; order = Some "desc";
+          parent_id = Some (Some "ses_p"); archived = Some true;
+          directory = Some "/d"; project = Some "pr";
+          subpath = Some "sub"; anchor_id = "ses_a";
+          anchor_time = 1234.; anchor_direction = "next" }
+      in
+      let enc = A306.list_cursor_make cur in
+      A306.base64url_decode enc
+      = Some
+          "{\"order\":\"desc\",\"search\":\"q\",\"parentID\":\"ses_p\",\"archived\":\"true\",\"directory\":\"/d\",\"anchor\":{\"id\":\"ses_a\",\"time\":1234,\"direction\":\"next\"}}"
+      && (match A306.list_cursor_parse enc with
+          | Ok c ->
+              c.search = Some "q" && c.order = Some "desc"
+              && c.parent_id = Some (Some "ses_p")
+              && c.archived = Some true && c.directory = Some "/d"
+              && c.project = None && c.subpath = None
+              && c.anchor_id = "ses_a" && c.anchor_time = 1234.
+              && c.anchor_direction = "next"
+          | Error _ -> false)
+      && A306.list_cursor_parse (enc ^ "==")
+         = A306.list_cursor_parse enc)
+     && (let cur : A306.list_cursor =
+           { search = None; order = None; parent_id = Some None;
+             archived = Some false; directory = None;
+             project = Some "pr"; subpath = Some "sub";
+             anchor_id = "ses_a"; anchor_time = 1234.5;
+             anchor_direction = "previous" }
+         in
+         A306.base64url_decode (A306.list_cursor_make cur)
+         = Some
+             "{\"parentID\":\"null\",\"archived\":\"false\",\"project\":\"pr\",\"subpath\":\"sub\",\"anchor\":{\"id\":\"ses_a\",\"time\":1234.5,\"direction\":\"previous\"}}"
+         && (match A306.list_cursor_parse (A306.list_cursor_make cur) with
+             | Ok c ->
+                 c.parent_id = Some None && c.archived = Some false
+                 && c.project = Some "pr" && c.subpath = Some "sub"
+                 && c.anchor_time = 1234.5
+                 && c.anchor_direction = "previous"
+             | Error _ -> false))
+     && (let cur : A306.list_cursor =
+           { search = Some "q"; order = Some "desc"; parent_id = None;
+             archived = None; directory = None; project = None;
+             subpath = Some "sub"; anchor_id = "ses_a";
+             anchor_time = 1234.; anchor_direction = "next" }
+         in
+         A306.base64url_decode (A306.list_cursor_make cur)
+         = Some
+             "{\"order\":\"desc\",\"search\":\"q\",\"anchor\":{\"id\":\"ses_a\",\"time\":1234,\"direction\":\"next\"}}"));
+  check "d306-list_cursor parse variants and invalid"
+    ((let show = function
+        | Error e -> "Error " ^ e
+        | Ok (c : A306.list_cursor) ->
+            Printf.sprintf
+              "Ok search=%s order=%s parent=%s archived=%s dir=%s proj=%s sub=%s anchor=%s/%g/%s"
+              (Option.value c.search ~default:"-")
+              (Option.value c.order ~default:"-")
+              (match c.parent_id with
+               | None -> "absent"
+               | Some None -> "null"
+               | Some (Some p) -> p)
+              (match c.archived with
+               | None -> "-"
+               | Some b -> string_of_bool b)
+              (Option.value c.directory ~default:"-")
+              (Option.value c.project ~default:"-")
+              (Option.value c.subpath ~default:"-") c.anchor_id
+              c.anchor_time c.anchor_direction
+      in
+      let raw s = show (A306.list_cursor_parse (A306.base64url_encode s)) in
+      List.map raw
+        [ "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"}}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1.5,\"direction\":\"previous\"},\"order\":\"asc\",\"search\":null,\"parentID\":\"null\",\"archived\":\"false\"}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"order\":\"up\"}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"archived\":true}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"parentID\":\"xyz\"}";
+          "{\"anchor\":{\"id\":\"ses\",\"time\":0,\"direction\":\"next\"}}";
+          "{\"anchor\":{\"id\":\"se\",\"time\":0,\"direction\":\"next\"}}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":\"1\",\"direction\":\"next\"}}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"up\"}}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"direction\":\"next\"}}"; "{}";
+          "[]"; "\"x\""; "{\"anchor\":null}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"directory\":1,\"project\":\"pr\",\"subpath\":\"s\"}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"project\":\"pr\",\"subpath\":1}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"project\":\"pr\",\"subpath\":null}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"directory\":\"/d\",\"project\":\"pr\"}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"order\":\"asc\",\"order\":\"desc\"}";
+          "{\"anchor\":{\"id\":\"ses_a\",\"time\":1,\"direction\":\"next\"},\"extra\":[1]}" ]
+      = [ "Ok search=- order=- parent=absent archived=- dir=- proj=- sub=- anchor=ses_a/1/next";
+          "Ok search=- order=asc parent=null archived=false dir=- proj=- sub=- anchor=ses_a/1.5/previous";
+          "Error Invalid cursor"; "Error Invalid cursor";
+          "Error Invalid cursor";
+          "Ok search=- order=- parent=absent archived=- dir=- proj=- sub=- anchor=ses/0/next";
+          "Error Invalid cursor"; "Error Invalid cursor";
+          "Error Invalid cursor"; "Error Invalid cursor";
+          "Error Invalid cursor"; "Error Invalid cursor";
+          "Error Invalid cursor"; "Error Invalid cursor";
+          "Ok search=- order=- parent=absent archived=- dir=- proj=pr sub=s anchor=ses_a/1/next";
+          "Ok search=- order=- parent=absent archived=- dir=- proj=- sub=- anchor=ses_a/1/next";
+          "Ok search=- order=- parent=absent archived=- dir=- proj=pr sub=- anchor=ses_a/1/next";
+          "Ok search=- order=- parent=absent archived=- dir=/d proj=- sub=- anchor=ses_a/1/next";
+          "Ok search=- order=desc parent=absent archived=- dir=- proj=- sub=- anchor=ses_a/1/next";
+          "Ok search=- order=- parent=absent archived=- dir=- proj=- sub=- anchor=ses_a/1/next" ])
+     && A306.list_cursor_parse "!!!" = Error "Invalid cursor"
+     && A306.list_cursor_parse "" = Error "Invalid cursor"
+     && A306.list_cursor_parse (A306.base64url_encode "hello")
+        = Error "Invalid cursor");
+  check "d306-message cursor locations info require_open"
+    ((let msg =
+        Message.User
+          { base =
+              { Message.id = "msg_1"; metadata = None;
+                time_created = 5L };
+            text = "hi"; files = None; agents = None; skills = None }
+      in
+      A306.base64url_decode
+        (A306.message_cursor_encode msg "desc" "next")
+      = Some "{\"id\":\"msg_1\",\"order\":\"desc\",\"direction\":\"next\"}")
+     && (let dl = A306.default_location ctx306 in
+         dl.Session_deep.directory = "/nonexistent-d306/scratch"
+         && dl.workspace_id = None && dl.project_id = "proj306"
+         && dl.subpath = None)
+     && (let sess =
+           Session.create ~projectID:"proj_sess" ~title:"T"
+             ~location:
+               { Session.directory = "/nonexistent-d306/sess";
+                 workspaceID = Some "ws1" }
+             ~subpath:"sub/dir" ~time_created:1000L ~time_updated:2000L
+             "ses_306"
+         in
+         let lo = A306.location_of ctx306 sess in
+         lo.Session_deep.directory = "/nonexistent-d306/sess"
+         && lo.workspace_id = Some "ws1" && lo.project_id = "proj_sess"
+         && lo.subpath = Some "sub/dir"
+         && Json.to_string (A306.info_json ctx306 sess)
+            = "{\"id\":\"ses_306\",\"projectID\":\"proj_sess\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}},\"time\":{\"created\":1000,\"updated\":2000},\"title\":\"T\",\"subpath\":\"sub/dir\",\"location\":{\"directory\":\"/nonexistent-d306/sess\",\"workspaceID\":\"ws1\"}}"
+         && A306.require_open sess = Ok ())
+     && (let sess =
+           Session.create ~time_created:1000L ~time_updated:2000L
+             ~location:
+               { Session.directory = "/nonexistent-d306/sess2";
+                 workspaceID = None }
+             "ses_307"
+         in
+         Json.to_string (A306.info_json ctx306 sess)
+         = "{\"id\":\"ses_307\",\"projectID\":\"global\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}},\"time\":{\"created\":1000,\"updated\":2000},\"location\":{\"directory\":\"/nonexistent-d306/sess2\"}}")
+     && (let closed =
+           Session.create ~time_created:1L ~time_updated:2L
+             ~location:
+               { Session.directory = "/nonexistent-d306/c";
+                 workspaceID = None }
+             ~metadata:
+               [ ( "codemodeAgent",
+                   Json.Object
+                     [ ("childID", Json.String "ses_closed");
+                       ("structured", Json.Bool true);
+                       ("closed", Json.Bool true) ] ) ]
+             "ses_closed"
+         in
+         err306 (A306.require_open closed)
+         = "409 {\"_tag\":\"ConflictError\",\"message\":\"Session is closed and read-only: ses_closed\",\"resource\":\"ses_closed\"}")
+     && (let archived =
+           Session.create ~time_created:1L ~time_updated:2L
+             ~time_archived:3L
+             ~location:
+               { Session.directory = "/nonexistent-d306/c";
+                 workspaceID = None }
+             "ses_arch"
+         in
+         A306.require_open archived = Ok ())
+     && (let fake =
+           Session.create ~time_created:1L ~time_updated:2L
+             ~location:
+               { Session.directory = "/nonexistent-d306/c";
+                 workspaceID = None }
+             ~metadata:
+               [ ( "codemodeAgent",
+                   Json.Object
+                     [ ("childID", Json.String "other");
+                       ("structured", Json.Bool true);
+                       ("closed", Json.Bool true) ] ) ]
+             "ses_fake"
+         in
+         A306.require_open fake = Ok ())
+     && A306.project_id_for_directory
+          (A306.make_context ~directory:"/nonexistent-d306/scratch"
+             (Session_store.create_store ()))
+          "/nonexistent-d306/scratch"
+        = None
+     && A306.project_id_for_directory ctx306 "/nonexistent-d306/scratch"
+        = Some "proj306");
+  check "d306-context helpers config refresh publish lock"
+    (ctx306.directory = "/nonexistent-d306/scratch"
+     && ctx306.project_id = "proj306" && ctx306.version = "unknown"
+     && ctx306.tmp = "/tmp/opencode" && ctx306.urls = []
+     && ctx306.models = [] && ctx306.refresh_catalog_lists = None
+     && (let ctx =
+           A306.make_context ~directory:"/nonexistent-d306/x"
+             ~providers:[ Json.String "p" ]
+             (Session_store.create_store ())
+         in
+         List.length ctx.all_providers = 1)
+     && (let ctx =
+           A306.make_context ~directory:"/nonexistent-d306/scratch"
+             ~config_entries:[ Json.String "a" ]
+             (Session_store.create_store ())
+         in
+         (match A306.config_get ctx with
+          | Ok r -> resp306 r = "200 [\"a\"]"
+          | Error _ -> false)
+         && (A306.set_config_entries ctx
+               [ Json.String "b"; Json.Number "2" ];
+             match A306.config_get ctx with
+             | Ok r -> resp306 r = "200 [\"b\",2]"
+             | Error _ -> false)
+         && (A306.refresh_catalog_lists ctx;
+             ctx.models = [])
+         && (ctx.refresh_catalog_lists <-
+               Some
+                 (fun () ->
+                   ( [ Json.String "m" ], [ Json.String "p" ],
+                     [ Json.String "ap" ], Some (Json.String "dm") ));
+             A306.refresh_catalog_lists ctx;
+             Json.to_string (Json.Array ctx.models) = "[\"m\"]"
+             && Json.to_string (Json.Array ctx.providers) = "[\"p\"]"
+             && Json.to_string (Json.Array ctx.all_providers) = "[\"ap\"]"
+             && ctx.default_model = Some (Json.String "dm"))
+         && (ctx.refresh_catalog_lists <-
+               Some (fun () -> failwith "boom");
+             A306.refresh_catalog_lists ctx;
+             Json.to_string (Json.Array ctx.models) = "[\"m\"]"))
+     && (let item : Session_deep.inbox_item =
+           { id = "inb_1"; session_id = "ses_1"; kind = "user";
+             payload = Json.Object [ ("text", Json.String "hi") ];
+             delivery = "steer"; time_created = 10L;
+             admitted_after = 0; enqueued_seq = 1;
+             wake_on_restart = false }
+         in
+         A306.publish_enqueued ctx306 item;
+         let seen = ref "" in
+         let ctx =
+           A306.make_context ~directory:"/nonexistent-d306/scratch"
+             ~on_inbox_enqueued:
+               (fun ~session_id ~inbox_id ~item ~location ->
+                 seen :=
+                   Printf.sprintf "%s/%s/loc=%b %s" session_id inbox_id
+                     location (Json.to_string item))
+             (Session_store.create_store ())
+         in
+         A306.publish_enqueued ctx item;
+         !seen
+         = "ses_1/inb_1/loc=true {\"id\":\"inb_1\",\"sessionID\":\"ses_1\",\"time\":{\"created\":10},\"type\":\"user\",\"payload\":{\"text\":\"hi\"},\"delivery\":\"steer\"}"
+         && (A306.publish_enqueued ctx ~location:false item;
+             contains !seen "loc=false"))
+     && A306.with_mutation_lock (fun () -> 42) = 42
+     && (try
+           ignore (A306.with_mutation_lock (fun () -> failwith "x"));
+           false
+         with Failure m -> m = "x")
+     && A306.with_mutation_lock (fun () -> 7) = 7
+     && (let preq : Permission.request =
+           { id = "per_1"; session_id = "ses_1"; action = "edit";
+             resources = [ "/x"; "/y" ]; save = None; source = None;
+             message = None; required = false; metadata = [];
+             metadata_json = None; tool_name = None; tool_input = None;
+             scope = None; files = None }
+         in
+         Json.to_string (A306.permission_request_json preq)
+         = "{\"id\":\"per_1\",\"sessionID\":\"ses_1\",\"action\":\"edit\",\"resources\":[\"/x\",\"/y\"]}"
+         && Json.to_string
+              (A306.permission_request_json
+                 { preq with
+                   save = Some [ "s" ]; message = Some "m";
+                   required = true })
+            = "{\"id\":\"per_1\",\"sessionID\":\"ses_1\",\"action\":\"edit\",\"resources\":[\"/x\",\"/y\"],\"save\":[\"s\"],\"message\":\"m\",\"metadata\":{\"required\":true}}"));
   print_endline "test_serve_slice_a ok"
