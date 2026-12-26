@@ -1276,6 +1276,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-paths-testhome-home", { env = [("OPENCODE_TEST_HOME", "home/testhome")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-paths-testhome-data", { env = [("OPENCODE_TEST_HOME", "home/testhome")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-plugin-add-envcfg-existing", { env = [("OPENCODE_CONFIG_CONTENT", "{\"plugin\":[\"envpkg\",\"other\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-add-envcfg-new", { env = [("OPENCODE_CONFIG_CONTENT", "{\"theme\":\"dark\",\"plugin\":[\"envpkg\"]}")] ; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5653,5 +5656,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-paths-testhome-data", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "data"]))
+  );
+  ("ab7-plugin-add-envcfg-existing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "add"; "envpkg"]))
+  );
+  ("ab7-plugin-add-envcfg-new", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "add"; "newpkg"]))
   );
 ]
