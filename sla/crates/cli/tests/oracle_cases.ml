@@ -1345,6 +1345,9 @@ let setups : (string * setup) list = [
 
   ("ab7-debug-paths-bogus-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-paths-config-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-service-unset-theme-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-get-env-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5860,5 +5863,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-paths-config-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "config"]))
+  );
+  ("ab7-service-unset-theme-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "unset"; "theme"]))
+  );
+  ("ab7-service-get-env-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "get"; "env"]))
   );
 ]
