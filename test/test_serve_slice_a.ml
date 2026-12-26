@@ -147688,4 +147688,476 @@ None, None ));
             "response.failed";
           ]
      && R487.parse_sse "" = Ok []);
+  (* D488 (self-select): Provider_transport deep boundary remainder;
+     no prior own deep face (git log pin list has no
+     Provider_transport pin; test deep-face comments double-checked
+     with no Provider_transport deep face). Larger unpinned
+     candidates are hubs with far wider closures
+     (Cli/Tui_app/Server_gap/Mcp_wiring/Tool_loop/Server_events/
+     Session_runner), already deep in combined or split faces
+     (Catalog_snapshot/Stats_debug/Tui_util/Machine_link/
+     Config_load/Instructions), need notty (Tui_notty/Tui_dialog/
+     Tui_screens/Mini via Tui), codemode (skipped), or need a C
+     stub (Pty), so this takes the 2088-line Provider_transport,
+     whose verbatim closure is 20 modules with no notty module
+     and no C stub. Explore-first against the verbatim lib copy
+     (explore.out/explore2.out, scripted run_source polls, no
+     subprocess). Residuals pinned as-is for muse ruling:
+     timeouts_of_total keeps a negative total as Some (-5) for
+     validate_timeouts to reject later; api_key header case is
+     kept verbatim while the Bearer prefix decision lowercases;
+     a space-only api key is accepted as a credential;
+     clamp_retry_after NaN is 0 and huge values clamp to
+     9007199254740991; parse_http_date rolls day 99 over into the
+     next month and month names are case-sensitive;
+     retry_after_ms negative clamps to 0, inf/nan read as absent
+     with fallback to the seconds header; retry_delay_ms with
+     negative jitter yields a negative delay and jitter 0 yields
+     0 even when a retry-after minimum is absent; request_target
+     keeps host case and a no-scheme target passes through with
+     only query/fragment stripped; utf16_length counts a lone
+     0xff byte as a 4-byte 2-unit sequence; debug_host_path does
+     NOT drop userinfo when a scheme is present (the first slash
+     of the scheme precedes the at-sign), despite its comment;
+     debug_model drops the backslash of an escaped quote and
+     keeps the quote; error_of_response on a 200 envelope still
+     classifies (internal, retryable) with no retry-after;
+     run_source: a garbage status line calls on_info with status
+     0, streams the body to on_chunk, then errors connection
+     lost; a redirect without Location is final (302 streamed);
+     invalid JSON on a JSON content-type replays to on_chunk as
+     success; headers_ms Some 0 times out immediately and aborts
+     while total_ms Some 0 is unbounded. *)
+  let module T488 = Provider_transport in
+  let req488 ?headers ?auth ?content_type ?timeouts ?url body =
+    T488.make_request ~url:(Option.value url ~default:"https://x.test/v1")
+      ~body ?headers ?auth ?content_type ?timeouts ()
+  in
+  let hdrs488 hs =
+    String.concat ";" (List.map (fun (k, v) -> k ^ "=" ^ v) hs)
+  in
+  let run488 ?timeouts chunks finish_status =
+    let chunks = ref chunks in
+    let out = Buffer.create 64 in
+    let infos = ref [] in
+    let aborted = ref false in
+    let poll _ =
+      match !chunks with [] -> `Eof | c :: rest -> chunks := rest; c
+    in
+    let result =
+      T488.run_source (req488 ?timeouts "{}")
+        ~on_info:(fun i -> infos := i.T488.status :: !infos)
+        ~on_chunk:(Buffer.add_string out) ~poll
+        ~abort:(fun () -> aborted := true)
+        ~finish:(fun () -> finish_status)
+    in
+    let desc =
+      match result with
+      | Ok i -> Printf.sprintf "Ok %d" i.T488.status
+      | Error e ->
+          Printf.sprintf "Error %s|%s|%s|%b|%s|%s" e.T488.problem
+            e.T488.message
+            (Option.value e.T488.code ~default:"-") e.T488.retryable
+            (Option.value e.T488.delivery ~default:"-")
+            (Option.value e.T488.operation ~default:"-")
+    in
+    (desc, Buffer.contents out, List.rev !infos, !aborted)
+  in
+  check "D488 constants and timeouts_of_total"
+    (T488.default_headers_timeout_ms = 300_000
+     && T488.default_chunk_timeout_ms = 900_000 && T488.max_retries = 10
+     && T488.max_timeout_retries = 3
+     && T488.retry_after_max_ms = 900_000
+     && (T488.timeouts_of_total 0).T488.total_ms = None
+     && (T488.timeouts_of_total 0).T488.headers_ms = Some 300_000
+     && (T488.timeouts_of_total (-5)).T488.total_ms = Some (-5)
+     && (T488.timeouts_of_total 5).T488.total_ms = Some 5);
+  check "D488 api_key header and prefix"
+    ((match T488.api_key "k" with
+      | T488.Api_key r -> r.header = "authorization" && r.prefix = "Bearer "
+      | _ -> false)
+     && (match T488.api_key ~header:"AUTHORIZATION" "k" with
+         | T488.Api_key r ->
+             r.header = "AUTHORIZATION" && r.prefix = "Bearer "
+         | _ -> false)
+     && (match T488.api_key ~header:"x-api-key" ~prefix:"" "k" with
+         | T488.Api_key r -> r.prefix = ""
+         | _ -> false)
+     && (match T488.anthropic_auth "k" with
+         | T488.Api_key r -> r.header = "x-api-key" && r.prefix = ""
+         | _ -> false)
+     && (match T488.openai_auth "k" with
+         | T488.Api_key r -> r.prefix = "Bearer "
+         | _ -> false));
+  check "D488 make_request defaults and surrogate sanitize"
+    (let r = req488 "{}" in
+     r.T488.method_ = "POST" && r.T488.content_type = "application/json"
+     && r.T488.curl_path = "curl"
+     && (req488 "a\xed\xa0\x80b").T488.body = "a\xef\xbf\xbdb"
+     && (req488 ~content_type:"text/plain" "a\xed\xa0\x80b").T488.body
+        = "a\xed\xa0\x80b");
+  check "D488 header_value and set_header"
+    (T488.header_value "X-A" [ ("x-a", "  v  "); ("X-A", "second") ]
+     = Some "v"
+     && T488.header_value "x-b" [ ("x-a", "v") ] = None
+     && hdrs488
+          (T488.set_header [ ("X-A", "1"); ("b", "2"); ("x-a", "3") ]
+             ("X-A", "9"))
+        = "b=2;X-A=9");
+  check "D488 auth_headers apply and replace"
+    ((match T488.auth_headers (req488 ~headers:[ ("a", "1") ] "{}") with
+      | Ok hs -> hdrs488 hs = "a=1"
+      | Error _ -> false)
+     && (match
+           T488.auth_headers
+             (req488 ~headers:[ ("X-Key", "old"); ("b", "2") ]
+                ~auth:(T488.Header ("x-key", "new")) "{}")
+         with
+         | Ok hs -> hdrs488 hs = "b=2;x-key=new"
+         | Error _ -> false)
+     && (match T488.auth_headers (req488 ~auth:(T488.api_key " ") "{}") with
+         | Ok hs -> hdrs488 hs = "authorization=Bearer  "
+         | Error _ -> false));
+  check "D488 auth_headers empty and placeholder"
+    ((match T488.auth_headers (req488 ~auth:(T488.Bearer "") "{}") with
+      | Error e ->
+          e.T488.problem = "auth"
+          && e.T488.message = "Missing auth credential: apiKey"
+          && e.T488.delivery = Some "not-sent"
+          && e.T488.operation = Some "request"
+      | Ok _ -> false)
+     && (match
+           T488.auth_headers (req488 ~auth:(T488.Bearer "<redacted>") "{}")
+         with
+         | Error e ->
+             e.T488.problem = "auth"
+             && e.T488.message
+                = "The API key is the \"<redacted>\" placeholder a printed \
+                   key leaves"
+         | Ok _ -> false));
+  check "D488 clamp_retry_after edges"
+    (T488.clamp_retry_after (-1.5) = 0 && T488.clamp_retry_after 1.1 = 2
+     && T488.clamp_retry_after 1e30 = 9007199254740991
+     && T488.clamp_retry_after nan = 0 && T488.clamp_retry_after 0. = 0);
+  check "D488 month and parse_http_date"
+    (T488.month_of_name "Jan" = 0 && T488.month_of_name "Dec" = 11
+     && T488.month_of_name "jan" = -1 && T488.month_of_name "Foo" = -1
+     && T488.parse_http_date "Wed, 21 Oct 2015 07:28:00 GMT"
+        = Some 1445412480.
+     && T488.parse_http_date "Wed, 21 Foo 2015 07:28:00 GMT" = None
+     && T488.parse_http_date "Wed, 99 Oct 2015 07:28:00 GMT"
+        = Some 1452151680.
+     && T488.parse_http_date "Wed 21 Oct 2015 07:28:00 GMT extra" = None);
+  check "D488 retry_after_ms millis and seconds"
+    (let ra hs = T488.retry_after_ms ~now:1445412480. hs in
+     ra [ ("retry-after-ms", "1500.2") ] = Some 1501
+     && ra [ ("retry-after-ms", "-5") ] = Some 0
+     && ra [ ("retry-after-ms", "bogus"); ("retry-after", "2") ] = Some 2000
+     && ra [ ("retry-after", "1.5") ] = Some 1500
+     && ra [ ("Retry-After-Ms", "10") ] = Some 10 && ra [] = None);
+  check "D488 retry_after_ms date and non-finite"
+    (let ra hs = T488.retry_after_ms ~now:1445412480. hs in
+     ra [ ("retry-after", "Wed, 21 Oct 2015 07:29:00 GMT") ] = Some 60000
+     && ra [ ("retry-after", "Wed, 21 Oct 2015 07:27:00 GMT") ] = Some 0
+     && ra [ ("retry-after", "inf") ] = None
+     && ra [ ("retry-after-ms", "nan") ] = None);
+  check "D488 certificate_failure"
+    (T488.certificate_failure "SELF_SIGNED cert" None
+     && T488.certificate_failure "boom" (Some "ERR_CERT_X")
+     && not (T488.certificate_failure "cert" None)
+     && T488.certificate_failure "hostname_mismatch" None);
+  check "D488 retryable_of hint and quota"
+    (let rb ~problem ~status ~headers ~message =
+       T488.retryable_of ~problem ~status ~headers ~message ~code:None
+     in
+     not
+       (rb ~problem:"quota" ~status:(Some 429)
+          ~headers:[ ("x-should-retry", "true") ]
+          ~message:"FreeLimitGoActiveError")
+     && rb ~problem:"quota" ~status:(Some 429)
+          ~headers:[ ("x-should-retry", "true") ] ~message:"q"
+     && rb ~problem:"rate-limit" ~status:(Some 429)
+          ~headers:[ ("x-should-retry", "TRUE") ] ~message:"q"
+     && rb ~problem:"rate-limit" ~status:(Some 200)
+          ~headers:[ ("x-should-retry", "false") ] ~message:"q"
+     && not
+          (rb ~problem:"rate-limit" ~status:(Some 429)
+             ~headers:[ ("x-should-retry", "false") ] ~message:"q")
+     && rb ~problem:"unknown" ~status:None ~headers:[] ~message:"q"
+     && not
+          (rb ~problem:"network" ~status:(Some 500)
+             ~headers:[ ("x-should-retry", "true") ]
+             ~message:"cert_has_expired"));
+  check "D488 retry_delay_ms attempts"
+    (let err = T488.make_error ~message:"m" ~problem:"network" () in
+     List.map (fun a -> T488.retry_delay_ms ~attempt:a err)
+       [ 0; 1; 2; 3; 4; 10; 11; -1 ]
+     = [ None; Some 2000; Some 4000; Some 8000; Some 10000; Some 10000;
+         None; None ]);
+  check "D488 retry_delay_ms jitter and retry-after"
+    (let err problem ra =
+       T488.make_error ~message:"m" ~problem ?retry_after_ms:ra ()
+     in
+     T488.retry_delay_ms ~jitter:0. ~attempt:1 (err "network" None)
+     = Some 0
+     && T488.retry_delay_ms ~jitter:(-1.) ~attempt:1 (err "network" None)
+        = Some (-2000)
+     && T488.retry_delay_ms ~attempt:1 (err "rate-limit" (Some 99999999))
+        = Some 900000
+     && T488.retry_delay_ms ~attempt:1 (err "network" (Some 99999999))
+        = Some 2000
+     && T488.retry_delay_ms ~attempt:1 (err "internal" (Some (-5)))
+        = Some 2000);
+  check "D488 request_target stripping"
+    (T488.request_target "HTTPS://user:pass@Host.Test:8443/v1/chat?key=s#frag"
+     = "https://Host.Test:8443/v1/chat"
+     && T488.request_target "https://host.test?x=1" = "https://host.test/"
+     && T488.request_target "host.test/v1?x=1#f" = "host.test/v1"
+     && T488.request_target "https:///v1?x=1" = "https:///v1"
+     && T488.request_target "https://host.test/a@b?x"
+        = "https://host.test/a@b");
+  check "D488 utf16 length and slice"
+    (T488.utf16_length "abc" = 3 && T488.utf16_length "\xc3\xa9" = 1
+     && T488.utf16_length "\xf0\x9f\x98\x80x" = 3
+     && T488.utf16_length "\xff\xff" = 2
+     && T488.utf16_slice "\xff\xff" 1 = ""
+     && T488.utf16_slice "a\xf0\x9f\x98\x80b" 2 = "a"
+     && T488.utf16_slice "abc" 0 = "" && T488.utf16_slice "abc" 9 = "abc");
+  check "D488 provider_message envelopes"
+    (T488.provider_message ~url:"" ~status:500 ""
+     = "Provider request failed with HTTP 500"
+     && T488.provider_message ~url:"https://h.test/v1?k=s" ~status:502
+          "<HTML>oops"
+        = "Provider request failed with HTTP 502 (POST https://h.test/v1)"
+     && T488.provider_message ~url:"https://h.test" ~status:400
+          "  bad thing  "
+        = "Provider request failed with HTTP 400: bad thing"
+     && T488.provider_message ~url:"https://h.test" ~status:400
+          "{\"error\":{\"message\":\"inner msg\"}}"
+        = "inner msg");
+  check "D488 provider_message long truncation"
+    (let s =
+       T488.provider_message ~url:"https://h.test" ~status:500
+         (String.make 2005 'x')
+     in
+     String.length s = 2042
+     && String.sub s 0 39 = "Provider request failed with HTTP 500: "
+     && String.sub s (String.length s - 3) 3 = "\xe2\x80\xa6");
+  check "D488 error_of_response 429 and int code"
+    (let e =
+       T488.error_of_response ~url:"https://h.test/v1" ~status:429
+         ~headers:[ ("Retry-After", "2"); ("X-A", "1") ]
+         "{\"error\":{\"code\":\"rate_limit\",\"message\":\"slow down\"}}"
+     in
+     e.T488.problem = "rate-limit" && e.T488.message = "slow down"
+     && e.T488.code = Some "rate_limit" && e.T488.retry_after_ms = Some 2000
+     && e.T488.retryable && e.T488.operation = Some "request"
+     && (match e.T488.http with
+         | Some h -> hdrs488 h.Provider_error.headers = "retry-after=2;x-a=1"
+         | None -> false)
+     && (let e2 =
+           T488.error_of_response ~url:"https://h.test/v1" ~status:400
+             ~headers:[]
+             "{\"error\":{\"code\":123,\"type\":\"bad\",\"message\":\"oops\"}}"
+         in
+         e2.T488.problem = "invalid-request" && e2.T488.code = Some "bad"
+         && not e2.T488.retryable));
+  check "D488 error_of_response 200 envelope and GET"
+    (let e =
+       T488.error_of_response ~url:"https://h.test/v1" ~status:200
+         ~headers:[ ("retry-after", "2") ]
+         "{\"error\":{\"type\":\"api_error\",\"message\":\"oops\"}}"
+     in
+     e.T488.problem = "internal" && e.T488.code = Some "api_error"
+     && e.T488.retry_after_ms = None && e.T488.retryable
+     && (let g =
+           T488.error_of_response ~method_:"GET" ~url:"https://h.test/v1"
+             ~status:404 ~headers:[] "not here"
+         in
+         g.T488.operation = Some "read" && g.T488.code = None
+         && g.T488.message
+            = "Provider request failed with HTTP 404: not here"));
+  check "D488 is_free debug_host_path debug_model"
+    (T488.is_free_request (req488 "{\"model\":\"x-free\"}")
+     && not (T488.is_free_request (req488 "{\"model\":\"x-freeish\"}"))
+     && T488.is_free_request
+          (req488 ~url:"https://opencode.ai/inference/v1" "{}")
+     && T488.debug_host_path "https://user:pass@h.test/v1?k=s"
+        = "https://user:pass@h.test/v1"
+     && T488.debug_host_path "no-scheme@h.test/v1" = "h.test/v1"
+     && T488.debug_model (req488 "{\"model\" : \"gpt-x\", \"model\":\"s\"}")
+        = "gpt-x"
+     && T488.debug_model (req488 "{\"model\":123}") = "(non-string)"
+     && T488.debug_model (req488 "{}") = "(none)"
+     && T488.debug_model (req488 "{\"model\":\"a\\\"b\"}") = "a\"b");
+  check "D488 json_escape and fetch meta"
+    (T488.json_escape "a\"b\\c\nd\x01\x1f\x7f"
+     = "a\\\"b\\\\c\\nd\\u0001\\u001f\x7f"
+     && T488.fetch_headers_fields
+          [ ("Content-Length", "5"); ("x-a", ""); ("Host", "h");
+            ("Expect", ""); ("x-b", "v\"1") ]
+        = "\"x-b\":\"v\\\"1\""
+     && T488.fetch_meta (req488 "{}") [ ("x-a", "1") ]
+        = "{\"url\":\"https://x.test/v1\",\"method\":\"POST\",\"headers\":\
+           {\"x-a\":\"1\"}}\n");
+  check "D488 validate_timeouts curl_config network_code"
+    ((match
+        T488.validate_timeouts
+          { T488.total_ms = Some (-1); headers_ms = None; chunk_ms = None }
+      with
+      | Error e ->
+          e.T488.problem = "invalid-request"
+          && e.T488.message = "http.timeout is not a valid timeout"
+      | Ok () -> false)
+     && T488.validate_timeouts
+          { T488.total_ms = Some 0; headers_ms = Some 0; chunk_ms = None }
+        = Ok ()
+     && T488.curl_config_escape "a\"b\\c\nd\re" = "a\\\"b\\\\cde"
+     && T488.curl_config
+          [ ("expect", ""); ("x-a", "v\"1"); ("x-b", "line\nbreak") ]
+        = "header = \"expect:\"\nheader = \"x-a: v\\\"1\"\nheader = \"x-b: \
+           linebreak\"\n"
+     && List.map T488.network_code_of_curl_exit [ 6; 7; 28; 35; 47; 52; 56; 0 ]
+        = [ Some "ENOTFOUND"; Some "ECONNREFUSED"; Some "ETIMEDOUT";
+            Some "ERR_TLS_CERT_VERIFICATION_FAILED"; None;
+            Some "ConnectionClosed"; Some "ECONNRESET"; None ]);
+  check "D488 request_headers trace and content"
+    (match
+       T488.request_headers
+         (req488 ~headers:[ ("Content-Type", "text/plain"); ("b3", "mine") ]
+            "{}")
+     with
+     | Ok hs ->
+         T488.header_value "b3" hs = Some "mine"
+         && (match T488.header_value "traceparent" hs with
+             | Some v -> String.length v = 55
+             | None -> false)
+         && T488.header_value "content-type" hs = Some "application/json"
+         && T488.header_value "content-length" hs = Some "2"
+         && T488.header_value "expect" hs = Some ""
+     | Error _ -> false);
+  check "D488 run_source sse interim redirect"
+    (run488
+       [ `Data
+           "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: \
+            x\n\n" ]
+       (Unix.WEXITED 0, "")
+     = ("Ok 200", "data: x\n\n", [ 200 ], false)
+     && run488
+          [ `Data
+              "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\ncontent-type: \
+               text/plain\n\nhello" ]
+          (Unix.WEXITED 0, "")
+        = ("Ok 200", "hello", [ 200 ], false)
+     && run488
+          [ `Data
+              "HTTP/1.1 302 Found\r\ncontent-type: text/plain\r\n\r\n\
+               redir-body" ]
+          (Unix.WEXITED 0, "")
+        = ("Ok 302", "redir-body", [ 302 ], false)
+     && run488
+          [ `Data
+              "HTTP/1.1 302 Found\r\nlocation: /next\r\n\r\nHTTP/1.1 200 \
+               OK\r\ncontent-type: text/plain\r\n\r\nfinal" ]
+          (Unix.WEXITED 0, "")
+        = ("Ok 200", "final", [ 200 ], false));
+  check "D488 run_source json collect and connect"
+    (run488
+       [ `Data
+           "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n\
+            {\"ok\":true}" ]
+       (Unix.WEXITED 0, "")
+     = ("Ok 200", "{\"ok\":true}", [ 200 ], false)
+     && run488
+          [ `Data
+              "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\nnot \
+               json" ]
+          (Unix.WEXITED 0, "")
+        = ("Ok 200", "not json", [ 200 ], false)
+     && run488
+          [ `Data
+              "HTTP/1.1 200 OK\r\ncontent-type: application/vnd.api+json\r\n\
+               \r\n{\"error\":{\"message\":\"bad\"}}" ]
+          (Unix.WEXITED 0, "")
+        = ( "Error unknown|bad|-|true|-|request", "", [ 200 ], false )
+     && run488
+          [ `Data
+              "HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 429 Too \
+               Many\r\nretry-after: 2\r\n\r\n{\"error\":{\"message\":\"slow\"}}" ]
+          (Unix.WEXITED 0, "")
+        = ( "Error rate-limit|slow|-|true|-|request", "", [ 429 ], false ));
+  check "D488 run_source failures and exit codes"
+    (run488 [] (Unix.WEXITED 0, "")
+     = ( "Error network|Connection lost while reading the response|-|true|\
+          ambiguous|read",
+         "", [], false )
+     && run488 [ `Failed ("conn refused", Some "ECONNREFUSED") ]
+          (Unix.WEXITED 0, "")
+        = ("Error network|conn refused|ECONNREFUSED|true|not-sent|request",
+           "", [], false)
+     && run488
+          [ `Data "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\npart";
+            `Failed ("reset", Some "ECONNRESET") ]
+          (Unix.WEXITED 0, "")
+        = ("Error network|reset|ECONNRESET|true|accepted|read", "part",
+           [ 200 ], false)
+     && run488 [] (Unix.WEXITED 6, "")
+        = ("Error network|curl exited with code 6|ENOTFOUND|true|not-sent|\
+            request", "", [], false)
+     && run488 [] (Unix.WEXITED 28, "  timed out hard \n")
+        = ("Error timeout|timed out hard|ETIMEDOUT|true|ambiguous|request",
+           "", [], false)
+     && run488
+          [ `Data "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\nx" ]
+          (Unix.WSIGNALED 9, "")
+        = ( "Error network|Connection lost while reading the response|-|true|\
+             ambiguous|read",
+            "x", [ 200 ], false )
+     && run488 [ `Data "GARBAGE\r\n\r\nbody" ] (Unix.WEXITED 0, "")
+        = ( "Error network|Connection lost while reading the response|-|true|\
+             ambiguous|read",
+            "body", [ 0 ], false ));
+  check "D488 run_source timeouts abort interrupt prepare"
+    (run488
+       ~timeouts:{ T488.total_ms = None; headers_ms = Some 0; chunk_ms = None }
+       [ `Data "HTTP/1.1 200 OK\r\n\r\nx" ] (Unix.WEXITED 0, "")
+     = ("Error timeout|Timed out waiting for response headers|-|true|-|\
+         request", "", [], true)
+     && run488
+          ~timeouts:
+            { T488.total_ms = Some 0; headers_ms = None; chunk_ms = None }
+          [ `Data "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\nx" ]
+          (Unix.WEXITED 0, "")
+        = ("Ok 200", "x", [ 200 ], false)
+     && (let aborted = ref false in
+         let raised =
+           try
+             ignore
+               (T488.run_source (req488 "{}")
+                  ~on_chunk:(fun _ -> raise (Failure "boom"))
+                  ~poll:(fun _ ->
+                    `Data
+                      "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\nx")
+                  ~abort:(fun () -> aborted := true)
+                  ~finish:(fun () -> (Unix.WEXITED 0, "")));
+             false
+           with Failure _ -> true
+         in
+         raised && !aborted)
+     && (T488.set_interrupt_check (Some (fun () -> true));
+         let during = T488.interrupted () in
+         T488.set_interrupt_check None;
+         during && not (T488.interrupted ()))
+     && (match T488.prepare_request (req488 "{}") with
+         | Ok (r, hs) -> List.length hs = 5 && r.T488.body = "{}"
+         | Error _ -> false)
+     && (match
+           T488.prepare_request
+             { (req488 "{}") with
+               T488.timeouts =
+                 { T488.total_ms = Some (-1); headers_ms = None;
+                   chunk_ms = None } }
+         with
+         | Error e -> e.T488.problem = "invalid-request"
+         | Ok _ -> false));
   print_endline "test_serve_slice_a ok"
