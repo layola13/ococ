@@ -22469,3 +22469,126 @@ Windows 无 unix socket/ppid 语义处须先适配再
   harness 高于 sqlite、五项打平不以本轮
   harness 声称，daemon 单独仍高于 sqlite；
   不声称 lion 合并门槛满足。
+
+## 第二百三十二阶段（2026-12-26，CI 草案入仓、差分/矩阵再扩、文档收口、打包冒烟、预算守成，保持 PIE）
+
+人话：不改产品代码（纯测试+文档+CI 草案文件），
+把剩余未验证项里本机可做的再扩一轮；Windows/
+macOS 的 CI 冒烟方案从文档落成 workflow 草案
+文件入仓，但明记未实跑。新增
+test_duck_phase232，100 项。
+
+- CI 方案落地文件（草案入仓评估）：
+  .github/workflows/duck-ci-draft.yml 入仓。
+  评估结论：只用 workflow_dispatch 手动触发
+  （带 RUN-DRAFT 确认输入），无 push/
+  pull_request 触发，入仓本身不跑任何东西、
+  不影响现行 test.yml（ubuntu runtest）。
+  内容：ubuntu-22.04/windows-latest/
+  macos-latest 矩阵、OCaml 4.14.1、四二进制
+  （opencode/duck/duck-reader/sqrequest）
+  构建、--version/help 冒烟、隔离 HOME 基本
+  读写（session list 两遍重开）、test_duck
+  子集。文件头明记 DRAFT — NOT RUN、从未
+  执行、Win/mac 未验证；首跑须定夺的未知项
+  （Windows unix socket//dev/shm/目录 fsync/
+  .exe 命名与 build.sh bash 依赖、macOS
+  socket 路径长/F_FULLFSYNC/Gatekeeper、
+  各 runner sqlite3 CLI）逐条写在草案头。
+  静态测试钉死：NOT RUN 标记、无自动触发、
+  三 runner、4.14.1、四二进制、冒烟与基本
+  读写步骤齐。草案未实跑，不声称 Windows/
+  macOS 已验。
+- 差分再扩（新形）：自引用 FK 树 240 节点
+  （深 5）+ 多对多 junction WITHOUT ROWID
+  复合 PK 400 链（author/book 各 40，meta 含
+  JSON/date/uuid 文本）+ UNIQUE 含 NULL
+  （43 行 NULL code）+ CHECK + REAL 特殊值
+  （0.1/1e308/最小正规/1e-320/-0.0）共
+  208 行；两轮 import→export→回导入→再导出
+  逐表 quote dump 逐格等、integrity ok、
+  foreign_key_check 空、WITHOUT ROWID 形
+  保持。一处明记形差（本轮实测）：列级
+  UNIQUE 约束导出为命名唯一索引
+  uniq_code_unique_idx（语义等、名异于
+  sqlite_autoindex），第二轮起名字稳定；
+  测试按此精确钉死，不声称索引名逐字等。
+- 差分再扩（生成库扩规模）：store API 生成
+  80 会话×10 轮（phase231 为 60×8），含一条
+  15 万字长消息，session_message 800 行、
+  33 表逐格等共 12334 格。诚实界不变：
+  合成真实形态，未跑模型、未碰真实库，
+  不是真实 opencode.db 本体差分。
+- FTS 再扩：porter unicode61 语料 300 文档
+  6 查询（词干形 run/database/migrating/
+  boolean/列过滤/NOT）与 sqlite FTS5 bm25
+  同序同分，420 hits；ascii 语料 200 文档
+  5 查询同序同分，300 hits。CJK 超集偏离
+  沿 phase231 明记；FTS 真实语料同序仍未验。
+- 预算守成：预算门复测绿，daemon idle
+  VmHWM 4340<4864、reader open 4004<4608、
+  reader point 4092<4608（KiB）。五项路由
+  打平口径仍以 phase228/229 定版 harness
+  为准，本轮不以新 harness 声称；daemon
+  单独仍高于 sqlite，不声称 daemon 打平。
+- 打包冒烟（全链实跑）：release/build.sh
+  --out 临时目录 rc=0，stage guard ok（四
+  二进制齐、无捆绑 sqlite3），checksums
+  8/8 OK，tgz 11162644B、standalone
+  tar.gz 11161469B、四 debug 齐；解包四
+  二进制均 pie executable stripped
+  （opencode 28503368、duck 3089256、
+  duck-reader 2227848、sqrequest
+  1694600），四者 GLIBC 最高 2.29 低于
+  2.31 地板，隔离 HOME --version 与
+  session list 均 rc=0。
+
+剩余未验证清单（逐项现状）：
+- 真实 opencode.db 本体差分：未满足。生成库
+  差分已扩至 80 会话/33 表/12334 格逐格等，
+  但内容为合成；卡在无真实内容库可碰（本机
+  真实库为空壳），须有真实内容库本体才能关。
+- FTS 真实语料同序：未验。合成/公开形态
+  语料已扩至 unicode61/trigram/porter/ascii
+  多分词器同序同分，CJK 为已知超集偏离；
+  卡在无真实会话语料。
+- Windows/macOS 真机：未验。CI 草案文件已
+  入仓（.github/workflows/duck-ci-draft.yml，
+  手动触发）但未实跑；本机只验 Linux。
+- 真断电耐久：未验（无断电注入）；fsync
+  静态审计 + ack-then-kill 行为半边已钉，
+  目录 fsync best-effort，Windows 目录
+  fsync 语义不同未验。
+- geopoly oracle：无真差分，本机 sqlite3
+  无 geopoly 模块，维持实验性标注，不声称
+  与 sqlite geopoly 逐格等价。
+- 全量 runtest：本地只跑 test_duck_*，全量
+  归 CI（AGENTS.md 口径）。
+- 多机共享同一库文件不支持（单机数据库，
+  每机一份库靠上层同步）。
+
+- 验证：新增 test_duck_phase232 100/100 ok
+  （CI 草案静态钉死、差分新形两轮、FTS
+  porter 300 文档 420 hits + ascii 200 文档
+  300 hits、生成库差分 33 表 12334 格、
+  预算门三项）。lib+bin 构建 rc=0
+  （4.14.1 -j2，四二进制 pie）。
+  全量 test_duck_* 215 个可执行文件
+  7998 ok/0 fail（基线 7898 + 本阶段 100；
+  phase77 一项计时项全量负载下抖动红一次，
+  单独重跑 18/18 绿，口径
+  OPENCODE_DUCK_DAEMON=off、隔离 HOME）。
+  TMPDIR 钉 .tmp232 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分
+  未满足（生成库为合成真实形态、未跑模型、
+  未碰真实库）；FTS 真实语料同序未验、CJK
+  查询为超集偏离；Windows/macOS 真机未验
+  （CI 草案已入仓但未实跑）；全量 runtest
+  未跑（本地只跑 test_duck_*，全量归 CI）；
+  真断电耐久未验、目录 fsync best-effort；
+  geopoly 实验性、无真差分；多机共享同一
+  库文件不支持；列级 UNIQUE 导出为命名
+  唯一索引（语义等、名异）；合法 UTF-8
+  blob 往返成 text 型（字节保持、typeof
+  变）；不声称 lion 合并门槛满足。

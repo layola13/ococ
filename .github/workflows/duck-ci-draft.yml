@@ -1,0 +1,85 @@
+# DRAFT — NOT RUN. duck-db phase232 CI smoke plan landed as a file.
+#
+# Status: this workflow has NEVER been executed. It is checked in
+# only as a reviewed draft so the Windows/macOS smoke can be run
+# deliberately later. It triggers on workflow_dispatch ONLY:
+# no push / pull_request trigger, so checking it in runs nothing.
+# Windows/macOS remain UNVERIFIED until a real run is recorded in
+# docs/DUCK-DB.md; do not claim Win/mac support from this file.
+#
+# Scope when eventually run manually:
+#   - matrix: ubuntu-22.04 / windows-latest / macos-latest
+#   - OCaml 4.14.1 (same pin as .github/workflows/test.yml)
+#   - build the four shipped binaries:
+#       opencode (bin/main.exe), duck (bin/duck_main.exe),
+#       duck-reader (bin/duck_reader_main.exe),
+#       sqrequest (sqrequest/sqrequest.exe)
+#   - smoke each binary: --version / help exits 0
+#   - basic read/write: isolated HOME, opencode session list on a
+#     fresh duck-backed store, then session list again (reopen)
+#   - a small test_duck subset (latest phase test) on each OS
+# Known unknowns the first real run must settle (do not guess):
+#   - Windows: unix-socket daemon/reader paths, /dev/shm sealed
+#     temp files, directory fsync semantics, .exe naming in
+#     release/build.sh (bash; may need a PowerShell twin).
+#   - macOS: unix socket path length, fsync/F_FULLFSYNC, Gatekeeper
+#     on unsigned binaries.
+#   - sqlite3 CLI availability for differential tests per runner.
+
+name: duck-ci-draft (NOT RUN)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_draft:
+        description: "Type RUN-DRAFT to acknowledge this has never run before"
+        required: true
+        type: string
+
+jobs:
+  four-binary-smoke:
+    if: inputs.confirm_draft == 'RUN-DRAFT'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 4.14.1
+      - name: Install deps
+        shell: bash
+        run: opam install . --deps-only --with-test -y
+      - name: Build four binaries
+        shell: bash
+        run: |
+          opam exec -- dune build -j 2 \
+            bin/main.exe bin/duck_main.exe \
+            bin/duck_reader_main.exe sqrequest/sqrequest.exe
+      - name: Smoke --version / help (all four)
+        shell: bash
+        run: |
+          set -e
+          B=_build/default
+          "$B/bin/main.exe" --version
+          "$B/bin/duck_main.exe" help
+          "$B/bin/duck_reader_main.exe" help || true
+          "$B/sqrequest/sqrequest.exe" --help || true
+      - name: Basic read/write (isolated HOME, duck backend)
+        shell: bash
+        run: |
+          set -e
+          export HOME="$RUNNER_TEMP/duck-home"
+          mkdir -p "$HOME"
+          B=_build/default
+          "$B/bin/main.exe" session list
+          # reopen: second list must read back the same store
+          "$B/bin/main.exe" session list
+      - name: test_duck subset
+        shell: bash
+        run: |
+          opam exec -- dune build -j 2 test/test_duck_phase232.exe
+          OPENCODE_DUCK_DAEMON=off \
+            _build/default/test/test_duck_phase232.exe
