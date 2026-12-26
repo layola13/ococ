@@ -129802,4 +129802,499 @@ None, None ));
       && t445 "https://example.com/z/z/z"
       = r445 "example.com" "z/z/z" [ "z"; "z"; "z" ] "z"
               "https://example.com/z/z/z" "example.com/z/z/z" (Some "https:") ));
+  (* D446 (self-select, serve P0, codemode skipped): Ai_speech
+     deep boundary remainder. Prior D faces are D70 and D126
+     only (git log --grep Ai_speech) and D400-D445 did not touch
+     it; those pinned the happy shapes (describe per provider,
+     unsupported basics, speed, usage, classify, records). This
+     face pins the remainder: mime_of_format case/space/unknown
+     fallthrough, describe_openai native-vs-format precedence
+     with empty and uppercase formats, describe_deepgram
+     headerless/container matrix (explicit none vs wav vs other
+     containers, zero/negative sample rates kept verbatim,
+     uppercase encoding/container not recognized),
+     sample_rate_of_mime scanning (embedded rate=, first match
+     wins, digit prefix only, overflow to None, spaced or
+     negative rates missed), describe_google base-mime
+     normalization vs verbatim media_type preservation,
+     provider_of_route fallthrough, the gemini-3.8 tts regex
+     edges (a segment before -tts is required, --tts matches,
+     -ttsx does not), check_unsupported_full field ordering per
+     route, empty-string fields counting as present, provider
+     override, speed/language option wrapping, valid_speed
+     signed zero / nan / infinities / denormal-tiny, usage
+     header float grammar (hex, underscores, -0 kept, overflow
+     to infinity rejected), frame classifiers (empty audio and
+     excess padding pass the alphabet check, url-safe alphabet
+     rejected, non-delta and error frames pass openai, cartesia
+     defaults, google blockReason null still filters), record
+     parsing (non-string fields dropped and indices shift,
+     short time arrays default 0, alignment null/non-array),
+     chunk reassembly (split lines, no trailing newline drops
+     the tail, blank/bad lines skipped, CRLF trimmed) and
+     event_types_of_records. Pure text, no files, no network;
+     no lib change: no true bug found. Residuals pinned as-is:
+     format/encoding/container matching is case-sensitive with
+     no trimming; deepgram sample_rate 0/negative passes
+     through; rate= scan finds rate= inside other words and
+     stops at the first non-digit; google empty mime keeps an
+     empty media_type instead of the synthesized L16 one;
+     gemini-3.8-tts alone does not match (needs a segment);
+     empty-string instructions/voice/language count as
+     present; usage -0 is kept as -0.; openai delta audio
+     padding is not validated; google blockReason:null still
+     content-filters; record index shift after dropped
+     non-string characters; a final chunk without newline is
+     dropped. *)
+  (let module S446 = Ai_speech in
+   let info446 (d : S446.described) =
+     ( d.S446.media_type,
+       match d.S446.info with
+       | None -> None
+       | Some i ->
+           Some
+             ( i.S446.format,
+               i.S446.encoding,
+               i.S446.sample_rate,
+               i.S446.channels ) )
+   in
+   let uns446 = function
+     | None -> None
+     | Some u -> Some (u.S446.operation, u.S446.provider, u.S446.route)
+   in
+   let err446 = function
+     | None -> None
+     | Some S446.Provider_incomplete -> Some "incomplete"
+     | Some (S446.Invalid_output s) -> Some ("output:" ^ s)
+     | Some (S446.Invalid_request s) -> Some ("request:" ^ s)
+     | Some (S446.Content_filter s) -> Some ("filter:" ^ s)
+   in
+   check "D446 mime case space unknown fallthrough"
+     (List.for_all
+        (fun f -> S446.mime_of_format f = "application/octet-stream")
+        [ ""; "WAV"; " wav"; "wav "; "ogg"; "mp4"; "pcm_s16le"; "MP3";
+          "audio/wav"; "wave" ]
+      && S446.mime_of_format "opus" = "audio/ogg"
+      && S446.mime_of_format "aac" = "audio/aac"
+      && S446.mime_of_format "flac" = "audio/flac");
+   check "D446 openai native precedence empty uppercase"
+     (info446 (S446.describe_openai ~format:None ~native_format:None)
+      = ("audio/mpeg", Some ("mp3", None, None, None))
+      && info446
+           (S446.describe_openai ~format:(Some "pcm")
+              ~native_format:(Some "wav"))
+         = ("audio/wav", Some ("wav", None, None, None))
+      && info446
+           (S446.describe_openai ~format:None ~native_format:(Some "pcm"))
+         = ( "audio/pcm",
+             Some ("pcm", Some "pcm_s16le", Some 24000, Some 1) )
+      && info446
+           (S446.describe_openai ~format:(Some "") ~native_format:None)
+         = ("application/octet-stream", Some ("", None, None, None))
+      && info446
+           (S446.describe_openai ~format:(Some "wav")
+              ~native_format:(Some ""))
+         = ("application/octet-stream", Some ("", None, None, None))
+      && info446
+           (S446.describe_openai ~format:(Some "PCM") ~native_format:None)
+         = ("application/octet-stream", Some ("PCM", None, None, None)));
+   check "D446 deepgram headerless container matrix"
+     (info446
+        (S446.describe_deepgram ~encoding:None ~container:None
+           ~sample_rate:None)
+      = ("audio/mpeg", Some ("mp3", None, None, None))
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "linear16")
+              ~container:None ~sample_rate:None)
+         = ("audio/wav", Some ("wav", None, None, None))
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "linear16")
+              ~container:(Some "none") ~sample_rate:None)
+         = ( "audio/pcm",
+             Some ("pcm", Some "pcm_s16le", Some 24000, Some 1) )
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "mulaw")
+              ~container:(Some "none") ~sample_rate:None)
+         = ( "audio/mulaw",
+             Some ("pcm", Some "pcm_mulaw", Some 8000, Some 1) )
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "alaw")
+              ~container:(Some "none") ~sample_rate:(Some 11025))
+         = ( "audio/alaw",
+             Some ("pcm", Some "pcm_alaw", Some 11025, Some 1) )
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "alaw")
+              ~container:(Some "wav") ~sample_rate:None)
+         = ("audio/wav", Some ("wav", None, None, None)));
+   check "D446 deepgram rate verbatim and case residuals"
+     (info446
+        (S446.describe_deepgram ~encoding:(Some "linear16")
+           ~container:(Some "none") ~sample_rate:(Some 0))
+      = ("audio/pcm", Some ("pcm", Some "pcm_s16le", Some 0, Some 1))
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "mulaw")
+              ~container:(Some "none") ~sample_rate:(Some (-1)))
+         = ("audio/mulaw", Some ("pcm", Some "pcm_mulaw", Some (-1), Some 1))
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "LINEAR16")
+              ~container:(Some "none") ~sample_rate:None)
+         = ( "application/octet-stream",
+             Some ("LINEAR16", None, None, None) )
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "mulaw")
+              ~container:(Some "NONE") ~sample_rate:None)
+         = ("application/octet-stream", Some ("mulaw", None, None, None))
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "linear16")
+              ~container:(Some "ogg") ~sample_rate:None)
+         = ( "application/octet-stream",
+             Some ("linear16", None, None, None) )
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "opus") ~container:None
+              ~sample_rate:(Some 48000))
+         = ("audio/ogg", Some ("opus", None, None, None))
+      && info446
+           (S446.describe_deepgram ~encoding:None ~container:(Some "none")
+              ~sample_rate:None)
+         = ("audio/mpeg", Some ("mp3", None, None, None))
+      && info446
+           (S446.describe_deepgram ~encoding:(Some "") ~container:(Some "")
+              ~sample_rate:None)
+         = ("application/octet-stream", Some ("", None, None, None)));
+   check "D446 sample rate of mime scan"
+     (S446.sample_rate_of_mime None = None
+      && S446.sample_rate_of_mime (Some "") = None
+      && S446.sample_rate_of_mime (Some "rate=") = None
+      && S446.sample_rate_of_mime (Some "rate=0") = Some 0
+      && S446.sample_rate_of_mime (Some "rate=007") = Some 7
+      && S446.sample_rate_of_mime (Some "RATE=16000") = Some 16000
+      && S446.sample_rate_of_mime (Some "xrate=8000") = Some 8000
+      && S446.sample_rate_of_mime (Some "a rate=1 b rate=2") = Some 1
+      && S446.sample_rate_of_mime (Some "rate=8000.5") = Some 8000
+      && S446.sample_rate_of_mime (Some "rate=12x34") = Some 12
+      && S446.sample_rate_of_mime (Some "rate=8e3") = Some 8);
+   check "D446 sample rate of mime misses overflow"
+     (S446.sample_rate_of_mime (Some "rate =8000") = None
+      && S446.sample_rate_of_mime (Some "rate= 8000") = None
+      && S446.sample_rate_of_mime (Some "rate=-8000") = None
+      && S446.sample_rate_of_mime (Some "rat=8000") = None
+      && S446.sample_rate_of_mime (Some "rate") = None
+      && S446.sample_rate_of_mime (Some "rate=99999999999999999999999")
+         = None
+      && S446.sample_rate_of_mime (Some "rate=abc rate=4000") = None);
+   check "D446 google wav normalization"
+     (info446 (S446.describe_google ~mime_type:(Some "audio/wav"))
+      = ("audio/wav", Some ("wav", None, Some 24000, None))
+      && info446
+           (S446.describe_google
+              ~mime_type:(Some " AUDIO/WAV ; rate=8000"))
+         = ("audio/wav", Some ("wav", None, Some 8000, None))
+      && info446
+           (S446.describe_google ~mime_type:(Some "audio/wav;rate=0"))
+         = ("audio/wav", Some ("wav", None, Some 0, None))
+      && info446
+           (S446.describe_google ~mime_type:(Some "audio/wav ;x"))
+         = ("audio/wav", Some ("wav", None, Some 24000, None)));
+   check "D446 google pcm verbatim media type residuals"
+     (info446 (S446.describe_google ~mime_type:None)
+      = ( "audio/L16;codec=pcm;rate=24000",
+          Some ("pcm", Some "pcm_s16le", Some 24000, Some 1) )
+      && info446 (S446.describe_google ~mime_type:(Some ""))
+         = ("", Some ("pcm", Some "pcm_s16le", Some 24000, Some 1))
+      && info446
+           (S446.describe_google ~mime_type:(Some "audio/L16;rate=16000"))
+         = ( "audio/L16;rate=16000",
+             Some ("pcm", Some "pcm_s16le", Some 16000, Some 1) )
+      && info446 (S446.describe_google ~mime_type:(Some "audio/wavx"))
+         = ("audio/wavx", Some ("pcm", Some "pcm_s16le", Some 24000, Some 1))
+      && info446 (S446.describe_google ~mime_type:(Some ";rate=4000"))
+         = (";rate=4000", Some ("pcm", Some "pcm_s16le", Some 4000, Some 1))
+      && info446
+           (S446.describe_google
+              ~mime_type:(Some "  audio/pcm; rate=abc"))
+         = ( "  audio/pcm; rate=abc",
+             Some ("pcm", Some "pcm_s16le", Some 24000, Some 1) ));
+   check "D446 provider of route fallthrough"
+     (S446.provider_of_route "openai-speech" = "openai"
+      && S446.provider_of_route "xai-speech" = "xai"
+      && List.for_all
+           (fun r -> S446.provider_of_route r = r)
+           [ ""; "OpenAI-speech"; "openai"; "x-speech"; "-speech"; "speech";
+             "google-speechx"; " openai-speech" ]);
+   check "D446 gemini 38 tts regex edges"
+     (S446.is_gemini_38_tts "gemini-3.8-x-tts"
+      && S446.is_gemini_38_tts "gemini-3.8-x-tts-y"
+      && S446.is_gemini_38_tts "gemini-3.8--tts"
+      && S446.is_gemini_38_tts "gemini-3.8-a-tts-b-tts"
+      && S446.is_gemini_38 "gemini-3.8-x-tts"
+      && List.for_all
+           (fun m -> not (S446.is_gemini_38_tts m))
+           [ ""; "gemini-3.8-tts"; "gemini-3.8-tts-"; "gemini-3.8-x-ttsx";
+             "gemini-3.8-"; "gemini-3.80-x-tts"; "GEMINI-3.8-x-tts";
+             "gemini-3.8-tt"; "xgemini-3.8-x-tts"; "gemini-3.8-x-TTS" ]);
+   let chk446 ?speed ?language ?provider ?language_allowed ~route ~model
+       ~format ~timestamps ~instructions ~voice ~stream () =
+     uns446
+       (S446.check_unsupported_full ?speed ?language ?provider
+          ?language_allowed ~route ~model ~format ~timestamps ~instructions
+          ~voice ~stream ())
+   in
+   check "D446 unsupported base routes pass"
+     (List.for_all
+        (fun route ->
+          chk446 ~route ~model:"m" ~format:None ~timestamps:false
+            ~instructions:None ~voice:None ~stream:false ()
+          = None)
+        [ "openai-speech"; "google-speech"; "elevenlabs-speech";
+          "cartesia-speech"; "deepgram-speech"; "xai-speech"; "other"; "" ]);
+   check "D446 unsupported openai ordering wrapping"
+     (chk446 ~language:(Some (Some "en")) ~route:"openai-speech" ~model:"m"
+        ~format:(Some "xyz") ~timestamps:true ~instructions:None ~voice:None
+        ~stream:false ()
+      = Some ("media.language", "openai", "openai-speech")
+      && chk446 ~language:(Some (Some "")) ~route:"openai-speech" ~model:"m"
+           ~format:None ~timestamps:false ~instructions:None ~voice:None
+           ~stream:false ()
+         = Some ("media.language", "openai", "openai-speech")
+      && chk446 ~language:(Some (Some "en")) ~language_allowed:true
+           ~route:"openai-speech" ~model:"m" ~format:None ~timestamps:true
+           ~instructions:None ~voice:None ~stream:false ()
+         = Some ("media.timestamps", "openai", "openai-speech")
+      && chk446 ~route:"openai-speech" ~model:"m" ~format:(Some "MP3")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:false ()
+         = Some ("media.format", "openai", "openai-speech")
+      && chk446 ~provider:"custom" ~route:"openai-speech" ~model:"m"
+           ~format:(Some "xyz") ~timestamps:false ~instructions:None
+           ~voice:None ~stream:false ()
+         = Some ("media.format", "custom", "openai-speech")
+      && uns446
+           (S446.check_unsupported ~route:"openai-speech" ~model:"m"
+              ~format:(Some "xyz") ~timestamps:false ~instructions:None
+              ~voice:None ~stream:false)
+         = Some ("media.format", "openai", "openai-speech"));
+   check "D446 unsupported google ordering gemini"
+     (chk446 ~speed:(Some (Some 1.5)) ~route:"google-speech" ~model:"m"
+        ~format:None ~timestamps:true ~instructions:(Some "x") ~voice:None
+        ~stream:false ()
+      = Some ("media.instructions", "google", "google-speech")
+      && chk446 ~speed:(Some (Some 0.)) ~route:"google-speech" ~model:"m"
+           ~format:None ~timestamps:false ~instructions:None ~voice:None
+           ~stream:false ()
+         = Some ("media.speed", "google", "google-speech")
+      && chk446 ~speed:(Some (Some nan)) ~route:"google-speech" ~model:"m"
+           ~format:None ~timestamps:false ~instructions:None ~voice:None
+           ~stream:false ()
+         = Some ("media.speed", "google", "google-speech")
+      && chk446 ~route:"google-speech" ~model:"gemini-3.8-x-tts"
+           ~format:(Some "pcm") ~timestamps:false ~instructions:None
+           ~voice:None ~stream:false ()
+         = Some ("media.format", "google", "google-speech")
+      && chk446 ~route:"google-speech" ~model:"gemini-3.8-x-tts"
+           ~format:(Some "pcm") ~timestamps:false ~instructions:None
+           ~voice:None ~stream:true ()
+         = None
+      && chk446 ~route:"google-speech" ~model:"gemini-3.8-x-tts"
+           ~format:(Some "mp3") ~timestamps:false ~instructions:None
+           ~voice:None ~stream:true ()
+         = Some ("media.format", "google", "google-speech"));
+   check "D446 unsupported elevenlabs cartesia stream format"
+     (chk446 ~route:"elevenlabs-speech" ~model:"m" ~format:(Some "wav")
+        ~timestamps:false ~instructions:None ~voice:None ~stream:true ()
+      = Some ("media.format", "elevenlabs", "elevenlabs-speech")
+      && chk446 ~route:"elevenlabs-speech" ~model:"m" ~format:(Some "wav")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:false ()
+         = None
+      && chk446 ~route:"elevenlabs-speech" ~model:"m" ~format:None
+           ~timestamps:true ~instructions:None ~voice:(Some "v") ~stream:true
+           ()
+         = None
+      && chk446 ~route:"cartesia-speech" ~model:"m" ~format:(Some "wav")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:true ()
+         = Some ("media.format", "cartesia", "cartesia-speech")
+      && chk446 ~route:"cartesia-speech" ~model:"m" ~format:(Some "mp3")
+           ~timestamps:true ~instructions:None ~voice:None ~stream:false ()
+         = Some ("media.format", "cartesia", "cartesia-speech")
+      && chk446 ~route:"cartesia-speech" ~model:"m" ~format:None
+           ~timestamps:true ~instructions:None ~voice:None ~stream:true ()
+         = None
+      && chk446 ~route:"cartesia-speech" ~model:"m" ~format:(Some "opus")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:false ()
+         = Some ("media.format", "cartesia", "cartesia-speech"));
+   check "D446 unsupported deepgram xai ordering"
+     (chk446 ~language:(Some (Some "en")) ~route:"deepgram-speech"
+        ~model:"m" ~format:None ~timestamps:true ~instructions:(Some "x")
+        ~voice:(Some "v") ~stream:false ()
+      = Some ("media.voice", "deepgram", "deepgram-speech")
+      && chk446 ~route:"deepgram-speech" ~model:"m" ~format:None
+           ~timestamps:true ~instructions:(Some "") ~voice:None
+           ~stream:false ()
+         = Some ("media.instructions", "deepgram", "deepgram-speech")
+      && chk446 ~route:"deepgram-speech" ~model:"m" ~format:(Some "xyz")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:false ()
+         = None
+      && chk446 ~route:"xai-speech" ~model:"m" ~format:(Some "mulaw")
+           ~timestamps:false ~instructions:None ~voice:None ~stream:false ()
+         = None
+      && chk446 ~route:"xai-speech" ~model:"m" ~format:(Some "opus")
+           ~timestamps:false ~instructions:(Some "x") ~voice:None
+           ~stream:false ()
+         = Some ("media.instructions", "xai", "xai-speech"));
+   check "D446 valid speed edges"
+     (S446.valid_speed None
+      && S446.valid_speed (Some 1.)
+      && S446.valid_speed (Some 1e-300)
+      && S446.valid_speed (Some 1e300)
+      && List.for_all
+           (fun v -> not (S446.valid_speed (Some v)))
+           [ 0.; -0.; -1.; nan; infinity; neg_infinity ]);
+   check "D446 usage header float grammar"
+     (S446.parse_usage_header None = None
+      && S446.parse_usage_header (Some "0") = Some 0.
+      && S446.parse_usage_header (Some " 1.5 ") = Some 1.5
+      && S446.parse_usage_header (Some "1e3") = Some 1000.
+      && S446.parse_usage_header (Some "0x10") = Some 16.
+      && S446.parse_usage_header (Some "1_000") = Some 1000.
+      && S446.parse_usage_header (Some "+2") = Some 2.
+      && S446.parse_usage_header (Some ".5") = Some 0.5
+      && S446.parse_usage_header (Some "5.") = Some 5.
+      && S446.parse_usage_header (Some "\t3\n") = Some 3.);
+   check "D446 usage header rejects and negative zero"
+     (List.for_all
+        (fun v -> S446.parse_usage_header (Some v) = None)
+        [ ""; "  "; "-1"; "inf"; "nan"; "1e999"; "12a"; "-inf" ]
+      && (match S446.parse_usage_header (Some "-0") with
+          | Some n -> n = 0. && 1. /. n = neg_infinity
+          | None -> false));
+   check "D446 openai frame delta alphabet"
+     (err446
+        (S446.classify_openai_frame
+           {|{"type":"speech.audio.delta","audio":"QUJD"}|})
+      = None
+      && err446
+           (S446.classify_openai_frame
+              {|{"type":"speech.audio.delta","audio":""}|})
+         = None
+      && err446
+           (S446.classify_openai_frame
+              {|{"type":"speech.audio.delta","audio":"QUJD==="}|})
+         = None
+      && err446
+           (S446.classify_openai_frame
+              {|{"type":"speech.audio.delta","audio":"+/+/"}|})
+         = None);
+   check "D446 openai frame invalid delta and passthrough"
+     (err446
+        (S446.classify_openai_frame
+           {|{"type":"speech.audio.delta","audio":"QU JD"}|})
+      = Some
+          ("output:" ^ {|{"type":"speech.audio.delta","audio":"QU JD"}|})
+      && err446
+           (S446.classify_openai_frame
+              {|{"type":"speech.audio.delta","audio":"QU-J"}|})
+         = Some
+             ("output:" ^ {|{"type":"speech.audio.delta","audio":"QU-J"}|})
+      && err446 (S446.classify_openai_frame {|{"type":"speech.audio.delta"}|})
+         = Some ("output:" ^ {|{"type":"speech.audio.delta"}|})
+      && err446
+           (S446.classify_openai_frame
+              {|{"type":"speech.audio.delta","audio":123}|})
+         = Some
+             ("output:" ^ {|{"type":"speech.audio.delta","audio":123}|})
+      && err446 (S446.classify_openai_frame "") = Some "output:"
+      && err446 (S446.classify_openai_frame "not json")
+         = Some "output:not json"
+      && List.for_all
+           (fun f -> err446 (S446.classify_openai_frame f) = None)
+           [ "{}"; {|{"type":"error","error":{"message":"x"}}|};
+             {|{"type":"speech.audio.done"}|}; "[]"; "null"; {|{"type":1}|} ]);
+   check "D446 cartesia frame defaults"
+     (err446 (S446.classify_cartesia_frame {|{"type":"error"}|})
+      = Some "request:Cartesia stream failed (error): "
+      && err446
+           (S446.classify_cartesia_frame
+              {|{"type":"error","title":"T","message":"M"}|})
+         = Some "request:Cartesia stream failed (T): M"
+      && err446
+           (S446.classify_cartesia_frame
+              {|{"type":"error","title":1,"message":2}|})
+         = Some "request:Cartesia stream failed (error): "
+      && List.for_all
+           (fun f -> err446 (S446.classify_cartesia_frame f) = None)
+           [ ""; "{}"; {|{"type":"Error","title":"T"}|}; "not json" ]);
+   check "D446 google body block reason null residual"
+     (err446
+        (S446.classify_google_body
+           {|{"promptFeedback":{"blockReason":"SAFETY"}}|})
+      = Some ("filter:" ^ {|{"promptFeedback":{"blockReason":"SAFETY"}}|})
+      && err446
+           (S446.classify_google_body
+              {|{"promptFeedback":{"blockReason":null}}|})
+         = Some ("filter:" ^ {|{"promptFeedback":{"blockReason":null}}|})
+      && List.for_all
+           (fun b -> err446 (S446.classify_google_body b) = None)
+           [ ""; "{}"; {|{"promptFeedback":{}}|};
+             {|{"promptFeedback":"x"}|}; {|{"candidates":[]}|} ]);
+   let rec446 = function
+     | None -> None
+     | Some r ->
+         Some
+           ( r.S446.audio_base64,
+             List.map
+               (fun i ->
+                 (i.S446.text, i.S446.start_seconds, i.S446.end_seconds))
+               r.S446.items )
+   in
+   check "D446 record basic and nonstring fields"
+     (rec446 (S446.parse_record "") = None
+      && rec446 (S446.parse_record "not json") = None
+      && rec446 (S446.parse_record "{}") = Some ("", [])
+      && rec446 (S446.parse_record {|{"audio_base64":"QQ=="}|})
+         = Some ("QQ==", [])
+      && rec446 (S446.parse_record {|{"audio_base64":5,"alignment":{}}|})
+         = Some ("", [])
+      && rec446 (S446.parse_record {|{"alignment":null}|}) = Some ("", [])
+      && rec446 (S446.parse_record {|{"alignment":{"characters":"ab"}}|})
+         = Some ("", []));
+   check "D446 record alignment index shift short arrays"
+     (rec446
+        (S446.parse_record
+           {|{"alignment":{"characters":["a","b"],"character_start_times_seconds":[0,0.5],"character_end_times_seconds":[0.5]}}|})
+      = Some ("", [ ("a", 0., 0.5); ("b", 0.5, 0.) ])
+      && rec446
+           (S446.parse_record
+              {|{"alignment":{"characters":["a",1,"b"],"character_start_times_seconds":[0,"x",2],"character_end_times_seconds":[1,2,3]}}|})
+         = Some ("", [ ("a", 0., 1.); ("b", 2., 2.) ])
+      && rec446
+           (S446.parse_record
+              {|{"alignment":{"characters":[],"character_start_times_seconds":[1]}}|})
+         = Some ("", []));
+   check "D446 records of chunks reassembly"
+     (List.map rec446
+        (List.map
+           (fun r -> Some r)
+           (S446.records_of_chunks
+              [ "{\"audio_base64\":\"QQ"; "==\"}\n{\"audio";
+                "_base64\":\"Qg==\"}\n" ]))
+      = [ Some ("QQ==", []); Some ("Qg==", []) ]
+      && S446.records_of_chunks [ "{\"audio_base64\":\"QQ==\"}" ] = []
+      && List.map
+           (fun r -> r.S446.audio_base64)
+           (S446.records_of_chunks
+              [ "\n\nnotjson\n{\"audio_base64\":\"QQ==\"}\n\n" ])
+         = [ "QQ==" ]
+      && List.map
+           (fun r -> r.S446.audio_base64)
+           (S446.records_of_chunks [ "{\"audio_base64\":\"QQ==\"}\r\n" ])
+         = [ "QQ==" ]
+      && S446.records_of_chunks [] = []);
+   check "D446 event types of records"
+     (S446.event_types_of_records [] = [ "finish" ]
+      && S446.event_types_of_records
+           [ { S446.audio_base64 = ""; items = [] } ]
+         = [ "audio-delta"; "timestamps"; "finish" ]
+      && S446.event_types_of_records
+           [ { S446.audio_base64 = ""; items = [] };
+             { S446.audio_base64 = "x"; items = [] } ]
+         = [ "audio-delta"; "timestamps"; "audio-delta"; "timestamps";
+             "finish" ]));
   print_endline "test_serve_slice_a ok"
