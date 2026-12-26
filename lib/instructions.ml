@@ -1232,7 +1232,12 @@ let yaml_apply_tag tag value =
   | Some "!!bool", _ -> YInvalid
   | Some "!!null", YNull -> YNull
   | Some "!!null", YString text ->
-      if List.mem text [ ""; "~"; "null"; "Null"; "NULL" ] then YNull
+      (* js-yaml's resolveYamlNull accepts an empty node (the
+         YNull above) and otherwise only "~", "null", "Null"
+         and "NULL" as scalar text: an empty string, quoted or
+         from an empty block scalar, is not null text and fails
+         the explicit-tag resolve (par735). *)
+      if List.mem text [ "~"; "null"; "Null"; "NULL" ] then YNull
       else YInvalid
   | Some "!!null", _ -> YInvalid
   | Some "!!binary", YString text ->
@@ -3227,9 +3232,23 @@ let parse_markdown content =
                       join ()
               in
               join ();
-              match yaml_scalar !joined with
-              | YInvalid -> None
-              | value -> finish value
+              (* A quoted scalar with a trailing comment is not
+                 unquotable as a whole, so it lands here even on
+                 one line; when no following line was consumed,
+                 a failed explicit-tag resolve still gets the
+                 sanitize literal recovery of the plain path
+                 (par735: !!null "" with a colon in the comment). *)
+              let single_line = !joined = bare in
+              (match yaml_scalar !joined with
+               | YInvalid ->
+                   if sanitize_literal && single_line then
+                     Some (YString (trim raw))
+                   else None
+               | value -> (
+                   match finish value with
+                   | None when sanitize_literal && single_line ->
+                       Some (YString (trim raw))
+                   | result -> result))
             end
             else begin
               (* Plain scalar, possibly continued on more-indented

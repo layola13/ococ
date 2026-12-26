@@ -41,7 +41,8 @@ let () =
   check "null bool" (field_json "x: !!null true" = None);
   check "null quoted hello" (field_json "x: !!null \"hello\"" = None);
   check "null quoted tilde" (field_json "x: !!null \"~\"" = Some "null");
-  check "null quoted empty" (field_json "x: !!null \"\"" = Some "null");
+  (* an empty string is not null text (par735) *)
+  check "null quoted empty" (field_json "x: !!null \"\"" = None);
   check "null empty" (field_json "x: !!null" = Some "null");
   check "null tilde" (field_json "x: !!null ~" = Some "null");
   (* !!int / !!float only resolve numeric text of their kind *)
