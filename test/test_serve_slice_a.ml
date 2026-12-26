@@ -134632,4 +134632,133 @@ None, None ));
    rm_rf459 root459)
 ;
 
+  (* D460 (self-select, serve P0, codemode skipped): Session_view deep
+     boundary remainder. Prior D faces D108/D329/D353 only (git log
+     --grep Session_view), D400-D459 untouched; 85 lines, stdlib only
+     plus the Session.t record fields it mutates. D108 pinned the
+     basic watermark/unread/terminal/apply paths, D329 outcome and
+     reason case sensitivity, same-ms advance chains, negative
+     watermarks and viewed-ahead, D353 empty identity, stale/future
+     views, the unread matrix, exact-shutdown suppression and
+     unknown-outcome fallthrough. This pins the remainder: Int64
+     extreme watermarks (max/min view and unread), physical identity
+     of ignored views and shutdown interrupts, hostile reason
+     spellings (padding, NUL, newline, UTF-8 prefix, uppercase) all
+     interrupting, apply_execution previous+1 wrapping past
+     Int64.max_int to min_int, shutdown at max leaving both fields,
+     unknown outcome with shutdown at max wrapping idle while keeping
+     the previous outcome, succeeded with shutdown reason still
+     advancing, hostile outcome spellings falling to interrupted,
+     negative-time advance chains, apply_view with preset viewed
+     ahead or without idle, view idempotence and monotonic viewed
+     over a deterministic watermark sequence, and terminal overwrite
+     at min_int preserving viewed/updated. Probed first against a
+     verbatim lib copy (md5 matched) with a Session stub; native
+     deferred. Residuals as-is: the same-ms advance is unchecked
+     Int64 addition, so a previous idle of max_int wraps to min_int
+     and the session then reads as long-viewed; reason and outcome
+     matching is exact-string only, every near miss interrupts. *)
+  (let module SV = Session_view in
+   let mx460 = Int64.max_int in
+   let mn460 = Int64.min_int in
+   let mk460 idle viewed =
+     { SV.idle; viewed; outcome = Some "failed"; updated = 7L }
+   in
+   check "D460 extreme watermarks view and unread"
+     ((SV.view (mk460 (Some mx460) None) ~idle:mx460).SV.viewed = Some mx460
+      && (SV.view (mk460 (Some mx460) None) ~idle:mn460).SV.viewed = Some mn460
+      && (SV.view (mk460 (Some mn460) None) ~idle:mn460).SV.viewed = Some mn460
+      && SV.unread (mk460 (Some mx460) (Some mn460))
+      && not (SV.unread (mk460 (Some mn460) (Some mx460)))
+      && SV.unread (SV.view (mk460 (Some mx460) None) ~idle:mn460));
+   check "D460 ignored view and shutdown physical identity"
+     (let a = mk460 (Some mn460) None in
+      SV.view a ~idle:0L == a
+      && SV.execution_interrupted a ~now:9L ~reason:"shutdown" == a
+      && (let e = SV.empty ~updated:mx460 in
+          SV.view e ~idle:mx460 == e && e.SV.updated = mx460));
+   check "D460 hostile reason spellings all interrupt"
+     (List.for_all
+        (fun reason ->
+          let r =
+            SV.execution_interrupted (mk460 (Some 5L) None) ~now:9L ~reason
+          in
+          r.SV.idle = Some 9L && r.SV.outcome = Some "interrupted")
+        [ "shutdown "; " shutdown"; "shut\000down"; "shutdown\n";
+          "\xc3\xa9shutdown"; "SHUTDOWN"; "shutdown\000" ]);
+   let s460 = Session.create ~time_idle:mx460 ~outcome:"failed" "d460a" in
+   SV.apply_execution s460 ~now:mx460 ~outcome:"succeeded" ~reason:"user";
+   check "D460 apply advance wraps past max_int"
+     (s460.Session.time_idle = Some mn460
+      && s460.Session.outcome = Some "succeeded");
+   let s460b =
+     Session.create ~time_idle:(Int64.sub mx460 1L) "d460b"
+   in
+   SV.apply_execution s460b ~now:0L ~outcome:"failed" ~reason:"user";
+   let step460 = s460b.Session.time_idle in
+   SV.apply_execution s460b ~now:0L ~outcome:"failed" ~reason:"user";
+   check "D460 advance chain reaches max then wraps"
+     (step460 = Some mx460 && s460b.Session.time_idle = Some mn460);
+   let s460c = Session.create ~time_idle:mx460 ~outcome:"succeeded" "d460c" in
+   SV.apply_execution s460c ~now:0L ~outcome:"interrupted" ~reason:"shutdown";
+   check "D460 shutdown at max leaves both fields"
+     (s460c.Session.time_idle = Some mx460
+      && s460c.Session.outcome = Some "succeeded");
+   let s460d = Session.create ~time_idle:mx460 ~outcome:"succeeded" "d460d" in
+   SV.apply_execution s460d ~now:0L ~outcome:"mystery" ~reason:"shutdown";
+   check "D460 unknown outcome shutdown wraps keeps previous outcome"
+     (s460d.Session.time_idle = Some mn460
+      && s460d.Session.outcome = Some "succeeded");
+   let s460e = Session.create ~time_idle:100L "d460e" in
+   SV.apply_execution s460e ~now:50L ~outcome:"succeeded" ~reason:"shutdown";
+   check "D460 succeeded shutdown reason still advances"
+     (s460e.Session.time_idle = Some 101L
+      && s460e.Session.outcome = Some "succeeded");
+   check "D460 hostile outcome spellings fall to interrupted"
+     (List.for_all
+        (fun outcome ->
+          let s = Session.create ~time_idle:10L "d460f" in
+          SV.apply_execution s ~now:20L ~outcome ~reason:"user";
+          s.Session.time_idle = Some 20L
+          && s.Session.outcome = Some "interrupted")
+        [ "succeeded "; " succeeded"; "failed\000"; "SUCCEEDED"; "";
+          "failed\n"; "interrupted " ]);
+   let s460g = Session.create ~time_idle:(-10L) "d460g" in
+   SV.apply_execution s460g ~now:(-20L) ~outcome:"succeeded" ~reason:"user";
+   let neg460 = s460g.Session.time_idle in
+   SV.apply_execution s460g ~now:(-9L) ~outcome:"failed" ~reason:"user";
+   check "D460 negative time advance chain"
+     (neg460 = Some (-9L) && s460g.Session.time_idle = Some (-8L)
+      && s460g.Session.outcome = Some "failed");
+   let s460h = Session.create ~time_viewed:999L "d460h" in
+   SV.apply_view s460h ~idle:100L;
+   let s460i =
+     Session.create ~time_idle:100L ~time_viewed:200L "d460i"
+   in
+   SV.apply_view s460i ~idle:100L;
+   check "D460 apply_view preset viewed ahead or no idle kept"
+     (s460h.Session.time_viewed = Some 999L
+      && s460h.Session.time_idle = None
+      && s460i.Session.time_viewed = Some 200L);
+   check "D460 view idempotent and monotonic sequence"
+     (let a = mk460 (Some 100L) None in
+      let v = SV.view a ~idle:60L in
+      SV.view v ~idle:60L = v
+      && List.fold_left
+           (fun (acc, prev) idle ->
+             let next = SV.view acc ~idle in
+             (next, prev && next.SV.viewed >= acc.SV.viewed))
+           (a, true)
+           [ 10L; 90L; 30L; 100L; 0L; 101L; 50L ]
+         |> snd);
+   check "D460 terminal overwrite at min_int preserves fields"
+     (let a =
+        { SV.idle = Some 1L; viewed = Some 1L; outcome = Some "x";
+          updated = mn460 }
+      in
+      let b = SV.execution_failed a ~now:mn460 in
+      b.SV.idle = Some mn460 && b.SV.outcome = Some "failed"
+      && b.SV.viewed = Some 1L && b.SV.updated = mn460 && not (SV.unread b)
+      && (SV.execution_succeeded b ~now:mx460).SV.idle = Some mx460));
+
   print_endline "test_serve_slice_a ok"
