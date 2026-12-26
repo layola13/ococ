@@ -119398,4 +119398,189 @@ None, None ));
    rm_rf root)
 ;
 
+  (* D400 (self-select, serve P0): Config_model deep boundary
+     remainder. D87/D119/D211/D384 pinned validator tables, short
+     slash/hash/space/control/unicode edges, duplicate keys
+     first-wins and variant type rejects; this face deepens the
+     remainder: percent escapes and backslashes are never decoded
+     or treated as separators, query/at/equals bytes ride along
+     verbatim, BOM and invalid-UTF8 ids are kept byte for byte,
+     short form and explicit object agree on a shared corpus,
+     selections roundtrip through provider/model#variant
+     reconstruction, decode_short agrees with Model_ref.parse on
+     accept/reject over a corpus, duplicate model first-wins in
+     both directions, variant bool/array/object rejects, spaced
+     and near-miss keys never match, 10000-char object ids, and
+     hash/slash position tables. Probe-verified against verbatim
+     lib/config_model.ml (+ json.ml, model_ref.ml); native
+     deferred.
+     Residuals pinned as-is for muse ruling: no percent-decoding,
+     no UTF-8 or BOM validation, and no trimming anywhere, so
+     %2F in a provider and %23 in a model are ordinary valid ids
+     while the literal bytes they encode would reject. *)
+  (let module CM = Config_model in
+   let sel p m v : CM.selection = { provider_id = p; model = m; variant = v } in
+   let obj fields = Json.Object fields in
+   let str s = Json.String s in
+   check "D400 short percent escapes not decoded"
+     (CM.decode_short "a%2Fb/m%23x#v%23y"
+      = Ok (sel "a%2Fb" "m%23x" (Some "v%23y"))
+      && CM.valid_provider_id "%2F" && CM.valid_model_id "%23");
+   check "D400 short backslash not a separator"
+     (CM.decode_short "p\\m"
+      = Error "Invalid model selection: p\\m"
+      && CM.decode_short "p/m\\#v" = Ok (sel "p" "m\\" (Some "v"))
+      && CM.decode_short "p\\/m" = Ok (sel "p\\" "m" None));
+   check "D400 short query at equals kept verbatim"
+     (CM.decode_short "p@h/m?x=1&y=2#v=3"
+      = Ok (sel "p@h" "m?x=1&y=2" (Some "v=3")));
+   check "D400 short trailing slash and dotted provider kept"
+     (CM.decode_short ".p./m/" = Ok (sel ".p." "m/" None)
+      && CM.decode_short "p/m//" = Ok (sel "p" "m//" None));
+   check "D400 BOM ids kept byte for byte"
+     (CM.decode_short "\xef\xbb\xbfp/m"
+      = Ok (sel "\xef\xbb\xbfp" "m" None)
+      && CM.decode
+           (obj [ ("providerID", str "\xef\xbb\xbfp"); ("model", str "m") ])
+         = Ok (sel "\xef\xbb\xbfp" "m" None));
+   check "D400 invalid utf8 ids kept byte for byte"
+     (CM.decode_short "p\xff\xfe/m\x80#v\xc3"
+      = Ok (sel "p\xff\xfe" "m\x80" (Some "v\xc3")));
+   check "D400 short and object agree on corpus"
+     (List.for_all
+        (fun (p, m, v) ->
+          let short =
+            p ^ "/" ^ m ^ (match v with None -> "" | Some v -> "#" ^ v)
+          in
+          let fields =
+            [ ("providerID", str p); ("model", str m) ]
+            @ (match v with None -> [] | Some v -> [ ("variant", str v) ])
+          in
+          CM.decode_short short = Ok (sel p m v)
+          && CM.decode (obj fields) = Ok (sel p m v))
+        [ ("p", "m", None); ("p", "a/b/c", Some "v/w"); (" ", "\t", Some "\n");
+          ("a%2Fb", "m%23", Some "%23"); ("P", "M", Some "V") ]);
+   check "D400 selection roundtrips through reconstruction"
+     (List.for_all
+        (fun s ->
+          let text =
+            s.CM.provider_id ^ "/" ^ s.CM.model
+            ^ (match s.CM.variant with None -> "" | Some v -> "#" ^ v)
+          in
+          CM.decode_short text = Ok s)
+        [ sel "p" "m" None; sel "p" "a/b" (Some "v/w");
+          sel " p " " m " (Some " v "); sel "%2F" "%23" (Some "/") ]);
+   check "D400 decode_short agrees with Model_ref parse corpus"
+     (List.for_all
+        (fun input ->
+          match (CM.decode_short input, Model_ref.parse input) with
+          | Ok s, Ok r ->
+              s.CM.provider_id = r.Model_ref.provider_id
+              && s.CM.model = r.Model_ref.model_id
+              && s.CM.variant = r.Model_ref.variant
+          | Error _, Error _ -> true
+          | _ -> false)
+        [ "p/m"; "p/a/b#v/w"; "p/m#"; "p/#v"; "#p/m"; "p/m#v#w"; "/m"; "p/";
+          "p#v"; ""; "p//m"; " / # " ]);
+   check "D400 object duplicate model first wins both ways"
+     (CM.decode
+        (obj
+           [ ("providerID", str "p"); ("model", str "m#bad");
+             ("model", str "good") ])
+      = Error "Invalid model selection"
+      && CM.decode
+           (obj
+              [ ("providerID", str "p"); ("model", str "good");
+                ("model", str "m#bad") ])
+         = Ok (sel "p" "good" None));
+   check "D400 object variant bool array object rejected"
+     (List.for_all
+        (fun v ->
+          CM.decode
+            (obj
+               [ ("providerID", str "p"); ("model", str "m");
+                 ("variant", v) ])
+          = Error "Invalid model selection")
+        [ Json.Bool false; Json.Array [ str "v" ];
+          Json.Object [ ("v", str "x") ] ]);
+   check "D400 object spaced keys never match"
+     (CM.decode (obj [ (" providerID", str "p"); ("model", str "m") ])
+      = Error "Invalid model selection"
+      && CM.decode (obj [ ("providerID ", str "p"); ("model", str "m") ])
+         = Error "Invalid model selection"
+      && CM.decode
+           (obj
+              [ ("providerID", str "p"); ("model", str "m");
+                (" variant", str "v") ])
+         = Ok (sel "p" "m" None));
+   check "D400 object near miss extras ignored beside real keys"
+     (CM.decode
+        (obj
+           [ ("providerID", str "p"); ("modelID", str "other");
+             ("model", str "m"); ("variantID", str "x");
+             ("provider", str "q") ])
+      = Ok (sel "p" "m" None));
+   check "D400 object 10000 char ids kept whole"
+     (let p = String.make 10000 'p' and m = String.make 10000 'm' in
+      CM.decode (obj [ ("providerID", str p); ("model", str m) ])
+      = Ok (sel p m None));
+   check "D400 object percent ids kept not decoded"
+     (CM.decode
+        (obj
+           [ ("providerID", str "a%2Fb"); ("model", str "m%23x");
+             ("variant", str "v%2Fw") ])
+      = Ok (sel "a%2Fb" "m%23x" (Some "v%2Fw")));
+   check "D400 validators hash and slash position table"
+     (not (CM.valid_provider_id "#p") && not (CM.valid_provider_id "p#")
+      && not (CM.valid_provider_id "/p") && not (CM.valid_provider_id "p/")
+      && not (CM.valid_model_id "#m") && not (CM.valid_model_id "m#")
+      && CM.valid_model_id "/m/" && CM.valid_variant_id "/v/"
+      && CM.valid_provider_id "p" && CM.valid_model_id "m");
+   check "D400 short hash position rejects"
+     (List.for_all
+        (fun input ->
+          CM.decode_short input = Error ("Invalid model selection: " ^ input))
+        [ "p/m#"; "p/#v"; "#p/m"; "p/m#v#w"; "p##/m"; "#/m"; "p/m##" ]);
+   check "D400 short slash position table"
+     (CM.decode_short "p//" = Ok (sel "p" "/" None)
+      && List.for_all
+           (fun input ->
+             CM.decode_short input
+             = Error ("Invalid model selection: " ^ input))
+           [ "/m"; "p/"; "//"; "//m"; "/" ]);
+   check "D400 decode deterministic repeated"
+     (CM.decode_short "p/a/b#v" = CM.decode_short "p/a/b#v"
+      && CM.decode_short "bad" = CM.decode_short "bad"
+      && CM.decode (obj [ ("providerID", str "p"); ("model", str "m") ])
+         = CM.decode (obj [ ("providerID", str "p"); ("model", str "m") ]));
+   check "D400 decode string identical to decode_short corpus"
+     (List.for_all
+        (fun input -> CM.decode (str input) = CM.decode_short input)
+        [ "p/m"; "p/m#v"; "bad"; ""; "/m"; "p/m#v#w"; " p / m # v " ]);
+   check "D400 object case preserved and distinct"
+     (CM.decode (obj [ ("providerID", str "P"); ("model", str "M") ])
+      = Ok (sel "P" "M" None)
+      && CM.decode (obj [ ("providerID", str "p"); ("model", str "m") ])
+         <> Ok (sel "P" "M" None));
+   check "D400 object variant slash ok hash rejects combined"
+     (CM.decode
+        (obj
+           [ ("providerID", str "p"); ("model", str "m");
+             ("variant", str "a/b") ])
+      = Ok (sel "p" "m" (Some "a/b"))
+      && CM.decode
+           (obj
+              [ ("providerID", str "p"); ("model", str "m");
+                ("variant", str "a/b#c") ])
+         = Error "Invalid model selection");
+   check "D400 object model slash ok hash rejects combined"
+     (CM.decode (obj [ ("providerID", str "p"); ("model", str "a/b/c") ])
+      = Ok (sel "p" "a/b/c" None)
+      && CM.decode (obj [ ("providerID", str "p"); ("model", str "a/b#c") ])
+         = Error "Invalid model selection");
+   check "D400 short single char ids and variant"
+     (CM.decode_short "a/b#c" = Ok (sel "a" "b" (Some "c"))
+      && CM.decode_short "a/b" = Ok (sel "a" "b" None)));
+;
+
   print_endline "test_serve_slice_a ok"
