@@ -106389,4 +106389,276 @@ None, None ));
                  ())))
       = [ "unknown"; "only-name"; "only-tag" ]));
 
+  (* D340 (self-select, D339 sent 96671 awaiting booking):
+     Provider_options_v1 deep remainder boundary. D79 pinned
+     non-object/empty inputs, duplicate overlays first wins,
+     non-object overlays dropped, empty overlays staying Some [],
+     header string-only filtering, model identity by equality, the
+     exact compatible_keys table and case-sensitive compatible
+     classification. This face pins the remainder: settings order
+     and duplicates interleaved with overlays, case/whitespace key
+     variants staying in settings, a first non-object overlay
+     shadowing a later object one, headers filtering to Some [],
+     body entries verbatim, nested overlay keys untouched, model
+     physical identity, every compatible key classified alone,
+     near-miss keys falling to body, and interleaved compatible
+     order on both sides. Codemode skipped. *)
+  (let module P340 = Provider_options_v1 in
+   check "D340 settings order and duplicates kept interleaved"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ("a", Json.Number "1");
+               ("headers", Json.Object [ ("h", Json.String "v") ]);
+               ("b", Json.Bool true);
+               ("a", Json.Number "2");
+               ("body", Json.Object []);
+               ("c", Json.Null);
+             ])
+      in
+      r.P340.settings
+      = [
+          ("a", Json.Number "1");
+          ("b", Json.Bool true);
+          ("a", Json.Number "2");
+          ("c", Json.Null);
+        ]
+      && r.P340.headers = Some [ ("h", "v") ]
+      && r.P340.body = Some []);
+   check "D340 case and whitespace variants stay in settings"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ("Headers", Json.Object [ ("h", Json.String "v") ]);
+               ("BODY", Json.Object []);
+               (" headers", Json.String "x");
+               ("body ", Json.String "y");
+             ])
+      in
+      List.map fst r.P340.settings
+      = [ "Headers"; "BODY"; " headers"; "body " ]
+      && r.P340.headers = None && r.P340.body = None);
+   check "D340 first non-object headers shadows later object"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ("headers", Json.String "nope");
+               ("headers", Json.Object [ ("a", Json.String "1") ]);
+               ("keep", Json.Bool true);
+             ])
+      in
+      r.P340.headers = None
+      && r.P340.settings = [ ("keep", Json.Bool true) ]);
+   check "D340 first non-object body shadows later object"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ("body", Json.Number "1");
+               ("body", Json.Object [ ("b", Json.Bool true) ]);
+               ("keep", Json.Null);
+             ])
+      in
+      r.P340.body = None && r.P340.settings = [ ("keep", Json.Null) ]);
+   check "D340 headers non-string only filters to some empty"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ( "headers",
+                 Json.Object
+                   [
+                     ("a", Json.Bool true);
+                     ("b", Json.Null);
+                     ("c", Json.Array [ Json.String "x" ]);
+                   ] );
+             ])
+      in
+      r.P340.headers = Some [] && r.P340.settings = []);
+   check "D340 header empty and unicode keys whitespace value kept"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ( "headers",
+                 Json.Object
+                   [
+                     ("", Json.String "empty-key");
+                     ("\228\184\173", Json.String "  spaced  ");
+                   ] );
+             ])
+      in
+      r.P340.headers
+      = Some [ ("", "empty-key"); ("\228\184\173", "  spaced  ") ]);
+   check "D340 body entries verbatim nested duplicates inner headers"
+     (let entries =
+        [
+          ("headers", Json.String "inner");
+          ("nested", Json.Object [ ("body", Json.Array [ Json.Number "1" ]) ]);
+          ("dup", Json.Bool true);
+          ("dup", Json.Bool false);
+        ]
+      in
+      let r = P340.provider (Json.Object [ ("body", Json.Object entries) ]) in
+      r.P340.body = Some entries && r.P340.settings = []
+      && r.P340.headers = None);
+   check "D340 nested overlay keys inside setting untouched"
+     (let nested =
+        Json.Object
+          [
+            ("headers", Json.Object [ ("h", Json.String "v") ]);
+            ("body", Json.Object [ ("b", Json.Number "1") ]);
+          ]
+      in
+      let r = P340.provider (Json.Object [ ("wrap", nested) ]) in
+      r.P340.settings = [ ("wrap", nested) ]
+      && r.P340.headers = None && r.P340.body = None);
+   check "D340 empty and unicode setting keys kept"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ("", Json.Number "0");
+               ("\240\159\148\165", Json.String "100%");
+             ])
+      in
+      r.P340.settings
+      = [ ("", Json.Number "0"); ("\240\159\148\165", Json.String "100%") ]);
+   check "D340 provider pure repeat input unchanged"
+     (let input =
+        Json.Object
+          [
+            ("headers", Json.Object [ ("h", Json.String "v") ]);
+            ("keep", Json.Array [ Json.Number "1" ]);
+          ]
+      in
+      let r1 = P340.provider input in
+      let r2 = P340.provider input in
+      r1 = r2
+      && input
+         = Json.Object
+             [
+               ("headers", Json.Object [ ("h", Json.String "v") ]);
+               ("keep", Json.Array [ Json.Number "1" ]);
+             ]);
+   check "D340 is_record every constructor"
+     (P340.is_record (Json.Object [])
+      && not (P340.is_record Json.Null)
+      && not (P340.is_record (Json.Bool true))
+      && not (P340.is_record (Json.Number "1"))
+      && not (P340.is_record (Json.String "x"))
+      && not (P340.is_record (Json.Array [])));
+   check "D340 model physical identity"
+     (let x = Json.Object [ ("a", Json.Bool true) ] in
+      let s = Json.String "s" in
+      let a = Json.Array [ Json.Null ] in
+      P340.model x == x && P340.model s == s && P340.model a == a
+      && P340.model Json.Null == Json.Null);
+   check "D340 every compatible key alone goes to settings"
+     (List.for_all
+        (fun key ->
+          let r =
+            P340.compatible_model
+              (Json.Object [ (key, Json.String "v") ])
+          in
+          r.P340.compatible_settings = [ (key, Json.String "v") ]
+          && r.P340.compatible_body = None)
+        P340.compatible_keys);
+   check "D340 compatible near-miss keys fall to body"
+     (let keys =
+        [
+          "apiKey2"; " apiKey"; "apiKey "; "baseUrl"; "extrabody";
+          "strictJsonschema"; "header"; "bodys"; "userId"; "disabledAt";
+        ]
+      in
+      let r =
+        P340.compatible_model
+          (Json.Object (List.map (fun k -> (k, Json.Bool true)) keys))
+      in
+      r.P340.compatible_settings = []
+      && r.P340.compatible_body
+         = Some (List.map (fun k -> (k, Json.Bool true)) keys));
+   check "D340 compatible interleaved order both sides"
+     (let r =
+        P340.compatible_model
+          (Json.Object
+             [
+               ("custom1", Json.Number "1");
+               ("timeout", Json.Number "2");
+               ("custom2", Json.Number "3");
+               ("apiKey", Json.String "k");
+               ("custom1", Json.Number "4");
+               ("user", Json.String "u");
+             ])
+      in
+      r.P340.compatible_settings
+      = [
+          ("timeout", Json.Number "2");
+          ("apiKey", Json.String "k");
+          ("user", Json.String "u");
+        ]
+      && r.P340.compatible_body
+         = Some
+             [
+               ("custom1", Json.Number "1");
+               ("custom2", Json.Number "3");
+               ("custom1", Json.Number "4");
+             ]);
+   check "D340 compatible values verbatim nested duplicates"
+     (let nested =
+        Json.Object [ ("timeout", Json.Number "9"); ("x", Json.Array []) ]
+      in
+      let r =
+        P340.compatible_model
+          (Json.Object
+             [
+               ("wrap", nested);
+               ("wrap", Json.Null);
+               ("headers", Json.Object [ ("h", Json.String "v") ]);
+             ])
+      in
+      r.P340.compatible_body
+      = Some [ ("wrap", nested); ("wrap", Json.Null) ]
+      && r.P340.compatible_settings
+         = [ ("headers", Json.Object [ ("h", Json.String "v") ]) ]);
+   check "D340 compatible_keys length and no duplicates"
+     (List.length P340.compatible_keys = 13
+      && List.length (List.sort_uniq String.compare P340.compatible_keys)
+         = 13);
+   check "D340 compatible empty and only unknown"
+     (let r = P340.compatible_model (Json.Object []) in
+      r.P340.compatible_settings = [] && r.P340.compatible_body = None
+      && (P340.compatible_model
+            (Json.Object [ ("only", Json.Bool false) ]))
+           .P340.compatible_body
+         = Some [ ("only", Json.Bool false) ]);
+   check "D340 provider overlay-only keys leave no settings"
+     (let r =
+        P340.provider
+          (Json.Object
+             [
+               ("body", Json.Object [ ("b", Json.Number "1") ]);
+               ("headers", Json.Object [ ("h", Json.String "v") ]);
+             ])
+      in
+      r.P340.settings = []
+      && r.P340.headers = Some [ ("h", "v") ]
+      && r.P340.body = Some [ ("b", Json.Number "1") ]);
+   check "D340 compatible overlay keys are plain settings"
+     (let r =
+        P340.compatible_model
+          (Json.Object
+             [
+               ("headers", Json.Object [ ("h", Json.String "v") ]);
+               ("body", Json.Object [ ("b", Json.Number "1") ]);
+               ("extraBody", Json.Object [ ("e", Json.Bool true) ]);
+             ])
+      in
+      List.map fst r.P340.compatible_settings
+      = [ "headers"; "body"; "extraBody" ]
+      && r.P340.compatible_body = None));
+
   print_endline "test_serve_slice_a ok"
