@@ -106174,4 +106174,219 @@ None, None ));
          = "Today's date is now: X"
       && (List.nth loaded338 0).B338.value = oracle338 0.));
 
+
+  (* D339 (self-select, D338 sent 96667 awaiting booking):
+     Error_summary deep remainder boundary. D76 pinned tag-over-name,
+     unknown fallback, empty tag/name verbatim, whitespace message,
+     numeric code, json field order, None input, the eight-entry
+     cap and is_error not filtering the head. This face pins the
+     remainder: make defaults, equal-but-distinct nodes not
+     deduplicated (the memq cycle guard is unreachable through the
+     immutable make API), shared subchain reuse, empty message in
+     the middle not stopping the chain, exact 8 vs 9 cap edge,
+     NaN/infinity/-0. passthrough, entry_json direct with omitted
+     fields, whitespace tag beating name, is_error false in the
+     middle, and multi-entry json shape. Codemode skipped. *)
+  (let module E339 = Error_summary in
+   let types339 entries = List.map (fun e -> e.E339.type_) entries in
+   let d339 = E339.make () in
+   check "D339 make defaults all none is_error true"
+     (d339.E339.name = None && d339.tag = None && d339.message = None
+      && d339.code = None && d339.errno = None && d339.cause = None
+      && d339.is_error);
+   check "D339 make explicit fields kept verbatim"
+     (let e =
+        E339.make ~name:"N" ~tag:"T" ~message:"m" ~code:(`String "C")
+          ~errno:3. ~is_error:false ()
+      in
+      e.E339.name = Some "N" && e.tag = Some "T"
+      && e.message = Some "m" && e.code = Some (`String "C")
+      && e.errno = Some 3. && not e.is_error);
+   check "D339 equal distinct nodes not deduplicated"
+     (types339
+        (E339.from
+           (Some
+              (E339.make ~name:"same" ~message:"m"
+                 ~cause:(E339.make ~name:"same" ~message:"m" ()) ())))
+      = [ "same"; "same" ]);
+   check "D339 shared subchain reused in two chains"
+     (let shared = E339.make ~name:"shared" () in
+      types339 (E339.from (Some (E339.make ~name:"a" ~cause:shared ())))
+      = [ "a"; "shared" ]
+      && types339
+           (E339.from (Some (E339.make ~name:"b" ~cause:shared ())))
+         = [ "b"; "shared" ]);
+   check "D339 empty message middle chain continues"
+     (match
+        E339.from
+          (Some
+             (E339.make ~name:"a" ~message:""
+                ~cause:
+                  (E339.make ~name:"b" ~message:"x"
+                     ~cause:(E339.make ~name:"c" ()) ())
+                ()))
+      with
+     | [ a; b; c ] ->
+         a.E339.message = None && b.message = Some "x"
+         && c.message = None && types339 [ a; b; c ] = [ "a"; "b"; "c" ]
+     | _ -> false);
+   check "D339 exact eight kept nine capped at eight"
+     (let rec chain n =
+        if n = 1 then E339.make ~name:"n1" ()
+        else
+          E339.make
+            ~name:("n" ^ string_of_int n)
+            ~cause:(chain (n - 1)) ()
+      in
+      List.length (E339.from (Some (chain 8))) = 8
+      && (List.nth (E339.from (Some (chain 8))) 7).E339.type_ = "n1"
+      && List.length (E339.from (Some (chain 9))) = 8
+      && (List.nth (E339.from (Some (chain 9))) 7).E339.type_ = "n2");
+   check "D339 nan code and infinity errno passthrough"
+     (match
+        E339.from
+          (Some
+             (E339.make ~name:"e" ~code:(`Number nan) ~errno:infinity ()))
+      with
+     | [ a ] -> (
+         match (a.E339.code, a.errno) with
+         | Some (`Number c), Some en -> Float.is_nan c && en = infinity
+         | _ -> false)
+     | _ -> false);
+   check "D339 negative infinity and negative zero kept"
+     (match
+        E339.from
+          (Some
+             (E339.make ~name:"e" ~code:(`Number neg_infinity)
+                ~errno:(-0.) ()))
+      with
+     | [ a ] -> (
+         match (a.E339.code, a.errno) with
+         | Some (`Number c), Some en ->
+             c = neg_infinity && en = 0. && Float.sign_bit en
+         | _ -> false)
+     | _ -> false);
+   check "D339 entry json direct omitted fields"
+     (E339.entry_json
+        { E339.type_ = "E"; message = None; code = None; errno = None }
+      = Message.Object [ ("type", Message.String "E") ]);
+   check "D339 entry json empty type and empty string code"
+     (match
+        E339.entry_json
+          {
+            E339.type_ = "";
+            message = None;
+            code = Some (`String "");
+            errno = Some (-0.);
+          }
+      with
+     | Message.Object
+         [
+           ("type", Message.String "");
+           ("code", Message.String "");
+           ("errno", Message.Float f);
+         ] ->
+         f = 0. && Float.sign_bit f
+     | _ -> false);
+   check "D339 entry json message only and errno only"
+     (E339.entry_json
+        {
+          E339.type_ = "E";
+          message = Some "m";
+          code = None;
+          errno = None;
+        }
+      = Message.Object
+          [ ("type", Message.String "E"); ("message", Message.String "m") ]
+      && E339.entry_json
+           {
+             E339.type_ = "E";
+             message = None;
+             code = None;
+             errno = Some 2.5;
+           }
+         = Message.Object
+             [ ("type", Message.String "E"); ("errno", Message.Float 2.5) ]);
+   check "D339 whitespace tag beats name newline message kept"
+     (match
+        E339.from
+          (Some (E339.make ~tag:" \t" ~name:"N" ~message:"\n" ()))
+      with
+     | [ a ] -> a.E339.type_ = " \t" && a.message = Some "\n"
+     | _ -> false);
+   check "D339 is_error false middle chain continues"
+     (types339
+        (E339.from
+           (Some
+              (E339.make ~name:"a"
+                 ~cause:
+                   (E339.make ~name:"b" ~is_error:false
+                      ~cause:(E339.make ~name:"c" ()) ())
+                 ())))
+      = [ "a"; "b"; "c" ]);
+   check "D339 per level code kinds preserved"
+     (match
+        E339.from
+          (Some
+             (E339.make ~name:"a" ~code:(`String "ENOENT") ~errno:(-2.)
+                ~cause:
+                  (E339.make ~name:"b" ~code:(`Number 404.) ~errno:0. ())
+                ()))
+      with
+     | [ a; b ] ->
+         a.E339.code = Some (`String "ENOENT") && a.errno = Some (-2.)
+         && b.code = Some (`Number 404.) && b.errno = Some 0.
+     | _ -> false);
+   check "D339 large and fractional floats verbatim"
+     (match
+        E339.from
+          (Some
+             (E339.make ~name:"e" ~code:(`Number 1e308) ~errno:(-1.5e-9)
+                ()))
+      with
+     | [ a ] -> a.E339.code = Some (`Number 1e308) && a.errno = Some (-1.5e-9)
+     | _ -> false);
+   check "D339 to json multi entry omitted fields order"
+     (match
+        E339.to_json
+          (Some
+             (E339.make ~name:"a"
+                ~cause:(E339.make ~tag:"T" ~code:(`String "ENOENT") ()) ()))
+      with
+     | Message.Array [ Message.Object f1; Message.Object f2 ] ->
+         List.map fst f1 = [ "type" ]
+         && List.map fst f2 = [ "type"; "code" ]
+     | _ -> false);
+   check "D339 to json empty message omitted in json"
+     (E339.to_json (Some (E339.make ~name:"a" ~message:"" ()))
+      = Message.Array
+          [ Message.Object [ ("type", Message.String "a") ] ]);
+   check "D339 unicode and percent verbatim"
+     (match
+        E339.from
+          (Some
+             (E339.make ~tag:"%s\228\184\173" ~message:"100% \240\159\148\165" ()))
+      with
+     | [ a ] ->
+         a.E339.type_ = "%s\228\184\173"
+         && a.message = Some "100% \240\159\148\165"
+     | _ -> false);
+   check "D339 from is pure repeat same result"
+     (let e =
+        E339.make ~name:"a" ~message:"m"
+          ~cause:(E339.make ~name:"b" ()) ()
+      in
+      E339.from (Some e) = E339.from (Some e)
+      && E339.to_json (Some e) = E339.to_json (Some e));
+   check "D339 unknown only when both tag and name absent"
+     (types339
+        (E339.from
+           (Some
+              (E339.make
+                 ~cause:
+                   (E339.make ~name:"only-name"
+                      ~cause:(E339.make ~tag:"only-tag" ()) ())
+                 ())))
+      = [ "unknown"; "only-name"; "only-tag" ]));
+
   print_endline "test_serve_slice_a ok"
