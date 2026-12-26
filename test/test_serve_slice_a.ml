@@ -129392,4 +129392,414 @@ None, None ));
     && DP444.run_install [ plain_tool444 ] = 1
     && DP444.run_install [ Filename.concat pa444 "dirtool444" ] = 1);
 
+  (* D445 (self-select, serve P0, codemode skipped): Repository
+     deep boundary remainder. D311 is the only prior D face
+     (git log --grep Repository: D311 alone for this module,
+     D138/D334 are Repository_cache) and D400-D444 did not touch
+     it; D311 pinned the happy shapes (shorthand, github: prefix,
+     github/non-github URLs, percent decoding, scp-like, host/path
+     direct, unsafe segments, file://, parse_remote exceptions,
+     branch validation, cache path/identity, encode). This face
+     pins the remainder: the exposed helpers directly (trim,
+     normalize_input, parts, safe_segment, safe_host, host_like,
+     percent_decode, contains_sub, build_remote, build_file),
+     double git+ and empty/fragment-only inputs, vertical-tab and
+     carriage-return whitespace residuals, github: spacing and
+     empty-segment collapse, scp multi-@ and empty-user forms,
+     the empty-host scp fallback to host/path, direct host/path
+     single-segment and dotted-host residuals, URL empty
+     authority and userinfo edges, invalid percent sequences kept
+     literal, percent-encoded slash/colon, scheme residuals
+     (a+b:, bare ://, double git+), query-in-authority, github
+     port vs userinfo remote choice, file:// host-only, quad
+     slash, drive colon and dotdot segments kept, .git segments
+     in odd positions, DEL/UTF-8 segments, manual-record cache
+     path/identity/same, branch remainder, and exception inputs
+     preserved verbatim. Pure text, no files, no network; no lib
+     change: no true bug found. Residuals pinned as-is: only one
+     git+ is stripped (the second becomes part of the owner),
+     vertical tab is neither trimmed nor unsafe in a segment,
+     safe_segment accepts the empty string so a trailing-colon
+     host is safe, user@:path falls through scp to a host/path
+     reference with host user@:p, a bare :// URL parses with
+     protocol ":", a query before the first slash becomes part
+     of the host, file:// keeps .. and . segments, and the file
+     repo keeps a trailing colon that its segment drops. *)
+  (let module R445 = Repository in
+   let gh445 path =
+     match Sys.getenv_opt "OPENCODE_REPO_CLONE_GITHUB_BASE_URL" with
+     | None | (Some "") -> "https://github.com/" ^ path ^ ".git"
+     | Some base ->
+         let base =
+           if String.length base > 0 && base.[String.length base - 1] = '/'
+           then base
+           else base ^ "/"
+         in
+         base ^ path ^ ".git"
+   in
+   let t445 input =
+     match R445.parse input with
+     | None -> None
+     | Some r ->
+         Some
+           ( r.R445.host,
+             r.R445.path,
+             r.R445.segments,
+             r.R445.repo,
+             r.R445.remote,
+             r.R445.label,
+             r.R445.protocol )
+   in
+   let r445 host path segments repo remote label protocol =
+     Some (host, path, segments, repo, remote, label, protocol)
+   in
+   check "D445 trim and normalize helpers"
+     (R445.trim "\x0b a \x0b" = "\x0b a \x0b"
+      && R445.trim "\r\na\t" = "a"
+      && R445.trim "" = ""
+      && R445.trim " \t\r\n" = ""
+      && R445.trim "a b" = "a b"
+      && R445.normalize_input " git+o/r#x/// " = "o/r"
+      && R445.normalize_input "git+git+o/r" = "git+o/r"
+      && R445.normalize_input "#only" = ""
+      && R445.normalize_input "o/r#x/y#z" = "o/r"
+      && R445.normalize_input "///" = ""
+      && R445.normalize_input "git+" = ""
+      && R445.normalize_input "GIT+o/r" = "GIT+o/r");
+   check "D445 parts safe and host_like helpers"
+     (R445.parts "a//b.git/ .git /c " = [ "a"; "b"; "c" ]
+      && R445.parts "" = []
+      && R445.parts "/" = []
+      && R445.parts "a.git.git" = [ "a.git" ]
+      && R445.safe_segment ""
+      && R445.safe_segment "a\rb"
+      && R445.safe_segment "a\x0bb"
+      && not (R445.safe_segment ".")
+      && not (R445.safe_segment "..")
+      && not (R445.safe_segment "a:b")
+      && not (R445.safe_segment "a\\b")
+      && R445.safe_host "a:b"
+      && R445.safe_host "a:"
+      && not (R445.safe_host "")
+      && not (R445.safe_host "-x")
+      && not (R445.safe_host ".")
+      && not (R445.host_like "a")
+      && R445.host_like "a.b"
+      && R445.host_like "a:b"
+      && R445.host_like "localhost"
+      && not (R445.host_like "LOCALHOST"));
+   check "D445 percent and substring helpers"
+     (R445.percent_decode "%41%4a%4A" = "AJJ"
+      && R445.percent_decode "%" = "%"
+      && R445.percent_decode "%4" = "%4"
+      && R445.percent_decode "%%34" = "%4"
+      && R445.percent_decode "%00x" = "\x00x"
+      && R445.percent_decode "%zz" = "%zz"
+      && R445.percent_decode "" = ""
+      && R445.contains_sub "abc" ""
+      && not (R445.contains_sub "ab" "abc")
+      && R445.contains_sub "abc" "bc"
+      && R445.starts_with "" "abc"
+      && R445.starts_with "ab" "abc"
+      && not (R445.starts_with "abcd" "abc")
+      && R445.ends_with "" "abc"
+      && R445.strip_suffix ".git" "a.git" = "a"
+      && R445.strip_suffix ".git" "a" = "a"
+      && R445.trim_git_suffix ".git" = "");
+   check "D445 double git plus and empty inputs"
+     (t445 "git+git+o/r"
+      = r445 "github.com" "git+o/r" [ "git+o"; "r" ] "r"
+           (gh445 "git+o/r") "git+o/r" None
+      && t445 "git+" = None
+      && t445 "git+#x" = None
+      && t445 "///" = None
+      && t445 "/" = None
+      && t445 "#frag" = None
+      && t445 "o/r#x/y#z"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None );
+   check "D445 whitespace variant residuals"
+     (t445 "\x0bo/r"
+      = r445 "github.com" "\x0bo/r" [ "\x0bo"; "r" ] "r"
+           (gh445 "\x0bo/r") "\x0bo/r" None
+      && t445 "o/r\x0b"
+      = r445 "github.com" "o/r\x0b" [ "o"; "r\x0b" ] "r\x0b"
+              (gh445 "o/r\x0b") "o/r\x0b" None
+      && t445 "o/\rr"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None
+      && t445 "\ro/r\r\n"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None );
+   check "D445 github prefix spacing collapse"
+     (t445 "github: o/r"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+           (gh445 "o/r") "o/r" None
+      && t445 "github:o//r"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None
+      && t445 "github:o/r.git.git"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None
+      && t445 "github: o / r "
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None
+      && t445 "github:o/r/extra/" = None
+      && t445 "GITHUB:o/r"
+      = r445 "github" "o/r" [ "o"; "r" ] "r"
+              "GITHUB:o/r" "github/o/r" None );
+   check "D445 scp multi at and case"
+     (t445 "a@b@host.xz:p/q"
+      = r445 "host.xz" "p/q" [ "p"; "q" ] "q"
+           "a@b@host.xz:p/q" "host.xz/p/q" None
+      && t445 "@host.xz:p/q"
+      = r445 "host.xz" "p/q" [ "p"; "q" ] "q"
+              "@host.xz:p/q" "host.xz/p/q" None
+      && t445 "HOST.XZ:P/Q"
+      = r445 "host.xz" "P/Q" [ "P"; "Q" ] "Q"
+              "HOST.XZ:P/Q" "host.xz/P/Q" None
+      && t445 "host.xz:p//q"
+      = r445 "host.xz" "p/q" [ "p"; "q" ] "q"
+              "host.xz:p//q" "host.xz/p/q" None );
+   check "D445 scp empty and dot segments"
+     (t445 "host.xz:" = None
+      && t445 "host.xz:/" = None
+      && t445 "host.xz:a:b" = None
+      && t445 "host.xz:.git" = None
+      && t445 "host.xz:p/.git"
+      = r445 "host.xz" "p" [ "p" ] "p"
+              "host.xz:p/.git" "host.xz/p" None
+      && t445 "host.xz:./p" = None
+      && t445 "host.xz:p/.." = None
+      && t445 "a/b@host.xz:p/q" = None);
+   check "D445 scp empty host fallback residual"
+     (t445 "user@:p/q"
+      = r445 "user@:p" "q" [ "q" ] "q"
+           "https://user@:p/q.git" "user@:p/q" None );
+   check "D445 direct host path residuals"
+     (t445 "example.com/o"
+      = r445 "example.com" "o" [ "o" ] "o"
+           "https://example.com/o.git" "example.com/o" None
+      && t445 "EXAMPLE.COM/O/R"
+      = r445 "example.com" "O/R" [ "O"; "R" ] "R"
+              "https://example.com/O/R.git" "example.com/O/R" None
+      && t445 ".com/a/b"
+      = r445 ".com" "a/b" [ "a"; "b" ] "b"
+              "https://.com/a/b.git" ".com/a/b" None
+      && t445 "a..b/c/d"
+      = r445 "a..b" "c/d" [ "c"; "d" ] "d"
+              "https://a..b/c/d.git" "a..b/c/d" None
+      && t445 "localhost/o"
+      = r445 "localhost" "o" [ "o" ] "o"
+              "https://localhost/o.git" "localhost/o" None
+      && t445 "x.y/o/r/s/t"
+      = r445 "x.y" "o/r/s/t" [ "o"; "r"; "s"; "t" ] "t"
+              "https://x.y/o/r/s/t.git" "x.y/o/r/s/t" None
+      && t445 "-.com/a/b" = None
+      && t445 "o/r/s" = None);
+   check "D445 url authority userinfo edges"
+     (t445 "https:///a/b" = None
+      && t445 "https://@example.com/a/b"
+      = r445 "example.com" "a/b" [ "a"; "b" ] "b"
+              "https://@example.com/a/b" "example.com/a/b" (Some "https:")
+      && t445 "https://example.com@/a/b" = None
+      && t445 "https://a@b@example.com/a/b"
+      = r445 "example.com" "a/b" [ "a"; "b" ] "b"
+              "https://a@b@example.com/a/b" "example.com/a/b" (Some "https:") );
+   check "D445 url invalid percent literal"
+     (t445 "https://example.com/%zz/b"
+      = r445 "example.com" "%zz/b" [ "%zz"; "b" ] "b"
+           "https://example.com/%zz/b" "example.com/%zz/b" (Some "https:")
+      && t445 "https://example.com/%2/b"
+      = r445 "example.com" "%2/b" [ "%2"; "b" ] "b"
+              "https://example.com/%2/b" "example.com/%2/b" (Some "https:")
+      && t445 "https://example.com/a%/b"
+      = r445 "example.com" "a%/b" [ "a%"; "b" ] "b"
+              "https://example.com/a%/b" "example.com/a%/b" (Some "https:") );
+   check "D445 url percent slash colon double"
+     (t445 "https://example.com/a%2fb/c"
+      = r445 "example.com" "a/b/c" [ "a"; "b"; "c" ] "c"
+           "https://example.com/a%2fb/c" "example.com/a/b/c" (Some "https:")
+      && t445 "https://example.com/a%252fb/c"
+      = r445 "example.com" "a%2fb/c" [ "a%2fb"; "c" ] "c"
+              "https://example.com/a%252fb/c" "example.com/a%2fb/c" (Some "https:")
+      && t445 "https://example.com%3a8443/a/b"
+      = r445 "example.com:8443" "a/b" [ "a"; "b" ] "b"
+              "https://example.com%3a8443/a/b" "example.com:8443/a/b" (Some "https:") );
+   check "D445 url scheme residuals"
+     (t445 "a+b://example.com/a/b"
+      = r445 "example.com" "a/b" [ "a"; "b" ] "b"
+           "a+b://example.com/a/b" "example.com/a/b" (Some "a+b:")
+      && t445 "://example.com/a/b"
+      = r445 "example.com" "a/b" [ "a"; "b" ] "b"
+              "://example.com/a/b" "example.com/a/b" (Some ":")
+      && t445 "git+git+https://example.com/a/b"
+      = r445 "example.com" "a/b" [ "a"; "b" ] "b"
+              "git+https://example.com/a/b" "example.com/a/b" (Some "git+https:")
+      && t445 "https://example.com/a/b#frag"
+      = r445 "example.com" "a/b" [ "a"; "b" ] "b"
+              "https://example.com/a/b" "example.com/a/b" (Some "https:") );
+   check "D445 url query authority and unsafe decoded"
+     (t445 "https://example.com?x/a/b"
+      = r445 "example.com?x" "a/b" [ "a"; "b" ] "b"
+           "https://example.com?x/a/b" "example.com?x/a/b" (Some "https:")
+      && t445 "https://example.com/a%09b/c" = None
+      && t445 "https://example.com/a\\b/c" = None);
+   check "D445 github port versus userinfo remote"
+     (t445 "https://github.com:443/o/r"
+      = r445 "github.com:443" "o/r" [ "o"; "r" ] "r"
+           "https://github.com:443/o/r" "github.com:443/o/r" (Some "https:")
+      && t445 "https://user@github.com/o/r"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" (Some "https:") );
+   check "D445 file host only quad slash drive"
+     (t445 "file://host"
+      = r445 "file" "/host" [ "host" ] "host"
+           "file://host" "/host" (Some "file:")
+      && t445 "file:///" = None
+      && t445 "file:////tmp/x"
+      = r445 "file" "//tmp/x" [ "tmp"; "x" ] "x"
+              "file:////tmp/x" "//tmp/x" (Some "file:")
+      && t445 "file:///C::/x"
+      = r445 "file" "/C::/x" [ "C:"; "x" ] "x"
+              "file:///C::/x" "/C::/x" (Some "file:")
+      && t445 "file://host:99/tmp/x"
+      = r445 "file" "/tmp/x" [ "tmp"; "x" ] "x"
+              "file://host:99/tmp/x" "/tmp/x" (Some "file:") );
+   check "D445 file dot segments and colon repo"
+     (t445 "file:///tmp/../x"
+      = r445 "file" "/tmp/../x" [ "tmp"; ".."; "x" ] "x"
+           "file:///tmp/../x" "/tmp/../x" (Some "file:")
+      && t445 "file:///tmp/./x"
+      = r445 "file" "/tmp/./x" [ "tmp"; "."; "x" ] "x"
+              "file:///tmp/./x" "/tmp/./x" (Some "file:")
+      && t445 "file:///tmp/%zz/x"
+      = r445 "file" "/tmp/%zz/x" [ "tmp"; "%zz"; "x" ] "x"
+              "file:///tmp/%zz/x" "/tmp/%zz/x" (Some "file:")
+      && t445 "file:///tmp/x:"
+      = r445 "file" "/tmp/x:" [ "tmp"; "x" ] "x:"
+              "file:///tmp/x:" "/tmp/x:" (Some "file:")
+      && t445 "FILE:///tmp/x" = None);
+   check "D445 git suffix odd positions and bytes"
+     (t445 "o/.git/r"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+           (gh445 "o/r") "o/r" None
+      && t445 ".git/o/r"
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None
+      && t445 "o/r.git/extra" = None
+      && t445 "o /r.git "
+      = r445 "github.com" "o/r" [ "o"; "r" ] "r"
+              (gh445 "o/r") "o/r" None
+      && t445 "o/r\x7f"
+      = r445 "github.com" "o/r\x7f" [ "o"; "r\x7f" ] "r\x7f"
+              (gh445 "o/r\x7f") "o/r\x7f" None
+      && t445 "o/\xc3\xa9r"
+      = r445 "github.com" "o/\xc3\xa9r" [ "o"; "\xc3\xa9r" ] "\xc3\xa9r"
+              (gh445 "o/\xc3\xa9r") "o/\xc3\xa9r" None );
+   check "D445 build remote direct"
+     ((match
+         R445.build_remote ~host:"EXAMPLE.com"
+           ~segments:[ "a"; ""; "b.git" ] ()
+       with
+       | Some r ->
+           r.R445.host = "example.com" && r.R445.path = "a/b"
+           && r.R445.remote = "https://example.com/a/b.git"
+           && r.R445.label = "example.com/a/b" && r.R445.protocol = None
+       | None -> false)
+      && (match
+            R445.build_remote ~host:"github.com" ~segments:[ "o"; "r" ]
+              ~remote:"custom" ~protocol:"x:" ()
+          with
+          | Some r ->
+              r.R445.remote = "custom" && r.R445.protocol = (Some "x:")
+              && r.R445.label = "o/r"
+          | None -> false)
+      && R445.build_remote ~host:"a.com" ~segments:[] () = None
+      && R445.build_remote ~host:"-a.com" ~segments:[ "x" ] () = None
+      && R445.build_remote ~host:"a.com" ~segments:[ ".git" ] () = None
+      && R445.build_remote ~host:"a.com" ~segments:[ "a:b" ] () = None);
+   check "D445 build file direct"
+     ((match R445.build_file ~url_path:"/a/b:" ~remote:"R" with
+       | Some r ->
+           r.R445.host = "file" && r.R445.path = "/a/b:"
+           && r.R445.segments = [ "a"; "b" ] && r.R445.repo = "b:"
+           && r.R445.label = "/a/b:" && r.R445.protocol = (Some "file:")
+           && R445.is_file r && not (R445.is_remote r)
+       | None -> false)
+      && R445.build_file ~url_path:"" ~remote:"R" = None
+      && R445.build_file ~url_path:"///" ~remote:"R" = None
+      && R445.build_file ~url_path:"\\\\" ~remote:"R" = None);
+   check "D445 encode remainder"
+     (R445.encode_uri_component "" = ""
+      && R445.encode_uri_component "%" = "%25"
+      && R445.encode_uri_component "\x7f" = "%7F"
+      && R445.encode_uri_component "\x00" = "%00"
+      && R445.encode_uri_component "a/b@c" = "a%2Fb%40c");
+   let manual445 : R445.reference =
+     {
+       host = "a:b:c";
+       path = "x/y";
+       segments = [ "x"; "y" ];
+       repo = "y";
+       remote = "r1";
+       label = "l";
+       protocol = None;
+     }
+   in
+   check "D445 cache path manual record"
+     (R445.cache_path "/root" manual445 () = "/root/a/b/c/x/y"
+      && R445.cache_path "" manual445 () = "a/b/c/x/y"
+      && R445.cache_path "/" manual445 () = "/a/b/c/x/y"
+      && R445.cache_path "/root" manual445 ~branch:" " ()
+         = "/root/a/b/c/x/y@%20"
+      && R445.cache_path "/root" manual445 ~branch:"a@b" ()
+         = "/root/a/b/c/x/y@a%40b"
+      && R445.cache_path "/root/" manual445 () = "/root/a/b/c/x/y");
+   check "D445 same identity manual record"
+     (R445.cache_identity manual445 = "a:b:c/x/y"
+      && R445.same manual445
+           { manual445 with remote = "other"; protocol = (Some "https:") }
+      && not (R445.same manual445 { manual445 with host = "A:b:c" })
+      && not (R445.same manual445 { manual445 with path = "x/z" })
+      && R445.is_remote manual445
+      && not (R445.is_file manual445)
+      && R445.is_file { manual445 with protocol = (Some "file:") }
+      && R445.is_remote { manual445 with protocol = Some "FILE:" });
+   check "D445 branch validation remainder"
+     (List.for_all
+        (fun branch ->
+          try
+            R445.validate_branch branch;
+            true
+          with R445.Invalid_branch _ -> false)
+        [ "a-"; "/"; "//"; ".lock"; "a/b/c"; "0.1" ]
+      && List.for_all
+           (fun branch ->
+             try
+               R445.validate_branch branch;
+               false
+             with R445.Invalid_branch (input, _) -> input = branch)
+           [ "-"; "a.."; "..."; "a+b"; "\x7f"; "a/b/../c"; "-a/b" ]);
+   check "D445 parse remote verbatim inputs"
+     ((try
+         ignore (R445.parse_remote "  a/b/c  ");
+         false
+       with R445.Invalid_reference (input, _) -> input = "  a/b/c  ")
+      && (try
+            ignore (R445.parse_remote "file:///tmp/x#frag");
+            false
+          with R445.Unsupported_local (input, _) ->
+            input = "file:///tmp/x#frag")
+      && (try
+            ignore (R445.parse_remote "git+");
+            false
+          with R445.Invalid_reference (input, _) -> input = "git+"));
+   check "D445 order and duplicate segments kept"
+     (t445 "example.com/b/a/b"
+      = r445 "example.com" "b/a/b" [ "b"; "a"; "b" ] "b"
+           "https://example.com/b/a/b.git" "example.com/b/a/b" None
+      && t445 "https://example.com/z/z/z"
+      = r445 "example.com" "z/z/z" [ "z"; "z"; "z" ] "z"
+              "https://example.com/z/z/z" "example.com/z/z/z" (Some "https:") ));
   print_endline "test_serve_slice_a ok"
