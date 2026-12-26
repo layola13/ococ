@@ -124823,4 +124823,113 @@ None, None ));
    check "D427 registry replay double dispose"
      (replay1_427 = [ "a"; "b" ] && !(T427.reload replay427) = [ "b" ]));
 
+
+  (* D428 (self-select, serve P0, codemode skipped):
+     Unicode_norm deep boundary. No earlier face pinned this
+     module (tool_patch/tool_read share it for NFC equivalence);
+     this pins table shape and sortedness, canonical
+     decomposition (pairs, singletons, recursion), the
+     non-decomposing Latin-1 letters, canonical reordering of
+     combining marks (class order, equal-class stability,
+     starter blocking), combining_class values and unknowns,
+     and idempotence over every table key.
+     Residuals pinned as-is: Hangul syllables are not
+     decomposed (JS NFD splits U+AC00 into jamo; the table has
+     no algorithmic Hangul leg, so NFC equivalence misses
+     precomposed-vs-jamo), compatibility forms stay folded
+     (micro sign), and out-of-range codepoints (negative,
+     above U+10FFFF) pass through decompose and
+     combining_class untouched instead of being refused. *)
+  (let module U428 = Unicode_norm in
+   let d428 = U428.decompose in
+   check "D428 empty and ascii identity"
+     (d428 [] = [] && d428 [ 65; 66; 32; 126 ] = [ 65; 66; 32; 126 ]);
+   check "D428 precomposed latin1"
+     (d428 [ 192 ] = [ 65; 768 ] && d428 [ 233 ] = [ 101; 769 ]
+      && d428 [ 255 ] = [ 121; 776 ]);
+   check "D428 nfc equivalence sequence"
+     (d428 [ 233 ] = d428 [ 101; 769 ]
+      && d428 [ 8491 ] = d428 [ 197 ]);
+   check "D428 non-decomposing latin1 letters"
+     (d428 [ 198; 208; 216; 222; 223; 181 ]
+      = [ 198; 208; 216; 222; 223; 181 ]);
+   check "D428 singleton decompositions"
+     (d428 [ 8486 ] = [ 937 ] && d428 [ 894 ] = [ 59 ]
+      && d428 [ 832 ] = [ 768 ] && d428 [ 195101 ] = [ 173568 ]);
+   check "D428 recursive decomposition"
+     (d428 [ 469 ] = [ 85; 776; 772 ] && d428 [ 471 ] = [ 85; 776; 769 ]
+      && d428 [ 8049 ] = [ 945; 769 ]);
+   check "D428 canonical reorder below before above"
+     (d428 [ 97; 769; 807 ] = [ 97; 807; 769 ]
+      && d428 [ 233; 807 ] = [ 101; 807; 769 ]);
+   check "D428 equal class marks stable"
+     (d428 [ 97; 769; 768; 770 ] = [ 97; 769; 768; 770 ]
+      && d428 [ 97; 768; 769; 770; 771 ] = [ 97; 768; 769; 770; 771 ]);
+   check "D428 starter blocks reorder"
+     (d428 [ 97; 776; 98; 768 ] = [ 97; 776; 98; 768 ]
+      && d428 [ 769; 807 ] = [ 807; 769 ]);
+   check "D428 mark chain sorts by class"
+     (d428 [ 97; 837; 769; 807; 813; 820 ]
+      = [ 97; 820; 807; 813; 769; 837 ]);
+   check "D428 combining class values"
+     (U428.combining_class 768 = 230 && U428.combining_class 807 = 202
+      && U428.combining_class 813 = 220 && U428.combining_class 820 = 1
+      && U428.combining_class 837 = 240);
+   check "D428 combining class starter and unknown"
+     (U428.combining_class 65 = 0 && U428.combining_class 0 = 0
+      && U428.combining_class 1114111 = 0
+      && U428.combining_class (-5) = 0);
+   check "D428 hangul not decomposed"
+     (d428 [ 44032 ] = [ 44032 ]
+      && d428 [ 44032 ] <> d428 [ 4352; 4449 ]);
+   check "D428 out of range passthrough"
+     (d428 [ -1; 1114112 ] = [ -1; 1114112 ]);
+   check "D428 decomposition table shape"
+     (Array.length U428.decomposition_table = 2061
+      && fst U428.decomposition_table.(0) = 192
+      && fst U428.decomposition_table.(2060) = 195101);
+   check "D428 combining table shape"
+     (Array.length U428.combining_class_table = 922
+      && fst U428.combining_class_table.(0) = 768
+      && fst U428.combining_class_table.(921) = 125258);
+   let sorted428 table =
+     let ok = ref true in
+     for i = 1 to Array.length table - 1 do
+       if fst table.(i) <= fst table.(i - 1) then ok := false
+     done;
+     !ok
+   in
+   check "D428 tables strictly sorted"
+     (sorted428 U428.decomposition_table
+      && sorted428 U428.combining_class_table);
+   let singletons428 = ref 0 and pairs428 = ref 0 and maxlen428 = ref 0 in
+   Array.iter
+     (fun (key, parts) ->
+       (match List.length parts with
+        | 1 -> incr singletons428
+        | 2 -> incr pairs428
+        | _ -> ());
+       maxlen428 := max !maxlen428 (List.length (d428 [ key ])))
+     U428.decomposition_table;
+   check "D428 parts arity and max expansion"
+     (!singletons428 = 1035 && !pairs428 = 1026 && !maxlen428 = 4);
+   let idempotent428 = ref true in
+   Array.iter
+     (fun (key, _) ->
+       let once = d428 [ key ] in
+       if d428 once <> once then idempotent428 := false)
+     U428.decomposition_table;
+   check "D428 decompose idempotent over keys" !idempotent428;
+   check "D428 table lookup hit and miss"
+     (U428.table_lookup U428.decomposition_table 192 = Some [ 65; 768 ]
+      && U428.table_lookup U428.decomposition_table 198 = None
+      && U428.table_lookup U428.combining_class_table 807 = Some 202
+      && U428.table_lookup U428.combining_class_table 65 = None);
+   check "D428 greek and omega"
+     (d428 [ 937 ] = [ 937 ] && d428 [ 940 ] = [ 945; 769 ]);
+   check "D428 mixed string equivalence"
+     (d428 [ 67; 97; 102; 233 ] = d428 [ 67; 97; 102; 101; 769 ]
+      && d428 [ 67; 97; 102; 233 ] <> d428 [ 67; 97; 102; 232 ]));
+
+
   print_endline "test_serve_slice_a ok"
