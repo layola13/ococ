@@ -140650,4 +140650,793 @@ None, None ));
          "data: {\"type\":\"text-delta\",\"id\":\"a\",\"text\":\"hi\"}\n\n"
        = Error "The stream ended without a finish event.");
 
+  (* D476 (self-select): Tool_web deep boundary remainder; no prior
+     own deep face (only incidental Websearch references near D192).
+     Explore-first against the verbatim lib closure (json, mime,
+     message, permission, global_paths, debug_log, sqrequest,
+     http_engine, tool_web). Residuals pinned as-is for muse
+     ruling: entity decoding is case-sensitive (AMP/Amp stay
+     literal), unknown or over-long entity bodies and a missing
+     semicolon stay literal, numeric zero/surrogate/out-of-range
+     codepoints collapse to U+FFFD; slice_bytes backs off to a
+     UTF-8 lead byte, a negative cap and an all-continuation
+     prefix both yield empty; parse_attrs keeps the first
+     duplicate, lowercases names, decodes entities in values,
+     treats a leading equals sign as a name, and stops at a
+     leading slash; the tokenizer implies closes (p/li/td/tr/
+     option/button), void and self-closing tags close at once,
+     script/style raw text is not entity-decoded while title and
+     textarea RCDATA is, CDATA text is verbatim and an unclosed
+     CDATA or comment swallows the rest, an orphan close is
+     dropped, an unterminated tag becomes literal text, and
+     plaintext swallows the remainder verbatim; format_of_string
+     is exact lowercase only; validate_url removes tabs and
+     newlines anywhere (even inside scheme and host), accepts an
+     empty userinfo at-sign, port zero, an empty port, a negative
+     port, a double-colon port whose tail parses, and trailing
+     junk after an IPv6 bracket, while a digit-led scheme still
+     gets the protocol wording; timeout_text renders a huge
+     integer-valued float through int_of_float overflow as 0 and
+     NaN/infinity as nan/inf; permission resources strip the
+     fragment but metadata keeps the URL as written, redirect
+     requests save nothing; resolve_redirect treats a single
+     slash after the scheme as a host, backslash pairs as a
+     network-path reference, a colon in a relative first segment
+     as a foreign scheme returned verbatim, collapses repeated
+     slashes, percent-encodes spaces and non-ASCII bytes, and
+     returns the location verbatim against an unparseable base;
+     normalize_url leaves non-http schemes and bare hosts
+     untouched; extract_text concatenates block text with no
+     separator (onetwo, keepend) and omitted subtrees vanish;
+     convert matches text/html case-sensitively as a substring,
+     so TEXT/HTML and application/xhtml+xml pass through
+     unconverted even for Markdown/Text; markdown keeps empty
+     and missing hrefs as empty link targets, unknown tags
+     concatenate inline, and whitespace runs collapse;
+     parse_response requires CRLF header termination (LF-only is
+     None), skips a 100 block, keeps duplicate headers in order
+     with first-match lookup, and accepts an empty header name;
+     header_value lowercases only the query, not stored names;
+     is_image_attachment is case-sensitive on the raw mime while
+     essence lowercases, an empty mime is textual and a bare
+     image/ prefix counts as an image; execute rejects zero,
+     negative, over-max, NaN and infinite timeouts before
+     authorize is called; iso_of_epoch_ms truncates fractional
+     milliseconds and renders negative fractional epochs with a
+     negative millis field (.-01Z); to_model_content drops a
+     zero published stamp and empty content but keeps an empty
+     title; request_error_message only special-cases 402 for
+     the opencode provider and an mcp message wins over status;
+     execute_full persists Disable and a chosen provider before
+     running, Already_selected reruns with no provider and so
+     falls back when the host still requires one, and every
+     non-request failure collapses to the fallback wording with
+     type unknown while a request failure carries provider and
+     type tool.execution. *)
+  let module W476 = Tool_web in
+  let module F476 = Tool_web.Webfetch in
+  let module S476 = Tool_web.Websearch in
+  let ev476 = function
+    | W476.Open_tag (name, attrs, self_closing) ->
+        Printf.sprintf "Open(%s,[%s],%b)" name
+          (String.concat ";"
+             (List.map (fun (a, b) -> a ^ "=" ^ b) attrs))
+          self_closing
+    | W476.Close_tag name -> "Close(" ^ name ^ ")"
+    | W476.Html_text text -> Printf.sprintf "Text(%S)" text
+  in
+  let events476 html =
+    String.concat " " (List.map ev476 (W476.html_events html))
+  in
+  check "D476 entity numeric and named decoding"
+    (List.map W476.decode_entities
+       [
+         "&amp;&unknown;&amp";
+         "&#65;&#x41;&#X41;";
+         "&#x1F600;";
+         "&nbsp;x&copy;";
+         "&lt;tag&gt;";
+         "&#00065;";
+         "&#x000041;";
+       ]
+     = [
+         "&&unknown;&amp";
+         "AAA";
+         "\240\159\152\128";
+         "\194\160x\194\169";
+         "<tag>";
+         "A";
+         "A";
+       ]);
+  check "D476 entity collapse and literal residuals"
+    (List.map W476.decode_entities
+       [
+         "&#0;";
+         "&#xD800;";
+         "&#x110000;";
+         "&#999999999;";
+         "&#xZZ;";
+         "&#;";
+         "&#x;";
+         "&amp";
+         "&;";
+         "&abcdefghijkl;";
+         "&AMP;";
+         "&Amp;";
+         "a & b; c";
+       ]
+     = [
+         "\239\191\189";
+         "\239\191\189";
+         "\239\191\189";
+         "\239\191\189";
+         "&#xZZ;";
+         "&#;";
+         "&#x;";
+         "&amp";
+         "&;";
+         "&abcdefghijkl;";
+         "&AMP;";
+         "&Amp;";
+         "a & b; c";
+       ]);
+  check "D476 slice_bytes utf8 backoff residuals"
+    (W476.slice_bytes "abcdef" 3 = "abc"
+     && W476.slice_bytes "a\xc3\xa9b" 2 = "a"
+     && W476.slice_bytes "a\xc3\xa9b" 3 = "a\xc3\xa9"
+     && W476.slice_bytes "abc" 0 = ""
+     && W476.slice_bytes "abc" (-1) = ""
+     && W476.slice_bytes "\x80\x80\x80" 2 = ""
+     && W476.slice_bytes "abc" 99 = "abc");
+  check "D476 parse_attrs duplicate and shape residuals"
+    (W476.parse_attrs " HREF=\"A\" href='b' disabled"
+     = [ ("href", "A"); ("disabled", "") ]
+     && W476.parse_attrs "a=1 b = 2 c"
+        = [ ("a", "1"); ("b", "2"); ("c", "") ]
+     && W476.parse_attrs "a=\"unclosed" = [ ("a", "unclosed") ]
+     && W476.parse_attrs "a=/path b=x"
+        = [ ("a", "/path"); ("b", "x") ]
+     && W476.parse_attrs "=x a=y" = [ ("x", ""); ("a", "y") ]
+     && W476.parse_attrs "a = 'v w' /" = [ ("a", "v w") ]
+     && W476.parse_attrs "DATA-X=\"&amp;\"" = [ ("data-x", "&") ]
+     && W476.parse_attrs "a==b" = [ ("a", "=b") ]
+     && W476.parse_attrs "a=\"x\"b=\"y\""
+        = [ ("a", "x"); ("b", "y") ]
+     && W476.parse_attrs "/ a=b" = []);
+  check "D476 html implied void and self-closing events"
+    (events476 "<p>one<p>two"
+     = "Open(p,[],false) Text(\"one\") Close(p) Open(p,[],false) \
+        Text(\"two\") Close(p)"
+     && events476 "<ul><li>a<li>b</ul>"
+        = "Open(ul,[],false) Open(li,[],false) Text(\"a\") Close(li) \
+           Open(li,[],false) Text(\"b\") Close(li) Close(ul)"
+     && events476 "<div><span>x</div>y"
+        = "Open(div,[],false) Open(span,[],false) Text(\"x\") \
+           Close(span) Close(div) Text(\"y\")"
+     && events476 "<br><img src=x>after"
+        = "Open(br,[],false) Close(br) Open(img,[src=x],false) \
+           Close(img) Text(\"after\")"
+     && events476 "<custom/>after"
+        = "Open(custom,[],true) Close(custom) Text(\"after\")"
+     && events476 "<table><tr><td>a<td>b<tr><td>c</table>"
+        = "Open(table,[],false) Open(tr,[],false) Open(td,[],false) \
+           Text(\"a\") Close(td) Open(td,[],false) Text(\"b\") \
+           Close(td) Close(tr) Open(tr,[],false) Open(td,[],false) \
+           Text(\"c\") Close(td) Close(tr) Close(table)"
+     && events476 "<select><option>a<option>b</select>"
+        = "Open(select,[],false) Open(option,[],false) Text(\"a\") \
+           Close(option) Open(option,[],false) Text(\"b\") \
+           Close(option) Close(select)"
+     && events476 "<button>a<button>b"
+        = "Open(button,[],false) Text(\"a\") Close(button) \
+           Open(button,[],false) Text(\"b\") Close(button)"
+     && events476 "<input><input>"
+        = "Open(input,[],false) Close(input) Open(input,[],false) \
+           Close(input)");
+  check "D476 html raw rcdata cdata and unterminated residuals"
+    (events476 "<script>if(a<b){}</script>ok"
+     = "Open(script,[],false) Text(\"if(a<b){}\") Close(script) \
+        Text(\"ok\")"
+     && events476 "<title>a&amp;b</title>ok"
+        = "Open(title,[],false) Text(\"a&b\") Close(title) Text(\"ok\")"
+     && events476 "<textarea><b>x</textarea>ok"
+        = "Open(textarea,[],false) Text(\"<b>x\") Close(textarea) \
+           Text(\"ok\")"
+     && events476 "<!-- hi -->ok<!-- unclosed" = "Text(\"ok\")"
+     && events476 "<![CDATA[<b>&amp;]]>ok"
+        = "Text(\"<b>&amp;\") Text(\"ok\")"
+     && events476 "<![CDATA[unclosed" = ""
+     && events476 "<?php echo ?>ok<!doctype html>done"
+        = "Text(\"ok\") Text(\"done\")"
+     && events476 "</p>orphan" = "Text(\"orphan\")"
+     && events476 "<p title=\"a>b\">x</p>"
+        = "Open(p,[title=a>b],false) Text(\"x\") Close(p)"
+     && events476 "a < b <3 c"
+        = "Text(\"a \") Text(\"<\") Text(\" b \") Text(\"<\") \
+           Text(\"3 c\")"
+     && events476 "<plaintext><b>raw&amp;"
+        = "Open(plaintext,[],false) Text(\"<b>raw&amp;\") \
+           Close(plaintext)"
+     && events476 "<div" = "Text(\"<div\")"
+     && events476 "</div" = "Text(\"</div\")"
+     && events476 "<SCRIPT>X</ScRiPt>ok"
+        = "Open(script,[],false) Text(\"X\") Close(script) Text(\"ok\")"
+     && events476 "<script>X</scriptx>Y</script>ok"
+        = "Open(script,[],false) Text(\"X</scriptx>Y\") Close(script) \
+           Text(\"ok\")");
+  check "D476 format accept and headers residuals"
+    (List.map
+       (fun s ->
+         Option.map F476.format_to_string (F476.format_of_string s))
+       [ "text"; "markdown"; "html"; "TEXT"; " text"; "" ]
+     = [ Some "text"; Some "markdown"; Some "html"; None; None; None ]
+     && F476.accept_header F476.Markdown
+        = "text/markdown;q=1.0, text/x-markdown;q=0.9, \
+           text/plain;q=0.8, text/html;q=0.7, */*;q=0.1"
+     && F476.headers F476.Text "agent-x"
+        = [
+            ("User-Agent", "agent-x");
+            ( "Accept",
+              "text/plain;q=1.0, text/markdown;q=0.9, text/html;q=0.8, \
+               */*;q=0.1" );
+            ("Accept-Language", "en-US,en;q=0.9");
+          ]
+     && F476.default_input "https://x"
+        = { F476.url = "https://x"; format = F476.Markdown; timeout = None }
+     && F476.failure_message (F476.default_input "https://x")
+        = "Unable to fetch https://x");
+  check "D476 validate_url accepted residuals"
+    (List.for_all
+       (fun url -> F476.validate_url url = Ok ())
+       [
+         "https://example.com";
+         "HTTP://EXAMPLE.COM:80/x";
+         "https://@example.com";
+         "https://example.com:65535";
+         "https://example.com:0";
+         "https://example.com:";
+         "https://example.com:-1";
+         "https://[::1]:8080/x";
+         "https://[::1]x";
+         " https://example.com ";
+         "ht\ttps://exam\nple.com";
+         "https://example.com:80:90";
+       ]);
+  check "D476 validate_url error wording residuals"
+    (List.map F476.validate_url
+       [
+         "https://user@example.com";
+         "https://:pass@example.com";
+         "https://a@b@example.com";
+         "https://example.com:65536";
+         "https://example.com:abc";
+         "https://example.com:99999999999999999999";
+         "https://user:pass@example.com:bad";
+         "https://exa mple.com";
+         "https://";
+         "https:///path";
+         "example.com";
+         "ftp://example.com";
+         "mailto:a@b";
+         "a+b-c.d://x";
+         "1http://x";
+       ]
+     = [
+         Error "URL must not include credentials";
+         Error "URL must not include credentials";
+         Error "URL must not include credentials";
+         Error "Invalid URL";
+         Error "Invalid URL";
+         Error "Invalid URL";
+         Error "Invalid URL";
+         Error "Invalid URL";
+         Error "Invalid URL";
+         Error "Invalid URL";
+         Error "Invalid URL";
+         Error "URL must use http:// or https://";
+         Error "URL must use http:// or https://";
+         Error "URL must use http:// or https://";
+         Error "URL must use http:// or https://";
+       ]);
+  check "D476 url parts permission and timeout_text residuals"
+    (F476.strip_fragment "https://x/y#z#w" = "https://x/y"
+     && F476.scheme_of "HTTPS://x" = Some "https"
+     && F476.scheme_of "x/y" = None
+     && F476.authority_of "https://u@h:1/p?q#f" = Some "u@h:1"
+     && F476.authority_of "https://h?q" = Some "h"
+     && List.map F476.timeout_text
+          [ 30.; 2.5; 0.1; 1e20; -0.; Float.nan; Float.infinity ]
+        = [ "30"; "2.5"; "0.1"; "0"; "0"; "nan"; "inf" ]
+     && (let input476 =
+           {
+             F476.url = "https://example.com/a#frag";
+             format = F476.Text;
+             timeout = Some 2.5;
+           }
+         in
+         let request476 = F476.permission_request input476 in
+         let redirect476 =
+           F476.redirect_request input476 "https://other.com/x"
+         in
+         request476.W476.action = "webfetch"
+         && request476.W476.resources = [ "https://example.com/a" ]
+         && request476.W476.save
+            = [ "https://example.com"; "https://example.com/*" ]
+         && request476.W476.metadata
+            = [
+                ("url", "https://example.com/a#frag");
+                ("format", "text");
+                ("timeout", "2.5");
+              ]
+         && (match request476.W476.metadata_json with
+             | Some json ->
+                 Json.to_string json
+                 = "{\"url\":\"https://example.com/a#frag\",\"format\":\"text\",\"timeout\":2.5}"
+             | None -> false)
+         && redirect476.W476.resources = [ "https://other.com/x" ]
+         && redirect476.W476.save = []
+         && redirect476.W476.metadata
+            = [
+                ("url", "https://other.com/x");
+                ("format", "text");
+                ("timeout", "2.5");
+              ]));
+  check "D476 resolve_redirect relative residuals"
+    (let current476 =
+       "https://Example.COM:443/a/b/page.html?q=1#frag"
+     in
+     List.map
+       (fun location -> F476.resolve_redirect ~current:current476 location)
+       [
+         "other.html";
+         "../up.html";
+         "/root.html";
+         "//Other.COM:443/x";
+         "?q=2";
+         "";
+         "a b.html";
+         "a%2fb";
+         "./dot.html";
+         "%2e%2e/up.html";
+         "a/../../b";
+         "\\\\server\\share";
+         "x.html#section";
+         "sub/";
+         "sub/.";
+         "sub/..";
+         "/a//b///c";
+         "x?y=z w";
+         "caf\xc3\xa9.html";
+       ]
+     = [
+         "https://example.com/a/b/other.html";
+         "https://example.com/a/up.html";
+         "https://example.com/root.html";
+         "https://other.com/x";
+         "https://example.com/a/b/page.html?q=2";
+         "https://example.com/a/b/page.html?q=1";
+         "https://example.com/a/b/a%20b.html";
+         "https://example.com/a/b/a%2fb";
+         "https://example.com/a/b/dot.html";
+         "https://example.com/a/up.html";
+         "https://example.com/a/b";
+         "https://server/share";
+         "https://example.com/a/b/x.html";
+         "https://example.com/a/b/sub/";
+         "https://example.com/a/b/sub/";
+         "https://example.com/a/b/";
+         "https://example.com/a/b/c";
+         "https://example.com/a/b/x?y=z%20w";
+         "https://example.com/a/b/caf%C3%A9.html";
+       ]);
+  check "D476 resolve and normalize absolute residuals"
+    (let current476 =
+       "https://Example.COM:443/a/b/page.html?q=1#frag"
+     in
+     List.map
+       (fun location -> F476.resolve_redirect ~current:current476 location)
+       [
+         "https:example.com/x";
+         "https:/one";
+         "ftp://x/y";
+         "http://EXAMPLE.com:80/a/./b/../c";
+         "mailto:a@b";
+         "a:b.html";
+         "https://user@EXAMPLE.com:443/";
+         "https://example.com:8443";
+         "https://example.com/a\\b\\c";
+       ]
+     = [
+         "https://example.com/x";
+         "https://one/";
+         "ftp://x/y";
+         "http://example.com/a/c";
+         "mailto:a@b";
+         "a:b.html";
+         "https://user@example.com/";
+         "https://example.com:8443/";
+         "https://example.com/a/b/c";
+       ]
+     && F476.resolve_redirect ~current:"not a url" "rel.html"
+        = "rel.html"
+     && F476.resolve_redirect ~current:"not a url"
+          "https://EXAMPLE.com:443/x"
+        = "https://example.com/x"
+     && List.map F476.normalize_url
+          [
+            "HTTPS://EXAMPLE.COM:443/A/../B";
+            "https:example.com";
+            "https:\\\\example.com\\a";
+            "ftp://EXAMPLE.com/x";
+            "  https://example.com/a b  ";
+            "https://example.com";
+            "example.com/x";
+            "\x01https://example.com/\x02";
+            "http://example.com:80";
+          ]
+        = [
+            "https://example.com/B";
+            "https://example.com/";
+            "https://example.com/a";
+            "ftp://EXAMPLE.com/x";
+            "https://example.com/a%20b";
+            "https://example.com/";
+            "example.com/x";
+            "https://example.com/";
+            "http://example.com/";
+          ]);
+  check "D476 extract_text omitted and concatenation residuals"
+    (List.map F476.extract_text_from_html
+       [
+         "<p>Hello <b>world</b></p><script>secret</script> tail";
+         "<style>x</style>keep<noscript>no</noscript>end";
+         "<iframe>frame</iframe>after";
+         "  spaced  text  ";
+         "<div>one</div><div>two</div>";
+         "<embed>after";
+         "<object>obj</object>after";
+       ]
+     = [
+         "Hello world tail";
+         "keepend";
+         "after";
+         "spaced  text";
+         "onetwo";
+         "after";
+         "after";
+       ]);
+  check "D476 convert content-type matching residuals"
+    (F476.convert "<p>Hi</p>" "text/html; charset=utf-8" F476.Text
+     = "Hi"
+     && F476.convert "<p>Hi</p>" "TEXT/HTML" F476.Text = "<p>Hi</p>"
+     && F476.convert "<p>Hi</p>" "text/plain" F476.Markdown
+        = "<p>Hi</p>"
+     && F476.convert "<p>Hi</p>" "application/xhtml+xml" F476.Markdown
+        = "<p>Hi</p>"
+     && F476.convert "<p>Hi</p>" "text/html" F476.Html = "<p>Hi</p>"
+     && F476.convert "plain" "" F476.Markdown = "plain");
+  check "D476 markdown inline and block conversion"
+    (List.map F476.convert_html_to_markdown
+       [
+         "<h1>Title</h1><p>Hello <b>bold</b> and \
+          <a href=\"https://x.com\">link</a>.</p>";
+         "<code>inline</code> and <em>em</em> <del>gone</del>";
+         "<blockquote><p>quoted</p></blockquote><hr><p>after</p>";
+         "<img src=\"i.png\" alt=\"alt text\">";
+         "<p>line<br>break</p><script>secret</script>";
+         "<h7>not heading</h7><unknown>keep</unknown>";
+         "<a href=\"\">empty href</a> <a>no href</a>";
+         "<p>a   b\n\n c</p>";
+       ]
+     = [
+         "# Title\n\nHello **bold** and [link](https://x.com).";
+         "`inline` and *em* ~~gone~~";
+         "> quoted\n\n---\n\nafter";
+         "![alt text](i.png)";
+         "line  \nbreak";
+         "not headingkeep";
+         "[empty href]() [no href]()";
+         "a b c";
+       ]);
+  check "D476 markdown list code and table conversion"
+    (List.map F476.convert_html_to_markdown
+       [
+         "<ul><li>one</li><li>two<ul><li>nested</li></ul></li></ul>";
+         "<ol start=\"3\"><li>a</li><li>b</li></ol>";
+         "<pre><code>let x = 1\nlet y = 2</code></pre>";
+         "<table><thead><tr><th>A</th><th>B</th></tr></thead>\
+          <tbody><tr><td>1</td><td>2</td></tr></tbody></table>";
+       ]
+     = [
+         "- one\n\n- two\n\n  - nested";
+         "3. a\n\n4. b";
+         "```\nlet x = 1\nlet y = 2\n```";
+         "| A | B |\n| --- | --- |\n| 1 | 2 |";
+       ]);
+  check "D476 parse_response and header lookup residuals"
+    ((match
+        F476.parse_response
+          "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-A: 1\r\n\r\nBODY"
+      with
+      | Some response ->
+          response.F476.status = 200
+          && response.F476.headers
+             = [ ("content-type", "text/html"); ("x-a", "1") ]
+          && response.F476.body = "BODY"
+          && not response.F476.body_too_large
+      | None -> false)
+     && (match
+           F476.parse_response
+             "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 404 Nope\r\n\
+              Content-Length: 2\r\n\r\nno"
+         with
+         | Some response ->
+             response.F476.status = 404 && response.F476.body = "no"
+         | None -> false)
+     && F476.parse_response "HTTP/1.1 200 OK\n\nBODY" = None
+     && F476.parse_response "HTTP/1.1 abc OK\r\n\r\nBODY" = None
+     && F476.parse_response "garbage\r\n\r\nBODY" = None
+     && (match
+           F476.parse_response
+             "HTTP/1.1 200 OK\r\nX-A: 1\r\nx-a: 2\r\nBadLine\r\n\
+              : novalue\r\n\r\nB"
+         with
+         | Some response ->
+             response.F476.headers
+             = [ ("x-a", "1"); ("x-a", "2"); ("", "novalue") ]
+         | None -> false)
+     && (match F476.parse_response "HTTP/1.1 204 No Content\r\n\r\n" with
+         | Some response ->
+             response.F476.status = 204 && response.F476.body = ""
+         | None -> false)
+     && F476.header_value "X-A" [ ("x-a", "1"); ("x-a", "2") ]
+        = Some "1"
+     && F476.header_value "x-a" [ ("X-A", "1") ] = None);
+  check "D476 mime image textual and timeout guard residuals"
+    (List.map
+       (fun mime ->
+         ( F476.is_image_attachment mime,
+           F476.is_textual mime,
+           F476.mime_essence mime ))
+       [
+         "image/png";
+         "image/svg+xml";
+         "image/vnd.fastbidsheet";
+         "IMAGE/PNG";
+         "text/html; charset=utf-8";
+         "application/octet-stream";
+         "";
+         "image/";
+       ]
+     = [
+         (true, false, "image/png");
+         (false, true, "image/svg+xml");
+         (false, false, "image/vnd.fastbidsheet");
+         (false, false, "image/png");
+         (false, true, "text/html");
+         (false, false, "application/octet-stream");
+         (false, true, "");
+         (true, false, "image/");
+       ]
+     && (let called476 = ref false in
+         List.for_all
+           (fun timeout ->
+             called476 := false;
+             F476.execute
+               ~authorize:(fun _ ->
+                 called476 := true;
+                 Ok ())
+               ~assert_not_denied:(fun _ -> Ok ())
+               {
+                 F476.url = "https://example.com";
+                 format = F476.Markdown;
+                 timeout = Some timeout;
+               }
+             = Error
+                 "Invalid tool input: timeout must be greater than 0 \
+                  and at most 120"
+             && not !called476)
+           [ 0.; -1.; 120.0001; Float.nan; Float.infinity ]));
+  check "D476 websearch iso model and error wording residuals"
+    (List.map S476.iso_of_epoch_ms
+       [
+         0.;
+         1.;
+         999.;
+         1000.;
+         -1.;
+         -1000.;
+         1796083200000.;
+         253402300799999.;
+         86400000.5;
+         -86400001.;
+       ]
+     = [
+         "1970-01-01T00:00:00.000Z";
+         "1970-01-01T00:00:00.001Z";
+         "1970-01-01T00:00:00.999Z";
+         "1970-01-01T00:00:01.000Z";
+         "1970-01-01T00:00:00.-01Z";
+         "1969-12-31T23:59:59.000Z";
+         "2026-12-01T00:00:00.000Z";
+         "9999-12-31T23:59:59.999Z";
+         "1970-01-02T00:00:00.000Z";
+         "1969-12-31T00:00:00.-01Z";
+       ]
+     && S476.to_model_content [] = S476.no_results
+     && S476.to_model_content
+          [
+            {
+              S476.url = "https://a";
+              title = Some "A";
+              content = Some "body";
+              published = Some 0.;
+            };
+            {
+              S476.url = "https://b";
+              title = None;
+              content = Some "";
+              published = Some 1000.;
+            };
+            {
+              S476.url = "https://c";
+              title = Some "";
+              content = None;
+              published = None;
+            };
+          ]
+        = "## [A](https://a)\n\nbody\n\n## [https://b](https://b)\n\
+           Published: 1970-01-01T00:00:01.000Z\n\n## [](https://c)"
+     && (let input476 = { S476.query = "q" } in
+         S476.request_error_message input476
+           (S476.Request
+              {
+                provider_id = "opencode";
+                status = Some 402;
+                mcp_message = None;
+              })
+         = S476.hosted_payment_required
+         && S476.request_error_message input476
+              (S476.Request
+                 {
+                   provider_id = "other";
+                   status = Some 402;
+                   mcp_message = None;
+                 })
+            = "Web search request failed (HTTP 402)"
+         && S476.request_error_message input476
+              (S476.Request
+                 {
+                   provider_id = "x";
+                   status = Some 429;
+                   mcp_message = Some "mcp says";
+                 })
+            = "Web search failed: mcp says"
+         && List.map (S476.request_error_message input476)
+              [
+                S476.Request
+                  {
+                    provider_id = "x";
+                    status = None;
+                    mcp_message = None;
+                  };
+                S476.Disabled;
+                S476.Provider_required;
+                S476.Provider_not_found "nope";
+              ]
+            = [
+                "Unable to search the web for q";
+                "Unable to search the web for q";
+                "Unable to search the web for q";
+                "Unable to search the web for q";
+              ])
+     && (let request476 =
+           S476.permission_request { S476.query = "hello world" }
+         in
+         request476.W476.action = "websearch"
+         && request476.W476.resources = [ "hello world" ]
+         && request476.W476.save = [ "*" ]));
+  check "D476 websearch execute_full selection flow residuals"
+    (let input476 = { S476.query = "q" } in
+     let fallback476 =
+       Error
+         {
+           S476.message = "Unable to search the web for q";
+           type_ = "unknown";
+           provider = None;
+         }
+     in
+     S476.execute_full ~authorize:(fun _ -> Ok ())
+       ~search:(fun ?provider_id:_ ~query:_ () ->
+         Ok { S476.provider_id = "p1"; results = [] })
+       input476
+     = Ok
+         {
+           S476.output = [];
+           content = S476.no_results;
+           metadata_provider = "p1";
+         }
+     && S476.execute_full ~authorize:(fun _ -> Ok ())
+          ~search:(fun ?provider_id:_ ~query:_ () -> Error S476.Disabled)
+          input476
+        = fallback476
+     && S476.execute_full ~authorize:(fun _ -> Ok ())
+          ~search:(fun ?provider_id:_ ~query:_ () ->
+            Error
+              (S476.Request
+                 {
+                   provider_id = "px";
+                   status = Some 500;
+                   mcp_message = None;
+                 }))
+          input476
+        = Error
+            {
+              S476.message = "Web search request failed (HTTP 500)";
+              type_ = "tool.execution";
+              provider = Some "px";
+            }
+     && S476.execute_full ~authorize:(fun _ -> Ok ())
+          ~search:(fun ?provider_id:_ ~query:_ () ->
+            Error S476.Provider_required)
+          input476
+        = fallback476
+     && (let calls476 = ref [] in
+         let outcome476 =
+           S476.execute_full ~authorize:(fun _ -> Ok ())
+             ~search:(fun ?provider_id ~query:_ () ->
+               calls476
+               := (match provider_id with
+                   | Some provider -> provider
+                   | None -> "none")
+                  :: !calls476;
+               match provider_id with
+               | None -> Error S476.Provider_required
+               | Some provider ->
+                   Ok { S476.provider_id = provider; results = [] })
+             ~select_provider:(fun () -> Ok (S476.Provider "exa"))
+             ~persist_selection:(fun selection ->
+               calls476
+               := ("persist:"
+                   ^ (match selection with
+                      | S476.Provider provider -> provider
+                      | S476.Random -> "random"
+                      | S476.Disable -> "disable"
+                      | S476.Cancelled -> "cancel"
+                      | S476.Already_selected -> "already"))
+                  :: !calls476)
+             input476
+         in
+         (match outcome476 with
+          | Ok result -> result.S476.metadata_provider = "exa"
+          | Error _ -> false)
+         && List.rev !calls476 = [ "none"; "persist:exa"; "exa" ])
+     && (let calls476 = ref [] in
+         S476.execute_full ~authorize:(fun _ -> Ok ())
+           ~search:(fun ?provider_id:_ ~query:_ () ->
+             Error S476.Provider_required)
+           ~select_provider:(fun () -> Ok S476.Disable)
+           ~persist_selection:(fun _ ->
+             calls476 := "persist-disable" :: !calls476)
+           input476
+         = fallback476
+         && !calls476 = [ "persist-disable" ])
+     && S476.execute_full ~authorize:(fun _ -> Ok ())
+          ~search:(fun ?provider_id ~query:_ () ->
+            match provider_id with
+            | None -> Error S476.Provider_required
+            | Some _ -> Ok { S476.provider_id = "z"; results = [] })
+          ~select_provider:(fun () -> Ok S476.Already_selected)
+          input476
+        = fallback476
+     && S476.execute_full ~authorize:(fun _ -> Error "no way")
+          ~search:(fun ?provider_id:_ ~query:_ () ->
+            Ok { S476.provider_id = "p"; results = [] })
+          input476
+        = Error
+            {
+              S476.message = "no way";
+              type_ = "permission.rejected";
+              provider = None;
+            });
   print_endline "test_serve_slice_a ok"
