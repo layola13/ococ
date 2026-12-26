@@ -105818,4 +105818,153 @@ None, None ));
      && OA.base64_decode "QQ==QQ==" = Some "AA"
      && OA.base64_decode "QR==" = Some "A"));
 
+  (* D337 (self-select, D336 sent 96643 awaiting booking): Websocket
+     deep remainder boundary. D132 pinned handshake/RFC vectors/
+     basic frames; this face pins the remainder quirks: hex invalid
+     chars zeroed, Other opcode encode wraparound and Char.chr
+     raises, close code range raises, parser error precedence and
+     pending retention, nonminimal lengths, 64MiB boundary and
+     MSB-set 64-bit length not rejected. Codemode skipped. *)
+  (let module W = Websocket in
+   let raises f = try ignore (f ()); false with Invalid_argument _ -> true in
+   let masked opcode fin payload =
+     let mask = "\001\002\003\004" in
+     let b0 = (if fin then 0x80 else 0) lor opcode in
+     let len = String.length payload in
+     let hdr =
+       if len < 126 then
+         String.make 1 (Char.chr b0)
+         ^ String.make 1 (Char.chr (0x80 lor len))
+       else
+         String.make 1 (Char.chr b0) ^ "\254"
+         ^ String.make 1 (Char.chr (len lsr 8))
+         ^ String.make 1 (Char.chr (len land 255))
+     in
+     hdr ^ mask
+     ^ String.init len (fun i ->
+           Char.chr (Char.code payload.[i] lxor Char.code mask.[i mod 4]))
+   in
+   check "D337 hex odd trailing dropped"
+     (W.hex_to_bytes "f" = "" && W.hex_to_bytes "aBcDe" = "\171\205"
+     && W.hex_to_bytes "abcde" = "\171\205");
+   check "D337 hex invalid chars zeroed"
+     (W.hex_to_bytes "fg" = "\240" && W.hex_to_bytes "g0" = "\000"
+     && W.hex_to_bytes "0g" = "\000" && W.hex_to_bytes "/:" = "\000"
+     && W.hex_to_bytes "@`" = "\000" && W.hex_to_bytes "  " = "\000");
+   check "D337 base64 binary bytes"
+     (W.base64_encode "\255" = "/w=="
+     && W.base64_encode "\255\255" = "//8="
+     && W.base64_encode "\255\255\255" = "////"
+     && W.base64_encode "\000\001\002\253\254\255" = "AAEC/f7/");
+   check "D337 accept key not trimmed"
+     (W.accept_key " dGhlIHNhbXBsZSBub25jZQ== "
+      = "pJoG4fLU7agAUnbfRbg9bZBBfzw="
+     && W.accept_key "dGhlIHNhbXBsZSBub25jZQ==\n"
+        = "r9/ho7dygrDPAQf/zFnJxWqPVO4=");
+   check "D337 opcode other passthrough"
+     (W.int_of_opcode (W.Other (-1)) = -1
+     && W.int_of_opcode (W.Other 16) = 16
+     && W.int_of_opcode (W.Other 255) = 255
+     && W.opcode_of_int 4 = W.Other 4
+     && W.opcode_of_int 7 = W.Other 7);
+   check "D337 encode other opcode in range"
+     (W.encode_frame (W.Other 3) "x" = "\131\001x"
+     && W.encode_frame ~fin:false W.Ping "ab" = "\009\002ab");
+   check "D337 encode other opcode wraps into header byte"
+     (W.encode_frame (W.Other 16) "x" = "\144\001x"
+     && W.encode_frame (W.Other 127) "x" = "\255\001x"
+     && W.encode_frame (W.Other 128) "x" = "\128\001x"
+     && W.encode_frame (W.Other 255) "x" = "\255\001x");
+   check "D337 encode other opcode out of byte raises"
+     (raises (fun () -> W.encode_frame (W.Other 256) "x")
+     && raises (fun () -> W.encode_frame (W.Other (-1)) "x"));
+   check "D337 close code extremes"
+     (W.close_frame 0 = "\136\002\000\000"
+     && W.close_frame 65535 = "\136\002\255\255"
+     && W.close_code "\000\000" = Some 0
+     && W.close_code "\255\255x" = Some 65535);
+   check "D337 close code out of range raises"
+     (raises (fun () -> W.close_frame 65536)
+     && raises (fun () -> W.close_frame ~reason:"r" 131071)
+     && raises (fun () -> W.close_frame (-1))
+     && raises (fun () -> W.close_frame (-256)));
+   check "D337 feed other and control opcodes"
+     (W.feed (W.make_parser ()) (masked 3 true "hi")
+      = W.Frames [ { W.fin = true; W.opcode = W.Other 3; W.payload = "hi" } ]
+     && W.feed (W.make_parser ()) (masked 11 false "")
+        = W.Frames
+            [ { W.fin = false; W.opcode = W.Other 11; W.payload = "" } ]
+     && W.feed (W.make_parser ()) (masked 8 true "\003\232bye")
+        = W.Frames
+            [ { W.fin = true; W.opcode = W.Close;
+                W.payload = "\003\232bye" } ]
+     && W.feed (W.make_parser ()) (masked 10 true "pi")
+        = W.Frames [ { W.fin = true; W.opcode = W.Pong; W.payload = "pi" } ]
+     && W.feed (W.make_parser ()) (masked 0 true "tail")
+        = W.Frames
+            [ { W.fin = true; W.opcode = W.Continuation;
+                W.payload = "tail" } ]);
+   check "D337 feed all rsv bits ignored"
+     (W.feed (W.make_parser ()) "\241\129\000\000\000\000x"
+      = W.Frames [ { W.fin = true; W.opcode = W.Text; W.payload = "x" } ]);
+   check "D337 feed nonminimal 126 length accepted"
+     (W.feed (W.make_parser ()) "\129\254\000\005\000\000\000\000Hello"
+      = W.Frames [ { W.fin = true; W.opcode = W.Text; W.payload = "Hello" } ]);
+   check "D337 feed valid then unmasked same chunk loses valid"
+     (W.feed (W.make_parser ()) (masked 1 true "a" ^ "\129\001b")
+      = W.Protocol_error "unmasked client frame");
+   check "D337 parser reusable after protocol error"
+     (let p = W.make_parser () in
+      W.feed p "\129\001b" = W.Protocol_error "unmasked client frame"
+      && W.feed p (masked 1 true "ok")
+         = W.Frames [ { W.fin = true; W.opcode = W.Text; W.payload = "ok" } ]);
+   check "D337 pending retained across feeds"
+     (let p = W.make_parser () in
+      let wire = masked 1 true "hello" in
+      W.feed p (String.sub wire 0 4) = W.Frames []
+      && W.feed p "\129\001b" = W.Frames []
+      && W.feed p (String.sub wire 4 7)
+         = W.Protocol_error "unmasked client frame");
+   check "D337 unmasked incomplete ext header waits"
+     (W.feed (W.make_parser ()) "\129\126\000" = W.Frames []
+     && W.feed (W.make_parser ()) "\129\126\000\005Hello"
+        = W.Protocol_error "unmasked client frame");
+   check "D337 unmasked beats too large"
+     (W.feed (W.make_parser ()) "\129\127\255\255\255\255\255\255\255\255"
+      = W.Protocol_error "unmasked client frame");
+   check "D337 exactly 64mib header waits"
+     (W.feed (W.make_parser ()) "\130\255\000\000\000\000\004\000\000\000"
+      = W.Frames []
+     && W.feed (W.make_parser ()) "\130\255\000\000\000\000\004\000\000\001"
+        = W.Protocol_error "frame too large");
+   check "D337 all ones and msb 64bit length"
+     (W.feed (W.make_parser ()) "\130\255\255\255\255\255\255\255\255\255"
+      = W.Protocol_error "frame too large"
+     && W.feed (W.make_parser ()) "\130\255\128\000\000\000\000\000\000\000"
+        = W.Frames []);
+   check "D337 feed 127 header split"
+     (let p = W.make_parser () in
+      W.feed p "\129\255\000\000" = W.Frames []
+      && W.feed p "\000\000\000\000\000\005\000\000\000\000Hello"
+         = W.Frames
+             [ { W.fin = true; W.opcode = W.Text; W.payload = "Hello" } ]);
+   check "D337 feed binary all bytes mask rotation"
+     (let payload = String.init 256 Char.chr in
+      W.feed (W.make_parser ()) (masked 2 true payload)
+      = W.Frames [ { W.fin = true; W.opcode = W.Binary; W.payload } ]);
+   check "D337 feed two frames plus partial then complete"
+     (let p = W.make_parser () in
+      W.feed p (masked 1 true "a" ^ masked 9 true ""
+                ^ String.sub (masked 1 true "zz") 0 3)
+      = W.Frames
+          [ { W.fin = true; W.opcode = W.Text; W.payload = "a" };
+            { W.fin = true; W.opcode = W.Ping; W.payload = "" } ]
+      && W.feed p (String.sub (masked 1 true "zz") 3 5)
+         = W.Frames [ { W.fin = true; W.opcode = W.Text; W.payload = "zz" } ]);
+   check "D337 feed masked empty nonzero mask and single byte"
+     (W.feed (W.make_parser ()) "\129\128\255\255\255\255"
+      = W.Frames [ { W.fin = true; W.opcode = W.Text; W.payload = "" } ]
+     && (let p = W.make_parser () in
+         W.feed p "\129" = W.Frames [] && W.feed p "" = W.Frames [])));
+
   print_endline "test_serve_slice_a ok"
