@@ -1929,3 +1929,25 @@ SA_HEAP_BYTES=2000000000 split two
 processes; single-process ~case1364
 segfault disclosed, no default-basis
 PASS claim.
+
+AE12-S109 run --server generic-env residual 41
+deterministic subset (8 new cases,
+1910 total): CUDA_DISABLE_CUDA_CUDART=1,
+AMDGPU_TARGETS=1,
+LEVEL_ZERO_DEVICE_SELECTOR=1,
+OPENCL_VENDOR_PATH=1, POCL_DEVICES=1,
+TRITON_CACHE_DIR=1, NUMBA_CACHE_DIR=1,
+JAX_PLATFORM_NAME=1
+(each set to 1 in harness/oracle env)
+all code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim.
