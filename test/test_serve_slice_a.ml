@@ -121873,4 +121873,188 @@ None, None ));
          = Some ("XHJ_D411_PROBE_ENV", "present411")));
 
 
+  (* D412 (self-select, no new muse message since D411 sent 97539,
+     codemode skipped as a line): Protocol deep boundary. No prior
+     face names Protocol; only scattered route-record uses exist.
+     This pins the whole contract table: 217 routes over 33 groups,
+     method distribution, experimental prefix invariant both ways,
+     operation and method+path uniqueness, the sole non-/api/ path,
+     param/wildcard route counts, the route constructor prefix
+     rules, find_operation exactness, match_route query stripping
+     and slash normalization, match_template star/colon edges,
+     event/durable tables and versions, rpc. prefix rule, the
+     45-entry error table with status distribution, and the seven
+     string patterns verbatim. Residual pinned as-is: method match
+     is case-sensitive, empty path segments vanish before matching
+     so a colon capture can never be empty, a mid-template star is
+     a literal segment, durable_version defaults unknown types to
+     1, and rpc. alone (length 4) is not an event type. *)
+  (let module P = Protocol in
+   let uniq412 xs = List.sort_uniq String.compare xs in
+   let count412 pred = List.length (List.filter pred P.routes) in
+   check "D412 routes count first last"
+     (List.length P.routes = 217
+      && (List.hd P.routes).P.operation = "agent.list"
+      && (List.hd P.routes).P.path = "/api/agent"
+      && (List.nth P.routes 216).P.operation = "worktree.refresh"
+      && (List.nth P.routes 216).P.method_ = "POST");
+   check "D412 groups 33 and routes_in_group"
+     (List.length (uniq412 (List.map (fun r -> r.P.group) P.routes)) = 33
+      && List.length (P.routes_in_group "server.agent") = 2
+      && List.length (P.routes_in_group "server.worktree") = 4
+      && P.routes_in_group "server.nope" = []
+      && P.routes_in_group "Server.Agent" = []
+      && List.for_all
+           (fun r -> r.P.group = "server.agent")
+           (P.routes_in_group "server.agent"));
+   check "D412 method distribution exhaustive"
+     (count412 (fun r -> r.P.method_ = "GET") = 94
+      && count412 (fun r -> r.P.method_ = "POST") = 79
+      && count412 (fun r -> r.P.method_ = "DELETE") = 24
+      && count412 (fun r -> r.P.method_ = "PATCH") = 10
+      && count412 (fun r -> r.P.method_ = "PUT") = 10
+      && uniq412 (List.map (fun r -> r.P.method_) P.routes)
+         = [ "DELETE"; "GET"; "PATCH"; "POST"; "PUT" ]);
+   check "D412 experimental count and prefix invariant"
+     (count412 (fun r -> r.P.experimental) = 101
+      && List.for_all
+           (fun r ->
+             let prefixed =
+               String.length r.P.operation >= 13
+               && String.sub r.P.operation 0 13 = "experimental."
+             in
+             prefixed = r.P.experimental)
+           P.routes);
+   check "D412 operation and method-path uniqueness"
+     (List.length (uniq412 (List.map (fun r -> r.P.operation) P.routes))
+      = 217
+      && List.length
+           (uniq412
+              (List.map (fun r -> r.P.method_ ^ " " ^ r.P.path) P.routes))
+         = 217);
+   check "D412 sole non-api path and param wildcard counts"
+     (List.filter
+        (fun r ->
+          not
+            (String.length r.P.path >= 5
+            && String.sub r.P.path 0 5 = "/api/"))
+        P.routes
+      |> List.map (fun r -> (r.P.operation, r.P.path))
+      = [ ("server.connect", "/auth/connect/:code") ]
+      && count412 (fun r ->
+             List.exists
+               (fun s -> String.length s > 0 && s.[0] = ':')
+               (P.split_path r.P.path))
+         = 116
+      && List.filter
+           (fun r -> List.mem "*" (P.split_path r.P.path))
+           P.routes
+         |> List.map (fun r -> r.P.operation)
+         = [ "experimental.artifacts.view"; "fs.read";
+             "experimental.skill.file" ]);
+   check "D412 route constructor prefix rules"
+     (let exact = P.route "g" "GET" "op" "/api/experimental" in
+      let child = P.route "g" "GET" "op" "/api/experimental/x" in
+      let already =
+        P.route "g" "GET" "experimental.op" "/api/experimental/x"
+      in
+      let sibling = P.route "g" "GET" "op" "/api/experimentalx" in
+      let stable = P.route "g" "GET" "op" "/api/agent" in
+      exact.P.experimental && exact.P.operation = "experimental.op"
+      && child.P.experimental && child.P.operation = "experimental.op"
+      && already.P.operation = "experimental.op"
+      && (not sibling.P.experimental) && sibling.P.operation = "op"
+      && (not stable.P.experimental) && stable.P.operation = "op");
+   check "D412 find_operation exactness"
+     ((match P.find_operation "experimental.artifacts.list" with
+       | Some r -> r.P.path = "/api/experimental/artifacts"
+       | None -> false)
+      && P.find_operation "artifacts.list" = None
+      && P.find_operation "agent.list" <> None
+      && P.find_operation "" = None
+      && P.find_operation "AGENT.LIST" = None);
+   check "D412 match_route param and query stripping"
+     ((match P.match_route ~method_:"GET" ~path:"/api/agent/abc?x=1" with
+       | Some (r, params) ->
+           r.P.operation = "agent.get" && params = [ ("agentID", "abc") ]
+       | None -> false)
+      && (match P.match_route ~method_:"GET" ~path:"/api/agent?deep=1" with
+          | Some (r, []) -> r.P.operation = "agent.list"
+          | _ -> false));
+   check "D412 match_route method case and slash normalization"
+     (P.match_route ~method_:"get" ~path:"/api/agent" = None
+      && P.match_route ~method_:"HEAD" ~path:"/api/agent" = None
+      && (match P.match_route ~method_:"GET" ~path:"//api//agent//" with
+          | Some (r, []) -> r.P.operation = "agent.list"
+          | _ -> false)
+      && P.match_route ~method_:"GET" ~path:"/api/nope" = None
+      && P.match_route ~method_:"GET" ~path:"" = None);
+   check "D412 match_template star edges"
+     (P.match_template "/a/*" "/a" = Some [ ("*", "") ]
+      && P.match_template "/a/*" "/a/b/c" = Some [ ("*", "b/c") ]
+      && P.match_template "/a/*/b" "/a/x/b" = None
+      && P.match_template "/a/*/b" "/a/*/b" = Some []
+      && P.match_template "/*" "/" = Some [ ("*", "") ]);
+   check "D412 match_template colon edges and split_path"
+     (P.match_template "/a/:id" "/a/" = None
+      && P.match_template "/a/:" "/a/x" = Some [ ("", "x") ]
+      && P.match_template "/:a/:b" "/x/y"
+         = Some [ ("a", "x"); ("b", "y") ]
+      && P.match_template "/a" "/a/b" = None
+      && P.split_path "" = [] && P.split_path "/" = []
+      && P.split_path "//a///b//" = [ "a"; "b" ]);
+   check "D412 event tables counts and uniqueness"
+     (List.length P.session_event_types = 55
+      && List.length P.other_event_types = 56
+      && List.length P.event_types = 111
+      && P.event_types = P.session_event_types @ P.other_event_types
+      && List.length (uniq412 P.event_types) = 111
+      && List.hd P.session_event_types = "session.created"
+      && List.hd P.other_event_types = "server.connected");
+   check "D412 durable table exclusions and worktree"
+     (List.length P.durable_event_types = 50
+      && List.for_all
+           (fun t -> not (P.is_durable_event_type t))
+           [ "session.usage.updated"; "session.text.delta";
+             "session.reasoning.delta"; "session.tool.input.delta";
+             "session.tool.progress"; "session.compaction.delta" ]
+      && P.is_durable_event_type "worktree.resolved"
+      && P.is_durable_event_type "session.created"
+      && not (P.is_durable_event_type "server.connected"));
+   check "D412 durable_version five v2 rest v1"
+     (List.for_all
+        (fun t -> P.durable_version t = 2)
+        [ "session.deleted"; "session.forked";
+          "session.instructions.updated"; "session.tool.success";
+          "session.tool.failed" ]
+      && P.durable_version "session.created" = 1
+      && P.durable_version "worktree.resolved" = 1
+      && P.durable_version "no.such.type" = 1);
+   check "D412 is_event_type rpc prefix rule"
+     (P.is_event_type "session.created"
+      && P.is_event_type "worktree.resolved"
+      && P.is_event_type "rpc.x"
+      && not (P.is_event_type "rpc.")
+      && not (P.is_event_type "rpc")
+      && not (P.is_event_type "RPC.x")
+      && not (P.is_event_type "session.nope"));
+   check "D412 errors table count distribution lookup"
+     (List.length P.errors = 45
+      && List.length (uniq412 (List.map fst P.errors)) = 45
+      && List.length (List.filter (fun (_, s) -> s = 404) P.errors) = 26
+      && List.length (List.filter (fun (_, s) -> s = 400) P.errors) = 5
+      && List.length (List.filter (fun (_, s) -> s = 409) P.errors) = 3
+      && P.error_status "SessionNotFoundError" = Some 404
+      && P.error_status "UnsupportedModelError" = Some 422
+      && P.error_status "PtyFeatureUnsupportedError" = Some 501
+      && P.error_status "sessionnotfounderror" = None
+      && P.error_status "" = None);
+   check "D412 string_patterns verbatim seven"
+     (P.string_patterns
+      = [ "^[^/#]+\\/[^#]+(?:#[^#]+)?$"; "^[^/#]+$"; "^[^#]+$";
+          "^#[0-9a-fA-F]{6}$"; "^[a-z0-9][a-z0-9._-]*$";
+          "^[a-z][a-z0-9._-]*$";
+          "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+        ]));
+
   print_endline "test_serve_slice_a ok"
