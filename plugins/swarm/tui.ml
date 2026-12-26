@@ -44,6 +44,7 @@ type worker_view = {
   isolation : string;
   land_status : string;
   landed_sha : string;
+  coordinator_session_id : string;
 }
 
 type snapshot = {
@@ -87,6 +88,7 @@ let load_snapshot () : snapshot =
               isolation = w.isolation;
               land_status = w.land_status;
               landed_sha = w.landed_sha;
+              coordinator_session_id = w.coordinator_session_id;
             })
           st.workers
       in
@@ -109,7 +111,13 @@ let load_async () =
 let call_action fields =
   S.handle
     ~input:(Json.Object fields)
-    ~context:(Json.Object [ ("directory", Json.String (Sys.getcwd ())) ])
+    ~context:
+      (Json.Object
+         ([ ("directory", Json.String (Sys.getcwd ())) ]
+         @
+         match current_session_id () with
+         | "" -> []
+         | id -> [ ("sessionID", Json.String id) ]))
 
 (* Run a write under the loading dialog; toast on success,
    alert on error/cancel. Returns true when it landed. *)
@@ -490,6 +498,9 @@ let worker_detail (w : worker_view) =
        "land: " ^ (if w.land_status = "" then "(not landed)" else w.land_status)
        ^ (if w.landed_sha = "" then "" else " " ^ w.landed_sha);
        "task: " ^ (if w.task = "" then "(none)" else w.task);
+       "coordinator session: "
+       ^ (if w.coordinator_session_id = "" then "(legacy/unbound)"
+          else w.coordinator_session_id);
      ]
     @ (match w.allocations with
        | [] -> []
@@ -777,9 +788,17 @@ let add_worker_form () =
 
 (* ---------- board / wave ---------- *)
 
-let board_panel snap =
+let board_panel ?(visible_names = None) snap =
   let tail =
-    let entries = snap.board in
+    let entries =
+      match visible_names with
+      | None -> snap.board
+      | Some names ->
+          List.filter
+            (fun (e : S.board_entry) ->
+              List.mem e.from_ names || List.mem e.task_id names)
+            snap.board
+    in
     let n = List.length entries in
     List.filteri (fun i _ -> i >= n - 30) entries |> List.rev
   in
@@ -822,7 +841,12 @@ let board_panel snap =
             ()
       | _ -> ())
 
-let wave_lines snap =
+let wave_lines ?workers snap =
+  let snap =
+    match workers with
+    | None -> snap
+    | Some workers -> { snap with workers }
+  in
   let counts =
     [ "running"; "queued"; "idle"; "creating"; "done"; "error"; "killed";
       "retired" ]
@@ -876,15 +900,36 @@ let wave_lines snap =
 (* ---------- main panel ---------- *)
 
 let swarm_panel () =
-  let rec loop ?current () =
+  (* Session-scoped by default (user 2026-12-26): a new
+     conversation must not show the previous conversation's
+     workers as residue. Workers bind to their coordinator
+     session at create/dispatch; legacy unbound and other
+     sessions' workers appear only in the explicit global
+     view, labelled. *)
+  let session_id = current_session_id () in
+  let rec loop ?current ?(global = false) () =
     match load_async () with
     | None -> Ok []
     | Some snap ->
+        let own, other =
+          List.partition
+            (fun w ->
+              session_id <> "" && w.coordinator_session_id = session_id)
+            snap.workers
+        in
+        let visible = if global then snap.workers else own in
         let active =
-          List.filter (fun w -> w.state <> "retired") snap.workers
+          List.filter (fun w -> w.state <> "retired") visible
         in
         let running =
           List.length (List.filter (fun w -> w.state = "running") active)
+        in
+        let owner_label w =
+          if not global then ""
+          else if session_id <> "" && w.coordinator_session_id = session_id
+          then " · this session"
+          else if w.coordinator_session_id = "" then " · legacy/unbound"
+          else " · other session"
         in
         let worker_rows =
           List.map
@@ -896,19 +941,36 @@ let swarm_panel () =
                  else "rule " ^ w.model_rule ^ " · ")
                 ^ (if w.worktree = "" then "(repo dir)"
                    else trunc 70 w.worktree)
-                ^ if w.task = "" then "" else " · " ^ trunc 50 w.task ))
-            snap.workers
+                ^ (if w.task = "" then "" else " · " ^ trunc 50 w.task)
+                ^ owner_label w ))
+            visible
+        in
+        let scope_row =
+          if global then
+            ( `Scope,
+              "Show this session only",
+              Printf.sprintf "%d worker(s) in this session"
+                (List.length own) )
+          else
+            ( `Scope,
+              "Show all sessions (global)…",
+              Printf.sprintf
+                "%d other-session/legacy worker(s) hidden"
+                (List.length other) )
         in
         let rows =
           worker_rows
           @ [
+              scope_row;
               ( `Add,
                 "Add worker…",
                 "name / role / model / task form; own git worktree" );
               ( `Board,
                 "Board tail…",
-                string_of_int (List.length snap.board)
-                ^ " entries (post/claim/review/wakeup)" );
+                (if global then
+                   string_of_int (List.length snap.board)
+                   ^ " entries (post/claim/review/wakeup)"
+                 else "this session's workers only") );
               ( `Wave,
                 "Wave progress…",
                 Printf.sprintf
@@ -929,7 +991,11 @@ let swarm_panel () =
             ]
         in
         let title =
-          Printf.sprintf "swarm — %d/%d workers, %d running, quota %s"
+          Printf.sprintf
+            "swarm — %s %d/%d workers, %d running, quota %s"
+            (if global then "all sessions"
+             else if session_id = "" then "no session"
+             else "this session")
             (List.length active) snap.cfg.max_workers running
             (quota_status snap)
         in
@@ -944,20 +1010,26 @@ let swarm_panel () =
         | None -> Ok []
         | Some index -> (
             let action, _, _ = List.nth rows index in
-            let again () = loop ~current:index () in
+            let again () = loop ~current:index ~global () in
             match action with
             | `Worker name ->
                 worker_panel name;
                 again ()
+            | `Scope -> loop ~global:(not global) ()
             | `Add ->
                 add_worker_form ();
                 again ()
             | `Board ->
-                board_panel snap;
+                board_panel
+                  ~visible_names:
+                    (if global then None
+                     else Some (List.map (fun w -> w.name) visible))
+                  snap;
                 again ()
             | `Wave ->
                 dialog_alert ~title:"swarm wave"
-                  ~message:(String.concat "\n" (wave_lines snap))
+                  ~message:
+                    (String.concat "\n" (wave_lines ~workers:visible snap))
                   ();
                 again ()
             | `Quota ->

@@ -1123,14 +1123,20 @@ let render_slots loaded (input : slot_input) =
 
 (* keymap.dispatch: run a registered command in the plugin,
    returning toasts it showed and any error. *)
-let dispatch ?on_dialog ?on_toast loaded ~id ?input () =
+let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
   let payload =
     Json.Object
       ([ ("type", Json.String "dispatch"); ("id", Json.String id) ]
+      @ (match input with
+         | Some input -> [ ("input", Json.String input) ]
+         | None -> [])
       @
-      match input with
-      | Some input -> [ ("input", Json.String input) ]
-      | None -> [])
+      (* generic hook: the coordinator session the command was
+         invoked from, so session-scoped plugins (swarm pool)
+         can bind/filter by it; absent on older hosts *)
+      match session_id with
+      | Some id when id <> "" -> [ ("sessionID", Json.String id) ]
+      | _ -> [])
   in
   match request ?on_dialog ?on_toast loaded payload with
   | Error _ as error -> error

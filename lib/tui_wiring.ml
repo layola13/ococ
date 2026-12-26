@@ -2226,6 +2226,7 @@ type hooks = {
     (Tui_plugin_js.toast -> unit) ->
     string ->
     string option ->
+    string ->
     Tui_plugin_js.toast list * Json.t option * Json.t option
     * string option * string option * string option;
   (* toasts, theme request, layout request, mode request,
@@ -2359,7 +2360,7 @@ let default_hooks =
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
     on_plugin_command =
-      (fun _ _ _ _ -> ([], None, None, None, None, None));
+      (fun _ _ _ _ _ -> ([], None, None, None, None, None));
     on_permission_mode = (fun _ -> ());
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
@@ -6184,6 +6185,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      show_plugin_toast toast;
                      draw ~force:true ())
                    id input
+                   (Tui_app.tui !state).Tui.session.Session.id
                in
                (* Generic plugin layout request (dispatch_result
                   layout): {"split": ...} splits/closes/focuses a

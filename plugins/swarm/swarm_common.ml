@@ -311,6 +311,14 @@ type worker = {
        at queue time and kept until promotion so the run
        that finally spawns is the run that was asked for;
        Json.Null = not queued (or a pre-fix queued record) *)
+  mutable coordinator_session_id : string;
+    (* coordinator session this worker belongs to
+       (coordinatorSessionID): set at create/dispatch from
+       the tool/panel context sessionID, rebound when a new
+       coordinator dispatches the worker. "" = legacy/unbound
+       (pre-binding records, or no session context): shown
+       only in the explicit global view, never as residue in
+       a new conversation's panel (user 2026-12-26). *)
   mutable queued_parent_session_id : string;
     (* coordinator session that queued the dispatch;
        promotion must spawn under it, not under whoever
@@ -520,6 +528,7 @@ let worker_known =
     "landedSha";
     "queuedOrder";
     "queuedInput";
+    "coordinatorSessionID";
     "queuedParentSessionID";
     "taskRunId";
   ]
@@ -571,6 +580,10 @@ let worker_of_json json =
             (match Json.find "queuedInput" json with
              | Some value -> value
              | None -> Json.Null);
+          coordinator_session_id =
+            (match text "coordinatorSessionID" with
+             | "" -> text "queuedParentSessionID"
+             | id -> id);
           queued_parent_session_id = text "queuedParentSessionID";
           run_id = Option.value (jint "taskRunId" json) ~default:0;
           worker_extras = extras_of worker_known json;
@@ -609,6 +622,7 @@ let worker_to_json (w : worker) =
        ("landedSha", str w.landed_sha);
        ("queuedOrder", num w.queued_order);
        ("queuedInput", w.queued_input);
+       ("coordinatorSessionID", str w.coordinator_session_id);
        ("queuedParentSessionID", str w.queued_parent_session_id);
        ("taskRunId", num w.run_id);
      ]
@@ -2156,6 +2170,8 @@ let create_worker input context =
             landed_sha = "";
             queued_order = 0;
             queued_input = Json.Null;
+            coordinator_session_id =
+              Option.value (jstr "sessionID" context) ~default:"";
             queued_parent_session_id = "";
             run_id = 0;
             worker_extras = [];
@@ -2393,6 +2409,10 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
               if from_queue && w.run_id > 0 then w.run_id
               else begin_run w
             in
+            (match parent_session_id with
+             | Some id when id <> "" ->
+                 w.coordinator_session_id <- id
+             | _ -> ());
             w.state <- "running";
             w.queued_order <- 0;
             w.queued_input <- Json.Null;
@@ -2565,6 +2585,10 @@ let start_run ?parent_session_id name input prompt =
                  | _ -> Json.Object []);
               w.queued_parent_session_id <-
                 Option.value parent_session_id ~default:"";
+              (match parent_session_id with
+               | Some id when id <> "" ->
+                   w.coordinator_session_id <- id
+               | _ -> ());
               touch w;
               (true, true)
             end)
@@ -4338,13 +4362,43 @@ let parallel_action input context =
 
 (* ---------- dispatch ---------- *)
 
-let pool_list () =
+(* Session-scoped by default: a coordinator sees its own
+   workers; other sessions' (and legacy unbound) workers are
+   counted, not listed as residue. scope:"all" is the
+   explicit global view. No session in context (panel/CLI)
+   keeps the global list, labelled scope "all". *)
+let pool_list input context =
+  let scope_session =
+    match jstr "scope" input with
+    | Some "all" -> None
+    | _ -> (
+        match jstr "sessionID" context with
+        | Some id when id <> "" -> Some id
+        | _ -> None)
+  in
   transact (fun st ->
       let dirty = refresh_all_local st in
+      let visible, other =
+        match scope_session with
+        | None -> (st.workers, 0)
+        | Some id ->
+            List.partition
+              (fun (w : worker) -> w.coordinator_session_id = id)
+              st.workers
+            |> fun (own, rest) -> (own, List.length rest)
+      in
       ( Json.Object
           [
             ("ok", Json.Bool true);
-            ("workers", Json.Array (List.map worker_to_json st.workers));
+            ( "scope",
+              str
+                (match scope_session with
+                 | Some _ -> "session"
+                 | None -> "all") );
+            ( "scopeSessionID",
+              str (Option.value scope_session ~default:"") );
+            ("otherSessionWorkers", num other);
+            ("workers", Json.Array (List.map worker_to_json visible));
             ( "retiredNames",
               Json.Array (List.map str st.retired_names) );
             ("config", config_to_json st.config);
@@ -4437,7 +4491,7 @@ let help_json =
                "pool.add {name?,prompt?,role?,model?,tier?,kind?,repo?,worktree?,branch?,baseRef?,await?,spawn?}";
                "pool.kill {name}";
                "pool.retire {name,removeWorktree?} (name burned, never reusable)";
-               "pool.list";
+               "pool.list {scope? session|all} (default: this coordinator session only)";
                "board.post {text,channel?,kind?,from?,to?,taskId?,meta?} (workflow log = kind log)";
                "board.claim {taskId,from?,repo?} (git refs/claims/<taskId>)";
                "board.review {taskId?,verdict:approve|reject|changes|comment,text,from?}";
@@ -4699,7 +4753,7 @@ let handle ~input ~context =
               ("worker", snapshot);
               ("warning", str warning);
             ]
-      | "pool.list" -> pool_list ()
+      | "pool.list" -> pool_list input context
       | "board.post" ->
           (* workflow log is a board post with kind log *)
           let input =

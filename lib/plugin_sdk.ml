@@ -947,6 +947,13 @@ type tui_command = {
      footer templates rendered by the host) *)
 }
 
+(* Coordinator session of the dispatch currently running
+   (host sends sessionID in the dispatch frame; "" when the
+   host did not). Session-scoped plugins bind/filter by it. *)
+let dispatch_session_id = ref ""
+
+let current_session_id () = !dispatch_session_id
+
 let default_tui_command ~key =
   {
     key;
@@ -1350,6 +1357,9 @@ let serve_tui (plugin : tui_plugin) =
                   Option.value (string_field "id" json) ~default:""
                 in
                 let input = string_field "input" json in
+                dispatch_session_id :=
+                  Option.value (string_field "sessionID" json)
+                    ~default:"";
                 let command =
                   List.find_opt
                     (fun (c : tui_command) ->
