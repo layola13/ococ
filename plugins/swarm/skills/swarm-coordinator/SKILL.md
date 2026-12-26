@@ -29,9 +29,12 @@ file) is the truth — never rely on memory of what a worker
    Parallel/agent spawn in the background and return at
    once (a synchronous join would block board/pool calls
    behind the plugin host lock and time out); you are
-   woken per worker-done. Outside a git repo workers
-   degrade to shared-directory runs (marked
-   degraded-shared) — keep their file surfaces disjoint.
+   woken per worker-done. Outside a git repo the
+   directory is auto git init-ed (initial commit of
+   existing files) and workers still get worktrees
+   (marked worktree-auto-init); only a system without
+   git degrades to shared-directory runs (marked
+   degraded-shared) — keep those file surfaces disjoint.
 3. **Claim.** Before a worker starts a shared task,
    `board.claim {taskId}` — the git ref
    `refs/claims/<taskId>` makes double-claims impossible.

@@ -75,11 +75,18 @@ All through the single `swarm` tool, `action` field:
   for the whole wave and timed out board/pool calls
   queued behind it — that is why background is default.
   Also accepts `prompts:[...]` or `workers:[names]` +
-  `prompt`. Outside a git repo the default isolation
-  degrades to `degraded-shared` (run in the directory,
-  marked on the worker and counted in the wave result)
-  instead of failing every worker; explicit
-  `worktree:true` still fails fast.
+  `prompt`. Outside a git repo the directory is auto
+  `git init`-ed (default `.gitignore` created only if
+  absent, initial commit includes existing files
+  respecting it, empty dirs get an allow-empty initial
+  commit) and workers run in real worktrees marked
+  `worktree-auto-init`, counted as `autoGitInit` in the
+  wave result. Only when git is not installed on the
+  system (or the directory is the filesystem root /
+  HOME, where auto-init is refused) does the default
+  degrade to `degraded-shared` instead of failing every
+  worker; explicit `worktree:true` then fails fast with
+  the reason.
 - `pool.land {name, target?, push?}` / `land
   {names:[...]|all:true, target?, push?}` — land worker
   output: auto-commit the worker worktree, then merge

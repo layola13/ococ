@@ -22,7 +22,7 @@ let swarm_tool =
        reusable), board.post/claim/review/list (claims use git \
        refs/claims/<taskId>), schedule (wakeup timer), quota, \
        workflow.agent (spawn one worker), workflow.parallel (wave: \
-       spawn N in background, coordinator woken per worker-done; await:true joins capped; non-git dir degrades to shared), pool.land / land (auto-commit + merge worker branches), workflow.log, config/config.set (maxWorkers, threads concurrency 0..64, \
+       spawn N in background, coordinator woken per worker-done; await:true joins capped; non-git dir auto git init, degrades to shared only without git), pool.land / land (auto-commit + merge worker branches), workflow.log, config/config.set (maxWorkers, threads concurrency 0..64, \
        coordinator/worker/reviewer models, cheap/standard/strong \
        tiers). Workers run as real host child sessions (session.spawn, permission inheritance, coordinator wakeup on settle; opencode run subprocess fallback only when the host has no session handler); model \
        allocation rules are explicit and recorded per worker (see \

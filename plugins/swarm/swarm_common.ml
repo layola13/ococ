@@ -206,7 +206,7 @@ type worker = {
   mutable kill_requested : bool;
   mutable allocations : Json.t list;
   mutable isolation : string;
-    (* worktree | shared | degraded-shared (non-git fallback) *)
+    (* worktree | worktree-auto-init | shared | degraded-shared (git unavailable) *)
   mutable land_status : string;
     (* "" | committed | landed | conflict | nothing-to-land *)
   mutable committed_sha : string;
@@ -1066,6 +1066,163 @@ let git_toplevel dir =
          dir
          (if output = "" then "no output" else output))
 
+(* Auto git init (user 2026-12-26): a non-git directory is
+   turned into a git repo so workers get real worktree
+   isolation; only a system without git degrades to
+   degraded-shared. Semantics, explicit:
+   - [git init -b main] in the directory itself (fallback
+     plain [git init] on old git);
+   - a default .gitignore is created ONLY if absent
+     (.env*, node_modules, .DS_Store, __pycache__, .venv),
+     so secrets are not swept into the initial commit;
+   - an initial commit includes the existing files
+     (respecting .gitignore) so worker worktrees actually
+     contain the project and nothing is lost; empty dirs
+     get an --allow-empty initial commit (worktree add
+     needs a HEAD). Identity is pinned swarm@localhost
+     for this commit only, hooks bypassed (--no-verify)
+     so a fresh repo cannot wedge the wave;
+   - an existing repo with no commits yet (unborn HEAD)
+     gets the same initial commit;
+   - auto-init is refused for the filesystem root and the
+     user's HOME itself (committing all of HOME would be
+     destructive); those degrade / error explicitly.
+   Serialized by a mutex: a 5-worker wave racing to init
+   the same directory inits once. *)
+let git_available () =
+  let bin = git_bin () in
+  let executable path =
+    try
+      Unix.access path [ Unix.X_OK ];
+      true
+    with _ -> false
+  in
+  if contains bin "/" || contains bin "\\" then executable bin
+  else
+    match env "PATH" with
+    | None -> false
+    | Some path ->
+        String.split_on_char
+          (if Sys.os_type = "Win32" then ';' else ':')
+          path
+        |> List.exists (fun dir ->
+               executable (Filename.concat dir bin)
+               || executable (Filename.concat dir (bin ^ ".exe")))
+
+let git_init_mutex = Mutex.create ()
+
+let default_gitignore =
+  "# created by swarm auto git init\n\
+   .env\n\
+   .env.*\n\
+   !.env.example\n\
+   node_modules/\n\
+   .DS_Store\n\
+   __pycache__/\n\
+   *.pyc\n\
+   .venv/\n"
+
+let swarm_initial_commit dir =
+  let gitignore = Filename.concat dir ".gitignore" in
+  if not (Sys.file_exists gitignore) then begin
+    let oc = open_out_bin gitignore in
+    output_string oc default_gitignore;
+    close_out oc
+  end;
+  let code, output = run_capture (git_bin ()) [ "-C"; dir; "add"; "-A" ] in
+  if code <> 0 then
+    fail "swarm: auto git init: git add failed in %s: %s" dir output;
+  let code, output =
+    run_capture (git_bin ())
+      [
+        "-C";
+        dir;
+        "-c";
+        "user.name=swarm";
+        "-c";
+        "user.email=swarm@localhost";
+        "commit";
+        "--no-verify";
+        "--allow-empty";
+        "-m";
+        "swarm: initial commit (auto git init)";
+      ]
+  in
+  if code <> 0 then
+    fail "swarm: auto git init: initial commit failed in %s: %s" dir output
+
+let ensure_git_repo dir =
+  if not (git_available ()) then
+    Error
+      (Printf.sprintf
+         "swarm: git not found on this system (looked for %S); \
+          worktree isolation needs git, or pass worktree:false to run \
+          in the directory directly"
+         (git_bin ()))
+  else begin
+    Mutex.lock git_init_mutex;
+    Fun.protect
+      ~finally:(fun () -> Mutex.unlock git_init_mutex)
+      (fun () ->
+        try
+          mkdir_p dir;
+          if not (Sys.is_directory dir) then
+            Error (Printf.sprintf "swarm: %s is not a directory" dir)
+          else
+            match git_toplevel dir with
+            | Ok repo ->
+                let code, _ =
+                  run_capture (git_bin ())
+                    [ "-C"; repo; "rev-parse"; "--verify"; "-q"; "HEAD" ]
+                in
+                if code = 0 then Ok (repo, false)
+                else begin
+                  swarm_initial_commit repo;
+                  Ok (repo, true)
+                end
+            | Error _ ->
+                let absolute =
+                  if Filename.is_relative dir then
+                    Filename.concat (Sys.getcwd ()) dir
+                  else dir
+                in
+                let home =
+                  match env "HOME" with
+                  | Some home -> Some home
+                  | None -> env "USERPROFILE"
+                in
+                if
+                  absolute = "/" || absolute = Filename.dir_sep
+                  || home = Some absolute
+                then
+                  Error
+                    (Printf.sprintf
+                       "swarm: refusing to auto git init %s (root/HOME); \
+                        pass a project directory or worktree:false"
+                       absolute)
+                else begin
+                  let code, output =
+                    run_capture (git_bin ()) [ "init"; "-b"; "main"; dir ]
+                  in
+                  let code, output =
+                    if code <> 0 then
+                      run_capture (git_bin ()) [ "init"; dir ]
+                    else (code, output)
+                  in
+                  if code <> 0 then
+                    Error
+                      (Printf.sprintf
+                         "swarm: auto git init failed in %s: %s" dir output)
+                  else begin
+                    swarm_initial_commit dir;
+                    match git_toplevel dir with
+                    | Ok repo -> Ok (repo, true)
+                    | Error message -> Error message
+                  end
+                end
+        with Swarm_error message -> Error message)
+  end
+
 let validate_name name =
   let valid_char c =
     (c >= 'a' && c <= 'z')
@@ -1423,14 +1580,13 @@ let create_worker input context =
            ((), true)))
   in
   let dir = resolve_dir input context in
-  (* Explicit worktree demand (worktree:true, a worktree
-     path, isolation:"worktree") fails fast outside a git
-     repo. The DEFAULT (no isolation fields at all)
-     degrades to running in the directory itself, marked
-     degraded-shared: a coordinator session outside a git
-     repo must not lose the whole wave (real-use failure:
-     workflow.parallel in a non-git dir, every worker
-     errored). *)
+  (* Non-git directory: auto git init (user 2026-12-26)
+     so the worker gets real worktree isolation, marked
+     worktree-auto-init. Only when git is unavailable on
+     the system (or auto-init is refused for root/HOME)
+     does the DEFAULT degrade to degraded-shared instead
+     of losing the whole wave; an explicit worktree
+     demand then fails fast with the reason. *)
   let explicit_worktree =
     jbool "worktree" input = Some true
     || jstr_any [ "worktreePath"; "worktreeDir" ] input <> None
@@ -1451,12 +1607,12 @@ let create_worker input context =
     let repo, worktree, branch, isolation =
       if not want_worktree then (dir, dir, "", "shared")
       else
-        match git_toplevel dir with
+        match ensure_git_repo dir with
         | Error message when not explicit_worktree ->
             ignore message;
             (dir, dir, "", "degraded-shared")
         | Error message -> raise (Swarm_error message)
-        | Ok repo ->
+        | Ok (repo, auto_init) ->
         let repo = repo in
         let worktree =
           match jstr_any [ "worktreePath"; "worktreeDir" ] input with
@@ -1507,7 +1663,10 @@ let create_worker input context =
              path %s): %s"
             name branch worktree
             (if output = "" then "git produced no output" else output);
-        (repo, worktree, branch, "worktree")
+        ( repo,
+          worktree,
+          branch,
+          if auto_init then "worktree-auto-init" else "worktree" )
     in
     transact (fun st ->
         match find_worker st name with
@@ -3148,6 +3307,12 @@ let parallel_action input context =
          (fun result -> jstr "isolation" result = Some "degraded-shared")
          results)
   in
+  let auto_init =
+    List.length
+      (List.filter
+         (fun result -> jstr "isolation" result = Some "worktree-auto-init")
+         results)
+  in
   ignore
     (with_state (fun st ->
          ignore
@@ -3160,12 +3325,18 @@ let parallel_action input context =
                    (if await then "joined" else "spawned (background)")
                    (count_state "done") (count_state "error")
                    (count_state "killed") (count_state "running")
-                   (if degraded > 0 then
-                      Printf.sprintf
-                        ", %d degraded-shared (non-git dir, no worktree \
-                         isolation)"
-                        degraded
-                    else ""))
+                   ((if auto_init > 0 then
+                       Printf.sprintf
+                         ", %d worktree-auto-init (non-git dir auto git \
+                          init)"
+                         auto_init
+                     else "")
+                   ^ if degraded > 0 then
+                       Printf.sprintf
+                         ", %d degraded-shared (git unavailable, no \
+                          worktree isolation)"
+                         degraded
+                     else ""))
               ~from_:"coordinator" ~to_:"" ~task_id:"" ~claim_ref:""
               ~meta:Json.Null);
          ((), true)));
@@ -3183,6 +3354,7 @@ let parallel_action input context =
             ("running", num (count_state "running"));
             ("queued", num (count_state "queued"));
             ("degradedShared", num degraded);
+            ("autoGitInit", num auto_init);
           ] );
       ( "note",
         str
