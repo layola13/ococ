@@ -98163,4 +98163,519 @@ None, None ));
       && M.remove "{\n  // note\n  \"a\": 1\n}\n" [ "a" ]
          = Some "{\n  // note\n}\n"))
 ;
+  (* D311 Repository deep boundary (self-select): repository
+     reference parsing mirroring core/src/repository.ts -- input is
+     trimmed, a leading git+ and any #fragment are dropped and
+     trailing slashes stripped before dispatch; github: shorthand
+     and bare owner/repo resolve to github.com, host/path needs a
+     dotted or localhost host, scp-like [user@]host:path keeps the
+     input verbatim as remote, URL forms percent-decode host and
+     path and keep the input as remote except github.com which is
+     rebuilt as the canonical clone URL (OPENCODE_REPO_CLONE_
+     GITHUB_BASE_URL overrides the base), file:// builds a local
+     reference with backslash-split segments, unsafe segments
+     (dot, dotdot, colon, whitespace, backslash) and dash-led or
+     spaced hosts are rejected, parse_remote raises on unparsable
+     and on local references, branch validation is a plain
+     charset plus no leading dash and no dotdot, and cache paths
+     split colon hosts into directories with the branch
+     percent-encoded after an @.  Pure text, no files, no
+     network. *)
+  (let module M = Repository in
+   let gh311 path =
+     match Sys.getenv_opt "OPENCODE_REPO_CLONE_GITHUB_BASE_URL" with
+     | None | Some "" -> "https://github.com/" ^ path ^ ".git"
+     | Some base ->
+         let base =
+           if String.length base > 0 && base.[String.length base - 1] = '/'
+           then base
+           else base ^ "/"
+         in
+         base ^ path ^ ".git"
+   in
+   let t311 input =
+     match M.parse input with
+     | None -> None
+     | Some r ->
+         Some
+           ( r.M.host,
+             r.M.path,
+             r.M.segments,
+             r.M.repo,
+             r.M.remote,
+             r.M.label,
+             r.M.protocol )
+   in
+   let gh_ref311 path segments repo =
+     Some
+       ( "github.com",
+         path,
+         segments,
+         repo,
+         gh311 path,
+         (if List.length segments = 2 then path else "github.com/" ^ path),
+         None )
+   in
+   check "D311 shorthand basic and normalization"
+     (t311 "owner/repo" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "owner/repo.git" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "  owner/repo  " = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "\towner/repo\n" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "owner/repo//" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "owner/repo#feat/x"
+         = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "owner/repo#" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "git+owner/repo" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "o/r.git/" = gh_ref311 "o/r" [ "o"; "r" ] "r"
+      && t311 "o/r/#frag" = gh_ref311 "o/r" [ "o"; "r" ] "r");
+   check "D311 github prefix forms and rejects"
+     (t311 "github:owner/repo"
+      = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "github:owner/repo.git"
+         = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "github:/owner/repo"
+         = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "github:owner" = None
+      && t311 "github:owner/repo/extra" = None
+      && t311 "github:ow ner/repo" = None
+      && t311 "github:" = None);
+   check "D311 github url canonical remote and label"
+     (t311 "https://github.com/owner/repo"
+      = Some
+          ( "github.com",
+            "owner/repo",
+            [ "owner"; "repo" ],
+            "repo",
+            gh311 "owner/repo",
+            "owner/repo",
+            Some "https:" )
+      && t311 "git+https://github.com/owner/repo.git"
+         = Some
+             ( "github.com",
+               "owner/repo",
+               [ "owner"; "repo" ],
+               "repo",
+               gh311 "owner/repo",
+               "owner/repo",
+               Some "https:" )
+      && t311 "ssh://git@github.com/owner/repo.git"
+         = Some
+             ( "github.com",
+               "owner/repo",
+               [ "owner"; "repo" ],
+               "repo",
+               gh311 "owner/repo",
+               "owner/repo",
+               Some "ssh:" )
+      && t311 "https://GitHub.COM/Owner/Repo"
+         = Some
+             ( "github.com",
+               "Owner/Repo",
+               [ "Owner"; "Repo" ],
+               "Repo",
+               gh311 "Owner/Repo",
+               "Owner/Repo",
+               Some "https:" )
+      && t311 "https://github.com/owner"
+         = Some
+             ( "github.com",
+               "owner",
+               [ "owner" ],
+               "owner",
+               gh311 "owner",
+               "github.com/owner",
+               Some "https:" )
+      && t311 "https://github.com/owner/repo/tree/main"
+         = Some
+             ( "github.com",
+               "owner/repo/tree/main",
+               [ "owner"; "repo"; "tree"; "main" ],
+               "main",
+               gh311 "owner/repo/tree/main",
+               "github.com/owner/repo/tree/main",
+               Some "https:" )
+      && t311 "https://github.com/" = None
+      && t311 "https://github.com" = None);
+   check "D311 non-github url remote verbatim"
+     (t311 "http://example.com/a/b/c"
+      = Some
+          ( "example.com",
+            "a/b/c",
+            [ "a"; "b"; "c" ],
+            "c",
+            "http://example.com/a/b/c",
+            "example.com/a/b/c",
+            Some "http:" )
+      && t311 "https://user:pass@example.com/a/b"
+         = Some
+             ( "example.com",
+               "a/b",
+               [ "a"; "b" ],
+               "b",
+               "https://user:pass@example.com/a/b",
+               "example.com/a/b",
+               Some "https:" )
+      && t311 "https://example.com:8443/a/b"
+         = Some
+             ( "example.com:8443",
+               "a/b",
+               [ "a"; "b" ],
+               "b",
+               "https://example.com:8443/a/b",
+               "example.com:8443/a/b",
+               Some "https:" )
+      && t311 "ftp://example.com/a/b"
+         = Some
+             ( "example.com",
+               "a/b",
+               [ "a"; "b" ],
+               "b",
+               "ftp://example.com/a/b",
+               "example.com/a/b",
+               Some "ftp:" )
+      && t311 "ssh://git@example.com:2222/a/b.git"
+         = Some
+             ( "example.com:2222",
+               "a/b",
+               [ "a"; "b" ],
+               "b",
+               "ssh://git@example.com:2222/a/b.git",
+               "example.com:2222/a/b",
+               Some "ssh:" ));
+   check "D311 url percent decoding and query pinned"
+     (t311 "https://ex%61mple.com/a/b"
+      = Some
+          ( "example.com",
+            "a/b",
+            [ "a"; "b" ],
+            "b",
+            "https://ex%61mple.com/a/b",
+            "example.com/a/b",
+            Some "https:" )
+      && t311 "https://example.com/a%20b/c" = None
+      && t311 "https://example.com/a/b?x=1"
+         = Some
+             ( "example.com",
+               "a/b?x=1",
+               [ "a"; "b?x=1" ],
+               "b?x=1",
+               "https://example.com/a/b?x=1",
+               "example.com/a/b?x=1",
+               Some "https:" )
+      && t311 "https://github.com/o/r.git?tab=x"
+         = Some
+             ( "github.com",
+               "o/r.git?tab=x",
+               [ "o"; "r.git?tab=x" ],
+               "r.git?tab=x",
+               gh311 "o/r.git?tab=x",
+               "o/r.git?tab=x",
+               Some "https:" )
+      && t311 "https://-bad.com/a/b" = None
+      && t311 "https://bad host.com/a/b" = None
+      && t311 "https://example.com/a:b/c" = None
+      && t311 "https://example.com/./b" = None
+      && t311 "https://example.com/../b" = None);
+   check "D311 scp-like forms remote verbatim"
+     (t311 "git@github.com:owner/repo.git"
+      = Some
+          ( "github.com",
+            "owner/repo",
+            [ "owner"; "repo" ],
+            "repo",
+            "git@github.com:owner/repo.git",
+            "owner/repo",
+            None )
+      && t311 "git@example.com:owner/repo"
+         = Some
+             ( "example.com",
+               "owner/repo",
+               [ "owner"; "repo" ],
+               "repo",
+               "git@example.com:owner/repo",
+               "example.com/owner/repo",
+               None )
+      && t311 "localhost:owner/repo"
+         = Some
+             ( "localhost",
+               "owner/repo",
+               [ "owner"; "repo" ],
+               "repo",
+               "localhost:owner/repo",
+               "localhost/owner/repo",
+               None )
+      && t311 "host:path"
+         = Some ("host", "path", [ "path" ], "path", "host:path", "host/path", None)
+      && t311 "host.xz:/abs/path"
+         = Some
+             ( "host.xz",
+               "abs/path",
+               [ "abs"; "path" ],
+               "path",
+               "host.xz:/abs/path",
+               "host.xz/abs/path",
+               None )
+      && t311 "host.xz:~/path"
+         = Some
+             ( "host.xz",
+               "~/path",
+               [ "~"; "path" ],
+               "path",
+               "host.xz:~/path",
+               "host.xz/~/path",
+               None )
+      && t311 "example.com:8080/a/b"
+         = Some
+             ( "example.com",
+               "8080/a/b",
+               [ "8080"; "a"; "b" ],
+               "b",
+               "example.com:8080/a/b",
+               "example.com/8080/a/b",
+               None ));
+   check "D311 scp rejects and colon residual"
+     (t311 "-host:a/b" = None
+      && t311 "ho st:a/b" = None
+      && t311 "git@github.com:" = None
+      && t311 "C:\\repos\\x" = None
+      && t311 ":owner/repo"
+         = Some
+             ( ":owner",
+               "repo",
+               [ "repo" ],
+               "repo",
+               "https://:owner/repo.git",
+               ":owner/repo",
+               None ));
+   check "D311 host path direct and shorthand limits"
+     (t311 "github.com/owner/repo"
+      = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "example.com/a/b/c"
+         = Some
+             ( "example.com",
+               "a/b/c",
+               [ "a"; "b"; "c" ],
+               "c",
+               "https://example.com/a/b/c.git",
+               "example.com/a/b/c",
+               None )
+      && t311 "localhost/a/b"
+         = Some
+             ( "localhost",
+               "a/b",
+               [ "a"; "b" ],
+               "b",
+               "https://localhost/a/b.git",
+               "localhost/a/b",
+               None )
+      && t311 "myhost/a/b" = None
+      && t311 "a/b/c" = None
+      && t311 "a/b/c/d" = None
+      && t311 "a" = None
+      && t311 "" = None
+      && t311 "   " = None);
+   check "D311 unsafe segments and git suffix rules"
+     (t311 "./a/b" = None
+      && t311 "../a/b" = None
+      && t311 "a/./b" = None
+      && t311 "a/../b" = None
+      && t311 "owner/.git" = None
+      && t311 ".git" = None
+      && t311 "owner/re po" = None
+      && t311 "ow ner/repo" = None
+      && t311 "owner/repo.git.git"
+         = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "owner/repo.GIT"
+         = gh_ref311 "owner/repo.GIT" [ "owner"; "repo.GIT" ] "repo.GIT"
+      && t311 "owner//repo" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "/owner/repo" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "owner/repo/.git"
+         = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo"
+      && t311 "owner / repo" = gh_ref311 "owner/repo" [ "owner"; "repo" ] "repo");
+   check "D311 file url local reference"
+     (t311 "file:///tmp/repos/x"
+      = Some
+          ( "file",
+            "/tmp/repos/x",
+            [ "tmp"; "repos"; "x" ],
+            "x",
+            "file:///tmp/repos/x",
+            "/tmp/repos/x",
+            Some "file:" )
+      && t311 "file:///tmp/repos/x.git"
+         = Some
+             ( "file",
+               "/tmp/repos/x.git",
+               [ "tmp"; "repos"; "x.git" ],
+               "x",
+               "file:///tmp/repos/x.git",
+               "/tmp/repos/x.git",
+               Some "file:" )
+      && t311 "file://host/tmp/x"
+         = Some
+             ( "file",
+               "/tmp/x",
+               [ "tmp"; "x" ],
+               "x",
+               "file://host/tmp/x",
+               "/tmp/x",
+               Some "file:" )
+      && t311 "file:///tmp/a%20b/c%2Fd"
+         = Some
+             ( "file",
+               "/tmp/a b/c/d",
+               [ "tmp"; "a b"; "c"; "d" ],
+               "d",
+               "file:///tmp/a%20b/c%2Fd",
+               "/tmp/a b/c/d",
+               Some "file:" )
+      && t311 "file:///C:/repos/x"
+         = Some
+             ( "file",
+               "/C:/repos/x",
+               [ "C"; "repos"; "x" ],
+               "x",
+               "file:///C:/repos/x",
+               "/C:/repos/x",
+               Some "file:" )
+      && t311 "file:///tmp\\win\\x"
+         = Some
+             ( "file",
+               "/tmp\\win\\x",
+               [ "tmp"; "win"; "x" ],
+               "x",
+               "file:///tmp\\win\\x",
+               "/tmp\\win\\x",
+               Some "file:" )
+      && t311 "file:/" = None
+      && t311 "file://" = None
+      && (match M.parse "file:///tmp/x" with
+          | Some r -> M.is_file r && not (M.is_remote r)
+          | None -> false)
+      && (match M.parse "o/r" with
+          | Some r -> M.is_remote r && not (M.is_file r)
+          | None -> false));
+   check "D311 file relative falls to scp pinned"
+     (t311 "file:relative/path"
+      = Some
+          ( "file",
+            "relative/path",
+            [ "relative"; "path" ],
+            "path",
+            "file:relative/path",
+            "file/relative/path",
+            None ));
+   check "D311 parse remote exceptions"
+     ((M.parse_remote "o/r").M.remote = gh311 "o/r"
+      && (try
+            ignore (M.parse_remote "file:///tmp/x");
+            false
+          with M.Unsupported_local (input, message) ->
+            input = "file:///tmp/x"
+            && message = "Local file repositories are not supported")
+      && (try
+            ignore (M.parse_remote "a/b/c");
+            false
+          with M.Invalid_reference (input, message) ->
+            input = "a/b/c"
+            && message
+               = "Repository must be a git URL, host/path reference, or \
+                  GitHub owner/repo shorthand")
+      && (try
+            ignore (M.parse_remote "");
+            false
+          with M.Invalid_reference (input, _) -> input = ""));
+   check "D311 branch validation accepts"
+     (List.for_all
+        (fun branch ->
+          try
+            M.validate_branch branch;
+            true
+          with M.Invalid_branch _ -> false)
+        [ "main"; "feat/x-1.2_y"; "."; "a//b"; "a/"; "/a"; "a."; ".a"; "a.lock" ]);
+   check "D311 branch validation rejects"
+     (List.for_all
+        (fun branch ->
+          try
+            M.validate_branch branch;
+            false
+          with M.Invalid_branch (input, message) ->
+            input = branch
+            && message
+               = "Branch must contain only alphanumeric characters, /, _, \
+                  ., and -, and cannot start with - or contain ..")
+        [
+          "";
+          "-x";
+          "a..b";
+          "..";
+          "a b";
+          "a:b";
+          "a~b";
+          "a^b";
+          "a?b";
+          "a*b";
+          "a[b";
+          "a\\b";
+          "@";
+          "a@{b}";
+          "caf\xc3\xa9";
+        ]);
+   check "D311 cache path and branch encoding"
+     (match M.parse "o/r" with
+      | None -> false
+      | Some r ->
+          M.cache_path "/cache" r () = "/cache/github.com/o/r"
+          && M.cache_path "/cache" r ~branch:"feat/x" ()
+             = "/cache/github.com/o/r@feat%2Fx"
+          && M.cache_path "/cache" r ~branch:"" () = "/cache/github.com/o/r"
+          && M.cache_identity r = "github.com/o/r");
+   check "D311 cache path colon host split"
+     (match M.parse "https://example.com:8443/a/b" with
+      | None -> false
+      | Some r ->
+          M.cache_path "/root" r () = "/root/example.com/8443/a/b"
+          && M.cache_path "/root" r ~branch:"feat/x y" ()
+             = "/root/example.com/8443/a/b@feat%2Fx%20y");
+   check "D311 same identity across forms"
+     (match (M.parse "o/r", M.parse "https://github.com/o/r.git",
+             M.parse "github:o/r", M.parse "o/other",
+             M.parse "https://github.com/O/R") with
+      | Some a, Some b, Some c, Some d, Some e ->
+          M.same a b && M.same a c && not (M.same a d) && not (M.same a e)
+      | _ -> false);
+   check "D311 encode uri component"
+     (M.encode_uri_component "feat/x" = "feat%2Fx"
+      && M.encode_uri_component "a b+c=d&e" = "a%20b%2Bc%3Dd%26e"
+      && M.encode_uri_component "-_.!~*'()" = "-_.!~*'()"
+      && M.encode_uri_component "caf\xc3\xa9" = "caf%C3%A9");
+   check "D311 scheme case residuals pinned"
+     (t311 "GIT+https://github.com/o/r"
+      = Some
+          ( "github.com",
+            "o/r",
+            [ "o"; "r" ],
+            "r",
+            gh311 "o/r",
+            "o/r",
+            Some "GIT+https:" )
+      && t311 "HTTPS://github.com/o/r"
+         = Some
+             ( "github.com",
+               "o/r",
+               [ "o"; "r" ],
+               "r",
+               gh311 "o/r",
+               "o/r",
+               Some "HTTPS:" )
+      && t311 "GitHub:owner/repo"
+         = Some
+             ( "github",
+               "owner/repo",
+               [ "owner"; "repo" ],
+               "repo",
+               "GitHub:owner/repo",
+               "github/owner/repo",
+               None )))
+;
   print_endline "test_serve_slice_a ok"
