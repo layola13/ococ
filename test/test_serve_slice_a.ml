@@ -117913,4 +117913,415 @@ None, None ));
       String.length u > 15 && String.sub u 0 15 = "ws://127.0.0.1:"));
 
 
+  (* D394 (self-select, serve P0): Provider_options_v1 deep boundary.
+     D79 pinned headline provider/compatible splits; this face deepens
+     the remainder: case/whitespace-sensitive overlay keys, duplicate
+     settings and overlay entries, first-non-object overlay winning
+     over a later object, header value filtering across every Json
+     variant, verbatim keys/values (no trim, no case folding, raw
+     number tokens), every non-object input shape, model/is_record
+     across variants, each compatible key alone, near-miss keys,
+     input-order (not table-order) classification, and Json.parse
+     duplicate-key interaction. Extracted probe verified locally
+     against lib source (json, provider_options_v1 byte copies);
+     native deferred.
+     Residuals pinned as-is for muse ruling: "Headers"/"BODY" and
+     padded keys are plain settings, never overlays; a first
+     non-object headers/body hides a later object overlay while every
+     copy still leaves settings; duplicate header/body/setting keys
+     are preserved, never deduplicated, on hand-built objects, while
+     Json.parse collapses duplicates last-wins before the split;
+     compatible_model keeps headers/body/extraBody verbatim in
+     settings without splitting or string-filtering them, and its
+     empty body is None where provider empty overlays stay Some []. *)
+  (let module P = Provider_options_v1 in
+   let obj394 entries = Json.Object entries in
+   let str394 value = Json.String value in
+   let non_objects394 =
+     [
+       Json.Null;
+       Json.Bool true;
+       Json.Bool false;
+       Json.Number "394";
+       str394 "headers";
+       Json.Array [ obj394 [ ("headers", obj394 [ ("a", str394 "1") ]) ] ];
+     ]
+   in
+   check "D394 provider overlay keys case sensitive"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ("Headers", obj394 [ ("a", str394 "1") ]);
+               ("BODY", obj394 [ ("x", Json.Number "1") ]);
+               ("Body", Json.Null);
+             ])
+      in
+      r.P.settings
+      = [
+          ("Headers", obj394 [ ("a", str394 "1") ]);
+          ("BODY", obj394 [ ("x", Json.Number "1") ]);
+          ("Body", Json.Null);
+        ]
+      && r.P.headers = None && r.P.body = None);
+   check "D394 provider overlay keys whitespace sensitive"
+     (let r =
+        P.provider
+          (obj394
+             [
+               (" headers", obj394 []);
+               ("body ", obj394 []);
+               ("\theaders", obj394 []);
+             ])
+      in
+      List.map fst r.P.settings = [ " headers"; "body "; "\theaders" ]
+      && r.P.headers = None && r.P.body = None);
+   check "D394 provider empty and unicode keys kept"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ("", Json.Number "0");
+               ("caf\195\169", str394 "v394");
+               ("headers", obj394 [ ("", str394 "empty-key") ]);
+             ])
+      in
+      r.P.settings = [ ("", Json.Number "0"); ("caf\195\169", str394 "v394") ]
+      && r.P.headers = Some [ ("", "empty-key") ]);
+   check "D394 provider duplicate settings preserved order"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ("keep", Json.Number "1");
+               ("headers", obj394 []);
+               ("keep", Json.Number "2");
+               ("other", Json.Bool false);
+               ("keep", Json.Number "3");
+             ])
+      in
+      r.P.settings
+      = [
+          ("keep", Json.Number "1");
+          ("keep", Json.Number "2");
+          ("other", Json.Bool false);
+          ("keep", Json.Number "3");
+        ]
+      && r.P.headers = Some []);
+   check "D394 provider nested overlay keys untouched"
+     (let nested =
+        obj394
+          [
+            ("headers", obj394 [ ("a", str394 "1") ]);
+            ("body", obj394 [ ("x", Json.Number "1") ]);
+          ]
+      in
+      let r = P.provider (obj394 [ ("wrap", nested) ]) in
+      r.P.settings = [ ("wrap", nested) ]
+      && r.P.headers = None && r.P.body = None);
+   check "D394 headers duplicate and case keys preserved"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ( "headers",
+                 obj394
+                   [
+                     ("X-A", str394 "1");
+                     ("x-a", str394 "2");
+                     ("X-A", str394 "3");
+                     ("", str394 "4");
+                   ] );
+             ])
+      in
+      r.P.headers = Some [ ("X-A", "1"); ("x-a", "2"); ("X-A", "3"); ("", "4") ]);
+   check "D394 headers non-string variants dropped"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ( "headers",
+                 obj394
+                   [
+                     ("n", Json.Number "3");
+                     ("b", Json.Bool true);
+                     ("z", Json.Null);
+                     ("a", Json.Array [ str394 "x" ]);
+                     ("o", obj394 [ ("k", str394 "v") ]);
+                     ("s", str394 "kept394");
+                   ] );
+             ])
+      in
+      r.P.headers = Some [ ("s", "kept394") ]);
+   check "D394 first non-object headers hides later object"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ("headers", str394 "nope");
+               ("headers", obj394 [ ("a", str394 "1") ]);
+               ("keep", Json.Null);
+             ])
+      in
+      r.P.headers = None && r.P.settings = [ ("keep", Json.Null) ]);
+   check "D394 first non-object body hides later object"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ("body", Json.Array []);
+               ("body", obj394 [ ("x", Json.Number "1") ]);
+               ("keep", Json.Bool true);
+             ])
+      in
+      r.P.body = None && r.P.settings = [ ("keep", Json.Bool true) ]);
+   check "D394 body duplicate keys and variants preserved"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ( "body",
+                 obj394
+                   [
+                     ("x", Json.Number "1.0");
+                     ("x", Json.Number "01");
+                     ("headers", str394 "inner");
+                     ("body", Json.Null);
+                     ("arr", Json.Array [ Json.Bool false ]);
+                   ] );
+             ])
+      in
+      r.P.body
+      = Some
+          [
+            ("x", Json.Number "1.0");
+            ("x", Json.Number "01");
+            ("headers", str394 "inner");
+            ("body", Json.Null);
+            ("arr", Json.Array [ Json.Bool false ]);
+          ]);
+   check "D394 provider non-object variants empty"
+     (List.for_all
+        (fun input ->
+          let r = P.provider input in
+          r.P.settings = [] && r.P.headers = None && r.P.body = None)
+        non_objects394);
+   check "D394 header keys values verbatim no trim"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ( "headers",
+                 obj394
+                   [
+                     (" X-Pad ", str394 "  v394\t");
+                     ("X-Empty", str394 "");
+                   ] );
+             ])
+      in
+      r.P.headers = Some [ (" X-Pad ", "  v394\t"); ("X-Empty", "") ]);
+   check "D394 is_record all variants"
+     (P.is_record (obj394 [])
+      && List.for_all (fun input -> not (P.is_record input)) non_objects394);
+   check "D394 model identity all variants duplicates kept"
+     (List.for_all (fun input -> P.model input = input) non_objects394
+      && P.model
+           (obj394 [ ("a", Json.Number "1"); ("a", Json.Number "2") ])
+         = obj394 [ ("a", Json.Number "1"); ("a", Json.Number "2") ]);
+   check "D394 compatible each key alone is setting"
+     (List.for_all
+        (fun key ->
+          let r = P.compatible_model (obj394 [ (key, Json.Null) ]) in
+          r.P.compatible_settings = [ (key, Json.Null) ]
+          && r.P.compatible_body = None)
+        P.compatible_keys);
+   check "D394 compatible near-miss keys go to body"
+     (let near =
+        [
+          "api_key";
+          "baseUrl";
+          "BASEURL";
+          "extra_body";
+          "timeoutMs";
+          "header_timeout";
+          "chunk_timeout";
+          "reasoning_effort";
+          "text_verbosity";
+          "strict_json_schema";
+          "Headers";
+          "Body";
+          "users";
+          "disabledReason";
+        ]
+      in
+      let r =
+        P.compatible_model
+          (obj394 (List.map (fun key -> (key, Json.Bool true)) near))
+      in
+      r.P.compatible_settings = []
+      && r.P.compatible_body
+         = Some (List.map (fun key -> (key, Json.Bool true)) near));
+   check "D394 compatible duplicates both classes order"
+     (let r =
+        P.compatible_model
+          (obj394
+             [
+               ("custom", Json.Number "1");
+               ("timeout", Json.Number "10");
+               ("custom", Json.Number "2");
+               ("timeout", Json.Number "20");
+               ("user", str394 "u394");
+             ])
+      in
+      r.P.compatible_settings
+      = [
+          ("timeout", Json.Number "10");
+          ("timeout", Json.Number "20");
+          ("user", str394 "u394");
+        ]
+      && r.P.compatible_body
+         = Some [ ("custom", Json.Number "1"); ("custom", Json.Number "2") ]);
+   check "D394 compatible input order not table order"
+     (let reversed = List.rev P.compatible_keys in
+      let r =
+        P.compatible_model
+          (obj394 (List.map (fun key -> (key, Json.Null)) reversed))
+      in
+      List.map fst r.P.compatible_settings = reversed
+      && r.P.compatible_body = None);
+   check "D394 compatible empty object body none"
+     (let r = P.compatible_model (obj394 []) in
+      r.P.compatible_settings = [] && r.P.compatible_body = None);
+   check "D394 compatible non-object variants empty"
+     (List.for_all
+        (fun input ->
+          let r = P.compatible_model input in
+          r.P.compatible_settings = [] && r.P.compatible_body = None)
+        non_objects394);
+   check "D394 compatible overlays kept verbatim unsplit"
+     (let r =
+        P.compatible_model
+          (obj394
+             [
+               ("headers", obj394 [ ("n", Json.Number "3") ]);
+               ("body", str394 "raw394");
+               ("extraBody", Json.Array [ Json.Number "1" ]);
+             ])
+      in
+      r.P.compatible_settings
+      = [
+          ("headers", obj394 [ ("n", Json.Number "3") ]);
+          ("body", str394 "raw394");
+          ("extraBody", Json.Array [ Json.Number "1" ]);
+        ]
+      && r.P.compatible_body = None);
+   check "D394 compatible odd keys go to body"
+     (let r =
+        P.compatible_model
+          (obj394
+             [
+               ("", Json.Number "0");
+               (" timeout", Json.Number "1");
+               ("timeout ", Json.Number "2");
+               ("caf\195\169", str394 "v");
+             ])
+      in
+      r.P.compatible_settings = []
+      && (match r.P.compatible_body with
+          | Some entries ->
+              List.map fst entries
+              = [ ""; " timeout"; "timeout "; "caf\195\169" ]
+          | None -> false));
+   check "D394 compatible keys unique thirteen"
+     (List.length P.compatible_keys = 13
+      && List.length (List.sort_uniq String.compare P.compatible_keys) = 13
+      && List.mem "headers" P.compatible_keys
+      && List.mem "body" P.compatible_keys
+      && List.mem "extraBody" P.compatible_keys);
+   check "D394 provider invalid overlays still leave settings"
+     (let r =
+        P.provider
+          (obj394
+             [
+               ("headers", Json.Number "1");
+               ("body", Json.Bool false);
+               ("headers", Json.Null);
+               ("body", str394 "x");
+             ])
+      in
+      r.P.settings = [] && r.P.headers = None && r.P.body = None);
+   check "D394 parsed duplicate headers last wins"
+     (match
+        Json.parse
+          "{\"headers\":{\"a\":\"1\"},\"keep\":1,\"headers\":{\"b\":\"2\"}}"
+      with
+      | Ok parsed ->
+          let r = P.provider parsed in
+          r.P.headers = Some [ ("b", "2") ]
+          && r.P.settings = [ ("keep", Json.Number "1") ]
+      | Error _ -> false);
+   check "D394 parsed headers filtered end to end"
+     (match
+        Json.parse
+          "{\"headers\":{\"a\":\"1\",\"n\":3,\"b\":\"\"},\"body\":{\"x\":1.0},\"apiKey\":\"k\"}"
+      with
+      | Ok parsed ->
+          let r = P.provider parsed in
+          r.P.headers = Some [ ("a", "1"); ("b", "") ]
+          && r.P.body = Some [ ("x", Json.Number "1.0") ]
+          && r.P.settings = [ ("apiKey", str394 "k") ]
+      | Error _ -> false);
+   check "D394 parsed compatible duplicate last wins"
+     (match Json.parse "{\"custom\":1,\"timeout\":5,\"custom\":2}" with
+      | Ok parsed ->
+          let r = P.compatible_model parsed in
+          r.P.compatible_settings = [ ("timeout", Json.Number "5") ]
+          && r.P.compatible_body = Some [ ("custom", Json.Number "2") ]
+      | Error _ -> false);
+   check "D394 provider settings nested values exact"
+     (let value =
+        Json.Array
+          [ obj394 [ ("headers", str394 "inner") ]; Json.Number "1e3" ]
+      in
+      let r = P.provider (obj394 [ ("deep", value) ]) in
+      r.P.settings = [ ("deep", value) ]);
+   check "D394 compatible body raw number tokens kept"
+     (let r =
+        P.compatible_model
+          (obj394
+             [
+               ("a394", Json.Number "1.0");
+               ("b394", Json.Number "01");
+               ("c394", Json.Number "-0");
+             ])
+      in
+      r.P.compatible_body
+      = Some
+          [
+            ("a394", Json.Number "1.0");
+            ("b394", Json.Number "01");
+            ("c394", Json.Number "-0");
+          ]);
+   check "D394 provider and compatible disagree on custom"
+     (let input =
+        obj394
+          [
+            ("apiKey", str394 "k394");
+            ("custom", Json.Number "7");
+            ("headers", obj394 [ ("a", str394 "1") ]);
+          ]
+      in
+      let p = P.provider input in
+      let c = P.compatible_model input in
+      p.P.settings
+      = [ ("apiKey", str394 "k394"); ("custom", Json.Number "7") ]
+      && p.P.headers = Some [ ("a", "1") ]
+      && c.P.compatible_settings
+         = [
+             ("apiKey", str394 "k394");
+             ("headers", obj394 [ ("a", str394 "1") ]);
+           ]
+      && c.P.compatible_body = Some [ ("custom", Json.Number "7") ]));
+
+
   print_endline "test_serve_slice_a ok"
