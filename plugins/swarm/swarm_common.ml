@@ -216,6 +216,16 @@ type worker = {
   mutable landed_sha : string;
   mutable queued_order : int;
     (* FIFO order while state = "queued" (0 = not queued) *)
+  mutable queued_input : Json.t;
+    (* allocation/agent fields of the queued dispatch
+       (model/tier/role/kind/taskKind/quota/agent), applied
+       at queue time and kept until promotion so the run
+       that finally spawns is the run that was asked for;
+       Json.Null = not queued (or a pre-fix queued record) *)
+  mutable queued_parent_session_id : string;
+    (* coordinator session that queued the dispatch;
+       promotion must spawn under it, not under whoever
+       happens to trigger the promotion *)
   worker_extras : (string * Json.t) list;
 }
 
@@ -397,6 +407,8 @@ let worker_known =
     "committedSha";
     "landedSha";
     "queuedOrder";
+    "queuedInput";
+    "queuedParentSessionID";
   ]
 
 let worker_of_json json =
@@ -438,6 +450,11 @@ let worker_of_json json =
           committed_sha = text "committedSha";
           landed_sha = text "landedSha";
           queued_order = Option.value (jint "queuedOrder" json) ~default:0;
+          queued_input =
+            (match Json.find "queuedInput" json with
+             | Some value -> value
+             | None -> Json.Null);
+          queued_parent_session_id = text "queuedParentSessionID";
           worker_extras = extras_of worker_known json;
         }
 
@@ -472,6 +489,8 @@ let worker_to_json (w : worker) =
        ("committedSha", str w.committed_sha);
        ("landedSha", str w.landed_sha);
        ("queuedOrder", num w.queued_order);
+       ("queuedInput", w.queued_input);
+       ("queuedParentSessionID", str w.queued_parent_session_id);
      ]
     @ w.worker_extras)
 
@@ -1387,6 +1406,20 @@ let refresh_worker (w : worker) =
             if output <> "" then w.output_tail <- output;
             touch w;
             true
+        | Some "idle" ->
+            (* Host has no running job for this session and
+               the session is not busy: the turn is over
+               (completed before a host restart lost the job
+               table, or settled without a worker-done
+               event). Leaving it "running" here showed a
+               finished task as running forever (audit R5).
+               exitCode stays unknown, like the reaped-pid
+               path; killRequested still wins. *)
+            w.state <- (if w.kill_requested then "killed" else "done");
+            w.finished_at <- Some (now_ms ());
+            if output <> "" then w.output_tail <- output;
+            touch w;
+            true
         | _ ->
             if output <> "" && output <> w.output_tail then begin
               w.output_tail <- output;
@@ -1435,17 +1468,67 @@ let refresh_worker (w : worker) =
                (Some (signal_code signal))
          | _, Unix.WSTOPPED _ -> false
          | exception Unix.Unix_error (Unix.ECHILD, _, _) -> (
-             (* not our child (server restarted): liveness only *)
-             match Unix.kill pid 0 with
-             | () -> false
-             | exception Unix.Unix_error (Unix.ESRCH, _, _) ->
-                 finish "done" None
-             | exception _ -> false)
+             (* not our child (server restarted / panel
+                process): liveness only. A finished worker
+                whose parent has not reaped it is a zombie
+                and still answers kill(pid,0), so liveness
+                alone showed it running forever (audit R5);
+                /proc state Z settles it where available. *)
+             let zombie =
+               match
+                 read_file_opt (Printf.sprintf "/proc/%d/stat" pid)
+               with
+               | Some text -> (
+                   match String.rindex_opt text ')' with
+                   | Some close ->
+                       String.length text > close + 2
+                       && text.[close + 2] = 'Z'
+                   | None -> false)
+               | None -> false
+             in
+             if zombie then finish "done" None
+             else
+               match Unix.kill pid 0 with
+               | () -> false
+               | exception Unix.Unix_error (Unix.ESRCH, _, _) ->
+                   finish "done" None
+               | exception _ -> false)
          | exception _ -> false)
+
+(* A worker-done board entry for this worker's session is
+   terminal evidence already in the state file: settle
+   from it without a host round-trip. Covers the event
+   arriving before start_run_now recorded the sessionID
+   (fast worker, spawn/record race) and events received
+   by another process sharing the state file -- both left
+   a completed worker showing "running" (audit R5). *)
+let settle_from_board st (w : worker) =
+  if w.state <> "running" || w.session_id = "" then false
+  else
+    match
+      List.find_opt
+        (fun (entry : board_entry) ->
+          entry.kind = "worker-done"
+          && jstr "sessionID" entry.meta = Some w.session_id)
+        st.board
+    with
+    | None -> false
+    | Some entry ->
+        let state =
+          match jstr "state" entry.meta with
+          | Some "done" -> "done"
+          | Some _ -> "error"
+          | None -> "done"
+        in
+        w.state <- (if w.kill_requested then "killed" else state);
+        if w.finished_at = None then
+          w.finished_at <- Some entry.board_created_at;
+        touch w;
+        true
 
 let refresh_all st =
   List.fold_left
-    (fun dirty w -> refresh_worker w || dirty)
+    (fun dirty w -> settle_from_board st w || refresh_worker w || dirty)
     false st.workers
 
 (* Local-only refresh: pid/log workers only, never a host
@@ -1576,6 +1659,8 @@ let create_worker input context =
             committed_sha = "";
             landed_sha = "";
             queued_order = 0;
+            queued_input = Json.Null;
+            queued_parent_session_id = "";
             worker_extras = [];
           }
         in
@@ -1726,11 +1811,52 @@ let worker_brief prompt =
        the swarm tool only to report progress \
        (workflow.log / board.post), claim, or review."
 
+(* Apply a dispatch's allocation/agent fields to the
+   worker record. Shared by immediate starts and queueing:
+   a queued dispatch must record its model/agent at queue
+   time, or promotion spawns with the pool's stale
+   assignment (audit R4). *)
+let apply_run_input st (w : worker) input task_prompt =
+  (* explicit/tier pool assignments stick; otherwise
+     the run's task text re-infers kind/role so a
+     review task in a wave gets the reviewer model *)
+  let sticky =
+    w.model_rule = "explicit"
+    || (String.length w.model_rule > 5
+        && String.sub w.model_rule 0 5 = "tier:")
+  in
+  let reallocates =
+    List.exists
+      (fun field -> Json.find field input <> None)
+      [ "model"; "tier"; "role"; "kind"; "taskKind"; "quota" ]
+    || not sticky
+  in
+  if reallocates then
+    apply_allocation w
+      (allocation_of_input st.config st input ~task_text:task_prompt);
+  match jstr "agent" input with
+  | Some agent -> w.agent <- agent
+  | None -> ()
+
+let queued_conflict (w : worker) =
+  fail
+    "swarm: worker %S already has a queued task (queuedOrder %d: %S); \
+     refusing to overwrite it -- wait for it to run, pool.kill it, or \
+     dispatch under another name"
+    w.name w.queued_order
+    (let task = w.task in
+     if String.length task <= 80 then task
+     else String.sub task 0 80 ^ "...")
+
 (* Start a run on an existing pool member. Allocation
    fields in the input (model/tier/role/kind/quota)
    re-allocate and are recorded; without them the pool
-   assignment is kept as-is. *)
-let start_run_now ?parent_session_id name input task_prompt =
+   assignment is kept as-is. [from_queue] is promotion of
+   a queued dispatch: its allocation/agent were applied
+   at queue time (queued_input <> Null) and must not be
+   re-inferred from an empty input. *)
+let start_run_now ?parent_session_id ?(from_queue = false) name input
+    task_prompt =
   let prompt = worker_brief task_prompt in
   let worktree, log_path, model, agent =
     transact (fun st ->
@@ -1745,29 +1871,14 @@ let start_run_now ?parent_session_id name input task_prompt =
                 (match w.pid with
                  | Some pid -> string_of_int pid
                  | None -> "unknown");
-            (* explicit/tier pool assignments stick; otherwise
-               the run's task text re-infers kind/role so a
-               review task in a wave gets the reviewer model *)
-            let sticky =
-              w.model_rule = "explicit"
-              || (String.length w.model_rule > 5
-                  && String.sub w.model_rule 0 5 = "tier:")
-            in
-            let reallocates =
-              List.exists
-                (fun field -> Json.find field input <> None)
-                [ "model"; "tier"; "role"; "kind"; "taskKind"; "quota" ]
-              || not sticky
-            in
-            if reallocates then
-              apply_allocation w
-                (allocation_of_input st.config st input
-                   ~task_text:task_prompt);
-            (match jstr "agent" input with
-             | Some agent -> w.agent <- agent
-             | None -> ());
+            if w.state = "queued" && not from_queue then
+              queued_conflict w;
+            if not (from_queue && w.queued_input <> Json.Null) then
+              apply_run_input st w input task_prompt;
             w.state <- "running";
             w.queued_order <- 0;
+            w.queued_input <- Json.Null;
+            w.queued_parent_session_id <- "";
             w.pid <- None;
             w.session_id <- "";
             w.task <- task_prompt;
@@ -1816,6 +1927,11 @@ let start_run_now ?parent_session_id name input task_prompt =
                 | Some w ->
                     w.session_id <- session_id;
                     touch w;
+                    (* fast worker: its worker-done event may
+                       already be on the board before the
+                       sessionID lands here; settle now
+                       instead of showing running (audit R5) *)
+                    ignore (settle_from_board st w);
                     ((), true)
                 | None -> ((), false));
             0
@@ -1876,7 +1992,10 @@ let slot_free st =
 let start_run ?parent_session_id name input prompt =
   let queued =
     transact (fun st ->
-        let _ = refresh_all st in
+        (* refresh dirty must propagate: discarding it left
+           settled host workers persisted as "running"
+           (audit R5) *)
+        let dirty = refresh_all st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
@@ -1884,8 +2003,18 @@ let start_run ?parent_session_id name input prompt =
               fail "swarm: worker %S is retired and cannot run" name;
             if w.state = "running" || w.state = "creating" then
               fail "swarm: worker %S is already %s" name w.state;
-            if slot_free st then (false, false)
+            (* a queued task is a real task: a second
+               same-name dispatch must not silently replace
+               it (audit R3) *)
+            if w.state = "queued" then queued_conflict w;
+            if slot_free st then (false, dirty)
             else begin
+              (* record the dispatch exactly as asked:
+                 allocation/agent applied now (visible in
+                 pool.list, validated at dispatch), the
+                 fields + parent session persisted for
+                 promotion (audit R4) *)
+              apply_run_input st w input prompt;
               w.state <- "queued";
               w.task <- prompt;
               w.exit_code <- None;
@@ -1893,6 +2022,26 @@ let start_run ?parent_session_id name input prompt =
               w.finished_at <- None;
               w.queued_order <- st.next_seq;
               st.next_seq <- st.next_seq + 1;
+              w.queued_input <-
+                (match input with
+                 | Json.Object fields ->
+                     Json.Object
+                       (List.filter
+                          (fun (key, _) ->
+                            List.mem key
+                              [
+                                "model";
+                                "tier";
+                                "role";
+                                "kind";
+                                "taskKind";
+                                "quota";
+                                "agent";
+                              ])
+                          fields)
+                 | _ -> Json.Object []);
+              w.queued_parent_session_id <-
+                Option.value parent_session_id ~default:"";
               touch w;
               (true, true)
             end)
@@ -1903,25 +2052,38 @@ let start_run ?parent_session_id name input prompt =
 let rec promote_queued ?parent_session_id () =
   let next =
     transact (fun st ->
-        let _ = refresh_all st in
-        if not (slot_free st) then (None, false)
+        let dirty = refresh_all st in
+        if not (slot_free st) then (None, dirty)
         else
           let queued =
             List.filter (fun (w : worker) -> w.state = "queued") st.workers
             |> List.sort (fun a b -> compare a.queued_order b.queued_order)
           in
           match queued with
-          | [] -> (None, false)
-          | w :: _ -> (Some (w.name, w.task), false))
+          | [] -> (None, dirty)
+          | w :: _ ->
+              ( Some
+                  ( w.name,
+                    w.task,
+                    (if w.queued_input = Json.Null then Json.Object []
+                     else w.queued_input),
+                    w.queued_parent_session_id ),
+                dirty ))
   in
   match next with
   | None -> ()
-  | Some (name, prompt) -> (
+  | Some (name, prompt, queued_input, queued_parent) -> (
+      (* spawn under the session that queued the dispatch,
+         not under whoever triggered this promotion *)
+      let parent_session_id =
+        if queued_parent <> "" then Some queued_parent
+        else parent_session_id
+      in
       match
         (try
            Ok
-             (start_run_now ?parent_session_id name
-                (Json.Object []) prompt)
+             (start_run_now ?parent_session_id ~from_queue:true name
+                queued_input prompt)
          with Swarm_error message -> Error message)
       with
       | Ok _ -> promote_queued ?parent_session_id ()
@@ -2014,6 +2176,8 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
                       then begin
                         w.state <- "killed";
                         w.queued_order <- 0;
+                        w.queued_input <- Json.Null;
+                        w.queued_parent_session_id <- "";
                         w.finished_at <- Some (now_ms ());
                         touch w
                       end;
@@ -2090,6 +2254,8 @@ let kill_or_retire name ~retire ~remove_worktree =
                 if w.state = "running" || w.state = "queued" then begin
                   w.state <- "killed";
                   w.queued_order <- 0;
+                  w.queued_input <- Json.Null;
+                  w.queued_parent_session_id <- "";
                   w.finished_at <- Some (now_ms ());
                   w.output_tail <- tail_of_file w.log_path 4000
                 end
@@ -2499,10 +2665,11 @@ let auto_commit_worker name =
 let land_one input name =
   let w_repo, w_worktree, w_branch, w_state, w_isolation =
     transact (fun st ->
-        let _ = refresh_all_local st in
+        let dirty = refresh_all_local st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
-        | Some w -> ((w.repo, w.worktree, w.branch, w.state, w.isolation), false))
+        | Some w ->
+            ((w.repo, w.worktree, w.branch, w.state, w.isolation), dirty))
   in
   if w_state = "running" || w_state = "creating" then
     fail "swarm: worker %S is still %s; land after it finishes" name w_state;
@@ -2706,7 +2873,7 @@ let land_action input =
             | None ->
                 if jbool "all" input = Some true then
                   transact (fun st ->
-                      let _ = refresh_all_local st in
+                      let dirty = refresh_all_local st in
                       ( List.filter_map
                           (fun (w : worker) ->
                             if
@@ -2715,7 +2882,7 @@ let land_action input =
                             then Some w.name
                             else None)
                           st.workers,
-                        false ))
+                        dirty ))
                 else
                   fail
                     "swarm: land needs name, names:[...] or all:true \
@@ -2791,7 +2958,15 @@ let tick () =
          List.iter
            (fun (w : worker) ->
              let before = w.state in
-             if refresh_worker w then begin
+             (* board evidence settles without a duplicate
+                board post (the entry is already there) *)
+             let from_board = settle_from_board st w in
+             if from_board then begin
+               dirty := true;
+               if before = "running" && w.state = "done" then
+                 finished_done := w.name :: !finished_done
+             end;
+             if (not from_board) && refresh_worker w then begin
                dirty := true;
                if before = "running" && w.state = "done" then
                  finished_done := w.name :: !finished_done;
@@ -3591,8 +3766,13 @@ let on_host_event event =
                         entry.kind = "worker-done" && entry.text = text)
                       st.board
                in
-               if duplicate then ((), false)
-               else begin
+               (* board dedupe must not skip settling the
+                  pool record: a redelivered worker-done (or
+                  one whose first delivery raced the
+                  sessionID recording) is still terminal
+                  evidence (audit R5) *)
+               let settled = ref false in
+               if not duplicate then
                  ignore
                    (append_board st
                       ~channel:
@@ -3600,26 +3780,28 @@ let on_host_event event =
                            ~default:"swarm")
                       ~kind ~text ~from_:"host" ~to_:"coordinator"
                       ~task_id:"" ~claim_ref:"" ~meta);
-                 (* host child settled: settle the pool record
-                    here too, so pool.list (local-only) and
-                    auto-commit/land see done without a host
-                    session.status round-trip per worker *)
-                 (if kind = "worker-done" then
-                    match (jstr "sessionID" meta, jstr "state" meta) with
-                    | Some session_id, Some state ->
-                        List.iter
-                          (fun (w : worker) ->
-                            if w.session_id = session_id && w.state = "running"
-                            then begin
-                              w.state <-
-                                (if state = "done" then "done" else "error");
-                              w.finished_at <- Some (now_ms ());
-                              touch w
-                            end)
-                          st.workers
-                    | _ -> ());
-                 ((), true)
-               end));
+               (* host child settled: settle the pool record
+                  here too, so pool.list (local-only) and
+                  auto-commit/land see done without a host
+                  session.status round-trip per worker *)
+               (if kind = "worker-done" then
+                  match (jstr "sessionID" meta, jstr "state" meta) with
+                  | Some session_id, Some state ->
+                      List.iter
+                        (fun (w : worker) ->
+                          if w.session_id = session_id && w.state = "running"
+                          then begin
+                            w.state <-
+                              (if w.kill_requested then "killed"
+                               else if state = "done" then "done"
+                               else "error");
+                            w.finished_at <- Some (now_ms ());
+                            touch w;
+                            settled := true
+                          end)
+                        st.workers
+                  | _ -> ());
+               ((), (not duplicate) || !settled)));
         if kind = "worker-done" && jstr "state" meta = Some "done" then
           (match jstr "sessionID" meta with
            | Some session_id ->

@@ -1,11 +1,27 @@
-(executable
- (name sqrequest)
- (modules sqrequest sq_tls sq_dns sq_platform bear_mlkem bear_chacha bear_tls_server)
+; Shared modules live in a private library, declared exactly once.
+; Older dune (e.g. 3.14) rejects a module listed in several stanzas
+; ("Module ... is used in several stanzas"), so the executable and
+; the tests below must not each re-declare sq_tls/bear_*/... in
+; their (modules ...) fields. (wrapped false) keeps the bare module
+; names (Sq_tls, Bear_tls_server, ...) the sources already use.
+; The C stubs move with the library: sq_platform/bear_tls_server
+; reference caml_sq_* and the tests link them through the library
+; too (previously the tests had no foreign_stubs and did not link,
+; and test_emberhang missed sq_dns, which sq_tls references).
+(library
+ (name sqrequest_lib)
+ (wrapped false)
+ (modules sq_tls sq_dns sq_platform bear_mlkem bear_chacha bear_tls_server)
  (libraries unix threads)
  (foreign_stubs
   (language c)
   (names sq_stubs)
-  (flags (:include c_flags.sexp)))
+  (flags (:include c_flags.sexp))))
+
+(executable
+ (name sqrequest)
+ (modules sqrequest)
+ (libraries unix threads sqrequest_lib)
  (link_flags (:include c_library_flags.sexp) (:include link_flags.sexp)))
 
 ; See lib/dune: Windows/mingw drops -fPIC; OCC_STATIC adds
@@ -18,13 +34,15 @@
 
 (test
  (name test_tls3)
- (modules test_tls3 sq_platform bear_tls_server bear_chacha bear_mlkem)
- (libraries unix threads))
+ (modules test_tls3)
+ (libraries unix threads sqrequest_lib)
+ (link_flags (:include c_library_flags.sexp)))
 
 (test
  (name test_emberhang)
- (modules test_emberhang sq_tls sq_platform bear_tls_server bear_chacha bear_mlkem)
- (libraries unix threads))
+ (modules test_emberhang)
+ (libraries unix threads sqrequest_lib)
+ (link_flags (:include c_library_flags.sexp)))
 
 (rule
  (targets c_library_flags.sexp)

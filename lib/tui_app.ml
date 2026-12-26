@@ -969,6 +969,20 @@ let server_command_hook :
     ref =
   ref (fun ~session_id:_ ~name:_ ~args:_ -> None)
 
+(* Plugin slash wake, installed by the host: plugins load lazily
+   after the first frame, so a plugin slash typed before that
+   lands is absent from the completion candidates. Submitting
+   it must wake/wait for the plugin load and dispatch as a
+   plugin command, never fall through to the model as an
+   ordinary prompt. The hook loads (or waits out) the pending
+   TUI plugins and returns the completion option for [name]
+   when a plugin owns it, [None] for a genuinely unknown name
+   (the original ordinary-prompt behavior). It runs only on an
+   explicit slash submit, never on the first-frame path. *)
+let plugin_slash_wake_hook :
+    (string -> Tui_input.completion_option option) ref =
+  ref (fun _ -> None)
+
 (* Busy /goal executes at once (session.command delivery steer:
    pause/clear land immediately, kickoff/resume synthetic steers
    into the running turn), never as a pending user prompt. The
@@ -8618,12 +8632,53 @@ let warn_unreadable state files =
               (String.concat ", " names)
               (if List.length names = 1 then "it" else "them")))
 
+(* The plugin completion option owning slash [name]: from the
+   candidates when the lazy plugin load has landed, otherwise
+   by waking it (plugin_slash_wake_hook). Builtin and special
+   names never wake plugins; an unknown name stays unknown. *)
+let plugin_slash_option state name =
+  match
+    List.find_opt
+      (fun (o : Tui_input.completion_option) ->
+        o.command_id <> None
+        && (o.value = name || List.mem name o.aliases))
+      state.candidates.commands
+  with
+  | Some _ as found -> found
+  | None ->
+      if
+        Tui_slash.resolve name <> None
+        || List.mem name [ "goal"; "reply"; "reply-clear"; "secret" ]
+      then None
+      else !plugin_slash_wake_hook name
+
+(* Remember a woken plugin option in the candidates so later
+   completion/dispatch sees it without waking again. *)
+let remember_plugin_option state (option : Tui_input.completion_option) =
+  if
+    List.exists
+      (fun (o : Tui_input.completion_option) ->
+        o.command_id = option.command_id && o.value = option.value)
+      state.candidates.commands
+  then state
+  else
+    {
+      state with
+      candidates =
+        {
+          state.candidates with
+          Tui_input.commands = state.candidates.commands @ [ option ];
+        };
+    }
+
 (* prompt/index.tsx argumentSlash: a keymap slash command with
    slash.arguments (cd/rename/btw and plugin equivalents), head
    at offset 0 of the untrimmed expanded text, /\s/ separator.
    It runs locally in either mode, before the agent/model
    checks, and clearPrompt retains it in history only as a
-   long/attached draft (clear_retains_entry). *)
+   long/attached draft (clear_retains_entry). A plugin argument
+   command typed before the lazy load lands wakes the plugins
+   here, so the agent/model checks never gate (or eat) it. *)
 let argument_slash state raw =
   match Tui_input.slash_head_js (Tui_input.normalize_cd_slash raw) with
   | None -> false
@@ -8637,6 +8692,9 @@ let argument_slash state raw =
              o.takes_arguments
              && (o.value = name || List.mem name o.aliases))
            (candidates_for state).commands
+      || (match plugin_slash_option state name with
+          | Some option -> option.takes_arguments
+          | None -> false)
 
 (* prompt/index.tsx clearPrompt retention, on a submitted entry:
    trimmed text of 20+ UTF-16 units, pasted chips, files, or
@@ -14928,11 +14986,7 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
         name = "goal" || name = "reply"
         || name = "reply-clear"
         || Tui_slash.resolve name <> None
-        || List.exists
-             (fun (o : Tui_input.completion_option) ->
-               o.command_id <> None
-               && (o.value = name || List.mem name o.aliases))
-             state.candidates.commands
+        || plugin_slash_option state name <> None
   in
   let state, text =
     if command_like || trimmed = "" || (tui state).Tui.model = "" then
@@ -15031,16 +15085,14 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
           | id -> dispatch_command state id)
       | None -> (
           (* plugin keymap slash (arguments or not): typed form
-             runs the keymap command, never the model *)
-          match
-            List.find_opt
-              (fun (o : Tui_input.completion_option) ->
-                o.command_id <> None
-                && (o.value = name || List.mem name o.aliases))
-              state.candidates.commands
-          with
+             runs the keymap command, never the model. Before
+             the lazy load lands the option comes from waking
+             the plugins (plugin_slash_option), so an early
+             plugin slash waits for its plugin instead of
+             being submitted as an ordinary prompt. *)
+          match plugin_slash_option state name with
           | Some option ->
-              ( state,
+              ( remember_plugin_option state option,
                 Command
                   ( "plugin.command:"
                     ^ Option.value option.command_id ~default:name
@@ -17178,7 +17230,49 @@ and step_input_inner state key =
                   (Platform.Paths.current ()).Platform.Paths.state
                   history_before entry)
          | [] -> ());
-      (state, Continue)
+      (* Enter on an empty command popup ("No matching
+         commands") is swallowed by autocomplete_select. When
+         the typed name is a plugin slash whose lazy load has
+         not landed, wake the plugins and run it exactly like
+         selecting it from the popup; a genuinely unknown name
+         keeps the swallowed-Enter behavior. *)
+      (match (key, input.Tui_input.autocomplete) with
+       | Tui_input.Enter, Some ac
+         when ac.Tui_input.mode = Tui_input.Command
+              && ac.Tui_input.options = [] -> (
+           match
+             Option.bind
+               (Tui_input.slash_head_js
+                  (Tui_input.normalize_cd_slash input.Tui_input.text))
+               (fun (name, _) -> plugin_slash_option state name)
+           with
+           | Some option ->
+               let state = remember_plugin_option state option in
+               if option.takes_arguments then
+                 ( sync_input
+                     {
+                       state with
+                       input =
+                         Tui_input.insert_slash input option.value;
+                     },
+                   Continue )
+               else
+                 let input =
+                   {
+                     (Tui_input.delete_range input ac.Tui_input.index
+                        input.Tui_input.cursor)
+                     with
+                     Tui_input.autocomplete = None;
+                   }
+                 in
+                 ( sync_input { state with input },
+                   Command
+                     ( "plugin.command:"
+                       ^ Option.value option.command_id
+                           ~default:option.value
+                       ^ "\n" ) )
+           | None -> (state, Continue))
+       | _ -> (state, Continue))
   | Tui_input.Exit -> (state, Exit)
   | Tui_input.Remove_directory_recent directory ->
       (* the row already left the popup; drop it from the

@@ -799,37 +799,56 @@ let load_plugins ~install ~config_directories ~config_directory ~entries
     (* Generation reuse: an unchanged plan+seed reloads against the
        retained wiring (unchanged target+revision plugins keep
        running, no host respawn); a changed plan supersedes and
-       disposes the previous generation. The fingerprint hashes
-       identity only (agent/command/provider/model ids): serializing
-       the full registry seed (whole catalog JSON, twice over) just
-       to hash it was a startup heap/time burst with plugins
-       installed, and the seed itself is only built on a miss. *)
+       disposes the previous generation. The fingerprint covers
+       the full seeded content, not identity only: a config
+       change under the same agent/command/provider/model ids
+       (description, provider settings, model fields) must
+       miss, or reload serves the previous generation's
+       registry snapshot and transform results computed over
+       the old seed. Records hash one at a time into a digest
+       buffer, so no whole-catalog JSON tree/string is built
+       just to hash it, and the seed itself is only built on
+       a miss. *)
     let fingerprint =
       let buffer = Buffer.create 4096 in
+      let add_json value =
+        Buffer.add_string buffer
+          (Digest.to_hex (Digest.string (Json.to_string value)));
+        Buffer.add_char buffer '\n'
+      in
       List.iter
-        (fun (agent : Agent.info) ->
-          Buffer.add_string buffer agent.id;
-          Buffer.add_char buffer '\n')
+        (fun (agent : Agent.info) -> add_json (agent_seed_json agent))
         agents.Agent.agents;
+      (match agents.default with
+       | Some default ->
+           Buffer.add_string buffer "default:";
+           Buffer.add_string buffer default;
+           Buffer.add_char buffer '\n'
+       | None -> ());
       List.iter
         (fun (snapshot : Models_catalog.snapshot) ->
-          Buffer.add_string buffer snapshot.provider.id;
-          Buffer.add_char buffer ':';
+          add_json (Models_catalog.provider_to_json snapshot.provider);
           List.iter
             (fun (model : Models_catalog.model_info) ->
-              Buffer.add_string buffer model.id;
-              Buffer.add_char buffer ',')
-            snapshot.models;
-          Buffer.add_char buffer '\n')
+              add_json (Models_catalog.model_to_json model))
+            snapshot.models)
         catalog;
       List.iter
-        (fun (name, _description) ->
+        (fun (name, description) ->
           Buffer.add_string buffer name;
+          Buffer.add_char buffer '\000';
+          (match description with
+           | Some description ->
+               Buffer.add_char buffer '1';
+               Buffer.add_string buffer description
+           | None -> Buffer.add_char buffer '0');
           Buffer.add_char buffer '\n')
         commands;
       List.iter
         (fun (item : Plugin_wiring.plan_item) ->
           Buffer.add_string buffer item.target;
+          Buffer.add_char buffer '\000';
+          Buffer.add_string buffer (Option.value item.name ~default:"");
           Buffer.add_string buffer
             (Json.to_string (Json.Object item.options));
           Buffer.add_char buffer '\n')

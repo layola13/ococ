@@ -5333,6 +5333,20 @@ let run_deferred_plugins ctx =
           Tui_wiring.timing_log "plugins.server_lazy_load" started
       | None -> ())
 
+(* The deferred server-plugin load has not landed yet: still
+   queued, or a background thread is mid-load (the mutex is
+   held; [run_deferred_plugins] then waits it out). A slash
+   command submitted in this window must wake/wait for it
+   instead of resolving against a plugin-less registry. *)
+let deferred_plugins_pending ctx =
+  !(ctx.deferred_plugin_load) <> None
+  ||
+  if Mutex.try_lock deferred_plugin_mutex then begin
+    Mutex.unlock deferred_plugin_mutex;
+    false
+  end
+  else true
+
 (* Run a deferred catalog load exactly once; a turn submitted
    before the startup thread lands it waits here instead of
    routing against an empty catalog. *)
@@ -5514,6 +5528,13 @@ let tui_plugin_startup_hook : (context -> unit) option ref = ref None
 (* Context for on-demand TUI plugin wake (slash dispatch before
    the lazy background load lands); set by root_tui at entry. *)
 let tui_plugin_ctx : context option ref = ref None
+
+(* A TUI plugin startup pass has completed (background lazy
+   load or an on-demand wake): slash wake then resolves from
+   the loaded commands only, without rescanning the plugin
+   inventory on every unknown slash. The deferred-install
+   retry in the wake still runs while server plugins pend. *)
+let tui_plugins_started = ref false
 
 (* Video recovery sweep (restart.ts recoverVideoJob): the original
    sweeps on managed/embedded server boot, and the TUI autostarts
@@ -20815,6 +20836,63 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         })
       registry.Mcp_wiring.servers
   in
+  (* Plugin slash typed before the lazy load lands: wake the
+     TUI plugins (waiting out a background load in flight) and
+     resolve the name against their commands, so the submit
+     dispatches to the plugin instead of sending the slash to
+     the model as an ordinary prompt. A package TUI plugin
+     whose entrypoint only exists after the deferred server
+     install gets one retry behind that load. Unknown names
+     return None and keep the ordinary-prompt behavior. This
+     runs only on an explicit slash submit; the first frame
+     still spawns no plugin process. *)
+  Tui_app.plugin_slash_wake_hook :=
+    (fun name ->
+      let find () =
+        match !tui_plugin_commands_hook with
+        | None -> None
+        | Some commands ->
+            List.find_map
+              (fun (c : Tui_plugin_js.command) ->
+                match (c.id, c.slash_name) with
+                | Some id, Some slash
+                  when slash = name || List.mem name c.slash_aliases ->
+                    Some
+                      (Tui_input.completion_option
+                         ~kind:Tui_input.OCommand
+                         ~display:("/" ^ slash) ~aliases:c.slash_aliases
+                         ~takes_arguments:c.slash_arguments
+                         ~command_id:id
+                         ?description:
+                           (match c.description with
+                            | Some _ as description -> description
+                            | None -> c.title)
+                         slash)
+                | _ -> None)
+              (commands ())
+      in
+      let start_tui_plugins () =
+        match !tui_plugin_startup_hook with
+        | Some start -> (try start ctx with _ -> ())
+        | None -> ()
+      in
+      match find () with
+      | Some _ as found -> found
+      | None
+        when !tui_plugins_started
+             && not (deferred_plugins_pending ctx) ->
+          None
+      | None -> (
+          start_tui_plugins ();
+          match find () with
+          | Some _ as found -> found
+          | None ->
+              if deferred_plugins_pending ctx then begin
+                run_deferred_plugins ctx;
+                start_tui_plugins ();
+                find ()
+              end
+              else None));
   (* typed server commands (/review, /init, /automation, config,
      MCP prompt, plugin transform) execute like session.command *)
   Tui_app.server_command_hook :=
@@ -20846,9 +20924,23 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
             | Some s -> s.Session.location.directory
             | None -> directory
           in
-          let result =
+          let execute () =
             execute ctx ~directory ~mcp_registry:registry ~session_id
               ~name ~args
+          in
+          let result =
+            match execute () with
+            | None when deferred_plugins_pending ctx ->
+                (* A plugin transform command typed before the
+                   lazy server-plugin load lands resolves as
+                   not-found against the plugin-less registry;
+                   wake/wait for the load and retry once instead
+                   of submitting the slash to the model. A name
+                   still unknown after the load keeps the
+                   ordinary-prompt behavior. *)
+                run_deferred_plugins ctx;
+                execute ()
+            | result -> result
           in
           (match (result, session) with
            | Some (Ok (Some _)), Some s
@@ -30287,7 +30379,8 @@ let () =
                           | Error message ->
                               Hashtbl.replace tui_plugin_failed id message))
                 | _ -> ())
-              (plugins_of_ctx ctx)));
+              (plugins_of_ctx ctx);
+            tui_plugins_started := true));
   tui_plugin_commands_hook :=
     Some
       (fun () ->

@@ -57,6 +57,11 @@ type snapshot = {
 
 let load_snapshot () : snapshot =
   S.transact (fun st ->
+      (* settle finished pid/board-evidence workers before
+         rendering: a bare state read showed completed
+         tasks as running in the panel (audit R5). Local
+         only -- no host round-trip from the panel load. *)
+      let dirty = S.refresh_all_local st in
       let workers =
         List.map
           (fun (w : S.worker) ->
@@ -90,7 +95,7 @@ let load_snapshot () : snapshot =
           last_quota = st.last_quota;
           quota_checked_at = st.quota_checked_at;
         },
-        false ))
+        dirty ))
 
 (* Async load: None = Esc cancelled the wait. *)
 let load_async () =
