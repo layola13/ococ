@@ -453,3 +453,4 @@
   S326 session/auth import absent-file probe on seg295 carrier, zero-increment coverage.
   S327 session/auth import nested-path probe on seg295 carrier, zero-increment coverage.
   S328 session/auth import dotdot-path normalize fix on seg295 carrier, true increment.
+  S329 session/auth import absolute-path probe on seg295 carrier, zero-increment coverage.
