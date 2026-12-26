@@ -125553,4 +125553,261 @@ None, None ));
    check "D432 empty mac session token rejected"
      (not (A432.verify_session ~now_ms:0 "34560000." c432)));
 
+  (* D433 (self-select, serve P0, codemode skipped):
+     Tool_cd_classify deep boundary remainder. D189 pinned the
+     main Cd/Classify forms. This face pins the remainder:
+     prefix-length bounds (2..63 machine, 64 falls back local),
+     trailing-hyphen machine names, the exact wrk_ four-char
+     prefix refused as an unknown machine while wrk_a is a
+     workspace, reserved-prefix empty/relative rests, typo
+     prefixes (uppercase, underscore, dot) refused only with a
+     rooted rest, colons preserved inside the rest, duplicate
+     JSON keys resolving first-wins in Cd.decode, Classify.p
+     rounding at the half-cent boundaries, numeric choice
+     stringification at the 1e21 and 1e-6 thresholds,
+     valid_question accepting empty strings and extra criteria
+     keys but rejecting non-finite float choices, line close
+     options at exactly 0.1 with ties kept and an identical
+     duplicate top option filtered, predicate at exactly 0.5,
+     score/unknown fallbacks, output_of_answers keeping
+     duplicate names, part normalization stripping extra fields,
+     issue ordering (questions before model), and question
+     normalization emitting canonical field order. Residuals
+     pinned as-is: a 64-char prefix is a plain local path, and
+     empty question names/instructions validate. *)
+  (let module Cd433 = Tool_cd_classify.Cd in
+   let module Cl433 = Tool_cd_classify.Classify in
+   let obj433 fields = Message.Object fields in
+   let str433 key value = (key, Message.String value) in
+   let is_local433 text expected =
+     match Cd433.classify text with
+     | Cd433.Local path -> path = expected
+     | _ -> false
+   in
+   let is_machine433 text name path =
+     match Cd433.classify text with
+     | Cd433.Machine (n, p) -> n = name && p = path
+     | _ -> false
+   in
+   let refused433 text needle =
+     match Cd433.classify text with
+     | Cd433.Refused message -> contains message needle
+     | _ -> false
+   in
+   check "D433 Cd empty colon single-char prefix local"
+     (is_local433 "" "" && is_local433 ":" ":" && is_local433 "a:/x" "a:/x"
+      && is_local433 "./ab:/x" "./ab:/x");
+   check "D433 Cd machine name length bounds"
+     (Cd433.is_machine_name "ab"
+      && Cd433.is_machine_name (String.make 63 'a')
+      && not (Cd433.is_machine_name (String.make 64 'a'))
+      && not (Cd433.is_machine_name "a")
+      && not (Cd433.is_machine_name "local")
+      && is_machine433 (String.make 63 'a' ^ ":/x") (String.make 63 'a') "/x"
+      && is_local433
+           (String.make 64 'a' ^ ":/x")
+           (String.make 64 'a' ^ ":/x")
+      && refused433 (String.make 63 'A' ^ ":/x") "No machine named"
+      && is_local433
+           (String.make 64 'A' ^ ":/x")
+           (String.make 64 'A' ^ ":/x"));
+   check "D433 Cd trailing hyphen machine names"
+     (is_machine433 "g-:/x" "g-" "/x" && is_machine433 "g--:/x" "g--" "/x"
+      && is_machine433 "ab:~" "ab" "~" && is_machine433 "ab:~x" "ab" "~x");
+   check "D433 Cd workspace prefix boundary"
+     (refused433 "wrk_:/x" "No machine named \"wrk_\"."
+      && is_machine433 "wrk_a:/x" "wrk_a" "/x"
+      && refused433 "wrk_a:relative" "Machine paths are absolute"
+      && refused433 "wrk_a:" "Machine paths are absolute");
+   check "D433 Cd reserved local empty and relative refused"
+     (refused433 "local:" "write local:/"
+      && refused433 "local:relative" "write local:/"
+      && is_local433 "local://x" "local://x"
+      && is_local433 "gpu://x" "gpu://x");
+   check "D433 Cd typo prefixes refused rooted only"
+     (refused433 "GPU:/x" "No machine named \"GPU\"."
+      && refused433 "Gpu:~/x" "No machine named \"Gpu\"."
+      && refused433 "gpu_1:/x" "No machine named \"gpu_1\"."
+      && refused433 "gpu.1:/x" "No machine named \"gpu.1\"."
+      && is_local433 "1gpu:/x" "1gpu:/x"
+      && is_local433 "-gpu:/x" "-gpu:/x"
+      && is_local433 "GPU:relative" "GPU:relative");
+   check "D433 Cd unknown machine relative rest local"
+     (is_local433 "ab:relative" "ab:relative" && is_local433 "ab:" "ab:");
+   check "D433 Cd colons preserved in rest"
+     (is_machine433 "ab:~/x:y" "ab" "~/x:y"
+      && is_machine433 "ab:/:" "ab" "/:"
+      && is_local433 "local:/x:y" "/x:y");
+   check "D433 Cd decode duplicate keys first wins"
+     (Cd433.decode (obj433 [ str433 "path" " /a "; str433 "path" "/b" ])
+      = Ok (Some "/a")
+      && Cd433.decode
+           (obj433 [ ("path", Message.Null); str433 "path" "/b" ])
+         = Ok None);
+   check "D433 Classify p rounding boundaries"
+     (Cl433.p 0. = "0" && Cl433.p 0.004 = "0" && Cl433.p 0.005 = "0.01"
+      && Cl433.p 0.015 = "0.02" && Cl433.p 0.1 = "0.1"
+      && Cl433.p 0.125 = "0.13" && Cl433.p 0.994 = "0.99"
+      && Cl433.p 0.995 = "1" && Cl433.p 1. = "1"
+      && Cl433.p (-0.004) = "0" && Cl433.p (-0.5) = "-0.5");
+   let nc433 value =
+     match Cl433.normalize_choice (obj433 [ ("value", value) ]) with
+     | Message.Object [ ("value", Message.String text) ] -> text
+     | _ -> "?"
+   in
+   check "D433 Classify numeric choice stringify thresholds"
+     (nc433 (Message.Float 0.) = "0"
+      && nc433 (Message.Float (-0.)) = "-0"
+      && nc433 (Message.Float 1.5) = "1.5"
+      && nc433 (Message.Float 100.) = "100"
+      && nc433 (Message.Float 123456789.123) = "123456789.123"
+      && nc433 (Message.Float 1e20) = "100000000000000000000"
+      && nc433 (Message.Float 1e21) = "1e+21"
+      && nc433 (Message.Float (-1e21)) = "-1e+21"
+      && nc433 (Message.Float 0.000001) = "1e-06"
+      && nc433 (Message.Float 0.0000001) = "1e-07"
+      && nc433 (Message.Int (-3)) = "-3");
+   check "D433 Classify valid_question empty and extra criteria"
+     (Cl433.valid_question
+        (obj433
+           [
+             str433 "type" "predicate";
+             str433 "name" "";
+             str433 "instructions" "";
+           ])
+      && Cl433.valid_question
+           (obj433
+              [
+                str433 "type" "predicate";
+                str433 "name" "n";
+                str433 "instructions" "i";
+                ( "criteria",
+                  obj433 [ str433 "true" "t"; ("other", Message.Int 1) ] );
+              ]));
+   let choice_q433 value =
+     obj433
+       [
+         str433 "type" "choice";
+         str433 "name" "n";
+         str433 "instructions" "i";
+         ("choices", Message.Array [ obj433 [ ("value", value) ] ]);
+       ]
+   in
+   check "D433 Classify valid_question finite choice gate"
+     (Cl433.valid_question (choice_q433 (Message.Bool true))
+      && Cl433.valid_question (choice_q433 (Message.Float 1.5))
+      && not (Cl433.valid_question (choice_q433 (Message.Float nan)))
+      && not (Cl433.valid_question (choice_q433 (Message.Float infinity)))
+      && not (Cl433.valid_question (choice_q433 Message.Null)));
+   let prob433 label probability =
+     obj433
+       [ str433 "label" label; ("probability", Message.Float probability) ]
+   in
+   check "D433 Classify line tie and close threshold"
+     (Cl433.line
+        (obj433
+           [
+             str433 "name" "q";
+             str433 "type" "choice";
+             ( "probabilities",
+               Message.Array
+                 [
+                   prob433 "a" 0.5;
+                   prob433 "b" 0.5;
+                   prob433 "c" 0.1;
+                   prob433 "d" 0.099;
+                 ] );
+           ])
+      = "q: a 0.5 (b 0.5, c 0.1)");
+   check "D433 Classify line duplicate top filtered"
+     (Cl433.line
+        (obj433
+           [
+             str433 "name" "q";
+             str433 "type" "choice";
+             ( "probabilities",
+               Message.Array
+                 [ prob433 "a" 0.5; prob433 "a" 0.5; prob433 "b" 0.3 ] );
+           ])
+      = "q: a 0.5 (b 0.3)");
+   check "D433 Classify line predicate half boundary"
+     (Cl433.line
+        (obj433
+           [
+             str433 "name" "q";
+             str433 "type" "predicate";
+             ("probability", Message.Float 0.5);
+           ])
+      = "q: true 0.5"
+      && Cl433.line
+           (obj433
+              [
+                str433 "name" "q";
+                str433 "type" "predicate";
+                ("probability", Message.Float 0.49);
+              ])
+         = "q: false 0.51");
+   check "D433 Classify line fallbacks"
+     (Cl433.line
+        (obj433
+           [
+             str433 "name" "q";
+             str433 "type" "score";
+             str433 "score" "high";
+             ("confidence", Message.Int 1);
+           ])
+      = "q: high 1"
+      && Cl433.line (obj433 [ str433 "name" "q"; str433 "type" "weird" ])
+         = "q:  0"
+      && Cl433.line (Message.String "x") = "");
+   check "D433 Classify output duplicate names kept"
+     (match
+        Cl433.output_of_answers
+          [
+            obj433 [ str433 "name" "a"; ("v", Message.Int 1) ];
+            obj433 [ str433 "name" "a"; ("v", Message.Int 2) ];
+            obj433 [ ("v", Message.Int 3) ];
+            Message.String "x";
+          ]
+      with
+     | Message.Object fields -> List.map fst fields = [ "a"; "a" ]
+     | _ -> false);
+   check "D433 Classify part normalization strips extras"
+     (Cl433.normalize_part
+        (obj433
+           [
+             str433 "type" "text";
+             str433 "text" "hi";
+             str433 "extra" "drop";
+           ])
+      = obj433 [ str433 "type" "text"; str433 "text" "hi" ]
+      && Cl433.is_part
+           (obj433 [ str433 "type" "json"; ("value", Message.Null) ])
+      && not (Cl433.is_part (obj433 [ str433 "type" "json" ]))
+      && not
+           (Cl433.is_part
+              (obj433 [ str433 "type" "text"; ("text", Message.Int 1) ])));
+   check "D433 Classify issue order questions before model"
+     (Cl433.decode_issues
+        (obj433 [ str433 "input" "x"; ("model", Message.Int 1) ])
+      = Error
+          [ ("questions", "Missing key"); ("model", "Expected string") ]
+      && Cl433.decode
+           (obj433 [ str433 "input" "x"; ("model", Message.Int 1) ])
+         = Error "Missing required field: questions");
+   check "D433 Classify question canonical field order"
+     (match
+        Cl433.normalize_question
+          (obj433
+             [
+               str433 "instructions" "i";
+               str433 "extra" "drop";
+               str433 "name" "n";
+               str433 "type" "predicate";
+             ])
+      with
+     | Message.Object fields ->
+         List.map fst fields = [ "type"; "name"; "instructions" ]
+     | _ -> false));
+
   print_endline "test_serve_slice_a ok"
