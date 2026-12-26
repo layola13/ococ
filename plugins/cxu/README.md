@@ -229,6 +229,10 @@ There are no per-action commands:
                Maps onto opencode permission rules +
                prompt/autoaccept mode; footer icon shows the
                current preset (🔒/📁/🔓/⚠)
+/cxu-logo on|off|status
+               Home first-screen wordmark: on = OPENFAST,
+               off = opencode (default). Persists cli.json
+               logo, swaps live without restart.
 /cxu-relay-<cli> on|off|status
                Point an external CLI at the cxu gateway +
                current relay: codex claude codebuddy agy pi

@@ -457,6 +457,75 @@ let logo_left =
 let logo_right =
   [ "             ▄     "; "█▀▀▀ █▀▀█ █▀▀█ █▀▀█"; "█___ █__█ █__█ █^^^"; "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀" ]
 
+
+(* openfast logo (user 2026-12-26, /cxu-logo on): home first
+   screen wordmark OPEN+FAST in the same block style/geometry
+   as OPEN+CODE (left half unchanged, right half FAST), red
+   script badge fused away (FAST is the wordmark itself).
+   Selection persists in cli.json "logo": "openfast" |
+   "opencode" (written by the cxu plugin command); core reads
+   it with an mtime+250ms cache so toggling repaints live and
+   the first frame never waits on a plugin. OPENCODE_LOGO env
+   overrides for tests. *)
+let logo_right_fast =
+  [ "             \u{2584}     ";
+    "\u{2588}\u{2580}\u{2580}\u{2580} \u{2588}\u{2580}\u{2580}\u{2588} \u{2588}\u{2580}\u{2580}\u{2580} \u{2580}\u{2588}\u{2588}\u{2580}";
+    "\u{2588}\u{2580}\u{2580}  \u{2588}\u{2580}\u{2580}\u{2588} \u{2580}\u{2580}\u{2580}\u{2588}  \u{2588} ";
+    "\u{2580}    \u{2580}  \u{2580} \u{2580}\u{2580}\u{2580}\u{2580}  \u{2580} " ]
+
+let logo_variant_override : bool option ref = ref None
+let set_logo_variant value = logo_variant_override := value
+let logo_cache = ref (0.0, 0.0, false)
+
+let logo_openfast () =
+  match !logo_variant_override with
+  | Some value -> value
+  | None -> (
+      match Sys.getenv_opt "OPENCODE_LOGO" with
+      | Some "openfast" -> true
+      | Some _ -> false
+      | None ->
+          let now = Unix.gettimeofday () in
+          let checked, mtime, value = !logo_cache in
+          if now -. checked < 0.25 then value
+          else
+            let path =
+              Filename.concat
+                (Platform.Paths.current ()).Platform.Paths.config
+                "cli.json"
+            in
+            let file_mtime =
+              try (Unix.stat path).Unix.st_mtime
+              with Unix.Unix_error _ -> 0.0
+            in
+            if file_mtime = mtime then begin
+              logo_cache := (now, mtime, value);
+              value
+            end
+            else
+              let value =
+                try
+                  let ic = open_in_bin path in
+                  let text =
+                    Fun.protect
+                      ~finally:(fun () -> close_in_noerr ic)
+                      (fun () ->
+                        really_input_string ic (in_channel_length ic))
+                  in
+                  match Json.parse text with
+                  | Ok json -> (
+                      match Json.find "logo" json with
+                      | Some (Json.String "openfast") -> true
+                      | _ -> false)
+                  | Error _ -> false
+                with _ -> false
+              in
+              logo_cache := (now, file_mtime, value);
+              value)
+
+let logo_right_current () =
+  if logo_openfast () then logo_right_fast else logo_right
+
 let logo_lines = List.map2 (fun l r -> l ^ " " ^ r) logo_left logo_right
 
 (* opencode-fast badge (user 2026-12-25): small red script "fast"
@@ -567,7 +636,8 @@ let logo_segment ?color state fg bold segment =
 let logo_line ?color ~width state index =
   let left = List.nth logo_left index in
   let right =
-    if index = 0 then logo_right_badge_row else List.nth logo_right index
+    if index = 0 && not (logo_openfast ()) then logo_right_badge_row
+    else List.nth (logo_right_current ()) index
   in
   let visible = text_width left + 1 + text_width right in
   let left_pad = max 0 ((width - visible + 1) / 2) in
@@ -625,9 +695,11 @@ let logo_block ?color ?terminal_width ?terminal_height ~width ~height state =
     @ List.mapi
         (fun index segment ->
           stacked
-            (if index = 0 then logo_right_badge_row else segment)
+            (if index = 0 && not (logo_openfast ()) then
+               logo_right_badge_row
+             else segment)
             state.theme.text_base true)
-        logo_right
+        (logo_right_current ())
   else
     List.mapi (fun index _ -> logo_line ?color ~width state index) logo_left
 

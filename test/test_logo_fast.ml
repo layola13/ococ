@@ -49,4 +49,26 @@ let () =
     (not (List.exists (fun l -> contains (strip_ansi l) "𝓯") narrow));
   (* hidden under height 12, as before *)
   check "hidden" (Tui.logo_block ~width:80 ~height:11 state = []);
+  (* openfast variant (/cxu-logo on): same geometry, FAST
+     right half, badge fused away; off restores opencode *)
+  Tui.set_logo_variant (Some true);
+  let fast = Tui.logo_block ~width:80 ~height:24 state in
+  check "openfast rows" (List.length fast = 4);
+  check "openfast width"
+    (List.for_all
+       (fun l -> Tui.text_width (strip_ansi l) = 80)
+       fast);
+  check "openfast no badge"
+    (not (List.exists (fun l -> contains (strip_ansi l) "𝓯") fast));
+  check "openfast differs" (fast <> wide);
+  let fast_stacked = Tui.logo_block ~width:30 ~height:24 state in
+  check "openfast stacked rows" (List.length fast_stacked = 7);
+  check "openfast stacked width"
+    (List.for_all
+       (fun l -> Tui.text_width (strip_ansi l) = 30)
+       fast_stacked);
+  Tui.set_logo_variant (Some false);
+  check "off restores"
+    (Tui.logo_block ~width:80 ~height:24 state = wide);
+  Tui.set_logo_variant None;
   print_endline "test_logo_fast ok"

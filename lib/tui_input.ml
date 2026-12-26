@@ -2044,6 +2044,7 @@ let known_plugin_slash name =
       "cxu-lang";
       "cxu-splitview";
       "cxu-access";
+      "cxu-logo";
       "cxu-savmtool";
       "cxu-savmtool-config";
       "savm-safe";
