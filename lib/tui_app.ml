@@ -4106,7 +4106,9 @@ let candidates_for state =
         (fun (o : Tui_input.completion_option) ->
           o.queueable || o.command_id <> None
           || (gated o.value
-              && not (home && Tui_slash.is_session_command_name o.value)))
+              && not
+                   (home && o.value <> "rename"
+                   && Tui_slash.is_session_command_name o.value)))
         state.candidates.commands;
   }
 let set_commands state commands = { state with commands }
@@ -8684,7 +8686,7 @@ let argument_slash state raw =
   | None -> false
   | Some (name, _) ->
       name = "cd"
-      || (name = "rename" && not (is_home state))
+      || name = "rename"
       || (name = "btw"
           && not (List.mem "opencode.btw" state.plugin_disabled))
       || List.exists
@@ -13133,6 +13135,11 @@ and dispatch_command state command =
             "Session transcript copied to clipboard!",
             "Failed to copy session transcript" ) )
   | "session.export" -> (open_export state, Continue)
+  | "session.rename" when is_home state ->
+      ( show_toast state
+          (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
+             "Open a session first"),
+        Continue )
   | "session.rename" ->
       let state =
         {
@@ -15006,6 +15013,15 @@ let submit_prompt ?(files = []) ?(mentions = []) state text =
       match Tui_slash.resolve name with
       | Some command -> (
           match command.Tui_slash.id with
+          | "session.rename" when is_home state ->
+              (* home has only a draft placeholder session: say so
+                 instead of fuzzy-completing to another command or
+                 failing with Session not found (user 2026-12-26) *)
+              ( show_toast state
+                  (Tui_screens.toast_make
+                     ~variant:Tui_screens.Toast_warning
+                     "Open a session first"),
+                Continue )
           | "session.rename" ->
               (* routes/session rename run(input): the slash form
                  always carries an argument (prompt/index.tsx
