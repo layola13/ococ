@@ -121375,4 +121375,181 @@ None, None ));
       in
       all a && all b));
 
+  (* D409 (self-select, serve P0, codemode skipped):
+     Fs_util deep boundary remainder. D80 pinned the denied and
+     recoverable tables, path_resolve absolute/relative basics,
+     resolve Ok and win32 case-only spelling, NotFound fallback,
+     fatal messages with and without code, read-safe propagation
+     and exists/is_dir/is_file basics. This deepens the remainder:
+     tag and code exactness (case, whitespace, empty, prefix),
+     recoverable for every other tag spelling, path_resolve
+     verbatim backslash/colon/space/tilde segments, dot-like
+     names, dotdot chains at scale, resolve passing the
+     normalized path to real_path, win32 platform spelling and
+     non-case differences, fatal method/code verbatim including
+     empty, read-safe empty and whitespace text, exists and stat
+     kind exactness, and failure fields beyond tag/code ignored.
+     Probe-verified against verbatim lib/fs_util.ml; native
+     deferred. Residuals pinned as-is for muse ruling: Unknown
+     with EACCES is fatal, only EPERM recovers; exists_safe and
+     stat swallow every failure including fatal-looking tags;
+     read-safe raises the bare tag, losing method/code/path. *)
+  let d409_f tag code : Fs_util.failure =
+    { Fs_util.tag; code; method_ = "m409"; path = "/p409" }
+  in
+  check "D409 denied tag exactness"
+    (not (Fs_util.is_access_denied (d409_f "permissiondenied" None))
+     && not (Fs_util.is_access_denied (d409_f "PermissionDenied " None))
+     && not (Fs_util.is_access_denied (d409_f " PermissionDenied" None))
+     && not (Fs_util.is_access_denied (d409_f "" (Some "EPERM")))
+     && Fs_util.is_access_denied (d409_f "PermissionDenied" (Some "")));
+  check "D409 denied code exactness"
+    (not (Fs_util.is_access_denied (d409_f "Unknown" (Some "eperm")))
+     && not (Fs_util.is_access_denied (d409_f "Unknown" (Some "EPERM ")))
+     && not (Fs_util.is_access_denied (d409_f "Unknown" (Some "")))
+     && not (Fs_util.is_access_denied (d409_f "unknown" (Some "EPERM"))));
+  check "D409 recoverable other tags"
+    (List.for_all
+       (fun tag -> not (Fs_util.recoverable (d409_f tag (Some "EPERM"))))
+       [ "AlreadyExists"; "InvalidInput"; "TimedOut"; ""; "notfound" ]
+     && Fs_util.recoverable (d409_f "NotFound" (Some "EIO"))
+     && Fs_util.recoverable (d409_f "Unknown" (Some "EPERM")));
+  check "D409 resolve verbatim segments"
+    (Fs_util.path_resolve "/a\\b/c:d/e f/~g" = "/a\\b/c:d/e f/~g"
+     && Fs_util.path_resolve "/.../..x/x../.hidden" = "/.../..x/x../.hidden"
+     && Fs_util.path_resolve "/a/%20/b" = "/a/%20/b");
+  check "D409 resolve dotdot scale"
+    (Fs_util.path_resolve
+       ("/a" ^ String.concat "" (List.init 50 (fun _ -> "/..")) ^ "/z")
+     = "/z"
+     && Fs_util.path_resolve
+          (String.concat "" (List.init 100 (fun i -> "/s" ^ string_of_int i)))
+        = String.concat "" (List.init 100 (fun i -> "/s" ^ string_of_int i)));
+  check "D409 resolve relative dotdot past cwd"
+    (Fs_util.path_resolve "../d409x" = Filename.dirname (Sys.getcwd ()) ^ "/d409x"
+     || Sys.getcwd () = "/"
+        && Fs_util.path_resolve "../d409x" = "/d409x");
+  check "D409 resolve passes normalized to real"
+    (let seen = ref "" in
+     let out =
+       Fs_util.resolve
+         ~real_path:(fun p -> seen := p; Fs_util.Ok "/real409")
+         "/a//b/./c/../d"
+     in
+     out = "/real409" && !seen = "/a/b/d");
+  check "D409 resolve win32 platform spelling"
+    (Fs_util.resolve ~platform:"WIN32"
+       ~real_path:(fun _ -> Fs_util.Ok "/A/B") "/a/b"
+     = "/A/B"
+     && Fs_util.resolve ~platform:"win32 "
+          ~real_path:(fun _ -> Fs_util.Ok "/A/B") "/a/b"
+        = "/A/B"
+     && Fs_util.resolve ~platform:"win32"
+          ~real_path:(fun _ -> Fs_util.Ok "/a/b/c") "/a/b"
+        = "/a/b/c");
+  check "D409 resolve win32 same spelling"
+    (Fs_util.resolve ~platform:"win32"
+       ~real_path:(fun _ -> Fs_util.Ok "/a/b") "/a/b"
+     = "/a/b"
+     && Fs_util.resolve ~platform:"win32"
+          ~real_path:(fun _ -> Fs_util.Ok "/A/B/C") "/a/b/c"
+        = "/a/b/c");
+  check "D409 resolve denied fallback"
+    (Fs_util.resolve
+       ~real_path:(fun _ -> Fs_util.Failed (d409_f "PermissionDenied" None))
+       "/a/./b"
+     = "/a/b"
+     && Fs_util.resolve
+          ~real_path:(fun _ -> Fs_util.Failed (d409_f "Unknown" (Some "EPERM")))
+          "rel409"
+        = Sys.getcwd () ^ "/rel409");
+  check "D409 resolve fatal verbatim method code"
+    ((try
+        ignore
+          (Fs_util.resolve
+             ~real_path:
+               (fun _ ->
+                 Fs_util.Failed
+                   { Fs_util.tag = "Unknown"; code = Some "";
+                     method_ = ""; path = "/ignored" })
+             "/x");
+        "no"
+      with Failure m -> m)
+     = "Filesystem operation failed: : ");
+  check "D409 resolve fatal eacces"
+    ((try
+        ignore
+          (Fs_util.resolve
+             ~real_path:(fun _ -> Fs_util.Failed (d409_f "Unknown" (Some "EACCES")))
+             "/x");
+        "no"
+      with Failure m -> m)
+     = "Filesystem operation failed: m409: EACCES");
+  check "D409 read safe empty whitespace"
+    (Fs_util.read_file_string_safe ~read_file:(fun _ -> Fs_util.Ok "") "/x"
+     = Some ""
+     && Fs_util.read_file_string_safe ~read_file:(fun _ -> Fs_util.Ok " \n") "/x"
+        = Some " \n"
+     && Fs_util.read_file_string_safe
+          ~read_file:(fun _ -> Fs_util.Failed (d409_f "Unknown" (Some "EPERM")))
+          "/x"
+        = None);
+  check "D409 read safe raises bare tag"
+    ((try
+        ignore
+          (Fs_util.read_file_string_safe
+             ~read_file:(fun _ -> Fs_util.Failed (d409_f "AlreadyExists" (Some "EEXIST")))
+             "/x");
+        "no"
+      with Failure m -> m)
+     = "AlreadyExists");
+  check "D409 read safe passes path verbatim"
+    (let seen = ref "" in
+     let out =
+       Fs_util.read_file_string_safe
+         ~read_file:(fun p -> seen := p; Fs_util.Ok "v")
+         "/a//b/../c"
+     in
+     out = Some "v" && !seen = "/a//b/../c");
+  check "D409 exists swallows all failures"
+    (List.for_all
+       (fun tag ->
+         not
+           (Fs_util.exists_safe
+              ~exists:(fun _ -> Fs_util.Failed (d409_f tag (Some "EIO")))
+              "/x"))
+       [ "NotFound"; "PermissionDenied"; "Unknown"; "AlreadyExists"; "" ]);
+  check "D409 stat kind exactness"
+    (not (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "Directory ") "/x")
+     && not (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "") "/x")
+     && not (Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "file") "/x")
+     && not (Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "Symlink") "/x")
+     && not (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "File") "/x"));
+  check "D409 stat swallows failures"
+    (not
+       (Fs_util.is_dir
+          ~stat:(fun _ -> Fs_util.Failed (d409_f "Unknown" (Some "EIO"))) "/x")
+     && not
+          (Fs_util.is_file
+             ~stat:(fun _ -> Fs_util.Failed (d409_f "Unknown" (Some "EIO")))
+             "/x"));
+  check "D409 failure fields beyond tag code ignored"
+    (let a = { Fs_util.tag = "NotFound"; code = None; method_ = "a"; path = "/a" } in
+     let b = { Fs_util.tag = "NotFound"; code = Some "X"; method_ = "b"; path = "/b" } in
+     Fs_util.recoverable a = Fs_util.recoverable b
+     && Fs_util.is_access_denied a = Fs_util.is_access_denied b);
+  check "D409 path resolve root variants"
+    (Fs_util.path_resolve "//" = "/"
+     && Fs_util.path_resolve "/./" = "/"
+     && Fs_util.path_resolve "/a/.." = "/"
+     && Fs_util.path_resolve "/a/../.." = "/");
+  check "D409 path resolve trailing dot segments"
+    (Fs_util.path_resolve "/a/b/." = "/a/b"
+     && Fs_util.path_resolve "/a/b/./" = "/a/b"
+     && Fs_util.path_resolve "/a/b/.." = "/a");
+  check "D409 resolve empty input fallback"
+    (Fs_util.resolve
+       ~real_path:(fun _ -> Fs_util.Failed (d409_f "NotFound" None)) ""
+     = Sys.getcwd ());
+
   print_endline "test_serve_slice_a ok"
