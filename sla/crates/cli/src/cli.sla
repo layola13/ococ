@@ -5151,6 +5151,33 @@ fn cl_service_frames(operation: Str) -> Vec<Str> {
     return frames;
 }
 
+fn cl_svc_random_password(st: &ClState) -> Str {
+    let alphabet: Str = cl_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+    let bytes: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 32 {
+        bytes.push(cl_rand_int(st, 256));
+        i = i + 1;
+    }
+    let out: Str = cl_s("");
+    let j: i64 = 0;
+    while j < 32 {
+        let a: i64 = bytes[j];
+        let b: i64 = if j + 1 < 32 { bytes[j + 1] } else { 0 };
+        let c: i64 = if j + 2 < 32 { bytes[j + 2] } else { 0 };
+        out = cl_cat(out, cl_sub(alphabet, a / 4, 1));
+        out = cl_cat(out, cl_sub(alphabet, ((a % 4) * 16) + (b / 16), 1));
+        if j + 1 < 32 {
+            out = cl_cat(out, cl_sub(alphabet, ((b % 16) * 4) + (c / 64), 1));
+        };
+        if j + 2 < 32 {
+            out = cl_cat(out, cl_sub(alphabet, c % 64, 1));
+        };
+        j = j + 3;
+    }
+    return out;
+}
+
 fn cl_svc_key_value(st: &ClState, config: SvcConfig, key: Str, name_opt: Option<Str>) -> SvcStrRes {
     if cl_eq(key, cl_s("disabled")) {
         let v: bool = match config.disabled { Some(b) => { b }, None => { false } };
@@ -5169,8 +5196,16 @@ fn cl_svc_key_value(st: &ClState, config: SvcConfig, key: Str, name_opt: Option<
         return svc_str_ok(v);
     };
     if cl_eq(key, cl_s("password")) {
-        let v: Str = match config.password { Some(x) => { x }, None => { cl_s("") } };
-        return svc_str_ok(v);
+        match config.password {
+            Some(x) => { return svc_str_ok(x); },
+            None => {
+                let generated: Str = cl_svc_random_password(st);
+                let updated: SvcConfig = config;
+                updated.password = Some(generated);
+                cl_svc_write_config(st, updated);
+                return svc_str_ok(generated);
+            },
+        }
     };
     if cl_eq(key, cl_s("cors")) {
         return svc_get_cors(config);

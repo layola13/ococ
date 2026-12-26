@@ -428,3 +428,4 @@
   S301 service set port/disabled validation probe on seg295 carrier, zero-increment coverage.
   S302 service set cors/remote validation probe on seg295 carrier, zero-increment coverage.
   S303 service set hostname/password validation probe on seg295 carrier, zero-increment coverage.
+  S304 service get password/cors probe on seg295 carrier, true increment (get password generates+persists when unset; random value normalized in diff).

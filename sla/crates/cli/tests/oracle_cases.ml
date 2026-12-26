@@ -1357,6 +1357,9 @@ let setups : (string * setup) list = [
 
   ("ab7-service-set-hostname-bad-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-set-password-empty-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-service-get-password-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-get-cors-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5896,5 +5899,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-service-set-password-empty-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "password"; ""]))
+  );
+  ("ab7-service-get-password-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "get"; "password"]))
+  );
+  ("ab7-service-get-cors-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "get"; "cors"]))
   );
 ]
