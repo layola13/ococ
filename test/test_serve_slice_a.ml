@@ -116253,5 +116253,131 @@ None, None ));
      (not (Sys.file_exists deep387)
       && M387.load ~path:deep387 () = M387.empty));
 
+  (* D388 (self-select, serve P0): Model_ref deep boundary.
+     D175 pinned main paths; this pins trailing slashes, percent and
+     backslash opacity, unicode/control bytes, hash/slash rendering
+     collisions and long roundtrip. Extracted probe verified locally
+     against the lib source; native deferred. Residuals pinned as-is
+     for muse ruling: make/to_string collisions (hash in model,
+     slash in provider) render strings that parse to a different ref;
+     no decoding, trimming or unicode normalization anywhere. *)
+  (let module MR388 = Model_ref in
+   let ok388 s =
+     match MR388.parse s with Ok r -> Some r | Error _ -> None
+   in
+   let err388 s =
+     match MR388.parse s with Ok _ -> None | Error m -> Some m
+   in
+   let ref388 p m v : MR388.t =
+     { MR388.provider_id = p; model_id = m; variant = v }
+   in
+   check "D388 trailing slash stays in model"
+     (ok388 "p/m/" = Some (ref388 "p" "m/" None)
+      && ok388 "p//" = Some (ref388 "p" "/" None));
+   check "D388 trailing slash stays in variant"
+     (ok388 "p/m#v/" = Some (ref388 "p" "m" (Some "v/"))
+      && ok388 "p/m#/" = Some (ref388 "p" "m" (Some "/")));
+   check "D388 second hash in variant invalid exact message"
+     (err388 "p/m##" = Some "Invalid model reference: p/m##"
+      && err388 "p/m#v#w" = Some "Invalid model reference: p/m#v#w");
+   check "D388 percent escapes not decoded"
+     (ok388 "p/m%2Fn#v%23w"
+      = Some (ref388 "p" "m%2Fn" (Some "v%23w")));
+   check "D388 backslash and punctuation opaque"
+     (ok388 "p\\m/n" = Some (ref388 "p\\m" "n" None)
+      && ok388 "p:m@h/m" = Some (ref388 "p:m@h" "m" None)
+      && ok388 "p/m?x=1&y=2" = Some (ref388 "p" "m?x=1&y=2" None)
+      && ok388 "p/m#v?x" = Some (ref388 "p" "m" (Some "v?x")));
+   check "D388 dot segments not normalized"
+     (ok388 "p/./../m" = Some (ref388 "p" "./../m" None));
+   check "D388 unicode bytes preserved verbatim"
+     (ok388 "\228\184\173\230\150\135/\230\168\161\229\158\139#\233\171\152"
+      = Some
+          (ref388 "\228\184\173\230\150\135" "\230\168\161\229\158\139"
+             (Some "\233\171\152")));
+   check "D388 control bytes preserved in parts"
+     (ok388 "p/m\nx#v\t" = Some (ref388 "p" "m\nx" (Some "v\t"))
+      && ok388 "\n/m" = Some (ref388 "\n" "m" None));
+   check "D388 nul bytes preserved in model and variant"
+     (ok388 "p/\000m#v" = Some (ref388 "p" "\000m" (Some "v"))
+      && ok388 "p/m#\000" = Some (ref388 "p" "m" (Some "\000")));
+   check "D388 case preserved and significant"
+     (ok388 "P/M#V" = Some (ref388 "P" "M" (Some "V"))
+      && not
+           (MR388.equal
+              (MR388.make ~provider_id:"P" ~model_id:"m" ())
+              (MR388.make ~provider_id:"p" ~model_id:"m" ())));
+   check "D388 hash in model renders as variant collision"
+     (let a = MR388.make ~provider_id:"p" ~model_id:"m#v" () in
+      let b = MR388.make ~provider_id:"p" ~model_id:"m" ~variant:"v" () in
+      MR388.to_string a = MR388.to_string b
+      && not (MR388.equal a b)
+      && ok388 (MR388.to_string a) = Some b);
+   check "D388 slash in provider renders as model collision"
+     (let a = MR388.make ~provider_id:"a/b" ~model_id:"c" () in
+      let b = MR388.make ~provider_id:"a" ~model_id:"b/c" () in
+      MR388.to_string a = MR388.to_string b
+      && not (MR388.equal a b)
+      && ok388 (MR388.to_string a) = Some b);
+   check "D388 empty variant distinct from none and unparseable"
+     (let a = MR388.make ~provider_id:"p" ~model_id:"m" ~variant:"" () in
+      let b = MR388.make ~provider_id:"p" ~model_id:"m" () in
+      not (MR388.equal a b)
+      && MR388.to_string a = "p/m#"
+      && err388 (MR388.to_string a) = Some "Invalid model reference: p/m#");
+   check "D388 no unicode normalization in equal"
+     (not
+        (MR388.equal
+           (MR388.make ~provider_id:"p" ~model_id:"e\204\129" ())
+           (MR388.make ~provider_id:"p" ~model_id:"\195\169" ())));
+   check "D388 parse_exn embeds raw newline in message"
+     ((try
+         ignore (MR388.parse_exn "a\nb");
+         false
+       with Failure m -> m = "Invalid model reference: a\nb"));
+   check "D388 parse_exn empty input exact message"
+     ((try
+         ignore (MR388.parse_exn "");
+         false
+       with Failure m -> m = "Invalid model reference: "));
+   check "D388 long model roundtrips"
+     (let long = String.make 10000 'x' in
+      let s = "p/" ^ long ^ "#v" in
+      match ok388 s with
+      | Some r ->
+          MR388.to_string r = s && String.length r.MR388.model_id = 10000
+      | None -> false);
+   check "D388 roundtrip generated valid shapes"
+     (List.for_all
+        (fun s ->
+          match ok388 s with
+          | Some r -> MR388.to_string r = s && ok388 (MR388.to_string r) = Some r
+          | None -> false)
+        [ "p/m/"; "p//"; "p/m#/"; "p/m%2Fn#v%23w"; "p/./../m"; "P/M#V" ]);
+   check "D388 parse_model keeps hash and slashes after first"
+     (MR388.parse_model "p/m#v/w" = ("p", "m#v/w")
+      && MR388.parse_model "p//m" = ("p", "/m")
+      && MR388.parse_model "p/m/" = ("p", "m/"));
+   check "D388 parse_model hash provider and control bytes"
+     (MR388.parse_model "#/m" = ("#", "m")
+      && MR388.parse_model "p\n/m\t" = ("p\n", "m\t"));
+   check "D388 parse_model unicode verbatim"
+     (MR388.parse_model "\228\184\173/\230\168\161"
+      = ("\228\184\173", "\230\168\161"));
+   check "D388 make variant slash roundtrips as variant"
+     (let a = MR388.make ~provider_id:"p" ~model_id:"m" ~variant:"v/w" () in
+      MR388.to_string a = "p/m#v/w" && ok388 (MR388.to_string a) = Some a);
+   check "D388 variant space preserved"
+     (ok388 "p/m#v w" = Some (ref388 "p" "m" (Some "v w")));
+   check "D388 provider hash still invalid with variant present"
+     (err388 "p#x/m#v" = Some "Invalid model reference: p#x/m#v");
+   check "D388 single char parts"
+     (ok388 "a/b#c" = Some (ref388 "a" "b" (Some "c"))
+      && MR388.to_string (ref388 "a" "b" (Some "c")) = "a/b#c");
+   check "D388 equal reflexive on parsed ref"
+     (match ok388 "p/a/b#v" with
+      | Some r -> MR388.equal r r
+      | None -> false));
+
 
   print_endline "test_serve_slice_a ok"
