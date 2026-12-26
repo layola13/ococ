@@ -38,6 +38,9 @@ let help_lines =
     "  cxu export-keys <path>         relay config WITH keys";
     "  cxu import <path>";
     "  cxu gateway [status|start|stop|on|off]";
+    "  cxu relay-client <cli> on|off|status|preview [provider group]";
+    "      cli: codex claude codebuddy agy pi meta grok mini";
+    "           cline command-code copilot kilo kiro auggie";
     "  cxu templates [id]   vendor template directory";
     "  cxu test <provider> [group] [model]   probe a relay";
     "  cxu export-backup <path>   relay backup WITH keys";
@@ -102,7 +105,7 @@ let relay_commands =
     "group-remove"; "group-clone"; "keys"; "fetch"; "sync";
     "unsync"; "use"; "remove"; "restore"; "purge"; "stats";
     "stats-reset"; "export"; "export-keys"; "import";
-    "gateway"; "models"; "catalog"; "blacklist"; "console";
+    "gateway"; "relay-client"; "models"; "catalog"; "blacklist"; "console";
     "templates"; "test"; "export-backup"; "import-backup";
     "help";
   ]

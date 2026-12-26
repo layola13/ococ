@@ -1643,12 +1643,16 @@ let replay_group_menu provider group =
           opt (tr "settings.relay.groupModelMapping" "Model mapping");
           opt (tr "settings.relay.commandBlacklist" "Dangerous command blacklist");
           opt "Test channel";
+          opt
+            ~description:
+              "codex/claude/agy/pi/meta/grok/mini/… on/off/status"
+            "Export to client…";
           opt "Clone group";
           opt (trv "settings.relay.deleteGroup" [ ("name", !gid) ] "Remove group");
           opt (back_label ());
         ]
     with
-    | None | Some 15 -> Ok []
+    | None | Some 16 -> Ok []
     | Some 1 -> (
         (* protocol: set + sync (cxu-group-set syncs, host
            hot-loads the new npm entry) + fetch to validate
@@ -2127,6 +2131,74 @@ let replay_group_menu provider group =
         |> ignore;
         loop ()
     | Some 13 -> (
+        (* export this group to an external CLI: preview the
+           exact config write (token masked), confirm, then
+           on; off restores the pre-on backup *)
+        match
+          dialog_select ~title:"Export to client"
+            (List.map
+               (fun (client : Cxu_common.relay_client) ->
+                 opt ~description:client.rc_note
+                   (client.rc_icon ^ " " ^ client.rc_label
+                  ^ "  /cxu-relay-" ^ client.rc_id))
+               Cxu_common.relay_clients
+            @ [ opt (back_label ()) ])
+        with
+        | Some i when i < List.length Cxu_common.relay_clients -> (
+            let client = List.nth Cxu_common.relay_clients i in
+            match
+              dialog_select
+                ~title:
+                  (client.rc_icon ^ " " ^ client.rc_label
+                 ^ " · " ^ pid ^ "/" ^ !gid)
+                [ opt ~description:"preview snippet, then write"
+                    "Preview + turn on";
+                  opt ~description:"restore original config"
+                    "Turn off";
+                  opt "Status"; opt (back_label ()) ]
+            with
+            | Some 0 -> (
+                match
+                  dialog_loading ~title:"Export preview"
+                    (fun () ->
+                      Cxu_common.exec_args "cxu-relay-client"
+                        [ client.rc_id; "preview"; pid; !gid ])
+                with
+                | Some (Ok lines) ->
+                    if
+                      dialog_confirm ~danger:false
+                        ~title:
+                          ("Write " ^ client.rc_label ^ " config?")
+                        ~message:(String.concat "\n" lines)
+                        ~confirm_label:"Write" ()
+                    then
+                      show_result_async "Export to client"
+                        (fun () ->
+                          Cxu_common.exec_args "cxu-relay-client"
+                            [ client.rc_id; "on"; pid; !gid ])
+                      |> ignore;
+                    loop ()
+                | Some (Error _ as error) ->
+                    ignore (show_result "Export preview" error);
+                    loop ()
+                | None -> loop ())
+            | Some 1 ->
+                show_result_async "Export to client"
+                  (fun () ->
+                    Cxu_common.exec_args "cxu-relay-client"
+                      [ client.rc_id; "off" ])
+                |> ignore;
+                loop ()
+            | Some 2 ->
+                show_result_async "Export to client"
+                  (fun () ->
+                    Cxu_common.exec_args "cxu-relay-client"
+                      [ client.rc_id; "status" ])
+                |> ignore;
+                loop ()
+            | _ -> loop ())
+        | _ -> loop ())
+    | Some 14 -> (
         match
           prompt_required ~title:"Clone group as"
             ~placeholder:(!gid ^ "-copy") ()
@@ -2138,7 +2210,7 @@ let replay_group_menu provider group =
                  [ pid; !gid; new_name ]))
             |> ignore;
             loop ())
-    | Some 14 ->
+    | Some 15 ->
         if
           dialog_confirm ~title:"Remove group"
             ~message:(Printf.sprintf "Remove %s / %s?" pid !gid)
@@ -4707,12 +4779,36 @@ let access_current () =
       | None -> "workspaceAsk")
   | None -> "workspaceAsk"
 
+(* relay client icons (user 2026-12-26): each external CLI
+   turned on via /cxu-relay-<cli> on shows its icon in the
+   info bar, like savmtool/memory. State file is small and
+   stat-cached so the slot poll stays cheap. *)
+let relay_indicator_cache = ref (0.0, "")
+
+let relay_indicator () =
+  let path = Cxu_common.relay_clients_state_path () in
+  let mtime =
+    try (Unix.stat path).Unix.st_mtime with Unix.Unix_error _ -> 0.0
+  in
+  let cached_mtime, cached = !relay_indicator_cache in
+  if mtime = cached_mtime then cached
+  else begin
+    let icons = Cxu_common.relay_clients_indicator () in
+    relay_indicator_cache := (mtime, icons);
+    icons
+  end
+
 let access_indicator () =
-  match access_current () with
-  | "readonlyAsk" -> "🔒"
-  | "fullAsk" -> "🔓"
-  | "dangerBypass" -> "⚠"
-  | _ -> "📁"
+  let access =
+    match access_current () with
+    | "readonlyAsk" -> "🔒"
+    | "fullAsk" -> "🔓"
+    | "dangerBypass" -> "⚠"
+    | _ -> "📁"
+  in
+  match relay_indicator () with
+  | "" -> access
+  | icons -> access ^ " " ^ icons
 
 let access_write_json path json =
   Cxu_common.mkdir_p (Filename.dirname path);
