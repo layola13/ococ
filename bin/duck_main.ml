@@ -48,16 +48,23 @@ let () =
      gave import/list/point about 12.8/10.2/8.8 MiB;
      8k words (64 KiB) + space_overhead 20 gave about
      12.3/9.3/8.4 MiB with import and scan times inside
-     run-to-run noise.  The trade is more frequent
+     run-to-run noise.  Phase 221, after the batch
+     payload-direct path and the allocation-free key
+     scan, 4k words (32 KiB) + space_overhead 10
+     measured import/point/list medians about
+     9448/6612/7320 KiB at 100k rows against
+     10032/6648/7468 for 8k/20 at phase 220; list scan
+     time rose about 0.25s -> 0.32s, import and point
+     times inside noise.  The trade is more frequent
      minor/major collections on allocation-heavy bulk
      work; the embedded library keeps the host's GC
      settings. *)
   Gc.set
     {
       (Gc.get ()) with
-      Gc.space_overhead = 20;
+      Gc.space_overhead = 10;
       Gc.max_overhead = 500;
-      Gc.minor_heap_size = 8192;
+      Gc.minor_heap_size = 4096;
     };
   let args = Array.to_list Sys.argv |> List.tl in
   let args =

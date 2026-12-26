@@ -20941,3 +20941,141 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   不声称内存已打平 sqlite（总峰值仍高约
   1.2–3.6MB，见上），不声称 lion 合并门槛
   满足。
+
+## 第二百二十一阶段（2026-12-26，内存：导入/点查净占用、DCE 评估，保持 PIE）
+
+- 口径：同 phase218–220 合成表 t(id,body) 行宽约
+  200B，1万/5万/10万行，3 次中位 KiB；duck daemon
+  峰值 VmHWM（batch row_put 2000/批导入、vacuum
+  快照状态 row_get 点查/row_list），CLI/sqlite
+  峰值 fork+wait4 ru_maxrss（C runner）；sqlite3
+  3.45.1 同表 PRIMARY KEY(id)。净占用 = 峰值 −
+  各自空跑基线（duck help、sqlite :memory:
+  select 1）。用户裁定：no-pie 曾议（phase220
+  实测约 −936KiB），本阶段用户明确裁定保持
+  PIE、不取 no-pie，ococ 主程序链接方式亦未动；
+  duck 二进制 file 核对仍为 pie executable。
+- 基线复现（改前中位）：空跑 duck 5756、sqlite
+  4396；导入 duck 10040/9956/10032（净
+  4284/4200/4276）、sqlite 6456/6352/6424（净
+  2060/1956/2028）；点查 duck 6808/6816/6648
+  （净 1052/1060/892）、sqlite 4484/4620/4500
+  （净 88/224/104）；list duck 7436/7628/7468
+  （净 1680/1872/1712）、sqlite 扫描
+  6224/6336/6332（净 1828/1940/1936，list 净
+  占用已打平）。归因读数：daemon idle/open
+  （stats，10万行）约 6504、空库约 6408，即点查
+  净占用大头是 daemon/serve 基线而非扫描驻留，
+  扫描本身只加约 300KiB；导入峰值对 batch
+  大小非单调（20k 行：100/200/500/1000/2000/
+  5000 每批峰值约 11072/11128/11728/11736/
+  10040/13804），checkpoint 阈值 512/768KiB 与
+  1.5/2MiB 均比 1MiB 差（约 10520/10584/
+  10324/11616@10万），去 Gc.compact 亦差
+  （10384），1MiB 阈值保持。点查扫描分配实测
+  （2万行 miss，Gc.counters）：改前约 329224
+  词（16.5 词/行），主因依次为每段 verify+decode
+  两块 16KiB 缓冲、uvarint Int64 装箱（约 12
+  词/行）、每行 key Text/variant/Some/ref。
+- DCE 评估：①--gc-sections 已实施（Linux，
+  bin/gen_duck_link_flags.sh 与 version script
+  并列；C stubs 加 -ffunction-sections/
+  -fdata-sections，lib/dune，全库 section 切分
+  语义中性、ococ 主程序无 gc-sections 不丢段）。
+  OCaml 每模块单一 .text/.data，gc-sections 切
+  不进模块内，只能丢未引用 C section/归档成员：
+  实测 .text −42KiB（叠加本阶段新代码后净
+  −30KiB、.data +6KiB），空跑交错 9 轮中位
+  5748→5656（gc）/5700（gc+function-sections），
+  收益约 50–90KiB、在噪声内但从未更高，保留。
+  ②链接面已是子集：nm 核对 duck 只含可达模块
+  Duck_* 9 个 + Json + Sqlite_file + stdlib/
+  unix/threads，298 模块单库中 tui/catalog/
+  notty 等未链入，pty/term C stubs 未拉入，
+  DT_NEEDED 仅 libm/libc；再拆 Sqlite_file/
+  geopoly 会破坏 standalone CLI 导入导出语义
+  一致性（phase220 已记），未取。③frametable
+  合计约 856KiB（Duck_db 341KiB、Sqlite_file
+  185KiB 为主），占 .data 1.37MiB 大头，PIE
+  重定位（.rela.dyn 约 1.0MiB）启动触碰；
+  -compact 已有，无进一步安全瘦身手段，未硬上。
+- 实施：(1) batch 帧 payload 直解析
+  （apply_batch_raw）：字段界校验、结构校验、
+  执行三遍游标走 payload，row_put/
+  row_put_qualified 的 cell 直接由 payload 切片
+  构建（一次拷贝进驻留行），不再物化整批字段
+  表（2000 行约 6000 字符串+list cell）且 body
+  不再二次拷贝；其它 sub-op 只物化自身参数表。
+  错误序与消息不变（字段界→结构→计数→
+  batchable→逐 op），原子性/txn guard/保存后
+  ack 共用 finish_batch 尾；idem 包裹的 batch
+  仍走字段表路径（明记）。(2) 每连接复用帧
+  缓冲（read_frame_raw_into），400KiB batch 帧
+  不再逐批新分配 major 堆块。(3) 点查 key
+  免分配比较（Key_eq matcher）：text key 在流
+  缓冲内逐字节比对不物化，int/null 同理跳过/
+  直比，many-key 桶扫描（Key_pred）仍物化 key
+  cell；overlay 为空时跳过每行哈希探针
+  （fold_matching_rows 与 fold_table_rows）。
+  (4) 流式段解析 uvarint 改 native int（饱和
+  哨兵保界检查消息、溢出形检查不变、段级
+  scratch ref 复用），parse/scan/key 三处同改；
+  verify+decode 共用 caller 16KiB 缓冲跨段复用。
+  点查 miss 分配 329224→9437 词（0.47 词/行）。
+  (5) duck 二进制 GC：minor heap 8k→4k words、
+  space_overhead 20→10（list 扫描时间约
+  0.25s→0.32s@10万，导入/点查时间噪声内）。
+  语义不变：插入序、重复键、缺席不造行、错误
+  分类、all-or-nothing、overlay 折叠、损坏段
+  整查 corrupt 均保持；不支持形明拒不造行。
+- 改后读数（中位 KiB，改前→改后，sqlite 对照）：
+  空跑 5756→5640（sqlite 4396）；导入
+  10040→9564@1万、9956→9440@5万、
+  10032→9556@10万（sqlite 6456/6352/6424）；
+  点查 6808→6472、6816→6596、6648→6560
+  （sqlite 4484/4620/4500）；list
+  7436→7356、7628→7448、7468→7648（sqlite
+  扫描 6224/6336/6332）。扣基线净占用：导入
+  duck 约 3916 vs sqlite 约 2028@10万（改前
+  4276），点查约 920 vs 约 104（改前 892，
+  净差在噪声内；stats 基线 6444，扫描本身只
+  加约 116），list 约 2008 vs 约 1936（净占用
+  基本打平，改前 1712）。导入时间约 2.9s@10万
+  与改前同量级，点查约 0.04s。
+- 与 sqlite 差距（诚实）：总峰值仍未打平——
+  空跑差约 1.2MB、点查差约 2.1MB、list 差约
+  1.3MB、导入差约 3.1MB。主因仍是 OCaml 运行时
+  + duck 代码面/frametable 页 + PIE 重定位的
+  基线（daemon idle 已约 6.4MB），不是数据驻留：
+  点查扫描净增约 116KiB、list 净占用已打平、
+  导入净占用约 1.9 倍 sqlite（驻留行至
+  checkpoint 的 6000 行上限 + 帧缓冲 + journal
+  编码）。剩余杠杆：no-pie（用户已裁定不取）、
+  拆 Sqlite_file/geopoly 出 duck 二进制（破坏
+  standalone 语义一致性）、导入驻留行转 journal
+  引用（overlay refs 化，未做）、通用表隐式
+  索引（点查时间仍 O(表) 扫描）。
+- 留后续（明记）：导入驻留 refs 化、idem batch
+  字段表路径、sealed 阈值内驻留行、legacy v2
+  重放驻留、batch sub-op row_list 整帧、
+  list_rows 调用方保留 list、通用表隐式索引、
+  嵌入式 ococ 主进程峰值。
+- 验证：新增 test_duck_phase221 40/40 ok（点查
+  命中/缺席/重复/null/int/长 text key 跨缓冲/
+  many 桶、miss 分配上界、overlay 插入/删除、
+  batch 混合 cell/重复键/混合 sub-op/错误序与
+  消息/原子性/插入序/txn 回滚与提交/qualified/
+  重连持久化）。phase19–220 与 test_duck_db
+  基线 7269 逐个亲跑全过，含 phase221 合计
+  7309 ok/0 fail（OPENCODE_DUCK_DAEMON=off，
+  无计时抖动重跑）。lib+bin 构建 rc=0
+  （4.14.1 -j2，含 main/pty_daemon_main/
+  duck_main）。TMPDIR 钉 .tmp-mem221 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；gc-sections 在
+  macOS/Windows 未验（仅 Linux 生成 flag，其余
+  平台保持默认链接）；嵌入式 ococ 主进程峰值
+  未测（GC 调优只在 duck 二进制）；不声称内存
+  已打平 sqlite（总峰值仍高约 1.2–3.1MB，见
+  上），不声称 lion 合并门槛满足。

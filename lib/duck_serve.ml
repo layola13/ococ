@@ -175,19 +175,27 @@ let encode_frame fields =
     fields;
   Buffer.contents frame
 
-let decode_payload_bytes payload =
-  let n = Bytes.length payload in
-  let u32 i =
-    (Char.code (Bytes.get payload i) lsl 24)
-    lor (Char.code (Bytes.get payload (i + 1)) lsl 16)
-    lor (Char.code (Bytes.get payload (i + 2)) lsl 8)
-    lor Char.code (Bytes.get payload (i + 3))
-  in
+let u32_at payload i =
+  (Char.code (Bytes.get payload i) lsl 24)
+  lor (Char.code (Bytes.get payload (i + 1)) lsl 16)
+  lor (Char.code (Bytes.get payload (i + 2)) lsl 8)
+  lor Char.code (Bytes.get payload (i + 3))
+
+(* Phase 221 memory: length-bounded decode over a
+   reusable frame buffer (the buffer may be larger
+   than the frame), plus a bounds-only validation walk
+   with identical errors that allocates no field
+   strings -- the batch fast path parses row_put
+   sub-ops straight out of the payload bytes instead
+   of materialising a 2000-row batch's whole field
+   list (about 6000 strings and list cells, each body
+   then copied a second time by [cell_of_field]). *)
+let decode_payload_bytes_len payload n =
   let rec go i acc =
     if i = n then Ok (List.rev acc)
     else if i + 4 > n then other "truncated frame field header"
     else
-      let len = u32 i in
+      let len = u32_at payload i in
       if len < 0 || len > max_field_bytes then
         other "frame field over size bound"
       else if i + 4 + len > n then other "truncated frame field"
@@ -196,6 +204,22 @@ let decode_payload_bytes payload =
           (Bytes.sub_string payload (i + 4) len :: acc)
   in
   go 0 []
+
+let decode_payload_bytes payload =
+  decode_payload_bytes_len payload (Bytes.length payload)
+
+let validate_payload_fields payload n =
+  let rec go i =
+    if i = n then Ok ()
+    else if i + 4 > n then other "truncated frame field header"
+    else
+      let len = u32_at payload i in
+      if len < 0 || len > max_field_bytes then
+        other "frame field over size bound"
+      else if i + 4 + len > n then other "truncated frame field"
+      else go (i + 4 + len)
+  in
+  go 0
 
 let decode_payload payload =
   decode_payload_bytes (Bytes.unsafe_of_string payload)
@@ -209,36 +233,45 @@ let write_all fd s =
   in
   go 0
 
-(* [None] on clean EOF at a frame boundary. *)
-let read_frame fd =
+(* [None] on clean EOF at a frame boundary.  Phase
+   221: the payload lands in a caller-owned reusable
+   buffer (grown to the largest frame seen on the
+   connection), so a bulk import's 400 KiB batch
+   frames stop churning a fresh major-heap block per
+   batch.  The returned length bounds the frame; the
+   buffer is only valid until the next read on it. *)
+let read_frame_raw_into fd buf =
   let header = Bytes.create 4 in
-  let rec read_exact buf off len =
+  let rec read_exact b off len =
     if len = 0 then `Full
     else
-      match Unix.read fd buf off len with
+      match Unix.read fd b off len with
       | 0 -> if off = 0 then `Eof else `Truncated
-      | r -> read_exact buf (off + r) (len - r)
+      | r -> read_exact b (off + r) (len - r)
   in
   match read_exact header 0 4 with
   | `Eof -> Ok None
   | `Truncated -> other "truncated frame header"
   | `Full ->
-      let len =
-        (Char.code (Bytes.get header 0) lsl 24)
-        lor (Char.code (Bytes.get header 1) lsl 16)
-        lor (Char.code (Bytes.get header 2) lsl 8)
-        lor Char.code (Bytes.get header 3)
-      in
+      let len = u32_at header 0 in
       if len < 0 || len > max_frame_bytes then
         other "frame over size bound"
-      else
-        let payload = Bytes.create len in
-        (match read_exact payload 0 len with
-         | `Full -> (
-             match decode_payload_bytes payload with
-             | Ok fields -> Ok (Some fields)
-             | Error _ as e -> e)
-         | _ -> other "truncated frame payload")
+      else begin
+        if Bytes.length !buf < len then
+          buf := Bytes.create len;
+        match read_exact !buf 0 len with
+        | `Full -> Ok (Some (!buf, len))
+        | _ -> other "truncated frame payload"
+      end
+
+let read_frame fd =
+  match read_frame_raw_into fd (ref (Bytes.create 0)) with
+  | Ok None -> Ok None
+  | Ok (Some (payload, len)) -> (
+      match decode_payload_bytes_len payload len with
+      | Ok fields -> Ok (Some fields)
+      | Error _ as e -> e)
+  | Error _ as e -> e
 
 let write_frame fd fields = write_all fd (encode_frame fields)
 
@@ -1623,12 +1656,49 @@ let fresh_internal_name srv tag =
   srv.txn_counter <- srv.txn_counter + 1;
   "\x00duck-" ^ tag ^ "-" ^ string_of_int srv.txn_counter
 
-let apply_batch srv ~in_txn ~save args =
-  let parse_int s =
-    match int_of_string_opt s with
-    | Some n when n >= 0 -> Ok n
-    | _ -> other ("bad batch count: " ^ s)
+let batch_parse_int s =
+  match int_of_string_opt s with
+  | Some n when n >= 0 -> Ok n
+  | _ -> other ("bad batch count: " ^ s)
+
+(* Shared batch tail: guard savepoint inside a
+   transaction, reload on failure outside one, reply
+   body shape and save-before-ack.  [run] executes the
+   sub-ops and returns their payloads in order. *)
+let finish_batch srv ~in_txn ~save n run =
+  let guard =
+    if in_txn then begin
+      let name = fresh_internal_name srv "batch" in
+      ignore (D.savepoint_classified srv.db name);
+      Some (name, srv.dirty)
+    end
+    else None
   in
+  match run () with
+  | Error _ as e ->
+      (match guard with
+       | Some (name, dirty_before) ->
+           ignore (D.rollback_to_classified srv.db name);
+           ignore (D.release_classified srv.db name);
+           srv.dirty <- dirty_before
+       | None -> ignore (reload srv));
+      e
+  | Ok payloads ->
+      (match guard with
+       | Some (name, _) ->
+           ignore (D.release_classified srv.db name)
+       | None -> ());
+      let body =
+        string_of_int n
+        :: List.concat_map
+             (fun p -> string_of_int (List.length p) :: p)
+             payloads
+      in
+      if save && srv.dirty then write_op srv (Ok body)
+      else Ok body
+
+let apply_batch srv ~in_txn ~save args =
+  let parse_int = batch_parse_int in
   (* Phase 220 memory: two passes over the field list
      instead of materialising an [(op, args)] list.
      The old parse copied every list spine twice
@@ -1699,40 +1769,194 @@ let apply_batch srv ~in_txn ~save args =
                        | Error _ as e -> e)
                   | _ -> other "truncated batch frame"
                 in
-                let guard =
-                  if in_txn then begin
-                    let name = fresh_internal_name srv "batch" in
-                    ignore (D.savepoint_classified srv.db name);
-                    Some (name, srv.dirty)
-                  end
-                  else None
-                in
-                (match run [] rest with
-                 | Error _ as e ->
-                     (match guard with
-                      | Some (name, dirty_before) ->
-                          ignore
-                            (D.rollback_to_classified srv.db name);
-                          ignore (D.release_classified srv.db name);
-                          srv.dirty <- dirty_before
-                      | None -> ignore (reload srv));
-                     e
-                 | Ok payloads ->
-                     (match guard with
-                      | Some (name, _) ->
-                          ignore (D.release_classified srv.db name)
-                      | None -> ());
-                     let body =
-                       string_of_int n
-                       :: List.concat_map
-                            (fun p ->
-                              string_of_int (List.length p) :: p)
-                            payloads
-                     in
-                     if save && srv.dirty then
-                       write_op srv (Ok body)
-                     else Ok body)))
+                finish_batch srv ~in_txn ~save n (fun () ->
+                    run [] rest)))
 
+
+(* Phase 221 memory: batch execution straight out of
+   the frame payload bytes.  The field-list path above
+   materialises every field of a 2000-row import batch
+   as a string plus a list cell (about 6000 of each),
+   and [cell_of_field] then copies each body a second
+   time dropping its [T] tag; the field list and the
+   payload are both live for the whole batch.  Here
+   the payload is walked by cursor three times
+   (field-bounds validation by the caller, batch
+   structure validation, execution) and [row_put] /
+   [row_put_qualified] cells are built directly from
+   their payload slice -- one copy, into the resident
+   row.  Other sub-ops materialise only their own
+   argument list, exactly as the field-list path.
+   Error order and messages are the historical ones:
+   field bounds, then structural, then count
+   mismatch, then not-batchable, then per-op.  The
+   payload must already have passed
+   [validate_payload_fields]; [args_pos] is the
+   offset of the batch count field. *)
+let apply_batch_raw srv ~in_txn ~save payload payload_len
+    args_pos =
+  let field_at pos =
+    let len = u32_at payload pos in
+    (pos + 4, len, pos + 4 + len)
+  in
+  let slice_string off len =
+    Bytes.sub_string payload off len
+  in
+  let slice_eq off len s =
+    len = String.length s
+    &&
+    let rec go i =
+      i = len || (Bytes.get payload (off + i) = s.[i] && go (i + 1))
+    in
+    go 0
+  in
+  let cell_of_slice off len =
+    if len = 1 && Bytes.get payload off = 'N' then Ok D.Null
+    else if len > 1 && Bytes.get payload off = 'I' then
+      match
+        Int64.of_string_opt (slice_string (off + 1) (len - 1))
+      with
+      | Some i -> Ok (D.Int i)
+      | None -> other ("bad int cell: " ^ slice_string off len)
+    else if len >= 1 && Bytes.get payload off = 'T' then
+      Ok (D.Text (slice_string (off + 1) (len - 1)))
+    else other ("bad cell field: " ^ slice_string off len)
+  in
+  if args_pos >= payload_len then other "empty batch frame"
+  else
+    let count_off, count_len, rest_pos = field_at args_pos in
+    match
+      batch_parse_int (slice_string count_off count_len)
+    with
+    | Error _ as e -> e
+    | Ok n ->
+        let rec skip_fields k pos =
+          if k = 0 then Some pos
+          else if pos >= payload_len then None
+          else
+            let _, _, next = field_at pos in
+            skip_fields (k - 1) next
+        in
+        let rec validate count bad pos =
+          if pos >= payload_len then Ok (count, bad)
+          else
+            let op_off, op_len, pos = field_at pos in
+            if pos >= payload_len then
+              other "truncated batch frame"
+            else
+              let argc_off, argc_len, pos = field_at pos in
+              match
+                batch_parse_int
+                  (slice_string argc_off argc_len)
+              with
+              | Error _ as e -> e
+              | Ok argc -> (
+                  match skip_fields argc pos with
+                  | None -> other "truncated batch frame"
+                  | Some pos ->
+                      validate (count + 1)
+                        (bad
+                        || not
+                             (batchable
+                                (slice_string op_off op_len)))
+                        pos)
+        in
+        (match validate 0 false rest_pos with
+         | Error _ as e -> e
+         | Ok (count, bad) ->
+             if count <> n then other "batch count mismatch"
+             else if bad then
+               other
+                 "batch sub-op not allowed (lifecycle/batch)"
+             else
+               let last_table = ref "" in
+               let table_of_slice off len =
+                 if slice_eq off len !last_table then
+                   !last_table
+                 else begin
+                   last_table := slice_string off len;
+                   !last_table
+                 end
+               in
+               let run_row_put qualified argc pos =
+                 (* [pos] at the table field; [argc] >= 1
+                    checked by the caller.  Cells parse
+                    before [dirty] is set, mirroring
+                    [apply_op]. *)
+                 let table_off, table_len, pos =
+                   field_at pos
+                 in
+                 let rec cells acc k pos =
+                   if k = 0 then Ok (List.rev acc, pos)
+                   else
+                     let off, len, pos = field_at pos in
+                     match cell_of_slice off len with
+                     | Ok cell -> cells (cell :: acc) (k - 1) pos
+                     | Error _ as e -> e
+                 in
+                 match cells [] (argc - 1) pos with
+                 | Error _ as e -> e
+                 | Ok (cells, pos) ->
+                     srv.dirty <- true;
+                     let table =
+                       table_of_slice table_off table_len
+                     in
+                     (match
+                        if qualified then
+                          D.insert_qualified_classified srv.db
+                            table cells
+                        else
+                          D.insert_classified srv.db table
+                            cells
+                      with
+                      | Ok () -> Ok ([], pos)
+                      | Error _ as e -> e)
+               in
+               let rec run acc pos =
+                 if pos >= payload_len then Ok (List.rev acc)
+                 else
+                   let op_off, op_len, pos = field_at pos in
+                   let argc_off, argc_len, pos =
+                     field_at pos
+                   in
+                   let argc =
+                     match
+                       batch_parse_int
+                         (slice_string argc_off argc_len)
+                     with
+                     | Ok argc -> argc
+                     | Error _ -> 0
+                   in
+                   let op = slice_string op_off op_len in
+                   if
+                     (op = "row_put"
+                     || op = "row_put_qualified")
+                     && argc >= 1
+                   then
+                     match
+                       run_row_put
+                         (op = "row_put_qualified")
+                         argc pos
+                     with
+                     | Ok (payload, pos) ->
+                         run (payload :: acc) pos
+                     | Error _ as e -> e
+                   else
+                     let rec args acc k pos =
+                       if k = 0 then (List.rev acc, pos)
+                       else
+                         let off, len, pos = field_at pos in
+                         args
+                           (slice_string off len :: acc)
+                           (k - 1) pos
+                     in
+                     let op_args, pos = args [] argc pos in
+                     (match apply_op srv op op_args with
+                      | Ok payload -> run (payload :: acc) pos
+                      | Error _ as e -> e)
+               in
+               finish_batch srv ~in_txn ~save n (fun () ->
+                   run [] rest_pos))
 let is_write_op = function
   | "kv_set" | "kv_delete" | "create_table" | "row_put"
   | "row_replace" | "row_delete_keys"
@@ -2282,13 +2506,78 @@ let dispatch_list srv session fd id op args =
 let handle_client srv fd =
   let greeted = ref false in
   let session = { txn = None } in
+  (* Phase 221: one reusable frame buffer per
+     connection; [batch] frames execute straight out
+     of it ([apply_batch_raw]) under the same lock
+     discipline [dispatch] applies to the field-list
+     path, every other frame decodes as before. *)
+  let frame_buf = ref (Bytes.create 0) in
   let rec loop () =
-    match read_frame fd with
-    | Error e ->
+    let frame =
+      match read_frame_raw_into fd frame_buf with
+      | Error e -> `Err e
+      | Ok None -> `Eof
+      | Ok (Some (payload, payload_len)) -> (
+          match validate_payload_fields payload payload_len with
+          | Error e -> `Err e
+          | Ok () ->
+              let batch_args_pos =
+                if (not !greeted) || payload_len = 0 then None
+                else
+                  let op_pos = 4 + u32_at payload 0 in
+                  if op_pos >= payload_len then None
+                  else if
+                    u32_at payload op_pos = 5
+                    && Bytes.sub_string payload (op_pos + 4) 5
+                       = "batch"
+                  then Some (op_pos + 9)
+                  else None
+              in
+              (match batch_args_pos with
+               | Some args_pos ->
+                   let id =
+                     Bytes.sub_string payload 4
+                       (u32_at payload 0)
+                   in
+                   let reply =
+                     if session.txn <> None then
+                       apply_batch_raw srv ~in_txn:true
+                         ~save:false payload payload_len
+                         args_pos
+                     else
+                       with_write srv.rw (fun () ->
+                           try
+                             apply_batch_raw srv ~in_txn:false
+                               ~save:true payload payload_len
+                               args_pos
+                           with exn ->
+                             ignore (reload srv);
+                             raise exn)
+                   in
+                   (match reply with
+                    | Ok payload ->
+                        write_frame fd (id :: "ok" :: payload)
+                    | Error e ->
+                        write_frame fd
+                          [ id; "err";
+                            D.error_kind_to_string e.kind;
+                            e.message ]);
+                   `Batch_done
+               | None -> (
+                   match
+                     decode_payload_bytes_len payload
+                       payload_len
+                   with
+                   | Ok fields -> `Fields fields
+                   | Error e -> `Err e)))
+    in
+    match frame with
+    | `Err e ->
         write_frame fd
           [ "0"; "err"; D.error_kind_to_string e.kind; e.message ]
-    | Ok None -> ()
-    | Ok (Some fields) -> (
+    | `Eof -> ()
+    | `Batch_done -> loop ()
+    | `Fields fields -> (
         match fields with
         | id :: op :: args ->
             let reply, keep, shutdown =

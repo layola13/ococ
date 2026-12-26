@@ -12474,13 +12474,23 @@ let dir_stream_chunk = 16384
    (payload-relative position, chunk, offset, length)
    before the buffer is reused, so it must consume or
    copy the bytes, never retain the chunk string. *)
-let stream_verify_frame_gen fd offset payload_len on_payload =
+(* Phase 221: caller-owned chunk buffer variant --
+   segment scans reuse one 16 KiB buffer across every
+   segment instead of allocating two per segment
+   (verify + decode), which dominated the allocation
+   count of a point-query scan. *)
+let stream_verify_frame_gen_buf fd offset payload_len buf
+    on_payload =
   if payload_len < 1 || payload_len > max_record_bytes then
     raise (Corrupt "frame length out of range");
   if u32_of_string (read_exact_at fd offset 4) 0 <> payload_len
   then raise (Corrupt "frame length mismatch");
   let lane = lane64_stream_create payload_len in
-  let buf = Bytes.create (min dir_stream_chunk payload_len) in
+  let buf =
+    if Bytes.length buf = 0 then
+      Bytes.create (min dir_stream_chunk payload_len)
+    else buf
+  in
   let head = Bytes.create (min 9 payload_len) in
   let head_len = ref 0 in
   ignore (Unix.lseek fd (offset + 4) Unix.SEEK_SET);
@@ -12506,6 +12516,14 @@ let stream_verify_frame_gen fd offset payload_len on_payload =
   if lane64_stream_finish lane <> trailer then
     raise (Corrupt "frame checksum mismatch");
   Bytes.unsafe_to_string head
+
+let stream_verify_frame_gen fd offset payload_len on_payload =
+  stream_verify_frame_gen_buf fd offset payload_len
+    (Bytes.create 0) on_payload
+
+let stream_verify_frame_buf fd offset payload_len buf =
+  stream_verify_frame_gen_buf fd offset payload_len buf
+    (fun _ _ _ _ -> ())
 
 let stream_verify_frame fd offset payload_len =
   stream_verify_frame_gen fd offset payload_len
@@ -12768,14 +12786,20 @@ let parse_segment payload n_cols expected_rows =
    the rows being materialized anyway.  Bounds, check
    order and messages mirror [parse_segment] and the
    cursor cell decoders it uses. *)
-let parse_segment_streamed fd offset payload_len n_cols
-    expected_rows =
-  let head = stream_verify_frame fd offset payload_len in
+let parse_segment_streamed ?(buf = Bytes.create 0) fd offset
+    payload_len n_cols expected_rows =
+  let head =
+    stream_verify_frame_buf fd offset payload_len buf
+  in
   if head = "" || (head.[0] <> 'T' && head.[0] <> 'S') then
     raise (Corrupt "bad segment record type");
   let compact = head.[0] = 'S' in
   let payload_start = offset + 4 in
-  let buf = Bytes.create dir_stream_chunk in
+  let buf =
+    if Bytes.length buf < dir_stream_chunk then
+      Bytes.create dir_stream_chunk
+    else buf
+  in
   let buf_pos = ref 0 in
   let buf_len = ref 0 in
   let cur = ref 0 in
@@ -12830,19 +12854,37 @@ let parse_segment_streamed fd offset payload_len n_cols
     if !v < 0 then raise (Corrupt "length overflow");
     !v
   in
+  (* Phase 221: native-int uvarint.  The Int64 form
+     boxed three int64s per varint byte -- the row
+     length alone cost about 12 allocated words per
+     row scanned.  Values past every caller's bound
+     saturate at [max_record_bytes + 1] so the
+     callers' bound checks raise their historical
+     messages; the overflow shape check is unchanged.
+     Scratch refs are segment-scoped and reused and
+     the loop is a [while]: a recursive helper closure
+     per call would itself allocate per row.
+     [uvarint] is never re-entered. *)
+  let uv_shift = ref 0 in
+  let uv_acc = ref 0 in
+  let uv_done = ref false in
   let uvarint () =
-    let rec go shift acc =
+    let cap = max_record_bytes + 1 in
+    uv_shift := 0;
+    uv_acc := 0;
+    uv_done := false;
+    while not !uv_done do
       need 1;
       let b = Char.code (byte ()) in
-      if shift > 63 || (shift = 63 && b > 1) then
+      if !uv_shift > 63 || (!uv_shift = 63 && b > 1) then
         raise (Corrupt "varint overflow");
-      let acc =
-        Int64.logor acc
-          (Int64.shift_left (Int64.of_int (b land 0x7f)) shift)
-      in
-      if b land 0x80 = 0 then acc else go (shift + 7) acc
-    in
-    go 0 0L
+      uv_acc :=
+        if !uv_acc >= cap || !uv_shift >= 31 then cap
+        else min cap (!uv_acc lor ((b land 0x7f) lsl !uv_shift));
+      if b land 0x80 = 0 then uv_done := true
+      else uv_shift := !uv_shift + 7
+    done;
+    !uv_acc
   in
   let cell_plain () =
     need 1;
@@ -12898,9 +12940,8 @@ let parse_segment_streamed fd offset payload_len n_cols
     end
     else if tag = 9 then begin
       let n = uvarint () in
-      if n < 0L || n > Int64.of_int max_cell_bytes then
+      if n > max_cell_bytes then
         raise (Corrupt "cell over bound");
-      let n = Int64.to_int n in
       need n;
       Text (bytes_exact n)
     end
@@ -12921,9 +12962,9 @@ let parse_segment_streamed fd offset payload_len n_cols
     let len =
       if compact then begin
         let v = uvarint () in
-        if v < 0L || v > Int64.of_int max_record_bytes then
+        if v > max_record_bytes then
           raise (Corrupt "segment row length out of range");
-        Int64.to_int v
+        v
       end
       else u32 ()
     in
@@ -15347,14 +15388,21 @@ let sorted_probe ~want_meta db path frame_offset si key =
    payload copy is allocated.  Bounds, check order and
    messages mirror the whole-payload scan and the
    cursor cell decoders it uses. *)
-let scan_segment_streamed fd seg col add =
-  let head = stream_verify_frame fd seg.seg_offset seg.seg_len in
+let scan_segment_streamed ?(buf = Bytes.create 0) fd seg col
+    add =
+  let head =
+    stream_verify_frame_buf fd seg.seg_offset seg.seg_len buf
+  in
   if head = "" || (head.[0] <> 'T' && head.[0] <> 'S') then
     raise (Corrupt "bad segment record type");
   let compact = head.[0] = 'S' in
   let payload_len = seg.seg_len in
   let payload_start = seg.seg_offset + 4 in
-  let buf = Bytes.create dir_stream_chunk in
+  let buf =
+    if Bytes.length buf < dir_stream_chunk then
+      Bytes.create dir_stream_chunk
+    else buf
+  in
   let buf_pos = ref 0 in
   let buf_len = ref 0 in
   let cur = ref 0 in
@@ -15449,19 +15497,37 @@ let scan_segment_streamed fd seg col add =
     if !v < 0 then raise (Corrupt "length overflow");
     !v
   in
+  (* Phase 221: native-int uvarint.  The Int64 form
+     boxed three int64s per varint byte -- the row
+     length alone cost about 12 allocated words per
+     row scanned.  Values past every caller's bound
+     saturate at [max_record_bytes + 1] so the
+     callers' bound checks raise their historical
+     messages; the overflow shape check is unchanged.
+     Scratch refs are segment-scoped and reused and
+     the loop is a [while]: a recursive helper closure
+     per call would itself allocate per row.
+     [uvarint] is never re-entered. *)
+  let uv_shift = ref 0 in
+  let uv_acc = ref 0 in
+  let uv_done = ref false in
   let uvarint () =
-    let rec go shift acc =
+    let cap = max_record_bytes + 1 in
+    uv_shift := 0;
+    uv_acc := 0;
+    uv_done := false;
+    while not !uv_done do
       need 1;
       let b = Char.code (byte ()) in
-      if shift > 63 || (shift = 63 && b > 1) then
+      if !uv_shift > 63 || (!uv_shift = 63 && b > 1) then
         raise (Corrupt "varint overflow");
-      let acc =
-        Int64.logor acc
-          (Int64.shift_left (Int64.of_int (b land 0x7f)) shift)
-      in
-      if b land 0x80 = 0 then acc else go (shift + 7) acc
-    in
-    go 0 0L
+      uv_acc :=
+        if !uv_acc >= cap || !uv_shift >= 31 then cap
+        else min cap (!uv_acc lor ((b land 0x7f) lsl !uv_shift));
+      if b land 0x80 = 0 then uv_done := true
+      else uv_shift := !uv_shift + 7
+    done;
+    !uv_acc
   in
   let skip_plain () =
     need 1;
@@ -15510,10 +15576,10 @@ let scan_segment_streamed fd seg col add =
     end
     else if tag = 9 then begin
       let n = uvarint () in
-      if n < 0L || n > Int64.of_int max_cell_bytes then
+      if n > max_cell_bytes then
         raise (Corrupt "cell over bound");
-      need (Int64.to_int n);
-      consume (Int64.to_int n)
+      need n;
+      consume n
     end
     else if tag >= 16 then begin
       need (tag - 16);
@@ -15553,9 +15619,8 @@ let scan_segment_streamed fd seg col add =
     end
     else if tag = 9 then begin
       let n = uvarint () in
-      if n < 0L || n > Int64.of_int max_cell_bytes then
+      if n > max_cell_bytes then
         raise (Corrupt "cell over bound");
-      let n = Int64.to_int n in
       need n;
       Text (bytes_exact n)
     end
@@ -15574,9 +15639,9 @@ let scan_segment_streamed fd seg col add =
     let len =
       if compact then begin
         let v = uvarint () in
-        if v < 0L || v > Int64.of_int max_record_bytes then
+        if v > max_record_bytes then
           raise (Corrupt "segment row length out of range");
-        Int64.to_int v
+        v
       end
       else u32 ()
     in
@@ -17337,6 +17402,9 @@ let fold_table_rows t init f =
         (fun () ->
           let acc = ref init in
           let count = ref 0 in
+          (* Phase 221: one chunk buffer for every
+             segment's verify + decode. *)
+          let scan_buf = Bytes.create dir_stream_chunk in
           Array.iteri
             (fun i seg ->
               let rows, spans =
@@ -17344,9 +17412,9 @@ let fold_table_rows t init f =
                 | Some cached -> cached
                 | None ->
                     if st.st_format >= 4 then
-                      parse_segment_streamed fd seg.seg_offset
-                        seg.seg_len (List.length t.columns)
-                        seg.seg_rows
+                      parse_segment_streamed ~buf:scan_buf fd
+                        seg.seg_offset seg.seg_len
+                        (List.length t.columns) seg.seg_rows
                     else
                       parse_segment
                         (read_frame_at st.st_format fd
@@ -17356,7 +17424,13 @@ let fold_table_rows t init f =
               List.iter2
                 (fun row (start, _len) ->
                   let offset = seg.seg_offset + 4 + start in
-                  match Hashtbl.find_opt t.ov_replaced offset with
+                  (* Phase 221: skip the per-row overlay
+                     hash probe on a clean snapshot. *)
+                  match
+                    if Hashtbl.length t.ov_replaced > 0 then
+                      Hashtbl.find_opt t.ov_replaced offset
+                    else None
+                  with
                   | Some None -> ()
                   | Some (Some replacement) ->
                       incr count;
@@ -17384,23 +17458,45 @@ let fold_table_rows t init f =
    count verification and error messages mirror
    [parse_segment] / [fold_table_rows]; a corrupt
    segment anywhere still fails the whole scan. *)
+(* Phase 221 memory: how a keyed scan decides a match.
+   [Key_eq] (the single-key point reads) compares the
+   key cell in place in the stream buffer -- a text key
+   is byte-compared as it passes, never materialised,
+   so a 100k-row scan allocates no per-row key string,
+   variant or [Some] box.  [Key_pred] (the many-key
+   bucket scans) still materialises the key cell for
+   the predicate. *)
+type key_matcher = Key_eq of cell | Key_pred of (cell -> bool)
+
+let matcher_test matcher cell =
+  match matcher with
+  | Key_eq key -> cell = key
+  | Key_pred pred -> pred cell
+
 (* Phase 218 streamed key scan of one lane64 segment:
    checksum-verified through the bounded buffer first
    (same checks/messages as [parse_segment_streamed]),
    then cursor-decoded through the same buffer keeping
    only the key cell of each row -- non-key text is
    skipped by cursor advance, never allocated.
-   [on_row start len key_cell] fires per row in order;
-   [start]/[len] are payload-relative so the caller can
-   re-read a matched row span. *)
-let scan_segment_streamed_key fd seg n_cols col on_row =
+   [on_row compact start len matched] fires per row in
+   order; [start]/[len] are payload-relative so the
+   caller can re-read a matched row span. *)
+let scan_segment_streamed_key buf fd seg n_cols col matcher
+    on_row =
   let payload_len = seg.seg_len in
-  let head = stream_verify_frame fd seg.seg_offset payload_len in
+  let head =
+    stream_verify_frame_buf fd seg.seg_offset payload_len buf
+  in
   if head = "" || (head.[0] <> 'T' && head.[0] <> 'S') then
     raise (Corrupt "bad segment record type");
   let compact = head.[0] = 'S' in
   let payload_start = seg.seg_offset + 4 in
-  let buf = Bytes.create dir_stream_chunk in
+  let buf =
+    if Bytes.length buf < dir_stream_chunk then
+      Bytes.create dir_stream_chunk
+    else buf
+  in
   let buf_pos = ref 0 in
   let buf_len = ref 0 in
   let cur = ref 0 in
@@ -17460,19 +17556,37 @@ let scan_segment_streamed_key fd seg n_cols col on_row =
     if !v < 0 then raise (Corrupt "length overflow");
     !v
   in
+  (* Phase 221: native-int uvarint.  The Int64 form
+     boxed three int64s per varint byte -- the row
+     length alone cost about 12 allocated words per
+     row scanned.  Values past every caller's bound
+     saturate at [max_record_bytes + 1] so the
+     callers' bound checks raise their historical
+     messages; the overflow shape check is unchanged.
+     Scratch refs are segment-scoped and reused and
+     the loop is a [while]: a recursive helper closure
+     per call would itself allocate per row.
+     [uvarint] is never re-entered. *)
+  let uv_shift = ref 0 in
+  let uv_acc = ref 0 in
+  let uv_done = ref false in
   let uvarint () =
-    let rec go shift acc =
+    let cap = max_record_bytes + 1 in
+    uv_shift := 0;
+    uv_acc := 0;
+    uv_done := false;
+    while not !uv_done do
       need 1;
       let b = Char.code (byte ()) in
-      if shift > 63 || (shift = 63 && b > 1) then
+      if !uv_shift > 63 || (!uv_shift = 63 && b > 1) then
         raise (Corrupt "varint overflow");
-      let acc =
-        Int64.logor acc
-          (Int64.shift_left (Int64.of_int (b land 0x7f)) shift)
-      in
-      if b land 0x80 = 0 then acc else go (shift + 7) acc
-    in
-    go 0 0L
+      uv_acc :=
+        if !uv_acc >= cap || !uv_shift >= 31 then cap
+        else min cap (!uv_acc lor ((b land 0x7f) lsl !uv_shift));
+      if b land 0x80 = 0 then uv_done := true
+      else uv_shift := !uv_shift + 7
+    done;
+    !uv_acc
   in
   (* [keep] materializes the cell; otherwise only its
      shape/bounds are validated, mirroring
@@ -17544,9 +17658,8 @@ let scan_segment_streamed_key fd seg n_cols col on_row =
     end
     else if tag = 9 then begin
       let n = uvarint () in
-      if n < 0L || n > Int64.of_int max_cell_bytes then
+      if n > max_cell_bytes then
         raise (Corrupt "cell over bound");
-      let n = Int64.to_int n in
       need n;
       if keep then Text (bytes_exact n)
       else begin
@@ -17565,6 +17678,113 @@ let scan_segment_streamed_key fd seg n_cols col on_row =
     end
     else raise (Corrupt "bad compact cell tag")
   in
+  (* Phase 221: decide the key cell's match in place.
+     Bounds checks and messages mirror [cell_plain] /
+     [cell_compact] above exactly; only the retention
+     differs -- [Key_eq] text compares byte by byte as
+     the cursor passes (consuming the whole cell even
+     on mismatch, so row-length validation is
+     unchanged) and allocates nothing.  Scratch refs
+     are segment-scoped: per-row refs/closures would
+     themselves allocate per row. *)
+  let text_ok = ref true in
+  let row_matched = ref false in
+  let text_match n =
+    match matcher with
+    | Key_eq (Text want) ->
+        if n <> String.length want then begin
+          skip n;
+          false
+        end
+        else begin
+          text_ok := true;
+          for i = 0 to n - 1 do
+            if byte () <> want.[i] then text_ok := false
+          done;
+          !text_ok
+        end
+    | Key_eq _ ->
+        skip n;
+        false
+    | Key_pred pred -> pred (Text (bytes_exact n))
+  in
+  let key_match_plain () =
+    need 1;
+    match byte () with
+    | '\000' -> matcher_test matcher Null
+    | '\001' ->
+        need 8;
+        (match matcher with
+         | Key_eq (Text _ | Null) ->
+             skip 8;
+             false
+         | _ ->
+             let acc = ref 0L in
+             for _ = 1 to 8 do
+               acc :=
+                 Int64.logor (Int64.shift_left !acc 8)
+                   (Int64.of_int (Char.code (byte ())))
+             done;
+             matcher_test matcher (Int !acc))
+    | '\002' ->
+        let n = u32 () in
+        need n;
+        if n > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        text_match n
+    | _ -> raise (Corrupt "bad cell tag")
+  in
+  let key_match_compact () =
+    need 1;
+    let tag = Char.code (byte ()) in
+    if tag = 0 then matcher_test matcher Null
+    else if tag >= 1 && tag <= 8 then begin
+      need tag;
+      match matcher with
+      | Key_eq (Text _ | Null) ->
+          skip tag;
+          false
+      | _ ->
+          let v =
+            if tag <= 7 then begin
+              let acc = ref 0 in
+              let first = ref 0 in
+              for k = 0 to tag - 1 do
+                let b = Char.code (byte ()) in
+                if k = 0 then first := b;
+                acc := (!acc lsl 8) lor b
+              done;
+              Int64.of_int
+                (if !first >= 128 then
+                   !acc - (1 lsl (8 * tag))
+                 else !acc)
+            end
+            else begin
+              let acc = ref 0L in
+              for _ = 1 to 8 do
+                acc :=
+                  Int64.logor (Int64.shift_left !acc 8)
+                    (Int64.of_int (Char.code (byte ())))
+              done;
+              !acc
+            end
+          in
+          matcher_test matcher (Int v)
+    end
+    else if tag = 9 then begin
+      let n = uvarint () in
+      if n > max_cell_bytes then
+        raise (Corrupt "cell over bound");
+      need n;
+      text_match n
+    end
+    else if tag >= 16 then begin
+      let n = tag - 16 in
+      need n;
+      text_match n
+    end
+    else raise (Corrupt "bad compact cell tag")
+  in
   ignore (byte ());
   let n = u32 () in
   if n <> seg.seg_rows then
@@ -17573,30 +17793,34 @@ let scan_segment_streamed_key fd seg n_cols col on_row =
     let len =
       if compact then begin
         let v = uvarint () in
-        if v < 0L || v > Int64.of_int max_record_bytes then
+        if v > max_record_bytes then
           raise (Corrupt "segment row length out of range");
-        Int64.to_int v
+        v
       end
       else u32 ()
     in
     let start = !cur in
     need len;
-    let key_cell = ref None in
+    row_matched := false;
     for j = 0 to n_cols - 1 do
-      let cell =
-        if compact then cell_compact (j = col)
-        else cell_plain (j = col)
-      in
-      if j = col then key_cell := Some cell
+      if j = col then
+        row_matched :=
+          if compact then key_match_compact ()
+          else key_match_plain ()
+      else
+        ignore
+          (if compact then cell_compact false
+           else cell_plain false)
     done;
     if !cur <> start + len then
       raise (Corrupt "segment row length mismatch");
-    on_row compact start len !key_cell
+    on_row compact start len !row_matched
   done;
   if !cur <> payload_len then
     raise (Corrupt "trailing bytes in segment")
 
-let fold_matching_rows t col wanted init f =
+let fold_matching_rows t col matcher init f =
+  let wanted cell = matcher_test matcher cell in
   match t.snap with
   | None ->
       List.fold_left
@@ -17628,6 +17852,17 @@ let fold_matching_rows t col wanted init f =
         (fun () ->
           let acc = ref init in
           let count = ref 0 in
+          (* Phase 221: the common clean-snapshot scan
+             has no overlay replacements; skip the
+             per-row hash probe entirely then. *)
+          let has_replaced =
+            Hashtbl.length t.ov_replaced > 0
+          in
+          let replaced offset =
+            if has_replaced then
+              Hashtbl.find_opt t.ov_replaced offset
+            else None
+          in
           let consider row =
             incr count;
             if
@@ -17636,6 +17871,9 @@ let fold_matching_rows t col wanted init f =
               | None -> false
             then acc := f !acc row
           in
+          (* Phase 221: one chunk buffer for every
+             segment's verify + decode. *)
+          let scan_buf = Bytes.create dir_stream_chunk in
           Array.iteri
             (fun i seg ->
               match st.st_cache.(i) with
@@ -17643,29 +17881,25 @@ let fold_matching_rows t col wanted init f =
                   List.iter2
                     (fun row (start, _len) ->
                       let offset = seg.seg_offset + 4 + start in
-                      match
-                        Hashtbl.find_opt t.ov_replaced offset
-                      with
+                      match replaced offset with
                       | Some None -> ()
                       | Some (Some replacement) ->
                           consider replacement
                       | None -> consider row)
                     rows spans
               | None when st.st_format >= 4 ->
-                  scan_segment_streamed_key fd seg
-                    (List.length t.columns) col
-                    (fun compact start len key_cell ->
+                  scan_segment_streamed_key scan_buf fd seg
+                    (List.length t.columns) col matcher
+                    (fun compact start len matched ->
                       let offset = seg.seg_offset + 4 + start in
-                      match
-                        Hashtbl.find_opt t.ov_replaced offset
-                      with
+                      match replaced offset with
                       | Some None -> ()
                       | Some (Some replacement) ->
                           consider replacement
                       | None -> (
                           incr count;
-                          match key_cell with
-                          | Some cell when wanted cell ->
+                          match matched with
+                          | true ->
                               let row_bytes =
                                 read_exact_at fd offset len
                               in
@@ -17730,7 +17964,7 @@ let fold_matching_rows t col wanted init f =
                     if cur.pos <> start + len then
                       raise (Corrupt "segment row length mismatch");
                     let offset = seg.seg_offset + 4 + start in
-                    match Hashtbl.find_opt t.ov_replaced offset with
+                    match replaced offset with
                     | Some None -> ()
                     | Some (Some replacement) ->
                         consider replacement
@@ -17841,7 +18075,7 @@ let lookup_by_classified db table column key =
               Result.map List.rev
                 (with_query_classified (fun () ->
                      fold_matching_rows t col
-                       (fun cell -> cell = key)
+                       (Key_eq key)
                        [] (fun acc row -> row :: acc)))
           | Some ki -> (
               match
@@ -17944,7 +18178,7 @@ let lookup_meta_entries_classified db t _table col ki key =
       (* phase 218: segment-streamed scan *)
       Result.map List.rev
         (with_query_classified (fun () ->
-             fold_matching_rows t col (fun cell -> cell = key) []
+             fold_matching_rows t col (Key_eq key) []
                (fun acc row ->
                  { meta_offset = None;
                    meta_row_len = row_serialized_len db row;
@@ -18143,7 +18377,7 @@ let lookup_many_meta_by_classified db table column keys =
                     keys)
                 (with_query_classified (fun () ->
                      fold_matching_rows t col
-                       (fun cell -> Hashtbl.mem wanted cell)
+                       (Key_pred (fun cell -> Hashtbl.mem wanted cell))
                        () (fun () row ->
                          match List.nth_opt row col with
                          | Some cell -> (
@@ -18297,7 +18531,7 @@ let lookup_many_by_classified db table column keys =
                     keys)
                 (with_query_classified (fun () ->
                      fold_matching_rows t col
-                       (fun cell -> Hashtbl.mem wanted cell)
+                       (Key_pred (fun cell -> Hashtbl.mem wanted cell))
                        () (fun () row ->
                          match List.nth_opt row col with
                          | Some cell -> (

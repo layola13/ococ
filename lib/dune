@@ -8,10 +8,17 @@
  ; to the whole library (one library, no per-module
  ; flags); constant sharing is semantics-neutral.
  (ocamlopt_flags -compact)
+ ; Phase 221 memory (DCE): per-function/data sections
+ ; so the duck binary's --gc-sections link (bin/dune)
+ ; can drop unreferenced C stub code.  Section
+ ; splitting alone changes no semantics; binaries
+ ; linked without --gc-sections (ococ main) keep
+ ; every section.
  (foreign_stubs
   (language c)
   (names pty_stubs term_stubs duck_stubs)
-  (flags -D_GNU_SOURCE -fPIC))
+  (flags -D_GNU_SOURCE -fPIC -ffunction-sections
+   -fdata-sections))
  ; Phase 220: libcrypto/libz are dlopen'ed lazily by
  ; duck_stubs.c on first sealed use, not linked --
  ; linking libcrypto cost ~1.35 MiB RSS in every
