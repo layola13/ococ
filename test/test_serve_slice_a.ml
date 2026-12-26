@@ -121149,4 +121149,230 @@ None, None ));
            0 results
          = 19900));
 
+  (* D408 (self-select, serve P0, codemode skipped):
+     Global_paths deep boundary remainder. D75 pinned join/env_or
+     basics, resolve_path absolute-wins and dot collapse,
+     database_path empty/subdir/absolute, TEST_HOME, passwd
+     fallback, trailing-slash/empty fallbacks, root and relative
+     HOME/XDG, names order and ensure creating exactly the seven
+     directories. D216 pinned :memory: spelling variants, os_home
+     whitespace, double-slash/tilde/relative verbatim roots,
+     entries order and get misses, mkdir_p under file/symlink/
+     loop and ensure under file. This face deepens the remainder:
+     join with empty/slashed/dot names, join_all empty and
+     absolute-looking parts at scale, env_or whitespace and
+     falsey-looking values, resolve_path empty/root names,
+     dot-like segments, trailing and repeated slashes, verbatim
+     backslash/colon/space segments, dotdot chains past root,
+     relative dot bases, database_path slash/dot spellings and
+     :memory: as a path segment, os_home root/space verbatim,
+     of_env single-root independence, config-dir isolation,
+     TMPDIR root/space, HOME trailing slash, entries exact
+     values with get over every name and names/entries key-set
+     equality, mkdir_p deep idempotence, and both ensure entry
+     points creating nested fields without home/cache/db.
+     Probe-verified against verbatim lib/global_paths.ml;
+     native deferred.
+     Residuals pinned as-is for muse ruling: join never
+     normalizes (empty name leaves a trailing slash, an
+     absolute-looking name is appended verbatim, dot segments
+     survive join and only collapse in resolve_path);
+     resolve_path drops trailing slashes and treats backslash,
+     colon and space as ordinary segment bytes; a relative
+     TMPDIR or config dir stays relative; entries and names
+     carry the same ten keys in different orders. *)
+  (let module GP = Global_paths in
+   let env408 pairs name = List.assoc_opt name pairs in
+   check "D408 join empty name and root dir"
+     (GP.join "/a" "" = "/a/" && GP.join "" "" = "" && GP.join "/" "" = "/"
+      && GP.join "/" "x" = "/x" && GP.join "/a//" "x" = "/a//x");
+   check "D408 join slashed and dot names verbatim"
+     (GP.join "/a" "/b" = "/a//b" && GP.join "/a" "." = "/a/."
+      && GP.join "/a" ".." = "/a/.." && GP.join "rel" "a/b" = "rel/a/b");
+   check "D408 join_all empty and absolute-looking parts"
+     (GP.join_all "/a" [ ""; "b" ] = "/a/b"
+      && GP.join_all "" [ ""; "" ] = ""
+      && GP.join_all "/a" [ "/b"; "c" ] = "/a//b/c"
+      && GP.join_all "" [ "a"; ""; "b" ] = "a/b");
+   check "D408 join_all hundred parts"
+     (let joined = GP.join_all "/r" (List.init 100 (fun _ -> "x")) in
+      String.length joined = 202
+      && String.sub joined 0 4 = "/r/x"
+      && String.sub joined 198 4 = "/x/x");
+   check "D408 env_or whitespace and falsey-looking kept"
+     (GP.env_or (env408 [ ("A", " ") ]) "A" "fb" = " "
+      && GP.env_or (env408 [ ("A", "0") ]) "A" "fb" = "0"
+      && GP.env_or (env408 [ ("A", "false") ]) "A" "fb" = "false"
+      && GP.env_or (env408 [ ("B", "v") ]) "A" "" = "");
+   check "D408 env_or asks exact name"
+     (GP.env_or (fun n -> if n = "XDG_DATA_HOME" then Some "/x" else None)
+        "XDG_DATA_HOME" "fb"
+      = "/x"
+      && GP.env_or (fun n -> if n = "xdg_data_home" then Some "/x" else None)
+           "XDG_DATA_HOME" "fb"
+         = "fb");
+   check "D408 resolve empty and root names"
+     (GP.resolve_path "/a/b" "" = "/a/b" && GP.resolve_path "/" "" = "/"
+      && GP.resolve_path "/a" "/" = "/" && GP.resolve_path "/a/b" "." = "/a/b"
+      && GP.resolve_path "/a/b" ".." = "/a");
+   check "D408 resolve dot-like segments kept"
+     (GP.resolve_path "/a" "..." = "/a/..."
+      && GP.resolve_path "/a" "..a" = "/a/..a"
+      && GP.resolve_path "/a" "a.." = "/a/a.."
+      && GP.resolve_path "/a" ".a" = "/a/.a"
+      && GP.resolve_path "/a" "a/./.../b" = "/a/a/.../b");
+   check "D408 resolve trailing and repeated slashes dropped"
+     (GP.resolve_path "/x" "/a//b//" = "/a/b"
+      && GP.resolve_path "/x" "a///b" = "/x/a/b"
+      && GP.resolve_path "/x/" "a/" = "/x/a"
+      && GP.resolve_path "//x//y" "z" = "/x/y/z");
+   check "D408 resolve backslash colon space verbatim"
+     (GP.resolve_path "/a" "b\\c" = "/a/b\\c"
+      && GP.resolve_path "/a" "c:d" = "/a/c:d"
+      && GP.resolve_path "/a" "a b" = "/a/a b"
+      && GP.resolve_path "/a" " lead" = "/a/ lead");
+   check "D408 resolve dotdot chains past root"
+     (GP.resolve_path "/a/b/c" "../../.." = "/"
+      && GP.resolve_path "/a/b/c" "../../../x" = "/x"
+      && GP.resolve_path "/x/y" "a/../../b" = "/x/b"
+      && GP.resolve_path "/x" "a/b/../../../c" = "/c");
+   check "D408 resolve relative dot bases against cwd"
+     (GP.resolve_path "." "f408" = Sys.getcwd () ^ "/f408"
+      && GP.resolve_path "./rel408" "f" = Sys.getcwd () ^ "/rel408/f"
+      && GP.resolve_path "rel408/." "f" = Sys.getcwd () ^ "/rel408/f");
+   check "D408 database slash and dot spellings"
+     (GP.database_path (env408 [ ("OPENCODE_DB", "x.db/") ]) "/d" = "/d/x.db"
+      && GP.database_path (env408 [ ("OPENCODE_DB", "//abs//x.db") ]) "/d"
+         = "/abs/x.db"
+      && GP.database_path (env408 [ ("OPENCODE_DB", "a/./b/../c.db") ]) "/d"
+         = "/d/a/c.db"
+      && GP.database_path (env408 [ ("OPENCODE_DB", "/") ]) "/d" = "/");
+   check "D408 database memory as segment not special"
+     (GP.database_path (env408 [ ("OPENCODE_DB", ":memory:/x") ]) "/d"
+      = "/d/:memory:/x"
+      && GP.database_path (env408 [ ("OPENCODE_DB", ":memory:") ]) ""
+         = ":memory:"
+      && GP.database_path (env408 [ ("OPENCODE_DB", ":memory:") ]) "rel"
+         = ":memory:");
+   check "D408 os_home root and space verbatim"
+     (GP.os_home (env408 [ ("HOME", "/") ]) = "/"
+      && GP.os_home (env408 [ ("HOME", "//") ]) = "//"
+      && GP.os_home (env408 [ ("HOME", "/a b") ]) = "/a b");
+   check "D408 of_env cache root independence"
+     (let p =
+        GP.of_env
+          (env408 [ ("HOME", "/h408"); ("XDG_CACHE_HOME", "/only-cache") ])
+      in
+      p.cache = "/only-cache/opencode" && p.bin = "/only-cache/opencode/bin"
+      && p.data = "/h408/.local/share/opencode"
+      && p.log = "/h408/.local/share/opencode/log"
+      && p.repos = "/h408/.local/share/opencode/repos"
+      && p.config = "/h408/.config/opencode"
+      && p.state = "/h408/.local/state/opencode");
+   check "D408 of_env config dir isolation"
+     (let p =
+        GP.of_env
+          (env408
+             [
+               ("HOME", "/h408");
+               ("XDG_CONFIG_HOME", "/xcfg");
+               ("OPENCODE_CONFIG_DIR", "rel-cfg408");
+             ])
+      in
+      p.config = "rel-cfg408" && p.data = "/h408/.local/share/opencode"
+      && p.cache = "/h408/.cache/opencode" && p.tmp = "/tmp/opencode");
+   check "D408 of_env tmpdir root trailing space"
+     ((GP.of_env (env408 [ ("HOME", "/h"); ("TMPDIR", "/") ])).tmp
+      = "/opencode"
+      && (GP.of_env (env408 [ ("HOME", "/h"); ("TMPDIR", "/tmp/") ])).tmp
+         = "/tmp/opencode"
+      && (GP.of_env (env408 [ ("HOME", "/h"); ("TMPDIR", " ") ])).tmp
+         = " /opencode");
+   check "D408 of_env home trailing slash"
+     (let p = GP.of_env (env408 [ ("HOME", "/home/u408/") ]) in
+      p.home = "/home/u408/"
+      && p.data = "/home/u408/.local/share/opencode"
+      && p.cache = "/home/u408/.cache/opencode"
+      && p.db = "/home/u408/.local/share/opencode/opencode.db");
+   check "D408 entries exact values get every name"
+     (let p : GP.t =
+        {
+          home = "H";
+          data = "D";
+          cache = "C";
+          config = "G";
+          state = "S";
+          tmp = "T";
+          bin = "B";
+          log = "L";
+          repos = "R";
+          db = "DB";
+        }
+      in
+      GP.entries p
+      = [
+          ("home", "H");
+          ("data", "D");
+          ("cache", "C");
+          ("config", "G");
+          ("state", "S");
+          ("tmp", "T");
+          ("bin", "B");
+          ("log", "L");
+          ("repos", "R");
+          ("db", "DB");
+        ]
+      && List.for_all
+           (fun (k, v) -> GP.get p k = Some v)
+           (GP.entries p)
+      && List.sort compare GP.names
+         = List.sort compare (List.map fst (GP.entries p))
+      && List.length GP.names = 10
+      && List.length (GP.entries (GP.current ())) = 10);
+   check "D408 mkdir_p deep idempotent file no-op"
+     (let root = Filename.temp_file "d408-gp" "" in
+      Sys.remove root;
+      Unix.mkdir root 0o755;
+      let deep = root ^ "/a/b/c/d" in
+      GP.mkdir_p deep;
+      GP.mkdir_p deep;
+      let file = root ^ "/afile" in
+      close_out (open_out file);
+      GP.mkdir_p file;
+      let ok =
+        Sys.is_directory deep && Sys.is_directory (root ^ "/a/b")
+        && not (Sys.is_directory file)
+      in
+      ok);
+   check "D408 both ensure nested without home cache db"
+     (let root = Filename.temp_file "d408-ensure" "" in
+      Sys.remove root;
+      Unix.mkdir root 0o755;
+      let mk suffix : GP.t =
+        {
+          home = root ^ suffix ^ "/home";
+          data = root ^ suffix ^ "/x/data";
+          cache = root ^ suffix ^ "/cache";
+          config = root ^ suffix ^ "/x/config";
+          state = root ^ suffix ^ "/x/state";
+          tmp = root ^ suffix ^ "/x/tmp";
+          bin = root ^ suffix ^ "/y/bin";
+          log = root ^ suffix ^ "/x/data/log";
+          repos = root ^ suffix ^ "/x/data/repos";
+          db = root ^ suffix ^ "/x/data/x.db";
+        }
+      in
+      let a = mk "/a" in
+      GP.ensure_dirs a;
+      let b = mk "/b" in
+      GP.ensure_directories b;
+      let all p =
+        List.for_all Sys.is_directory
+          [ p.GP.data; p.config; p.state; p.tmp; p.bin; p.log; p.repos ]
+        && not (Sys.file_exists p.home)
+        && not (Sys.file_exists p.cache)
+        && not (Sys.file_exists p.db)
+      in
+      all a && all b));
+
   print_endline "test_serve_slice_a ok"
