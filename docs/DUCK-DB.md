@@ -22186,3 +22186,142 @@ missing-table 回退 daemon 建表后回 reader。
   裁定未取；daemon 单独空跑/点查仍高于
   sqlite，打平只在生产路由口径下成立；不
   声称 lion 合并门槛满足。
+
+## 第二百三十阶段（2026-12-26，剩余完成项矩阵扩面 + lion 排序三真阻塞并入，保持 PIE）
+
+人话：内存守成与切默认条件已满足，本阶段不改
+产品代码（纯测试+文档），把剩余完成项逐项扩面
+量读数，并按 lion 排序并入三项真阻塞的本机可
+做部分。新增 test_duck_phase230，187 项。
+
+lion 1）真实 opencode.db 本体差分（本机可做
+部分）：用产品 store API（create_session +
+append_message user/assistant 轮次 + instruction
+state）生成有内容库——40 会话、每会话 6 轮、
+session_message 240 行、session_part 120 行、
+33 表全在场——再 duck→sqlite 导出（integrity
+ok、session_v2 40 行）→sqlite 回导入→duck，
+33 表逐表逐格等、4414 格、回导入 skipped 为
+空。诚实界：会话内容是合成真实形态数据、进程
+内生成，本阶段纪律不跑免费模型、未碰真实库/
+密钥，故这不是真实 opencode.db 本体差分，
+该项仍未满足、仍是合并门槛缺口。
+
+lion 2）serve 常驻孤儿清理矩阵：父进程被
+kill -9、daemon 成孤儿（ppid 变 1）仍占
+serve 锁与 socket 时——同文件第二 serve 被
+锁拒绝（lock-timeout 口径）、新客户端
+identify 核对后接管孤儿写读成功、stop 清理
+孤儿（socket 消失、进程退出、锁释放）、清理
+后 ack 写仍在且新 daemon 重拉、daemon 被
+kill -9 后残留 stale socket 不挡下一次写
+重拉且 ack 数据保留。矩阵 10 项全绿。
+
+lion 3）Windows/macOS CI 冒烟方案：本机只验 Linux，
+Windows/macOS 真机未验。CI 方案（待
+CI 落地执行，本阶段只写口径）：GitHub Actions
+windows-latest + macos-latest 各跑
+release/build.sh 对应 target 打包、stage guard
+四二进制、opencode --version / duck help /
+duck-reader help / sqrequest --help、隔离 HOME
+session list、test_duck_phase228/229/230 子集
+（reader/daemon 空闲与崩溃、孤儿清理在
+Windows 无 unix socket/ppid 语义处须先适配再
+开门禁，不得直接照搬 Linux 断言）；macOS 另
+验冷页驱逐/ctor 与 daemon 空闲退出。CI 红
+之前不声称 Windows/macOS 可用。
+
+其余逐项：
+- 真实形态差分再扩：16 张真实形态表×160 行
+  ×8 列 + FK 子表/WITHOUT ROWID 复合主键/
+  AUTOINCREMENT/CHECK+DEFAULT 四表，20 表
+  21480 格 sqlite 导入→duck→sqlite 导出逐表
+  quote dump 逐格等，索引名集 52=52（parent/
+  唯一复合/partial/表达式 lower 四类），聚合
+  五项等，integrity/FK check 干净，导出后
+  AUTOINCREMENT 续号 81；import skipped 仅
+  sqlite_sequence 内部表一项（明记）。
+- FTS 语料再扩：porter unicode61 rd2 600 文档
+  20 查询 2450 hits、ascii 240 文档 6 查询
+  680 hits、公开形态合成语料（news/wiki 形
+  dateline/author/category，本夹具自写、无第三
+  方文本）300 文档 6 查询 263 hits，三组均与
+  sqlite FTS5 bm25 同序同分（权重 2.0/1.0）。
+  FTS 真实语料同序仍未验（合成语料如上）。
+- sealed/挂载/2PC 回归矩阵：四 seal 模式
+  （none/machine/user-key/machine+user）往返
+  逐字等 + 错因子统一 corrupt 拒绝 + 篡改
+  统一拒绝；挂载矩阵 plain/sealed/readonly/
+  错钥/篡改/缺失新建/detach 清 work dir；
+  三文件 2PC 在全部十个协议点（preparing/
+  backup×3/prepared/saved×3/committed/
+  cleanup）kill -9 恢复一致全旧或全新；
+  sealed 挂载 2PC 四点同口径。
+- reader/daemon 空闲与崩溃矩阵：reader 双杀
+  双重启、空闲退出重生新 pid、reader=off 走
+  daemon、损坏 reader 回退 daemon 并记日志；
+  daemon 双轮空闲退出重拉、attached schema
+  钉住 daemon 过空闲界、detach 后退出、打开
+  事务钉住连接过空闲界后 commit 成功、
+  daemon kill -9 重拉写不丢。
+- fsync 顺序审计：静态调用点 duck_db 57、
+  duck_sealed 11、duck_serve 3、sqlite_file 7
+  （含注释提及，测试钉下限防删）；顺序读码
+  核对：write_atomic/write_atomic_with 为
+  同目录 temp→fchmod 0600→fsync 文件→rename
+  →fsync 目录；journal 追加单写+fsync 后才
+  ack（daemon save-before-ack）；2PC intent
+  temp+fsync+rename+目录 fsync；sealed 走
+  write_atomic_with 同纪律。行为半边由矩阵
+  钉住：ack 后 kill -9 daemon/孤儿清理后数据
+  在。诚实界：目录 fsync 是 best-effort（错误
+  吞掉），真断电耐久未验（无断电注入），
+  Windows 目录 fsync 语义不同、未验。
+- 多机不支持口径写明：多机共享同一库文件不
+  支持。duck 是单机数据库：daemon socket 与
+  serve 锁（lockf 咨询锁）均为本机语义，
+  NFS/SMB/多机同时打开同一 .duck 文件不在
+  支持范围，锁与代次 token 不跨机；多机场景
+  应每机一份库、靠上层同步，不得共享文件。
+- geopoly 实验性标注：geopoly 实验性。
+  lib/duck_geopoly.ml 按 sqlite geopoly 文档
+  实现，本机 sqlite3 无 geopoly 模块、无真
+  geopoly 差分对照，故标注实验性：函数面
+  可用但不声称与 sqlite geopoly 逐格等价，
+  待有 geopoly 的 sqlite 构建差分后摘标。
+- 打包与文档收口清单：测试内静态清单钉
+  stage guard 四二进制+无捆绑 sqlite3、
+  package.json 四 bin、duck/duck-reader ELF
+  ET_DYN（PIE）、本文诚实界短语；全链冒烟
+  实跑 release/build.sh --out 临时目录 rc=0，
+  stage guard ok，checksums 八项全 OK，tgz
+  与 standalone tar.gz 各 11M、四 debug 齐，
+  解包四二进制均 pie executable stripped
+  （opencode 28M、duck 3.0M、duck-reader
+  2.2M、sqrequest 1.7M），GLIBC 最高 2.29
+  低于 2.31 地板，--version/help/session
+  list（隔离 HOME）均 rc=0。
+
+- 验证：新增 test_duck_phase230 187/187 ok
+  （打包/文档清单、fsync 审计、差分 20 表
+  21480 格、FTS 三语料 1140 文档 32 查询
+  3393 hits、sealed/挂载/2PC 矩阵、生成库
+  差分 33 表 4414 格、reader/daemon 矩阵、
+  孤儿矩阵）。lib+bin 构建 rc=0（4.14.1
+  -j2，四二进制 pie）。全量 test_duck_* 213
+  个可执行文件 7781 ok/7782 项（基线 7594 +
+  本阶段 187 = 7781；phase77 计时项本轮过、
+  phase192 一项全量轮抖动红、单跑复跑 30/30
+  绿，与本阶段改动无关——本阶段未改产品
+  代码）。TMPDIR 钉 .tmp230 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分
+  未满足（生成库为合成真实形态、未跑模型、
+  未碰真实库）；FTS 真实语料同序未验；
+  Windows/macOS 真机未验（只有 CI 方案）；
+  全量 runtest 未跑（本地只跑 test_duck_*，
+  全量归 CI）；真断电耐久未验、目录 fsync
+  best-effort；geopoly 实验性、无真差分；
+  多机共享同一库文件不支持；daemon 单独
+  空跑/点查仍高于 sqlite，打平只在生产路由
+  口径下成立；不声称 lion 合并门槛满足。
