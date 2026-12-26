@@ -102939,4 +102939,284 @@ None, None ));
       && C.connection_credential_id (C.create_store ()) ~integration_id:"own" ()
          = None))
 ;
+;
+  (* D321 Flag_service deep boundary (self-select): lib/flag_service.ml
+     (170 lines) had no test reference before; this face pins the live
+     flag service around Server_seed.resolve_flags: make/current/all/
+     enabled freshness, the changes feed carrying only flipped keys,
+     subscriber order and failure, session-search start gating, and
+     the gated-tools registry rebuild discipline. In-memory only,
+     fake entries/env only. *)
+  (let module F = Flag_service in
+   let doc321 pairs =
+     Config_load.Document
+       { path = None;
+         info =
+           { Config.empty with
+             extra =
+               [ ( "experimental",
+                   Json.Object
+                     (List.map
+                        (fun (k, b) -> (k, Json.Bool b))
+                        pairs) ) ] } }
+   in
+   let st321 b = { Server_seed.enabled = b; source = "x" } in
+   let cur321 t k =
+     match List.assoc_opt k (F.current t) with
+     | Some s -> (s.Server_seed.enabled, s.Server_seed.source)
+     | None -> (false, "?")
+   in
+   let mk321 ?(channel = "stable") ?(env = None) entries hook =
+     F.make ~entries:(fun () -> !entries) ~channel
+       ~getenv:(fun k -> if k = "OPENCODE_FLAGS" then env else None)
+       ~subscribe_updated:(fun f -> hook := f) ()
+   in
+   check "D321 stable defaults all off registry order"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      List.map fst (F.current t) = Server_seed.flag_registry
+      && List.for_all
+           (fun (_, s) ->
+             (not s.Server_seed.enabled) && s.Server_seed.source = "default")
+           (F.current t)
+      && not (F.enabled t "todo")
+      && not (F.enabled t "artifacts")
+      (* unknown keys resolve false, never raise *)
+      && not (F.enabled t "nope"));
+   check "D321 dev defaults opt-in only stays off"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t = mk321 ~channel:"dev" entries hook in
+      F.enabled t "artifacts" && F.enabled t "full_codemode"
+      && F.enabled t "sqlite_fts" && F.enabled t "opencode_api"
+      && (not (F.enabled t "todo"))
+      && (not (F.enabled t "codemode_wait"))
+      && (not (F.enabled t "env_secrets"))
+      && (not (F.enabled t "model_speeds"))
+      && not (F.enabled t "idle_compaction"));
+   check "D321 local channel and env all exclusions"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let local = mk321 ~channel:"local" entries hook in
+      let all =
+        mk321 ~env:(Some "all") entries (ref (fun () -> ()))
+      in
+      F.enabled local "opencode_api"
+      && (not (F.enabled local "todo"))
+      (* env all: non-opt-in on, opt-in and local-only stay off *)
+      && F.enabled all "artifacts"
+      && (not (F.enabled all "todo"))
+      && (not (F.enabled all "env_secrets"))
+      && not (F.enabled all "opencode_api"));
+   check "D321 make closes subscribe gap"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t =
+        F.make ~entries:(fun () -> !entries) ~channel:"stable"
+          ~getenv:(fun _ -> None)
+          ~subscribe_updated:(fun f ->
+            hook := f;
+            (* config lands between initial read and subscribing *)
+            entries := [ doc321 [ ("todo", true) ] ])
+          ()
+      in
+      cur321 t "todo" = (true, "config"));
+   check "D321 changes feed only flipped keys registry order"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      let changes = ref [] in
+      F.on_changes t (fun ks -> changes := ks :: !changes);
+      entries := [ doc321 [ ("artifacts", true); ("todo", true) ] ];
+      !hook ();
+      (* registry order, not config order *)
+      List.rev !changes = [ [ "todo"; "artifacts" ] ]
+      && cur321 t "todo" = (true, "config"));
+   check "D321 noop refresh notifies nobody"
+     (let entries = ref [ doc321 [ ("todo", true) ] ]
+      and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      let notified = ref 0 in
+      F.on_changes t (fun _ -> incr notified);
+      !hook ();
+      !hook ();
+      !notified = 0);
+   check "D321 source-only change silent but current updates"
+     (let entries = ref [ doc321 [ ("todo", true) ] ]
+      and hook = ref (fun () -> ()) in
+      let env = ref None in
+      let t =
+        F.make ~entries:(fun () -> !entries) ~channel:"stable"
+          ~getenv:(fun k -> if k = "OPENCODE_FLAGS" then !env else None)
+          ~subscribe_updated:(fun f -> hook := f) ()
+      in
+      let notified = ref 0 in
+      F.on_changes t (fun _ -> incr notified);
+      env := Some "todo";
+      !hook ();
+      !notified = 0 && cur321 t "todo" = (true, "env"));
+   check "D321 env override flip feed"
+     (let entries = ref [ doc321 [ ("todo", true); ("artifacts", true) ] ]
+      and hook = ref (fun () -> ()) in
+      let env = ref None in
+      let t =
+        F.make ~entries:(fun () -> !entries) ~channel:"stable"
+          ~getenv:(fun k -> if k = "OPENCODE_FLAGS" then !env else None)
+          ~subscribe_updated:(fun f -> hook := f) ()
+      in
+      let changes = ref [] in
+      F.on_changes t (fun ks -> changes := ks :: !changes);
+      entries := [];
+      env := Some "todo,-artifacts";
+      !hook ();
+      (* todo stays on via env, only artifacts flips *)
+      List.rev !changes = [ [ "artifacts" ] ]
+      && F.enabled t "todo"
+      && not (F.enabled t "artifacts"));
+   check "D321 enabled and all resolve fresh current stale"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      entries := [ doc321 [ ("machines", true) ] ];
+      F.enabled t "machines"
+      && (match List.assoc_opt "machines" (F.all t) with
+          | Some s -> s.Server_seed.enabled
+          | None -> false)
+      && cur321 t "machines" = (false, "default"));
+   check "D321 subscribers run in registration order"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      let order = ref [] in
+      F.on_changes t (fun ks -> order := ("a:" ^ String.concat "," ks) :: !order);
+      F.on_changes t (fun ks -> order := ("b:" ^ String.concat "," ks) :: !order);
+      entries := [ doc321 [ ("todo", true) ] ];
+      !hook ();
+      List.rev !order = [ "a:todo"; "b:todo" ]);
+   check "D321 raising subscriber stops later ones current kept"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      let order = ref [] in
+      F.on_changes t (fun ks -> order := ("a:" ^ String.concat "," ks) :: !order);
+      F.on_changes t (fun _ -> failwith "boom");
+      F.on_changes t (fun ks -> order := ("c:" ^ String.concat "," ks) :: !order);
+      entries := [ doc321 [ ("artifacts", true) ] ];
+      (try
+         !hook ();
+         false
+       with Failure m -> m = "boom")
+      && List.rev !order = [ "a:artifacts" ]
+      (* current was already swapped before notifying *)
+      && cur321 t "artifacts" = (true, "config"));
+   check "D321 session search id and start gating"
+     (let entries = ref [] and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      let starts = ref 0 in
+      F.start_session_search ~flags:t ~start:(fun () -> incr starts);
+      let after_init = !starts in
+      entries := [ doc321 [ ("machines", true) ] ];
+      !hook ();
+      let after_unrelated = !starts in
+      entries := [ doc321 [ ("sqlite_fts", true) ] ];
+      !hook ();
+      let after_on = !starts in
+      !hook ();
+      entries := [];
+      !hook ();
+      let after_off = !starts in
+      entries := [ doc321 [ ("sqlite_fts", true) ] ];
+      !hook ();
+      F.session_search_id = "opencode.config.session-search"
+      && after_init = 0 && after_unrelated = 0 && after_on = 1
+      && after_off = 1 && !starts = 2);
+   check "D321 session search already on starts once"
+     (let entries = ref [ doc321 [ ("sqlite_fts", true) ] ]
+      and hook = ref (fun () -> ()) in
+      let t = mk321 entries hook in
+      let starts = ref 0 in
+      F.start_session_search ~flags:t ~start:(fun () -> incr starts);
+      !starts = 1);
+   check "D321 gated tools default set"
+     (let g = F.gated_tools_of_flags [] in
+      g.F.registered
+      = [ "shell"; "opencode_session_interrupt"; "websearch";
+          "generate_image"; "generate_video"; "automation" ]
+      && g.F.direct = [ "shell"; "websearch" ]);
+   check "D321 gated tools artifacts and todo"
+     (let g =
+        F.gated_tools_of_flags
+          [ ("artifacts", st321 true); ("todo", st321 true) ]
+      in
+      g.F.registered
+      = [ "shell"; "opencode_session_interrupt";
+          "opencode_artifact_create"; "todowrite"; "websearch";
+          "generate_image"; "generate_video"; "automation" ]
+      && g.F.direct
+         = [ "shell"; "opencode_artifact_create"; "todowrite"; "websearch" ]
+      (* explicit false is the same as absent *)
+      && F.gated_tools_of_flags
+           [ ("artifacts", st321 false); ("todo", st321 false) ]
+         = F.gated_tools_of_flags []);
+   check "D321 gated tools full codemode hides shell websearch"
+     (let g = F.gated_tools_of_flags [ ("full_codemode", st321 true) ] in
+      g.F.registered
+      = [ "shell"; "opencode_session_interrupt"; "cancel"; "websearch";
+          "generate_image"; "generate_video"; "automation" ]
+      && g.F.direct = [ "cancel" ]
+      && (let g2 =
+            F.gated_tools_of_flags
+              [ ("artifacts", st321 true); ("todo", st321 true);
+                ("full_codemode", st321 true) ]
+          in
+          g2.F.direct
+          = [ "opencode_artifact_create"; "todowrite"; "cancel" ]));
+   check "D321 gated duplicate keys first wins"
+     (not
+        (List.mem "todowrite"
+           (F.gated_tools_of_flags
+              [ ("todo", st321 false); ("todo", st321 true) ])
+             .F.registered)
+      && List.mem "todowrite"
+           (F.gated_tools_of_flags
+              [ ("todo", st321 true); ("todo", st321 false) ])
+             .F.registered);
+   check "D321 snapshot changed watched keys only"
+     (List.for_all
+        (fun k -> F.gated_snapshot_changed [] [ (k, st321 true) ])
+        [ "todo"; "artifacts"; "full_codemode"; "codemode_wait";
+          "env_secrets"; "sqlite_fts"; "machines"; "home_memory";
+          "project_overlay"; "opencode_api" ]
+      && (not (F.gated_snapshot_changed [] [ ("media_blob", st321 true) ]))
+      && (not (F.gated_snapshot_changed [] [ ("nope", st321 true) ]))
+      (* absent vs explicit false, and source-only, are not changes *)
+      && (not (F.gated_snapshot_changed [] [ ("todo", st321 false) ]))
+      && not
+           (F.gated_snapshot_changed
+              [ ("todo", { Server_seed.enabled = true; source = "env" }) ]
+              [ ("todo", { Server_seed.enabled = true; source = "config" }) ]));
+   check "D321 registry rebuild discipline"
+     (let r = F.make_registry [] in
+      let rebuilds0 = F.registry_rebuilds r in
+      let unrelated = F.refresh_registry r [ ("media_blob", st321 true) ] in
+      let rebuilds1 = F.registry_rebuilds r in
+      let todo_on =
+        F.refresh_registry r
+          [ ("media_blob", st321 true); ("todo", st321 true) ]
+      in
+      let rebuilds2 = F.registry_rebuilds r in
+      let gated2 = (F.registry_gated r).F.registered in
+      let same =
+        F.refresh_registry r
+          [ ("media_blob", st321 true); ("todo", st321 true) ]
+      in
+      let todo_off = F.refresh_registry r [ ("media_blob", st321 true) ] in
+      rebuilds0 = 1 && (not unrelated) && rebuilds1 = 1 && todo_on
+      && rebuilds2 = 2 && List.mem "todowrite" gated2 && (not same)
+      && todo_off && F.registry_rebuilds r = 3
+      && not (List.mem "todowrite" (F.registry_gated r).F.registered));
+   check "D321 registry snapshot updates without rebuild"
+     (let r = F.make_registry [ ("todo", st321 true) ] in
+      (* unrelated edit swaps the snapshot but rebuilds nothing, so a
+         later identical gated set still compares equal *)
+      (not
+         (F.refresh_registry r
+            [ ("todo", st321 true); ("media_blob", st321 true) ]))
+      && (not (F.refresh_registry r [ ("todo", st321 true) ]))
+      && F.registry_rebuilds r = 1
+      && List.mem "todowrite" (F.registry_gated r).F.registered))
+;
   print_endline "test_serve_slice_a ok"
