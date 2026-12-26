@@ -834,22 +834,72 @@ let yaml_number raw =
     && String.for_all yaml_is_digit body
   then of_base 8 body
   else if String.contains body ':' then
-    (* Sexagesimal: 1:30, 1:2:3.5 *)
-    let parts = String.split_on_char ':' body in
-    if
-      List.length parts >= 2
-      && List.for_all
-           (fun part ->
-             part <> ""
-             && String.for_all (fun c -> yaml_is_digit c || c = '.') part)
-           parts
-    then
-      Some
-        (sign
-        *. List.fold_left
-             (fun acc part -> (acc *. 60.) +. float_of_string part)
-             0. parts)
-    else None
+    (* Sexagesimal, validated on the raw text (underscores belong
+       only to the first group and the fraction): the int type's
+       form is [-+]?[1-9][0-9_]*(:[0-5]?[0-9])+, the float
+       type's [-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*, so
+       each base-60 group after the first is below 60 and a
+       zero first group needs the fraction dot. 1:60, 1:99,
+       1:2:60, 1:60.5 and 0:30 resolve as neither and stay
+       plain strings untagged; an explicit !!int tag on them
+       is the par730 explicit-tag error (par739). *)
+    let raw_body =
+      if String.length raw > 1 && (raw.[0] = '-' || raw.[0] = '+') then
+        String.sub raw 1 (String.length raw - 1)
+      else raw
+    in
+    let group part =
+      (* [0-5]?[0-9] *)
+      String.length part = 1 && yaml_is_digit part.[0]
+      || String.length part = 2
+         && part.[0] >= '0' && part.[0] <= '5'
+         && yaml_is_digit part.[1]
+    in
+    match String.split_on_char ':' raw_body with
+    | first :: (_ :: _ as groups) -> (
+        let last = List.hd (List.rev groups) in
+        let middle = List.rev (List.tl (List.rev groups)) in
+        (* The last group may carry the fraction: group, dot,
+           then digits/underscores (possibly none). *)
+        let last_group, fraction =
+          match String.index_opt last '.' with
+          | Some dot ->
+              ( String.sub last 0 dot,
+                String.sub last (dot + 1)
+                  (String.length last - dot - 1) )
+          | None -> (last, "")
+        in
+        let has_fraction = String.contains last '.' in
+        if
+          first <> "" && yaml_is_digit first.[0]
+          && (has_fraction || first.[0] <> '0')
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               first
+          && List.for_all group middle
+          && group last_group
+          && String.for_all
+               (fun c -> yaml_is_digit c || c = '_')
+               fraction
+          && raw.[String.length raw - 1] <> '_'
+        then
+          let strip part =
+            String.concat "" (String.split_on_char '_' part)
+          in
+          Some
+            (sign
+            *. List.fold_left
+                 (fun acc part -> (acc *. 60.) +. part)
+                 (float_of_string (strip first))
+                 (List.map float_of_string middle
+                 @ [
+                     float_of_string
+                       (if has_fraction then
+                          strip last_group ^ "." ^ strip fraction
+                        else last_group);
+                   ]))
+        else None)
+    | _ -> None
   else
     match float_of_string_opt text with
     | Some number
@@ -871,7 +921,7 @@ let yaml_number raw =
    the first is below 60, so !!float 1:30 and !!float 1:60.5 do
    not resolve, even though yaml_number's sexagesimal branch
    (the int type's form, which the untagged scalar uses)
-   constructs both (par738). The remaining forms (.inf,
+   constructs 1:30 (par738/par739). The remaining forms (.inf,
    exponent) are the ones yaml_number already constructs. *)
 let yaml_float_number raw =
   let text = String.concat "" (String.split_on_char '_' raw) in
