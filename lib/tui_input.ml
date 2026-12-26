@@ -93,12 +93,13 @@ type completion_option = {
   queueable : bool; (* server commands *)
   takes_arguments : bool; (* slash commands with arguments *)
   command_id : string option; (* keymap command id (plugin slash) *)
+  plugin_owner : string option; (* owning TUI plugin (toggle gate) *)
   server_path : string option; (* reference root / nested entry *)
 }
 
 let completion_option ?description ?(is_directory = false) ?(aliases = [])
     ?(queueable = false) ?(takes_arguments = false) ?command_id
-    ?server_path ~kind ~display value =
+    ?plugin_owner ?server_path ~kind ~display value =
   {
     display;
     value;
@@ -109,6 +110,7 @@ let completion_option ?description ?(is_directory = false) ?(aliases = [])
     queueable;
     takes_arguments;
     command_id;
+    plugin_owner;
     server_path;
   }
 

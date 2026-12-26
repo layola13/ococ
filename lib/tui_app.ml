@@ -464,6 +464,7 @@ type state = {
   plugin_checking : bool;
   plugin_updating : string list;
   plugin_disabled : string list;
+  plugin_enabled : string list;
   terminal_active : bool;
   (* frame right pane focus: keys/paste go to the pty only while
      the terminal pane holds focus (pane.focus.left/right) *)
@@ -1948,18 +1949,24 @@ let footer_pill state =
   in
   let scripts = List.length (running_script_jobs state) in
   let shells = List.length (running_shell_jobs state) in
-  if subagents > 0 then
-    Some
-      ( Printf.sprintf "%d working" subagents,
-        Tui_sidebar.Subagents )
-  else if scripts > 0 then
-    Option.map
-      (fun label -> (label, Tui_sidebar.Jobs))
-      (live_label scripts "script")
-  else
-    Option.map
-      (fun label -> (label, Tui_sidebar.Shell))
-      (live_label shells "shell")
+  (* original prompt footer live labels: every busy kind
+     shown joined (scripts/subagents/shells), not one pill *)
+  let labels =
+    List.filter_map Fun.id
+      [
+        live_label scripts "script";
+        live_label subagents "subagent";
+        live_label shells "shell";
+      ]
+  in
+  match labels with
+  | [] -> None
+  | _ ->
+      Some
+        ( String.concat " · " labels,
+          if subagents > 0 then Tui_sidebar.Subagents
+          else if scripts > 0 then Tui_sidebar.Jobs
+          else Tui_sidebar.Shell )
 
 let subagent_label _state (entry : Tui_dialog.session_entry) prefix =
   let title = entry.title in
@@ -3157,6 +3164,19 @@ let animation_active state =
      refresh on the 1s idle tick. *)
   || Tui_live.is_running state.live
   || background_work_active state
+  (* swarm footer spinner slot: animate while it shows *)
+  || List.exists
+       (fun (_, path, text) ->
+         path = "prompt.footer.indicator"
+         &&
+         let needle = "swarm " in
+         let rec contains i =
+           i + String.length needle <= String.length text
+           && (String.sub text i (String.length needle) = needle
+               || contains (i + 1))
+         in
+         contains 0)
+       state.screens.plugin_slot_texts
   || state.btw_pending > 0
   || (state.media_viewer && state.media_playing)
   || (state.pip_item <> None && state.pip_playing)
@@ -3956,6 +3976,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
               entry.id
             else None)
           screens.plugin_entries;
+      plugin_enabled = [];
       terminal_active = false;
       terminal_focused = false;
       terminal_title = "";
@@ -4081,8 +4102,8 @@ let set_candidates state candidates = { state with candidates }
    release highlights; routes/session find only with the
    session-find experiment, redo only with a staged revert;
    feature-plugin commands vanish while their plugin is
-   deactivated). Server (queueable) and external plugin commands
-   are not gated here. *)
+   deactivated). Server (queueable) commands are not gated
+   here; external plugin commands gate on their owner (below). *)
 (* A built-in TUI plugin is deactivated while its id is in
    plugin_disabled; the spellings ococ shipped before the table
    was aligned (opencode.diff / opencode.home) still count. *)
@@ -4113,11 +4134,25 @@ let candidates_for state =
     Tui_input.commands =
       List.filter
         (fun (o : Tui_input.completion_option) ->
-          o.queueable || o.command_id <> None
-          || (gated o.value
-              && not
-                   (home && o.value <> "rename"
-                   && Tui_slash.is_session_command_name o.value)))
+          (* external plugin commands follow the toggle
+             state, not the candidates snapshot: a snapshot
+             built before /plugins toggled the plugin off
+             (or landing after it) must not keep offering
+             its slash commands. Re-enable is the mirror:
+             the post-toggle refresh rebuilds the snapshot
+             from the live hosts, restoring commands a
+             snapshot built while off never carried *)
+          (match o.plugin_owner with
+           | Some owner ->
+               not
+                 (List.mem owner state.plugin_disabled
+                 && not (List.mem owner state.plugin_enabled))
+           | None -> true)
+          && (o.queueable || o.command_id <> None
+             || (gated o.value
+                && not
+                     (home && o.value <> "rename"
+                     && Tui_slash.is_session_command_name o.value))))
         state.candidates.commands;
   }
 let set_commands state commands = { state with commands }
@@ -6537,6 +6572,17 @@ let open_plugin_dialog state dialog =
   { state with dialog = Some (Plugin_dialog, dialog); panel = None }
 
 let close_plugin_dialog state = { state with dialog = None }
+
+(* Nested plugin dialogs (an action opening another dialog):
+   the inner presenter's close must not clear the outer
+   dialog from state -- the outer presenter only re-opens on
+   a dialog change, so it would keep reading keys for an
+   invisible dialog. Close only the dialog actually shown. *)
+let close_plugin_dialog_if state shown =
+  match (state.dialog, shown) with
+  | Some (Plugin_dialog, current), Some dialog when current == dialog ->
+      { state with dialog = None }
+  | _ -> state
 let set_themes state themes = { state with themes }
 
 (* Generic plugin permission-mode request: flip the prompt
@@ -8654,7 +8700,10 @@ let plugin_slash_option state name =
       (fun (o : Tui_input.completion_option) ->
         o.command_id <> None
         && (o.value = name || List.mem name o.aliases))
-      state.candidates.commands
+      (* gated view: a toggled-off plugin's stale candidate
+         must not dispatch (the wake hook below only finds
+         live hosts, so it stays off there too) *)
+      (candidates_for state).commands
   with
   | Some _ as found -> found
   | None ->
@@ -10857,6 +10906,8 @@ let plugin_entries state =
            match entry.id with
            | Some id when List.mem id state.plugin_disabled ->
                { entry with status = "inactive" }
+           | Some id when List.mem id state.plugin_enabled ->
+               { entry with status = "active" }
            | Some _ when entry.status = "inactive" && entry.internal ->
                { entry with status = "active" }
            | _ -> entry
@@ -11085,15 +11136,79 @@ let set_plugin_checking state checking =
 
 let set_plugin_updating state keys = { state with plugin_updating = keys }
 
+(* Optimistic toggle state is explicit in exactly one list.
+   Decide from the entry's effective status, not from list
+   membership: the lists are seeded at create and can be stale
+   against a later-loaded/refreshed entry, and deciding from
+   membership then inverts UI vs backend on every repeat. *)
+let set_plugin_enabled state id enabled =
+  if enabled then
+    {
+      state with
+      plugin_disabled =
+        List.filter (fun x -> x <> id) state.plugin_disabled;
+      plugin_enabled =
+        id :: List.filter (fun x -> x <> id) state.plugin_enabled;
+    }
+  else
+    {
+      state with
+      plugin_disabled =
+        id :: List.filter (fun x -> x <> id) state.plugin_disabled;
+      plugin_enabled =
+        List.filter (fun x -> x <> id) state.plugin_enabled;
+    }
+
+let toggle_plugin_state state id ~active =
+  set_plugin_enabled state id (not active)
+
 (* plugins.tsx toggle failure: registration state is unchanged,
-   so the optimistic disabled flip rolls back. *)
+   so the optimistic flip rolls back. The flip just made is
+   explicit in one list, so revert flips that explicit state --
+   except a failed entry, which sat in neither list before the
+   flip: flipping it into the disabled list rendered it
+   "inactive" and hid the failure until the next check reseed. *)
 let plugin_toggle_revert state id =
-  let disabled =
-    if List.mem id state.plugin_disabled then
-      List.filter (fun x -> x <> id) state.plugin_disabled
-    else id :: state.plugin_disabled
+  let failed =
+    List.exists
+      (fun (entry : Tui_feature.plugin_entry) ->
+        (* TUI row only: a failed Server row of the same
+           plugin must not mask the TUI toggle revert *)
+        entry.runtime = `Tui && entry.id = Some id
+        && entry.status = "failed")
+      state.screens.plugin_entries
   in
-  { state with plugin_disabled = disabled }
+  if failed then
+    {
+      state with
+      plugin_disabled =
+        List.filter (fun x -> x <> id) state.plugin_disabled;
+      plugin_enabled =
+        List.filter (fun x -> x <> id) state.plugin_enabled;
+    }
+  else set_plugin_enabled state id (List.mem id state.plugin_disabled)
+
+(* The backend returned fresh entries (toggle / check /
+   update): their status is authoritative now, so reseed
+   the optimistic lists from them exactly as create does.
+   Clearing only the toggled id left a flip from an
+   earlier toggle whose entries refresh failed (Ok None)
+   overriding every later check/update forever; keeping
+   the seeded disabled list is what stops an inactive
+   internal entry rendering active. *)
+let set_plugin_entries state entries =
+  {
+    state with
+    screens = { state.screens with plugin_entries = entries };
+    plugin_disabled =
+      List.filter_map
+        (fun (entry : Tui_feature.plugin_entry) ->
+          if entry.runtime = `Tui && entry.status = "inactive" then
+            entry.id
+          else None)
+        entries;
+    plugin_enabled = [];
+  }
 
 
 (* Admission-time revert commit (revert.ts commit on the next
@@ -14227,12 +14342,10 @@ let select_dialog state kind value =
       with
       | Some entry when entry.runtime = `Tui && entry.id <> None ->
           let id = Option.get entry.id in
-          let disabled =
-            if List.mem id state.plugin_disabled then
-              List.filter (fun x -> x <> id) state.plugin_disabled
-            else id :: state.plugin_disabled
+          let state =
+            toggle_plugin_state state id
+              ~active:(entry.status = "active")
           in
-          let state = { state with plugin_disabled = disabled } in
           ( (match prior_dialog with
              | Some (Plugins_list, dialog) ->
                  rebuild_plugins_dialog state dialog
@@ -15987,18 +16100,44 @@ let drive_interrupt session_id =
   if local then true
   else Session_claim.request_interrupt session_id
 
-(* One pending ask owns the terminal at a time. *)
+(* One pending ask owns the terminal at a time. Ownership is
+   exclusive across threads and reentrant on the owning thread
+   (nested plugin dialogs): a mid-turn panel presenter, the
+   permission ask and the form presenter must never read the
+   terminal concurrently, or keys (Esc included) split between
+   them. A second presenter waits here until the first ends;
+   [ask_active] still pauses the drive poller meanwhile. *)
 let ask_mutex = Mutex.create ()
+let ask_cond = Condition.create ()
 let ask_active = ref 0
+let ask_owner = ref (-1)
+let ask_depth = ref 0
 
 let begin_terminal_ask () =
+  let me = Thread.id (Thread.self ()) in
   Mutex.lock ask_mutex;
+  (* Count waiters in [ask_active] too: incrementing only
+     after acquiring left a window between the owner
+     releasing and a waiter waking where
+     [terminal_ask_active] read false and the drive poller
+     could take a key meant for the waiting presenter. *)
   incr ask_active;
+  while !ask_owner <> -1 && !ask_owner <> me do
+    Condition.wait ask_cond ask_mutex
+  done;
+  ask_owner := me;
+  incr ask_depth;
   Mutex.unlock ask_mutex
 
 let end_terminal_ask () =
   Mutex.lock ask_mutex;
   decr ask_active;
+  decr ask_depth;
+  if !ask_depth <= 0 then begin
+    ask_depth := 0;
+    ask_owner := -1;
+    Condition.broadcast ask_cond
+  end;
   Mutex.unlock ask_mutex
 
 let terminal_ask_active () =
@@ -16199,6 +16338,18 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                      | Submit text when current_id <> session_id ->
                          spawn_concurrent text
                      | Submit text -> state := queue_submitted !state text
+                     | Command command
+                       when String.starts_with
+                              ~prefix:"plugin.command:" command -> (
+                         (* plugin panels (/swarm etc.) open at once
+                            mid-turn: deferring to settle made the
+                            panel wait minutes behind a streaming
+                            turn (user 2026-12-26). The wiring
+                            executor runs it on its own thread
+                            while busy, so streaming continues. *)
+                         match on_pending_action with
+                         | Some apply -> state := apply action !state
+                         | None -> ())
                      | Activate_session _ | Shell_command _
                      | Goal_command _ | Composer_interrupt _
                      | Composer_select _ | Terminal_input _
@@ -16352,16 +16503,20 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                             mouse = !state.live.app.mouse;
                             width = !state.live.app.width;
                             height = !state.live.app.height;
+                            (* view/settings/catalog fields live
+                               in the current state (agent/model
+                               picks, theme, auto permission,
+                               thinking/verbosity toggles, model
+                               limits): a mid-turn panel or
+                               dialog change must survive the
+                               next stream render, not revert to
+                               the drive's start-of-turn copy.
+                               Only the drive-owned session
+                               transcript comes from the stream. *)
                             tui =
                               {
-                                app.tui with
-                                Tui.agent = current.Tui.agent;
-                                model = current.Tui.model;
-                                provider = current.Tui.provider;
-                                variant = current.Tui.variant;
-                                model_label = current.Tui.model_label;
-                                provider_label =
-                                  current.Tui.provider_label;
+                                current with
+                                Tui.session = app.tui.Tui.session;
                               };
                           };
                       }
@@ -20000,7 +20155,178 @@ let find_footer_lines ?color ~width state =
    siblings, replace takeover or prepend+children+append, after
    siblings. Claim text carries the host-extracted JSX layout and
    ANSI style. *)
+(* sidebar plugin order from <config dir>/sidebar.json
+   plugins list (accordion reorder, user 2026-12-26).
+   The path goes through the unified config resolution
+   (I18n.config_dir: OPENCODE_CONFIG_DIR / XDG / Win32
+   APPDATA / ~/.config/opencode) like every other config
+   file -- a hardcoded $HOME/.config path silently broke
+   ordering on native Windows (no HOME) and under a
+   custom XDG_CONFIG_HOME, and disagreed with the plugin
+   writers once they resolve the same way.
+   [slot_resolved] runs per slot compose, several times per
+   frame: cache on (path, mtime, size) and throttle the stat
+   itself to 4/s -- per-compose stats (and, with no file, a
+   raising stat per compose) were pure frame tax; a reorder
+   still lands within 250ms. The ref race is benign (worst
+   case a duplicate read). *)
+let sidebar_order_cache : (string * float * int * string list) option ref =
+  ref None
+
+let sidebar_order_checked = ref 0.0
+let sidebar_order_last : string list ref = ref []
+
+(* docs/SIDEBAR-PLUGINS.md default: absent sidebar.json (or
+   no plugins list in it) still orders the sections this
+   way -- returning [] left them in plugin enable order
+   (Relay, cxu-lang, Swarm). An explicit list, empty
+   included, is the user's selection and stands. *)
+let sidebar_default_order =
+  [ "swarm"; "cxu-relay"; "cxu-lang"; "todo"; "token" ]
+
+let sidebar_plugin_order () =
+  let now = Unix.gettimeofday () in
+  if now -. !sidebar_order_checked < 0.25 then !sidebar_order_last
+  else begin
+    sidebar_order_checked := now;
+    try
+    let path =
+      Filename.concat (I18n.config_dir ()) "sidebar.json"
+    in
+      let stat = Unix.stat path in
+      match !sidebar_order_cache with
+      | Some (cached_path, mtime, size, order)
+        when cached_path = path && mtime = stat.Unix.st_mtime
+             && size = stat.Unix.st_size ->
+          sidebar_order_last := order;
+          order
+      | _ ->
+        let ic = open_in path in
+        let text =
+          Fun.protect ~finally:(fun () -> close_in ic) (fun () ->
+              really_input_string ic (in_channel_length ic))
+        in
+        let order =
+          match Json.parse text with
+          | Ok (Json.Object fields) -> (
+              match List.assoc_opt "plugins" fields with
+              | Some (Json.Array items) ->
+                  List.filter_map
+                    (function Json.String n -> Some n | _ -> None)
+                    items
+              | _ -> sidebar_default_order)
+          | _ -> sidebar_default_order
+        in
+          sidebar_order_cache :=
+            Some (path, stat.Unix.st_mtime, stat.Unix.st_size, order);
+          sidebar_order_last := order;
+          order
+    with _ ->
+      sidebar_order_cache := None;
+      sidebar_order_last := sidebar_default_order;
+      sidebar_default_order
+  end
+
 let slot_resolved state =
+  let order = sidebar_plugin_order () in
+  (* Section identity is the header at the start of the claim
+     (after ANSI styling), never a substring of the body: a
+     worker/model row mentioning Relay inside the Swarm
+     section must not re-rank the whole section. *)
+  let section_name text =
+    (* headers carry ANSI styling inside the name itself
+       ("\027[1mSwarm\027[0m ▼ ..."), so strip every CSI
+       sequence from the first line before comparing *)
+    let head =
+      let line =
+        match String.index_opt text '\n' with
+        | Some i -> String.sub text 0 i
+        | None -> text
+      in
+      let buf = Buffer.create (String.length line) in
+      let rec go i =
+        if i < String.length line then
+          if
+            i + 1 < String.length line
+            && line.[i] = '\027' && line.[i + 1] = '['
+          then
+            let rec final j =
+              if j >= String.length line then j
+              else if
+                Char.code line.[j] >= 0x40 && Char.code line.[j] <= 0x7e
+              then j + 1
+              else final (j + 1)
+            in
+            go (final (i + 2))
+          else begin
+            Buffer.add_char buf line.[i];
+            go (i + 1)
+          end
+      in
+      go 0;
+      Buffer.contents buf
+    in
+    (* header shapes: "Swarm ▼/▶ ...", "Relay ▼ ...",
+       "cxu-lang: <label> (<code>) (/cxu-lang)" -- the lang
+       section must rank too, or an order listing it before
+       swarm/relay still rendered it last (unknown rank) *)
+    if
+      String.starts_with ~prefix:"Swarm ▼" head
+      || String.starts_with ~prefix:"Swarm ▶" head
+    then "swarm"
+    else if
+      String.starts_with ~prefix:"Relay ▼" head
+      || String.starts_with ~prefix:"Relay ▶" head
+    then "cxu-relay"
+    else if String.starts_with ~prefix:"cxu-lang:" head then "cxu-lang"
+    else ""
+  in
+  let rank (_placement, path, text) =
+    if path <> "sidebar.content" then List.length order + 100
+    else
+      let name = section_name text in
+      match
+        let rec find i = function
+          | [] -> None
+          | n :: rest -> if n = name then Some i else find (i + 1) rest
+        in
+        find 0 order
+      with
+      | Some i -> i
+      (* unlisted sections after every listed one, however
+         long the order list is *)
+      | None -> List.length order + 50
+  in
+  let texts =
+    if order = [] then state.screens.plugin_slot_texts
+    else
+      (* Reorder only the append sidebar.content section
+         claims among their own positions: sorting the whole
+         list also moved sidebar claims ahead of other paths,
+         and reordering replace claims could change which
+         replace wins the sidebar (last-enabled wins in
+         Tui_slot.resolve) -- replace/prepend/before/after
+         claims keep their exact positions. *)
+      let is_section (placement, path, _) =
+        placement = "append" && path = "sidebar.content"
+      in
+      let sidebar_claims =
+        state.screens.plugin_slot_texts
+        |> List.filter is_section
+        |> List.stable_sort (fun a b -> compare (rank a) (rank b))
+      in
+      let remaining = ref sidebar_claims in
+      List.map
+        (fun claim ->
+          if not (is_section claim) then claim
+          else
+            match !remaining with
+            | next :: rest ->
+                remaining := rest;
+                next
+            | [] -> claim)
+        state.screens.plugin_slot_texts
+  in
   Tui_slot.resolve
     ~paths:
       (Tui_slot.mounted_paths ~home:(is_home state)
@@ -20009,7 +20335,7 @@ let slot_resolved state =
             layout.sidebar_width > 0 || layout.sidebar_overlay))
     (List.map
        (fun (placement, path, text) -> { Tui_slot.placement; path; text })
-       state.screens.plugin_slot_texts)
+       texts)
 
 let slot_compose state path children =
   Tui_slot.compose_lines (slot_resolved state) path children
@@ -28570,6 +28896,119 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                        { state.sidebar with visible = true; disabled_sections = state.plugin_disabled }
                        ~x:(x - sidebar_x) ~y:(y - strip)
                in
+               (* sidebar plugin sections (right blank area open
+                  to all plugins via sidebar.content slot):
+                  clicking a Swarm/Relay header opens its panel.
+                  Builtin sidebar hits win first (MCP/todo/location
+                  rows are not plugin headers), the section must
+                  actually be claimed, and only the sidebar segment
+                  of the row is searched -- searching the whole
+                  rendered line let transcript text mentioning
+                  Swarm/Relay on the same row hijack any sidebar
+                  click. *)
+               let plugin_sidebar_command =
+                 (* only when the sidebar claims are actually
+                    rendered in that segment: terminal/diff/
+                    plugin-panel panes, overlay sidebar, split
+                    view, connect/fork/media surfaces and
+                    dialog/panel frames render something else
+                    on the right, and a row there starting
+                    "Swarm ▼" must not open the panel *)
+                 if
+                   sidebar_hit <> Tui_sidebar.Hit_none
+                   || state.dialog <> None || state.panel <> None
+                   || state.connect_view <> None || state.split <> None
+                   || state.fork_pending || state.media_viewer
+                   || (state.terminal_active && not (is_home state))
+                   || (state.screens.plugin_panel <> None
+                      && not (is_home state))
+                   || diff_docked_at ~width:w state
+                 then None
+                 else
+                   let layout = layout_of ~width:w state in
+                   if layout.sidebar_overlay then None
+                   else
+                   match sidebar_geometry ~width:w state layout with
+                   | None -> None
+                   | Some (sidebar_x, sidebar_w) ->
+                       if x < sidebar_x || x >= sidebar_x + sidebar_w
+                       then None
+                       else
+                         (* section identity is the header at
+                            the start of the claim, as in
+                            slot_resolved ordering: a body row
+                            merely mentioning Swarm/Relay in
+                            another plugin's section must not
+                            claim the click for that panel *)
+                         let claimed name =
+                           List.exists
+                             (fun (_, path, text) ->
+                               path = "sidebar.content"
+                               &&
+                               let head =
+                                 Tui_util.strip_ansi
+                                   (match String.index_opt text '\n' with
+                                    | Some i -> String.sub text 0 i
+                                    | None -> text)
+                               in
+                               List.exists
+                                 (fun mark ->
+                                   String.starts_with
+                                     ~prefix:(name ^ " " ^ mark) head)
+                                 [ "▼"; "▶" ])
+                             state.screens.plugin_slot_texts
+                         in
+                         if not (claimed "Swarm" || claimed "Relay")
+                         then None
+                         else
+                           let lines =
+                             render_lines ~color:false ~width:w
+                               ~height:h state
+                           in
+                           (match List.nth_opt lines y with
+                            | None -> None
+                            | Some line ->
+                                (* sidebar is the rightmost segment *)
+                                let segment =
+                                  Tui_util.take_end_width
+                                    (Tui_util.strip_ansi line) sidebar_w
+                                in
+                                (* header row only: a worker/provider
+                                   row merely mentioning Swarm/Relay
+                                   (worker "Relay-fix") must not
+                                   open the panel. Headers render
+                                   as "Swarm ▼/▶ ..." / "Relay ▼ ..." *)
+                                let trimmed =
+                                  let rec drop i =
+                                    if
+                                      i < String.length segment
+                                      && (segment.[i] = ' '
+                                          || segment.[i] = '\t')
+                                    then drop (i + 1)
+                                    else
+                                      String.sub segment i
+                                        (String.length segment - i)
+                                  in
+                                  drop 0
+                                in
+                                let header name =
+                                  List.exists
+                                    (fun mark ->
+                                      String.starts_with
+                                        ~prefix:(name ^ " " ^ mark)
+                                        trimmed)
+                                    [ "▼"; "▶" ]
+                                in
+                                if header "Swarm" && claimed "Swarm"
+                                then Some "plugin.command:swarm"
+                                else if
+                                  header "Relay" && claimed "Relay"
+                                then Some "plugin.command:cxu-replay"
+                                else None)
+               in
+               match plugin_sidebar_command with
+               | Some command -> (state, Command command)
+               | None -> (
                match sidebar_hit with
                | Tui_sidebar.Hit_location ->
                    dispatch_command state "workspace.directory"
@@ -29046,7 +29485,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                         | None, None, Some label ->
                             (state, Toast_action label)
                         | None, None, None -> (state, Continue))
-                   | _ -> (state, Continue)))))))))
+                   | _ -> (state, Continue))))))))))
            | _ -> (
            (* toast hover pauses, click activates (ui/toast.tsx) *)
            match Tui_pixel.toast_box ~theme ~width:w state.toast_queue with
@@ -31187,14 +31626,9 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                         | Some entry
                           when entry.runtime = `Tui && entry.id <> None ->
                             let id = Option.get entry.id in
-                            let disabled =
-                              if List.mem id state.plugin_disabled then
-                                List.filter (fun x -> x <> id)
-                                  state.plugin_disabled
-                              else id :: state.plugin_disabled
-                            in
                             ( reopen
-                                { state with plugin_disabled = disabled },
+                                (toggle_plugin_state state id
+                                   ~active:(entry.status = "active")),
                               Command ("plugins.toggle:" ^ id) )
                         | Some entry when entry.error <> None ->
                             ( open_plugin_detail state entry selected,

@@ -98,6 +98,7 @@ let () =
         queueable = false;
         takes_arguments = false;
         command_id = None;
+        plugin_owner = None;
         server_path = None;
       }
     in

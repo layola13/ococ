@@ -5605,7 +5605,8 @@ let tui_plugin_dispatch_hook :
      string option ->
      string ->
      Tui_plugin_js.toast list * Json.t option * Json.t option
-     * string option * string option * string option)
+     * string option * string option * string option
+     * string option)
     option
     ref =
   ref None
@@ -20870,7 +20871,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                          ~kind:Tui_input.OCommand
                          ~display:("/" ^ slash) ~aliases:c.slash_aliases
                          ~takes_arguments:c.slash_arguments
-                         ~command_id:id
+                         ~command_id:id ?plugin_owner:c.owner
                          ?description:
                            (match c.description with
                             | Some _ as description -> description
@@ -22179,10 +22180,20 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                  here queued keystrokes behind it -- the first-key
                  echo lag at startup. Serve the last texts while a
                  build is in flight; the next tick re-polls. *)
-              if
-                Mutex.try_lock build_data_mutex
-                && Mutex.try_lock plugin_pipe_mutex
-              then
+              (* Never unlock a mutex this thread did not
+                 acquire: the old else-branch unlocked
+                 build_data_mutex even when try_lock failed
+                 because a refresh thread held it, breaking
+                 its mutual exclusion (the mid-turn ticker
+                 polls slots every 125ms, so the race is
+                 routine while a build runs). *)
+              if not (Mutex.try_lock build_data_mutex) then
+                (!last_plugin_slot_texts, [])
+              else if not (Mutex.try_lock plugin_pipe_mutex) then begin
+                Mutex.unlock build_data_mutex;
+                (!last_plugin_slot_texts, [])
+              end
+              else
                 Fun.protect
                   ~finally:(fun () ->
                     Mutex.unlock plugin_pipe_mutex;
@@ -22193,12 +22204,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                         let texts, events = slots input in
                         last_plugin_slot_texts := texts;
                         (texts, events)
-                    | None -> ([], []))
-              else begin
-                (try Mutex.unlock build_data_mutex
-                 with Sys_error _ -> ());
-                (!last_plugin_slot_texts, [])
-              end);
+                    | None -> ([], [])));
           on_plugin_command =
             (fun on_dialog on_toast id input session_id ->
               Mutex.lock plugin_pipe_mutex;
@@ -22208,7 +22214,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch ->
                       dispatch on_dialog on_toast id input session_id
-                  | None -> ([], None, None, None, None, None)));
+                  | None -> ([], None, None, None, None, None, None)));
           on_service_restart =
             (fun () ->
               match
@@ -30268,6 +30274,10 @@ let plugin_update_command args =
    whole inventory and returns fresh entries (outdated flags
    applied directly); update installs the target into a fresh
    generation then refetches. Toggle is local TUI gating. *)
+let tui_plugin_registrations :
+    (string, Tui_feature.tui_plugin_registration) Hashtbl.t =
+  Hashtbl.create 16
+
 let tui_config_targets paths =
   cli_config_plugins (tui_config_path paths)
   |> List.filter_map plugin_entry_target
@@ -30310,20 +30320,44 @@ let plugin_entries_checked ctx paths =
           (plugins_of_ctx ctx)
       in
       Ok
-        (Tui_feature.builtin_plugin_entries
-           ~active:
-             (List.filter (tui_plugin_enabled paths)
-                Tui_feature.builtin_tui_plugins)
-        @ List.map
-            (fun (entry : Tui_feature.plugin_entry) ->
-              match entry.id with
-              | Some id
-                when entry.runtime = `Tui
-                     && entry.status = "active"
-                     && not (tui_plugin_enabled paths id) ->
-                  { entry with status = "inactive" }
-              | _ -> entry)
-            (Tui_feature.plugin_entries_of_infos infos))
+        (List.map
+           (fun (entry : Tui_feature.plugin_entry) ->
+             (* A session toggle is local gating and never
+                rewrites the config these entries are built
+                from: without the registration override a
+                check/update resurrects a toggled-off plugin
+                as "active" (host still deactivated) and the
+                next toggle press inverts against the backend.
+                A failed entry keeps its failed status. *)
+             match entry.id with
+             | Some id
+               when entry.runtime = `Tui
+                    && (entry.status = "active"
+                       || entry.status = "inactive") -> (
+                 match Hashtbl.find_opt tui_plugin_registrations id with
+                 | Some reg ->
+                     {
+                       entry with
+                       status =
+                         (if reg.Tui_feature.plugin_active then "active"
+                          else "inactive");
+                     }
+                 | None -> entry)
+             | _ -> entry)
+           (Tui_feature.builtin_plugin_entries
+              ~active:
+                (List.filter (tui_plugin_enabled paths)
+                   Tui_feature.builtin_tui_plugins)
+           @ List.map
+               (fun (entry : Tui_feature.plugin_entry) ->
+                 match entry.id with
+                 | Some id
+                   when entry.runtime = `Tui
+                        && entry.status = "active"
+                        && not (tui_plugin_enabled paths id) ->
+                     { entry with status = "inactive" }
+                 | _ -> entry)
+               (Tui_feature.plugin_entries_of_infos infos)))
 
 let plugin_update_install paths (item : Plugin.inventory_item) =
   (* Update installs into a fresh generation. *)
@@ -30354,10 +30388,6 @@ let plugin_update_install paths (item : Plugin.inventory_item) =
   match status with
   | Unix.WEXITED 0 -> Ok ()
   | _ -> Error (Plugin.update_failed_message item (String.trim output))
-
-let tui_plugin_registrations :
-    (string, Tui_feature.tui_plugin_registration) Hashtbl.t =
-  Hashtbl.create 16
 
 (* External TUI plugins are OCaml executables speaking NDJSON
    (Tui_plugin_js): activate loads + setup, deactivate cleanup.
@@ -30479,6 +30509,11 @@ let () =
               let commands =
                 List.map
                   (fun (c : Tui_plugin_js.command) ->
+                    (* tag the owner before flattening: the
+                       completion gate needs it to hide this
+                       plugin's slash commands while toggled
+                       off, snapshot timing notwithstanding *)
+                    let c = { c with owner = Some loaded.plugin_id } in
                     if mode_reachable c.layer_mode then c
                     else { c with layer_enabled = false })
                   loaded.commands
@@ -30487,7 +30522,8 @@ let () =
                 List.map
                   (fun (b : Tui_plugin_js.layer_binding) ->
                     {
-                      Tui_plugin_js.key = "binding:" ^ b.binding_id;
+                      Tui_plugin_js.owner = Some loaded.plugin_id;
+                      key = "binding:" ^ b.binding_id;
                       id = Some b.binding_id;
                       title = None;
                       description = None;
@@ -30520,7 +30556,12 @@ let () =
         let setup_toasts = ref [] in
         List.iter
           (fun (loaded : Tui_plugin_js.loaded) ->
-            if loaded.alive then begin
+            (* A panel dispatch in flight on its own thread owns
+               this host's pipe and dialog surface: presenting a
+               queued dialog now would race its dialog_result
+               writes and split terminal keys. Next tick. *)
+            if loaded.alive && not (Tui_plugin_js.request_in_flight loaded)
+            then begin
               (* ui.toast.show during setup shows once the TUI
                  is up, in enable order *)
               setup_toasts := !setup_toasts @ loaded.toasts;
@@ -30598,7 +30639,7 @@ let () =
               | _ -> None)
         in
         match host with
-        | None -> ([], None, None, None, None, None)
+        | None -> ([], None, None, None, None, None, None)
         | Some loaded -> (
             match
               Tui_plugin_js.dispatch ~on_dialog ~on_toast loaded ~id
@@ -30610,7 +30651,8 @@ let () =
                   loaded.pending_layout,
                   loaded.pending_mode,
                   loaded.pending_permission,
-                  loaded.pending_model )
+                  loaded.pending_model,
+                  loaded.pending_open_session )
             | Error message ->
                 ( [
                     {
@@ -30625,7 +30667,11 @@ let () =
                   None,
                   None,
                   None,
-                  None )));
+                  None,
+                  (* an open-session request raised before the
+                     command errored still rides the result
+                     (plugin_sdk emits it on the error path) *)
+                  loaded.pending_open_session )));
   plugin_action_hook :=
     Some
       (fun ctx command ->
@@ -30673,10 +30719,18 @@ let () =
             | Some reg -> reg
             | None ->
                 let reg = Tui_feature.tui_plugin_register id in
-                (* builtins start active *)
+                (* Builtins start active only when config
+                   enables them: a config-disabled builtin
+                   seeded active here made the first toggle
+                   press deactivate (a no-op the UI then
+                   reseeded inactive) instead of activating,
+                   so it took two presses to turn it on. A
+                   loaded host is active whatever config now
+                   says. *)
                 let reg =
                   if
-                    List.mem id Tui_feature.builtin_tui_plugins
+                    (List.mem id Tui_feature.builtin_tui_plugins
+                    && tui_plugin_enabled paths id)
                     || Hashtbl.mem tui_plugin_hosts id
                   then { reg with plugin_active = true }
                   else reg
@@ -30700,8 +30754,21 @@ let () =
                   | None -> Ok ([], [], 0)
                   | Some entry -> (
                       match Tui_plugin_js.load ~on_reverse:Plugin_wiring.on_reverse entry with
-                      | Error message -> Error message
+                      | Error message ->
+                          (* record like a startup load failure:
+                             the next check must show failed, not
+                             a plain inactive that hides why *)
+                          Hashtbl.replace tui_plugin_failed id message;
+                          Error message
                       | Ok loaded ->
+                          (* clear any startup failure: leaving it
+                             made the next check resurrect this
+                             now-active plugin as "failed" (the
+                             registration override only rewrites
+                             active/inactive), and the next toggle
+                             press then deactivated against a UI
+                             that read inactive *)
+                          Hashtbl.remove tui_plugin_failed id;
                           Hashtbl.replace tui_plugin_hosts id loaded;
                           tui_plugin_remember id;
                           Ok
@@ -30712,14 +30779,31 @@ let () =
                               List.length loaded.commands )))
           in
           Hashtbl.replace tui_plugin_registrations id reg;
-          match plugin_entries_checked ctx paths with
-          | Error message -> Error message
-          | Ok entries ->
+          match reg.Tui_feature.plugin_setup_error with
+          | Some message ->
+              (* activate failed (plugin did not load): report
+                 it so the optimistic UI flip rolls back
+                 instead of showing a dead plugin as active *)
+              Error message
+          | None -> (
+              match plugin_entries_checked ctx paths with
+              | Error _ ->
+                  (* the toggle itself already applied; an
+                     entries-refresh failure must not roll the
+                     UI back to the pre-toggle state *)
+                  Ok None
+              | Ok entries ->
               Ok
                 (Some
                    (List.map
                       (fun (e : Tui_feature.plugin_entry) ->
-                        if e.id = Some id then
+                        (* same plugin, two rows: the toggle is
+                           the TUI registration only -- matching
+                           on id alone flipped the Server row to
+                           the TUI state too (and the dialog,
+                           rebuilt on the next press from these
+                           entries, showed it inverted) *)
+                        if e.runtime = `Tui && e.id = Some id then
                           {
                             e with
                             status =
@@ -30727,7 +30811,7 @@ let () =
                                else "inactive");
                           }
                         else e)
-                      entries))
+                      entries)))
         end
         else Ok None)
 

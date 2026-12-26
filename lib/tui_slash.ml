@@ -181,7 +181,8 @@ let goal_server_command =
    (plugin api keymap.layer): named commands only, description
    falls back to title, arguments commands insert "/name ". *)
 type plugin_command = {
-  plugin_id : string;
+  plugin_id : string; (* keymap command id *)
+  plugin_owner : string option; (* owning TUI plugin *)
   plugin_name : string;
   plugin_aliases : string list;
   plugin_description : string option;
@@ -264,7 +265,8 @@ let completion_options ?(server = []) ?(plugin = []) ?(in_session = true)
         Tui_input.completion_option ~kind:Tui_input.OCommand
           ~display:("/" ^ c.plugin_name) ~aliases:c.plugin_aliases
           ~takes_arguments:c.plugin_arguments
-          ~command_id:c.plugin_id ?description:c.plugin_description
+          ~command_id:c.plugin_id ?plugin_owner:c.plugin_owner
+          ?description:c.plugin_description
           c.plugin_name)
       plugin
   in

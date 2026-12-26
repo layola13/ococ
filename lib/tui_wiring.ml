@@ -788,6 +788,7 @@ let file_candidates ?(cap = 2000) ?(prefix = "") ?(kind = Tui_input.OFile) direc
                       queueable = false;
                       takes_arguments = false;
                       command_id = None;
+                      plugin_owner = None;
                       server_path =
                         (if kind = Tui_input.OReference then
                            Some
@@ -810,6 +811,7 @@ let file_candidates ?(cap = 2000) ?(prefix = "") ?(kind = Tui_input.OFile) direc
                       queueable = false;
                       takes_arguments = false;
                       command_id = None;
+                      plugin_owner = None;
                       server_path =
                         (if kind = Tui_input.OReference then
                            Some (Filename.concat directory rel)
@@ -874,6 +876,7 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
             queueable = false;
             takes_arguments = false;
             command_id = None;
+            plugin_owner = None;
             server_path = None;
           })
         agents;
@@ -890,6 +893,7 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
             queueable = false;
             takes_arguments = false;
             command_id = None;
+            plugin_owner = None;
             server_path = None;
           })
         skills;
@@ -907,6 +911,7 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
                queueable = false;
                takes_arguments = false;
                command_id = None;
+               plugin_owner = None;
                server_path = Some reference.ref_path;
              });
     commands =
@@ -933,6 +938,7 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
                    Some
                      {
                        Tui_slash.plugin_id = id;
+                       plugin_owner = c.owner;
                        plugin_name = name;
                        plugin_aliases = c.slash_aliases;
                        plugin_description =
@@ -2228,7 +2234,8 @@ type hooks = {
     string option ->
     string ->
     Tui_plugin_js.toast list * Json.t option * Json.t option
-    * string option * string option * string option;
+    * string option * string option * string option
+    * string option;
   (* toasts, theme request, layout request, mode request,
      permission-mode request ("prompt" | "autoaccept"),
      model-switch request ("providerID/modelID") *)
@@ -2360,7 +2367,7 @@ let default_hooks =
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
     on_plugin_command =
-      (fun _ _ _ _ _ -> ([], None, None, None, None, None));
+      (fun _ _ _ _ _ -> ([], None, None, None, None, None, None));
     on_permission_mode = (fun _ -> ());
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
@@ -4297,6 +4304,34 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       ref (fun ~idle:_ _ -> true)
     in
     let idle_action_queue : Tui_app.action list ref = ref [] in
+    (* a plugin panel dispatch running on its own thread
+       while a turn streams (mid-turn /swarm): one at a time,
+       the dialog presenter owns terminal input meanwhile *)
+    let plugin_command_busy = ref false in
+    (* check-and-set must be atomic: execute_action is reached
+       from the drive poller, the permission/form presenters and
+       the idle loop on different threads; two spawns would run
+       two panel dispatches and the first finisher would clear
+       the flag under the second. *)
+    let plugin_command_mutex = Mutex.create () in
+    let plugin_command_try_acquire () =
+      Mutex.lock plugin_command_mutex;
+      let acquired = not !plugin_command_busy in
+      if acquired then plugin_command_busy := true;
+      Mutex.unlock plugin_command_mutex;
+      acquired
+    in
+    let plugin_command_release () =
+      Mutex.lock plugin_command_mutex;
+      plugin_command_busy := false;
+      Mutex.unlock plugin_command_mutex
+    in
+    let plugin_command_running () =
+      Mutex.lock plugin_command_mutex;
+      let running = !plugin_command_busy in
+      Mutex.unlock plugin_command_mutex;
+      running
+    in
     let drive prompt =
       (* mid-turn terminal events step the drive state itself:
          typing, queueing, dialogs and tab clicks survive stream
@@ -4349,6 +4384,16 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          user replies (once/always/reject), exactly as the
          original replaces the prompt footer with the blocker. *)
       let ask (request : Permission.request) =
+        (* Own the terminal like the form/plugin presenters:
+           without this the drive poller kept reading events
+           alongside this loop, and a mid-turn panel spawned
+           from here (sidebar click / slash) presented its
+           dialog on another thread while this loop also read
+           keys -- Esc and answers split between them. The
+           panel thread now waits in begin_terminal_ask until
+           the permission is answered. *)
+        Tui_app.begin_terminal_ask ();
+        Fun.protect ~finally:Tui_app.end_terminal_ask (fun () ->
         (* pending per session like the form: tab switches and
            dialogs stay live while the ask blocks, switching
            away hides the footer and returning re-shows it;
@@ -4383,7 +4428,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               ignore (!execute_action_ref ~idle:false action);
               wait ()
         in
-        wait ()
+        wait ())
       in
       let animating = ref true in
       let ticker =
@@ -4399,6 +4444,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                steps on its 40ms interval (ui/spinner.ts), gated
                by elapsed time so glyph speed is unchanged. *)
             let last_tick_at = ref (Unix.gettimeofday ()) in
+            let last_slot_poll_at = ref 0. in
             while !animating do
               Thread.delay 0.016;
               if !animating then begin
@@ -4424,7 +4470,71 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 (try sync_program_status () with _ -> ());
                 (try sync_status_overlays () with _ -> ());
                 (try sync_session_view () with _ -> ());
-                (try sync_window_title () with _ -> ())
+                (try sync_window_title () with _ -> ());
+                (* Plugin slots refresh on the idle tick only, so
+                   during a stream the swarm footer spinner and
+                   sidebar counts froze at their pre-turn frame.
+                   Poll here throttled (125ms while the spinner
+                   shows, else 1s), outside the state/draw locks;
+                   a plugin with a panel dispatch in flight serves
+                   cached texts via try-lock, never blocking. *)
+                let now = Unix.gettimeofday () in
+                let spinner_showing =
+                  List.exists
+                    (fun (_, path, text) ->
+                      path = "prompt.footer.indicator"
+                      &&
+                      let needle = "swarm " in
+                      let rec contains i =
+                        i + String.length needle
+                        <= String.length text
+                        && (String.sub text i (String.length needle)
+                            = needle
+                            || contains (i + 1))
+                      in
+                      contains 0)
+                    (!state).Tui_app.screens
+                      .Tui_screens.plugin_slot_texts
+                in
+                if
+                  now -. !last_slot_poll_at
+                  >= (if spinner_showing then 0.125 else 1.0)
+                then begin
+                  last_slot_poll_at := now;
+                  try
+                    let input = Tui_app.plugin_slot_input !state in
+                    let texts, events = hooks.on_plugin_slots input in
+                    if
+                      texts
+                      <> (!state).Tui_app.screens
+                           .Tui_screens.plugin_slot_texts
+                      || events <> []
+                    then
+                      Tui_app.with_state_lock (fun () ->
+                          (* the poll can take a plugin round-trip
+                             per host; a session switch landing
+                             meanwhile (tab click, panel
+                             open-session) must not be overwritten
+                             with the previous session's slot
+                             texts (swarm workers of the old
+                             coordinator). Panel events are not
+                             session-scoped and still apply; the
+                             next poll re-renders texts. *)
+                          let texts =
+                            if
+                              (Tui_app.tui !state).Tui.session
+                                .Session.id
+                              = input.Tui_plugin_js.session_id
+                            then texts
+                            else
+                              (!state).Tui_app.screens
+                                .Tui_screens.plugin_slot_texts
+                          in
+                          state :=
+                            Tui_app.apply_plugin_slots !state texts
+                              events)
+                  with _ -> ()
+                end
               end
             done)
           ()
@@ -4942,6 +5052,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        DialogSelect semantics, blocking on keys until answered;
        show is queued by the host and presented here too *)
     let plugin_dialog_answer (request : Tui_plugin_js.dialog_request) =
+      (* Whole presenter under the ask: an exception while
+         building/opening the dialog must not leak ask ownership
+         (the drive poller would stay paused forever). *)
+      Tui_app.begin_terminal_ask ();
+      Fun.protect ~finally:Tui_app.end_terminal_ask (fun () ->
       let theme = (!state).live.app.tui.Tui.theme in
       let color_enabled = (!state).live.app.tui.Tui.color_enabled in
       let size =
@@ -5101,7 +5216,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               ~title_placeholder:"" ?description:request.message
               ~render_filter:false ~hide_list:true ~buttons:[ "ok" ] []
       in
-      state := Tui_app.open_plugin_dialog !state dialog;
+      Tui_app.with_state_lock (fun () ->
+          state := Tui_app.open_plugin_dialog !state dialog);
       let selected_index dialog =
         match Tui_dialog.selected_option dialog with
         | Some item -> int_of_string_opt item.Tui_dialog.value
@@ -5161,10 +5277,20 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
            100ms (and per hover event) for the whole panel
            session. Only re-open/redraw on a real change. *)
         (match !shown_dialog with
-         | Some shown when shown == dialog -> ()
+         | Some shown
+           when shown == dialog
+                && (match (!state).Tui_app.dialog with
+                    | Some (Tui_app.Plugin_dialog, current) ->
+                        current == dialog
+                    | _ -> false) ->
+             ()
          | _ ->
+             (* also re-open after a nested dialog closed over
+                this one: shown still matches, but state no
+                longer holds this dialog *)
              shown_dialog := Some dialog;
-             state := Tui_app.open_plugin_dialog !state dialog;
+             Tui_app.with_state_lock (fun () ->
+                 state := Tui_app.open_plugin_dialog !state dialog);
              draw ~force:true ());
         (* ui.dialog.clear/set are live while open (dialog.tsx):
            poll the host between terminal events *)
@@ -5183,13 +5309,61 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               }
         | `None -> (
             match Tui_notty.reader_event ~timeout:0.1 !reader !term with
-            | None -> wait dialog
+            | None ->
+                (* running rows animate (user 2026-12-26:
+                   static panel rows look stopped): cycle a
+                   spinner glyph on [running] option titles *)
+                let frames =
+                  [| "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧";
+                     "⠇"; "⠏" |]
+                in
+                let glyph =
+                  frames.(
+                    int_of_float (Unix.gettimeofday () *. 8.)
+                    mod Array.length frames)
+                in
+                let strip_spinner title =
+                  let rec go = function
+                    | [] -> title
+                    | frame :: rest ->
+                        let prefix = frame ^ " " in
+                        if String.starts_with ~prefix title then
+                          String.sub title (String.length prefix)
+                            (String.length title
+                             - String.length prefix)
+                        else go rest
+                  in
+                  go (Array.to_list frames)
+                in
+                let animated =
+                  List.map
+                    (fun (item : Tui_dialog.item) ->
+                      let base = strip_spinner item.title in
+                      if
+                        let needle = "[running]" in
+                        let rec contains i =
+                          i + String.length needle
+                          <= String.length base
+                          && (String.sub base i
+                                (String.length needle)
+                              = needle
+                              || contains (i + 1))
+                        in
+                        contains 0
+                      then
+                        { item with title = glyph ^ " " ^ base }
+                      else item)
+                    dialog.options
+                in
+                if animated = dialog.options then wait dialog
+                else wait { dialog with options = animated }
             | Some event -> (
         match event with
         | `End -> Json.Null
         | `ColorScheme _ as event ->
-            let next, _ = Tui_app.step_term_event !state event in
-            state := Tui_app.open_plugin_dialog next dialog;
+            Tui_app.with_state_lock (fun () ->
+                let next, _ = Tui_app.step_term_event !state event in
+                state := Tui_app.open_plugin_dialog next dialog);
             shown_dialog := None;
             wait dialog
         | `Paste `Start ->
@@ -5203,8 +5377,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             if text = "" then wait dialog
             else wait (insert_paste dialog text)
         | `Resize _ as event ->
-            let next, _ = Tui_app.step_term_event !state event in
-            state := Tui_app.open_plugin_dialog next dialog;
+            Tui_app.with_state_lock (fun () ->
+                let next, _ = Tui_app.step_term_event !state event in
+                state := Tui_app.open_plugin_dialog next dialog);
             shown_dialog := None;
             wait dialog
         | `Hover (x, y) -> (
@@ -5425,10 +5600,23 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | "prompt" -> Json.String _dialog.filter
         | _ -> Json.Null
       in
-      let answer = wait dialog in
-      state := Tui_app.close_plugin_dialog !state;
+      let close_shown () =
+        Tui_app.with_state_lock (fun () ->
+            state :=
+              Tui_app.close_plugin_dialog_if !state !shown_dialog)
+      in
+      let answer =
+        try wait dialog
+        with exn ->
+          close_shown ();
+          raise exn
+      in
+      (* Close before the ask is released (outer protect), so
+         the resumed poller never steps keys against a dialog
+         whose presenter has already gone. *)
+      close_shown ();
       draw ~force:true ();
-      answer
+      answer)
     in
     (* Form.ask presenter (routes/session/form.tsx FormPrompt):
        a blocking form from a tool (websearch provider selection,
@@ -5916,7 +6104,51 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                String.sub command (String.length prefix)
                  (String.length command - String.length prefix)
              in
-             if starts "model.favorite:" then begin
+             if starts "plugin.command:" && not idle then begin
+               (* panel opens immediately mid-turn on its own
+                  thread; streaming/ticker keep running, the
+                  dialog presenter pauses the drive poller via
+                  terminal-ask. Duplicate opens while one panel
+                  runs are dropped, not queued behind settle. *)
+               if plugin_command_try_acquire () then
+                 (try
+                    ignore
+                      (Thread.create
+                      (fun () ->
+                        Fun.protect
+                          ~finally:plugin_command_release
+                          (fun () ->
+                            try
+                              ignore
+                                (!execute_action_ref ~idle:true
+                                   action)
+                            with
+                            | Exit_loop ->
+                                (* frontend-mode request: pending_mode
+                                   is set; the idle loop exits on it
+                                   once this thread releases (below),
+                                   instead of the request being lost
+                                   or firing stale on a later quit *)
+                                ()
+                            | exn ->
+                                Tui_app.with_state_lock (fun () ->
+                                    state :=
+                                      Tui_app.show_toast !state
+                                        (Tui_screens.toast_make
+                                           ~variant:
+                                             Tui_screens.Toast_error
+                                           ("Plugin command failed: "
+                                            ^ Printexc.to_string exn)));
+                                draw ~force:true ()))
+                      ())
+                  with exn ->
+                    (* spawn failed: never leave busy stuck --
+                       the idle loop now waits on it *)
+                    plugin_command_release ();
+                    raise exn);
+               true
+             end
+             else if starts "model.favorite:" then begin
               (* the command carries the provider/model pair
                  (dialogs/model.rs toggle_favorite) *)
               (match Tui_app.parse_model_favorite_command command with
@@ -5998,18 +6230,39 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              then begin
                (match hooks.on_plugin_action command with
                 | Ok entries ->
+                    (* toggle/update changed the live plugin
+                       set: rebuild the data snapshot so slash
+                       completion, palette and slot sections
+                       follow (a snapshot built while the
+                       plugin was off carries none of its
+                       commands, so re-enable needs this;
+                       the owner gate in candidates_for covers
+                       the off direction until it lands) *)
+                    if
+                      starts "plugins.toggle:"
+                      || starts "dialog.plugins.update:"
+                    then refresh ();
                     (match entries with
                      | Some entries ->
+                         (* fresh backend entries are
+                            authoritative: reseed the
+                            optimistic toggle lists from them
+                            (toggle, check and update alike),
+                            and rebuild the open dialog from
+                            them: leaving the pre-toggle dialog
+                            snapshot up showed the Server row
+                            one toggle behind (the next press
+                            rebuilt from the new entries, so it
+                            read inverted against the TUI row) *)
                          state :=
-                           {
-                             !state with
-                             screens =
-                               {
-                                 !state.screens with
-                                 plugin_entries =
-                                   Tui_feature.sort_plugin_entries entries;
-                               };
-                           }
+                           Tui_app.set_plugin_entries !state
+                             (Tui_feature.sort_plugin_entries entries);
+                         (match !state.Tui_app.dialog with
+                          | Some (Tui_app.Plugins_list, dialog) ->
+                              state :=
+                                Tui_app.rebuild_plugins_dialog !state
+                                  dialog
+                          | _ -> ())
                      | None -> ())
                 | Error message ->
                     if starts "plugins.toggle:" then
@@ -6163,6 +6416,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                true
              end
              else if starts "plugin.command:" then begin
+               (* Hold terminal ownership for the whole dispatch,
+                  not just each dialog: before the first dialog
+                  opens (plugin fetching) and between dialogs, an
+                  Esc must stay buffered for the panel instead of
+                  reaching the drive poller as a turn interrupt,
+                  and a permission/form ask must wait its turn.
+                  Nested dialogs re-enter on this thread. *)
+               Tui_app.begin_terminal_ask ();
+               Fun.protect ~finally:Tui_app.end_terminal_ask (fun () ->
                let rest = arg "plugin.command:" in
                let id, input =
                  match String.index_opt rest '\n' with
@@ -6179,14 +6441,22 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      layout_request,
                      mode_request,
                      permission_request,
-                     model_request ) =
+                     model_request,
+                     open_session_request ) =
                  hooks.on_plugin_command on_dialog
                    (fun toast ->
-                     show_plugin_toast toast;
+                     Tui_app.with_state_lock (fun () ->
+                         show_plugin_toast toast);
                      draw ~force:true ())
                    id input
                    (Tui_app.tui !state).Tui.session.Session.id
                in
+               (* Post-dispatch application runs on the panel
+                  thread mid-turn: every state read-modify-write
+                  below must hold the state lock or a stream merge
+                  / ticker tick landing between read and write is
+                  silently overwritten with the stale state. *)
+               Tui_app.with_state_lock (fun () ->
                (* Generic plugin layout request (dispatch_result
                   layout): {"split": ...} splits/closes/focuses a
                   second session pane (focus swaps through
@@ -6329,6 +6599,43 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     | _ -> ())
                 | None -> ());
                List.iter show_plugin_toast toasts;
+               (* generic open-session request: switch to that
+                  session's main waterfall (swarm worker live
+                  view), same renderer as the coordinator *)
+               (match open_session_request with
+                | Some session_id -> (
+                    (* on_activate_session materializes a fresh
+                       session under an unknown id (tab clicks);
+                       a plugin open-session names a session
+                       that must already exist (a swarm worker),
+                       so check existence first or a deleted
+                       worker opens as a blank session instead
+                       of the not-found toast *)
+                    let exists =
+                      session_id
+                      = (Tui_app.tui !state).Tui.session.Session.id
+                      || (try hooks.on_session_lookup session_id
+                          with _ -> None)
+                         <> None
+                    in
+                    match
+                      if exists then
+                        hooks.on_activate_session !state session_id
+                      else None
+                    with
+                    | Some session ->
+                        state :=
+                          Tui_app.switch_session !state session
+                    | None ->
+                        (* deleted worker etc.: never silent *)
+                        state :=
+                          Tui_app.show_toast
+                            (Tui_app.activation_failed !state
+                               session_id)
+                            (Tui_screens.toast_make
+                               ~variant:Tui_screens.Toast_error
+                               "Session not found"))
+                | None -> ());
                draw ~force:true ();
                (* Generic plugin frontend-mode request: exit the
                   TUI loop; the host re-enters the requested
@@ -6339,7 +6646,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     pending_mode := Some (mode, frontend_descriptor);
                     raise Exit_loop
                 | None -> ());
-               true
+               true))
              end
              else if command = "terminal.suspend" then begin
                (* app.tsx terminal.suspend (ctrl+z, non-Windows):
@@ -7427,6 +7734,19 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          editor_session_id := session_id
        in
        let rec loop () =
+         (* A mid-turn panel dispatch still owns the terminal
+            after the turn settles: the idle loop must not
+            resume reading events (Esc/keys would split
+            between this loop and the dialog presenter), run
+            queued actions, or drive a startup prompt until
+            the panel thread finishes. *)
+         while plugin_command_running () do
+           Thread.delay 0.05
+         done;
+         (* A frontend-mode request raised on the mid-turn panel
+            thread lands here after the turn settles / the panel
+            closes: exit so the host re-enters that frontend. *)
+         if !pending_mode <> None then raise Exit_loop;
          (* Input priority (first-key lag, gate warmup 372ms vs
             2ms steady): periodic/startup work at the loop top
             (stash reload, foreign-session check, resume probe,

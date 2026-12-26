@@ -13,7 +13,7 @@ import subprocess, json, os, select, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SERVER = os.environ.get("SWARM_SERVER", os.path.join(HERE, "..", "plugins", "swarm", "server"))
-ROOT = "/tmp/swarm-p1-check"
+ROOT = os.environ.get("SWARM_P1_ROOT", "/tmp/swarm-p1-check")
 failures = []
 
 def check(label, cond, detail=""):
@@ -219,14 +219,14 @@ r = srv.tool({"action": "pool.land", "name": "w1"}, repo4)
 check("4 setup: task1 landed", (r.get("results") or [{}])[0].get("landed") is True
       and os.path.exists(repo4 + "/one.txt"), r)
 w1 = srv.workers(repo4)["w1"]
-check("4 setup: landStatus landed", w1["landStatus"] == "landed", w1)
+check("4 setup: landStatus landed + auto-retired", w1["landStatus"] == "landed"
+      and w1["state"] == "retired", w1)
 r = srv.tool({"action": "workflow.agent", "name": "w1", "prompt": "TASK-2"}, repo4)
 w1 = r["worker"]
-check("4 reuse clears land/commit state, run id advances",
-      w1["landStatus"] == "" and w1["committedSha"] == ""
-      and w1["landedSha"] == ""
-      and isinstance(run1, int) and isinstance(w1.get("taskRunId"), int)
-      and w1["taskRunId"] > run1, w1)
+check("4 re-dispatch increments retired name, fresh land state",
+      w1["name"] == "w1-2" and w1.get("requestedName") == "w1"
+      and w1["landStatus"] == "" and w1["committedSha"] == ""
+      and w1["landedSha"] == "", w1)
 sid2 = w1["sessionID"]
 # stale worker-done for the previous run must not settle this one
 srv.call("emit_event", {"event": {
@@ -235,12 +235,12 @@ srv.call("emit_event", {"event": {
     "meta": {"to": "coordinator", "sessionID": sid1, "state": "done",
              "taskRunId": run1}}})
 check("4 stale worker-done does not settle new run",
-      srv.workers(repo4)["w1"]["state"] == "running",
-      srv.workers(repo4)["w1"])
+      srv.workers(repo4)["w1-2"]["state"] == "running",
+      srv.workers(repo4)["w1-2"])
 with open(w1["worktree"] + "/two.txt", "w") as f:
     f.write("two\n")
 srv.status[sid2] = "done"
-check("4 task2 done", srv.workers(repo4)["w1"]["state"] == "done")
+check("4 task2 done", srv.workers(repo4)["w1-2"]["state"] == "done")
 r = srv.tool({"action": "pool.land", "all": True}, repo4)
 check("4 land all lands reused worker's new work",
       r.get("landed") == 1 and os.path.exists(repo4 + "/two.txt"), r)
@@ -272,19 +272,20 @@ check("3 force:true lands error worker",
       and os.path.exists(repo5 + "/err-work.txt"), r)
 # sensitive file in worker worktree: auto-commit/land refuses, named
 r = srv.tool({"action": "workflow.agent", "name": "w1", "prompt": "S"}, repo5)
+w1 = r["worker"]
 with open(w1["worktree"] + "/.env", "w") as f:
     f.write("SECRET=1\n")
 with open(w1["worktree"] + "/ok.txt", "w") as f:
     f.write("ok\n")
 srv.status[r["worker"]["sessionID"]] = "done"
 srv.workers(repo5)
-r = srv.tool({"action": "pool.land", "name": "w1"}, repo5)
+r = srv.tool({"action": "pool.land", "name": w1["name"]}, repo5)
 tracked = git(repo5, "ls-files").stdout.split()
 check("1 worker .env auto-commit refused and named, not landed",
       ".env" in str(r) and ".env" not in tracked
       and (r.get("results") or [{}])[0].get("landed") is not True, r)
 os.remove(w1["worktree"] + "/.env")
-r = srv.tool({"action": "pool.land", "name": "w1"}, repo5)
+r = srv.tool({"action": "pool.land", "name": w1["name"]}, repo5)
 check("1 land succeeds after .env removed",
       (r.get("results") or [{}])[0].get("landed") is True
       and os.path.exists(repo5 + "/ok.txt"), r)
