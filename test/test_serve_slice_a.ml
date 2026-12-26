@@ -115881,4 +115881,84 @@ None, None ));
          = Ok (sel384 "p" "a/b" None)));
 
 
+  (* D385 (self-select, serve P0): Provider_gateway deep boundary.
+     D99 pinned the main path; this pins deep edges: whitespace/BOM
+     handling, suffix matching order vs query/hash cut, host shapes,
+     and fingerprint byte sensitivity. Extracted probe verified
+     locally against the lib sources; native deferred to muse. *)
+  (let module G385 = Provider_gateway in
+   let gw385 s suffix = G385.gateway_url (Some (Json.String s)) suffix in
+   check "D385 gateway empty and whitespace-only are None"
+     (gw385 "" "" = None && gw385 " \t\n\r " "" = None);
+   check "D385 gateway tab newline trim"
+     (gw385 "\t\nhttps://a.example/v1\r\n" ""
+      = Some "https://a.example/v1");
+   check "D385 gateway internal space kept verbatim"
+     (gw385 "https://a.example/v 1" "" = Some "https://a.example/v 1");
+   check "D385 gateway userinfo and port kept"
+     (gw385 "https://user:pw@a.example:8443/v1" ""
+      = Some "https://user:pw@a.example:8443/v1");
+   check "D385 gateway suffix whole path leaves origin"
+     (gw385 "https://a.example/v1" "/v1" = Some "https://a.example");
+   check "D385 gateway suffix longer than path no strip"
+     (gw385 "https://a.example/v1" "/v1/chat/completions"
+      = Some "https://a.example/v1");
+   check "D385 gateway suffix mid-path no strip"
+     (gw385 "https://a.example/chat/v1" "/chat"
+      = Some "https://a.example/chat/v1");
+   check "D385 gateway suffix trailing slash mismatch no strip"
+     (gw385 "https://a.example/v1/chat" "/chat/"
+      = Some "https://a.example/v1/chat");
+   check "D385 gateway suffix applied after query cut"
+     (gw385 "https://a.example/v1/chat?x=/other" "/chat"
+      = Some "https://a.example/v1");
+   check "D385 gateway suffix applied after hash cut"
+     (gw385 "https://a.example/v1#/chat/" "/chat"
+      = Some "https://a.example/v1"
+      && gw385 "https://a.example/v1/chat#/x" "/chat"
+         = Some "https://a.example/v1");
+   check "D385 gateway many trailing slashes stripped"
+     (gw385 "https://a.example/v1////" "" = Some "https://a.example/v1");
+   check "D385 gateway one-char host accepted"
+     (gw385 "http://a" "" = Some "http://a");
+   check "D385 gateway slashes-only host rejected"
+     (gw385 "http:///" "" = None && gw385 "https://a//" "" = Some "https://a");
+   check "D385 gateway scheme case rejected"
+     (gw385 "Http://a.example/v1" "" = None);
+   check "D385 gateway BOM prefix rejected not trimmed"
+     (gw385 "\xef\xbb\xbfhttps://a.example/v1" "" = None);
+   check "D385 gateway suffix slash no strip after slash strip"
+     (gw385 "https://a.example/" "/" = Some "https://a.example");
+   check "D385 gateway suffix match is case sensitive"
+     (gw385 "https://a.example/V1/Chat" "/chat"
+      = Some "https://a.example/V1/Chat");
+   check "D385 gateway query right after host"
+     (gw385 "https://a.example?x=1" "" = Some "https://a.example");
+   check "D385 gateway suffix equal host leaves scheme"
+     (gw385 "https://a.example" "a.example" = Some "https://");
+   check "D385 gateway ipv6 host kept"
+     (gw385 "http://[::1]:8080/v1" "" = Some "http://[::1]:8080/v1");
+   check "D385 gateway at and percent in path kept"
+     (gw385 "https://a.example/@me" "" = Some "https://a.example/@me"
+      && gw385 "https://a.example/v%31" "" = Some "https://a.example/v%31");
+   check "D385 gateway object with url key still None"
+     (G385.gateway_url
+        (Some (Json.Object [ ("url", Json.String "https://a.example") ]))
+        ""
+      = None);
+   check "D385 fingerprint tab and zero pinned"
+     (G385.fingerprint (Some "\t") = "2b4c342f5433ebe5"
+      && G385.fingerprint (Some "0") = "5feceb66ffc86f38");
+   check "D385 fingerprint unicode and nul pinned"
+     (G385.fingerprint (Some "\xe5\xaf\x86\xe9\x92\xa5")
+      = "f67bca8f42bcf073"
+      && G385.fingerprint (Some "\x00") = "6e340b9cffb37a98");
+   check "D385 fingerprint long secret pinned length 16"
+     (G385.fingerprint (Some (String.make 10000 'k'))
+      = "c486f63fc16dcad3");
+   check "D385 fingerprint trailing space changes value"
+     (G385.fingerprint (Some "secret ") = "c34f63ae5db1f9d5"
+      && G385.fingerprint (Some "secret ") <> G385.fingerprint (Some "secret")));
+
+
   print_endline "test_serve_slice_a ok"
