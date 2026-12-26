@@ -152313,4 +152313,793 @@ None, None ));
          = "[kilo:[HTTP-Referer=https://opencode.ai/,X-Title=opencode],\
             cerebras:None]")))
   ;
+  (* D494 (self-select): Provider_mistral deep boundary remainder;
+     prior coverage is the D271 deep boundary (native keys/defaults,
+     tool id projection, media/user/assistant/tool-result lowering,
+     body assembly, finish/usage mapping, stream parser lifecycle)
+     plus scattered provider faces; the adapter constants, json
+     aliases, error constructors, starts_with/map_result helpers,
+     canonical conversion, lower_tool_call, thinking_units/text,
+     trim, tool_delta_text, finish_tool_events, has_late_content,
+     parser initial state, stream tool id normalization, direct
+     append/close helpers, tool keying (position/generated/first
+     wins/index truncation), include_raw step, sse line handling and
+     prefix/error-order edges had no deep pin (git log pin list and
+     test deep-face comments double-checked). Larger unpinned
+     candidates are hubs with far wider closures (Cli/Tui_app/
+     Server_gap/Machine_link/Mcp_wiring/Tool_loop/Server_events/
+     Tool_hooks/Session_runner/Tool_namespace_wire/Connect/Agent/
+     Tool_task), already deep in combined or split faces
+     (Catalog_snapshot/Stats_debug/Message_json/Plugin_transform/
+     Provider_error/Aisdk_native/Web_bundle/Media_limit/Stream),
+     need notty via Tui (Tui_notty/Tui_dialog/Tui_screens/
+     Tui_dialogs/Mini), codemode (skipped), or need a C stub (Pty),
+     so this takes the 1299-line Provider_mistral, whose verbatim
+     closure is 13 modules with no notty module and no C stub.
+     Explore-first against the verbatim lib copy (explore.out).
+     Residuals pinned as-is for muse ruling: field/string_field/
+     float_field take the first duplicate key and opt_field appends
+     at the end; event_error ignores its json argument (body stays
+     None); starts_with is case-sensitive and an empty prefix always
+     matches; map_result stops at the first error without running
+     later elements; media_of_asset lets the asset media_type win
+     over the source media_type and a Ref becomes an empty Url;
+     thinking_units turns a bare string into one text unit and
+     keeps duplicate text keys (thinking_text reads the first);
+     trim strips only space/tab/newline/carriage-return, not
+     vertical-tab or form-feed; tool_delta_text stringifies only
+     object arguments and reads the first duplicate arguments key;
+     finish_tool_events accepts scalar JSON inputs (123, string,
+     null, array) as tool input and a missing name becomes empty;
+     has_late_content counts a non-empty content array, a present
+     arguments of false/0/empty-string, but not an empty id/name or
+     null arguments, and only the first choice is read;
+     normalize_stream_tool_id registers valid ids so a later hash
+     colliding with one rehashes with the :1 suffix; append_text
+     with empty text neither closes reasoning nor starts a block,
+     while append_thinking with no units still starts and ends a
+     reasoning block with empty native thinking; an unknown content
+     part closes the active block and a following text part without
+     text does not reopen one; append_tools with no deltas keeps
+     the active block, with deltas it closes it first; nameless
+     multi-delta tools key by position and a single nameless delta
+     by generated key, both carrying pending input into the named
+     delta event; the first tool name and id win over later deltas
+     at the same index; float indices truncate toward zero and a
+     negative index still keys and completes first; include_raw
+     emits Raw for [DONE] and content frames but not for garbage or
+     error frames; parse_sse trims each line so leading spaces
+     before data: pass, event/id/retry lines are ignored, an empty
+     data: payload errors, two data: lines are not joined, and a
+     [DONE] before the finish frame is a no-op; the request
+     provider field is not emitted in the body; only the last of
+     two trailing assistants gains prefix, an empty Tool_results
+     does not block prefix, and a trailing system update does;
+     the first media error wins in user and tool-result lowering;
+     media types with parameters pass for image/audio prefixes but
+     application/pdf with parameters fails, and a leading space
+     fails; media_of_tool_file splits data: at the first comma,
+     uppercase DATA: becomes base64 verbatim, and bare http:// is
+     still a Url; is_thinking_content reads the first duplicate
+     type key; map_finish_reason does not trim whitespace; an
+     explicit negative total_tokens wins in map_usage; a finish
+     reason on the second choice is ignored; an error code that is
+     not a number classifies unknown with the payload as body and
+     a non-string message becomes empty. *)
+  (let module M494 = Provider_mistral in
+   let js494 = Provider_openai.json_to_string in
+   let obj494 fields494 = Message.Object fields494 in
+   let str494 s494 = Message.String s494 in
+   let err494 (e494 : M494.error) =
+     Printf.sprintf
+       "problem=%s message=%s status=%s code=%s body=%s retry=%s http=%s \
+        cause=%s"
+       e494.problem e494.message
+       (match e494.status with
+       | None -> "-"
+       | Some i494 -> string_of_int i494)
+       (Option.value e494.code ~default:"-")
+       (Option.value e494.body ~default:"-")
+       (match e494.retry_after_ms with
+       | None -> "-"
+       | Some i494 -> string_of_int i494)
+       (match e494.http with None -> "-" | Some _ -> "Some")
+       (match e494.cause with None -> "-" | Some _ -> "Some")
+   in
+   let res494 = function
+     | Ok j494 -> "Ok " ^ js494 j494
+     | Error e494 -> "Error " ^ err494 e494
+   in
+   let ev494 = function
+     | Turn.Text_start { id; _ } -> "Text_start " ^ id
+     | Turn.Text_delta { id; text; _ } -> "Text_delta " ^ id ^ " " ^ text
+     | Turn.Text_end { id; text; _ } ->
+         "Text_end " ^ id ^ " text=" ^ Option.value text ~default:"-"
+     | Turn.Reasoning_start { id; _ } -> "Reasoning_start " ^ id
+     | Turn.Reasoning_delta { id; text; _ } ->
+         "Reasoning_delta " ^ id ^ " " ^ text
+     | Turn.Reasoning_end { id; text; native } ->
+         "Reasoning_end " ^ id ^ " text="
+         ^ Option.value text ~default:"-"
+         ^ " native="
+         ^ (match native with
+           | None -> "-"
+           | Some fs494 ->
+               String.concat ","
+                 (List.map
+                    (fun (k494, v494) -> k494 ^ "=" ^ js494 v494)
+                    fs494))
+     | Turn.Tool_input_start { id; name; _ } ->
+         "Tool_input_start " ^ id ^ " " ^ name
+     | Turn.Tool_input_delta { id; name; text; _ } ->
+         "Tool_input_delta " ^ id ^ " " ^ name ^ " " ^ text
+     | Turn.Tool_input_end { id; name; _ } ->
+         "Tool_input_end " ^ id ^ " " ^ name
+     | Turn.Tool_input_error { id; name; raw; _ } ->
+         "Tool_input_error " ^ id ^ " " ^ name ^ " raw=" ^ raw
+     | Turn.Tool_call { id; name; input; _ } ->
+         "Tool_call " ^ id ^ " " ^ name ^ " " ^ js494 input
+     | Turn.Finish { finish; usage; _ } ->
+         "Finish " ^ Turn.finish_reason_to_string finish.reason ^ " raw="
+         ^ Option.value finish.raw ~default:"-"
+         ^ " usage="
+         ^ (match usage with
+           | None -> "None"
+           | Some u494 ->
+               Printf.sprintf "in=%s out=%s total=%s"
+                 (match u494.inputTokens with
+                 | None -> "-"
+                 | Some f494 -> string_of_float f494)
+                 (match u494.outputTokens with
+                 | None -> "-"
+                 | Some f494 -> string_of_float f494)
+                 (match u494.totalTokens with
+                 | None -> "-"
+                 | Some f494 -> string_of_float f494))
+     | Turn.Raw r494 -> "Raw " ^ js494 r494
+     | _ -> "Other"
+   in
+   let evs494 = function
+     | Ok es494 -> "Ok " ^ String.concat " | " (List.map ev494 es494)
+     | Error e494 -> "Error " ^ err494 e494
+   in
+   let med494 mt494 source494 : M494.media =
+     { M494.media_type = mt494; source = source494 }
+   in
+   let med_s494 (m494 : M494.media) =
+     m494.media_type ^ " "
+     ^ (match m494.source with
+       | M494.Base64 d494 -> "B64:" ^ d494
+       | M494.Url u494 -> "Url:" ^ u494)
+   in
+   let asset494 source494 mt494 : Ai_core.Media.asset =
+     { source = source494; media_type = mt494 }
+   in
+   let call494 id494 name494 input494 : M494.tool_call =
+     { Provider_openai.id = id494; name = name494; input = input494;
+       native = None }
+   in
+   let flow494 payloads494 =
+     let parser494 = M494.create_parser () in
+     let rec go494 acc494 = function
+       | [] -> (
+           match M494.finish_events parser494 with
+           | Ok es494 ->
+               "Ok "
+               ^ String.concat " | " (List.map ev494 (acc494 @ es494))
+           | Error e494 ->
+               "Error " ^ err494 e494 ^ " prior="
+               ^ String.concat " | " (List.map ev494 acc494))
+       | x494 :: rest494 -> (
+           match M494.step parser494 x494 with
+           | Ok es494 -> go494 (acc494 @ es494) rest494
+           | Error e494 ->
+               "Error " ^ err494 e494 ^ " prior="
+               ^ String.concat " | " (List.map ev494 acc494))
+     in
+     go494 [] payloads494
+   in
+   let direct494 f494 =
+     let parser494 = M494.create_parser () in
+     let events494 = ref [] in
+     f494 parser494 events494;
+     String.concat " | " (List.map ev494 (List.rev !events494))
+     ^ " active="
+     ^ (match parser494.active with None -> "-" | Some a494 -> a494.id)
+   in
+   check "D494 constants"
+     (M494.adapter = "mistral-chat" && M494.api_name = "mistral-chat"
+     && M494.provider_id = "mistral" && M494.metadata_key = "mistral"
+     && M494.env_var = "MISTRAL_API_KEY"
+     && M494.default_base_url = "https://api.mistral.ai/v1"
+     && M494.path = "/chat/completions");
+   check "D494 json aliases"
+     (js494 (M494.obj [ ("a", M494.str "x"); ("a", M494.str "y") ])
+      = {|{"a":"x","a":"y"}|}
+     && (match
+           M494.field "a"
+             (obj494 [ ("a", str494 "x"); ("a", str494 "y") ])
+         with
+        | Some v494 -> js494 v494 = {|"x"|}
+        | None -> false)
+     && M494.field "a" (str494 "x") = None
+     && M494.string_field "a" (obj494 [ ("a", Message.Int 1) ]) = None
+     && M494.float_field "a" (obj494 [ ("a", Message.Int 3) ]) = Some 3.
+     && M494.float_field "a" (obj494 [ ("a", str494 "3") ]) = None
+     && js494 (obj494 (M494.opt_field "b" None [ ("a", str494 "x") ]))
+        = {|{"a":"x"}|}
+     && js494
+          (obj494
+             (M494.opt_field "b" (Some (str494 "y")) [ ("a", str494 "x") ]))
+        = {|{"a":"x","b":"y"}|});
+   check "D494 error constructors"
+     (err494 (M494.invalid_request "boom")
+      = "problem=invalid-request message=boom status=- code=- body=- \
+         retry=- http=- cause=-"
+     && err494 (M494.event_error "late" (obj494 [ ("x", Message.Int 1) ]))
+        = "problem=invalid-output message=late status=- code=- body=- \
+           retry=- http=- cause=-");
+   check "D494 starts_with"
+     (List.map
+        (fun (a494, b494) -> M494.starts_with a494 b494)
+        [ ("", ""); ("", "abc"); ("abc", "ab"); ("Ab", "abc");
+          ("abc", "abc"); ("abc", "abcd") ]
+      = [ true; true; false; false; true; true ]);
+   check "D494 map_result short circuit"
+     (let count494 = ref 0 in
+      let result494 =
+        M494.map_result
+          (fun x494 ->
+            incr count494;
+            if x494 = 2 then Error (M494.invalid_request "two")
+            else Ok (x494 * 10))
+          [ 1; 2; 3 ]
+      in
+      (match result494 with
+      | Error e494 -> e494.message = "two"
+      | Ok _ -> false)
+      && !count494 = 2
+      && M494.map_result (fun x494 -> Ok x494) [] = Ok []);
+   check "D494 media_of_asset"
+     (List.map med_s494
+        [ M494.media_of_asset
+            (asset494
+               (Ai_core.Media.Url
+                  { url = "https://x/a.png";
+                    media_type = Some "image/jpeg";
+                    expires_at = Some 1. })
+               "image/png");
+          M494.media_of_asset
+            (asset494
+               (Ai_core.Media.Ref
+                  { provider = "p"; id = "i";
+                    media_type = Some "image/jpeg" })
+               "image/png");
+          M494.media_of_asset
+            (asset494
+               (Ai_core.Media.Bytes { data = "hi"; media_type = "text/plain" })
+               "image/png");
+          M494.media_of_asset
+            (asset494
+               (Ai_core.Media.Base64
+                  { data = "aGk="; media_type = "text/plain" })
+               "image/png") ]
+      = [ "image/png Url:https://x/a.png"; "image/png Url:";
+          "image/png B64:aGk="; "image/png B64:aGk=" ]);
+   check "D494 canonical conversion"
+     (let user_s494 = function
+        | M494.User parts494 ->
+            "User["
+            ^ String.concat ","
+                (List.map
+                   (function
+                     | M494.Text t494 -> "Text:" ^ t494
+                     | M494.Media m494 -> "Media:" ^ med_s494 m494)
+                   parts494)
+            ^ "]"
+        | _ -> "other"
+      in
+      let asst_s494 = function
+        | M494.Assistant parts494 ->
+            "Assistant["
+            ^ String.concat ","
+                (List.map
+                   (function
+                     | M494.AText t494 -> "AText:" ^ t494
+                     | M494.AMedia m494 -> "AMedia:" ^ med_s494 m494
+                     | M494.AReasoning _ -> "AReasoning"
+                     | M494.ATool_call c494 -> "ATool:" ^ c494.id)
+                   parts494)
+            ^ "]"
+        | _ -> "other"
+      in
+      user_s494
+        (M494.user_of_canonical
+           [ Ai_core.Content_part.Text "a";
+             Ai_core.Content_part.Media
+               { asset =
+                   asset494
+                     (Ai_core.Media.Url
+                        { url = "u"; media_type = None; expires_at = None })
+                     "image/png";
+                 filename = None; native = None };
+             Ai_core.Content_part.Text "b" ])
+      = "User[Text:a,Media:image/png Url:u,Text:b]"
+      && asst_s494
+           (M494.assistant_of_canonical [ Ai_core.Content_part.Text "a" ])
+         = "Assistant[AText:a]"
+      && user_s494 (M494.user_of_canonical []) = "User[]"
+      && asst_s494 (M494.assistant_of_canonical []) = "Assistant[]");
+   check "D494 lower_tool_call"
+     (js494
+        (M494.lower_tool_call
+           (fun id494 -> "N:" ^ id494)
+           (call494 "abc" "" (obj494 [ ("x", Message.Int 1) ])))
+      = {|{"id":"N:abc","type":"function","function":{"name":"","arguments":"{\"x\":1}"}}|}
+     && js494
+          (M494.lower_tool_call (fun id494 -> id494)
+             (call494 "" "f" Message.Null))
+        = {|{"id":"","type":"function","function":{"name":"f","arguments":"null"}}|});
+   check "D494 thinking_units"
+     (let units_s494 us494 =
+        "[" ^ String.concat "," (List.map js494 us494) ^ "]"
+      in
+      List.map units_s494
+        [ M494.thinking_units None;
+          M494.thinking_units (Some Message.Null);
+          M494.thinking_units (Some (Message.Int 1));
+          M494.thinking_units (Some (str494 ""));
+          M494.thinking_units (Some (str494 "hi"));
+          M494.thinking_units
+            (Some
+               (Message.Array
+                  [ obj494
+                      [ ("type", str494 "text"); ("text", str494 "a");
+                        ("text", str494 "b") ];
+                    obj494 [ ("type", Message.Int 1); ("text", str494 "c") ];
+                    str494 "x"; obj494 [] ])) ]
+      = [ "[]"; "[]"; "[]"; {|[{"type":"text","text":""}]|};
+          {|[{"type":"text","text":"hi"}]|};
+          {|[{"type":"text","text":"a","text":"b"},{}]|} ]);
+   check "D494 thinking_text"
+     (M494.thinking_text
+        [ obj494 [ ("text", str494 "a"); ("text", str494 "b") ];
+          obj494 [ ("text", Message.Int 1) ]; obj494 [];
+          obj494 [ ("text", str494 "c") ] ]
+      = "ac");
+   check "D494 trim"
+     (M494.trim " \t\n\r hi there \r\n\t " = "hi there"
+     && M494.trim "\x0bhi\x0c" = "\x0bhi\x0c" && M494.trim "" = ""
+     && M494.trim "   " = "");
+   check "D494 tool_delta_text"
+     (List.map M494.tool_delta_text
+        [ obj494 [ ("function", obj494 [ ("arguments", str494 "x") ]) ];
+          obj494
+            [ ("function",
+               obj494 [ ("arguments", obj494 [ ("a", Message.Int 1) ]) ]) ];
+          obj494
+            [ ("function",
+               obj494 [ ("arguments", Message.Array [ Message.Int 1 ]) ]) ];
+          obj494
+            [ ("function", obj494 [ ("arguments", Message.Bool true) ]) ];
+          obj494 [ ("function", obj494 [ ("arguments", Message.Null) ]) ];
+          obj494 [ ("function", str494 "x") ]; obj494 []; str494 "x";
+          obj494
+            [ ("function",
+               obj494
+                 [ ("arguments", str494 "first");
+                   ("arguments", str494 "second") ]) ] ]
+      = [ "x"; {|{"a":1}|}; ""; ""; ""; ""; ""; ""; "first" ]);
+   check "D494 finish_tool_events"
+     (let pend494 id494 name494 input494 : M494.pending_tool =
+        { M494.id = id494; name = name494; input = input494; started = true }
+      in
+      List.map
+        (fun t494 ->
+          String.concat " | " (List.map ev494 (M494.finish_tool_events t494)))
+        [ pend494 "i1" None ""; pend494 "i2" (Some "f") "  \t ";
+          pend494 "i3" (Some "f") "123"; pend494 "i4" (Some "f") "\"s\"";
+          pend494 "i5" (Some "f") "null";
+          pend494 "i6" (Some "f") "{\"a\":1} trailing";
+          pend494 "i7" (Some "") "[1,2]" ]
+      = [ "Tool_input_end i1  | Tool_call i1  {}";
+          "Tool_input_end i2 f | Tool_call i2 f {}";
+          "Tool_input_end i3 f | Tool_call i3 f 123";
+          "Tool_input_end i4 f | Tool_call i4 f \"s\"";
+          "Tool_input_end i5 f | Tool_call i5 f null";
+          "Tool_input_end i6 f | Tool_input_error i6 f raw={\"a\":1} \
+           trailing";
+          "Tool_input_end i7  | Tool_call i7  [1,2]" ]);
+   check "D494 has_late_content"
+     (let delta494 d494 =
+        obj494 [ ("choices", Message.Array [ obj494 [ ("delta", d494) ] ]) ]
+      in
+      List.map M494.has_late_content
+        [ obj494 []; obj494 [ ("choices", Message.Array []) ];
+          delta494 Message.Null;
+          delta494 (obj494 [ ("content", str494 "") ]);
+          delta494 (obj494 [ ("content", str494 "x") ]);
+          delta494 (obj494 [ ("content", Message.Array []) ]);
+          delta494 (obj494 [ ("content", Message.Array [ Message.Null ]) ]);
+          delta494 (obj494 [ ("content", Message.Int 1) ]);
+          delta494
+            (obj494
+               [ ("tool_calls",
+                  Message.Array [ obj494 [ ("id", str494 "") ] ]) ]);
+          delta494
+            (obj494
+               [ ("tool_calls",
+                  Message.Array [ obj494 [ ("id", str494 "x") ] ]) ]);
+          delta494
+            (obj494
+               [ ("tool_calls",
+                  Message.Array
+                    [ obj494
+                        [ ("function", obj494 [ ("name", str494 "") ]) ] ])
+               ]);
+          delta494
+            (obj494
+               [ ("tool_calls",
+                  Message.Array
+                    [ obj494
+                        [ ("function",
+                           obj494 [ ("arguments", Message.Bool false) ]) ]
+                    ]) ]);
+          delta494
+            (obj494
+               [ ("tool_calls",
+                  Message.Array
+                    [ obj494
+                        [ ("function",
+                           obj494 [ ("arguments", Message.Int 0) ]) ] ]) ]);
+          delta494
+            (obj494
+               [ ("tool_calls",
+                  Message.Array
+                    [ obj494
+                        [ ("function", obj494 [ ("arguments", str494 "") ]) ]
+                    ]) ]);
+          delta494
+            (obj494
+               [ ("tool_calls",
+                  Message.Array
+                    [ obj494
+                        [ ("function",
+                           obj494 [ ("arguments", Message.Null) ]) ] ]) ]);
+          obj494
+            [ ("choices",
+               Message.Array
+                 [ obj494 [ ("delta", obj494 []) ];
+                   obj494
+                     [ ("delta", obj494 [ ("content", str494 "x") ]) ] ]) ]
+        ]
+      = [ false; false; false; false; true; false; true; false; false; true;
+          false; true; true; true; false; false ]);
+   check "D494 create_parser"
+     (let parser494 = M494.create_parser () in
+      (not parser494.include_raw) && parser494.tools = []
+      && parser494.pending_tools = [] && parser494.completed_tools = []
+      && parser494.latest_tool_key = None && parser494.generated_tools = 0
+      && parser494.active = None && parser494.next_content = 0
+      && parser494.usage = None && parser494.finish = None
+      && not parser494.finished
+      && (M494.create_parser ~include_raw:true ()).include_raw);
+   check "D494 normalize_stream_tool_id"
+     (let parser494 = M494.create_parser () in
+      let a494 = M494.normalize_stream_tool_id parser494 "Ab12Cd34E" in
+      let b494 = M494.normalize_stream_tool_id parser494 "x" in
+      let c494 = M494.normalize_stream_tool_id parser494 "x" in
+      let d494 = M494.normalize_stream_tool_id parser494 "y" in
+      a494 = "Ab12Cd34E" && b494 = "jr1qhas2l" && c494 = "jr1qhas2l"
+      && d494 = "us1q7b6dm"
+      && (let parser494 = M494.create_parser () in
+          let hashed494 = M494.hash_tool_id "z" in
+          let first494 =
+            M494.normalize_stream_tool_id parser494 hashed494
+          in
+          let second494 = M494.normalize_stream_tool_id parser494 "z" in
+          hashed494 = "xp1pxbkon" && first494 = "xp1pxbkon"
+          && second494 = "mk0p59gtu"));
+   check "D494 append_text empty and switch"
+     (direct494 (fun parser494 events494 ->
+          M494.append_thinking parser494 events494
+            (obj494 [ ("type", str494 "thinking"); ("thinking", str494 "r") ]);
+          M494.append_text parser494 events494 "")
+      = "Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r \
+         active=reasoning-0"
+     && direct494 (fun parser494 events494 ->
+            M494.append_thinking parser494 events494
+              (obj494
+                 [ ("type", str494 "thinking"); ("thinking", str494 "r") ]);
+            M494.append_text parser494 events494 "hi";
+            M494.append_text parser494 events494 "yo")
+        = "Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r | \
+           Reasoning_end reasoning-0 text=r \
+           native=mistral={\"thinking\":{\"type\":\"thinking\",\"thinking\":[{\"type\":\"text\",\"text\":\"r\"}]}} \
+           | Text_start text-1 | Text_delta text-1 hi | Text_delta text-1 \
+           yo active=text-1");
+   check "D494 append_thinking fields and empty"
+     (direct494 (fun parser494 events494 ->
+          M494.append_thinking parser494 events494
+            (obj494
+               [ ("type", str494 "thinking"); ("sig", str494 "s1");
+                 ("thinking", str494 "a"); ("extra", Message.Int 1) ]);
+          M494.append_thinking parser494 events494
+            (obj494
+               [ ("type", str494 "thinking"); ("sig", str494 "s2");
+                 ("thinking", str494 "b") ]);
+          M494.close_active parser494 events494)
+      = "Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 a | \
+         Reasoning_delta reasoning-0 b | Reasoning_end reasoning-0 text=ab \
+         native=mistral={\"thinking\":{\"sig\":\"s2\",\"extra\":1,\"type\":\"thinking\",\"thinking\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\",\"text\":\"b\"}]}} \
+         active=-"
+     && direct494 (fun parser494 events494 ->
+            M494.append_thinking parser494 events494
+              (obj494 [ ("type", str494 "thinking") ]);
+            M494.close_active parser494 events494)
+        = "Reasoning_start reasoning-0 | Reasoning_end reasoning-0 text= \
+           native=mistral={\"thinking\":{\"type\":\"thinking\",\"thinking\":[]}} \
+           active=-");
+   check "D494 append_content and close none"
+     (direct494 (fun parser494 events494 ->
+          M494.append_content parser494 events494 (Message.Int 1);
+          M494.append_content parser494 events494 (str494 "hi");
+          M494.append_content parser494 events494
+            (Message.Array
+               [ obj494 [ ("type", str494 "unknown") ];
+                 obj494 [ ("type", str494 "text") ];
+                 obj494 [ ("type", str494 "text"); ("text", Message.Int 1) ]
+               ]);
+          M494.close_active parser494 events494)
+      = "Text_start text-0 | Text_delta text-0 hi | Text_end text-0 text=- \
+         active=-"
+     && direct494 (fun parser494 events494 ->
+            M494.close_active parser494 events494)
+        = " active=-");
+   check "D494 append_tools empty and closes"
+     (direct494 (fun parser494 events494 ->
+          M494.append_text parser494 events494 "hi";
+          M494.append_tools parser494 events494 [])
+      = "Text_start text-0 | Text_delta text-0 hi active=text-0"
+     && direct494 (fun parser494 events494 ->
+            M494.append_text parser494 events494 "hi";
+            M494.append_tools parser494 events494
+              [ obj494
+                  [ ("index", Message.Int 0); ("id", str494 "Ab12Cd34E");
+                    ("function",
+                     obj494
+                       [ ("name", str494 "f"); ("arguments", str494 "{}") ])
+                  ] ])
+        = "Text_start text-0 | Text_delta text-0 hi | Text_end text-0 \
+           text=- | Tool_input_start Ab12Cd34E f | Tool_input_delta \
+           Ab12Cd34E f {} active=-");
+   check "D494 tools position keys"
+     (flow494
+        [ {|{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"{\"a\""}},{"function":{"arguments":"{\"b\""}}]}}]}|};
+          {|{"choices":[{"delta":{"tool_calls":[{"function":{"name":"f","arguments":":1}"}},{"function":{"name":"g","arguments":":2}"}}]}}]}|};
+          {|{"choices":[{"finish_reason":"tool_calls","delta":{}}]}|} ]
+      = "Ok Tool_input_start o90hhcfbz f | Tool_input_delta o90hhcfbz f \
+         {\"a\":1} | Tool_input_start za0h7ctn0 g | Tool_input_delta \
+         za0h7ctn0 g {\"b\":2} | Tool_input_end o90hhcfbz f | Tool_call \
+         o90hhcfbz f {\"a\":1} | Tool_input_end za0h7ctn0 g | Tool_call \
+         za0h7ctn0 g {\"b\":2} | Finish tool-calls raw=tool_calls \
+         usage=None");
+   check "D494 tools generated keys"
+     (flow494
+        [ {|{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"{\"a\""}}]}}]}|};
+          {|{"choices":[{"delta":{"tool_calls":[{"function":{"name":"f","arguments":":1}"}}]}}]}|};
+          {|{"choices":[{"finish_reason":"tool_calls","delta":{}}]}|} ]
+      = "Ok Tool_input_start 6q10kpl8s f | Tool_input_delta 6q10kpl8s f \
+         {\"a\":1} | Tool_input_end 6q10kpl8s f | Tool_call 6q10kpl8s f \
+         {\"a\":1} | Finish tool-calls raw=tool_calls usage=None");
+   check "D494 tools name id first wins"
+     (flow494
+        [ {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Ab12Cd34E","function":{"name":"first","arguments":"{\"a\""}}]}}]}|};
+          {|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"Zz12Cd34E","function":{"name":"second","arguments":":1}"}}]}}]}|};
+          {|{"choices":[{"finish_reason":"tool_calls","delta":{}}]}|} ]
+      = "Ok Tool_input_start Ab12Cd34E first | Tool_input_delta Ab12Cd34E \
+         first {\"a\" | Tool_input_delta Ab12Cd34E first :1} | \
+         Tool_input_end Ab12Cd34E first | Tool_call Ab12Cd34E first \
+         {\"a\":1} | Finish tool-calls raw=tool_calls usage=None");
+   check "D494 tools negative float index"
+     (flow494
+        [ {|{"choices":[{"delta":{"tool_calls":[{"index":-1.9,"function":{"name":"f","arguments":"{}"}},{"index":2.9,"function":{"name":"g","arguments":"{}"}}]}}]}|};
+          {|{"choices":[{"finish_reason":"tool_calls","delta":{}}]}|} ]
+      = "Ok Tool_input_start oq1iwq1w4 f | Tool_input_delta oq1iwq1w4 f {} \
+         | Tool_input_start we0fu6u00 g | Tool_input_delta we0fu6u00 g {} \
+         | Tool_input_end oq1iwq1w4 f | Tool_call oq1iwq1w4 f {} | \
+         Tool_input_end we0fu6u00 g | Tool_call we0fu6u00 g {} | Finish \
+         tool-calls raw=tool_calls usage=None");
+   check "D494 step include_raw"
+     (List.map
+        (fun payload494 ->
+          evs494 (M494.step (M494.create_parser ~include_raw:true ()) payload494))
+        [ "[DONE]"; "garbage";
+          {|{"error":{"code":429,"message":"slow"}}|};
+          {|{"choices":[{"delta":{"content":"hi"}}]}|} ]
+      = [ {|Ok Raw "[DONE]"|};
+          "Error problem=unknown message=Invalid mistral-chat stream event \
+           status=- code=- body=- retry=- http=- cause=-";
+          "Error problem=rate-limit message=slow status=429 code=- \
+           body={\"error\":{\"code\":429,\"message\":\"slow\"}} retry=- \
+           http=- cause=-";
+          "Ok Raw {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]} | \
+           Text_start text-0 | Text_delta text-0 hi" ]);
+   check "D494 parse_sse lines"
+     (evs494
+        (M494.parse_sse
+           "  data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n")
+      = "Ok Text_start text-0 | Text_delta text-0 hi | Text_end text-0 \
+         text=- | Finish stop raw=stop usage=None"
+     && evs494
+          (M494.parse_sse
+             "event: message\nid: 1\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\nretry: 5\n")
+        = "Ok Text_start text-0 | Text_delta text-0 hi | Text_end text-0 \
+           text=- | Finish stop raw=stop usage=None"
+     && evs494
+          (M494.parse_sse
+             "data:\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n")
+        = "Error problem=unknown message=Invalid mistral-chat stream event \
+           status=- code=- body=- retry=- http=- cause=-"
+     && evs494
+          (M494.parse_sse
+             "data: {\"choices\":\ndata: [{\"finish_reason\":\"stop\",\"delta\":{}}]}\n")
+        = "Error problem=unknown message=Invalid mistral-chat stream event \
+           status=- code=- body=- retry=- http=- cause=-"
+     && evs494
+          (M494.parse_sse
+             "data: [DONE]\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n")
+        = "Ok Finish stop raw=stop usage=None"
+     && evs494
+          (M494.parse_sse
+             "data:   {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}   \r\n")
+        = "Ok Text_start text-0 | Text_delta text-0 hi | Text_end text-0 \
+           text=- | Finish stop raw=stop usage=None");
+   check "D494 body provider and prefix edges"
+     (let req494 msgs494 =
+        M494.default_request ~provider:"other-provider" ~model:"m" msgs494
+      in
+      let lower494 msgs494 =
+        match M494.lower_messages (req494 msgs494) with
+        | Ok ms494 -> String.concat ";" (List.map js494 ms494)
+        | Error e494 -> err494 e494
+      in
+      res494 (M494.body (req494 [ M494.User [ M494.Text "hi" ] ]))
+      = {|Ok {"model":"m","messages":[{"role":"user","content":"hi"}],"stream":true}|}
+      && lower494
+           [ M494.Assistant [ M494.AText "a" ];
+             M494.Assistant [ M494.AText "b" ] ]
+         = {|{"role":"assistant","content":"a"};{"role":"assistant","content":"b","prefix":true}|}
+      && lower494 [ M494.Assistant [ M494.AText "a" ]; M494.Tool_results [] ]
+         = {|{"role":"assistant","content":"a","prefix":true}|}
+      && lower494 [ M494.User []; M494.Assistant [ M494.AText "a" ] ]
+         = {|{"role":"user","content":""};{"role":"assistant","content":"a","prefix":true}|}
+      && lower494 [ M494.Assistant [ M494.AText "a" ]; M494.System "s" ]
+         = "{\"role\":\"assistant\",\"content\":\"a\"};{\"role\":\"user\",\"content\":\"<system-update>\\ns\\n</system-update>\"}");
+   check "D494 first error and media edges"
+     (res494
+        (M494.lower_user
+           [ M494.Media (med494 "text/plain" (M494.Base64 "AA=="));
+             M494.Media (med494 "audio/wav" (M494.Url "u")) ])
+      = "Error problem=invalid-request message=Mistral Chat does not \
+         support media type text/plain status=- code=- body=- retry=- \
+         http=- cause=-"
+     && (match
+           M494.lower_tool_results (fun id494 -> id494)
+             [ { M494.id = "i1"; name = "f";
+                 result =
+                   `Content
+                     [ M494.CFile
+                         { mime = "text/plain"; uri = "AA=="; name = None } ]
+               };
+               { M494.id = "i2"; name = "g";
+                 result =
+                   `Content
+                     [ M494.CFile
+                         { mime = "audio/wav"; uri = "https://x/a.wav";
+                           name = None } ] } ]
+         with
+        | Ok ms494 -> String.concat ";" (List.map js494 ms494)
+        | Error e494 -> err494 e494)
+        = "problem=invalid-request message=Mistral Chat does not support \
+           media type text/plain status=- code=- body=- retry=- http=- \
+           cause=-"
+     && List.map
+          (fun mt494 -> res494 (M494.lower_media (med494 mt494 (M494.Base64 "AA=="))))
+          [ "image/png; charset=utf-8"; " image/png"; "audio/";
+            "application/pdf; charset=utf-8"; "image/png " ]
+        = [ "Ok {\"type\":\"image_url\",\"image_url\":\"data:image/png; \
+             charset=utf-8;base64,AA==\"}";
+            "Error problem=invalid-request message=Mistral Chat does not \
+             support media type  image/png status=- code=- body=- retry=- \
+             http=- cause=-";
+            {|Ok {"type":"input_audio","input_audio":"AA=="}|};
+            "Error problem=invalid-request message=Mistral Chat does not \
+             support media type application/pdf; charset=utf-8 status=- \
+             code=- body=- retry=- http=- cause=-";
+            "Ok {\"type\":\"image_url\",\"image_url\":\"data:image/png \
+             ;base64,AA==\"}" ]
+     && List.map
+          (fun uri494 ->
+            med_s494 (M494.media_of_tool_file ~mime:"image/png" ~uri:uri494))
+          [ "data:,abc"; "data:;base64,abc"; "DATA:image/png;base64,abc";
+            "http://"; "https://"; "data:a,b,c" ]
+        = [ "image/png B64:abc"; "image/png B64:abc";
+            "image/png B64:DATA:image/png;base64,abc";
+            "image/png Url:http://"; "image/png Url:https://";
+            "image/png B64:b,c" ]);
+   check "D494 id boundary thinking dup wrap"
+     (List.map
+        (fun c494 -> M494.valid_tool_id ("Ab12Cd34" ^ c494))
+        [ "/"; ":"; "@"; "["; "`"; "{"; "Z"; "z"; "0" ]
+      = [ false; false; false; false; false; false; true; true; true ]
+     && List.map M494.hash_tool_id
+          [ "x:1"; "generated:0"; "position:0"; "missing:0"; "id:Ab12Cd34E" ]
+        = [ "8i1d3crek"; "ig0ge61dy"; "5c1dbpe0u"; "850hes4d3"; "l1012t1v7" ]
+     && List.map M494.is_thinking_content
+          [ Some
+              (obj494
+                 [ ("type", str494 "thinking"); ("type", str494 "other");
+                   ("thinking", Message.Array []) ]);
+            Some
+              (obj494
+                 [ ("type", str494 "other"); ("type", str494 "thinking");
+                   ("thinking", Message.Array []) ]);
+            Some
+              (obj494
+                 [ ("type", str494 "thinking");
+                   ("thinking", Message.Array []);
+                   ("extra", Message.Int 1) ]);
+            Some
+              (obj494
+                 [ ("type", str494 "thinking");
+                   ("thinking",
+                    Message.Array
+                      [ obj494
+                          [ ("type", str494 "text");
+                            ("type", Message.Int 1) ] ]) ]) ]
+        = [ true; false; true; true ]
+     && M494.wrap_system_update "a\"'&<>\xc3\xa9\x01"
+        = "<system-update>\na\"'&amp;&lt;&gt;\xc3\xa9\x01\n</system-update>");
+   check "D494 finish usage choice error edges"
+     (List.map
+        (fun s494 -> Turn.finish_reason_to_string (M494.map_finish_reason s494))
+        [ " stop"; "stop "; "STOP"; "tool-calls"; "content-filter";
+          "model-length" ]
+      = [ "unknown"; "unknown"; "unknown"; "unknown"; "unknown"; "unknown" ]
+     && (match
+           M494.map_usage
+             (Some
+                (obj494
+                   [ ("prompt_tokens", Message.Int 10);
+                     ("completion_tokens", Message.Int 2);
+                     ("total_tokens", Message.Int (-5)) ]))
+         with
+        | None -> false
+        | Some u494 ->
+            u494.inputTokens = Some 10. && u494.outputTokens = Some 2.
+            && u494.nonCachedInputTokens = Some 10.
+            && u494.totalTokens = Some (-5.))
+     && flow494
+          [ {|{"choices":[{"delta":{"content":"a"}},{"delta":{"content":"b"},"finish_reason":"stop"}]}|} ]
+        = "Error problem=incomplete-stream message=Mistral Chat stream \
+           ended without finish_reason status=- code=- body=- retry=- \
+           http=- cause=- prior=Text_start text-0 | Text_delta text-0 a"
+     && flow494 [ {|{"choices":[{"finish_reason":"stop"}]}|} ]
+        = "Ok Finish stop raw=stop usage=None"
+     && List.map
+          (fun payload494 ->
+            evs494 (M494.step (M494.create_parser ()) payload494))
+          [ {|{"error":{"code":true,"message":"x"}}|};
+            {|{"error":{"code":null,"message":123}}|};
+            {|{"error":{"message":"x"}}|} ]
+        = [ "Error problem=unknown message=x status=- code=- \
+             body={\"error\":{\"code\":true,\"message\":\"x\"}} retry=- \
+             http=- cause=-";
+            "Error problem=unknown message= status=- code=- \
+             body={\"error\":{\"code\":null,\"message\":123}} retry=- \
+             http=- cause=-";
+            "Error problem=unknown message=x status=- code=- \
+             body={\"error\":{\"message\":\"x\"}} retry=- http=- cause=-" ]))
+  ;
   print_endline "test_serve_slice_a ok"
