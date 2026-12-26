@@ -19657,3 +19657,95 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   迁移；真实 opencode.db 本体差分、FTS
   真实语料同序未验；不声称 lion 合并
   门槛满足。
+
+## 第二百零九阶段（2026-12-26，跨 schema 原子事务 + BEGIN/COMMIT/ROLLBACK 入口）
+
+- 选题（清单盘点）：phase202–208 已收 FTS
+  分词/语法面；余下候选里 geopoly 本机
+  sqlite 无模块不可差分，格式级段共享/
+  索引帧整帧重写/持久索引 payload 整帧
+  解析是 DUCKDB8 级高风险格式变更，sealed
+  明文 work 残留与 WAL/共享读锁属运行
+  形态而非 API 面。phase165/166 明记的
+  API 缺口最大一块是跨 schema 原子事务
+  （挂载写不回滚、save_schema 事务中途
+  flush）与 BEGIN/COMMIT/ROLLBACK 全事务
+  入口未设、journal overflow 态回滚未验，
+  本段一并收口。修前红：新增
+  test_duck_phase209 编译红（Unbound
+  value D.begin_transaction，rc=1）；
+  phase166 旧断言钉死「挂载写不回滚」。
+- 机制：savepoint 快照递归含每个挂载
+  schema 的子快照（sp_attachments），
+  rollback_to/rollback 主库与全部挂载库
+  一起恢复、嵌套与重复回滚同 sqlite，
+  挂载 DDL 一并撤销。事务内 attach 保留
+  挂载（sqlite 实测）但写回滚到 attach
+  时刻状态：attach 时把其状态注册进每
+  个活跃 savepoint。事务内 detach：该
+  schema 在事务内写过报 sqlite 原形
+  "database <name> is locked" 且保持挂
+  载，未写过可 detach 且回滚不重挂
+  （写过判定对最外层子快照比 journal
+  形/版本/表数，活写必 journal）。
+  save_schema 挂载形事务中途拒绝（同主
+  库写者 persist_refused），文件不动。
+- BEGIN/COMMIT/ROLLBACK：begin_transaction
+  （?mode Deferred/Immediate/Exclusive，
+  单 db 值三模式同服务——per-db 锁已串
+  行本连接、无第二连接可锁，daemon
+  begin 同此诚实界）事务中再 begin 报
+  sqlite 原形 "cannot start a transaction
+  within a transaction"（含 savepoint 开
+  启的事务）；commit/rollback_transaction
+  无事务报 sqlite 原形 cannot commit/
+  rollback - no transaction is active，
+  有 savepoint 时结束整个事务。COMMIT
+  不落盘、耐久仍靠显式 save/save_schema/
+  detach（phase166 显式 save 映射不变，
+  与 sqlite RELEASE/COMMIT 即提交的偏离
+  明记）。内部事务 savepoint 名 NUL 前
+  缀、savepoint_names 不列。daemon 无
+  attach op，其 begin/commit/rollback
+  （phase181）语义已同形、未动；内嵌与
+  daemon 双子在事务面同语义，跨 schema
+  面 daemon 无对应 op（诚实界）。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 实测、语义钉入
+  test_duck_phase209，产品代码不 spawn
+  sqlite3）：跨 schema 写/DDL 随
+  savepoint 回滚、事务内 ATTACH 后回滚
+  保留挂载撤销写、DETACH 未写成功/写过
+  locked 且回滚不重挂、begin/commit/
+  rollback 三条错误原形、commit/rollback
+  连带 savepoint 全结束。journal
+  overflow（16MiB cap）合成触发：18×
+  1MiB 写使 journal 字节越 cap 且再写不
+  累积（overflow 已触发的观察口），
+  rollback 后 journal 记账恢复事务前、
+  大写与挂载写全撤销、随后 save 不重放
+  已回滚写——phase166 未验证项就此验掉。
+- 新增 test_duck_phase209 42/42 ok。
+  phase166 三条旧口径断言随本段改新语义
+  （计数不变 59/59）。phase19–208 与
+  test_duck_db 基线 6220 逐个亲跑不变
+  （phase77 计时抖动 17/18，单独重跑
+  18/18 全过），含 phase209 合计 6262
+  ok 全过。lib+bin 构建 rc=0（4.14.1
+  -j2，含 pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build209 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：跨 schema 原子性是内
+  存态原子——commit 后各文件仍分别
+  save，save 中途崩溃可留一新一旧（无
+  跨文件两阶段提交，sqlite 靠各库
+  journal+锁序、duck 显式 save 模型无
+  对应物）；daemon 无 attach op、跨
+  schema 事务只在内嵌面；FK 检查仍只看
+  所属 schema（跨 schema FK sqlite 本
+  亦不许）；真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；候选尾巴余格式
+  级段共享（DUCKDB8 级）、索引帧整帧重
+  写、持久索引 payload 整帧解析、
+  geopoly（本机无模块）、sealed 明文
+  work 残留；不声称 lion 合并门槛满足。

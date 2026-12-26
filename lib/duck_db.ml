@@ -1362,11 +1362,16 @@ type compaction_stats = {
    rolled-back writes.  Connection state (fk switch,
    busy_timeout, compaction thresholds), the base-file
    binding and its read caches, diagnostics counters
-   and attached schemas are deliberately not in the
-   snapshot -- the file writers refuse to run while a
-   savepoint is active, so the base file cannot move
-   under a snapshot, and attachments are out of scope
-   (main-db only, documented at the API).  The change
+   are deliberately not in the snapshot -- the file
+   writers refuse to run while a savepoint is active,
+   so the base file cannot move under a snapshot.
+   Phase 209: attached schemas ARE in the snapshot
+   ([sp_attachments], one sub-snapshot per schema
+   attached when the savepoint was taken, plus any
+   schema attached later registered into every active
+   savepoint at attach time), so a rollback undoes
+   main and attached writes together, as sqlite.
+   The change
    feed is not copied either: [sp_change_seq] only
    records where the feed stood, and a rollback that
    undoes feed-visible writes invalidates the feed
@@ -1385,6 +1390,12 @@ type savepoint_state = {
   sp_journal_overflow : bool;
   sp_table_mutations : (string, int) Hashtbl.t;
   mutable sp_change_seq : int;
+  (* phase 209: sub-snapshots of attached schemas,
+     keyed by schema name as attached; mutable so a
+     schema attached (or detached) mid-transaction
+     can register (or unregister) in every active
+     savepoint *)
+  mutable sp_attachments : (string * savepoint_state) list;
 }
 
 type db = {
@@ -25219,6 +25230,43 @@ let pragma_file path name arg =
       Result.bind (load_no_migrate path) (fun db ->
           pragma db name arg)
 
+(* Phase 209: savepoint capture lives before the
+   attach section because [attach_db] registers a
+   mid-transaction attachment into every active
+   savepoint.  Capture recurses into attached
+   schemas (their own attachment lists are empty --
+   no handle to an attached db value escapes). *)
+let copy_table_for_savepoint t =
+  { t with
+    ov_replaced = Hashtbl.copy t.ov_replaced;
+    snap =
+      (match t.snap with
+       | None -> None
+       | Some st ->
+           Some { st with st_cache = Array.copy st.st_cache })
+  }
+
+let copy_index_for_savepoint ki =
+  { ki with ki_cache = Option.map Hashtbl.copy ki.ki_cache }
+
+let rec capture_savepoint db =
+  { sp_tables = List.map copy_table_for_savepoint db.tables;
+    sp_indexes = List.map copy_index_for_savepoint db.indexes;
+    sp_schema_version = db.schema_version;
+    sp_user_version = db.user_version;
+    sp_user_version_dirty = db.user_version_dirty;
+    sp_reindex_dirty = db.reindex_dirty;
+    sp_journal = db.journal;
+    sp_journal_bytes = db.journal_bytes;
+    sp_journal_overflow = db.journal_overflow;
+    sp_table_mutations = Hashtbl.copy db.table_mutations;
+    sp_change_seq = db.change_seq;
+    sp_attachments =
+      List.map
+        (fun (name, _, _, attached) ->
+          (name, capture_savepoint attached))
+        db.attachments }
+
 (* ---- Phase 165: ATTACH / DETACH (sqlite multi-db) ----
 
    [attach_db db ~name ~path] mounts the duck file at
@@ -25251,8 +25299,10 @@ let pragma_file path name arg =
    - qualified writes journal in the attached db value
      and reach its file at [detach_db] or an explicit
      [save_schema] -- the main [save] never writes
-     attached files, and there is no cross-schema
-     atomic transaction (each file saves on its own).
+     attached files.  Phase 209: savepoint
+     transactions are cross-schema atomic in memory
+     (see the savepoint section); each file still
+     saves on its own after commit.
      FK checks see only the owning schema's tables.
    - a table name containing a dot is unreachable
      through the qualified entries (first dot splits);
@@ -25333,7 +25383,18 @@ let attach_db_classified db ~name ~path ?(read_only = false) () =
     Result.map
       (fun attached ->
         db.attachments <-
-          db.attachments @ [ (name, path, read_only, attached) ])
+          db.attachments @ [ (name, path, read_only, attached) ];
+        (* phase 209: attaching inside a transaction
+           keeps the schema mounted across a rollback
+           (sqlite) but its writes roll back to the
+           attach-time state, so register that state
+           in every active savepoint *)
+        List.iter
+          (fun (_, sp) ->
+            sp.sp_attachments <-
+              sp.sp_attachments
+              @ [ (name, capture_savepoint attached) ])
+          db.savepoints)
       loaded
 
 let attach_db db ~name ~path ?read_only () =
@@ -25352,19 +25413,63 @@ let detach_db_classified db ~name =
         Error
           (classified Other_error ("no such database: " ^ name))
     | Some (_, path, read_only, attached) ->
-        let flushed =
-          if read_only then Ok ()
-          else save_classified attached path
+        (* phase 209: sqlite refuses DETACH of a schema
+           written inside the open transaction
+           ("database <name> is locked"); an untouched
+           schema detaches and rollback does not
+           reattach it.  Written-ness is judged against
+           the outermost savepoint's sub-snapshot:
+           every live mutation journals, so journal
+           shape plus versions/table count decide. *)
+        let written_in_txn =
+          match List.rev db.savepoints with
+          | [] -> false
+          | (_, outermost) :: _ -> (
+              match
+                List.find_opt
+                  (fun (n, _) ->
+                    String.lowercase_ascii n = lower)
+                  outermost.sp_attachments
+              with
+              | None -> false
+              | Some (_, sub) ->
+                  List.length attached.journal
+                  <> List.length sub.sp_journal
+                  || attached.journal_bytes <> sub.sp_journal_bytes
+                  || attached.journal_overflow
+                     <> sub.sp_journal_overflow
+                  || attached.schema_version
+                     <> sub.sp_schema_version
+                  || attached.user_version <> sub.sp_user_version
+                  || List.length attached.tables
+                     <> List.length sub.sp_tables)
         in
-        Result.map
-          (fun () ->
-            db.attachments <-
-              List.filter
-                (fun (n, _, _, _) ->
-                  String.lowercase_ascii n <> lower)
-                db.attachments;
-            drop_snap_fd attached)
-          flushed
+        if written_in_txn then
+          Error
+            (classified Other_error
+               ("database " ^ name ^ " is locked"))
+        else
+          let flushed =
+            if read_only then Ok ()
+            else save_classified attached path
+          in
+          Result.map
+            (fun () ->
+              db.attachments <-
+                List.filter
+                  (fun (n, _, _, _) ->
+                    String.lowercase_ascii n <> lower)
+                  db.attachments;
+              List.iter
+                (fun (_, sp) ->
+                  sp.sp_attachments <-
+                    List.filter
+                      (fun (n, _) ->
+                        String.lowercase_ascii n <> lower)
+                      sp.sp_attachments)
+                db.savepoints;
+              drop_snap_fd attached)
+            flushed
 
 let detach_db db ~name =
   Result.map_error classified_error_to_string
@@ -25388,7 +25493,11 @@ let save_schema_classified db ~name =
           (classified Other_error
              "attempt to write a readonly database")
     | Some (_, path, false, attached) ->
-        save_classified attached path
+        (* phase 209: flushing an attached file
+           mid-transaction would break cross-schema
+           atomicity exactly as a main [save] would *)
+        if savepoint_active db then persist_refused "save_schema"
+        else save_classified attached path
 
 let save_schema db ~name =
   Result.map_error classified_error_to_string
@@ -25513,44 +25622,38 @@ let select_all_qualified db qualified =
    release but before [save] loses it too, as with any
    unsaved write in this library.
 
-   Scope is the main db only.  Attached schemas
-   (phase 165) are not snapshotted: qualified writes
-   during a main savepoint are not rolled back, and
-   [save_schema] / [detach_db] still flush attached
-   files mid-transaction.  (sqlite rolls an ATTACH made
-   inside a transaction back with it; here attach and
-   detach are connection operations outside the
-   savepoint scope, like the fk / busy_timeout
-   connection state, which is likewise not rolled
-   back.) *)
+   Phase 209 scope: attached schemas (phase 165) are
+   snapshotted with the main db, so qualified writes
+   roll back together with main writes -- cross-
+   schema atomic in memory, as sqlite.  Attaching
+   inside a transaction keeps the schema mounted
+   across a rollback but rolls its writes back to
+   the attach-time state; detaching a schema written
+   in the transaction refuses with sqlite's
+   "database <name> is locked", detaching an
+   untouched one succeeds and is not undone by
+   rollback (both probed on sqlite 3.45.1).
+   [save_schema] for an attached schema refuses
+   mid-transaction like the main file writers.
+   Connection state (fk / busy_timeout) is still not
+   rolled back, as in sqlite.
 
-let copy_table_for_savepoint t =
-  { t with
-    ov_replaced = Hashtbl.copy t.ov_replaced;
-    snap =
-      (match t.snap with
-       | None -> None
-       | Some st ->
-           Some { st with st_cache = Array.copy st.st_cache })
-  }
+   Phase 209 also adds the explicit transaction
+   entry points sqlite spells BEGIN / COMMIT /
+   ROLLBACK: [begin_transaction] (mode deferred /
+   immediate / exclusive, all served alike on one db
+   value -- the per-db lock already serializes this
+   connection, and there is no second connection to
+   lock out; the daemon's begin already documents
+   the same bound) refuses inside any open
+   transaction, [commit_transaction] /
+   [rollback_transaction] end the whole transaction
+   including open savepoints and refuse with
+   sqlite's messages when none is active.  COMMIT
+   does not persist, for the explicit-save reason
+   above. *)
 
-let copy_index_for_savepoint ki =
-  { ki with ki_cache = Option.map Hashtbl.copy ki.ki_cache }
-
-let capture_savepoint db =
-  { sp_tables = List.map copy_table_for_savepoint db.tables;
-    sp_indexes = List.map copy_index_for_savepoint db.indexes;
-    sp_schema_version = db.schema_version;
-    sp_user_version = db.user_version;
-    sp_user_version_dirty = db.user_version_dirty;
-    sp_reindex_dirty = db.reindex_dirty;
-    sp_journal = db.journal;
-    sp_journal_bytes = db.journal_bytes;
-    sp_journal_overflow = db.journal_overflow;
-    sp_table_mutations = Hashtbl.copy db.table_mutations;
-    sp_change_seq = db.change_seq }
-
-let restore_savepoint db sp =
+let rec restore_savepoint db sp =
   db.tables <- List.map copy_table_for_savepoint sp.sp_tables;
   db.indexes <- List.map copy_index_for_savepoint sp.sp_indexes;
   db.schema_version <- sp.sp_schema_version;
@@ -25576,12 +25679,29 @@ let restore_savepoint db sp =
     db.changes_bytes <- 0;
     db.changes_dropped_up_to <- db.change_seq;
     sp.sp_change_seq <- db.change_seq
-  end
+  end;
+  (* phase 209: attached schemas roll back with the
+     main db; a schema detached since the savepoint
+     (only possible untouched, sqlite) stays detached *)
+  List.iter
+    (fun (name, sub) ->
+      match attach_find db name with
+      | Some (_, _, _, attached) ->
+          restore_savepoint attached sub
+      | None -> ())
+    sp.sp_attachments
 
 let in_transaction db = db.savepoints <> []
 
 let savepoint_names db =
-  List.rev_map fst db.savepoints
+  (* internal transaction/guard savepoints (NUL-prefixed
+     names, phase 181 daemon and phase 209 BEGIN) are
+     not user savepoints *)
+  List.rev_map fst
+    (List.filter
+       (fun (name, _) ->
+         name = "" || name.[0] <> '\x00')
+       db.savepoints)
 
 let savepoint_name_error name =
   if name = "" then
@@ -25648,6 +25768,55 @@ let release_classified db name =
 let release db name =
   Result.map_error classified_error_to_string
     (release_classified db name)
+
+(* ---- Phase 209: BEGIN / COMMIT / ROLLBACK ---- *)
+
+type txn_mode = Deferred | Immediate | Exclusive
+
+let begin_transaction_classified db ?(mode = Deferred) () =
+  ignore mode;
+  if db.savepoints <> [] then
+    Error
+      (classified Other_error
+         "cannot start a transaction within a transaction")
+  else begin
+    db.savepoints <-
+      ("\x00duck-txn", capture_savepoint db) :: db.savepoints;
+    Ok ()
+  end
+
+let begin_transaction db ?mode () =
+  Result.map_error classified_error_to_string
+    (begin_transaction_classified db ?mode ())
+
+let commit_transaction_classified db =
+  match db.savepoints with
+  | [] ->
+      Error
+        (classified Other_error
+           "cannot commit - no transaction is active")
+  | _ ->
+      db.savepoints <- [];
+      Ok ()
+
+let commit_transaction db =
+  Result.map_error classified_error_to_string
+    (commit_transaction_classified db)
+
+let rollback_transaction_classified db =
+  match List.rev db.savepoints with
+  | [] ->
+      Error
+        (classified Other_error
+           "cannot rollback - no transaction is active")
+  | (_, outermost) :: _ ->
+      restore_savepoint db outermost;
+      db.savepoints <- [];
+      Ok ()
+
+let rollback_transaction db =
+  Result.map_error classified_error_to_string
+    (rollback_transaction_classified db)
 
 (* ---- Phase 167: ANALYZE / EXPLAIN QUERY PLAN ----
 
@@ -28133,6 +28302,26 @@ let release_classified db a1 =
 
 let release db a1 =
   with_db_lock db (fun () -> release db a1)
+
+(* Phase 209: explicit transaction entry points *)
+let begin_transaction_classified db ?mode () =
+  with_db_lock db (fun () ->
+      begin_transaction_classified db ?mode ())
+
+let begin_transaction db ?mode () =
+  with_db_lock db (fun () -> begin_transaction db ?mode ())
+
+let commit_transaction_classified db =
+  with_db_lock db (fun () -> commit_transaction_classified db)
+
+let commit_transaction db =
+  with_db_lock db (fun () -> commit_transaction db)
+
+let rollback_transaction_classified db =
+  with_db_lock db (fun () -> rollback_transaction_classified db)
+
+let rollback_transaction db =
+  with_db_lock db (fun () -> rollback_transaction db)
 
 (* Phase 167: analyze / explain entries *)
 let index_stats db =

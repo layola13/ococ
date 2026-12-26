@@ -22,10 +22,10 @@
    releasing the outermost savepoint ends the
    transaction in memory and does NOT persist --
    durability stays the explicit [save] it always was.
-   Scope is the main db only: attached schemas
-   (phase 165) are not snapshotted, their writes are
-   not rolled back, and [save_schema] / [detach_db]
-   still flush them during a main savepoint.
+   Scope was the main db only until phase 209 made
+   savepoints cross-schema atomic: attached writes
+   roll back with main writes and [save_schema]
+   refuses mid-transaction (pinned below).
    Synthetic data only. *)
 
 open Ocaml_opencode_lib
@@ -342,7 +342,7 @@ let () =
     (D.change_seq fdb = seq1
     && D.changes_since fdb seq1 = Ok []);
   die (D.release fdb "f2");
-  (* ---- attach scope: main only, attached not rolled back ---- *)
+  (* ---- attach scope: cross-schema since phase 209 ---- *)
   let aux = D.open_db () in
   die (D.create_table aux "notes" [ "id"; "body" ]);
   die (D.insert aux "notes" [ D.Int 1L; D.Text "seed" ]);
@@ -353,20 +353,21 @@ let () =
   die_c
     (D.insert_qualified_classified db8 "aux.notes"
        [ D.Int 2L; D.Text "aux-tx" ]);
-  die_c (D.save_schema_classified db8 ~name:"aux");
-  check "save_schema flushes attached during main savepoint"
-    true;
+  check "save_schema refuses attached during savepoint (209)"
+    (match D.save_schema_classified db8 ~name:"aux" with
+     | Error _ -> true
+     | Ok () -> false);
   die (D.rollback_to db8 "m");
   check "main write rolled back" (ids db8 "t" = [ 1; 2; 3; 8 ]);
-  check "attached write NOT rolled back (main-only scope)"
+  check "attached write rolled back too (phase 209)"
     (List.length
        (die_c (D.select_all_qualified_classified db8 "aux.notes"))
-     = 2);
+     = 1);
   die (D.release db8 "m");
   die_c (D.detach_db_classified db8 ~name:"aux");
   let aux2 = die (D.load aux_path) in
-  check "attached row persisted after detach"
-    (List.length (die (D.select_all aux2 "notes")) = 2);
+  check "rolled-back attached row never persisted"
+    (List.length (die (D.select_all aux2 "notes")) = 1);
   (* ---- lock reentrancy ---- *)
   D.with_lock db8 (fun () ->
       die (D.savepoint db8 "lk");
