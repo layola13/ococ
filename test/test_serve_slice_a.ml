@@ -132632,4 +132632,290 @@ None, None ));
      [ "real453.json"; "link453.json"; "bom453.json"; "empty453.json" ];
    (try Unix.rmdir root453 with _ -> ()));
 
+  (* D454 (self-select, serve P0, codemode skipped):
+     Project_id deep boundary remainder. Prior D faces
+     D97/D251 only (git log --grep Project_id),
+     D400-D453 untouched; 258 lines, no lib dependencies.
+     Remainder pinned: userinfo password and empty
+     authority, scp host case and double-slash misparse,
+     .GIT/.gitx preservation, non-ASCII host and scheme
+     spelling freedom, trim byte set, sha1 all-bytes and
+     128/129, origin_url value verbatim and first-empty
+     blocking, BOM/subsection header rejection, cached_id
+     verbatim bytes, read_file symlink/dangling, lexical
+     marker walk through nonexistent segments, nested
+     marker precedence, no-marker resolve hashing the
+     verbatim path (symlink and trailing slash included),
+     gitfile spelling edges, worktree origin resolution,
+     .git symlink, and the real-git root-commit branch
+     with cached/origin precedence over it. Probed first
+     against a verbatim lib/project_id.ml copy (md5
+     matched, sha1 cross-checked with hashlib); native
+     deferred (memory), muse rerun. *)
+  (let module P454 = Project_id in
+   let norm454 = P454.normalize_remote in
+   (* userinfo may carry a password, even one containing
+      an at-sign (the last at-sign splits); an empty
+      authority, with or without userinfo, is rejected *)
+   check "D454 normalize userinfo password empty authority"
+     (norm454 "https://user:pass@GitHub.COM/a/b"
+      = Some "github.com/a/b"
+      && norm454 "https://p@ss@github.com/a/b"
+         = Some "github.com/a/b"
+      && norm454 "https:///a/b" = None
+      && norm454 "https://@/a/b" = None);
+   (* scp-like host is lowercased like the URL form and a
+      leading slash on the path is stripped, but a
+      double-slash scp path is misparsed as an authority:
+      the first segment becomes the host *)
+   check "D454 normalize scp case slash double-slash misparse"
+     (norm454 "git@GITHUB.COM:a/b" = Some "github.com/a/b"
+      && norm454 "git@github.com:/a/b" = Some "github.com/a/b"
+      && norm454 "git@github.com://a/b" = Some "a/b");
+   (* only an exact lowercase .git suffix is stripped, and
+      only once: .GIT and .gitx survive, a.git/.git loses
+      just the last component, a leading .git segment is
+      an ordinary path segment *)
+   check "D454 normalize git suffix exactness"
+     (norm454 "git@github.com:a.GIT" = Some "github.com/a.GIT"
+      && norm454 "git@github.com:a.gitx" = Some "github.com/a.gitx"
+      && norm454 "git@github.com:a.git/.git"
+         = Some "github.com/a.git"
+      && norm454 "git@github.com:.git/a" = Some "github.com/.git/a"
+      && norm454 "git@github.com:a/.gitx/b"
+         = Some "github.com/a/.gitx/b");
+   (* host bytes are not validated: underscores and
+      non-ASCII bytes pass through (lowercase is ASCII
+      only); the scheme spelling is not validated either,
+      and a non-numeric port is stripped like a numeric
+      one *)
+   check "D454 normalize host scheme port freedom"
+     (norm454 "git@ho_st.example:a/b" = Some "ho_st.example/a/b"
+      && norm454 "git@\195\132.example:a/b"
+         = Some "\195\132.example/a/b"
+      && norm454 "1https://github.com/a/b" = Some "github.com/a/b"
+      && norm454 "+ssh://github.com/a/b" = Some "github.com/a/b"
+      && norm454 "https://github.com:abc/a/b"
+         = Some "github.com/a/b");
+   (* trim removes form feed but not vertical tab; a
+      leading vertical tab lands in the discarded scp
+      user part, and a NUL byte inside the path is kept *)
+   check "D454 normalize trim byte set nul path"
+     (norm454 "\012git@github.com:a/b\012" = Some "github.com/a/b"
+      && norm454 "\011git@github.com:a/b" = Some "github.com/a/b"
+      && norm454 "git@github.com:a/b\000"
+         = Some "github.com/a/b\000");
+   (* sha1 over every byte value and the 128/129 block
+      edges, cross-checked against hashlib *)
+   check "D454 sha1 all bytes and block edges"
+     (P454.sha1_hex (String.init 256 Char.chr)
+      = "4916d6bdb7f78e6803698cab32d1586ea457dfc8"
+      && P454.sha1_hex (String.make 128 'a')
+         = "ad5b3fdbcb526778c2839d2f151ea753995e26a0"
+      && P454.sha1_hex (String.make 129 'a')
+         = "d96debf1bdcbc896e6c134ea76e8141f40d78536");
+   let root454 =
+     Printf.sprintf "/tmp/d454-fixture-%d" (Unix.getpid ())
+   in
+   let plain454 =
+     Printf.sprintf "/tmp/d454-plain-%d" (Unix.getpid ())
+   in
+   let wt454 = Printf.sprintf "/tmp/d454-wt-%d" (Unix.getpid ()) in
+   let repo454 =
+     Printf.sprintf "/tmp/d454-repo-%d" (Unix.getpid ())
+   in
+   let cleanup454 () =
+     ignore
+       (Sys.command
+          (Printf.sprintf "rm -rf %s %s %s-link %s %s %s-host %s-gd"
+             root454 plain454 plain454 wt454 repo454 plain454
+             plain454))
+   in
+   cleanup454 ();
+   Unix.mkdir root454 0o755;
+   Unix.mkdir (root454 ^ "/.git") 0o755;
+   Unix.mkdir (root454 ^ "/sub") 0o755;
+   let write454 path text =
+     let oc = open_out_bin path in
+     output_string oc text;
+     close_out oc
+   in
+   let origin454 text =
+     write454 (root454 ^ "/.git/config") text;
+     P454.origin_url (root454 ^ "/.git")
+   in
+   (* the url value is everything after the first equals
+      sign, kept verbatim: later equals signs and
+      surrounding quotes are part of the value *)
+   check "D454 origin url value verbatim"
+     (origin454
+        "[remote \"origin\"]\nurl = https://x.example/a?b=c=d\n"
+      = Some "https://x.example/a?b=c=d"
+      && origin454
+           "[remote \"origin\"]\nurl = \"https://x.example/a/b\"\n"
+         = Some "\"https://x.example/a/b\"");
+   (* the first url key wins even when empty, blocking a
+      later real one; urlx keys and equals-free lines are
+      skipped, not terminal *)
+   check "D454 origin first empty blocks decoys skipped"
+     (origin454
+        "[remote \"origin\"]\nurl =\nurl = https://second.example/a/b\n"
+      = Some ""
+      && origin454
+           "[remote \"origin\"]\nurlx = https://x.example/a/b\n\
+            url https://y.example/a/b\n\
+            url = https://real.example/a/b\n"
+         = Some "https://real.example/a/b");
+   (* a BOM before the header or an extra subsection part
+      makes the header not the origin header, and any
+      later bracket line ends the origin section *)
+   check "D454 origin bom subsection bracket reset"
+     (origin454
+        "\239\187\191[remote \"origin\"]\nurl = https://x.example/a/b\n"
+      = None
+      && origin454
+           "[remote \"origin\" \"x\"]\nurl = https://x.example/a/b\n"
+         = None
+      && origin454
+           "[remote \"origin\"]\n[foo]\nurl = https://x.example/a/b\n"
+         = None);
+   (* cached_id trims only the ends: interior newlines, a
+      BOM and a NUL byte are all kept verbatim *)
+   check "D454 cached id verbatim bytes"
+     (write454 (root454 ^ "/.git/opencode") "line1\nline2\n";
+      P454.cached_id (root454 ^ "/.git") = Some "line1\nline2"
+      && (write454 (root454 ^ "/.git/opencode")
+            "\239\187\191cached-bom\n";
+          P454.cached_id (root454 ^ "/.git")
+          = Some "\239\187\191cached-bom")
+      && (write454 (root454 ^ "/.git/opencode") "a\000b";
+          P454.cached_id (root454 ^ "/.git") = Some "a\000b"));
+   (* read_file distinguishes empty from missing, keeps
+      binary bytes, follows symlinks and reports a
+      dangling symlink as missing *)
+   check "D454 read file empty binary symlink dangling"
+     (write454 (root454 ^ "/empty") "";
+      write454 (root454 ^ "/bin") "\000\255\n";
+      (try Unix.symlink (root454 ^ "/bin") (root454 ^ "/linkbin")
+       with _ -> ());
+      (try Unix.symlink (root454 ^ "/nope") (root454 ^ "/dangle")
+       with _ -> ());
+      P454.read_file (root454 ^ "/empty") = Some ""
+      && P454.read_file (root454 ^ "/bin") = Some "\000\255\n"
+      && P454.read_file (root454 ^ "/linkbin") = Some "\000\255\n"
+      && P454.read_file (root454 ^ "/dangle") = None);
+   (* the marker walk is lexical: nonexistent segments
+      below a checkout still find its .git, and a
+      trailing slash on the directory is absorbed by
+      realpath *)
+   check "D454 marker lexical walk trailing slash"
+     (P454.find_marker (root454 ^ "/sub/nope/deeper")
+      = Some (root454, root454 ^ "/.git")
+      && P454.git_dir_of (root454 ^ "/sub/nope/deeper")
+         = Some (root454, root454 ^ "/.git")
+      && P454.git_dir_of (root454 ^ "/sub/")
+         = Some (root454, root454 ^ "/.git"));
+   (* a nested .git shadows the outer checkout: the
+      nearest marker wins *)
+   check "D454 nested marker nearest wins"
+     (Unix.mkdir (root454 ^ "/sub/.git") 0o755;
+      let nested = P454.git_dir_of (root454 ^ "/sub") in
+      ignore (Sys.command ("rm -rf " ^ root454 ^ "/sub/.git"));
+      nested = Some (root454 ^ "/sub", root454 ^ "/sub/.git"));
+   (* with no marker anywhere, resolve hashes the
+      directory string exactly as given: a symlink path
+      and a trailing slash each hash as themselves, not
+      as the resolved target *)
+   check "D454 resolve no marker verbatim path hash"
+     (Unix.mkdir plain454 0o755;
+      (try Unix.symlink plain454 (plain454 ^ "-link") with _ -> ());
+      P454.resolve plain454
+      = P454.sha1_hex ("directory:" ^ plain454)
+      && P454.resolve (plain454 ^ "-link")
+         = P454.sha1_hex ("directory:" ^ plain454 ^ "-link")
+      && P454.resolve (plain454 ^ "/")
+         = P454.sha1_hex ("directory:" ^ plain454 ^ "/")
+      && P454.resolve "/nonexistent-d454/proj/"
+         = P454.sha1_hex "directory:/nonexistent-d454/proj/");
+   Unix.mkdir wt454 0o755;
+   let gitfile454 text =
+     write454 (wt454 ^ "/.git") text;
+     P454.git_dir_of wt454
+   in
+   (* the gitdir prefix must be exact lowercase with a
+      space after the colon and something after it;
+      leading whitespace before it is trimmed away *)
+   check "D454 gitfile spelling edges"
+     (gitfile454 "gitdir: " = Some (wt454, wt454 ^ "/.git")
+      && gitfile454 "GITDIR: /abs/x\n" = Some (wt454, wt454 ^ "/.git")
+      && gitfile454 "gitdir:\t/abs/x\n"
+         = Some (wt454, wt454 ^ "/.git")
+      && gitfile454 "  gitdir: /abs/x\n" = Some (wt454, "/abs/x"));
+   (* the gitdir path is the whole trimmed remainder:
+      interior newlines are kept, and a tilde is an
+      ordinary relative segment, not expanded *)
+   check "D454 gitfile multiline tilde verbatim"
+     (gitfile454 "gitdir: /abs/x\nextra\n"
+      = Some (wt454, "/abs/x\nextra")
+      && gitfile454 "gitdir: ~/x\n" = Some (wt454, wt454 ^ "/~/x"));
+   (* a worktree whose gitfile points at a real git dir
+      resolves its origin from that dir's config *)
+   check "D454 worktree origin resolution"
+     (write454 (root454 ^ "/.git/config")
+        "[remote \"origin\"]\nurl = git@github.com:wt/repo.git\n";
+      ignore (gitfile454 ("gitdir: " ^ root454 ^ "/.git\n"));
+      P454.origin_normalized wt454 = Some "github.com/wt/repo"
+      && P454.resolve wt454
+         = P454.sha1_hex "git-remote:github.com/wt/repo");
+   (* a .git symlink to a directory counts as a marker
+      and is reported by its link path, not the target *)
+   check "D454 git symlink to directory marker"
+     (Unix.mkdir (plain454 ^ "-host") 0o755;
+      Unix.mkdir (plain454 ^ "-gd") 0o755;
+      (try
+         Unix.symlink (plain454 ^ "-gd") (plain454 ^ "-host/.git")
+       with _ -> ());
+      P454.git_dir_of (plain454 ^ "-host")
+      = Some (plain454 ^ "-host", plain454 ^ "-host/.git"));
+   (* real git: an empty repo falls back to the directory
+      hash; once a root commit exists it identifies the
+      checkout; a cached id beats the root commit *)
+   Unix.mkdir repo454 0o755;
+   let sh454 cmd = ignore (Sys.command (cmd ^ " 2>/dev/null")) in
+   sh454 (Printf.sprintf "git -C %s init -q" (Filename.quote repo454));
+   let empty_repo454 = P454.resolve repo454 in
+   write454 (repo454 ^ "/f.txt") "hello\n";
+   sh454 (Printf.sprintf "git -C %s add f.txt" (Filename.quote repo454));
+   sh454
+     (Printf.sprintf
+        "git -C %s -c user.email=d454@example.com -c user.name=d454 \
+         commit -qm init"
+        (Filename.quote repo454));
+   let root_commit454 =
+     try
+       let ic =
+         Unix.open_process_in
+           (Printf.sprintf "git -C %s rev-list --max-parents=0 HEAD"
+              (Filename.quote repo454))
+       in
+       let line = try input_line ic with End_of_file -> "" in
+       ignore (Unix.close_process_in ic);
+       line
+     with _ -> ""
+   in
+   check "D454 resolve root commit cached precedence"
+     (empty_repo454 = P454.sha1_hex ("directory:" ^ repo454)
+      && String.length root_commit454 = 40
+      && P454.resolve repo454 = root_commit454
+      && (write454 (repo454 ^ "/.git/opencode") "cached-wins\n";
+          P454.resolve repo454 = "cached-wins"));
+   (* and an origin remote beats both the cached id and
+      the root commit *)
+   check "D454 resolve origin beats cached and root"
+     (write454 (repo454 ^ "/.git/config")
+        "[remote \"origin\"]\nurl = https://github.com/Org/Repo.git\n";
+      P454.resolve repo454
+      = P454.sha1_hex "git-remote:github.com/Org/Repo");
+   cleanup454 ());
+
   print_endline "test_serve_slice_a ok"
