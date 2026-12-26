@@ -5839,6 +5839,17 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
             stdout_capped,
             stderr_capped )
       with
+      | Unix.Unix_error (Unix.ENOENT, _, _)
+        when not (contains prog "/") ->
+          cleanup ();
+          Error
+            ("sa_vm_run: cannot spawn " ^ prog
+           ^ ": not found in PATH. This is not a plugin \
+              failure: the executable is not installed or its \
+              directory (e.g. an opam switch bin) is not on \
+              the PATH opencode was started with. Install it, \
+              pass an absolute path as exe, or pass env PATH \
+              including its directory.")
       | Unix.Unix_error (err, _, _) ->
           cleanup ();
           Error
@@ -6032,7 +6043,17 @@ let run_host_action cfg ~workspace input =
                  (Printf.sprintf "timed out after %dms" timeout_ms)
                result "timeout" exit_code
            else if exit_code <> 0 then
-             mark_failed result "crashed" exit_code
+             (* a plain nonzero exit (usage error, no match,
+                missing package) is a normal command failure,
+                not a crash; only signal death is "crashed" *)
+             mark_failed
+               ~stderr:
+                 (Printf.sprintf
+                    "command exited with code %d (no stderr)"
+                    exit_code)
+               result
+               (if signal = None then "failed" else "crashed")
+               exit_code
            else result))
 
 let http_fetch_action cfg ~workspace input =
