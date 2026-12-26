@@ -109566,4 +109566,360 @@ None, None ));
       !starts = 1));
 
 
+  (* D360 (self-select, D359 sent 96827 awaiting booking, codemode
+     skipped): Mcp_resilience deep boundary. D140 pinned the basic
+     retry/cold-start ladders, canonical sort, saved-key tracking and
+     the saved codec, but left prune (sqlite) unexercised. This pins
+     the deep remainder: crafted retry state (stale retry_at ignored,
+     cap held from large failure counts, negative now), cold-start
+     exhaustion from crafted counts, canonical JSON byte-order key
+     sort with duplicate keys stable and number text verbatim,
+     saved-key empty-vs-missing and duplicate-pair order sensitivity
+     plus the ignored optional arguments per shape, encode_saved
+     empty/negative/all-fields shapes, decode_saved first-wins
+     duplicate fields and any-number updated stamps, tool_of_json
+     direct edges, and prune against a real kv table (expired,
+     fresh-without-updated, future-guarded, prefix-boundary and
+     outside-prefix rows, idempotent rerun). Residual pinned as-is:
+     one malformed-JSON row under the prefix makes the prune DELETE
+     error and the whole statement rolls back, so even expired rows
+     survive; the error is ignored by prune. *)
+  (let module MR = Mcp_resilience in
+   check "D360 retry crafted state cap negative now"
+     (MR.next_retry (Some { MR.failures = 3; retry_at = 999_999 }) 0
+      = { MR.failures = 4; retry_at = 8_000 }
+     && MR.next_retry (Some { MR.failures = 20; retry_at = 0 }) 5_000
+        = { MR.failures = 21; retry_at = 15_000 }
+     && MR.next_retry None (-5_000) = { MR.failures = 1; retry_at = -4_000 }
+     && MR.next_retry (Some { MR.failures = 0; retry_at = 7 }) 100
+        = { MR.failures = 1; retry_at = 1_100 });
+   check "D360 cold start crafted exhaustion"
+     (MR.next_cold_start_retry (Some { MR.failures = 5; retry_at = 0 }) 0
+      = Some { MR.failures = 6; retry_at = 2_048_000 }
+     && MR.next_cold_start_retry (Some { MR.failures = 6; retry_at = 0 }) 0
+        = None
+     && MR.next_cold_start_retry (Some { MR.failures = 100; retry_at = 0 }) 0
+        = None
+     && MR.next_cold_start_retry None (-2_000)
+        = Some { MR.failures = 1; retry_at = 0 });
+   check "D360 canonical byte order duplicates verbatim numbers"
+     (MR.canonical_json (Json.Object []) = "{}"
+     && MR.canonical_json (Json.Array []) = "[]"
+     && MR.canonical_json
+          (Json.Object
+             [
+               ("a", Json.Number "1");
+               ("B", Json.Number "2");
+               ("a10", Json.Number "3");
+               ("a2", Json.Number "4");
+               ("a", Json.Number "5");
+             ])
+        = "{\"B\":2,\"a\":1,\"a\":5,\"a10\":3,\"a2\":4}"
+     && MR.canonical_json
+          (Json.Array
+             [
+               Json.Number "1e3";
+               Json.Number "-0";
+               Json.Number "0.10";
+               Json.String "x\ny\001z";
+               Json.Bool false;
+               Json.Null;
+             ])
+        = "[1e3,-0,0.10,\"x\\ny\\u0001z\",false,null]");
+   let remote360 : Mcp.remote =
+     {
+       url = "https://example.com/mcp360";
+       headers = None;
+       oauth = Mcp.Oauth_default;
+       identity = None;
+       disabled = None;
+       codemode = None;
+       timeout = None;
+       protocol = None;
+       pool = None;
+     }
+   in
+   check "D360 remote key empty vs missing dup order cwd ignored"
+     (MR.saved_key ~workspace_id:"" (Mcp.Remote remote360)
+      <> MR.saved_key (Mcp.Remote remote360)
+     && MR.saved_key ~credential:"" (Mcp.Remote remote360)
+        <> MR.saved_key (Mcp.Remote remote360)
+     && MR.saved_key ~cwd:"/elsewhere360" (Mcp.Remote remote360)
+        = MR.saved_key (Mcp.Remote remote360)
+     && MR.saved_key
+          (Mcp.Remote
+             { remote360 with headers = Some [ ("a", "1"); ("a", "2") ] })
+        <> MR.saved_key
+             (Mcp.Remote
+                { remote360 with headers = Some [ ("a", "2"); ("a", "1") ] })
+     && MR.saved_key
+          (Mcp.Remote { remote360 with headers = Some [ ("a", "") ] })
+        <> MR.saved_key (Mcp.Remote remote360));
+   let local360 : Mcp.local =
+     {
+       command = [ "srv360"; "--stdio" ];
+       cwd = None;
+       environment = None;
+       disabled = None;
+       codemode = None;
+       timeout = None;
+       protocol = None;
+       pool = None;
+     }
+   in
+   check "D360 local key credential ignored order empty shapes"
+     (MR.saved_key ~credential:"cred360" (Mcp.Local local360)
+      = MR.saved_key (Mcp.Local local360)
+     && MR.saved_key ~workspace_id:"ws360" (Mcp.Local local360)
+        <> MR.saved_key (Mcp.Local local360)
+     && MR.saved_key ~cwd:"" (Mcp.Local local360)
+        <> MR.saved_key (Mcp.Local local360)
+     && MR.saved_key (Mcp.Local { local360 with command = [ "--stdio"; "srv360" ] })
+        <> MR.saved_key (Mcp.Local local360)
+     && MR.saved_key (Mcp.Local { local360 with command = [] })
+        <> MR.saved_key (Mcp.Local { local360 with command = [ "" ] })
+     && MR.saved_key
+          (Mcp.Local
+             { local360 with environment = Some [ ("A", "1"); ("A", "2") ] })
+        <> MR.saved_key
+             (Mcp.Local
+                { local360 with environment = Some [ ("A", "2"); ("A", "1") ] }));
+   check "D360 encode empty negative empty instructions"
+     (MR.encode_saved ~updated:0
+        { MR.tools = []; instructions = None; skills = [] }
+      = Json.Object
+          [
+            ("updated", Json.Number "0");
+            ("skills", Json.Array []);
+            ("tools", Json.Array []);
+          ]
+     && MR.encode_saved ~updated:(-7)
+          { MR.tools = []; instructions = Some ""; skills = [] }
+        = Json.Object
+            [
+              ("updated", Json.Number "-7");
+              ("instructions", Json.String "");
+              ("skills", Json.Array []);
+              ("tools", Json.Array []);
+            ]);
+   let tool360 : Mcp.tool =
+     {
+       server = "srv360";
+       name = "read360";
+       title = Some "Read";
+       description = Some "Reads";
+       input_schema = Json.Object [ ("type", Json.String "object") ];
+       output_schema = Some (Json.Object []);
+       annotations = Some (Json.Object [ ("readOnly", Json.Bool true) ]);
+       meta = Some (Json.Object [ ("k", Json.String "v") ]);
+       codemode = false;
+     }
+   in
+   check "D360 encode tool all fields order server codemode absent"
+     (MR.tool_to_json tool360
+      = Json.Object
+          [
+            ("name", Json.String "read360");
+            ("title", Json.String "Read");
+            ("description", Json.String "Reads");
+            ("inputSchema", Json.Object [ ("type", Json.String "object") ]);
+            ("outputSchema", Json.Object []);
+            ("annotations", Json.Object [ ("readOnly", Json.Bool true) ]);
+            ("_meta", Json.Object [ ("k", Json.String "v") ]);
+          ]);
+   let saved360 fields = MR.decode_saved ~server:"srv360" (Some (Json.Object fields)) in
+   check "D360 decode any number updated duplicate first wins"
+     (saved360 [ ("updated", Json.Number "1.5"); ("tools", Json.Array []) ] <> None
+     && saved360 [ ("updated", Json.Number "1e9"); ("tools", Json.Array []) ] <> None
+     && saved360 [ ("updated", Json.Number "-3"); ("tools", Json.Array []) ] <> None
+     && saved360
+          [
+            ("updated", Json.String "1");
+            ("updated", Json.Number "1");
+            ("tools", Json.Array []);
+          ]
+        = None
+     && saved360
+          [
+            ("updated", Json.Number "1");
+            ("updated", Json.String "1");
+            ("tools", Json.Array []);
+            ("tools", Json.String "junk");
+          ]
+        <> None
+     && saved360 [ ("updated", Json.Bool true); ("tools", Json.Array []) ] = None
+     && saved360 [ ("updated", Json.Number "1"); ("tools", Json.Object []) ] = None);
+   check "D360 decode extra fields empty instructions skills shapes"
+     (match
+        saved360
+          [
+            ("updated", Json.Number "1");
+            ("instructions", Json.String "");
+            ("tools", Json.Array []);
+            ("skills", Json.String "junk");
+            ("extra360", Json.Bool true);
+          ]
+      with
+      | Some decoded ->
+          decoded.instructions = Some "" && decoded.tools = []
+          && decoded.skills = []
+      | None -> false);
+   let skill_files360 =
+     Json.Object
+       [
+         ("uri", Json.String "skill://f360");
+         ( "frontmatter",
+           Json.Object
+             [
+               ("name", Json.String "f360");
+               ("description", Json.String "d360");
+             ] );
+         ( "resources",
+           Json.Array
+             [
+               Json.Object
+                 [
+                   ("uri", Json.String "SKILL.md");
+                   ("digest", Json.String "abc");
+                   ("size", Json.Number "12");
+                 ];
+             ] );
+       ]
+   in
+   check "D360 decode skills files resources invalid entry dropped"
+     (match
+        saved360
+          [
+            ("updated", Json.Number "1");
+            ("tools", Json.Array []);
+            ( "skills",
+              Json.Array
+                [
+                  skill_files360;
+                  Json.Object
+                    [
+                      ("uri", Json.String "skill://bad360");
+                      ( "frontmatter",
+                        Json.Object
+                          [
+                            ("name", Json.String "bad360");
+                            ("description", Json.String "d");
+                          ] );
+                      ( "resources",
+                        Json.Array [ Json.Object [ ("uri", Json.String "x") ] ] );
+                    ];
+                ] );
+          ]
+      with
+      | Some decoded -> (
+          match decoded.skills with
+          | [ skill ] -> (
+              skill.uri = "skill://f360"
+              &&
+              match skill.resources with
+              | `Files [ entry ] ->
+                  entry.uri = "SKILL.md" && entry.digest = "abc"
+                  && entry.size = 12
+              | _ -> false)
+          | _ -> false)
+      | None -> false);
+   check "D360 tool_of_json direct edges"
+     (MR.tool_of_json ~server:"s360" (Json.String "junk") = None
+     && (match
+           MR.tool_of_json ~server:"s360"
+             (Json.Object
+                [
+                  ("name", Json.String "");
+                  ( "inputSchema",
+                    Json.Object
+                      [
+                        ("type", Json.String "object");
+                        ("type", Json.String "array");
+                        ("properties", Json.Object []);
+                      ] );
+                  ("outputSchema", Json.Object []);
+                ])
+         with
+         | Some tool ->
+             tool.name = "" && tool.server = "s360" && tool.codemode
+             && tool.output_schema = Some (Json.Object [])
+         | None -> false)
+     && MR.tool_of_json ~server:"s360"
+          (Json.Object
+             [
+               ("name", Json.String "t360");
+               ( "inputSchema",
+                 Json.Object
+                   [
+                     ("type", Json.String "array");
+                     ("type", Json.String "object");
+                   ] );
+             ])
+        = None);
+   let dir360 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("d360-mcp-" ^ string_of_int (Unix.getpid ()))
+   in
+   (try Unix.mkdir dir360 0o755 with _ -> ());
+   let open360 name =
+     match Sqlite_store.open_store (Filename.concat dir360 name) with
+     | Ok db -> db
+     | Error _ -> failwith "D360 kv open"
+   in
+   let put360 db key value time_updated =
+     ignore
+       (Sqlite_store.exec db
+          ("INSERT OR REPLACE INTO kv VALUES (" ^ Sqlite_store.sql_text key
+          ^ ", " ^ Sqlite_store.sql_text value ^ ", 0, "
+          ^ string_of_int time_updated ^ ");"))
+   in
+   let alive360 db key =
+     Sqlite_store.query_one db [ "key" ]
+       ("FROM kv WHERE key = " ^ Sqlite_store.sql_text key)
+     = Ok (Some [ Some key ])
+   in
+   let now360 = Int64.to_int (Sqlite_store.now_ms ()) in
+   let old360 = now360 - MR.saved_ttl_ms - 60_000 in
+   let fresh360 = now360 - 60_000 in
+   let db360 = open360 "prune.db" in
+   put360 db360 "mcp/tools/expired360" "{\"updated\":1}" old360;
+   put360 db360 "mcp/tools/fresh360" "{\"updated\":1}" fresh360;
+   put360 db360 "mcp/tools/noupdated360" "{}" fresh360;
+   put360 db360 "mcp/tools/nullupdated360" "{\"updated\":null}" fresh360;
+   put360 db360 "mcp/tools/stringupdated360" "{\"updated\":\"1\"}" fresh360;
+   put360 db360 "mcp/tools/future360" "{}" (now360 + 3_600_000);
+   put360 db360 "mcp/tools0boundary360" "{}" old360;
+   put360 db360 "other/old360" "{}" old360;
+   MR.prune db360;
+   check "D360 prune expired and fresh without updated deleted"
+     (not (alive360 db360 "mcp/tools/expired360")
+     && not (alive360 db360 "mcp/tools/noupdated360")
+     && not (alive360 db360 "mcp/tools/nullupdated360"));
+   check "D360 prune fresh stamped future boundary outside kept"
+     (alive360 db360 "mcp/tools/fresh360"
+     && alive360 db360 "mcp/tools/stringupdated360"
+     && alive360 db360 "mcp/tools/future360"
+     && alive360 db360 "mcp/tools0boundary360"
+     && alive360 db360 "other/old360");
+   MR.prune db360;
+   check "D360 prune rerun idempotent"
+     (alive360 db360 "mcp/tools/fresh360"
+     && alive360 db360 "mcp/tools/future360"
+     && not (alive360 db360 "mcp/tools/expired360"));
+   Sqlite_store.close db360;
+   let db360b = open360 "prune-bad.db" in
+   put360 db360b "mcp/tools/expired360" "{\"updated\":1}" old360;
+   put360 db360b "mcp/tools/malformed360" "{" fresh360;
+   MR.prune db360b;
+   check "D360 prune malformed json rolls back whole delete"
+     (alive360 db360b "mcp/tools/expired360"
+     && alive360 db360b "mcp/tools/malformed360");
+   Sqlite_store.close db360b;
+   let db360c = open360 "prune-empty.db" in
+   MR.prune db360c;
+   check "D360 prune empty table quiet"
+     (not (alive360 db360c "mcp/tools/anything360"));
+   Sqlite_store.close db360c);
+
+
   print_endline "test_serve_slice_a ok"
