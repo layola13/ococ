@@ -105475,4 +105475,184 @@ None, None ));
      | None -> false);
    RC.remove_tree root334);
 
+  (* D335 Tool_schema_projection deep boundary (self-select;
+     D67 pinned main face; this pins remainder edges) *)
+    (let module T = Tool_schema_projection in
+     let j s = Json.parse_exn s in
+     let eq a b = Json.equal a (j b) in
+     check "D335 gemini nonobject roots empty"
+       (eq (T.gemini (j {|"x"|})) {|{}|}
+       && eq (T.gemini (j {|[{"type":"string"}]|})) {|{}|}
+       && eq (T.moonshot (j {|42|})) {|{}|});
+     check "D335 gemini required without properties untouched"
+       (eq (T.gemini (j {|{"required":["a",1,"a"]}|}))
+          {|{"required":["a",1,"a"]}|}
+       && eq
+            (T.gemini (j {|{"properties":{"a":{}},"required":"a"}|}))
+            {|{"properties":{"a":{}},"required":"a"}|});
+     check "D335 gemini required dup kept nonstring dropped"
+       (eq
+          (T.gemini
+             (j {|{"properties":{"a":{},"b":{}},"required":["b",1,"a","b","zz"]}|}))
+          {|{"properties":{"a":{},"b":{}},"required":["b","a","b"]}|});
+     check "D335 gemini exclusive numeric and orphan true"
+       (eq (T.gemini (j {|{"exclusiveMinimum":5,"minimum":1}|}))
+          {|{"exclusiveMinimum":5,"minimum":1}|}
+       && eq (T.gemini (j {|{"exclusiveMinimum":true,"type":"number"}|}))
+            {|{"type":"number"}|}
+       && eq (T.gemini (j {|{"exclusiveMaximum":false,"maximum":9}|}))
+            {|{"maximum":9}|});
+     check "D335 gemini tuple additionalItems rename only with tuple"
+       (eq
+          (T.gemini
+             (j {|{"items":[{"type":"string"}],"additionalItems":{"type":"number"}}|}))
+          {|{"prefixItems":[{"type":"string"}],"items":{"type":"number"}}|}
+       && eq
+            (T.gemini (j {|{"items":{"type":"string"},"additionalItems":false}|}))
+            {|{"items":{"type":"string"},"additionalItems":false}|});
+     check "D335 gemini schema map nonrecord recursed"
+       (eq
+          (T.gemini
+             (j {|{"properties":[{"exclusiveMinimum":true,"minimum":2}]}|}))
+          {|{"properties":[{"exclusiveMinimum":2}]}|});
+     check "D335 gemini value keywords untouched"
+       (eq
+          (T.gemini
+             (j
+                {|{"enum":[{"$ref":"#","exclusiveMinimum":true}],"default":{"items":[{}]},"dependentRequired":{"a":["b"]}}|}))
+          {|{"enum":[{"$ref":"#","exclusiveMinimum":true}],"default":{"items":[{}]},"dependentRequired":{"a":["b"]}}|});
+     check "D335 gemini defs required cut optional kept"
+       (eq
+          (T.gemini
+             (j
+                {|{"$defs":{"n":{"type":"object","properties":{"next":{"$ref":"#/$defs/n"},"opt":{"$ref":"#/$defs/n"}},"required":["next"]}}}|}))
+          {|{"$defs":{"n":{"type":"object","properties":{"next":{},"opt":{"$ref":"#/$defs/n"}},"required":["next"]}}}|});
+     check "D335 gemini defs items minItems gate"
+       (eq
+          (T.gemini
+             (j
+                {|{"definitions":{"n":{"type":"array","minItems":1,"items":{"$ref":"#/definitions/n"}}}}|}))
+          {|{"definitions":{"n":{"type":"array","minItems":1,"items":{}}}}|}
+       && eq
+            (T.gemini
+               (j
+                  {|{"definitions":{"n":{"type":"array","minItems":0,"items":{"$ref":"#/definitions/n"}}}}|}))
+            {|{"definitions":{"n":{"type":"array","minItems":0,"items":{"$ref":"#/definitions/n"}}}}|}
+       && eq
+            (T.gemini
+               (j
+                  {|{"definitions":{"n":{"type":"array","minItems":"2","items":{"$ref":"#/definitions/n"}}}}|}))
+            {|{"definitions":{"n":{"type":"array","minItems":"2","items":{"$ref":"#/definitions/n"}}}}|});
+     check "D335 gemini root ref required siblings lost"
+       (eq
+          (T.gemini
+             (j
+                {|{"type":"object","properties":{"a":{"$ref":"#","description":"keep?"},"b":{"$ref":"#"}},"required":["a"]}|}))
+          {|{"type":"object","properties":{"a":{},"b":{"$ref":"#"}},"required":["a"]}|});
+     check "D335 moonshot enum empty and mixed no type"
+       (eq (T.moonshot (j {|{"enum":[]}|})) {|{"enum":[]}|}
+       && eq (T.moonshot (j {|{"enum":[1,"a",true]}|}))
+            {|{"enum":[1,"a",true]}|});
+     check "D335 moonshot enum null ordering"
+       (eq (T.moonshot (j {|{"enum":[null,"a"]}|}))
+          {|{"type":["string","null"],"enum":[null,"a"]}|});
+     check "D335 moonshot enum existing type not derived"
+       (eq (T.moonshot (j {|{"enum":["a"],"type":"string"}|}))
+          {|{"enum":["a"],"type":"string"}|});
+     check "D335 moonshot ref collapse only string ref"
+       (eq (T.moonshot (j {|{"$ref":42,"type":"object"}|}))
+          {|{"$ref":42,"type":"object"}|}
+       && eq (T.moonshot (j {|{"$ref":"#/x","description":"drop"}|}))
+            {|{"$ref":"#/x"}|});
+     check "D335 moonshot prefixItems nonarray"
+       (eq (T.moonshot (j {|{"prefixItems":"x","items":{"type":"string"}}|}))
+          {|{"items":{"type":"string"}}|}
+       && eq (T.moonshot (j {|{"prefixItems":"x"}|})) {|{"items":{}}|});
+     check "D335 moonshot prefix merge shapes"
+       (eq (T.moonshot (j {|{"prefixItems":[],"items":{"type":"string"}}|}))
+          {|{"items":{"type":"string"}}|}
+       && eq
+            (T.moonshot
+               (j
+                  {|{"prefixItems":[{"type":"string"}],"items":[{"type":"number"},{"type":"boolean"}]}|}))
+            {|{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"}]}}|}
+       && eq (T.moonshot (j {|{"items":[]}|})) {|{"items":{}}|}
+       && eq (T.moonshot (j {|{"items":[{"type":"string"}]}|}))
+            {|{"items":{"type":"string"}}|});
+     check "D335 moonshot unevaluated nested dropped"
+       (eq
+          (T.moonshot
+             (j {|{"properties":{"a":{"unevaluatedItems":false,"type":"array"}}}|}))
+          {|{"properties":{"a":{"type":"array"}}}|});
+     check "D335 object root typed schemas pass through"
+       (eq (T.object_root (j {|{"type":"array","items":{}}|}))
+          {|{"type":"array","items":{}}|}
+       && eq (T.object_root (j {|{"type":"string","not":{"type":"null"}}|}))
+            {|{"type":"string","not":{"type":"null"}}|});
+     check "D335 object root notnull rebuild order"
+       (eq
+          (T.object_root
+             (j
+                {|{"description":"d","type":"object","not":{"type":"null"},"properties":{}}|}))
+          {|{"type":"object","description":"d","properties":{}}|});
+     check "D335 object root anyOf exact branch only"
+       (eq
+          (T.object_root
+             (j {|{"anyOf":[{"type":"object","properties":{}},{"type":"null"}]}|}))
+          {|{"type":"object","anyOf":[{"type":"object","properties":{}},{"type":"null"}]}|}
+       && eq
+            (T.object_root
+               (j {|{"title":"t","anyOf":[{"type":"null"},{"type":"object"}]}|}))
+            {|{"type":"object","title":"t"}|}
+       && eq (T.object_root (j {|"x"|})) {|{"type":"object"}|});
+     check "D335 compat unknown sanitizer no model fallback"
+       (eq
+          (T.model_compatibility ~sanitizer:"bogus" ~model_id:"gemini-x"
+             (j {|{"properties":{"a":{}},"required":["a","zz"]}|}))
+          {|{"type":"object","properties":{"a":{}},"required":["a","zz"]}|}
+       && eq
+            (T.model_compatibility ~protocol_sanitizer:"bogus"
+               ~model_id:"gemini-x"
+               (j {|{"properties":{"a":{}},"required":["a","zz"]}|}))
+            {|{"type":"object","properties":{"a":{}},"required":["a","zz"]}|});
+     check "D335 compat none beats protocol and gemini beats kimi"
+       (eq
+          (T.model_compatibility ~sanitizer:"none"
+             ~protocol_sanitizer:"gemini" ~model_id:"gemini-x"
+             (j {|{"properties":{"a":{}},"required":["a","zz"]}|}))
+          {|{"type":"object","properties":{"a":{}},"required":["a","zz"]}|}
+       && eq
+            (T.model_compatibility ~model_id:"KIMI-gemini"
+               (j {|{"items":[{"type":"string"}]}|}))
+            {|{"type":"object","prefixItems":[{"type":"string"}]}|});
+     check "D335 compat kimi substring root type blocks enum derive"
+       (eq
+          (T.model_compatibility ~model_id:"xxkimiyy" (j {|{"enum":["a"]}|}))
+          {|{"type":"object","enum":["a"]}|});
+     check "D335 empty input annotations kept order"
+       (match
+          T.empty_input_json_schema
+            (j {|{"readOnly":true,"not":{"type":"null"},"title":"t","default":1}|})
+        with
+       | Some v ->
+           eq v
+             {|{"readOnly":true,"title":"t","default":1,"type":"object","properties":{},"additionalProperties":false}|}
+       | None -> false);
+     check "D335 empty input nonannotation rejected"
+       (T.empty_input_json_schema (j {|{"not":{"type":"null"},"minProperties":1}|})
+        = None);
+     check "D335 issue escaping and empty issues"
+       (T.issue_to_string { T.message = "bad"; path = [ "a\"b"; "c\\d" ] }
+        = "bad\n  at [\"a\\\"b\", \"c\\\\d\"]"
+       && T.issues_to_string [] = "");
+     check "D335 strip schema scalar and nested kept"
+       (eq (T.strip_schema_key (j {|"x"|})) {|{}|}
+       && eq
+            (T.strip_schema_key
+               (j {|{"$schema":"top","properties":{"a":{"$schema":"nested"}}}|}))
+            {|{"properties":{"a":{"$schema":"nested"}}}|});
+     check "D335 contains ci empty and longer needle"
+       (T.contains_ci "abc" "" && not (T.contains_ci "ab" "abc")
+       && T.contains_ci "AbC" "b"));
+
   print_endline "test_serve_slice_a ok"
