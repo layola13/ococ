@@ -767,7 +767,8 @@ validation, free dialog/upsell/autocomplete). What remains:
   generate lacks
   session history; identity basic-first/undeclared-post are
   inferred, private_key_jwt unsupported; plugin resolution
-  unions Node/Bun divergences, module/browser fields unhandled;
+  unions Node/Bun divergences (par744: Bun runtime legacy
+  fields main > index > module, browser ignored at runtime);
   worktree.transform callbacks not exposed by the JS host;
   transform merge is snapshot-level.
 - Effect shim: Schema/Schedule (incl. cron)/Stream (merge,
