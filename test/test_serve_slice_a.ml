@@ -112805,4 +112805,386 @@ None, None ));
      (PP.all = List.map fst PP.table @ List.map fst PP.aliases
       && List.length PP.all = 131));
 
+
+  (* D376 (self-select, no new muse message this round, codemode
+     skipped as a line): Wellknown deep boundary. Earlier coverage
+     (test_par79b) pinned the happy add/resolve/refresh/cached path
+     on one origin. This pins the deep remainder: manifest schema
+     strictness per field, manifest_to_json field order and the
+     headers None vs Some [] distinction, substitute malformed and
+     nested forms, hostname_of_origin edges, inspect status
+     boundaries and error wording, resolve_entry wrapper unwrap
+     rules and header substitution scope, and service discipline
+     (duplicate add, no-auth add, absent remove, corrupt origins,
+     cached shape, offline manifest fallback, refresh change
+     detection). Residuals pinned as-is: manifest_of_json rejects
+     auth:null and remote_config:null outright while config:null
+     means absent; duplicate JSON keys keep the last value (parser
+     level) for both config and headers; substitute of a nested
+     {env:{env:X}} looks up the literal name "{env:X" and leaves a
+     stray closing brace; hostname_of_origin keeps userinfo, cuts
+     an IPv6 literal to "[", preserves case, and falls back to the
+     whole origin when the host is empty; a no-auth add still
+     caches the fetched manifest in KV before rejecting; removing
+     an absent origin still publishes; refresh compares the sorted
+     snapshot against origin-order loaded entries, so unsorted
+     origins report changed (and publish) on every refresh. *)
+  (let module W = Wellknown in
+   let pj376 s =
+     match Json.parse s with
+     | Ok value -> value
+     | Error error -> failwith (Json.error_to_string error)
+   in
+   let manifest376 s = W.manifest_of_json (pj376 s) in
+   let http376 resp captured =
+     { W.get =
+         (fun ~url ~headers ->
+           captured := (url, headers) :: !captured;
+           resp)
+     }
+   in
+   check "D376 kv and event keys"
+     (W.sources_key = "wellknown:sources"
+      && W.manifest_key "https://a.test" = "wellknown:manifest:https://a.test"
+      && W.config_key "https://a.test" = "wellknown:config:https://a.test"
+      && W.updated_event = "wellknown.updated");
+   check "D376 strip trailing slashes"
+     (W.strip_trailing_slashes "https://a.test///" = "https://a.test"
+      && W.strip_trailing_slashes "https://a.test" = "https://a.test"
+      && W.strip_trailing_slashes "///" = ""
+      && W.strip_trailing_slashes "" = ""
+      && W.strip_trailing_slashes "a/b/" = "a/b");
+   check "D376 manifest null asymmetry"
+     (manifest376 {|{}|} = Some { W.auth = None; config = None; remote_config = None }
+      && manifest376 {|{"config":null}|}
+         = Some { W.auth = None; config = None; remote_config = None }
+      && manifest376 {|{"auth":null}|} = None
+      && manifest376 {|{"remote_config":null}|} = None
+      && manifest376 {|[]|} = None && manifest376 {|"x"|} = None);
+   check "D376 manifest auth strictness"
+     (manifest376 {|{"auth":{"command":[],"env":""}}|}
+      = Some
+          { W.auth = Some { W.command = []; env = "" };
+            config = None;
+            remote_config = None
+          }
+      && manifest376 {|{"auth":{"command":["a",1],"env":"E"}}|} = None
+      && manifest376 {|{"auth":{"command":["a"]}}|} = None
+      && manifest376 {|{"auth":{"env":"E"}}|} = None
+      && manifest376 {|{"auth":"x"}|} = None);
+   check "D376 manifest config and duplicate keys"
+     (manifest376 {|{"config":[]}|} = None
+      && manifest376 {|{"config":"x"}|} = None
+      && (match manifest376 {|{"config":{"a":1},"config":{"b":2}}|} with
+          | Some m -> m.W.config = Some (pj376 {|{"b":2}|})
+          | None -> false)
+      && (match manifest376 {|{"unknown":[1],"config":{}}|} with
+          | Some m -> m.W.config = Some (pj376 {|{}|})
+          | None -> false));
+   check "D376 manifest remote headers strictness"
+     (manifest376 {|{"remote_config":{"url":"u","headers":{}}}|}
+      = Some
+          { W.auth = None;
+            config = None;
+            remote_config = Some { W.url = "u"; headers = Some [] }
+          }
+      && manifest376 {|{"remote_config":{"url":"u"}}|}
+         = Some
+             { W.auth = None;
+               config = None;
+               remote_config = Some { W.url = "u"; headers = None }
+             }
+      && manifest376 {|{"remote_config":{"url":"u","headers":{"a":1}}}|} = None
+      && manifest376 {|{"remote_config":{"url":1}}|} = None
+      && (match
+            manifest376 {|{"remote_config":{"url":"u","headers":{"a":"1","a":"2"}}}|}
+          with
+          | Some { W.remote_config = Some remote; _ } ->
+              remote.W.headers = Some [ ("a", "2") ]
+          | _ -> false));
+   check "D376 manifest to json order and headers distinction"
+     (Json.to_string
+        (W.manifest_to_json
+           { W.auth = Some { W.command = [ "c" ]; env = "E" };
+             config = Some (pj376 {|{"a":1}|});
+             remote_config = Some { W.url = "u"; headers = None }
+           })
+      = {|{"auth":{"command":["c"],"env":"E"},"config":{"a":1},"remote_config":{"url":"u"}}|}
+      && Json.to_string
+           (W.manifest_to_json
+              { W.auth = None;
+                config = None;
+                remote_config = Some { W.url = "u"; headers = Some [] }
+              })
+         = {|{"remote_config":{"url":"u","headers":{}}}|}
+      && Json.to_string
+           (W.manifest_to_json
+              { W.auth = None; config = None; remote_config = None })
+         = "{}");
+   check "D376 manifest roundtrip"
+     (let full =
+        { W.auth = Some { W.command = [ "a"; "b" ]; env = "TOK" };
+          config = Some (pj376 {|{"x":[1,true,null]}|});
+          remote_config =
+            Some { W.url = "https://r.test"; headers = Some [ ("h", "v") ] }
+        }
+      in
+      W.manifest_of_json (W.manifest_to_json full) = Some full);
+   Unix.putenv "D376_WELLKNOWN_X" "fromenv";
+   check "D376 substitute basic and precedence"
+     (W.substitute [ ("X", "v") ] "a{env:X}b{env:X}" = "avbv"
+      && W.substitute [ ("X", "v") ] "{env:X}{env:X}" = "vv"
+      && W.substitute [ ("X", "") ] "[{env:X}]" = "[]"
+      && W.substitute [] "{env:D376_WELLKNOWN_X}" = "fromenv"
+      && W.substitute [ ("D376_WELLKNOWN_X", "var") ] "{env:D376_WELLKNOWN_X}"
+         = "var"
+      && W.substitute [] "[{env:D376_NOPE_XYZ}]" = "[]");
+   check "D376 substitute malformed literal"
+     (W.substitute [] "{env:}" = "{env:}"
+      && W.substitute [] "{env:X" = "{env:X"
+      && W.substitute [] "{ENV:X}" = "{ENV:X}"
+      && W.substitute [] "plain{env}text" = "plain{env}text"
+      && W.substitute [ ("}", "brace") ] "{env:}}" = "{env:}}");
+   check "D376 substitute nested and spaced names"
+     (W.substitute [ ("X", "v") ] "{env:{env:X}}" = "}"
+      && W.substitute [ ("X Y", "sp") ] "{env:X Y}" = "sp"
+      && W.substitute [ ("{env:X", "nested") ] "{env:{env:X}}" = "nested}");
+   check "D376 hostname basic"
+     (W.hostname_of_origin "https://acme.test:8443/path?q=1" = "acme.test"
+      && W.hostname_of_origin "https://acme.test#frag" = "acme.test"
+      && W.hostname_of_origin "acme.test/path" = "acme.test"
+      && W.hostname_of_origin "https://acme.test///" = "acme.test");
+   check "D376 hostname residuals"
+     (W.hostname_of_origin "https://user@acme.test/" = "user@acme.test"
+      && W.hostname_of_origin "https://[::1]:8080/" = "["
+      && W.hostname_of_origin "HTTPS://ACME.TEST/" = "ACME.TEST"
+      && W.hostname_of_origin "https:///path" = "https:///path"
+      && W.hostname_of_origin "a:b" = "a"
+      && W.hostname_of_origin "" = "");
+   let inspect376 status body =
+     let captured = ref [] in
+     let result =
+       W.inspect (http376 (Ok (status, body)) captured) "https://a.test///"
+     in
+     (result, !captured)
+   in
+   check "D376 inspect status boundaries and request shape"
+     (let ok200, captured = inspect376 200 {|{"config":{}}|} in
+      let ok299, _ = inspect376 299 {|{"config":{}}|} in
+      let bad199, _ = inspect376 199 {|{"config":{}}|} in
+      let bad300, _ = inspect376 300 {|{"config":{}}|} in
+      (match (ok200, ok299) with Ok _, Ok _ -> true | _ -> false)
+      && bad199
+         = Error
+             "Failed to load wellknown manifest from \
+              https://a.test/.well-known/opencode: status 199"
+      && bad300
+         = Error
+             "Failed to load wellknown manifest from \
+              https://a.test/.well-known/opencode: status 300"
+      && captured
+         = [ ( "https://a.test/.well-known/opencode",
+               [ ("accept", "application/json") ] ) ]);
+   check "D376 inspect error wording"
+     (let captured = ref [] in
+      W.inspect (http376 (Error "boom") captured) "https://a.test"
+      = Error
+          "Failed to load wellknown manifest from \
+           https://a.test/.well-known/opencode: boom"
+      && (match inspect376 200 "not json" with
+          | Error message, _ ->
+              contains message
+                "Failed to load wellknown manifest from \
+                 https://a.test/.well-known/opencode: "
+          | Ok _, _ -> false)
+      && (match inspect376 200 {|{"auth":null}|} with
+          | Error message, _ ->
+              message
+              = "Failed to load wellknown manifest from \
+                 https://a.test/.well-known/opencode"
+          | Ok _, _ -> false));
+   let entry376 remote =
+     { W.origin = "https://a.test";
+       integration_id = "https://a.test";
+       manifest =
+         { W.auth = None;
+           config = Some (pj376 {|{"local":1}|});
+           remote_config = remote
+         }
+     }
+   in
+   let remote376 =
+     Some
+       { W.url = "https://r.test/{env:T}";
+         headers = Some [ ("accept", "x"); ("x-{env:T}", "{env:T}") ]
+       }
+   in
+   let resolve376 body remote =
+     let captured = ref [] in
+     let result =
+       W.resolve_entry (http376 (Ok (200, body)) captured) (entry376 remote)
+         [ ("T", "tok") ]
+     in
+     (result, !captured)
+   in
+   check "D376 resolve entry wrapper unwrap"
+     (fst (resolve376 {|{"config":{"remote":1},"other":2}|} remote376)
+      = Ok [ pj376 {|{"local":1}|}; pj376 {|{"remote":1}|} ]
+      && fst (resolve376 {|{"config":"nope"}|} remote376)
+         = Ok [ pj376 {|{"local":1}|}; pj376 {|{"config":"nope"}|} ]
+      && fst (resolve376 {|{"plain":1}|} remote376)
+         = Ok [ pj376 {|{"local":1}|}; pj376 {|{"plain":1}|} ]);
+   check "D376 resolve entry non-object and no remote"
+     (fst (resolve376 {|[1]|} remote376)
+      = Error "Failed to load wellknown remote config from https://r.test/tok"
+      && fst (resolve376 {|{}|} None) = Ok [ pj376 {|{"local":1}|} ]);
+   check "D376 resolve entry substitution scope"
+     (snd (resolve376 {|{"plain":1}|} remote376)
+      = [ ( "https://r.test/tok",
+            [ ("accept", "application/json");
+              ("accept", "x");
+              ("x-{env:T}", "tok") ] ) ]);
+   let store376 = Hashtbl.create 16 in
+   let kv376 =
+     { W.get = (fun key -> Hashtbl.find_opt store376 key);
+       set = (fun key value -> Hashtbl.replace store376 key value);
+       remove = (fun key -> Hashtbl.remove store376 key)
+     }
+   in
+   let published376 = ref 0 in
+   let http_ok376 =
+     { W.get =
+         (fun ~url:_ ~headers:_ ->
+           Ok
+             ( 200,
+               {|{"auth":{"command":["c"],"env":"E"},"config":{"a":1}}|} ))
+     }
+   in
+   let svc376 =
+     W.make_service ~http:http_ok376 ~kv:kv376
+       ~publish:(fun () -> incr published376)
+   in
+   check "D376 service add and duplicate add"
+     ((match W.add svc376 "https://a.test///" with
+       | Ok entry ->
+           entry.W.origin = "https://a.test"
+           && entry.W.integration_id = "https://a.test"
+       | Error _ -> false)
+      && !published376 = 1 && W.origins svc376 = [ "https://a.test" ]
+      && (match W.add svc376 "https://a.test" with
+          | Ok _ -> true
+          | Error _ -> false)
+      && !published376 = 2 && W.origins svc376 = [ "https://a.test" ]);
+   check "D376 service refresh unchanged and remove absent publishes"
+     (W.refresh svc376 = false && !published376 = 2
+      && (W.remove svc376 "https://nope.test/";
+          !published376 = 3 && W.origins svc376 = [ "https://a.test" ]));
+   let http_noauth376 =
+     { W.get =
+         (fun ~url:_ ~headers:_ -> Ok (200, {|{"config":{}}|}))
+     }
+   in
+   let svc_noauth376 =
+     W.make_service ~http:http_noauth376 ~kv:kv376
+       ~publish:(fun () -> incr published376)
+   in
+   check "D376 service no-auth add caches manifest but rejects"
+     (W.add svc_noauth376 "https://b.test"
+      = Error "No authentication method found at https://b.test"
+      && !published376 = 3 && W.origins svc376 = [ "https://a.test" ]
+      && Hashtbl.mem store376 (W.manifest_key "https://b.test"));
+   check "D376 service corrupt origins read empty"
+     (Hashtbl.replace store376 W.sources_key (pj376 {|["https://a.test",1]|});
+      W.origins svc376 = []
+      && (Hashtbl.replace store376 W.sources_key (pj376 {|"nope"|});
+          W.origins svc376 = [] && W.refresh svc376 = false));
+   check "D376 cached object-only shape"
+     (Hashtbl.replace store376 (W.config_key "o") (pj376 {|[{"a":1},{}]|});
+      List.length (W.cached svc376 "o") = 2
+      && (Hashtbl.replace store376 (W.config_key "o") (pj376 {|[{"a":1},1]|});
+          W.cached svc376 "o" = [])
+      && (Hashtbl.replace store376 (W.config_key "o") (pj376 {|{"a":1}|});
+          W.cached svc376 "o" = []));
+   (* Offline fallback: cached manifest survives, uncached skipped. *)
+   let store2_376 = Hashtbl.create 16 in
+   let kv2_376 =
+     { W.get = (fun key -> Hashtbl.find_opt store2_376 key);
+       set = (fun key value -> Hashtbl.replace store2_376 key value);
+       remove = (fun key -> Hashtbl.remove store2_376 key)
+     }
+   in
+   Hashtbl.replace store2_376 W.sources_key
+     (pj376 {|["https://gone.test","https://kept.test"]|});
+   Hashtbl.replace store2_376
+     (W.manifest_key "https://kept.test")
+     (pj376 {|{"config":{"kept":1}}|});
+   let http_down376 =
+     { W.get = (fun ~url:_ ~headers:_ -> Error "down") }
+   in
+   let svc_down376 =
+     W.make_service ~http:http_down376 ~kv:kv2_376 ~publish:(fun () -> ())
+   in
+   check "D376 entries offline fallback and skip"
+     (List.map (fun entry -> entry.W.origin) (W.entries svc_down376)
+      = [ "https://kept.test" ]);
+   (* Unsorted origins: snapshot sorted, entries origin-order, and
+      refresh reports changed every time (pinned residual). *)
+   let store3_376 = Hashtbl.create 16 in
+   let kv3_376 =
+     { W.get = (fun key -> Hashtbl.find_opt store3_376 key);
+       set = (fun key value -> Hashtbl.replace store3_376 key value);
+       remove = (fun key -> Hashtbl.remove store3_376 key)
+     }
+   in
+   let published3_376 = ref 0 in
+   let svc3_376 =
+     W.make_service ~http:http_ok376 ~kv:kv3_376
+       ~publish:(fun () -> incr published3_376)
+   in
+   ignore (W.add svc3_376 "https://z.test");
+   ignore (W.add svc3_376 "https://a.test");
+   check "D376 snapshot sorted entries origin order"
+     (List.map (fun entry -> entry.W.origin) (W.entries svc3_376)
+      = [ "https://z.test"; "https://a.test" ]
+      && List.map (fun entry -> entry.W.origin) (W.snapshot svc3_376)
+         = [ "https://a.test"; "https://z.test" ]);
+   check "D376 refresh unsorted origins always changed"
+     (let before = !published3_376 in
+      W.refresh svc3_376 = true && W.refresh svc3_376 = true
+      && !published3_376 = before + 2);
+   check "D376 entry equal ignores integration id"
+     (W.entry_equal
+        { W.origin = "https://a.test";
+          integration_id = "one";
+          manifest = { W.auth = None; config = None; remote_config = None }
+        }
+        { W.origin = "https://a.test";
+          integration_id = "two";
+          manifest = { W.auth = None; config = None; remote_config = None }
+        });
+   check "D376 resolve service caches and clear"
+     ((match
+         W.resolve_service svc3_376
+           { W.origin = "https://a.test";
+             integration_id = "https://a.test";
+             manifest =
+               { W.auth = None;
+                 config = Some (pj376 {|{"local":1}|});
+                 remote_config = None
+               }
+           }
+           []
+       with
+       | Ok configs -> configs = [ pj376 {|{"local":1}|} ]
+       | Error _ -> false)
+      && W.cached svc3_376 "https://a.test" = [ pj376 {|{"local":1}|} ]
+      && (W.clear_cached svc3_376 "https://a.test";
+          W.cached svc3_376 "https://a.test" = []));
+   check "D376 remove present clears keys and cache"
+     (W.remove svc3_376 "https://a.test/";
+      W.origins svc3_376 = [ "https://z.test" ]
+      && not (Hashtbl.mem store3_376 (W.manifest_key "https://a.test"))
+      && List.map (fun entry -> entry.W.origin) (W.snapshot svc3_376)
+         = [ "https://z.test" ]));
+
   print_endline "test_serve_slice_a ok"
