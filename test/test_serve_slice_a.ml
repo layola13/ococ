@@ -139705,4 +139705,949 @@ None, None ));
           ]
      && leaf_blocked = Error "blocked-leaf" && leaf_open = Ok ());
 
+  (* D475 (self-select): Turn deep boundary remainder; no prior
+     own deep face. Explore-first against the verbatim lib
+     closure (json/message/stream/turn). Residuals pinned as-is
+     for muse ruling: finish_reason_of_string is exact lowercase
+     hyphenated only, everything else (tool_calls, STOP, leading
+     space) collapses to Unknown; reported_billing accepts a
+     zero cost, falls through negative/NaN cost to Copilot nano
+     units, but an infinite cost with no Copilot figure yields
+     no billing at all; raw_of_payload parses any JSON scalar
+     (42, a quoted string) as Raw json and keeps only non-JSON
+     sentinels as Raw strings, with_raw never wraps an Error;
+     decode defaults missing or mistyped id/name/text to empty,
+     truncates a float step index toward zero, keeps a negative
+     index, and treats a numeric text-end text as absent;
+     tool-call/result default missing input/result to Null, a
+     non-object metadata becomes None on tool-result but an
+     empty list on tool-progress, a non-object native becomes
+     None, a string providerExecuted becomes None; compaction
+     decode rejects both-representations, neither, a numeric
+     encrypted/text and a missing or numeric provider, yet
+     accepts an empty provider and a null summary; an unknown,
+     missing or numeric type decodes to None, raw without data
+     is Raw Null, a non-object payload is None, a string usage
+     still yields Some all-None usage, duplicate type keys take
+     the first; usage_of_json reads Int or Float only (a string
+     count is None) and a string cost yields no cost fields;
+     interleaved text slots keep first-seen entry order while
+     text concatenates in entry order; a delta after text-end
+     prepends the final text instead of replacing it
+     (final+more); text-end with no text for an unknown id
+     creates nothing, with text it births the slot, an empty
+     text-start slot stays in content as empty text, and text
+     and reasoning slots share an id independently; a
+     tool-input delta without start births a Streaming entry, a
+     delta after start rewrites name and drops executed/native
+     to None, tool-input-end is a no-op leaving Streaming, a
+     restart resets the input buffer, tool-input-error only
+     appends to invalid; a non-object call input becomes an
+     empty record, a string result completes with one text, a
+     numeric result completes empty, a text-shaped result with
+     a non-string value completes with one empty text; a
+     json-shaped result prepends the $opencodeJsonResult marker
+     ahead of the prior native and serializes floats with %g
+     (1e+06), missing value becomes null text; content-shaped
+     results silently drop file items missing mime, text items
+     missing text, unknown item types and non-object items,
+     and a file name is always dropped to None; error-shaped
+     results keep prior input, an empty error object defaults
+     type tool.execution and empty message, a string value is
+     the message, a numeric value is its JSON text, a missing
+     value is an empty message, a non-object error field makes
+     the whole value JSON text; a duplicate tool id after
+     Completed or Error appends a second entry while a
+     duplicate while Running replaces in place; tool-progress
+     replaces running metadata wholesale, is ignored for
+     unknown or settled tools, and its metadata does not
+     survive into the Completed result; a Raw-only fold has no
+     output and no partial text, a Compaction fold sets output
+     with empty partial text but adds no content entry;
+     step-start before a terminal finish is a no-op, after
+     step-finish it resets content, usage, invalid and output
+     so complete then errors; a Finish with no usage keeps the
+     step-finish usage while its reason wins; tokens_of_usage
+     ignores inputTokens/context/total (input is non-cached
+     only), clamps negatives and non-finite to zero except a
+     negative reasoning inflates visible output, and NaN output
+     yields zero visible; of_sse ignores unknown types,
+     non-JSON payloads and DONE, and an empty or finish-less
+     body is the no-finish error. *)
+  let module T475 = Turn in
+  let module M475 = Message in
+  let obj475 fields = M475.Object fields in
+  let s475 x = M475.String x in
+  let dec475 fields = T475.decode (obj475 fields) in
+  let native475 = function
+    | None -> "None"
+    | Some fields -> "Some[" ^ String.concat "," (List.map fst fields) ^ "]"
+  in
+  let sum475 state =
+    String.concat " | "
+      (List.map
+         (function
+           | M475.Text { text; native } ->
+               Printf.sprintf "Text %S %s" text (native475 native)
+           | M475.Reasoning { text; native; time_completed; _ } ->
+               Printf.sprintf "Reasoning %S %s done=%b" text
+                 (native475 native) (time_completed <> None)
+           | M475.Compaction_part _ -> "Compaction_part"
+           | M475.Tool { id; name; executed; native; state; _ } ->
+               let rendered =
+                 match state with
+                 | M475.Streaming { input } ->
+                     Printf.sprintf "Streaming %S" input
+                 | M475.Running { input; metadata; _ } ->
+                     Printf.sprintf "Running in=[%s] meta=[%s]"
+                       (String.concat "," (List.map fst input))
+                       (String.concat "," (List.map fst metadata))
+                 | M475.Completed { input; content; metadata } ->
+                     Printf.sprintf "Completed in=[%s] content=[%s] meta=%s"
+                       (String.concat "," (List.map fst input))
+                       (String.concat ";"
+                          (List.map
+                             (function
+                               | M475.ToolText { text } -> "T:" ^ text
+                               | M475.ToolFile { uri; mime; name } ->
+                                   Printf.sprintf "F:%s/%s/%s" uri mime
+                                     (match name with
+                                      | None -> "None"
+                                      | Some n -> n))
+                             content))
+                       (native475 metadata)
+                 | M475.Error { input; error; content; metadata } ->
+                     Printf.sprintf
+                       "Error in=[%s] type=%s msg=%S content=%s meta=%s"
+                       (String.concat "," (List.map fst input))
+                       error.M475.type_ error.M475.message
+                       (match content with
+                        | None -> "None"
+                        | Some items -> string_of_int (List.length items))
+                       (native475 metadata)
+               in
+               Printf.sprintf "Tool %S %S exec=%s %s %s" id name
+                 (match executed with
+                  | None -> "None"
+                  | Some b -> string_of_bool b)
+                 (native475 native) rendered)
+         (T475.content state))
+  in
+  let fin475 reason : T475.finish_details =
+    { reason; detail = None; raw = None }
+  in
+  let call475 id input =
+    T475.Tool_call
+      {
+        id;
+        name = "f";
+        namespace = None;
+        input;
+        providerExecuted = None;
+        native = Some [ ("cn", M475.Int 1) ];
+      }
+  in
+  let result475 id result =
+    T475.Tool_result
+      {
+        id;
+        name = "f";
+        namespace = None;
+        result;
+        providerExecuted = None;
+        native = None;
+        metadata = None;
+      }
+  in
+  check "D475 finish reason string residuals"
+    (List.map
+       (fun x -> T475.finish_reason_to_string (T475.finish_reason_of_string x))
+       [
+         "stop";
+         "length";
+         "tool-calls";
+         "content-filter";
+         "error";
+         "unknown";
+         "tool_calls";
+         "STOP";
+         "";
+         " stop";
+       ]
+     = [
+         "stop";
+         "length";
+         "tool-calls";
+         "content-filter";
+         "error";
+         "unknown";
+         "unknown";
+         "unknown";
+         "unknown";
+         "unknown";
+       ]);
+  check "D475 reported billing fallthrough residuals"
+    (let bill cost nano =
+       T475.reported_billing ~cost ~copilot_nano_aiu:nano
+     in
+     bill (Some 0.) None = (Some 0., Some "provider")
+     && bill (Some (-1.)) (Some 2e11) = (Some 2., Some "provider")
+     && bill (Some Float.nan) (Some 1e11) = (Some 1., Some "provider")
+     && bill (Some Float.infinity) None = (None, None)
+     && bill None (Some 5e10) = (Some 0.5, Some "provider")
+     && bill None (Some (-5.)) = (None, None)
+     && bill None (Some Float.nan) = (None, None)
+     && bill (Some 3.) (Some 9e11) = (Some 3., Some "provider"));
+  check "D475 raw payload and with_raw residuals"
+    (T475.raw_of_payload "{\"a\":1}"
+     = T475.Raw (obj475 [ ("a", M475.Int 1) ])
+     && T475.raw_of_payload "[DONE]" = T475.Raw (s475 "[DONE]")
+     && T475.raw_of_payload "42" = T475.Raw (M475.Int 42)
+     && T475.raw_of_payload "\"hi\"" = T475.Raw (s475 "hi")
+     && T475.raw_of_payload "{oops" = T475.Raw (s475 "{oops")
+     && (match
+           T475.with_raw true "[DONE]"
+             (Ok [ T475.Step_start { index = 0 } ])
+         with
+         | Ok events ->
+             List.map T475.event_type events = [ "raw"; "step-start" ]
+         | Error _ -> false)
+     && T475.with_raw true "x" (Error "boom") = Error "boom"
+     && (match
+           T475.with_raw false "[DONE]"
+             (Ok [ T475.Step_start { index = 0 } ])
+         with
+         | Ok events -> List.map T475.event_type events = [ "step-start" ]
+         | Error _ -> false));
+  check "D475 event type names"
+    (List.map T475.event_type
+       [
+         T475.Step_start { index = 0 };
+         T475.Text_start { id = "a"; native = None };
+         T475.Text_delta { id = "a"; text = ""; native = None };
+         T475.Text_end { id = "a"; text = None; native = None };
+         T475.Reasoning_start { id = "a"; native = None };
+         T475.Reasoning_delta { id = "a"; text = ""; native = None };
+         T475.Reasoning_end { id = "a"; text = None; native = None };
+         T475.Tool_input_start
+           {
+             id = "t";
+             name = "f";
+             namespace = None;
+             providerExecuted = None;
+             native = None;
+           };
+         T475.Tool_input_delta
+           { id = "t"; name = "f"; namespace = None; text = "" };
+         T475.Tool_input_end
+           { id = "t"; name = "f"; namespace = None; native = None };
+         T475.Tool_input_error
+           { id = "t"; name = "f"; namespace = None; raw = "" };
+         call475 "t" M475.Null;
+         result475 "t" M475.Null;
+         T475.Tool_progress { id = "t"; metadata = [] };
+         T475.Step_finish
+           {
+             index = 0;
+             finish = fin475 T475.Stop;
+             usage = None;
+             native = None;
+           };
+         T475.Finish
+           { finish = fin475 T475.Stop; usage = None; native = None };
+         T475.Compaction
+           {
+             provider = "p";
+             id = None;
+             representation = T475.Summary None;
+           };
+         T475.Raw M475.Null;
+       ]
+     = [
+         "step-start";
+         "text-start";
+         "text-delta";
+         "text-end";
+         "reasoning-start";
+         "reasoning-delta";
+         "reasoning-end";
+         "tool-input-start";
+         "tool-input-delta";
+         "tool-input-end";
+         "tool-input-error";
+         "tool-call";
+         "tool-result";
+         "tool-progress";
+         "step-finish";
+         "finish";
+         "compaction";
+         "raw";
+       ]);
+  check "D475 decode default and mistyped field residuals"
+    (dec475 [ ("type", s475 "text-delta") ]
+     = Some (T475.Text_delta { id = ""; text = ""; native = None })
+     && dec475 [ ("type", s475 "step-start"); ("index", M475.Float 2.9) ]
+        = Some (T475.Step_start { index = 2 })
+     && dec475 [ ("type", s475 "step-start"); ("index", M475.Int (-3)) ]
+        = Some (T475.Step_start { index = -3 })
+     && dec475 [ ("type", s475 "step-start"); ("index", s475 "2") ]
+        = Some (T475.Step_start { index = 0 })
+     && dec475
+          [ ("type", s475 "text-end"); ("id", s475 "a"); ("text", M475.Int 5) ]
+        = Some (T475.Text_end { id = "a"; text = None; native = None }));
+  check "D475 decode tool native and metadata residuals"
+    (dec475
+       [ ("type", s475 "tool-call"); ("id", s475 "t"); ("name", s475 "f") ]
+     = Some
+         (T475.Tool_call
+            {
+              id = "t";
+              name = "f";
+              namespace = None;
+              input = M475.Null;
+              providerExecuted = None;
+              native = None;
+            })
+     && dec475
+          [
+            ("type", s475 "tool-call");
+            ("providerExecuted", s475 "yes");
+          ]
+        = Some
+            (T475.Tool_call
+               {
+                 id = "";
+                 name = "";
+                 namespace = None;
+                 input = M475.Null;
+                 providerExecuted = None;
+                 native = None;
+               })
+     && dec475 [ ("type", s475 "tool-result"); ("metadata", s475 "x") ]
+        = Some
+            (T475.Tool_result
+               {
+                 id = "";
+                 name = "";
+                 namespace = None;
+                 result = M475.Null;
+                 providerExecuted = None;
+                 native = None;
+                 metadata = None;
+               })
+     && dec475
+          [
+            ("type", s475 "tool-progress");
+            ("id", s475 "t");
+            ("metadata", s475 "x");
+          ]
+        = Some (T475.Tool_progress { id = "t"; metadata = [] })
+     && dec475
+          [
+            ("type", s475 "text-start");
+            ("id", s475 "a");
+            ("native", M475.Array []);
+          ]
+        = Some (T475.Text_start { id = "a"; native = None })
+     && dec475
+          [
+            ("type", s475 "text-start");
+            ("id", s475 "a");
+            ("native", obj475 [ ("k", M475.Int 1) ]);
+          ]
+        = Some
+            (T475.Text_start
+               { id = "a"; native = Some [ ("k", M475.Int 1) ] }));
+  check "D475 decode compaction representation residuals"
+    (let compaction fields =
+       dec475 (("type", s475 "compaction") :: fields)
+     in
+     compaction [ ("provider", s475 "p"); ("encrypted", s475 "E") ]
+     = Some
+         (T475.Compaction
+            {
+              provider = "p";
+              id = None;
+              representation = T475.Encrypted "E";
+            })
+     && compaction
+          [
+            ("provider", s475 "p");
+            ("encrypted", s475 "E");
+            ("text", s475 "S");
+          ]
+        = None
+     && compaction [ ("provider", s475 "p") ] = None
+     && compaction [ ("provider", s475 "p"); ("text", M475.Null) ]
+        = Some
+            (T475.Compaction
+               {
+                 provider = "p";
+                 id = None;
+                 representation = T475.Summary None;
+               })
+     && compaction [ ("provider", s475 "p"); ("encrypted", M475.Int 1) ]
+        = None
+     && compaction [ ("encrypted", s475 "E") ] = None
+     && compaction [ ("provider", M475.Int 1); ("encrypted", s475 "E") ]
+        = None
+     && compaction [ ("provider", s475 ""); ("text", s475 "S") ]
+        = Some
+            (T475.Compaction
+               {
+                 provider = "";
+                 id = None;
+                 representation = T475.Summary (Some "S");
+               })
+     && compaction [ ("provider", s475 "p"); ("text", M475.Int 1) ] = None);
+  check "D475 decode unknown usage and duplicate key residuals"
+    (dec475 [ ("type", s475 "future-thing") ] = None
+     && dec475 [] = None
+     && dec475 [ ("type", M475.Int 1) ] = None
+     && dec475 [ ("type", s475 "raw") ] = Some (T475.Raw M475.Null)
+     && T475.decode (M475.Array []) = None
+     && (match
+           dec475
+             [
+               ("type", s475 "finish");
+               ("reason", s475 "stop");
+               ("usage", s475 "x");
+             ]
+         with
+         | Some (T475.Finish { usage = Some usage; _ }) ->
+             usage = T475.empty_usage
+         | _ -> false)
+     && dec475
+          [
+            ("type", s475 "text-delta");
+            ("type", s475 "finish");
+            ("id", s475 "a");
+            ("text", s475 "hi");
+          ]
+        = Some (T475.Text_delta { id = "a"; text = "hi"; native = None })
+     && (let usage =
+           T475.usage_of_json
+             (obj475
+                [
+                  ("inputTokens", M475.Int 10);
+                  ("outputTokens", s475 "5");
+                  ("totalTokens", M475.Float 12.5);
+                  ( "cost",
+                    obj475 [ ("usd", M475.Int 2); ("source", s475 "x") ] );
+                ])
+         in
+         usage.T475.inputTokens = Some 10.
+         && usage.T475.outputTokens = None
+         && usage.T475.totalTokens = Some 12.5
+         && usage.T475.cost_usd = Some 2.
+         && usage.T475.cost_source = Some "x")
+     && (let usage =
+           T475.usage_of_json (obj475 [ ("cost", s475 "x") ])
+         in
+         usage.T475.cost_usd = None && usage.T475.cost_source = None));
+  check "D475 fold interleaved slots and delta after end"
+    ((let state =
+       T475.fold
+         [
+           T475.Text_delta { id = "a"; text = "he"; native = None };
+           T475.Text_delta { id = "b"; text = "B"; native = None };
+           T475.Text_delta { id = "a"; text = "llo"; native = None };
+         ]
+     in
+     sum475 state = "Text \"hello\" None | Text \"B\" None"
+     && T475.text state = "helloB"
+     && T475.partial_text state = Some "helloB")
+    && (let state =
+          T475.fold
+            [
+              T475.Text_delta { id = "a"; text = "draft"; native = None };
+              T475.Text_end
+                { id = "a"; text = Some "final"; native = None };
+              T475.Text_delta { id = "a"; text = "more"; native = None };
+            ]
+        in
+        sum475 state = "Text \"finalmore\" None"));
+  check "D475 fold ghost end empty slot and shared id"
+    ((let state =
+       T475.fold
+         [
+           T475.Text_end { id = "ghost"; text = None; native = None };
+           T475.Text_end
+             { id = "new"; text = Some "born"; native = None };
+           T475.Text_start { id = "empty"; native = None };
+           T475.Text_delta
+             {
+               id = "empty";
+               text = "";
+               native = Some [ ("n", M475.Int 1) ];
+             };
+         ]
+     in
+     sum475 state = "Text \"born\" None | Text \"\" Some[n]"
+     && T475.partial_text state = Some "born")
+    && (let state =
+          T475.fold
+            [
+              T475.Reasoning_start
+                { id = "a"; native = Some [ ("r1", M475.Int 1) ] };
+              T475.Text_delta { id = "a"; text = "T"; native = None };
+              T475.Reasoning_delta { id = "a"; text = "R"; native = None };
+              T475.Reasoning_end
+                {
+                  id = "a";
+                  text = None;
+                  native = Some [ ("r2", M475.Int 2) ];
+                };
+            ]
+        in
+        sum475 state
+        = "Reasoning \"R\" Some[r2] done=true | Text \"T\" None"
+        && T475.text state = "T"));
+  check "D475 tool input streaming residuals"
+    ((sum475
+       (T475.fold
+          [
+            T475.Tool_input_delta
+              {
+                id = "t";
+                name = "f";
+                namespace = None;
+                text = "{\"a\"";
+              };
+          ])
+     = "Tool \"t\" \"f\" exec=None None Streaming \"{\\\"a\\\"\"")
+    && (let state =
+          T475.fold
+            [
+              T475.Tool_input_start
+                {
+                  id = "t";
+                  name = "f";
+                  namespace = Some "ns";
+                  providerExecuted = Some true;
+                  native = Some [ ("n", M475.Int 1) ];
+                };
+              T475.Tool_input_delta
+                { id = "t"; name = "g"; namespace = None; text = "xy" };
+              T475.Tool_input_end
+                { id = "t"; name = "g"; namespace = None; native = None };
+              T475.Tool_input_error
+                { id = "t"; name = "g"; namespace = None; raw = "bad" };
+            ]
+        in
+        sum475 state = "Tool \"t\" \"g\" exec=None None Streaming \"xy\""
+        && state.T475.invalid = [ ("t", "g", "bad") ])
+    && sum475
+         (T475.fold
+            [
+              T475.Tool_input_start
+                {
+                  id = "t";
+                  name = "f";
+                  namespace = None;
+                  providerExecuted = None;
+                  native = None;
+                };
+              T475.Tool_input_delta
+                { id = "t"; name = "f"; namespace = None; text = "old" };
+              T475.Tool_input_start
+                {
+                  id = "t";
+                  name = "f";
+                  namespace = None;
+                  providerExecuted = None;
+                  native = None;
+                };
+              T475.Tool_input_delta
+                { id = "t"; name = "f"; namespace = None; text = "z" };
+            ])
+       = "Tool \"t\" \"f\" exec=None None Streaming \"z\"");
+  check "D475 tool result scalar shape residuals"
+    ((sum475
+       (T475.fold [ call475 "t" (s475 "notobj"); result475 "t" (s475 "done") ])
+     = "Tool \"t\" \"f\" exec=None Some[cn] Completed in=[] \
+        content=[T:done] meta=None")
+    && sum475
+         (T475.fold
+            [
+              call475 "t" (obj475 [ ("a", M475.Int 1) ]);
+              result475 "t" (M475.Int 42);
+            ])
+       = "Tool \"t\" \"f\" exec=None Some[cn] Completed in=[a] \
+          content=[] meta=None"
+    && sum475
+         (T475.fold
+            [
+              call475 "t" (obj475 []);
+              result475 "t"
+                (obj475 [ ("type", s475 "text"); ("value", M475.Int 3) ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None Some[cn] Completed in=[] \
+          content=[T:] meta=None");
+  check "D475 tool result json shape residuals"
+    ((sum475
+       (T475.fold
+          [
+            call475 "t" (obj475 []);
+            result475 "t"
+              (obj475
+                 [
+                   ("type", s475 "json");
+                   ( "value",
+                     obj475
+                       [ ("n", M475.Float 1e6); ("s", s475 "a\"b") ] );
+                 ]);
+          ])
+     = "Tool \"t\" \"f\" exec=None Some[$opencodeJsonResult,cn] \
+        Completed in=[] content=[T:{\"n\":1e+06,\"s\":\"a\\\"b\"}] \
+        meta=None")
+    && sum475
+         (T475.fold
+            [
+              call475 "t" (obj475 []);
+              result475 "t" (obj475 [ ("type", s475 "json") ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None Some[$opencodeJsonResult,cn] \
+          Completed in=[] content=[T:null] meta=None");
+  check "D475 tool result content filtering residuals"
+    ((let items =
+       M475.Array
+         [
+           obj475 [ ("type", s475 "text"); ("text", s475 "hi") ];
+           obj475
+             [
+               ("type", s475 "file");
+               ("uri", s475 "u");
+               ("mime", s475 "image/png");
+               ("name", s475 "pic");
+             ];
+           obj475 [ ("type", s475 "file"); ("uri", s475 "u2") ];
+           obj475 [ ("type", s475 "text") ];
+           obj475 [ ("type", s475 "other"); ("text", s475 "x") ];
+           s475 "junk";
+         ]
+     in
+     sum475
+       (T475.fold
+          [
+            call475 "t" (obj475 []);
+            result475 "t"
+              (obj475 [ ("type", s475 "content"); ("value", items) ]);
+          ])
+     = "Tool \"t\" \"f\" exec=None Some[cn] Completed in=[] \
+        content=[T:hi;F:u/image/png/None] meta=None")
+    && sum475
+         (T475.fold
+            [
+              call475 "t" (obj475 []);
+              result475 "t"
+                (obj475
+                   [ ("type", s475 "content"); ("value", s475 "nope") ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None Some[cn] Completed in=[] \
+          content=[] meta=None");
+  check "D475 tool result error shape residuals"
+    ((let items =
+       M475.Array
+         [
+           obj475 [ ("type", s475 "text"); ("text", s475 "hi") ];
+           obj475
+             [
+               ("type", s475 "file");
+               ("uri", s475 "u");
+               ("mime", s475 "image/png");
+             ];
+         ]
+     in
+     sum475
+       (T475.fold
+          [
+            call475 "t" (obj475 [ ("a", M475.Int 1) ]);
+            result475 "t"
+              (obj475
+                 [
+                   ("type", s475 "error");
+                   ( "value",
+                     obj475
+                       [
+                         ( "error",
+                           obj475
+                             [
+                               ("type", s475 "custom");
+                               ("message", s475 "boom");
+                             ] );
+                         ("content", items);
+                       ] );
+                 ]);
+          ])
+     = "Tool \"t\" \"f\" exec=None Some[cn] Error in=[a] type=custom \
+        msg=\"boom\" content=2 meta=None")
+    && sum475
+         (T475.fold
+            [
+              result475 "t"
+                (obj475
+                   [
+                     ("type", s475 "error");
+                     ("value", obj475 [ ("error", obj475 []) ]);
+                   ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None None Error in=[] \
+          type=tool.execution msg=\"\" content=None meta=None"
+    && sum475
+         (T475.fold
+            [
+              result475 "t"
+                (obj475
+                   [ ("type", s475 "error"); ("value", s475 "plain") ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None None Error in=[] \
+          type=tool.execution msg=\"plain\" content=None meta=None"
+    && sum475
+         (T475.fold
+            [
+              result475 "t"
+                (obj475
+                   [ ("type", s475 "error"); ("value", M475.Int 7) ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None None Error in=[] \
+          type=tool.execution msg=\"7\" content=None meta=None"
+    && sum475
+         (T475.fold [ result475 "t" (obj475 [ ("type", s475 "error") ]) ])
+       = "Tool \"t\" \"f\" exec=None None Error in=[] \
+          type=tool.execution msg=\"\" content=None meta=None"
+    && sum475
+         (T475.fold
+            [
+              result475 "t"
+                (obj475
+                   [
+                     ("type", s475 "error");
+                     ("value", obj475 [ ("error", s475 "weird") ]);
+                   ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None None Error in=[] \
+          type=tool.execution msg=\"{\\\"error\\\":\\\"weird\\\"}\" \
+          content=None meta=None");
+  check "D475 duplicate tool id residuals"
+    ((sum475
+       (T475.fold
+          [
+            call475 "t" (obj475 [ ("a", M475.Int 1) ]);
+            result475 "t" (s475 "one");
+            call475 "t" (obj475 [ ("b", M475.Int 2) ]);
+            result475 "t" (s475 "two");
+          ])
+     = "Tool \"t\" \"f\" exec=None Some[cn] Completed in=[a] \
+        content=[T:one] meta=None | Tool \"t\" \"f\" exec=None \
+        Some[cn] Completed in=[b] content=[T:two] meta=None")
+    && sum475
+         (T475.fold
+            [
+              call475 "t" (obj475 []);
+              result475 "t"
+                (obj475
+                   [ ("type", s475 "error"); ("value", s475 "x") ]);
+              call475 "t" (obj475 []);
+            ])
+       = "Tool \"t\" \"f\" exec=None Some[cn] Error in=[] \
+          type=tool.execution msg=\"x\" content=None meta=None | \
+          Tool \"t\" \"f\" exec=None Some[cn] Running in=[] meta=[]"
+    && sum475
+         (T475.fold
+            [
+              call475 "t" (obj475 [ ("a", M475.Int 1) ]);
+              call475 "t" (obj475 [ ("b", M475.Int 2) ]);
+            ])
+       = "Tool \"t\" \"f\" exec=None Some[cn] Running in=[b] meta=[]");
+  check "D475 tool progress residuals"
+    ((sum475
+       (T475.fold
+          [
+            T475.Tool_progress
+              { id = "ghost"; metadata = [ ("m", M475.Int 1) ] };
+            call475 "t" (obj475 []);
+            T475.Tool_progress
+              { id = "t"; metadata = [ ("m1", M475.Int 1) ] };
+            T475.Tool_progress
+              { id = "t"; metadata = [ ("m2", M475.Int 2) ] };
+          ])
+     = "Tool \"t\" \"f\" exec=None Some[cn] Running in=[] meta=[m2]")
+    && sum475
+         (T475.fold
+            [
+              call475 "t" (obj475 []);
+              T475.Tool_progress
+                { id = "t"; metadata = [ ("m1", M475.Int 1) ] };
+              result475 "t" (s475 "done");
+              T475.Tool_progress
+                { id = "t"; metadata = [ ("m3", M475.Int 3) ] };
+            ])
+       = "Tool \"t\" \"f\" exec=None Some[cn] Completed in=[] \
+          content=[T:done] meta=None");
+  check "D475 raw and compaction output residuals"
+    ((let state = T475.fold [ T475.Raw (s475 "x") ] in
+     T475.partial_text state = None
+     && T475.complete state
+        = Error "The stream ended without a finish event.")
+    && (let state =
+          T475.fold
+            [
+              T475.Compaction
+                {
+                  provider = "p";
+                  id = None;
+                  representation = T475.Summary (Some "sum");
+                };
+            ]
+        in
+        T475.content state = [] && T475.partial_text state = Some ""));
+  check "D475 step reset and finish usage residuals"
+    ((sum475
+       (T475.fold
+          [
+            T475.Text_delta { id = "a"; text = "one"; native = None };
+            T475.Step_start { index = 1 };
+            T475.Text_delta { id = "a"; text = "two"; native = None };
+          ])
+     = "Text \"onetwo\" None")
+    && (let usage =
+          { T475.empty_usage with T475.inputTokens = Some 5. }
+        in
+        let state =
+          T475.fold
+            [
+              T475.Text_delta { id = "a"; text = "one"; native = None };
+              T475.Tool_input_error
+                { id = "t"; name = "f"; namespace = None; raw = "bad" };
+              T475.Step_finish
+                {
+                  index = 0;
+                  finish = fin475 T475.Tool_calls;
+                  usage = Some usage;
+                  native = None;
+                };
+              T475.Step_start { index = 1 };
+            ]
+        in
+        T475.content state = []
+        && T475.partial_text state = None
+        && state.T475.usage = None
+        && state.T475.invalid = []
+        && T475.complete state
+           = Error "The stream ended without a finish event.")
+    && (let usage =
+          { T475.empty_usage with T475.inputTokens = Some 5. }
+        in
+        let state =
+          T475.fold
+            [
+              T475.Step_finish
+                {
+                  index = 0;
+                  finish = fin475 T475.Stop;
+                  usage = Some usage;
+                  native = None;
+                };
+              T475.Finish
+                {
+                  finish = fin475 T475.Length;
+                  usage = None;
+                  native = None;
+                };
+            ]
+        in
+        match T475.complete state with
+        | Ok result ->
+            result.T475.finish.T475.reason = T475.Length
+            && result.T475.usage = Some usage
+            && result.T475.time_streamed <> None
+            && result.T475.time_first_token = None
+        | Error _ -> false));
+  check "D475 tokens and of_sse residuals"
+    ((let tokens usage = T475.tokens_of_usage usage in
+     tokens None
+     = {
+         M475.input = 0.;
+         output = 0.;
+         reasoning = 0.;
+         cache_read = 0.;
+         cache_write = 0.;
+       }
+     && tokens
+          (Some
+             {
+               T475.empty_usage with
+               T475.inputTokens = Some 100.;
+               nonCachedInputTokens = Some 80.;
+               outputTokens = Some 50.;
+               reasoningTokens = Some 20.;
+               cacheReadInputTokens = Some 10.;
+               cacheWriteInputTokens = Some 5.;
+               contextTokens = Some 999.;
+               totalTokens = Some 999.;
+             })
+        = {
+            M475.input = 80.;
+            output = 30.;
+            reasoning = 20.;
+            cache_read = 10.;
+            cache_write = 5.;
+          }
+     && tokens
+          (Some
+             {
+               T475.empty_usage with
+               T475.nonCachedInputTokens = Some (-3.);
+               outputTokens = Some 10.;
+               reasoningTokens = Some 30.;
+               cacheReadInputTokens = Some Float.nan;
+               cacheWriteInputTokens = Some Float.infinity;
+             })
+        = {
+            M475.input = 0.;
+            output = 0.;
+            reasoning = 30.;
+            cache_read = 0.;
+            cache_write = 0.;
+          }
+     && (tokens
+           (Some
+              {
+                T475.empty_usage with
+                T475.outputTokens = Some 10.;
+                reasoningTokens = Some (-5.);
+              }))
+          .M475.output
+        = 15.
+     && (tokens
+           (Some
+              {
+                T475.empty_usage with
+                T475.outputTokens = Some Float.nan;
+                reasoningTokens = Some 5.;
+              }))
+          .M475.output
+        = 0.)
+    && (match
+          T475.of_sse
+            "data: {\"type\":\"text-delta\",\"id\":\"a\",\"text\":\"hi\"}\n\n\
+             data: {\"type\":\"future\"}\n\n\
+             data: notjson\n\n\
+             data: [DONE]\n\n\
+             data: {\"type\":\"finish\",\"reason\":\"length\"}\n\n"
+        with
+        | Ok result ->
+            result.T475.finish.T475.reason = T475.Length
+            && result.T475.invalid = []
+            && List.filter_map
+                 (function M475.Text t -> Some t.text | _ -> None)
+                 result.T475.content
+               = [ "hi" ]
+        | Error _ -> false)
+    && T475.of_sse "" = Error "The stream ended without a finish event."
+    && T475.of_sse
+         "data: {\"type\":\"text-delta\",\"id\":\"a\",\"text\":\"hi\"}\n\n"
+       = Error "The stream ended without a finish event.");
+
   print_endline "test_serve_slice_a ok"
