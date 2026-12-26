@@ -122393,4 +122393,284 @@ None, None ));
    Unix.rmdir root414);
 
 
+  (* D415 (self-select, serve P0, codemode skipped): Location
+     exhaustive remainder boundary. D203/D226/D364 pinned the main
+     flag combinations, odd paths, symlinks, verbatim strings,
+     resolve passthrough and NUL handling. This pins the remainder:
+     the full 18-cell truth table (host x workspace kind x
+     directory kind) with explicit persist/local expectations,
+     resolve call count and directory order across the table,
+     physical sharing of the resolved project/vcs into the bound
+     record, resolve_remote fresh allocation with canonical
+     sharing its directory string, symlink chains, a unix socket
+     and a permission-less directory under is_dir, directories
+     with spaces/newlines created on disk, control characters in
+     directory and workspace strings, non-Failure resolve
+     exceptions, reentrant resolve, and repeated binds of one
+     ref staying deterministic. Residual pinned as-is: persist
+     follows workspace presence alone for remote binds, even for
+     a missing directory, and host-down local binds never persist
+     even for a real directory. *)
+  check "D415 exhaustive persist local truth table 18 cells"
+    (let seen415 = ref [] in
+     let resolve415 directory ~persist ~local =
+       seen415 := (persist, local) :: !seen415;
+       Location.resolve_remote directory ~persist ~local
+     in
+     let dirs415 = [ "/tmp"; "/etc/hostname"; "/nonexistent-xhj-d415" ] in
+     let workspaces415 = [ None; Some ""; Some "ws415" ] in
+     let expected415 =
+       [
+         (true, true); (false, true); (false, true);
+         (true, false); (true, false); (true, false);
+         (true, false); (true, false); (true, false);
+         (false, false); (false, false); (false, false);
+         (true, false); (true, false); (true, false);
+         (true, false); (true, false); (true, false);
+       ]
+     in
+     List.iter
+       (fun host_available ->
+         List.iter
+           (fun workspace_id ->
+             List.iter
+               (fun directory ->
+                 let _bound415 =
+                   Location.bind ~host_available ~resolve:resolve415
+                     { Location.directory; workspace_id }
+                 in
+                 ())
+               dirs415)
+           workspaces415)
+       [ true; false ];
+     List.rev !seen415 = expected415);
+  check "D415 resolve once per bind directory order kept"
+    (let calls415 = ref [] in
+     let resolve415 directory ~persist ~local =
+       calls415 := directory :: !calls415;
+       Location.resolve_remote directory ~persist ~local
+     in
+     let dirs415 = [ "/a415"; "/b415"; "/a415"; "" ] in
+     List.iter
+       (fun directory ->
+         let _bound415 =
+           Location.bind ~host_available:false ~resolve:resolve415
+             { Location.directory; workspace_id = None }
+         in
+         ())
+       dirs415;
+     List.rev !calls415 = dirs415);
+  check "D415 bound record shares resolved project and vcs"
+    (let resolved415 : Location.resolved_project =
+       {
+         Location.project =
+           { Location.id = "p415"; directory = "/d415"; canonical = "/c415" };
+         vcs = Some { Location.type_ = "git"; store = "/s415" };
+       }
+     in
+     let bound415 =
+       Location.bind ~host_available:true
+         ~resolve:(fun _directory ~persist:_ ~local:_ -> resolved415)
+         { Location.directory = "/tmp"; workspace_id = None }
+     in
+     bound415.Location.project == resolved415.Location.project
+     && bound415.Location.vcs == resolved415.Location.vcs);
+  check "D415 resolve_remote fresh records canonical shares string"
+    (let dir415 = String.concat "" [ "/srv/"; "app415" ] in
+     let a415 =
+       Location.resolve_remote dir415 ~persist:true ~local:false
+     in
+     let b415 =
+       Location.resolve_remote dir415 ~persist:false ~local:true
+     in
+     a415 = b415
+     && not (a415 == b415)
+     && not (a415.Location.project == b415.Location.project)
+     && a415.Location.project.Location.canonical == dir415
+     && a415.Location.project.Location.directory == dir415);
+  check "D415 is_dir symlink chains"
+    (let root415 = Filename.temp_file "d415-loc" "" in
+     Sys.remove root415;
+     Unix.mkdir root415 0o755;
+     let real415 = Filename.concat root415 "real" in
+     Unix.mkdir real415 0o755;
+     let file415 = Filename.concat root415 "file" in
+     let oc415 = open_out file415 in
+     close_out oc415;
+     Unix.symlink real415 (Filename.concat root415 "link1");
+     Unix.symlink
+       (Filename.concat root415 "link1")
+       (Filename.concat root415 "link2");
+     Unix.symlink file415 (Filename.concat root415 "flink1");
+     Unix.symlink
+       (Filename.concat root415 "flink1")
+       (Filename.concat root415 "flink2");
+     Unix.symlink
+       (Filename.concat root415 "missing")
+       (Filename.concat root415 "dangle1");
+     Unix.symlink
+       (Filename.concat root415 "dangle1")
+       (Filename.concat root415 "dangle2");
+     let ok415 =
+       Location.is_dir (Filename.concat root415 "link2")
+       && not (Location.is_dir (Filename.concat root415 "flink2"))
+       && not (Location.is_dir (Filename.concat root415 "dangle2"))
+     in
+     List.iter
+       (fun name415 -> Sys.remove (Filename.concat root415 name415))
+       [ "link2"; "link1"; "flink2"; "flink1"; "dangle2"; "dangle1"; "file" ];
+     Unix.rmdir real415;
+     Unix.rmdir root415;
+     ok415);
+  check "D415 is_dir unix socket is not a dir"
+    (let root415 = Filename.temp_file "d415-sock" "" in
+     Sys.remove root415;
+     Unix.mkdir root415 0o755;
+     let path415 = Filename.concat root415 "sock" in
+     let sock415 = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+     Unix.bind sock415 (Unix.ADDR_UNIX path415);
+     let ok415 = not (Location.is_dir path415) in
+     Unix.close sock415;
+     Sys.remove path415;
+     Unix.rmdir root415;
+     ok415);
+  check "D415 is_dir permissionless directory still a dir"
+    (let root415 = Filename.temp_file "d415-lock" "" in
+     Sys.remove root415;
+     Unix.mkdir root415 0o755;
+     Unix.chmod root415 0o000;
+     let ok415 = Location.is_dir root415 in
+     Unix.chmod root415 0o755;
+     Unix.rmdir root415;
+     ok415);
+  check "D415 is_dir created names with space newline tab"
+    (let root415 = Filename.temp_file "d415-names" "" in
+     Sys.remove root415;
+     Unix.mkdir root415 0o755;
+     let names415 = [ "a b"; "a\nb"; "a\tb"; "-rf"; "..x" ] in
+     List.iter
+       (fun name415 -> Unix.mkdir (Filename.concat root415 name415) 0o755)
+       names415;
+     let ok415 =
+       List.for_all
+         (fun name415 ->
+           Location.is_dir (Filename.concat root415 name415))
+         names415
+     in
+     List.iter
+       (fun name415 -> Unix.rmdir (Filename.concat root415 name415))
+       names415;
+     Unix.rmdir root415;
+     ok415);
+  check "D415 control characters in directory verbatim remote"
+    (let seen415 = ref None in
+     let resolve415 directory ~persist ~local =
+       seen415 := Some (directory, persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let dir415 = "/tmp/a\nb\tc\\d\re" in
+     let bound415 =
+       Location.bind ~host_available:true ~resolve:resolve415
+         { Location.directory = dir415; workspace_id = Some "ws415" }
+     in
+     !seen415 = Some (dir415, true, false)
+     && bound415.Location.directory = dir415
+     && bound415.Location.project.Location.canonical = dir415);
+  check "D415 workspace id with nul and newline counts remote"
+    (let seen415 = ref None in
+     let resolve415 directory ~persist ~local =
+       seen415 := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let ws415 = "ws\n\000x" in
+     let bound415 =
+       Location.bind ~host_available:true ~resolve:resolve415
+         { Location.directory = "/tmp"; workspace_id = Some ws415 }
+     in
+     !seen415 = Some (true, false)
+     && bound415.Location.workspace_id = Some ws415);
+  check "D415 resolve unix error propagates unchanged"
+    (let resolve415 _directory ~persist:_ ~local:_ =
+       raise (Unix.Unix_error (Unix.ENOENT, "stat415", "/x415"))
+     in
+     try
+       let _bound415 =
+         Location.bind ~host_available:true ~resolve:resolve415
+           { Location.directory = "/tmp"; workspace_id = None }
+       in
+       false
+     with Unix.Unix_error (Unix.ENOENT, "stat415", "/x415") -> true);
+  check "D415 resolve invalid argument propagates unchanged"
+    (let resolve415 _directory ~persist:_ ~local:_ =
+       raise (Invalid_argument "bad415")
+     in
+     try
+       let _bound415 =
+         Location.bind ~host_available:false ~resolve:resolve415
+           { Location.directory = "/tmp"; workspace_id = Some "ws415" }
+       in
+       false
+     with Invalid_argument msg415 -> msg415 = "bad415");
+  check "D415 reentrant resolve inner bind independent"
+    (let inner415 = ref None in
+     let rec resolve415 directory ~persist ~local =
+       if directory = "/outer415" then (
+         let bound415 =
+           Location.bind ~host_available:true ~resolve:resolve415
+             { Location.directory = "/tmp"; workspace_id = None }
+         in
+         inner415 := Some bound415.Location.project.Location.id);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let outer415 =
+       Location.bind ~host_available:true ~resolve:resolve415
+         { Location.directory = "/outer415"; workspace_id = Some "ws415" }
+     in
+     !inner415 = Some "global"
+     && outer415.Location.directory = "/outer415"
+     && outer415.Location.workspace_id = Some "ws415");
+  check "D415 repeated binds of one ref deterministic"
+    (let ref415 : Location.ref_ =
+       { Location.directory = "/srv/app415"; workspace_id = Some "ws415" }
+     in
+     let resolve415 directory ~persist ~local =
+       Location.resolve_remote directory ~persist ~local
+     in
+     let a415 =
+       Location.bind ~host_available:true ~resolve:resolve415 ref415
+     in
+     let b415 =
+       Location.bind ~host_available:true ~resolve:resolve415 ref415
+     in
+     a415 = b415
+     && ref415.Location.directory = "/srv/app415"
+     && ref415.Location.workspace_id = Some "ws415");
+  check "D415 host down real directory never persists explicit"
+    (let seen415 = ref None in
+     let resolve415 directory ~persist ~local =
+       seen415 := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let _bound415 =
+       Location.bind ~host_available:false ~resolve:resolve415
+         { Location.directory = "/tmp"; workspace_id = None }
+     in
+     !seen415 = Some (false, false));
+  check "D415 remote missing directory still persists explicit"
+    (let seen415 = ref None in
+     let resolve415 directory ~persist ~local =
+       seen415 := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let bound415 =
+       Location.bind ~host_available:false ~resolve:resolve415
+         {
+           Location.directory = "/nonexistent-xhj-d415";
+           workspace_id = Some "ws415";
+         }
+     in
+     !seen415 = Some (true, false)
+     && bound415.Location.project.Location.id = "global"
+     && bound415.Location.vcs = None);
+
   print_endline "test_serve_slice_a ok"
