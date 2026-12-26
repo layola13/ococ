@@ -104123,4 +104123,105 @@ None, None ));
       && String.for_all
            (fun c -> ('0' <= c && c <= '9') || ('a' <= c && c <= 'f'))
            fp));
+  (* D328 (self-select, serve P0): Tool_updates deep boundary.
+     D92 pinned fold/tool_names main face; this deepens the
+     remainder: duplicate base entries, later-addition position,
+     flatten collisions, empty names, withdrawn_tools. Pure
+     functions, non-codemode. Probe-verified against verbatim
+     lib/json.ml + lib/tool_updates.ml copies. *)
+  (let module TU = Tool_updates in
+   let def name desc = TU.define name desc (Json.Object []) in
+   let names entries = List.map TU.entry_name entries in
+   let flat entries =
+     List.map
+       (fun (d : TU.definition) -> (d.TU.name, d.TU.description))
+       (TU.flatten_tools entries)
+   in
+   check "D328 fold dup base both replaced"
+     (names
+        (TU.fold_tools [ def "a" "1"; def "a" "2"; def "b" "3" ]
+           [ def "a" "new" ] [])
+      = [ "a"; "a"; "b" ]
+      && flat
+           (TU.fold_tools [ def "a" "1"; def "a" "2" ] [ def "a" "new" ] [])
+         = [ ("a", "new") ]);
+   check "D328 fold later dup add moves position"
+     (names (TU.fold_tools [] [ def "a" "1"; def "b" "2"; def "a" "3" ] [])
+      = [ "b"; "a" ]
+      && flat (TU.fold_tools [] [ def "a" "1"; def "b" "2"; def "a" "3" ] [])
+         = [ ("b", "2"); ("a", "3") ]);
+   check "D328 fold remove dup base all gone"
+     (names
+        (TU.fold_tools [ def "a" "1"; def "a" "2"; def "b" "3" ] [] [ "a" ])
+      = [ "b" ]);
+   check "D328 fold dup remove list harmless"
+     (names (TU.fold_tools [ def "a" "1"; def "b" "2" ] [] [ "a"; "a" ])
+      = [ "b" ]);
+   check "D328 fold namespace replaces definition"
+     (flat
+        (TU.fold_tools [ def "crm" "flat" ]
+           [ TU.namespace "crm" [ def "lookup" "x" ] ] [])
+      = [ ("crm_lookup", "x") ]);
+   check "D328 fold later flat beats earlier namespace"
+     (names
+        (TU.fold_tools []
+           [ TU.namespace "n" [ def "x" "1" ]; def "n" "flat" ] [])
+      = [ "n" ]
+      && flat
+           (TU.fold_tools []
+              [ TU.namespace "n" [ def "x" "1" ]; def "n" "flat" ] [])
+         = [ ("n", "flat") ]);
+   check "D328 fold remove case sensitive"
+     (names (TU.fold_tools [ def "A" "1"; def "a" "2" ] [] [ "a" ])
+      = [ "A" ]);
+   check "D328 flatten collision later wins ns first"
+     (flat [ TU.namespace "a" [ def "b" "ns" ]; def "a_b" "flat" ]
+      = [ ("a_b", "flat") ]);
+   check "D328 flatten collision later wins flat first"
+     (flat [ def "a_b" "flat"; TU.namespace "a" [ def "b" "ns" ] ]
+      = [ ("a_b", "ns") ]);
+   check "D328 flatten empty namespace name"
+     (flat [ TU.namespace "" [ def "x" "1" ] ] = [ ("_x", "1") ]);
+   check "D328 flatten empty leaf name"
+     (flat [ TU.namespace "ns" [ def "" "1" ] ] = [ ("ns_", "1") ]);
+   check "D328 flatten empty both names"
+     (flat [ TU.namespace "" [ def "" "1" ] ] = [ ("_", "1") ]);
+   check "D328 flatten empty namespace tools vanish"
+     (flat [ TU.namespace "ns" []; def "a" "1" ] = [ ("a", "1") ]
+      && flat [ TU.namespace "a" [ TU.namespace "b" []; def "c" "1" ] ]
+         = [ ("a_c", "1") ]);
+   check "D328 flatten underscore names join raw"
+     (flat [ TU.namespace "a_b" [ def "c_d" "1" ] ]
+      = [ ("a_b_c_d", "1") ]);
+   check "D328 withdrawn basic order"
+     (TU.withdrawn_tools [ def "a" "1"; def "b" "2"; def "c" "3" ]
+        [ def "b" "2" ]
+      = [ "a"; "c" ]);
+   check "D328 withdrawn namespace drop"
+     (TU.withdrawn_tools
+        [ TU.namespace "crm" [ def "lookup" "x"; def "edit" "y" ] ]
+        [ TU.namespace "crm" [ def "lookup" "x2" ] ]
+      = [ "crm_edit" ]);
+   check "D328 withdrawn dup before single"
+     (TU.withdrawn_tools [ def "a" "1"; def "a" "2" ] [] = [ "a" ]);
+   check "D328 withdrawn renamed namespace not withdrawn"
+     (TU.withdrawn_tools [ TU.namespace "a" [ def "b" "1" ] ]
+        [ def "a_b" "2" ]
+      = []);
+   check "D328 withdrawn empty namespace after"
+     (TU.withdrawn_tools [ def "a" "1" ] [ TU.namespace "a" [] ]
+      = [ "a" ]);
+   check "D328 define output schema kept or none"
+     ((match
+         TU.define ~output_schema:(Json.String "out") "n" "d"
+           (Json.Number "3")
+       with
+       | TU.Definition d ->
+           d.TU.output_schema = Some (Json.String "out")
+           && d.TU.input_schema = Json.Number "3"
+       | TU.Namespace _ -> false)
+      && (match TU.define "n" "d" Json.Null with
+          | TU.Definition d -> d.TU.output_schema = None
+          | TU.Namespace _ -> false)));
+
   print_endline "test_serve_slice_a ok"
