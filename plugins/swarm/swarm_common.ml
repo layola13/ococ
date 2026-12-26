@@ -114,13 +114,82 @@ let read_file_opt path =
     Some (Buffer.contents buf)
   with _ -> None
 
+(* Last [max_bytes] of [path], read by seeking to the tail:
+   worker logs are append-only and unbounded during a run, so
+   reading the whole file to return 4KB made refresh memory
+   proportional to log size (128MiB log -> >500MiB RSS growth
+   through Buffer doubling). Memory here is O(max_bytes). *)
 let tail_of_file path max_bytes =
-  match read_file_opt path with
-  | None -> ""
-  | Some text ->
-      let len = String.length text in
-      if len <= max_bytes then text
-      else String.sub text (len - max_bytes) max_bytes
+  if max_bytes <= 0 then ""
+  else
+    try
+      let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+      Fun.protect
+        ~finally:(fun () -> try Unix.close fd with _ -> ())
+        (fun () ->
+          let size = (Unix.fstat fd).Unix.st_size in
+          let want = min size max_bytes in
+          if want <= 0 then ""
+          else begin
+            ignore (Unix.lseek fd (size - want) Unix.SEEK_SET);
+            let buf = Bytes.create want in
+            let rec fill offset =
+              if offset >= want then offset
+              else
+                match Unix.read fd buf offset (want - offset) with
+                | 0 -> offset (* truncated under us: return what we have *)
+                | got -> fill (offset + got)
+            in
+            Bytes.sub_string buf 0 (fill 0)
+          end)
+    with _ -> ""
+
+(* Worker log rotation, checked at spawn before appending:
+   a log over the size cap rotates to <log>.1, shifting older
+   copies up; copies beyond the keep count are dropped.
+   Defaults: cap 4 MiB, keep 3 rotated copies (so at most
+   ~16 MiB per worker name on disk). Overrides:
+   OPENCODE_SWARM_LOG_MAX_BYTES, OPENCODE_SWARM_LOG_KEEP
+   (keep 0 = delete the oversized log instead of rotating).
+   A single run may exceed the cap while running; the tail
+   read above stays bounded regardless, and the next spawn
+   rotates. Renaming under a just-killed worker's still-open
+   fd is safe: its late writes land in the rotated file. *)
+let log_max_bytes () =
+  match env "OPENCODE_SWARM_LOG_MAX_BYTES" with
+  | Some text -> (
+      match int_of_string_opt text with
+      | Some value when value > 0 -> value
+      | _ -> 4 * 1024 * 1024)
+  | None -> 4 * 1024 * 1024
+
+let log_keep () =
+  match env "OPENCODE_SWARM_LOG_KEEP" with
+  | Some text -> (
+      match int_of_string_opt text with
+      | Some value when value >= 0 -> value
+      | _ -> 3)
+  | None -> 3
+
+let rotate_log_if_needed path =
+  try
+    let size = (Unix.stat path).Unix.st_size in
+    if size > log_max_bytes () then begin
+      let keep = log_keep () in
+      if keep = 0 then Unix.unlink path
+      else begin
+        (try Unix.unlink (Printf.sprintf "%s.%d" path keep) with _ -> ());
+        for index = keep - 1 downto 1 do
+          try
+            Unix.rename
+              (Printf.sprintf "%s.%d" path index)
+              (Printf.sprintf "%s.%d" path (index + 1))
+          with _ -> ()
+        done;
+        Unix.rename path (path ^ ".1")
+      end
+    end
+  with _ -> ()
 
 (* ---------- JSON field access ---------- *)
 
@@ -135,6 +204,15 @@ let jstr_any names json =
 let jint name json =
   match Json.find name json with
   | Some value -> Json.as_int value
+  | None -> None
+
+(* Float field access: quota used/limit are USD amounts
+   (1.25 / 1.00), so they must never go through [jint] --
+   Json.as_int rejects non-integers, which read an
+   exhausted 1.25 >= 1.00 as "no numbers" (audit P1). *)
+let jfloat name json =
+  match Json.find name json with
+  | Some value -> Json.as_float value
   | None -> None
 
 let jbool name json =
@@ -188,6 +266,17 @@ type worker = {
   mutable role : string;
   mutable model : string;
   mutable model_rule : string;
+    (* display string for the rule that fired; scheduling
+       decisions must use [model_source], never this text
+       (the panel used to write "explicit (panel)" here and
+       the scheduler only recognised exact "explicit", so a
+       panel-picked model was silently re-allocated away) *)
+  mutable model_source : string;
+    (* unified allocation source, JSON "modelSource":
+       "explicit" (tool/dispatch model) | "panel" (picked in
+       the /swarm panel) | "tier" (explicit cost tier) |
+       "auto" (auto-tier / role default) | "" (none recorded).
+       explicit/panel/tier assignments stick across runs. *)
   mutable tier : string;
   mutable task_kind : string;
   mutable agent : string;
@@ -384,12 +473,28 @@ let config_to_json (cfg : config) =
      ]
     @ cfg.config_extras)
 
+(* Legacy state has no modelSource: derive it once from
+   the old display rule so pre-fix assignments keep their
+   meaning -- in particular "explicit (panel)" (written by
+   the panel) is a fixed manual pick, exactly like
+   "explicit". The derived value is written back on the
+   next save, so the display string is only read here. *)
+let model_source_of_rule = function
+  | "" -> ""
+  | "explicit" -> "explicit"
+  | "explicit (panel)" -> "panel"
+  | rule
+    when String.length rule > 5 && String.sub rule 0 5 = "tier:" ->
+      "tier"
+  | _ -> "auto"
+
 let worker_known =
   [
     "name";
     "role";
     "model";
     "modelRule";
+    "modelSource";
     "tier";
     "taskKind";
     "agent";
@@ -432,6 +537,10 @@ let worker_of_json json =
           role = (match jstr "role" json with Some r -> r | None -> "worker");
           model = text "model";
           model_rule = text "modelRule";
+          model_source =
+            (match jstr "modelSource" json with
+             | Some source -> source
+             | None -> model_source_of_rule (text "modelRule"));
           tier = text "tier";
           task_kind = text "taskKind";
           agent = text "agent";
@@ -474,6 +583,7 @@ let worker_to_json (w : worker) =
        ("role", str w.role);
        ("model", str w.model);
        ("modelRule", str w.model_rule);
+       ("modelSource", str w.model_source);
        ("tier", str w.tier);
        ("taskKind", str w.task_kind);
        ("agent", str w.agent);
@@ -816,13 +926,15 @@ let append_board st ~channel ~kind ~text ~from_ ~to_ ~task_id ~claim_ref
       (explicit tier unconfigured falls through
        to the role default, rule says so)
    3. automatic tier suggestion, ONLY when
-      quota is known "ok": test/lint/format/
-      rename/simple keywords -> cheap tier,
+      the quota of the tier model's own provider
+      is known "ok" (per-provider, never a blanket
+      aggregate over all providers): test/lint/
+      format/rename/simple keywords -> cheap tier,
       complex/architecture/refactor/security
       keywords -> strong tier, when that tier
       model is configured                    -> "auto-tier:<tier>"
-      Quota unknown/exhausted never auto-upgrades:
-      the role default is used.
+      Quota unknown/exhausted for that provider
+      never auto-upgrades: the role default is used.
    4. task kind -> role model: plan ->
       coordinator, review -> reviewer,
       code/test -> worker. Kind is explicit
@@ -833,15 +945,18 @@ let append_board st ~channel ~kind ~text ~from_ ~to_ ~task_id ~claim_ref
       (no --model passed), rule says so. *)
 let allocation_rules =
   [
-    "1. explicit per-worker/task model wins (rule: explicit)";
+    "1. explicit per-worker/task model wins (rule: explicit, \
+     modelSource: explicit; a model picked in the panel records \
+     modelSource: panel and sticks the same way)";
     "2. explicit cost tier cheap/standard/strong maps to the configured \
-     tier model (rule: tier:<tier>); unconfigured tier falls back to \
-     the role default";
-    "3. automatic tier suggestion only when quota is known ok: \
+     tier model (rule: tier:<tier>, modelSource: tier); unconfigured \
+     tier falls back to the role default";
+    "3. automatic tier suggestion only when the quota of the tier \
+     model's own provider is known ok: \
      test/lint/format/rename/simple -> cheap, \
      complex/architecture/refactor/security -> strong (rule: \
-     auto-tier:<tier>); quota unknown or exhausted uses the role \
-     default, never an auto-upgrade";
+     auto-tier:<tier>); that provider's quota unknown or exhausted \
+     uses the role default, never an auto-upgrade";
     "4. task kind maps to role model: plan->coordinator, \
      review->reviewer, code/test->worker (rule: \
      kind:<kind>->role:<role>); kind is explicit, else \
@@ -942,23 +1057,31 @@ let tier_model (cfg : config) = function
 type allocation = {
   alloc_model : string;
   alloc_rule : string;
+  alloc_source : string;
+    (* explicit | panel | tier | auto -- see worker.model_source *)
   alloc_role : string;
   alloc_kind : string;
   alloc_tier : string;
   alloc_quota : string;
+    (* quota status of the relevant model's provider:
+       the auto-tier target when one was considered, else
+       the chosen model's provider *)
 }
 
+(* [quota_for_model] answers the quota status for one
+   model's provider ("ok" | "unknown" | "exhausted"); it
+   is consulted per target model, never as one blanket
+   aggregate across providers (audit P1). *)
 let allocate (cfg : config) ~explicit_model ~tier ~role ~kind ~task_text
-    ~quota =
-  let quota =
-    match quota with
-    | Some ("ok" | "unknown" | "exhausted" as value) -> value
-    | Some other ->
+    ~quota_for_model =
+  let quota_of model =
+    match quota_for_model model with
+    | "ok" | "unknown" | "exhausted" as value -> value
+    | other ->
         fail
           "swarm: unknown quota state %S (expected ok, unknown or \
            exhausted)"
           other
-    | None -> "unknown"
   in
   let inferred_kind =
     if any_keyword task_text review_keywords then Some "review"
@@ -995,42 +1118,66 @@ let allocate (cfg : config) ~explicit_model ~tier ~role ~kind ~task_text
     if role_model cfg role = "" then base ^ " (opencode default)"
     else base
   in
-  let model, rule, tier_used =
+  let quota_prefix = function
+    | "unknown" -> "quota-unknown:role-default:"
+    | "exhausted" -> "quota-exhausted:role-default:"
+    | _ -> ""
+  in
+  let model, rule, source, tier_used, quota =
     match explicit_model with
-    | Some model -> (model, "explicit", Option.value tier ~default:"")
+    | Some model ->
+        ( model,
+          "explicit",
+          "explicit",
+          Option.value tier ~default:"",
+          quota_of model )
     | None -> (
         match tier with
         | Some tier when tier_model cfg tier <> "" ->
-            (tier_model cfg tier, "tier:" ^ tier, tier)
+            let model = tier_model cfg tier in
+            (model, "tier:" ^ tier, "tier", tier, quota_of model)
         | Some tier ->
-            ( role_model cfg role,
+            let model = role_model cfg role in
+            ( model,
               role_default_rule
                 (Printf.sprintf "tier:%s-unconfigured:" tier),
-              tier )
+              "tier",
+              tier,
+              quota_of model )
         | None ->
             let auto_tier =
-              if quota <> "ok" then None
-              else if any_keyword task_text strong_keywords then
-                Some "strong"
+              if any_keyword task_text strong_keywords then Some "strong"
               else if any_keyword task_text cheap_keywords then
                 Some "cheap"
               else None
             in
             match auto_tier with
             | Some tier when tier_model cfg tier <> "" ->
-                (tier_model cfg tier, "auto-tier:" ^ tier, tier)
+                (* Judge the quota of the model we would
+                   upgrade TO, by its own provider only. *)
+                let target = tier_model cfg tier in
+                let quota = quota_of target in
+                if quota = "ok" then
+                  (target, "auto-tier:" ^ tier, "auto", tier, quota)
+                else
+                  ( role_model cfg role,
+                    role_default_rule (quota_prefix quota),
+                    "auto",
+                    "",
+                    quota )
             | _ ->
-                let prefix =
-                  if quota = "unknown" then "quota-unknown:role-default:"
-                  else if quota = "exhausted" then
-                    "quota-exhausted:role-default:"
-                  else ""
-                in
-                (role_model cfg role, role_default_rule prefix, ""))
+                let model = role_model cfg role in
+                let quota = quota_of model in
+                ( model,
+                  role_default_rule (quota_prefix quota),
+                  "auto",
+                  "",
+                  quota ))
   in
   {
     alloc_model = model;
     alloc_rule = rule;
+    alloc_source = source;
     alloc_role = role;
     alloc_kind = kind;
     alloc_tier = tier_used;
@@ -1042,6 +1189,10 @@ let allocation_json (alloc : allocation) =
     [
       ("model", str alloc.alloc_model);
       ("modelRule", str alloc.alloc_rule);
+      (* "rule" alias: the panel history reader and older
+         panel-written entries use this key *)
+      ("rule", str alloc.alloc_rule);
+      ("modelSource", str alloc.alloc_source);
       ("role", str alloc.alloc_role);
       ("taskKind", str alloc.alloc_kind);
       ("tier", str alloc.alloc_tier);
@@ -1053,6 +1204,7 @@ let apply_allocation (w : worker) (alloc : allocation) =
   w.role <- alloc.alloc_role;
   w.model <- alloc.alloc_model;
   w.model_rule <- alloc.alloc_rule;
+  w.model_source <- alloc.alloc_source;
   w.tier <- alloc.alloc_tier;
   w.task_kind <- alloc.alloc_kind;
   w.allocations <- w.allocations @ [ allocation_json alloc ];
@@ -1490,6 +1642,7 @@ let find_in_path prog =
    exactly the argv a real opencode would. *)
 let spawn_worker ~name ~worktree ~log_path ~model ~agent ~prompt =
   mkdir_p (Filename.dirname log_path);
+  rotate_log_if_needed log_path;
   let bin = opencode_bin () in
   let args =
     [ "run" ]
@@ -1562,6 +1715,27 @@ let host_session_enabled () =
    workers only; host-session workers refresh on the next
    tool call / panel read through handle. *)
 let host_calls_allowed = ref false
+
+(* Board subscription: established at plugin load (inside the
+   load request, where the host services reverse RPCs) so
+   worker-done events arrive event-driven from the start --
+   subscribing lazily on the first tool call meant a plugin
+   restart with running workers missed completions until the
+   coordinator happened to call again. Latched only on host
+   success so a transient failure retries on the next tool
+   call instead of silently never subscribing. *)
+let board_subscribed = ref false
+
+let ensure_board_subscription () =
+  if not !board_subscribed then
+    match
+      (try
+         Plugin_sdk.call_host "board.subscribe"
+           (Json.Object [ ("channel", Json.String "swarm") ])
+       with exn -> Error (Printexc.to_string exn))
+    with
+    | Ok _ -> board_subscribed := true
+    | Error _ -> ()
 
 let refresh_worker (w : worker) =
   if w.state <> "running" then false
@@ -1750,26 +1924,122 @@ let sleep_ms ms = Unix.sleepf (float_of_int ms /. 1000.0)
 
 (* ---------- pool create / run / kill ---------- *)
 
-let quota_status_of_state st =
-  match st.last_quota with
-  | Some json -> (
-      match jstr "quotaStatus" json with
-      | Some status -> status
-      | None -> "unknown")
+(* ---------- quota judgement (per provider) ---------- *)
+
+(* One host quota entry [{providerID, used, limit, source}]
+   -> "ok" | "unknown" | "exhausted". used/limit are
+   floats (USD): compare as floats, never via jint or
+   string order. Unknown stays unknown: a source:"unknown"
+   entry, a usage-only entry with null numbers, or any
+   missing/non-finite number is NOT ok (audit P1 -- these
+   used to fall through to "ok" and auto-upgrade models).
+   The one known-unlimited case mirrors cxu's own
+   quota_exceeded semantics: source:"cxu" with an absent
+   or negative limit is unlimited, and an absent used
+   counts as 0 against a set limit. *)
+let quota_status_of_entry item =
+  let source = jstr "source" item in
+  if source = Some "unknown" then "unknown"
+  else
+    match (jfloat "used" item, jfloat "limit" item) with
+    | Some used, Some limit
+      when Float.is_finite used && Float.is_finite limit ->
+        if limit < 0.0 then
+          if source = Some "cxu" then "ok" else "unknown"
+        else if used >= limit then "exhausted"
+        else "ok"
+    | _, None when source = Some "cxu" -> "ok" (* unlimited *)
+    | None, Some limit
+      when source = Some "cxu" && Float.is_finite limit && limit >= 0.0 ->
+        if 0.0 >= limit then "exhausted" else "ok"
+    | _ -> "unknown"
+
+(* Worst-of combine for duplicate entries of one provider:
+   exhausted beats unknown beats ok; no entries = unknown. *)
+let combine_quota_statuses = function
+  | [] -> "unknown"
+  | statuses ->
+      if List.mem "exhausted" statuses then "exhausted"
+      else if List.mem "unknown" statuses then "unknown"
+      else "ok"
+
+(* Informational summary over a whole report (panel /
+   quota action headline). Allocation never uses this:
+   it judges the target model's provider only. An empty
+   report is unknown, not ok. *)
+let quota_status_of_providers providers =
+  combine_quota_statuses (List.map quota_status_of_entry providers)
+
+(* Status for one provider id. Exact providerID match
+   wins; otherwise the cxu sync naming is bridged both
+   ways (quota ids are the bare cxu provider id, models
+   use "cxu-<id>/..." -- the host quota.query filter
+   accepts the same bridge). A provider absent from the
+   report is unknown, whatever other providers say. *)
+let quota_status_for_provider providers provider =
+  let entries_matching matches =
+    List.filter_map
+      (fun item ->
+        match jstr "providerID" item with
+        | Some id when matches id -> Some (quota_status_of_entry item)
+        | _ -> None)
+      providers
+  in
+  match entries_matching (fun id -> id = provider) with
+  | [] ->
+      combine_quota_statuses
+        (entries_matching (fun id ->
+             "cxu-" ^ id = provider || id = "cxu-" ^ provider))
+  | statuses -> combine_quota_statuses statuses
+
+let provider_of_model model =
+  match String.index_opt model '/' with
+  | Some slash when slash > 0 && slash < String.length model - 1 ->
+      Some (String.sub model 0 slash)
+  | _ -> None
+
+let quota_status_for_model providers model =
+  match provider_of_model model with
+  | Some provider -> quota_status_for_provider providers provider
   | None -> "unknown"
 
+(* Stamp each entry with its judged status so the panel
+   and tool callers see the same per-provider verdict
+   allocation used. *)
+let annotate_quota_entry item =
+  match item with
+  | Json.Object fields ->
+      Json.Object
+        (List.filter (fun (key, _) -> key <> "quotaStatus") fields
+        @ [ ("quotaStatus", str (quota_status_of_entry item)) ])
+  | other -> other
+
+let quota_providers_of_state st =
+  match st.last_quota with
+  | Some json -> Option.value (jarr "providers" json) ~default:[]
+  | None -> []
+
 let allocation_of_input (cfg : config) st input ~task_text =
+  (* An explicit quota/quotaState in the dispatch is the
+     caller's assertion and applies as given; otherwise
+     judge each candidate model by its own provider from
+     the last quota report. A stored blanket quotaStatus
+     from an old state file is never trusted on its own:
+     without per-provider entries the answer is unknown. *)
+  let quota_for_model =
+    match jstr_any [ "quota"; "quotaState" ] input with
+    | Some value -> fun _model -> value
+    | None ->
+        let providers = quota_providers_of_state st in
+        fun model -> quota_status_for_model providers model
+  in
   allocate cfg
     ~explicit_model:(jstr "model" input)
     ~tier:(normalize_tier (jstr "tier" input))
     ~role:(normalize_role (jstr "role" input))
     ~kind:
       (normalize_kind (jstr_any [ "kind"; "taskKind" ] input))
-    ~task_text
-    ~quota:
-      (match jstr_any [ "quota"; "quotaState" ] input with
-       | Some value -> Some value
-       | None -> Some (quota_status_of_state st))
+    ~task_text ~quota_for_model
 
 (* Create a pool member: reserve the name, make the
    worktree, land idle. A worktree failure removes the
@@ -1824,6 +2094,7 @@ let create_worker input context =
             role = alloc.alloc_role;
             model = alloc.alloc_model;
             model_rule = alloc.alloc_rule;
+            model_source = alloc.alloc_source;
             tier = alloc.alloc_tier;
             task_kind = alloc.alloc_kind;
             agent;
@@ -2008,18 +2279,20 @@ let worker_brief prompt =
    time, or promotion spawns with the pool's stale
    assignment (audit R4). *)
 let apply_run_input st (w : worker) input task_prompt =
-  (* explicit/tier pool assignments stick; otherwise
-     the run's task text re-infers kind/role so a
-     review task in a wave gets the reviewer model *)
+  (* Fixed assignments stick: explicit dispatch model,
+     panel-picked model, and explicit tier. Judged by the
+     structured model_source, never the model_rule display
+     string (legacy "explicit (panel)" state is normalised
+     to source "panel" at load). Otherwise the run's task
+     text re-infers kind/role so a review task in a wave
+     gets the reviewer model. *)
   let sticky =
-    w.model_rule = "explicit"
-    || (String.length w.model_rule > 5
-        && String.sub w.model_rule 0 5 = "tier:")
+    List.mem w.model_source [ "explicit"; "panel"; "tier" ]
   in
   let reallocates =
     List.exists
       (fun field -> Json.find field input <> None)
-      [ "model"; "tier"; "role"; "kind"; "taskKind"; "quota" ]
+      [ "model"; "tier"; "role"; "kind"; "taskKind"; "quota"; "quotaState" ]
     || not sticky
   in
   if reallocates then
@@ -2182,11 +2455,13 @@ let start_run_now ?parent_session_id ?(from_queue = false) name input
    unlimited). A start beyond the cap does not fail and is
    not dropped: the worker lands in state "queued" (task
    stored, FIFO queuedOrder) and is promoted when a slot
-   frees -- at the head of every tool call, inside
-   wait_worker (parallel join), after config.set raises
-   threads, and from the scheduler tick when workers are
-   subprocesses (host-session promotion needs the main
-   loop's stdin, so the tick thread skips it then). *)
+   frees -- on the worker-done / wakeup host event itself,
+   from the scheduler thread (inline for subprocesses,
+   detached promotion thread for host sessions), at plugin
+   load, at the head of every tool call, inside wait_worker
+   (parallel join), and after config.set raises threads.
+   The queue never depends on the coordinator's next tool
+   call to advance. *)
 
 let running_count st =
   List.length
@@ -2313,6 +2588,40 @@ let rec promote_queued ?parent_session_id () =
           in
           if not still then promote_queued ?parent_session_id ())
 
+
+(* Event-driven promotion from the scheduler thread. The host
+   services reverse RPCs only while awaiting a reply to a
+   request it sent (tool call, emit_event, load), so a
+   session.spawn issued from the scheduler thread cannot
+   complete until the next host request -- but issuing it on
+   a detached thread queues the frame for exactly that next
+   request (e.g. the emit_event delivery for another worker)
+   without blocking tick/reaping, and without waiting for
+   the coordinator's next tool call to *start* promotion.
+   One promotion thread at a time: if the host never sends
+   another request it simply stays parked in call_host and
+   no threads pile up. Raced promoters are already safe
+   (start_run_now state check, audit R4 record fields). *)
+let promotion_mutex = Mutex.create ()
+let promotion_in_flight = ref false
+
+let promote_queued_async () =
+  let start =
+    Mutex.lock promotion_mutex;
+    let start = not !promotion_in_flight in
+    if start then promotion_in_flight := true;
+    Mutex.unlock promotion_mutex;
+    start
+  in
+  if start then
+    ignore
+      (Thread.create
+         (fun () ->
+           (try promote_queued () with _ -> ());
+           Mutex.lock promotion_mutex;
+           promotion_in_flight := false;
+           Mutex.unlock promotion_mutex)
+         ())
 
 (* Tell the host to stop a worker's child session. Marking
    the worker killed locally without this leaves the host
@@ -3081,7 +3390,7 @@ let land_one input name =
                        ~from_:"coordinator" ~to_:"coordinator" ~task_id:""
                        ~claim_ref:"" ~meta:Json.Null);
                   ((), true)
-              | None -> ((), false));
+              | _ -> ((), false));
           Json.Object
             [
               ("name", str name);
@@ -3204,12 +3513,62 @@ let land_action input =
       ("results", Json.Array results);
     ]
 
+(* Host wakeup timer registration. A schedule is not just a
+   local board entry waiting for the next tool call: creating
+   one registers wakeup.schedule with the host, whose timer
+   fires a TUI toast plus an on_event wakeup back to this
+   plugin (which appends the board entry and promotes the
+   queue). The local scheduler tick remains the fallback and
+   the board truth when the host has no wakeup handler;
+   on_host_event dedupes tick-vs-host firing via the
+   schedule's fired flag so exactly one board entry lands.
+   Call only where the host services reverse RPCs: tool
+   calls and plugin load. Result is surfaced to the caller,
+   never silent. *)
+let host_wakeup_schedule (sched : schedule) =
+  if env "OPENCODE_SWARM_WAKEUP_HOST" = Some "0" then
+    Error "host wakeup disabled by OPENCODE_SWARM_WAKEUP_HOST=0"
+  else
+    try
+      Plugin_sdk.call_host "wakeup.schedule"
+        (Json.Object
+           [
+             ("id", str sched.id);
+             ("atEpochMs", num sched.at_ms);
+             ( "event",
+               Json.Object
+                 [
+                   ( "text",
+                     str
+                       (if sched.event <> "" then sched.event
+                        else "scheduled wakeup " ^ sched.id) );
+                   ("channel", str sched.channel);
+                   ("scheduleId", str sched.id);
+                 ] );
+           ])
+    with exn -> Error (Printexc.to_string exn)
+
+let host_wakeup_cancel id =
+  if env "OPENCODE_SWARM_WAKEUP_HOST" = Some "0" then
+    Error "host wakeup disabled by OPENCODE_SWARM_WAKEUP_HOST=0"
+  else
+    try
+      Plugin_sdk.call_host "wakeup.cancel"
+        (Json.Object [ ("id", str id) ])
+    with exn -> Error (Printexc.to_string exn)
+
+let host_wakeup_json = function
+  | Ok result -> result
+  | Error message -> Json.Object [ ("error", str message) ]
+
 (* Fire due schedules into the board (kind "wakeup") and
    reap finished workers, posting worker-done/error board
    entries: the coordinator wakeup surface. Runs on the
    scheduler thread and at the head of every tool call, so
    wakeups land even without the thread. Never calls the
-   host (stdin belongs to the main loop). *)
+   host (stdin belongs to the main loop); the host timer
+   registered at schedule creation is the event-driven
+   path, this tick is the fallback/board truth. *)
 let tick () =
   let finished_done = ref [] in
   (* tick never calls the host: it runs at the head of
@@ -3305,20 +3664,49 @@ let tick () =
 
 let scheduler_started = ref false
 
+(* Called from on_load, inside the load request where the
+   host services reverse RPCs: subscribe to the board,
+   re-register persisted unfired schedules with the host
+   timer (host timers do not survive a host/plugin restart;
+   past-due ones fire immediately and dedupe against tick),
+   and promote any queued dispatch a restart left behind a
+   free slot. All best-effort: the local tick/board remain
+   the fallback when the host lacks the handlers. *)
 let start_scheduler () =
   if not !scheduler_started then begin
     scheduler_started := true;
+    ensure_board_subscription ();
+    (try
+       let pending =
+         transact (fun st ->
+             (List.filter (fun (s : schedule) -> not s.fired) st.schedules, false))
+       in
+       List.iter (fun sched -> ignore (host_wakeup_schedule sched)) pending
+     with _ -> ());
+    (try promote_queued () with _ -> ());
     ignore
       (Thread.create
          (fun () ->
            while true do
              (try tick () with _ -> ());
-             (* queued promotion from this thread only in
-                subprocess mode; host-session spawn needs the
-                main loop stdin and promotes on tool calls /
-                parallel joins instead *)
-             if not (host_session_enabled ()) then
-               (try promote_queued () with _ -> ());
+             (* Advance the queue whenever a slot is free,
+                not only on the coordinator's next tool call:
+                inline in subprocess mode (spawn needs no
+                host), via the detached promotion thread in
+                host-session mode (its session.spawn frame is
+                serviced at the next host request). Completion
+                events promote synchronously in on_host_event;
+                this covers pid-fallback workers settling in
+                tick, which produce no host event. *)
+             (try
+                let advance =
+                  transact (fun st ->
+                      (queued_count st > 0 && slot_free st, false))
+                in
+                if advance then
+                  if host_session_enabled () then promote_queued_async ()
+                  else promote_queued ()
+              with _ -> ());
              Unix.sleepf 0.5
            done)
          ())
@@ -3376,10 +3764,15 @@ let schedule_action input =
             st.schedules <- st.schedules @ [ sched ];
             (sched, true))
       in
+      (* Register the host timer now (same id replaces host
+         side too); the local tick stays as fallback. Host
+         absence is explicit in the result, not silent. *)
+      let host = host_wakeup_schedule sched in
       Json.Object
         [
           ("ok", Json.Bool true);
           ("schedule", schedule_to_json sched);
+          ("hostWakeup", host_wakeup_json host);
         ]
 
 let schedule_cancel input =
@@ -3395,8 +3788,16 @@ let schedule_cancel input =
           List.filter (fun (s : schedule) -> s.id <> id) st.schedules;
         (List.length st.schedules < before, true))
   in
+  (* Cancel the host timer too (idempotent host side), even
+     when the local record was already gone. *)
+  let host = host_wakeup_cancel id in
   Json.Object
-    [ ("ok", Json.Bool true); ("id", str id); ("removed", Json.Bool removed) ]
+    [
+      ("ok", Json.Bool true);
+      ("id", str id);
+      ("removed", Json.Bool removed);
+      ("hostWakeup", host_wakeup_json host);
+    ]
 
 (* ---------- config / quota ---------- *)
 
@@ -3497,9 +3898,14 @@ let config_set input =
 
 (* Quota: ask the host (generic quota.query reverse RPC,
    docs/SWARM-HOOKS.md). Unknown is explicit, never
-   invented numbers; allocation treats unknown/exhausted
-   as "use the role default". OPENCODE_SWARM_QUOTA_HOST=0
-   skips the host call (offline tests). *)
+   invented numbers and never relabelled "ok"; allocation
+   judges the target model's provider from the recorded
+   per-provider entries (quota_status_for_model) and
+   treats unknown/exhausted as "use the role default".
+   The headline quotaStatus here is that provider's
+   status when one was requested, else a worst-of summary
+   for display only. OPENCODE_SWARM_QUOTA_HOST=0 skips
+   the host call (offline tests). *)
 let quota_action input =
   let provider = jstr "providerID" input in
   let host_result =
@@ -3514,27 +3920,27 @@ let quota_action input =
               | None -> []))
       with exn -> Error (Printexc.to_string exn)
   in
-  let providers, source, quota_status, host_error =
+  let providers, source, host_error =
     match host_result with
     | Ok (Json.Array items) ->
-        let exhausted =
-          List.exists
-            (fun item ->
-              match (jint "used" item, jint "limit" item) with
-              | Some used, Some limit -> limit > 0 && used >= limit
-              | _ -> false)
-            items
-        in
         ( items,
           "host",
-          (if exhausted then "exhausted" else "ok"),
-          "" )
+          if items = [] then "host returned no providers" else "" )
     | Ok (Json.Object _ as json) -> (
         match jarr "providers" json with
-        | Some items -> (items, "host", "ok", "")
-        | None -> ([], "unknown", "unknown", "host returned no providers"))
-    | Ok _ -> ([], "unknown", "unknown", "host returned unexpected shape")
-    | Error message -> ([], "unknown", "unknown", message)
+        | Some items ->
+            ( items,
+              "host",
+              if items = [] then "host returned no providers" else "" )
+        | None -> ([], "unknown", "host returned no providers"))
+    | Ok _ -> ([], "unknown", "host returned unexpected shape")
+    | Error message -> ([], "unknown", message)
+  in
+  let providers = List.map annotate_quota_entry providers in
+  let quota_status =
+    match provider with
+    | Some provider -> quota_status_for_provider providers provider
+    | None -> quota_status_of_providers providers
   in
   let summary =
     transact (fun st ->
@@ -3543,6 +3949,7 @@ let quota_action input =
           Json.Object
             [
               ("source", str source);
+              ("providerID", opt_str provider);
               ("quotaStatus", str quota_status);
               ("providers", Json.Array providers);
               ("hostError", str host_error);
@@ -3555,6 +3962,7 @@ let quota_action input =
             [
               ("ok", Json.Bool true);
               ("source", str source);
+              ("providerID", opt_str provider);
               ("quotaStatus", str quota_status);
               ("providers", Json.Array providers);
               ("hostError", str host_error);
@@ -4019,22 +4427,19 @@ let help_json =
       ("statePath", str (state_path ()));
     ]
 
-let board_subscribed = ref false
-
-let ensure_board_subscription () =
-  if not !board_subscribed then begin
-    board_subscribed := true;
-    ignore
-      (try
-         Plugin_sdk.call_host "board.subscribe"
-           (Json.Object [ ("channel", str "swarm") ])
-       with exn -> Error (Printexc.to_string exn))
-  end
-
 (* Host board/wakeup events: append to the local board (dedupe
    worker-done by sessionID+state) so the panel and the next
    coordinator tool call see the wakeup without polling. The
-   coordinator session itself is woken by the host notice. *)
+   coordinator session itself is woken by the host notice.
+   Completion and wakeup events also advance the queued
+   dispatch queue synchronously here: emit_event is a host
+   request, so the host services the session.spawn reverse
+   RPC promotion issues -- the queue no longer waits for the
+   coordinator's next tool call to move. Promotion refresh
+   stays local (host_calls_allowed false outside handle):
+   the settled worker is already recorded from the event,
+   and a session.status round-trip per running worker would
+   eat the host's emit_event timeout. *)
 let on_host_event event =
   try
     match jstr "type" event with
@@ -4118,18 +4523,72 @@ let on_host_event event =
                  (fun (name, run_id) ->
                    auto_commit_worker ~expected_run:run_id name)
                  names
-           | None -> ())
+           | None -> ());
+        (* Any terminal worker-done (done/error/killed, even a
+           redelivery) frees a threads slot: promote queued
+           dispatches now, inside this event, instead of
+           waiting for the next tool call. *)
+        if kind = "worker-done" then
+          (try promote_queued () with _ -> ())
     | Some "wakeup" ->
+        let id = Option.value (jstr "id" event) ~default:"" in
+        (* Host event payload is the object registered with
+           wakeup.schedule ({text, channel, scheduleId}) or a
+           bare string from a host-internal schedule. *)
+        let payload = Json.find "event" event in
+        let text =
+          match payload with
+          | Some (Json.String text) when text <> "" -> text
+          | Some ((Json.Object _) as object_) -> (
+              match jstr_any [ "text"; "message" ] object_ with
+              | Some text -> text
+              | None -> "scheduled wakeup")
+          | _ -> "scheduled wakeup"
+        in
         ignore
           (with_state (fun st ->
-               ignore
-                 (append_board st ~channel:"swarm" ~kind:"wakeup"
-                    ~text:
-                      (Option.value (jstr "event" event)
-                         ~default:"scheduled wakeup")
-                    ~from_:"host" ~to_:"coordinator" ~task_id:""
-                    ~claim_ref:"" ~meta:Json.Null);
-               ((), true)))
+               (* Dedupe against the local tick: whichever of
+                  host timer / tick fires first marks the
+                  schedule fired and appends the one board
+                  entry; the other sees fired and skips. An
+                  unknown id (host-internal wakeup) appends
+                  as before. *)
+               let sched =
+                 if id = "" then None
+                 else
+                   List.find_opt
+                     (fun (s : schedule) -> s.id = id)
+                     st.schedules
+               in
+               match sched with
+               | Some sched when sched.fired -> ((), false)
+               | Some sched ->
+                   sched.fired <- true;
+                   ignore
+                     (append_board st ~channel:sched.channel
+                        ~kind:"wakeup"
+                        ~text:
+                          (if sched.event <> "" then sched.event
+                           else text)
+                        ~from_:"swarm" ~to_:"coordinator" ~task_id:""
+                        ~claim_ref:""
+                        ~meta:
+                          (Json.Object
+                             [
+                               ("scheduleId", str sched.id);
+                               ("atEpochMs", num sched.at_ms);
+                             ]));
+                   ((), true)
+               | None ->
+                   ignore
+                     (append_board st ~channel:"swarm" ~kind:"wakeup"
+                        ~text ~from_:"host" ~to_:"coordinator"
+                        ~task_id:"" ~claim_ref:"" ~meta:Json.Null);
+                   ((), true)));
+        (* A wakeup is also a queue-advance point: a slot may
+           have freed out-of-band (another process settling a
+           worker) with no completion event of its own. *)
+        (try promote_queued () with _ -> ())
     | _ -> ()
   with _ -> ()
 

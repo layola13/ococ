@@ -47,11 +47,18 @@ All through the single `swarm` tool, `action` field:
 - `board.list {channel?, limit?}` — board tail.
 - `schedule {id?, atEpochMs|delayMs, event, channel?}` —
   wakeup timer; same id replaces. `schedule.list`,
-  `schedule.cancel {id}`. Due schedules fire a board
-  `wakeup` entry addressed to the coordinator (scheduler
-  thread + head of every tool call; no coordinator polling,
-  no token burn on idle). Worker terminal states likewise
-  post `worker-done` / `worker-error` board entries.
+  `schedule.cancel {id}`. Creating a schedule registers the
+  host `wakeup.schedule` timer (result `hostWakeup` says if
+  the host lacks it; `OPENCODE_SWARM_WAKEUP_HOST=0` skips);
+  the host fires a TUI toast + `on_event` wakeup, which
+  appends the board `wakeup` entry and advances the queued
+  dispatch queue. The local scheduler tick is the fallback
+  (deduped against the host firing, exactly one board
+  entry), and persisted unfired schedules re-register with
+  the host at plugin load. No coordinator polling, no token
+  burn on idle. Worker terminal states likewise post
+  `worker-done` / `worker-error` board entries, and the
+  completion event itself promotes queued workers.
 - `quota {providerID?}` — asks the host via the generic
   `quota.query` reverse RPC (cxu quotaUsd/usedQuotaUsd +
   cxu-requests.jsonl + session usage aggregates). Unknown is explicit
@@ -141,7 +148,12 @@ worker's worktree (own process group via `setsid`).
 Binary: `OPENCODE_BIN` env, else `opencode` from PATH.
 pid, state (`creating|idle|running|done|error|killed|
 retired`), exit code and output tail (last 4KB of
-`swarm-logs/<name>.log`) are recorded in state. Workers
+`swarm-logs/<name>.log`, read by seeking to the tail —
+memory does not scale with log size) are recorded in
+state. Worker logs rotate at spawn: a log over 4 MiB
+rotates to `<name>.log.1`, keeping 3 rotated copies
+(`OPENCODE_SWARM_LOG_MAX_BYTES` / `OPENCODE_SWARM_LOG_KEEP`
+override; keep 0 deletes instead of rotating). Workers
 get `OPENCODE_SWARM_WORKER` / `OPENCODE_SWARM_STATE` in
 their environment. Pool cap is configurable
 (`maxWorkers`, default 12, env

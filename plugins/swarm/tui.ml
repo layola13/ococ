@@ -30,6 +30,7 @@ type worker_view = {
   role : string;
   model : string;
   model_rule : string;
+  model_source : string;
   tier : string;
   task_kind : string;
   state : string;
@@ -70,6 +71,7 @@ let load_snapshot () : snapshot =
               role = w.role;
               model = w.model;
               model_rule = w.model_rule;
+              model_source = w.model_source;
               tier = w.tier;
               task_kind = w.task_kind;
               state = w.state;
@@ -124,10 +126,20 @@ let run_write ~title ~ok_message work =
       dialog_alert ~title:"swarm" ~message ();
       false
 
+(* Re-judge from the recorded per-provider entries with
+   the same function allocation uses; a stored blanket
+   quotaStatus (possibly written by the old float-blind
+   code) is never trusted on its own. *)
 let quota_status snap =
   match snap.last_quota with
-  | Some json -> Option.value (S.jstr "quotaStatus" json) ~default:"unknown"
+  | Some json ->
+      S.quota_status_of_providers
+        (Option.value (S.jarr "providers" json) ~default:[])
   | None -> "unknown (never checked)"
+
+let fmt_quota_number = function
+  | Some value -> Printf.sprintf "%g" value
+  | None -> "?"
 
 let quota_lines snap =
   let head =
@@ -147,14 +159,11 @@ let quota_lines snap =
         | Some items ->
             List.map
               (fun item ->
-                Printf.sprintf "%s: used %s / limit %s (source %s)"
+                Printf.sprintf "%s: used %s / limit %s [%s] (source %s)"
                   (Option.value (S.jstr "providerID" item) ~default:"?")
-                  (match S.jint "used" item with
-                   | Some n -> string_of_int n
-                   | None -> "?")
-                  (match S.jint "limit" item with
-                   | Some n -> string_of_int n
-                   | None -> "?")
+                  (fmt_quota_number (S.jfloat "used" item))
+                  (fmt_quota_number (S.jfloat "limit" item))
+                  (S.quota_status_of_entry item)
                   (Option.value (S.jstr "source" item) ~default:"?"))
               items)
     | None -> [ "providers: none reported" ]
@@ -470,7 +479,9 @@ let worker_detail (w : worker_view) =
        ^ (if w.tier <> "" then " · tier " ^ w.tier else "");
        "model: " ^ or_default w.model;
        "model rule: "
-       ^ (if w.model_rule = "" then "(none recorded)" else w.model_rule);
+       ^ (if w.model_rule = "" then "(none recorded)" else w.model_rule)
+       ^ (if w.model_source = "" then ""
+          else " (source: " ^ w.model_source ^ ")");
        "worktree: " ^ (if w.worktree = "" then "(repo dir)" else w.worktree);
        "branch: " ^ w.branch;
        "isolation: " ^ (if w.isolation = "" then "-" else w.isolation);
@@ -487,7 +498,14 @@ let worker_detail (w : worker_view) =
                   "  "
                   ^ Option.value (S.jstr "model" alloc) ~default:"(default)"
                   ^ " via "
-                  ^ Option.value (S.jstr "rule" alloc) ~default:"?")
+                  ^ Option.value
+                      (match S.jstr "rule" alloc with
+                       | Some rule -> Some rule
+                       | None -> S.jstr "modelRule" alloc)
+                      ~default:"?"
+                  ^ (match S.jstr "modelSource" alloc with
+                     | Some source -> " (source: " ^ source ^ ")"
+                     | None -> ""))
                 allocations)
     @
     if w.output_tail = "" then []
@@ -557,16 +575,24 @@ let worker_panel name =
                      | Some model ->
                          ignore
                            (edit_worker name (fun worker ->
+                                (* Fixed manual pick: the unified
+                                   model_source field is what the
+                                   scheduler sticks on; model_rule
+                                   is display text only. *)
                                 worker.S.model <- model;
-                                worker.model_rule <- "explicit (panel)";
+                                worker.model_rule <- "explicit";
+                                worker.model_source <- "panel";
                                 worker.allocations <-
                                   worker.allocations
                                   @ [
                                       Json.Object
                                         [
                                           ("model", Json.String model);
-                                          ( "rule",
-                                            Json.String "explicit (panel)" );
+                                          ("rule", Json.String "explicit");
+                                          ( "modelRule",
+                                            Json.String "explicit" );
+                                          ( "modelSource",
+                                            Json.String "panel" );
                                           ("at", S.num (S.now_ms ()));
                                         ];
                                     ]));
