@@ -966,10 +966,13 @@ let () =
   check "file_info truncated present" (has info2 "truncated");
   let hosted2 = expect_ok "run_host envelope" (run cfg
     {|{"action":"run_host","argv":["sh","-c","echo out; echo err >&2; exit 3"]}|}) in
-  check "run_host crashed ok false"
+  check "run_host nonzero exit is failed, not crashed"
     (Json.find "ok" hosted2 = Some (Json.Bool false)
-     && Json.find "kind" hosted2 = Some (Json.String "crashed")
+     && Json.find "kind" hosted2 = Some (Json.String "failed")
      && Json.find "exitCode" hosted2 = Some (Json.Number "3"));
+  expect_error "run_host exe not in PATH" "not found in PATH"
+    (run cfg
+       {|{"action":"run_host","exe":"ocamlfind-not-installed-xyz"}|});
   check "run_host no dup stdout/stderr"
     (count_sub (Json.to_string hosted2) "\"stdout\"" = 1
      && count_sub (Json.to_string hosted2) "\"stderr\"" = 1);
