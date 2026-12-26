@@ -21409,3 +21409,140 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   分支）；不声称内存已打平 sqlite（总峰值仍高
   约 0.17–2.22MB，见上），不声称 lion 合并
   门槛满足。
+
+## 第二百二十四阶段（2026-12-26，内存第七刀：arena 增量 flush、零中间表示、帧 spool、Json 移除，保持 PIE）
+
+人话：导入峰值的大头不在数据本身，而在三份
+重复驻留与一次误物化。先量峰值相位与批大小
+曲线（下），定位到首 checkpoint 时 lazy 表被
+整表物化成 cell list（小批第二 checkpoint 再
+物化一次），修掉后小批峰值从约 11.4MB 降到
+约 7.3–7.8MB；每批 save 落盘后 arena 里那份
+已 journal 的行转成 20B/行的 journal ref、丢弃
+arena 拷贝；batch row_put 字段从帧切片直写
+arena，不再先造 cell list；超过 128KiB 的
+batch 帧先落匿名临时文件（spool）再执行，帧
+缓冲封顶约 128KiB；lease 的 JSON 改手写解析，
+Json 模块退出 duck 二进制。导入 10 万行峰值
+8464KiB（本机同 harness 改前 8776），仍高于
+sqlite 6176，不声称打平；点查基本不动
+（5432 vs sqlite 4444），差主要在代码/描述符
+驻留与 open 后 heap 保留页，不在点查本身。
+
+峰值相位（改前，batch=2000 逐批采样 RSS KiB）：
+0 行 5228、2000 行 6856、4000 行 7636、6000 行
+首 checkpoint 8712，之后平在约 8716 不回落——
+峰值在累积/首 checkpoint 期命中，heap 页保留
+不还 OS。batch=250 首 checkpoint（5000 行）
+7744、第二 checkpoint（10000 行）跳到 11556。
+根因：fresh 表 lazy-append plan 的 reused=0 被
+拒绝后回退 No_reuse，把 packed overlay 物化成
+cell list；小批首快照约 944KiB 未达 1MiB 目录
+slack 门槛、无 slack 预留，第二 checkpoint
+目录增长撞首个 reused frame 再次物化整表
+（10000 行约 3.7MB）。改后 series（batch=2000）：
+0 行 5292、6000 行 hwm 8184、10000 行 8404，
+之后在 7928–8408 间锯齿（checkpoint 边界
+compact 后回落约 480KiB），无单调爬升。
+
+批大小曲线（10 万行导入峰值 KiB；改前为 3 次
+中位，改后为单次，batch=2000 改后为 3 次中位
+8464）：125 行/批 11380→7264、250 11596→7364、
+500 11516→7820、1000 11404→7516、2000
+8776→8464、4000 10312→9628。小批时间仍慢
+（125 约 26s、250 约 14s，逐批 fsync/save
+开销），大批帧/arena 批内驻留主导。曲线反推：
+瞬态 cell 不是小批峰值主因（物化才是），零
+中间表示收益主要在大批与分配量。
+
+逐项改动与读数（10 万行、batch=2000、3 次
+中位 KiB，本机 harness，行宽约 200B）：
+- 空跑 4764→4752（sqlite 4248）；点查
+  5448→5432（sqlite 4444）；list 6436→6284
+  （sqlite 6352，已低于）；导入 8776→8464
+  （sqlite 6176，差 2288）。1 万行导入 8396、
+  点查 5488、list 6400；5 万行导入 8232、
+  点查 5432、list 6408。导入时间中位约 2.9s
+  （改前约 2.8–3.6s，噪声内）。
+- reused=0 回退保留 reuse：preserving plan
+  因零 reused frame 被拒时改 contiguous 重
+  规划（writer 永不按旧偏移 copy frame，偏移
+  精确），lazy 表保持 lazy；目录 slack 门槛
+  1MiB→256KiB、预留 4096→16384B 稀疏洞
+  （不占块），吸收约 800 个 appended segment
+  的目录增长。其余拒绝回退不变。
+- arena 增量 flush：save_append fsync 成功后，
+  每表 packed 行中本次 append 已 journal 的
+  最长前缀转 journal ref（20B/行，fetch 时
+  checksum 校验），丢弃 arena 拷贝；只转前缀
+  保 overlay 序，未 journal 的行（save 前删/
+  替换、已物化表、change-feed 表）保持 packed
+  到 checkpoint。留一块 ≤256KiB spare chunk
+  给下批 insert 复用（实测峰值无可见收益，
+  保留）。ref 的 slice 走 packed-native 压实
+  （8KiB 窗口缓存 + C FNV checksum stub，
+  语义逐字同 OCaml 版），checkpoint 不再
+  decode refs。keyed update 命中 ref 行时
+  尾部 refs+packed 转 packed 保逻辑位置
+  （list 序不变，phase224 测试钉住）。
+- batch row_put 零中间表示：切片校验后字段
+  直写 arena 并 journal arena 切片，只抽校验
+  所需长度；资格不满足（live 表、change-feed
+  表、FK 子表、cached declared index）零变异
+  答 fallback 走原 cell 路径。错误序/消息/
+  原子性不变；idem 包裹路径仍走字段表
+  apply_batch（明记）。
+- 帧 spool：len>128KiB 且已 greeted 的 batch
+  帧先分批落连接级匿名临时文件（O_EXCL 0600
+  创建即 unlink，复用 ftruncate，连接结束
+  关闭），执行时 64KiB 窗口读；非 batch 大帧
+  与 spool 创建失败回退整帧读。协议/帧格式/
+  校验序不变。batch=4000 峰值 10300→9628。
+- Json 移除：lease 改手写 JSONC 解析/写出，
+  语义逐字保留（BOM、// 与 /* */ 注释、尾
+  逗号、\u 代理对、number 语法、重复键
+  last-wins、512 嵌套上限、尾随内容拒绝；
+  整文档校验、只捕获 owner/until）。duck
+  二进制 camlJson 符号 0。descriptor
+  15069→14990（Json −236，新代码 +157），
+  仍在 16383 阈值下。Json 不在导入路径。
+- checkpoint 边界 Gc.compact 后加 malloc_trim
+  stub（glibc 真调、其余 no-op）：实测 RSS
+  无变化，保留页是 OCaml heap chunk 池而非
+  malloc arena，明记无实测收益。GC 参数矩阵
+  （overhead 3/7/15/40 × minor 2k/8k/32k）与
+  arena chunk 大小矩阵（16K–256K）峰值均在
+  噪声内，保持 overhead=7、minor 2048 词、
+  chunk 256KiB、checkpoint 阈值 1MiB。
+- 点查驻留剖析：idle 打开 10 万行库 5264、
+  空库 5048、空跑 4752；open 数据约 +430，
+  其余为 serve 代码页与 heap 保留页。点查
+  本身只再加约 170。本阶段未压下点查差，
+  剩余构成如上，不声称打平。
+
+剩余构成（导入差约 2288KiB）：heap churn 与
+保留页（批内分配、chunk 池不还 OS）、批内
+arena（batch=2000 约 400KiB 行数据）、refs
+（10 万行约 2MB 中 checkpoint 前一段）、
+压实/目录/index 瞬态、代码与 frametable
+驻留。RELR 双构建待用户裁定未取；保持 PIE。
+
+- 验证：新增 test_duck_phase224 44/44 ok
+  （packed 资格/fallback/错误序、flush 后
+  fold/point/keyed update 保序/savepoint/
+  双 checkpoint/reload/keyed delete、大批
+  spool 原子性与错误消息、lease JSONC 等价
+  与写出字节）。lib+bin 构建 rc=0（4.14.1
+  -j2，duck file 核对 pie executable）。
+  全量 test_duck_* 读数见提交信息。
+  TMPDIR 钉 .tmp-mem224 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；spool 在 Windows/
+  macOS 未验（临时目录与 unlink 语义差异，
+  创建失败有整帧回退）；malloc_trim 无实测
+  收益；idem batch 仍字段表路径；change-feed/
+  FK/cached-index 表 row_put 仍 cell 路径；
+  不声称内存已打平 sqlite（导入仍高约
+  2.29MB、点查约 0.99MB、空跑约 0.50MB，
+  list 已低于），不声称 lion 合并门槛满足。

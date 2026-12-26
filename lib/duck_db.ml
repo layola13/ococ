@@ -997,11 +997,24 @@ type ov_inserted = {
   mutable ov_arena_used : int;
   mutable ov_offsets : int array;
   mutable ov_packed_count : int;
+  (* phase 224: where journal refs fetch from when the
+     snapshot descriptor carries no path (a fresh table
+     whose packed rows were flushed to journal refs by
+     [save_append] before its first checkpoint);
+     [ov_open] prefers the snapshot path when present *)
+  mutable ov_ref_path : string;
+  mutable ov_ref_ino : int option;
+  (* phase 224: one flushed arena chunk kept as a ring
+     spare for the next batch's inserts, so bulk import
+     does not allocate/free a 256 KiB major-heap block
+     per batch and fragment the heap upward *)
+  mutable ov_spare : Bytes.t option;
 }
 
 let ov_empty () =
   { ov_ref_chunks = [||]; ov_ref_count = 0; ov_arena = [||];
-    ov_arena_used = 0; ov_offsets = [||]; ov_packed_count = 0 }
+    ov_arena_used = 0; ov_offsets = [||]; ov_packed_count = 0;
+    ov_ref_path = ""; ov_ref_ino = None; ov_spare = None }
 
 type table = {
   name : string;
@@ -2045,7 +2058,10 @@ let ov_copy ov =
     ov_arena = Array.map Bytes.copy ov.ov_arena;
     ov_arena_used = ov.ov_arena_used;
     ov_offsets = Array.copy ov.ov_offsets;
-    ov_packed_count = ov.ov_packed_count }
+    ov_packed_count = ov.ov_packed_count;
+    ov_ref_path = ov.ov_ref_path;
+    ov_ref_ino = ov.ov_ref_ino;
+    ov_spare = None }
 
 let ov_clear ov =
   ov.ov_ref_count <- 0;
@@ -2053,7 +2069,10 @@ let ov_clear ov =
   ov.ov_arena <- [||];
   ov.ov_arena_used <- 0;
   ov.ov_offsets <- [||];
-  ov.ov_packed_count <- 0
+  ov.ov_packed_count <- 0;
+  ov.ov_ref_path <- "";
+  ov.ov_ref_ino <- None;
+  ov.ov_spare <- None
 
 (* Phase 223 packed live-row encoding: u32be row length,
    then per cell tag 0 Null / 1 int64be / 2 u32be length
@@ -2070,8 +2089,14 @@ let ov_row_encoded_len row =
       | Text s -> acc + 5 + String.length s)
     4 row
 
-let ov_push_cells ov row =
-  let len = ov_row_encoded_len row in
+(* Phase 224: push one row whose cell bytes are
+   produced by [write chunk pos] (exactly [cell_len]
+   bytes, put_cell shape) straight into the arena --
+   the flushable-buffer form the batch zero-
+   intermediate path and the journal-ref flush
+   rebuild share.  Returns the journal slice. *)
+let ov_push_encoded ov cell_len write =
+  let len = cell_len + 4 in
   let n_chunks = Array.length ov.ov_arena in
   let chunk_idx, pos =
     if
@@ -2080,32 +2105,22 @@ let ov_push_cells ov row =
          <= Bytes.length ov.ov_arena.(n_chunks - 1)
     then (n_chunks - 1, ov.ov_arena_used)
     else begin
-      let size = max ov_arena_chunk_bytes len in
-      ov.ov_arena <-
-        Array.append ov.ov_arena [| Bytes.create size |];
+      let chunk =
+        match ov.ov_spare with
+        | Some spare when Bytes.length spare >= len ->
+            ov.ov_spare <- None;
+            spare
+        | _ ->
+            ov.ov_spare <- None;
+            Bytes.create (max ov_arena_chunk_bytes len)
+      in
+      ov.ov_arena <- Array.append ov.ov_arena [| chunk |];
       (n_chunks, 0)
     end
   in
   let chunk = ov.ov_arena.(chunk_idx) in
-  Bytes.set_int32_be chunk pos (Int32.of_int (len - 4));
-  let p = ref (pos + 4) in
-  List.iter
-    (function
-      | Null ->
-          Bytes.set chunk !p '\000';
-          incr p
-      | Int i ->
-          Bytes.set chunk !p '\001';
-          Bytes.set_int64_be chunk (!p + 1) i;
-          p := !p + 9
-      | Text s ->
-          Bytes.set chunk !p '\002';
-          Bytes.set_int32_be chunk (!p + 1)
-            (Int32.of_int (String.length s));
-          Bytes.blit_string s 0 chunk (!p + 5)
-            (String.length s);
-          p := !p + 5 + String.length s)
-    row;
+  Bytes.set_int32_be chunk pos (Int32.of_int cell_len);
+  write chunk (pos + 4);
   ov.ov_arena_used <- pos + len;
   if ov.ov_packed_count >= Array.length ov.ov_offsets then begin
     let cap = max 1024 (2 * Array.length ov.ov_offsets) in
@@ -2116,7 +2131,29 @@ let ov_push_cells ov row =
   ov.ov_offsets.(ov.ov_packed_count) <-
     (chunk_idx lsl 32) lor pos;
   ov.ov_packed_count <- ov.ov_packed_count + 1;
-  (chunk, pos + 4, len - 4)
+  (chunk, pos + 4, cell_len)
+
+let ov_push_cells ov row =
+  ov_push_encoded ov (ov_row_encoded_len row - 4)
+    (fun chunk pos ->
+      let p = ref pos in
+      List.iter
+        (function
+          | Null ->
+              Bytes.set chunk !p '\000';
+              incr p
+          | Int i ->
+              Bytes.set chunk !p '\001';
+              Bytes.set_int64_be chunk (!p + 1) i;
+              p := !p + 9
+          | Text s ->
+              Bytes.set chunk !p '\002';
+              Bytes.set_int32_be chunk (!p + 1)
+                (Int32.of_int (String.length s));
+              Bytes.blit_string s 0 chunk (!p + 5)
+                (String.length s);
+              p := !p + 5 + String.length s)
+        row)
 
 (* Decode packed live row [i]; [n_columns] bounds the
    cell count exactly as the row was inserted.  The
@@ -2192,12 +2229,15 @@ let ov_checksum_init = 0x2325
 
 let ov_checksum_feed h b = (h lxor b) * 0x100000001b3
 
+(* Phase 224: the range form runs in C (duck_stubs.c),
+   byte-identical 63-bit wraparound semantics. *)
+external ov_checksum_bytes :
+  Bytes.t -> int -> int -> int -> int
+  = "ocaml_duck_ov_checksum"
+
 let ov_checksum s =
-  let h = ref ov_checksum_init in
-  for i = 0 to String.length s - 1 do
-    h := ov_checksum_feed !h (Char.code s.[i])
-  done;
-  !h
+  ov_checksum_bytes (Bytes.unsafe_of_string s) 0
+    (String.length s) ov_checksum_init
 
 let ov_set_ref ov i ~offset ~len ~checksum =
   let chunk = ov.ov_ref_chunks.(i / ov_refs_per_chunk) in
@@ -2218,9 +2258,31 @@ let ov_push_ref ov ~offset ~len ~checksum =
 let ov_ref_at ov i =
   let chunk = ov.ov_ref_chunks.(i / ov_refs_per_chunk) in
   let pos = (i mod ov_refs_per_chunk) * ov_ref_bytes in
-  ( Int64.to_int (Bytes.get_int64_be chunk pos),
-    Int32.to_int (Bytes.get_int32_be chunk (pos + 8)),
-    Int64.to_int (Bytes.get_int64_be chunk (pos + 12)) )
+  (* manual BE assembly, unrolled and closure-free:
+     get_int64_be boxes two Int64s per call, and this
+     runs once per row per compaction pass over
+     flushed refs.  Low-63-bit wrap matches
+     Int64.to_int exactly. *)
+  ( (Char.code (Bytes.unsafe_get chunk pos) lsl 56)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 1)) lsl 48)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 2)) lsl 40)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 3)) lsl 32)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 4)) lsl 24)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 5)) lsl 16)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 6)) lsl 8)
+    lor Char.code (Bytes.unsafe_get chunk (pos + 7)),
+    (Char.code (Bytes.unsafe_get chunk (pos + 8)) lsl 24)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 9)) lsl 16)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 10)) lsl 8)
+    lor Char.code (Bytes.unsafe_get chunk (pos + 11)),
+    (Char.code (Bytes.unsafe_get chunk (pos + 12)) lsl 56)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 13)) lsl 48)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 14)) lsl 40)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 15)) lsl 32)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 16)) lsl 24)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 17)) lsl 16)
+    lor (Char.code (Bytes.unsafe_get chunk (pos + 18)) lsl 8)
+    lor Char.code (Bytes.unsafe_get chunk (pos + 19)) )
 
 let ov_corrupt msg =
   raise
@@ -2314,8 +2376,15 @@ let ov_open t =
   match t.snap with
   | None -> ov_corrupt "overlay journal ref without snapshot"
   | Some st ->
-      let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
-      (match st.st_ino with
+      (* phase 224: a fresh table's snapshot descriptor
+         has no path yet; its flushed journal refs name
+         the base file themselves *)
+      let path, ino =
+        if st.st_path <> "" then (st.st_path, st.st_ino)
+        else (t.ov_inserted.ov_ref_path, t.ov_inserted.ov_ref_ino)
+      in
+      let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+      (match ino with
        | Some ino ->
            let found = (Unix.fstat fd).Unix.st_ino in
            if found <> ino then begin
@@ -2376,6 +2445,11 @@ let ov_to_list t =
 (* Random access for the snapshot planner: index in
    insertion order, refs fetched on demand through one
    lazily opened fd; call [release] when done. *)
+let rec bytes_match_string buf pos s k n =
+  k >= n
+  || (Bytes.unsafe_get buf (pos + k) = s.[k]
+      && bytes_match_string buf pos s (k + 1) n)
+
 let ov_accessor t =
   let ov = t.ov_inserted in
   let fd = ref None in
@@ -2400,9 +2474,154 @@ let ov_accessor t =
         (try Unix.close opened with Unix.Unix_error _ -> ())
     | None -> ()
   in
+  (* Phase 224: a journal ref also answers a packed
+     slice -- its payload is read into one reusable
+     buffer (checksum and header validated exactly as
+     [ov_fetch_fd] / [ov_parse_insert] validate, cell
+     shape by the packed consumers) and the cell bytes
+     are handed out in place, so compaction over
+     flushed refs stays packed-native instead of
+     decoding every row.  The slice is only valid
+     until the next [slice] call; every consumer
+     (planner sizes, segment writer, index merge)
+     uses it immediately.  Oversized rows allocate
+     fresh rather than pinning the buffer. *)
+  let slice_buf = ref (Bytes.create 0) in
+  (* sequential refs sit mostly contiguous inside their
+     batch frames; one 8 KiB window serves a whole run
+     instead of a lseek+read per row *)
+  let slice_win_start = ref (-1) in
+  let slice_win_len = ref 0 in
   let slice i =
-    if i < ov.ov_ref_count then None
-    else Some (ov_packed_slice ov (i - ov.ov_ref_count))
+    if i >= ov.ov_ref_count then
+      Some (ov_packed_slice ov (i - ov.ov_ref_count))
+    else begin
+      let fd =
+        match !fd with
+        | Some fd -> fd
+        | None ->
+            let opened = ov_open t in
+            fd := Some opened;
+            opened
+      in
+      (* ref fields read inline: ov_ref_at's tuple is
+         one allocation per row per compaction pass *)
+      let ref_chunk =
+        ov.ov_ref_chunks.(i / ov_refs_per_chunk)
+      in
+      let ref_pos = (i mod ov_refs_per_chunk) * ov_ref_bytes in
+      let offset =
+        (Char.code (Bytes.unsafe_get ref_chunk ref_pos) lsl 56)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 1))
+             lsl 48)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 2))
+             lsl 40)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 3))
+             lsl 32)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 4))
+             lsl 24)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 5))
+             lsl 16)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 6))
+             lsl 8)
+        lor Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 7))
+      in
+      let len =
+        (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 8))
+         lsl 24)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 9))
+             lsl 16)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 10))
+             lsl 8)
+        lor Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 11))
+      in
+      let checksum =
+        (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 12))
+         lsl 56)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 13))
+             lsl 48)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 14))
+             lsl 40)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 15))
+             lsl 32)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 16))
+             lsl 24)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 17))
+             lsl 16)
+        lor (Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 18))
+             lsl 8)
+        lor Char.code (Bytes.unsafe_get ref_chunk (ref_pos + 19))
+      in
+      if len < 1 || len > 256 * 1024 * 1024 then
+        ov_corrupt "journal overlay row length out of range";
+      let buf, base =
+        if
+          offset >= !slice_win_start
+          && offset + len <= !slice_win_start + !slice_win_len
+        then (!slice_buf, offset - !slice_win_start)
+        else if len <= 256 * 1024 then begin
+          let want = max len (8 * 1024) in
+          if Bytes.length !slice_buf < want then
+            slice_buf := Bytes.create want;
+          ignore (Unix.lseek fd offset Unix.SEEK_SET);
+          let rec go got =
+            if got < want then begin
+              let r = Unix.read fd !slice_buf got (want - got) in
+              if r = 0 then got else go (got + r)
+            end
+            else got
+          in
+          let got = go 0 in
+          if got < len then ov_corrupt "truncated";
+          slice_win_start := offset;
+          slice_win_len := got;
+          (!slice_buf, 0)
+        end
+        else begin
+          let buf = Bytes.create len in
+          ignore (Unix.lseek fd offset Unix.SEEK_SET);
+          let rec go got =
+            if got < len then begin
+              let r = Unix.read fd buf got (len - got) in
+              if r = 0 then ov_corrupt "truncated";
+              go (got + r)
+            end
+          in
+          go 0;
+          (buf, 0)
+        end
+      in
+      if
+        ov_checksum_bytes buf base len ov_checksum_init
+        <> checksum
+      then
+        ov_corrupt "journal overlay row checksum mismatch";
+      (* header: 'I', u32be name, u32be column count;
+         validated inline, no per-row closures -- this
+         runs once per row per compaction pass *)
+      if Bytes.get buf base <> 'I' then
+        ov_corrupt "bad log record type";
+      if len < 5 then ov_corrupt "truncated";
+      let name_len =
+        Int32.to_int (Bytes.get_int32_be buf (base + 1))
+      in
+      if name_len < 0 then ov_corrupt "length overflow";
+      if 9 + name_len > len then ov_corrupt "truncated";
+      if
+        name_len <> String.length t.name
+        || not (bytes_match_string buf (base + 5) t.name 0 name_len)
+      then
+        ov_corrupt ("log op on unknown table: " ^ t.name);
+      let n_cols =
+        Int32.to_int
+          (Bytes.get_int32_be buf (base + 5 + name_len))
+      in
+      if n_cols < 0 then ov_corrupt "length overflow";
+      if n_cols <> t.n_columns then
+        ov_corrupt "log row column count mismatch";
+      let cells_pos = 5 + name_len + 4 in
+      Some (buf, base + cells_pos, len - cells_pos)
+    end
   in
   (ov.ov_ref_count + ov.ov_packed_count, get, release, slice)
 
@@ -2462,14 +2681,50 @@ let ov_update_first_newest t old replacement =
             done;
             if !found < 0 then false
             else begin
-              for j = !found to ov.ov_ref_count - 2 do
-                let offset, len, checksum = ov_ref_at ov (j + 1) in
-                ov_set_ref ov j ~offset ~len ~checksum
-              done;
-              ov.ov_ref_count <- ov.ov_ref_count - 1;
               (match replacement with
-               | Some new_row -> ignore (ov_push_cells ov new_row)
-               | None -> ());
+               | None ->
+                   for j = !found to ov.ov_ref_count - 2 do
+                     let offset, len, checksum =
+                       ov_ref_at ov (j + 1)
+                     in
+                     ov_set_ref ov j ~offset ~len ~checksum
+                   done;
+                   ov.ov_ref_count <- ov.ov_ref_count - 1
+               | Some new_row ->
+                   (* Phase 224: the replacement must keep
+                      its logical position.  Refs sort
+                      before packed rows, so pushing the
+                      replacement onto the arena would move
+                      it behind every later ref and packed
+                      row (observable in list order once
+                      arena flush makes flushed rows refs).
+                      Convert the tail -- later refs then
+                      the packed rows -- to packed behind
+                      the replacement, in order.  Cold
+                      path, same trade as the packed
+                      rebuild above. *)
+                   let tail_refs =
+                     List.init
+                       (ov.ov_ref_count - !found - 1)
+                       (fun k ->
+                         ov_fetch_fd t fd (!found + 1 + k))
+                   in
+                   let packed_rows =
+                     List.init ov.ov_packed_count (fun j ->
+                         ov_packed_row ov t.n_columns j)
+                   in
+                   ov.ov_ref_count <- !found;
+                   ov.ov_arena <- [||];
+                   ov.ov_arena_used <- 0;
+                   ov.ov_offsets <- [||];
+                   ov.ov_packed_count <- 0;
+                   ignore (ov_push_cells ov new_row);
+                   List.iter
+                     (fun row -> ignore (ov_push_cells ov row))
+                     tail_refs;
+                   List.iter
+                     (fun row -> ignore (ov_push_cells ov row))
+                     packed_rows);
               true
             end)
       end
@@ -3473,6 +3728,77 @@ let insert_classified db name cells =
                  journal db (JInsert (name, cells))
                    (cells_bytes cells + 32));
             Ok ()
+
+(* Phase 224 memory: zero-intermediate insert.  The
+   daemon batch path holds each row as payload slices;
+   building the cell list copied every body once into
+   a string and again into the arena, and the transient
+   lists were a large share of the import heap churn.
+   Here the caller validates cell syntax from its
+   slices (historical order: syntax before table
+   checks), then this entry runs [insert_classified]'s
+   checks in the same order -- table, column count,
+   row bound, cell bound -- and, when the row can land
+   packed with no cell list anywhere, writes it
+   straight into the arena through [write] and
+   journals the arena slice.  Eligibility is exactly
+   the set of insert side effects that need cells:
+   a live (materialised) table, a change-feed table
+   (feed + session_message index), an FK child table
+   under enforcement, or a cached declared index on
+   the table.  Anything else answers [Packed_fallback]
+   having mutated nothing, and the caller decodes the
+   cells and takes [insert_classified] as before.
+   [cell_len] is the encoded cell bytes length,
+   [journal_bytes] the [cells_bytes] accounting, and
+   [over_bound] whether any text cell exceeds
+   [max_cell_bytes] -- all computed by the caller from
+   slice lengths without materialising bodies. *)
+type packed_insert = Packed_inserted | Packed_fallback
+
+let insert_packed_classified db name ~n_cells ~cell_len
+    ~journal_bytes ~over_bound ~write =
+  match find_table db name with
+  | None -> Error (classified Other_error ("no such table: " ^ name))
+  | Some t ->
+      if n_cells <> List.length t.columns then
+        Error (classified Other_error "column count mismatch")
+      else if t.row_count >= max_rows then
+        Error
+          (classified Other_error
+             ("over " ^ string_of_int max_rows ^ " rows"))
+      else if over_bound then
+        Error
+          (classified Other_error
+             ("cell over " ^ string_of_int max_cell_bytes ^ " bytes"))
+      else if
+        t.snap = None
+        || List.mem name change_feed_tables
+        || (not (fk_suspended db)
+            && List.exists
+                 (fun fk ->
+                   fk.fk_child = name
+                   && column_index t.columns fk.fk_column <> None)
+                 fk_registry)
+        || List.exists
+             (fun ki ->
+               ki.ki_table = name && ki.ki_cache <> None
+               && column_index t.columns ki.ki_column <> None)
+             db.indexes
+      then Ok Packed_fallback
+      else begin
+        let chunk, pos, len =
+          ov_push_encoded t.ov_inserted cell_len write
+        in
+        t.row_count <- t.row_count + 1;
+        (* [index_note_insert] is a no-op here by the
+           eligibility check above: no cached index on
+           this table, and the table is lazy *)
+        journal db
+          (JInsertPacked (name, n_cells, chunk, pos, len))
+          (journal_bytes + 32);
+        Ok Packed_inserted
+      end
 
 let insert db name cells =
   Result.map_error classified_error_to_string
@@ -5276,36 +5602,32 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
               Array.length base_segments > 0
               && base_segments.(0).seg_chunks <> ""
             in
+            (* phase 224: compact-size total over the
+               appended overlay through accessor slices
+               (journal refs read into a reusable buffer,
+               never decoded to cell lists) *)
+            let appended_compact_total () =
+              let count, _get, release, slice = ov_accessor t in
+              Fun.protect ~finally:release (fun () ->
+                  let total = ref 0 in
+                  for i = 0 to count - 1 do
+                    match slice i with
+                    | Some (chunk, pos, len) ->
+                        total :=
+                          !total
+                          + packed_compact_total chunk pos len
+                              t.n_columns
+                    | None -> assert false
+                  done;
+                  !total)
+            in
             let packed =
               if Array.length base_segments = 0 then
                 if not indexed then Some false
-                else begin
-                  let total = ref 0 in
-                  let ov = t.ov_inserted in
-                  for i = 0 to ov.ov_packed_count - 1 do
-                    let chunk, pos, len =
-                      ov_packed_slice ov i
-                    in
-                    total :=
-                      !total
-                      + packed_compact_total chunk pos len
-                          t.n_columns
-                  done;
-                  if ov.ov_ref_count > 0 then begin
-                    let fd = ov_open t in
-                    Fun.protect
-                      ~finally:(fun () -> Unix.close fd)
-                      (fun () ->
-                        for i = 0 to ov.ov_ref_count - 1 do
-                          List.iter
-                            (fun c ->
-                              total :=
-                                !total + cell_compact_size c)
-                            (ov_fetch_fd t fd i)
-                        done)
-                  end;
-                  Some (!total / n <= packed_max_avg_row)
-                end
+                else
+                  Some
+                    (appended_compact_total () / n
+                     <= packed_max_avg_row)
               else if not indexed then
                 if packed_base then None else Some false
               else begin
@@ -5315,33 +5637,7 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                     0 base_segments
                 in
                 let header = 5 * Array.length base_segments in
-                let appended_total =
-                  let total = ref 0 in
-                  let ov = t.ov_inserted in
-                  for i = 0 to ov.ov_packed_count - 1 do
-                    let chunk, pos, len =
-                      ov_packed_slice ov i
-                    in
-                    total :=
-                      !total
-                      + packed_compact_total chunk pos len
-                          t.n_columns
-                  done;
-                  if ov.ov_ref_count > 0 then begin
-                    let fd = ov_open t in
-                    Fun.protect
-                      ~finally:(fun () -> Unix.close fd)
-                      (fun () ->
-                        for i = 0 to ov.ov_ref_count - 1 do
-                          List.iter
-                            (fun c ->
-                              total :=
-                                !total + cell_compact_size c)
-                            (ov_fetch_fd t fd i)
-                        done)
-                  end;
-                  !total
-                in
+                let appended_total = appended_compact_total () in
                 let total_lb =
                   max 0 (payload - header - (5 * base_rows))
                   + appended_total
@@ -5844,7 +6140,19 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                   acc tp.tp_segments)
               0 plans
           in
-          if segment_bytes >= 1024 * 1024 then 4096 else 0
+          (* Phase 224 memory: the 1 MiB threshold sat
+             above a first checkpoint snapshot built
+             from small batches (about 944 KiB at
+             250-row batches), so no slack was reserved
+             and the next checkpoint's directory growth
+             (one entry per appended segment) collided
+             with the first reused frame -- rejecting
+             the preserving plan and materialising the
+             whole table.  Reserve a 16 KiB sparse hole
+             from 256 KiB of segments: it absorbs
+             directory growth for roughly 800 appended
+             segments, and the hole costs no blocks. *)
+          if segment_bytes >= 256 * 1024 then 16384 else 0
         end
   in
   let pos =
@@ -16034,6 +16342,12 @@ let kernel_copy_snapshot old_fd fd len =
 external punch_hole : Unix.file_descr -> int -> int -> bool
   = "ocaml_duck_punch_hole"
 
+(* Phase 224 memory: malloc_trim(0) on glibc, no-op
+   elsewhere; true when pages were returned.  The
+   daemon calls it at checkpoint boundaries after
+   [Gc.compact], never per batch.  See duck_stubs.c. *)
+external malloc_trim : unit -> bool = "ocaml_duck_malloc_trim"
+
 let write_all fd data =
   let written = ref 0 in
   while !written < String.length data do
@@ -17602,6 +17916,27 @@ let save_snapshot db path =
             && dead >= 0
             && not (dead > 1024 * 1024 && dead * 4 > plan.pl_reused_bytes)
           then (plan, dead)
+          else if plan.pl_reused_bytes = 0 then begin
+            (* Phase 224 memory: nothing is reused, but
+               the reuse decisions still carry lazy
+               append plans (a fresh table's packed
+               overlay is the whole table).  Falling
+               back to the no-reuse plan materialised
+               that overlay into cell lists at the
+               first checkpoint -- and the table then
+               stayed live, so every later insert also
+               landed in a cell list until the second
+               checkpoint evicted it; that pair was the
+               bulk-import peak.  Re-plan contiguous
+               with the same reuse decisions instead:
+               with zero reused frames the writer never
+               copies a frame at its old offset, so
+               contiguous segment offsets are exact,
+               and lazy tables stay lazy. *)
+            release_plan plan;
+            ( snapshot_plan_gen db ~reuse ~preserve_from:None,
+              0 )
+          end
           else begin
             release_plan plan;
             (snapshot_plan db, 0)
@@ -18617,6 +18952,183 @@ let save_snapshot db path =
 
 (* Append journaled ops to the base file.  Caller has verified
    the file still matches the base (or is torn past it). *)
+(* Phase 224 memory: arena incremental flush.  The
+   journal append just made every packed row in [ops]
+   durable in the base file, so the arena copy is a
+   second resident copy of bytes already on disk --
+   between checkpoints it was about 1.23 MiB on the
+   100k-row import fixture.  Convert the longest
+   prefix of each table's packed rows that this
+   append journaled into journal refs (the phase-219
+   replay shape: 20 bytes per row, fetched and
+   checksum-verified on demand) and drop the arena.
+   Only a prefix converts: refs sort before packed
+   rows, so converting a later row past an unconverted
+   earlier one (a keyed replacement, say) would
+   reorder the overlay.  Rows the append did not
+   journal (deleted/replaced before the save, a table
+   materialised since insert, change-feed tables whose
+   journal op is [JInsert]) simply stay packed until
+   the checkpoint folds them, exactly as before.
+   [placed] pairs each journal op with its payload
+   offset in the base file. *)
+let flush_packed_to_refs db path placed =
+  (* per table: header checksum seed, last arena chunk
+     seen, matched (packed index, file offset, payload
+     len, checksum).  Packed offsets are strictly
+     increasing in overlay order (rows only append, and
+     rebuilds re-push in order), so matching a journal
+     op to its packed row is a binary search over
+     [ov_offsets] -- no per-save index table. *)
+  let per_table = Hashtbl.create 8 in
+  let table_state name =
+    match Hashtbl.find_opt per_table name with
+    | Some state -> state
+    | None ->
+        let state =
+          match find_table db name with
+          | Some t when t.snap <> None ->
+              let header =
+                Bytes.create (9 + String.length name)
+              in
+              Bytes.set header 0 'I';
+              Bytes.set_int32_be header 1
+                (Int32.of_int (String.length name));
+              Bytes.blit_string name 0 header 5
+                (String.length name);
+              Bytes.set_int32_be header
+                (5 + String.length name)
+                (Int32.of_int t.n_columns);
+              let seed =
+                ov_checksum_bytes header 0
+                  (Bytes.length header) ov_checksum_init
+              in
+              Some
+                ( t,
+                  seed,
+                  ref (Bytes.empty, -1),
+                  Array.make t.ov_inserted.ov_packed_count (-1),
+                  Array.make t.ov_inserted.ov_packed_count 0,
+                  Array.make t.ov_inserted.ov_packed_count 0 )
+          | _ -> None
+        in
+        Hashtbl.replace per_table name state;
+        state
+  in
+  List.iter
+    (fun (op, payload_offset) ->
+      match op with
+      | JInsertPacked (name, _ncols, chunk, pos, len) -> (
+          match table_state name with
+          | None -> ()
+          | Some (t, seed, last_chunk, offs, lens, sums) ->
+              let ov = t.ov_inserted in
+              let chunk_idx =
+                let cached, idx = !last_chunk in
+                if cached == chunk then idx
+                else begin
+                  let found = ref (-1) in
+                  for i = 0 to Array.length ov.ov_arena - 1 do
+                    if ov.ov_arena.(i) == chunk then
+                      found := i
+                  done;
+                  last_chunk := (chunk, !found);
+                  !found
+                end
+              in
+              if chunk_idx >= 0 then begin
+                let target = (chunk_idx lsl 32) lor (pos - 4) in
+                let lo = ref 0 in
+                let hi = ref (ov.ov_packed_count - 1) in
+                let packed_idx = ref (-1) in
+                while !lo <= !hi && !packed_idx < 0 do
+                  let mid = (!lo + !hi) / 2 in
+                  let off = ov.ov_offsets.(mid) in
+                  if off = target then packed_idx := mid
+                  else if off < target then lo := mid + 1
+                  else hi := mid - 1
+                done;
+                if
+                  !packed_idx >= 0 && offs.(!packed_idx) < 0
+                then begin
+                  offs.(!packed_idx) <- payload_offset;
+                  lens.(!packed_idx) <-
+                    9 + String.length name + len;
+                  sums.(!packed_idx) <-
+                    ov_checksum_bytes chunk pos len seed
+                end
+              end)
+      | _ -> ())
+    placed;
+  Hashtbl.iter
+    (fun _name state ->
+      match state with
+      | None -> ()
+      | Some (t, _seed, _last_chunk, offs, lens, sums) ->
+          let ov = t.ov_inserted in
+          (* longest prefix 0,1,2,... *)
+          let n_converted = ref 0 in
+          while
+            !n_converted < ov.ov_packed_count
+            && offs.(!n_converted) >= 0
+          do
+            incr n_converted
+          done;
+          let n_converted = !n_converted in
+          if n_converted > 0 then begin
+            for i = 0 to n_converted - 1 do
+              ov_push_ref ov ~offset:offs.(i) ~len:lens.(i)
+                ~checksum:sums.(i)
+            done;
+            if ov.ov_ref_path = "" then begin
+              ov.ov_ref_path <- path;
+              ov.ov_ref_ino <- db.base_ino
+            end;
+            let old_arena = ov.ov_arena in
+            if n_converted >= ov.ov_packed_count then begin
+              ov.ov_arena <- [||];
+              ov.ov_arena_used <- 0;
+              ov.ov_offsets <- [||];
+              ov.ov_packed_count <- 0
+            end
+            else begin
+              (* partial: rebuild the unconverted tail
+                 into a fresh arena from its encoded
+                 slices, dropping the converted chunks *)
+              let tail =
+                List.init
+                  (ov.ov_packed_count - n_converted)
+                  (fun k -> ov_packed_slice ov (n_converted + k))
+              in
+              ov.ov_arena <- [||];
+              ov.ov_arena_used <- 0;
+              ov.ov_offsets <- [||];
+              ov.ov_packed_count <- 0;
+              List.iter
+                (fun (chunk, pos, len) ->
+                  ignore
+                    (ov_push_encoded ov len (fun dst dst_pos ->
+                         Bytes.blit chunk pos dst dst_pos len)))
+                tail
+            end;
+            (* keep one standard chunk as the ring spare
+               (after any tail rebuild, whose slices point
+               into the old chunks) *)
+            if ov.ov_spare = None then
+              Array.iter
+                (fun chunk ->
+                  if
+                    ov.ov_spare = None
+                    && Bytes.length chunk <= ov_arena_chunk_bytes
+                    && not
+                         (Array.exists
+                            (fun c -> c == chunk)
+                            ov.ov_arena)
+                  then ov.ov_spare <- Some chunk)
+                old_arena
+          end)
+    per_table
+
 let save_append_inner db path =
   (* Phase 36: the whole save is one frame (see
      [emit_batch_payload]), so a torn append drops all
@@ -18758,6 +19270,30 @@ let save_append_inner db path =
         db.journal_base_real_frames <-
           db.journal_base_real_frames + frame_count;
         db.last_append_streamed_bytes <- streamed;
+        (* phase 224: the append is durable; flush the
+           packed arena rows it journaled to journal
+           refs before dropping the journal (offsets are
+           payload positions in the base file: frame
+           header 4, batch wrapper 5 + per-op length 4) *)
+        let placed =
+          let cursor = ref db.base_len in
+          let acc = ref [] in
+          List.iter
+            (fun (payload_len, kind) ->
+              (match kind with
+               | `Op op -> acc := (op, !cursor + 4) :: !acc
+               | `Batch ->
+                   let inner = ref (!cursor + 4 + 5) in
+                   List.iter
+                     (fun op ->
+                       acc := (op, !inner + 4) :: !acc;
+                       inner := !inner + 4 + op_payload_len op)
+                     ops);
+              cursor := !cursor + 4 + payload_len + 8)
+            frame_plan;
+          List.rev !acc
+        in
+        flush_packed_to_refs db path placed;
         clear_journal db;
         db.base_len <- db.base_len + frames_len;
         db.base_torn <- false;
@@ -23102,6 +23638,13 @@ let insert_qualified_classified db qualified cells =
   qualified_write db qualified (fun owner table ->
       insert_classified owner table cells)
 
+(* Phase 224: qualified twin of [insert_packed_classified] *)
+let insert_packed_qualified_classified db qualified ~n_cells
+    ~cell_len ~journal_bytes ~over_bound ~write =
+  qualified_write db qualified (fun owner table ->
+      insert_packed_classified owner table ~n_cells ~cell_len
+        ~journal_bytes ~over_bound ~write)
+
 let insert_qualified db qualified cells =
   Result.map_error classified_error_to_string
     (insert_qualified_classified db qualified cells)
@@ -24105,6 +24648,13 @@ let insert db a1 a2 =
 
 let insert_classified db a1 a2 =
   with_db_lock db (fun () -> insert_classified db a1 a2)
+
+
+let insert_packed_classified db a1 ~n_cells ~cell_len
+    ~journal_bytes ~over_bound ~write =
+  with_db_lock db (fun () ->
+      insert_packed_classified db a1 ~n_cells ~cell_len
+        ~journal_bytes ~over_bound ~write)
 
 
 let select_all db a1 =
@@ -25294,6 +25844,13 @@ let create_table_qualified db a1 a2 =
 
 let insert_qualified_classified db a1 a2 =
   with_db_lock db (fun () -> insert_qualified_classified db a1 a2)
+
+
+let insert_packed_qualified_classified db a1 ~n_cells
+    ~cell_len ~journal_bytes ~over_bound ~write =
+  with_db_lock db (fun () ->
+      insert_packed_qualified_classified db a1 ~n_cells
+        ~cell_len ~journal_bytes ~over_bound ~write)
 
 
 let insert_qualified db a1 a2 =

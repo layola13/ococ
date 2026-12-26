@@ -91,6 +91,52 @@ CAMLprim value ocaml_duck_punch_hole(value fd, value offset,
 #endif
 }
 
+/* Phase 224 memory: return free malloc-arena pages to
+   the OS at checkpoint boundaries (after Gc.compact in
+   the daemon commit path, never per batch).  Bulk
+   import churn leaves several MiB of dirty anonymous
+   pages in the arena long after the live heap has
+   shrunk back to about 1 MiB; sqlite's allocator
+   returns its cache pages the same way.  glibc only;
+   elsewhere a no-op and residency is whatever the
+   platform allocator does. */
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
+CAMLprim value ocaml_duck_malloc_trim(value unit) {
+  CAMLparam1(unit);
+#if defined(__GLIBC__)
+  CAMLreturn(Val_bool(malloc_trim(0) != 0));
+#else
+  (void)unit;
+  CAMLreturn(Val_bool(0));
+#endif
+}
+
+/* Phase 224 memory: FNV-1a over a byte range, the
+   journal-ref checksum.  Semantics are exactly the
+   OCaml native-int form it replaces: h = (h xor b) *
+   0x100000001b3 with 63-bit wraparound, returned as a
+   signed OCaml int.  The OCaml byte loop cost about
+   200 iterations per row on every flush, fetch and
+   compaction slice pass. */
+#include <stdint.h>
+CAMLprim value ocaml_duck_ov_checksum(value buf, value pos,
+                                      value len, value init) {
+  CAMLparam4(buf, pos, len, init);
+  const unsigned char *p =
+      (const unsigned char *)Bytes_val(buf) + Long_val(pos);
+  long n = Long_val(len);
+  uint64_t h = (uint64_t)(Long_val(init)) & 0x7fffffffffffffffULL;
+  for (long i = 0; i < n; i++) {
+    h = ((h ^ p[i]) * 0x100000001b3ULL) & 0x7fffffffffffffffULL;
+  }
+  int64_t signed_h =
+      h >= (1ULL << 62) ? (int64_t)(h - (1ULL << 63)) : (int64_t)h;
+  CAMLreturn(Val_long((long)signed_h));
+}
+
 /* Phase 197: sealed-envelope crypto for Duck_sealed.
    zlib deflate level 1 / inflate, AES-256-GCM,
    PBKDF2-HMAC-SHA256, RAND_bytes -- all through

@@ -534,8 +534,15 @@ let commit srv =
            Only when the heap is daemon-sized -- an
            in-process server inside a large host must not
            pause it for our bookkeeping. *)
-        if (Gc.stat ()).Gc.heap_words < 4_194_304 then
-          Gc.compact ()
+        if (Gc.stat ()).Gc.heap_words < 4_194_304 then begin
+          Gc.compact ();
+          (* phase 224: checkpoint boundary only, never
+             per batch; measured no RSS change on this
+             host (the retained pages are OCaml heap
+             chunks, not malloc arena), kept as the
+             cheap half of the boundary pair *)
+          ignore (D.malloc_trim ())
+        end
       in
       (match srv.sealed with
        | Some session ->
@@ -595,31 +602,336 @@ let write_op srv result =
 
 type lease_state = Lease_absent | Lease_invalid | Lease of string * int64
 
+(* Phase 224 memory: the lease value was the standalone
+   duck binary's only [Json] use (236 frame
+   descriptors plus the module's code/frametable
+   pages).  This is a hand parser for exactly the
+   lease shape with [Json.parse]'s JSONC semantics
+   preserved: BOM, // and /* */ comments, trailing
+   commas, string escapes including \u surrogate
+   pairs (lone surrogates become U+FFFD), the number
+   grammar, duplicate keys last-wins, the 512 nesting
+   cap, and trailing-content refusal.  The whole
+   document is validated; only the top-level [owner]
+   string and [until] number are captured.  Anything
+   else is [Lease_invalid], as before. *)
+exception Lease_parse_error
+
+let lease_parse raw =
+  let len = String.length raw in
+  let pos = ref 0 in
+  let fail () = raise Lease_parse_error in
+  let peek_is c = !pos < len && raw.[!pos] = c in
+  let rec skip () =
+    if
+      !pos = 0 && len >= 3 && raw.[0] = '\xef' && raw.[1] = '\xbb'
+      && raw.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip ()
+    end
+    else if peek_is '/' && !pos + 1 < len && raw.[!pos + 1] = '/' then begin
+      while !pos < len && raw.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip ()
+    end
+    else if peek_is '/' && !pos + 1 < len && raw.[!pos + 1] = '*' then begin
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail ()
+        else if raw.[!pos] = '*' && raw.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip ()
+    end
+  in
+  let expect c =
+    if peek_is c then incr pos else fail ()
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf
+        (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf
+        (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf
+        (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail ();
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let digit =
+        match raw.[!pos + i] with
+        | '0' .. '9' -> Char.code raw.[!pos + i] - Char.code '0'
+        | 'a' .. 'f' -> Char.code raw.[!pos + i] - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code raw.[!pos + i] - Char.code 'A' + 10
+        | _ -> fail ()
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect '"';
+    let buf = Buffer.create 32 in
+    let rec loop () =
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = raw.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf raw start (!pos - start);
+      if !pos >= len then fail ()
+      else
+        match raw.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' ->
+            incr pos;
+            if !pos >= len then fail ();
+            let esc = raw.[!pos] in
+            incr pos;
+            (match esc with
+             | '"' -> Buffer.add_char buf '"'
+             | '\\' -> Buffer.add_char buf '\\'
+             | '/' -> Buffer.add_char buf '/'
+             | 'b' -> Buffer.add_char buf '\b'
+             | 'f' -> Buffer.add_char buf '\012'
+             | 'n' -> Buffer.add_char buf '\n'
+             | 'r' -> Buffer.add_char buf '\r'
+             | 't' -> Buffer.add_char buf '\t'
+             | 'u' ->
+                 let code = parse_hex4 () in
+                 if code >= 0xD800 && code <= 0xDBFF then begin
+                   if
+                     !pos + 1 < len && raw.[!pos] = '\\'
+                     && raw.[!pos + 1] = 'u'
+                   then begin
+                     pos := !pos + 2;
+                     let low = parse_hex4 () in
+                     if low >= 0xDC00 && low <= 0xDFFF then
+                       utf8_encode buf
+                         (0x10000 + ((code - 0xD800) lsl 10)
+                          + (low - 0xDC00))
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else utf8_encode buf 0xFFFD
+                 end
+                 else if code >= 0xDC00 && code <= 0xDFFF then
+                   utf8_encode buf 0xFFFD
+                 else utf8_encode buf code
+             | _ -> fail ());
+            loop ()
+        | _ -> fail ()
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && raw.[i] >= '0' && raw.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if !pos >= len then fail ()
+     else
+       match raw.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+           while digit_at !pos do
+             incr pos
+           done
+       | _ -> fail ());
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail ();
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if !pos >= len then '\000' else raw.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         if peek_is '+' || peek_is '-' then incr pos;
+         if not (digit_at !pos) then fail ();
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    String.sub raw start (!pos - start)
+  in
+  let parse_literal word =
+    if
+      !pos + String.length word <= len
+      && String.sub raw !pos (String.length word) = word
+    then pos := !pos + String.length word
+    else fail ()
+  in
+  (* captured top-level fields; [None] = absent or the
+     wrong JSON type, exactly the old assoc outcome *)
+  let owner = ref None in
+  let until = ref None in
+  let rec value depth top =
+    if depth > 512 then fail ();
+    skip ();
+    if !pos >= len then fail ()
+    else
+      match raw.[!pos] with
+      | '{' -> object_ depth top
+      | '[' -> array depth
+      | '"' -> `Str (parse_string ())
+      | 't' ->
+          parse_literal "true";
+          `Other
+      | 'f' ->
+          parse_literal "false";
+          `Other
+      | 'n' ->
+          parse_literal "null";
+          `Other
+      | '-' | '0' .. '9' -> `Num (parse_number ())
+      | _ -> fail ()
+  and array depth =
+    expect '[';
+    skip ();
+    if peek_is ']' then begin
+      incr pos;
+      `Other
+    end
+    else begin
+      let rec items () =
+        ignore (value (depth + 1) false);
+        skip ();
+        if !pos >= len then fail ()
+        else
+          match raw.[!pos] with
+          | ',' ->
+              incr pos;
+              skip ();
+              if peek_is ']' then incr pos else items ()
+          | ']' -> incr pos
+          | _ -> fail ()
+      in
+      items ();
+      `Other
+    end
+  and object_ depth top =
+    expect '{';
+    skip ();
+    if peek_is '}' then begin
+      incr pos;
+      `Other
+    end
+    else begin
+      let rec fields () =
+        skip ();
+        let key =
+          if peek_is '"' then parse_string () else fail ()
+        in
+        skip ();
+        expect ':';
+        let v = value (depth + 1) false in
+        if top then begin
+          if key = "owner" then
+            owner :=
+              (match v with `Str s -> Some s | _ -> None);
+          if key = "until" then
+            until :=
+              (match v with `Num n -> Some n | _ -> None)
+        end;
+        skip ();
+        if !pos >= len then fail ()
+        else
+          match raw.[!pos] with
+          | ',' ->
+              incr pos;
+              skip ();
+              if peek_is '}' then incr pos else fields ()
+          | '}' -> incr pos
+          | _ -> fail ()
+      in
+      fields ();
+      `Other
+    end
+  in
+  try
+    skip ();
+    let top_object = peek_is '{' in
+    ignore (value 0 top_object);
+    skip ();
+    if !pos <> len then fail ();
+    if not top_object then None
+    else
+      match (!owner, !until) with
+      | Some owner, Some until -> (
+          match Int64.of_string_opt until with
+          | Some until -> Some (owner, until)
+          | None -> None)
+      | _ -> None
+  with Lease_parse_error -> None
+
 let lease_state db key =
   match D.kv_get_classified db key with
   | Error _ as e -> e
   | Ok None -> Ok Lease_absent
   | Ok (Some raw) -> (
-      match Json.parse raw with
-      | Ok (Json.Object fields) -> (
-          match
-            ( List.assoc_opt "owner" fields,
-              List.assoc_opt "until" fields )
-          with
-          | Some (Json.String owner), Some (Json.Number until) -> (
-              match Int64.of_string_opt until with
-              | Some until -> Ok (Lease (owner, until))
-              | None -> Ok Lease_invalid)
-          | _ -> Ok Lease_invalid)
-      | _ -> Ok Lease_invalid)
+      match lease_parse raw with
+      | Some (owner, until) -> Ok (Lease (owner, until))
+      | None -> Ok Lease_invalid)
 
 let lease_write srv key owner until =
-  let value =
-    Json.to_string
-      (Json.Object
-         [ ("owner", Json.String owner);
-           ("until", Json.Number (Int64.to_string until)) ])
-  in
+  (* byte-identical to the old [Json.to_string] of the
+     two-field object, escape rules included *)
+  let buf = Buffer.create 64 in
+  Buffer.add_string buf "{\"owner\":";
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf
+            (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    owner;
+  Buffer.add_string buf "\",\"until\":";
+  Buffer.add_string buf (Int64.to_string until);
+  Buffer.add_char buf '}';
+  let value = Buffer.contents buf in
   srv.dirty <- true;
   Result.map (fun () -> [ "1" ])
     (D.kv_set_classified srv.db ~now_ms:(now_ms ()) key value)
@@ -1793,32 +2105,141 @@ let apply_batch srv ~in_txn ~save args =
    payload must already have passed
    [validate_payload_fields]; [args_pos] is the
    offset of the batch count field. *)
-let apply_batch_raw srv ~in_txn ~save payload payload_len
-    args_pos =
+(* Phase 224 memory: a batch frame's bytes behind a
+   small random-access source.  Small frames live in
+   the connection buffer as before; a large [batch]
+   frame is spooled to an anonymous temp file as it
+   arrives and walked through a 64 KiB window, so a
+   2000-row import batch no longer pins its whole
+   ~440 KiB frame in the heap beside the arena it is
+   filling.  Protocol, frame format, validation and
+   error order are unchanged -- the spool is only
+   where the bytes wait. *)
+type batch_source = {
+  bs_len : int;
+  bs_u32 : int -> int;
+  bs_byte : int -> char;
+  bs_slice : int -> int -> string;
+  bs_blit : Bytes.t -> int -> int -> int -> unit;
+}
+
+let batch_source_of_bytes payload payload_len =
+  { bs_len = payload_len;
+    bs_u32 = (fun pos -> u32_at payload pos);
+    bs_byte = (fun pos -> Bytes.get payload pos);
+    bs_slice = (fun off len -> Bytes.sub_string payload off len);
+    bs_blit =
+      (fun dst dst_pos off len ->
+        Bytes.blit payload off dst dst_pos len) }
+
+let batch_source_of_spool fd payload_len =
+  let window = Bytes.create (64 * 1024) in
+  let win_start = ref (-1) in
+  let win_len = ref 0 in
+  let refill pos =
+    ignore (Unix.lseek fd pos Unix.SEEK_SET);
+    let rec go got =
+      if got < Bytes.length window then begin
+        let r = Unix.read fd window got (Bytes.length window - got) in
+        if r = 0 then got else go (got + r)
+      end
+      else got
+    in
+    win_start := pos;
+    win_len := go 0
+  in
+  let ensure pos len =
+    if
+      pos < !win_start
+      || pos + len > !win_start + !win_len
+    then refill pos
+  in
+  let read_exact off len =
+    let buf = Bytes.create len in
+    ignore (Unix.lseek fd off Unix.SEEK_SET);
+    let rec go got =
+      if got < len then begin
+        let r = Unix.read fd buf got (len - got) in
+        if r = 0 then failwith "spool truncated";
+        go (got + r)
+      end
+    in
+    go 0;
+    buf
+  in
+  { bs_len = payload_len;
+    bs_u32 =
+      (fun pos ->
+        ensure pos 4;
+        u32_at window (pos - !win_start));
+    bs_byte =
+      (fun pos ->
+        ensure pos 1;
+        Bytes.get window (pos - !win_start));
+    bs_slice =
+      (fun off len ->
+        if len <= Bytes.length window then begin
+          ensure off len;
+          Bytes.sub_string window (off - !win_start) len
+        end
+        else Bytes.to_string (read_exact off len));
+    bs_blit =
+      (fun dst dst_pos off len ->
+        let rec go done_ =
+          if done_ < len then begin
+            ensure (off + done_) 1;
+            let avail =
+              min (len - done_)
+                (!win_start + !win_len - (off + done_))
+            in
+            Bytes.blit window (off + done_ - !win_start) dst
+              (dst_pos + done_) avail;
+            go (done_ + avail)
+          end
+        in
+        go 0) }
+
+(* Field-bounds validation over a batch source, same
+   errors as [validate_payload_fields]. *)
+let validate_source_fields src =
+  let rec go i =
+    if i = src.bs_len then Ok ()
+    else if i + 4 > src.bs_len then
+      other "truncated frame field header"
+    else
+      let len = src.bs_u32 i in
+      if len < 0 || len > max_field_bytes then
+        other "frame field over size bound"
+      else if i + 4 + len > src.bs_len then
+        other "truncated frame field"
+      else go (i + 4 + len)
+  in
+  go 0
+
+let apply_batch_raw srv ~in_txn ~save src args_pos =
+  let payload_len = src.bs_len in
   let field_at pos =
-    let len = u32_at payload pos in
+    let len = src.bs_u32 pos in
     (pos + 4, len, pos + 4 + len)
   in
-  let slice_string off len =
-    Bytes.sub_string payload off len
-  in
+  let slice_string off len = src.bs_slice off len in
   let slice_eq off len s =
     len = String.length s
     &&
     let rec go i =
-      i = len || (Bytes.get payload (off + i) = s.[i] && go (i + 1))
+      i = len || (src.bs_byte (off + i) = s.[i] && go (i + 1))
     in
     go 0
   in
   let cell_of_slice off len =
-    if len = 1 && Bytes.get payload off = 'N' then Ok D.Null
-    else if len > 1 && Bytes.get payload off = 'I' then
+    if len = 1 && src.bs_byte off = 'N' then Ok D.Null
+    else if len > 1 && src.bs_byte off = 'I' then
       match
         Int64.of_string_opt (slice_string (off + 1) (len - 1))
       with
       | Some i -> Ok (D.Int i)
       | None -> other ("bad int cell: " ^ slice_string off len)
-    else if len >= 1 && Bytes.get payload off = 'T' then
+    else if len >= 1 && src.bs_byte off = 'T' then
       Ok (D.Text (slice_string (off + 1) (len - 1)))
     else other ("bad cell field: " ^ slice_string off len)
   in
@@ -1880,36 +2301,148 @@ let apply_batch_raw srv ~in_txn ~save payload payload_len
                in
                let run_row_put qualified argc pos =
                  (* [pos] at the table field; [argc] >= 1
-                    checked by the caller.  Cells parse
+                    checked by the caller.  Cells validate
                     before [dirty] is set, mirroring
-                    [apply_op]. *)
+                    [apply_op].  Phase 224 zero-intermediate:
+                    validation walks the slices computing
+                    encoded/journal lengths from slice
+                    lengths only -- no body string, no cell
+                    list -- and the packed insert writes
+                    field slices straight into the arena.
+                    Only the [Packed_fallback] shapes
+                    (live/change-feed/FK/cached-index
+                    tables, decided in Duck_db) decode
+                    cells, exactly as before. *)
                  let table_off, table_len, pos =
                    field_at pos
                  in
-                 let rec cells acc k pos =
-                   if k = 0 then Ok (List.rev acc, pos)
+                 let n_cells = argc - 1 in
+                 let spans = Array.make (2 * n_cells) 0 in
+                 let cell_len = ref 0 in
+                 let journal_bytes = ref 0 in
+                 let over_bound = ref false in
+                 let rec validate k pos =
+                   if k = n_cells then Ok pos
                    else
                      let off, len, pos = field_at pos in
-                     match cell_of_slice off len with
-                     | Ok cell -> cells (cell :: acc) (k - 1) pos
-                     | Error _ as e -> e
+                     spans.(2 * k) <- off;
+                     spans.((2 * k) + 1) <- len;
+                     let tag =
+                       if len >= 1 then src.bs_byte off
+                       else '\000'
+                     in
+                     if len = 1 && tag = 'N' then begin
+                       cell_len := !cell_len + 1;
+                       journal_bytes := !journal_bytes + 9;
+                       validate (k + 1) pos
+                     end
+                     else if len > 1 && tag = 'I' then
+                       match
+                         Int64.of_string_opt
+                           (slice_string (off + 1) (len - 1))
+                       with
+                       | Some _ ->
+                           cell_len := !cell_len + 9;
+                           journal_bytes := !journal_bytes + 9;
+                           validate (k + 1) pos
+                       | None ->
+                           other
+                             ("bad int cell: "
+                              ^ slice_string off len)
+                     else if len >= 1 && tag = 'T' then begin
+                       let body_len = len - 1 in
+                       if body_len > D.max_cell_bytes then
+                         over_bound := true;
+                       cell_len := !cell_len + 5 + body_len;
+                       journal_bytes :=
+                         !journal_bytes + body_len + 8;
+                       validate (k + 1) pos
+                     end
+                     else
+                       other
+                         ("bad cell field: "
+                          ^ slice_string off len)
                  in
-                 match cells [] (argc - 1) pos with
+                 match validate 0 pos with
                  | Error _ as e -> e
-                 | Ok (cells, pos) ->
+                 | Ok pos ->
                      srv.dirty <- true;
                      let table =
                        table_of_slice table_off table_len
                      in
+                     let write dst dst_pos =
+                       let p = ref dst_pos in
+                       for k = 0 to n_cells - 1 do
+                         let off = spans.(2 * k) in
+                         let len = spans.((2 * k) + 1) in
+                         match src.bs_byte off with
+                         | 'N' ->
+                             Bytes.set dst !p '\000';
+                             incr p
+                         | 'I' ->
+                             let v =
+                               match
+                                 Int64.of_string_opt
+                                   (slice_string (off + 1)
+                                      (len - 1))
+                               with
+                               | Some v -> v
+                               | None -> 0L
+                             in
+                             Bytes.set dst !p '\001';
+                             Bytes.set_int64_be dst (!p + 1) v;
+                             p := !p + 9
+                         | _ ->
+                             let body_len = len - 1 in
+                             Bytes.set dst !p '\002';
+                             Bytes.set_int32_be dst (!p + 1)
+                               (Int32.of_int body_len);
+                             src.bs_blit dst (!p + 5) (off + 1)
+                               body_len;
+                             p := !p + 5 + body_len
+                       done
+                     in
                      (match
                         if qualified then
-                          D.insert_qualified_classified srv.db
-                            table cells
+                          D.insert_packed_qualified_classified
+                            srv.db table ~n_cells
+                            ~cell_len:!cell_len
+                            ~journal_bytes:!journal_bytes
+                            ~over_bound:!over_bound ~write
                         else
-                          D.insert_classified srv.db table
-                            cells
+                          D.insert_packed_classified srv.db
+                            table ~n_cells
+                            ~cell_len:!cell_len
+                            ~journal_bytes:!journal_bytes
+                            ~over_bound:!over_bound ~write
                       with
-                      | Ok () -> Ok ([], pos)
+                      | Ok D.Packed_inserted -> Ok ([], pos)
+                      | Ok D.Packed_fallback ->
+                          let rec cells acc k =
+                            if k = n_cells then
+                              Ok (List.rev acc)
+                            else
+                              match
+                                cell_of_slice spans.(2 * k)
+                                  spans.((2 * k) + 1)
+                              with
+                              | Ok cell ->
+                                  cells (cell :: acc) (k + 1)
+                              | Error _ as e -> e
+                          in
+                          (match cells [] 0 with
+                           | Error _ as e -> e
+                           | Ok cells -> (
+                               match
+                                 if qualified then
+                                   D.insert_qualified_classified
+                                     srv.db table cells
+                                 else
+                                   D.insert_classified srv.db
+                                     table cells
+                               with
+                               | Ok () -> Ok ([], pos)
+                               | Error _ as e -> e))
                       | Error _ as e -> e)
                in
                let rec run acc pos =
@@ -2510,66 +3043,231 @@ let handle_client srv fd =
      connection; [batch] frames execute straight out
      of it ([apply_batch_raw]) under the same lock
      discipline [dispatch] applies to the field-list
-     path, every other frame decodes as before. *)
+     path, every other frame decodes as before.
+     Phase 224: a large [batch] frame instead spools
+     to an anonymous temp file in 64 KiB chunks and
+     executes through a windowed source, so the frame
+     buffer stays bounded however large the batch;
+     the connection buffer cap for other frames is
+     the existing [max_frame_bytes] bound. *)
   let frame_buf = ref (Bytes.create 0) in
+  let spool_fd = ref None in
+  let spool_counter = ref 0 in
+  let get_spool () =
+    match !spool_fd with
+    | Some sfd ->
+        Unix.ftruncate sfd 0;
+        ignore (Unix.lseek sfd 0 Unix.SEEK_SET);
+        Some sfd
+    | None -> (
+        try
+          incr spool_counter;
+          let path =
+            Filename.concat (Filename.get_temp_dir_name ())
+              (Printf.sprintf "duck-spool-%d-%d" (Unix.getpid ())
+                 !spool_counter)
+          in
+          let sfd =
+            Unix.openfile path
+              [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_EXCL ]
+              0o600
+          in
+          (try Unix.unlink path with Unix.Unix_error _ -> ());
+          spool_fd := Some sfd;
+          Some sfd
+        with Unix.Unix_error _ -> None)
+  in
+  let read_exact_into buf off len =
+    let rec go got =
+      if got = len then `Full
+      else
+        match Unix.read fd buf (off + got) (len - got) with
+        | 0 -> if got = 0 then `Eof else `Truncated
+        | r -> go (got + r)
+    in
+    go 0
+  in
+  let run_batch id src args_pos =
+    let reply =
+      if session.txn <> None then
+        apply_batch_raw srv ~in_txn:true ~save:false src
+          args_pos
+      else
+        with_write srv.rw (fun () ->
+            try
+              apply_batch_raw srv ~in_txn:false ~save:true
+                src args_pos
+            with exn ->
+              ignore (reload srv);
+              raise exn)
+    in
+    (match reply with
+     | Ok payload -> write_frame fd (id :: "ok" :: payload)
+     | Error e ->
+         write_frame fd
+           [ id; "err"; D.error_kind_to_string e.kind;
+             e.message ]);
+    `Batch_done
+  in
+  let process_payload payload payload_len =
+    match validate_payload_fields payload payload_len with
+    | Error e -> `Err e
+    | Ok () ->
+        let batch_args_pos =
+          if (not !greeted) || payload_len = 0 then None
+          else
+            let op_pos = 4 + u32_at payload 0 in
+            if op_pos >= payload_len then None
+            else if
+              u32_at payload op_pos = 5
+              && Bytes.sub_string payload (op_pos + 4) 5
+                 = "batch"
+            then Some (op_pos + 9)
+            else None
+        in
+        (match batch_args_pos with
+         | Some args_pos ->
+             let id =
+               Bytes.sub_string payload 4 (u32_at payload 0)
+             in
+             run_batch id
+               (batch_source_of_bytes payload payload_len)
+               args_pos
+         | None -> (
+             match
+               decode_payload_bytes_len payload payload_len
+             with
+             | Ok fields -> `Fields fields
+             | Error e -> `Err e))
+  in
   let rec loop () =
     let frame =
-      match read_frame_raw_into fd frame_buf with
-      | Error e -> `Err e
-      | Ok None -> `Eof
-      | Ok (Some (payload, payload_len)) -> (
-          match validate_payload_fields payload payload_len with
-          | Error e -> `Err e
-          | Ok () ->
-              let batch_args_pos =
-                if (not !greeted) || payload_len = 0 then None
+      let header = Bytes.create 4 in
+      match read_exact_into header 0 4 with
+      | `Eof -> `Eof
+      | `Truncated ->
+          (match other "truncated frame header" with
+           | Error e -> `Err e
+           | Ok () -> assert false)
+      | `Full ->
+          let len = u32_at header 0 in
+          if len < 0 || len > max_frame_bytes then
+            match other "frame over size bound" with
+            | Error e -> `Err e
+            | Ok () -> assert false
+          else if len <= 128 * 1024 || not !greeted then begin
+            if Bytes.length !frame_buf < len then
+              frame_buf := Bytes.create len;
+            match read_exact_into !frame_buf 0 len with
+            | `Full -> process_payload !frame_buf len
+            | _ ->
+                (match other "truncated frame payload" with
+                 | Error e -> `Err e
+                 | Ok () -> assert false)
+          end
+          else begin
+            (* peek the id/op fields in the first chunk;
+               only a [batch] frame spools, anything else
+               reads whole exactly as before *)
+            let chunk = min len (64 * 1024) in
+            if Bytes.length !frame_buf < chunk then
+              frame_buf := Bytes.create chunk;
+            match read_exact_into !frame_buf 0 chunk with
+            | `Full -> (
+                let id_len =
+                  if chunk >= 4 then u32_at !frame_buf 0
+                  else -1
+                in
+                let op_pos = 4 + id_len in
+                let is_batch =
+                  id_len >= 0 && op_pos + 9 <= chunk
+                  && u32_at !frame_buf op_pos = 5
+                  && Bytes.sub_string !frame_buf (op_pos + 4) 5
+                     = "batch"
+                in
+                if not is_batch then begin
+                  if Bytes.length !frame_buf < len then begin
+                    let bigger = Bytes.create len in
+                    Bytes.blit !frame_buf 0 bigger 0 chunk;
+                    frame_buf := bigger
+                  end;
+                  match
+                    read_exact_into !frame_buf chunk
+                      (len - chunk)
+                  with
+                  | `Full -> process_payload !frame_buf len
+                  | _ ->
+                      (match other "truncated frame payload" with
+                       | Error e -> `Err e
+                       | Ok () -> assert false)
+                end
                 else
-                  let op_pos = 4 + u32_at payload 0 in
-                  if op_pos >= payload_len then None
-                  else if
-                    u32_at payload op_pos = 5
-                    && Bytes.sub_string payload (op_pos + 4) 5
-                       = "batch"
-                  then Some (op_pos + 9)
-                  else None
-              in
-              (match batch_args_pos with
-               | Some args_pos ->
-                   let id =
-                     Bytes.sub_string payload 4
-                       (u32_at payload 0)
-                   in
-                   let reply =
-                     if session.txn <> None then
-                       apply_batch_raw srv ~in_txn:true
-                         ~save:false payload payload_len
-                         args_pos
-                     else
-                       with_write srv.rw (fun () ->
-                           try
-                             apply_batch_raw srv ~in_txn:false
-                               ~save:true payload payload_len
-                               args_pos
-                           with exn ->
-                             ignore (reload srv);
-                             raise exn)
-                   in
-                   (match reply with
-                    | Ok payload ->
-                        write_frame fd (id :: "ok" :: payload)
-                    | Error e ->
-                        write_frame fd
-                          [ id; "err";
-                            D.error_kind_to_string e.kind;
-                            e.message ]);
-                   `Batch_done
-               | None -> (
-                   match
-                     decode_payload_bytes_len payload
-                       payload_len
-                   with
-                   | Ok fields -> `Fields fields
-                   | Error e -> `Err e)))
+                  match get_spool () with
+                  | None ->
+                      (* no spool available: whole-frame
+                         fallback, same semantics *)
+                      if Bytes.length !frame_buf < len then begin
+                        let bigger = Bytes.create len in
+                        Bytes.blit !frame_buf 0 bigger 0 chunk;
+                        frame_buf := bigger
+                      end;
+                      (match
+                         read_exact_into !frame_buf chunk
+                           (len - chunk)
+                       with
+                       | `Full -> process_payload !frame_buf len
+                       | _ ->
+                           (match
+                              other "truncated frame payload"
+                            with
+                            | Error e -> `Err e
+                            | Ok () -> assert false))
+                  | Some sfd ->
+                      let id =
+                        Bytes.sub_string !frame_buf 4 id_len
+                      in
+                      let write_spool buf off n =
+                        let rec go done_ =
+                          if done_ < n then
+                            go
+                              (done_
+                               + Unix.write sfd buf (off + done_)
+                                   (n - done_))
+                        in
+                        go 0
+                      in
+                      write_spool !frame_buf 0 chunk;
+                      let remaining = ref (len - chunk) in
+                      let truncated = ref false in
+                      while !remaining > 0 && not !truncated do
+                        let want =
+                          min !remaining (Bytes.length !frame_buf)
+                        in
+                        match
+                          read_exact_into !frame_buf 0 want
+                        with
+                        | `Full ->
+                            write_spool !frame_buf 0 want;
+                            remaining := !remaining - want
+                        | _ -> truncated := true
+                      done;
+                      if !truncated then
+                        match other "truncated frame payload" with
+                        | Error e -> `Err e
+                        | Ok () -> assert false
+                      else
+                        let src =
+                          batch_source_of_spool sfd len
+                        in
+                        (match validate_source_fields src with
+                         | Error e -> `Err e
+                         | Ok () ->
+                             run_batch id src (op_pos + 9)))
+            | _ ->
+                (match other "truncated frame payload" with
+                 | Error e -> `Err e
+                 | Ok () -> assert false)
+          end
     in
     match frame with
     | `Err e ->
@@ -2676,7 +3374,12 @@ let handle_client srv fd =
      the slot. *)
   (try
      Fun.protect
-       ~finally:(fun () -> session_cleanup srv session)
+       ~finally:(fun () ->
+         (match !spool_fd with
+          | Some sfd ->
+              (try Unix.close sfd with Unix.Unix_error _ -> ())
+          | None -> ());
+         session_cleanup srv session)
        loop
    with Unix.Unix_error _ | End_of_file -> ())
 
