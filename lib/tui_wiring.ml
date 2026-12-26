@@ -2226,6 +2226,7 @@ type hooks = {
     (Lite_stub.Tui_plugin_js.toast -> unit) ->
     string ->
     string option ->
+    string ->
     Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
     * string option * string option * string option;
   (* toasts, theme request, layout request, mode request,
@@ -2359,7 +2360,7 @@ let default_hooks =
         | None -> false);
     on_plugin_action = (fun _ -> Ok None);
     on_plugin_command =
-      (fun _ _ _ _ -> ([], None, None, None, None, None));
+      (fun _ _ _ _ _ -> ([], None, None, None, None, None));
     on_permission_mode = (fun _ -> ());
     on_plugin_panel_close = (fun () -> ());
     on_plugin_slots = (fun _ -> ([], []));
@@ -4709,6 +4710,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       ~default:"Enter text")
                  ?description:request.description ~hide_list:true
                  ~mask_filter:request.secret
+                 ~multiline_filter:request.multiline
                  ~buttons:[ (I18n.tr "Submit") ] [])
               with
               Tui_dialog.filter = Option.value request.value ~default:"";
@@ -4959,7 +4961,14 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              | _ -> ());
             wait dialog)
         | #Notty.Unescape.event as event -> (
-            let key = Tui_notty.dialog_key_of_event event in
+            let key =
+              (* unbracketed paste sends LF per line: in a
+                 multiline textbox that is a new line, not a
+                 swallowed key (lines would concatenate) *)
+              if request.multiline && Tui_notty.is_newline event
+              then Tui_dialog.Enter
+              else Tui_notty.dialog_key_of_event event
+            in
             (* DialogSelect actions: bound keys trigger without
                closing; selection-required needs a selection *)
             let action_index =
@@ -5008,6 +5017,33 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 Json.Bool true
             | "confirm", Tui_dialog.Char ("n" | "N"), _ ->
                 Json.Bool false
+            | "prompt", Tui_dialog.Ctrl_s, _
+              when request.multiline ->
+                Json.String dialog.filter
+            | "prompt", Tui_dialog.Enter, _
+              when request.multiline ->
+                (* Enter adds a line in the multiline textbox;
+                   Ctrl+S (or clicking Submit) submits *)
+                let cursor =
+                  max 0
+                    (min
+                       (String.length dialog.Tui_dialog.filter)
+                       dialog.Tui_dialog.filter_cursor)
+                in
+                wait
+                  {
+                    dialog with
+                    Tui_dialog.filter =
+                      String.sub dialog.Tui_dialog.filter 0
+                        cursor
+                      ^ "\n"
+                      ^ String.sub dialog.Tui_dialog.filter
+                          cursor
+                          (String.length
+                             dialog.Tui_dialog.filter
+                          - cursor);
+                    filter_cursor = cursor + 1;
+                  }
             | "prompt", Tui_dialog.Enter, _ -> Json.String dialog.filter
             | ("alert" | "show"), Tui_dialog.Enter, _ -> Json.Null
             | _, Tui_dialog.Ctrl_c, _
@@ -5852,6 +5888,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                      show_plugin_toast toast;
                      draw ~force:true ())
                    id input
+                   (Tui_app.tui !state).Tui.session.Session.id
                in
                (* Generic plugin layout request (dispatch_result
                   layout): {"split": ...} splits/closes/focuses a

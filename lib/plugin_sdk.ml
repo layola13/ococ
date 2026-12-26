@@ -249,8 +249,15 @@ let next_reverse_id = ref 1
    immediately (poll [cancelled] from long-running tool /
    hook code and stop cooperatively), everything else lands
    in [pending] for [take_matching] consumers (the serve
-   loop and [call_host] awaits). TUI/frontend serve modes
-   never start the reader and keep the legacy direct reads. *)
+   loop and [call_host] awaits). [serve_tui] starts it too:
+   a panel command runs [dialog_loading] work on a thread
+   while the main thread awaits [dialog_result], and that
+   work may issue reverse RPCs ([call_host], e.g. swarm
+   pool.add -> board.subscribe / session.spawn). Without
+   one reader demultiplexing by frame kind the two awaits
+   race on stdin, each discarding the other's reply, and
+   the loading dialog sticks on Working forever. Frontend
+   serve modes keep the legacy direct reads. *)
 let inbox_mutex = Mutex.create ()
 let inbox_cond = Condition.create ()
 let pending : Json.t list ref = ref []
@@ -905,6 +912,11 @@ type tui_command = {
   description : string option;
   slash_name : string option;
   slash_arguments : bool;
+  (* generic prompt-prefix intercept: a composer paste/submit
+     whose trimmed text starts with this prefix dispatches
+     this command with the text instead of sending it to the
+     model (e.g. cxu share strings) *)
+  prompt_prefix : string option;
   run : string option -> (string list, string) result;
   (* returns toast messages *)
   run_theme : string option -> Json.t option;
@@ -942,6 +954,13 @@ type tui_command = {
      footer templates rendered by the host) *)
 }
 
+(* Coordinator session of the dispatch currently running
+   (host sends sessionID in the dispatch frame; "" when the
+   host did not). Session-scoped plugins bind/filter by it. *)
+let dispatch_session_id = ref ""
+
+let current_session_id () = !dispatch_session_id
+
 let default_tui_command ~key =
   {
     key;
@@ -950,6 +969,7 @@ let default_tui_command ~key =
     description = None;
     slash_name = None;
     slash_arguments = false;
+    prompt_prefix = None;
     run = (fun _ -> Ok []);
     run_theme = (fun _ -> None);
     run_permission = (fun _ -> None);
@@ -980,17 +1000,32 @@ let dialog_emit fields =
   seq
 
 let dialog_await () =
-  let rec await () =
-    match input_line stdin with
-    | exception End_of_file -> Json.Null
-    | line -> (
-        match Json.parse line with
-        | Ok json
-          when string_field "type" json = Some "dialog_result" ->
-            Option.value (Json.find "value" json) ~default:Json.Null
-        | _ -> await ())
-  in
-  await ()
+  if !reader_started then
+    (* Reader thread owns stdin: reverse-RPC replies and
+       host requests stay queued for their own consumers
+       instead of being read and discarded here. *)
+    match
+      take_matching (fun json ->
+          string_field "type" json = Some "dialog_result")
+    with
+    | Some json ->
+        Option.value (Json.find "value" json) ~default:Json.Null
+    | None -> Json.Null
+  else
+    let rec await () =
+      match input_line stdin with
+      | exception End_of_file -> Json.Null
+      | line -> (
+          match Json.parse line with
+          | Ok json
+            when string_field "type" json = Some "dialog_result" ->
+              Option.value (Json.find "value" json) ~default:Json.Null
+          | Ok json ->
+              Queue.push json stashed;
+              await ()
+          | Error _ -> await ())
+    in
+    await ()
 
 let dialog_request fields =
   ignore (dialog_emit fields);
@@ -1146,7 +1181,7 @@ let dialog_select ~title ?placeholder ?current ?filter options =
 
 (* Returns entered text, None on esc/cancel. *)
 let dialog_prompt ~title ?description ?placeholder ?value
-    ?(secret = false) () =
+    ?(secret = false) ?(multiline = false) () =
   let fields =
     [ ("kind", Json.String "prompt"); ("title", Json.String title) ]
     @ (match description with
@@ -1156,6 +1191,8 @@ let dialog_prompt ~title ?description ?placeholder ?value
        | Some p -> [ ("placeholder", Json.String p) ]
        | None -> [])
     @ (if secret then [ ("secret", Json.Bool true) ] else [])
+    @ (if multiline then [ ("multiline", Json.Bool true) ]
+       else [])
     @
     match value with
     | Some v -> [ ("value", Json.String v) ]
@@ -1272,10 +1309,12 @@ let command_json (command : tui_command) =
     @ (match command.slash_name with
        | Some slash -> [ ("slash", Json.String slash) ]
        | None -> [])
-    @
-    if command.slash_arguments then
-      [ ("arguments", Json.Bool true) ]
-    else []
+    @ (if command.slash_arguments then
+         [ ("arguments", Json.Bool true) ]
+       else [])
+    @ (match command.prompt_prefix with
+       | Some prefix -> [ ("promptPrefix", Json.String prefix) ]
+       | None -> [])
     @
     match command.context_menu with
     | Some title -> [ ("contextMenu", Json.String title) ]
@@ -1327,19 +1366,26 @@ let serve_tui (plugin : tui_plugin) =
   let commands_json () =
     Json.Array (List.map command_json (current_commands plugin))
   in
+  start_reader ();
   let rec loop () =
-    match input_line stdin with
-    | exception End_of_file -> ()
-    | line -> (
-        match Json.parse line with
-        | Error _ -> loop ()
-        | Ok json -> (
+    match
+      take_matching (fun json ->
+          match string_field "type" json with
+          | Some "dialog_result" -> false
+          | Some _ -> true
+          | None -> false)
+    with
+    | None -> ()
+    | Some json -> (
             match string_field "type" json with
             | Some "dispatch" ->
                 let id =
                   Option.value (string_field "id" json) ~default:""
                 in
                 let input = string_field "input" json in
+                dispatch_session_id :=
+                  Option.value (string_field "sessionID" json)
+                    ~default:"";
                 let command =
                   List.find_opt
                     (fun (c : tui_command) ->
@@ -1453,7 +1499,7 @@ let serve_tui (plugin : tui_plugin) =
                 emit
                   (Json.Object
                      [ ("type", Json.String "cleanup_result") ])
-            | _ -> loop ()))
+            | _ -> loop ())
   in
   loop ()
 

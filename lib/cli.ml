@@ -36,7 +36,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.202)";
+      "  OpenCode command line interface (opencode-fast 0.1.203)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -5300,6 +5300,7 @@ let tui_plugin_dispatch_hook :
      (Lite_stub.Tui_plugin_js.toast -> unit) ->
      string ->
      string option ->
+     string ->
      Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
      * string option * string option * string option)
     option
@@ -10910,7 +10911,6 @@ None
    (collecting text, overflow mapped to the goal layer's
    ContextOverflow convention), compaction admission, rpc changed
    onto the server event bus when serving. *)
-let goal_event_producer : unit option ref = ref None
 
 (* ---------- generic plugin host hooks (session.*/quota) ----------
 
@@ -15945,14 +15945,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 (!last_plugin_slot_texts, [])
               end);
           on_plugin_command =
-            (fun on_dialog on_toast id input ->
+            (fun on_dialog on_toast id input session_id ->
               Mutex.lock plugin_pipe_mutex;
               Fun.protect
                 ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch ->
-                      dispatch on_dialog on_toast id input
+                      dispatch on_dialog on_toast id input session_id
                   | None -> ([], None, None, None, None, None)));
           on_service_restart =
             (fun () ->

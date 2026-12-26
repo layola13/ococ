@@ -93,6 +93,23 @@ let split_context_menu () =
    CLI's config pointing at the cxu gateway + current
    relay, off restores the original, status explains.
    Info-bar icon per client while on. *)
+
+(* relay on with nothing usable guides into the replay
+   panel instead of a dead-end error dialog *)
+let relay_guide message =
+  let prefix = "cxu-guide: " in
+  if
+    String.length message >= String.length prefix
+    && String.sub message 0 (String.length prefix) = prefix
+  then begin
+    dialog_toast ~title:"cxu relay"
+      (String.sub message (String.length prefix)
+         (String.length message - String.length prefix));
+    ignore (Cxu_panels.replay_panel ());
+    true
+  end
+  else false
+
 let relay_client_command (client : Cxu_common.relay_client) =
   let slash = "cxu-relay-" ^ client.rc_id in
   {
@@ -137,9 +154,10 @@ let relay_client_command (client : Cxu_common.relay_client) =
                    ~title:(client.rc_icon ^ " " ^ client.rc_label)
                    message
            | Some (Error message) ->
-               dialog_alert
-                 ~title:(client.rc_icon ^ " " ^ client.rc_label)
-                 ~message ()
+               if not (relay_guide message) then
+                 dialog_alert
+                   ~title:(client.rc_icon ^ " " ^ client.rc_label)
+                   ~message ()
            | None -> ());
           Ok []
         with exn ->
@@ -194,8 +212,9 @@ let relay_setall_command () =
                dialog_alert ~title:"cxu relay setall"
                  ~message:(String.concat "\n" lines) ()
            | Some (Error message) ->
-               dialog_alert ~title:"cxu relay setall"
-                 ~message ()
+               if not (relay_guide message) then
+                 dialog_alert ~title:"cxu relay setall"
+                   ~message ()
            | None -> ());
           Ok []
         with exn ->
@@ -204,22 +223,148 @@ let relay_setall_command () =
           Ok []);
   }
 
-(* /cxu-logo on|off|status (user 2026-12-26): home first-screen
-   wordmark OPENCODE <-> OPENFAST (openfast chosen over cxucode:
-   cxu is the plugin name, fast is the product positioning).
-   Persists cli.json "logo"; core reads it live (mtime cache),
-   so the home logo swaps without restart and first frame
-   never waits on this plugin. *)
+(* /cxu-logo on|off|status|set TEXT|diy TEXT (user
+   2026-12-26): home first-screen wordmark. on = OPENFAST
+   (or the DIY text when set), off = opencode, set/diy TEXT
+   = custom wordmark in the original glyph geometry
+   (1-10 chars A-Z 0-9 - _ . !). Persists cli.json "logo"
+   + "logo_text"; core reads it live (mtime cache), so the
+   home logo swaps without restart and first frame never
+   waits on this plugin. *)
 let logo_command () =
+  let cli_path =
+    Filename.concat (Cxu_common.config_dir ()) "cli.json"
+  in
+  let read_cli () =
+    Option.value (Cxu_common.read_json_file cli_path)
+      ~default:(Json.Object [])
+  in
+  let current () =
+    let cli = read_cli () in
+    let mode =
+      match Json.find "logo" cli with
+      | Some (Json.String m) -> m
+      | _ -> "opencode"
+    in
+    let text =
+      match Json.find "logo_text" cli with
+      | Some (Json.String t) when t <> "" -> Some t
+      | _ -> None
+    in
+    (mode, text)
+  in
+  let apply mode text =
+    let cli = read_cli () in
+    let cli = Cxu_common.set_field "logo" (Json.String mode) cli in
+    let cli =
+      match text with
+      | Some t -> Cxu_common.set_field "logo_text" (Json.String t) cli
+      | None -> cli
+    in
+    Cxu_common.write_file ~perm:0o644 cli_path
+      (Json.to_string_pretty cli ^ "\n")
+  in
+  let valid text =
+    let n = String.length text in
+    n >= 1 && n <= 10
+    && String.for_all
+         (fun c ->
+           (c >= 'A' && c <= 'Z')
+           || (c >= '0' && c <= '9')
+           || c = '-' || c = '_' || c = '.' || c = '!')
+         text
+  in
+  let usage =
+    "usage: /cxu-logo on|off|status|set TEXT (DIY logo, \
+     1-10 chars A-Z 0-9 - _ . !)"
+  in
+  {
+    (default_tui_command ~key:"cxu-logo") with
+    id = Some "cxu-logo";
+    title = Some "cxu logo";
+    description =
+      Some "Home logo OPENFAST/DIY on|off|status|set TEXT";
+    slash_name = Some "cxu-logo";
+    slash_arguments = true;
+    run =
+      (fun input ->
+        try
+          let raw = String.trim (Option.value input ~default:"") in
+          let word, rest =
+            match String.index_opt raw ' ' with
+            | Some i ->
+                ( String.lowercase_ascii (String.sub raw 0 i),
+                  String.trim
+                    (String.sub raw (i + 1)
+                       (String.length raw - i - 1)) )
+            | None -> (String.lowercase_ascii raw, "")
+          in
+          match word with
+          | "on" -> (
+              match current () with
+              | _, Some text ->
+                  apply "custom" (Some text);
+                  Ok [ "logo: " ^ text ^ " (DIY, home first screen)" ]
+              | _, None ->
+                  apply "openfast" None;
+                  Ok [ "logo: OPENFAST (home first screen)" ])
+          | "off" ->
+              apply "opencode" None;
+              Ok [ "logo: opencode (home first screen)" ]
+          | "set" | "diy" ->
+              let text = String.uppercase_ascii rest in
+              if text = "" then Error usage
+              else if not (valid text) then
+                Error
+                  ("logo text must be 1-10 chars A-Z 0-9 - _ . ! \
+                    (got '" ^ rest ^ "')")
+              else begin
+                apply "custom" (Some text);
+                Ok
+                  [
+                    "logo: " ^ text
+                    ^ " (DIY, home first screen; /cxu-logo off \
+                       to restore)";
+                  ]
+              end
+          | "clear" ->
+              apply "openfast" (Some "");
+              Ok [ "logo: OPENFAST (DIY text cleared)" ]
+          | "" | "status" ->
+              let mode, text = current () in
+              Ok
+                [
+                  (match (mode, text) with
+                   | "custom", Some t ->
+                       "logo: " ^ t
+                       ^ " DIY on (/cxu-logo set TEXT to change, \
+                          off to restore)"
+                   | "openfast", _ ->
+                       "logo: OPENFAST on (/cxu-logo set TEXT for \
+                          DIY, off to restore)"
+                   | _, Some t ->
+                       "logo: opencode off (DIY " ^ t
+                       ^ " saved; /cxu-logo on to use it)"
+                   | _, None ->
+                       "logo: opencode off (/cxu-logo on for \
+                          OPENFAST, set TEXT for DIY)");
+                ]
+          | other -> Error (usage ^ " (got '" ^ other ^ "')")
+        with exn ->
+          Error ("cxu-logo failed: " ^ Printexc.to_string exn));
+  }
+
+(* /cxu-tips on|off|status (user 2026-12-26, T3 Code prompt
+   prediction): composer ghost-text suggestion from prompt
+   history + common phrases, Tab accepts. Persists cli.json
+   "tips"; core reads it live, first frame never waits. *)
+let tips_command () =
   let cli_path =
     Filename.concat (Cxu_common.config_dir ()) "cli.json"
   in
   let current () =
     match Cxu_common.read_json_file cli_path with
-    | Some json -> (
-        match Json.find "logo" json with
-        | Some (Json.String "openfast") -> true
-        | _ -> false)
+    | Some json -> Json.find "tips" json = Some (Json.Bool true)
     | None -> false
   in
   let apply on =
@@ -229,18 +374,16 @@ let logo_command () =
     in
     Cxu_common.write_file ~perm:0o644 cli_path
       (Json.to_string_pretty
-         (Cxu_common.set_field "logo"
-            (Json.String (if on then "openfast" else "opencode"))
-            cli)
+         (Cxu_common.set_field "tips" (Json.Bool on) cli)
       ^ "\n")
   in
   {
-    (default_tui_command ~key:"cxu-logo") with
-    id = Some "cxu-logo";
-    title = Some "cxu logo";
+    (default_tui_command ~key:"cxu-tips") with
+    id = Some "cxu-tips";
+    title = Some "cxu tips";
     description =
-      Some "Home logo OPENFAST on|off|status";
-    slash_name = Some "cxu-logo";
+      Some "Prompt prediction ghost text on|off|status";
+    slash_name = Some "cxu-tips";
     slash_arguments = true;
     run =
       (fun input ->
@@ -252,24 +395,43 @@ let logo_command () =
           match arg with
           | "on" ->
               apply true;
-              Ok [ "logo: OPENFAST (home first screen)" ]
+              Ok [ "tips: on (ghost suggestion, Tab accepts)" ]
           | "off" ->
               apply false;
-              Ok [ "logo: opencode (home first screen)" ]
+              Ok [ "tips: off" ]
           | "" | "status" ->
               Ok
                 [
                   (if current () then
-                     "logo: OPENFAST on (/cxu-logo off to restore)"
-                   else
-                     "logo: opencode off (/cxu-logo on for OPENFAST)");
+                     "tips: on (/cxu-tips off to disable)"
+                   else "tips: off (/cxu-tips on to enable)");
                 ]
           | other ->
               Error
-                ("usage: /cxu-logo on|off|status (got '" ^ other
-               ^ "')")
+                ("usage: /cxu-tips on|off|status (got '" ^ other
+               ^ "')");
         with exn ->
-          Error ("cxu-logo failed: " ^ Printexc.to_string exn));
+          Error ("cxu-tips failed: " ^ Printexc.to_string exn));
+  }
+
+let share_command_entry () =
+  {
+    (default_tui_command ~key:"cxu-share") with
+    id = Some "cxu-share";
+    title = Some "cxu share";
+    description =
+      Some
+        "分享中转站: /cxu-share 生成/导入, /cxu-share <串> 密码导入 (paste in composer also works)";
+    slash_name = Some "cxu-share";
+    slash_arguments = true;
+    prompt_prefix = Some Cxu_share_common.prefix;
+    run =
+      (fun input ->
+        try Cxu_panels.share_command input
+        with exn ->
+          dialog_alert ~title:"cxu share failed"
+            ~message:(Printexc.to_string exn) ();
+          Ok []);
   }
 
 let panel_commands () =
@@ -316,7 +478,7 @@ let panel_commands () =
         request)
       Cxu_panels.access_panel;
   ]
-  @ [ logo_command () ]
+  @ [ logo_command (); tips_command (); share_command_entry () ]
   @ relay_client_commands ()
   @ [ relay_setall_command () ]
   @ split_context_menu ()

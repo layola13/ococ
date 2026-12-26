@@ -87,12 +87,13 @@ let () =
   check "quoted trailing space" (field_json "x: !!null \"null \"" = None);
   check "block clip tilde" (field_json "x: !!null |\n  ~" = None);
   check "flow plain foo" (field_json "x: [!!null foo]" = None);
-  (* an aliased scalar resolves on its content (par731 model) *)
+  (* an alias node under a tag is a js-yaml parse error
+     (par743 supersedes the par731 aliased-content model) *)
   check "alias empty string"
     (field_json "a: &a \"\"\nx: !!null *a" = None);
   check "alias quoted null"
-    (field_json "a: &a \"null\"\nx: !!null *a" = Some "null");
-  check "alias tilde" (field_json "a: &a ~\nx: !!null *a" = Some "null");
+    (field_json "a: &a \"null\"\nx: !!null *a" = None);
+  check "alias tilde" (field_json "a: &a ~\nx: !!null *a" = None);
   check "alias zero" (field_json "a: &a 0\nx: !!null *a" = None);
   (* colon in the value: sanitize recovers the literal text *)
   check "quoted colon sanitize"

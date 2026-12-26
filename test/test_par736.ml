@@ -79,12 +79,13 @@ let () =
   check "flow empty node" (field_json "x: [!!binary, 1]" = Some "[null,1]");
   check "flow quoted" (field_json "x: [!!binary \"aGk=\"]" = Some "[null]");
   check "flow quoted tilde" (field_json "x: [!!binary \"~\"]" = None);
+  (* an alias node under a tag errors in flow too (par743) *)
   check "flow alias true"
-    (field_json "a: &a true\nx: [!!binary *a]" = Some "[null]");
+    (field_json "a: &a true\nx: [!!binary *a]" = None);
   check "flow alias false"
     (field_json "a: &a false\nx: [!!binary *a]" = None);
   check "flow alias string"
-    (field_json "a: &a \"aGk=\"\nx: [!!binary *a]" = Some "[null]");
+    (field_json "a: &a \"aGk=\"\nx: [!!binary *a]" = None);
   (* top-level plain and other tags are unchanged *)
   check "top tilde still error" (field_json "x: !!binary ~" = None);
   check "top leading zeros still buffer"

@@ -122,7 +122,8 @@ let () =
   in
   let candidates = { Tui_input.no_candidates with commands } in
   (* empty search is not capped at 10 (only the fuzzysort branch
-     slices); a searched list is *)
+     slices); a searched prefix family is not either since
+     2026-12-26 *)
   let state =
     Tui_input.refresh_autocomplete (Tui_input.of_text "/") candidates
   in
@@ -131,8 +132,8 @@ let () =
   let state =
     Tui_input.refresh_autocomplete (Tui_input.of_text "/cmd") candidates
   in
-  check "command searched capped at 10"
-    (List.length (options_of state) = 10);
+  check "command searched prefix uncapped"
+    (List.length (options_of state) = 15);
   (* reference: skills, references, agents, then files; empty
      search uncapped, searched capped at 10 *)
   let candidates =

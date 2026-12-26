@@ -2783,6 +2783,7 @@ type dialog_request = {
   placeholder : string option;
   value : string option;
   secret : bool;
+  multiline : bool;
   confirm_label : string option;
   cancel_label : string option;
   danger : bool;

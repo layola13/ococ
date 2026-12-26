@@ -194,6 +194,11 @@ type state = {
      oldest first, as (text, byte offset append_entry put it at),
      so redo takes back exactly those segments *)
   restored : (string * int) list;
+  (* /cxu-tips (user 2026-12-26, T3 Code prompt prediction):
+     ghost-text prompt suggestion from history + common phrases,
+     Tab accepts. Off unless cli.json "tips": true (cxu plugin
+     writes it; core syncs the flag, first frame never waits). *)
+  tips : bool;
 }
 
 let create ?(width = 80) ?(paste_full = false) ?(history = []) () =
@@ -216,6 +221,7 @@ let create ?(width = 80) ?(paste_full = false) ?(history = []) () =
     dismissed = None;
     goal_col = None;
     restored = [];
+    tips = false;
   }
 
 let of_text ?width ?paste_full ?history text =
@@ -227,8 +233,12 @@ let of_text ?width ?paste_full ?history text =
    the prompt.paste config live outside the composer in the
    original, so replacing the draft keeps both. *)
 let fresh state =
-  create ~width:state.width ~paste_full:state.paste_full
-    ~history:state.history ()
+  {
+    (create ~width:state.width ~paste_full:state.paste_full
+       ~history:state.history ())
+    with
+    tips = state.tips;
+  }
 
 (* --- UTF-8 helpers --- *)
 
@@ -1298,7 +1308,13 @@ let slash_head_js text =
 (* prompt/autocomplete.tsx: fuzzysort.go over value (trimEnd),
    description for slash commands only, and aliases joined with a
    space; threshold 0.5 for references, 0 for commands, limit 10;
-   a prefix or alias match doubles the score. The scoreFn's
+   a prefix or alias match doubles the score. User-ordered
+   deviation (2026-12-26): plugin command families (/cxu-...,
+   /cxu-relay-...) outgrew the limit, so command prefix matches are
+   never truncated -- all of them list first (the popup scrolls),
+   and non-prefix fuzzy matches only fill the list up to the
+   original 10. Reference filtering keeps the original limit.
+   The scoreFn's
    1 + frecency factor reads obj.path, which no non-file option
    carries -- skills, reference aliases, agents and commands are
    built without one (the alias's name is the inserted part's
@@ -1337,7 +1353,18 @@ let filter_options mode query options =
         (trim_end
            (if starts_with prefix opt.display then opt.display else opt.value))
     in
-    Fuzzy.go ~threshold ~limit:10
+    let is_prefix (opt : completion_option) =
+      starts_with (prefix ^ query) (target opt)
+      || matched_alias query opt <> None
+    in
+    (* command mode ranks every candidate so no prefix match can
+       fall below the cut; reference/directory keep limit 10 *)
+    let limit =
+      match mode with
+      | Command -> List.length options
+      | Reference | Directory -> 10
+    in
+    Fuzzy.go ~threshold ~limit
       ~keys:(fun (opt : completion_option) ->
         [
           Some (target opt);
@@ -1345,14 +1372,19 @@ let filter_options mode query options =
           Some (String.concat " " opt.aliases);
         ])
       ~score_fn:(fun _scores combined index ->
-        let opt = arr.(index) in
-        if
-          starts_with (prefix ^ query) (target opt)
-          || matched_alias query opt <> None
-        then combined *. 2.0
-        else combined)
+        if is_prefix arr.(index) then combined *. 2.0 else combined)
       search options
     |> List.map (fun i -> arr.(i))
+    |> (fun ranked ->
+         match mode with
+         | Reference | Directory -> ranked
+         | Command ->
+             (* prefix matches first, all of them; fuzzy matches
+                fill only up to the original 10 rows total *)
+             let prefix_matches, rest = List.partition is_prefix ranked in
+             let fill = max 0 (10 - List.length prefix_matches) in
+             prefix_matches
+             @ List.filteri (fun i _ -> i < fill) rest)
     |> List.map (fun (opt : completion_option) ->
            match matched_alias query opt with
            | None -> opt
@@ -1689,7 +1721,7 @@ let take n list = List.filteri (fun i _ -> i < n) list
    trigger opens reference completion; whitespace or moving before the
    trigger hides it. Options: reference = skills, references, agents
    (fuzzy) then files (pre-ranked), capped at 10; command = commands
-   sorted by display. *)
+   sorted by display, prefix matches uncapped (filter_options). *)
 let refresh_autocomplete state candidates =
   if state.dismissed = Some state.text then { state with autocomplete = None }
   else
@@ -1743,7 +1775,7 @@ let refresh_autocomplete state candidates =
               candidates.commands
           in
           if query = "" then commands
-          else take 10 (filter_options Command query commands)
+          else filter_options Command query commands
       | Reference -> (
           (* reference-completion.ts matchReferenceQuery: exact
              @alias lists only that reference -- every row the
@@ -2038,6 +2070,7 @@ let known_plugin_slash name =
       "swarm";
       "swarm-threads";
       "cxu-replay";
+      "cxu-share";
       "cxu-git";
       "cxu-explorer";
       "cxu-theme";
@@ -2045,6 +2078,7 @@ let known_plugin_slash name =
       "cxu-splitview";
       "cxu-access";
       "cxu-logo";
+      "cxu-tips";
       "cxu-savmtool";
       "cxu-savmtool-config";
       "savm-safe";
@@ -3033,6 +3067,55 @@ let chip_starting_at state =
            (fun acc (_, stop) -> max acc stop)
            state.cursor ranges)
 
+(* /cxu-tips ghost suggestion: most recent history prompt with
+   the current text as prefix, else a common phrase. Only at
+   end of input, normal mode, no autocomplete popup, at least
+   2 chars typed, single line. Returns the suffix to show. *)
+let tips_common =
+  [
+    "Fix the failing tests";
+    "Explain this codebase";
+    "Review the changes and fix any issues";
+    "Run the tests and fix failures";
+    "Commit and push the changes";
+    "修复失败的测试";
+    "检查并修复这个问题";
+    "继续刚才的任务";
+    "打包发小版本";
+    "核实并修复";
+  ]
+
+let tips_suggestion state =
+  if
+    (not state.tips) || state.mode <> Normal
+    || state.autocomplete <> None
+    || state.cursor <> String.length state.text
+    || String.length state.text < 2
+    || String.contains state.text '\n'
+    || String.starts_with ~prefix:"/" state.text
+  then None
+  else
+    let prefix = state.text in
+    let matches s =
+      String.length s > String.length prefix
+      && String.sub s 0 (String.length prefix) = prefix
+    in
+    let from_history =
+      List.rev state.history
+      |> List.find_map (fun (e : history_entry) ->
+             if matches e.text then Some e.text else None)
+    in
+    let full =
+      match from_history with
+      | Some _ as hit -> hit
+      | None -> List.find_opt matches tips_common
+    in
+    Option.map
+      (fun s ->
+        String.sub s (String.length prefix)
+          (String.length s - String.length prefix))
+      full
+
 let step state key =
   (* Autocomplete layer claims its keys first. *)
   match (state.autocomplete, key) with
@@ -3275,7 +3358,11 @@ let step state key =
                     else state)
           in
           (state, Continue)
-      | Tab | Ctrl_p | Ctrl_n | Other -> (state, Continue))
+      | Tab -> (
+          match tips_suggestion state with
+          | Some suffix -> (insert_text state suffix, Continue)
+          | None -> (state, Continue))
+      | Ctrl_p | Ctrl_n | Other -> (state, Continue))
 
 (* After a text-changing key the caller refreshes autocomplete with fresh
    candidates (Autocomplete.onInput); this is the combined convenience. *)

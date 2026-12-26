@@ -229,10 +229,19 @@ There are no per-action commands:
                Maps onto opencode permission rules +
                prompt/autoaccept mode; footer icon shows the
                current preset (🔒/📁/🔓/⚠)
-/cxu-logo on|off|status
-               Home first-screen wordmark: on = OPENFAST,
-               off = opencode (default). Persists cli.json
-               logo, swaps live without restart.
+/cxu-logo on|off|status|set TEXT
+               Home first-screen wordmark: on = OPENFAST
+               (or your DIY text), off = opencode (default),
+               set TEXT = DIY logo in the original glyph
+               style (1-10 chars A-Z 0-9 - _ . !), clear =
+               drop DIY text. Persists cli.json logo +
+               logo_text, swaps live without restart.
+/cxu-tips on|off|status
+               Prompt prediction (T3 Code style): ghost-text
+               suggestion while typing from prompt history +
+               common phrases, Tab accepts. Local only, no
+               model call, typing never blocks. Persists
+               cli.json tips.
 /cxu-relay-setall on|off|status
                One shot over all 14 CLIs below (opencode
                excluded): per-client ok/skipped/failed

@@ -21,6 +21,7 @@ type command = {
   slash_name : string option;
   slash_aliases : string list;
   slash_arguments : bool;
+  prompt_prefix : string option;
   context_menu : string option;
   bind : string option;
   bind_disabled : bool; (* bind: false *)
@@ -85,6 +86,7 @@ type dialog_request = {
   placeholder : string option;
   value : string option;
   secret : bool;
+  multiline : bool;
   confirm_label : string option;
   cancel_label : string option;
   danger : bool; (* confirm defaults to Cancel unless false *)
@@ -158,6 +160,13 @@ type loaded = {
   pending_lines : string list ref;
   pid : int;
   mutable alive : bool;
+  (* Reverse RPC handler (board.*/session.*/quota.query/...):
+     a panel command's async work thread may call the host
+     while a dialog (e.g. dialog_loading Working) is open.
+     Serviced wherever plugin lines are read -- the request
+     loop and the dialog clear_poll drain -- otherwise the
+     reply never comes and the dialog sticks forever. *)
+  on_reverse : (string -> Json.t -> (Json.t, string) result) option;
 }
 
 
@@ -217,6 +226,7 @@ let commands_of_json = function
                     (match List.assoc_opt "arguments" fields with
                      | Some (Json.Bool b) -> b
                      | _ -> false);
+                  prompt_prefix = string_field fields "promptPrefix";
                   context_menu = string_field fields "contextMenu";
                   bind = string_field fields "bind";
                   bind_disabled =
@@ -317,6 +327,10 @@ let dialog_request_of_fields ?(size = "medium") ?(centered = false)
     value = string_field fields "value";
     secret =
       (match List.assoc_opt "secret" fields with
+       | Some (Json.Bool b) -> b
+       | _ -> false);
+    multiline =
+      (match List.assoc_opt "multiline" fields with
        | Some (Json.Bool b) -> b
        | _ -> false);
     confirm_label = string_field fields "confirmLabel";
@@ -515,6 +529,56 @@ let host_read_line ?(timeout_s = 120.) ic inbuf pending_lines =
           in
           go ())
 
+(* Service one reverse-RPC line {reverse_id, method, params}
+   from the plugin, replying on the same pipe. True when the
+   line was a reverse request (handled, never queued). *)
+let service_reverse_line ~oc ~on_reverse line =
+  match Json.parse line with
+  | Ok (Json.Object fields) -> (
+      let reverse_key, reverse_id =
+        match List.assoc_opt "reverse_id" fields with
+        | Some _ as found -> ("reverse_id", found)
+        | None -> ("reverseId", List.assoc_opt "reverseId" fields)
+      in
+      match (reverse_id, string_field fields "method") with
+      | Some reverse_id, Some method_name ->
+          let params =
+            Option.value (List.assoc_opt "params" fields)
+              ~default:(Json.Object [])
+          in
+          let outcome =
+            match on_reverse with
+            | Some handler -> (
+                match
+                  (try handler method_name params
+                   with exn -> Error (Printexc.to_string exn))
+                with
+                | Ok result ->
+                    Json.Object
+                      [ (reverse_key, reverse_id); ("result", result) ]
+                | Error text ->
+                    Json.Object
+                      [
+                        (reverse_key, reverse_id);
+                        ("error", Json.String text);
+                      ])
+            | None ->
+                Json.Object
+                  [
+                    (reverse_key, reverse_id);
+                    ( "error",
+                      Json.String
+                        ("Reverse RPC is not available: " ^ method_name) );
+                  ]
+          in
+          (try
+             output_string oc (Json.to_string outcome ^ "\n");
+             flush oc
+           with Sys_error _ -> ());
+          true
+      | _ -> false)
+  | _ -> false
+
 (* Non-blocking drain of host lines while a dialog is open:
    dialog_clear/dialog_set are consumed live, anything else
    queues for the request loop. Host EOF clears (PluginBoundary
@@ -571,16 +635,22 @@ let host_poll_dialog ?(seq = 0) loaded =
                         loaded.dialog_centered <- centered;
                         `Set (size, centered)
                     | _ ->
-                        loaded.pending_lines :=
-                          !(loaded.pending_lines) @ [ line ];
-                        lines ())
+                        if
+                          service_reverse_line ~oc:loaded.oc
+                            ~on_reverse:loaded.on_reverse line
+                        then lines ()
+                        else begin
+                          loaded.pending_lines :=
+                            !(loaded.pending_lines) @ [ line ];
+                          lines ()
+                        end)
              in
              lines ()
          | exception Unix.Unix_error _ -> `None)
   in
   try drain () with Unix.Unix_error _ -> `None
 
-let load ?(version = "2.6.6") entry =
+let load ?(version = "2.6.6") ?on_reverse entry =
   match resolve_entry entry with
   | None -> Error ("TUI plugin entry not found: " ^ entry)
   | Some resolved -> (
@@ -738,7 +808,10 @@ let load ?(version = "2.6.6") entry =
                      flush oc
                  | [] -> ());
                 read_ready ()
-            | _ -> Some line)
+            | _ ->
+                if service_reverse_line ~oc ~on_reverse line then
+                  read_ready ()
+                else Some line)
         | None -> None
       in
       (match read_ready () with
@@ -807,6 +880,7 @@ let load ?(version = "2.6.6") entry =
                        pending_lines;
                        pid;
                        alive = true;
+                       on_reverse;
                      }
                | _ ->
                    Error
@@ -853,6 +927,10 @@ let request ?on_dialog ?on_toast loaded payload =
         | None ->
             loaded.alive <- false;
             Error "TUI plugin exited"
+        | Some line
+          when service_reverse_line ~oc:loaded.oc
+                 ~on_reverse:loaded.on_reverse line ->
+            read ()
         | Some line -> (
             match Json.parse line with
             | Ok (Json.Object fields) -> (
@@ -1116,14 +1194,20 @@ let render_slots loaded (input : slot_input) =
 
 (* keymap.dispatch: run a registered command in the plugin,
    returning toasts it showed and any error. *)
-let dispatch ?on_dialog ?on_toast loaded ~id ?input () =
+let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
   let payload =
     Json.Object
       ([ ("type", Json.String "dispatch"); ("id", Json.String id) ]
+      @ (match input with
+         | Some input -> [ ("input", Json.String input) ]
+         | None -> [])
       @
-      match input with
-      | Some input -> [ ("input", Json.String input) ]
-      | None -> [])
+      (* generic hook: the coordinator session the command was
+         invoked from, so session-scoped plugins (swarm pool)
+         can bind/filter by it; absent on older hosts *)
+      match session_id with
+      | Some id when id <> "" -> [ ("sessionID", Json.String id) ]
+      | _ -> [])
   in
   match request ?on_dialog ?on_toast loaded payload with
   | Error _ as error -> error
