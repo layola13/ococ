@@ -5652,13 +5652,37 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
                 else None
               end
             in
+            (* Phase 225 memory: the fragmentation bound
+               is 2x the canonical segment count (row cap
+               or byte cap, whichever binds) + 8, not 1x
+               the row cap + 8.  Checkpointing every
+               256 KiB of journal appends a partial tail
+               segment per checkpoint (about 640 rows at
+               200 B/row), so base segments legitimately
+               run near 1.6x canonical; the old bound
+               then refused the lazy plan and every later
+               checkpoint materialised the whole table
+               (measured 56 MB peak at batch 250-500).
+               2x still refuses pathological
+               one-row-segment tables, whose directory
+               and scan costs are the bound's purpose. *)
+            let canonical_lb =
+              let payload =
+                Array.fold_left
+                  (fun acc seg -> acc + seg.seg_len)
+                  0 base_segments
+              in
+              max
+                ((n + segment_max_rows - 1)
+                 / segment_max_rows)
+                ((payload + segment_max_bytes - 1)
+                 / segment_max_bytes)
+            in
             (match packed with
              | Some packed
                when n = t.row_count
                     && Array.length base_segments
-                       <= (n + segment_max_rows - 1)
-                          / segment_max_rows
-                          + 8 ->
+                       <= (2 * canonical_lb) + 8 ->
                  Some (base_segments, base_rows, packed)
              | _ -> None)
         | _ -> None)
@@ -19586,6 +19610,44 @@ let checkpoint_evict_classified db path ~threshold_bytes =
         true)
       (compact_classified db path)
 
+(* Phase 225 memory: save and checkpoint in one fsync.
+   The serve commit used to append the journal frame
+   (fsync), then, when the journal tail crossed the
+   checkpoint threshold, compact the snapshot (temp
+   fsync + rename + directory fsync) -- two data
+   flushes for one ack, and the checkpoint had to stay
+   at 1 MiB to amortise them, which let resident refs
+   and retained heap pages grow between checkpoints
+   (the import peak).  When the tail plus the pending
+   journal crosses [threshold_bytes], write the
+   snapshot directly instead of appending first: the
+   pending rows are already in the overlay the
+   snapshot plan reads, the temp+fsync+rename+
+   directory-fsync discipline is the existing
+   save_snapshot one, and the ack still waits for it,
+   so atomicity and durability are unchanged -- a
+   crash before the rename keeps the old file and the
+   unacked batch, after it the batch is durable.
+   Below the threshold this is exactly
+   [save_classified].  Returns whether a checkpoint
+   snapshot was written (and resident rows evicted). *)
+let save_checkpoint_evict_classified db path
+    ~threshold_bytes =
+  let tail = max 0 (db.base_len - db.snapshot_len) in
+  if
+    db.base_path = Some path
+    && tail + db.journal_bytes >= threshold_bytes
+    && appendable_base db path
+    && not (savepoint_active db)
+  then
+    match save_snapshot db path with
+    | Error _ as e -> e
+    | Ok () ->
+        ignore (evict_tables db);
+        Ok true
+  else
+    Result.map (fun () -> false) (save_classified db path)
+
 (* Streaming bulk import: rows are pulled from [next]
    one at a time (never a whole-table list), inserted in
    chunks of [batch] rows, each chunk saved before the
@@ -25727,6 +25789,13 @@ let evict_tables db = with_db_lock db (fun () -> evict_tables db)
 let checkpoint_evict_classified db a1 ~threshold_bytes =
   with_db_lock db (fun () ->
       checkpoint_evict_classified db a1 ~threshold_bytes)
+
+
+let save_checkpoint_evict_classified db a1
+    ~threshold_bytes =
+  with_db_lock db (fun () ->
+      save_checkpoint_evict_classified db a1
+        ~threshold_bytes)
 
 
 let import_rows_batched_classified db a1 a2 ?batch

@@ -438,12 +438,14 @@ let () =
      | _ -> false);
   (* repeated one-row append rounds: lazy while the
      segment count stays within the fragmentation
-     bound, then a materializing regroup round *)
+     bound, then a materializing regroup round.
+     Phase 225: the bound is 2x canonical + 8 (was
+     1x + 8), so regrouping takes more rounds. *)
   let fpath = Filename.concat dir "fragment.duck" in
   ignore (build fpath);
   let lazy_rounds = ref 0 in
   let regrouped = ref false in
-  for round = 0 to 11 do
+  for round = 0 to 29 do
     let fdb = die (D.load fpath) in
     append_rows fdb "mid" (3000 + round) 1 200;
     die (D.save fdb fpath);
@@ -458,8 +460,8 @@ let () =
     (!lazy_rounds >= 4 && !regrouped);
   let fdb2 = die (D.load fpath) in
   check "fragment rounds data intact"
-    (List.length (die (D.select_all fdb2 "mid")) = 3012
-     && lookup_ok fdb2 "mid" 3011 200);
+    (List.length (die (D.select_all fdb2 "mid")) = 3030
+     && lookup_ok fdb2 "mid" 3029 200);
   (* corrupt prefix segment after cold append: the
      reused frame verification fails the compaction,
      file untouched, table still lazy with its overlay *)

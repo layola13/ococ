@@ -492,9 +492,28 @@ let reload srv =
    the plaintext work file then seals the commit; the
    ack still waits for the commit marker. *)
 let commit srv =
+  (* Phase 225 memory: checkpoint threshold 256 KiB of
+     journal (was 1 MiB), with the checkpoint folded
+     into the save itself (one fsync, see
+     Duck_db.save_checkpoint_evict_classified), so a
+     bulk import evicts resident rows every 256 KiB
+     instead of every 1 MiB without paying a second
+     data flush per checkpoint.  [checkpointed]
+     records that the main flush already evicted, so
+     the post-save checkpoint below is only the sealed
+     path and a retry for a tail the flush left. *)
+  let checkpointed = ref false in
   let main_flush () =
     match srv.sealed with
-    | None -> D.save_classified srv.db srv.db_path
+    | None -> (
+        match
+          D.save_checkpoint_evict_classified srv.db
+            srv.db_path ~threshold_bytes:(256 * 1024)
+        with
+        | Ok did ->
+            checkpointed := did;
+            Ok ()
+        | Error _ as e -> e)
     | Some session -> (
         match
           D.save_classified srv.db
@@ -565,13 +584,15 @@ let commit srv =
                   | Ok () -> compact_heap ()
                   | Error _ -> ())
               | _ -> ())
-       | None -> (
-           match
-             D.checkpoint_evict_classified srv.db srv.db_path
-               ~threshold_bytes:(1024 * 1024)
-           with
-           | Ok true -> compact_heap ()
-           | _ -> ()));
+       | None ->
+           if !checkpointed then compact_heap ()
+           else
+             match
+               D.checkpoint_evict_classified srv.db
+                 srv.db_path ~threshold_bytes:(256 * 1024)
+             with
+             | Ok true -> compact_heap ()
+             | _ -> ());
       Ok ()
   | Error _ as e ->
       ignore (reload srv);

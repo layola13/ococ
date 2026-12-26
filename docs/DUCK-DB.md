@@ -21546,3 +21546,123 @@ arena（batch=2000 约 400KiB 行数据）、refs
   不声称内存已打平 sqlite（导入仍高约
   2.29MB、点查约 0.99MB、空跑约 0.50MB，
   list 已低于），不声称 lion 合并门槛满足。
+
+## 第二百二十五阶段（2026-12-26，内存第八刀：checkpoint 并入 save 一次 fsync、256KiB 阈值、碎片界放宽，保持 PIE）
+
+人话：导入峰值的大头是 checkpoint 太稀。原来
+journal 攒满 1MiB 才 checkpoint 驱逐驻留行，
+且 checkpoint 是 append+fsync 之后再压实+
+fsync，一次 ack 两次落盘刷盘，所以阈值不敢
+降。lion 指出导入差过半是批大小换的，顺序
+调整为先解耦批大小/checkpoint 频率/fsync。
+本阶段把 checkpoint 并入 save 本身：journal
+尾+待写跨过 256KiB 时直接写快照（temp+
+fsync+rename+目录 fsync，沿用 save_snapshot
+纪律）代替先 append 再压实，一次 ack 一次
+刷盘，ack 仍等刷盘完成，耐久契约不变——
+rename 前崩溃是旧文件+未 ack 批，rename 后
+批已耐久。阈值 1MiB→256KiB 后驻留 refs 与
+保留 heap 页每 256KiB 清一次，导入峰值
+8444→6492KiB（batch=2000 中位），与 sqlite
+6176 差约 316；batch=500 峰值 6160，约与
+sqlite 持平，但逐批 fsync 使时间 8.7s，
+fsync 实测约 33ms/次是小批慢因，未用延迟
+fsync 换时间（那会改 ack 耐久契约）。不声称
+总峰值打平：空跑/点查仍高于 sqlite（下）。
+
+解耦后批曲线（10 万行、行宽约 200B、峰值
+KiB/时间 s，batch=500/2000 为 3 次中位，
+其余单次；改前为本机同 harness 基线）：
+125 行/批 7064/24.1→6536/22.4；250
+7004/11.3→6624/15.0；500 7484/7.6→
+6160/8.7；1000 7576/6.2→6352/6.3；2000
+8444/3.1→6492/3.6；4000 —→7592/3.2。
+峰值拐点在 500–2000 批、时间拐点在 2000
+批附近，交叠区取 batch=2000（峰值差
+sqlite 约 316KiB、时间约 3.6s）；客户端批
+大小仍由调用方定，服务端 checkpoint 频率
+已与批大小解耦（按 journal 字节）。中间
+实验：仅降阈值到 256KiB 不合并 fsync 时
+batch=2000 峰值 6540 但时间 6.1s（每批两次
+刷盘），合并后 6492/3.6s；逐 commit
+Gc.compact 无收益（8524），保留页随驻留
+refs 一起在 checkpoint 驱逐后才回落。
+
+碎片界：频繁 checkpoint 每轮追加一个不满
+1024 行的尾 segment，base segment 数合法地
+跑到 canonical 的约 1.6 倍；旧界（1×行帽
++8）于是拒绝 lazy plan、每轮 checkpoint
+整表物化——batch=250/500 配 256KiB 阈值
+实测峰值 56MB。界放宽为 2×canonical
+（行帽/字节帽取大者）+8，仍拒绝一行一
+segment 的病态表（目录与扫描成本是该界
+的用途）。放宽后小批峰值回到 6.0–6.6MB。
+
+逐项读数（10 万行、3 次中位 KiB，本机
+harness；sqlite 为任务给定同表读数
+4248/4444/6352/6176）：空跑（serve 空库+
+hello）5148（sqlite 4248，差约 900；与
+phase224 空跑口径不同，不直接比）；导入
+batch=2000 6492（sqlite 6176，差约 316，
+改前本机 8444）；点查（新 daemon 打开已有
+库点查一行）5536（sqlite 4444，差约
+1092）；list（同）6508（sqlite 6352，差约
+156，phase224 的 list 低于 sqlite 未在本
+harness 复现，如实记）。open 已有库不查
+5476，即 open 数据约 +328 于空跑，点查
+本身再加约 60；点查差主要仍是代码/
+frametable/重定位驻留，不是 open 数据，
+lazy open（catalog/索引 mmap 按需解析）
+本阶段未实施，留后续。
+
+GC 矩阵（OCAMLRUNPARAM，batch=2000+
+256KiB checkpoint，单次 KiB/s）：o=3
+6548/6.2、o=7 基线约 6540、o=15
+6896/6.7、O=50 6764/6.7、a=2（4.14
+默认即 best-fit）6644/4.5、minor 32k 词
+6880/6.4、minor 512 词 6592/4.7，均在
+噪声内，保持 space_overhead=7、minor
+2048 词、max_overhead=500。duck 二进制
+现尊重 OCAMLRUNPARAM（设了则不覆盖 GC
+参数），矩阵可复现。heap chunk 池不还 OS
+的剩余部分随 checkpoint 驱逐+compact
+回落（见批曲线），未见 GC 参数可再压。
+
+代码页盘点（符号体积）：Duck_db 682KiB、
+Stdlib 220、CamlinternalFormat 126、
+Duck_serve 119、Duck_fts 89、Duck_sealed
+58、Unix 28、Duck_tokenizer 19。Unix 函数
+面：duck 路径共 48 个 Unix 函数/类型，
+自有 C stub 替代须同时覆盖 Windows 语义
+与 Unix_error 异常面，且 descriptor 总数
+约 1.5 万、去掉 Unix+Format 约 1500 仍
+跨不过 8191 的哈希表减半阈值，本阶段只
+盘点评估、未实施。Duck_fts/Duck_sealed
+冷拆同理（manager 创建本身平凡，冷页
+主要不在初始化）；-inline 矩阵因 duck 与
+ococ 共用一库、无法只对 duck 施加，未取
+（phase222 已测 -inline 0 小收益）。fork
+import worker 评估未取：daemon 本就是独立
+进程，fork 只把峰值搬到子进程且引入
+lease/锁复杂度。RELR 双构建待用户裁定
+未取；保持 PIE。
+
+- 验证：新增 test_duck_phase225 15/15 ok
+  （阈值下 append 不 checkpoint、跨阈值
+  save 内 checkpoint+驱逐、reload 等价、
+  80×500 小批反复 checkpoint 后表保持
+  lazy 且 fold/点查/reload 正确、savepoint
+  回滚）。全量 test_duck_* 读数见提交信息。
+  TMPDIR 钉 .tmp-mem225 并清理，_build-sq
+  未提交。
+- 未验证/诚实界：真实 opencode.db 本体
+  差分、FTS 真实语料同序未验；256KiB
+  checkpoint 的写放大在更大库（目录/
+  索引合并随规模增长）未量；sealed 主库
+  仍走 reseal 阈值、未并入本刀；lazy
+  open、Unix/Format 替代、冷模块拆分未
+  实施（盘点如上）；小批时间仍被逐批
+  fsync 主导，未以延迟 fsync 换；不声称
+  内存已打平 sqlite（导入差约 316KiB、
+  点查约 1092、空跑约 900、list 约
+  156），不声称 lion 合并门槛满足。

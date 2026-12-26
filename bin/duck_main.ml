@@ -66,14 +66,20 @@ let () =
      knee.  The trade is more frequent
      minor/major collections on allocation-heavy bulk
      work; the embedded library keeps the host's GC
-     settings. *)
-  Gc.set
-    {
-      (Gc.get ()) with
-      Gc.space_overhead = 7;
-      Gc.max_overhead = 500;
-      Gc.minor_heap_size = 2048;
-    };
+     settings.  Phase 225: an explicit OCAMLRUNPARAM
+     wins over these defaults (the runtime has already
+     applied it), so GC matrices are reproducible
+     without a rebuild; unset keeps the tuned values. *)
+  (match Sys.getenv_opt "OCAMLRUNPARAM" with
+   | Some _ -> ()
+   | None ->
+       Gc.set
+         {
+           (Gc.get ()) with
+           Gc.space_overhead = 7;
+           Gc.max_overhead = 500;
+           Gc.minor_heap_size = 2048;
+         });
   let args = Array.to_list Sys.argv |> List.tl in
   let args =
     match args with "duck" :: rest -> rest | _ -> args
