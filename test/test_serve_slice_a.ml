@@ -108297,4 +108297,216 @@ None, None ));
      && fresh.Session.outcome = Some "succeeded"));
 
 
+
+  (* D354 (self-select, D353 sent 96772 awaiting booking, codemode
+     skipped): Form_elicitation deep boundary. D162 pins the main
+     credential/schema/answer paths; this pins the remainder:
+     substring false positives in credential_like_text and its
+     separator sensitivity, duplicate JSON keys resolving first-wins,
+     numeric coercion edges in field_of_json (2.0 int, 2.5/huge
+     rejected, nan bound kept), option value/description not scanned
+     for credentials, external/unknown types collecting secrets yet
+     rendering no properties, representable with null/array defaults
+     on a string select, number_json -0/tiny/nan/inf spellings,
+     negative length constraints, optional zero minItems kept,
+     requested_schema with empty fields, duplicate keys, a hidden
+     credential field still gating, a hidden unrepresentable default
+     ignored, when:null still rejecting, field_answer duplicate
+     content first-wins and duplicate custom append, answer action
+     case sensitivity and empty fields, create_params empty
+     toolCallId kept. Residuals pinned as-is: credential substrings
+     match inside innocent words (secretary, tokenizer), a hidden
+     password field blocks the whole schema although never shown,
+     when:null is treated as conditional, and nan/inf bounds render
+     as invalid JSON numbers. *)
+  (let module F = Form_elicitation in
+   let parse354 = Json.parse_exn in
+   let fld354 text =
+     match F.field_of_json (parse354 text) with
+     | Some field -> field
+     | None -> failwith "fld354"
+   in
+   let schema354 fields =
+     F.requested_schema ~form_elicitation:true
+       ~metadata:(Some (Json.Object [ ("kind", Json.String "question") ]))
+       ~fields:(List.map parse354 fields)
+   in
+   check "D354 credential substring false positives"
+     (F.credential_like_text "secretary"
+     && F.credential_like_text "TOKENIZER"
+     && F.credential_like_text "passwords"
+     && not (F.credential_like_text "api--key")
+     && not (F.credential_like_text "private  key")
+     && not (F.credential_like_text "pass word"));
+   check "D354 field duplicate keys first wins"
+     (match
+        F.field_of_json
+          (Json.Object
+             [
+               ("key", Json.String "first");
+               ("key", Json.String "second");
+               ("type", Json.String "string");
+               ("type", Json.String "number");
+               ("required", Json.Bool true);
+               ("required", Json.Bool false);
+             ])
+      with
+     | Some f -> f.F.key = "first" && f.F.type_ = "string" && f.F.required
+     | None -> false);
+   check "D354 field numeric coercion edges"
+     (let f =
+        match
+          F.field_of_json
+            (Json.Object
+               [
+                 ("key", Json.String "n");
+                 ("type", Json.String "number");
+                 ("minLength", Json.Number "2.0");
+                 ("maxLength", Json.Number "2.5");
+                 ("minItems", Json.Number "1e20");
+                 ("minimum", Json.Number "nan");
+                 ("maximum", Json.Number "inf");
+                 ("options", Json.String "nope");
+               ])
+        with
+        | Some f -> f
+        | None -> failwith "fld354 numeric"
+      in
+      f.F.min_length = Some 2 && f.F.max_length = None
+      && f.F.min_items = None
+      && (match f.F.minimum with Some v -> Float.is_nan v | None -> false)
+      && f.F.maximum = Some Float.infinity && f.F.options = []);
+   check "D354 option value and description not scanned"
+     (not
+        (F.credential_like
+           (fld354
+              {|{"key":"mode","type":"string","options":[{"value":"token","label":"Fast","description":"your password"}]}|}))
+     && F.credential_like
+          (fld354
+             {|{"key":"mode","type":"multiselect","options":[{"value":"x","label":"Secret"}]}|}));
+   check "D354 external and unknown collect secret render nothing"
+     (F.collects_secret (fld354 {|{"key":"password","type":"external"}|})
+     && F.collects_secret (fld354 {|{"key":"token","type":"date"}|})
+     && F.properties (fld354 {|{"key":"x","type":"date"}|}) = []
+     && (F.elicited (fld354 {|{"key":"password","type":"external","custom":true}|})).F.custom);
+   check "D354 representable null and array defaults"
+     (let select default =
+        fld354
+          (Printf.sprintf
+             {|{"key":"c","type":"string","default":%s,"options":[{"value":"a","label":"A"}]}|}
+             default)
+      in
+      F.representable (select "null") [ "c" ]
+      && F.representable (select {|["a"]|}) [ "c" ]
+      && not (F.representable (select {|["z"]|}) [ "c" ]));
+   check "D354 number_json spellings"
+     (F.number_json (-0.0) = Json.Number "0"
+     && F.number_json 0.00001 = Json.Number "1e-05"
+     && F.number_json Float.nan = Json.Number "nan"
+     && F.number_json Float.infinity = Json.Number "inf"
+     && F.number_json Float.neg_infinity = Json.Number "-inf");
+   check "D354 negative and zero constraints"
+     (F.string_constraints
+        (fld354 {|{"key":"s","type":"string","minLength":-3,"maxLength":-1}|})
+      = [ ("minLength", Json.Number "-3"); ("maxLength", Json.Number "-1") ]
+     && F.string_constraints
+          (fld354 {|{"key":"s","type":"string","required":true,"minLength":-3}|})
+        = [ ("minLength", Json.Number "1") ]
+     && F.properties
+          (fld354
+             {|{"key":"c","type":"multiselect","minItems":0,"options":[{"value":"a","label":"A"}]}|})
+        = [
+            ( "c",
+              parse354
+                {|{"type":"array","items":{"anyOf":[{"const":"a","title":"A"}]},"minItems":0}|} );
+          ]);
+   check "D354 schema empty fields"
+     (schema354 []
+      = Some
+          (parse354 {|{"type":"object","properties":{},"required":[]}|}));
+   check "D354 schema duplicate keys kept twice"
+     (match
+        schema354
+          [
+            {|{"key":"a","type":"string","required":true}|};
+            {|{"key":"a","type":"number","required":true}|};
+          ]
+      with
+     | Some (Json.Object top) -> (
+         match
+           (List.assoc_opt "properties" top, List.assoc_opt "required" top)
+         with
+         | Some (Json.Object props), Some (Json.Array req) ->
+             List.map fst props = [ "a"; "a" ]
+             && req = [ Json.String "a"; Json.String "a" ]
+         | _ -> false)
+     | _ -> false);
+   check "D354 schema hidden credential still gates"
+     (schema354
+        [
+          {|{"key":"password","type":"string","hidden":true,"default":"x"}|};
+          {|{"key":"a","type":"string"}|};
+        ]
+      = None);
+   check "D354 schema hidden unrepresentable ignored when null gates"
+     (schema354
+        [
+          {|{"key":"c","type":"string","hidden":true,"default":"z","options":[{"value":"a","label":"A"}]}|};
+          {|{"key":"a","type":"string"}|};
+        ]
+      <> None
+     && schema354 [ {|{"key":"a","type":"string","when":null}|} ] = None
+     && F.requested_schema ~form_elicitation:true
+          ~metadata:(Some (Json.Object [ ("kind", Json.Number "1") ]))
+          ~fields:[ parse354 {|{"key":"a","type":"string"}|} ]
+        = None);
+   check "D354 field_answer duplicate content first wins"
+     (F.field_answer
+        (fld354 {|{"key":"a","type":"string"}|})
+        [ ("a", Json.String "first"); ("a", Json.String "second") ]
+      = Some (Json.String "first")
+     && F.field_answer
+          (fld354
+             {|{"key":"c","type":"multiselect","custom":true,"options":[{"value":"a","label":"A"}]}|})
+          [
+            ("c", Json.Array [ Json.String "a" ]);
+            ("c_custom", Json.String "a");
+          ]
+        = Some (Json.Array [ Json.String "a"; Json.String "a" ]));
+   check "D354 field_answer nonselect custom ignored whitespace"
+     (F.field_answer
+        (fld354 {|{"key":"a","type":"string","custom":true}|})
+        [ ("a", Json.String "v"); ("a_custom", Json.String "mine") ]
+      = Some (Json.String "v")
+     && F.field_answer
+          (fld354
+             {|{"key":"c","type":"string","custom":true,"options":[{"value":"a","label":"A"}]}|})
+          [ ("c", Json.String "a"); ("c_custom", Json.String "\t\n ") ]
+        = Some (Json.String "a"));
+   check "D354 answer case and empty"
+     (F.answer ~fields:[] ~action:"accept" ~content:None = Some []
+     && F.answer
+          ~fields:[ parse354 {|{"key":"a","type":"string"}|} ]
+          ~action:"Accept"
+          ~content:(Some (parse354 {|{"a":"v"}|}))
+        = None
+     && F.answer
+          ~fields:
+            [
+              parse354 {|{"key":"a","type":"string"}|};
+              parse354 {|{"key":"a","type":"number"}|};
+            ]
+          ~action:"accept"
+          ~content:(Some (parse354 {|{"a":1}|}))
+        = Some [ ("a", Json.Number "1"); ("a", Json.Number "1") ]
+     && F.answer
+          ~fields:[ parse354 {|{"key":"a","type":"string"}|} ]
+          ~action:"accept" ~content:(Some (Json.Array []))
+        = Some []);
+   check "D354 create_params empty ids kept"
+     (F.create_params ~session_id:"" ~tool_call_id:"" ~message:""
+        ~requested_schema:Json.Null ()
+      = parse354
+          {|{"mode":"form","sessionId":"","toolCallId":"","message":"","requestedSchema":null}|}));
+
   print_endline "test_serve_slice_a ok"
