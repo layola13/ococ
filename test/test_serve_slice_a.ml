@@ -107235,4 +107235,115 @@ None, None ));
            && List.length !violations = 4
        | Ok _ -> false)));
 
+  (* D346 (self-select, D345 sent 96708 awaiting booking):
+     Bun_path deep remainder boundary. D74 pinned common_dirs
+     exact order, empty HOME/BUN_INSTALL, path_dirs splitting,
+     first PATH match, non-executable skip, symlink following,
+     directory-as-executable and present false. This face pins
+     the remainder: trailing-slash and relative HOME/BUN_INSTALL
+     shaping, degenerate PATH spellings, in_dirs edges, symlink
+     loops, permission bits, fifo-as-executable, getenv call
+     order, empty PATH falling through to common dirs, and
+     relative PATH dirs. Codemode skipped. Residuals pinned
+     as-is: a fifo named bun counts as executable (access X_OK
+     only), and relative HOME/BUN_INSTALL yield relative
+     candidate dirs resolved against the cwd. *)
+  check "D346 common_dirs trailing slash normalized"
+    (Bun_path.common_dirs
+       ~getenv:(function
+         | "HOME" -> Some "/h/"
+         | "BUN_INSTALL" -> Some "/opt/bun/"
+         | _ -> None)
+       ()
+     = [ "/opt/bun/bin"; "/h/.bun/bin"; "/h/.local/bin";
+         "/usr/local/bin"; "/opt/homebrew/bin"; "/h/.opencode/bin" ]);
+  check "D346 common_dirs root HOME and relative BUN_INSTALL"
+    (Bun_path.common_dirs
+       ~getenv:(function
+         | "HOME" -> Some "/"
+         | "BUN_INSTALL" -> Some "rel"
+         | _ -> None)
+       ()
+     = [ "rel/bin"; "/.bun/bin"; "/.local/bin"; "/usr/local/bin";
+         "/opt/homebrew/bin"; "/.opencode/bin" ]);
+  check "D346 common_dirs relative HOME stays relative"
+    (Bun_path.common_dirs
+       ~getenv:(function "HOME" -> Some "relhome" | _ -> None)
+       ()
+     = [ "relhome/.bun/bin"; "relhome/.local/bin"; "/usr/local/bin";
+         "/opt/homebrew/bin"; "relhome/.opencode/bin" ]);
+  check "D346 common_dirs getenv reads HOME then BUN_INSTALL"
+    (let calls = ref [] in
+     ignore
+       (Bun_path.common_dirs
+          ~getenv:(fun k ->
+            calls := k :: !calls;
+            None)
+          ());
+     List.rev !calls = [ "HOME"; "BUN_INSTALL" ]);
+  check "D346 path_dirs degenerate spellings"
+    (Bun_path.path_dirs (Some ":") = [ ""; "" ]
+     && Bun_path.path_dirs (Some "::") = [ ""; ""; "" ]
+     && Bun_path.path_dirs (Some "/only") = [ "/only" ]);
+  check "D346 executable empty and in_dirs empty"
+    (Bun_path.executable "" = None && Bun_path.in_dirs [] "bun" = None);
+  (let root = Filename.temp_file "d346-bun" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let mk dir perm =
+     ignore (Sys.command ("mkdir -p " ^ Filename.quote dir));
+     let p = Filename.concat dir "bun" in
+     let oc = open_out p in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod p perm;
+     p
+   in
+   let noenv = fun _ -> None in
+   let a = Filename.concat root "a" in
+   let bun_a = mk a 0o755 in
+   check "D346 in_dirs trailing slash and dotdot verbatim"
+     (Bun_path.in_dirs [ a ^ "/" ] "bun" = Some bun_a
+      && Bun_path.in_dirs [ a ^ "/../a" ] "bun"
+         = Some (a ^ "/../a/bun"));
+   check "D346 in_dirs name may contain slash"
+     (Bun_path.in_dirs [ root ] "a/bun" = Some bun_a);
+   let loopdir = Filename.concat root "loop" in
+   ignore (Sys.command ("mkdir -p " ^ Filename.quote loopdir));
+   Unix.symlink "bun" (Filename.concat loopdir "bun");
+   check "D346 symlink loop skipped for later match"
+     (Bun_path.find ~path:(loopdir ^ ":" ^ a) ~getenv:noenv ()
+      = Some bun_a);
+   let xonly = Filename.concat root "xonly" in
+   let xonly_bun = mk xonly 0o111 in
+   check "D346 execute-only permission counts"
+     (Bun_path.find ~path:xonly ~getenv:noenv () = Some xonly_bun);
+   let ronly = Filename.concat root "ronly" in
+   ignore (mk ronly 0o444);
+   check "D346 read-only permission rejected"
+     (Bun_path.find ~path:ronly ~getenv:noenv () = None);
+   let fifodir = Filename.concat root "fifo" in
+   ignore (Sys.command ("mkdir -p " ^ Filename.quote fifodir));
+   Unix.mkfifo (Filename.concat fifodir "bun") 0o755;
+   check "D346 fifo named bun counts as executable"
+     (Bun_path.find ~path:fifodir ~getenv:noenv ()
+      = Some (Filename.concat fifodir "bun"));
+   let home = Filename.concat root "home" in
+   let home_bun = mk (Filename.concat home ".bun/bin") 0o755 in
+   let cwd = Sys.getcwd () in
+   Sys.chdir root;
+   let empty_path =
+     Bun_path.find ~path:""
+       ~getenv:(function "HOME" -> Some home | _ -> None)
+       ()
+   in
+   let relative_path = Bun_path.find ~path:"a" ~getenv:noenv () in
+   Sys.chdir cwd;
+   check "D346 empty PATH falls through to common dirs"
+     (empty_path = Some home_bun);
+   check "D346 relative PATH dir kept verbatim"
+     (relative_path = Some "a/bun");
+   check "D346 present true on PATH match"
+     (Bun_path.present ~path:a ~getenv:noenv ()));
+
   print_endline "test_serve_slice_a ok"
