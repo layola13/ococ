@@ -16,4 +16,4 @@ open Plugin_sdk
 let () =
   ignore
     (Thread.create Cxu_common.ensure_gateway_on_startup ());
-  serve_server (default_server ~id:"cxu")
+  serve_server { (default_server ~id:"cxu") with needs_state = false }

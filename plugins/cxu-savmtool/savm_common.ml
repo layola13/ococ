@@ -5839,6 +5839,17 @@ let run_argv ?env ?stdin_text ~cwd ~timeout_ms argv =
             stdout_capped,
             stderr_capped )
       with
+      | Unix.Unix_error (Unix.ENOENT, _, _)
+        when not (contains prog "/") ->
+          cleanup ();
+          Error
+            ("sa_vm_run: cannot spawn " ^ prog
+           ^ ": not found in PATH. This is not a plugin \
+              failure: the executable is not installed or its \
+              directory (e.g. an opam switch bin) is not on \
+              the PATH opencode was started with. Install it, \
+              pass an absolute path as exe, or pass env PATH \
+              including its directory.")
       | Unix.Unix_error (err, _, _) ->
           cleanup ();
           Error
@@ -6032,7 +6043,17 @@ let run_host_action cfg ~workspace input =
                  (Printf.sprintf "timed out after %dms" timeout_ms)
                result "timeout" exit_code
            else if exit_code <> 0 then
-             mark_failed result "crashed" exit_code
+             (* a plain nonzero exit (usage error, no match,
+                missing package) is a normal command failure,
+                not a crash; only signal death is "crashed" *)
+             mark_failed
+               ~stderr:
+                 (Printf.sprintf
+                    "command exited with code %d (no stderr)"
+                    exit_code)
+               result
+               (if signal = None then "failed" else "crashed")
+               exit_code
            else result))
 
 let http_fetch_action cfg ~workspace input =
@@ -8424,7 +8445,8 @@ let validate_input input =
           "max_symbols"; "max_scopes"; "max_depth"; "max_count";
           "maxCount"; "line"; "line_number"; "lineNumber";
           "timeout_ms"; "timeout"; "diff_context"; "yield_time_ms";
-          "yield_ms"; "yieldTimeMs";
+          "yield_ms"; "yieldTimeMs"; "concurrency";
+          "parallel_concurrency"; "parallelConcurrency";
         ]
       in
       let bool_fields =
@@ -8546,6 +8568,14 @@ let rec execute_at depth cfg ~workspace input =
             normalize_action action
         | _ -> ""
       in
+      let mode =
+        match get_string "mode" input with
+        | Some m -> String.lowercase_ascii (String.trim m)
+        | None -> (
+            match get_string "parallelMode" cfg.raw with
+            | Some m -> String.lowercase_ascii (String.trim m)
+            | None -> "parallel")
+      in
       if named_action <> "" && named_action <> "parallel" then
         Error
           (Printf.sprintf
@@ -8558,23 +8588,206 @@ let rec execute_at depth cfg ~workspace input =
         Error "sa_vm_run: parallel requires 1-32 tasks"
       else if List.length items > 32 then
         Error "sa_vm_run: parallel batch exceeds 32 tasks"
+      else if mode <> "parallel" && mode <> "serial" then
+        Error
+          (Printf.sprintf
+             "sa_vm_run: parallel mode must be 'parallel' or 'serial', got '%s'"
+             mode)
       else
-        let results =
-          List.map
-            (fun item ->
-              match item with
-              | Json.Object _ -> (
+        (* True concurrency (user 2026-12-26): a bounded
+           thread pool runs the batch, results keep input
+           order, partial-failure semantics unchanged.
+           Cap: input concurrency > env
+           OPENCODE_SAVM_PARALLEL_CONCURRENCY > config
+           parallelConcurrency > default 8, clamped 1-32
+           (concurrency:1 or mode:"serial" restores serial
+           execution; default is concurrent, mode:"parallel"
+           is the explicit concurrent form).
+           Same-path write protection: the cross-process
+           write lock is POSIX lockf, which does NOT
+           exclude threads of one process, so mutating
+           tasks take an in-process per-path mutex here;
+           mutating tasks whose target paths cannot be
+           extracted (apply_patch, rename_symbol, ...)
+           take one global write mutex instead. Locks are
+           acquired in sorted order, so no deadlock. *)
+        let concurrency =
+          let clamp n = max 1 (min 32 n) in
+          if mode = "serial" then 1
+          else
+          match
+            get_int_any
+              [ "concurrency"; "parallel_concurrency";
+                "parallelConcurrency" ]
+              input
+          with
+          | Some n -> clamp n
+          | None -> (
+              match
+                Sys.getenv_opt "OPENCODE_SAVM_PARALLEL_CONCURRENCY"
+              with
+              | Some text -> (
+                  match int_of_string_opt (String.trim text) with
+                  | Some n -> clamp n
+                  | None -> 8)
+              | None -> (
+                  match get_int "parallelConcurrency" cfg.raw with
+                  | Some n -> clamp n
+                  | None -> 8))
+        in
+        let mutating = function
+          | "write_file" | "edit_file" | "apply_patch" | "copy_file"
+          | "move_file" | "move_file_with_imports" | "delete_file"
+          | "safe_delete" | "ensure_dir" | "mkdir" | "add_import"
+          | "organize_imports" | "rename_symbol" | "extract_to_file" ->
+              true
+          | _ -> false
+        in
+        let write_lock_keys item =
+          let action = canonical_action (sniff_action item) in
+          if not (mutating action) then []
+          else
+            let paths =
+              [
+                "path"; "file"; "target"; "filePath"; "file_path";
+                "targetFile"; "target_file"; "filename"; "fileName";
+                "from"; "source"; "to"; "dest"; "destination";
+                "new_path"; "newPath"; "dir";
+              ]
+              |> List.filter_map (fun key -> get_string key item)
+              |> List.filter (fun p -> String.trim p <> "")
+              |> List.map (fun p ->
+                     normalize (absolutize ~workspace p))
+              |> List.sort_uniq String.compare
+            in
+            (* apply_patch/rename_symbol targets live inside
+               patch text / workspace-wide references: be
+               conservative and serialize against all writes *)
+            if paths = [] || action = "apply_patch"
+               || action = "rename_symbol"
+            then [ "*" ]
+            else paths
+        in
+        (* RW-style write gate: per-path writers run
+           concurrently on disjoint paths, serialize on a
+           shared path; a "*" writer (unknown targets)
+           excludes every other writer. *)
+        let gate_mu = Mutex.create () in
+        let gate_cond = Condition.create () in
+        let active_paths : (string, int) Hashtbl.t =
+          Hashtbl.create 16
+        in
+        let global_active = ref false in
+        let acquire_write keys =
+          if keys <> [] then begin
+            Mutex.lock gate_mu;
+            let rec wait () =
+              let blocked =
+                if keys = [ "*" ] then
+                  !global_active
+                  || Hashtbl.fold (fun _ c acc -> acc || c > 0)
+                       active_paths false
+                else
+                  !global_active
+                  || List.exists
+                       (fun k ->
+                         Option.value (Hashtbl.find_opt active_paths k)
+                           ~default:0
+                         > 0)
+                       keys
+              in
+              if blocked then begin
+                Condition.wait gate_cond gate_mu;
+                wait ()
+              end
+            in
+            wait ();
+            if keys = [ "*" ] then global_active := true
+            else
+              List.iter
+                (fun k ->
+                  Hashtbl.replace active_paths k
+                    (Option.value (Hashtbl.find_opt active_paths k)
+                       ~default:0
+                    + 1))
+                keys;
+            Mutex.unlock gate_mu
+          end
+        in
+        let release_write keys =
+          if keys <> [] then begin
+            Mutex.lock gate_mu;
+            if keys = [ "*" ] then global_active := false
+            else
+              List.iter
+                (fun k ->
+                  Hashtbl.replace active_paths k
+                    (max 0
+                       (Option.value (Hashtbl.find_opt active_paths k)
+                          ~default:0
+                       - 1)))
+                keys;
+            Condition.broadcast gate_cond;
+            Mutex.unlock gate_mu
+          end
+        in
+        let run_item item =
+          match item with
+          | Json.Object _ ->
+              let keys = write_lock_keys item in
+              acquire_write keys;
+              Fun.protect
+                ~finally:(fun () -> release_write keys)
+                (fun () ->
                   match execute_at (depth + 1) cfg ~workspace item with
                   | Ok json -> json
                   | Error message ->
                       error_result_json
-                        ~action:
-                          (canonical_action (sniff_action item))
+                        ~action:(canonical_action (sniff_action item))
                         message)
-              | _ ->
-                  error_result_json ~action:""
-                    "sa_vm_run: parallel task must be an object")
-            items
+          | _ ->
+              error_result_json ~action:""
+                "sa_vm_run: parallel task must be an object"
+        in
+        let results =
+          let n = List.length items in
+          let slots = Array.make n None in
+          let items_arr = Array.of_list items in
+          let next = ref 0 in
+          let next_mu = Mutex.create () in
+          let worker () =
+            let rec loop () =
+              Mutex.lock next_mu;
+              let i = !next in
+              if i < n then incr next;
+              Mutex.unlock next_mu;
+              if i < n then begin
+                slots.(i) <-
+                  Some
+                    (try run_item items_arr.(i)
+                     with exn ->
+                       error_result_json
+                         ~action:
+                           (canonical_action
+                              (sniff_action items_arr.(i)))
+                         ("sa_vm_run: parallel task raised: "
+                          ^ Printexc.to_string exn));
+                loop ()
+              end
+            in
+            loop ()
+          in
+          let threads =
+            List.init (min concurrency n) (fun _ ->
+                Thread.create worker ())
+          in
+          List.iter Thread.join threads;
+          Array.to_list slots
+          |> List.map (function
+               | Some json -> json
+               | None ->
+                   error_result_json ~action:"parallel"
+                     "sa_vm_run: parallel task did not run")
         in
         let failed =
           List.length
@@ -8603,6 +8816,11 @@ let rec execute_at depth cfg ~workspace input =
             [
               ("results", Json.Array results);
               ("count", Json.Number (string_of_int (List.length items)));
+              ("mode",
+               Json.String
+                 (if concurrency <= 1 then "serial" else "parallel"));
+              ("concurrency",
+               Json.Number (string_of_int concurrency));
               ("failed", Json.Number (string_of_int failed));
               ("truncated", Json.Bool any_truncated);
               ("output", Json.String (String.concat "\n" segments));

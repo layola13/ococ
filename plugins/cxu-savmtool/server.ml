@@ -166,6 +166,7 @@ let () =
   serve_server
     {
       (default_server ~id:"cxu-savmtool") with
+      needs_state = false;
       hooks = [ execute_before_hook ];
       tools = (if enabled_at_load then [ sa_vm_run_tool ] else []);
     }

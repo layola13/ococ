@@ -1426,12 +1426,50 @@ let with_line_range query options =
    autocomplete.tsx directory mode; component/prompt/index.tsx
    argumentAutocomplete maps only session.cd to "directory") --- *)
 
+(* User-reported cd forms (2026-12-26): "//cd ococ" went to the
+   model as an ordinary prompt and "/cd../ococ/" sat in an empty
+   command popup eating Enter. Upstream parseSlashHead does the
+   same (name "/cd" / "cd../ococ/" matches no command), but the
+   user expects these to switch directory, so ococ normalizes
+   them to "/cd <path>" -- a deliberate, cd-only deviation.
+   "/cdfoo", "/cd.txt" and "//models" stay ordinary prompts. *)
+let cd_path_start text i =
+  (* a path glued to the cd head: /abs, ./rel, ../rel, ~, ~/rel *)
+  i < String.length text
+  &&
+  match text.[i] with
+  | '/' -> true
+  | '.' ->
+      i + 1 >= String.length text
+      || text.[i + 1] = '/' || text.[i + 1] = '.'
+  | '~' -> i + 1 >= String.length text || text.[i + 1] = '/'
+  | _ -> false
+
+let normalize_cd_slash text =
+  if starts_with "//cd" text then
+    if String.length text = 4 then "/cd"
+    else if is_whitespace_cp (cp_at text 4) then
+      String.sub text 1 (String.length text - 1)
+    else if cd_path_start text 4 then
+      "/cd " ^ String.sub text 4 (String.length text - 4)
+    else text
+  else if starts_with "/cd" text && cd_path_start text 3 then
+    "/cd " ^ String.sub text 3 (String.length text - 3)
+  else text
+
 (* slashArgumentAutocomplete: a slash head with arguments whose
    command takes a directory argument; the argument starts one
-   cell after the head separator. Only /cd qualifies. *)
+   cell after the head separator. Only /cd qualifies. The
+   normalized cd forms above complete directories too, so their
+   popup is the directory list, not "No matching commands". *)
 let directory_argument_index text cursor =
   let before = String.sub text 0 cursor in
-  if String.length before < 2 || before.[0] <> '/' then None
+  if starts_with "//cd" before && String.length before > 4 then
+    if is_whitespace_cp (cp_at before 4) then Some (next_cp before 4)
+    else if cd_path_start before 4 then Some 4
+    else None
+  else if starts_with "/cd" before && cd_path_start before 3 then Some 3
+  else if String.length before < 2 || before.[0] <> '/' then None
   else
     (* slash_head: first Unicode whitespace ends the head, the
        argument starts after that one char *)

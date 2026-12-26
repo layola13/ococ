@@ -8839,6 +8839,18 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
     log_status := Some status;
     send_json sock status body
   in
+  (* internal opencode route /cxu/<provider>/<group>/... and
+     the original cxu external-client route
+     /api/relay-gateway/<provider>/<group>/... (codex/claude/
+     agy/pi/meta exports point here). External clients must
+     present the exact gateway token: the /connect
+     explicit-key fallback below is internal-only, otherwise
+     any wrong token would be forwarded upstream as a key. *)
+  let external_route, segments =
+    match segments with
+    | "api" :: "relay-gateway" :: tail -> (true, "cxu" :: tail)
+    | _ -> (false, segments)
+  in
   (match segments with
    | "cxu" :: provider_name :: group_name :: rest ->
        log_provider := provider_name;
@@ -8879,15 +8891,19 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
            headers
        in
        let explicit_key =
-         match (gateway_token store, presented_key) with
-         | _, None -> None
-         | Some token, Some key when key = token -> None
-         | _, Some key -> Some key
+         if external_route then None
+         else
+           match (gateway_token store, presented_key) with
+           | _, None -> None
+           | Some token, Some key when key = token -> None
+           | _, Some key -> Some key
        in
        let authorized =
          match gateway_token store with
-         | None | Some "" -> true
-         | Some _ -> presented_key <> None
+         | None | Some "" -> not external_route
+         | Some token ->
+             if external_route then presented_key = Some token
+             else presented_key <> None
        in
        if not authorized then
          reply 401
@@ -9301,6 +9317,34 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                    not inbound protocol %s"
                                   upstream_model target_protocol
                                   inbound))
+                        else if
+                          (not is_image_route)
+                          && not anthropic_to_chat
+                          && target_protocol <> inbound
+                          (* mistral speaks the chat-completions
+                             wire format; same for its SDK *)
+                          && not
+                               (inbound = "openai"
+                               && target_protocol = "mistral")
+                          && (match
+                                get_string
+                                  "endpointPathOverride" group
+                              with
+                              | Some override -> override = ""
+                              | None -> true)
+                        then
+                          (* cross-protocol translation only
+                             where the original has it
+                             (anthropic -> chat above); never
+                             forward a mismatched wire format
+                             upstream pretending it works *)
+                          reply 400
+                            (error_body
+                               (Printf.sprintf
+                                  "cxu: inbound protocol %s does not match group protocol %s (%s/%s); export a client matching the group protocol, or set the group Response protocol to %s"
+                                  inbound target_protocol
+                                  (provider_id provider)
+                                  (group_id group) inbound))
                         else if
                           (match
                              catalog_model provider upstream_model
@@ -10536,17 +10580,37 @@ let handle_connection sock =
 
 let gateway_serve () =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  (* exported external-client configs embed the port, so a
+     client export pins it in the store (gateway.port) and
+     later starts reuse it; env still wins. If the pinned
+     port is taken, fall back to a random one -- sync
+     rewrites opencode entries, external configs then need
+     a re-export (status shows the live port). *)
   let requested_port =
     match Sys.getenv_opt "CXU_GATEWAY_PORT" with
     | Some text ->
         Option.value (int_of_string_opt text) ~default:0
-    | None -> 0
+    | None -> (
+        match
+          try
+            match get "gateway" (load_store ()) with
+            | Some gateway -> get_int "port" gateway
+            | None -> None
+          with Failure _ -> None
+        with
+        | Some port when port > 0 && port < 65536 -> port
+        | _ -> 0)
   in
   let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
   Unix.setsockopt sock Unix.SO_REUSEADDR true;
-  Unix.bind sock
-    (Unix.ADDR_INET
-       (Unix.inet_addr_of_string "127.0.0.1", requested_port));
+  (try
+     Unix.bind sock
+       (Unix.ADDR_INET
+          (Unix.inet_addr_of_string "127.0.0.1", requested_port))
+   with Unix.Unix_error _ when requested_port <> 0 ->
+     Unix.bind sock
+       (Unix.ADDR_INET
+          (Unix.inet_addr_of_string "127.0.0.1", 0)));
   Unix.listen sock 64;
   let port =
     match Unix.getsockname sock with
@@ -10586,6 +10650,891 @@ let gateway_serve () =
           (try Unix.close client with Unix.Unix_error _ -> ());
           Unix.sleepf 0.05)
   done
+
+(* ---- external client export (/cxu-relay-<cli>) ----
+   Original cxu serves every CLI backend through
+   http://127.0.0.1:<port>/api/relay-gateway/<provider>/<group>
+   (index.ts gateway route; claude/codebuddy env in
+   codeCliFlavors.ts, codex model_providers base_url=<gw>/v1,
+   agy AGY_LLM_GATEWAY_URL=<gw>/v1). [on] writes that CLI's
+   own config pointing at the gateway + current relay,
+   [off] restores the pre-on backup, [status] says exactly
+   what is where. Clients whose original backend uses a
+   private adapter instead of a public config (auggie
+   redirector, kiro AWS-JSON adapter) get an env record and
+   an explicit limitation note -- never a fake config. *)
+
+type relay_client = {
+  rc_id : string;
+  rc_label : string;
+  rc_icon : string;
+  rc_kind : [ `Codex | `Claude | `Pi | `Cline | `Command_code
+            | `Kilo | `Env ];
+  rc_note : string;
+}
+
+let relay_clients =
+  [
+    { rc_id = "codex"; rc_label = "Codex"; rc_icon = "⌘";
+      rc_kind = `Codex;
+      rc_note = "writes ~/.codex/config.toml model_providers (wire_api=responses)" };
+    { rc_id = "claude"; rc_label = "Claude Code"; rc_icon = "✳";
+      rc_kind = `Claude;
+      rc_note = "writes ~/.claude/settings.json env ANTHROPIC_*" };
+    { rc_id = "codebuddy"; rc_label = "CodeBuddy"; rc_icon = "💻";
+      rc_kind = `Env;
+      rc_note = "env CODEBUDDY_BASE_URL/CODEBUDDY_API_KEY (original flavor env)" };
+    { rc_id = "agy"; rc_label = "Antigravity (agy)"; rc_icon = "🚀";
+      rc_kind = `Env;
+      rc_note = "env AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL" };
+    { rc_id = "pi"; rc_label = "pi"; rc_icon = "π";
+      rc_kind = `Pi;
+      rc_note = "writes ~/.pi/agent/models.json providers.cxu-relay" };
+    { rc_id = "meta"; rc_label = "Meta Muse"; rc_icon = "∞";
+      rc_kind = `Env;
+      rc_note = "env META_API_KEY; muse takes --base-url (no persistent base-url config in original)" };
+    { rc_id = "grok"; rc_label = "Grok"; rc_icon = "𝕏";
+      rc_kind = `Env;
+      rc_note = "env GROK_CLI_CHAT_PROXY_BASE_URL/GROK_XAI_API_BASE_URL/XAI_API_KEY" };
+    { rc_id = "mini"; rc_label = "Mini"; rc_icon = "◐";
+      rc_kind = `Env;
+      rc_note = "env MINI_BASE_URL/MINI_API_KEY" };
+    { rc_id = "cline"; rc_label = "Cline"; rc_icon = "🧩";
+      rc_kind = `Cline;
+      rc_note = "writes ~/.cline/settings/providers.json openai-compatible entry" };
+    { rc_id = "command-code"; rc_label = "Command Code"; rc_icon = "⌨";
+      rc_kind = `Command_code;
+      rc_note = "writes ~/.commandcode/providers.json cxu-relay (apiKey is env ref, raw secrets rejected by CLI)" };
+    { rc_id = "copilot"; rc_label = "Copilot CLI"; rc_icon = "🐙";
+      rc_kind = `Env;
+      rc_note = "env COPILOT_PROVIDER_BASE_URL/TYPE/API_KEY/WIRE_API" };
+    { rc_id = "kilo"; rc_label = "Kilo"; rc_icon = "⚡";
+      rc_kind = `Kilo;
+      rc_note = "writes ~/.config/kilo/kilo.json provider.codex-relay" };
+    { rc_id = "kiro"; rc_label = "Kiro"; rc_icon = "👻";
+      rc_kind = `Env;
+      rc_note = "LIMITATION: original kiro uses a private AWS-JSON adapter, gateway has no public kiro config; env record only" };
+    { rc_id = "auggie"; rc_label = "Auggie"; rc_icon = "🦉";
+      rc_kind = `Env;
+      rc_note = "LIMITATION: original auggie uses a private Augment redirector, gateway has no public auggie config; env record only" };
+    { rc_id = "generic-openai"; rc_label = "Generic OpenAI"; rc_icon = "○";
+      rc_kind = `Env; rc_note = "env OPENAI_BASE_URL/OPENAI_API_KEY" };
+    { rc_id = "generic-anthropic"; rc_label = "Generic Anthropic"; rc_icon = "✚";
+      rc_kind = `Env; rc_note = "env ANTHROPIC_BASE_URL/ANTHROPIC_API_KEY" };
+  ]
+
+let relay_client_of_id id =
+  List.find_opt (fun client -> client.rc_id = id) relay_clients
+
+let home_dir () =
+  match Sys.getenv_opt "HOME" with
+  | Some home when home <> "" -> Some home
+  | _ -> (
+      match Sys.getenv_opt "USERPROFILE" with
+      | Some home when home <> "" -> Some home
+      | _ -> None)
+
+let relay_client_path client =
+  let env name =
+    match Sys.getenv_opt name with
+    | Some value when String.trim value <> "" -> Some (String.trim value)
+    | _ -> None
+  in
+  let home_join parts =
+    match home_dir () with
+    | Some home -> Ok (List.fold_left Filename.concat home parts)
+    | None -> Error "cxu: no HOME; cannot locate client config"
+  in
+  match client.rc_id with
+  | "codex" -> (
+      match env "CODEX_HOME" with
+      | Some dir -> Ok (Filename.concat dir "config.toml")
+      | None -> home_join [ ".codex"; "config.toml" ])
+  | "claude" -> home_join [ ".claude"; "settings.json" ]
+  | "pi" -> home_join [ ".pi"; "agent"; "models.json" ]
+  | "cline" -> home_join [ ".cline"; "settings"; "providers.json" ]
+  | "command-code" -> home_join [ ".commandcode"; "providers.json" ]
+  | "kilo" -> (
+      let dir =
+        match env "XDG_CONFIG_HOME" with
+        | Some xdg -> Filename.concat xdg "kilo"
+        | None -> (
+            match home_dir () with
+            | Some home -> Filename.concat (Filename.concat home ".config") "kilo"
+            | None -> "kilo")
+      in
+      let json = Filename.concat dir "kilo.json" in
+      let jsonc = Filename.concat dir "kilo.jsonc" in
+      if Sys.file_exists json then Ok json
+      else if Sys.file_exists jsonc then Ok jsonc
+      else Ok json)
+  | _ ->
+      Ok
+        (Filename.concat
+           (Filename.concat (config_dir ()) "cxu-export")
+           (client.rc_id ^ ".env"))
+
+(* on/off state in its own small file: the info-bar icon
+   poll must not parse the whole relay store *)
+let relay_clients_state_path () =
+  Filename.concat (config_dir ()) "cxu-relay-clients.json"
+
+let relay_clients_state () =
+  match read_json_file (relay_clients_state_path ()) with
+  | Some json -> json
+  | None -> Json.Object []
+
+let relay_client_state client_id =
+  get client_id (relay_clients_state ())
+
+let save_relay_client_state client_id entry =
+  let state = relay_clients_state () in
+  let state =
+    match entry with
+    | Some entry -> set_field client_id entry state
+    | None -> remove_field client_id state
+  in
+  write_file ~perm:0o600 (relay_clients_state_path ())
+    (Json.to_string_pretty state ^ "\n")
+
+(* current relay = the cxu entry in opencode's active model
+   (cxu-<len>-<provider>-<group>/<model>, entry_id format);
+   fall back to the only enabled group with models *)
+let current_relay store =
+  let from_active () =
+    match read_json_file (opencode_config_path ()) with
+    | None -> None
+    | Some config -> (
+        match get_string "model" config with
+        | Some model -> (
+            match String.index_opt model '/' with
+            | Some slash -> (
+                let entry = String.sub model 0 slash in
+                let model_id =
+                  String.sub model (slash + 1)
+                    (String.length model - slash - 1)
+                in
+                match
+                  List.find_map
+                    (fun provider ->
+                      List.find_map
+                        (fun group ->
+                          if entry_id provider group = entry
+                          then Some (provider, group, model_id)
+                          else None)
+                        (groups_of provider))
+                    (providers_of store)
+                with
+                | Some _ as found -> found
+                | None -> None)
+            | None -> None)
+        | None -> None)
+  in
+  match from_active () with
+  | Some found -> Ok found
+  | None -> (
+      let candidates =
+        List.concat_map
+          (fun provider ->
+            List.filter_map
+              (fun group ->
+                if group_enabled group && sync_models group <> []
+                then
+                  Some
+                    ( provider, group,
+                      List.hd (sync_models group) )
+                else None)
+              (groups_of provider))
+          (providers_of store)
+      in
+      match candidates with
+      | [ only ] -> Ok only
+      | [] ->
+          Error
+            "cxu: no current relay (no enabled group with models); create one in /cxu-replay first"
+      | _ ->
+          Error
+            "cxu: no active cxu model; pick one with Use model in /cxu-replay, or pass provider group: on <provider> <group>")
+
+(* ensure gateway + token, pin the port so exported configs
+   survive gateway restarts *)
+let relay_gateway_base store provider group =
+  match ensure_gateway () with
+  | Error message -> Error message
+  | Ok port ->
+      let store, token = ensure_gateway_token store in
+      let gateway =
+        match get "gateway" store with
+        | Some gateway -> gateway
+        | None -> Json.Object []
+      in
+      let store =
+        if get_int "port" gateway = Some port then store
+        else
+          set_field "gateway"
+            (set_field "port" (num_int port) gateway)
+            store
+      in
+      save_store store;
+      Ok
+        ( Printf.sprintf
+            "http://127.0.0.1:%d/api/relay-gateway/%s/%s" port
+            (uri_encode_component (provider_id provider))
+            (uri_encode_component (group_id group)),
+          token, port )
+
+let mask_token token =
+  if String.length token <= 8 then "********"
+  else String.sub token 0 4 ^ "…" ^ String.sub token (String.length token - 2) 2
+
+let shell_quote text =
+  "'" ^ String.concat "'\\''" (String.split_on_char '\'' text) ^ "'"
+
+let relay_env_lines client ~base ~token ~model ~protocol =
+  let export name value = "export " ^ name ^ "=" ^ shell_quote value in
+  match client.rc_id with
+  | "codebuddy" ->
+      [ export "CODEBUDDY_BASE_URL" base;
+        export "CODEBUDDY_API_KEY" token ]
+      @ (if model = "" then [] else [ "# model: " ^ model ])
+  | "agy" ->
+      [ export "AGY_LLM_GATEWAY_URL" (base ^ "/v1");
+        export "AGY_LLM_GATEWAY_API_KEY" token;
+        export "AGY_LLM_GATEWAY_WIRE_PROTOCOL" "openai" ]
+  | "meta" ->
+      [ export "META_API_KEY" token;
+        "# muse has no persistent base-url config; run:";
+        "#   muse --base-url " ^ base
+        ^ (if model = "" then "" else " --model " ^ model) ]
+  | "grok" ->
+      [ export "GROK_CLI_CHAT_PROXY_BASE_URL" (base ^ "/v1");
+        export "GROK_XAI_API_BASE_URL" (base ^ "/v1");
+        export "XAI_API_KEY" token ]
+  | "mini" ->
+      [ export "MINI_BASE_URL" (base ^ "/v1");
+        export "MINI_API_KEY" token ]
+      @ (if model = "" then [] else [ "# model: " ^ model ])
+  | "copilot" ->
+      let wire, typ, url =
+        match protocol with
+        | "anthropic" -> ("completions", "anthropic", base)
+        | "openai-response" -> ("responses", "openai", base ^ "/v1")
+        | _ -> ("completions", "openai", base ^ "/v1")
+      in
+      [ export "COPILOT_PROVIDER_BASE_URL" url;
+        export "COPILOT_PROVIDER_TYPE" typ;
+        export "COPILOT_PROVIDER_API_KEY" token;
+        export "COPILOT_PROVIDER_WIRE_API" wire ]
+  | "kiro" ->
+      [ "# LIMITATION: kiro speaks AWS-JSON via the original";
+        "# private adapter; the cxu gateway cannot serve it";
+        "# directly. This file only records the relay:";
+        export "CXU_KIRO_RELAY_BASE_URL" base;
+        export "CXU_KIRO_RELAY_API_KEY" token ]
+  | "auggie" ->
+      [ "# LIMITATION: auggie needs the original private";
+        "# Augment redirector; the cxu gateway cannot serve";
+        "# it directly. This file only records the relay:";
+        export "CXU_AUGGIE_RELAY_BASE_URL" base;
+        export "CXU_AUGGIE_RELAY_API_KEY" token ]
+  | "generic-anthropic" ->
+      [ export "ANTHROPIC_BASE_URL" base;
+        export "ANTHROPIC_API_KEY" token ]
+      @ (if model = "" then []
+         else [ export "ANTHROPIC_MODEL" model ])
+  | _ ->
+      [ export "OPENAI_BASE_URL" (base ^ "/v1");
+        export "OPENAI_API_KEY" token ]
+      @ (if model = "" then [] else [ export "OPENAI_MODEL" model ])
+
+let protocol_warning client protocol =
+  let needs =
+    match client.rc_id with
+    | "codex" -> Some ("openai-response", "codex wire_api=responses")
+    | "claude" | "codebuddy" ->
+        if protocol = "openai" then None
+        else Some ("anthropic", "anthropic messages (anthropic->chat translation covers openai groups)")
+    | "agy" | "grok" | "mini" | "cline" | "command-code"
+    | "generic-openai" ->
+        Some ("openai", "openai chat completions")
+    | "generic-anthropic" ->
+        if protocol = "openai" then None
+        else Some ("anthropic", "anthropic messages")
+    | _ -> None
+  in
+  match needs with
+  | Some (want, label)
+    when protocol <> want
+         && not (want = "openai" && protocol = "mistral") ->
+      Some
+        (Printf.sprintf
+           "WARNING: %s needs %s but group protocol is %s; gateway will refuse cross-protocol requests (400). Change the group Response protocol or pick another group."
+           client.rc_label label protocol)
+  | _ -> None
+
+(* merge into the client's own config, preserving unrelated
+   fields; returns full new file content + preview snippet *)
+let relay_client_content client ~path ~base ~token ~model ~models
+    ~protocol ~provider_id ~group_id =
+  let existing =
+    if Sys.file_exists path then Some (read_file path) else None
+  in
+  let parse_existing () =
+    match existing with
+    | None -> Ok (Json.Object [])
+    | Some text -> (
+        match Json.parse text with
+        | Ok (Json.Object _ as json) -> Ok json
+        | Ok _ -> Error (path ^ " is not a JSON object; refusing to overwrite")
+        | Error _ ->
+            Error
+              (path
+             ^ " is not valid JSON; refusing to overwrite (fix or move it first)"))
+  in
+  match client.rc_kind with
+  | `Env ->
+      let lines =
+        [ "# cxu relay export for " ^ client.rc_label
+          ^ " (" ^ provider_id ^ "/" ^ group_id ^ ")";
+          "# source this file, then run " ^ client.rc_id ]
+        @ relay_env_lines client ~base ~token ~model ~protocol
+      in
+      Ok (String.concat "\n" lines ^ "\n", lines)
+  | `Claude -> (
+      match parse_existing () with
+      | Error _ as error -> error
+      | Ok config ->
+          let env =
+            match get "env" config with
+            | Some (Json.Object _ as env) -> env
+            | _ -> Json.Object []
+          in
+          let env =
+            env
+            |> set_field "ANTHROPIC_BASE_URL" (Json.String base)
+            |> set_field "ANTHROPIC_API_KEY" (Json.String token)
+          in
+          let env =
+            if model = "" then env
+            else set_field "ANTHROPIC_MODEL" (Json.String model) env
+          in
+          let config = set_field "env" env config in
+          Ok
+            ( Json.to_string_pretty config ^ "\n",
+              [ "\"env\": {";
+                "  \"ANTHROPIC_BASE_URL\": \"" ^ base ^ "\",";
+                "  \"ANTHROPIC_API_KEY\": \"" ^ mask_token token ^ "\""
+                ^ (if model = "" then "" else ",");
+              ]
+              @ (if model = "" then []
+                 else [ "  \"ANTHROPIC_MODEL\": \"" ^ model ^ "\"" ])
+              @ [ "}" ] ))
+  | `Pi -> (
+      match parse_existing () with
+      | Error _ as error -> error
+      | Ok config ->
+          let providers =
+            match get "providers" config with
+            | Some (Json.Object _ as providers) -> providers
+            | _ -> Json.Object []
+          in
+          let api, url =
+            match protocol with
+            | "anthropic" -> ("anthropic-messages", base)
+            | "openai-response" -> ("openai-responses", base ^ "/v1")
+            | "gemini" -> ("google-generative-ai", base)
+            | _ -> ("openai-completions", base ^ "/v1")
+          in
+          let entry =
+            Json.Object
+              [ ("name", Json.String "cxu relay");
+                ("baseUrl", Json.String url);
+                ("apiKey", Json.String token);
+                ("api", Json.String api);
+                ( "models",
+                  Json.Array
+                    (List.map
+                       (fun id ->
+                         Json.Object
+                           [ ("id", Json.String id);
+                             ("name", Json.String id) ])
+                       models) ) ]
+          in
+          let config =
+            set_field "providers"
+              (set_field "cxu-relay" entry providers)
+              config
+          in
+          Ok
+            ( Json.to_string_pretty config ^ "\n",
+              [ "\"providers\": { \"cxu-relay\": {";
+                "  \"baseUrl\": \"" ^ url ^ "\", \"api\": \"" ^ api ^ "\",";
+                "  \"apiKey\": \"" ^ mask_token token ^ "\",";
+                "  \"models\": [" ^ String.concat ", " models ^ "] } }" ] ))
+  | `Cline -> (
+      match parse_existing () with
+      | Error _ as error -> error
+      | Ok config ->
+          let providers =
+            match get "providers" config with
+            | Some (Json.Object _ as providers) -> providers
+            | _ -> Json.Object []
+          in
+          let entry =
+            Json.Object
+              [ ( "settings",
+                  Json.Object
+                    [ ("provider", Json.String "openai-compatible");
+                      ("apiKey", Json.String token);
+                      ("baseUrl", Json.String (base ^ "/v1"));
+                      ("model", Json.String model) ] );
+                ("tokenSource", Json.String "manual") ]
+          in
+          let config =
+            config
+            |> set_field "providers"
+                 (set_field "openai-compatible" entry providers)
+            |> set_field "lastUsedProvider"
+                 (Json.String "openai-compatible")
+          in
+          let config =
+            if get "version" config = None then
+              set_field "version" (num_int 1) config
+            else config
+          in
+          Ok
+            ( Json.to_string_pretty config ^ "\n",
+              [ "\"providers\": { \"openai-compatible\": { \"settings\": {";
+                "  \"baseUrl\": \"" ^ base ^ "/v1\", \"model\": \"" ^ model ^ "\",";
+                "  \"apiKey\": \"" ^ mask_token token ^ "\" } } }";
+                "\"lastUsedProvider\": \"openai-compatible\"" ] ))
+  | `Command_code -> (
+      match parse_existing () with
+      | Error _ as error -> error
+      | Ok config ->
+          let providers =
+            match get "provider" config with
+            | Some (Json.Object _ as providers) -> providers
+            | _ -> Json.Object []
+          in
+          let entry =
+            Json.Object
+              [ ("api", Json.String "openai-completions");
+                ("baseURL", Json.String (base ^ "/v1"));
+                ( "apiKey",
+                  Json.String "$CXU_COMMAND_CODE_RELAY_KEY" );
+                ( "models",
+                  Json.Object
+                    (List.map
+                       (fun id -> (id, Json.Object []))
+                       models) ) ]
+          in
+          let config =
+            set_field "provider"
+              (set_field "cxu-relay" entry providers)
+              config
+          in
+          Ok
+            ( Json.to_string_pretty config ^ "\n",
+              [ "\"provider\": { \"cxu-relay\": {";
+                "  \"api\": \"openai-completions\",";
+                "  \"baseURL\": \"" ^ base ^ "/v1\",";
+                "  \"apiKey\": \"$CXU_COMMAND_CODE_RELAY_KEY\",";
+                "  \"models\": [" ^ String.concat ", " models ^ "] } }";
+                "# also required (raw secrets rejected by CLI):";
+                "export CXU_COMMAND_CODE_RELAY_KEY=" ^ shell_quote token;
+                "export COMMAND_CODE_API_KEY='cxu-local-byok'" ] ))
+  | `Kilo -> (
+      match parse_existing () with
+      | Error _ as error -> error
+      | Ok config ->
+          let providers =
+            match get "provider" config with
+            | Some (Json.Object _ as providers) -> providers
+            | _ -> Json.Object []
+          in
+          let npm = npm_of_protocol protocol in
+          let url =
+            if protocol = "openai" || protocol = "mistral"
+               || protocol = "openai-response"
+            then base ^ "/v1"
+            else base
+          in
+          let entry =
+            Json.Object
+              [ ("npm", Json.String npm);
+                ("name", Json.String "cxu relay");
+                ( "options",
+                  Json.Object
+                    [ ("baseURL", Json.String url);
+                      ("apiKey", Json.String token) ] );
+                ( "models",
+                  Json.Object
+                    (List.map
+                       (fun id ->
+                         ( id,
+                           Json.Object
+                             [ ("name", Json.String id) ] ))
+                       models) ) ]
+          in
+          let config =
+            config
+            |> set_field "provider"
+                 (set_field "codex-relay" entry providers)
+          in
+          let config =
+            if model = "" then config
+            else
+              set_field "model"
+                (Json.String ("codex-relay/" ^ model))
+                config
+          in
+          Ok
+            ( Json.to_string_pretty config ^ "\n",
+              [ "\"provider\": { \"codex-relay\": { \"npm\": \"" ^ npm ^ "\",";
+                "  \"options\": { \"baseURL\": \"" ^ url ^ "\",";
+                "    \"apiKey\": \"" ^ mask_token token ^ "\" },";
+                "  \"models\": [" ^ String.concat ", " models ^ "] } }"
+              ]
+              @ (if model = "" then []
+                 else [ "\"model\": \"codex-relay/" ^ model ^ "\"" ]) ))
+  | `Codex ->
+      let provider_key = "cxu-" ^ provider_id ^ "-" ^ group_id in
+      let section =
+        [ "[model_providers." ^ provider_key ^ "]";
+          "name = \"cxu relay " ^ provider_id ^ "/" ^ group_id ^ "\"";
+          "base_url = \"" ^ base ^ "/v1\"";
+          "wire_api = \"responses\"";
+          "experimental_bearer_token = \"" ^ token ^ "\"";
+          "requires_openai_auth = false" ]
+      in
+      let preview =
+        List.map
+          (fun line ->
+            if contains_sub line "experimental_bearer_token" then
+              "experimental_bearer_token = \"" ^ mask_token token ^ "\""
+            else line)
+          section
+        @ (if model = "" then []
+           else
+             [ "# top-level:";
+               "model_provider = \"" ^ provider_key ^ "\"";
+               "model = \"" ^ model ^ "\"" ])
+      in
+      let lines =
+        match existing with
+        | None -> []
+        | Some text -> String.split_on_char '\n' text
+      in
+      (* drop our previous section, keep everything else *)
+      let rec strip in_ours = function
+        | [] -> []
+        | line :: rest ->
+            let trimmed = String.trim line in
+            let is_header =
+              String.length trimmed > 0 && trimmed.[0] = '['
+            in
+            if is_header then
+              let ours =
+                trimmed = "[model_providers." ^ provider_key ^ "]"
+                || (String.length trimmed > 18
+                    && String.sub trimmed 0 18 = "[model_providers."
+                    && contains_sub trimmed "cxu-")
+              in
+              if ours then strip true rest
+              else line :: strip false rest
+            else if in_ours then strip true rest
+            else line :: strip false rest
+      in
+      let lines = strip false lines in
+      (* top-level model/model_provider before first section *)
+      let set_top key value lines =
+        let rec go seen_section = function
+          | [] -> ([], false)
+          | line :: rest ->
+              let trimmed = String.trim line in
+              if
+                (not seen_section)
+                && String.length trimmed > String.length key
+                && String.sub trimmed 0 (String.length key) = key
+                && (let rest_trim =
+                      String.trim
+                        (String.sub trimmed (String.length key)
+                           (String.length trimmed - String.length key))
+                    in
+                    String.length rest_trim > 0
+                    && rest_trim.[0] = '=')
+              then ((key ^ " = \"" ^ value ^ "\"") :: rest, true)
+              else
+                let rest, done_ =
+                  go
+                    (seen_section
+                    || (String.length trimmed > 0
+                        && trimmed.[0] = '['))
+                    rest
+                in
+                (line :: rest, done_)
+        in
+        match go false lines with
+        | lines, true -> lines
+        | lines, false -> (key ^ " = \"" ^ value ^ "\"") :: lines
+      in
+      let lines =
+        if model = "" then lines
+        else
+          lines
+          |> set_top "model" model
+          |> set_top "model_provider" provider_key
+      in
+      let body =
+        String.concat "\n" lines |> String.trim
+      in
+      let content =
+        (if body = "" then "" else body ^ "\n\n")
+        ^ String.concat "\n" section ^ "\n"
+      in
+      Ok (content, preview)
+
+let relay_export_resolve store client provider_group =
+  let resolved =
+    match provider_group with
+    | Some (provider_name, group_name) -> (
+        match find_provider store provider_name with
+        | None -> Error ("cxu: no provider " ^ provider_name)
+        | Some provider -> (
+            match find_group provider group_name with
+            | None ->
+                Error
+                  ("cxu: no group " ^ provider_name ^ "/"
+                 ^ group_name)
+            | Some group ->
+                let models = sync_models group in
+                Ok
+                  ( provider, group,
+                    match models with
+                    | first :: _ -> first
+                    | [] -> "" )))
+    | None -> current_relay store
+  in
+  match resolved with
+  | Error _ as error -> error
+  | Ok (provider, group, model) -> (
+      match relay_gateway_base store provider group with
+      | Error _ as error -> error
+      | Ok (base, token, port) -> (
+          match relay_client_path client with
+          | Error _ as error -> error
+          | Ok path ->
+              let models =
+                let all = sync_models group in
+                if model <> "" && not (List.mem model all)
+                then model :: all
+                else all
+              in
+              Ok
+                ( provider, group, model, models, base, token,
+                  port, path )))
+
+let relay_client_preview store client provider_group =
+  match relay_export_resolve store client provider_group with
+  | Error _ as error -> error
+  | Ok (provider, group, model, models, base, token, _port, path) -> (
+      let protocol = group_protocol group in
+      match
+        relay_client_content client ~path ~base ~token ~model
+          ~models ~protocol
+          ~provider_id:(provider_id provider)
+          ~group_id:(group_id group)
+      with
+      | Error _ as error -> error
+      | Ok (_content, snippet) ->
+          Ok
+            ([
+               Printf.sprintf "%s %s -> %s/%s%s" client.rc_icon
+                 client.rc_label (provider_id provider)
+                 (group_id group)
+                 (if model = "" then "" else " model " ^ model);
+               "gateway: " ^ base;
+               "writes: " ^ path
+               ^ (if Sys.file_exists path then
+                    " (backup: " ^ path ^ ".bak)"
+                  else " (new file)");
+               client.rc_note;
+             ]
+            @ (match protocol_warning client protocol with
+               | Some warning -> [ warning ]
+               | None -> [])
+            @ [ "--- preview (token masked) ---" ]
+            @ snippet))
+
+let relay_client_on store client provider_group =
+  match relay_export_resolve store client provider_group with
+  | Error _ as error -> error
+  | Ok (provider, group, model, models, base, token, port, path) -> (
+      let protocol = group_protocol group in
+      match
+        relay_client_content client ~path ~base ~token ~model
+          ~models ~protocol
+          ~provider_id:(provider_id provider)
+          ~group_id:(group_id group)
+      with
+      | Error _ as error -> error
+      | Ok (content, _snippet) ->
+          let previous = relay_client_state client.rc_id in
+          let already_on =
+            match previous with
+            | Some state ->
+                get_bool "on" state = Some true
+                && get_string "path" state = Some path
+            | None -> false
+          in
+          let had_original =
+            if already_on then
+              match previous with
+              | Some state ->
+                  get_bool "hadOriginal" state = Some true
+              | None -> false
+            else Sys.file_exists path
+          in
+          (* backup the pre-on original exactly once; a second
+             on (new relay) must not overwrite it with our own
+             generated config *)
+          if had_original && not already_on then
+            write_file ~perm:0o600 (path ^ ".bak") (read_file path);
+          write_file ~perm:0o600 path content;
+          save_relay_client_state client.rc_id
+            (Some
+               (Json.Object
+                  [ ("on", Json.Bool true);
+                    ("path", Json.String path);
+                    ("provider", Json.String (provider_id provider));
+                    ("group", Json.String (group_id group));
+                    ("model", Json.String model);
+                    ("base", Json.String base);
+                    ("port", num_int port);
+                    ("hadOriginal", Json.Bool had_original);
+                    ( "digest",
+                      Json.String (Digest.to_hex (Digest.string content)) );
+                    ("at", num_int (now_ms ())) ]));
+          Ok
+            ([
+               Printf.sprintf "%s %s on: %s/%s%s" client.rc_icon
+                 client.rc_label (provider_id provider)
+                 (group_id group)
+                 (if model = "" then "" else " model " ^ model);
+               "gateway: " ^ base;
+               "wrote: " ^ path
+               ^ (if had_original then
+                    " (original backed up: " ^ path ^ ".bak)"
+                  else " (new file)");
+               client.rc_note;
+               "off restores the original config";
+             ]
+            @ (match protocol_warning client protocol with
+               | Some warning -> [ warning ]
+               | None -> [])))
+
+let relay_client_off client =
+  match relay_client_state client.rc_id with
+  | None | Some (Json.Object []) ->
+      Ok [ client.rc_icon ^ " " ^ client.rc_label ^ " already off" ]
+  | Some state -> (
+      match get_string "path" state with
+      | None ->
+          save_relay_client_state client.rc_id None;
+          Ok [ client.rc_label ^ " off (stale state cleared)" ]
+      | Some path ->
+          let had_original =
+            get_bool "hadOriginal" state = Some true
+          in
+          if had_original then
+            if Sys.file_exists (path ^ ".bak") then begin
+              write_file ~perm:0o600 path (read_file (path ^ ".bak"));
+              save_relay_client_state client.rc_id None;
+              Ok
+                [ client.rc_icon ^ " " ^ client.rc_label
+                  ^ " off: restored " ^ path ^ " from "
+                  ^ path ^ ".bak" ]
+            end
+            else
+              Error
+                ("cxu: backup missing: " ^ path
+               ^ ".bak; refusing to guess, config left as-is")
+          else if not (Sys.file_exists path) then begin
+            save_relay_client_state client.rc_id None;
+            Ok [ client.rc_label ^ " off (file already gone)" ]
+          end
+          else
+            let digest =
+              Digest.to_hex (Digest.string (read_file path))
+            in
+            if Some digest = get_string "digest" state then begin
+              Sys.remove path;
+              save_relay_client_state client.rc_id None;
+              Ok
+                [ client.rc_icon ^ " " ^ client.rc_label
+                  ^ " off: removed generated " ^ path ]
+            end
+            else
+              Error
+                ("cxu: " ^ path
+               ^ " changed since on and there was no original backup; refusing to delete your edits -- remove the cxu entry manually, then run off again after deleting state file "
+               ^ relay_clients_state_path ()))
+
+let relay_client_status client =
+  match relay_client_state client.rc_id with
+  | Some state when get_bool "on" state = Some true ->
+      let path = get_string_default "path" "" state in
+      Ok
+        [ Printf.sprintf "%s %s on: %s/%s model %s"
+            client.rc_icon client.rc_label
+            (get_string_default "provider" "?" state)
+            (get_string_default "group" "?" state)
+            (get_string_default "model" "-" state);
+          "gateway: " ^ get_string_default "base" "?" state
+          ^ (match gateway_alive () with
+             | Some port ->
+                 Printf.sprintf " (gateway running :%d)" port
+             | None ->
+                 " (gateway NOT running; start opencode or cxu gateway start)");
+          "config: " ^ path
+          ^ (if Sys.file_exists path then "" else " (MISSING)")
+          ^ (if get_bool "hadOriginal" state = Some true then
+               " backup: " ^ path ^ ".bak"
+             else " no original file");
+          client.rc_note ]
+  | _ ->
+      Ok
+        [ client.rc_icon ^ " " ^ client.rc_label ^ " off";
+          client.rc_note;
+          "on writes the current relay into this client" ]
+
+let relay_client_command store client_id action provider_group =
+  match relay_client_of_id client_id with
+  | None -> Error ("cxu: unknown relay client " ^ client_id)
+  | Some client -> (
+      match action with
+      | "on" -> relay_client_on store client provider_group
+      | "preview" ->
+          relay_client_preview store client provider_group
+      | "off" -> relay_client_off client
+      | "status" -> relay_client_status client
+      | _ ->
+          Error
+            ("usage: /cxu-relay-" ^ client_id
+           ^ " on|off|status [provider group]"))
+
+(* info-bar icons for clients currently on *)
+let relay_clients_indicator () =
+  let state = relay_clients_state () in
+  relay_clients
+  |> List.filter_map (fun client ->
+         match get client.rc_id state with
+         | Some entry when get_bool "on" entry = Some true ->
+             Some client.rc_icon
+         | _ -> None)
+  |> String.concat " "
+
 
 (* ---- display ---- *)
 
@@ -11796,23 +12745,47 @@ let exec_args_unlocked name args =
       when assignments <> [] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
+        (* Rename (name=...): the group id is derived from the
+           name at creation (default_group) and entry_id /
+           gateway path / fallback references all key off the
+           id, so a rename must move the id too -- changing
+           only the display name left the synced provider id
+           cxu-<provider>-<old-group> behind. *)
+        let rename_to =
+          List.find_map
+            (fun assignment ->
+              match String.index_opt assignment '=' with
+              | Some index
+                when field_alias
+                       (String.trim
+                          (String.sub assignment 0 index))
+                     = "name" ->
+                  Some
+                    (String.trim
+                       (String.sub assignment (index + 1)
+                          (String.length assignment - index - 1)))
+              | _ -> None)
+            assignments
+        in
         let* () =
-          (* rename must not collide with another group *)
-          match
-            List.find_map
-              (fun assignment ->
-                match String.index_opt assignment '=' with
-                | Some index
-                  when field_alias
-                         (String.trim
-                            (String.sub assignment 0 index))
-                       = "name" ->
-                    Some
-                      (String.sub assignment (index + 1)
-                         (String.length assignment - index - 1))
-                | _ -> None)
-              assignments
-          with
+          match rename_to with
+          | None -> Ok ()
+          | Some "" -> Error "group name must not be empty"
+          | Some new_name
+            when not
+                   (String.exists
+                      (fun c ->
+                        (c >= 'a' && c <= 'z')
+                        || (c >= 'A' && c <= 'Z')
+                        || (c >= '0' && c <= '9')
+                        || Char.code c >= 128)
+                      new_name) ->
+              Error
+                ("group name has no usable characters: "
+                ^ new_name)
+          | Some new_name when slug new_name = "auto" ->
+              Error
+                "group name auto is reserved (provider-wide auto entry)"
           | Some new_name
             when List.exists
                    (fun other ->
@@ -11822,10 +12795,23 @@ let exec_args_unlocked name args =
                          || group_id other = slug new_name))
                    (groups_of provider) ->
               Error ("group already exists: " ^ new_name)
-          | _ -> Ok ()
+          | Some _ -> Ok ()
         in
+        let old_group_id = group_id group in
+        let old_group_name =
+          get_string_default "name" "" group
+        in
+        let old_entry = entry_id provider group in
         let old_keys = get_strings "keys" group in
         let* group = assign_all assign_group group assignments in
+        let group =
+          match rename_to with
+          | None -> group
+          | Some new_name ->
+              group
+              |> set_field "name" (Json.String new_name)
+              |> set_field "id" (Json.String (slug new_name))
+        in
         (* re-enabling clears the auto-ban record: a stale
            banReason would resurface as a fake ban the next
            time the group is disabled by hand *)
@@ -11836,7 +12822,19 @@ let exec_args_unlocked name args =
             |> remove_field "bannedAt"
           else group
         in
-        let provider = replace_group provider group in
+        (* replace by the OLD id: after a rename the new id
+           matches nothing yet (replace_group keys off the
+           group object's own id) *)
+        let provider =
+          set_field "groups"
+            (Json.Array
+               (List.map
+                  (fun item ->
+                    if group_id item = old_group_id then group
+                    else item)
+                  (groups_of provider)))
+            provider
+        in
         (* keep the quick-create mirror in step: a group pool
            that was exactly [provider.apiKey] and is edited to
            a new single key updates provider.apiKey too *)
@@ -11849,10 +12847,112 @@ let exec_args_unlocked name args =
           | _ -> provider
         in
         let store = replace_provider store provider in
+        (* rename: point fallback references at the new id --
+           same-provider groups, and other providers whose
+           fallbackChannelId targets this provider *)
+        let store =
+          match rename_to with
+          | None -> store
+          | Some _ ->
+              let pid = provider_id provider in
+              let pname =
+                get_string_default "name" "" provider
+              in
+              with_providers store
+                (List.map
+                   (fun item ->
+                     let targets_this =
+                       provider_id item = pid
+                       || List.exists
+                            (fun g ->
+                              match
+                                get_string "fallbackChannelId" g
+                              with
+                              | Some channel ->
+                                  channel = pid
+                                  || channel = pname
+                                  || slug channel = pid
+                              | None -> false)
+                            (groups_of item)
+                     in
+                     if not targets_this then item
+                     else
+                       set_field "groups"
+                         (Json.Array
+                            (List.map
+                               (fun g ->
+                                 match
+                                   get_string
+                                     "fallbackGroupName" g
+                                 with
+                                 | Some ref_
+                                   when ref_ = old_group_id
+                                        || ref_
+                                           = old_group_name ->
+                                     set_field
+                                       "fallbackGroupName"
+                                       (Json.String
+                                          (group_id group))
+                                       g
+                                 | _ -> g)
+                               (groups_of item)))
+                         item)
+                   (providers_of store))
+        in
+        (* active model before sync: sync drops a dangling
+           cxu-* model reference, so remember it and remap
+           old entry -> new entry after sync instead of
+           silently losing the user's selected model *)
+        let active_model_before =
+          match rename_to with
+          | None -> None
+          | Some _ -> (
+              let path = opencode_config_path () in
+              if not (Sys.file_exists path) then None
+              else
+                match Json.parse (read_file path) with
+                | Ok config -> get_string "model" config
+                | Error _ -> None)
+        in
         save_store store;
-        let* _entries, warnings = sync store in
+        let* entries, warnings = sync store in
+        let () =
+          match active_model_before with
+          | Some model
+            when String.length model > String.length old_entry
+                 && String.sub model 0
+                      (String.length old_entry + 1)
+                    = old_entry ^ "/"
+                 && List.mem (entry_id provider group) entries ->
+              let path = opencode_config_path () in
+              (match Json.parse (read_file path) with
+               | Ok config ->
+                   let suffix =
+                     String.sub model
+                       (String.length old_entry)
+                       (String.length model
+                       - String.length old_entry)
+                   in
+                   write_file ~perm:0o600 path
+                     (Json.to_string_pretty
+                        (set_field "model"
+                           (Json.String
+                              (entry_id provider group ^ suffix))
+                           config)
+                     ^ "\n")
+               | Error _ -> ())
+          | _ -> ()
+        in
         Ok
-          (("cxu: group " ^ group_id group ^ " updated")
+          ((match rename_to with
+            | Some new_name
+              when group_id group <> old_group_id ->
+                Printf.sprintf
+                  "cxu: group %s renamed to %s (%s); synced entry %s -> %s"
+                  old_group_id new_name (group_id group)
+                  old_entry (entry_id provider group)
+            | _ ->
+                "cxu: group " ^ group_id group ^ " updated")
           :: warnings)
     | "cxu-group-remove", [ provider_name; group_name ] ->
         let* provider = require_provider store provider_name in
@@ -12495,6 +13595,24 @@ let exec_args_unlocked name args =
                      "cxu: imported %d providers (%s)"
                      (List.length imported) schema)
                  :: warnings))
+    | "cxu-relay-client", client_id :: action :: rest -> (
+        let provider_group =
+          match rest with
+          | [ provider_name; group_name ] ->
+              Some (provider_name, group_name)
+          | [] -> None
+          | _ -> Some ("", "")
+        in
+        match provider_group with
+        | Some ("", "") ->
+            Error
+              "usage: cxu-relay-client <cli> on|off|status|preview [provider group]"
+        | _ ->
+            relay_client_command store client_id action
+              provider_group)
+    | "cxu-relay-client", _ ->
+        Error
+          "usage: cxu-relay-client <cli> on|off|status|preview [provider group]"
     | "cxu-gateway", args -> (
         match args with
         | [] | [ "status" ] ->
@@ -13986,6 +15104,7 @@ let command_names =
     ("cxu-export-backup", "Export relay backup WITH keys (secret)");
     ("cxu-import-backup", "Import relay backup JSON");
     ("cxu-gateway", "Loopback gateway status/start/stop/on/off");
+    ("cxu-relay-client", "External CLI relay on/off/status/preview (codex claude codebuddy agy pi meta grok mini cline command-code copilot kilo kiro auggie)");
     ("cxu-models", "Add/remove/move models in a group");
     ("cxu-catalog", "Import new-api catalog as model groups");
     ("cxu-group-clone", "Clone a group with all details");

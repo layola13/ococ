@@ -1,4 +1,5 @@
-(* swarm tui part: one slash, /swarm, whole panel inside
+(* swarm tui part: /swarm panel plus user-named
+   /swarm-threads concurrency slash (2026-12-26), panel inside
    the TUI (pool / board / wave / quota / settings), design
    in docs/SWARM-HOOKS.md. Reads and writes the same state
    file as the server part (OPENCODE_SWARM_STATE etc.) via
@@ -29,6 +30,7 @@ type worker_view = {
   role : string;
   model : string;
   model_rule : string;
+  model_source : string;
   tier : string;
   task_kind : string;
   state : string;
@@ -39,6 +41,9 @@ type worker_view = {
   output_tail : string;
   exit_code : int option;
   allocations : Json.t list;
+  isolation : string;
+  land_status : string;
+  landed_sha : string;
 }
 
 type snapshot = {
@@ -53,6 +58,11 @@ type snapshot = {
 
 let load_snapshot () : snapshot =
   S.transact (fun st ->
+      (* settle finished pid/board-evidence workers before
+         rendering: a bare state read showed completed
+         tasks as running in the panel (audit R5). Local
+         only -- no host round-trip from the panel load. *)
+      let dirty = S.refresh_all_local st in
       let workers =
         List.map
           (fun (w : S.worker) ->
@@ -61,6 +71,7 @@ let load_snapshot () : snapshot =
               role = w.role;
               model = w.model;
               model_rule = w.model_rule;
+              model_source = w.model_source;
               tier = w.tier;
               task_kind = w.task_kind;
               state = w.state;
@@ -71,6 +82,9 @@ let load_snapshot () : snapshot =
               output_tail = w.output_tail;
               exit_code = w.exit_code;
               allocations = w.allocations;
+              isolation = w.isolation;
+              land_status = w.land_status;
+              landed_sha = w.landed_sha;
             })
           st.workers
       in
@@ -83,7 +97,7 @@ let load_snapshot () : snapshot =
           last_quota = st.last_quota;
           quota_checked_at = st.quota_checked_at;
         },
-        false ))
+        dirty ))
 
 (* Async load: None = Esc cancelled the wait. *)
 let load_async () =
@@ -112,10 +126,20 @@ let run_write ~title ~ok_message work =
       dialog_alert ~title:"swarm" ~message ();
       false
 
+(* Re-judge from the recorded per-provider entries with
+   the same function allocation uses; a stored blanket
+   quotaStatus (possibly written by the old float-blind
+   code) is never trusted on its own. *)
 let quota_status snap =
   match snap.last_quota with
-  | Some json -> Option.value (S.jstr "quotaStatus" json) ~default:"unknown"
+  | Some json ->
+      S.quota_status_of_providers
+        (Option.value (S.jarr "providers" json) ~default:[])
   | None -> "unknown (never checked)"
+
+let fmt_quota_number = function
+  | Some value -> Printf.sprintf "%g" value
+  | None -> "?"
 
 let quota_lines snap =
   let head =
@@ -135,14 +159,11 @@ let quota_lines snap =
         | Some items ->
             List.map
               (fun item ->
-                Printf.sprintf "%s: used %s / limit %s (source %s)"
+                Printf.sprintf "%s: used %s / limit %s [%s] (source %s)"
                   (Option.value (S.jstr "providerID" item) ~default:"?")
-                  (match S.jint "used" item with
-                   | Some n -> string_of_int n
-                   | None -> "?")
-                  (match S.jint "limit" item with
-                   | Some n -> string_of_int n
-                   | None -> "?")
+                  (fmt_quota_number (S.jfloat "used" item))
+                  (fmt_quota_number (S.jfloat "limit" item))
+                  (S.quota_status_of_entry item)
                   (Option.value (S.jstr "source" item) ~default:"?"))
               items)
     | None -> [ "providers: none reported" ]
@@ -243,6 +264,51 @@ let save_config fields ok_message =
     (run_write ~title:"swarm settings" ~ok_message (fun () ->
          call_action (("action", Json.String "config.set") :: fields)))
 
+(* /swarm-threads (user-named 2026-12-26, a second slash
+   beyond /swarm): concurrency cap. No argument opens this
+   panel showing current value + running/queued; a number
+   argument sets it directly (see command below). Range
+   0..64, 0 = unlimited; setting 32 also raises maxWorkers
+   to 32 server-side so the pool cap never blocks it. *)
+let threads_label threads =
+  if threads = 0 then "unlimited" else string_of_int threads
+
+let set_threads n =
+  save_config
+    [ ("threads", Json.Number (string_of_int n)) ]
+    (Printf.sprintf "swarm threads = %s%s" (threads_label n)
+       (if n > 0 then " (excess workers queue)" else ""))
+
+let threads_panel () =
+  match load_async () with
+  | None -> ()
+  | Some snap ->
+      let running =
+        List.length (List.filter (fun w -> w.state = "running") snap.workers)
+      in
+      let queued =
+        List.length (List.filter (fun w -> w.state = "queued") snap.workers)
+      in
+      (match
+         dialog_prompt ~title:"swarm threads (concurrency)"
+           ~description:
+             (Printf.sprintf
+                "current %s · %d running · %d queued · maxWorkers %d. \
+                 Enter 1..64 (e.g. 32), 0 = unlimited. Workers beyond \
+                 the cap queue FIFO instead of failing."
+                (threads_label snap.cfg.S.threads) running queued
+                snap.cfg.S.max_workers)
+           ~value:(string_of_int snap.cfg.S.threads) ()
+       with
+      | None -> ()
+      | Some text -> (
+          match int_of_string_opt (String.trim text) with
+          | Some n when n >= 0 && n <= 64 -> set_threads n
+          | _ ->
+              dialog_alert ~title:"swarm threads"
+                ~message:"threads must be an integer in 0..64 (0 = unlimited)"
+                ()))
+
 let settings_panel () =
   let rec loop ?current () =
     match load_async () with
@@ -256,6 +322,10 @@ let settings_panel () =
           [
             ( "maxWorkers: " ^ string_of_int cfg.S.max_workers,
               "pool cap (active workers)" );
+            ( "threads: "
+              ^ (if cfg.S.threads = 0 then "unlimited"
+                 else string_of_int cfg.S.threads),
+              "concurrency cap (running workers, 0..64; excess queues)" );
             model_row "coordinator model" cfg.coordinator_model;
             model_row "worker model" cfg.worker_model;
             model_row "reviewer model" cfg.reviewer_model;
@@ -302,7 +372,9 @@ let settings_panel () =
                            ~message:"maxWorkers must be an integer in 1..256"
                            ();
                          again ()))
-             | 1 ->
+             | 1 -> threads_panel ();
+                 again ()
+             | 2 ->
                  pick_model "coordinator model" cfg.coordinator_model
                    (fun model ->
                      save_config
@@ -312,7 +384,7 @@ let settings_panel () =
                              [ ("coordinator", Json.String model) ] );
                        ]
                        ("coordinator model = " ^ or_default model))
-             | 2 ->
+             | 3 ->
                  pick_model "worker model" cfg.worker_model (fun model ->
                      save_config
                        [
@@ -320,7 +392,7 @@ let settings_panel () =
                            Json.Object [ ("worker", Json.String model) ] );
                        ]
                        ("worker model = " ^ or_default model))
-             | 3 ->
+             | 4 ->
                  pick_model "reviewer model" cfg.reviewer_model (fun model ->
                      save_config
                        [
@@ -328,7 +400,7 @@ let settings_panel () =
                            Json.Object [ ("reviewer", Json.String model) ] );
                        ]
                        ("reviewer model = " ^ or_default model))
-             | 4 ->
+             | 5 ->
                  pick_model "tier cheap model" cfg.tier_cheap (fun model ->
                      save_config
                        [
@@ -336,7 +408,7 @@ let settings_panel () =
                            Json.Object [ ("cheap", Json.String model) ] );
                        ]
                        ("tier cheap model = " ^ or_default model))
-             | 5 ->
+             | 6 ->
                  pick_model "tier standard model" cfg.tier_standard
                    (fun model ->
                      save_config
@@ -345,7 +417,7 @@ let settings_panel () =
                            Json.Object [ ("standard", Json.String model) ] );
                        ]
                        ("tier standard model = " ^ or_default model))
-             | 6 ->
+             | 7 ->
                  pick_model "tier strong model" cfg.tier_strong (fun model ->
                      save_config
                        [
@@ -353,7 +425,7 @@ let settings_panel () =
                            Json.Object [ ("strong", Json.String model) ] );
                        ]
                        ("tier strong model = " ^ or_default model))
-             | 7 -> (
+             | 8 -> (
                  match
                    dialog_prompt ~title:"wakeupIntervalMs"
                      ~value:(string_of_int cfg.wakeup_interval_ms) ()
@@ -374,11 +446,11 @@ let settings_panel () =
                            ~message:"wakeupIntervalMs must be an integer >= 0"
                            ();
                          again ()))
-             | 8 ->
+             | 9 ->
                  dialog_alert ~title:"swarm allocation rules"
                    ~message:(rules_text cfg) ();
                  again ()
-             | 9 ->
+             | 10 ->
                  dialog_alert ~title:"swarm state"
                    ~message:
                      ("state file: " ^ S.state_path ()
@@ -407,9 +479,14 @@ let worker_detail (w : worker_view) =
        ^ (if w.tier <> "" then " · tier " ^ w.tier else "");
        "model: " ^ or_default w.model;
        "model rule: "
-       ^ (if w.model_rule = "" then "(none recorded)" else w.model_rule);
+       ^ (if w.model_rule = "" then "(none recorded)" else w.model_rule)
+       ^ (if w.model_source = "" then ""
+          else " (source: " ^ w.model_source ^ ")");
        "worktree: " ^ (if w.worktree = "" then "(repo dir)" else w.worktree);
        "branch: " ^ w.branch;
+       "isolation: " ^ (if w.isolation = "" then "-" else w.isolation);
+       "land: " ^ (if w.land_status = "" then "(not landed)" else w.land_status)
+       ^ (if w.landed_sha = "" then "" else " " ^ w.landed_sha);
        "task: " ^ (if w.task = "" then "(none)" else w.task);
      ]
     @ (match w.allocations with
@@ -421,7 +498,14 @@ let worker_detail (w : worker_view) =
                   "  "
                   ^ Option.value (S.jstr "model" alloc) ~default:"(default)"
                   ^ " via "
-                  ^ Option.value (S.jstr "rule" alloc) ~default:"?")
+                  ^ Option.value
+                      (match S.jstr "rule" alloc with
+                       | Some rule -> Some rule
+                       | None -> S.jstr "modelRule" alloc)
+                      ~default:"?"
+                  ^ (match S.jstr "modelSource" alloc with
+                     | Some source -> " (source: " ^ source ^ ")"
+                     | None -> ""))
                 allocations)
     @
     if w.output_tail = "" then []
@@ -462,6 +546,8 @@ let worker_panel name =
                 ("Set model…", "manual pick/type; sticks (explicit)");
                 ("Set role…", "coordinator / worker / reviewer");
                 ("Set tier…", "cheap / standard / strong / none");
+                ( "Land",
+                  "auto-commit branch + merge into current branch;                    conflict reported, main untouched" );
                 ("Kill", "SIGTERM process group, SIGKILL after grace");
                 ( "Retire",
                   "free the slot; the name is burned, never reusable" );
@@ -489,16 +575,24 @@ let worker_panel name =
                      | Some model ->
                          ignore
                            (edit_worker name (fun worker ->
+                                (* Fixed manual pick: the unified
+                                   model_source field is what the
+                                   scheduler sticks on; model_rule
+                                   is display text only. *)
                                 worker.S.model <- model;
-                                worker.model_rule <- "explicit (panel)";
+                                worker.model_rule <- "explicit";
+                                worker.model_source <- "panel";
                                 worker.allocations <-
                                   worker.allocations
                                   @ [
                                       Json.Object
                                         [
                                           ("model", Json.String model);
-                                          ( "rule",
-                                            Json.String "explicit (panel)" );
+                                          ("rule", Json.String "explicit");
+                                          ( "modelRule",
+                                            Json.String "explicit" );
+                                          ( "modelSource",
+                                            Json.String "panel" );
                                           ("at", S.num (S.now_ms ()));
                                         ];
                                     ]));
@@ -535,6 +629,25 @@ let worker_panel name =
                          again ())
                  | 5 ->
                      if
+                       dialog_confirm ~title:("Land " ^ name ^ "?")
+                         ~message:
+                           "Auto-commit the worker branch and merge it \
+                            into the repo current branch (merge lock, \
+                            one at a time). Conflict aborts cleanly."
+                         ~confirm_label:"Land" ()
+                     then
+                       ignore
+                         (run_write ~title:"swarm land"
+                            ~ok_message:("swarm worker " ^ name ^ " land attempted (see board)")
+                            (fun () ->
+                              call_action
+                                [
+                                  ("action", Json.String "pool.land");
+                                  ("name", Json.String name);
+                                ]));
+                     again ()
+                 | 6 ->
+                     if
                        dialog_confirm ~title:("Kill " ^ name ^ "?")
                          ~message:
                            "SIGTERM the worker process group (SIGKILL \
@@ -551,7 +664,7 @@ let worker_panel name =
                                   ("name", Json.String name);
                                 ]));
                      again ()
-                 | 6 ->
+                 | 7 ->
                      if
                        dialog_confirm ~title:("Retire " ^ name ^ "?")
                          ~message:
@@ -709,7 +822,8 @@ let board_panel snap =
 
 let wave_lines snap =
   let counts =
-    [ "running"; "idle"; "creating"; "done"; "error"; "killed"; "retired" ]
+    [ "running"; "queued"; "idle"; "creating"; "done"; "error"; "killed";
+      "retired" ]
     |> List.map (fun state ->
            ( state,
              List.length
@@ -738,6 +852,10 @@ let wave_lines snap =
       (List.length
          (List.filter (fun w -> w.state <> "retired") snap.workers))
       snap.cfg.S.max_workers;
+    Printf.sprintf "threads %s · running %d · queued %d"
+      (threads_label snap.cfg.S.threads)
+      (List.length (List.filter (fun w -> w.state = "running") snap.workers))
+      (List.length (List.filter (fun w -> w.state = "queued") snap.workers));
     "";
     "latest wave events:";
   ]
@@ -791,14 +909,19 @@ let swarm_panel () =
                 ^ " entries (post/claim/review/wakeup)" );
               ( `Wave,
                 "Wave progress…",
-                Printf.sprintf "%d running · %d active / %d max" running
+                Printf.sprintf
+                  "%d running / threads %s · %d queued · %d active / %d max"
+                  running
+                  (threads_label snap.cfg.S.threads)
+                  (List.length
+                     (List.filter (fun w -> w.state = "queued") active))
                   (List.length active) snap.cfg.S.max_workers );
               ( `Quota,
                 "Quota: " ^ quota_status snap,
                 "last host quota.query result; unknown stays unknown" );
               ( `Settings,
                 "Settings…",
-                "maxWorkers, role/tier models, allocation rules" );
+                "maxWorkers, threads, role/tier models, allocation rules" );
               (`Refresh, "Refresh", S.state_path ());
               (`Close, "Close", "");
             ]
@@ -871,6 +994,44 @@ let () =
                     Ok []
                 | exn ->
                     dialog_alert ~title:"swarm failed"
+                      ~message:(Printexc.to_string exn)
+                      ();
+                    Ok []);
+          };
+          {
+            (default_tui_command ~key:"swarm-threads") with
+            id = Some "swarm-threads";
+            title = Some "swarm threads";
+            description =
+              Some
+                "set swarm concurrency (running workers, 0..64, \
+                 0=unlimited); no argument opens the panel, e.g. \
+                 /swarm-threads 32";
+            slash_name = Some "swarm-threads";
+            slash_arguments = true;
+            run =
+              (fun input ->
+                try
+                  let arg =
+                    String.trim (Option.value input ~default:"")
+                  in
+                  if arg = "" then threads_panel ()
+                  else
+                    (match int_of_string_opt arg with
+                     | Some n when n >= 0 && n <= 64 -> set_threads n
+                     | _ ->
+                         dialog_alert ~title:"swarm threads"
+                           ~message:
+                             "usage: /swarm-threads [0..64] (0 = \
+                              unlimited, e.g. /swarm-threads 32)"
+                           ());
+                  Ok []
+                with
+                | S.Swarm_error message ->
+                    dialog_alert ~title:"swarm threads" ~message ();
+                    Ok []
+                | exn ->
+                    dialog_alert ~title:"swarm threads failed"
                       ~message:(Printexc.to_string exn)
                       ();
                     Ok []);

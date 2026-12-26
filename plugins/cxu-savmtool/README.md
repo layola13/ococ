@@ -63,7 +63,14 @@ actions take a cross-process file lock so concurrent edits
 cannot silently lose each other, and read-only files are
 refused instead of rename-overwritten),
 `copy_file`, `move_file`, `delete_file`/`safe_delete`,
-`ensure_dir`/`mkdir`, `parallel` batch, no-action alias
+`ensure_dir`/`mkdir`, `parallel` batch (max 32 tasks,
+concurrent by default on a thread pool: `concurrency`
+1-32, default 8, env `OPENCODE_SAVM_PARALLEL_CONCURRENCY`
+or config `parallelConcurrency`; `mode:"serial"` or
+`concurrency:1` for serial execution, config
+`parallelMode:"serial"` makes serial the default;
+results keep input order and same-path writes serialize
+in-process), no-action alias
 sniffing (`{path,old_text,new_text}` → edit, etc.).
 `add_import`/`insert_import` (reference `nativeAddImport` +
 `addImportToContent`): `statement` (alias
@@ -273,6 +280,16 @@ github.com, cached under `~/workspace/.cache/cxu-treesitter`
 or `$CXU_TREESITTER_CACHE`); generated `parser.c` files are
 not committed. Fetch failure builds a no-grammar engine and
 warns loudly.
+
+## Priority vs swarm
+
+`sa_vm_run` is the single-task execution layer and is preferred
+for reads/writes/commands (replaceExec blocks native shell).
+Multi-task parallel work goes through the swarm plugin first;
+swarm workers inherit this tool (host child sessions share the
+coordinator's plugin surface, workspace = worker worktree) and
+prefer it inside their worktree. No conflict: swarm dispatches,
+sa_vm_run executes.
 
 ## Deferred / gaps (explicit, no fake success)
 

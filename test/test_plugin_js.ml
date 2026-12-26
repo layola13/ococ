@@ -276,4 +276,156 @@ let () =
        check "js dir migration error"
          (contains message "Migrate the plugin to OCaml")
    | Ok _ -> failwith "js dir should not resolve");
+  (* Timeout must propagate a cancel to the plugin host
+     process: the caller settles the request as timed out /
+     terminated, so the host must be told to stop the work
+     instead of running it to completion behind the UI.
+     Mock host: "slow" replies after 2s from a thread, every
+     received line is logged; a cancel notification for the
+     timed-out request id must arrive promptly, and the
+     protocol must resync for the next request. *)
+  let mock_dir = Filename.concat dir "mock" in
+  Unix.mkdir mock_dir 0o755;
+  let mock_log = Filename.concat mock_dir "received.log" in
+  let mock =
+    compile_plugin ~dir:mock_dir ~name:"mock_host"
+      (Printf.sprintf
+         {|let log =
+  open_out_gen [ Open_append; Open_creat ] 0o644 %S
+
+let mutex = Mutex.create ()
+
+let record line =
+  Mutex.lock mutex;
+  output_string log (line ^ "\n");
+  flush log;
+  Mutex.unlock mutex
+
+let reply id =
+  Mutex.lock mutex;
+  print_string
+    ("{\"id\":" ^ id ^ ",\"result\":{}}\n");
+  flush stdout;
+  Mutex.unlock mutex
+
+let contains haystack needle =
+  let n = String.length needle and h = String.length haystack in
+  let rec go i =
+    i + n <= h && (String.sub haystack i n = needle || go (i + 1))
+  in
+  go 0
+
+let id_of line =
+  match Json.parse line with
+  | Ok json -> (
+      match Json.find "id" json with
+      | Some (Json.Number text) -> text
+      | _ -> "0")
+  | Error _ -> "0"
+
+let () =
+  try
+    while true do
+      let line = input_line stdin in
+      record line;
+      if contains line "\"cancel\"" then ()
+      else if contains line "\"slow\"" then
+        ignore
+          (Thread.create
+             (fun () ->
+               Thread.delay 2.0;
+               reply (id_of line))
+             ())
+      else reply (id_of line)
+    done
+  with End_of_file -> ()
+|}
+         mock_log)
+  in
+  (match Plugin_js.spawn_ocaml ~program:mock () with
+   | Error message -> failwith ("mock spawn: " ^ message)
+   | Ok host ->
+       (match
+          Plugin_js.request ~timeout_ms:300 host "slow" (Json.Object [])
+        with
+        | Error message ->
+            check "slow timed out" (contains message "timed out")
+        | Ok _ -> failwith "slow request should time out");
+       let rec wait_cancel attempts =
+         let received =
+           if Sys.file_exists mock_log then begin
+             let channel = open_in mock_log in
+             let text =
+               really_input_string channel (in_channel_length channel)
+             in
+             close_in channel;
+             text
+           end
+           else ""
+         in
+         if contains received "\"method\":\"cancel\"" then received
+         else if attempts = 0 then received
+         else begin
+           Unix.sleepf 0.05;
+           wait_cancel (attempts - 1)
+         end
+       in
+       let received = wait_cancel 20 in
+       check "host received cancel on timeout"
+         (contains received "\"method\":\"cancel\""
+         && contains received "\"requestID\":1");
+       (match Plugin_js.ping ~timeout_ms:5_000 host with
+        | Ok () -> ()
+        | Error message -> failwith ("ping after timeout: " ^ message));
+       Plugin_js.shutdown host);
+  (* SDK side: a slow tool polling [Plugin_sdk.cancelled]
+     observes the host cancel while it is still running
+     (reader thread), stops early, and the host process
+     answers the next request instead of staying wedged
+     behind the terminated call. *)
+  let slow_dir = Filename.concat dir "slow" in
+  Unix.mkdir slow_dir 0o755;
+  let slow =
+    compile_plugin ~dir:slow_dir ~name:"slow_plugin"
+      {|open Plugin_sdk
+
+let () =
+  serve_server
+    { (default_server ~id:"test.slow") with
+      tools =
+        [ { name = "slowpoll"; description = "Polls cancelled";
+            input = None; codemode = None; permission = None;
+            run =
+              (fun ~input:_ ~context:_ ->
+                let rec loop attempts =
+                  if cancelled () then Error "cancelled-by-host"
+                  else if attempts = 0 then Ok Json.Null
+                  else begin
+                    Thread.delay 0.05;
+                    loop (attempts - 1)
+                  end
+                in
+                loop 200) } ] }
+|}
+  in
+  (match Plugin_js.spawn_ocaml ~program:slow () with
+   | Error message -> failwith ("slow spawn: " ^ message)
+   | Ok host ->
+       (match Plugin_js.load host ~path:slow with
+        | Ok _ -> ()
+        | Error message -> failwith ("slow load: " ^ message));
+       (match
+          Plugin_js.call_tool ~timeout_ms:300 host ~plugin_id:"test.slow"
+            ~name:"slowpoll" ~input:(Json.Object [])
+        with
+        | Error message ->
+            check "slowpoll timed out" (contains message "timed out")
+        | Ok _ -> failwith "slowpoll should time out");
+       let started = Unix.gettimeofday () in
+       (match Plugin_js.ping ~timeout_ms:5_000 host with
+        | Ok () -> ()
+        | Error message -> failwith ("ping after cancel: " ^ message));
+       check "cancelled tool stopped early"
+         (Unix.gettimeofday () -. started < 3.0);
+       Plugin_js.shutdown host);
   print_endline "test_plugin_js ok"

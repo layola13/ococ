@@ -26,6 +26,15 @@ file) is the truth — never rely on memory of what a worker
    goal, files in scope, files off-limits, acceptance
    check (exact command), and "post progress to the board
    with workflow.log". Workers cannot see your context.
+   Parallel/agent spawn in the background and return at
+   once (a synchronous join would block board/pool calls
+   behind the plugin host lock and time out); you are
+   woken per worker-done. Outside a git repo the
+   directory is auto git init-ed (initial commit of
+   existing files) and workers still get worktrees
+   (marked worktree-auto-init); only a system without
+   git degrades to shared-directory runs (marked
+   degraded-shared) — keep those file surfaces disjoint.
 3. **Claim.** Before a worker starts a shared task,
    `board.claim {taskId}` — the git ref
    `refs/claims/<taskId>` makes double-claims impossible.
@@ -40,16 +49,32 @@ file) is the truth — never rely on memory of what a worker
    (`approve|reject|changes|comment`). Rejected work goes
    back as a new task on the same worker with the review
    text in the brief.
-5. **Land.** Only approved work lands, one workstream at a
-   time, running the acceptance check after each. Then
-   `pool.retire` the worker (`removeWorktree:true` once
-   landed). Retired names are burned forever — always use
-   fresh names for new members.
+5. **Land.** Only approved work lands: `pool.land {name}`
+   (or `land {all:true}`) auto-commits the worker branch
+   and merges it into the current branch under a merge
+   lock; conflicts abort cleanly and report files — fix
+   on the worker branch, land again. Run the acceptance
+   check after each landing. Then `pool.retire` the
+   worker (`removeWorktree:true` once landed). Retired
+   names are burned forever — always use fresh names.
+
+## Tool priority (swarm vs sa_vm_run)
+
+They layer, they do not conflict. Your own single-task
+reads/writes/commands prefer `sa_vm_run` when present. Use swarm
+only to dispatch multi-task parallel work; each worker then
+prefers `sa_vm_run` inside its worktree (its brief says so, and
+workers cannot dispatch nested swarm waves).
 
 ## Rules
 
 - Pool cap is `maxWorkers` (default 12). A full pool means
   retire finished workers, not raise the cap silently.
+- Concurrency cap is `threads` (0..64, 0 = unlimited; user
+  sets it via `/swarm-threads [n]`). Workers beyond it
+  queue FIFO (`queued` state) and start as slots free;
+  setting threads above maxWorkers raises maxWorkers to
+  match (e.g. 32).
 - Never assign two workers the same files in one wave;
   worktree isolation prevents corruption, not merge pain.
 - Idle waiting burns nothing: `schedule` a wakeup or rely
