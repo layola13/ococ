@@ -104224,4 +104224,144 @@ None, None ));
           | TU.Definition d -> d.TU.output_schema = None
           | TU.Namespace _ -> false)));
 
+
+  (* D329 (self-select, serve P0): Session_view deep boundary.
+     D108 pinned the pure view/unread/execution main face and
+     basic apply paths; this deepens the remainder: unknown or
+     miscased outcome strings fall into the interrupted branch,
+     the shutdown guard fires only for interrupted+shutdown,
+     repeated same-ms terminals keep advancing, apply_view with
+     no idle or a stale watermark, negative watermarks, and
+     viewed/updated preservation. Pure, non-codemode.
+     Probe-verified against verbatim lib/session_view.ml plus a
+     Session stub. *)
+  (let module S = Session_view in
+   let sess ?idle ?viewed ?outcome () =
+     Session.create ?time_idle:idle ?time_viewed:viewed ?outcome
+       ~time_updated:50L "ses_d329"
+   in
+   check "D329 unknown outcome interrupted"
+     (let s = sess ~idle:100L () in
+      S.apply_execution s ~now:100L ~outcome:"cancelled" ~reason:"user";
+      s.Session.outcome = Some "interrupted"
+      && s.Session.time_idle = Some 101L);
+   check "D329 miscased outcome interrupted"
+     (let s = sess ~idle:100L () in
+      S.apply_execution s ~now:200L ~outcome:"Succeeded" ~reason:"";
+      s.Session.outcome = Some "interrupted"
+      && s.Session.time_idle = Some 200L);
+   check "D329 empty outcome interrupted"
+     (let s = sess () in
+      S.apply_execution s ~now:200L ~outcome:"" ~reason:"user";
+      s.Session.outcome = Some "interrupted"
+      && s.Session.time_idle = Some 200L);
+   check "D329 succeeded shutdown reason still lands"
+     (let s = sess ~idle:100L ~outcome:"failed" () in
+      S.apply_execution s ~now:90L ~outcome:"succeeded"
+        ~reason:"shutdown";
+      s.Session.outcome = Some "succeeded"
+      && s.Session.time_idle = Some 101L);
+   check "D329 failed shutdown reason still lands"
+     (let s = sess ~idle:100L () in
+      S.apply_execution s ~now:200L ~outcome:"failed"
+        ~reason:"shutdown";
+      s.Session.outcome = Some "failed"
+      && s.Session.time_idle = Some 200L);
+   check "D329 shutdown reason case sensitive"
+     (let s = sess ~idle:100L ~outcome:"succeeded" () in
+      S.apply_execution s ~now:200L ~outcome:"interrupted"
+        ~reason:"Shutdown";
+      s.Session.outcome = Some "interrupted"
+      && s.Session.time_idle = Some 200L);
+   check "D329 repeated same-ms keeps advancing"
+     (let s = sess ~idle:100L () in
+      S.apply_execution s ~now:100L ~outcome:"succeeded" ~reason:"";
+      S.apply_execution s ~now:100L ~outcome:"succeeded" ~reason:"";
+      S.apply_execution s ~now:100L ~outcome:"succeeded" ~reason:"";
+      s.Session.time_idle = Some 103L);
+   check "D329 apply_view no idle keeps viewed"
+     (let s = sess ~viewed:70L ~outcome:"succeeded" () in
+      S.apply_view s ~idle:80L;
+      s.Session.time_viewed = Some 70L && s.Session.time_idle = None);
+   check "D329 apply_view stale no regress"
+     (let s = sess ~idle:100L ~viewed:90L () in
+      S.apply_view s ~idle:80L;
+      s.Session.time_viewed = Some 90L);
+   check "D329 apply_view exact idle"
+     (let s = sess ~idle:100L () in
+      S.apply_view s ~idle:100L;
+      s.Session.time_viewed = Some 100L);
+   check "D329 apply_view touches only viewed"
+     (let s = sess ~idle:100L ~outcome:"failed" () in
+      S.apply_view s ~idle:90L;
+      s.Session.time_idle = Some 100L
+      && s.Session.outcome = Some "failed"
+      && s.Session.time_updated = 50L);
+   check "D329 unread viewed without idle"
+     (not
+        (S.unread
+           {
+             S.idle = None;
+             viewed = Some 70L;
+             outcome = None;
+             updated = 0L;
+           }));
+   check "D329 negative watermark partial view"
+     (let a =
+        { S.idle = Some (-10L); viewed = None; outcome = None; updated = 0L }
+      in
+      let v = S.view a ~idle:(-20L) in
+      v.S.viewed = Some (-20L) && S.unread v);
+   check "D329 negative newer watermark ignored"
+     (let a =
+        { S.idle = Some (-10L); viewed = None; outcome = None; updated = 0L }
+      in
+      S.view a ~idle:(-5L) = a);
+   check "D329 succeeded keeps viewed updated"
+     (let a =
+        {
+          S.idle = Some 100L;
+          viewed = Some 90L;
+          outcome = None;
+          updated = 50L;
+        }
+      in
+      let r = S.execution_succeeded a ~now:200L in
+      r.S.viewed = Some 90L && r.S.updated = 50L);
+   check "D329 interrupted keeps viewed updated"
+     (let a =
+        {
+          S.idle = Some 100L;
+          viewed = Some 90L;
+          outcome = None;
+          updated = 50L;
+        }
+      in
+      let r = S.execution_interrupted a ~now:200L ~reason:"user" in
+      r.S.viewed = Some 90L && r.S.updated = 50L);
+   check "D329 apply_execution keeps viewed updated"
+     (let s = sess ~idle:100L ~viewed:90L () in
+      S.apply_execution s ~now:200L ~outcome:"failed" ~reason:"";
+      s.Session.time_viewed = Some 90L
+      && s.Session.time_updated = 50L);
+   check "D329 apply future now exact"
+     (let s = sess ~idle:100L () in
+      S.apply_execution s ~now:999999L ~outcome:"succeeded" ~reason:"";
+      s.Session.time_idle = Some 999999L);
+   check "D329 view viewed ahead kept"
+     (let a =
+        {
+          S.idle = Some 100L;
+          viewed = Some 120L;
+          outcome = None;
+          updated = 0L;
+        }
+      in
+      (S.view a ~idle:100L).S.viewed = Some 120L
+      && not (S.unread a));
+   check "D329 empty negative updated view noop"
+     (let e = S.empty ~updated:(-1L) in
+      e.S.updated = -1L && S.view e ~idle:(-100L) = e
+      && not (S.unread e)));
+
   print_endline "test_serve_slice_a ok"
