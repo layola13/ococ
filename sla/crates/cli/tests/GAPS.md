@@ -405,3 +405,4 @@
   S278 auth export OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S279 session list OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S280 stats OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S281 debug agents OPENCODE_CONFIG_CONTENT seeded segment coverage.
