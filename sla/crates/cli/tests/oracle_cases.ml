@@ -1342,6 +1342,9 @@ let setups : (string * setup) list = [
 
   ("ab7-auth-import-string-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "\"x\"")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-number-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "42")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-paths-bogus-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-paths-config-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5851,5 +5854,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-import-number-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
+  );
+  ("ab7-debug-paths-bogus-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "bogus"]))
+  );
+  ("ab7-debug-paths-config-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "config"]))
   );
 ]
