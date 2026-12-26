@@ -175,9 +175,15 @@ let drop_locked () =
       (try Duck_serve.close_client client
        with Unix.Unix_error _ -> ())
 
+(* Phase 228: the reader worker lives below [call];
+   it registers its stop here so [disconnect] drops
+   both connections. *)
+let reader_disconnect_hook : (unit -> unit) ref = ref (fun () -> ())
+
 let disconnect () =
   Mutex.lock mutex;
   drop_locked ();
+  !reader_disconnect_hook ();
   Mutex.unlock mutex
 
 (* Phase 222: canon/connect_tagged moved to Duck_serve
@@ -704,11 +710,428 @@ let call_locked db_path raw_sock op args =
 type call =
   string -> string list -> (string list, Duck_db.classified_error) result
 
-let call db_path sock op args =
+let call_daemon db_path sock op args =
   Mutex.lock mutex;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock mutex)
     (fun () -> call_locked db_path sock op args)
+
+(* ---- phase 228: internal snapshot reads route to the
+   slim reader worker ----
+
+   Facade classification (lion ruling): pure snapshot
+   reads ride the long-lived [duck-reader] worker;
+   everything else -- writes, transactions (structural:
+   [with_txn]'s inner call is [call_locked], never this
+   routing [call]), FTS, sealed files, qualified/
+   attached tables, multi-key and bulk-lookup ops, and
+   every domain-semantics op (session_search, stats
+   scans with domain shape, worktree find, ...) --
+   stays on the full daemon.  The whitelist below is
+   the whole classification: [row_get] with exactly one
+   key pair, [row_list] (rides [row_list_stream] in
+   Duck_serve.call), and [stats] (the open check).
+   [fold_rows] streams through the same worker.
+   [identify] deliberately does NOT route: transaction
+   probes and daemon liveness checks must reach the
+   daemon itself.
+
+   Consistency is min-generation (the file-granularity
+   LSN): the daemon saves before it acks a write
+   (journal append grows the file, snapshot rewrite
+   renames over it), so every acked commit changes the
+   file generation token [(inode,size,mtime,ctime)].
+   A write through this client bumps [write_generation]
+   and records the post-write token as the minimum a
+   later read may see; a snapshot read requires the
+   worker's snapshot token to equal the file's current
+   token, restarting the worker once when it lags
+   (that restart is the "wait" for a fresh snapshot)
+   and falling back to the daemon when the restart
+   cannot catch up.  Read-your-writes therefore holds:
+   an acked write is on disk before the read starts,
+   the token differs from the old snapshot, and the
+   restarted worker loads the post-write file.  A
+   write acked concurrently while a read is in flight
+   may or may not be in that read's snapshot (the read
+   linearises at its token check); a torn row is never
+   served (the loader drops a torn journal tail).
+   Uncommitted daemon transaction state is invisible
+   to the reader, as it should be.
+
+   The worker is long-lived per client process (spawn
+   on first snapshot read, never per query), restarts
+   once after a crash/idle-exit, and exits itself after
+   OPENCODE_DUCK_READER_IDLE_MS idle (default 60s, in
+   the reader).  Missing reader, handshake failure,
+   sealed file (DUCKDB8 magic checked before spawn, so
+   a sealed file never reaches the reader), explicit
+   (non-auto) socket, [OPENCODE_DUCK_READER=off], or a
+   non-file store all fall back to the daemon with the
+   reason recorded ([reader_route_state] in memory,
+   transitions appended to [<duck file>.reader.log]);
+   reads stay correct, only the peak differs.  Explicit
+   sockets never route: the local file beside this
+   process is not proof the pinned daemon serves it,
+   and routing would bypass the wrong-db refusal. *)
+
+let write_generation_counter = ref 0
+
+let write_generation () = !write_generation_counter
+
+let file_generation file =
+  match try Some (Unix.stat file) with Unix.Unix_error _ -> None with
+  | None -> "absent"
+  | Some st ->
+      Printf.sprintf "%d:%d:%.6f:%.6f" st.Unix.st_ino
+        st.Unix.st_size st.Unix.st_mtime st.Unix.st_ctime
+
+let current_generation db_path =
+  match Duck_backend.file_of db_path with
+  | None -> "memory"
+  | Some file -> file_generation file
+
+type reader_worker = {
+  rw_file : string;
+  rw_sock : string;
+  rw_pid : int;
+  rw_client : Duck_serve.client;
+  rw_generation : string;
+}
+
+let reader_worker : reader_worker option ref = ref None
+
+let reader_disabled : (string * string * string) option ref =
+  ref None
+(* (file, exe, generation) whose spawn/handshake failed;
+   retried when any of the three changes *)
+
+let reader_route_record : string ref = ref "undecided"
+
+let reader_route_state () = !reader_route_record
+
+let reader_snapshot_generation () =
+  match !reader_worker with
+  | None -> None
+  | Some w -> Some w.rw_generation
+
+let record_reader_route file decision =
+  if !reader_route_record <> decision then begin
+    reader_route_record := decision;
+    (try
+       let fd =
+         Unix.openfile (file ^ ".reader.log")
+           [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
+       in
+       let line =
+         Printf.sprintf "duck reader route: %s\n" decision
+       in
+       ignore (Unix.write_substring fd line 0 (String.length line));
+       Unix.close fd
+     with Unix.Unix_error _ -> ())
+  end
+
+let stop_reader_worker_locked () =
+  match !reader_worker with
+  | None -> ()
+  | Some w ->
+      reader_worker := None;
+      (try Duck_serve.close_client w.rw_client
+       with Unix.Unix_error _ -> ());
+      (try Unix.kill w.rw_pid Sys.sigterm
+       with Unix.Unix_error _ -> ());
+      reap w.rw_pid;
+      (try Unix.unlink w.rw_sock with Unix.Unix_error _ -> ())
+
+let () = at_exit (fun () -> stop_reader_worker_locked ())
+
+let () =
+  reader_disconnect_hook :=
+    fun () ->
+      stop_reader_worker_locked ();
+      reader_disabled := None;
+      reader_route_record := "undecided"
+
+let reader_worker_dead w =
+  match Unix.waitpid [ Unix.WNOHANG ] w.rw_pid with
+  | 0, _ -> false
+  | _ -> true
+  | exception Unix.Unix_error _ -> false
+
+let file_is_sealed file =
+  try
+    let fd = Unix.openfile file [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        let buf = Bytes.create 8 in
+        let rec go got =
+          if got = 8 then got
+          else
+            match Unix.read fd buf got (8 - got) with
+            | 0 -> got
+            | r -> go (got + r)
+        in
+        go 0 = 8 && Bytes.to_string buf = "DUCKDB8\n")
+  with Unix.Unix_error _ -> false
+
+(* Caller holds [mutex].  Spawn (or reuse) the worker
+   for [file] at the current generation; [Error reason]
+   is a fallback decision, never a read failure. *)
+let ensure_reader_locked file =
+  let generation = file_generation file in
+  match !reader_worker with
+  | Some w
+    when w.rw_file = file && w.rw_generation = generation
+         && not (reader_worker_dead w) ->
+      Ok w
+  | _ -> (
+      stop_reader_worker_locked ();
+      if Sys.getenv_opt "OPENCODE_DUCK_READER" = Some "off" then begin
+        record_reader_route file "daemon (OPENCODE_DUCK_READER=off)";
+        Error "reader disabled by env"
+      end
+      else if file_is_sealed file then begin
+        record_reader_route file
+          "daemon (sealed file never routes to reader)";
+        Error "sealed file"
+      end
+      else
+        match resolve_reader_exe () with
+        | None ->
+            record_reader_route file
+              "daemon (duck-reader not found; fallback)";
+            Error "reader missing"
+        | Some exe -> (
+            match !reader_disabled with
+            | Some (f, e, g)
+              when f = file && e = exe && g = generation ->
+                Error "reader spawn previously failed"
+            | _ -> (
+                let sock =
+                  let beside =
+                    Printf.sprintf "%s.reader.%d.sock" file
+                      (Unix.getpid ())
+                  in
+                  if String.length beside <= 100 then beside
+                  else
+                    (* deep install paths overflow sun_path;
+                       the worker socket is per-process
+                       scratch, so it can live in the temp
+                       dir keyed by pid + file hash *)
+                    Filename.concat
+                      (Filename.get_temp_dir_name ())
+                      (Printf.sprintf "duck-reader-%d-%s.sock"
+                         (Unix.getpid ())
+                         (Digest.to_hex (Digest.string file)))
+                in
+                if String.length sock > 100 then begin
+                  record_reader_route file
+                    "daemon (reader socket path too long; \
+                     fallback)";
+                  Error "reader socket path too long"
+                end
+                else
+                  let spawned =
+                    try
+                      (try Unix.unlink sock
+                       with Unix.Unix_error _ -> ());
+                      let devnull =
+                        Unix.openfile
+                          (if Sys.win32 then "NUL"
+                           else "/dev/null")
+                          [ Unix.O_RDONLY ] 0
+                      in
+                      let log =
+                        Unix.openfile (file ^ ".reader.log")
+                          [ Unix.O_WRONLY; Unix.O_CREAT;
+                            Unix.O_APPEND ]
+                          0o600
+                      in
+                      let pid =
+                        Unix.create_process_env exe
+                          [| exe; "serve"; file; sock |]
+                          (spawn_env ()) devnull log log
+                      in
+                      Unix.close devnull;
+                      Unix.close log;
+                      Ok pid
+                    with Unix.Unix_error (e, _, _) ->
+                      Error (Unix.error_message e)
+                  in
+                  match spawned with
+                  | Error msg ->
+                      reader_disabled :=
+                        Some (file, exe, generation);
+                      record_reader_route file
+                        (Printf.sprintf
+                           "daemon (reader spawn failed: %s; \
+                            fallback)"
+                           msg);
+                      Error "reader spawn failed"
+                  | Ok pid -> (
+                      let deadline =
+                        Unix.gettimeofday () +. 5.0
+                      in
+                      let rec wait () =
+                        match
+                          connect_tagged sock (Some file)
+                        with
+                        | Connected client ->
+                            let w =
+                              { rw_file = file;
+                                rw_sock = sock;
+                                rw_pid = pid;
+                                rw_client = client;
+                                rw_generation = generation }
+                            in
+                            reader_worker := Some w;
+                            reader_disabled := None;
+                            record_reader_route file
+                              (Printf.sprintf
+                                 "reader (%s, generation %s)"
+                                 exe generation);
+                            Ok w
+                        | Wrong_db e ->
+                            Error e.Duck_db.message
+                        | Connect_failed e ->
+                            if child_exited pid then
+                              Error
+                                ("reader exited during \
+                                  startup: "
+                                ^ e.Duck_db.message)
+                            else if
+                              Unix.gettimeofday () >= deadline
+                            then
+                              Error
+                                ("reader not ready: "
+                                ^ e.Duck_db.message)
+                            else begin
+                              Unix.sleepf 0.01;
+                              wait ()
+                            end
+                      in
+                      match wait () with
+                      | Ok w -> Ok w
+                      | Error msg ->
+                          (try Unix.kill pid Sys.sigterm
+                           with Unix.Unix_error _ -> ());
+                          reap pid;
+                          (try Unix.unlink sock
+                           with Unix.Unix_error _ -> ());
+                          reader_disabled :=
+                            Some (file, exe, generation);
+                          record_reader_route file
+                            (Printf.sprintf
+                               "daemon (reader handshake \
+                                failed: %s; fallback)"
+                               msg);
+                          Error "reader handshake failed"))))
+
+(* Pure snapshot reads, the whole whitelist. *)
+let snapshot_op op args =
+  match (op, args) with
+  | "row_get", _table :: "1" :: _ -> true
+  | "row_list", [ _table ] -> true
+  | "stats", [] -> true
+  | _ -> false
+
+(* Caller holds [mutex].  [None] = not routable here
+   (daemon decides, with its own errors); [Some result]
+   = the reader answered.  A classified error from the
+   reader (no such table, corrupt segment) is the
+   answer, exactly as the daemon would give it --
+   missing-table creation then rides the daemon write
+   path and the next read restarts the worker at the
+   new generation.  Only transport failure (crash /
+   idle exit) retries: restart once, then fall back. *)
+let reader_call_locked db_path sock op args =
+  if not (is_auto sock) then begin
+    (match Duck_backend.file_of db_path with
+     | Some file ->
+         record_reader_route file
+           "daemon (explicit socket never routes to reader)"
+     | None -> ());
+    None
+  end
+  else
+    match Duck_backend.file_of db_path with
+    | None -> None
+    | Some file -> (
+        let attempt () =
+          match ensure_reader_locked file with
+          | Error _ -> `Fallback
+          | Ok w -> (
+              match
+                try Duck_serve.call w.rw_client op args
+                with Unix.Unix_error (e, _, _) ->
+                  Error
+                    (Duck_db.classified Duck_db.Io_error
+                       (Unix.error_message e))
+              with
+              | Error e when e.Duck_db.kind = Duck_db.Io_error ->
+                  stop_reader_worker_locked ();
+                  `Crashed
+              | result -> `Answered result)
+        in
+        match attempt () with
+        | `Answered (Error e)
+          when String.length e.Duck_db.message >= 15
+               && String.sub e.Duck_db.message 0 15
+                  = "no such table: " ->
+            (* Schema init is write-side domain semantics:
+               the daemon creates the known tables on open,
+               a fresh-file reader snapshot has none, and
+               the caller's create_table would then fail
+               [table exists] against the daemon.  Fall
+               back for this read; the daemon's init save
+               bumps the generation and the next read
+               restarts the worker onto the table. *)
+            stop_reader_worker_locked ();
+            (match resolve_reader_exe () with
+             | Some exe ->
+                 reader_disabled :=
+                   Some (file, exe, file_generation file)
+             | None -> ());
+            record_reader_route file
+              "daemon (missing table; schema init is \
+               daemon-side, reader retries at next \
+               generation)";
+            None
+        | `Answered result -> Some result
+        | `Fallback -> None
+        | `Crashed -> (
+            record_reader_route file
+              "reader worker lost (crash or idle exit); \
+               restarting once";
+            match attempt () with
+            | `Answered result -> Some result
+            | `Fallback -> None
+            | `Crashed ->
+                record_reader_route file
+                  "daemon (reader worker crashed twice; \
+                   fallback)";
+                None))
+
+let note_write db_path =
+  incr write_generation_counter;
+  ignore db_path
+
+let call db_path sock op args =
+  Mutex.lock mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock mutex)
+    (fun () ->
+      if snapshot_op op args then
+        match reader_call_locked db_path sock op args with
+        | Some result -> result
+        | None -> call_locked db_path sock op args
+      else
+        let result = call_locked db_path sock op args in
+        (match result with
+         | Ok _ -> note_write db_path
+         | Error _ -> ());
+        result)
 
 (* Phase 191 explicit cleanup for an auto daemon
    (typically an orphan whose spawning parent died):
@@ -748,7 +1171,10 @@ let batch_fields ops =
          op :: string_of_int (List.length args) :: args)
        ops
 
-let batch db_path sock ops = call db_path sock "batch" (batch_fields ops)
+let batch db_path sock ops =
+  let result = call_daemon db_path sock "batch" (batch_fields ops) in
+  (match result with Ok _ -> note_write db_path | Error _ -> ());
+  result
 
 (* Run [f] inside a daemon transaction on the cached
    connection: [begin immediate] holds the daemon write
@@ -774,7 +1200,9 @@ let with_txn db_path sock f =
           with
           | Ok v -> (
               match call "commit" [] with
-              | Ok _ -> Ok v
+              | Ok _ ->
+                  note_write db_path;
+                  Ok v
               | Error _ as e -> e)
           | Error _ as e ->
               ignore (call "rollback" []);
@@ -1514,15 +1942,86 @@ let list_rows_qualified (call : call) qualified =
    that error with [f] already applied to the prefix --
    sqlite mid-scan shape; callers needing all-or-nothing
    keep [list_rows]. *)
+(* Phase 228: [fold_rows] is a pure snapshot list, so
+   it streams from the reader worker when routable.
+   Transport failure before any row was folded restarts
+   the worker once / falls back to the daemon; failure
+   after rows were folded returns the error with the
+   prefix applied (never re-folded, so [f] side
+   effects cannot double). *)
+let reader_fold_locked db_path sock table init f =
+  if not (is_auto sock) then None
+  else
+    match Duck_backend.file_of db_path with
+    | None -> None
+    | Some file -> (
+        let attempt () =
+          match ensure_reader_locked file with
+          | Error _ -> `Fallback
+          | Ok w ->
+              let folded = ref 0 in
+              let f' acc row =
+                incr folded;
+                f acc row
+              in
+              (match
+                 try
+                   Duck_serve.call_stream w.rw_client
+                     "row_list_stream" [ table ] init f'
+                 with Unix.Unix_error (e, _, _) ->
+                   Error
+                     (Duck_db.classified Duck_db.Io_error
+                        (Unix.error_message e))
+               with
+               | Error e
+                 when e.Duck_db.kind = Duck_db.Io_error
+                      && !folded = 0 ->
+                   stop_reader_worker_locked ();
+                   `Crashed
+               | result -> `Answered result)
+        in
+        match attempt () with
+        | `Answered (Error e)
+          when String.length e.Duck_db.message >= 15
+               && String.sub e.Duck_db.message 0 15
+                  = "no such table: " ->
+            stop_reader_worker_locked ();
+            (match resolve_reader_exe () with
+             | Some exe ->
+                 reader_disabled :=
+                   Some (file, exe, file_generation file)
+             | None -> ());
+            record_reader_route file
+              "daemon (missing table fold; schema init is \
+               daemon-side, reader retries at next \
+               generation)";
+            None
+        | `Answered result -> Some result
+        | `Fallback -> None
+        | `Crashed -> (
+            record_reader_route file
+              "reader worker lost during fold; restarting once";
+            match attempt () with
+            | `Answered result -> Some result
+            | `Fallback -> None
+            | `Crashed ->
+                record_reader_route file
+                  "daemon (reader worker crashed twice during \
+                   fold; fallback)";
+                None))
+
 let fold_rows db_path sock table columns init f =
   Mutex.lock mutex;
   Fun.protect
     ~finally:(fun () -> Mutex.unlock mutex)
     (fun () ->
       let stream () =
-        with_client_locked db_path sock (fun client ->
-            Duck_serve.call_stream client "row_list_stream"
-              [ table ] init f)
+        match reader_fold_locked db_path sock table init f with
+        | Some result -> result
+        | None ->
+            with_client_locked db_path sock (fun client ->
+                Duck_serve.call_stream client "row_list_stream"
+                  [ table ] init f)
       in
       match stream () with
       | Error e

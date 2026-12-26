@@ -47,7 +47,17 @@
    of the running executable); absence is not an
    error -- callers fall back to the full duck daemon
    and say so.  Auto-spawn for writes never uses the
-   reader. *)
+   reader.
+
+   Phase 228: ococ internal pure snapshot reads route
+   here through a long-lived worker (one per client
+   process, restarted by the client after a crash).
+   The worker exits itself after
+   OPENCODE_DUCK_READER_IDLE_MS without a request
+   (default 60000; 0 or invalid = never), so a
+   read-mostly process does not pin the snapshot
+   forever; the client's next read respawns it at the
+   then-current file generation. *)
 
 module D = Ocaml_opencode_lib.Duck_db
 
@@ -214,6 +224,26 @@ let row_get_payload db table nkeys_s rest =
       | _ -> other "row_get needs nkeys col/cell pairs")
   | _ -> unsupported "row_get (multi-key)"
 
+let idle_timeout_s () =
+  match Sys.getenv_opt "OPENCODE_DUCK_READER_IDLE_MS" with
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some ms when ms > 0 -> float_of_int ms /. 1000.0
+      | _ -> -1.0)
+  | None -> 60.0
+
+(* [true] when [fd] is readable within the idle bound;
+   [false] = idle-expired, the worker exits.  A
+   negative bound waits forever (pre-228 shape). *)
+let wait_readable fd =
+  let timeout = idle_timeout_s () in
+  if timeout < 0.0 then true
+  else
+    match Unix.select [ fd ] [] [] timeout with
+    | [], _, _ -> false
+    | _ -> true
+    | exception Unix.Unix_error _ -> true
+
 let serve db_path socket_path =
   if String.length socket_path > 100 then begin
     prerr_string "duck-reader: socket path too long\n";
@@ -231,11 +261,18 @@ let serve db_path socket_path =
         Unix.listen listen_fd 16;
         let shutdown = ref false in
         while not !shutdown do
+          if not (wait_readable listen_fd) then shutdown := true
+          else
           let fd, _ = Unix.accept listen_fd in
           let greeted = ref false in
           let keep = ref true in
           (try
              while !keep do
+               if not (wait_readable fd) then begin
+                 keep := false;
+                 shutdown := true
+               end
+               else
                match read_frame fd with
                | None -> keep := false
                | Some (id :: op :: args) ->

@@ -21930,3 +21930,117 @@ glibc ≥2.36 地板/双构建，数字如上供裁定，
   sqlite（+52/+272/+368），打平只在读走
   reader 的路由下成立；不声称 lion 合并
   门槛满足。
+
+## 第二百二十八阶段（2026-12-26，内部读路由 reader、代次一致性、RSS 预算门，保持 PIE）
+
+人话：phase227 入仓的 slim reader 本阶段接进 ococ
+内部读路径。门面分类（lion 裁定）：纯快照读走
+reader 长驻 worker——row_get 单键点查、row_list、
+fold_rows 流式 list、stats open 检查；其余一律走
+全功能 daemon——写、事务（结构性：with_txn 内层
+call 不经路由）、FTS、sealed、qualified/attached、
+多键与批量 lookup、一切域语义 op（session_search
+等）；identify 不路由（事务探活必须到 daemon 本
+体）。分类是 Duck_client.call 的 op 白名单一处，
+逐族调用方无需改：kv/session/project 等族的点查
+与 list 自动走 reader，其写与复合 read-modify-write
+（with_txn）自动走 daemon。纯读进程不再拉起
+daemon（测试钉住：stats/点查/list 后 daemon socket
+不存在），首写才拉起。
+
+一致性用代次号 min-LSN（文件粒度）：daemon
+save-before-ack，每笔 ack 的提交都改变文件代次
+token（inode/size/mtime/ctime：journal 追加长
+size、快照重写换 inode）。本进程写后 bump
+write_generation；快照读要求 worker 快照代次等于
+文件当前代次，落后则重启 worker 一次等新快照
+（即 min-LSN 的「等」），重启仍追不上/失败则回
+退 daemon。于是 read-your-writes 成立：ack 的写
+已落盘、代次已变、下一次读重启 worker 读到新
+文件；外部进程的写同理下一次读可见。诚实界：
+与读并发 ack 的写可能不在该读的快照内（读在代
+次检查点线性化），永不读到撕裂行（loader 丢撕
+裂 journal 尾）；未提交事务状态对 reader 不可见；
+reader 不取锁、不跑跨文件事务恢复，挂着的两阶
+段提交快照可能是提交前状态（phase227 界不变）；
+missing-table 首读回退 daemon（schema init 是写
+侧域语义，fresh 文件 reader 快照无表、调用方
+create 会撞 daemon 已 init 的表），按代次禁用
+reader 直到文件代次移动、其后自动回 reader。
+sealed 文件 spawn 前查 DUCKDB8 magic，永不进
+reader。worker 长驻（每 client 进程一个、非每查
+询 spawn，socket 在库旁、深路径超 sun_path 时落
+临时目录 pid+文件哈希名），崩溃/空闲退出
+（OPENCODE_DUCK_READER_IDLE_MS，默认 60s，0 关）
+后重启一次、再失败回退 daemon；reader 缺失/握手
+失败/OPENCODE_DUCK_READER=off/explicit socket
+（防绕过 wrong-db 拒绝）/非文件库一律回退 daemon，
+原因记 Duck_client.reader_route_state 与
+<duck file>.reader.log（只记迁移，不逐读刷日志）。
+
+打平口径（定版，lion 裁定）：同 harness、同数据、
+同语义、多中位数、峰值+稳态、进程树口径、冷热
+注明、按生产路由量、全功能 daemon 单独列；五项
+峰值全不高于 sqlite 即打平。本阶段 harness：
+长驻进程、id/body190/n、10 万行、batch=2000、
+VmHWM 与 VmRSS 各 5 次中位、热文件（导入后复用）、
+sqlite 为 sqlite3 -batch 长驻（PRIMARY KEY 索引，
+duck 键扫流式无索引不对称明记）、duck 经帧协议
+（reader 读 + daemon 导入为生产路由，daemon 单独
+列）。读数 KiB（路由/daemon/sqlite，VmHWM）：
+空跑 3668/4400/4360、导入 5756/5756/6632、open
+3900/4564/4452、点查 4032/4772/4464、list
+4700/5848/6536。五项路由峰值全低于 sqlite（低
+692/876/552/432/1836），按定版口径打平；稳态
+VmRSS 与峰值同量级（list 路由 4648、导入 daemon
+5448，其余与峰值相等）。daemon 单独空跑/open/
+点查仍高于 sqlite（+40/+112/+308），不声称 daemon
+打平；daemon 差约 300 本阶段按 lion 裁定不再抠，
+改设预算门防回退（下）。
+
+两个附带数：reader 路由点查延迟增量约 0（噪声
+内）：10 万行点查 reader 路由中位 40.4ms vs
+daemon 直查 40.7ms（增量 −0.25ms，两边都被无索
+引键扫主导）；100 行小表协议层 reader 477us vs
+daemon 482us。ococ 自身 RSS（session list，
+ru_maxrss 5 次中位，合成 HOME）：reader 路由
+58324 KiB、daemon-only 58552（ococ 自身低 228）、
+embedded 58792（低 468）；但进程树口径须明记：
+ococ 本体约 58MiB 主导，reader 路由另加 reader
+进程（open 峰值约 3.9MiB）、daemon-only 另加
+daemon（约 4.6MiB），空库小数据时进程树总和
+embedded 最小——路由的收益是纯读进程不拉起全功
+能 daemon、大库读峰值按 reader 计，不是 ococ 本
+体瘦身；ococ 甩掉 duck 读模块的本体降幅即上述
+228–468 KiB 量级。
+
+RSS 预算门（进测试防回退）：test_duck_phase228
+钉 daemon 空跑 VmHWM < 4864 KiB、reader open/点查
+< 4608 KiB（约 10% 余量），/proc 不可读时跳过。
+CI 跑 test_duck_* 即带此门。
+
+- 验证：新增 test_duck_phase228 49/49 ok（路由
+  走 reader 且不拉 daemon、代次相等、写走 daemon
+  且 read-your-writes、事务内读不碰 reader、FTS/
+  多键/批量走 daemon、外部写下读可见、missing-
+  table 回退与代次禁用、sealed 不走 reader 且
+  daemon 答、缺失/损坏 reader 回退并记日志、
+  reader=off、explicit socket 不路由、崩重启、
+  空闲退出重生、预算门三项）。lib+bin 构建 rc=0
+  （4.14.1 -j2）。全量 test_duck_* 211 个可执行文件 7527 ok/0 fail
+  （基线 7478 + 本阶段 49，逐个亲跑）。
+  TMPDIR 钉 .tmp-mem228 并清理，_build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、FTS
+  真实语料同序未验；代次 token 是文件粒度 LSN
+  等价物而非格式内 LSN（同 inode+size+mtime+
+  ctime 的原地同长重写理论上不可见——现行写路径
+  只有 journal 追加与 rename 重写、sealed 已排除
+  路由，故 ack 提交必变 token）；写后紧跟读要付
+  worker 重启+重载（10 万行约 open 量级），写密
+  集 read-modify-write 应走事务（daemon）；reader
+  与 daemon 可同驻（首写后），进程树总和见上；
+  冷页驱逐/ctor 与 reader 空闲退出在 Windows/
+  macOS 未验；RELR 双构建待用户裁定未取；daemon
+  单独三项仍高于 sqlite，打平只在生产路由
+  （读 reader、写 daemon）口径下成立；不声称
+  lion 合并门槛满足。
