@@ -120850,4 +120850,303 @@ None, None ));
       && List.hd !violations < List.nth !violations 49
       && List.length (List.sort_uniq compare !violations) = 50));
 
+  (* D407 (self-select, serve P0, codemode skipped):
+     Pty_info deep boundary remainder. D71 pinned the main decode
+     surface; D326 pinned number spellings through Json.as_int,
+     the 2^53 bound, empty strings, args order/duplicates,
+     duplicate pid/exitCode first-wins, case-sensitive keys,
+     field order and info_json key shape. This face deepens the
+     remainder: main-error precedence over the args/exitCode
+     error, args container type versus element type, each
+     required field missing, duplicate string/args fields
+     first-wins, unknown-field scale, no status/exitCode cross
+     validation, id/status exact boundaries, verbatim control
+     and unicode bytes, string identity versus record/args
+     freshness, mutable-field isolation, info_json exact values
+     and number-spelling normalization, roundtrip idempotence,
+     and args/field/decode scale.
+     Probe-verified against verbatim lib/json.ml and
+     lib/pty_info.ml plus the verbatim Pty info/info_json
+     fragment; native deferred.
+     Residuals pinned as-is for muse ruling: running with an
+     exitCode and exited without one are both accepted (no
+     cross validation); a bare pty id and control bytes in
+     string fields are accepted; decoded strings alias the
+     input strings while the record and args spine are fresh;
+     info_json normalizes pid/exitCode spellings (1e3, 3.0)
+     to plain decimal. *)
+  (let base407 =
+     [
+       ("id", Json.String "pty_407");
+       ("title", Json.String "demo407");
+       ("command", Json.String "/bin/sh");
+       ("args", Json.Array [ Json.String "-l"; Json.String "-i" ]);
+       ("cwd", Json.String "/tmp");
+       ("status", Json.String "exited");
+       ("pid", Json.Number "4242");
+       ("exitCode", Json.Number "3");
+     ]
+   in
+   let set407 key value fields =
+     List.map (fun (k, v) -> if k = key then (k, value) else (k, v)) fields
+   in
+   let drop407 key fields = List.filter (fun (k, _) -> k <> key) fields in
+   let dec407 fields = Pty_info.decode (Json.Object fields) in
+   let info_err407 = Error "Pty.Info: invalid info" in
+   let args_err407 = Error "Pty.Info: invalid args or exitCode" in
+   check "D407 main error masks args exit error"
+     (dec407
+        (base407 |> set407 "id" (Json.String "bad")
+         |> set407 "args" (Json.Array [ Json.Null ])
+         |> set407 "exitCode" Json.Null)
+      = info_err407
+      && dec407
+           (base407 |> set407 "status" (Json.String "stopped")
+            |> set407 "args" (Json.Array [ Json.Bool true ]))
+         = info_err407
+      && dec407
+           (base407 |> set407 "pid" (Json.Number "-1")
+            |> set407 "exitCode" (Json.Number "-2"))
+         = info_err407);
+   check "D407 args container type is main error element is args error"
+     (List.for_all
+        (fun v -> dec407 (set407 "args" v base407) = info_err407)
+        [
+          Json.String "-l";
+          Json.Object [];
+          Json.Number "2";
+          Json.Null;
+          Json.Bool true;
+        ]
+      && dec407 (set407 "args" (Json.Array [ Json.Number "1" ]) base407)
+         = args_err407);
+   check "D407 each required field missing is main error"
+     (List.for_all
+        (fun k -> dec407 (drop407 k base407) = info_err407)
+        [ "id"; "title"; "command"; "args"; "cwd"; "status"; "pid" ]
+      && Result.is_ok (dec407 (drop407 "exitCode" base407)));
+   check "D407 duplicate string fields first wins"
+     (match
+        dec407
+          (("id", Json.String "pty_first")
+           :: ("title", Json.String "first-title")
+           :: ("status", Json.String "running")
+           :: base407)
+      with
+      | Ok i ->
+          i.Pty.id = "pty_first" && i.Pty.title = "first-title"
+          && i.Pty.status = "running"
+      | Error _ -> false);
+   check "D407 duplicate invalid first string fields win"
+     (dec407 (("id", Json.String "nope") :: base407) = info_err407
+      && dec407 (("status", Json.String "paused") :: base407) = info_err407
+      && dec407 (("title", Json.Number "1") :: base407) = info_err407);
+   check "D407 duplicate args first wins good and bad"
+     ((match
+         dec407 (("args", Json.Array [ Json.String "first" ]) :: base407)
+       with
+       | Ok i -> i.Pty.args = [ "first" ]
+       | Error _ -> false)
+      && dec407 (("args", Json.Array [ Json.Null ]) :: base407) = args_err407);
+   check "D407 unknown fields ignored at scale"
+     (let extras =
+        List.init 50 (fun n ->
+            (Printf.sprintf "extra%d" n, Json.Array [ Json.Null; Json.Bool true ]))
+      in
+      match dec407 (extras @ base407 @ extras) with
+      | Ok i -> i.Pty.id = "pty_407" && i.Pty.pid = 4242
+      | Error _ -> false);
+   check "D407 no status exitCode cross validation"
+     (let ok_status_exit status fields =
+        match dec407 (set407 "status" (Json.String status) fields) with
+        | Ok i -> i.Pty.status = status
+        | Error _ -> false
+      in
+      ok_status_exit "running" base407
+      && ok_status_exit "running" (drop407 "exitCode" base407)
+      && ok_status_exit "exited" (drop407 "exitCode" base407)
+      && ok_status_exit "exited"
+           (set407 "exitCode" (Json.Number "0") base407));
+   check "D407 status exact set rejected variants"
+     (List.for_all
+        (fun s -> dec407 (set407 "status" (Json.String s) base407) = info_err407)
+        [
+          "Running"; "EXITED"; "run"; "exitedd"; "stopped"; "killed"; "";
+          "running\000";
+        ]);
+   check "D407 id exact boundary"
+     (Result.is_ok (dec407 (set407 "id" (Json.String "pty") base407))
+      && Result.is_ok (dec407 (set407 "id" (Json.String "pty\n") base407))
+      && dec407 (set407 "id" (Json.String "pt") base407) = info_err407
+      && dec407 (set407 "id" (Json.String "Pty_x") base407) = info_err407
+      && dec407 (set407 "id" (Json.String "PTY_x") base407) = info_err407
+      && Result.is_ok (dec407 (set407 "id" (Json.String "ptyy") base407)));
+   check "D407 string fields verbatim control unicode bytes"
+     (let title = "a\000b\255c" in
+      let command = "/bin/sh\t-c\n" in
+      let cwd = "/tmp/\226\156\147" in
+      match
+        dec407
+          (base407 |> set407 "title" (Json.String title)
+           |> set407 "command" (Json.String command)
+           |> set407 "cwd" (Json.String cwd))
+      with
+      | Ok i ->
+          i.Pty.title = title && String.length i.Pty.title = 5
+          && i.Pty.command = command && i.Pty.cwd = cwd
+          && String.length i.Pty.cwd = 8
+      | Error _ -> false);
+   check "D407 decoded strings alias input strings"
+     (let id_s = "pty_" ^ "alias407" in
+      let title_s = "ti" ^ "tle407" in
+      let arg_s = "-arg" ^ "407" in
+      match
+        dec407
+          (base407 |> set407 "id" (Json.String id_s)
+           |> set407 "title" (Json.String title_s)
+           |> set407 "args" (Json.Array [ Json.String arg_s ]))
+      with
+      | Ok i ->
+          i.Pty.id == id_s && i.Pty.title == title_s
+          && List.hd i.Pty.args == arg_s
+      | Error _ -> false);
+   check "D407 record and args spine fresh per decode"
+     (match (dec407 base407, dec407 base407) with
+      | Ok a, Ok b ->
+          (not (a == b)) && (not (a.Pty.args == b.Pty.args))
+          && a.Pty.args = b.Pty.args && a = b
+      | _ -> false);
+   check "D407 mutable fields isolated info_json reflects"
+     (match (dec407 base407, dec407 base407) with
+      | Ok a, Ok b ->
+          a.Pty.title <- "mutated407";
+          a.Pty.status <- "running";
+          a.Pty.exit_code <- Some 99;
+          b.Pty.title = "demo407" && b.Pty.status = "exited"
+          && b.Pty.exit_code = Some 3
+          && (match Pty.info_json a with
+              | Json.Object fs ->
+                  List.assoc_opt "title" fs = Some (Json.String "mutated407")
+                  && List.assoc_opt "exitCode" fs = Some (Json.Number "99")
+              | _ -> false)
+          && (match dec407 base407 with
+              | Ok c -> c.Pty.title = "demo407" && c.Pty.exit_code = Some 3
+              | Error _ -> false)
+      | _ -> false);
+   check "D407 info_json exact values and types"
+     (match dec407 base407 with
+      | Ok i ->
+          Pty.info_json i
+          = Json.Object
+              [
+                ("id", Json.String "pty_407");
+                ("title", Json.String "demo407");
+                ("command", Json.String "/bin/sh");
+                ( "args",
+                  Json.Array [ Json.String "-l"; Json.String "-i" ] );
+                ("cwd", Json.String "/tmp");
+                ("status", Json.String "exited");
+                ("pid", Json.Number "4242");
+                ("exitCode", Json.Number "3");
+              ]
+      | Error _ -> false);
+   check "D407 info_json normalizes number spellings"
+     (match
+        dec407
+          (base407 |> set407 "pid" (Json.Number "1e3")
+           |> set407 "exitCode" (Json.Number "3.0"))
+      with
+      | Ok i -> (
+          i.Pty.pid = 1000 && i.Pty.exit_code = Some 3
+          &&
+          match Pty.info_json i with
+          | Json.Object fs ->
+              List.assoc_opt "pid" fs = Some (Json.Number "1000")
+              && List.assoc_opt "exitCode" fs = Some (Json.Number "3")
+          | _ -> false)
+      | Error _ -> false);
+   check "D407 roundtrip structural and idempotent"
+     (match dec407 base407 with
+      | Ok i -> (
+          match Pty_info.decode (Pty.info_json i) with
+          | Ok j ->
+              j = i && Pty.info_json j = Pty.info_json i
+              && Pty_info.decode (Pty.info_json j) = Ok i
+          | Error _ -> false)
+      | Error _ -> false);
+   check "D407 args scale order and empty"
+     ((match
+         dec407
+           (set407 "args"
+              (Json.Array
+                 (List.init 100 (fun n -> Json.String (Printf.sprintf "a%03d" n))))
+              base407)
+       with
+       | Ok i ->
+           List.length i.Pty.args = 100 && List.hd i.Pty.args = "a000"
+           && List.nth i.Pty.args 99 = "a099"
+           && List.fold_left (fun acc s -> acc + String.length s) 0 i.Pty.args
+              = 400
+       | Error _ -> false)
+      && (match dec407 (set407 "args" (Json.Array []) base407) with
+          | Ok i -> i.Pty.args = []
+          | Error _ -> false));
+   check "D407 long fields preserved"
+     (let long_title = String.make 5000 't' in
+      let long_arg = String.make 2000 'a' in
+      let long_id = "pty" ^ String.make 2000 'x' in
+      match
+        dec407
+          (base407 |> set407 "id" (Json.String long_id)
+           |> set407 "title" (Json.String long_title)
+           |> set407 "args" (Json.Array [ Json.String long_arg ]))
+      with
+      | Ok i ->
+          String.length i.Pty.id = 2003
+          && String.length i.Pty.title = 5000
+          && String.length (List.hd i.Pty.args) = 2000
+      | Error _ -> false);
+   check "D407 input fields unchanged decode repeatable"
+     (let before = base407 in
+      match (dec407 base407, dec407 base407) with
+      | Ok a, Ok b ->
+          base407 = before && List.length base407 = 8 && a = b
+          && List.map fst base407
+             = [
+                 "id"; "title"; "command"; "args"; "cwd"; "status"; "pid";
+                 "exitCode";
+               ]
+      | _ -> false);
+   check "D407 pid exit max together exit over is args error"
+     ((match
+         dec407
+           (base407
+            |> set407 "pid" (Json.Number "9007199254740991")
+            |> set407 "exitCode" (Json.Number "9007199254740991"))
+       with
+       | Ok i -> (
+           i.Pty.pid = 9007199254740991
+           && i.Pty.exit_code = Some 9007199254740991
+           &&
+           match Pty.info_json i with
+           | Json.Object fs ->
+               List.assoc_opt "pid" fs
+               = Some (Json.Number "9007199254740991")
+           | _ -> false)
+       | Error _ -> false)
+      && dec407
+           (base407 |> set407 "pid" (Json.Number "9007199254740991")
+            |> set407 "exitCode" (Json.Number "9007199254740992"))
+         = args_err407);
+   check "D407 two hundred decodes distinct pids"
+     (let results =
+        List.init 200 (fun n ->
+            dec407 (set407 "pid" (Json.Number (string_of_int n)) base407))
+      in
+      List.for_all Result.is_ok results
+      && List.fold_left
+           (fun acc r -> match r with Ok i -> acc + i.Pty.pid | Error _ -> acc)
+           0 results
+         = 19900));
+
   print_endline "test_serve_slice_a ok"
