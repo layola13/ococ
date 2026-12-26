@@ -102255,4 +102255,373 @@ None, None ));
       && F.locale_compare_base "10" "9" = -1
       && F.locale_compare_base "e\u{301}" "e" = 0))
 ;
+  (* D319 Tui_slash deep boundary (self-select): lib/tui_slash.ml
+     (301 lines) had no D-face pin before; this face pins the exact
+     39-command registry, resolve/alias/session-command rules,
+     completion_options filtering, padding, sort order, duplicate
+     handling and mini_options edges. Pure functions only. *)
+  (let module S = Tui_slash in
+   let vals319 opts =
+     List.map (fun (o : Tui_input.completion_option) -> o.value) opts
+   in
+   let find319 v opts =
+     List.filter (fun (o : Tui_input.completion_option) -> o.value = v) opts
+   in
+   let ctx319 (c : S.command) =
+     match c.context with
+     | S.App -> "App" | S.Prompt -> "Prompt" | S.Session -> "Session"
+     | S.Feature -> "Feature"
+   in
+   check "D319 registry exact names and order"
+     (List.map (fun (c : S.command) -> c.name) S.registry
+      = [ "sessions"; "new"; "clear"; "open"; "models"; "agents";
+          "usage"; "mcps"; "variants"; "connect"; "highlights";
+          "settings"; "status"; "update"; "pair"; "restart"; "reload";
+          "debug"; "themes"; "help"; "exit"; "cd"; "editor"; "skills";
+          "worktrees"; "rename"; "timeline"; "find"; "fork"; "compact";
+          "undo"; "redo"; "copy"; "export"; "terminal"; "btw"; "diff";
+          "plugins"; "stats" ]);
+   check "D319 registry ids unique and contexts"
+     (List.length S.registry = 39
+      && List.length
+           (List.sort_uniq compare
+              (List.map (fun (c : S.command) -> c.id) S.registry))
+         = 39
+      && List.map
+           (fun ctx ->
+             List.length
+               (List.filter (fun c -> ctx319 c = ctx) S.registry))
+           [ "App"; "Prompt"; "Session"; "Feature" ]
+         = [ 21; 4; 10; 4 ]
+      && List.sort_uniq compare
+           (List.map (fun (c : S.command) -> c.group) S.registry)
+         = [ "Agent"; "Integration"; "Prompt"; "Session"; "System";
+             "VCS" ]);
+   check "D319 registry aliases exact"
+     (List.concat_map
+        (fun (c : S.command) ->
+          List.map (fun a -> (a, c.name)) c.aliases)
+        S.registry
+      = [ ("resume", "sessions"); ("continue", "sessions");
+          ("session", "sessions"); ("projects", "open");
+          ("project", "open"); ("model", "models"); ("agent", "agents");
+          ("thinking", "variants"); ("effort", "variants");
+          ("login", "connect"); ("auth", "connect"); ("web", "pair");
+          ("theme", "themes"); ("quit", "exit"); ("q", "exit") ]);
+   check "D319 registry flags"
+     (List.map (fun (c : S.command) -> c.name)
+        (List.filter (fun (c : S.command) -> c.arguments) S.registry)
+      = [ "cd"; "rename"; "btw" ]
+      && List.map (fun (c : S.command) -> c.name)
+           (List.filter (fun (c : S.command) -> c.conditional) S.registry)
+         = [ "highlights"; "update"; "restart" ]
+      && List.map (fun (c : S.command) -> c.name)
+           (List.filter
+              (fun (c : S.command) -> c.description <> None) S.registry)
+         = [ "worktrees"; "btw" ]);
+   check "D319 resolve names and aliases"
+     (List.map
+        (fun n ->
+          match S.resolve n with Some c -> c.name | None -> "-")
+        [ "sessions"; "session"; "resume"; "continue"; "model";
+          "agent"; "theme"; "q"; "quit"; "login"; "auth"; "web";
+          "thinking"; "effort"; "project"; "projects"; "worktrees";
+          "terminal"; "btw" ]
+      = [ "sessions"; "sessions"; "sessions"; "sessions"; "models";
+          "agents"; "themes"; "exit"; "exit"; "connect"; "connect";
+          "pair"; "variants"; "variants"; "open"; "open"; "worktrees";
+          "terminal"; "btw" ]);
+   check "D319 resolve rejects near misses"
+     (List.for_all
+        (fun n -> S.resolve n = None && not (S.is_slash_name n))
+        [ "worktree"; "goal"; "init"; "review"; "automation"; "NEW";
+          "New"; ""; "/new"; "new "; " new"; "fmt"; "form";
+          "permission"; "modelx"; "sessions " ]);
+   check "D319 is_session_command_name"
+     (List.for_all S.is_session_command_name
+        [ "rename"; "timeline"; "find"; "fork"; "compact"; "undo";
+          "redo"; "copy"; "export"; "terminal" ]
+      && List.for_all
+           (fun n -> not (S.is_session_command_name n))
+           [ "new"; "cd"; "editor"; "btw"; "diff"; "goal"; ""; "q" ]);
+   check "D319 cmd constructor defaults and explicit"
+     (let c = S.cmd ~context:S.Feature "x.y" "Title" "Grp" "xname" in
+      c.description = None && c.aliases = [] && not c.arguments
+      && not c.conditional && c.id = "x.y" && c.title = "Title"
+      && c.group = "Grp" && c.name = "xname"
+      && (let c2 =
+            S.cmd ~context:S.App ~description:"" ~aliases:[ "a"; "a" ]
+              ~arguments:true ~conditional:true "i" "t" "g" "n"
+          in
+          c2.description = Some "" && c2.aliases = [ "a"; "a" ]
+          && c2.arguments && c2.conditional));
+   check "D319 builtin server commands"
+     (S.builtin_server_commands
+      = [ ("goal",
+           "keep working until an objective is met [pause|resume|clear]");
+          ( "automation",
+            "create an automation, or list, pause, resume and delete \
+             this project's automations" );
+          ( "review",
+            "review changes [commit|branch|pr], defaults to uncommitted" );
+          ("init", "guided AGENTS.md setup") ]
+      && List.for_all S.is_builtin_server_command
+           [ "goal"; "automation"; "review"; "init" ]
+      && List.for_all
+           (fun n -> not (S.is_builtin_server_command n))
+           [ "Goal"; "goal "; ""; "new"; "deploy" ]
+      && S.goal_server_command.server_name = "goal"
+      && S.goal_server_command.server_description
+         = Some "keep working until an objective is met [pause|resume|clear]");
+   check "D319 completion default exact values"
+     (vals319 (S.completion_options ())
+      = [ "agents"; "automation"; "btw"; "cd"; "clear"; "compact";
+          "connect"; "copy"; "debug"; "diff"; "editor"; "exit";
+          "export"; "find"; "fork"; "goal"; "help"; "init"; "mcps";
+          "models"; "new"; "open"; "pair"; "plugins"; "redo"; "reload";
+          "rename"; "review"; "sessions"; "settings"; "skills"; "stats";
+          "status"; "terminal"; "themes"; "timeline"; "undo"; "usage";
+          "variants"; "worktrees" ]);
+   check "D319 completion default padding and fields"
+     (let opts = S.completion_options () in
+      List.for_all
+        (fun (o : Tui_input.completion_option) ->
+          String.length o.display = 13
+          && String.sub o.display 0 (String.length o.value + 1)
+             = "/" ^ o.value
+          && o.kind = Tui_input.OCommand && not o.is_directory)
+        opts
+      && List.map
+           (fun (o : Tui_input.completion_option) -> o.value)
+           (List.filter
+              (fun (o : Tui_input.completion_option) -> o.queueable) opts)
+         = [ "automation"; "goal"; "init"; "review" ]
+      && List.map
+           (fun (o : Tui_input.completion_option) -> o.value)
+           (List.filter
+              (fun (o : Tui_input.completion_option) -> o.takes_arguments)
+              opts)
+         = [ "btw"; "cd"; "rename" ]
+      && List.for_all
+           (fun (o : Tui_input.completion_option) ->
+             o.command_id = None && o.description <> None)
+           opts);
+   check "D319 completion descriptions fall back to title"
+     (let opts = S.completion_options () in
+      let desc v =
+        (List.hd (find319 v opts)).Tui_input.description
+      in
+      desc "new" = Some "New session"
+      && desc "worktrees" = Some "Manage workspaces"
+      && desc "btw"
+         = Some
+             "One-shot answer from the session's context without \
+              adding to the conversation"
+      && desc "goal"
+         = Some "keep working until an objective is met [pause|resume|clear]"
+      && (List.hd (find319 "sessions" opts)).Tui_input.aliases
+         = [ "resume"; "continue"; "session" ]);
+   check "D319 completion session and conditional filters"
+     (List.length (S.completion_options ~in_session:false ()) = 30
+      && List.for_all
+           (fun v ->
+             not (List.mem v (vals319 (S.completion_options
+                                          ~in_session:false ()))))
+           [ "rename"; "timeline"; "find"; "fork"; "compact"; "undo";
+             "redo"; "copy"; "export"; "terminal" ]
+      && List.length (S.completion_options ~highlights:true ()) = 41
+      && List.mem "highlights"
+           (vals319 (S.completion_options ~highlights:true ()))
+      && not
+           (List.mem "update"
+              (vals319 (S.completion_options ~highlights:true ())))
+      && List.length
+           (S.completion_options ~highlights:true ~update:true
+              ~restart:true ())
+         = 43
+      && List.length
+           (S.completion_options ~in_session:false ~highlights:true
+              ~update:true ~restart:true ())
+         = 33);
+   check "D319 completion goal toggle"
+     (List.length (S.completion_options ~goal_enabled:false ()) = 39
+      && find319 "goal" (S.completion_options ~goal_enabled:false ()) = []
+      (* a caller-supplied goal still shows when goal is disabled *)
+      && (let opts =
+            S.completion_options ~goal_enabled:false
+              ~server:
+                [ { S.server_name = "goal";
+                    server_description = Some "mine" } ]
+              ()
+          in
+          List.length opts = 40
+          && (List.hd (find319 "goal" opts)).Tui_input.description
+             = Some "mine"));
+   check "D319 completion server duplicates not deduped"
+     (let opts =
+        S.completion_options
+          ~server:
+            [ { S.server_name = "goal";
+                server_description = Some "custom goal" };
+              { S.server_name = "deploy"; server_description = None };
+              { S.server_name = "deploy";
+                server_description = Some "second" } ]
+          ()
+      in
+      List.length opts = 42
+      (* builtin goal is suppressed by the caller's goal *)
+      && List.length (find319 "goal" opts) = 1
+      && (List.hd (find319 "goal" opts)).Tui_input.description
+         = Some "custom goal"
+      (* but caller duplicates both survive, in input order *)
+      && List.map
+           (fun (o : Tui_input.completion_option) -> o.description)
+           (find319 "deploy" opts)
+         = [ None; Some "second" ]
+      && List.for_all
+           (fun (o : Tui_input.completion_option) -> o.queueable)
+           (find319 "deploy" opts));
+   check "D319 completion duplicate of builtin name"
+     (let opts =
+        S.completion_options
+          ~plugin:
+            [ { S.plugin_id = "plugnew"; plugin_name = "new";
+                plugin_aliases = []; plugin_description = Some "plugin new";
+                plugin_arguments = true } ]
+          ~server:
+            [ { S.server_name = "new";
+                server_description = Some "server new" } ]
+          ()
+      in
+      (* builtin, then plugin, then server: stable sort order *)
+      List.map
+        (fun (o : Tui_input.completion_option) ->
+          ( o.description, o.queueable, o.takes_arguments, o.command_id ))
+        (find319 "new" opts)
+      = [ (Some "New session", false, false, None);
+          (Some "plugin new", false, true, Some "plugnew");
+          (Some "server new", true, false, None) ]);
+   check "D319 completion plugin fields and sort"
+     (let opts =
+        S.completion_options
+          ~plugin:
+            [ { S.plugin_id = "p1"; plugin_name = "zzz";
+                plugin_aliases = [ "zz" ]; plugin_description = None;
+                plugin_arguments = true };
+              { S.plugin_id = "p2"; plugin_name = "aaa";
+                plugin_aliases = []; plugin_description = Some "A";
+                plugin_arguments = false } ]
+          ()
+      in
+      List.length opts = 42
+      && List.hd (vals319 opts) = "aaa"
+      && List.hd (List.rev (vals319 opts)) = "zzz"
+      && (let z = List.hd (find319 "zzz" opts) in
+          z.Tui_input.description = None && z.aliases = [ "zz" ]
+          && z.takes_arguments && z.command_id = Some "p1"
+          && not z.queueable));
+   check "D319 completion padding grows with alias and server"
+     (let opts =
+        S.completion_options
+          ~plugin:
+            [ { S.plugin_id = "p"; plugin_name = "x";
+                plugin_aliases = [ "verylongaliasname" ];
+                plugin_description = None; plugin_arguments = false } ]
+          ()
+      in
+      List.for_all
+        (fun (o : Tui_input.completion_option) ->
+          String.length o.display = 20)
+        opts
+      && (let opts2 =
+            S.completion_options
+              ~server:
+                [ { S.server_name = "averyverylongservername";
+                    server_description = None } ]
+              ()
+          in
+          List.for_all
+            (fun (o : Tui_input.completion_option) ->
+              String.length o.display = 26)
+            opts2));
+   check "D319 completion empty and byte sort order"
+     (let opts =
+        S.completion_options
+          ~server:
+            [ { S.server_name = ""; server_description = Some "empty" } ]
+          ~plugin:
+            [ { S.plugin_id = ""; plugin_name = ""; plugin_aliases = [ "" ];
+                plugin_description = Some ""; plugin_arguments = false } ]
+          ()
+      in
+      List.length opts = 42
+      && List.map
+           (fun (o : Tui_input.completion_option) ->
+             (o.description, o.queueable, o.command_id))
+           (find319 "" opts)
+         = [ (Some "", false, Some ""); (Some "empty", true, None) ]
+      && (let opts2 =
+            S.completion_options
+              ~server:
+                [ { S.server_name = "apple"; server_description = None };
+                  { S.server_name = "Zebra"; server_description = None };
+                  { S.server_name = "0zero"; server_description = None } ]
+              ()
+          in
+          (* byte order: digits, then uppercase, then lowercase *)
+          List.filteri (fun i _ -> i < 4) (vals319 opts2)
+          = [ "0zero"; "Zebra"; "agents"; "apple" ]));
+   check "D319 mini builtins and default order"
+     (S.mini_builtins
+      = [ ("editor", "compose in your external editor");
+          ("settings", "configure Mini transcript output");
+          ("new", "start a new session");
+          ("compact", "compact older session context to free space");
+          ("exit", "close OpenCode"); ("quit", "close OpenCode");
+          ("q", "close OpenCode") ]
+      && List.map (fun (o : S.mini_option) -> o.mini_display)
+           (S.mini_options ())
+         = [ "/compact"; "/editor"; "/exit"; "/new"; "/q"; "/quit";
+             "/settings" ]);
+   check "D319 mini server hiding mcp suffix duplicates"
+     (let opts =
+        S.mini_options
+          ~server:
+            [ ("deploy", "d1", "mcp"); ("editor", "hidden", "mcp");
+              ("q", "hidden2", "x"); ("aaa", "a desc", "skill");
+              ("deploy", "d2", "skill"); ("mcpthing", "m", "MCP");
+              ("zzz", "", "") ]
+          ()
+      in
+      List.map
+        (fun (o : S.mini_option) ->
+          (o.mini_name, o.mini_display, o.mini_description))
+        opts
+      = [ ("aaa", "/aaa", "a desc");
+          ("compact", "/compact",
+           "compact older session context to free space");
+          (* duplicate server names both survive; plain before :mcp *)
+          ("deploy", "/deploy", "d2");
+          ("deploy", "/deploy:mcp", "d1");
+          ("editor", "/editor", "compose in your external editor");
+          ("exit", "/exit", "close OpenCode");
+          (* source match is case-sensitive: MCP gets no suffix *)
+          ("mcpthing", "/mcpthing", "m");
+          ("new", "/new", "start a new session");
+          ("q", "/q", "close OpenCode");
+          ("quit", "/quit", "close OpenCode");
+          ("settings", "/settings", "configure Mini transcript output");
+          ("zzz", "/zzz", "") ]);
+   check "D319 mini empty and case edges"
+     (let opts =
+        S.mini_options
+          ~server:
+            [ ("", "empty name", "mcp"); ("Compact", "case", "");
+              ("compact", "hidden lower", ""); ("a/b", "slash", "mcp") ]
+          ()
+      in
+      List.map (fun (o : S.mini_option) -> o.mini_display) opts
+      = [ "/:mcp"; "/Compact"; "/a/b:mcp"; "/compact"; "/editor";
+          "/exit"; "/new"; "/q"; "/quit"; "/settings" ]))
+;
   print_endline "test_serve_slice_a ok"
