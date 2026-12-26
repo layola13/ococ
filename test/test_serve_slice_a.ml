@@ -134761,4 +134761,172 @@ None, None ));
       && b.SV.viewed = Some 1L && b.SV.updated = mn460 && not (SV.unread b)
       && (SV.execution_succeeded b ~now:mx460).SV.idle = Some mx460));
 
+  (* D461 (self-select, serve P0, codemode skipped):
+     Ai_request_transport deep boundary remainder. Prior D faces
+     D62/D348 only (git log --grep Ai_request_transport), D400-D460
+     untouched; 106 lines, stdlib plus Ai_core.endpoint_render.
+     D62 pinned fetch choice, merge precedence basics, URL render,
+     api_with/resolve layering and chunk splitting; D348 duplicate
+     keys, empty/whitespace names, empty query value lists,
+     explicit-empty api_with, replace-vs-keep, thunk re-read and
+     embedding cap edges. This pins the remainder: header folding
+     is ASCII-only (non-ASCII case pairs stay distinct, NUL keys
+     fold), duplicate headers kept without overlay, hostile query
+     keys, api_with immutability and physical sharing of omitted
+     fields, three-layer precedence, resolve thunk raising and
+     called once, resolve duplicate call keys, render slash
+     trimming and missing-slash concatenation, query encoding of
+     hostile keys/values, duplicate/existing query replacement
+     position, empty value list leaving a trailing question mark,
+     scheme/host validation edges, and embedding max/min cap,
+     picker on empty input, picker raising and chunk invariants.
+     Probed first against a verbatim lib copy (md5 matched) with
+     the verbatim Ai_core endpoint slice; native deferred.
+     Residuals as-is: a digit-led scheme and a base URL carrying
+     its own query are accepted verbatim, and an empty query
+     value list renders a trailing question mark. *)
+  (let module T = Ai_request_transport in
+   check "D461 header folding ascii only nul folds"
+     (List.length
+        (T.merge_headers [ ("X-\xc3\x84", "1") ] [ ("x-\xc3\xa4", "2") ])
+      = 2
+      && T.merge_headers [ ("X-\xc3\x84", "1") ] [ ("x-\xc3\x84", "2") ]
+         = [ ("x-\xc3\x84", "2") ]
+      && T.header [ ("A\000B", "v") ] "a\000b" = Some "v"
+      && T.header [ ("X-A", "1") ] "x-a\n" = None);
+   check "D461 duplicate headers kept values verbatim"
+     (T.merge_headers [ ("X-A", "1"); ("x-a", " 2 ") ] []
+      = [ ("X-A", "1"); ("x-a", " 2 ") ]
+      && T.header [ ("X-A", ""); ("x-a", "2") ] "X-A" = Some ""
+      && T.merge_headers [] [] = []);
+   check "D461 hostile query keys distinct values ordered"
+     (T.merge_query
+        [ ("", [ "e" ]); ("a\000b", [ "1"; "1" ]); ("A", [ "up" ]) ]
+        [ ("a", [ "low" ]); ("\xc3\xa9", [ "u" ]) ]
+      = [ ("", [ "e" ]); ("a\000b", [ "1"; "1" ]); ("A", [ "up" ]);
+          ("a", [ "low" ]); ("\xc3\xa9", [ "u" ]) ]);
+   let api461 =
+     T.api_with T.empty_api ~query:[ ("a", [ "1" ]) ]
+       ~headers:[ ("X", "1") ] ()
+   in
+   let api461b = T.api_with api461 ~headers:[ ("Y", "2") ] () in
+   check "D461 api_with immutable omitted fields shared"
+     (api461.T.query = [ ("a", [ "1" ]) ]
+      && api461.T.headers = [ ("X", "1") ]
+      && api461b.T.query == api461.T.query
+      && T.empty_api.T.query = [] && T.empty_api.T.headers = []
+      && T.empty_api.T.base_url = None
+      && T.empty_api.T.max_values = None);
+   check "D461 three layer precedence"
+     (let a =
+        T.api_with api461 ~query:[ ("a", [ "2" ]); ("b", [ "2" ]) ]
+          ~headers:[ ("x", "2") ] ()
+      in
+      let b =
+        T.api_with a ~query:[ ("b", [ "3" ]) ] ~headers:[ ("X", "3") ] ()
+      in
+      b.T.query = [ ("a", [ "2" ]); ("b", [ "3" ]) ]
+      && b.T.headers = [ ("X", "3") ]);
+   check "D461 resolve thunk raising propagates once"
+     (let calls = ref 0 in
+      let api =
+        T.api_with T.empty_api
+          ~base_url:(fun () -> incr calls; failwith "d461 thunk") ()
+      in
+      (try
+         ignore (T.resolve_api api ~path:"/v1" ());
+         false
+       with Failure msg -> msg = "d461 thunk")
+      && !calls = 1);
+   check "D461 resolve duplicate call keys"
+     (let api =
+        T.api_with T.empty_api
+          ~base_url:(fun () -> "https://h.example")
+          ~query:[ ("a", [ "api" ]) ] ~headers:[ ("X", "api") ] ()
+      in
+      T.resolve_api api ~path:"/v1"
+        ~query:[ ("a", [ "1" ]); ("a", [ "2" ]) ]
+        ~headers:[ ("x", "c1"); ("X", "c2") ] ()
+      = ( Ok "https://h.example/v1?a=2",
+          [ ("x", "c1"); ("X", "c2") ] ));
+   check "D461 render slash trimming concatenation"
+     (T.render_url ~base_url:"https://h.example/api///" ~path:"/v1"
+        ~query:[]
+      = Ok "https://h.example/api/v1"
+      && T.render_url ~base_url:"https://h.example/api" ~path:"v1"
+           ~query:[]
+         = Ok "https://h.example/apiv1");
+   check "D461 render hostile query encoding"
+     (T.render_url ~base_url:"https://h.example" ~path:"/v1"
+        ~query:
+          [ ("a b", [ "x&y"; "p=q"; "100%"; "\xc3\xa9"; "" ]);
+            ("", [ "e" ]) ]
+      = Ok
+          "https://h.example/v1?a%20b=x%26y&a%20b=p%3Dq&a%20b=100%25&a%20b=%C3%A9&a%20b=&=e");
+   check "D461 render duplicate existing query position"
+     (T.render_url ~base_url:"https://h.example" ~path:"/v1"
+        ~query:[ ("a", [ "1" ]); ("b", [ "2" ]); ("a", [ "3"; "4" ]) ]
+      = Ok "https://h.example/v1?a=3&a=4&b=2"
+      && T.render_url ~base_url:"https://h.example"
+           ~path:"/v1?z=9&a=old&flag"
+           ~query:[ ("a", [ "new" ]); ("b", [ "2" ]) ]
+         = Ok "https://h.example/v1?z=9&a=new&flag=&b=2");
+   check "D461 render empty value list trailing mark"
+     (T.render_url ~base_url:"https://h.example" ~path:"/v1"
+        ~query:[ ("a", []) ]
+      = Ok "https://h.example/v1?"
+      && T.render_url ~base_url:"https://h.example"
+           ~path:"/v1?a=old&b=2" ~query:[ ("a", []) ]
+         = Ok "https://h.example/v1?b=2");
+   check "D461 render scheme host validation edges"
+     (T.render_url ~base_url:"a+b-c.d://h" ~path:"/v1" ~query:[]
+      = Ok "a+b-c.d://h/v1"
+      && T.render_url ~base_url:"1https://h" ~path:"/v1" ~query:[]
+         = Ok "1https://h/v1"
+      && T.render_url ~base_url:"https://h?x=1" ~path:"/v1" ~query:[]
+         = Ok "https://h?x=1/v1"
+      && T.render_url ~base_url:"https:h" ~path:"/v1" ~query:[]
+         = Error "InvalidRequest: Invalid request URL: https:h/v1"
+      && T.render_url ~base_url:"https://h h" ~path:"/v1" ~query:[]
+         = Error "InvalidRequest: Invalid request URL: https://h h/v1"
+      && T.render_url_opt ~base_url:"" ~path:"/v1" ()
+         = Error "InvalidRequest: Invalid request URL: /v1");
+   check "D461 embedding extreme caps picker empty raising"
+     (T.embedding_chunks
+        ~max_values:(Some (fun _ -> Some max_int)) ~model_id:"m" [ 1; 2 ]
+      = [ [ 1; 2 ] ]
+      && T.embedding_chunks
+           ~max_values:(Some (fun _ -> Some min_int)) ~model_id:"m"
+           [ 1; 2 ]
+         = [ [ 1; 2 ] ]
+      && (let calls = ref 0 in
+          T.embedding_chunks
+            ~max_values:(Some (fun _ -> incr calls; Some 2))
+            ~model_id:"m" ([] : int list)
+          = []
+          && !calls = 1)
+      && (try
+            ignore
+              (T.embedding_chunks
+                 ~max_values:(Some (fun _ -> failwith "d461 pick"))
+                 ~model_id:"m" [ 1 ]);
+            false
+          with Failure msg -> msg = "d461 pick"));
+   check "D461 embedding chunk invariants"
+     (List.for_all
+        (fun cap ->
+          let input = List.init 17 (fun i -> i) in
+          let chunks =
+            T.embedding_chunks
+              ~max_values:(Some (fun _ -> Some cap)) ~model_id:"m" input
+          in
+          List.concat chunks = input
+          && List.for_all
+               (fun chunk ->
+                 let n = List.length chunk in
+                 n >= 1 && n <= cap)
+               chunks
+          && List.length chunks = (17 + cap - 1) / cap)
+        [ 1; 2; 3; 4; 5; 6; 7; 16; 17; 18 ]));
+
   print_endline "test_serve_slice_a ok"
