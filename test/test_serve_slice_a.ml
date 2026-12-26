@@ -88030,4 +88030,1094 @@ None, None ));
      && A299.iso8601_of_ms 0 = "1970-01-01T00:00:00.000Z"
      && A299.iso8601_of_ms 1700000000000 = "2023-11-14T22:13:20.000Z"
      && A299.iso8601_of_ms (-1000) = "1969-12-31T23:59:59.000Z");
+  (* D300 Runner_provider deep boundary (self-select): session
+     runner provider wiring -- route names, tool schema helpers
+     and tables, session-error classification (free-limit /
+     Go-active / budget / Go-limit / token-sharing), transport
+     error mapping, JSON/cache/metadata helpers, package routing,
+     endpoint derivation (join/default/substitute), timeouts,
+     encoding and auth selection, catalog selection and variant
+     resolution, resolve_auth matrix (stored/env/settings/
+     keyless/identity) and gateway key-header moves, resolve
+     end-to-end (openai/anthropic/azure/alibaba, package and
+     baseURL errors), generation fields, body overlay, output
+     cap, affinity/session headers, history lowering counts and
+     prepare request construction over injected catalog/env/
+     credentials (no transport send). test_serve_slice_a had
+     zero Runner_provider mentions; unmentioned faces left are
+     the codemode pair (skipped per muse) and tui_wiring /
+     tui_pixel (deep external Notty image/terminal algebra,
+     absent from the 5.3.0 switch, no minimal probe stub), so
+     Runner_provider (lib/runner_provider.ml, 5804 lines) is
+     the remaining independently probeable face; its
+     160-module verbatim closure also compiles the codemode
+     lib modules via tool_loop/session_runner -- codemode is
+     closure compilation only, not the selected face -- with
+     only the probe-only Notty_unix.winsize stub and the lib
+     C stubs. Residuals pinned for muse ruling: an Auto
+     provider with no credential/env is unavailable even when
+     the model exists, masking package/baseURL errors behind
+     Model unavailable (Enabled activation reaches them);
+     connected_provider_ids stays empty for an env-connected
+     provider while available_catalog includes it;
+     error_of_transport keeps the flat problem as type (quota
+     stays quota, not provider.quota) except the free-limit /
+     Go-active / budget / token-sharing rewrites, and
+     retry_after survives only quota/rate-limit/internal;
+     body_string_field returns None for an empty string value;
+     host_of_url accepts an empty userinfo; prompt_cache_key
+     strips ses_ only for lowercase hex and clamps the rest to
+     64 chars; metadata_pairs and string_list_field take the
+     overlay whole, never merging; merge_headers replaces
+     case-insensitively and adopts the later casing/order;
+     cohere/chat routes to Openai_chat while cohere alone is
+     Cohere_chat, any @opencode/ai/providers/*/messages is
+     Anthropic_messages except google-vertex/amazon-bedrock;
+     openai/responses package has no route; trim_trailing_
+     slashes eats a lone slash to empty; anthropic join adds
+     ?beta=true only for provider anthropic, including when
+     the base already ends /messages; timeout_setting false
+     is Some None (disabled), 0/invalid drops to default,
+     fractions truncate with a floor of 1; stored credential
+     beats settings apiKey, authToken is Bearer even on the
+     Anthropic route, apiKey:false keyless beats env;
+     identity providers send No_auth and identity_apply
+     without a service errors; gateway portkey copies any
+     bearer, kong moves only a known key on the
+     openai-compatible package, bifrost moves a known key on
+     any package; azure proxy baseURL drops the default
+     api-version, queryParams api-version wins over
+     apiVersion; alibaba without region/baseURL errors,
+     region cn-beijing selects dashscope compatible-mode;
+     generation fields read body before settings per name;
+     apply_body_overlay strips credential/timeout/generation
+     keys and lets overlay win, non-object overlay is a
+     no-op; force_stream_and_model puts model first and
+     stream last, non-object body untouched; native_keys is
+     empty for Openai_chat; session_headers affinity is
+     parent over fork over session, project falls back to
+     global; prepare injects the harness system prompt
+     (optimize_system) unless the agent sets its own system,
+     in which case request.system is kept verbatim. *)
+  let module A300 = Runner_provider in
+  let parse300 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let so300 = function None -> "None" | Some s -> "Some(" ^ s ^ ")" in
+  let io300 = function None -> "None" | Some n -> "Some(" ^ string_of_int n ^ ")" in
+  let jo300 = function None -> "None" | Some j -> "Some(" ^ Json.to_string j ^ ")" in
+  let mj300 = Provider_openai.json_to_string in
+  let perr300 (e : Session_runner.provider_error) =
+    Printf.sprintf
+      "type=%s msg=%s status=%s retryMs=%s retryable=%b code=%s raw=%s"
+      e.error.type_ e.error.message (io300 e.error.status)
+      (io300 e.error.retryAfterMs) e.retryable (so300 e.code)
+      (so300 e.raw_message)
+  in
+  let res300 f = function Ok v -> "Ok " ^ f v | Error e -> "Error " ^ perr300 e in
+  let auth300 = function
+    | Provider_transport.No_auth -> "No_auth"
+    | Provider_transport.Bearer k -> "Bearer(" ^ k ^ ")"
+    | Provider_transport.Header (n, k) -> "Header(" ^ n ^ "," ^ k ^ ")"
+    | Provider_transport.Api_key r ->
+        Printf.sprintf "Api_key(%s,%s,%s)" r.header r.prefix r.key
+  in
+  let src300 = function
+    | A300.Stored_credential id -> "Stored(" ^ id ^ ")"
+    | A300.Environment n -> "Env(" ^ n ^ ")"
+    | A300.Configured_settings -> "Configured"
+    | A300.Keyless -> "Keyless"
+    | A300.Identity_token id -> "Identity(" ^ id ^ ")"
+  in
+  let route300 = function
+    | A300.Openai_chat -> "Openai_chat"
+    | A300.Anthropic_messages -> "Anthropic_messages"
+    | A300.Mistral_chat -> "Mistral_chat"
+    | A300.Cohere_chat -> "Cohere_chat"
+    | A300.Alibaba_chat -> "Alibaba_chat"
+    | A300.Alibaba_messages -> "Alibaba_messages"
+  in
+  let headers300 hs =
+    String.concat ";" (List.map (fun (k, v) -> k ^ "=" ^ v) hs)
+  in
+  let timeouts300 (t : Provider_transport.timeouts) =
+    Printf.sprintf "total=%s headers=%s chunk=%s" (io300 t.total_ms)
+      (io300 t.headers_ms) (io300 t.chunk_ms)
+  in
+  let model300 pid id = Models_catalog.empty_model pid id in
+  let snap300 ?(package = "") ?(activation = Models_catalog.Auto) ?settings
+      ?headers ?body ?identity ?(environment = []) pid models =
+    { Models_catalog.provider =
+        { (Models_catalog.empty_provider pid) with
+          package; activation; settings; headers; body; identity };
+      models; environment }
+  in
+  let req300 ?(session_id = "ses_300") ?(agent = Agent.default_info "build")
+      ?(model = { Message.id = ""; providerID = ""; variant = None })
+      ?(system = []) ?(history = []) () : Session_runner.request =
+    { session_id; agent; model; step = 1; attempt = 1; last_step = false;
+      system; history }
+  in
+  let mref300 pid id variant = { Message.id; providerID = pid; variant } in
+  let base300 id : Message.base =
+    { id; metadata = None; time_created = 300000L }
+  in
+  let user300 id text =
+    Message.User
+      { base = base300 id; text; files = None; agents = None; skills = None }
+  in
+  let assistant300 id pid mid content =
+    Message.Assistant
+      { base = base300 id; agent = "build";
+        model = { Message.id = mid; providerID = pid; variant = None };
+        credentialID = None; content; snapshot = None; finish = Some "stop";
+        rawFinish = None; native = None; cost = None; tokens = None;
+        error = None; retry = None; time_first_token = None;
+        time_streamed = None; time_completed = Some 300001L }
+  in
+  let store300 = Credential.create_store () in
+  let noenv300 _ = None in
+  let env300 = function "MY_REGION" -> Some "eu" | _ -> None in
+  let cfg300 =
+    A300.create ~catalog:[] ~credentials:store300 ~getenv:env300 ~tools:[] ()
+  in
+  check "D300 routes schemas tools"
+    (List.map
+       (fun r -> route300 r ^ "=" ^ A300.route_to_string r ^ "/" ^ A300.route_api_name r)
+       [ A300.Openai_chat; A300.Anthropic_messages; A300.Mistral_chat;
+         A300.Cohere_chat; A300.Alibaba_chat; A300.Alibaba_messages ]
+     = [ "Openai_chat=openai-chat/chat-completions";
+         "Anthropic_messages=anthropic-messages/messages";
+         "Mistral_chat=mistral-chat/chat-completions";
+         "Cohere_chat=cohere-chat/chat-completions";
+         "Alibaba_chat=alibaba-chat/chat-completions";
+         "Alibaba_messages=alibaba-messages/messages" ]
+     && mj300 (A300.schema [ ("a", A300.string_schema "da") ] [ "a" ])
+        = {|{"type":"object","properties":{"a":{"type":"string","description":"da"}},"required":["a"],"additionalProperties":false}|}
+     && mj300 (A300.integer_schema "d")
+        = {|{"type":"integer","description":"d"}|}
+     && mj300 (A300.boolean_schema "d")
+        = {|{"type":"boolean","description":"d"}|}
+     && mj300 (A300.any_schema "d") = {|{"description":"d"}|}
+     && mj300 (A300.enum_schema "d" [ "x"; "y" ])
+        = {|{"type":"string","description":"d","enum":["x","y"]}|}
+     && mj300 (A300.patterned_string "d" "^a+$")
+        = {|{"type":"string","description":"d","pattern":"^a+$"}|}
+     && mj300 (A300.non_empty_string "d")
+        = {|{"type":"string","description":"d","minLength":1}|}
+     && mj300 (A300.bounded_integer "d" (Some 1) (Some 9))
+        = {|{"type":"integer","description":"d","minimum":1,"maximum":9}|}
+     && mj300 (A300.bounded_integer "d" None None)
+        = {|{"type":"integer","description":"d"}|}
+     && mj300 (A300.record_string_schema "d")
+        = {|{"type":"object","description":"d","additionalProperties":{"type":"string"}}|}
+     && mj300 (A300.const_schema "v") = {|{"const":"v"}|}
+     && mj300 (A300.union_schema "d" [ A300.string_schema "a"; A300.integer_schema "b" ])
+        = {|{"description":"d","anyOf":[{"type":"string","description":"a"},{"type":"integer","description":"b"}]}|}
+     && mj300 (A300.string_or_false_schema "d")
+        = {|{"description":"d","anyOf":[{"type":"string"},{"const":false}]}|}
+     && mj300 (A300.media_schema [ ("prompt", "d"); ("images", "di"); ("duration", "dd") ])
+        = {|{"type":"object","properties":{"prompt":{"type":"string","description":"d","minLength":1},"images":{"type":"array","description":"di","minItems":1,"maxItems":16,"items":{"type":"string","minLength":1}},"duration":{"type":"integer","description":"dd","exclusiveMinimum":0}},"required":["prompt"],"additionalProperties":false}|}
+     && mj300 (A300.media_field "sound" "d")
+        = {|{"type":"boolean","description":"d"}|}
+     && (match A300.shell_input_schema () with
+         | Message.Object fs -> (
+             match List.assoc_opt "properties" fs with
+             | Some (Message.Object ps) ->
+                 String.concat "," (List.map fst ps)
+                 = "command,workdir,timeout,background"
+             | _ -> false)
+         | _ -> false)
+     && List.length A300.tool_schemas = 49
+     && String.concat "," (List.map fst A300.tool_schemas)
+        = "read,glob,grep,edit,write,patch,shell,question,subagent,todowrite,webfetch,websearch,opencode_session_rename,opencode_session_move,opencode_worktree_create,opencode_worktree_list,opencode_worktree_remove,opencode_models,opencode_session_create,opencode_session_prompt,opencode_session_search,opencode_session_read,opencode_session_interrupt,opencode_artifact_create,opencode_artifact_read,opencode_artifact_update,opencode_artifact_delete,opencode_list_mcp_resources,opencode_read_mcp_resource,opencode_list_mcp_events,machine_list,machine_copy,machine_move,machine_forward,machine_unforward,automation_create,automation_update,automation_list,automation_pause,automation_resume,automation_delete,skill,wait,cancel,request_secret,generate_image,generate_video,cd,classify"
+
+     && List.length A300.tool_output_schemas = 49
+     && (let sot = A300.structured_output_tool (A300.schema [] []) in
+         sot.Provider_openai.name = "structured_output"
+         && sot.description = A300.structured_output_description
+         && mj300 sot.input_schema
+            = {|{"type":"object","properties":{},"required":[],"additionalProperties":false}|}
+         && sot.async_ = None)
+     && String.concat ","
+          (List.map (fun (t : Provider_openai.tool) -> t.name)
+             (A300.model_tools ()))
+        = "edit,glob,grep,patch,question,read,shell,skill,subagent,webfetch,write,execute"
+     && (A300.execute_tool ()).Provider_openai.name = "execute");
+  check "D300 session error types tables"
+    (List.map A300.session_error_type
+       [ "provider.free-limit"; "rate-limit"; "quota"; "context-overflow";
+         "payload-too-large"; "media-limit"; "invalid-reasoning";
+         "invalid-request"; "auth"; "content-policy"; "content-filter";
+         "internal"; "unknown"; "invalid-output"; "incomplete-stream";
+         "timeout"; "network"; "unsupported"; "provider-configuration";
+         "weird"; "" ]
+     = [ "provider.free-limit"; "provider.rate-limit"; "provider.quota";
+         "provider.invalid-request"; "provider.invalid-request";
+         "provider.invalid-request"; "provider.invalid-request";
+         "provider.invalid-request"; "provider.auth";
+         "provider.content-filter"; "provider.content-filter";
+         "provider.internal"; "provider.unknown";
+         "provider.invalid-output"; "provider.invalid-output";
+         "provider.transport"; "provider.transport";
+         "provider.unsupported-operation"; "unknown"; "provider.weird";
+         "provider." ]
+     && A300.free_usage_limit_message
+        = "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
+     && List.length A300.token_sharing_messages = 10
+     && String.concat "," (List.map fst A300.token_sharing_messages)
+        = "subscription_sharing_user_not_eligible,subscription_sharing_usage_limit_exceeded,subscription_sharing_workplace_individual_usage_limit_exceeded,subscription_sharing_usage_unavailable,subscription_sharing_unsupported_capability,subscription_sharing_route_not_supported,subscription_sharing_invalid_user,subscription_sharing_user_unavailable,chatpass_v2_scope_not_authorized,chatpass_v2_invalid_authorization_context"
+     && String.length A300.certificate_hint = 218
+     && A300.contains_exact "abc" "b" && A300.contains_exact "abc" ""
+     && not (A300.contains_exact "abc" "d")
+     && not (A300.contains_exact "" "a")
+     && A300.body_string_field (Some {|{"coverage":"models"}|}) "coverage"
+        = Some "models"
+     && A300.body_string_field (Some {|{"coverage" : "x" }|}) "coverage"
+        = Some "x"
+     && A300.body_string_field (Some {|{"coverage":""}|}) "coverage" = None
+     && A300.body_string_field (Some {|{"coverage":3}|}) "coverage" = None
+     && A300.body_string_field None "coverage" = None
+     && List.map A300.host_of_url
+          [ "https://api.openai.com/v1"; "https://user@h.com:8443/x?y#z";
+            "https://[::1]:8080/x"; "notaurl"; "https:///x";
+            "https://@h/x"; "https://h"; "ftp://h:21/a" ]
+        = [ Some "api.openai.com"; Some "h.com"; Some "[::1]"; None; None;
+            Some "h"; Some "h"; Some "h" ]);
+  let seo300 ~problem ~message ~body ~status ~code =
+    let t, m =
+      A300.session_error_of ~problem ~message ~body ~status ~code ~http:None
+    in
+    t ^ " | " ^ m
+  in
+  check "D300 session error of matrix"
+    (seo300 ~problem:"quota" ~message:"m" ~body:None ~status:(Some 429)
+       ~code:None
+     = "quota | m"
+     && seo300 ~problem:"quota" ~message:"m"
+          ~body:(Some "FreeUsageLimitError") ~status:(Some 429) ~code:None
+        = "provider.free-limit | " ^ A300.free_usage_limit_message
+     && seo300 ~problem:"quota" ~message:"m"
+          ~body:(Some "FreeLimitGoActiveError") ~status:(Some 429) ~code:None
+        = "provider.go-active | OpenCode Go is active. Switch to an OpenCode Go model to keep going."
+     && seo300 ~problem:"quota" ~message:"m"
+          ~body:(Some {|BudgetLimitError {"coverage":"models"}|}) ~status:None
+          ~code:None
+        = "provider.model-budget-limit | You've reached the spend limit for this model. Switch models to keep going."
+     && seo300 ~problem:"quota" ~message:"m" ~body:(Some "BudgetLimitError")
+          ~status:None ~code:None
+        = "provider.budget-limit | Workspace usage limit reached. Model use is paused until the limit resets."
+     && seo300 ~problem:"quota" ~message:"m"
+          ~body:(Some {|GoUsageLimitError {"limitName":"Weekly"}|})
+          ~status:None ~code:None
+        = "provider.go-limit | OpenCode Go Weekly usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going."
+     && seo300 ~problem:"quota" ~message:"m" ~body:(Some "GoUsageLimitError")
+          ~status:None ~code:None
+        = "provider.go-limit | OpenCode Go usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going."
+     && seo300 ~problem:"auth" ~message:"m" ~body:None ~status:(Some 403)
+          ~code:(Some "subscription_sharing_usage_limit_exceeded")
+        = "provider.chatgpt-limit | ChatGPT usage limit reached. Check ChatGPT Settings \xe2\x86\x92 Usage for details."
+     && seo300 ~problem:"auth" ~message:"m"
+          ~body:(Some "subscription_sharing_workplace_individual_usage_limit_exceeded")
+          ~status:None ~code:None
+        = "provider.chatgpt-workspace-limit | You've reached the usage limit your ChatGPT workspace admin set for you. Ask them to raise it in the OpenAI Admin Console."
+     && seo300 ~problem:"auth" ~message:"m"
+          ~body:(Some "subscription_sharing_usage_unavailable") ~status:None
+          ~code:None
+        = "auth | ChatGPT usage can't be checked right now. Try again later.");
+  let terr300 ?status ?code ?retry_after_ms ?(retryable = false) ?body
+      ~problem message =
+    Provider_transport.make_error ~message ~problem ?status ?code
+      ?retry_after_ms ~retryable ?body ()
+  in
+  check "D300 transport error mapping"
+    (perr300
+       (A300.error_of_transport
+          (terr300 ~problem:"quota" ~status:429 ~retry_after_ms:5000
+             ~retryable:true "slow"))
+     = "type=quota msg=slow status=Some(429) retryMs=Some(5000) retryable=true code=None raw=Some(slow)"
+     && perr300
+          (A300.error_of_transport
+             (terr300 ~problem:"auth" ~status:401 ~retry_after_ms:5000 "no"))
+        = "type=auth msg=no status=Some(401) retryMs=None retryable=false code=None raw=Some(no)"
+     && perr300
+          (A300.error_of_transport
+             (terr300 ~problem:"quota" ~status:429 ~retry_after_ms:5000
+                ~retryable:true ~body:"FreeUsageLimitError" "m"))
+        = "type=provider.free-limit msg=" ^ A300.free_usage_limit_message
+          ^ " status=Some(429) retryMs=Some(5000) retryable=false code=None raw=Some(m)"
+     && perr300
+          (A300.error_of_transport (terr300 ~problem:"network" "conn refused"))
+        = "type=network msg=conn refused status=None retryMs=None retryable=false code=None raw=Some(conn refused)"
+     && perr300
+          (A300.error_of_transport_for "openai"
+             (terr300 ~problem:"quota" ~status:429 "m"))
+        = "type=quota msg=m status=Some(429) retryMs=None retryable=false code=None raw=Some(m)"
+     && perr300
+          (A300.error_of_transport_for "google-ai-plan"
+             (terr300 ~problem:"quota" "m"))
+        = "type=quota msg=m status=None retryMs=None retryable=false code=None raw=Some(m)"
+     && perr300 (A300.no_route "gone")
+        = "type=provider.no-route msg=gone status=None retryMs=None retryable=false code=None raw=None"
+     && perr300
+          (A300.make_provider_error ~type_:"t" ~message:"m" ~status:500
+             ~retryable:true ())
+        = "type=t msg=m status=Some(500) retryMs=None retryable=true code=None raw=None");
+  let j300 = parse300 {|{"a":"s","n":3,"f":1.5,"b":true,"arr":[1,"x"],"o":{"k":null}}|} in
+  let cache300 = function
+    | None -> "None"
+    | Some (Ai_core.Cache_policy.Object r) -> "Object ttl=" ^ so300 r.ttl
+    | Some _ -> "Other"
+  in
+  let cachex300 = function
+    | None -> "None"
+    | Some (Ai_core.Cache_policy.Explicit_targets r) ->
+        "Explicit " ^ String.concat "," r.targets ^ " max=" ^ io300 r.max_breakpoints
+    | Some Ai_core.Cache_policy.Explicit_all -> "Explicit_all"
+    | Some Ai_core.Cache_policy.No_explicit -> "No_explicit"
+  in
+  check "D300 json cache metadata merge"
+    (Json.to_string (A300.json_of_message_json (A300.message_json_of_json j300))
+     = {|{"a":"s","n":3,"f":1.5,"b":true,"arr":[1,"x"],"o":{"k":null}}|}
+     && mj300 (A300.message_json_of_json (Json.Number "42")) = "42"
+     && mj300 (A300.message_json_of_json (Json.Number "4.5")) = "4.5"
+     && mj300 (A300.message_json_of_json (Json.Number "1e3")) = "1000.0"
+     && A300.json_string_field "a" (Some j300) = Some "s"
+     && A300.json_int_field "n" (Some j300) = Some 3
+     && A300.json_float_field "f" (Some j300) = Some 1.5
+     && A300.json_bool_field "b" (Some j300) = Some true
+     && A300.json_string_field "zz" (Some j300) = None
+     && A300.json_field "a" None = None
+     && A300.first_some [ None; Some "x"; Some "y" ] = Some "x"
+     && A300.first_some [ None; None ] = None
+     && cache300
+          (A300.cache_policy_of_settings
+             (Some (parse300 {|{"cache":{"ttl":"1h"}}|})))
+        = "Object ttl=Some(1h)"
+     && cache300
+          (A300.cache_policy_of_settings (Some (parse300 {|{"cache":{}}|})))
+        = "None"
+     && cache300 (A300.cache_policy_of_settings None) = "None"
+     && cachex300
+          (A300.cache_explicit_of_settings
+             (Some (parse300 {|{"cacheFormat":"alibaba"}|})))
+        = "Explicit system,messages max=None"
+     && cachex300
+          (A300.cache_explicit_of_settings
+             (Some (parse300 {|{"cacheFormat":"anthropic"}|})))
+        = "Explicit tools,system,messages max=None"
+     && cachex300
+          (A300.cache_explicit_of_settings
+             (Some (parse300 {|{"cacheFormat":"x"}|})))
+        = "None"
+     && A300.prompt_cache_key ("ses_" ^ String.make 64 'a')
+        = String.make 64 'a'
+     && A300.prompt_cache_key "ses_abc" = "ses_abc"
+     && String.length (A300.prompt_cache_key (String.make 70 'x')) = 64
+     && String.length (A300.prompt_cache_key ("ses_" ^ String.make 64 'A'))
+        = 64
+     && (match
+           A300.metadata_pairs
+             (Some (parse300 {|{"metadata":{"a":"1","b":2}}|}))
+             (Some (parse300 {|{"metadata":{"c":"3"}}|}))
+         with
+         | Some ps -> headers300 ps = "c=3"
+         | None -> false)
+     && (match
+           A300.metadata_pairs
+             (Some (parse300 {|{"metadata":{"a":"1"}}|})) None
+         with
+         | Some ps -> headers300 ps = "a=1"
+         | None -> false)
+     && A300.string_list_field "stop"
+          (Some (parse300 {|{"stop":["a",1,"b"]}|})) None
+        = Some [ "a"; "b" ]
+     && A300.string_list_field "stop" (Some (parse300 {|{"stop":[]}|})) None
+        = None
+     && jo300
+          (A300.merge_json_options
+             [ Some (parse300 {|{"a":1,"o":{"x":1}}|}); None;
+               Some (parse300 {|{"b":2,"o":{"y":2}}|}) ])
+        = {|Some({"a":1,"o":{"x":1,"y":2},"b":2})|}
+     && headers300
+          (A300.merge_header_options
+             [ Some [ ("A", "1"); ("B", "2") ]; None; Some [ ("a", "9") ] ])
+        = "a=9;B=2");
+  check "D300 package routing"
+    (List.map
+       (fun pkg ->
+         match A300.route_of_package pkg with
+         | None -> "None"
+         | Some r -> route300 r)
+       [ "@opencode/ai/providers/anthropic"; "@ai-sdk/anthropic";
+         "@opencode/ai/providers/openai/chat";
+         "@opencode/ai/providers/openai-compatible";
+         "@opencode/ai/providers/mistral"; "@ai-sdk/mistral";
+         "@opencode/ai/providers/cohere";
+         "@opencode/ai/providers/cohere/chat";
+         "@opencode/ai/providers/alibaba";
+         "@opencode/ai/providers/alibaba/chat";
+         "@opencode/ai/providers/alibaba/messages";
+         "@opencode/ai/providers/someone/messages";
+         "@opencode/ai/providers/google-vertex/messages";
+         "@opencode/ai/providers/amazon-bedrock/messages";
+         "@opencode-ai/ai/providers/anthropic";
+         "  @ai-sdk/openai-compatible  ";
+         "@opencode/ai/providers/unknown"; "";
+         "@opencode/ai/providers/openai/responses" ]
+     = [ "Anthropic_messages"; "Anthropic_messages"; "Openai_chat";
+         "Openai_chat"; "Mistral_chat"; "Mistral_chat"; "Cohere_chat";
+         "Openai_chat"; "Alibaba_chat"; "Alibaba_chat"; "Alibaba_messages";
+         "Anthropic_messages"; "None"; "None"; "Anthropic_messages";
+         "Openai_chat"; "None"; "None"; "None" ]
+     && A300.normalize_package " @opencode-ai/ai/providers/x "
+        = "@opencode/ai/providers/x"
+     && A300.normalize_package
+          "@opencode/ai/providers/openai-compatible-responses"
+        = "@opencode/ai/providers/openai-compatible/responses"
+     && A300.normalize_package " plain " = "plain"
+     && A300.starts_with "ab" "abc" && not (A300.starts_with "abc" "ab")
+     && A300.ends_with "bc" "abc" && A300.contains "B" "abc"
+     && A300.package_of (snap300 ~package:"pkg-a" "p" []) (model300 "p" "m")
+        = Some "pkg-a"
+     && A300.package_of (snap300 ~package:"pkg-a" "p" [])
+          { (model300 "p" "m") with package = Some " pkg-b " }
+        = Some "pkg-b"
+     && A300.package_of (snap300 "p" [])
+          { (model300 "p" "m") with package = Some "  " }
+        = None);
+  check "D300 url join default substitute"
+    (A300.trim_trailing_slashes "https://h///" = "https://h"
+     && A300.trim_trailing_slashes "/" = ""
+     && A300.trim_trailing_slashes "https://h" = "https://h"
+     && A300.join_url A300.Openai_chat "https://h/v1"
+        = "https://h/v1/chat/completions"
+     && A300.join_url A300.Openai_chat "https://h/v1/chat/completions"
+        = "https://h/v1/chat/completions"
+     && A300.join_url A300.Openai_chat " https://h/v1/ "
+        = "https://h/v1/chat/completions"
+     && A300.join_url ~provider_id:"anthropic" A300.Anthropic_messages
+          "https://api.anthropic.com"
+        = "https://api.anthropic.com/v1/messages?beta=true"
+     && A300.join_url ~provider_id:"anthropic" A300.Anthropic_messages
+          "https://api.anthropic.com/v1"
+        = "https://api.anthropic.com/v1/messages?beta=true"
+     && A300.join_url ~provider_id:"anthropic" A300.Anthropic_messages
+          "https://h/v1/messages"
+        = "https://h/v1/messages?beta=true"
+     && A300.join_url ~provider_id:"other" A300.Anthropic_messages
+          "https://h/v1"
+        = "https://h/v1/messages"
+     && A300.join_url A300.Mistral_chat "https://h/v1"
+        = "https://h/v1/chat/completions"
+     && A300.join_url A300.Cohere_chat "https://h/v2" = "https://h/v2/chat"
+     && A300.join_url A300.Alibaba_chat "https://h/compatible-mode/v1"
+        = "https://h/compatible-mode/v1/chat/completions"
+     && A300.join_url A300.Alibaba_messages "https://h/apps/anthropic"
+        = "https://h/apps/anthropic/messages"
+     && A300.default_base_url A300.Anthropic_messages "x" "anthropic"
+        = Some "https://api.anthropic.com/v1"
+     && A300.default_base_url A300.Mistral_chat "x" "mistral"
+        = Some "https://api.mistral.ai/v1"
+     && A300.default_base_url A300.Cohere_chat "x" "cohere"
+        = Some "https://api.cohere.com/v2"
+     && A300.default_base_url A300.Alibaba_chat "x" "alibaba" = None
+     && A300.default_base_url A300.Alibaba_messages "x" "alibaba" = None
+     && A300.default_base_url A300.Openai_chat
+          "@opencode/ai/providers/cohere/chat" "cohere"
+        = Some "https://api.cohere.ai/compatibility/v1"
+     && A300.default_base_url A300.Openai_chat
+          "@opencode/ai/providers/meta/chat" "meta"
+        = Some "https://api.meta.ai/v1"
+     && A300.default_base_url A300.Openai_chat
+          "@opencode/ai/providers/openai/chat" "whoever"
+        = Some "https://api.openai.com/v1"
+     && A300.default_base_url A300.Openai_chat "x" "groq"
+        = Some "https://api.groq.com/openai/v1"
+     && A300.default_base_url A300.Openai_chat "x" "opencode"
+        = Some "https://opencode.ai/zen/v1"
+     && A300.default_base_url A300.Openai_chat "x" "acme" = None
+     && A300.is_opencode_host "https://opencode.ai/zen/v1"
+     && A300.is_opencode_host "https://api.opencode.ai:443/x"
+     && not (A300.is_opencode_host "http://opencode.ai/x")
+     && not (A300.is_opencode_host "https://opencode.ai.evil.com/x")
+     && not (A300.is_opencode_host "https://evilopencode.ai/x")
+     && res300 Fun.id
+          (A300.substitute_variables cfg300 ~provider_id:"p" ~model_id:"m"
+             None "https://${MY_REGION}.example.com/v1")
+        = "Ok https://eu.example.com/v1"
+     && res300 Fun.id
+          (A300.substitute_variables cfg300 ~provider_id:"p" ~model_id:"m"
+             None "https://${NOPE}.example.com/${ALSO_NOPE}")
+        = "Error type=provider.no-route msg=Cannot initialize p/m: NOPE, ALSO_NOPE are required to resolve the provider endpoint status=None retryMs=None retryable=false code=None raw=None"
+     && res300 Fun.id
+          (A300.substitute_variables cfg300 ~provider_id:"p" ~model_id:"m"
+             None "${NOPE}/${NOPE}")
+        = "Error type=provider.no-route msg=Cannot initialize p/m: NOPE is required to resolve the provider endpoint status=None retryMs=None retryable=false code=None raw=None"
+     && res300 Fun.id
+          (A300.substitute_variables cfg300 ~provider_id:"p" ~model_id:"m"
+             (Some (parse300 {|{"region":"ap"}|}))
+             "https://bedrock.${AWS_REGION}.amazonaws.com")
+        = "Ok https://bedrock.ap.amazonaws.com"
+     && res300 Fun.id
+          (A300.substitute_variables cfg300 ~provider_id:"p" ~model_id:"m"
+             None "https://h/${OPEN")
+        = "Ok https://h/${OPEN");
+  let enc300 = function
+    | None -> "None"
+    | Some e -> Ai_core.Request_encoding.to_string e
+  in
+  check "D300 timeouts encoding auth secret"
+    (A300.timeout_setting (Some (parse300 {|{"timeout":1500.9}|})) "timeout"
+     = Some (Some 1500)
+     && A300.timeout_setting (Some (parse300 {|{"timeout":false}|})) "timeout"
+        = Some None
+     && A300.timeout_setting (Some (parse300 {|{"timeout":0}|})) "timeout"
+        = None
+     && A300.timeout_setting (Some (parse300 {|{"timeout":0.5}|})) "timeout"
+        = Some (Some 1)
+     && A300.timeout_setting (Some (parse300 {|{"timeout":"x"}|})) "timeout"
+        = None
+     && A300.timeout_setting None "timeout" = None
+     && timeouts300 (A300.timeouts_of cfg300 None (model300 "p" "m"))
+        = "total=None headers=Some(300000) chunk=Some(900000)"
+     && timeouts300
+          (A300.timeouts_of cfg300 None
+             { (model300 "p" "m") with family = Some "gemini-2" })
+        = "total=None headers=Some(600000) chunk=Some(900000)"
+     && timeouts300
+          (A300.timeouts_of cfg300
+             (Some
+                (parse300
+                   {|{"timeout":1000,"headerTimeout":false,"chunkTimeout":2000}|}))
+             (model300 "p" "m"))
+        = "total=Some(1000) headers=None chunk=Some(2000)"
+     && timeouts300
+          (A300.timeouts_of
+             (A300.create ~catalog:[] ~credentials:store300 ~getenv:env300
+                ~tools:[]
+                ~timeouts:
+                  { Provider_transport.total_ms = Some 7; headers_ms = None;
+                    chunk_ms = None }
+                ())
+             (Some (parse300 {|{"timeout":1000}|})) (model300 "p" "m"))
+        = "total=Some(7) headers=None chunk=None"
+     && enc300
+          (A300.encoding_of cfg300 (Some (parse300 {|{"encoding":"gzip"}|}))
+             ~provider_id:"acme" ~base_url:"https://h")
+        = "gzip"
+     && enc300
+          (A300.encoding_of cfg300 (Some (parse300 {|{"encoding":"bogus"}|}))
+             ~provider_id:"opencode" ~base_url:"https://opencode.ai/zen/v1")
+        = "gzip"
+     && enc300
+          (A300.encoding_of cfg300 None ~provider_id:"opencode-go"
+             ~base_url:"https://opencode.ai/zen/go/v1")
+        = "gzip"
+     && enc300
+          (A300.encoding_of cfg300 None ~provider_id:"acme"
+             ~base_url:"https://opencode.ai/zen/v1")
+        = "None"
+     && enc300
+          (A300.encoding_of
+             (A300.create ~catalog:[] ~credentials:store300 ~tools:[]
+                ~getenv:
+                  (fun n ->
+                    if n = "OPENCODE_DISABLE_GZIP" then Some "TRUE" else None)
+                ())
+             None ~provider_id:"opencode"
+             ~base_url:"https://opencode.ai/zen/v1")
+        = "None"
+     && auth300 (A300.auth_for_secret ~provider_id:"azure" A300.Openai_chat "k")
+        = "Api_key(api-key,,k)"
+     && auth300
+          (A300.auth_for_secret ~provider_id:"azure" A300.Anthropic_messages "k")
+        = "Api_key(x-api-key,,k)"
+     && auth300
+          (A300.auth_for_secret ~provider_id:"github-copilot"
+             A300.Anthropic_messages "k")
+        = "Api_key(authorization,Bearer ,k)"
+     && auth300 (A300.auth_for_secret A300.Openai_chat "k")
+        = "Api_key(authorization,Bearer ,k)");
+  let m300a = model300 "openai" "gpt-x" in
+  let cat300 =
+    [ snap300 ~package:"@opencode/ai/providers/openai/chat" "openai"
+        [ m300a; { (model300 "openai" "gpt-off") with enabled = false };
+          { (model300 "openai" "img") with type_ = "image" } ] ]
+  in
+  let cfg300cat =
+    A300.create ~catalog:cat300 ~credentials:store300 ~getenv:env300
+      ~tools:[] ()
+  in
+  let cfg300env =
+    A300.create ~catalog:cat300 ~credentials:store300 ~tools:[]
+      ~getenv:(fun n -> if n = "OPENAI_API_KEY" then Some "sk-env" else None)
+      ()
+  in
+  let sel300 r =
+    res300
+      (fun (s, (m : Models_catalog.model_info), v) ->
+        s.Models_catalog.provider.id ^ "/" ^ m.id ^ " var=" ^ so300 v)
+      r
+  in
+  let mv300 =
+    { (model300 "p" "m") with
+      variants =
+        [ { Models_catalog.id = "fast"; settings = None; headers = None;
+            body = None } ] }
+  in
+  let var300 r =
+    res300
+      (function None -> "None" | Some (v : Models_catalog.variant) -> v.id)
+      r
+  in
+  check "D300 catalog select variant"
+    (A300.connected_provider_ids cfg300cat = []
+     && A300.available_catalog cfg300cat = []
+     && A300.connected_provider_ids cfg300env = []
+     && List.length (A300.available_catalog cfg300env) = 1
+     && (match A300.find_snapshot cat300 "openai" with
+         | Some _ -> true
+         | None -> false)
+     && A300.find_snapshot cat300 "nope" = None
+     && (match A300.find_available cat300 "openai" "gpt-x" with
+         | Some (_, m) -> m.id = "gpt-x"
+         | None -> false)
+     && A300.find_available cat300 "openai" "gpt-off" = None
+     && A300.find_available cat300 "openai" "img" = None
+     && A300.integration_id (snap300 "p" []) = "p"
+     && A300.integration_id
+          { (snap300 "p" []) with
+            provider =
+              { (Models_catalog.empty_provider "p") with
+                integration_id = Some "int-p" } }
+        = "int-p"
+     && perr300 (A300.model_unavailable "acme" "m")
+        = "type=provider.no-route msg=Model unavailable: acme/m status=None retryMs=None retryable=false code=None raw=None"
+     && perr300 (A300.model_unavailable "azure-cognitive-services" "m")
+        = "type=provider.no-route msg=Model unavailable: azure-cognitive-services/m. This provider has been deprecated; use azure/m instead. status=None retryMs=None retryable=false code=None raw=None"
+     && perr300 (A300.model_unavailable "google-vertex-anthropic" "m")
+        = "type=provider.no-route msg=Model unavailable: google-vertex-anthropic/m. This provider has been deprecated; use google-vertex/m instead. status=None retryMs=None retryable=false code=None raw=None"
+     && (match
+           A300.last_history_model
+             [ user300 "u1" "hi";
+               assistant300 "a1" "openai" "gpt-x"
+                 [ Message.Text { text = "yo"; native = None } ];
+               assistant300 "a2" "" "" [] ]
+         with
+         | Some r -> r.Model_ref.provider_id = "openai" && r.model_id = "gpt-x"
+         | None -> false)
+     && A300.last_history_model [] = None
+     && sel300
+          (A300.select_model cfg300cat
+             (req300 ~model:(mref300 "openai" "gpt-x" (Some "fast")) ()))
+        = "Error type=provider.no-route msg=Model unavailable: openai/gpt-x status=None retryMs=None retryable=false code=None raw=None"
+     && sel300
+          (A300.select_model cfg300env
+             (req300 ~model:(mref300 "openai" "gpt-x" (Some "fast")) ()))
+        = "Ok openai/gpt-x var=Some(fast)"
+     && sel300 (A300.select_model cfg300env (req300 ()))
+        = "Ok openai/gpt-x var=None"
+     && sel300
+          (A300.select_model cfg300env
+             (req300
+                ~agent:
+                  { (Agent.default_info "build") with
+                    model =
+                      Some
+                        { Model_ref.provider_id = "openai";
+                          model_id = "gpt-x"; variant = Some "agentvar" } }
+                ()))
+        = "Ok openai/gpt-x var=Some(agentvar)"
+     && sel300
+          (A300.select_model
+             (A300.create ~catalog:[] ~credentials:store300 ~getenv:env300
+                ~tools:[] ())
+             (req300 ~session_id:"ses_9" ()))
+        = "Error type=provider.no-route msg=No model is available for session ses_9 status=None retryMs=None retryable=false code=None raw=None"
+     && var300 (A300.resolve_variant mv300 None) = "Ok None"
+     && var300 (A300.resolve_variant mv300 (Some "default")) = "Ok None"
+     && var300 (A300.resolve_variant mv300 (Some "fast")) = "Ok fast"
+     && var300 (A300.resolve_variant mv300 (Some "slow"))
+        = "Error type=provider.no-route msg=Variant unavailable for p/m: slow status=None retryMs=None retryable=false code=None raw=None");
+  let snap300oa =
+    snap300 ~package:"@opencode/ai/providers/openai/chat" "openai" [ m300a ]
+  in
+  let ra300 cfg snapshot m route settings =
+    res300
+      (fun (a, s, cid) ->
+        auth300 a ^ " src=" ^ src300 s ^ " cred=" ^ so300 cid)
+      (A300.resolve_auth cfg snapshot m route settings)
+  in
+  let store300b = Credential.create_store () in
+  let _ =
+    Credential.create store300b ~id:"cred300" ~integration_id:"openai"
+      (Credential.Key { key = "sk-stored"; metadata = None })
+  in
+  let cfg300stored =
+    A300.create ~catalog:cat300 ~credentials:store300b ~getenv:env300
+      ~tools:[] ()
+  in
+  let store300c = Credential.create_store () in
+  let _ =
+    Credential.create store300c ~id:"cred301" ~integration_id:"openai"
+      (Credential.OAuth
+         { method_id = "chatgpt-browser"; refresh = "r"; access = "at";
+           expires = 0; metadata = None })
+  in
+  let cfg300oauth =
+    A300.create ~catalog:cat300 ~credentials:store300c ~getenv:env300
+      ~tools:[] ()
+  in
+  let snap300id = snap300 ~identity:"idn1" "acme" [ model300 "acme" "m" ] in
+  let gw300 cfg pid package headers auth =
+    let hs, a =
+      A300.gateway_header_move cfg (snap300 pid []) ~package ~settings:None
+        ~headers ~auth
+    in
+    headers300 hs ^ " auth=" ^ auth300 a
+  in
+  let store300k = Credential.create_store () in
+  let _ =
+    Credential.create store300k ~id:"cred-kong" ~integration_id:"kong"
+      (Credential.Key { key = "kongkey"; metadata = None })
+  in
+  let cfg300kong =
+    A300.create ~catalog:[] ~credentials:store300k ~getenv:noenv300
+      ~tools:[] ()
+  in
+  let store300f = Credential.create_store () in
+  let _ =
+    Credential.create store300f ~id:"cred-bif" ~integration_id:"bifrost"
+      (Credential.Key { key = "bifkey"; metadata = None })
+  in
+  let cfg300bif =
+    A300.create ~catalog:[] ~credentials:store300f ~getenv:noenv300
+      ~tools:[] ()
+  in
+  check "D300 resolve auth identity gateway"
+    (ra300 cfg300cat snap300oa m300a A300.Openai_chat None
+     = "Error type=provider.no-route msg=Model unavailable: openai/gpt-x status=None retryMs=None retryable=false code=None raw=None"
+     && ra300 cfg300env snap300oa m300a A300.Openai_chat None
+        = "Ok Api_key(authorization,Bearer ,sk-env) src=Env(OPENAI_API_KEY) cred=None"
+     && ra300 cfg300cat snap300oa m300a A300.Openai_chat
+          (Some (parse300 {|{"apiKey":"sk-set"}|}))
+        = "Ok Api_key(authorization,Bearer ,sk-set) src=Configured cred=None"
+     && ra300 cfg300cat snap300oa m300a A300.Anthropic_messages
+          (Some (parse300 {|{"authToken":"tok"}|}))
+        = "Ok Api_key(authorization,Bearer ,tok) src=Configured cred=None"
+     && ra300 cfg300env snap300oa m300a A300.Openai_chat
+          (Some (parse300 {|{"apiKey":false}|}))
+        = "Ok No_auth src=Keyless cred=None"
+     && ra300 cfg300cat
+          (snap300 ~activation:Models_catalog.Enabled "acme"
+             [ model300 "acme" "m" ])
+          (model300 "acme" "m") A300.Openai_chat None
+        = "Ok No_auth src=Keyless cred=None"
+     && ra300 cfg300stored snap300oa m300a A300.Openai_chat None
+        = "Ok Api_key(authorization,Bearer ,sk-stored) src=Stored(cred300) cred=Some(cred300)"
+     && ra300 cfg300stored snap300oa m300a A300.Openai_chat
+          (Some (parse300 {|{"apiKey":"sk-set"}|}))
+        = "Ok Api_key(authorization,Bearer ,sk-stored) src=Stored(cred300) cred=Some(cred300)"
+     && ra300 cfg300oauth snap300oa m300a A300.Anthropic_messages None
+        = "Ok Api_key(authorization,Bearer ,at) src=Stored(cred301) cred=Some(cred301)"
+     && (match A300.openai_oauth_method cfg300oauth with
+         | Some (m, _) -> m = "chatgpt-browser"
+         | None -> false)
+     && A300.chatgpt_credential cfg300oauth "openai"
+     && not (A300.chatgpt_credential cfg300oauth "acme")
+     && A300.copilot_metadata cfg300oauth = None
+     && ra300 cfg300cat snap300id (model300 "acme" "m") A300.Openai_chat None
+        = "Ok No_auth src=Identity(idn1) cred=None"
+     && res300
+          (fun (hs, a) ->
+            headers300 hs ^ " auth="
+            ^ (match a with None -> "None" | Some _ -> "Some"))
+          (A300.identity_apply cfg300cat snap300id [ ("X", "1") ])
+        = {|Error type=provider.auth msg=Identity "idn1" isn't defined. Add it to "identities" in your config. status=None retryMs=None retryable=false code=None raw=None|}
+     && res300
+          (fun (hs, a) ->
+            headers300 hs ^ " auth="
+            ^ (match a with None -> "None" | Some _ -> "Some"))
+          (A300.identity_apply cfg300cat snap300oa [ ("X", "1") ])
+        = "Ok X=1 auth=None"
+     && gw300 cfg300cat "acme" "pkg" [] (Provider_transport.Bearer "k")
+        = " auth=Bearer(k)"
+     && gw300 cfg300cat "portkey" "pkg" [] (Provider_transport.Bearer "k")
+        = "x-portkey-api-key=k auth=Bearer(k)"
+     && gw300 cfg300cat "portkey" "pkg" [ ("x-portkey-api-key", "old") ]
+          (Provider_transport.Bearer "k")
+        = "x-portkey-api-key=old auth=Bearer(k)"
+     && gw300 cfg300cat "kong" "@opencode/ai/providers/openai-compatible" []
+          (Provider_transport.Bearer "k")
+        = " auth=Bearer(k)"
+     && gw300 cfg300kong "kong" "@opencode/ai/providers/openai-compatible"
+          [ ("Authorization", "Bearer <redacted>") ]
+          (Provider_transport.Bearer "kongkey")
+        = "apikey=kongkey auth=No_auth"
+     && gw300 cfg300kong "kong" "@opencode/ai/providers/openai/chat" []
+          (Provider_transport.Bearer "kongkey")
+        = " auth=Bearer(kongkey)"
+     && gw300 cfg300bif "bifrost" "@opencode/ai/providers/openai/chat" []
+          (Provider_transport.Bearer "bifkey")
+        = "x-bf-vk=bifkey auth=No_auth");
+  let resolved300 (r : A300.resolved) =
+    Printf.sprintf
+      "pkg=%s route=%s base=%s url=%s auth=%s src=%s headers=[%s] settings=%s overlay=%s variant=%s"
+      r.package (route300 r.route) r.base_url r.url (auth300 r.auth)
+      (src300 r.auth_source) (headers300 r.headers) (jo300 r.settings)
+      (jo300 r.body_overlay)
+      (match r.variant with
+       | None -> "None"
+       | Some (v : Models_catalog.variant) -> v.id)
+  in
+  let en300 = Models_catalog.Enabled in
+  let mkcfg300 catalog =
+    A300.create ~catalog ~credentials:store300 ~getenv:noenv300 ~tools:[] ()
+  in
+  let cfg300anth =
+    A300.create
+      ~catalog:
+        [ snap300 ~package:"@opencode/ai/providers/anthropic" "anthropic"
+            [ model300 "anthropic" "claude-x" ] ]
+      ~credentials:store300 ~tools:[]
+      ~getenv:
+        (fun n -> if n = "ANTHROPIC_API_KEY" then Some "sk-ant" else None)
+      ()
+  in
+  let azure300 settings =
+    res300 resolved300
+      (A300.resolve
+         (mkcfg300
+            [ snap300 ~activation:en300
+                ~package:"@opencode/ai/providers/azure/chat" ?settings "azure"
+                [ model300 "azure" "gpt-x" ] ])
+         (req300 ~model:(mref300 "azure" "gpt-x" None) ()))
+  in
+  let ali300 settings =
+    res300 resolved300
+      (A300.resolve
+         (mkcfg300
+            [ snap300 ~activation:en300
+                ~package:"@opencode/ai/providers/alibaba/chat" ?settings
+                "alibaba" [ model300 "alibaba" "qwen-x" ] ])
+         (req300 ~model:(mref300 "alibaba" "qwen-x" None) ()))
+  in
+  check "D300 resolve end to end"
+    (res300 resolved300
+       (A300.resolve cfg300env (req300 ~model:(mref300 "openai" "gpt-x" None) ()))
+     = "Ok pkg=@opencode/ai/providers/openai/chat route=Openai_chat base=https://api.openai.com/v1 url=https://api.openai.com/v1/chat/completions auth=Api_key(authorization,Bearer ,sk-env) src=Env(OPENAI_API_KEY) headers=[] settings=Some({}) overlay=Some({}) variant=None"
+     && res300 resolved300
+          (A300.resolve cfg300anth
+             (req300 ~model:(mref300 "anthropic" "claude-x" None) ()))
+        = "Ok pkg=@opencode/ai/providers/anthropic route=Anthropic_messages base=https://api.anthropic.com/v1 url=https://api.anthropic.com/v1/messages?beta=true auth=Api_key(x-api-key,,sk-ant) src=Env(ANTHROPIC_API_KEY) headers=[] settings=Some({}) overlay=Some({}) variant=None"
+     && res300 resolved300
+          (A300.resolve
+             (mkcfg300 [ snap300 ~activation:en300 "acme" [ model300 "acme" "m" ] ])
+             (req300 ~model:(mref300 "acme" "m" None) ()))
+        = "Error type=provider.no-route msg=Unsupported package for acme/m: unknown status=None retryMs=None retryable=false code=None raw=None"
+     && res300 resolved300
+          (A300.resolve
+             (mkcfg300
+                [ snap300 ~activation:en300
+                    ~package:"@opencode/ai/providers/unknown" "acme"
+                    [ model300 "acme" "m" ] ])
+             (req300 ~model:(mref300 "acme" "m" None) ()))
+        = "Error type=provider.no-route msg=Unsupported package for acme/m: @opencode/ai/providers/unknown status=None retryMs=None retryable=false code=None raw=None"
+     && res300 resolved300
+          (A300.resolve
+             (mkcfg300
+                [ snap300 ~activation:en300
+                    ~package:"@opencode/ai/providers/openai-compatible" "acme"
+                    [ model300 "acme" "m" ] ])
+             (req300 ~model:(mref300 "acme" "m" None) ()))
+        = "Error type=provider.no-route msg=Cannot initialize acme/m: baseURL is required status=None retryMs=None retryable=false code=None raw=None"
+     && res300 resolved300
+          (A300.resolve
+             (mkcfg300
+                [ snap300 ~activation:en300
+                    ~package:"@opencode/ai/providers/openai-compatible"
+                    ~settings:(parse300 {|{"baseURL":"https://acme.example/v1/"}|})
+                    "acme" [ model300 "acme" "m" ] ])
+             (req300 ~model:(mref300 "acme" "m" None) ()))
+        = {|Ok pkg=@opencode/ai/providers/openai-compatible route=Openai_chat base=https://acme.example/v1/ url=https://acme.example/v1/chat/completions auth=No_auth src=Keyless headers=[] settings=Some({"baseURL":"https://acme.example/v1/"}) overlay=Some({}) variant=None|}
+     && res300 resolved300
+          (A300.resolve
+             (mkcfg300
+                [ snap300 ~activation:en300
+                    ~package:"@opencode/ai/providers/openai-compatible"
+                    ~settings:(parse300 {|{"baseURL":"https://acme.example/v1"}|})
+                    "acme"
+                    [ { (model300 "acme" "m") with
+                        variants =
+                          [ { Models_catalog.id = "fast";
+                              settings = Some (parse300 {|{"temperature":0.2}|});
+                              headers = Some [ ("X-V", "1") ];
+                              body = Some (parse300 {|{"seed":7}|}) } ] } ] ])
+             (req300 ~model:(mref300 "acme" "m" (Some "fast")) ()))
+        = {|Ok pkg=@opencode/ai/providers/openai-compatible route=Openai_chat base=https://acme.example/v1 url=https://acme.example/v1/chat/completions auth=No_auth src=Keyless headers=[X-V=1] settings=Some({"baseURL":"https://acme.example/v1","temperature":0.2}) overlay=Some({"seed":7}) variant=fast|}
+     && azure300 (Some (parse300 {|{"baseURL":"https://res.openai.azure.com"}|}))
+        = {|Ok pkg=@opencode/ai/providers/azure/chat route=Openai_chat base=https://res.openai.azure.com url=https://res.openai.azure.com/chat/completions?api-version=v1 auth=No_auth src=Keyless headers=[] settings=Some({"baseURL":"https://res.openai.azure.com"}) overlay=Some({}) variant=None|}
+     && azure300
+          (Some
+             (parse300
+                {|{"baseURL":"https://res.openai.azure.com","apiVersion":"2024-02-01","queryParams":{"api-version":"2025-01-01","x":"1"}}|}))
+        = {|Ok pkg=@opencode/ai/providers/azure/chat route=Openai_chat base=https://res.openai.azure.com url=https://res.openai.azure.com/chat/completions?api-version=2025-01-01&x=1 auth=No_auth src=Keyless headers=[] settings=Some({"baseURL":"https://res.openai.azure.com","apiVersion":"2024-02-01","queryParams":{"api-version":"2025-01-01","x":"1"}}) overlay=Some({}) variant=None|}
+     && azure300 (Some (parse300 {|{"baseURL":"https://proxy.example.com/v1"}|}))
+        = {|Ok pkg=@opencode/ai/providers/azure/chat route=Openai_chat base=https://proxy.example.com/v1 url=https://proxy.example.com/v1/chat/completions auth=No_auth src=Keyless headers=[] settings=Some({"baseURL":"https://proxy.example.com/v1"}) overlay=Some({}) variant=None|}
+     && ali300 None
+        = "Error type=provider.no-route msg=Alibaba requires region or baseURL status=None retryMs=None retryable=false code=None raw=None"
+     && ali300 (Some (parse300 {|{"region":"cn-beijing"}|}))
+        = {|Ok pkg=@opencode/ai/providers/alibaba/chat route=Alibaba_chat base=https://dashscope.aliyuncs.com/compatible-mode/v1 url=https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions auth=No_auth src=Keyless headers=[] settings=Some({"region":"cn-beijing"}) overlay=Some({}) variant=None|});
+  let hist300 =
+    [ user300 "u1" "hi there";
+      assistant300 "a1" "openai" "gpt-x"
+        [ Message.Text { text = "answer"; native = None } ] ]
+  in
+  let req300b =
+    req300 ~model:(mref300 "openai" "gpt-x" None) ~system:[ "sys" ]
+      ~history:hist300 ()
+  in
+  let cfg300aff =
+    A300.create ~catalog:[] ~credentials:store300 ~getenv:env300 ~tools:[]
+      ~project_id:"proj300" ()
+  in
+  let prep300 cfg r =
+    res300
+      (fun (resolved, (t : Provider_transport.request)) ->
+        Printf.sprintf "url=%s method=%s ct=%s auth=%s headers=[%s] route=%s"
+          t.url t.method_ t.content_type (auth300 t.auth)
+          (headers300 t.headers) (route300 resolved.A300.route)
+        ^ " body-has-model="
+        ^ string_of_bool (A300.contains_exact t.body {|"model":"|})
+        ^ " body-has-stream="
+        ^ string_of_bool (A300.contains_exact t.body {|"stream":true|})
+        ^ " body-has-user="
+        ^ string_of_bool (A300.contains_exact t.body "hi there"))
+      (A300.prepare cfg r)
+  in
+  check "D300 generation overlay affinity prepare"
+    (A300.apply_output_cap ~cap:(Some 100) (Some 200) = Some 100
+     && A300.apply_output_cap ~cap:(Some 100) (Some 50) = Some 50
+     && A300.apply_output_cap ~cap:(Some 100) None = Some 100
+     && A300.apply_output_cap ~cap:None None = None
+     && A300.generation_int [ "maxTokens"; "max_tokens" ]
+          (Some (parse300 {|{"max_tokens":10}|}))
+          (Some (parse300 {|{"maxTokens":20}|}))
+        = Some 20
+     && A300.generation_float [ "temperature" ]
+          (Some (parse300 {|{"temperature":0.5}|})) None
+        = Some 0.5
+     && A300.generation_string [ "effort" ] None
+          (Some (parse300 {|{"effort":"high"}|}))
+        = Some "high"
+     && A300.generation_stop
+          (Some (parse300 {|{"stopSequences":["a"]}|}))
+          (Some (parse300 {|{"stop":"END"}|}))
+        = Some [ "END" ]
+     && A300.generation_stop (Some (parse300 {|{"stop":[]}|})) None = None
+     && mj300
+          (A300.apply_body_overlay
+             (Message.Object
+                [ ("model", Message.String "m");
+                  ("temperature", Message.Float 0.1) ])
+             (Some
+                (parse300
+                   {|{"temperature":0.9,"apiKey":"secret","extra":true}|})))
+        = {|{"model":"m","temperature":0.9,"extra":true}|}
+     && mj300 (A300.apply_body_overlay (Message.Object []) None) = "{}"
+     && mj300
+          (A300.apply_body_overlay (Message.Object [])
+             (Some (Json.String "x")))
+        = "{}"
+     && mj300
+          (A300.force_stream_and_model
+             (Message.Object
+                [ ("stream", Message.Bool false); ("a", Message.Int 1);
+                  ("model", Message.String "old") ])
+             "new-m")
+        = {|{"model":"new-m","a":1,"stream":true}|}
+     && mj300 (A300.force_stream_and_model (Message.String "x") "m") = {|"x"|}
+     && A300.native_keys_of_route A300.Openai_chat = []
+     && String.concat "," (A300.native_keys_of_route A300.Anthropic_messages)
+        = "thinking,contextManagement,context_management,metadata,serviceTier,service_tier,speed,container,inferenceGeo,inference_geo,cacheControl,cache_control,outputConfig,output_config"
+     && String.concat "," (A300.native_keys_of_route A300.Cohere_chat)
+        = "thinking"
+     && mj300
+          (A300.native_json
+             (Some (parse300 {|{"reasoningEffort":"high","other":1}|})) None
+             [ "reasoningEffort" ])
+        = {|{"reasoningEffort":"high"}|}
+     && mj300 (A300.body_or_fail (Ok (Message.Object []))) = "{}"
+     && (try
+           ignore
+             (A300.body_or_fail
+                (Error (Provider_openai.framing_error "bad body")));
+           false
+         with Failure m -> m = "bad body")
+     && A300.affinity_of cfg300aff (req300 ()) = "ses_300"
+     && A300.request_affinity cfg300aff (req300 ()) = "ses_300"
+     && headers300 (A300.session_headers cfg300aff (req300 ()))
+        = "x-opencode-session-id=ses_300;x-session-affinity=ses_300;X-Session-Id=ses_300;User-Agent=opencode/unknown/unknown/opencode;x-opencode-project=proj300;x-opencode-session=ses_300;x-opencode-client=opencode"
+     && headers300
+          (A300.session_headers
+             (A300.create ~catalog:[] ~credentials:store300 ~getenv:env300
+                ~tools:[] ~parent_session_id:"ses_parent" ())
+             (req300 ()))
+        = "x-opencode-session-id=ses_300;x-opencode-parent-session-id=ses_parent;x-session-affinity=ses_parent;X-Session-Id=ses_parent;x-parent-session-id=ses_parent;User-Agent=opencode/unknown/unknown/opencode;x-opencode-project=global;x-opencode-session=ses_parent;x-opencode-client=opencode"
+     && A300.prompt_cache_affinity ~provider_id:"openai"
+          ~package:"@opencode/ai/providers/openai/chat" ~settings:None
+        = Some true
+     && A300.prompt_cache_affinity ~provider_id:"acme" ~package:"x"
+          ~settings:(Some (parse300 {|{"supportsPromptCacheKey":false}|}))
+        = Some false
+     && A300.prompt_cache_affinity ~provider_id:"acme" ~package:"x"
+          ~settings:None
+        = None
+     && A300.cache_none_of (Some (parse300 {|{"cache":"none"}|}))
+     && not (A300.cache_none_of None)
+     && A300.chat_prompt_cache_key cfg300env (req300 ())
+          ~provider_id:"openai"
+          ~package:"@opencode/ai/providers/openai/chat" ~settings:None
+        = Some "ses_300"
+     && A300.chat_prompt_cache_key cfg300env (req300 ()) ~provider_id:"acme"
+          ~package:"@opencode/ai/providers/openai-compatible" ~settings:None
+        = None
+     && A300.anthropic_system (req300 ~system:[ "a"; ""; "b" ] ())
+        = [ "a"; "b" ]
+     && A300.user_text (user300 "u" "hello") = "hello"
+     && A300.user_text (assistant300 "a" "p" "m" []) = ""
+     && List.length (A300.openai_messages req300b) = 3
+     && List.length (A300.anthropic_messages req300b) = 2
+     && List.length (A300.mistral_messages req300b) = 2
+     && List.length (A300.cohere_messages req300b) = 2
+     && List.length (A300.alibaba_chat_messages req300b) = 3
+     && List.length (A300.alibaba_messages_messages req300b) = 2
+     && List.length (A300.canonical_user_parts (user300 "u" "hi")) = 1
+     && A300.fitted_output_limit ~kind:"primary" ~tools:[] m300a req300b
+        = 32000
+     && A300.fitted_output_limit ~kind:"title" ~tools:[] m300a req300b
+        = 32000
+     && A300.hosted_items req300b = []
+     && (A300.optimize_system cfg300env
+           (req300
+              ~agent:
+                { (Agent.default_info "build") with system = Some "custom" }
+              ~system:[ "orig" ] ())
+           m300a)
+          .Session_runner.system
+        = [ "orig" ]
+     && prep300 cfg300env req300b
+        = "Ok url=https://api.openai.com/v1/chat/completions method=POST ct=application/json auth=Api_key(authorization,Bearer ,sk-env) headers=[x-opencode-session-id=ses_300;x-session-affinity=ses_300;X-Session-Id=ses_300;User-Agent=opencode/unknown/unknown/opencode;x-opencode-project=global;x-opencode-session=ses_300;x-opencode-client=opencode] route=Openai_chat body-has-model=true body-has-stream=true body-has-user=true"
+     && prep300 cfg300anth
+          (req300 ~model:(mref300 "anthropic" "claude-x" None)
+             ~system:[ "sys" ] ~history:hist300 ())
+        = "Ok url=https://api.anthropic.com/v1/messages?beta=true method=POST ct=application/json auth=Api_key(x-api-key,,sk-ant) headers=[anthropic-version=2023-06-01;anthropic-beta=interleaved-thinking-2025-05-14;x-opencode-session-id=ses_300;x-session-affinity=ses_300;X-Session-Id=ses_300;User-Agent=opencode/unknown/unknown/opencode;x-opencode-project=global;x-opencode-session=ses_300;x-opencode-client=opencode] route=Anthropic_messages body-has-model=true body-has-stream=true body-has-user=true"
+     && prep300
+          (A300.create ~catalog:[] ~credentials:store300 ~getenv:env300
+             ~tools:[] ())
+          (req300 ())
+        = "Error type=provider.no-route msg=No model is available for session ses_300 status=None retryMs=None retryable=false code=None raw=None");
   print_endline "test_serve_slice_a ok"
