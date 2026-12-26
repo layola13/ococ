@@ -124301,4 +124301,203 @@ None, None ));
      && DL425.redact "authorization: Basic dXNlcjpwYXNz end"
         = "authorization: Basic [redacted] end");
 
+  (* D426 (self-select, serve P0, codemode skipped):
+     Provider_error deep boundary remainder. Earlier faces
+     pinned the retry-hint gate through Session_runner (D39)
+     and reason plumbing (D259); this pins the module's own
+     remainder: aws_error_type splitting, provider_codes
+     order/duplicates/wrap forms, provider_error_message
+     priority and blank fallthrough, reported_code source
+     order, classify_provider_failure status gates and arm
+     priority, is_retryable tag defaults, with_context code
+     backfill scope, and problem_of_reason spellings.
+     Residuals pinned as-is: empty codes are kept (Some ""),
+     root code is collected three times, response error code
+     precedes response error_type, a gateway label code
+     classifies but is not the reported code, data codes
+     classify but do not become the reported code, and the
+     413 no-body text is ContextOverflow ahead of the bare
+     413 PayloadTooLarge arm. *)
+  let module PE426 = Provider_error in
+  let http426 status headers : PE426.http_context =
+    { url = "https://api.example/v1"; status; headers }
+  in
+  let cls426 ?status ?raw_body ?data ?http ?retry_after_ms ?cause message =
+    PE426.classify_provider_failure ~message ?status ?raw_body
+      ?data ?http ?retry_after_ms ?cause ()
+  in
+  let tag426 r = r.PE426.tag in
+  check "D426 aws split order" (PE426.aws_error_type (Some "ns#ThrottlingException:msg")
+     = [ "ThrottlingException" ] && PE426.aws_error_type (Some "a#b#c") = [ "b#c" ]
+     && PE426.aws_error_type (Some "a#b:c#d") = [ "b" ] && PE426.aws_error_type None = []);
+  check "D426 aws empty kept" (PE426.aws_error_type (Some "") = [ "" ]
+     && PE426.aws_error_type (Some "#") = [ "" ] && PE426.aws_error_type (Some "X#") = [ "" ]
+     && PE426.aws_error_type (Some ":") = [ "" ]);
+  check "D426 provider codes full order" (PE426.provider_codes (Some (Json.String
+             "{\"code\":\"A\",\"__type\":\"ns#B:x\",\
+              \"error_type\":\"C\",\"error\":{\"code\":\"D\",\
+              \"type\":\"E\",\"status\":\"F\",\"error_type\":\"G\",\
+              \"details\":[{\"reason\":\"H\"},{\"reason\":1},\"x\",\
+              {\"reason\":\"I\"}],\"innererror\":{\"code\":\"J\"},\
+              \"metadata\":{\"error_type\":\"K\"}},\
+              \"response\":{\"error_type\":\"L\",\
+              \"error\":{\"code\":\"M\"}},\
+              \"exception\":{\"type\":\"N\"}}"))
+     = [ "A"; "B"; "A"; "C"; "D"; "E"; "F"; "G"; "H"; "I"; "J";
+         "K"; "M"; "L"; "N" ]);
+  check "D426 provider codes wrap forms" (PE426.provider_codes
+       (Some (Json.String "[{\"error\":{\"code\":\"W\"},\"code\":\"R\"}]")) = [ "R"; "R"; "W" ]
+     && PE426.provider_codes
+          (Some (Json.String "[{\"error\":\"x\",\"code\":\"R\"}]")) = [] && PE426.provider_codes
+          (Some (Json.String "[{\"error\":{}},{\"error\":{}}]")) = []);
+  check "D426 provider codes degenerate" (PE426.provider_codes None = []
+     && PE426.provider_codes (Some Json.Null) = []
+     && PE426.provider_codes (Some (Json.String "not json")) = [] && PE426.provider_codes
+          (Some (Json.String "{\"code\":429,\"error\":{\"code\":true}}")) = []
+     && PE426.provider_codes
+          (Some
+             (Json.String "{\"error\":{\"details\":[{\"reason\":\"\"}]}}")) = [ "" ]);
+  check "D426 provider message priority" (PE426.provider_error_message
+       "{\"error\":{\"message\":\"nested\"},\"message\":\"top\"}" = Some "nested"
+     && PE426.provider_error_message
+          "{\"error\":{\"message\":\"  \"},\"message\":\"top\"}" = Some "top"
+     && PE426.provider_error_message
+          "{\"Message\":\"cap\",\"detail\":\"det\"}" = Some "cap"
+     && PE426.provider_error_message "{\"detail\":\"  padded  \"}" = Some "  padded  ");
+  check "D426 provider message blocked forms" (PE426.provider_error_message
+       "[{\"error\":{\"message\":\"wrap\"}},{\"x\":1}]" = None && PE426.provider_error_message
+          "[{\"error\":{\"message\":\"wrap\"}}]" = Some "wrap" && PE426.provider_error_message
+          "{\"errors\":[{\"message\":\" \"},{\"message\":\"second\"}]}" = None
+     && PE426.provider_error_message "{\"errors\":[\"x\"]}" = None
+     && PE426.provider_error_message "[]" = None);
+  check "D426 reported code sources" (PE426.reported_code (Some "{\"code\":\"body\"}")
+       (Some (http426 500 [ ("x-amzn-errortype", "ns#Hdr:x") ])) = Some "body"
+     && PE426.reported_code None
+          (Some (http426 500 [ ("x-amzn-errortype", "ns#Hdr:x") ])) = Some "Hdr"
+     && PE426.reported_code None
+          (Some (http426 500 [ ("X-Amzn-ErrorType", "Hdr") ])) = None
+     && PE426.reported_code (Some "{\"code\":\"\"}") None = Some "");
+  check "D426 media status gate" (tag426 (cls426 ~status:413 "too many images") = "MediaLimit"
+     && tag426 (cls426 ~status:422 "too many images") = "MediaLimit"
+     && tag426 (cls426 ~status:429 "too many images") = "RateLimit"
+     && tag426 (cls426 ~status:500 "too many images") = "Provider"
+     && tag426 (cls426 ~status:400 "too many image pages") = "InvalidRequest");
+  check "D426 payload priority" (tag426 (cls426 ~status:500 "payload too large") = "PayloadTooLarge"
+     && tag426 (cls426 ~status:429 "payload too large") = "RateLimit"
+     && tag426 (cls426 ~status:413 "nope") = "PayloadTooLarge" && PE426.is_payload_too_large
+          "request bodies must be at most 10 MB" && not
+          (PE426.is_payload_too_large
+             "request bodies must be at most 10 parsecs"));
+  check "D426 overflow gates" (tag426 (cls426 ~status:400 "PROMPT IS TOO LONG") = "ContextOverflow"
+     && tag426 (cls426 ~status:429 "prompt is too long") = "RateLimit"
+     && tag426 (cls426 ~status:500 "prompt is too long") = "Provider" && tag426
+          (cls426 ~status:500
+             ~raw_body:"{\"code\":\"context_length_exceeded\"}" "x") = "Provider");
+  check "D426 overflow exclusions and no-body"
+    (tag426 (cls426 ~status:400 "rate limit: prompt is too long") = "RateLimit" && tag426
+          (cls426 ~status:400 "Throttling error: prompt is too long") = "InvalidRequest"
+     && tag426 (cls426 "413 (no body)") = "ContextOverflow"
+     && tag426 (cls426 "402 (no body)") = "Provider"
+     && not (PE426.is_context_overflow_message "too many tokens, please wait")
+     && PE426.is_context_overflow_message "too many tokens");
+  check "D426 throttling blocks media overflow"
+    (let body = "{\"__type\":\"ns#ThrottlingException\"}" in
+     tag426 (cls426 ~status:400 ~raw_body:body "too many images") = "RateLimit"
+     && tag426 (cls426 ~status:400 ~raw_body:body "prompt is too long") = "RateLimit");
+  check "D426 thinking signature gate" (tag426
+       (cls426 ~status:400 "invalid signature in thinking block") = "InvalidReasoning" && tag426
+          (cls426 ~status:500 "invalid signature in thinking block") = "Provider" && tag426
+          (cls426 ~status:429 "invalid signature in thinking block") = "RateLimit");
+  check "D426 content code beats status text does not" (tag426
+       (cls426 ~status:500 ~raw_body:"{\"code\":\"content_filter\"}" "x") = "ContentFilter"
+     && tag426 (cls426 ~status:500 "content policy violation") = "Provider"
+     && tag426 (cls426 ~status:400 "content policy violation") = "ContentFilter");
+  check "D426 quota arms" ((let r = cls426 ~status:402 ~retry_after_ms:7 "x" in
+     tag426 r = "QuotaExceeded" && r.PE426.retry_after_ms = Some 7)
+     && tag426 (cls426 ~status:429 "insufficient quota") = "QuotaExceeded"
+     && tag426 (cls426 ~status:400 "insufficient quota") = "InvalidRequest" && (let r =
+           cls426 ~raw_body:"{\"code\":\"INSUFFICIENT_QUOTA\"}" "x"
+         in
+         tag426 r = "QuotaExceeded" && r.PE426.code = Some "INSUFFICIENT_QUOTA"));
+  check "D426 auth arms retry-after dropped"
+    (tag426 (cls426 ~status:400 "incorrect api key provided") = "Authentication"
+     && (let r = cls426 ~status:401 ~retry_after_ms:9 "x" in
+         tag426 r = "Authentication" && r.PE426.retry_after_ms = None) && tag426
+          (cls426 ~status:500 ~raw_body:"{\"code\":\"api_key_invalid\"}" "x") = "Authentication");
+  check "D426 rate code forms" ((let r = cls426 ~raw_body:"{\"code\":\"x_rate_limit_y\"}" "x" in
+      tag426 r = "RateLimit" && r.PE426.code = Some "x_rate_limit_y")
+     && (let r = cls426 "gw: [rate_limit_exceeded] slow" in
+         tag426 r = "RateLimit" && r.PE426.code = None)
+     && (let r = cls426 ~status:429 ~retry_after_ms:(-5) "x" in
+         tag426 r = "RateLimit" && r.PE426.retry_after_ms = Some (-5)));
+  check "D426 server text status scope" (tag426 (cls426 "service unavailable") = "Provider"
+     && tag426 (cls426 ~status:399 "service unavailable") = "Provider"
+     && tag426 (cls426 ~status:404 "service unavailable") = "InvalidRequest"
+     && tag426 (cls426 ~status:600 "x") = "Provider"
+     && (cls426 ~status:500 "x").PE426.problem = Some "internal");
+  check "D426 invalid and unknown fallthrough" (tag426 (cls426 ~status:404 "x") = "InvalidRequest"
+     && tag426 (cls426 ~raw_body:"{\"code\":\"model_not_found\"}" "x") = "InvalidRequest"
+     && (let r = cls426 ~status:200 "x" in
+         tag426 r = "Provider" && r.PE426.problem = Some "unknown")
+     && tag426 (cls426 ~status:(-1) "service unavailable") = "Provider");
+  check "D426 data codes classify not reported" (let r =
+       cls426 ~status:429 ~raw_body:"b" ~cause:"c"
+         ~data:(Json.Object [ ("code", Json.String "insufficient_quota") ])
+         "m"
+     in
+     tag426 r = "QuotaExceeded" && r.PE426.code = None
+     && r.PE426.body = Some "b" && r.PE426.cause = Some "c");
+  check "D426 retryable tag defaults" (let rb tag ?body ?http ?scope ?delivery ?operation () =
+       PE426.is_retryable
+         { (PE426.make_reason tag "m") with
+           PE426.body; http; scope; delivery; operation }
+     in
+     (not
+        (rb "ProviderConfiguration"
+           ~http:(http426 500 [ ("x-should-retry", "true") ]) ())) && (not
+           (rb "QuotaExceeded" ~body:"x FreeLimitGoActiveError y"
+              ~http:(http426 429 [ ("x-should-retry", "true") ]) ())) && rb "QuotaExceeded"
+          ~http:(http426 429 [ ("x-should-retry", "true") ]) () && not (rb "QuotaExceeded" ()));
+  check "D426 retryable timeout network unknown" (let rb tag ?http ?scope ?delivery ?operation () =
+       PE426.is_retryable
+         { (PE426.make_reason tag "m") with
+           PE426.http; scope; delivery; operation }
+     in
+     (not (rb "Timeout" ~scope:"poll" ())) && rb "Timeout" ~scope:"request" ()
+     && rb "Timeout" ~scope:"poll"
+          ~http:(http426 500 [ ("x-should-retry", "true") ]) ()
+     && (not (rb "Network" ~delivery:"rejected" ~operation:"read" ()))
+     && rb "Network" ~delivery:"accepted" ~operation:"read" ()
+     && (not (rb "Network" ~delivery:"accepted" ~operation:"write" ()))
+     && rb "Whatever" ~http:(http426 500 [ ("x-should-retry", "true") ]) ()
+     && (not (rb "Whatever" ()))
+     && rb "RateLimit" ~http:(http426 399 [ ("x-should-retry", "false") ]) ());
+  check "D426 with-context backfill scope" ((PE426.with_context (PE426.make_reason "Network" "m")
+        ~body:"{\"code\":\"netcode\"}" ()).PE426.code = None
+     && (PE426.with_context (PE426.make_reason "RateLimit" "m")
+           ~body:"{\"code\":\"rlcode\"}" ()).PE426.code = Some "rlcode" && (PE426.with_context
+           { (PE426.make_reason "RateLimit" "m") with
+             PE426.code = Some "keep" }
+           ~body:"{\"code\":\"new\"}" ()).PE426.code = Some "keep" && (PE426.with_context
+           { (PE426.make_reason "Provider" "m") with
+             PE426.body = Some "old" }
+           ()).PE426.body = Some "old");
+  check "D426 problem spellings" (List.map
+       (fun t -> PE426.problem_of_reason (PE426.make_reason t "m"))
+       [ "ContextOverflow"; "PayloadTooLarge"; "MediaLimit";
+         "InvalidReasoning"; "InvalidRequest"; "Authentication";
+         "ContentFilter"; "QuotaExceeded"; "RateLimit"; "Provider";
+         "InvalidOutput"; "Unsupported"; "ProviderConfiguration";
+         "Nope"; "" ] = [ "context-overflow"; "payload-too-large"; "media-limit";
+         "invalid-reasoning"; "invalid-request"; "auth";
+         "content-policy"; "quota"; "rate-limit"; "unknown";
+         "invalid-output"; "unsupported"; "configuration";
+         "unknown"; "unknown" ]);
+  check "D426 configuration and overflow tag" (let r = PE426.configuration_error "prov" "bad" in
+     r.PE426.tag = "ProviderConfiguration" && r.PE426.provider = Some "prov"
+     && PE426.problem_of_reason r = "configuration" && not (PE426.is_retryable r)
+     && PE426.is_context_overflow (PE426.make_reason "ContextOverflow" "m")
+     && not (PE426.is_context_overflow (PE426.make_reason "Provider" "m")));
+
+
   print_endline "test_serve_slice_a ok"
