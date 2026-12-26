@@ -136702,4 +136702,250 @@ None, None ));
          started >= 0 && completed > started && step > completed)
      && RM.last_compaction runner467pre = Some (sid467big, "pre467")));
 
+  (* D468 (self-select): Config_discovery deep boundary remainder
+     beyond D176/D206/D215 (163 lines, last own face D215, source
+     md5 unchanged since D215). Residuals pinned as-is for muse
+     ruling: discover never checks candidate types, so a directory
+     named opencode.json, a regular file named .claude and a broken
+     .agents symlink are all listed, while case variants are never
+     generated; a file used as start is walked as a directory;
+     with global_enabled a candidate resolving under (not onto) a
+     global root stays visible, but with it disabled the prefix
+     filter drops it; empty or relative home/config are kept
+     verbatim as relative global heads; explicit is only lexically
+     normalized, never symlink-resolved; resolve of a missing tail
+     under a symlinked directory keeps the symlink spelling. *)
+  let module CD468 = Config_discovery in
+  let ensure468 dir =
+    let rec go path =
+      if path = "" || path = "/" || path = "." then ()
+      else if Sys.file_exists path then ()
+      else begin
+        go (Filename.dirname path);
+        try Unix.mkdir path 0o755 with Unix.Unix_error _ -> ()
+      end
+    in
+    go dir
+  in
+  let write468 path contents =
+    ensure468 (Filename.dirname path);
+    let oc = open_out path in
+    output_string oc contents;
+    close_out oc
+  in
+  let count468 x list =
+    List.length (List.filter (fun y -> y = x) list)
+  in
+  let last468 list =
+    match List.rev list with a :: _ -> a | [] -> ""
+  in
+  let root468 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "ocaml-d468-%d-%d" (Unix.getpid ())
+         (Random.int 1_000_000))
+  in
+  let home468 = Filename.concat root468 "home" in
+  let config468 = Filename.concat home468 ".config/opencode" in
+  let proj468 = Filename.concat root468 "proj" in
+  ensure468 config468;
+  ensure468 proj468;
+  ensure468 (Filename.concat home468 ".claude/sub");
+  ensure468 (Filename.concat home468 ".agents");
+  write468 (Filename.concat config468 "opencode.json") "{}";
+  let paths468 : Global_paths.t =
+    {
+      home = home468;
+      data = Filename.concat root468 "data";
+      cache = Filename.concat root468 "cache";
+      config = config468;
+      state = Filename.concat root468 "state";
+      tmp = Filename.concat root468 "tmp";
+      bin = Filename.concat root468 "bin";
+      log = Filename.concat root468 "log";
+      repos = Filename.concat root468 "repos";
+      db = Filename.concat root468 "db";
+    }
+  in
+  check "D468 names system normalize verbatim segments"
+    (CD468.names = [ "opencode.json"; "opencode.jsonc" ]
+    && CD468.system_directory = "/etc/opencode"
+    && CD468.normalize "/" = "/"
+    && CD468.normalize "/a b/c d" = "/a b/c d"
+    && CD468.normalize "/a%20b" = "/a%20b"
+    && CD468.normalize "/a\nb" = "/a\nb"
+    && CD468.normalize "/a/b/." = "/a/b");
+  check "D468 parent up join dot segments at root"
+    (CD468.parent "/" = "/" && CD468.directories_up "/" = [ "/" ]
+    && CD468.join "/a" "." = "/a/." && CD468.join "/a" ".." = "/a/..");
+  check "D468 exists is_dir empty root file-child"
+    (not (CD468.exists "") && not (CD468.is_dir "")
+    && CD468.is_dir "/" && CD468.exists "/"
+    && not
+         (CD468.exists
+            (Filename.concat config468 "opencode.json/child"))
+    && not
+         (CD468.is_dir
+            (Filename.concat config468 "opencode.json/child")));
+  let at_root468 = CD468.discover ~paths:paths468 ~start:"/" () in
+  check "D468 root start single directory exact lists"
+    (at_root468.direct = [ "/opencode.json"; "/opencode.jsonc" ]
+    && at_root468.project = [ ("/.opencode", CD468.is_dir "/.opencode") ]
+    && at_root468.claude
+       = [ Filename.concat home468 ".claude"; "/.claude" ]
+    && at_root468.agents
+       = [ Filename.concat home468 ".agents"; "/.agents" ]);
+  let file468 = Filename.concat proj468 "afile" in
+  write468 file468 "x";
+  let from_file468 = CD468.discover ~paths:paths468 ~start:file468 () in
+  check "D468 file start walked as directory"
+    (last468 from_file468.direct
+     = Filename.concat file468 "opencode.jsonc"
+    && List.mem (Filename.concat file468 ".claude") from_file468.claude
+    && List.mem (Filename.concat file468 ".opencode", false)
+         from_file468.project);
+  ensure468 (Filename.concat proj468 "opencode.json");
+  write468 (Filename.concat proj468 ".claude") "notdir";
+  Unix.symlink (Filename.concat proj468 "gone468")
+    (Filename.concat proj468 ".agents");
+  ensure468 (Filename.concat proj468 ".Claude");
+  write468 (Filename.concat proj468 "OPENCODE.JSON") "{}";
+  let weird468 = CD468.discover ~paths:paths468 ~start:proj468 () in
+  check "D468 candidate types unchecked case variants ignored"
+    (List.mem (Filename.concat proj468 "opencode.json") weird468.direct
+    && List.mem (Filename.concat proj468 ".claude") weird468.claude
+    && List.mem (Filename.concat proj468 ".agents") weird468.agents
+    && not (List.mem (Filename.concat proj468 ".Claude") weird468.claude)
+    && not
+         (List.mem (Filename.concat proj468 "OPENCODE.JSON")
+            weird468.direct)
+    && not (CD468.exists (Filename.concat proj468 ".opencode")));
+  let proj2_468 = Filename.concat root468 "proj2" in
+  ensure468 proj2_468;
+  Unix.symlink (Filename.concat proj2_468 "gone")
+    (Filename.concat proj2_468 ".opencode");
+  let broken468 = CD468.discover ~paths:paths468 ~start:proj2_468 () in
+  check "D468 broken opencode symlink project false direct kept"
+    (List.mem (Filename.concat proj2_468 ".opencode", false)
+       broken468.project
+    && last468 broken468.direct
+       = Filename.concat proj2_468 "opencode.jsonc");
+  let proj3_468 = Filename.concat root468 "proj3" in
+  ensure468 proj3_468;
+  Unix.symlink (Filename.concat home468 ".claude/sub")
+    (Filename.concat proj3_468 ".claude");
+  Unix.symlink (Filename.concat config468 "opencode.json")
+    (Filename.concat proj3_468 "opencode.jsonc");
+  let sub_on468 = CD468.discover ~paths:paths468 ~start:proj3_468 () in
+  check "D468 global on subpath visible global file filtered"
+    (List.mem (Filename.concat proj3_468 ".claude") sub_on468.claude
+    && not
+         (List.mem (Filename.concat proj3_468 "opencode.jsonc")
+            sub_on468.direct)
+    && List.mem (Filename.concat proj3_468 "opencode.json")
+         sub_on468.direct);
+  let sub_off468 =
+    CD468.discover ~global_enabled:false ~paths:paths468
+      ~start:proj3_468 ()
+  in
+  check "D468 global off prefix drops subpath candidate"
+    (sub_off468.system = None && sub_off468.global = None
+    && not (List.mem (Filename.concat proj3_468 ".claude") sub_off468.claude)
+    && List.mem (Filename.concat proj3_468 ".agents") sub_off468.agents
+    && List.hd sub_off468.claude = "/.claude");
+  let paths_ts468 =
+    { paths468 with home = home468 ^ "/"; config = config468 ^ "/" }
+  in
+  let trailing468 =
+    CD468.discover ~paths:paths_ts468 ~start:proj468 ()
+  in
+  check "D468 trailing slash global verbatim heads single slash"
+    (trailing468.global = Some (config468 ^ "/")
+    && List.hd trailing468.claude = Filename.concat home468 ".claude"
+    && CD468.global_files paths_ts468
+       = [ Filename.concat config468 "opencode.json";
+           Filename.concat config468 "opencode.jsonc" ]);
+  let empty468 =
+    CD468.discover
+      ~paths:{ paths468 with home = ""; config = "" }
+      ~start:proj468 ()
+  in
+  check "D468 empty home config relative global heads"
+    (empty468.global = Some "" && List.hd empty468.claude = ".claude"
+    && List.hd empty468.agents = ".agents"
+    && last468 empty468.direct
+       = Filename.concat proj468 "opencode.jsonc");
+  let relative468 =
+    CD468.discover
+      ~paths:{ paths468 with home = "relhome468"; config = "relcfg468" }
+      ~start:proj468 ()
+  in
+  check "D468 relative home config kept verbatim"
+    (relative468.global = Some "relcfg468"
+    && List.hd relative468.claude = "relhome468/.claude"
+    && List.hd relative468.agents = "relhome468/.agents"
+    && CD468.global_files { paths468 with config = "relcfg468" }
+       = [ "relcfg468/opencode.json"; "relcfg468/opencode.jsonc" ]);
+  let home_root468 =
+    CD468.discover ~paths:{ paths468 with home = "/" } ~start:proj468 ()
+  in
+  check "D468 home root dedups root claude agents heads"
+    (count468 "/.claude" home_root468.claude = 1
+    && List.hd home_root468.claude = "/.claude"
+    && count468 "/.agents" home_root468.agents = 1
+    && List.hd home_root468.agents = "/.agents");
+  let config_system468 =
+    CD468.discover
+      ~paths:{ paths468 with config = "/etc/opencode" }
+      ~start:proj468 ()
+  in
+  check "D468 config equals system directory"
+    (config_system468.global = Some "/etc/opencode"
+    && (match config_system468.system with
+        | Some (dir, _) -> dir = "/etc/opencode"
+        | None -> false)
+    && last468 config_system468.direct
+       = Filename.concat proj468 "opencode.jsonc");
+  let expl_link468 = Filename.concat root468 "expllink.json" in
+  Unix.symlink (Filename.concat config468 "opencode.json") expl_link468;
+  check "D468 explicit symlink unresolved dotdot beyond root"
+    ((CD468.discover ~explicit:expl_link468 ~paths:paths468
+        ~start:proj468 ())
+       .explicit
+     = Some expl_link468
+    && (CD468.discover ~explicit:"/../../x468.json" ~paths:paths468
+          ~start:proj468 ())
+         .explicit
+       = Some "/x468.json");
+  let dirlink468 = Filename.concat root468 "dirlink" in
+  Unix.symlink config468 dirlink468;
+  check "D468 resolve symlinked dir missing tail lexical"
+    (CD468.resolve (Filename.concat dirlink468 "opencode.json")
+     = CD468.resolve (Filename.concat config468 "opencode.json")
+    && CD468.resolve (Filename.concat dirlink468 "nope468.json")
+       = Filename.concat dirlink468 "nope468.json"
+    && CD468.resolve dirlink468 = CD468.resolve config468);
+  let cwd468 = Sys.getcwd () in
+  let rel_start468 =
+    CD468.discover ~paths:paths468 ~start:"rel468/sub" ()
+  in
+  check "D468 relative start candidates cwd absolute"
+    (last468 rel_start468.direct
+     = Filename.concat cwd468 "rel468/sub/opencode.jsonc"
+    && last468 (List.map fst rel_start468.project)
+       = Filename.concat cwd468 "rel468/sub/.opencode");
+  let all_off468 =
+    CD468.discover ~global_enabled:false ~claude_enabled:false
+      ~project_enabled:false ~explicit:"/e468.json" ~paths:paths468
+      ~start:proj468 ()
+  in
+  check "D468 all flags off explicit retained lists empty"
+    (all_off468.system = None && all_off468.global = None
+    && all_off468.explicit = Some "/e468.json"
+    && all_off468.direct = [] && all_off468.project = []
+    && all_off468.claude = [] && all_off468.agents = []);
+  check "D468 dedup tuples and booleans first occurrence"
+    (CD468.dedup [ ("a", 1); ("a", 1); ("a", 2); ("b", 1) ]
+     = [ ("a", 1); ("a", 2); ("b", 1) ]
+    && CD468.dedup [ true; true; false; true ] = [ true; false ]);
+
   print_endline "test_serve_slice_a ok"
