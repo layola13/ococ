@@ -116084,4 +116084,174 @@ None, None ));
       !ok));
 
 
+
+  (* D387 (self-select, serve P0): Model_preference deep boundary.
+     D105 pinned main paths; this pins duplicates, whitespace ids,
+     slash-key collisions, case-sensitive normalize, empty-variant
+     reload loss and nested-save failure. Extracted probe verified
+     locally against the lib source; native deferred. *)
+  (let module M387 = Model_preference in
+   let m387 p i : M387.model = { provider_id = p; model_id = i } in
+   let j387 =
+     Json.Object
+       [ ( "recent",
+           Json.Array
+             [ Json.Object
+                 [ ("providerID", Json.String "a");
+                   ("modelID", Json.String "1");
+                   ("extra", Json.Number "9") ];
+               Json.Object
+                 [ ("providerID", Json.String "a");
+                   ("modelID", Json.String "1") ];
+               Json.Object
+                 [ ("providerID", Json.Number "3");
+                   ("modelID", Json.String "x") ];
+               Json.Object
+                 [ ("providerID", Json.String " ");
+                   ("modelID", Json.String " ") ];
+               Json.Object
+                 [ ("providerID", Json.String "a/b");
+                   ("modelID", Json.String "c") ];
+               Json.Object
+                 [ ("providerID", Json.String "a");
+                   ("modelID", Json.String "b/c") ] ] );
+         ("favorite", Json.Object []);
+         ( "variant",
+           Json.Object
+             [ ("a/1", Json.String "high"); ("a/1", Json.String "low");
+               ("Default", Json.String "x");
+               ("k", Json.String " default");
+               ("k2", Json.String "Default") ] );
+         ("unknown", Json.String "zzz") ]
+   in
+   let p387 = M387.decode j387 in
+   check "D387 decode keeps duplicate recent entries"
+     (List.length p387.M387.recent = 5
+      && List.nth p387.M387.recent 0 = m387 "a" "1"
+      && List.nth p387.M387.recent 1 = m387 "a" "1");
+   check "D387 decode keeps whitespace ids drops numeric provider"
+     (List.nth p387.M387.recent 2 = m387 " " " ");
+   check "D387 decode favorite object type is empty"
+     (p387.M387.favorite = []);
+   check "D387 decode keeps duplicate variant keys in order"
+     (p387.M387.variant
+      = [ ("a/1", "high"); ("a/1", "low"); ("Default", "x");
+          ("k", " default"); ("k2", "Default") ]);
+   check "D387 resolve duplicate variant first wins"
+     (M387.resolve_variant p387 (m387 "a" "1") = Some "high");
+   check "D387 normalize is case and space sensitive"
+     (M387.normalize_variant (Some "Default") = Some "Default"
+      && M387.normalize_variant (Some " default") = Some " default"
+      && M387.normalize_variant (Some "DEFAULT") = Some "DEFAULT"
+      && M387.normalize_variant (Some "") = Some "");
+   check "D387 key slash collision"
+     (M387.key (m387 "a/b" "c") = M387.key (m387 "a" "b/c")
+      && M387.key (m387 "a/b" "c") = "a/b/c");
+   check "D387 recent new plus nine fills cap exactly"
+     (let r =
+        M387.recent_models (m387 "p" "new")
+          (List.init 9 (fun i -> m387 "p" (string_of_int i)))
+      in
+      List.length r = 10 && List.nth r 9 = m387 "p" "8");
+   check "D387 recent new plus ten drops tail"
+     (let r =
+        M387.recent_models (m387 "p" "new")
+          (List.init 10 (fun i -> m387 "p" (string_of_int i)))
+      in
+      List.length r = 10 && List.nth r 9 = m387 "p" "8"
+      && not (List.mem (m387 "p" "9") r));
+   check "D387 recent dedup case sensitive"
+     (M387.recent_models (m387 "A" "1") [ m387 "a" "1"; m387 "A" "1" ]
+      = [ m387 "A" "1"; m387 "a" "1" ]);
+   check "D387 recent dedup slash collision drops other spelling"
+     (M387.recent_models (m387 "a/b" "c") [ m387 "a" "b/c"; m387 "x" "y" ]
+      = [ m387 "a/b" "c"; m387 "x" "y" ]);
+   check "D387 recent keeps empty ids"
+     (M387.recent_models (m387 "" "") [ m387 "" "x" ]
+      = [ m387 "" ""; m387 "" "x" ]);
+   check "D387 favorite enable dedups all existing copies"
+     (M387.favorite_models (m387 "a" "1")
+        [ m387 "a" "1"; m387 "b" "2"; m387 "a" "1" ] true
+      = [ m387 "a" "1"; m387 "b" "2" ]);
+   check "D387 favorite disable absent and enable empty"
+     (M387.favorite_models (m387 "z" "9") [ m387 "b" "2" ] false
+      = [ m387 "b" "2" ]
+      && M387.favorite_models (m387 "z" "9") [] true = [ m387 "z" "9" ]);
+   check "D387 favorite slash collision removes other spelling"
+     (M387.favorite_models (m387 "a/b" "c") [ m387 "a" "b/c"; m387 "x" "y" ]
+        false
+      = [ m387 "x" "y" ]);
+   check "D387 encode exact shape with duplicate variant keys"
+     (Json.to_string
+        (M387.encode
+           { M387.recent = [ m387 "a" "1" ]; favorite = [];
+             variant = [ ("a/1", "high"); ("a/1", "low") ] })
+      = "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"1\"}],\"favorite\":[],\"variant\":{\"a/1\":\"high\",\"a/1\":\"low\"}}");
+   check "D387 encode empty exact"
+     (Json.to_string (M387.encode M387.empty)
+      = "{\"recent\":[],\"favorite\":[],\"variant\":{}}");
+   let dir387 = Filename.temp_file "d387-model" "" in
+   Sys.remove dir387;
+   Unix.mkdir dir387 0o755;
+   let path387 = Filename.concat dir387 "model.json" in
+   let write387 s =
+     let oc = open_out_bin path387 in
+     output_string oc s;
+     close_out oc
+   in
+   write387 "";
+   check "D387 load empty file is empty" (M387.load ~path:path387 () = M387.empty);
+   write387 "not json";
+   check "D387 load corrupt is empty" (M387.load ~path:path387 () = M387.empty);
+   write387 "[1,2]";
+   check "D387 load array is empty" (M387.load ~path:path387 () = M387.empty);
+   write387 "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"1\"}]}";
+   check "D387 load partial defaults other fields"
+     (let q = M387.load ~path:path387 () in
+      q.M387.recent = [ m387 "a" "1" ] && q.M387.favorite = []
+      && q.M387.variant = []);
+   check "D387 load directory is empty"
+     (M387.load ~path:dir387 () = M387.empty);
+   let pref387 =
+     { M387.recent = [ m387 "r" "1" ]; favorite = [ m387 "f" "1" ];
+       variant = [ ("x/1", "low"); ("a/1", "high"); ("y/2", "mid") ] }
+   in
+   M387.save ~path:path387 pref387;
+   M387.save_variant ~path:path387 (m387 "a" "1") (Some "max");
+   check "D387 save_variant moves key front preserves others"
+     (let q = M387.load ~path:path387 () in
+      q.M387.variant = [ ("a/1", "max"); ("x/1", "low"); ("y/2", "mid") ]
+      && q.M387.recent = [ m387 "r" "1" ]
+      && q.M387.favorite = [ m387 "f" "1" ]
+      && not (Sys.file_exists (path387 ^ ".tmp")));
+   M387.save_variant ~path:path387 (m387 "a" "1") (Some "");
+   check "D387 save_variant empty value lost on reload"
+     (let q = M387.load ~path:path387 () in
+      q.M387.variant = [ ("x/1", "low"); ("y/2", "mid") ]
+      && M387.resolve_variant q (m387 "a" "1") = None);
+   M387.save ~path:path387 pref387;
+   M387.add_recent ~path:path387 (m387 "r" "1");
+   check "D387 add_recent existing preserves favorite and variant"
+     (let q = M387.load ~path:path387 () in
+      q.M387.recent = [ m387 "r" "1" ]
+      && q.M387.favorite = [ m387 "f" "1" ]
+      && List.length q.M387.variant = 3);
+   let nested387 =
+     Filename.concat (Filename.concat dir387 "one") "model.json"
+   in
+   M387.save ~path:nested387 pref387;
+   check "D387 save one level nested creates dir"
+     (Sys.file_exists nested387
+      && M387.load ~path:nested387 () = pref387);
+   let deep387 =
+     Filename.concat
+       (Filename.concat (Filename.concat dir387 "two") "deep")
+       "model.json"
+   in
+   M387.save ~path:deep387 pref387;
+   check "D387 save two level nested silently fails"
+     (not (Sys.file_exists deep387)
+      && M387.load ~path:deep387 () = M387.empty));
+
+
   print_endline "test_serve_slice_a ok"
