@@ -59,6 +59,11 @@ file) is the truth — never rely on memory of what a worker
 
 - Pool cap is `maxWorkers` (default 12). A full pool means
   retire finished workers, not raise the cap silently.
+- Concurrency cap is `threads` (0..64, 0 = unlimited; user
+  sets it via `/swarm-threads [n]`). Workers beyond it
+  queue FIFO (`queued` state) and start as slots free;
+  setting threads above maxWorkers raises maxWorkers to
+  match (e.g. 32).
 - Never assign two workers the same files in one wave;
   worktree isolation prevents corruption, not merge pain.
 - Idle waiting burns nothing: `schedule` a wakeup or rely
