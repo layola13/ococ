@@ -249,8 +249,15 @@ let next_reverse_id = ref 1
    immediately (poll [cancelled] from long-running tool /
    hook code and stop cooperatively), everything else lands
    in [pending] for [take_matching] consumers (the serve
-   loop and [call_host] awaits). TUI/frontend serve modes
-   never start the reader and keep the legacy direct reads. *)
+   loop and [call_host] awaits). [serve_tui] starts it too:
+   a panel command runs [dialog_loading] work on a thread
+   while the main thread awaits [dialog_result], and that
+   work may issue reverse RPCs ([call_host], e.g. swarm
+   pool.add -> board.subscribe / session.spawn). Without
+   one reader demultiplexing by frame kind the two awaits
+   race on stdin, each discarding the other's reply, and
+   the loading dialog sticks on Working forever. Frontend
+   serve modes keep the legacy direct reads. *)
 let inbox_mutex = Mutex.create ()
 let inbox_cond = Condition.create ()
 let pending : Json.t list ref = ref []
@@ -993,17 +1000,32 @@ let dialog_emit fields =
   seq
 
 let dialog_await () =
-  let rec await () =
-    match input_line stdin with
-    | exception End_of_file -> Json.Null
-    | line -> (
-        match Json.parse line with
-        | Ok json
-          when string_field "type" json = Some "dialog_result" ->
-            Option.value (Json.find "value" json) ~default:Json.Null
-        | _ -> await ())
-  in
-  await ()
+  if !reader_started then
+    (* Reader thread owns stdin: reverse-RPC replies and
+       host requests stay queued for their own consumers
+       instead of being read and discarded here. *)
+    match
+      take_matching (fun json ->
+          string_field "type" json = Some "dialog_result")
+    with
+    | Some json ->
+        Option.value (Json.find "value" json) ~default:Json.Null
+    | None -> Json.Null
+  else
+    let rec await () =
+      match input_line stdin with
+      | exception End_of_file -> Json.Null
+      | line -> (
+          match Json.parse line with
+          | Ok json
+            when string_field "type" json = Some "dialog_result" ->
+              Option.value (Json.find "value" json) ~default:Json.Null
+          | Ok json ->
+              Queue.push json stashed;
+              await ()
+          | Error _ -> await ())
+    in
+    await ()
 
 let dialog_request fields =
   ignore (dialog_emit fields);
@@ -1344,13 +1366,17 @@ let serve_tui (plugin : tui_plugin) =
   let commands_json () =
     Json.Array (List.map command_json (current_commands plugin))
   in
+  start_reader ();
   let rec loop () =
-    match input_line stdin with
-    | exception End_of_file -> ()
-    | line -> (
-        match Json.parse line with
-        | Error _ -> loop ()
-        | Ok json -> (
+    match
+      take_matching (fun json ->
+          match string_field "type" json with
+          | Some "dialog_result" -> false
+          | Some _ -> true
+          | None -> false)
+    with
+    | None -> ()
+    | Some json -> (
             match string_field "type" json with
             | Some "dispatch" ->
                 let id =
@@ -1473,7 +1499,7 @@ let serve_tui (plugin : tui_plugin) =
                 emit
                   (Json.Object
                      [ ("type", Json.String "cleanup_result") ])
-            | _ -> loop ()))
+            | _ -> loop ())
   in
   loop ()
 

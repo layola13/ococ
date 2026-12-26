@@ -1749,6 +1749,12 @@ let ensure_board_subscription () =
        with exn -> Error (Printexc.to_string exn))
     with
     | Ok _ -> board_subscribed := true
+    | Error message
+      when contains message "requires a plugin host caller" ->
+        (* TUI part: no host identity to deliver board events
+           to (the server part holds the subscription); do
+           not retry the doomed RPC on every panel write. *)
+        board_subscribed := true
     | Error _ -> ()
 
 let refresh_worker (w : worker) =

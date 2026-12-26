@@ -30424,7 +30424,7 @@ let () =
                       match tui_plugin_entry_of_id ctx id with
                       | None -> ()
                       | Some entry -> (
-                          match Tui_plugin_js.load entry with
+                          match Tui_plugin_js.load ~on_reverse:Plugin_wiring.on_reverse entry with
                           | Ok loaded ->
                               Hashtbl.remove tui_plugin_failed id;
                               Hashtbl.replace tui_plugin_hosts id loaded;
@@ -30675,7 +30675,7 @@ let () =
                   match tui_plugin_entry_of_id ctx id with
                   | None -> Ok ([], [], 0)
                   | Some entry -> (
-                      match Tui_plugin_js.load entry with
+                      match Tui_plugin_js.load ~on_reverse:Plugin_wiring.on_reverse entry with
                       | Error message -> Error message
                       | Ok loaded ->
                           Hashtbl.replace tui_plugin_hosts id loaded;
