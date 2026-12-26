@@ -1,4 +1,46 @@
-(* Phase 197: sealed (encrypted) files -- when
+(* Phase 210: attach/detach ops + cross-schema
+   transactions over the daemon.  [attach name path
+   [ro|rw]] / [detach name] / [attached] /
+   [save_schema name] and the qualified row ops
+   [create_table_qualified] / [row_put_qualified] /
+   [row_list_qualified] are thin calls into the
+   phase-165/209 embedded entries, so sqlite error
+   shapes pass through verbatim (already-in-use,
+   no-such-database, detach-of-written locked,
+   readonly write).  Mounts live on the daemon's one
+   shared db value -- daemon-global, visible to every
+   client, exactly as the daemon's tables are; sqlite
+   mounts are per-connection, and that is the honest
+   bound of the single-db daemon model.  Attach and
+   detach are lifecycle ops (not batchable, not
+   idem-wrappable): outside a transaction they take
+   the exclusive write lock, inside one they ride the
+   session's held lock and the phase-209 semantics
+   (attach survives rollback, detach of a written
+   schema is locked, save_schema refuses
+   mid-transaction).  Save-before-ack and commit save
+   every mounted writable schema file (attached
+   first, then main) as well as main, so a
+   cross-schema commit ack means every file landed;
+   there is still no cross-file two-phase commit --
+   a crash between the attached save and the main
+   save can leave one new and one old, the same
+   bound phase 209 documented for explicit saves.
+   [reload] (batch/write failure resync) re-attaches
+   the mounts from their files, so a refused frame
+   never silently unmounts a schema; a mount whose
+   file vanished externally is an explicit io error,
+   never recreated empty.  Attach paths are
+   interpreted in the daemon process (the thin
+   client absolutizes before sending); attaching the
+   served main file itself refuses even before the
+   first main save, when the embedded base-path check
+   cannot see it yet.  A sealed (DUCKDB8) attached
+   file refuses exactly as embedded attach refuses
+   it -- attached schemas are plaintext duck files,
+   the main file's sealed mode does not extend to
+   them (no new sealed-attach semantics invented).
+   Phase 197: sealed (encrypted) files -- when
    [db_path] is a DUCKDB8 sealed file (or a new file
    with a sealed mode configured), the daemon
    unseals it into a private temp work file (0700
@@ -278,7 +320,7 @@ type server = {
 
 let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.0)
 
-let reload srv =
+let reload_core srv =
   match srv.sealed with
   | Some session ->
       if Sys.file_exists srv.db_path then
@@ -315,10 +357,64 @@ let reload srv =
         Ok ()
       end
 
+(* Phase 210: [reload] resyncs memory to the last
+   acked file state after a refused frame; mounts are
+   part of that state, so re-attach them from their
+   files (outside a transaction every acked attached
+   write is already saved, so the files are the acked
+   state).  A vanished mount file is an explicit io
+   error and the mount is dropped visibly, never
+   recreated as an empty database. *)
+let reload srv =
+  let mounts = D.attached_databases srv.db in
+  match reload_core srv with
+  | Error _ as e -> e
+  | Ok () ->
+      let rec go = function
+        | [] -> Ok ()
+        | mount :: rest ->
+            if not (Sys.file_exists mount.D.att_path) then
+              err D.Io_error
+                ("attached database file vanished: "
+                 ^ mount.D.att_path)
+            else
+              (match
+                 D.attach_db_classified srv.db
+                   ~name:mount.D.att_name ~path:mount.D.att_path
+                   ~read_only:mount.D.att_read_only ()
+               with
+               | Ok () -> go rest
+               | Error _ as e -> e)
+      in
+      go mounts
+
 (* Save-before-ack for writes; on save failure reload the
-   last acked state so memory never diverges from disk. *)
+   last acked state so memory never diverges from disk.
+   Phase 210: mounted writable schemas save first,
+   then main -- if an attached save fails, main was
+   not written and the reload restores the acked
+   state of every schema; the reverse order could
+   ack-fail with main already landed. *)
 let commit srv =
+  let save_attached =
+    let rec go = function
+      | [] -> Ok ()
+      | mount :: rest ->
+          if mount.D.att_read_only then go rest
+          else
+            (match
+               D.save_schema_classified srv.db
+                 ~name:mount.D.att_name
+             with
+             | Ok () -> go rest
+             | Error _ as e -> e)
+    in
+    go (D.attached_databases srv.db)
+  in
   let saved =
+    match save_attached with
+    | Error _ as e -> e
+    | Ok () ->
     match srv.sealed with
     | None -> D.save_classified srv.db srv.db_path
     | Some session -> (
@@ -845,6 +941,36 @@ let list_key_hashes_op db table nkeys_s rest =
                (Duck_lookup.list_key_hashes db table key_cols ~offset
                   ~limit))
 
+(* Phase 210 attach guard: canonical form for the
+   served-main-file comparison (the embedded
+   base-path check only fires once main has been
+   saved/loaded from that path). *)
+let canon_path path =
+  match Unix.realpath path with
+  | real -> real
+  | exception Unix.Unix_error _ -> (
+      let dir = Filename.dirname path in
+      match Unix.realpath dir with
+      | real -> Filename.concat real (Filename.basename path)
+      | exception Unix.Unix_error _ -> path)
+
+let apply_op_attach srv name path read_only =
+  let served =
+    srv.db_path
+    :: (match srv.sealed with
+        | Some session -> [ Duck_sealed.session_work_path session ]
+        | None -> [])
+  in
+  if
+    List.exists
+      (fun p -> canon_path p = canon_path path)
+      served
+  then other ("database file already attached: " ^ path)
+  else
+    Result.map
+      (fun () -> [])
+      (D.attach_db_classified srv.db ~name ~path ~read_only ())
+
 (* One generic-layer op against the in-memory db.
    Returns payload fields; writes only mark [dirty] --
    the caller decides when to save (single op: now;
@@ -1182,6 +1308,56 @@ let apply_op srv op args =
                open_mark close_mark)
       | _ -> other "bad fts highlight arguments")
   | "fts_stats", [ name ] -> fts_stats_payload srv name
+  (* Phase 210: attach/detach/attached/save_schema
+     and qualified row ops, thin over the embedded
+     phase-165 entries (see header). *)
+  | "attach", [ name; path ] ->
+      apply_op_attach srv name path false
+  | "attach", [ name; path; mode ] -> (
+      match mode with
+      | "ro" -> apply_op_attach srv name path true
+      | "rw" -> apply_op_attach srv name path false
+      | _ -> other ("bad attach mode (ro|rw): " ^ mode))
+  | "detach", [ name ] ->
+      Result.map (fun () -> []) (D.detach_db_classified db ~name)
+  | "attached", [] ->
+      let mounts = D.attached_databases db in
+      Ok
+        (string_of_int (List.length mounts)
+         :: List.concat_map
+              (fun m ->
+                [ m.D.att_name; m.D.att_path;
+                  if m.D.att_read_only then "1" else "0" ])
+              mounts)
+  | "save_schema", [ name ] ->
+      srv.dirty <- true;
+      Result.map
+        (fun () -> [])
+        (D.save_schema_classified db ~name)
+  | "create_table_qualified", qualified :: columns ->
+      srv.dirty <- true;
+      Result.map
+        (fun () -> [])
+        (D.create_table_qualified_classified db qualified columns)
+  | "row_put_qualified", qualified :: cells -> (
+      match cells_of_fields cells with
+      | Error _ as e -> e
+      | Ok cells ->
+          srv.dirty <- true;
+          Result.map
+            (fun () -> [])
+            (D.insert_qualified_classified db qualified cells))
+  | "row_list_qualified", [ qualified ] -> (
+      match D.select_all_qualified_classified db qualified with
+      | Error _ as e -> e
+      | Ok rows ->
+          let ncols =
+            match rows with [] -> 0 | r :: _ -> List.length r
+          in
+          Ok
+            (string_of_int (List.length rows)
+             :: string_of_int ncols
+             :: List.concat_map (List.map cell_to_field) rows))
   | "stats", [] ->
       let tables = D.table_names db in
       Ok
@@ -1202,7 +1378,9 @@ let batchable = function
   | "lease_renew" | "lease_release" | "lease_get" | "claim"
   | "claim_release" | "claim_append" | "claim_get" | "fts_create"
   | "fts_drop" | "fts_list" | "fts_search" | "fts_bm25"
-  | "fts_snippet" | "fts_highlight" | "fts_stats" ->
+  | "fts_snippet" | "fts_highlight" | "fts_stats"
+  | "create_table_qualified" | "row_put_qualified"
+  | "row_list_qualified" | "attached" ->
       true
   | _ -> false
 
@@ -1307,7 +1485,8 @@ let is_write_op = function
   | "row_replace" | "row_delete_keys"
   | "row_delete" | "lease_acquire" | "lease_renew" | "lease_release"
   | "claim" | "claim_release" | "claim_append" | "fts_create"
-  | "fts_drop" ->
+  | "fts_drop" | "create_table_qualified" | "row_put_qualified"
+  | "save_schema" ->
       true
   | _ -> false
 
@@ -1317,7 +1496,8 @@ let is_read_op = function
   | "list_key_hashes" | "stats"
   | "lease_get" | "claim_get"
   | "fts_list" | "fts_search" | "fts_bm25" | "fts_snippet"
-  | "fts_highlight" | "fts_stats" ->
+  | "fts_highlight" | "fts_stats" | "row_list_qualified"
+  | "attached" ->
       true
   | _ -> false
 
@@ -1548,6 +1728,19 @@ let dispatch srv session op args =
                    if srv.dirty then
                      commit srv |> Result.map (fun () -> [])
                    else Ok []))
+  | ("attach" | "detach"), _ when session.txn <> None ->
+      (* write lock already held by this session;
+         phase-209 semantics inside the transaction *)
+      apply_op srv op args
+  | ("attach" | "detach"), _ ->
+      (* lifecycle ops: exclusive lock, no main save --
+         attach creates the attached file itself and
+         detach flushes it (embedded semantics) *)
+      with_write srv.rw (fun () ->
+          try apply_op srv op args
+          with exn ->
+            ignore (reload srv);
+            raise exn)
   | _ when session.txn <> None ->
       (* write lock already held by this session *)
       if op = "batch" then
@@ -1707,7 +1900,8 @@ let handle_client srv fd =
                 op = "batch" || op = "begin" || op = "commit"
                 || op = "rollback" || op = "savepoint"
                 || op = "rollback_to" || op = "release"
-                || op = "idem" || batchable op
+                || op = "idem" || op = "attach" || op = "detach"
+                || op = "save_schema" || batchable op
               then (dispatch srv session op args, true, false)
               else (other ("unknown op: " ^ op), true, false)
             in

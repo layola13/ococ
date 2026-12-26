@@ -128,7 +128,21 @@
    missing-table creation parity; a missing key is
    absent, never a fabricated row.  Whole-table
    [row_list] remains for genuine list/scan/cascade
-   semantics. *)
+   semantics.
+
+   Phase 210: attach/detach thin-client helpers
+   ([attach]/[detach]/[attached]/[save_schema] and
+   the qualified row ops) over the daemon ops of the
+   same names, with [*_embedded] twins over the
+   phase-165 embedded entries -- one semantics,
+   sqlite error shapes verbatim on both paths.
+   [attach] absolutizes a relative path against the
+   client's cwd before sending, because the daemon
+   would otherwise interpret it against its own;
+   the embedded twin takes the path as given (same
+   process).  Mounts are daemon-global (see
+   Duck_serve header), so a mount made through one
+   client is visible to every client of that daemon. *)
 
 let auto_value = "auto"
 
@@ -1415,3 +1429,106 @@ let list_key_hashes_embedded db table columns key_cols
   | Error _ as e -> e
   | Ok () ->
       Duck_lookup.list_key_hashes db table key_cols ~offset ~limit
+
+(* Phase 210: attach/detach helpers (see header).
+   Payloads: attach/detach/save_schema/qualified
+   writes answer []; [attached] answers
+   [n; (name; path; ro01)...]; [row_list_qualified]
+   answers the row_list shape.  Malformed replies are
+   [other], classified daemon errors pass through. *)
+let malformed_attach =
+  Error
+    (Duck_db.classified Duck_db.Other_error
+       "malformed attach reply")
+
+let attach (call : call) ~name ~path ?(read_only = false) () =
+  let path =
+    if Filename.is_relative path then
+      Filename.concat (Sys.getcwd ()) path
+    else path
+  in
+  match
+    call "attach"
+      [ name; path; if read_only then "ro" else "rw" ]
+  with
+  | Ok [] -> Ok ()
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let detach (call : call) ~name =
+  match call "detach" [ name ] with
+  | Ok [] -> Ok ()
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let attached (call : call) =
+  match call "attached" [] with
+  | Ok (n :: rest) -> (
+      match int_of_string_opt n with
+      | Some n when n >= 0 && List.length rest = n * 3 ->
+          let rec go acc = function
+            | name :: path :: ro :: tl ->
+                go ((name, path, ro = "1") :: acc) tl
+            | _ -> List.rev acc
+          in
+          Ok (go [] rest)
+      | _ -> malformed_attach)
+  | Ok [] -> malformed_attach
+  | Error _ as e -> e
+
+let save_schema (call : call) ~name =
+  match call "save_schema" [ name ] with
+  | Ok [] -> Ok ()
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let create_table_qualified (call : call) qualified columns =
+  match call "create_table_qualified" (qualified :: columns) with
+  | Ok [] -> Ok ()
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let put_qualified_op qualified cells =
+  ( "row_put_qualified",
+    qualified :: List.map Duck_serve.cell_to_field cells )
+
+let row_put_qualified (call : call) qualified cells =
+  let op, args = put_qualified_op qualified cells in
+  match call op args with
+  | Ok [] -> Ok ()
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let list_rows_qualified (call : call) qualified =
+  match call "row_list_qualified" [ qualified ] with
+  | Ok payload -> rows_of_payload payload
+  | Error _ as e -> e
+
+(* Embedded twins: same semantics directly on an
+   embedded db (off mode); the caller owns saving
+   main, attached files save at [save_schema_embedded]
+   / [detach_embedded] exactly as embedded. *)
+let attach_embedded db ~name ~path ?read_only () =
+  Duck_db.attach_db_classified db ~name ~path ?read_only ()
+
+let detach_embedded db ~name =
+  Duck_db.detach_db_classified db ~name
+
+let attached_embedded db =
+  List.map
+    (fun m ->
+      ( m.Duck_db.att_name, m.Duck_db.att_path,
+        m.Duck_db.att_read_only ))
+    (Duck_db.attached_databases db)
+
+let save_schema_embedded db ~name =
+  Duck_db.save_schema_classified db ~name
+
+let create_table_qualified_embedded db qualified columns =
+  Duck_db.create_table_qualified_classified db qualified columns
+
+let row_put_qualified_embedded db qualified cells =
+  Duck_db.insert_qualified_classified db qualified cells
+
+let list_rows_qualified_embedded db qualified =
+  Duck_db.select_all_qualified_classified db qualified

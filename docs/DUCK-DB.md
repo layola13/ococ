@@ -19749,3 +19749,91 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   写、持久索引 payload 整帧解析、
   geopoly（本机无模块）、sealed 明文
   work 残留；不声称 lion 合并门槛满足。
+
+## 第二百一十阶段（2026-12-26，daemon attach op 与跨 schema 事务 daemon 路径）
+
+- 选题：phase209 明记缺口——跨 schema
+  原子事务只在内嵌面，daemon 无 attach
+  op。本段给 daemon 加 attach/detach 并让
+  跨 schema 事务经 daemon 路径可走。修前
+  红：新增 test_duck_phase210 编译红
+  （Unbound value Duck_client.attach，
+  rc=1），daemon 亦无 attach op（grep
+  无命中）。
+- 机制：daemon 新增 attach name path
+  [ro|rw] / detach name / attached /
+  save_schema name 与限定行 op
+  create_table_qualified /
+  row_put_qualified / row_list_qualified，
+  全是 phase165/209 内嵌条目的薄调用，
+  sqlite 错误原形透传：重名 "database
+  <name> is already in use"、detach 未挂
+  载 "no such database: <name>"、detach
+  main "cannot detach database main"、
+  事务内 detach 写过的 schema "database
+  <name> is locked"、只读写 "attempt to
+  write a readonly database"、挂载上限
+  10 "too many attached databases"（均
+  测试侧 sqlite3 3.45.1 实测钉入，产品
+  代码不 spawn sqlite3；同文件二次挂载
+  与挂载被服务主文件本身沿内嵌口径拒
+  绝、sqlite 本容忍同文件二次 ATTACH，
+  偏离明记——两 db 值 journal 同一文件
+  会互踩）。挂载住在 daemon 唯一共享
+  db 值上、daemon 全局可见（sqlite 为
+  per-connection，单 db daemon 模型的诚
+  实界，测试钉死第二客户端可见）。
+  attach/detach 是生命周期 op：不可进
+  batch、不可 idem 包裹；事务外走独占
+  写锁，事务内骑 session 已持锁走
+  phase209 语义（事务内 attach 回滚保
+  留挂载撤销写、detach 未写成功且回滚
+  不重挂、save_schema 含 main 事务中途
+  拒绝）。限定写可进 batch 与 idem。
+- 落盘口径：save-before-ack 与 commit
+  先保存每个可写挂载 schema 文件、再
+  保存主库（sealed 主库仍先 work 后封
+  装），跨 schema commit ack 即各文件
+  落盘；挂载保存失败则主库未写、reload
+  恢复各 schema 已 ack 态。失败帧的
+  reload 重挂全部挂载（文件即已 ack
+  态），拒绝帧不静默卸挂载；挂载文件
+  被外部删走时 reload 明报 io 错误、不
+  重造空库。断开（无 close）事务中途
+  回滚主+挂载两边。薄客户端
+  Duck_client.attach/detach/attached/
+  save_schema/create_table_qualified/
+  row_put_qualified/list_rows_qualified
+  接线，attach 把相对路径按客户端 cwd
+  绝对化（daemon 按自身 cwd 解释路径）；
+  *_embedded 双子同语义、错误文案逐字
+  一致（测试双侧钉死）。
+- 安全边界：attach 路径只是客户端给
+  的文件路径，daemon 打开/创建该 duck
+  文件，不引入任意文件读写之外的能
+  力；挂载库是明文库——内嵌 attach 本
+  无 sealed 处理，daemon 同口径：sealed
+  （DUCKDB8）挂载文件与内嵌一样拒绝
+  （测试以 sealed 魔数垃圾文件钉死拒
+  绝且不挂载），主库 sealed 模式不延
+  伸到挂载库、不新造 sealed attach 语
+  义。
+- 新增 test_duck_phase210 79/79 ok。
+  phase19–209 与 test_duck_db 基线
+  6262 逐个亲跑计数不变全过，含
+  phase210 合计 6341 ok 全过。lib+bin
+  构建 rc=0（4.14.1 -j2，含
+  pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build210 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：无跨文件两阶段提
+  交——commit 保存中途崩溃可留挂载新
+  主库旧（phase209 同界）；idem 包裹限
+  定写时 dedup 记录在主库、写在挂载
+  库，保存间崩溃窗口同上；挂载
+  daemon 全局而非 per-connection；sealed
+  挂载库不支持（与内嵌一致、未新造）；
+  限定 op 只到 create/put/list（无限定
+  row_get/delete/FTS/kv）；真实
+  opencode.db 本体差分、FTS 真实语料
+  同序未验；不声称 lion 合并门槛满足。
