@@ -414,3 +414,4 @@
   S287 reload OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S288 serve --port 99999 OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S289 api GET /unknown OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S290 run --attach http://127.0.0.1:1 OPENCODE_CONFIG_CONTENT seeded segment coverage.
