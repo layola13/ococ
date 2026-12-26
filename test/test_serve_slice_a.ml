@@ -109922,4 +109922,193 @@ None, None ));
    Sqlite_store.close db360c);
 
 
+  (* D361 (self-select, D360 sent 96840 awaiting booking, codemode
+     skipped): Fs_util deep boundary. D80 pinned the access-denied
+     and recoverable tables, basic path_resolve normalization,
+     resolve Ok / win32 case-only spelling, NotFound fallback, the
+     fatal message, read_file_string_safe propagation and
+     exists_safe / is_dir / is_file basics. This pins the deep
+     remainder: tag and code case sensitivity with empty strings,
+     path_resolve segment spelling (backslash, tilde, dot-like and
+     spaced segments kept verbatim, dotdot climbing past the root
+     and past the cwd), resolve handing the normalized path to
+     real_path, win32 platform-string exactness, fallback for every
+     recoverable shape, fatal message with empty method and empty
+     code, read_file_string_safe for every recoverable shape,
+     verbatim path passthrough to the read/exists/stat callbacks,
+     other stat kinds, and callback exceptions propagating
+     unchanged. Residual pinned as-is: path_resolve treats a
+     backslash as an ordinary segment character and never expands
+     a leading tilde, so Windows-style and home-relative spellings
+     stay literal segments under the cwd. *)
+  (let module F = Fs_util in
+   let fail361 tag code : F.failure =
+     { F.tag; code; method_ = "realPath"; path = "/x" }
+   in
+   check "D361 tag and code case sensitivity"
+     (not (F.is_access_denied (fail361 "permissiondenied" None))
+     && not (F.is_access_denied (fail361 "Permissiondenied" None))
+     && not (F.is_access_denied (fail361 "Unknown" (Some "eperm")))
+     && not (F.is_access_denied (fail361 "unknown" (Some "EPERM")))
+     && not (F.is_access_denied (fail361 "" (Some "EPERM")))
+     && not (F.is_access_denied (fail361 "Unknown" (Some "")))
+     && not (F.recoverable (fail361 "notfound" None))
+     && not (F.recoverable (fail361 "NotFound " None))
+     && F.recoverable (fail361 "NotFound" (Some "EIO")));
+   check "D361 path-resolve dot-like segments verbatim"
+     (F.path_resolve "/a/.../b" = "/a/.../b"
+     && F.path_resolve "/a/..b/c.." = "/a/..b/c.."
+     && F.path_resolve "/a/.hidden/.b" = "/a/.hidden/.b"
+     && F.path_resolve "/a/ b /c" = "/a/ b /c");
+   check "D361 path-resolve backslash and tilde literal"
+     (F.path_resolve "/a\\b/c" = "/a\\b/c"
+     && F.path_resolve "~/x" = Sys.getcwd () ^ "/~/x"
+     && F.path_resolve "~" = Sys.getcwd () ^ "/~");
+   check "D361 path-resolve dotdot past root and cwd"
+     (F.path_resolve "/../../.." = "/"
+     && F.path_resolve "/a/b/../../../c" = "/c"
+     && (F.path_resolve "../.."
+         = Filename.dirname (Filename.dirname (Sys.getcwd ()))
+        || F.path_resolve "../.." = "/"));
+   check "D361 path-resolve repeated separators and dots"
+     (F.path_resolve "///a///././b///" = "/a/b"
+     && F.path_resolve "././x/./" = Sys.getcwd () ^ "/x"
+     && F.path_resolve "a/b/../../c" = Sys.getcwd () ^ "/c");
+   check "D361 resolve hands normalized path to real_path"
+     (let seen = ref "" in
+      let result =
+        F.resolve
+          ~real_path:(fun p ->
+            seen := p;
+            F.Ok p)
+          "/a/./b/../c//d"
+      in
+      !seen = "/a/c/d" && result = "/a/c/d");
+   check "D361 resolve win32 platform string exactness"
+     (F.resolve ~platform:"WIN32" ~real_path:(fun _ -> F.Ok "/A/B") "/a/b"
+      = "/A/B"
+     && F.resolve ~platform:"win32 " ~real_path:(fun _ -> F.Ok "/A/B") "/a/b"
+        = "/A/B"
+     && F.resolve ~platform:"win32" ~real_path:(fun _ -> F.Ok "/a/b") "/a/b"
+        = "/a/b"
+     && F.resolve ~platform:"win32"
+          ~real_path:(fun _ -> F.Ok "/A/B/c") "/a/b"
+        = "/A/B/c");
+   check "D361 resolve fallback every recoverable shape"
+     (F.resolve
+        ~real_path:(fun _ -> F.Failed (fail361 "PermissionDenied" None))
+        "/a/./b"
+      = "/a/b"
+     && F.resolve
+          ~real_path:(fun _ -> F.Failed (fail361 "Unknown" (Some "EPERM")))
+          "/a/./b"
+        = "/a/b"
+     && F.resolve
+          ~real_path:(fun _ -> F.Failed (fail361 "NotFound" None))
+          "rel/./x"
+        = Sys.getcwd () ^ "/rel/x");
+   check "D361 resolve fatal empty method and empty code"
+     ((try
+         ignore
+           (F.resolve
+              ~real_path:(fun _ ->
+                F.Failed
+                  { F.tag = "Unknown"; code = Some ""; method_ = ""; path = "/x" })
+              "/x");
+         "no"
+       with Failure m -> m)
+      = "Filesystem operation failed: : "
+     && (try
+           ignore
+             (F.resolve
+                ~real_path:(fun _ ->
+                  F.Failed
+                    {
+                      F.tag = "AlreadyExists";
+                      code = None;
+                      method_ = "mkdir";
+                      path = "/x";
+                    })
+                "/x");
+           "no"
+         with Failure m -> m)
+        = "Filesystem operation failed: mkdir");
+   check "D361 read safe every recoverable shape"
+     (F.read_file_string_safe
+        ~read_file:(fun _ -> F.Failed (fail361 "PermissionDenied" None))
+        "/x"
+      = None
+     && F.read_file_string_safe
+          ~read_file:(fun _ -> F.Failed (fail361 "Unknown" (Some "EPERM")))
+          "/x"
+        = None
+     && F.read_file_string_safe ~read_file:(fun _ -> F.Ok "") "/x" = Some "");
+   check "D361 read safe fatal raises bare tag"
+     ((try
+         ignore
+           (F.read_file_string_safe
+              ~read_file:(fun _ -> F.Failed (fail361 "AlreadyExists" (Some "EEXIST")))
+              "/x");
+         "no"
+       with Failure m -> m)
+      = "AlreadyExists");
+   check "D361 callbacks receive verbatim path"
+     (let seen = ref [] in
+      let record p =
+        seen := p :: !seen;
+        p
+      in
+      ignore
+        (F.read_file_string_safe
+           ~read_file:(fun p -> F.Ok (record p))
+           "rel/./verbatim/../path");
+      ignore (F.exists_safe ~exists:(fun p -> F.Ok (record p <> "")) "a//b");
+      ignore (F.is_dir ~stat:(fun p -> F.Ok (record p)) "/x/");
+      List.rev !seen = [ "rel/./verbatim/../path"; "a//b"; "/x/" ]);
+   check "D361 exists safe any failure is false"
+     (not
+        (F.exists_safe
+           ~exists:(fun _ -> F.Failed (fail361 "NotFound" None))
+           "/x")
+     && not
+          (F.exists_safe
+             ~exists:(fun _ -> F.Failed (fail361 "PermissionDenied" None))
+             "/x")
+     && not
+          (F.exists_safe
+             ~exists:(fun _ -> F.Failed (fail361 "" None))
+             "/x"));
+   check "D361 stat kinds other than dir and file"
+     (not (F.is_dir ~stat:(fun _ -> F.Ok "File") "/x")
+     && not (F.is_file ~stat:(fun _ -> F.Ok "Symlink") "/x")
+     && not (F.is_dir ~stat:(fun _ -> F.Ok "") "/x")
+     && not (F.is_file ~stat:(fun _ -> F.Ok "file") "/x")
+     && not (F.is_dir ~stat:(fun _ -> F.Ok "Directory ") "/x"));
+   check "D361 callback exceptions propagate unchanged"
+     ((try
+         ignore
+           (F.resolve ~real_path:(fun _ -> raise (Invalid_argument "boom361")) "/x");
+         "no"
+       with Invalid_argument m -> m)
+      = "boom361"
+     && (try
+           ignore
+             (F.read_file_string_safe
+                ~read_file:(fun _ -> raise (Invalid_argument "read361"))
+                "/x");
+           "no"
+         with Invalid_argument m -> m)
+        = "read361"
+     && (try
+           ignore (F.exists_safe ~exists:(fun _ -> raise Exit) "/x");
+           "no"
+         with Exit -> "exit")
+        = "exit");
+   check "D361 resolve relative input normalized before fallback"
+     (F.resolve
+        ~real_path:(fun _ -> F.Failed (fail361 "NotFound" None))
+        "a/b/../c"
+      = Sys.getcwd () ^ "/a/c"
+     && F.path_resolve "a" = Sys.getcwd () ^ "/a"));
+
   print_endline "test_serve_slice_a ok"
