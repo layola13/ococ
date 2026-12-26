@@ -1351,6 +1351,9 @@ let setups : (string * setup) list = [
 
   ("ab7-service-set-port-bad-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-set-disabled-maybe-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-service-set-cors-bad-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-set-remote-maybe-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5878,5 +5881,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-service-set-disabled-maybe-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "disabled"; "maybe"]))
+  );
+  ("ab7-service-set-cors-bad-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "cors"; "notanorigin"]))
+  );
+  ("ab7-service-set-remote-maybe-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "remote"; "maybe"]))
   );
 ]

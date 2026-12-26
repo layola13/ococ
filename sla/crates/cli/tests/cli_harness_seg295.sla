@@ -669,6 +669,46 @@ fn h_seg_316() {
     h_run_case(cl_s("ab7-service-set-disabled-maybe-probe"), code, &st, &detail);
 }
 
+fn h_seg_317() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("set"));
+    argv.push(cl_s("cors"));
+    argv.push(cl_s("notanorigin"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-service-set-cors-bad-probe"), code, &st, &detail);
+}
+
+fn h_seg_318() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("set"));
+    argv.push(cl_s("remote"));
+    argv.push(cl_s("maybe"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-service-set-remote-maybe-probe"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_303();
     h_seg_304();
@@ -684,5 +724,7 @@ fn main() -> i64 {
     h_seg_314();
     h_seg_315();
     h_seg_316();
+    h_seg_317();
+    h_seg_318();
     return 0;
 }
