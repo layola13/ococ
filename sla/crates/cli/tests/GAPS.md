@@ -408,3 +408,4 @@
   S281 debug agents OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S282 machine list OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S283 debug heap-dump OPENCODE_CONFIG_CONTENT seeded segment coverage.
+  S284 uninstall --dry-run OPENCODE_CONFIG_CONTENT seeded segment coverage.
