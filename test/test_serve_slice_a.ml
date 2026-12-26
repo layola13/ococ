@@ -118886,4 +118886,231 @@ None, None ));
       = [ ("mid", "m"); ("n_z", "3") ]));
 
 
+  (* D398 (self-select, serve P0): Logging deep boundary remainder.
+     D129 pinned level names/file sanitize/split/ring basics and
+     D227 channel utf8, CR lines, sink raising on first line, ring
+     exact-200, trim_due nan/inf and trim filesystem basics; this
+     face deepens the remainder: sink replaced or re-entered during
+     feed (captured sink, fed order vs stored order), sink raising
+     on a later line, recent snapshot isolation, blank log leaving
+     recent untouched, helper multiline prefixing, unicode/long
+     lines verbatim, 500-line single message ring drop with full
+     sink delivery, trim negative max/keep, trim search and copy
+     across the 64K chunk boundary, tail without trailing newline,
+     keep window starting mid-line losing the tail, stale non-empty
+     lock dir, symlink target followed, mode preserved, second
+     trim idempotent, trim_due infinite/negative shapes, channel
+     newline/tab sanitize and punctuation kept. Probe-verified
+     against verbatim lib/logging.ml (Global_paths stubbed to a
+     fixed log dir for the probe only); native deferred.
+     Residuals pinned as-is for muse ruling: a keep window that
+     starts mid-line with no later newline empties the file even
+     though the tail bytes were inside keep; negative keep also
+     empties; a stale lock dir that is non-empty is never broken
+     and blocks every later trim; re-entrant logging from a sink
+     stores the inner line after the outer lines while feeding it
+     between them. *)
+  (let module L = Logging in
+   let tail n =
+     let r = L.recent () in
+     let len = List.length r in
+     List.filteri (fun i _ -> i >= len - n) r
+   in
+   (* sink replaced during feed: captured sink gets every line *)
+   let old_fed = ref [] in
+   let new_fed = ref [] in
+   L.set_sink
+     (Some
+        (fun line ->
+          old_fed := line :: !old_fed;
+          L.set_sink (Some (fun l -> new_fed := l :: !new_fed))));
+   L.log L.Info "d398-a1\nd398-a2";
+   let replaced_mid = (List.rev !old_fed, !new_fed) in
+   L.log L.Info "d398-a3";
+   check "D398 sink replaced during feed"
+     (replaced_mid = ([ "INFO d398-a1"; "INFO d398-a2" ], [])
+      && List.rev !new_fed = [ "INFO d398-a3" ]);
+   (* re-entrant log from sink: fed interleaved, stored outer first *)
+   let fed = ref [] in
+   let reentered = ref false in
+   L.set_sink
+     (Some
+        (fun line ->
+          fed := line :: !fed;
+          if not !reentered then begin
+            reentered := true;
+            L.log L.Warn "d398-inner"
+          end));
+   L.log L.Info "d398-o1\nd398-o2";
+   check "D398 sink reentrant fed order"
+     (List.rev !fed
+      = [ "INFO d398-o1"; "WARN d398-inner"; "INFO d398-o2" ]);
+   check "D398 sink reentrant stored order"
+     (tail 3 = [ "INFO d398-o1"; "INFO d398-o2"; "WARN d398-inner" ]);
+   (* sink raising on second line: first fed, third unfed, all stored *)
+   let fed2 = ref [] in
+   L.set_sink
+     (Some
+        (fun line ->
+          if String.length line >= 12 && String.sub line 6 7 = "d398-s2"
+          then failwith "d398 sink boom"
+          else fed2 := line :: !fed2));
+   let outcome =
+     try
+       L.log L.Error "d398-s1\nd398-s2\nd398-s3";
+       "no"
+     with Failure m -> m
+   in
+   check "D398 sink raising second line"
+     (outcome = "d398 sink boom"
+      && List.rev !fed2 = [ "ERROR d398-s1" ]
+      && tail 3
+         = [ "ERROR d398-s1"; "ERROR d398-s2"; "ERROR d398-s3" ]);
+   (* recent snapshot isolation and blank log no-op *)
+   L.set_sink (Some (fun _ -> ()));
+   let snap = L.recent () in
+   let snap_len = List.length snap in
+   L.log L.Info "";
+   L.log L.Info "\n\n\n";
+   check "D398 blank log recent untouched"
+     (List.length (L.recent ()) = snap_len && tail 1 = [ "ERROR d398-s3" ]);
+   L.log L.Info "d398-after-snap";
+   check "D398 recent snapshot isolated"
+     (List.length snap = snap_len
+      && tail 1 = [ "INFO d398-after-snap" ]);
+   (* helpers prefix every split line; CR-only and unicode verbatim *)
+   let fed3 = ref [] in
+   L.set_sink (Some (fun line -> fed3 := line :: !fed3));
+   L.debug "d398-h1\nd398-h2";
+   L.error "\r";
+   L.info "caf\195\169 \226\128\148 d398";
+   check "D398 helper multiline and verbatim"
+     (List.rev !fed3
+      = [ "DEBUG d398-h1"; "DEBUG d398-h2"; "ERROR \r";
+          "INFO caf\195\169 \226\128\148 d398" ]);
+   (* one 500-line message: ring keeps last 200, sink sees all 500 *)
+   let fed_count = ref 0 in
+   L.set_sink (Some (fun _ -> incr fed_count));
+   L.log L.Info
+     (String.concat "\n"
+        (List.init 500 (fun i -> Printf.sprintf "d398-big-%d" (i + 1))));
+   let r = L.recent () in
+   check "D398 ring 500 single message"
+     (!fed_count = 500 && List.length r = 200
+      && List.hd r = "INFO d398-big-301"
+      && List.nth r 199 = "INFO d398-big-500");
+   L.set_sink None;
+   (* file channel shapes *)
+   check "D398 channel newline tab sanitize"
+     (Filename.basename (L.file ~channel:"a\nb\tc" ())
+      = "opencode-a-b-c.log");
+   check "D398 channel punctuation kept"
+     (Filename.basename (L.file ~channel:"-_." ())
+      = "opencode--_..log"
+      && Filename.basename (L.file ~local:true ~channel:"UP9" ())
+         = "opencode-UP9.log");
+   (* trim_due infinite and negative shapes *)
+   check "D398 trim_due inf negative"
+     (L.trim_due ~last:(-10000.) ~now:(-6400.)
+      && not (L.trim_due ~last:(-10000.) ~now:(-6401.))
+      && not (L.trim_due ~last:infinity ~now:infinity)
+      && L.trim_due ~last:neg_infinity ~now:0.);
+   (* trim filesystem remainder *)
+   let dir =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "d398-%d" (Unix.getpid ()))
+   in
+   (try Unix.mkdir dir 0o755 with Unix.Unix_error _ -> ());
+   let path name = Filename.concat dir name in
+   let write name content =
+     let oc = open_out_bin (path name) in
+     output_string oc content;
+     close_out oc
+   in
+   let read name =
+     let ic = open_in_bin (path name) in
+     let s = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     s
+   in
+   let exists name = Sys.file_exists (path name) in
+   write "negkeep.log" "aa\nbb\ncc\n";
+   L.trim ~max:5 ~keep:(-5) (path "negkeep.log");
+   check "D398 trim negative keep empties"
+     (read "negkeep.log" = "" && not (exists "negkeep.log.trim"));
+   write "negmax.log" "aa\nbb\ncc\n";
+   L.trim ~max:(-1) ~keep:100 (path "negmax.log");
+   check "D398 trim negative max drops first line"
+     (read "negmax.log" = "bb\ncc\n");
+   write "midline.log" "aa\nbb";
+   L.trim ~max:3 ~keep:2 (path "midline.log");
+   check "D398 trim keep midline no newline empties"
+     (read "midline.log" = "");
+   write "tailnonl.log" "aa\nbb\ncc";
+   L.trim ~max:5 ~keep:5 (path "tailnonl.log");
+   check "D398 trim tail no trailing newline verbatim"
+     (read "tailnonl.log" = "cc");
+   write "lastnl.log" "aa\nbb\n";
+   L.trim ~max:5 ~keep:1 (path "lastnl.log");
+   check "D398 trim keep only last newline empties"
+     (read "lastnl.log" = "");
+   (* search crosses 64K chunks for the first newline *)
+   write "longline.log" (String.make 140000 'x' ^ "\nEND\n");
+   L.trim ~max:1000 ~keep:200000 (path "longline.log");
+   check "D398 trim search across chunks" (read "longline.log" = "END\n");
+   (* copy crosses 64K chunks, content intact *)
+   let big_tail = String.make 150000 'y' ^ "\n" in
+   write "bigcopy.log" ("drop\n" ^ big_tail);
+   L.trim ~max:1000 ~keep:200000 (path "bigcopy.log");
+   check "D398 trim copy across chunks"
+     (read "bigcopy.log" = big_tail);
+   (* stale non-empty lock dir never breaks *)
+   write "stuck.log" "aa\nbb\ncc\ndd\n";
+   Unix.mkdir (path "stuck.log.trim") 0o755;
+   write "stuck.log.trim/inner" "x";
+   let old = Unix.gettimeofday () -. 1000. in
+   Unix.utimes (path "stuck.log.trim") old old;
+   L.trim ~max:10 ~keep:5 (path "stuck.log");
+   L.trim ~max:10 ~keep:5 (path "stuck.log");
+   check "D398 trim stale nonempty lock blocks forever"
+     (read "stuck.log" = "aa\nbb\ncc\ndd\n"
+      && exists "stuck.log.trim/inner");
+   (* symlink target followed, link and mode preserved *)
+   write "real.log" "aa\nbb\ncc\ndd\n";
+   Unix.chmod (path "real.log") 0o640;
+   Unix.symlink (path "real.log") (path "link.log");
+   L.trim ~max:10 ~keep:5 (path "link.log");
+   check "D398 trim symlink followed mode kept"
+     (read "real.log" = "dd\n"
+      && (Unix.lstat (path "link.log")).Unix.st_kind = Unix.S_LNK
+      && (Unix.stat (path "real.log")).Unix.st_perm = 0o640
+      && not (exists "link.log.trim"));
+   (* second trim on already-trimmed file is a no-op *)
+   L.trim ~max:10 ~keep:5 (path "real.log");
+   check "D398 trim idempotent" (read "real.log" = "dd\n");
+   write "justover.log" "aa\nbb\ncc\n";
+   L.trim ~max:8 ~keep:100 (path "justover.log");
+   check "D398 trim size max plus one triggers"
+     (read "justover.log" = "bb\ncc\n");
+   check "D398 channel long verbatim length"
+     (String.length
+        (Filename.basename (L.file ~channel:(String.make 300 'c') ()))
+      = 9 + 300 + 4);
+   L.set_sink (Some (fun _ -> ()));
+   for i = 1 to 250 do
+     L.info (Printf.sprintf "d398-single-%d" i)
+   done;
+   let r = L.recent () in
+   check "D398 ring single logs cap"
+     (List.length r = 200 && List.hd r = "INFO d398-single-51"
+      && List.nth r 199 = "INFO d398-single-250");
+   L.set_sink None;
+   List.iter
+     (fun n -> try Unix.unlink (path n) with Unix.Unix_error _ -> ())
+     [ "negkeep.log"; "negmax.log"; "midline.log"; "tailnonl.log";
+       "lastnl.log"; "longline.log"; "bigcopy.log"; "stuck.log";
+       "stuck.log.trim/inner"; "link.log"; "real.log" ];
+   (try Unix.rmdir (path "stuck.log.trim") with Unix.Unix_error _ -> ());
+   (try Unix.rmdir dir with Unix.Unix_error _ -> ()));
+
   print_endline "test_serve_slice_a ok"
