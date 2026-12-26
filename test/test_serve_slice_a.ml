@@ -119745,4 +119745,157 @@ None, None ));
         [ ("gpt-5", "claude"); ("gpt-4", "gpt-5"); ("oss", "gpt-5");
           ("", ""); ("GPT-5", "OSS"); ("gpt_5", "gpt-5") ]));
 
+  (* D402 (self-select, muse 97355 routine催报, D401 sent 97349
+     awaiting booking, codemode skipped): App deep boundary
+     remainder. D127/D367 pinned defaults, exhaustive override
+     subsets, no trim/case folding, control bytes, length and
+     slash arithmetic, record equality and determinism; this
+     face deepens the remainder: prefix/suffix structure and
+     field positions, empty-field slash adjacency, useragent
+     collisions when fields themselves contain slashes,
+     injectivity over a slash-free corpus, invalid-UTF8 and
+     high bytes, feeding fields back through make, named
+     argument order, version spellings kept unnormalized,
+     quote/backslash bytes verbatim, single-field change
+     locality, and a long channel position. Probe-verified
+     against verbatim lib/app.ml; native deferred. Residuals
+     pinned as-is for muse ruling: the useragent is a plain
+     slash join with no escaping, so distinct records whose
+     fields contain slashes can collide on one useragent, and
+     empty fields produce adjacent slashes indistinguishable
+     from a field that is itself empty between separators. *)
+  (let ua402 a = App.useragent a in
+   let starts402 s p =
+     String.length s >= String.length p
+     && String.sub s 0 (String.length p) = p
+   in
+   let ends402 s p =
+     String.length s >= String.length p
+     && String.sub s (String.length s - String.length p)
+          (String.length p)
+        = p
+   in
+   check "D402 useragent prefix and suffix structure"
+     (let a = App.make ~name:"nm" ~version:"vr" ~channel:"ch" () in
+      starts402 (ua402 a) "opencode/ch/vr/"
+      && ends402 (ua402 a) "/nm"
+      && String.sub (ua402 a) 9 2 = "ch"
+      && String.sub (ua402 a) 12 2 = "vr");
+   check "D402 empty fields slash adjacency"
+     (ua402 (App.make ~name:"" ~version:"" ~channel:"" ())
+      = "opencode///"
+      && ua402 (App.make ~channel:"" ()) = "opencode//unknown/opencode"
+      && ua402 (App.make ~version:"" ()) = "opencode/unknown//opencode"
+      && ua402 (App.make ~name:"" ()) = "opencode/unknown/unknown/");
+   check "D402 slash fields collide across records"
+     (ua402 (App.make ~channel:"a/b" ~version:"c" ~name:"d" ())
+      = ua402 (App.make ~channel:"a" ~version:"b/c" ~name:"d" ())
+      && ua402 (App.make ~channel:"a" ~version:"b" ~name:"c/d" ())
+         = ua402 (App.make ~channel:"a/b" ~version:"c" ~name:"d" ())
+      && App.make ~channel:"a/b" ~version:"c" ~name:"d" ()
+         <> App.make ~channel:"a" ~version:"b/c" ~name:"d" ());
+   check "D402 slash free corpus useragents distinct"
+     (let triples =
+        [ ("n1", "v1", "c1"); ("n2", "v1", "c1"); ("n1", "v2", "c1");
+          ("n1", "v1", "c2"); ("", "", ""); ("opencode", "unknown", "unknown");
+          ("unknown", "opencode", "x"); ("a", "b", "c") ]
+      in
+      let uas =
+        List.map
+          (fun (n, v, c) -> ua402 (App.make ~name:n ~version:v ~channel:c ()))
+          triples
+      in
+      List.length (List.sort_uniq compare uas) = List.length triples);
+   check "D402 invalid utf8 and high bytes verbatim"
+     (let a =
+        App.make ~name:"\xff\x80\xfe" ~version:"\xc3\x28" ~channel:"\xe4\x28" ()
+      in
+      a.name = "\xff\x80\xfe" && String.length a.name = 3
+      && ua402 a = "opencode/\xe4\x28/\xc3\x28/\xff\x80\xfe");
+   check "D402 del and escape bytes verbatim"
+     (ua402 (App.make ~name:"a\x7fb" ~channel:"\x1b[31mred" ())
+      = "opencode/\x1b[31mred/unknown/a\x7fb");
+   check "D402 feeding fields back through make idempotent"
+     (List.for_all
+        (fun a ->
+          App.make ~name:a.App.name ~version:a.App.version
+            ~channel:a.App.channel ()
+          = a)
+        [ App.make (); App.make ~name:"" ~version:"" ~channel:"" ();
+          App.make ~name:"x/y" ~version:"%s" ~channel:" c " () ]);
+   check "D402 named argument order irrelevant"
+     (App.make ~channel:"c" ~version:"v" ~name:"n" ()
+      = App.make ~name:"n" ~channel:"c" ~version:"v" ()
+      && ua402 (App.make ~version:"v" ~name:"n" ())
+         = "opencode/unknown/v/n");
+   check "D402 version spellings unnormalized"
+     (List.for_all
+        (fun v -> (App.make ~version:v ()).App.version = v)
+        [ "v1.0.0"; "01.02.003"; "1.0+build.5"; "2.0-rc.1"; "1e3"; "-1";
+          "latest"; "1.0.0.0.0" ]
+      && ua402 (App.make ~version:"01.02" ())
+         = "opencode/unknown/01.02/opencode");
+   check "D402 quote backslash json bytes verbatim"
+     (ua402
+        (App.make ~name:"\"a\\b\"" ~version:"{\"k\":1}" ~channel:"a'b" ())
+      = "opencode/a'b/{\"k\":1}/\"a\\b\"");
+   check "D402 single field change locality"
+     (let base = App.make ~name:"n" ~version:"v" ~channel:"c" () in
+      let renamed = App.make ~name:"n2" ~version:"v" ~channel:"c" () in
+      starts402 (ua402 renamed) "opencode/c/v/"
+      && ends402 (ua402 base) "/n" && ends402 (ua402 renamed) "/n2"
+      && String.length (ua402 renamed) = String.length (ua402 base) + 1);
+   check "D402 long channel position arithmetic"
+     (let c = String.make 10000 'c' in
+      let a = App.make ~channel:c ~version:"V" ~name:"N" () in
+      String.length (ua402 a) = 11 + 10000 + 1 + 1
+      && String.sub (ua402 a) 9 10000 = c
+      && String.sub (ua402 a) 10009 4 = "/V/N");
+   check "D402 swapped default words distinct"
+     (ua402 (App.make ~name:"unknown" ~version:"opencode" ~channel:"opencode" ())
+      = "opencode/opencode/opencode/unknown"
+      && App.make ~name:"unknown" () <> App.make ());
+   check "D402 mimic default useragent in one field"
+     (ua402 (App.make ~name:"opencode/unknown/unknown/opencode" ())
+      = "opencode/unknown/unknown/opencode/unknown/unknown/opencode"
+      && ua402 (App.make ~channel:"unknown/unknown/opencode" ~version:"" ~name:"" ())
+         = "opencode/unknown/unknown/opencode//");
+   check "D402 repeated make and useragent deterministic"
+     (let a = App.make ~name:"n" ~version:"v" ~channel:"c" () in
+      ua402 a = ua402 a
+      && List.for_all
+           (fun _ -> ua402 (App.make ~name:"n" ~version:"v" ~channel:"c" ()) = ua402 a)
+           [ 1; 2; 3; 4; 5 ]);
+   check "D402 fields independent of each other"
+     (let a = App.make ~name:"same" ~version:"same" ~channel:"same" () in
+      a.App.name = a.App.version && a.App.version = a.App.channel
+      && ua402 a = "opencode/same/same/same"
+      && (App.make ~name:"same" ()).App.channel = "unknown");
+   check "D402 only name override keeps both unknowns"
+     (let a = App.make ~name:"custom" () in
+      a.App.version = "unknown" && a.App.channel = "unknown"
+      && ua402 a = "opencode/unknown/unknown/custom");
+   check "D402 useragent never empty and prefix fixed corpus"
+     (List.for_all
+        (fun (n, v, c) ->
+          let ua = ua402 (App.make ~name:n ~version:v ~channel:c ()) in
+          starts402 ua "opencode/" && String.length ua >= 11)
+        [ ("", "", ""); ("x", "", ""); ("", "y", ""); ("", "", "z");
+          ("a/b", "c/d", "e/f") ]);
+   check "D402 trailing slash field kept"
+     (ends402 (ua402 (App.make ~name:"dir/" ())) "/dir/"
+      && starts402 (ua402 (App.make ~channel:"/lead" ())) "opencode//lead/");
+   check "D402 digit and punctuation fields verbatim"
+     (ua402 (App.make ~name:"123" ~version:"4.5.6" ~channel:"beta-2" ())
+      = "opencode/beta-2/4.5.6/123"
+      && ua402 (App.make ~name:"a_b-c.d" ()) = "opencode/unknown/unknown/a_b-c.d");
+   check "D402 unicode combining and emoji bytes kept"
+     (let a = App.make ~name:"e\xcc\x81" ~channel:"\xf0\x9f\x94\xa5" () in
+      String.length a.App.name = 3 && String.length a.App.channel = 4
+      && ua402 a = "opencode/\xf0\x9f\x94\xa5/unknown/e\xcc\x81");
+   check "D402 make result fields read back exactly"
+     (let a = App.make ~name:"N N" ~version:"V\tV" ~channel:"C\nC" () in
+      a.App.name = "N N" && a.App.version = "V\tV" && a.App.channel = "C\nC"
+      && ua402 a = "opencode/C\nC/V\tV/N N"));
+
   print_endline "test_serve_slice_a ok"
