@@ -2776,6 +2776,17 @@ let share_command arg =
         let providers =
           Cxu_common.active_providers (Cxu_common.load_store ())
         in
+        if providers = [] then begin
+          (* empty select was a dead-end "No items available"
+             with no guidance (pty scan 2026-12-26) *)
+          dialog_alert ~title:"分享中转站"
+            ~message:
+              "还没有可分享的中转站。先在 /cxu-replay 里添加 \
+               relay, 再回来生成分享串。"
+            ();
+          Ok []
+        end
+        else
         match
           dialog_select ~title:"分享哪个中转站"
             (List.map
@@ -4602,7 +4613,11 @@ let theme_panel () =
       | None -> loop ()
       | Some (Ok lines) ->
           pending_theme_request := request;
-          Ok lines
+          (* Ok lines each become a host toast (only the
+             last was visible); show_result dialogs them *)
+          show_result
+            (tr "settings.appearance.theme" "Theme")
+            (Ok lines)
       | Some (Error message) ->
           dialog_alert
             ~title:(tr "settings.appearance.theme" "Theme")
@@ -4969,7 +4984,9 @@ let lang_panel () =
          dialog_loading ~title:"cxu lang"
            (fun () -> lang_exec_args "cxu-lang" [ code ])
        with
-       | Some result -> result
+       (* Ok lines each become a host toast; show_result
+          keeps multi-line results readable in one dialog *)
+       | Some result -> show_result "cxu lang" result
        | None -> Ok [])
 
 (* ---------- /cxu-splitview: split panel (cxu builtin) ---------- *)
@@ -5266,16 +5283,27 @@ let access_panel () =
   let options =
     List.map
       (fun (id, label, desc, _mode, _rules) ->
+        (* current marker first: appended to the long
+           description it was truncated off-screen and the
+           panel showed no current preset (pty 2026-12-26) *)
         opt
           ~description:
-            (desc
-            ^ if id = current then " · ✓ current" else "")
-          label)
+            ((if id = current then "✓ current · " else "")
+            ^ desc)
+          ((if id = current then "✓ " else "") ^ label))
       access_presets
+  in
+  let current_index =
+    let rec go i = function
+      | [] -> None
+      | (id, _, _, _, _) :: _ when id = current -> Some i
+      | _ :: rest -> go (i + 1) rest
+    in
+    go 0 access_presets
   in
   match
     dialog_select ~title:"cxu access · permission preset"
-      options
+      ?current:current_index options
   with
   | None -> Ok []
   | Some index -> (
