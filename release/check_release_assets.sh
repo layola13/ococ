@@ -158,9 +158,12 @@ windows_slots() {
     done
 }
 android_slots() {
-    add_slot "android-termux-musl-arm64 full|opencode-fast-android-termux-musl-arm64.tar.gz|special-opencode-fast-android-termux-musl-arm64.tar.gz"
-    add_slot "android-termux-musl-arm64 lite16m|opencode-fast-android-termux-musl-arm64-lite16m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite16m.tar.gz"
-    add_slot "android-termux-musl-arm64 lite10m|opencode-fast-android-termux-musl-arm64-lite10m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite10m.tar.gz"
+    # Canonical harvest name is opencode-android-... (see
+    # release/harvest_assets.sh); the fast/special forms are the
+    # 0.1.194 release and CI artifact names.
+    add_slot "android-termux-musl-arm64 full|opencode-android-termux-musl-arm64.tar.gz|opencode-fast-android-termux-musl-arm64.tar.gz|special-opencode-fast-android-termux-musl-arm64.tar.gz"
+    add_slot "android-termux-musl-arm64 lite16m|opencode-android-termux-musl-arm64-lite16m.tar.gz|opencode-fast-android-termux-musl-arm64-lite16m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite16m.tar.gz"
+    add_slot "android-termux-musl-arm64 lite10m|opencode-android-termux-musl-arm64-lite10m.tar.gz|opencode-fast-android-termux-musl-arm64-lite10m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite10m.tar.gz"
 }
 plugin_slots() {
     for p in cxu cxu-savmtool swarm savm-safe priten-rule; do

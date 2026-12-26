@@ -263,8 +263,16 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
 
 1. hi 闸门（真实 TUI + iceman，含旧 HOME）与 stabcheck
    照旧，本门不替代。
-2. 收割资产到一个目录（恰为上传集）后，先生成 checksums
-   清单再跑完整性门，FAIL 不许发：
+2. 收割资产用 `release/harvest_assets.sh --version <版本>
+   --mode linux-x64 <artifact目录> <发布目录>`（五平台改
+   `--mode five-platform --with-plugins`）：把 CI artifact 的
+   special-opencode-fast-* / 0.1.194 的 opencode-fast-* /
+   canonical opencode-* 三种命名统一成 opencode-<槽位>，
+   同槽位双份、旧版插件包、未知包（如已退役 nopie）、错
+   扩展名直接报错且不产生半成品目录，sidecar/debuginfo
+   跳过并报告；--mode 时连带生成 checksums 并跑完整性门
+   --strict。手工收割时则先生成 checksums 清单再跑完整性
+   门，FAIL 不许发：
    `release/make_checksums.sh --version <版本> <目录>` 写
    `checksums-<版本>.txt`（覆盖目录内全部 payload，排除旧
    清单自身；build.sh 的 checksums.txt 只覆盖单平台产物，
@@ -290,4 +298,8 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
    extra 报告/--strict 变红、清单文件输入、真实
    0.1.194/0.1.204 资产清单回归、make_checksums 生成/
    幂等/空目录拒绝、资产替换后哈希不符变红点名；
-   test.yml 已挂此自测）。
+   test.yml 已挂此自测）。harvest 自测
+   `bash release/test_harvest_assets.sh`（17 项：gh 下载
+   形状收割+门禁端到端、五平台混合前缀规范化、重复槽位/
+   旧插件/未知包/错扩展名变红且无半成品、缺槽位点名、
+   输出目录非空拒绝、空输入拒绝；test.yml 同挂）。
