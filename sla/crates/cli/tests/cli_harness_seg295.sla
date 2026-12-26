@@ -1249,6 +1249,44 @@ fn h_seg_346() {
     h_run_case(cl_s("ab7-service-bogus-probe"), code, &st, &detail);
 }
 
+fn h_seg_347() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("debug"));
+    argv.push(cl_s("paths"));
+    argv.push(cl_s("extra"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-debug-paths-extra-probe"), code, &st, &detail);
+}
+
+fn h_seg_348() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("debug"));
+    argv.push(cl_s("config"));
+    argv.push(cl_s("extra"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-debug-config-extra-probe"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_303();
     h_seg_304();
@@ -1294,5 +1332,7 @@ fn main() -> i64 {
     h_seg_344();
     h_seg_345();
     h_seg_346();
+    h_seg_347();
+    h_seg_348();
     return 0;
 }

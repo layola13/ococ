@@ -1396,6 +1396,9 @@ let setups : (string * setup) list = [
 
   ("ab7-service-unset-noargs-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-bogus-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-debug-paths-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-config-extra-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6013,5 +6016,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-service-bogus-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "bogus"]))
+  );
+  ("ab7-debug-paths-extra-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"; "extra"]))
+  );
+  ("ab7-debug-config-extra-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"; "extra"]))
   );
 ]
