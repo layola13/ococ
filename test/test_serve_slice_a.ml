@@ -96952,4 +96952,593 @@ None, None ));
              = Error "Unknown service config key: nope"
           && S.service_get scratch ~key:"port" ~name:"x" ()
              = Error "Usage: opencode service get port")));
+  (* D308 Tool_edit deep boundary (self-select): the pure / in-memory
+     boundary of the edit, write and patch tools -- status wording,
+     string helpers, JS trimEnd, UTF-8 validation and code-point
+     decoding, BOM split/join, line diff ops and structured patch
+     hunks, whole-file diffs, target resolution and permission
+     request construction, exact / unicode / trailing-whitespace
+     match tiers, line-ending detection and region-ending alignment,
+     match view offset mapping, miss hints, tool identities and
+     descriptions, execute error wording against a nonexistent
+     scratch, and a write/edit roundtrip confined to a unique /tmp
+     scratch (BOM and CRLF preservation, invalid UTF-8 refusal,
+     formatter commit).  No network, no real user files. *)
+  (let module T = Tool_edit in
+   let hdr308 f =
+     "Index: " ^ f ^ "\n" ^ String.make 67 '=' ^ "\n--- " ^ f ^ "\n+++ "
+     ^ f ^ "\n"
+   in
+   let matches308 ms =
+     List.map (fun m -> (m.T.start, m.T.end_)) ms
+   in
+   check "D308 helpers status replace count trim"
+     (T.status_to_string T.Added = "added"
+      && T.status_to_string T.Deleted = "deleted"
+      && T.status_to_string T.Modified = "modified"
+      && not (T.starts_with "" "a") && T.starts_with "abc" ""
+      && T.starts_with "" "" && not (T.starts_with "ab" "abc")
+      && T.starts_with "abc" "ab"
+      && T.replace_all "aaa" ~from:"" ~to_:"b" = "aaa"
+      && T.replace_all "aaaa" ~from:"aa" ~to_:"b" = "bb"
+      && T.replace_all "aaa" ~from:"aa" ~to_:"b" = "ba"
+      && T.replace_all "aXa" ~from:"a" ~to_:"aa" = "aaXaa"
+      && T.replace_all "abc" ~from:"z" ~to_:"b" = "abc"
+      && T.replace_all "" ~from:"a" ~to_:"b" = ""
+      && T.count_occurrences "aaa" "" = 0
+      && T.count_occurrences "aaaa" "aa" = 2
+      && T.count_occurrences "aaa" "aa" = 1
+      && T.count_occurrences "abc" "z" = 0
+      && T.count_occurrences "" "a" = 0
+      && T.trim_end "hi \t\r\n\x0b\x0c" = "hi"
+      && T.trim_end "hi\xc2\xa0" = "hi"
+      && T.trim_end "hi\xe3\x80\x80" = "hi"
+      && T.trim_end "hi\xef\xbb\xbf" = "hi"
+      && T.trim_end "hi \xc2\xa0 \xe3\x80\x80" = "hi"
+      && T.trim_end "  hi" = "  hi" && T.trim_end " \t" = ""
+      && T.trim_end "hi\xc2" = "hi\xc2"
+      && T.trim " \t hi \r\n" = "hi"
+      && T.trim "\xc2\xa0hi\xc2\xa0" = "\xc2\xa0hi\xc2\xa0");
+   check "D308 utf8 validation and codepoints"
+     (T.is_valid_utf8 "" && T.is_valid_utf8 "abc"
+      && T.is_valid_utf8 "\xc3\xa9" && T.is_valid_utf8 "\xe2\x82\xac"
+      && T.is_valid_utf8 "\xf0\x9f\x98\x80"
+      && not (T.is_valid_utf8 "\xc0\x80")
+      && not (T.is_valid_utf8 "\xc1\xbf")
+      && not (T.is_valid_utf8 "\xc2")
+      && not (T.is_valid_utf8 "\xc2\x20")
+      && not (T.is_valid_utf8 "\xe0\x80\x80")
+      && T.is_valid_utf8 "\xe0\xa0\x80"
+      && not (T.is_valid_utf8 "\xed\xa0\x80")
+      && T.is_valid_utf8 "\xed\x9f\xbf" && T.is_valid_utf8 "\xee\x80\x80"
+      && not (T.is_valid_utf8 "\xf0\x80\x80\x80")
+      && T.is_valid_utf8 "\xf0\x90\x80\x80"
+      && T.is_valid_utf8 "\xf4\x8f\xbf\xbf"
+      && not (T.is_valid_utf8 "\xf4\x90\x80\x80")
+      && not (T.is_valid_utf8 "\xf5\x80\x80\x80")
+      && not (T.is_valid_utf8 "\x80") && not (T.is_valid_utf8 "\xff")
+      && T.is_valid_utf8 "a\xc3\xa9b"
+      && not (T.is_valid_utf8 "\xe2\x82")
+      && not (T.is_valid_utf8 "\xf0\x9f\x98")
+      && T.codepoints "a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80z"
+         = [ (97, 0, 1); (233, 1, 2); (8364, 3, 3); (128512, 6, 4);
+             (122, 10, 1) ]
+      && T.codepoints "\xff\xc3\x28\xe2\x82"
+         = [ (255, 0, 1); (232, 1, 2); (226, 3, 1); (130, 4, 1) ]
+      && T.codepoints "" = []);
+   check "D308 bom split join"
+     (T.bom_bytes = "\xef\xbb\xbf"
+      && T.split_bom "hi" = (false, "hi")
+      && T.split_bom "\xef\xbb\xbfhi" = (true, "hi")
+      && T.split_bom "\xef\xbb\xbf\xef\xbb\xbfhi" = (true, "hi")
+      && T.split_bom "\xef\xbb\xbf" = (true, "")
+      && T.split_bom "" = (false, "")
+      && T.split_bom "\xef\xbbhi" = (false, "\xef\xbbhi")
+      && T.join_bom "hi" true = "\xef\xbb\xbfhi"
+      && T.join_bom "hi" false = "hi"
+      && T.join_bom "\xef\xbb\xbfhi" false = "hi"
+      && T.join_bom "\xef\xbb\xbf\xef\xbb\xbfhi" true
+         = "\xef\xbb\xbfhi"
+      && T.join_bom "" true = "\xef\xbb\xbf");
+   check "D308 diff lines ops slices header range"
+     (T.diff_lines "" = [] && T.diff_lines "a" = [ "a" ]
+      && T.diff_lines "a\n" = [ "a\n" ]
+      && T.diff_lines "a\nb" = [ "a\n"; "b" ]
+      && T.diff_lines "\n\n" = [ "\n"; "\n" ]
+      && T.diff_lines "a\n\nb\n" = [ "a\n"; "\n"; "b\n" ]
+      && T.diff_lines "a\r\nb\r\n" = [ "a\r\n"; "b\r\n" ]
+      && T.diff_ops [ "a\n"; "b\n" ] [ "a\n"; "b\n" ]
+         = [ T.Keep "a\n"; T.Keep "b\n" ]
+      && T.diff_ops [ "a\n"; "b\n"; "c\n" ] [ "a\n"; "x\n"; "c\n" ]
+         = [ T.Keep "a\n"; T.Remove "b\n"; T.Add "x\n"; T.Keep "c\n" ]
+      && T.diff_ops [] [ "a\n" ] = [ T.Add "a\n" ]
+      && T.diff_ops [ "a\n" ] [] = [ T.Remove "a\n" ]
+      && T.diff_ops [] [] = []
+      && T.diff_ops [ "a\n"; "a\n"; "a\n" ] [ "a\n"; "a\n" ]
+         = [ T.Keep "a\n"; T.Keep "a\n"; T.Remove "a\n" ]
+      && T.diff_ops [ "a\n"; "b\n"; "c\n" ] [ "c\n"; "a\n"; "b\n" ]
+         = [ T.Add "c\n"; T.Keep "a\n"; T.Keep "b\n"; T.Remove "c\n" ]
+      && T.diff_product_threshold = 16_000_000
+      && (let slices = T.slice_lines "ab\nc\ndef" in
+          Array.length slices = 3
+          && (slices.(0).T.off, slices.(0).T.len) = (0, 3)
+          && (slices.(1).T.off, slices.(1).T.len) = (3, 2)
+          && (slices.(2).T.off, slices.(2).T.len) = (5, 3))
+      && Array.length (T.slice_lines "") = 0
+      && (let a = T.slice_lines "ab\ncd\n"
+          and b = T.slice_lines "ab\nxy\n" in
+          T.slice_equal "ab\ncd\n" "ab\nxy\n" a.(0) b.(0)
+          && not (T.slice_equal "ab\ncd\n" "ab\nxy\n" a.(1) b.(1))
+          && a.(0).T.hash = b.(0).T.hash)
+      && List.length (T.diff_index_ops ~na:3 ~nb:3 ~eq:(fun i j -> i = j))
+         = 3
+      && T.patch_header "f.txt" = hdr308 "f.txt"
+      && String.length (String.make 67 '=') = 67
+      && T.range_text 1 1 = "1" && T.range_text 1 0 = "1,0"
+      && T.range_text 0 0 = "0,0" && T.range_text 5 3 = "5,3");
+   check "D308 structured patch hunks"
+     (T.structured_patch "f" "a\nb\n" "a\nb\n" = (hdr308 "f", 0, 0)
+      && T.structured_patch "f" "a\nb\nc\n" "a\nx\nc\n"
+         = (hdr308 "f" ^ "@@ -1,3 +1,3 @@\n a\n-b\n+x\n c\n", 1, 1)
+      && T.structured_patch "f" "a\nb" "a\nx"
+         = ( hdr308 "f"
+             ^ "@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n\
+                +x\n\\ No newline at end of file\n",
+             1, 1 )
+      && T.structured_patch "f" "a\n" "a\nb\n"
+         = (hdr308 "f" ^ "@@ -1 +1,2 @@\n a\n+b\n", 1, 0)
+      && T.structured_patch "f" "a\nb\n" "a\n"
+         = (hdr308 "f" ^ "@@ -1,2 +1 @@\n a\n-b\n", 0, 1)
+      && T.structured_patch "f" "" "a\n"
+         = (hdr308 "f" ^ "@@ -0,0 +1 @@\n+a\n", 1, 0)
+      && (let before =
+            String.concat ""
+              (List.init 20 (fun i -> Printf.sprintf "l%d\n" i))
+          and after =
+            String.concat ""
+              (List.init 20 (fun i ->
+                   if i = 0 || i = 19 then "X\n"
+                   else Printf.sprintf "l%d\n" i))
+          in
+          let patch, add, del = T.structured_patch "f" before after in
+          add = 2 && del = 2
+          && patch
+             = hdr308 "f"
+               ^ "@@ -1,5 +1,5 @@\n-l0\n+X\n l1\n l2\n l3\n l4\n\
+                  @@ -16,5 +16,5 @@\n l15\n l16\n l17\n l18\n-l19\n+X\n")
+      && (let before =
+            String.concat ""
+              (List.init 12 (fun i -> Printf.sprintf "l%d\n" i))
+          and after =
+            String.concat ""
+              (List.init 12 (fun i ->
+                   if i = 0 || i = 9 then "X\n"
+                   else Printf.sprintf "l%d\n" i))
+          in
+          let patch, add, del = T.structured_patch "f" before after in
+          add = 2 && del = 2
+          && patch
+             = hdr308 "f"
+               ^ "@@ -1,12 +1,12 @@\n-l0\n+X\n l1\n l2\n l3\n l4\n l5\n \
+                  l6\n l7\n l8\n-l9\n+X\n l10\n l11\n"));
+   check "D308 file diff whole and modified"
+     ((let d = T.file_diff ~status:T.Added "f" "" "a\nb\n" in
+       d.T.file = "f" && d.T.additions = 2 && d.T.deletions = 0
+       && d.T.status = T.Added
+       && d.T.patch = hdr308 "f" ^ "@@ -0,0 +1,2 @@\n+a\n+b\n")
+      && (let d = T.file_diff ~status:T.Added "f" "" "a\nb" in
+          d.T.additions = 2
+          && d.T.patch
+             = hdr308 "f"
+               ^ "@@ -0,0 +1,2 @@\n+a\n+b\n\\ No newline at end of file\n")
+      && (let d = T.file_diff ~status:T.Deleted "f" "a\nb\n" "" in
+          d.T.additions = 0 && d.T.deletions = 2
+          && d.T.status = T.Deleted
+          && d.T.patch = hdr308 "f" ^ "@@ -1,2 +0,0 @@\n-a\n-b\n")
+      && (let d = T.file_diff "f" "" "" in
+          d.T.additions = 0 && d.T.deletions = 0
+          && d.T.status = T.Modified && d.T.patch = hdr308 "f")
+      && (T.file_diff ~status:T.Deleted "f" "" "").T.status = T.Deleted
+      && (let d = T.file_diff "f" "a\n" "b\n" in
+          d.T.additions = 1 && d.T.deletions = 1
+          && d.T.patch = hdr308 "f" ^ "@@ -1 +1 @@\n-a\n+b\n")
+      && (let d = T.file_diff "f" "" "only" in
+          d.T.additions = 1 && d.T.status = T.Modified
+          && d.T.patch
+             = hdr308 "f"
+               ^ "@@ -0,0 +1,1 @@\n+only\n\\ No newline at end of file\n")
+      && (let d = T.file_diff "f" "" "\n\n" in
+          d.T.additions = 2
+          && d.T.patch = hdr308 "f" ^ "@@ -0,0 +1,2 @@\n+\n+\n")
+      && (let d = T.file_diff "f" "a\r\nb\r\n" "a\r\nx\r\n" in
+          d.T.additions = 1 && d.T.deletions = 1
+          && d.T.patch
+             = hdr308 "f" ^ "@@ -1,2 +1,2 @@\n a\r\n-b\r\n+x\r\n"));
+   check "D308 resolve target"
+     ((let t = T.resolve_target ~cwd:"/proj" "src/a.txt" in
+       t.T.absolute = "/proj/src/a.txt" && t.T.resource = "src/a.txt"
+       && not t.T.external_ && t.T.external_directory = None)
+      && (let t = T.resolve_target ~cwd:"/proj" "src/../a.txt" in
+          t.T.absolute = "/proj/a.txt" && t.T.resource = "a.txt"
+          && not t.T.external_)
+      && (let t = T.resolve_target ~cwd:"/proj" "/other/a.txt" in
+          t.T.absolute = "/other/a.txt" && t.T.resource = "/other/a.txt"
+          && t.T.external_
+          && (match t.T.external_directory with
+              | Some e ->
+                  e.File_access.directory = "/other"
+                  && e.File_access.resource = "/other/*"
+                  && e.File_access.save = Some "/other/*"
+              | None -> false))
+      && (let t = T.resolve_target ~cwd:"/proj" "../a.txt" in
+          t.T.absolute = "/a.txt" && t.T.resource = "/a.txt"
+          && t.T.external_
+          && (match t.T.external_directory with
+              | Some e ->
+                  e.File_access.directory = "/"
+                  && e.File_access.resource = "/*"
+              | None -> false))
+      && (let t = T.resolve_target ~cwd:"/proj" "/proj/a.txt" in
+          t.T.resource = "a.txt" && not t.T.external_)
+      && (let t = T.resolve_target ~cwd:"/proj" "." in
+          t.T.absolute = "/proj" && t.T.resource = "."
+          && not t.T.external_)
+      && (let t =
+            T.resolve_target ~cwd:"/proj/sub"
+              ~project_directory:"/proj" "../a.txt"
+          in
+          t.T.absolute = "/proj/a.txt" && t.T.resource = "../a.txt"
+          && not t.T.external_)
+      && (let t =
+            T.resolve_target ~cwd:"/proj" ~home:"/home/u" "~/a.txt"
+          in
+          t.T.absolute = "/home/u/a.txt" && t.T.external_));
+   check "D308 permission requests denied"
+     ((let t = T.resolve_target ~cwd:"/proj" "a.txt" in
+       T.external_request t = None
+       && (let r = T.edit_request t None in
+           r.T.action = "edit" && r.T.resources = [ "a.txt" ]
+           && r.T.save = [ "*" ] && r.T.files = None
+           && r.T.metadata = None)
+       && (let r =
+             T.edit_request t (Some (T.file_diff "a.txt" "a\n" "b\n"))
+           in
+           match r.T.files with
+           | Some [ d ] -> d.T.file = "a.txt" && d.T.additions = 1
+           | _ -> false)
+       && T.denied (T.edit_request t None)
+          = Error "Permission denied: edit")
+      && (let t = T.resolve_target ~cwd:"/proj" "/other/a.txt" in
+          (match T.external_request t with
+           | Some r ->
+               r.T.action = "external_directory"
+               && r.T.resources = [ "/other/*" ]
+               && r.T.save = [ "/other/*" ] && r.T.files = None
+               && r.T.metadata = None
+               && T.denied r = Error "Permission denied: external_directory"
+           | None -> false)
+          && (match
+                T.external_request
+                  ~metadata:
+                    [ ("filepath", "/other/a.txt"); ("parentDir", "/other") ]
+                  t
+              with
+              | Some r ->
+                  r.T.metadata
+                  = Some
+                      [ ("filepath", "/other/a.txt");
+                        ("parentDir", "/other") ]
+              | None -> false))
+      && (match T.permission_requests ~cwd:"/proj" "a.txt" None with
+          | [ r ] -> r.T.action = "edit" && r.T.resources = [ "a.txt" ]
+          | _ -> false)
+      && (match
+            T.permission_requests ~cwd:"/proj" "/other/a.txt" None
+          with
+          | [ r1; r2 ] ->
+              r1.T.action = "external_directory" && r2.T.action = "edit"
+              && r2.T.resources = [ "/other/a.txt" ]
+          | _ -> false));
+   check "D308 find normalize unicode line tiers"
+     (matches308 (T.find_occurrences "aaa" "") = []
+      && matches308 (T.find_occurrences "aaaa" "aa") = [ (0, 2); (2, 4) ]
+      && matches308 (T.find_occurrences "aaa" "aa") = [ (0, 2) ]
+      && matches308 (T.find_occurrences "abc" "z") = []
+      && matches308 (T.find_occurrences "abc" "abc") = [ (0, 3) ]
+      && T.normalize_codepoint 0x2018 = Some '\''
+      && T.normalize_codepoint 0x2019 = Some '\''
+      && T.normalize_codepoint 0x201C = Some '"'
+      && T.normalize_codepoint 0x201D = Some '"'
+      && T.normalize_codepoint 0x2013 = Some '-'
+      && T.normalize_codepoint 0x2014 = Some '-'
+      && T.normalize_codepoint 0x2212 = Some '-'
+      && T.normalize_codepoint 0x00A0 = Some ' '
+      && T.normalize_codepoint 0x2003 = Some ' '
+      && T.normalize_codepoint 0x3000 = Some ' '
+      && T.normalize_codepoint 0x202F = Some ' '
+      && T.normalize_codepoint 0x0041 = None
+      && T.normalize_codepoint 0x00E9 = None
+      && T.normalize_codepoint 0x2028 = None
+      && T.normalize_codepoint 0x200B = None
+      && T.normalize_codepoint 0xFEFF = None
+      && T.normalize_for_match
+           "\xe2\x80\x9chi\xe2\x80\x9d \xe2\x80\x94 it\xe2\x80\x99s\xc2\xa0ok"
+         = "\"hi\" - it's ok"
+      && T.normalize_for_match "plain" = "plain"
+      && matches308
+           (T.find_unicode_occurrences "a \xe2\x80\x9chi\xe2\x80\x9d b"
+              "\"hi\"")
+         = [ (2, 10) ]
+      && matches308
+           (T.find_unicode_occurrences "a \"hi\" b"
+              "\xe2\x80\x9chi\xe2\x80\x9d")
+         = [ (2, 6) ]
+      && matches308 (T.find_unicode_occurrences "abc" "") = []
+      && matches308 (T.find_unicode_occurrences "abc" "z") = []
+      && matches308 (T.find_line_occurrences "a  \nb\t\nc\n" "a\nb\n")
+         = [ (0, 7) ]
+      && matches308 (T.find_line_occurrences "a  \nb  \n" "a\nb")
+         = [ (0, 7) ]
+      && matches308 (T.find_line_occurrences "a  \r\nb\r\n" "a\nb\n")
+         = [ (0, 8) ]
+      && matches308 (T.find_line_occurrences "a\n" "") = []
+      && matches308 (T.find_line_occurrences "a\n" "\n") = []
+      && matches308 (T.find_line_occurrences "x \nx \nx \n" "x\nx\n")
+         = [ (0, 6) ]
+      && matches308 (T.find_line_occurrences "a  \nb  " "a\nb\n") = []);
+   check "D308 line ending align region endings"
+     (T.has_bare_lf "a\nb" && not (T.has_bare_lf "a\r\nb\r\n")
+      && T.has_bare_lf "a\r\nb\n" && not (T.has_bare_lf "abc")
+      && T.has_bare_lf "\nabc" && not (T.has_bare_lf "a\rb")
+      && T.line_ending "a\nb\n" "FB" = "\n"
+      && T.line_ending "a\r\nb\r\n" "FB" = "\r\n"
+      && T.line_ending "abc" "FB" = "FB"
+      && T.line_ending "a\rb" "FB" = "FB"
+      && T.line_ending "a\r\nb\n" "FB" = "FB"
+      && T.line_ending "a\r\nb\r\nc\n" "FB" = "\r\n"
+      && T.line_ending "a\r\nb\nc\n" "FB" = "\n"
+      && T.line_ending "" "FB" = "FB"
+      && T.align_lines [ "a"; "b" ] [ "a"; "b" ]
+         = [| Some 0; Some 1 |]
+      && T.align_lines [ "a"; "c" ] [ "a"; "b"; "c" ]
+         = [| Some 0; None; Some 1 |]
+      && T.align_lines [ "a"; "b"; "c" ] [ "a"; "c" ]
+         = [| Some 0; Some 2 |]
+      && T.align_lines [ "a"; "b"; "c" ] [ "a"; "x"; "c" ]
+         = [| Some 0; Some 1; Some 2 |]
+      && T.align_lines [] [ "a" ] = [| None |]
+      && T.align_lines [ "a" ] [] = [||]
+      && T.align_lines [ "a"; "a" ] [ "a" ] = [| Some 0 |]
+      && T.with_region_endings "a\r\nb\r\n" "x" "\r\n" = "x"
+      && T.with_region_endings "abc" "x\ny" "\r\n" = "x\r\ny"
+      && T.with_region_endings "abc" "x\ny" "\n" = "x\ny"
+      && T.with_region_endings "a\nb\n" "x\ny\n" "\n" = "x\ny\n"
+      && T.with_region_endings "a\r\nb\r\n" "x\ny\n" "\r\n"
+         = "x\r\ny\r\n"
+      && T.with_region_endings "a\r\nb\nc\r\n" "a\nB\nc\n" "\n"
+         = "a\r\nB\nc\r\n"
+      && T.with_region_endings "a\r\nb\n" "a\nnew\nb\n" "\r\n"
+         = "a\r\nnew\r\nb\n");
+   check "D308 match view and miss hint"
+     ((let ms, repl = T.match_view "a\nb\nc\n" "b" "x" in
+       matches308 ms = [ (2, 3) ]
+       && List.map repl ms = [ "x" ])
+      && (let ms, repl = T.match_view "a\r\nb\r\nc\r\n" "b\n" "x\n" in
+          matches308 ms = [ (3, 6) ] && List.map repl ms = [ "x\r\n" ])
+      && (let ms, repl =
+            T.match_view "say \xe2\x80\x9chi\xe2\x80\x9d\n" "\"hi\""
+              "\"yo\""
+          in
+          matches308 ms = [ (4, 12) ] && List.map repl ms = [ "\"yo\"" ])
+      && (let ms, repl = T.match_view "a  \nb\t\n" "a\nb\n" "x\ny\n" in
+          matches308 ms = [ (0, 7) ] && List.map repl ms = [ "x\ny\n" ])
+      && (let ms, _ = T.match_view "a\nb\n" "z" "x" in ms = [])
+      && (let ms, repl = T.match_view "x\nx\n" "x" "y" in
+          matches308 ms = [ (0, 1); (2, 3) ]
+          && List.map repl ms = [ "y"; "y" ])
+      && (let ms, repl =
+            T.match_view "a\r\n\xe2\x80\x9chi\xe2\x80\x9d\r\n" "\"hi\"\n"
+              "\"yo\"\n"
+          in
+          matches308 ms = [ (3, 13) ]
+          && List.map repl ms = [ "\"yo\"\r\n" ])
+      && T.hint_lines = 12 && T.hint_line_length = 200
+      && T.miss_hint "the quick brown fox jumps over\n" "zzz"
+           "the quick brown fox jumps"
+         = Some
+             "newString is already in the file, so this edit may \
+              already be applied."
+      && T.miss_hint "abcdefghij\n" "zzz" "abcdefghij" = None
+      && T.miss_hint "alpha\nbeta\ngamma\n" "alpha\nBETA\ngamma" "x"
+         = Some "The closest lines in the file:\n1: alpha\n2: beta\n3: gamma"
+      && T.miss_hint "alpha\nbeta\n" "zzz\nyyy" "x" = None
+      && T.miss_hint "alpha\nbeta\ngamma\ndelta\n" "alpha\nzzz\nyyy\nwww"
+           "x"
+         = None
+      && T.miss_hint "  alpha   beta  \ngamma\n" "alpha beta\ngamma" "x"
+         = Some
+             "The closest lines in the file:\n1:   alpha   beta  \n2: gamma");
+   check "D308 tool identities descriptions"
+     (T.Edit.name = "edit" && T.Edit.id = "opencode.tool.edit"
+      && T.Edit.permission_action = "edit" && not T.Edit.codemode
+      && String.length T.Edit.description = 950
+      && String.length T.Edit.codemode_description = 332
+      && contains T.Edit.description "replaceAll"
+      && contains T.Edit.description "UNIQUE"
+      && T.Write.name = "write" && T.Write.id = "opencode.tool.write"
+      && T.Write.permission_action = "edit" && not T.Write.codemode
+      && T.Write.description
+         = "Writes a file to the local filesystem, overwriting if one \
+            exists.\n\nMissing parent directories are created \
+            automatically.\n\nUse this tool to create new files or \
+            overwrite existing files. For partial changes, use the edit \
+            tool instead."
+      && contains T.Write.codemode_description "overwrite"
+      && T.Patch.name = "patch" && T.Patch.id = "opencode.tool.patch"
+      && T.Patch.permission_action = "edit" && not T.Patch.codemode
+      && String.length T.Patch.codemode_description = 307
+      && contains T.Patch.codemode_description "*** Begin Patch"
+      && (match
+            T.Edit.permission_requests ~cwd:"/proj"
+              { T.Edit.path = "a.txt"; old_string = "a";
+                new_string = "b"; replace_all = false }
+          with
+          | [ r ] -> r.T.action = "edit" && r.T.files = None
+          | _ -> false)
+      && (match
+            T.Write.permission_requests ~cwd:"/proj"
+              { T.Write.path = "/other/a.txt"; content = "x" }
+          with
+          | [ r1; r2 ] ->
+              r1.T.action = "external_directory" && r2.T.action = "edit"
+          | _ -> false));
+   check "D308 execute error wording"
+     (let scratch308 = "/tmp/d308-scratch-nonexistent-1038" in
+      T.Edit.execute_locked ~cwd:scratch308 ~authorize:(fun _ -> true)
+        { T.Edit.path = "a.txt"; old_string = "x"; new_string = "x";
+          replace_all = false }
+      = Error "No changes to apply: oldString and newString are identical."
+      && T.Edit.execute_locked ~cwd:scratch308 ~authorize:(fun _ -> true)
+           { T.Edit.path = "a.txt"; old_string = ""; new_string = "x";
+             replace_all = false }
+         = Error
+             "oldString must not be empty. Use write to create or \
+              overwrite a file."
+      && T.Edit.execute_locked ~cwd:scratch308 ~authorize:(fun _ -> true)
+           { T.Edit.path = "a.txt"; old_string = "x"; new_string = "y";
+             replace_all = false }
+         = Error "File not found: a.txt"
+      && T.Edit.execute_locked ~cwd:scratch308 ~authorize:(fun _ -> false)
+           { T.Edit.path = "/other/a.txt"; old_string = "x";
+             new_string = "y"; replace_all = false }
+         = Error "Permission denied: external_directory"
+      && T.Write.execute_locked ~cwd:scratch308 ~authorize:(fun _ -> false)
+           { T.Write.path = "/other/a.txt"; content = "x" }
+         = Error "Permission denied: external_directory"
+      && T.Write.execute_locked ~cwd:scratch308 ~authorize:(fun _ -> false)
+           { T.Write.path = "a.txt"; content = "x" }
+         = Error "Permission denied: edit");
+   check "D308 scratch roundtrip"
+     (let dir308 =
+        "/tmp/d308-scratch-1038-" ^ string_of_int (Unix.getpid ())
+        ^ "-" ^ string_of_int (int_of_float (Unix.time ()))
+      in
+      let cwd308 = dir308 in
+      let write308 path content =
+        T.Write.execute ~cwd:cwd308 ~authorize:(fun _ -> true)
+          { T.Write.path = path; content }
+      in
+      let edit308 ?(allows_read = false) ?format_file path old_string
+          new_string replace_all =
+        T.Edit.execute ~cwd:cwd308 ~authorize:(fun _ -> true)
+          ~allows_read ?format_file
+          { T.Edit.path = path; old_string; new_string; replace_all }
+      in
+      (match write308 "sub/a.txt" "hello\nworld\n" with
+       | Ok r ->
+           r.T.Write.output = "Created file successfully: sub/a.txt"
+           && r.T.Write.resource = "sub/a.txt" && not r.T.Write.existed
+           && r.T.Write.diff.T.additions = 2
+           && r.T.Write.diff.T.deletions = 0
+           && r.T.Write.diff.T.status = T.Added
+       | Error _ -> false)
+      && T.read_whole (dir308 ^ "/sub/a.txt") = "hello\nworld\n"
+      && (match write308 "sub/a.txt" "hello\nthere\n" with
+          | Ok r ->
+              r.T.Write.output = "Wrote file successfully: sub/a.txt"
+              && r.T.Write.existed && r.T.Write.diff.T.additions = 1
+              && r.T.Write.diff.T.deletions = 1
+          | Error _ -> false)
+      && (match edit308 "sub/a.txt" "there" "world" false with
+          | Ok r ->
+              r.T.Edit.output = "Edited sub/a.txt (1 replacement)"
+              && r.T.Edit.resource = "sub/a.txt"
+              && r.T.Edit.replacements = 1
+              && r.T.Edit.diff.T.additions = 1
+              && r.T.Edit.diff.T.deletions = 1
+          | Error _ -> false)
+      && T.read_whole (dir308 ^ "/sub/a.txt") = "hello\nworld\n"
+      && edit308 "sub/a.txt" "zzz" "y" false
+         = Error
+             "Could not find oldString in sub/a.txt. It must match \
+              exactly, including whitespace and indentation."
+      && edit308 ~allows_read:true "sub/a.txt" "hello\nWORLD" "y" false
+         = Error
+             "Could not find oldString in sub/a.txt. It must match \
+              exactly, including whitespace and indentation.\n\nThe \
+              closest lines in the file:\n1: hello"
+      && edit308 "sub/a.txt" "l" "L" false
+         = Error
+             "Found 3 matches for oldString, but expected exactly one. \
+              Add more surrounding context to make oldString unique, or \
+              set replaceAll to true to replace every occurrence."
+      && (match edit308 "sub/a.txt" "l" "L" true with
+          | Ok r ->
+              r.T.Edit.output = "Edited sub/a.txt (3 replacements)"
+              && r.T.Edit.replacements = 3
+          | Error _ -> false)
+      && T.read_whole (dir308 ^ "/sub/a.txt") = "heLLo\nworLd\n"
+      && edit308 "sub" "x" "y" false
+         = Error "Path is a directory, not a file: sub"
+      && (match write308 "." "x" with
+          | Error e -> e = "Unable to write ."
+          | Ok _ -> false)
+      && (ignore (write308 "bom.txt" "\xef\xbb\xbfhi\n");
+          T.read_whole (dir308 ^ "/bom.txt") = "\xef\xbb\xbfhi\n")
+      && (ignore (edit308 "bom.txt" "hi" "yo" false);
+          T.read_whole (dir308 ^ "/bom.txt") = "\xef\xbb\xbfyo\n")
+      && (ignore (write308 "bom.txt" "plain\n");
+          T.read_whole (dir308 ^ "/bom.txt") = "\xef\xbb\xbfplain\n")
+      && (ignore (write308 "crlf.txt" "a\r\nb\r\n");
+          ignore (edit308 "crlf.txt" "b\n" "x\ny\n" false);
+          T.read_whole (dir308 ^ "/crlf.txt") = "a\r\nx\r\ny\r\n")
+      && (ignore (write308 "e.txt" "a\nb\n");
+          (match edit308 "e.txt" "a\n" "a\r\n" false with
+           | Ok r -> r.T.Edit.replacements = 1
+           | Error _ -> false)
+          && T.read_whole (dir308 ^ "/e.txt") = "a\r\nb\n")
+      && (ignore
+            (write308 "u.txt"
+               "say \xe2\x80\x9chi\xe2\x80\x9d  \nnext\t\n");
+          ignore (edit308 "u.txt" "\"hi\"" "\"yo\"" false);
+          T.read_whole (dir308 ^ "/u.txt")
+          = "say \"yo\"  \nnext\t\n"
+          && (ignore (edit308 "u.txt" "next\n" "done\n" false);
+              T.read_whole (dir308 ^ "/u.txt")
+              = "say \"yo\"  \ndone\n"))
+      && (T.write_whole (dir308 ^ "/bin.dat") "a\xffb\n";
+          edit308 "bin.dat" "a" "z" false
+          = Error
+              "Unable to edit bin.dat: file is not valid UTF-8. It was \
+               left unchanged because rewriting it as text would replace \
+               every byte that is not UTF-8 with U+FFFD; change it with \
+               a tool that preserves its bytes, or convert it to UTF-8 \
+               first"
+          && (match write308 "bin.dat" "new\n" with
+              | Ok r ->
+                  r.T.Write.existed && r.T.Write.diff.T.additions = 1
+                  && r.T.Write.diff.T.deletions = 1
+              | Error _ -> false))
+      && (let fmt308 path =
+            T.write_whole path "formatted\n";
+            true
+          in
+          (match
+             edit308 ~format_file:fmt308 "e.txt" "b" "y" false
+           with
+           | Ok r -> r.T.Edit.replacements = 1
+           | Error _ -> false)
+          && T.read_whole (dir308 ^ "/e.txt") = "formatted\n")
+      && (let t308 = T.resolve_target ~cwd:cwd308 "deep/nested/f.txt" in
+          T.commit_text t308 "content\n" = (false, false)
+          && T.read_whole (dir308 ^ "/deep/nested/f.txt") = "content\n"
+          && T.commit_text t308 "\xef\xbb\xbfcontent2\n" = (true, true)
+          && T.read_whole (dir308 ^ "/deep/nested/f.txt")
+             = "\xef\xbb\xbfcontent2\n")
+      && (T.mkdir_p (dir308 ^ "/x/y/z");
+          Sys.file_exists (dir308 ^ "/x/y/z")
+          && (T.mkdir_p "";
+              T.mkdir_p ".";
+              T.mkdir_p "/";
+              true))));
   print_endline "test_serve_slice_a ok"
