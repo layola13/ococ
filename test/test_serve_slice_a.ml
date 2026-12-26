@@ -120088,4 +120088,291 @@ None, None ));
       isolated
       && E.get E.global "d403-fresh-xhj1856" = None));
 
+  (* D404 (self-select, serve P0, codemode skipped):
+     Location_watcher_policy deep boundary remainder. D81 pinned
+     basics, D227 listener order/reentrancy basics and D369 replay
+     order, empty-add notify, middle disposal, same-listener
+     removal, raising listener and scale; this face deepens the
+     remainder: current/listener spine identity and snapshot
+     retention, first/last/reverse disposal sequences, identical
+     update closure disposal, observe/dispose during notify
+     snapshot behaviour, exact reentrant-transform call sequence,
+     captured-editor ghost after disposal, editor.list
+     interleaving across reload, raising-transform registration persistence, listener raising during disposal, verbatim byte
+     patterns, many-listener order, noop-transform rebuild,
+     re-observe after dispose and cross-instance closure feed
+     re-reading its source on reload.
+     Probe-verified against verbatim lib/location_watcher_policy.ml
+     with its Plugin_transform/Json dependencies; native deferred.
+     Residuals pinned as-is for muse ruling: current and listener
+     arguments hand back the stored list itself, a raising
+     transform stays registered until disposed, and disposing a
+     listener during notify does not stop its in-flight call. *)
+  (let module P = Location_watcher_policy in
+   let drop404 (_ : unit -> unit) = () in
+   check "D404 current spine stable then replaced on transform"
+     (let p = P.create () in
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let s1 = P.current p in
+      let stable = s1 == P.current p in
+      drop404 (P.transform p (fun e -> e.P.add [ "b" ]));
+      stable && s1 = [ "a" ] && P.current p = [ "a"; "b" ]
+      && not (s1 == P.current p));
+   check "D404 listener arg is current spine snapshot retained"
+     (let p = P.create () in
+      let first = ref [] in
+      let physical = ref false in
+      drop404
+        (P.observe p (fun v ->
+             physical := v == P.current p;
+             if !first = [] then first := v));
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let was_physical = !physical in
+      drop404 (P.transform p (fun e -> e.P.add [ "b" ]));
+      was_physical && !first = [ "a" ] && P.current p = [ "a"; "b" ]);
+   check "D404 dispose first transform replays remainder"
+     (let p = P.create () in
+      let seen = ref [] in
+      let dispose_a = P.transform p (fun e -> e.P.add [ "a" ]) in
+      drop404 (P.transform p (fun e -> e.P.add [ "b" ]));
+      drop404 (P.transform p (fun e -> e.P.add [ "c" ]));
+      drop404 (P.observe p (fun v -> seen := v :: !seen));
+      dispose_a ();
+      P.current p = [ "b"; "c" ] && !seen = [ [ "b"; "c" ] ]);
+   check "D404 dispose last transform replays prefix"
+     (let p = P.create () in
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      drop404 (P.transform p (fun e -> e.P.add [ "b" ]));
+      let dispose_c = P.transform p (fun e -> e.P.add [ "c" ]) in
+      dispose_c ();
+      P.current p = [ "a"; "b" ]);
+   check "D404 dispose all reverse stepwise notifications"
+     (let p = P.create () in
+      let seen = ref [] in
+      let da = P.transform p (fun e -> e.P.add [ "a" ]) in
+      let db = P.transform p (fun e -> e.P.add [ "b" ]) in
+      let dc = P.transform p (fun e -> e.P.add [ "c" ]) in
+      drop404 (P.observe p (fun v -> seen := v :: !seen));
+      dc ();
+      db ();
+      da ();
+      List.rev !seen = [ [ "a"; "b" ]; [ "a" ]; [] ]
+      && P.current p = []);
+   check "D404 identical update closure dispose one leaves one"
+     (let p = P.create () in
+      let update e = e.P.add [ "x" ] in
+      let d1 = P.transform p update in
+      drop404 (P.transform p update);
+      let both = P.current p in
+      d1 ();
+      both = [ "x"; "x" ] && P.current p = [ "x" ]);
+   check "D404 dispose middle listener remaining order"
+     (let p = P.create () in
+      let seen = ref [] in
+      drop404 (P.observe p (fun _ -> seen := "l1" :: !seen));
+      let dispose_mid = P.observe p (fun _ -> seen := "l2" :: !seen) in
+      drop404 (P.observe p (fun _ -> seen := "l3" :: !seen));
+      dispose_mid ();
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      List.rev !seen = [ "l1"; "l3" ]);
+   check "D404 observe during notify starts next round"
+     (let p = P.create () in
+      let seen = ref [] in
+      let armed = ref true in
+      drop404
+        (P.observe p (fun v ->
+             seen := ("l1", v) :: !seen;
+             if !armed then begin
+               armed := false;
+               drop404
+                 (P.observe p (fun w -> seen := ("l2", w) :: !seen))
+             end));
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let first_round = List.rev !seen in
+      drop404 (P.transform p (fun e -> e.P.add [ "b" ]));
+      first_round = [ ("l1", [ "a" ]) ]
+      && List.rev !seen
+         = [ ("l1", [ "a" ]); ("l1", [ "a"; "b" ]);
+             ("l2", [ "a"; "b" ]) ]);
+   check "D404 dispose other during notify still called in flight"
+     (let p = P.create () in
+      let seen = ref [] in
+      let dispose_l2 = ref (fun () -> ()) in
+      let armed = ref true in
+      drop404
+        (P.observe p (fun v ->
+             seen := ("l1", v) :: !seen;
+             if !armed then begin
+               armed := false;
+               !dispose_l2 ()
+             end));
+      dispose_l2 := P.observe p (fun v -> seen := ("l2", v) :: !seen);
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      drop404 (P.transform p (fun e -> e.P.add [ "b" ]));
+      List.rev !seen
+      = [ ("l1", [ "a" ]); ("l2", [ "a" ]); ("l1", [ "a"; "b" ]) ]);
+   check "D404 reentrant transform exact call sequence"
+     (let p = P.create () in
+      let seen = ref [] in
+      let armed = ref true in
+      drop404
+        (P.observe p (fun v ->
+             seen := ("l1", v) :: !seen;
+             if !armed then begin
+               armed := false;
+               drop404 (P.transform p (fun e -> e.P.add [ "b" ]))
+             end));
+      drop404 (P.observe p (fun v -> seen := ("l2", v) :: !seen));
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      List.rev !seen
+      = [ ("l1", [ "a" ]); ("l1", [ "a"; "b" ]);
+          ("l2", [ "a"; "b" ]); ("l2", [ "a"; "b" ]) ]
+      && P.current p = [ "a"; "b" ]);
+   check "D404 captured editor ghost after dispose invisible"
+     (let p = P.create () in
+      let captured = ref None in
+      let dispose =
+        P.transform p (fun e ->
+            captured := Some e;
+            e.P.add [ "a" ])
+      in
+      dispose ();
+      match !captured with
+      | None -> false
+      | Some ed ->
+          ed.P.add [ "ghost" ];
+          P.current p = [] && ed.P.list () = [ "a"; "ghost" ]);
+   check "D404 editor list interleaving replayed on reload"
+     (let p = P.create () in
+      let seen = ref [] in
+      drop404
+        (P.transform p (fun e ->
+             seen := e.P.list () :: !seen;
+             e.P.add [ "a" ];
+             seen := e.P.list () :: !seen;
+             e.P.add [ "b"; "c" ];
+             seen := e.P.list () :: !seen));
+      let first = List.rev !seen in
+      P.reload p;
+      first = [ []; [ "a" ]; [ "a"; "b"; "c" ] ]
+      && List.rev !seen
+         = [ []; [ "a" ]; [ "a"; "b"; "c" ]; []; [ "a" ];
+             [ "a"; "b"; "c" ] ]
+      && P.current p = [ "a"; "b"; "c" ]);
+   check "D404 raising transform stays registered read reraises"
+     (let p = P.create () in
+      let runs = ref 0 in
+      let outcome1 =
+        try
+          drop404
+            (P.transform p (fun e ->
+                 incr runs;
+                 e.P.add [ "x" ];
+                 failwith "d404 transform boom"));
+          "no"
+        with Failure m -> m
+      in
+      (* The failed registration is unreachable through the public
+         API once transform raises, so recovery is by a fresh
+         instance; pin that this instance keeps raising on read. *)
+      let outcome2 =
+        try
+          ignore (P.current p);
+          "no"
+        with Failure m -> m
+      in
+      outcome1 = "d404 transform boom"
+      && outcome2 = "d404 transform boom" && !runs = 2);
+   check "D404 listener raising during dispose state removed"
+     (let p = P.create () in
+      let dispose = P.transform p (fun e -> e.P.add [ "a" ]) in
+      let calls = ref 0 in
+      drop404
+        (P.observe p (fun v ->
+             incr calls;
+             if v = [] then failwith "d404 dispose boom"));
+      let outcome =
+        try
+          dispose ();
+          "no"
+        with Failure m -> m
+      in
+      let after = P.current p in
+      dispose ();
+      outcome = "d404 dispose boom" && after = [] && !calls = 1
+      && P.current p = []);
+   check "D404 byte patterns verbatim distinct"
+     (let p = P.create () in
+      let pats =
+        [ ""; "\000"; "\255\254"; "A"; "a"; "ab"; "a/b"; " a"; "a " ]
+      in
+      drop404 (P.transform p (fun e -> e.P.add pats));
+      P.current p = pats && List.length (P.current p) = 9);
+   check "D404 same input list added twice duplicates"
+     (let p = P.create () in
+      let pats = [ "x"; "y" ] in
+      drop404
+        (P.transform p (fun e ->
+             e.P.add pats;
+             e.P.add pats));
+      P.current p = [ "x"; "y"; "x"; "y" ] && pats = [ "x"; "y" ]);
+   check "D404 many listeners notified in order"
+     (let p = P.create () in
+      let seen = ref [] in
+      for i = 0 to 49 do
+        let i = i in
+        drop404 (P.observe p (fun _ -> seen := i :: !seen))
+      done;
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      List.rev !seen = List.init 50 (fun i -> i));
+   check "D404 reload after dispose does not resurrect"
+     (let p = P.create () in
+      let seen = ref [] in
+      let dispose = P.transform p (fun e -> e.P.add [ "a" ]) in
+      drop404 (P.observe p (fun v -> seen := v :: !seen));
+      dispose ();
+      P.reload p;
+      P.current p = [] && List.rev !seen = [ []; [] ]);
+   check "D404 generated reverse patterns order ends"
+     (let p = P.create () in
+      drop404
+        (P.transform p (fun e ->
+             e.P.add (List.init 100 (fun i -> string_of_int (99 - i)))));
+      let cur = P.current p in
+      List.length cur = 100 && List.hd cur = "99"
+      && List.nth cur 50 = "49" && List.nth cur 99 = "0");
+   check "D404 noop transform rebuild reuses literal spine notifies"
+     (let p = P.create () in
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let before = P.current p in
+      let calls = ref 0 in
+      drop404 (P.observe p (fun _ -> incr calls));
+      drop404 (P.transform p (fun _ -> ()));
+      P.current p = [ "a" ] && before == P.current p
+      && !calls = 1);
+   check "D404 reobserve after dispose old dispose harmless"
+     (let p = P.create () in
+      let seen = ref [] in
+      let listener v = seen := v :: !seen in
+      let old_dispose = P.observe p listener in
+      old_dispose ();
+      drop404 (P.transform p (fun e -> e.P.add [ "a" ]));
+      let silent = !seen in
+      drop404 (P.observe p listener);
+      old_dispose ();
+      drop404 (P.transform p (fun e -> e.P.add [ "b" ]));
+      silent = [] && !seen = [ [ "a"; "b" ] ]);
+   check "D404 cross instance closure feed rereads on reload"
+     (let a = P.create () and b = P.create () in
+      let seen_b = ref [] in
+      let dispose_a = P.transform a (fun e -> e.P.add [ "x"; "y" ]) in
+      drop404 (P.observe b (fun v -> seen_b := v :: !seen_b));
+      drop404 (P.transform b (fun e -> e.P.add (P.current a)));
+      dispose_a ();
+      let cached = P.current b in
+      P.reload b;
+      P.current a = [] && cached = [ "x"; "y" ]
+      && P.current b = []
+      && List.rev !seen_b = [ [ "x"; "y" ]; [] ]));
+
   print_endline "test_serve_slice_a ok"
