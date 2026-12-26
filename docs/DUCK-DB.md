@@ -22833,3 +22833,138 @@ test_duck_phase232，100 项。
   唯一索引（phase232）；合法 UTF-8 blob
   往返成 text 型（phase231）；不声称 lion
   合并门槛满足。
+
+## 第二百三十五阶段（2026-12-27，差分/矩阵再扩、文档收口、打包冒烟、预算守成，保持 PIE）
+
+人话：不改产品代码（纯测试+文档），把剩余未
+验证项里本机可做的再扩一轮并逐项量读数。
+新增 test_duck_phase235，146 项。
+
+- 差分再扩（新形）：WITHOUT ROWID 复合 PK
+  父表 60 行 + 复合 FK 子表 150 行（ON UPDATE
+  CASCADE / ON DELETE RESTRICT、9 行 NULL 对）
+  + 复合 UNIQUE(a,b) 含 NULL 组合 120 行
+  （NULL/NULL 30 行）+ 部分唯一索引 + 表达式
+  默认值（6*7、'x'||'y'、1.0/4）与
+  CURRENT_TIMESTAMP 默认、表 CHECK 表 90 行
+  + COLLATE NOCASE 列与 NOCASE 唯一索引表
+  100 行 + TEXT/BLOB/NUMERIC/REAL 亲和与
+  INTEGER PRIMARY KEY DESC 表 80 行 + 复合
+  DESC 索引与 ORDER BY NULLS FIRST/LAST 表
+  120 行 + 嵌套 SAVEPOINT 回滚表（终局
+  40 行）；两轮 import→export→回导入→再导出
+  逐表 quote dump 逐格等（affinity 比类型稳
+  定列 id/t/n/r）、integrity ok、
+  foreign_key_check 空。形差精确钉死（本轮
+  实测 schema）：WITHOUT ROWID、复合 FK、
+  部分唯一 WHERE、CURRENT_TIMESTAMP 默认、
+  CHECK、索引 COLLATE NOCASE、复合 DESC
+  索引保留；复合 UNIQUE 导出为命名唯一索引
+  compuniq_a_b_unique_idx（语义等、名异）、
+  表达式默认值导出丢失（值已物化）、列级
+  COLLATE NOCASE 导出丢失（等值比较回
+  binary，显式 COLLATE 仍折叠）、BLOB/无
+  亲和列 REAL 往返成 text 型（文本形保持、
+  typeof 变）——均为已知形差，不声称
+  schema 逐字等。CHECK/DEFAULT 子查询形
+  sqlite 本身拒绝，已钉死。
+- 差分再扩（生成库扩规模）：store API 生成
+  140 会话×12 轮（phase234 为 120×12），含
+  一条 25 万字长消息，session_message
+  1680 行、33 表逐格等共 24654 格。诚实界
+  不变：合成真实形态，未跑模型、未碰真实
+  库，不是真实 opencode.db 本体差分。
+- FTS 再扩：unicode61 tokenchars '-_' 300
+  文档 5 查询 450 hits、trigram
+  case_sensitive 1 280 文档 5 查询 420
+  hits、porter unicode61 remove_diacritics 0
+  320 文档 5 查询以等非默认 bm25 权重
+  1.5/1.5 计 320 hits，三组均与 sqlite
+  FTS5 同序同分。CJK 超集偏离沿 phase231
+  明记；FTS 真实语料同序仍未验。
+- 矩阵再扩（CLI 第三轮）：duck 二进制对合成
+  文件逐项实跑 help 列命令、checkpoint
+  restart、pragma page_size/journal_mode 读、
+  pragma application_id 无映射 rc=1 拒绝
+  （精确钉死）、dot 形 .backup/.vacuum/
+  .recover、dump 到文件→import 回环行保持、
+  vacuum/import/pragma/sealed-info/unseal/
+  checkpoint 缺文件均 rc=1 不挂死。
+- CI 草案复核：.github/workflows/
+  duck-ci-draft.yml 静态钉死仍在（DRAFT —
+  NOT RUN、仅 workflow_dispatch、三 runner、
+  4.14.1、四二进制冒烟），草案未实跑，
+  Windows/macOS 仍未验证。
+- 预算守成：预算门复测绿，daemon idle
+  VmHWM 4188<4864、reader open 4020<4608、
+  reader point 4108<4608（KiB）。五项路由
+  打平口径仍以 phase228/229 定版 harness
+  为准；daemon 单独仍高于 sqlite，不声称
+  daemon 打平。
+- 打包冒烟（全链实跑）：release/build.sh
+  --out 临时目录 rc=0，stage guard ok（四
+  二进制齐、无捆绑 sqlite3），checksums
+  8/8 OK，tgz 11162720B、standalone
+  tar.gz 11161469B、四 debug 齐；解包四
+  二进制均 pie executable stripped
+  （opencode 28503368、duck 3089256、
+  duck-reader 2227848、sqrequest
+  1694600），四者 GLIBC 最高 2.29 低于
+  2.31 地板，隔离 HOME --version
+  （opencode v2.5.1）、session list 与
+  duck help 均 rc=0。
+
+剩余未验证清单（逐项现状）：
+- 真实 opencode.db 本体差分：未满足。生成库
+  差分已扩至 140 会话/33 表/24654 格逐格
+  等，但内容为合成；卡在无真实内容库可碰
+  （本机真实库为空壳），须有真实内容库本体
+  才能关。
+- FTS 真实语料同序：未验。合成语料已扩至
+  tokenchars/trigram case_sensitive/porter
+  rd0 同序同分，CJK 为已知超集偏离；卡在无
+  真实会话语料。
+- Windows/macOS 真机：未验。CI 草案文件已
+  入仓（手动触发）但未实跑；本机只验 Linux。
+- 真断电耐久：未验（无断电注入）；fsync
+  静态审计 + ack-then-kill 行为半边已钉，
+  目录 fsync best-effort，Windows 目录
+  fsync 语义不同未验。
+- geopoly oracle：无真差分，本机 sqlite3
+  无 geopoly 模块，维持实验性标注，不声称
+  与 sqlite geopoly 逐格等价。
+- 全量 runtest：本地只跑 test_duck_*，全量
+  归 CI（AGENTS.md 口径）。
+- 多机共享同一库文件不支持（单机数据库，
+  每机一份库靠上层同步）。
+
+- 验证：新增 test_duck_phase235 146/146 ok
+  （CI 草案静态钉死、差分新形两轮+形差钉死、
+  FTS tokenchars 300 文档 450 hits + trigram
+  case 280 文档 420 hits + porter rd0 权重
+  1.5/1.5 320 文档 320 hits、生成库差分
+  33 表 24654 格、CLI 矩阵第三轮、预算门
+  三项）。lib+bin 构建 rc=0（4.14.1 -j2，
+  四二进制 pie）。全量 test_duck_* 218 个可执行文件
+  8403 ok/0 fail（基线 8257 + 本阶段 146，
+  逐个亲跑，口径 OPENCODE_DUCK_DAEMON=off、
+  隔离 HOME）。
+  TMPDIR 钉 .tmp235 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分
+  未满足（生成库为合成真实形态、未跑模型、
+  未碰真实库）；FTS 真实语料同序未验、CJK
+  查询为超集偏离；Windows/macOS 真机未验
+  （CI 草案已入仓但未实跑）；全量 runtest
+  未跑（本地只跑 test_duck_*，全量归 CI）；
+  真断电耐久未验、目录 fsync best-effort；
+  geopoly 实验性、无真差分；多机共享同一
+  库文件不支持；复合 UNIQUE 导出为命名唯一
+  索引、表达式默认值与列级 COLLATE 导出
+  丢失、BLOB/无亲和列 REAL 往返成 text 型
+  （已钉死）；VIRTUAL 生成列值导出变
+  NULL、view/trigger 导出丢失（phase234）；
+  STRICT/STORED 生成列/COLLATE RTRIM 导出
+  形差（phase233）；合法 UTF-8 blob 往返成
+  text 型（phase231）；不声称 lion 合并
+  门槛满足。
