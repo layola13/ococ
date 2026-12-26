@@ -2063,3 +2063,26 @@ PASS claim. Oracle segmented splice
 (S113 oracle + S114 probe increment),
 no fresh full oracle double-run.
 Coverage-only, no SLA source gap.
+
+AE12-S115 run --server generic-env residual 47
+deterministic subset (8 new cases,
+1958 total): PIP_CACHE_DIR=1,
+UV_CACHE_DIR=1, POETRY_CACHE_DIR=1,
+CONDA_PKGS_DIRS=1, JULIA_DEPOT_PATH=1,
+GRADLE_USER_HOME=1, COMPOSER_HOME=1,
+NUGET_PACKAGES=1 (each set to 1 in harness/oracle env) all
+code0, no observable effect. Blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read, worktree real git,
+local attachment success turn, signal,
+poll timing, http real-socket/auth headers,
+unscripted real network, service spawn
+unmodeled (POSTPARSE). Heap
+SA_HEAP_BYTES=2000000000 split two
+processes; single-process ~case1364
+segfault disclosed, no default-basis
+PASS claim. Oracle segmented splice
+(S114 oracle + S115 probe increment),
+no fresh full oracle double-run.
+Coverage-only, no SLA source gap.

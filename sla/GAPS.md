@@ -9793,3 +9793,31 @@ Oracle segmented splice (S113 oracle +
 S114 probe increment), no fresh full
 oracle double-run. Coverage-only,
 no SLA source gap.
+
+AE12-S115 run --server generic-env residual 47
+deterministic subset (8 new cases,
+1958 total): PIP_CACHE_DIR=1,
+UV_CACHE_DIR=1, POETRY_CACHE_DIR=1,
+CONDA_PKGS_DIRS=1, JULIA_DEPOT_PATH=1,
+GRADLE_USER_HOME=1, COMPOSER_HOME=1,
+NUGET_PACKAGES=1 (each set to 1 in harness/oracle env)
+all code0, no observable effect.
+Whole+object split 0 diff. Disclosed: blk
+special (mknod EPERM), exact-boundary
+10485760 success, non-root unreadable,
+fifo/sock real read/connect, worktree real
+git success, local attachment success turn,
+signal interrupt, poll real timing/backoff,
+http real-socket health, unscripted
+real-network payloads, auth headers/password
+env on the wire, service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000
+split two processes (S42b ratified caliber);
+single process segfaults case ~1364 (arena
+offset crosses 2^31, 2100000000 same point),
+oracle 1-line discovery-probe clog ordering
+flake known; no default-basis PASS claim.
+Oracle segmented splice (S114 oracle +
+S115 probe increment), no fresh full
+oracle double-run. Coverage-only,
+no SLA source gap.
