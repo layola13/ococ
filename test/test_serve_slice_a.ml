@@ -105967,4 +105967,211 @@ None, None ));
      && (let p = W.make_parser () in
          W.feed p "\129" = W.Frames [] && W.feed p "" = W.Frames [])));
 
+  (* D338 (self-select, D337 sent 96655 awaiting booking):
+     Instruction_builtins deep remainder boundary. D82 pinned the
+     four environment branches, load forms and basic renders; this
+     face pins the remainder: box/prefer_temporary verbatim edges,
+     git-yes local box, empty-machine and machine-wins-over-same-dir
+     precedence, trailing-slash/case/empty-path not same-directory,
+     weekday/month tables, date_string format against a localtime
+     oracle over a day sweep and extreme epochs (TZ-independent),
+     and render_update/render_initial duplicate, extra-previous,
+     new-changed-fn and empty-entry edges. Codemode skipped. *)
+  (let module B338 = Instruction_builtins in
+   let local338 =
+     {
+       B338.directory = "/repo/pkg";
+       project_directory = "/repo";
+       git = true;
+       platform = "linux";
+       temporary = "/tmp/xhj";
+     }
+   in
+   check "D338 box empty and verbatim lines"
+     (B338.box [] = "<env>\n</env>"
+      && B338.box [ "x" ] = "<env>\nx\n</env>"
+      && B338.box [ ""; " a\nb "; "</env>" ]
+         = "<env>\n\n a\nb \n</env>\n</env>");
+   check "D338 prefer temporary empty and percent literal"
+     (B338.prefer_temporary ""
+      = "  Prefer  over generic system temporary directories such as \
+         /tmp; it is pre-created and approved for external access."
+      && B338.prefer_temporary "%s%d%%"
+         = "  Prefer %s%d%% over generic system temporary directories \
+            such as /tmp; it is pre-created and approved for external \
+            access.");
+   check "D338 local box git yes exact"
+     (B338.local_box local338
+      = String.concat "\n"
+          [
+            "<env>";
+            "  Working directory: /repo/pkg";
+            "  Workspace root folder: /repo";
+            "  Is directory a git repo: yes";
+            "  Platform: linux";
+            "  Prefer /tmp/xhj over generic system temporary \
+             directories such as /tmp; it is pre-created and approved \
+             for external access.";
+            "</env>";
+          ]);
+   check "D338 local box empty fields verbatim"
+     (B338.local_box
+        {
+          B338.directory = "";
+          project_directory = "";
+          git = false;
+          platform = "";
+          temporary = "";
+        }
+      = "<env>\n  Working directory: \n  Workspace root folder: \n  Is \
+         directory a git repo: no\n  Platform: \n  Prefer  over \
+         generic system temporary directories such as /tmp; it is \
+         pre-created and approved for external access.\n</env>");
+   check "D338 empty machine still machine branch"
+     (B338.environment
+        (Some { B338.path = "/repo/pkg"; machine = Some "" })
+        local338
+      = "<env>\n  Working directory: /repo/pkg\n  Machine: \n  Commands \
+         and relative paths run on , not on this server.\n</env>");
+   check "D338 machine wins over same directory"
+     (B338.environment
+        (Some { B338.path = "/repo/pkg"; machine = Some "m1" })
+        local338
+      = "<env>\n  Working directory: /repo/pkg\n  Machine: m1\n  \
+         Commands and relative paths run on m1, not on this \
+         server.\n</env>");
+   let other338 path =
+     "<env>\n  Working directory: " ^ path
+     ^ "\n  Platform: linux\n  Prefer /tmp/xhj over generic system \
+        temporary directories such as /tmp; it is pre-created and \
+        approved for external access.\n</env>"
+   in
+   check "D338 trailing slash case empty path not same directory"
+     (B338.environment
+        (Some { B338.path = "/repo/pkg/"; machine = None })
+        local338
+      = other338 "/repo/pkg/"
+      && B338.environment
+           (Some { B338.path = "/Repo/pkg"; machine = None })
+           local338
+         = other338 "/Repo/pkg"
+      && B338.environment (Some { B338.path = ""; machine = None }) local338
+         = other338 "");
+   check "D338 machine name percent newline verbatim both places"
+     (B338.environment
+        (Some { B338.path = "/w"; machine = Some "%s\nm" })
+        local338
+      = "<env>\n  Working directory: /w\n  Machine: %s\nm\n  Commands \
+         and relative paths run on %s\nm, not on this server.\n</env>");
+   check "D338 weekday month tables exact"
+     (B338.weekdays
+      = [| "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" |]
+      && B338.months
+         = [|
+             "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug";
+             "Sep"; "Oct"; "Nov"; "Dec";
+           |]);
+   let oracle338 time =
+     let tm = Unix.localtime time in
+     Printf.sprintf "%s %s %02d %04d"
+       [| "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" |].(tm.Unix.tm_wday)
+       [|
+         "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep";
+         "Oct"; "Nov"; "Dec";
+       |].(tm.Unix.tm_mon)
+       tm.Unix.tm_mday (tm.Unix.tm_year + 1900)
+   in
+   check "D338 date string extreme epochs match localtime oracle"
+     (List.for_all
+        (fun t -> B338.date_string t = oracle338 t)
+        [
+          0.; -1.; -2208988800.; -30641760000.; 951782400.; 4102444800.;
+          1780488000.9;
+        ]);
+   check "D338 date string day sweep format length and oracle"
+     (let ok338 = ref true in
+      for i338 = 0 to 399 do
+        let t338 = 1780488000. +. (float_of_int i338 *. 86400.) in
+        let s338 = B338.date_string t338 in
+        if
+          s338 <> oracle338 t338
+          || String.length s338 <> 15
+          || s338.[3] <> ' ' || s338.[7] <> ' ' || s338.[10] <> ' '
+        then ok338 := false
+      done;
+      !ok338);
+   check "D338 date string fractional second same day"
+     (B338.date_string 1780488000.9 = B338.date_string 1780488000.
+      && B338.date_string 1780488000.1 = B338.date_string 1780488000.);
+   let entry338 key value =
+     {
+       B338.key;
+       value;
+       initial = "I:" ^ value;
+       changed = (fun v -> "C:" ^ key ^ ":" ^ v);
+     }
+   in
+   let prev338 = [ entry338 "a" "1"; entry338 "b" "2" ] in
+   check "D338 render initial order empties and three join"
+     (B338.render_initial [ entry338 "b" "2"; entry338 "a" "1" ]
+      = "I:2\n\nI:1"
+      && B338.render_initial [ entry338 "a" ""; entry338 "b" "" ]
+         = "I:\n\nI:"
+      && B338.render_initial
+           [ entry338 "a" "1"; entry338 "b" "2"; entry338 "c" "3" ]
+         = "I:1\n\nI:2\n\nI:3");
+   check "D338 render update extra previous ignored"
+     (B338.render_update
+        ~previous:(prev338 @ [ entry338 "z" "9" ])
+        prev338
+      = (false, ""));
+   check "D338 render update uses new entry changed fn"
+     (B338.render_update ~previous:prev338
+        [
+          {
+            B338.key = "a";
+            value = "1x";
+            initial = "I:1x";
+            changed = (fun v -> "newA:" ^ v);
+          };
+          entry338 "b" "2";
+        ]
+      = (true, "newA:1x"));
+   check "D338 render update duplicate new entries both rendered"
+     (B338.render_update ~previous:prev338
+        [ entry338 "a" "9"; entry338 "a" "9" ]
+      = (true, "C:a:9\n\nC:a:9"));
+   check "D338 render update case sensitive value and empty entries"
+     (B338.render_update
+        ~previous:[ entry338 "a" "V" ]
+        [ entry338 "a" "v" ]
+      = (true, "C:a:v")
+      && B338.render_update ~previous:prev338 [] = (false, ""));
+   check "D338 render update absent key only that entry"
+     (B338.render_update ~previous:prev338
+        [ entry338 "a" "1"; entry338 "c" "3" ]
+      = (true, "C:c:3"));
+   check "D338 render update order follows entries not previous"
+     (B338.render_update ~previous:prev338
+        [ entry338 "b" "2x"; entry338 "a" "1x" ]
+      = (true, "C:b:2x\n\nC:a:1x"));
+   let loaded338 = B338.load ~now:0. local338 in
+   check "D338 load epoch zero forms and env initial prefix"
+     (List.length loaded338 = 2
+      && (List.nth loaded338 0).B338.value = oracle338 0.
+      && (List.nth loaded338 0).B338.initial
+         = "Today's date: " ^ oracle338 0.
+      && (List.nth loaded338 1).B338.initial
+         = "Here is some useful information about the environment you \
+            are running in:\n"
+           ^ B338.local_box local338
+      && (List.nth loaded338 1).B338.changed ""
+         = "The environment you are running in is now:\n");
+   check "D338 load changed closures stateless repeat"
+     ((List.nth loaded338 0).B338.changed "X"
+      = (List.nth loaded338 0).B338.changed "X"
+      && (List.nth loaded338 0).B338.changed "X"
+         = "Today's date is now: X"
+      && (List.nth loaded338 0).B338.value = oracle338 0.));
+
   print_endline "test_serve_slice_a ok"
