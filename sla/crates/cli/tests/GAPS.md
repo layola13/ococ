@@ -439,3 +439,4 @@
   S312 service set port/hostname valid probe on seg295 carrier, zero-increment coverage.
   S313 service set password/remote valid probe on seg295 carrier, zero-increment coverage (random route normalized).
   S314 service set disabled true/cors wildcard probe on seg295 carrier, zero-increment coverage.
+  S315 service get/set noargs probe on seg295 carrier, zero-increment coverage.
