@@ -12817,11 +12817,18 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
               ~name:"experimental.step" -> (
          let event =
            Json.Object
-             [
-               ("sessionID", Json.String session.Session.id);
-               ("first", Json.Bool (step = 1));
-               ("messages", Json.Array []);
-             ]
+             ([
+                ("sessionID", Json.String session.Session.id);
+                ("first", Json.Bool (step = 1));
+                ("messages", Json.Array []);
+              ]
+             (* generic: child sessions (subagent/swarm worker)
+                name their parent so per-conversation plugins
+                can tell a worker step from a main-session step *)
+             @
+             match session.Session.parentID with
+             | Some parent -> [ ("parentID", Json.String parent) ]
+             | None -> [])
          in
          match
            Plugin_wiring.trigger wiring ~domain:"session"

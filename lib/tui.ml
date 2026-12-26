@@ -1309,6 +1309,31 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
   let indicators =
     List.filter (fun text -> String.trim text <> "") indicators
   in
+  (* All plugins on at once (access+relay icons, savmtool,
+     savm-safe, priten) plus memory can exceed a narrow row
+     (splitview column, small terminal): shed indicators from
+     the end, truncating one over-long claim, instead of the
+     row truncating the whole right cluster (commands hint
+     included). Room keeps memory, the commands hint and a
+     minimal location label. *)
+  let indicators =
+    let room =
+      max 0
+        (width
+        - (if memory_width > 0 then memory_width + 2 else 0)
+        - (if hint_width > 0 then hint_width + 2 else 0)
+        - 16)
+    in
+    let rec keep used = function
+      | [] -> []
+      | text :: rest ->
+          let w = text_width text in
+          if used + w <= room then text :: keep (used + w + 2) rest
+          else if room - used >= 4 then [ truncate (room - used) text ]
+          else []
+    in
+    keep 0 indicators
+  in
   let indicators_width =
     List.fold_left
       (fun acc text -> acc + text_width text + 2)
@@ -1360,7 +1385,11 @@ let footer_line ?color ?(prefix = []) ?(live_width = 0) ?cost ?(hints = true)
   let hint_text key label = key ^ " " ^ I18n.tr label in
   let show_agents =
     (not busy) && show_details && agents_key <> None
-    && if home then shortcuts else agents_fit
+    && if home then
+         (* plugin indicators crowd the home row first: shed the
+            agents hint before the icons/commands hint *)
+         shortcuts && (indicators = [] || agents_fit)
+       else agents_fit
   in
   let show_commands = show_details && shortcuts && commands <> None in
   let right_parts =

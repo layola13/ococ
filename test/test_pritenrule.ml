@@ -281,6 +281,17 @@ let () =
   check "skeleton five sections" (contains skeleton "关键约束");
   check "hard cap spawned"
     (contains (Buffer.contents seen) "ses_new_handoff");
+  (* child sessions (swarm workers/subagents) never count:
+     past the hard cap they still get no injection or spawn *)
+  for i = 1 to 25 do
+    send
+      (Printf.sprintf
+         {|{"id":%d,"method":"hook","params":{"domain":"session","name":"experimental.step","event":{"sessionID":"ses_worker","parentID":"ses_old","first":false,"messages":[]}}}|}
+         (200 + i));
+    let line = read_until (Printf.sprintf "\"id\":%d" (200 + i)) in
+    check "child step no injection"
+      (not (contains line "HANDOFF.md"))
+  done;
   close_out oc;
   ignore (Unix.close_process_full (ic, oc, _ec));
   print_endline "test_pritenrule ok"
