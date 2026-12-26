@@ -33310,7 +33310,10 @@ let cursor_of_state state =
         in
         let y =
           if Tui_dialog.search_in_title dialog then lay.header_y
-          else lay.header_y + lay.header_height - 1
+          else
+            lay.header_y + lay.header_height
+            - Tui_dialog.prompt_row_count dialog
+            + Tui_dialog.prompt_cursor_row dialog
         in
         let inset = Tui_dialog.inset_of dialog in
         let inner = max 1 (lay.box_width - (2 * inset)) in

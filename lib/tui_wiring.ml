@@ -5016,6 +5016,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       ~default:"Enter text")
                  ?description:request.description ~hide_list:true
                  ~mask_filter:request.secret
+                 ~multiline_filter:request.multiline
                  ~buttons:[ (I18n.tr "Submit") ] [])
               with
               Tui_dialog.filter = Option.value request.value ~default:"";
@@ -5266,7 +5267,14 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              | _ -> ());
             wait dialog)
         | #Notty.Unescape.event as event -> (
-            let key = Tui_notty.dialog_key_of_event event in
+            let key =
+              (* unbracketed paste sends LF per line: in a
+                 multiline textbox that is a new line, not a
+                 swallowed key (lines would concatenate) *)
+              if request.multiline && Tui_notty.is_newline event
+              then Tui_dialog.Enter
+              else Tui_notty.dialog_key_of_event event
+            in
             (* DialogSelect actions: bound keys trigger without
                closing; selection-required needs a selection *)
             let action_index =
@@ -5315,6 +5323,33 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 Json.Bool true
             | "confirm", Tui_dialog.Char ("n" | "N"), _ ->
                 Json.Bool false
+            | "prompt", Tui_dialog.Ctrl_s, _
+              when request.multiline ->
+                Json.String dialog.filter
+            | "prompt", Tui_dialog.Enter, _
+              when request.multiline ->
+                (* Enter adds a line in the multiline textbox;
+                   Ctrl+S (or clicking Submit) submits *)
+                let cursor =
+                  max 0
+                    (min
+                       (String.length dialog.Tui_dialog.filter)
+                       dialog.Tui_dialog.filter_cursor)
+                in
+                wait
+                  {
+                    dialog with
+                    Tui_dialog.filter =
+                      String.sub dialog.Tui_dialog.filter 0
+                        cursor
+                      ^ "\n"
+                      ^ String.sub dialog.Tui_dialog.filter
+                          cursor
+                          (String.length
+                             dialog.Tui_dialog.filter
+                          - cursor);
+                    filter_cursor = cursor + 1;
+                  }
             | "prompt", Tui_dialog.Enter, _ -> Json.String dialog.filter
             | ("alert" | "show"), Tui_dialog.Enter, _ -> Json.Null
             | _, Tui_dialog.Ctrl_c, _

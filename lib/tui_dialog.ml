@@ -211,6 +211,7 @@ type state = {
   search_in_title : bool;
   render_filter : bool;
   mask_filter : bool; (* secret prompt: fixed-length stars *)
+  multiline_filter : bool; (* prompt textbox: one entry per line *)
   filter_cursor : int; (* prompt edit cursor, byte offset *)
   body_scroll : int; (* alert/confirm body scroll, lines *)
   locked : bool; (* ui/select.rs locked: no move/submit/filter/action *)
@@ -314,7 +315,7 @@ let create ?(flat = false) ?(filter_threshold = 0.0) ?current
     ?empty_view ?no_match_view ?(empty_error = false) ?(skip_filter = false)
     ?(focus_current = true) ?focus_target ?(preserve_selection = false)
     ?(section_navigation = false) ?(locked = false)
-    ?(mask_filter = false)
+    ?(mask_filter = false) ?(multiline_filter = false)
     ?(buttons = []) ?footer_text ?(hide_list = false) ?(centered = false)
     ?(fit = false) ?(clipped_description_detail = false)
     ?(new_designs = true) ?(model_expanded = []) ?(free_models = false)
@@ -372,6 +373,7 @@ let create ?(flat = false) ?(filter_threshold = 0.0) ?current
     search_in_title;
     render_filter;
     mask_filter;
+    multiline_filter;
     filter_cursor = 0;
     body_scroll = 0;
     locked;
@@ -2670,6 +2672,7 @@ type key =
   | Ctrl_u
   | Ctrl_w
   | Ctrl_k
+  | Ctrl_s
   | Delete
   | Tab
   | Other
@@ -3163,7 +3166,7 @@ let step (state : state) key =
   | Char text when state.render_filter && not state.locked ->
       (with_filter_cursor state (state.filter ^ text), Continue)
       | Backspace | Char _ | Left | Right | Ctrl_r | Ctrl_d | Ctrl_a
-        | Ctrl_e | Ctrl_u | Ctrl_w | Ctrl_k | Delete | Tab | Other ->
+        | Ctrl_e | Ctrl_u | Ctrl_w | Ctrl_k | Ctrl_s | Delete | Tab | Other ->
           (state, Continue))
 
 (* Outside a dialog: ctrl+p opens the palette; leader ctrl+x then a
@@ -3510,7 +3513,19 @@ let header_height ~width (state : state) =
            in
            max 1 (wrap_line_count inner text)
        | Some _ | None -> 0)
-    + (if state.render_filter then 2 else 0)
+    + (if state.render_filter then
+         1
+         + (if state.multiline_filter then
+              let text =
+                if state.filter = "" then state.title_placeholder
+                else state.filter
+              in
+              let lines =
+                List.length (String.split_on_char '\n' text)
+              in
+              max 3 (min 8 lines + if lines > 8 then 1 else 0)
+            else 1)
+       else 0)
 
 (* word-wrap (wrapMode="word"), same algorithm as
    Tui_screens.wrap_words, for the line renderer *)
@@ -4173,7 +4188,7 @@ let spinner_glyph ~frame ~animations =
    cursor read as a double cursor). Secret prompts show a
    fixed eight stars whatever the real length (length must
    not leak), hardware cursor after the stars. *)
-let prompt_display (state : state) =
+let prompt_display_single (state : state) =
   if state.filter = "" then state.title_placeholder
   else if state.mask_filter then "********"
   else state.filter
@@ -4183,11 +4198,100 @@ let prompt_display (state : state) =
    the fixed stars for secret prompts, 0 over the placeholder *)
 let prompt_cursor_col (state : state) =
   if state.filter = "" then 0
+  else if state.multiline_filter then
+    let cursor = clamp_cursor state in
+    let before = String.sub state.filter 0 cursor in
+    let line =
+      match List.rev (String.split_on_char '\n' before) with
+      | last :: _ -> last
+      | [] -> ""
+    in
+    if state.mask_filter then
+      if String.trim line = "" then 0 else 8
+    else text_width line
   else if state.mask_filter then 8
   else
     let cursor = clamp_cursor state in
     text_width (String.sub state.filter 0 cursor)
 
+(* multiline prompt textbox rows: at least 3, at most 8,
+   one masked row per line (secret), hardware cursor on the
+   cursor's line; extra lines collapse to a count row *)
+let prompt_lines (state : state) =
+  if not state.multiline_filter then [ prompt_display_single state ]
+  else
+    let text =
+      if state.filter = "" then state.title_placeholder
+      else state.filter
+    in
+    let lines = String.split_on_char '\n' text in
+    let cursor_line =
+      if state.filter = "" then 0
+      else
+        let cursor = clamp_cursor state in
+        String.sub state.filter 0 cursor
+        |> String.split_on_char '\n' |> List.length |> pred
+    in
+    let shown =
+      List.mapi
+        (fun _i line ->
+          let shown =
+            if state.filter = "" then line
+            else if state.mask_filter then
+              if String.trim line = "" then "" else "********"
+            else line
+          in
+          shown)
+        lines
+    in
+    let total = List.length shown in
+    let cap = 8 in
+    let window =
+      if total <= cap then shown
+      else
+        let start =
+          max 0 (min (total - cap) (cursor_line - (cap / 2)))
+        in
+        List.filteri (fun i _ -> i >= start && i < start + cap) shown
+        @ [ Printf.sprintf "… %d lines total" total ]
+    in
+    window
+    @ List.init
+        (max 0 (3 - List.length window))
+        (fun _ -> "")
+
+let prompt_display (state : state) =
+  String.concat "\n" (prompt_lines state)
+
+(* hardware-cursor row inside the prompt block (0-based) and
+   the block's row count, for multiline textboxes whose
+   cursor line is not the last row *)
+let prompt_cursor_row (state : state) =
+  if not state.multiline_filter then 0
+  else
+    let lines =
+      String.split_on_char '\n'
+        (if state.filter = "" then state.title_placeholder
+         else state.filter)
+    in
+    let total = List.length lines in
+    let cursor_line =
+      if state.filter = "" then 0
+      else
+        let cursor = clamp_cursor state in
+        String.sub state.filter 0 cursor
+        |> String.split_on_char '\n' |> List.length |> pred
+    in
+    let cap = 8 in
+    if total <= cap then cursor_line
+    else
+      let start =
+        max 0 (min (total - cap) (cursor_line - (cap / 2)))
+      in
+      cursor_line - start
+
+let prompt_row_count (state : state) =
+  List.length (prompt_lines state)
 let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
     (state : state) =
   let theme = state.theme in
@@ -4723,14 +4827,14 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
           | Some _ | None -> [])
       @
       if state.render_filter then
-        [
-          dialog_line [];
-          inset_line
-            (prompt_display state)
-            (if state.filter = "" then theme.text_muted
-             else theme.text_base)
-            false;
-        ]
+        dialog_line []
+        :: List.map
+             (fun line ->
+               inset_line line
+                 (if state.filter = "" then theme.text_muted
+                  else theme.text_base)
+                 false)
+             (prompt_lines state)
       else []
   in
   let pad = if tight then [] else [ dialog_line [] ] in

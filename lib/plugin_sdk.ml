@@ -1146,7 +1146,7 @@ let dialog_select ~title ?placeholder ?current ?filter options =
 
 (* Returns entered text, None on esc/cancel. *)
 let dialog_prompt ~title ?description ?placeholder ?value
-    ?(secret = false) () =
+    ?(secret = false) ?(multiline = false) () =
   let fields =
     [ ("kind", Json.String "prompt"); ("title", Json.String title) ]
     @ (match description with
@@ -1156,6 +1156,8 @@ let dialog_prompt ~title ?description ?placeholder ?value
        | Some p -> [ ("placeholder", Json.String p) ]
        | None -> [])
     @ (if secret then [ ("secret", Json.Bool true) ] else [])
+    @ (if multiline then [ ("multiline", Json.Bool true) ]
+       else [])
     @
     match value with
     | Some v -> [ ("value", Json.String v) ]

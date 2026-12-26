@@ -3629,18 +3629,31 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
                   fill ~width:inner ~height:1 bg;
                (* search input below the title, esc stays in header *)
                (let input_bg = theme.background_formfield.focused in
-                let shown_text =
-                  if state.hide_list then
-                    Tui_dialog.prompt_display state
-                  else if state.filter = "" then
-                    state.title_placeholder
-                  else if state.mask_filter then "********"
-                  else state.filter
-                in
                 let fg =
                   if state.filter = "" then theme.text_muted
                   else theme.text_formfield.base
                 in
+                if state.hide_list && state.multiline_filter
+                then
+                  (* multiline textbox: one masked row per
+                     line, at least 3 rows *)
+                  I.vcat
+                    (List.map
+                       (fun line ->
+                         exact ~bg:input_bg ~width:inner
+                           ~height:1
+                           (text ~fg ~bg:input_bg ~width:inner
+                              line))
+                       (Tui_dialog.prompt_lines state))
+                else
+                  let shown_text =
+                    if state.hide_list then
+                      Tui_dialog.prompt_display state
+                    else if state.filter = "" then
+                      state.title_placeholder
+                    else if state.mask_filter then "********"
+                    else state.filter
+                  in
                   exact ~bg:input_bg ~width:inner ~height:1
                     (text ~fg ~bg:input_bg ~width:inner shown_text));
                 ])))
