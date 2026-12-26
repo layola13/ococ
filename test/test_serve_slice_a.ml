@@ -105134,4 +105134,345 @@ None, None ));
    C.real_clock.C.sleep_ms 0;
    check "D333 real sleep zero returns" true);
 
+  (* D334 (self-select, serve P0): Repository_cache deep boundary.
+     Main face D138; this face deepens the remainder: run_capture
+     exit/signal/large-stdout, is_dir/mkdir_p/remove_tree/lock_for/
+     checkout_origin helpers, attemptedAt rounding and scientific/
+     nan/inf/non-number/future/negative records, dirty-tree and
+     local-commit reset, dotted branch directory, nonexistent-branch
+     clone failure, reset-target failure, kv_get/kv_set raising
+     (lock released, clone persisted), concurrent ensures
+     serializing to one Cloned one Cached, deep repos path with
+     spaces, default now_ms, empty branch. Exact values probed
+     against lib/repository_cache.ml verbatim; native deferred to
+     muse rerun. Residuals pinned as-is: nan/inf attemptedAt never
+     becomes due; untracked files survive refresh; a kv_set failure
+     after clone leaves a usable checkout with no attempt record. *)
+  (let module RC = Repository_cache in
+   let root334 =
+     let path = Filename.temp_file "d334" "" in
+     Unix.unlink path;
+     Unix.mkdir path 0o755;
+     path
+   in
+   let src334 = Filename.concat root334 "src" in
+   let repos334 = Filename.concat root334 "repos" in
+   let git334 args =
+     let code, _, stderr = RC.run_capture ("git" :: args) in
+     if code <> 0 then failwith ("D334 git setup: " ^ stderr)
+   in
+   let write334 path text =
+     let oc = open_out path in
+     output_string oc text;
+     close_out oc
+   in
+   let read334 path =
+     let ic = open_in path in
+     let text = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     text
+   in
+   check "D334 run_capture exit and streams"
+     (RC.run_capture [ "sh"; "-c"; "echo out; echo err >&2; exit 7" ]
+      = (7, "out\n", "err\n"));
+   check "D334 run_capture signal code"
+     (let code, out, err =
+        RC.run_capture
+          [ "sh"; "-c"; "echo out; echo err >&2; kill -TERM $$" ]
+      in
+      code = 128 + Sys.sigterm && out = "out\n" && err = "err\n");
+   check "D334 run_capture large stdout"
+     (let code, out, err =
+        RC.run_capture
+          [
+            "sh";
+            "-c";
+            "i=0; while [ $i -lt 5000 ]; do printf 0123456789; \
+             i=$((i+1)); done";
+          ]
+      in
+      code = 0 && String.length out = 50_000 && err = ""
+      && String.sub out 0 10 = "0123456789"
+      && String.sub out 49_990 10 = "0123456789");
+   let deep334 = Filename.concat root334 "a/b/c" in
+   RC.mkdir_p deep334;
+   RC.mkdir_p deep334;
+   RC.mkdir_p "";
+   RC.mkdir_p "/";
+   write334 (Filename.concat root334 "plain") "x";
+   check "D334 is_dir and mkdir_p"
+     (RC.is_dir deep334 && RC.is_dir root334
+     && not (RC.is_dir (Filename.concat root334 "plain"))
+     && not (RC.is_dir (Filename.concat root334 "missing")));
+   check "D334 mkdir_p through file raises"
+     (match
+        RC.mkdir_p
+          (Filename.concat (Filename.concat root334 "plain") "sub")
+      with
+      | () -> false
+      | exception Unix.Unix_error (Unix.ENOTDIR, _, _) -> true
+      | exception _ -> false);
+   write334 (Filename.concat deep334 "leaf") "y";
+   RC.remove_tree (Filename.concat root334 "a");
+   RC.remove_tree (Filename.concat root334 "missing");
+   RC.remove_tree (Filename.concat root334 "plain");
+   check "D334 remove_tree nested file missing"
+     (not (Sys.file_exists (Filename.concat root334 "a"))
+     && not (Sys.file_exists (Filename.concat root334 "plain")));
+   check "D334 lock_for identity"
+     (RC.lock_for "/d334/x" == RC.lock_for "/d334/x"
+     && not (RC.lock_for "/d334/x" == RC.lock_for "/d334/y"));
+   Unix.mkdir src334 0o755;
+   git334 [ "init"; "-q"; "-b"; "main"; src334 ];
+   git334 [ "-C"; src334; "config"; "user.email"; "a@b.c" ];
+   git334 [ "-C"; src334; "config"; "user.name"; "a" ];
+   write334 (Filename.concat src334 "f.txt") "one\n";
+   git334 [ "-C"; src334; "add"; "." ];
+   git334 [ "-C"; src334; "commit"; "-qm"; "one" ];
+   git334 [ "-C"; src334; "checkout"; "-qb"; "rel/1.0_x" ];
+   write334 (Filename.concat src334 "f.txt") "rel\n";
+   git334 [ "-C"; src334; "commit"; "-qam"; "rel" ];
+   git334 [ "-C"; src334; "checkout"; "-q"; "main" ];
+   let advance334 text =
+     write334 (Filename.concat src334 "f.txt") text;
+     git334 [ "-C"; src334; "commit"; "-qam"; text ]
+   in
+   let kv334 = Hashtbl.create 8 in
+   let kv_get334 key = Hashtbl.find_opt kv334 key in
+   let kv_set334 key value = Hashtbl.replace kv334 key value in
+   let reference334 : Repository.reference =
+     {
+       host = "example.com";
+       path = "owner/repo334";
+       segments = [ "owner"; "repo334" ];
+       repo = "repo334";
+       remote = src334;
+       label = "example.com/owner/repo334";
+       protocol = None;
+     }
+   in
+   let ensure334 ?branch ?refresh now =
+     RC.ensure ~repos:repos334 ~kv_get:kv_get334 ~kv_set:kv_set334
+       ?branch ?refresh ~now_ms:(fun () -> now) reference334
+   in
+   let local334 =
+     Filename.concat repos334 "example.com/owner/repo334"
+   in
+   let key334 = "repository-cache:" ^ local334 in
+   let attempted334 () =
+     match kv_get334 key334 with
+     | Some json -> Json.find "attemptedAt" json
+     | None -> None
+   in
+   let set_attempted334 value =
+     Hashtbl.replace kv334 key334
+       (Json.Object [ ("attemptedAt", value) ])
+   in
+   let status334 result =
+     match result with
+     | Ok r -> Some r.RC.status
+     | Error _ -> None
+   in
+   check "D334 checkout_origin without git"
+     (RC.checkout_origin root334 = None
+     && RC.checkout_origin (Filename.concat root334 "missing") = None);
+   let fake334 = Filename.concat root334 "fake" in
+   RC.mkdir_p (Filename.concat fake334 ".git");
+   check "D334 checkout_origin empty git dir"
+     (RC.checkout_origin fake334 = None);
+   check "D334 empty branch refused before work"
+     (match ensure334 ~branch:"" 1_000_000. with
+      | Error (RC.Invalid_branch _) ->
+          not (Sys.file_exists local334) && Hashtbl.length kv334 = 0
+      | _ -> false);
+   check "D334 clone rounds attemptedAt"
+     (ensure334 1_000_000.6
+      = Ok { RC.status = RC.Cloned; local_path = local334 }
+     && attempted334 () = Some (Json.Number "1000001")
+     && RC.checkout_origin local334 = Some src334);
+   set_attempted334 (Json.Number "9.5e5");
+   check "D334 scientific attemptedAt parsed"
+     (status334 (ensure334 (950_000. +. RC.day_ms -. 1.))
+      = Some RC.Cached
+     && attempted334 () = Some (Json.Number "9.5e5"));
+   set_attempted334 (Json.Number "nan");
+   check "D334 nan attemptedAt never due"
+     (status334 (ensure334 999_000_000_000.) = Some RC.Cached);
+   set_attempted334 (Json.Number "inf");
+   check "D334 inf attemptedAt never due"
+     (status334 (ensure334 999_000_000_000.) = Some RC.Cached);
+   set_attempted334 (Json.Number "999000000000");
+   check "D334 future attemptedAt cached"
+     (status334 (ensure334 2_000_000.) = Some RC.Cached);
+   advance334 "two\n";
+   set_attempted334 (Json.Number "-5");
+   check "D334 negative attemptedAt due"
+     (status334 (ensure334 90_000_000.) = Some RC.Refreshed
+     && read334 (Filename.concat local334 "f.txt") = "two\n");
+   let non_number_due334 value text =
+     advance334 text;
+     set_attempted334 value;
+     status334 (ensure334 3_000_000.) = Some RC.Refreshed
+     && read334 (Filename.concat local334 "f.txt") = text
+   in
+   check "D334 non-number attemptedAt due"
+     (non_number_due334 (Json.Bool true) "three\n"
+     && non_number_due334 Json.Null "four\n"
+     && non_number_due334 (Json.Array [ Json.Number "0" ]) "five\n");
+   write334 (Filename.concat local334 "f.txt") "dirty\n";
+   write334 (Filename.concat local334 "untracked.txt") "keep\n";
+   advance334 "six\n";
+   check "D334 forced refresh discards dirty keeps untracked"
+     (status334 (ensure334 ~refresh:RC.Forced 4_000_000.)
+      = Some RC.Refreshed
+     && read334 (Filename.concat local334 "f.txt") = "six\n"
+     && read334 (Filename.concat local334 "untracked.txt") = "keep\n");
+   git334 [ "-C"; local334; "config"; "user.email"; "a@b.c" ];
+   git334 [ "-C"; local334; "config"; "user.name"; "a" ];
+   write334 (Filename.concat local334 "f.txt") "local\n";
+   git334 [ "-C"; local334; "commit"; "-qam"; "local" ];
+   check "D334 forced refresh discards local commit"
+     (status334 (ensure334 ~refresh:RC.Forced 4_000_001.)
+      = Some RC.Refreshed
+     && read334 (Filename.concat local334 "f.txt") = "six\n");
+   let branch_local334 = local334 ^ "@rel%2F1.0_x" in
+   check "D334 dotted branch clone directory"
+     (ensure334 ~branch:"rel/1.0_x" 5_000_000.
+      = Ok { RC.status = RC.Cloned; local_path = branch_local334 }
+     && read334 (Filename.concat branch_local334 "f.txt") = "rel\n");
+   let ghost_local334 = local334 ^ "@ghost" in
+   check "D334 nonexistent branch clone fails clean"
+     (match ensure334 ~branch:"ghost" 5_000_001. with
+      | Error (RC.Clone_failed message) ->
+          String.length message > 16
+          && String.sub message 0 16 = "Failed to clone "
+          && kv_get334 ("repository-cache:" ^ ghost_local334) = None
+          && not (Sys.file_exists ghost_local334)
+      | _ -> false);
+   git334 [ "clone"; "-q"; src334; ghost_local334 ];
+   check "D334 reset target missing is refresh failure"
+     (match ensure334 ~branch:"ghost" ~refresh:RC.Forced 5_000_002. with
+      | Error (RC.Fetch_failed message) ->
+          String.length message > 18
+          && String.sub message 0 18 = "Failed to refresh "
+          && kv_get334 ("repository-cache:" ^ ghost_local334)
+             = Some
+                 (Json.Object
+                    [ ("attemptedAt", Json.Number "5000002") ])
+      | _ -> false);
+   check "D334 kv_get raising propagates lock released"
+     ((match
+         RC.ensure ~repos:repos334
+           ~kv_get:(fun _ -> failwith "kv down")
+           ~kv_set:kv_set334 ~now_ms:(fun () -> 6_000_000.)
+           reference334
+       with
+       | _ -> false
+       | exception Failure message -> message = "kv down")
+     && status334 (ensure334 ~refresh:RC.Never 6_000_001.)
+        = Some RC.Cached);
+   let reference334b =
+     { reference334 with
+       path = "owner/repo334b";
+       segments = [ "owner"; "repo334b" ];
+       repo = "repo334b";
+     }
+   in
+   let local334b =
+     Filename.concat repos334 "example.com/owner/repo334b"
+   in
+   check "D334 kv_set raising leaves usable clone"
+     ((match
+         RC.ensure ~repos:repos334 ~kv_get:kv_get334
+           ~kv_set:(fun _ _ -> failwith "kv write down")
+           ~now_ms:(fun () -> 7_000_000.) reference334b
+       with
+       | _ -> false
+       | exception Failure message -> message = "kv write down")
+     && read334 (Filename.concat local334b "f.txt") = "six\n"
+     && kv_get334 ("repository-cache:" ^ local334b) = None
+     && status334
+          (RC.ensure ~repos:repos334 ~kv_get:kv_get334
+             ~kv_set:kv_set334 ~refresh:RC.Never
+             ~now_ms:(fun () -> 7_000_001.) reference334b)
+        = Some RC.Cached);
+   let reference334c =
+     { reference334 with
+       path = "owner/repo334c";
+       segments = [ "owner"; "repo334c" ];
+       repo = "repo334c";
+     }
+   in
+   let results334 = Array.make 2 None in
+   let threads334 =
+     List.init 2 (fun i ->
+         Thread.create
+           (fun () ->
+             results334.(i) <-
+               Some
+                 (RC.ensure ~repos:repos334 ~kv_get:kv_get334
+                    ~kv_set:kv_set334
+                    ~now_ms:(fun () -> 8_000_000.) reference334c))
+           ())
+   in
+   List.iter Thread.join threads334;
+   check "D334 concurrent ensures one clone one cached"
+     (let statuses =
+        List.sort compare
+          (List.filter_map
+             (fun result ->
+               match result with
+               | Some (Ok r) -> Some r.RC.status
+               | _ -> None)
+             (Array.to_list results334))
+      in
+      List.length statuses = 2 && List.mem RC.Cloned statuses
+      && List.mem RC.Cached statuses);
+   let deep_repos334 =
+     Filename.concat root334 "deep er/repos here"
+   in
+   check "D334 deep repos path with spaces clones"
+     (match
+        RC.ensure ~repos:deep_repos334 ~kv_get:kv_get334
+          ~kv_set:kv_set334 ~now_ms:(fun () -> 9_000_000.)
+          reference334
+      with
+      | Ok r ->
+          r.RC.status = RC.Cloned
+          && read334 (Filename.concat r.RC.local_path "f.txt")
+             = "six\n"
+      | Error _ -> false);
+   let reference334d =
+     { reference334 with
+       path = "owner/repo334d";
+       segments = [ "owner"; "repo334d" ];
+       repo = "repo334d";
+     }
+   in
+   let before334 = Unix.gettimeofday () *. 1000. in
+   let default334 =
+     RC.ensure ~repos:repos334 ~kv_get:kv_get334 ~kv_set:kv_set334
+       reference334d
+   in
+   let after334 = Unix.gettimeofday () *. 1000. in
+   check "D334 default now_ms records wall clock"
+     (status334 default334 = Some RC.Cloned
+     &&
+     match
+       kv_get334
+         ("repository-cache:"
+         ^ Filename.concat repos334 "example.com/owner/repo334d")
+     with
+     | Some json -> (
+         match Json.find "attemptedAt" json with
+         | Some (Json.Number text) -> (
+             match float_of_string_opt text with
+             | Some recorded ->
+                 recorded >= before334 -. 1000.
+                 && recorded <= after334 +. 1000.
+             | None -> false)
+         | _ -> false)
+     | None -> false);
+   RC.remove_tree root334);
+
   print_endline "test_serve_slice_a ok"
