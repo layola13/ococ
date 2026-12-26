@@ -400,3 +400,4 @@
   S273 debug paths XDG_STATE_HOME seeded segment coverage.
   S274 debug paths OPENCODE_DB seeded segment coverage.
   S275 debug paths TMPDIR seeded segment coverage.
+  S276 debug paths OPENCODE_TEST_HOME seeded segment coverage.
