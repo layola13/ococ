@@ -966,7 +966,11 @@ let tool_description =
    scope tree with direct declarations, enclosing chain, \
    symbol definition + references in the file), \
    workspace_outline/repo_map. Or parallel: \
-   [ {action,...}, ... ] for a batch (max 32). Unimplemented \
+   [ {action,...}, ... ] for a batch (max 32), executed \
+   concurrently by default (thread pool, concurrency \
+   1-32, default 8; mode=serial or concurrency=1 for \
+   serial execution; results keep input order, same-path \
+   writes serialize). Unimplemented \
    reference actions return an explicit error, never fake \
    success."
 

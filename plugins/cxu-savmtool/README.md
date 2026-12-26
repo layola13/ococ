@@ -63,7 +63,14 @@ actions take a cross-process file lock so concurrent edits
 cannot silently lose each other, and read-only files are
 refused instead of rename-overwritten),
 `copy_file`, `move_file`, `delete_file`/`safe_delete`,
-`ensure_dir`/`mkdir`, `parallel` batch, no-action alias
+`ensure_dir`/`mkdir`, `parallel` batch (max 32 tasks,
+concurrent by default on a thread pool: `concurrency`
+1-32, default 8, env `OPENCODE_SAVM_PARALLEL_CONCURRENCY`
+or config `parallelConcurrency`; `mode:"serial"` or
+`concurrency:1` for serial execution, config
+`parallelMode:"serial"` makes serial the default;
+results keep input order and same-path writes serialize
+in-process), no-action alias
 sniffing (`{path,old_text,new_text}` → edit, etc.).
 `add_import`/`insert_import` (reference `nativeAddImport` +
 `addImportToContent`): `statement` (alias

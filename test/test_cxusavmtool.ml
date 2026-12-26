@@ -738,6 +738,37 @@ let () =
   check "parallel edits both applied"
     (Savm_common.read_whole (Filename.concat workspace "src/conc.txt")
      = "X\nY\n");
+  (* parallel true concurrency (user 2026-12-26): default
+     concurrent, mode:"serial" serial, results in order *)
+  let sleep_batch mode =
+    let tasks =
+      String.concat ","
+        (List.init 8 (fun i ->
+             Printf.sprintf
+               "{\"action\":\"run_host\",\"argv\":[\"sh\",\"-c\",\"sleep 0.3; echo %d\"]}"
+               i))
+    in
+    Printf.sprintf "{\"mode\":\"%s\",\"parallel\":[%s]}" mode tasks
+  in
+  let t0 = Unix.gettimeofday () in
+  let par_conc = expect_ok "parallel concurrent" (run cfg (sleep_batch "parallel")) in
+  let conc_secs = Unix.gettimeofday () -. t0 in
+  check "parallel default concurrent fast" (conc_secs < 1.5);
+  check "parallel mode field"
+    (Json.find "mode" par_conc = Some (Json.String "parallel"));
+  check "parallel results ordered"
+    (contains (output_of par_conc) "[parallel:0] 0"
+     && contains (output_of par_conc) "[parallel:7] 7");
+  let t0 = Unix.gettimeofday () in
+  let par_ser = expect_ok "parallel serial" (run cfg (sleep_batch "serial")) in
+  let ser_secs = Unix.gettimeofday () -. t0 in
+  check "parallel serial slow" (ser_secs > 2.0);
+  check "parallel serial mode field"
+    (Json.find "mode" par_ser = Some (Json.String "serial"));
+  Printf.printf "parallel timing: concurrent %.2fs serial %.2fs\n%!"
+    conc_secs ser_secs;
+  expect_error "parallel bad mode" "mode must be" (run cfg
+    {|{"mode":"turbo","parallel":[{"action":"exists","path":"src/a.txt"}]}|});
   (* ---- round 15: exec boundaries ---- *)
   let big_out = expect_ok "run_host big stdout" (run cfg
     {|{"action":"run_host","argv":["sh","-c","head -c 300000 /dev/zero | tr '\\0' 'a'"],"timeout_ms":10000}|}) in
