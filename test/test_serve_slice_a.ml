@@ -118510,4 +118510,214 @@ None, None ));
                  ~variant:long395 ()))
          = 1502));
 
+  (* D396 (self-select, serve P0): Shell_select deep boundary.
+     D200 pinned the headline windows naming, meta table, args,
+     rooted, full/gitbash, executable, win/unix_shells, fallback/
+     select, resolve cache, info/list and service transform/reload;
+     this face deepens the remainder: windows_path/is_windows_named
+     edge shapes (bare .exe, trailing space, broken drive forms),
+     name edges (space kept, dotfiles, empty), meta lookalikes,
+     args verbatim command and precedence, rooted UNC/relative
+     forms, is_file, rooted executable not checking +x versus bare
+     name lookup requiring it, fallback bin appended after PATH (cannot shadow),
+     select empty/compatible gates, resolve cache keyed by bin and
+     gitbash bypass, info name fallback, list subset of unix_shells,
+     service transform order/raising editor replay, and a fish
+     fixture under Config vs Compat. Extracted probe verified
+     locally against lib source (shell_select + which_util byte
+     copies, uname stub); native deferred.
+     Residuals pinned as-is for muse ruling: a rooted regular file
+     is an executable shell even without +x, while a bare name in
+     bin without +x is not found; name keeps trailing spaces so
+     "bash " is an unknown shell; a raising service transform stays
+     registered and re-raises on every reload, leaving the previous
+     shell in place; select of an empty string silently falls back. *)
+  (let module S = Shell_select in
+   let base396 p = Filename.basename p in
+   let fallback396 p = List.mem (base396 p) [ "bash"; "sh"; "zsh" ] in
+   let tmp396 = Filename.temp_dir "d396" "" in
+   let write396 name perm =
+     let path = Filename.concat tmp396 name in
+     let oc = open_out path in
+     output_string oc "#!/bin/sh\n";
+     close_out oc;
+     Unix.chmod path perm;
+     path
+   in
+   let exec396 = write396 "d396shell" 0o755 in
+   let noexec396 = write396 "d396noexec" 0o644 in
+   let fish396 = write396 "fish" 0o755 in
+   let bash396 = write396 "bash" 0o755 in
+   check "D396 windows_path edges"
+     (S.windows_path "" = "" && S.windows_path "\\\\" = "//"
+      && S.windows_path "a/b\\c" = "a/b/c"
+      && S.windows_path "C:\\Tools\\" = "C:/Tools/"
+      && S.windows_path "no-sep" = "no-sep");
+   check "D396 is_windows_named edges"
+     (S.is_windows_named ".exe" && S.is_windows_named "x.EXE"
+      && S.is_windows_named "z:\\a"
+      && (S.platform = S.Win32
+          || (not (S.is_windows_named "bash.exe ")
+              && not (S.is_windows_named "C:")
+              && not (S.is_windows_named "C:x")
+              && not (S.is_windows_named "1:/x")
+              && not (S.is_windows_named "ab:/x")
+              && not (S.is_windows_named ":/x")
+              && not (S.is_windows_named ""))));
+   check "D396 name edges"
+     (S.name "x.exe" = "x" && S.name "/bin/bash.exe" = "bash"
+      && S.name "C:/a/ZSH.EXE" = "zsh" && S.name "/bin/Bash " = "bash "
+      && S.name "bash." = "bash." && S.name "/opt/.fish" = ".fish"
+      && S.name "" = "." && S.name "/bin/" = "bin");
+   check "D396 meta lookalikes"
+     (S.meta "bash2" = None && S.meta "bash " = None
+      && S.meta ".bash" = None && S.meta "FISH" <> None
+      && (match S.meta "FISH" with
+          | Some m -> m.S.deny && m.login && not m.ps
+          | None -> false)
+      && List.map fst S.meta_table
+         = [ "bash"; "dash"; "fish"; "ksh"; "nu"; "powershell"; "pwsh";
+             "sh"; "zsh" ]);
+   check "D396 compatible login ps table"
+     (List.for_all
+        (fun (n, deny, login, ps) ->
+          S.compatible n = not deny && S.login n = login && S.ps n = ps)
+        [ ("bash", false, true, false); ("dash", false, true, false);
+          ("fish", true, true, false); ("ksh", false, true, false);
+          ("nu", true, false, false);
+          ("powershell", false, false, true);
+          ("pwsh", false, false, true); ("sh", false, true, false);
+          ("zsh", false, true, false); ("cmd", false, false, false);
+          ("tcsh", false, false, false) ]);
+   check "D396 args precedence verbatim"
+     (S.args "CMD" "dir" = [ "/c"; "dir" ]
+      && S.args "C:\\x\\cmd.exe" "dir" = [ "/c"; "dir" ]
+      && S.args "/bin/zsh.exe" "ls" = [ "+o"; "nomatch"; "-c"; "ls" ]
+      && S.args "" "ls" = [ "-c"; "ls" ]
+      && S.args "/bin/bash" "echo \"a b\"\nls" = [ "-c"; "echo \"a b\"\nls" ]
+      && S.args "pwsh" "" = [ "-NoLogo"; "-NoProfile"; "-NonInteractive";
+                               "-Command"; "" ]);
+   check "D396 rooted edges"
+     (S.rooted "//srv/share/sh" && S.rooted "/" && S.rooted "c:/"
+      && S.rooted "c:\\" && not (S.rooted "./sh")
+      && not (S.rooted "../sh") && not (S.rooted "cc:/x")
+      && not (S.rooted "c:"));
+   check "D396 is_file"
+     (S.is_file "/bin/sh" && S.is_file exec396 && S.is_file noexec396
+      && not (S.is_file "/bin") && not (S.is_file tmp396)
+      && not (S.is_file "/nonexistent-dir-xyz/sh")
+      && not (S.is_file ""));
+   check "D396 rooted executable ignores plus x"
+     ((match S.executable noexec396 with
+       | Some p -> base396 p = "d396noexec"
+       | None -> false)
+      && S.executable tmp396 = None
+      && (match S.executable exec396 with
+          | Some p -> base396 p = "d396shell"
+          | None -> false));
+   check "D396 bare name lookup requires plus x"
+     ((match S.find_executable ~bin:tmp396 "d396shell" with
+       | Some p -> p = exec396
+       | None -> false)
+      && S.find_executable ~bin:tmp396 "d396noexec" = None
+      && (match S.executable ~bin:tmp396 "d396shell" with
+          | Some p -> p = exec396
+          | None -> false)
+      && S.executable ~bin:tmp396 "d396noexec" = None);
+   check "D396 slash lookup verbatim"
+     (S.find_executable exec396 = Some exec396
+      && S.find_executable noexec396 = None
+      && S.find_executable "/nonexistent-dir-xyz/sh" = None);
+   check "D396 fallback bin appended after path"
+     (S.platform = S.Darwin
+      || (base396 (S.fallback ~bin:tmp396 ()) = "bash"
+          && S.fallback ~bin:tmp396 () <> bash396));
+   check "D396 select empty and compatible gates"
+     (fallback396 (S.select (Some ""))
+      && fallback396 (S.select ~compatible_only:true (Some fish396))
+      && (match S.select (Some fish396) with
+          | p -> base396 p = "fish")
+      && (match S.select ~compatible_only:true (Some "/bin/sh") with
+          | p -> List.mem (base396 p) [ "sh"; "dash"; "bash" ])
+      && fallback396 (S.select ~compatible_only:false (Some "/nonexistent/sh")));
+   check "D396 resolve cache and gitbash bypass"
+     (S.resolve_reset ();
+      let a = S.resolve ~bin:"/bin" S.Config None in
+      a <> "" && S.resolve ~bin:"/bin" S.Config None = a
+      && S.resolve ~bin:"/nonexistent-dir-xyz" S.Config None <> ""
+      && S.resolve ~options_gitbash:"C:\\Git\\bin\\bash.exe" S.Config None
+         <> ""
+      && (match S.resolve S.Config (Some fish396) with
+          | p -> base396 p = "fish")
+      && fallback396 (S.resolve S.Compat (Some fish396))
+      && (S.resolve_reset (); true));
+   check "D396 info name fallback"
+     (let item = S.info ~bin:tmp396 exec396 in
+      item.S.path = exec396 && item.name = "d396shell" && item.acceptable
+      && (let fish = S.info fish396 in
+          fish.path = fish396 && not fish.acceptable
+          && (fish.name = "fish" || fish.name = fish396))
+      && (let unknown = S.info "/nonexistent-dir-xyz/d396unknown" in
+          unknown.name = "/nonexistent-dir-xyz/d396unknown"
+          && unknown.acceptable));
+   check "D396 list subset of unix_shells"
+     (let shells = S.unix_shells () in
+      List.for_all S.rooted shells
+      && List.for_all
+           (fun (item : S.item) -> List.mem item.path shells)
+           (S.list ()));
+   check "D396 win contains comspec default"
+     (let win = S.win () in
+      List.mem
+        (Option.value (Sys.getenv_opt "COMSPEC") ~default:"cmd.exe")
+        win
+      || S.platform = S.Win32);
+   check "D396 platform and uname"
+     (S.uname_field 0 <> "" && S.uname_field 99 = ""
+      && (S.platform = S.Unix || S.platform = S.Darwin
+          || S.platform = S.Win32));
+   check "D396 service transform order last wins"
+     (let updates = ref 0 in
+      let svc = S.create ~on_updated:(fun () -> incr updates) () in
+      S.transform svc (fun set -> set "/bin/sh");
+      S.transform svc (fun set -> set fish396);
+      svc.S.shell = Some fish396 && !updates = 2
+      && (S.reload svc; svc.shell = Some fish396 && !updates = 2)
+      && (match S.resolve_service svc S.Config with
+          | p -> base396 p = "fish")
+      && fallback396 (S.resolve_service svc S.Compat));
+   check "D396 service raising transform replays"
+     (let svc = S.create () in
+      S.transform svc (fun set -> set "/bin/sh");
+      let raised =
+        try
+          S.transform svc (fun _ -> failwith "d396");
+          false
+        with Failure _ -> true
+      in
+      raised && svc.S.shell = Some "/bin/sh"
+      && (try
+            S.reload svc;
+            false
+          with Failure _ -> true)
+      && svc.shell = Some "/bin/sh");
+   check "D396 service fresh state"
+     (let svc = S.create ~bin:tmp396 () in
+      svc.S.shell = None && svc.transforms = []
+      && svc.bin = Some tmp396 && svc.options_gitbash = None
+      && (S.reload svc; svc.shell = None)
+      && S.resolve_service svc S.Config <> "");
+   check "D396 full identity off windows"
+     (S.platform = S.Win32
+      || (S.full "" = "" && S.full "C:\\x\\bash.exe" = "C:\\x\\bash.exe"
+          && S.full ~options_gitbash:"g" "/bash" = "/bash"
+          && S.gitbash ~bin:tmp396 () = None));
+   check "D396 environment nonempty"
+     (S.environment () <> "" && S.environment ~bin:tmp396 () <> ""
+      && S.environment ~compatible_only:true () <> "");
+   check "D396 name meta roundtrip table"
+     (List.for_all
+        (fun (n, _) -> S.name ("/usr/bin/" ^ n) = n && S.meta n <> None)
+        S.meta_table));
+
   print_endline "test_serve_slice_a ok"
