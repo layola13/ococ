@@ -115293,4 +115293,273 @@ None, None ));
             (MP381.plugin_denied [ stmt381 "plugin.use" "plug?" "deny" ]
                ~target:"plug12" ~spec:"other")));
 
+  (* D382 (self-select, muse97066 booked D380, D381 delivered
+     sent97085 awaiting booking): Command_service deep boundary.
+     D102/D120 pinned empty/missing, replace-in-place, execution
+     error shape, empty name, case sensitivity, escaped editor and
+     recursive execute. This pins the deep remainder: exception
+     propagation from execute and from the transform callback
+     (partial adds persist), transform returning the callback
+     value, invocation passed physically verbatim, fresh info
+     records, list snapshot isolation, add/replace during execute,
+     nested transform ordering, duplicate-in-one-transform, scale
+     and verbatim names/messages. Residuals pinned as-is: execute
+     does not catch callback exceptions (no ExecutionError wrap);
+     a throwing transform callback leaves its earlier adds
+     registered with no rollback; the editor stays usable after
+     the callback returns. *)
+  (let module C382 = Command_service in
+   let inv382 : C382.invocation =
+     {
+       session_id = "s382";
+       prompt_text = "p";
+       prompt_files = [ "f1"; "f2" ];
+       delivery = "now";
+     }
+   in
+   let def382 name description execute : C382.definition =
+     { name; description; execute }
+   in
+   let names382 s = List.map (fun (i : C382.info) -> i.name) (C382.list s) in
+   check "D382 transform returns callback value"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "a" None (fun _ -> Ok ()));
+          42)
+      = 42
+      && names382 s = [ "a" ]);
+   check "D382 execute exception propagates unwrapped"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "boom" None (fun _ -> failwith "kaboom382")));
+      try
+        ignore (C382.execute s ~name:"boom" inv382);
+        false
+      with Failure m -> m = "kaboom382");
+   check "D382 transform callback exception keeps partial adds"
+     (let s = C382.create () in
+      (try
+         C382.transform s (fun e ->
+             e.add (def382 "partial" (Some "P") (fun _ -> Ok ()));
+             failwith "cb382")
+       with Failure _ -> ());
+      C382.get s "partial"
+      = Some { C382.name = "partial"; description = Some "P" }
+      && C382.execute s ~name:"partial" inv382 = Ok ());
+   check "D382 invocation passed physically verbatim"
+     (let s = C382.create () in
+      let seen = ref None in
+      C382.transform s (fun e ->
+          e.add
+            (def382 "id" None (fun i ->
+                 seen := Some i;
+                 Ok ())));
+      ignore (C382.execute s ~name:"id" inv382);
+      match !seen with Some i -> i == inv382 | None -> false);
+   check "D382 get returns fresh info records"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "a" (Some "A") (fun _ -> Ok ())));
+      match (C382.get s "a", C382.get s "a") with
+      | Some x, Some y -> x = y && not (x == y)
+      | _ -> false);
+   check "D382 list snapshot isolated from later adds"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "a" None (fun _ -> Ok ())));
+      let before = C382.list s in
+      C382.transform s (fun e ->
+          e.add (def382 "b" None (fun _ -> Ok ())));
+      List.length before = 1 && names382 s = [ "a"; "b" ]);
+   check "D382 add during execute visible afterwards"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add
+            (def382 "spawner" None (fun _ ->
+                 C382.transform s (fun e2 ->
+                     e2.add (def382 "spawned" None (fun _ -> Ok ())));
+                 Ok ())));
+      C382.get s "spawned" = None
+      && C382.execute s ~name:"spawner" inv382 = Ok ()
+      && C382.execute s ~name:"spawned" inv382 = Ok ());
+   check "D382 self replace during execute applies next call"
+     (let s = C382.create () in
+      let calls = ref [] in
+      C382.transform s (fun e ->
+          e.add
+            (def382 "selfrep" None (fun _ ->
+                 calls := "old" :: !calls;
+                 C382.transform s (fun e2 ->
+                     e2.add
+                       (def382 "selfrep" (Some "new") (fun _ ->
+                            calls := "new" :: !calls;
+                            Ok ())));
+                 Ok ())));
+      ignore (C382.execute s ~name:"selfrep" inv382);
+      ignore (C382.execute s ~name:"selfrep" inv382);
+      List.rev !calls = [ "old"; "new" ]
+      && C382.get s "selfrep"
+         = Some { C382.name = "selfrep"; description = Some "new" });
+   check "D382 nested transform ordering"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "outer1" None (fun _ -> Ok ()));
+          C382.transform s (fun e2 ->
+              e2.add (def382 "inner" None (fun _ -> Ok ())));
+          e.add (def382 "outer2" None (fun _ -> Ok ())));
+      names382 s = [ "outer1"; "inner"; "outer2" ]);
+   check "D382 duplicate in one transform first position last wins"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "x" (Some "1") (fun _ -> Error "first"));
+          e.add (def382 "y" None (fun _ -> Ok ()));
+          e.add (def382 "x" (Some "2") (fun _ -> Ok ())));
+      names382 s = [ "x"; "y" ]
+      && C382.execute s ~name:"x" inv382 = Ok ()
+      && C382.get s "x"
+         = Some { C382.name = "x"; description = Some "2" });
+   check "D382 replace description some to none and back"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "a" (Some "A") (fun _ -> Ok ())));
+      C382.transform s (fun e ->
+          e.add (def382 "a" None (fun _ -> Ok ())));
+      let mid =
+        C382.get s "a" = Some { C382.name = "a"; description = None }
+      in
+      C382.transform s (fun e ->
+          e.add (def382 "a" (Some "") (fun _ -> Ok ())));
+      mid
+      && C382.get s "a" = Some { C382.name = "a"; description = Some "" });
+   check "D382 replace middle keeps order at scale"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          for i = 0 to 199 do
+            e.add
+              (def382 (Printf.sprintf "c%03d" i) None (fun _ -> Ok ()))
+          done);
+      C382.transform s (fun e ->
+          e.add (def382 "c100" (Some "mid") (fun _ -> Error "mid382")));
+      List.length (C382.list s) = 200
+      && List.nth (names382 s) 100 = "c100"
+      && C382.execute s ~name:"c100" inv382
+         = Error
+             (C382.Execution { command = "c100"; message = "mid382" })
+      && C382.execute s ~name:"c099" inv382 = Ok ()
+      && C382.execute s ~name:"c101" inv382 = Ok ());
+   check "D382 verbatim names slash hash space unicode"
+     (let s = C382.create () in
+      let weird = [ "a/b"; "a#b"; " a "; "caf\xc3\xa9"; "a\tb" ] in
+      C382.transform s (fun e ->
+          List.iter
+            (fun n -> e.add (def382 n None (fun _ -> Ok ())))
+            weird);
+      names382 s = weird
+      && List.for_all
+           (fun n -> C382.execute s ~name:n inv382 = Ok ())
+           weird
+      && C382.get s "a" = None);
+   check "D382 error message verbatim empty and long"
+     (let s = C382.create () in
+      let long = String.make 5000 'x' in
+      C382.transform s (fun e ->
+          e.add (def382 "empty" None (fun _ -> Error ""));
+          e.add (def382 "long" None (fun _ -> Error long)));
+      C382.execute s ~name:"empty" inv382
+      = Error (C382.Execution { command = "empty"; message = "" })
+      && C382.execute s ~name:"long" inv382
+         = Error (C382.Execution { command = "long"; message = long }));
+   check "D382 error tag and message direct constructors"
+     (C382.error_tag (C382.Not_found { command = "c"; message = "m1" })
+      = "Command.NotFoundError"
+      && C382.error_tag (C382.Execution { command = "c"; message = "m2" })
+         = "Command.ExecutionError"
+      && C382.error_message
+           (C382.Not_found { command = "c"; message = "m1" })
+         = "m1"
+      && C382.error_message
+           (C382.Execution { command = "c"; message = "m2" })
+         = "m2");
+   check "D382 not found message carries name verbatim"
+     (let s = C382.create () in
+      C382.execute s ~name:"no/such #cmd" inv382
+      = Error
+          (C382.Not_found
+             {
+               command = "no/such #cmd";
+               message = "Command not found: no/such #cmd";
+             }));
+   check "D382 instances isolated"
+     (let a = C382.create () and b = C382.create () in
+      C382.transform a (fun e ->
+          e.add (def382 "only-a" None (fun _ -> Ok ())));
+      C382.get b "only-a" = None && C382.list b = []
+      && names382 a = [ "only-a" ]);
+   check "D382 escaped editor usable after callback"
+     (let s = C382.create () in
+      let escaped = ref None in
+      C382.transform s (fun e -> escaped := Some e);
+      (match !escaped with
+       | Some e -> e.add (def382 "late" (Some "L") (fun _ -> Ok ()))
+       | None -> ());
+      C382.execute s ~name:"late" inv382 = Ok ());
+   check "D382 replaced callback old not called again"
+     (let s = C382.create () in
+      let old_calls = ref 0 and new_calls = ref 0 in
+      C382.transform s (fun e ->
+          e.add
+            (def382 "a" None (fun _ ->
+                 incr old_calls;
+                 Ok ())));
+      ignore (C382.execute s ~name:"a" inv382);
+      C382.transform s (fun e ->
+          e.add
+            (def382 "a" None (fun _ ->
+                 incr new_calls;
+                 Ok ())));
+      ignore (C382.execute s ~name:"a" inv382);
+      ignore (C382.execute s ~name:"a" inv382);
+      !old_calls = 1 && !new_calls = 2);
+   check "D382 execute does not mutate registry"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add (def382 "a" (Some "A") (fun _ -> Error "e382"));
+          e.add (def382 "b" None (fun _ -> Ok ())));
+      let before = C382.list s in
+      ignore (C382.execute s ~name:"a" inv382);
+      ignore (C382.execute s ~name:"missing" inv382);
+      C382.list s = before);
+   check "D382 description verbatim whitespace unicode"
+     (let s = C382.create () in
+      C382.transform s (fun e ->
+          e.add
+            (def382 "a" (Some "  spaced \xc3\xa9\nline ") (fun _ -> Ok ())));
+      C382.get s "a"
+      = Some
+          {
+            C382.name = "a";
+            description = Some "  spaced \xc3\xa9\nline ";
+          });
+   check "D382 transform with no adds is no-op"
+     (let s = C382.create () in
+      C382.transform s (fun _ -> ());
+      C382.list s = []
+      && C382.transform s (fun _ -> "ret") = "ret"
+      && C382.list s = []);
+   check "D382 get does not register missing name"
+     (let s = C382.create () in
+      ignore (C382.get s "ghost");
+      ignore (C382.execute s ~name:"ghost" inv382);
+      C382.list s = []);
+   check "D382 churn replace same name keeps single entry"
+     (let s = C382.create () in
+      for i = 1 to 50 do
+        C382.transform s (fun e ->
+            e.add
+              (def382 "a" (Some (string_of_int i)) (fun _ -> Ok ())))
+      done;
+      names382 s = [ "a" ]
+      && C382.get s "a"
+         = Some { C382.name = "a"; description = Some "50" }));
+
   print_endline "test_serve_slice_a ok"
