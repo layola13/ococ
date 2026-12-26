@@ -20016,3 +20016,106 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   形；真实 opencode.db 本体差分、FTS 真
   实语料同序未验；不声称 lion 合并门槛
   满足。
+
+## 第二百一十三阶段（2026-12-26，真实 opencode.db 形态全表大语料差分 + FTS 大语料同序，修多 token 裸词短语形与排除列过滤）
+
+- 选题与现状：phase64 是 33 表/38 索引/
+  session_v2 37 列小语料往返（每表个位数行、
+  duck 对 duck 比），phase193 是每表 4 行
+  daemon 对内嵌，phase70 是 153 会话
+  session_search 同序。本段把三者扩到大语料，
+  且表侧第一次拿导出 sqlite 文件与源 sqlite
+  文件本体逐格差分。新增 test_duck_phase213
+  首跑真红（109 ok 后 FTS 段崩）：索引名集
+  一处为 phase64 已知 converted unique 形
+  （源 autoindex 对导出具名 unique index，
+  测试改为钉死这一处替换、其余全等）；
+  FTS 三处真缺口（下）加一处 1 ulp 近 tie
+  翻序（下）。实施后 130/130。
+- 表侧大语料（合成、FK 合法）：33 表 +
+  session_search_document/session_search
+  （porter unicode61 remove_diacritics 2
+  external-content 形同 phase64），240 会话
+  ×37 列、1440 消息、2880 part、720 FTS
+  文档，合计 9610 行/77529 格（float 格
+  154），含长 JSON、5KB blob、unicode/
+  引号、NULL 轮转、integral 与分数 cost。
+  差分口径：导入行数逐表精确、派生
+  34 表/39 索引/FK 21、导出 39 表/39 索引
+  /1121 页；再导入 duck 对 duck 只差 86 格
+  integral-REAL（Int 对同值 %.17g 文本，
+  phase64 同形）；源对导出逐表 quote 模式
+  dump 排序多重集逐格全等（35 表含
+  session_search 逻辑行）；索引名/表对
+  71 对 71、只差 converted unique 一处；
+  导出 integrity_check ok、
+  foreign_key_check 空（源亦空，fixture
+  FK 合法）；10 条聚合/JOIN 查询源对导出
+  输出逐字相同；session_search 10 查询
+  MATCH bm25(3.0,2.0,1.5,1.0) rowid 序与
+  分数源对导出逐字相同。
+- FTS 大语料：900 文档四列（title/summary/
+  user_text/assistant_text，session_search
+  形）porter unicode61 remove_diacritics 2，
+  Zipf 词频、长文档至 160 句、变音符/代码
+  标识混排；Duck_fts 对 sqlite FTS5（测试
+  侧 sqlite3 3.45.1 CLI 运行时差分，产品
+  代码不 spawn sqlite3）63 查询×权重形：
+  词/词干变体/短语/前缀/前缀短语/列过滤
+  （单列/列集/引用名）/OR/NOT/AND/括号/
+  NEAR 距离 0/2/4/5/默认/三叶/列过滤内
+  NEAR/^首 token/变音符平写/下划线裸词/
+  排除列过滤，权重以 session_search 的
+  [3.0,2.0,1.5,1.0] 为主加 [1,1,1,1]/
+  [10,1,1,1]/[0,0,1,1] 等变体。命中集与
+  bm25 分数逐项对齐（容差 1e-6 相对）；
+  序在分数差超过浮点噪声处全同——一处
+  NEAR 三叶两文档分数差 1 ulp
+  （-3.6782987081021361e-06 对
+  -3.6782987081021356e-06）翻序，按近 tie
+  处理（sqlite 无 rowid tiebreak 时 tie 序
+  本未定），测试以 1e-9 相对为序判定阈。
+- 修的两处 FTS 缺口（lib/duck_fts.ml）：
+  (1) 多 token 裸词短语形：unicode61/porter
+  下 [session_search] 旧作隐式 AND（两词
+  共现即命中、相邻时 bm25 双计，900 文档
+  语料命中 890 对 sqlite 751、[snake_case]
+  分数恰 2 倍），FTS5 是短语
+  ["session search"]；ascii/trigram
+  phase207 已是短语，本段扩到 unicode61/
+  porter（含前缀形 [snake_ca*] 短语前缀），
+  含 CJK 的词保持 phase202 unigram/bigram
+  隐式 AND 展开（与 sqlite spaceless run
+  的既有偏离不变；trigram CJK 仍短语，
+  phase207 回归亲证后钉死）。
+  (2) 排除列过滤：[-title: alpha]/
+  [-{title body}: alpha]/[-"title": alpha]
+  旧作未知列名拒绝，FTS5 是「除命名列外
+  的索引列」过滤；Filtered 带 exclude 位，
+  命中集/tf/df 同限于补集列，嵌套交集与
+  权重照常，过滤套过滤仍拒（同 FTS5）。
+  [error-code]/[node.js] 类裸词标点形
+  sqlite 拒（列名/语法错）、duck 仍按词
+  token 化作短语——本段未对齐，见诚实界。
+- 新增 test_duck_phase213 130/130 ok
+  （表侧 67 + FTS 63）。phase19–212 与
+  test_duck_db 基线 6454 逐个亲跑计数不变
+  全过，含 phase213 合计 6584 ok/0 fail
+  （OPENCODE_DUCK_DAEMON=off 基线环境；
+  受影响 FTS 测试 phase64/70/180/195/
+  202–208 先行复跑全过）。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon_main 与
+  duck_main）。TMPDIR 钉 .tmp-build213 并
+  清理，_build-sq 未提交。
+- 未验证/诚实界：语料仍是合成真实形态，
+  不是真实 opencode.db 本体——真实库的
+  行数分布、长尾文本、历史 schema 漂移
+  未验，不声称 lion 合并门槛满足；合成
+  语料词表与真实会话文本的差距（真实代码
+  片段、工具输出、附件文本）未覆盖。
+  裸词标点形（error-code/node.js/don't）
+  与 FTS5 拒绝形未对齐；[-word] 无冒号形
+  两边同拒但理由不同；CJK 展开偏离同
+  phase202。FTS 差分只到 900 文档量级，
+  万级文档 NEAR 高频叶剪枝未验（phase203
+  同界）。

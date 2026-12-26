@@ -747,7 +747,12 @@ let stem_token tokenizer token =
           let cp, len = Sqlite_file.fts_utf8_decode token i in
           (cp >= 0 && is_cjk cp) || has_cjk (i + len)
       in
-      if has_cjk 0 then token else porter_stem token
+      if
+        has_cjk 0
+        && (match tokenizer with
+            | Ascii | Trigram _ -> false
+            | Unicode61 | Porter | Unicode61_opts _ -> true)
+      then token else porter_stem token
   | _ -> token
 
 (* Phase 207 ascii tokenizer, byte-wise as
@@ -865,7 +870,7 @@ type query =
   | Or of query list
   | Not of query * query
   | Near of leaf list * int
-  | Filtered of string list * query
+  | Filtered of bool * string list * query
 
 let syntax_error message = other ("fts syntax error: " ^ message)
 
@@ -878,16 +883,22 @@ let syntax_error message = other ("fts syntax error: " ^ message)
    index really holds (phase 208). *)
 let never_term = "\000"
 
-(* Leaves for one bare word: tokenize, implicit AND
-   between the tokens, trailing [*] makes the last
-   token a prefix (the phase-180 shape; a CJK word
-   expands to its unigram/bigram leaves).  Phase
-   207: under ascii/trigram a multi-token word is
-   one phrase leaf, as in sqlite ([foo_bar] is
-   ["foo bar"]; a trigram word is the phrase of
-   its trigrams, i.e. substring matching), and a
-   zero-token word is a never-matching
-   [Term never_term] leaf under every tokenizer. *)
+(* Leaves for one bare word: tokenize, trailing
+   [*] makes the last token a prefix.  A word
+   tokenizing to several tokens is one phrase
+   leaf, as in sqlite ([foo_bar] is ["foo bar"],
+   phase 207 for ascii/trigram, phase 213 for
+   unicode61/porter: the large-corpus differential
+   showed the old implicit-AND shape matching
+   [session_search] wherever both words occurred
+   and double-counting bm25 where they were
+   adjacent).  The one exception is a word
+   containing CJK: its unigram/bigram expansion
+   stays implicit AND (the phase-202 substring
+   shape, a documented divergence from sqlite's
+   spaceless-run token).  A zero-token word is a
+   never-matching [Term never_term] leaf under
+   every tokenizer. *)
 let leaves_of_word tokenizer word =
   let prefix =
     String.length word > 1 && word.[String.length word - 1] = '*'
@@ -898,25 +909,33 @@ let leaves_of_word tokenizer word =
   in
   match tokenize_with tokenizer word with
   | [] -> [ Term never_term ]
-  | tokens -> (
-      match tokenizer with
-      | Ascii | Trigram _ -> (
-          match tokens with
-          | [ single ] ->
-              [ if prefix then Prefix single else Term single ]
-          | _ -> [ Phrase (tokens, prefix) ])
-      | Unicode61 | Porter | Unicode61_opts _ ->
-          let rec go = function
-            | [ last ] ->
-                [ if prefix then Prefix last else Term last ]
-            | t :: rest -> Term t :: go rest
-            | [] -> []
-          in
-          go tokens)
+  | [ single ] -> [ if prefix then Prefix single else Term single ]
+  | tokens ->
+      let n = String.length word in
+      let rec has_cjk i =
+        if i >= n then false
+        else
+          let cp, len = Sqlite_file.fts_utf8_decode word i in
+          (cp >= 0 && is_cjk cp) || has_cjk (i + len)
+      in
+      if
+        has_cjk 0
+        && (match tokenizer with
+            | Ascii | Trigram _ -> false
+            | Unicode61 | Porter | Unicode61_opts _ -> true)
+      then
+        let rec go = function
+          | [ last ] ->
+              [ if prefix then Prefix last else Term last ]
+          | t :: rest -> Term t :: go rest
+          | [] -> []
+        in
+        go tokens
+      else [ Phrase (tokens, prefix) ]
 
 type token =
   | TPrimary of query (* phrase-ish: implicit-ANDable *)
-  | TFilter of string list (* column filter prefix *)
+  | TFilter of bool * string list (* column filter prefix; bool = exclude *)
   | TAnd
   | TOr
   | TNot
@@ -1102,7 +1121,54 @@ let lex tokenizer query =
     else if query.[i] = '{' then
       match lex_column_set i with
       | Error _ as e -> e
-      | Ok (names, j) -> go true j (TFilter names :: acc)
+      | Ok (names, j) -> go true j (TFilter (false, names) :: acc)
+    else if query.[i] = '-' then begin
+      (* phase 213: exclusion column filter
+         [-title: alpha], [-{title body}: alpha],
+         [-"title": alpha]; whitespace may follow
+         the dash.  A dash not starting one of
+         these shapes is a syntax error (sqlite
+         validates the column name first for
+         [-word] without a colon; both reject) *)
+      let j = skip_ws (i + 1) in
+      if j < n && query.[j] = '{' then
+        match lex_column_set j with
+        | Error _ as e -> e
+        | Ok (names, k) -> go true k (TFilter (true, names) :: acc)
+      else if j < n && query.[j] = '"' then
+        match String.index_from_opt query (j + 1) '"' with
+        | None -> Error "unterminated quoted column name"
+        | Some k ->
+            let name = String.sub query (j + 1) (k - j - 1) in
+            let m = skip_ws (k + 1) in
+            if name = "" then Error "empty column name"
+            else if m < n && query.[m] = ':' then
+              go true (m + 1) (TFilter (true, [ name ]) :: acc)
+            else Error "expected : after -column"
+      else
+        let k =
+          let rec scan k =
+            if
+              k < n
+              && (not (is_space query.[k]))
+              && query.[k] <> '(' && query.[k] <> ')'
+              && query.[k] <> '"' && query.[k] <> ':'
+              && query.[k] <> '{' && query.[k] <> '}'
+              && query.[k] <> '^'
+            then scan (k + 1)
+            else k
+          in
+          scan j
+        in
+        let word = String.sub query j (k - j) in
+        let m = skip_ws k in
+        if word = "" then Error "unexpected -"
+        else if word = "AND" || word = "OR" || word = "NOT" then
+          Error ("unexpected " ^ word)
+        else if m < n && query.[m] = ':' then
+          go true (m + 1) (TFilter (true, [ word ]) :: acc)
+        else Error "expected : after -column"
+    end
     else if query.[i] = '}' || query.[i] = ':' then
       Error "unexpected column filter punctuation"
     else if query.[i] = '^' then begin
@@ -1189,7 +1255,7 @@ let lex tokenizer query =
           if (not star) && k < n && query.[k] = ':' then
             if after_filter then
               Error "column filter target cannot be filtered"
-            else go true (k + 1) (TFilter [ inner ] :: acc)
+            else go true (k + 1) (TFilter (false, [ inner ]) :: acc)
           else go false j (TPrimary (Leaf (leaf, false)) :: acc)
     else
       let j =
@@ -1215,7 +1281,7 @@ let lex tokenizer query =
           Error ("unexpected " ^ word)
         else if after_filter then
           Error "column filter target cannot be filtered"
-        else go true (k + 1) (TFilter [ word ] :: acc)
+        else go true (k + 1) (TFilter (false, [ word ]) :: acc)
       else
         match word with
         | "AND" -> go false j (TAnd :: acc)
@@ -1345,7 +1411,7 @@ let parse_query tokenizer query =
         | Some (TPrimary q) ->
             bump ();
             Ok (q, true)
-        | Some (TFilter names) -> (
+        | Some (TFilter (exclude, names)) -> (
             bump ();
             match peek () with
             | Some (TFilter _) ->
@@ -1355,7 +1421,7 @@ let parse_query tokenizer query =
                 match parse_primary () with
                 | Error _ as e -> e
                 | Ok (q, phraseish) ->
-                    Ok (Filtered (names, q), phraseish)))
+                    Ok (Filtered (exclude, names, q), phraseish)))
         | Some TLParen -> (
             bump ();
             match parse_or () with
@@ -2181,7 +2247,7 @@ let evaluate_index idx table_columns query limit weights =
               match validate lhs with
               | Error _ as e -> e
               | Ok () -> validate rhs)
-          | Filtered (names, sub) -> (
+          | Filtered (_, names, sub) -> (
               match
                 List.find_opt
                   (fun name ->
@@ -2251,8 +2317,20 @@ let evaluate_index idx table_columns query limit weights =
                     near_leaves
                 in
                 `Near (ids, distance)
-            | Filtered (names, sub) ->
-                let cols = cols_of names in
+            | Filtered (exclude, names, sub) ->
+                (* phase 213: [-title: alpha] /
+                   [-{title body}: alpha] exclude the
+                   named columns; the leaf then lives
+                   in every other indexed column *)
+                let named = cols_of names in
+                let cols =
+                  if exclude then
+                    List.filter
+                      (fun col -> not (List.mem col named))
+                      (List.init (List.length idx.columns)
+                         (fun i -> i))
+                  else named
+                in
                 let filter =
                   match filter with
                   | None -> Some cols
