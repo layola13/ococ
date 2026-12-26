@@ -310,13 +310,10 @@ let unseal src dst =
 
 let sealed_info path =
   try
-    let ic = open_in_bin path in
-    let data =
-      Fun.protect
-        ~finally:(fun () -> close_in_noerr ic)
-        (fun () -> In_channel.input_all ic)
-    in
-    match Duck_sealed.info_bytes data with
+    (* Phase 220: header-only streaming scan; the
+       whole-file read peaked at file size + heap slack
+       for a command that needs no payload bytes. *)
+    match Duck_sealed.info_file path with
     | Error e -> classified_exit e
     | Ok info ->
         (match info.Duck_sealed.info_mode with

@@ -20861,6 +20861,58 @@ let write_atomic path data =
       unlink_tmp ();
       Error (classified Other_error msg)
 
+(* Phase 220: streaming twin of [write_atomic] for
+   producers that must not materialise the whole file
+   (sealed seal/unseal of a large database peaked at
+   many times the file size).  [produce fd] writes the
+   content and returns [Ok ()] or a classified error;
+   the temp/fsync/rename discipline is identical, and
+   on any error the temp is removed and [path] is
+   untouched. *)
+let write_atomic_with path produce =
+  match validate_write_path ~headroom:27 path with
+  | Error _ as e -> e
+  | Ok () ->
+  let tmp = ref None in
+  let unlink_tmp () =
+    match !tmp with
+    | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
+    | None -> ()
+  in
+  try
+    let tmp_name, fd = open_unique_tmp path in
+    tmp := Some tmp_name;
+    let result =
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          match produce fd with
+          | Error _ as e -> e
+          | Ok () ->
+              (try Unix.fchmod fd 0o600
+               with Unix.Unix_error _ -> ());
+              Unix.fsync fd;
+              Ok ())
+    in
+    (match result with
+     | Error _ as e ->
+         unlink_tmp ();
+         e
+     | Ok () ->
+         Unix.rename tmp_name path;
+         fsync_dir path;
+         Ok ())
+  with
+  | Unix.Unix_error (e, _, _) ->
+      unlink_tmp ();
+      Error (classified Io_error (Unix.error_message e))
+  | Short_write ->
+      unlink_tmp ();
+      Error (classified Io_error "short write")
+  | Corrupt msg ->
+      unlink_tmp ();
+      Error (classified Other_error msg)
+
 (* Phase 140: record the base file's stat fingerprint
    after this db value wrote its snapshot (every frame
    freshly built or verified while reusing) or appended

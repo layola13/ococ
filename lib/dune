@@ -1,8 +1,24 @@
 (library
  (name ocaml_opencode_lib)
  (libraries unix threads notty notty.unix)
+ ; Phase 220 memory: -compact shares constant blocks
+ ; across modules; measured on the duck binary as
+ ; .data 1.63 -> 1.37 MiB and empty-run RSS about
+ ; 224 KiB lower, workload peaks unchanged.  Applies
+ ; to the whole library (one library, no per-module
+ ; flags); constant sharing is semantics-neutral.
+ (ocamlopt_flags -compact)
  (foreign_stubs
   (language c)
   (names pty_stubs term_stubs duck_stubs)
   (flags -D_GNU_SOURCE -fPIC))
- (c_library_flags -lutil -lcrypto -lz))
+ ; Phase 220: libcrypto/libz are dlopen'ed lazily by
+ ; duck_stubs.c on first sealed use, not linked --
+ ; linking libcrypto cost ~1.35 MiB RSS in every
+ ; process (see duck_stubs.c).  dlopen lives in libc
+ ; on glibc >= 2.34 and in libSystem on macOS; the
+ ; glibc 2.31 floor needs -ldl, which is a no-op
+ ; archive there and accepted by the macOS linker as
+ ; a libSystem alias.  Windows resolves LoadLibrary
+ ; from kernel32, linked by default.
+ (c_library_flags -lutil -ldl))

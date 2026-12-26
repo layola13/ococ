@@ -142,8 +142,21 @@ let put_u32 buf n =
   Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff));
   Buffer.add_char buf (Char.chr (n land 0xff))
 
+(* Phase 220 memory: the codec used to copy a frame
+   three times on each side (payload buffer, frame
+   buffer, [Bytes.of_string] on write; payload bytes,
+   [Bytes.to_string], per-field substrings on read).
+   A 2000-row batch frame is about 400 KiB, so the
+   copies were megabytes of heap churn per import
+   batch.  Encode now sizes one buffer exactly, write
+   passes the string's bytes without copying (Unix.write
+   never mutates its buffer), and decode slices fields
+   straight out of the payload bytes. *)
+let fields_payload_len fields =
+  List.fold_left (fun acc f -> acc + 4 + String.length f) 0 fields
+
 let encode_fields fields =
-  let payload = Buffer.create 256 in
+  let payload = Buffer.create (fields_payload_len fields) in
   List.iter
     (fun f ->
       put_u32 payload (String.length f);
@@ -152,19 +165,23 @@ let encode_fields fields =
   Buffer.contents payload
 
 let encode_frame fields =
-  let payload = encode_fields fields in
-  let frame = Buffer.create (String.length payload + 4) in
-  put_u32 frame (String.length payload);
-  Buffer.add_string frame payload;
+  let payload_len = fields_payload_len fields in
+  let frame = Buffer.create (payload_len + 4) in
+  put_u32 frame payload_len;
+  List.iter
+    (fun f ->
+      put_u32 frame (String.length f);
+      Buffer.add_string frame f)
+    fields;
   Buffer.contents frame
 
-let decode_payload payload =
-  let n = String.length payload in
+let decode_payload_bytes payload =
+  let n = Bytes.length payload in
   let u32 i =
-    (Char.code payload.[i] lsl 24)
-    lor (Char.code payload.[i + 1] lsl 16)
-    lor (Char.code payload.[i + 2] lsl 8)
-    lor Char.code payload.[i + 3]
+    (Char.code (Bytes.get payload i) lsl 24)
+    lor (Char.code (Bytes.get payload (i + 1)) lsl 16)
+    lor (Char.code (Bytes.get payload (i + 2)) lsl 8)
+    lor Char.code (Bytes.get payload (i + 3))
   in
   let rec go i acc =
     if i = n then Ok (List.rev acc)
@@ -174,12 +191,17 @@ let decode_payload payload =
       if len < 0 || len > max_field_bytes then
         other "frame field over size bound"
       else if i + 4 + len > n then other "truncated frame field"
-      else go (i + 4 + len) (String.sub payload (i + 4) len :: acc)
+      else
+        go (i + 4 + len)
+          (Bytes.sub_string payload (i + 4) len :: acc)
   in
   go 0 []
 
+let decode_payload payload =
+  decode_payload_bytes (Bytes.unsafe_of_string payload)
+
 let write_all fd s =
-  let bytes = Bytes.of_string s in
+  let bytes = Bytes.unsafe_of_string s in
   let rec go off =
     if off < Bytes.length bytes then
       let written = Unix.write fd bytes off (Bytes.length bytes - off) in
@@ -213,7 +235,7 @@ let read_frame fd =
         let payload = Bytes.create len in
         (match read_exact payload 0 len with
          | `Full -> (
-             match decode_payload (Bytes.to_string payload) with
+             match decode_payload_bytes payload with
              | Ok fields -> Ok (Some fields)
              | Error _ as e -> e)
          | _ -> other "truncated frame payload")
@@ -463,14 +485,53 @@ let commit srv =
          checkpoint analogue).  Best effort: the write is
          already durable, so a checkpoint failure must not
          misreport it as failed -- the next commit retries.
-         Sealed mains skip it: compacting the work file
-         would need a reseal inside the ack. *)
+         Phase 220: sealed mains evict at the sealed
+         journal's own reseal threshold instead -- the
+         next commit would whole-reseal anyway, so
+         compacting the work file and resealing now adds
+         no write amplification beyond the existing
+         design, and residency stops growing with total
+         writes since open.  Between reseals a sealed
+         daemon still holds up to one journal-threshold
+         (default 8 MiB) of written rows. *)
+      let compact_heap () =
+        (* Eviction freed the resident rows but the major
+           heap keeps the pages; compact so a long-lived
+           daemon's idle RSS falls back toward baseline.
+           Only when the heap is daemon-sized -- an
+           in-process server inside a large host must not
+           pause it for our bookkeeping. *)
+        if (Gc.stat ()).Gc.heap_words < 4_194_304 then
+          Gc.compact ()
+      in
       (match srv.sealed with
-       | Some _ -> ()
-       | None ->
-           ignore
-             (D.checkpoint_evict_classified srv.db srv.db_path
-                ~threshold_bytes:(1024 * 1024)));
+       | Some session ->
+           let frames, bytes =
+             Duck_sealed.session_journal_stats session
+           in
+           let max_frames, max_bytes =
+             Duck_sealed.journal_compaction_limits session
+           in
+           if frames >= max_frames || bytes >= max_bytes then
+             (match
+                D.checkpoint_evict_classified srv.db
+                  (Duck_sealed.session_work_path session)
+                  ~threshold_bytes:0
+              with
+              | Ok true -> (
+                  match
+                    Duck_sealed.commit_work session srv.db_path
+                  with
+                  | Ok () -> compact_heap ()
+                  | Error _ -> ())
+              | _ -> ())
+       | None -> (
+           match
+             D.checkpoint_evict_classified srv.db srv.db_path
+               ~threshold_bytes:(1024 * 1024)
+           with
+           | Ok true -> compact_heap ()
+           | _ -> ()));
       Ok ()
   | Error _ as e ->
       ignore (reload srv);
@@ -1568,24 +1629,46 @@ let apply_batch srv ~in_txn ~save args =
     | Some n when n >= 0 -> Ok n
     | _ -> other ("bad batch count: " ^ s)
   in
-  let rec take n acc rest =
-    if n = 0 then Ok (List.rev acc, rest)
+  (* Phase 220 memory: two passes over the field list
+     instead of materialising an [(op, args)] list.
+     The old parse copied every list spine twice
+     (per-op [take] reversal plus the ops list) and
+     kept all sub-op argument lists alive for the
+     whole batch; a 2000-row import batch is 6000
+     fields.  Pass 1 validates structure, count and
+     batchability in the historical error order
+     (structural, then count mismatch, then
+     not-batchable) allocating nothing; pass 2
+     re-walks and builds only one sub-op's argument
+     list at a time. *)
+  let rec skip n rest =
+    if n = 0 then Some rest
     else
       match rest with
-      | [] -> other "truncated batch frame"
-      | x :: rest -> take (n - 1) (x :: acc) rest
+      | [] -> None
+      | _ :: rest -> skip (n - 1) rest
   in
-  let rec parse acc rest =
+  let rec validate count bad rest =
     match rest with
-    | [] -> Ok (List.rev acc)
+    | [] -> Ok (count, bad)
     | op :: argc_s :: rest -> (
         match parse_int argc_s with
         | Error _ as e -> e
         | Ok argc -> (
-            match take argc [] rest with
-            | Error _ as e -> e
-            | Ok (op_args, rest) -> parse ((op, op_args) :: acc) rest))
+            match skip argc rest with
+            | None -> other "truncated batch frame"
+            | Some rest ->
+                validate (count + 1)
+                  (bad || not (batchable op))
+                  rest))
     | _ -> other "truncated batch frame"
+  in
+  let rec take n acc rest =
+    if n = 0 then (List.rev acc, rest)
+    else
+      match rest with
+      | x :: rest -> take (n - 1) (x :: acc) rest
+      | [] -> (List.rev acc, [])
   in
   match args with
   | [] -> other "empty batch frame"
@@ -1593,23 +1676,28 @@ let apply_batch srv ~in_txn ~save args =
       match parse_int n_s with
       | Error _ as e -> e
       | Ok n -> (
-          match parse [] rest with
+          match validate 0 false rest with
           | Error _ as e -> e
-          | Ok ops ->
-              if List.length ops <> n then
+          | Ok (count, bad) ->
+              if count <> n then
                 other "batch count mismatch"
-              else if
-                List.exists (fun (op, _) -> not (batchable op)) ops
-              then
+              else if bad then
                 other
                   "batch sub-op not allowed (lifecycle/batch)"
               else
                 let rec run acc = function
                   | [] -> Ok (List.rev acc)
-                  | (op, op_args) :: rest -> (
-                      match apply_op srv op op_args with
-                      | Ok payload -> run (payload :: acc) rest
-                      | Error _ as e -> e)
+                  | op :: argc_s :: rest ->
+                      let argc =
+                        match parse_int argc_s with
+                        | Ok argc -> argc
+                        | Error _ -> 0
+                      in
+                      let op_args, rest = take argc [] rest in
+                      (match apply_op srv op op_args with
+                       | Ok payload -> run (payload :: acc) rest
+                       | Error _ as e -> e)
+                  | _ -> other "truncated batch frame"
                 in
                 let guard =
                   if in_txn then begin
@@ -1619,7 +1707,7 @@ let apply_batch srv ~in_txn ~save args =
                   end
                   else None
                 in
-                (match run [] ops with
+                (match run [] rest with
                  | Error _ as e ->
                      (match guard with
                       | Some (name, dirty_before) ->
@@ -2401,6 +2489,13 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
           match reload srv with
           | Error _ as e -> e
           | Ok () -> (
+              (* Phase 220: opening (sealed unseal stream,
+                 journal replay) leaves transient buffers
+                 in the major heap; return the pages once
+                 before serving.  Daemon-sized heaps only,
+                 as in [commit]. *)
+              if (Gc.stat ()).Gc.heap_words < 4_194_304 then
+                Gc.compact ();
               if Sys.file_exists socket_path then
                 Unix.unlink socket_path;
               let listen_fd =

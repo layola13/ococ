@@ -1,0 +1,4 @@
+/* Phase 220: localise every symbol in the standalone
+   duck binary (see bin/dune).  Nothing in duck is
+   looked up by name from outside the process. */
+{ local: *; };

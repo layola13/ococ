@@ -127,6 +127,22 @@ external aes_decrypt :
   string -> string -> string -> string -> string option
   = "ocaml_duck_aes_gcm_decrypt"
 
+(* Phase 220: incremental MD5 (the terminator checksum)
+   so streaming seal/unseal never copies the plaintext
+   for [Digest.string].  [None] when libcrypto is
+   unavailable; callers fall back to the whole-buffer
+   path, which needs no stub. *)
+type md5_ctx
+
+external md5_init : unit -> md5_ctx option
+  = "ocaml_duck_md5_init"
+
+external md5_update : md5_ctx -> string -> bool
+  = "ocaml_duck_md5_update"
+
+external md5_final : md5_ctx -> string option
+  = "ocaml_duck_md5_final"
+
 type mode = None_mode | Machine | User_key | Machine_user_key
 
 let mode_to_string = function
@@ -432,9 +448,31 @@ let seal_bytes_internal ~mode ~passphrase ~machine_id
                   other "sealed mode: verifier encryption failed"
                 else
                   let failed = ref false in
-                  let emit unit =
-                    if not !failed then begin
-                      let segment = is_segment_unit unit in
+                  (* Phase 220: a base record is one chunk
+                     of at most 64 KiB of plaintext, not
+                     one whole duck frame.  Readers
+                     concatenate base records, so splitting
+                     a large unit is format-compatible both
+                     ways, and streaming unseal peak stops
+                     scaling with the largest segment frame. *)
+                  let rec emit unit =
+                    if String.length unit > 65536 then begin
+                      emit_seg (is_segment_unit unit)
+                        (String.sub unit 0 65536);
+                      emit_seg (is_segment_unit unit)
+                        (String.sub unit 65536
+                           (String.length unit - 65536))
+                    end
+                    else emit_seg (is_segment_unit unit) unit
+                  and emit_seg segment unit =
+                    if String.length unit > 65536 then begin
+                      emit_seg segment
+                        (String.sub unit 0 65536);
+                      emit_seg segment
+                        (String.sub unit 65536
+                           (String.length unit - 65536))
+                    end
+                    else if not !failed then begin
                       let body, compressed =
                         if segment then
                           match zlib_compress unit with
@@ -532,6 +570,18 @@ let unseal_full ~passphrase ~machine_id data =
         | Error _ as e -> e
         | Ok key ->
             let buf = Buffer.create (String.length data) in
+            (* Phase 220: terminator digest fed
+               incrementally as base units land, instead
+               of copying the whole plaintext buffer for
+               [Digest.string] at resolve time.  [None]
+               (no libcrypto) keeps the copying check. *)
+            let md5 = md5_init () in
+            let append_base unit =
+              Buffer.add_string buf unit;
+              match md5 with
+              | Some ctx -> ignore (md5_update ctx unit)
+              | None -> ()
+            in
             let pos = ref hdr.h_header_len in
             let n = String.length data in
             let err = ref false in
@@ -545,23 +595,43 @@ let unseal_full ~passphrase ~machine_id data =
                files: validate and drop) or ordinary
                plaintext (pre-217 files: append) *)
             let pending_base = ref None in
+            (* Phase 220: idempotent -- a torn FIRST journal
+               frame leaves journal_frames = 0, and the EOF
+               resolve below used to run a second time and
+               refuse a recoverable file. *)
+            let resolved = ref false in
             let resolve_pending () =
-              match !pending_base with
+              if !resolved then ()
+              else begin
+                resolved := true;
+                match !pending_base with
               | None -> if hdr.h_terminator then err := true
               | Some unit ->
                   pending_base := None;
                   if hdr.h_terminator then begin
-                    let plain_so_far = Buffer.contents buf in
+                    let digest_ok =
+                      match md5 with
+                      | Some ctx -> (
+                          match md5_final ctx with
+                          | Some d ->
+                              String.length unit = 35
+                              && String.sub unit 19 16 = d
+                          | None -> false)
+                      | None ->
+                          String.length unit = 35
+                          && String.sub unit 19 16
+                             = Digest.string
+                                 (Buffer.contents buf)
+                    in
                     if
                       String.length unit <> 35
                       || String.sub unit 0 11 <> terminator_magic
-                      || get_u64 unit 11
-                         <> String.length plain_so_far
-                      || String.sub unit 19 16
-                         <> Digest.string plain_so_far
+                      || get_u64 unit 11 <> Buffer.length buf
+                      || not digest_ok
                     then err := true
                   end
-                  else Buffer.add_string buf unit
+                  else append_base unit
+              end
             in
             while (not !err) && !torn = 0 && !pos < n do
               let flags = Char.code data.[!pos] in
@@ -715,7 +785,7 @@ let unseal_full ~passphrase ~machine_id data =
                         | Some u -> (
                             match !pending_base with
                             | Some prev ->
-                                Buffer.add_string buf prev;
+                                append_base prev;
                                 pending_base := Some u
                             | None -> pending_base := Some u)
                         | None -> err := true)
@@ -876,29 +946,913 @@ let info_bytes data =
               info_journal_bytes = n - !torn - base_bytes;
               info_torn_bytes = !torn }
 
+(* ---- Phase 220: streaming seal/unseal/info ----
+   Whole-file unseal of a 20 MiB sealed database
+   peaked at about 192 MiB RSS (sealed bytes +
+   plaintext buffer + contents copy + terminator
+   digest copy, times heap slack), seal at 112 MiB
+   and sealed-info at 28 MiB -- the sealed path was
+   the one place memory still scaled with file size
+   several times over.  The streaming forms below
+   process one base record / journal frame at a time
+   (base records are at most 64 KiB of plaintext
+   since this phase; older files carry whole duck
+   frames, still bounded by the 256 MiB record cap),
+   write plaintext/ciphertext straight to the sink
+   fd, and feed the terminator MD5 incrementally.
+   Semantics -- error classification, torn journal
+   tail handling, terminator validation, plaintext
+   passthrough -- mirror [unseal_full]/[info_bytes]
+   exactly; the bytes APIs stay for callers that
+   already hold the bytes.  When the MD5 stub is
+   unavailable (no libcrypto) the stream entry
+   points fall back to the whole-buffer path rather
+   than weakening the terminator check. *)
+
+let stream_chunk_bytes = 65536
+let max_base_record_bytes = 256 * 1024 * 1024
+
+let read_exact_fd fd buf off len =
+  let rec go got =
+    if got = len then got
+    else
+      match Unix.read fd buf (off + got) (len - got) with
+      | 0 -> got
+      | r -> go (got + r)
+  in
+  go 0
+
+let read_string_at fd pos len =
+  ignore (Unix.lseek fd pos Unix.SEEK_SET);
+  let buf = Bytes.create len in
+  if read_exact_fd fd buf 0 len = len then
+    Some (Bytes.unsafe_to_string buf)
+  else None
+
+let write_string_fd fd s =
+  let bytes = Bytes.unsafe_of_string s in
+  let rec go off =
+    if off < Bytes.length bytes then
+      go (off + Unix.write fd bytes off (Bytes.length bytes - off))
+  in
+  go 0
+
+(* Unseal [src_path] into [out_fd] (already open,
+   truncated by the caller).  Returns journal meta,
+   derived key, header ([None] for a plaintext
+   passthrough) and the sealed file length.  Mode
+   pinning is checked from the header before any
+   plaintext is written, as in [open_session_with]. *)
+let unseal_stream ~passphrase ~machine_id ?pinned_mode
+    ?declared_mode src_path out_fd =
+  try
+    let fd = Unix.openfile src_path [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        let n = (Unix.fstat fd).Unix.st_size in
+        let head_len = min n (61 + 4096) in
+        match read_string_at fd 0 head_len with
+        | None -> key_error
+        | Some head ->
+            if not (is_sealed_bytes head) then begin
+              (* plaintext passthrough, chunked copy *)
+              ignore (Unix.lseek fd 0 Unix.SEEK_SET);
+              let buf = Bytes.create stream_chunk_bytes in
+              let rec copy () =
+                match Unix.read fd buf 0 stream_chunk_bytes with
+                | 0 -> ()
+                | r ->
+                    let rec wr off =
+                      if off < r then
+                        wr (off + Unix.write out_fd buf off (r - off))
+                    in
+                    wr 0;
+                    copy ()
+              in
+              copy ();
+              Ok (empty_meta n, None, None, n)
+            end
+            else
+              match parse_header head with
+              | Error _ as e -> e
+              | Ok hdr ->
+                  if
+                    (pinned_mode <> None
+                     && pinned_mode <> Some hdr.h_mode)
+                    || (declared_mode <> None
+                        && declared_mode <> Some hdr.h_mode)
+                  then key_error
+                  else
+                    match
+                      verify_key hdr ~passphrase ~machine_id
+                    with
+                    | Error _ as e -> e
+                    | Ok key -> (
+                        match md5_init () with
+                        | None ->
+                            (* no incremental MD5: whole-buffer
+                               fallback, same semantics *)
+                            let data = read_file src_path in
+                            (match
+                               unseal_full ~passphrase
+                                 ~machine_id data
+                             with
+                             | Error _ as e -> e
+                             | Ok (plain, meta, key, hdr) ->
+                                 write_string_fd out_fd plain;
+                                 Ok (meta, key, hdr, n))
+                        | Some md5 ->
+                            let pos = ref hdr.h_header_len in
+                            let err = ref false in
+                            let torn = ref 0 in
+                            let journal_start = ref None in
+                            let journal_frames = ref 0 in
+                            let expected_seq = ref 1 in
+                            let plain_len = ref 0 in
+                            let pending_base = ref None in
+                            let resolved = ref false in
+                            let append_base unit =
+                              write_string_fd out_fd unit;
+                              ignore (md5_update md5 unit);
+                              plain_len :=
+                                !plain_len + String.length unit
+                            in
+                            let resolve_pending () =
+                              if !resolved then ()
+                              else begin
+                                resolved := true;
+                                match !pending_base with
+                              | None ->
+                                  if hdr.h_terminator then
+                                    err := true
+                              | Some unit ->
+                                  pending_base := None;
+                                  if hdr.h_terminator then begin
+                                    let digest_ok =
+                                      match md5_final md5 with
+                                      | Some d ->
+                                          String.length unit = 35
+                                          && String.sub unit 19 16
+                                             = d
+                                      | None -> false
+                                    in
+                                    if
+                                      String.length unit <> 35
+                                      || String.sub unit 0 11
+                                         <> terminator_magic
+                                      || get_u64 unit 11
+                                         <> !plain_len
+                                      || not digest_ok
+                                    then err := true
+                                  end
+                                  else append_base unit
+                              end
+                            in
+                            while
+                              (not !err) && !torn = 0 && !pos < n
+                            do
+                              match read_string_at fd !pos 1 with
+                              | None -> err := true
+                              | Some flag_s ->
+                                  let flags = Char.code flag_s.[0] in
+                                  let encrypted =
+                                    flags land 2 <> 0
+                                  in
+                                  let compressed =
+                                    flags land 1 <> 0
+                                  in
+                                  if
+                                    flags land lnot 15 <> 0
+                                    || encrypted <> (key <> None)
+                                  then err := true
+                                  else if
+                                    flags land journal_flag <> 0
+                                  then begin
+                                    if
+                                      !journal_start = None
+                                      && !journal_frames = 0
+                                    then resolve_pending ();
+                                    if flags land 4 <> 0 then
+                                      err := true
+                                    else if
+                                      n - !pos < journal_header_len
+                                    then torn := n - !pos
+                                    else
+                                      match
+                                        read_string_at fd !pos
+                                          journal_header_len
+                                      with
+                                      | None -> err := true
+                                      | Some jhdr ->
+                                          let orig_len =
+                                            get_u32 jhdr 1
+                                          in
+                                          let stored_len =
+                                            get_u32 jhdr 5
+                                          in
+                                          let seq =
+                                            get_u32 jhdr 9
+                                          in
+                                          let base_len =
+                                            get_u64 jhdr 13
+                                          in
+                                          if
+                                            orig_len
+                                            < journal_payload_prefix
+                                            || orig_len
+                                               > max_journal_delta_bytes
+                                                 + journal_payload_prefix
+                                            || stored_len < 0
+                                            || seq <> !expected_seq
+                                            || base_len <> !plain_len
+                                          then err := true
+                                          else begin
+                                            let header_len =
+                                              journal_header_len
+                                              + if encrypted then 28
+                                                else 0
+                                            in
+                                            if
+                                              n - !pos
+                                              < header_len + stored_len
+                                            then torn := n - !pos
+                                            else begin
+                                              if !journal_start = None
+                                              then
+                                                journal_start :=
+                                                  Some !pos;
+                                              let payload_pos =
+                                                !pos + header_len
+                                              in
+                                              let nonce_tag =
+                                                if encrypted then
+                                                  read_string_at fd
+                                                    (!pos
+                                                     + journal_header_len)
+                                                    28
+                                                else Some ""
+                                              in
+                                              match
+                                                ( nonce_tag,
+                                                  read_string_at fd
+                                                    payload_pos
+                                                    stored_len )
+                                              with
+                                              | Some nt, Some stored ->
+                                                  let body =
+                                                    if encrypted then
+                                                      match key with
+                                                      | Some k ->
+                                                          aes_decrypt k
+                                                            (String.sub
+                                                               nt 0 12)
+                                                            stored
+                                                            (String.sub
+                                                               nt 12 16)
+                                                      | None -> None
+                                                    else Some stored
+                                                  in
+                                                  (match body with
+                                                   | None ->
+                                                       err := true
+                                                   | Some body -> (
+                                                       let payload =
+                                                         if compressed
+                                                         then
+                                                           zlib_uncompress
+                                                             body
+                                                             orig_len
+                                                         else if
+                                                           String.length
+                                                             body
+                                                           = orig_len
+                                                         then Some body
+                                                         else None
+                                                       in
+                                                       match payload with
+                                                       | Some payload
+                                                         when
+                                                           String.length
+                                                             payload
+                                                           = orig_len ->
+                                                           let delta =
+                                                             String.sub
+                                                               payload
+                                                               journal_payload_prefix
+                                                               (orig_len
+                                                                - journal_payload_prefix)
+                                                           in
+                                                           if
+                                                             String.sub
+                                                               payload 0
+                                                               16
+                                                             <> Digest
+                                                                  .string
+                                                                  delta
+                                                             || get_u32
+                                                                  payload
+                                                                  16
+                                                                <> seq
+                                                             || get_u64
+                                                                  payload
+                                                                  20
+                                                                <> base_len
+                                                           then
+                                                             err :=
+                                                               true
+                                                           else begin
+                                                             write_string_fd
+                                                               out_fd
+                                                               delta;
+                                                             plain_len :=
+                                                               !plain_len
+                                                               + String
+                                                                   .length
+                                                                   delta;
+                                                             incr
+                                                               journal_frames;
+                                                             incr
+                                                               expected_seq;
+                                                             pos :=
+                                                               payload_pos
+                                                               + stored_len
+                                                           end
+                                                       | _ ->
+                                                           err :=
+                                                             true))
+                                              | _ -> err := true
+                                            end
+                                          end
+                                  end
+                                  else if !journal_start <> None
+                                  then err := true
+                                  else if !pos + 9 > n then
+                                    err := true
+                                  else
+                                    match
+                                      read_string_at fd !pos 9
+                                    with
+                                    | None -> err := true
+                                    | Some rhdr ->
+                                        let orig_len =
+                                          get_u32 rhdr 1
+                                        in
+                                        let stored_len =
+                                          get_u32 rhdr 5
+                                        in
+                                        let start =
+                                          !pos + 9
+                                          + if encrypted then 28
+                                            else 0
+                                        in
+                                        if
+                                          orig_len < 0
+                                          || orig_len
+                                             > max_base_record_bytes
+                                          || stored_len < 0
+                                          || start + stored_len > n
+                                        then err := true
+                                        else begin
+                                          let nonce_tag =
+                                            if encrypted then
+                                              read_string_at fd
+                                                (!pos + 9) 28
+                                            else Some ""
+                                          in
+                                          match
+                                            ( nonce_tag,
+                                              read_string_at fd start
+                                                stored_len )
+                                          with
+                                          | Some nt, Some stored ->
+                                              let body =
+                                                match (key, encrypted)
+                                                with
+                                                | Some k, true ->
+                                                    aes_decrypt k
+                                                      (String.sub nt 0
+                                                         12)
+                                                      stored
+                                                      (String.sub nt
+                                                         12 16)
+                                                | None, false ->
+                                                    Some stored
+                                                | _ -> None
+                                              in
+                                              (match body with
+                                               | None -> err := true
+                                               | Some body -> (
+                                                   let unit =
+                                                     if compressed
+                                                     then
+                                                       zlib_uncompress
+                                                         body orig_len
+                                                     else if
+                                                       String.length
+                                                         body
+                                                       = orig_len
+                                                     then Some body
+                                                     else None
+                                                   in
+                                                   match unit with
+                                                   | Some u
+                                                     when
+                                                       String.length
+                                                         u
+                                                       = orig_len ->
+                                                       (match
+                                                          !pending_base
+                                                        with
+                                                        | Some prev ->
+                                                            append_base
+                                                              prev;
+                                                            pending_base :=
+                                                              Some u
+                                                        | None ->
+                                                            pending_base :=
+                                                              Some u);
+                                                       pos :=
+                                                         start
+                                                         + stored_len
+                                                   | _ ->
+                                                       err := true))
+                                          | _ -> err := true
+                                        end
+                            done;
+                            if not !err && !journal_frames = 0
+                            then resolve_pending ();
+                            if !err then key_error
+                            else
+                              let base_bytes =
+                                match !journal_start with
+                                | Some start -> start
+                                | None -> n - !torn
+                              in
+                              Ok
+                                ( { jm_base_bytes = base_bytes;
+                                    jm_journal_frames =
+                                      !journal_frames;
+                                    jm_journal_bytes =
+                                      n - !torn - base_bytes;
+                                    jm_torn_bytes = !torn;
+                                    jm_plain_bytes = !plain_len },
+                                  key, Some hdr, n )))
+  with
+  | Unix.Unix_error (e, _, _) ->
+      Error (D.classified D.Io_error (Unix.error_message e))
+  | Sys_error msg -> Error (D.classified D.Io_error msg)
+
+(* Seal plaintext file [src_path] into [out_fd].
+   Returns derived key, salt, iters, plaintext length
+   and sealed bytes written.  Error messages mirror
+   [seal_bytes_internal]. *)
+let seal_stream ~mode ~passphrase ~machine_id
+    ?(iters = default_iters) src_path out_fd =
+  try
+    let fd = Unix.openfile src_path [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        let n = (Unix.fstat fd).Unix.st_size in
+        match read_string_at fd 0 (min n 8) with
+        | Some magic when is_sealed_bytes magic ->
+            other "file is already sealed (DUCKDB8)"
+        | Some magic
+          when String.length magic = 8
+               && String.sub magic 0 6 = "DUCKDB" -> (
+            match md5_init () with
+            | None ->
+                let plain = read_file src_path in
+                (match
+                   seal_bytes_internal ~mode ~passphrase
+                     ~machine_id ~iters plain
+                 with
+                 | Error _ as e -> e
+                 | Ok (sealed, key, salt, iters) ->
+                     write_string_fd out_fd sealed;
+                     Ok
+                       ( key, salt, iters,
+                         String.length plain,
+                         String.length sealed ))
+            | Some md5 ->
+                let iters =
+                  if mode = None_mode then 0 else iters
+                in
+                match random_bytes 16 with
+                | None ->
+                    other
+                      "sealed mode unavailable: crypto library \
+                       (libcrypto/libz) not usable on this platform"
+                | Some salt -> (
+                    let key =
+                      if mode = None_mode then Ok None
+                      else
+                        match
+                          derive_key mode ~passphrase
+                            ~machine_id ~salt ~iters
+                        with
+                        | Some k -> Ok (Some k)
+                        | None ->
+                            other
+                              (Printf.sprintf
+                                 "sealed mode %s needs %s (set \
+                                  OPENCODE_DUCK_KEY or \
+                                  OPENCODE_DUCK_KEY_FILE; never argv)"
+                                 (mode_to_string mode)
+                                 (match mode with
+                                  | User_key -> "a user key"
+                                  | Machine -> "a machine code"
+                                  | Machine_user_key ->
+                                      "a machine code and a user key"
+                                  | None_mode -> "nothing"))
+                    in
+                    match key with
+                    | Error _ as e -> e
+                    | Ok key ->
+                        let sealed_len = ref 0 in
+                        let emit_raw s =
+                          write_string_fd out_fd s;
+                          sealed_len :=
+                            !sealed_len + String.length s
+                        in
+                        let header = Buffer.create 128 in
+                        Buffer.add_string header magic8;
+                        Buffer.add_char header
+                          (Char.chr
+                             (mode_byte mode lor terminator_flag));
+                        put_u32 header iters;
+                        Buffer.add_string header salt;
+                        let header_ok =
+                          match key with
+                          | None ->
+                              Buffer.add_string header
+                                (String.make 12 '\000');
+                              Buffer.add_string header
+                                (String.make 16 '\000');
+                              put_u32 header 0;
+                              true
+                          | Some k -> (
+                              match random_bytes 12 with
+                              | None -> false
+                              | Some nonce -> (
+                                  match
+                                    aes_encrypt k nonce
+                                      verifier_plain
+                                  with
+                                  | None -> false
+                                  | Some (ct, tag) ->
+                                      Buffer.add_string header nonce;
+                                      Buffer.add_string header tag;
+                                      put_u32 header
+                                        (String.length ct);
+                                      Buffer.add_string header ct;
+                                      true))
+                        in
+                        if not header_ok then
+                          other
+                            "sealed mode: verifier encryption failed"
+                        else begin
+                          emit_raw (Buffer.contents header);
+                          let failed = ref false in
+                          let plain_len = ref 0 in
+                          let emit_chunk ~segment chunk =
+                            if not !failed then begin
+                              let body, compressed =
+                                if segment then
+                                  match zlib_compress chunk with
+                                  | Some c
+                                    when String.length c
+                                         < String.length chunk ->
+                                      (c, true)
+                                  | _ -> (chunk, false)
+                                else (chunk, false)
+                              in
+                              let flags =
+                                (if compressed then 1 else 0)
+                                lor (if key <> None then 2 else 0)
+                                lor (if segment then 4 else 0)
+                              in
+                              let rhdr = Buffer.create 37 in
+                              Buffer.add_char rhdr (Char.chr flags);
+                              put_u32 rhdr (String.length chunk);
+                              match key with
+                              | None ->
+                                  put_u32 rhdr
+                                    (String.length body);
+                                  emit_raw (Buffer.contents rhdr);
+                                  emit_raw body
+                              | Some k -> (
+                                  match random_bytes 12 with
+                                  | None -> failed := true
+                                  | Some nonce -> (
+                                      match
+                                        aes_encrypt k nonce body
+                                      with
+                                      | None -> failed := true
+                                      | Some (ct, tag) ->
+                                          put_u32 rhdr
+                                            (String.length ct);
+                                          Buffer.add_string rhdr
+                                            nonce;
+                                          Buffer.add_string rhdr
+                                            tag;
+                                          emit_raw
+                                            (Buffer.contents rhdr);
+                                          emit_raw ct))
+                            end
+                          in
+                          (* feed one plaintext piece: digest,
+                             length, chunked records *)
+                          let feed ~segment_first data =
+                            ignore (md5_update md5 data);
+                            plain_len :=
+                              !plain_len + String.length data;
+                            let len = String.length data in
+                            let rec go off first =
+                              if off < len then begin
+                                let take =
+                                  min stream_chunk_bytes
+                                    (len - off)
+                                in
+                                emit_chunk
+                                  ~segment:
+                                    (segment_first && first)
+                                  (if take = len then data
+                                   else
+                                     String.sub data off take);
+                                go (off + take) false
+                              end
+                            in
+                            go 0 true
+                          in
+                          feed ~segment_first:false magic;
+                          let trailer =
+                            if magic = "DUCKDB3\n" then 16 else 8
+                          in
+                          let pos = ref 8 in
+                          let stop = ref false in
+                          while (not !stop) && !pos + 4 <= n do
+                            match read_string_at fd !pos 4 with
+                            | None -> stop := true
+                            | Some len_s ->
+                                let len = get_u32 len_s 0 in
+                                if
+                                  len < 0
+                                  || !pos + 4 + len + trailer > n
+                                then stop := true
+                                else begin
+                                  let unit_len =
+                                    4 + len + trailer
+                                  in
+                                  let rec chunks off segment =
+                                    if off < unit_len then begin
+                                      let take =
+                                        min stream_chunk_bytes
+                                          (unit_len - off)
+                                      in
+                                      match
+                                        read_string_at fd
+                                          (!pos + off) take
+                                      with
+                                      | None -> failed := true
+                                      | Some chunk ->
+                                          let segment =
+                                            match segment with
+                                            | Some seg -> seg
+                                            | None ->
+                                                is_segment_unit chunk
+                                          in
+                                          ignore
+                                            (md5_update md5 chunk);
+                                          plain_len :=
+                                            !plain_len + take;
+                                          emit_chunk ~segment chunk;
+                                          chunks (off + take)
+                                            (Some segment)
+                                    end
+                                  in
+                                  chunks 0 None;
+                                  pos := !pos + unit_len
+                                end
+                          done;
+                          if !pos < n then begin
+                            (* torn tail rides as raw records *)
+                            let rec tail off first =
+                              if off < n then begin
+                                let take =
+                                  min stream_chunk_bytes (n - off)
+                                in
+                                match
+                                  read_string_at fd off take
+                                with
+                                | None -> failed := true
+                                | Some chunk ->
+                                    feed
+                                      ~segment_first:
+                                        (first
+                                         && is_segment_unit chunk)
+                                      chunk;
+                                    tail (off + take) false
+                              end
+                            in
+                            tail !pos true
+                          end;
+                          (match md5_final md5 with
+                           | None -> failed := true
+                           | Some digest ->
+                               let term = Buffer.create 35 in
+                               Buffer.add_string term
+                                 terminator_magic;
+                               put_u64 term !plain_len;
+                               Buffer.add_string term digest;
+                               emit_chunk ~segment:false
+                                 (Buffer.contents term));
+                          if !failed then
+                            other
+                              "sealed mode: frame encryption failed"
+                          else
+                            Ok
+                              ( key, salt, iters, !plain_len,
+                                !sealed_len )
+                        end))
+        | _ -> other "not a duck database file")
+  with
+  | Unix.Unix_error (e, _, _) ->
+      Error (D.classified D.Io_error (Unix.error_message e))
+  | Sys_error msg -> Error (D.classified D.Io_error msg)
+
+(* Streaming [info_bytes]: record headers only,
+   payloads skipped by offset arithmetic. *)
+let info_file path =
+  try
+    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        let n = (Unix.fstat fd).Unix.st_size in
+        let head_len = min n (61 + 4096) in
+        match read_string_at fd 0 head_len with
+        | None -> key_error
+        | Some head ->
+            if not (is_sealed_bytes head) then
+              Ok
+                { info_mode = None; info_iters = 0;
+                  info_frames = 0; info_compressed = 0;
+                  info_bytes = n; info_journal_frames = 0;
+                  info_journal_bytes = 0; info_torn_bytes = 0 }
+            else
+              match parse_header head with
+              | Error _ as e -> e
+              | Ok hdr ->
+                  let pos = ref hdr.h_header_len in
+                  let frames = ref 0 and comp = ref 0 in
+                  let bad = ref false and torn = ref 0 in
+                  let journal_start = ref None in
+                  let journal_frames = ref 0 in
+                  let expected_seq = ref 1 in
+                  let plain_len = ref 0 in
+                  let last_base_orig_len = ref 0 in
+                  let terminator_adjusted = ref false in
+                  let adjust_terminator () =
+                    if
+                      hdr.h_terminator
+                      && not !terminator_adjusted
+                    then begin
+                      terminator_adjusted := true;
+                      if !frames = 0 then bad := true
+                      else begin
+                        decr frames;
+                        plain_len :=
+                          !plain_len - !last_base_orig_len
+                      end
+                    end
+                  in
+                  while (not !bad) && !torn = 0 && !pos < n do
+                    match
+                      read_string_at fd !pos
+                        (min journal_header_len (n - !pos))
+                    with
+                    | None -> bad := true
+                    | Some rhdr ->
+                        let flags = Char.code rhdr.[0] in
+                        let encrypted = flags land 2 <> 0 in
+                        if
+                          flags land lnot 15 <> 0
+                          || encrypted <> (hdr.h_mode <> None_mode)
+                        then bad := true
+                        else if flags land journal_flag <> 0
+                        then begin
+                          adjust_terminator ();
+                          if flags land 4 <> 0 then bad := true
+                          else if n - !pos < journal_header_len
+                          then torn := n - !pos
+                          else begin
+                            let orig_len = get_u32 rhdr 1 in
+                            let stored_len = get_u32 rhdr 5 in
+                            let seq = get_u32 rhdr 9 in
+                            let base_len = get_u64 rhdr 13 in
+                            if
+                              orig_len < journal_payload_prefix
+                              || seq <> !expected_seq
+                              || base_len <> !plain_len
+                            then bad := true
+                            else begin
+                              let header_len =
+                                journal_header_len
+                                + if encrypted then 28 else 0
+                              in
+                              if
+                                n - !pos
+                                < header_len + stored_len
+                              then torn := n - !pos
+                              else begin
+                                if !journal_start = None then
+                                  journal_start := Some !pos;
+                                incr journal_frames;
+                                incr expected_seq;
+                                plain_len :=
+                                  !plain_len + orig_len
+                                  - journal_payload_prefix;
+                                if flags land 1 <> 0 then
+                                  incr comp;
+                                pos :=
+                                  !pos + header_len + stored_len
+                              end
+                            end
+                          end
+                        end
+                        else if !journal_start <> None then
+                          bad := true
+                        else if !pos + 9 > n then bad := true
+                        else begin
+                          let orig_len = get_u32 rhdr 1 in
+                          let stored_len = get_u32 rhdr 5 in
+                          let start =
+                            !pos + 9
+                            + if encrypted then 28 else 0
+                          in
+                          if start + stored_len > n then
+                            bad := true
+                          else begin
+                            incr frames;
+                            if flags land 1 <> 0 then incr comp;
+                            plain_len := !plain_len + orig_len;
+                            last_base_orig_len := orig_len;
+                            pos := start + stored_len
+                          end
+                        end
+                  done;
+                  adjust_terminator ();
+                  if !bad then key_error
+                  else
+                    let base_bytes =
+                      match !journal_start with
+                      | Some start -> start
+                      | None -> n - !torn
+                    in
+                    Ok
+                      { info_mode = Some hdr.h_mode;
+                        info_iters = hdr.h_iters;
+                        info_frames = !frames;
+                        info_compressed = !comp;
+                        info_bytes = n;
+                        info_journal_frames = !journal_frames;
+                        info_journal_bytes =
+                          n - !torn - base_bytes;
+                        info_torn_bytes = !torn })
+  with
+  | Unix.Unix_error (e, _, _) ->
+      Error (D.classified D.Io_error (Unix.error_message e))
+  | Sys_error msg -> Error (D.classified D.Io_error msg)
+
+(* Phase 220: file conversion streams through
+   [D.write_atomic_with]; a failure mid-stream removes
+   the temp and leaves [dst] untouched, and [src = dst]
+   in-place conversion is safe because the rename
+   lands after the source is fully read. *)
 let seal_file ~mode ~passphrase ~machine_id ?iters src dst =
   match D.validate_write_path ~headroom:40 dst with
   | Error _ as e -> e
   | Ok () ->
-  try
-    let plain = read_file src in
-    match seal_bytes ~mode ~passphrase ~machine_id ?iters plain with
-    | Error _ as e -> e
-    | Ok sealed -> D.write_atomic dst sealed
-  with Sys_error msg ->
-    Error (D.classified D.Io_error msg)
+      D.write_atomic_with dst (fun out_fd ->
+          match
+            seal_stream ~mode ~passphrase ~machine_id ?iters
+              src out_fd
+          with
+          | Ok _ -> Ok ()
+          | Error _ as e -> e)
 
 let unseal_file ~passphrase ~machine_id src dst =
   match D.validate_write_path ~headroom:40 dst with
   | Error _ as e -> e
   | Ok () ->
-  try
-    let data = read_file src in
-    match unseal_bytes ~passphrase ~machine_id data with
-    | Error _ as e -> e
-    | Ok plain -> D.write_atomic dst plain
-  with Sys_error msg ->
-    Error (D.classified D.Io_error msg)
+      D.write_atomic_with dst (fun out_fd ->
+          match
+            unseal_stream ~passphrase ~machine_id src out_fd
+          with
+          | Ok _ -> Ok ()
+          | Error _ as e -> e)
 
 (* ---- operator configuration from the environment ---- *)
 
@@ -1078,26 +2032,53 @@ let write_work s plain =
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
-        let bytes = Bytes.of_string plain in
-        let rec go off =
-          if off < Bytes.length bytes then
-            go (off + Unix.write fd bytes off (Bytes.length bytes - off))
-        in
-        go 0;
+        write_string_fd fd plain;
         Unix.fsync fd);
     Ok ()
   with Unix.Unix_error (e, _, _) ->
     Error (D.classified D.Io_error (Unix.error_message e))
 
-let write_all_fd fd data =
-  let bytes = Bytes.of_string data in
-  let rec go off =
-    if off < Bytes.length bytes then
-      go
-        (off
-        + Unix.write fd bytes off (Bytes.length bytes - off))
-  in
-  go 0
+let write_all_fd fd data = write_string_fd fd data
+
+(* Phase 220: unseal [db_path] streaming into the
+   session work file via a temp sibling + rename, so
+   a failed unseal (wrong factor, tampering) leaves
+   the previous work file byte-identical, exactly as
+   the whole-buffer path did. *)
+let unseal_to_work s ~passphrase ~machine_id ?pinned_mode
+    ?declared_mode db_path =
+  let tmp_path = s.s_work_path ^ ".unseal-tmp" in
+  try
+    let fd =
+      Unix.openfile tmp_path
+        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
+        0o600
+    in
+    let result =
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () ->
+          match
+            unseal_stream ~passphrase ~machine_id ?pinned_mode
+              ?declared_mode db_path fd
+          with
+          | Error _ as e -> e
+          | Ok _ as ok ->
+              Unix.fsync fd;
+              ok)
+    in
+    (match result with
+     | Error _ as e ->
+         (try Unix.unlink tmp_path
+          with Unix.Unix_error _ -> ());
+         e
+     | Ok _ ->
+         Unix.rename tmp_path s.s_work_path;
+         D.fsync_dir s.s_work_path;
+         result)
+  with Unix.Unix_error (e, _, _) ->
+    (try Unix.unlink tmp_path with Unix.Unix_error _ -> ());
+    Error (D.classified D.Io_error (Unix.error_message e))
 
 (* Drop a torn journal tail from the sealed file
    (daemon open/reload recovery, after the key has
@@ -1217,57 +2198,61 @@ let open_session_with factors ~read_only db_path =
       in
       match existing with
       | Some prefix when is_sealed_bytes prefix -> (
-          let data = read_file db_path in
-          match parse_header data with
+          (* Phase 220: stream-unseal into the private
+             work file; mode pinning is checked from
+             the header before any plaintext lands, and
+             a wrong factor cleans the temp dir up.
+             The session value is built once the header
+             mode is known; the placeholder only owns
+             the temp dir for cleanup. *)
+          match make_tmp_dir db_path with
           | Error _ as e -> e
-          | Ok hdr ->
-              if
-                (factors.f_pinned_mode <> None
-                 && factors.f_pinned_mode <> Some hdr.h_mode)
-                || (cfg.cfg_mode <> None
-                    && cfg.cfg_mode <> Some hdr.h_mode)
-              then key_error
-              else
-                (* verify before allocating anything *)
-                match
-                  unseal_full ~passphrase:cfg.cfg_passphrase
-                    ~machine_id:(Some cfg.cfg_machine_id) data
-                with
-                | Error _ as e -> e
-                | Ok (plain, meta, key, _) -> (
-                    (* crash recovery: drop a torn journal
-                       tail before serving (key already
-                       verified, so a wrong factor never
-                       truncates anything) *)
-                    let sealed_len =
-                      String.length data - meta.jm_torn_bytes
-                    in
-                    let recovered =
-                      if meta.jm_torn_bytes = 0 || read_only
-                      then Ok ()
-                      else truncate_sealed db_path sealed_len
-                    in
-                    match recovered with
-                    | Error _ as e -> e
-                    | Ok () -> (
-                        match make_tmp_dir db_path with
-                        | Error _ as e -> e
-                        | Ok tmp_dir ->
-                            let s =
-                              fresh_session ~mode:hdr.h_mode
-                                ~passphrase:cfg.cfg_passphrase
-                                ~machine_id:cfg.cfg_machine_id
-                                ~tmp_dir
-                            in
-                            (match write_work s plain with
-                             | Ok () ->
-                                 adopt_unsealed s ~key
-                                   ~iters:hdr.h_iters ~meta
-                                   ~sealed_len;
-                                 Ok (Some s)
-                             | Error _ as e ->
-                                 cleanup_session s;
-                                 e))))
+          | Ok tmp_dir ->
+              let placeholder =
+                fresh_session ~mode:Machine
+                  ~passphrase:cfg.cfg_passphrase
+                  ~machine_id:cfg.cfg_machine_id ~tmp_dir
+              in
+              (match
+                 unseal_to_work placeholder
+                   ~passphrase:cfg.cfg_passphrase
+                   ~machine_id:(Some cfg.cfg_machine_id)
+                   ?pinned_mode:factors.f_pinned_mode
+                   ?declared_mode:cfg.cfg_mode db_path
+               with
+               | Error _ as e ->
+                   cleanup_session placeholder;
+                   e
+               | Ok (meta, key, Some hdr, file_len) -> (
+                   (* crash recovery: drop a torn journal
+                      tail before serving (key already
+                      verified, so a wrong factor never
+                      truncates anything) *)
+                   let sealed_len =
+                     file_len - meta.jm_torn_bytes
+                   in
+                   let recovered =
+                     if meta.jm_torn_bytes = 0 || read_only
+                     then Ok ()
+                     else truncate_sealed db_path sealed_len
+                   in
+                   match recovered with
+                   | Error _ as e ->
+                       cleanup_session placeholder;
+                       e
+                   | Ok () ->
+                       let s =
+                         fresh_session ~mode:hdr.h_mode
+                           ~passphrase:cfg.cfg_passphrase
+                           ~machine_id:cfg.cfg_machine_id
+                           ~tmp_dir
+                       in
+                       adopt_unsealed s ~key
+                         ~iters:hdr.h_iters ~meta ~sealed_len;
+                       Ok (Some s))
+               | Ok (_, _, None, _) ->
+                   cleanup_session placeholder;
+                   key_error))
       | Some _ -> Ok None
       | None -> (
           match
@@ -1307,68 +2292,66 @@ let reload_work s db_path =
   match D.recover_txn_for_path db_path with
   | Error _ as e -> e
   | Ok () ->
-  try
-    let data = read_file db_path in
-    match
-      unseal_full ~passphrase:s.s_passphrase
-        ~machine_id:(Some s.s_machine_id) data
-    with
-    | Error _ as e -> e
-    | Ok (plain, meta, key, hdr) -> (
-        let sealed_len =
-          String.length data - meta.jm_torn_bytes
-        in
-        let recovered =
-          if meta.jm_torn_bytes = 0 then Ok ()
-          else truncate_sealed db_path sealed_len
-        in
-        match recovered with
-        | Error _ as e -> e
-        | Ok () -> (
-            match write_work s plain with
-            | Error _ as e -> e
-            | Ok () ->
-                adopt_unsealed s ~key
-                  ~iters:
-                    (match hdr with
-                     | Some h -> h.h_iters
-                     | None -> s.s_iters)
-                  ~meta ~sealed_len;
-                Ok ()))
-  with Sys_error msg ->
-    Error (D.classified D.Io_error msg)
+  match
+    unseal_to_work s ~passphrase:s.s_passphrase
+      ~machine_id:(Some s.s_machine_id) db_path
+  with
+  | Error _ as e -> e
+  | Ok (meta, key, hdr, file_len) -> (
+      let sealed_len = file_len - meta.jm_torn_bytes in
+      let recovered =
+        if meta.jm_torn_bytes = 0 then Ok ()
+        else truncate_sealed db_path sealed_len
+      in
+      match recovered with
+      | Error _ as e -> e
+      | Ok () ->
+          adopt_unsealed s ~key
+            ~iters:
+              (match hdr with
+               | Some h -> h.h_iters
+               | None -> s.s_iters)
+            ~meta ~sealed_len;
+          Ok ())
 
 (* Whole reseal (first commit, compaction, or a
    non-append work-file change): fresh salt, atomic
    rename, journal resets to zero. *)
 let reseal_work s db_path =
-  try
-    let plain = read_file s.s_work_path in
-    match
-      seal_bytes_internal ~mode:s.s_mode
-        ~passphrase:s.s_passphrase
-        ~machine_id:(Some s.s_machine_id) ~iters:s.s_iters
-        plain
-    with
-    | Error _ as e -> e
-    | Ok (sealed, key, _salt, iters) -> (
-        match D.write_atomic db_path sealed with
+  (* Phase 220: stream the work file through the
+     envelope into the atomic temp; peak is one
+     record, not the whole database several times. *)
+  let produced = ref None in
+  match
+    D.write_atomic_with db_path (fun out_fd ->
+        match
+          seal_stream ~mode:s.s_mode
+            ~passphrase:s.s_passphrase
+            ~machine_id:(Some s.s_machine_id) ~iters:s.s_iters
+            s.s_work_path out_fd
+        with
         | Error _ as e -> e
-        | Ok () ->
-            s.s_key <- key;
-            s.s_iters <- iters;
-            s.s_has_base <- true;
-            s.s_committed_len <- String.length plain;
-            s.s_sealed_len <- String.length sealed;
-            s.s_journal_frames <- 0;
-            s.s_journal_bytes <- 0;
-            s.s_work_ino <-
-              (try
-                 Some (Unix.stat s.s_work_path).Unix.st_ino
-               with Unix.Unix_error _ -> None);
+        | Ok stats ->
+            produced := Some stats;
             Ok ())
-  with Sys_error msg ->
-    Error (D.classified D.Io_error msg)
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match !produced with
+      | None -> other "sealed mode: reseal produced nothing"
+      | Some (key, _salt, iters, plain_len, sealed_len) ->
+          s.s_key <- key;
+          s.s_iters <- iters;
+          s.s_has_base <- true;
+          s.s_committed_len <- plain_len;
+          s.s_sealed_len <- sealed_len;
+          s.s_journal_frames <- 0;
+          s.s_journal_bytes <- 0;
+          s.s_work_ino <-
+            (try
+               Some (Unix.stat s.s_work_path).Unix.st_ino
+             with Unix.Unix_error _ -> None);
+          Ok ())
 
 (* Append one encrypted journal frame carrying the
    work file's growth since the last commit, fsync,
@@ -1396,44 +2379,48 @@ let append_journal_frame s db_path delta =
       | _ -> (payload, false)
     else (payload, false)
   in
+  (* Phase 220: header and tail are written as pieces;
+     the whole-frame buffer + contents copy duplicated
+     the delta (up to the 8 MiB journal cap) per commit. *)
   let frame =
-    let buf = Buffer.create (String.length body + 64) in
     let flags =
       journal_flag
       lor (if compressed then 1 else 0)
       lor (if s.s_key <> None then 2 else 0)
     in
-    Buffer.add_char buf (Char.chr flags);
-    put_u32 buf (String.length payload);
-    (* stored length patched below once encryption
-       has run; build the tail first *)
     let tail =
       match s.s_key with
-      | None -> Some body
+      | None -> Some [ body ]
       | Some k -> (
           match random_bytes 12 with
           | None -> None
           | Some nonce -> (
               match aes_encrypt k nonce body with
               | None -> None
-              | Some (ct, tag) -> Some (nonce ^ tag ^ ct)))
+              | Some (ct, tag) -> Some [ nonce; tag; ct ]))
     in
     match tail with
     | None -> None
-    | Some tail ->
-        let stored_len =
-          String.length tail
-          - if s.s_key <> None then 28 else 0
+    | Some pieces ->
+        let tail_len =
+          List.fold_left
+            (fun acc p -> acc + String.length p)
+            0 pieces
         in
+        let stored_len =
+          tail_len - if s.s_key <> None then 28 else 0
+        in
+        let buf = Buffer.create journal_header_len in
+        Buffer.add_char buf (Char.chr flags);
+        put_u32 buf (String.length payload);
         put_u32 buf stored_len;
         put_u32 buf seq;
         put_u64 buf s.s_committed_len;
-        Buffer.add_string buf tail;
-        Some (Buffer.contents buf)
+        Some (Buffer.contents buf, pieces, journal_header_len + tail_len)
   in
   match frame with
   | None -> other "sealed mode: journal frame encryption failed"
-  | Some frame -> (
+  | Some (header, pieces, frame_len) -> (
       try
         let fd =
           Unix.openfile db_path
@@ -1447,7 +2434,8 @@ let append_journal_frame s db_path delta =
                 "sealed file changed under us; reload and \
                  retry"
             else begin
-              write_all_fd fd frame;
+              write_all_fd fd header;
+              List.iter (write_all_fd fd) pieces;
               Unix.fsync fd;
               Ok ()
             end
@@ -1463,9 +2451,8 @@ let append_journal_frame s db_path delta =
          | Ok () ->
              s.s_journal_frames <- seq;
              s.s_journal_bytes <-
-               s.s_journal_bytes + String.length frame;
-             s.s_sealed_len <-
-               s.s_sealed_len + String.length frame;
+               s.s_journal_bytes + frame_len;
+             s.s_sealed_len <- s.s_sealed_len + frame_len;
              s.s_committed_len <-
                s.s_committed_len + String.length delta;
              Ok ()
@@ -1488,7 +2475,7 @@ let read_work_range s offset len =
         end
       in
       go 0;
-      Bytes.to_string buf)
+      Bytes.unsafe_to_string buf)
 
 (* Commit the work file to the sealed path.  A pure
    append growth under the journal thresholds appends

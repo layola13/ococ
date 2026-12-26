@@ -20799,3 +20799,145 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   峰值未测；不声称内存已打平 sqlite（总
   峰值仍高于 sqlite，见上），不声称 lion
   合并门槛满足。
+
+## 第二百二十阶段（2026-12-26，内存：基线构成剖析、batch 帧拷贝消除、sealed 流式化）
+
+- 口径：同 phase218/219 合成表 t(id,body) 行宽约
+  200B，1万/10万行，3 次中位 KiB；duck daemon
+  峰值 VmHWM，CLI/sqlite 峰值 fork+wait4
+  ru_maxrss（C runner）。sealed 为 10万行明文库
+  （20306067B）seal 后的 20324643B 文件，machine
+  模式合成 machine id。空跑基线 duck help 改前
+  8040、sqlite :memory: select 1 为 4360。
+- 8.2MB 基线构成（改前实测）：空跑 daemon idle
+  RSS 8284，smaps 分解为 duck 可执行文件页 4164
+  （.text 1.66MB 初始化执行路径 + .data 1.61MB
+  中被 45178 条 RELATIVE 重定位触碰的 frametable
+  等约 1.2MB + .rela.dyn 1.09MB 装载器读取）、
+  libc 1416、libcrypto 1352、libm 304、ld.so
+  232、libz 80、匿名堆约 732（minor heap 256KiB
+  + major heap 初块 + malloc）。对照阶梯：最小
+  OCaml native 程序 2060、+unix 2964、+threads
+  3072。OCAMLRUNPARAM 的 s/o/a/M/i 各档对空跑
+  无可测影响（程序内 Gc.set 覆盖 s/o，其余不
+  触及基线构成）；strip 不影响 RSS。结论：基线
+  不是 GC 参数问题，是链接面问题——OCaml 默认
+  导出全部 caml 符号（.dynsym 232KB + .dynstr
+  390KB + .gnu.hash 79KB 页被装载器读入）、
+  libcrypto/libz 无条件链接（仅 sealed 用）、
+  PIE 重定位触碰 .data。no-pie 实测可再省约
+  936KiB，但与 AGENTS「PIE kept」冲突，未取，
+  明记为可选杠杆。
+- 实施：(1) duck 独立二进制 Linux 下加 version
+  script 本地化全部符号（bin/duck.ver，dune rule
+  按 OCaml system 字符串生成 link flags，非
+  Linux 不加 flag；duck 不加载插件、C 代码不按
+  名查 OCaml 值），dynsym/dynstr 缩至约 9KB，
+  空跑省约 700KiB。(2) libcrypto/libz 改 dlopen
+  懒加载（duck_stubs.c 首次 sealed 调用时按名
+  解析 22 个入口，POSIX dlopen / Windows
+  LoadLibrary，无 OpenSSL/zlib 头文件依赖；
+  lib/dune 去 -lcrypto -lz 改 -ldl）：明文路径
+  永不加载，空跑再省约 1456KiB；无 libcrypto 的
+  机器明文照常运行、sealed 分类 unsupported
+  拒绝，同旧无库平台语义。(3) GC：duck 二进制
+  minor heap 32k→8k words（64KiB）、
+  space_overhead 40→20（A/B 见 bin/duck_main.ml
+  注释，导入/扫描时间在噪声内）；checkpoint
+  evict 后与 serve 加载后在 daemon 量级堆
+  （<32MiB）做 Gc.compact 归还页，嵌入式大宿主
+  不受扰；max_overhead 各档对 idle RSS 无效，
+  未改。lib 加 -compact（常量共享，.data
+  1.63→1.37MiB，空跑省约 224KiB，全库生效、
+  语义中性；-inline 0 实测收益小且主程序热点
+  未测，未取）。checkpoint 阈值 256KiB 实测
+  导入变慢（约 2.6s→4.2s）且峰值不降，未取。
+  (4) batch/帧拷贝：read_frame 直接从 payload
+  Bytes 切字段（去 Bytes.to_string 整帧拷贝）、
+  encode_frame 单缓冲精确预分配（去 payload+
+  frame 双缓冲）、write_all 零拷贝；apply_batch
+  两遍扫描字段表（先校验结构/计数/batchable
+  且错误序不变，再逐 op 建参数表），不再物化
+  (op,args) 列表及双重 spine 拷贝。(5) sealed
+  流式化：unseal_stream/seal_stream/info_file
+  逐记录处理（base 记录改为至多 64KiB 明文
+  分块，读者拼接故新旧格式互读；旧文件整帧
+  记录仍受 256MiB 记录上限约束），明文直写
+  work 文件/原子 temp，terminator MD5 改增量
+  C stub（EVP，bytes API 的 resolve 也不再整
+  拷 plaintext 做 Digest）；open/reload 经
+  temp+rename 落 work 文件（失败旧 work 文件
+  逐字不变）、reseal/seal_file/unseal_file 经
+  Duck_db.write_atomic_with 流式原子写、
+  sealed-info 只读记录头；journal frame 分片
+  写不再整帧拷贝；sealed daemon 在既有 reseal
+  阈值（默认 journal 8MiB/1024 帧）处做
+  checkpoint+evict+reseal，不增写放大，驻留
+  不再随开库以来总写量增长。顺带修既有 bug：
+  首个 journal 帧 torn 时 resolve_pending 双跑
+  误拒可恢复文件（bytes 与 stream 两路均改
+  幂等）。
+- 改后读数（中位 KiB，改前→改后，sqlite 对照）：
+  空跑 help 8040→5796（sqlite 4360）；点查
+  9500→6756@10万、6664@1万（sqlite 4572）；
+  list 11348→7652@10万、7620@1万（sqlite
+  扫描 6312）；batch 导入（2000/批）
+  14724→10108@10万、10052@1万（sqlite 6548；
+  batch 200/500 峰值约 11.4–11.5MB、5000 约
+  14.0MB，峰值在首个 1万行内到达、与表大小
+  无关）。扣基线净占用：list duck 约 1856 vs
+  sqlite 约 1952（已打平净占用），点查约 960
+  vs 约 212，导入约 4312 vs 约 2188。
+  sealed（20MB 文件）：seal CLI 111988→10824、
+  daemon open+stats 191980→11328、点查
+  192380→11240、导入 1万行 194188→18208、
+  unseal CLI 131988→10636、sealed-info
+  28280→5856。sealed 尖峰（约 9.5 倍文件大小）
+  已压平到基线+记录缓冲+驻留行量级；sealed
+  导入仍含开库以来驻留行（reseal 阈值内至多
+  约 8MiB journal 对应行）与 PBKDF2/OpenSSL
+  首次加载页。
+- 与 sqlite 差距（诚实）：总峰值仍未打平——
+  空跑 5796 vs 4360（差约 1.4MB），list 7652
+  vs 6312，导入 10108 vs 6548，点查 6756 vs
+  4572。硬下限构成：OCaml 运行时+unix/threads
+  阶梯约 3072（sqlite 全进程 4360 含 libc/
+  readline/libsqlite3），duck 代码面（Duck_db
+  30k 行 + Sqlite_file 15k 行 + FTS/sealed/
+  serve/client 的 text 与 frametable）使可执行
+  文件页约 3.5MB，PIE 重定位再触碰约 1.2MB
+  .data 与 1.09MB .rela.dyn。剩余可测杠杆：
+  no-pie 约 -936KiB（与 PIE kept 冲突待裁）、
+  把 Sqlite_file/geopoly 拆出独立二进制
+  （破坏 standalone CLI 导入导出语义一致性，
+  未取）、导入驻留（batch 字段表+checkpoint
+  前驻留行+压实缓冲）约 2.1MB 净差。
+- 留后续（明记）：no-pie 裁定、导入净占用、
+  sealed 阈值内驻留行、legacy v2 重放驻留、
+  batch sub-op row_list 整帧、list_rows 调用方
+  保留 list、通用表隐式索引、嵌入式 ococ
+  主进程峰值（-compact 与 dlopen 对主二进制
+  的 RSS 收益未单独测）。
+- 验证：新增 test_duck_phase220 34/34 ok
+  （增量 MD5 与 Digest 等价/双 final 拒绝、
+  stream-sealed 与 bytes API 互读逐字一致、
+  in-place seal/unseal、错钥/篡改 corrupt 且
+  dst/src 不动、已 sealed/非 duck 拒绝、明文
+  passthrough、info_file 与 info_bytes 一致、
+  64KiB 分块、session journal 追加与首帧
+  torn 恢复、batch 两遍错误序）。phase19–219
+  与 test_duck_db 基线 7235 逐个亲跑全过，
+  含 phase220 合计 7269 ok/0 fail
+  （OPENCODE_DUCK_DAEMON=off）。lib+bin 构建
+  rc=0（4.14.1 -j2，含 pty_daemon_main 与
+  duck_main；ldd 确认 duck 不再链接
+  libcrypto/libz）。TMPDIR 钉 .tmp-mem220 并
+  清理，_build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；dlopen 路径在
+  macOS/Windows 真机未验（库名表按平台惯例，
+  失败语义为 sealed unsupported、明文不受
+  影响）；-compact 对 ococ 主程序性能未测；
+  不声称内存已打平 sqlite（总峰值仍高约
+  1.2–3.6MB，见上），不声称 lion 合并门槛
+  满足。

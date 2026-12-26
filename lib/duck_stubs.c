@@ -99,21 +99,202 @@ CAMLprim value ocaml_duck_punch_hole(value fd, value offset,
    crypto_stubs.c.  On platforms without those
    libraries the stubs report failure and sealed
    mode is refused classified [unsupported] by the
-   OCaml side; plaintext paths never call them. */
-#if defined(__linux__) || defined(__APPLE__)
+   OCaml side; plaintext paths never call them.
+
+   Phase 220 memory: libcrypto/libz are dlopen'ed on
+   first sealed use instead of linked.  Merely linking
+   libcrypto cost about 1.35 MiB of resident pages in
+   every duck daemon (loader relocations plus init
+   text) even for plaintext databases that never seal
+   anything; sqlite pays no such tax.  Lazy loading
+   also means a machine without libcrypto can still
+   run plaintext duck -- sealed mode alone refuses
+   classified [unsupported], as before.  No OpenSSL
+   or zlib headers are needed at build time: the
+   handful of entry points are resolved by name with
+   opaque types.  The load runs under the OCaml
+   runtime lock (these stubs never enter a blocking
+   section before it), so the plain static state
+   cannot race another OCaml thread. */
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
 #define DUCK_HAVE_CRYPTO 1
 #include <string.h>
-#include <zlib.h>
-#include <openssl/evp.h>
-#include <openssl/rand.h>
 #include <caml/alloc.h>
 #include <caml/fail.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+typedef unsigned long duck_uLong;
+typedef unsigned char duck_Bytef;
+typedef struct evp_cipher_ctx_st EVP_CIPHER_CTX;
+typedef struct evp_cipher_st EVP_CIPHER;
+typedef struct evp_md_ctx_st EVP_MD_CTX;
+typedef struct evp_md_st EVP_MD;
+#define EVP_CTRL_GCM_SET_IVLEN 0x9
+#define EVP_CTRL_GCM_GET_TAG 0x10
+#define EVP_CTRL_GCM_SET_TAG 0x11
+
+static duck_uLong (*p_compressBound)(duck_uLong);
+static int (*p_compress2)(duck_Bytef *, duck_uLong *,
+                          const duck_Bytef *, duck_uLong, int);
+static int (*p_uncompress)(duck_Bytef *, duck_uLong *,
+                           const duck_Bytef *, duck_uLong);
+static int (*p_RAND_bytes)(unsigned char *, int);
+static int (*p_PKCS5_PBKDF2_HMAC)(const char *, int,
+                                  const unsigned char *, int,
+                                  int, const EVP_MD *, int,
+                                  unsigned char *);
+static const EVP_MD *(*p_EVP_sha256)(void);
+static const EVP_MD *(*p_EVP_md5)(void);
+static const EVP_CIPHER *(*p_EVP_aes_256_gcm)(void);
+static EVP_CIPHER_CTX *(*p_EVP_CIPHER_CTX_new)(void);
+static void (*p_EVP_CIPHER_CTX_free)(EVP_CIPHER_CTX *);
+static int (*p_EVP_EncryptInit_ex)(EVP_CIPHER_CTX *,
+                                   const EVP_CIPHER *, void *,
+                                   const unsigned char *,
+                                   const unsigned char *);
+static int (*p_EVP_DecryptInit_ex)(EVP_CIPHER_CTX *,
+                                   const EVP_CIPHER *, void *,
+                                   const unsigned char *,
+                                   const unsigned char *);
+static int (*p_EVP_CIPHER_CTX_ctrl)(EVP_CIPHER_CTX *, int, int,
+                                    void *);
+static int (*p_EVP_EncryptUpdate)(EVP_CIPHER_CTX *,
+                                  unsigned char *, int *,
+                                  const unsigned char *, int);
+static int (*p_EVP_DecryptUpdate)(EVP_CIPHER_CTX *,
+                                  unsigned char *, int *,
+                                  const unsigned char *, int);
+static int (*p_EVP_EncryptFinal_ex)(EVP_CIPHER_CTX *,
+                                    unsigned char *, int *);
+static int (*p_EVP_DecryptFinal_ex)(EVP_CIPHER_CTX *,
+                                    unsigned char *, int *);
+static EVP_MD_CTX *(*p_EVP_MD_CTX_new)(void);
+static void (*p_EVP_MD_CTX_free)(EVP_MD_CTX *);
+static int (*p_EVP_DigestInit_ex)(EVP_MD_CTX *, const EVP_MD *,
+                                  void *);
+static int (*p_EVP_DigestUpdate)(EVP_MD_CTX *, const void *,
+                                 size_t);
+static int (*p_EVP_DigestFinal_ex)(EVP_MD_CTX *, unsigned char *,
+                                   unsigned int *);
+
+static void *duck_dlopen_any(const char *const *names) {
+  for (int i = 0; names[i]; i++) {
+#if defined(_WIN32)
+    HMODULE h = LoadLibraryA(names[i]);
+    if (h) return (void *)h;
+#else
+    void *h = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
+    if (h) return h;
+#endif
+  }
+  return NULL;
+}
+
+static void *duck_dlsym(void *handle, const char *name) {
+#if defined(_WIN32)
+  return (void *)GetProcAddress((HMODULE)handle, name);
+#else
+  return dlsym(handle, name);
+#endif
+}
+
+/* 0 = not tried, 1 = ready, -1 = unavailable */
+static int duck_crypto_state = 0;
+
+static int duck_crypto_load(void) {
+  if (duck_crypto_state != 0) return duck_crypto_state > 0;
+  duck_crypto_state = -1;
+#if defined(__APPLE__)
+  static const char *const crypto_names[] = {
+      "libcrypto.3.dylib", "libcrypto.dylib",
+      "/opt/homebrew/lib/libcrypto.3.dylib",
+      "/usr/local/lib/libcrypto.3.dylib", NULL};
+  static const char *const z_names[] = {"libz.1.dylib",
+                                        "libz.dylib", NULL};
+#elif defined(_WIN32)
+  static const char *const crypto_names[] = {
+      "libcrypto-3-x64.dll", "libcrypto-3.dll",
+      "libcrypto-1_1-x64.dll", NULL};
+  static const char *const z_names[] = {"zlib1.dll", "libz.dll",
+                                        NULL};
+#else
+  static const char *const crypto_names[] = {
+      "libcrypto.so.3", "libcrypto.so", NULL};
+  static const char *const z_names[] = {"libz.so.1", "libz.so",
+                                        NULL};
+#endif
+  void *crypto = duck_dlopen_any(crypto_names);
+  void *z = duck_dlopen_any(z_names);
+  if (!crypto || !z) return 0;
+#define DUCK_SYM(handle, var, name)                                     \
+  do {                                                                  \
+    *(void **)(&var) = duck_dlsym(handle, name);                        \
+    if (!var) return 0;                                                 \
+  } while (0)
+  DUCK_SYM(z, p_compressBound, "compressBound");
+  DUCK_SYM(z, p_compress2, "compress2");
+  DUCK_SYM(z, p_uncompress, "uncompress");
+  DUCK_SYM(crypto, p_RAND_bytes, "RAND_bytes");
+  DUCK_SYM(crypto, p_PKCS5_PBKDF2_HMAC, "PKCS5_PBKDF2_HMAC");
+  DUCK_SYM(crypto, p_EVP_sha256, "EVP_sha256");
+  DUCK_SYM(crypto, p_EVP_md5, "EVP_md5");
+  DUCK_SYM(crypto, p_EVP_aes_256_gcm, "EVP_aes_256_gcm");
+  DUCK_SYM(crypto, p_EVP_CIPHER_CTX_new, "EVP_CIPHER_CTX_new");
+  DUCK_SYM(crypto, p_EVP_CIPHER_CTX_free, "EVP_CIPHER_CTX_free");
+  DUCK_SYM(crypto, p_EVP_EncryptInit_ex, "EVP_EncryptInit_ex");
+  DUCK_SYM(crypto, p_EVP_DecryptInit_ex, "EVP_DecryptInit_ex");
+  DUCK_SYM(crypto, p_EVP_CIPHER_CTX_ctrl, "EVP_CIPHER_CTX_ctrl");
+  DUCK_SYM(crypto, p_EVP_EncryptUpdate, "EVP_EncryptUpdate");
+  DUCK_SYM(crypto, p_EVP_DecryptUpdate, "EVP_DecryptUpdate");
+  DUCK_SYM(crypto, p_EVP_EncryptFinal_ex, "EVP_EncryptFinal_ex");
+  DUCK_SYM(crypto, p_EVP_DecryptFinal_ex, "EVP_DecryptFinal_ex");
+  DUCK_SYM(crypto, p_EVP_MD_CTX_new, "EVP_MD_CTX_new");
+  DUCK_SYM(crypto, p_EVP_MD_CTX_free, "EVP_MD_CTX_free");
+  DUCK_SYM(crypto, p_EVP_DigestInit_ex, "EVP_DigestInit_ex");
+  DUCK_SYM(crypto, p_EVP_DigestUpdate, "EVP_DigestUpdate");
+  DUCK_SYM(crypto, p_EVP_DigestFinal_ex, "EVP_DigestFinal_ex");
+#undef DUCK_SYM
+  duck_crypto_state = 1;
+  return 1;
+}
+
+/* Call sites below keep their historical spelling. */
+#define compressBound p_compressBound
+#define compress2 p_compress2
+#define uncompress p_uncompress
+#define RAND_bytes p_RAND_bytes
+#define PKCS5_PBKDF2_HMAC p_PKCS5_PBKDF2_HMAC
+#define EVP_sha256 p_EVP_sha256
+#define EVP_md5 p_EVP_md5
+#define EVP_aes_256_gcm p_EVP_aes_256_gcm
+#define EVP_CIPHER_CTX_new p_EVP_CIPHER_CTX_new
+#define EVP_CIPHER_CTX_free p_EVP_CIPHER_CTX_free
+#define EVP_EncryptInit_ex p_EVP_EncryptInit_ex
+#define EVP_DecryptInit_ex p_EVP_DecryptInit_ex
+#define EVP_CIPHER_CTX_ctrl p_EVP_CIPHER_CTX_ctrl
+#define EVP_EncryptUpdate p_EVP_EncryptUpdate
+#define EVP_DecryptUpdate p_EVP_DecryptUpdate
+#define EVP_EncryptFinal_ex p_EVP_EncryptFinal_ex
+#define EVP_DecryptFinal_ex p_EVP_DecryptFinal_ex
+#define EVP_MD_CTX_new p_EVP_MD_CTX_new
+#define EVP_MD_CTX_free p_EVP_MD_CTX_free
+#define EVP_DigestInit_ex p_EVP_DigestInit_ex
+#define EVP_DigestUpdate p_EVP_DigestUpdate
+#define EVP_DigestFinal_ex p_EVP_DigestFinal_ex
+typedef duck_uLong uLong;
+typedef duck_Bytef Bytef;
+#define Z_OK 0
 #endif
 
 /* duck_zlib_compress : string -> string option */
 CAMLprim value ocaml_duck_zlib_compress(value src) {
   CAMLparam1(src);
 #if DUCK_HAVE_CRYPTO
+  if (!duck_crypto_load()) CAMLreturn(Val_none);
   uLong src_len = caml_string_length(src);
   uLong bound = compressBound(src_len);
   value dst = caml_alloc_string(bound);
@@ -134,6 +315,7 @@ CAMLprim value ocaml_duck_zlib_compress(value src) {
 CAMLprim value ocaml_duck_zlib_uncompress(value src, value orig_len) {
   CAMLparam2(src, orig_len);
 #if DUCK_HAVE_CRYPTO
+  if (!duck_crypto_load()) CAMLreturn(Val_none);
   uLong dst_len = (uLong)Long_val(orig_len);
   value dst = caml_alloc_string(dst_len);
   uLong out_len = dst_len;
@@ -153,6 +335,7 @@ CAMLprim value ocaml_duck_zlib_uncompress(value src, value orig_len) {
 CAMLprim value ocaml_duck_random_bytes(value n) {
   CAMLparam1(n);
 #if DUCK_HAVE_CRYPTO
+  if (!duck_crypto_load()) CAMLreturn(Val_none);
   long len = Long_val(n);
   value out = caml_alloc_string(len);
   if (RAND_bytes((unsigned char *)String_val(out), (int)len) != 1)
@@ -170,6 +353,7 @@ CAMLprim value ocaml_duck_pbkdf2(value password, value salt,
                                  value iters) {
   CAMLparam3(password, salt, iters);
 #if DUCK_HAVE_CRYPTO
+  if (!duck_crypto_load()) CAMLreturn(Val_none);
   value out = caml_alloc_string(32);
   int rc = PKCS5_PBKDF2_HMAC(
       String_val(password), (int)caml_string_length(password),
@@ -192,6 +376,7 @@ CAMLprim value ocaml_duck_aes_gcm_encrypt(value key, value nonce,
                                           value pt) {
   CAMLparam3(key, nonce, pt);
 #if DUCK_HAVE_CRYPTO
+  if (!duck_crypto_load()) CAMLreturn(Val_none);
   CAMLlocal3(ct, tag, pair);
   int pt_len = (int)caml_string_length(pt);
   ct = caml_alloc_string(pt_len);
@@ -232,6 +417,7 @@ CAMLprim value ocaml_duck_aes_gcm_decrypt(value key, value nonce,
                                           value ct, value tag) {
   CAMLparam4(key, nonce, ct, tag);
 #if DUCK_HAVE_CRYPTO
+  if (!duck_crypto_load()) CAMLreturn(Val_none);
   CAMLlocal1(pt);
   int ct_len = (int)caml_string_length(ct);
   pt = caml_alloc_string(ct_len);
@@ -259,6 +445,92 @@ CAMLprim value ocaml_duck_aes_gcm_decrypt(value key, value nonce,
   (void)nonce;
   (void)ct;
   (void)tag;
+  CAMLreturn(Val_none);
+#endif
+}
+
+/* Phase 220: incremental MD5 for streaming sealed
+   unseal/seal.  The DUCKDB8 completeness terminator
+   carries MD5(plaintext); checking it used to copy
+   the whole plaintext buffer for Digest.string, and
+   whole-file unseal peaked at many times the file
+   size.  The context lives in a custom block with a
+   finaliser; [final] frees it eagerly and nulls the
+   pointer so double-final is a clean None.  MD5 here
+   is the format's existing checksum, not a security
+   primitive (AES-GCM tags carry integrity). */
+#if DUCK_HAVE_CRYPTO
+#include <caml/custom.h>
+struct duck_md5 {
+  EVP_MD_CTX *ctx;
+};
+static void duck_md5_finalize(value v) {
+  struct duck_md5 *m = (struct duck_md5 *)Data_custom_val(v);
+  if (m->ctx) {
+    EVP_MD_CTX_free(m->ctx);
+    m->ctx = NULL;
+  }
+}
+static struct custom_operations duck_md5_ops = {
+    "duck.md5_ctx", duck_md5_finalize,
+    custom_compare_default, custom_hash_default,
+    custom_serialize_default, custom_deserialize_default,
+    custom_compare_ext_default, custom_fixed_length_default};
+#endif
+
+/* duck_md5_init : unit -> md5_ctx option */
+CAMLprim value ocaml_duck_md5_init(value unit) {
+  CAMLparam1(unit);
+#if DUCK_HAVE_CRYPTO
+  if (!duck_crypto_load()) CAMLreturn(Val_none);
+  CAMLlocal1(v);
+  EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+  if (!ctx || EVP_DigestInit_ex(ctx, EVP_md5(), NULL) != 1) {
+    if (ctx) EVP_MD_CTX_free(ctx);
+    CAMLreturn(Val_none);
+  }
+  v = caml_alloc_custom(&duck_md5_ops, sizeof(struct duck_md5), 0, 1);
+  ((struct duck_md5 *)Data_custom_val(v))->ctx = ctx;
+  CAMLreturn(caml_alloc_some(v));
+#else
+  (void)unit;
+  CAMLreturn(Val_none);
+#endif
+}
+
+/* duck_md5_update : md5_ctx -> string -> bool */
+CAMLprim value ocaml_duck_md5_update(value v, value data) {
+  CAMLparam2(v, data);
+#if DUCK_HAVE_CRYPTO
+  struct duck_md5 *m = (struct duck_md5 *)Data_custom_val(v);
+  if (!m->ctx) CAMLreturn(Val_bool(0));
+  int rc = EVP_DigestUpdate(m->ctx, String_val(data),
+                            caml_string_length(data));
+  CAMLreturn(Val_bool(rc == 1));
+#else
+  (void)v;
+  (void)data;
+  CAMLreturn(Val_bool(0));
+#endif
+}
+
+/* duck_md5_final : md5_ctx -> string option (16 bytes) */
+CAMLprim value ocaml_duck_md5_final(value v) {
+  CAMLparam1(v);
+#if DUCK_HAVE_CRYPTO
+  CAMLlocal1(out);
+  struct duck_md5 *m = (struct duck_md5 *)Data_custom_val(v);
+  if (!m->ctx) CAMLreturn(Val_none);
+  out = caml_alloc_string(16);
+  unsigned int len = 0;
+  int rc = EVP_DigestFinal_ex(
+      m->ctx, (unsigned char *)String_val(out), &len);
+  EVP_MD_CTX_free(m->ctx);
+  m->ctx = NULL;
+  if (rc != 1 || len != 16) CAMLreturn(Val_none);
+  CAMLreturn(caml_alloc_some(out));
+#else
+  (void)v;
   CAMLreturn(Val_none);
 #endif
 }
