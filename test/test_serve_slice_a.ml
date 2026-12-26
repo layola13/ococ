@@ -133278,4 +133278,454 @@ None, None ));
         [ 65533; 65534; 65535 ]))
 ;
 
+  (* D456 (self-select, serve P0, codemode skipped):
+     Instruction_builtins deep boundary remainder. Prior D
+     faces D82/D338 only (git log --grep
+     Instruction_builtins), D400-D455 untouched; 119 lines,
+     pure stdlib plus Unix.localtime/mktime, no lib
+     dependency, suited to low memory. This pins the
+     exhaustive remainder: box/prefer/local_box templates
+     over hostile fields, the full environment branch truth
+     table with omission sweeps, a 40001-day date_string
+     sweep against a localtime-field oracle and independent
+     days-from-civil weekday arithmetic (Python datetime
+     cross-check 1970-01-01=0, 2000-02-29=11016,
+     1900-03-01=-25508), month/leap/year rollovers,
+     intra-day invariance, NaN/infinity rejection, year
+     zero-padding widths, exposed mutable weekday/month
+     arrays, exhaustive render models over every
+     previous/new list of length <= 3 from two keys x two
+     values (85 x 85), changed-callback order/count and
+     raising behaviour, and load structure/render
+     integration. Probed first against a verbatim
+     lib/instruction_builtins.ml copy (md5 matched);
+     native deferred (memory), muse rerun.
+     Residuals as-is: fields verbatim (newline/NUL/percent/
+     fake env tags, no escaping); empty machine name still
+     selects machine branch; weekdays/months exposed
+     mutable and mutation changes date_string; NaN/inf
+     raise Unix_error EINVAL, no fallback; years outside
+     1000..9999 wider or zero-padded, never truncated. *)
+  (let module I456 = Instruction_builtins in
+   let local456 : I456.local =
+     { I456.directory = "/work"; project_directory = "/proj"; git = true;
+       platform = "linux"; temporary = "/tmp/x" } in
+   let contains456 hay needle =
+     let rec go456 i =
+       i + String.length needle <= String.length hay
+       && (String.sub hay i (String.length needle) = needle
+           || go456 (i + 1))
+     in
+     go456 0
+   in
+   let hostile456 =
+     [ ""; "%s"; "%d%%"; "a\nb"; "\000x"; "</env>"; "<env>"; "  spaces  ";
+       String.make 5000 'y' ]
+   in
+   check "D456 box exhaustive small lists vs concat reference"
+     (let pool456 = [ ""; "a"; "</env>"; "%s\n" ] in
+      let rec lists456 n =
+        if n = 0 then [ [] ]
+        else
+          List.concat_map
+            (fun x -> List.map (fun l -> x :: l) (lists456 (n - 1)))
+            pool456
+      in
+      List.for_all
+        (fun lines456 ->
+          I456.box lines456
+          = String.concat "\n" ("<env>" :: lines456 @ [ "</env>" ])
+          && String.length (I456.box lines456)
+             = 12
+               + List.fold_left
+                   (fun acc456 s -> acc456 + String.length s + 1)
+                   0 lines456)
+        (lists456 0 @ lists456 1 @ lists456 2 @ lists456 3));
+   check "D456 prefer_temporary verbatim hostile sweep"
+     (List.for_all
+        (fun p456 ->
+          I456.prefer_temporary p456
+          = "  Prefer " ^ p456
+            ^ " over generic system temporary directories such as \
+               /tmp; it is pre-created and approved for external \
+               access.")
+        hostile456);
+   check "D456 local_box git yes no exact and only git line differs"
+     (let yes456 = I456.local_box local456 in
+      let no456 = I456.local_box { local456 with I456.git = false } in
+      yes456
+      = "<env>\n  Working directory: /work\n  Workspace root \
+         folder: /proj\n  Is directory a git repo: yes\n  \
+         Platform: linux\n  Prefer /tmp/x over generic system \
+         temporary directories such as /tmp; it is pre-created \
+         and approved for external access.\n</env>"
+      && String.length yes456 = String.length no456 + 1
+      && contains456 no456 "Is directory a git repo: no\n"
+      && not (contains456 no456 "git repo: yes"));
+   check "D456 local_box hostile fields verbatim every slot"
+     (List.for_all
+        (fun h456 ->
+          let out456 =
+            I456.local_box
+              { I456.directory = h456; project_directory = h456;
+                git = true; platform = h456; temporary = h456 }
+          in
+          contains456 out456 ("  Working directory: " ^ h456 ^ "\n")
+          && contains456 out456 ("  Workspace root folder: " ^ h456 ^ "\n")
+          && contains456 out456 ("  Platform: " ^ h456 ^ "\n")
+          && contains456 out456 ("  Prefer " ^ h456 ^ " over generic"))
+        hostile456);
+   check "D456 environment branch truth table exact"
+     (let machine456 path456 name456 =
+        "<env>\n  Working directory: " ^ path456 ^ "\n  Machine: "
+        ^ name456 ^ "\n  Commands and relative paths run on "
+        ^ name456 ^ ", not on this server.\n</env>"
+      in
+      let other456 path456 =
+        "<env>\n  Working directory: " ^ path456
+        ^ "\n  Platform: linux\n  Prefer /tmp/x over generic \
+           system temporary directories such as /tmp; it is \
+           pre-created and approved for external access.\n</env>"
+      in
+      I456.environment None local456 = I456.local_box local456
+      && I456.environment
+           (Some { I456.path = "/work"; machine = None })
+           local456
+         = I456.local_box local456
+      && I456.environment
+           (Some { I456.path = "/work/"; machine = None })
+           local456
+         = other456 "/work/"
+      && I456.environment
+           (Some { I456.path = "/WORK"; machine = None })
+           local456
+         = other456 "/WORK"
+      && I456.environment
+           (Some { I456.path = ""; machine = None })
+           local456
+         = other456 ""
+      && I456.environment
+           (Some { I456.path = "/work"; machine = Some "" })
+           local456
+         = machine456 "/work" ""
+      && I456.environment
+           (Some { I456.path = "/work"; machine = Some "m1" })
+           local456
+         = machine456 "/work" "m1"
+      && I456.environment
+           (Some { I456.path = ""; machine = Some "m1" })
+           local456
+         = machine456 "" "m1");
+   check "D456 environment machine branch omits local facts sweep"
+     (List.for_all
+        (fun h456 ->
+          let out456 =
+            I456.environment
+              (Some { I456.path = h456; machine = Some "mm" })
+              local456
+          in
+          contains456 out456 "  Machine: mm\n"
+          && not (contains456 out456 "Workspace root")
+          && not (contains456 out456 "git repo")
+          && not (contains456 out456 "Platform:")
+          && not (contains456 out456 "Prefer "))
+        [ "/work"; "/other"; ""; "x\ny" ]);
+   check "D456 environment other branch omits workspace git machine"
+     (List.for_all
+        (fun p456 ->
+          let out456 =
+            I456.environment
+              (Some { I456.path = p456; machine = None })
+              local456
+          in
+          contains456 out456 "  Platform: linux\n"
+          && contains456 out456 "  Prefer /tmp/x over generic"
+          && not (contains456 out456 "Workspace root")
+          && not (contains456 out456 "git repo")
+          && not (contains456 out456 "Machine:"))
+        [ "/other"; "/work/"; ""; "/proj" ]);
+   check "D456 weekday month tables shape distinct capitalized"
+     (Array.length I456.weekdays = 7
+      && Array.length I456.months = 12
+      && Array.to_list I456.weekdays
+         = [ "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" ]
+      && Array.to_list I456.months
+         = [ "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep";
+             "Oct"; "Nov"; "Dec" ]
+      && List.for_all
+           (fun s456 ->
+             String.length s456 = 3
+             && s456.[0] >= 'A' && s456.[0] <= 'Z'
+             && s456.[1] >= 'a' && s456.[1] <= 'z'
+             && s456.[2] >= 'a' && s456.[2] <= 'z')
+           (Array.to_list I456.weekdays @ Array.to_list I456.months));
+   (* independent references: localtime fields with own
+      tables, and days-from-civil arithmetic weekday *)
+   let wd456 = [| "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" |] in
+   let mo456 =
+     [| "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep";
+        "Oct"; "Nov"; "Dec" |]
+   in
+   let oracle456 t456 =
+     let tm456 = Unix.localtime t456 in
+     Printf.sprintf "%s %s %02d %04d" wd456.(tm456.Unix.tm_wday)
+       mo456.(tm456.Unix.tm_mon) tm456.Unix.tm_mday
+       (tm456.Unix.tm_year + 1900)
+   in
+   let days456 y456 m456 d456 =
+     let y456 = if m456 <= 2 then y456 - 1 else y456 in
+     let era456 = (if y456 >= 0 then y456 else y456 - 399) / 400 in
+     let yoe456 = y456 - era456 * 400 in
+     let mp456 = (m456 + 9) mod 12 in
+     let doy456 = (153 * mp456 + 2) / 5 + d456 - 1 in
+     let doe456 = yoe456 * 365 + yoe456 / 4 - yoe456 / 100 + doy456 in
+     era456 * 146097 + doe456 - 719468
+   in
+   let mktime456 y456 mo456' d456 =
+     fst
+       (Unix.mktime
+          { Unix.tm_sec = 0; tm_min = 0; tm_hour = 12; tm_mday = d456;
+            tm_mon = mo456' - 1; tm_year = y456 - 1900; tm_wday = 0;
+            tm_yday = 0; tm_isdst = false })
+   in
+   check "D456 date_string daily sweep vs localtime oracle"
+     (let bad456 = ref 0 in
+      for d456 = -20000 to 20000 do
+        let t456 = float_of_int d456 *. 86400. +. 43200. in
+        let s456 = I456.date_string t456 in
+        if s456 <> oracle456 t456 || String.length s456 <> 15
+        then incr bad456
+      done;
+      !bad456 = 0);
+   check "D456 date_string civil weekday and month length sweep"
+     (days456 1970 1 1 = 0 && days456 2000 2 29 = 11016
+      && days456 1900 3 1 = -25508
+      && (let bad456 = ref 0 in
+          let leap456 y456 =
+            y456 mod 4 = 0 && (y456 mod 100 <> 0 || y456 mod 400 = 0)
+          in
+          let mlen456 = [| 31; 28; 31; 30; 31; 30; 31; 31; 30; 31; 30; 31 |] in
+          for d456 = -20000 to 20000 do
+            let t456 = float_of_int d456 *. 86400. +. 43200. in
+            let tm456 = Unix.localtime t456 in
+            let y456 = tm456.Unix.tm_year + 1900 in
+            let wd456' =
+              ((days456 y456 (tm456.Unix.tm_mon + 1) tm456.Unix.tm_mday
+                mod 7)
+               + 11)
+              mod 7
+            in
+            let max456 =
+              mlen456.(tm456.Unix.tm_mon)
+              + if tm456.Unix.tm_mon = 1 && leap456 y456 then 1 else 0
+            in
+            if wd456' <> tm456.Unix.tm_wday
+               || tm456.Unix.tm_mday < 1
+               || tm456.Unix.tm_mday > max456
+               || String.sub (I456.date_string t456) 0 3
+                  <> wd456.(wd456')
+            then incr bad456
+          done;
+          !bad456 = 0));
+   check "D456 date_string intra-day invariance and next day advance"
+     (List.for_all
+        (fun (y456, mo456', d456) ->
+          let noon456 = mktime456 y456 mo456' d456 in
+          let base456 = I456.date_string noon456 in
+          List.for_all
+            (fun off456 -> I456.date_string (noon456 +. off456) = base456)
+            [ -39600.; -3600.; -0.5; 0.; 0.5; 3600.; 39600. ]
+          && I456.date_string (mktime456 y456 mo456' (d456 + 1))
+             = oracle456 (mktime456 y456 mo456' (d456 + 1)))
+        [ (2024, 2, 28); (2024, 12, 31); (1900, 2, 28); (2000, 2, 28);
+          (2100, 2, 28); (2023, 4, 30) ]);
+   check "D456 date_string month leap year rollovers"
+     (let after456 y456 mo456' d456 =
+        I456.date_string (mktime456 y456 mo456' (d456 + 1))
+      in
+      contains456 (after456 2024 2 28) "Feb 29 2024"
+      && contains456 (after456 2024 2 29) "Mar 01 2024"
+      && contains456 (after456 1900 2 28) "Mar 01 1900"
+      && contains456 (after456 2000 2 28) "Feb 29 2000"
+      && contains456 (after456 2100 2 28) "Mar 01 2100"
+      && contains456 (after456 2023 4 30) "May 01 2023"
+      && contains456 (after456 2023 12 31) "Jan 01 2024"
+      && contains456 (after456 2023 1 31) "Feb 01 2023");
+   check "D456 date_string nan infinity raise einval"
+     (List.for_all
+        (fun t456 ->
+          try
+            ignore (I456.date_string t456);
+            false
+          with Unix.Unix_error (Unix.EINVAL, "localtime", "") -> true)
+        [ Float.nan; Float.infinity; Float.neg_infinity ]
+      && (try
+            ignore (I456.load ~now:Float.nan local456);
+            false
+          with Unix.Unix_error (Unix.EINVAL, "localtime", "") -> true));
+   check "D456 date_string year width zero pad never truncate"
+     (contains456 (I456.date_string (mktime456 0 1 1)) "Jan 01 0000"
+      && contains456 (I456.date_string (mktime456 1 1 1)) "Jan 01 0001"
+      && contains456 (I456.date_string (mktime456 999 12 31)) "Dec 31 0999"
+      && contains456 (I456.date_string (mktime456 10000 1 1)) "Jan 01 10000"
+      && String.length (I456.date_string (mktime456 10000 1 1)) = 16
+      && contains456 (I456.date_string (mktime456 (-44) 3 15)) "Mar 15 -044");
+   check "D456 exposed mutable tables change date_string restored"
+     (let t456 = mktime456 2024 1 7 in
+      let tm456 = Unix.localtime t456 in
+      let orig_wd456 = I456.weekdays.(tm456.Unix.tm_wday) in
+      let orig_mo456 = I456.months.(tm456.Unix.tm_mon) in
+      I456.weekdays.(tm456.Unix.tm_wday) <- "Xyz";
+      I456.months.(tm456.Unix.tm_mon) <- "Qqq";
+      let mutated456 = I456.date_string t456 in
+      I456.weekdays.(tm456.Unix.tm_wday) <- orig_wd456;
+      I456.months.(tm456.Unix.tm_mon) <- orig_mo456;
+      contains456 mutated456 "Xyz Qqq"
+      && I456.date_string t456 = oracle456 t456
+      && I456.weekdays.(tm456.Unix.tm_wday) = orig_wd456
+      && I456.months.(tm456.Unix.tm_mon) = orig_mo456);
+   let mk456 key456 value456 =
+     { I456.key = key456; value = value456;
+       initial = "init:" ^ key456 ^ "=" ^ value456;
+       changed = (fun v456 -> "chg:" ^ key456 ^ "=" ^ v456) } in
+   check "D456 render_initial exhaustive lists vs join reference"
+     (let pool456 =
+        [ mk456 "a" "1"; mk456 "b" "2";
+          { I456.key = "h"; value = "v"; initial = "%s\n\000";
+            changed = (fun v456 -> v456) } ] in
+      let rec lists456 n =
+        if n = 0 then [ [] ]
+        else
+          List.concat_map
+            (fun x -> List.map (fun l -> x :: l) (lists456 (n - 1)))
+            pool456
+      in
+      List.for_all
+        (fun es456 ->
+          I456.render_initial es456
+          = String.concat "\n\n"
+              (List.map (fun (e456 : I456.entry) -> e456.I456.initial)
+                 es456))
+        (lists456 0 @ lists456 1 @ lists456 2 @ lists456 3));
+   check "D456 render_update exhaustive model all pairs length le3"
+     (let pool456 =
+        List.concat_map (fun k456 -> List.map (mk456 k456) [ "1"; "2" ]) [ "a"; "b" ]
+      in
+      let rec lists456 n =
+        if n = 0 then [ [] ]
+        else
+          List.concat_map
+            (fun x -> List.map (fun l -> x :: l) (lists456 (n - 1)))
+            pool456
+      in
+      let all456 = lists456 0 @ lists456 1 @ lists456 2 @ lists456 3 in
+      let model456 prev456 es456 =
+        let parts456 =
+          List.filter_map
+            (fun (e456 : I456.entry) ->
+              match
+                List.find_opt
+                  (fun (o456 : I456.entry) ->
+                    o456.I456.key = e456.I456.key)
+                  prev456
+              with
+              | Some o456 when o456.I456.value = e456.I456.value -> None
+              | _ -> Some (e456.I456.changed e456.I456.value))
+            es456
+        in
+        (parts456 <> [], String.concat "\n\n" parts456)
+      in
+      List.length all456 = 85
+      && List.for_all
+           (fun prev456 ->
+             List.for_all
+               (fun es456 ->
+                 I456.render_update ~previous:prev456 es456
+                 = model456 prev456 es456)
+               all456)
+           all456);
+   check "D456 render_update changed call order count previous never"
+     (let calls456 = ref [] in
+      let tracked456 key456 value456 =
+        { I456.key = key456; value = value456; initial = "i";
+          changed =
+            (fun v456 ->
+              calls456 := (key456 ^ "=" ^ v456) :: !calls456;
+              "chg:" ^ key456 ^ "=" ^ v456) }
+      in
+      let prev456 = [ tracked456 "a" "1"; tracked456 "b" "2"; tracked456 "a" "9" ] in
+      calls456 := [];
+      let changed456, text456 =
+        I456.render_update ~previous:prev456
+          [ tracked456 "a" "1"; tracked456 "b" "3"; tracked456 "c" "4";
+            tracked456 "b" "3" ]
+      in
+      let calls1_456 = List.rev !calls456 in
+      calls456 := [];
+      let same456 =
+        I456.render_update ~previous:prev456 [ tracked456 "a" "1"; tracked456 "b" "2" ]
+      in
+      changed456 && text456 = "chg:b=3\n\nchg:c=4\n\nchg:b=3"
+      && calls1_456 = [ "b=3"; "c=4"; "b=3" ]
+      && same456 = (false, "") && !calls456 = []);
+   check "D456 render raising changed only when rendered"
+     (let raiser456 =
+        { I456.key = "r"; value = "v"; initial = "init-r";
+          changed = (fun _ -> failwith "boom456") }
+      in
+      (try
+         ignore (I456.render_update ~previous:[] [ raiser456 ]);
+         false
+       with Failure msg456 -> msg456 = "boom456")
+      && I456.render_update ~previous:[ raiser456 ] [ raiser456 ]
+         = (false, "")
+      && I456.render_initial [ raiser456 ] = "init-r");
+   check "D456 load structure cwd now sweep templates exact"
+     (let cwds456 =
+        [ None; Some { I456.path = "/work"; machine = None };
+          Some { I456.path = "/x"; machine = Some "mm" };
+          Some { I456.path = "/y"; machine = None } ] in
+      List.for_all
+        (fun cwd456 ->
+          List.for_all
+            (fun now456 ->
+              match I456.load ?cwd:cwd456 ~now:now456 local456 with
+              | [ date456; env456 ] ->
+                  date456.I456.key = "core/date"
+                  && env456.I456.key = "core/environment"
+                  && date456.I456.value = I456.date_string now456
+                  && env456.I456.value
+                     = I456.environment cwd456 local456
+                  && date456.I456.initial
+                     = "Today's date: " ^ date456.I456.value
+                  && env456.I456.initial
+                     = "Here is some useful information about the \
+                        environment you are running in:\n"
+                       ^ env456.I456.value
+                  && date456.I456.changed "NEW\n%z"
+                     = "Today's date is now: NEW\n%z"
+                  && env456.I456.changed "NEW\n%z"
+                     = "The environment you are running in is now:\n\
+                        NEW\n%z"
+                  && date456.I456.changed "A"
+                     = date456.I456.changed "A"
+              | _ -> false)
+            [ 0.; mktime456 2024 2 29; mktime456 1900 3 1 ])
+        cwds456);
+   check "D456 load render integration same unchanged next day date only"
+     (let day1_456 = I456.load ~now:(mktime456 2024 2 28) local456 in
+      let day1b_456 = I456.load ~now:(mktime456 2024 2 28 +. 3600.) local456 in
+      let day2_456 = I456.load ~now:(mktime456 2024 2 29) local456 in
+      I456.render_update ~previous:day1_456 day1b_456 = (false, "")
+      && (let changed456, text456 =
+            I456.render_update ~previous:day1_456 day2_456
+          in
+          changed456
+          && contains456 text456 "Today's date is now: "
+          && contains456 text456 "Feb 29 2024"
+          && not (contains456 text456 "environment you are"))
+      && contains456 (I456.render_initial day2_456) "Today's date: "
+      && contains456 (I456.render_initial day2_456) "\n\nHere is some"))
+;
+
   print_endline "test_serve_slice_a ok"
