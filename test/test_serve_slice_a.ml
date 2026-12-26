@@ -93244,4 +93244,1554 @@ None, None ));
     (fun (name, value) ->
       Unix.putenv name (Option.value value ~default:""))
     saved_env303;
+  (* D304 Runner_routing deep boundary (self-select): the extended
+     protocol routing layer Runner_provider does not route --
+     route names and package/model routing tables (Responses,
+     Gemini, Bedrock Converse/Mantle, Alibaba/Meta, Vertex
+     Gemini/Messages/Mistral/Responses/Interactions, Google and
+     Vertex Interactions, Venice Chat/Responses, Cloudflare
+     Workers AI and AI Gateway), URI/query encoding and
+     apply_query, provider/auth/incomplete error mapping,
+     resolve_secret precedence (identity, stored key/OAuth/
+     external, explicit keyless, env, settings apiKey/
+     gatewayApiKey/authToken/accessToken, Enabled keyless),
+     Bedrock settings/env/shared-credentials-file credentials,
+     credential metadata, select_model extended fallback,
+     resolve end-to-end per route (base/url/wire model/auth/
+     auth_source/credential_id/route headers/require content),
+     credential_id_of, history lowering (tool_names,
+     gemini/bedrock/google/venice messages, native field/string,
+     affinity), Cloudflare chat body replay, field/effort/
+     hosted/verbosity/venice/google option helpers, body_of per
+     route, prepare Legacy vs Extended and credential-chain
+     failure, websocket transport/rotate/name/explicit,
+     gemini_checkpoint and stream_gemini_with continuation over
+     an injected fake send_sse, compact_native unsupported
+     wording. test_serve_slice_a had one Runner_routing mention
+     and no deep pin; D303 deferred it for overlap with D300
+     Runner_provider, muse 96136 ordered D304 self-select deep
+     gap with codemode skipped. All catalog/env/credentials are
+     injected; the only filesystem state is a temp HOME AWS
+     credentials file; no transport send, no external service.
+     Residuals pinned for muse ruling: setting_string returns
+     None when the first named field is an empty string instead
+     of falling through to later names; Bedrock SigV4 env
+     credentials carry region "" so the base URL renders
+     bedrock-runtime..amazonaws.com (AWS_REGION ignored on that
+     path) and Mantle likewise bedrock-mantle..api.aws; a
+     Bedrock resolve with no credentials at all still succeeds
+     as Default_chain against us-east-1 (failure only at
+     prepare); Vertex auth_source is Configured_settings even
+     for explicit keyless and env express key, and an express
+     api key plus project resolves Vertex Messages instead of
+     the oauth-only error; Vertex express key without project
+     errors type=unknown retryable=true; incomplete_stream
+     keeps type incomplete-stream (not provider-prefixed) and
+     retryable=true; error_of_provider quota keeps flat type
+     quota with retryable=false despite status 429; join_path
+     treats any base ending in the path suffix as already
+     joined; apply_query drops a valueless flag pair when
+     setting that key; effort overlay reasoningEffort in
+     settings beats overlay effort (generation_string order);
+     google_options thinking_level falls back to variant
+     effort high; venice body defaults
+     include_venice_system_prompt=false; prepare Extended
+     injects the harness model/worktree system parts after the
+     request system. *)
+  let module A304 = Runner_routing in
+  let module RP304 = Runner_provider in
+  let parse304 s =
+    match Json.parse s with
+    | Ok v -> v
+    | Error e -> failwith (Json.error_to_string e)
+  in
+  let so304 = function None -> "None" | Some s -> "Some(" ^ s ^ ")" in
+  let io304 = function
+    | None -> "None"
+    | Some n -> "Some(" ^ string_of_int n ^ ")"
+  in
+  let route304 = function
+    | A304.Openai_responses -> "Openai_responses"
+    | A304.Gemini -> "Gemini"
+    | A304.Bedrock_converse -> "Bedrock_converse"
+    | A304.Bedrock_mantle_responses -> "Bedrock_mantle_responses"
+    | A304.Bedrock_mantle_chat -> "Bedrock_mantle_chat"
+    | A304.Bedrock_mantle_messages -> "Bedrock_mantle_messages"
+    | A304.Alibaba_responses -> "Alibaba_responses"
+    | A304.Meta_responses -> "Meta_responses"
+    | A304.Meta_messages -> "Meta_messages"
+    | A304.Vertex_gemini -> "Vertex_gemini"
+    | A304.Vertex_messages -> "Vertex_messages"
+    | A304.Vertex_mistral -> "Vertex_mistral"
+    | A304.Vertex_responses -> "Vertex_responses"
+    | A304.Google_interactions -> "Google_interactions"
+    | A304.Vertex_interactions -> "Vertex_interactions"
+    | A304.Venice_chat -> "Venice_chat"
+    | A304.Venice_responses -> "Venice_responses"
+    | A304.Cloudflare_workers_chat -> "Cloudflare_workers_chat"
+    | A304.Cloudflare_gateway_chat -> "Cloudflare_gateway_chat"
+    | A304.Cloudflare_gateway_responses -> "Cloudflare_gateway_responses"
+    | A304.Cloudflare_gateway_messages -> "Cloudflare_gateway_messages"
+  in
+  let ro304 = function None -> "None" | Some r -> route304 r in
+  let auth304 = function
+    | Provider_transport.No_auth -> "No_auth"
+    | Provider_transport.Bearer k -> "Bearer(" ^ k ^ ")"
+    | Provider_transport.Header (n, k) -> "Header(" ^ n ^ "," ^ k ^ ")"
+    | Provider_transport.Api_key r ->
+        Printf.sprintf "Api_key(%s,%s,%s)" r.header r.prefix r.key
+  in
+  let src304 = function
+    | RP304.Stored_credential id -> "Stored(" ^ id ^ ")"
+    | RP304.Environment n -> "Env(" ^ n ^ ")"
+    | RP304.Configured_settings -> "Configured"
+    | RP304.Keyless -> "Keyless"
+    | RP304.Identity_token id -> "Identity(" ^ id ^ ")"
+  in
+  let perr304 (e : Session_runner.provider_error) =
+    Printf.sprintf
+      "type=%s msg=%s status=%s retryMs=%s retryable=%b code=%s raw=%s"
+      e.error.type_ e.error.message (io304 e.error.status)
+      (io304 e.error.retryAfterMs) e.retryable (so304 e.code)
+      (so304 e.raw_message)
+  in
+  let hdrs304 hs =
+    String.concat ";" (List.map (fun (k, v) -> k ^ "=" ^ v) hs)
+  in
+  let model304 pid id = Models_catalog.empty_model pid id in
+  let snap304 ?(package = "") ?(activation = Models_catalog.Auto) ?settings
+      ?headers ?body ?identity ?(environment = []) pid models =
+    { Models_catalog.provider =
+        { (Models_catalog.empty_provider pid) with
+          package; activation; settings; headers; body; identity };
+      models; environment }
+  in
+  let req304 ?(session_id = "ses_304")
+      ?(agent = Agent.default_info "build")
+      ?(model = { Message.id = ""; providerID = ""; variant = None })
+      ?(system = []) ?(history = []) () : Session_runner.request =
+    { session_id; agent; model; step = 1; attempt = 1; last_step = false;
+      system; history }
+  in
+  let mref304 pid id variant = { Message.id; providerID = pid; variant } in
+  let cfg304 ?(catalog = []) ?(store = Credential.create_store ())
+      ?(getenv = fun _ -> None) ?parent_session_id ?fork_session_id
+      ?request_kind () =
+    RP304.create ~catalog ~credentials:store ~getenv ~tools:[]
+      ?parent_session_id ?fork_session_id ?request_kind ()
+  in
+  let resolved304 = function
+    | Error e -> "Error " ^ perr304 e
+    | Ok (r : A304.resolved) ->
+        Printf.sprintf
+          "route=%s wire=%s base=%s url=%s auth=%s src=%s cred=%s rh=[%s] req=%b bedrock=%s vertex=%s pkg=%s"
+          (route304 r.route) r.wire_model_id r.base_url r.url
+          (auth304 r.auth) (src304 r.auth_source) (so304 r.credential_id)
+          (hdrs304 r.route_headers) r.require_assistant_content
+          (match r.bedrock_auth with None -> "None" | Some _ -> "Some")
+          (match r.vertex_auth with None -> "None" | Some _ -> "Some")
+          r.package
+  in
+  let enabled304 = Models_catalog.Enabled in
+  check "D304 route names"
+    (List.map
+       (fun r -> route304 r ^ "=" ^ A304.route_to_string r)
+       [ A304.Openai_responses; A304.Gemini; A304.Bedrock_converse;
+         A304.Bedrock_mantle_responses; A304.Bedrock_mantle_chat;
+         A304.Bedrock_mantle_messages; A304.Alibaba_responses;
+         A304.Meta_responses; A304.Meta_messages; A304.Vertex_gemini;
+         A304.Vertex_messages; A304.Vertex_mistral; A304.Vertex_responses;
+         A304.Google_interactions; A304.Vertex_interactions;
+         A304.Venice_chat; A304.Venice_responses;
+         A304.Cloudflare_workers_chat; A304.Cloudflare_gateway_chat;
+         A304.Cloudflare_gateway_responses;
+         A304.Cloudflare_gateway_messages ]
+     = [ "Openai_responses=openai-responses"; "Gemini=gemini";
+         "Bedrock_converse=bedrock-converse";
+         "Bedrock_mantle_responses=amazon-bedrock-mantle/responses";
+         "Bedrock_mantle_chat=amazon-bedrock-mantle/chat";
+         "Bedrock_mantle_messages=amazon-bedrock-mantle/messages";
+         "Alibaba_responses=alibaba-responses";
+         "Meta_responses=meta-responses"; "Meta_messages=meta-messages";
+         "Vertex_gemini=google-vertex/gemini";
+         "Vertex_messages=google-vertex/messages";
+         "Vertex_mistral=google-vertex/mistral";
+         "Vertex_responses=google-vertex/responses";
+         "Google_interactions=google-interactions";
+         "Vertex_interactions=google-vertex/interactions";
+         "Venice_chat=venice-chat"; "Venice_responses=venice/responses";
+         "Cloudflare_workers_chat=cloudflare-workers-ai/chat";
+         "Cloudflare_gateway_chat=cloudflare-ai-gateway/chat";
+         "Cloudflare_gateway_responses=cloudflare-ai-gateway/responses";
+         "Cloudflare_gateway_messages=cloudflare-ai-gateway/messages" ]);
+  check "D304 package routing"
+    (List.map
+       (fun pkg -> pkg ^ " -> " ^ ro304 (A304.route_of_package pkg))
+       [ "@opencode/ai/providers/openai";
+         "@opencode/ai/providers/openai/responses";
+         "@opencode/ai/providers/openai-compatible/responses";
+         "@opencode/ai/providers/openai-compatible-responses";
+         "@opencode/ai/providers/azure/responses";
+         "@opencode/ai/providers/xai/responses"; "aisdk:@ai-sdk/openai";
+         "@ai-sdk/openai"; "@opencode/ai/providers/google";
+         "@opencode/ai/providers/google/gemini"; "aisdk:@ai-sdk/google";
+         "@ai-sdk/google"; "@opencode/ai/providers/amazon-bedrock";
+         "@opencode/ai/providers/amazon-bedrock/converse";
+         "aisdk:@ai-sdk/amazon-bedrock"; "@ai-sdk/amazon-bedrock";
+         "@opencode/ai/providers/google-vertex";
+         "@opencode/ai/providers/google-vertex/gemini";
+         "aisdk:@ai-sdk/google-vertex"; "@ai-sdk/google-vertex";
+         "@opencode/ai/providers/google-vertex/messages";
+         "@opencode/ai/providers/google-vertex-messages";
+         "aisdk:@ai-sdk/google-vertex/anthropic";
+         "@ai-sdk/google-vertex/anthropic";
+         "@opencode/ai/providers/google-vertex/responses";
+         "@opencode/ai/providers/google-vertex/mistral";
+         "@opencode/ai/providers/meta";
+         "@opencode/ai/providers/meta/responses";
+         "@opencode/ai/providers/meta/messages";
+         "@opencode/ai/providers/alibaba/responses";
+         "@opencode/ai/providers/amazon-bedrock/mantle";
+         "@opencode/ai/providers/amazon-bedrock/mantle/responses";
+         "@opencode/ai/providers/amazon-bedrock/mantle/chat";
+         "@opencode/ai/providers/amazon-bedrock/mantle/messages";
+         "@opencode/ai/providers/google/interactions";
+         "@opencode/ai/providers/google-vertex/interactions";
+         "@opencode/ai/providers/google-vertex-interactions";
+         "@opencode/ai/providers/venice"; "venice-ai-sdk-provider";
+         "@opencode/ai/providers/venice/responses";
+         "@opencode/ai/providers/cloudflare-workers-ai";
+         "@opencode/ai/providers/cloudflare-ai-gateway";
+         "ai-gateway-provider"; "@opencode/ai/providers/anthropic";
+         "@opencode/ai/providers/openai/chat";
+         " @opencode-ai/ai/providers/google "; ""; "unknown" ]
+     = [ "@opencode/ai/providers/openai -> Openai_responses";
+         "@opencode/ai/providers/openai/responses -> Openai_responses";
+         "@opencode/ai/providers/openai-compatible/responses -> Openai_responses";
+         "@opencode/ai/providers/openai-compatible-responses -> Openai_responses";
+         "@opencode/ai/providers/azure/responses -> Openai_responses";
+         "@opencode/ai/providers/xai/responses -> Openai_responses";
+         "aisdk:@ai-sdk/openai -> Openai_responses";
+         "@ai-sdk/openai -> Openai_responses";
+         "@opencode/ai/providers/google -> Gemini";
+         "@opencode/ai/providers/google/gemini -> Gemini";
+         "aisdk:@ai-sdk/google -> Gemini"; "@ai-sdk/google -> Gemini";
+         "@opencode/ai/providers/amazon-bedrock -> Bedrock_converse";
+         "@opencode/ai/providers/amazon-bedrock/converse -> Bedrock_converse";
+         "aisdk:@ai-sdk/amazon-bedrock -> Bedrock_converse";
+         "@ai-sdk/amazon-bedrock -> Bedrock_converse";
+         "@opencode/ai/providers/google-vertex -> Vertex_gemini";
+         "@opencode/ai/providers/google-vertex/gemini -> Vertex_gemini";
+         "aisdk:@ai-sdk/google-vertex -> Vertex_gemini";
+         "@ai-sdk/google-vertex -> Vertex_gemini";
+         "@opencode/ai/providers/google-vertex/messages -> Vertex_messages";
+         "@opencode/ai/providers/google-vertex-messages -> Vertex_messages";
+         "aisdk:@ai-sdk/google-vertex/anthropic -> Vertex_messages";
+         "@ai-sdk/google-vertex/anthropic -> Vertex_messages";
+         "@opencode/ai/providers/google-vertex/responses -> Vertex_responses";
+         "@opencode/ai/providers/google-vertex/mistral -> Vertex_mistral";
+         "@opencode/ai/providers/meta -> Meta_responses";
+         "@opencode/ai/providers/meta/responses -> Meta_responses";
+         "@opencode/ai/providers/meta/messages -> Meta_messages";
+         "@opencode/ai/providers/alibaba/responses -> Alibaba_responses";
+         "@opencode/ai/providers/amazon-bedrock/mantle -> Bedrock_mantle_responses";
+         "@opencode/ai/providers/amazon-bedrock/mantle/responses -> Bedrock_mantle_responses";
+         "@opencode/ai/providers/amazon-bedrock/mantle/chat -> Bedrock_mantle_chat";
+         "@opencode/ai/providers/amazon-bedrock/mantle/messages -> Bedrock_mantle_messages";
+         "@opencode/ai/providers/google/interactions -> Google_interactions";
+         "@opencode/ai/providers/google-vertex/interactions -> Vertex_interactions";
+         "@opencode/ai/providers/google-vertex-interactions -> Vertex_interactions";
+         "@opencode/ai/providers/venice -> Venice_chat";
+         "venice-ai-sdk-provider -> Venice_chat";
+         "@opencode/ai/providers/venice/responses -> Venice_responses";
+         "@opencode/ai/providers/cloudflare-workers-ai -> Cloudflare_workers_chat";
+         "@opencode/ai/providers/cloudflare-ai-gateway -> Cloudflare_gateway_chat";
+         "ai-gateway-provider -> Cloudflare_gateway_chat";
+         "@opencode/ai/providers/anthropic -> None";
+         "@opencode/ai/providers/openai/chat -> None";
+         " @opencode-ai/ai/providers/google  -> Gemini"; " -> None";
+         "unknown -> None" ]
+     && List.map
+          (fun (pkg, mid) ->
+            ro304 (A304.route_of_package_model pkg mid))
+          [ ("@opencode/ai/providers/cloudflare-ai-gateway", "openai/gpt-x");
+            ("ai-gateway-provider", "anthropic/claude-x");
+            ( "@opencode/ai/providers/cloudflare-ai-gateway",
+              "workers-ai/@cf/x" );
+            ("@opencode/ai/providers/cloudflare-ai-gateway", "other/model");
+            ( "@opencode/ai/providers/amazon-bedrock-mantle",
+              "anthropic.claude-x" );
+            ("aisdk:@ai-sdk/amazon-bedrock/mantle", "openai.gpt-oss-120b");
+            ("@ai-sdk/amazon-bedrock/mantle", "meta.llama-x");
+            ( "@opencode/ai/providers/amazon-bedrock-mantle",
+              "ANTHROPIC.Claude" );
+            ("@opencode/ai/providers/amazon-bedrock-mantle", "gpt-oss");
+            ("@opencode/ai/providers/google", "gemini-x") ]
+        = [ "Cloudflare_gateway_responses"; "Cloudflare_gateway_messages";
+            "Cloudflare_gateway_chat"; "Cloudflare_gateway_chat";
+            "Bedrock_mantle_messages"; "Bedrock_mantle_chat";
+            "Bedrock_mantle_responses"; "Bedrock_mantle_messages";
+            "Bedrock_mantle_chat"; "Gemini" ]);
+  check "D304 encode query join settings"
+    (List.map A304.encode_uri_component
+       [ "abc-_.!~*'()"; "a b/c?d#e"; "a+b&c=d"; "\xc3\xa9"; ""; "100%" ]
+     = [ "abc-_.!~*'()"; "a%20b%2Fc%3Fd%23e"; "a%2Bb%26c%3Dd"; "%C3%A9";
+         ""; "100%25" ]
+     && List.map A304.encode_query_component
+          [ "a b"; "*-._"; "~!'()"; "a+b"; "\xc3\xa9"; "" ]
+        = [ "a+b"; "*-._"; "%7E%21%27%28%29"; "a%2Bb"; "%C3%A9"; "" ]
+     && A304.apply_query "https://h/x" [] = "https://h/x"
+     && A304.apply_query "https://h/x" [ ("a", "1") ] = "https://h/x?a=1"
+     && A304.apply_query "https://h/x?a=old&b=2" [ ("a", "new v") ]
+        = "https://h/x?b=2&a=new+v"
+     && A304.apply_query "https://h/x?" [ ("a", "1") ] = "https://h/x?a=1"
+     && A304.apply_query "https://h/x?flag&b=2" [ ("flag", "on") ]
+        = "https://h/x?b=2&flag=on"
+     && A304.apply_query "https://h/x?a=1&a=2" [ ("a", "3") ]
+        = "https://h/x?a=3"
+     && A304.apply_query "https://h/x?b=2" [ ("a b", "c d"); ("e", "f") ]
+        = "https://h/x?b=2&a+b=c+d&e=f"
+     && hdrs304
+          (A304.query_params
+             (Some (parse304 {|{"queryParams":{"a":"1","b":2,"c":"3"}}|})))
+        = "a=1;c=3"
+     && A304.query_params None = []
+     && A304.query_params (Some (parse304 {|{"queryParams":["a"]}|})) = []
+     && List.map
+          (fun (b, path) -> A304.join_path b path)
+          [ ("https://h/v1", "/responses");
+            ("https://h/v1/responses", "/responses");
+            (" https://h/v1/ ", "/responses"); ("https://h", "/v1");
+            ("https://h/v1", "/v1"); ("", "/x"); ("/", "/x") ]
+        = [ "https://h/v1/responses"; "https://h/v1/responses";
+            "https://h/v1/responses"; "https://h/v1"; "https://h/v1";
+            "/x"; "/x" ]
+     && hdrs304
+          (A304.env_assoc
+             (cfg304
+                ~getenv:(function
+                  | "A" -> Some "1" | "B" -> Some "" | _ -> None)
+                ())
+             [ "A"; "B"; "C" ])
+        = "A=1"
+     && A304.setting_string
+          (Some (parse304 {|{"a":"","b":"v"}|}))
+          [ "a"; "b" ]
+        = None
+     && A304.setting_string (Some (parse304 {|{"a":"v"}|})) [ "a"; "b" ]
+        = Some "v"
+     && A304.setting_string (Some (parse304 {|{"a":3}|})) [ "a" ] = None
+     && A304.setting_string None [ "a" ] = None
+     && A304.explicit_keyless (Some (parse304 {|{"apiKey":false}|}))
+     && not (A304.explicit_keyless (Some (parse304 {|{"apiKey":true}|})))
+     && not (A304.explicit_keyless None)
+     && A304.trim_trailing_slashes "https://h///" = "https://h"
+     && A304.bedrock_env_names
+        = [ "AWS_BEARER_TOKEN_BEDROCK"; "AWS_ACCESS_KEY_ID";
+            "AWS_SECRET_ACCESS_KEY"; "AWS_SESSION_TOKEN"; "AWS_REGION";
+            "AWS_DEFAULT_REGION"; "AWS_PROFILE" ]);
+  let pe304 ?status ?code ?retry ?body ~problem message :
+      Provider_openai.error =
+    { message; problem; status; code; retry_after_ms = retry; body;
+      http = None; cause = None }
+  in
+  check "D304 error mapping"
+    (perr304
+       (A304.error_of_provider
+          (pe304 ~problem:"quota" ~status:429 ~retry:5000 "slow"))
+     = "type=quota msg=slow status=Some(429) retryMs=Some(5000) retryable=false code=None raw=Some(slow)"
+     && perr304
+          (A304.error_of_provider
+             (pe304 ~problem:"quota" ~status:429
+                ~body:"FreeUsageLimitError" "m"))
+        = "type=provider.free-limit msg=Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models. status=Some(429) retryMs=None retryable=false code=None raw=Some(m)"
+     && perr304
+          (A304.error_of_provider
+             (pe304 ~problem:"quota" ~body:"FreeLimitGoActiveError" "m"))
+        = "type=provider.go-active msg=OpenCode Go is active. Switch to an OpenCode Go model to keep going. status=None retryMs=None retryable=false code=None raw=Some(m)"
+     && perr304
+          (A304.error_of_provider
+             (pe304 ~problem:"auth" ~status:401 "no"))
+        = "type=auth msg=no status=Some(401) retryMs=None retryable=false code=None raw=Some(no)"
+     && perr304
+          (A304.error_of_provider (pe304 ~problem:"network" "conn"))
+        = "type=network msg=conn status=None retryMs=None retryable=true code=None raw=Some(conn)"
+     && perr304 (A304.auth_error "bad key")
+        = "type=provider.auth msg=bad key status=None retryMs=None retryable=false code=None raw=None"
+     && perr304 (A304.incomplete_stream ())
+        = "type=incomplete-stream msg=The stream ended without a finish event. status=None retryMs=None retryable=true code=None raw=Some(The stream ended without a finish event.)"
+     && (let ge =
+           A304.google_error_of
+             { Provider_google_inter.tag = "t"; route = Some "r";
+               message = "gm"; problem = "quota"; status = Some 429;
+               code = Some "c"; retry_after_ms = Some 7;
+               body = Some "b"; http = None; cause = None }
+         in
+         ge.message = "gm" && ge.problem = "quota" && ge.code = Some "c"
+         && ge.status = Some 429 && ge.retry_after_ms = Some 7));
+  let secret304 = function
+    | Error e -> "Error " ^ perr304 e
+    | Ok (secret, s, cred) ->
+        Printf.sprintf "Ok secret=%s src=%s cred=%s"
+          (match secret with
+           | None -> "None"
+           | Some (v, `Api_key) -> "Api(" ^ v ^ ")"
+           | Some (v, `Bearer) -> "Bearer(" ^ v ^ ")")
+          (src304 s) (so304 cred)
+  in
+  let snap_g304 =
+    snap304 ~package:"@opencode/ai/providers/google" "google"
+      [ model304 "google" "g1" ]
+  in
+  let snap_en304 =
+    snap304 ~package:"@opencode/ai/providers/google" ~activation:enabled304
+      "google" [ model304 "google" "g1" ]
+  in
+  let snap_id304 =
+    snap304 ~package:"@opencode/ai/providers/google" ~identity:"ident1"
+      "google" [ model304 "google" "g1" ]
+  in
+  let store_key304 = Credential.create_store () in
+  ignore
+    (Credential.create store_key304 ~id:"cred_k" ~integration_id:"google"
+       (Credential.Key { key = "stored-k"; metadata = None }));
+  let store_oauth304 = Credential.create_store () in
+  ignore
+    (Credential.create store_oauth304 ~id:"cred_o" ~integration_id:"google"
+       (Credential.OAuth
+          { method_id = "m"; refresh = "r"; access = "acc-t"; expires = 0;
+            metadata = None }));
+  let store_ext304 = Credential.create_store () in
+  ignore
+    (Credential.create store_ext304 ~id:"cred_x" ~integration_id:"google"
+       (Credential.External { method_id = "ext"; metadata = None }));
+  let store_empty304 = Credential.create_store () in
+  ignore
+    (Credential.create store_empty304 ~id:"cred_e" ~integration_id:"google"
+       (Credential.Key { key = ""; metadata = None }));
+  let rs304 config snapshot settings =
+    secret304
+      (A304.resolve_secret config snapshot (model304 "google" "g1")
+         settings ~env_names:[ "GEMINI_API_KEY" ])
+  in
+  check "D304 resolve secret precedence"
+    (rs304 (cfg304 ~store:store_key304 ()) snap_id304 None
+     = "Ok secret=None src=Identity(ident1) cred=None"
+     && rs304 (cfg304 ~store:store_key304 ()) snap_g304
+          (Some (parse304 {|{"apiKey":"settings-k"}|}))
+        = "Ok secret=Api(stored-k) src=Stored(cred_k) cred=Some(cred_k)"
+     && rs304 (cfg304 ~store:store_oauth304 ()) snap_g304 None
+        = "Ok secret=Bearer(acc-t) src=Stored(cred_o) cred=Some(cred_o)"
+     && rs304 (cfg304 ~store:store_ext304 ()) snap_g304 None
+        = "Error type=provider.auth msg=Authorization failed status=None retryMs=None retryable=false code=None raw=None"
+     && rs304 (cfg304 ~store:store_ext304 ()) snap_en304 None
+        = "Ok secret=None src=Keyless cred=Some(cred_x)"
+     && rs304 (cfg304 ~store:store_empty304 ()) snap_g304 None
+        = "Error type=provider.auth msg=Authorization failed status=None retryMs=None retryable=false code=None raw=None"
+     && rs304
+          (cfg304 ~getenv:(fun _ -> Some "env-k") ())
+          snap_g304 (Some (parse304 {|{"apiKey":false}|}))
+        = "Ok secret=None src=Keyless cred=None"
+     && rs304
+          (cfg304
+             ~getenv:(function
+               | "GEMINI_API_KEY" -> Some "env-k" | _ -> None)
+             ())
+          snap_g304 (Some (parse304 {|{"apiKey":"settings-k"}|}))
+        = "Ok secret=Api(env-k) src=Env(GEMINI_API_KEY) cred=None"
+     && rs304 (cfg304 ()) snap_g304
+          (Some (parse304 {|{"apiKey":"settings-k"}|}))
+        = "Ok secret=Api(settings-k) src=Configured cred=None"
+     && rs304 (cfg304 ()) snap_g304
+          (Some (parse304 {|{"gatewayApiKey":"gw-k"}|}))
+        = "Ok secret=Api(gw-k) src=Configured cred=None"
+     && rs304 (cfg304 ()) snap_g304
+          (Some (parse304 {|{"authToken":"auth-t"}|}))
+        = "Ok secret=Bearer(auth-t) src=Configured cred=None"
+     && rs304 (cfg304 ()) snap_g304
+          (Some (parse304 {|{"accessToken":"acc2"}|}))
+        = "Ok secret=Bearer(acc2) src=Configured cred=None"
+     && rs304 (cfg304 ()) snap_en304 None
+        = "Ok secret=None src=Keyless cred=None"
+     && rs304 (cfg304 ()) snap_g304 None
+        = "Error type=provider.no-route msg=Model unavailable: google/g1 status=None retryMs=None retryable=false code=None raw=None");
+  let bc304 config settings =
+    match A304.bedrock_credentials config settings with
+    | None -> "None"
+    | Some c ->
+        Printf.sprintf "region=%s id=%s secret=%s token=%s"
+          c.Provider_bedrock.region c.access_key_id c.secret_access_key
+          (so304 c.session_token)
+  in
+  let root304 = Filename.temp_file "d304-home" "" in
+  Sys.remove root304;
+  Unix.mkdir root304 0o755;
+  Unix.mkdir (root304 ^ "/.aws") 0o755;
+  let oc304 = open_out (root304 ^ "/.aws/credentials") in
+  output_string oc304
+    "[default]\naws_access_key_id = DEF-AK\naws_secret_access_key = DEF-SK\naws_session_token = DEF-ST\n[work]\naws_access_key_id=WORK-AK\naws_secret_access_key = WORK-SK\n# comment\n[broken]\naws_access_key_id = ONLY\n";
+  close_out oc304;
+  let alt304 = root304 ^ "/alt-creds" in
+  let oc304 = open_out alt304 in
+  output_string oc304
+    "[default]\naws_access_key_id = ALT-AK\naws_secret_access_key = ALT-SK\n";
+  close_out oc304;
+  let shared304 config profile =
+    match A304.shared_credentials config profile with
+    | None -> "None"
+    | Some c ->
+        Printf.sprintf "region=%S id=%s secret=%s token=%s"
+          c.Provider_bedrock.region c.access_key_id c.secret_access_key
+          (so304 c.session_token)
+  in
+  let home_cfg304 =
+    cfg304 ~getenv:(function "HOME" -> Some root304 | _ -> None) ()
+  in
+  let store_meta304 = Credential.create_store () in
+  ignore
+    (Credential.create store_meta304 ~id:"cred_m"
+       ~integration_id:"cloudflare"
+       (Credential.Key
+          { key = "cf-k";
+            metadata =
+              Some
+                [ ("accountId", Json.String "acc-1");
+                  ("gatewayId", Json.String "");
+                  ("num", Json.Number "3") ] }));
+  let snap_cf304 =
+    snap304 ~package:"@opencode/ai/providers/cloudflare-workers-ai"
+      "cloudflare" [ model304 "cloudflare" "m1" ]
+  in
+  check "D304 bedrock credentials shared metadata"
+    (bc304 (cfg304 ())
+       (Some
+          (parse304
+             {|{"credentials":{"accessKeyId":"AK","secretAccessKey":"SK","sessionToken":"ST","region":"eu-west-1"}}|}))
+     = "region=eu-west-1 id=AK secret=SK token=Some(ST)"
+     && bc304
+          (cfg304
+             ~getenv:(function
+               | "AWS_ACCESS_KEY_ID" -> Some "ENVAK"
+               | "AWS_SECRET_ACCESS_KEY" -> Some "ENVSK"
+               | "AWS_SESSION_TOKEN" -> Some "ENVST"
+               | _ -> None)
+             ())
+          (Some (parse304 {|{"credentials":{"accessKeyId":"AK"}}|}))
+        = "region= id=ENVAK secret=ENVSK token=Some(ENVST)"
+     && bc304
+          (cfg304
+             ~getenv:(function
+               | "AWS_ACCESS_KEY_ID" -> Some "ENVAK"
+               | "AWS_SECRET_ACCESS_KEY" -> Some "ENVSK"
+               | _ -> None)
+             ())
+          None
+        = "region= id=ENVAK secret=ENVSK token=None"
+     && bc304
+          (cfg304
+             ~getenv:(function
+               | "AWS_ACCESS_KEY_ID" -> Some ""
+               | "AWS_SECRET_ACCESS_KEY" -> Some "ENVSK"
+               | _ -> None)
+             ())
+          None
+        = "None"
+     && bc304 (cfg304 ()) None = "None"
+     && shared304 home_cfg304 "default"
+        = {|region="" id=DEF-AK secret=DEF-SK token=Some(DEF-ST)|}
+     && shared304 home_cfg304 "work"
+        = {|region="" id=WORK-AK secret=WORK-SK token=None|}
+     && shared304 home_cfg304 "broken" = "None"
+     && shared304 home_cfg304 "missing" = "None"
+     && shared304
+          (cfg304
+             ~getenv:(function
+               | "AWS_SHARED_CREDENTIALS_FILE" -> Some alt304
+               | "HOME" -> Some "/nonexistent"
+               | _ -> None)
+             ())
+          "default"
+        = {|region="" id=ALT-AK secret=ALT-SK token=None|}
+     && shared304
+          (cfg304
+             ~getenv:(function
+               | "HOME" -> Some "/nonexistent-d304" | _ -> None)
+             ())
+          "default"
+        = "None"
+     && A304.credential_metadata_string (cfg304 ~store:store_meta304 ())
+          snap_cf304 "accountId"
+        = Some "acc-1"
+     && A304.credential_metadata_string (cfg304 ~store:store_meta304 ())
+          snap_cf304 "gatewayId"
+        = None
+     && A304.credential_metadata_string (cfg304 ~store:store_meta304 ())
+          snap_cf304 "num"
+        = None
+     && A304.credential_metadata_string (cfg304 ()) snap_cf304 "accountId"
+        = None);
+  let sel304 config request =
+    match A304.select_model config request with
+    | Ok (s, m, v) ->
+        Printf.sprintf "Ok %s/%s variant=%s" s.provider.id m.id (so304 v)
+    | Error e -> "Error " ^ perr304 e
+  in
+  let cat_bedrock304 =
+    [ snap304 ~package:"@opencode/ai/providers/amazon-bedrock"
+        "amazon-bedrock" [ model304 "amazon-bedrock" "m1" ] ]
+  in
+  check "D304 select model fallback"
+    (sel304 (cfg304 ~catalog:cat_bedrock304 ())
+       (req304 ~model:(mref304 "amazon-bedrock" "m1" None) ())
+     = "Error type=provider.no-route msg=Model unavailable: amazon-bedrock/m1 status=None retryMs=None retryable=false code=None raw=None"
+     && sel304
+          (cfg304
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/amazon-bedrock"
+                   ~settings:(parse304 {|{"profile":"work"}|})
+                   "amazon-bedrock" [ model304 "amazon-bedrock" "m1" ] ]
+             ())
+          (req304 ~model:(mref304 "amazon-bedrock" "m1" (Some "high")) ())
+        = "Ok amazon-bedrock/m1 variant=Some(high)"
+     && sel304
+          (cfg304 ~catalog:cat_bedrock304
+             ~getenv:(function "AWS_PROFILE" -> Some "work" | _ -> None)
+             ())
+          (req304 ~model:(mref304 "amazon-bedrock" "m1" None) ())
+        = "Ok amazon-bedrock/m1 variant=None"
+     && sel304 (cfg304 ~catalog:cat_bedrock304 ()) (req304 ())
+        = "Error type=provider.no-route msg=No model is available for session ses_304 status=None retryMs=None retryable=false code=None raw=None"
+     && sel304
+          (cfg304 ~catalog:cat_bedrock304 ~getenv:(fun _ -> Some "x") ())
+          (req304 ~model:(mref304 "amazon-bedrock" "nope" None) ())
+        = "Error type=provider.no-route msg=Model unavailable: amazon-bedrock/nope status=None retryMs=None retryable=false code=None raw=None");
+  let resolve304 ~catalog ~getenv ?store pid mid =
+    let config = cfg304 ~catalog ~getenv ?store () in
+    let request = req304 ~model:(mref304 pid mid None) () in
+    resolved304 (A304.resolve config request)
+    ^ " cred_id=" ^ so304 (A304.credential_id_of config request)
+  in
+  check "D304 resolve responses gemini meta venice google"
+    (resolve304 ~getenv:(fun _ -> Some "k")
+       ~catalog:
+         [ snap304 ~package:"@opencode/ai/providers/openai/responses"
+             ~activation:enabled304 "openai" [ model304 "openai" "gpt-x" ] ]
+       "openai" "gpt-x"
+     = "route=Openai_responses wire=gpt-x base=https://api.openai.com/v1 url=https://api.openai.com/v1/responses auth=Api_key(authorization,Bearer ,k) src=Env(OPENAI_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/openai/responses cred_id=None"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304
+                ~package:
+                  "@opencode/ai/providers/openai-compatible/responses"
+                ~activation:enabled304 "acme" [ model304 "acme" "m1" ] ]
+          "acme" "m1"
+        = "Error type=provider.no-route msg=Cannot initialize acme/m1: baseURL is required status=None retryMs=None retryable=false code=None raw=None cred_id=None"
+     && resolve304 ~getenv:(fun _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/azure/responses"
+                ~activation:enabled304
+                ~settings:
+                  (parse304
+                     {|{"baseURL":"https://az.example/v1/","apiKey":"az-k"}|})
+                "azure" [ model304 "azure" "gpt-x" ] ]
+          "azure" "gpt-x"
+        = "route=Openai_responses wire=gpt-x base=https://az.example/v1/ url=https://az.example/v1/responses auth=Api_key(authorization,Bearer ,az-k) src=Configured cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/azure/responses cred_id=None"
+     && resolve304
+          ~getenv:(function "GEMINI_API_KEY" -> Some "g-k" | _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/google" "google"
+                [ model304 "google" "gemini-x" ] ]
+          "google" "gemini-x"
+        = "route=Gemini wire=gemini-x base=https://generativelanguage.googleapis.com/v1beta url=https://generativelanguage.googleapis.com/v1beta/models/gemini-x:streamGenerateContent?alt=sse auth=Api_key(x-goog-api-key,,g-k) src=Env(GEMINI_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/google cred_id=None"
+     && resolve304 ~getenv:(fun _ -> None) ~store:store_oauth304
+          ~catalog:[ snap_g304 ] "google" "g1"
+        = "route=Gemini wire=g1 base=https://generativelanguage.googleapis.com/v1beta url=https://generativelanguage.googleapis.com/v1beta/models/g1:streamGenerateContent?alt=sse auth=Api_key(authorization,Bearer ,acc-t) src=Stored(cred_o) cred=Some(cred_o) rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/google cred_id=Some(cred_o)"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/google"
+                ~activation:enabled304
+                ~settings:
+                  (parse304 {|{"baseURL":"https://g.example/v1beta"}|})
+                "google" [ model304 "google" "gemini-x" ] ]
+          "google" "gemini-x"
+        = "route=Gemini wire=gemini-x base=https://g.example/v1beta url=https://g.example/v1beta/models/gemini-x:streamGenerateContent?alt=sse auth=Api_key(x-goog-api-key,,k) src=Env(GOOGLE_GENERATIVE_AI_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/google cred_id=None"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/meta"
+                ~activation:enabled304 "meta" [ model304 "meta" "llama-x" ] ]
+          "meta" "llama-x"
+        = "route=Meta_responses wire=llama-x base=https://api.meta.ai/v1 url=https://api.meta.ai/v1/responses auth=Api_key(authorization,Bearer ,k) src=Env(META_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/meta cred_id=None"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/meta/messages"
+                ~activation:enabled304 "meta" [ model304 "meta" "llama-x" ] ]
+          "meta" "llama-x"
+        = "route=Meta_messages wire=llama-x base=https://api.meta.ai/v1 url=https://api.meta.ai/v1/messages auth=Api_key(authorization,Bearer ,k) src=Env(META_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/meta/messages cred_id=None"
+     && resolve304
+          ~getenv:(function "VENICE_API_KEY" -> Some "v-k" | _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/venice"
+                ~settings:
+                  (parse304 {|{"queryParams":{"a":"1","b":"x y"}}|})
+                "venice" [ model304 "venice" "v-x" ] ]
+          "venice" "v-x"
+        = "route=Venice_chat wire=v-x base=https://api.venice.ai/api/v1 url=https://api.venice.ai/api/v1/chat/completions?a=1&b=x+y auth=Api_key(authorization,Bearer ,v-k) src=Env(VENICE_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/venice cred_id=None"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/venice/responses"
+                ~activation:enabled304 "venice" [ model304 "venice" "v-x" ] ]
+          "venice" "v-x"
+        = "route=Venice_responses wire=v-x base=https://api.venice.ai/api/v1 url=https://api.venice.ai/api/v1/responses auth=Api_key(authorization,Bearer ,k) src=Env(VENICE_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/venice/responses cred_id=None"
+     && resolve304
+          ~getenv:(function "GOOGLE_API_KEY" -> Some "gi-k" | _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/google/interactions"
+                "google" [ model304 "google" "g1" ] ]
+          "google" "g1"
+        = "route=Google_interactions wire=g1 base=https://generativelanguage.googleapis.com/v1beta url=https://generativelanguage.googleapis.com/v1beta/interactions auth=Api_key(x-goog-api-key,,gi-k) src=Env(GOOGLE_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/google/interactions cred_id=None"
+     && resolve304
+          ~getenv:(function "GOOGLE_API_KEY" -> Some "gi-k" | _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/google/interactions"
+                "google-ai-plan" [ model304 "google-ai-plan" "g1" ] ]
+          "google-ai-plan" "g1"
+        = "route=Google_interactions wire=g1 base=https://generativelanguage.googleapis.com/v1beta url=https://generativelanguage.googleapis.com/v1beta/interactions:createPerUserQuota auth=Api_key(authorization,Bearer ,gi-k) src=Env(GOOGLE_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/google/interactions cred_id=None"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/alibaba/responses"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"region":"cn-beijing"}|})
+                "alibaba" [ model304 "alibaba" "qwen-x" ] ]
+          "alibaba" "qwen-x"
+        = "route=Alibaba_responses wire=qwen-x base=https://dashscope.aliyuncs.com/compatible-mode/v1 url=https://dashscope.aliyuncs.com/compatible-mode/v1/responses auth=Api_key(authorization,Bearer ,k) src=Env(DASHSCOPE_API_KEY) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/alibaba/responses cred_id=None"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/unknown"
+                ~activation:enabled304 "acme" [ model304 "acme" "m1" ] ]
+          "acme" "m1"
+        = "Error type=provider.no-route msg=Unsupported package for acme/m1: @opencode/ai/providers/unknown status=None retryMs=None retryable=false code=None raw=None cred_id=None"
+     && resolve304 ~getenv:(fun _ -> Some "k")
+          ~catalog:
+            [ snap304 ~activation:enabled304 "acme" [ model304 "acme" "m1" ] ]
+          "acme" "m1"
+        = "Error type=provider.no-route msg=Unsupported package for acme/m1: unknown status=None retryMs=None retryable=false code=None raw=None cred_id=None");
+  check "D304 resolve bedrock mantle cloudflare"
+    (resolve304
+       ~getenv:(function
+         | "AWS_BEARER_TOKEN_BEDROCK" -> Some "bt"
+         | "AWS_REGION" -> Some "us-east-1"
+         | _ -> None)
+       ~catalog:
+         [ snap304 ~package:"@opencode/ai/providers/amazon-bedrock"
+             "amazon-bedrock"
+             [ model304 "amazon-bedrock" "anthropic.claude-x" ] ]
+       "amazon-bedrock" "anthropic.claude-x"
+     = "route=Bedrock_converse wire=anthropic.claude-x base=https://bedrock-runtime.us-east-1.amazonaws.com url=https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude-x/converse-stream auth=No_auth src=Keyless cred=None rh=[] req=false bedrock=Some vertex=None pkg=@opencode/ai/providers/amazon-bedrock cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "AWS_ACCESS_KEY_ID" -> Some "AK"
+            | "AWS_SECRET_ACCESS_KEY" -> Some "SK"
+            | "AWS_REGION" -> Some "eu-west-1"
+            | _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/amazon-bedrock"
+                "amazon-bedrock"
+                [ model304 "amazon-bedrock" "anthropic.claude-x" ] ]
+          "amazon-bedrock" "anthropic.claude-x"
+        = "route=Bedrock_converse wire=anthropic.claude-x base=https://bedrock-runtime..amazonaws.com url=https://bedrock-runtime..amazonaws.com/model/anthropic.claude-x/converse-stream auth=No_auth src=Keyless cred=None rh=[] req=false bedrock=Some vertex=None pkg=@opencode/ai/providers/amazon-bedrock cred_id=None"
+     && resolve304 ~getenv:(fun _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/amazon-bedrock"
+                ~activation:enabled304 "amazon-bedrock"
+                [ model304 "amazon-bedrock" "m1" ] ]
+          "amazon-bedrock" "m1"
+        = "route=Bedrock_converse wire=m1 base=https://bedrock-runtime.us-east-1.amazonaws.com url=https://bedrock-runtime.us-east-1.amazonaws.com/model/m1/converse-stream auth=No_auth src=Keyless cred=None rh=[] req=false bedrock=Some vertex=None pkg=@opencode/ai/providers/amazon-bedrock cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "AWS_ACCESS_KEY_ID" -> Some "AK"
+            | "AWS_SECRET_ACCESS_KEY" -> Some "SK"
+            | "AWS_REGION" -> Some "us-west-2"
+            | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/amazon-bedrock-mantle"
+                "amazon-bedrock"
+                [ { (model304 "amazon-bedrock" "gpt-oss-120b") with
+                    model_id = "openai.gpt-oss-120b" } ] ]
+          "amazon-bedrock" "gpt-oss-120b"
+        = "route=Bedrock_mantle_chat wire=openai.gpt-oss-120b base=https://bedrock-mantle..api.aws/v1 url=https://bedrock-mantle..api.aws/v1/chat/completions auth=No_auth src=Keyless cred=None rh=[] req=false bedrock=Some vertex=None pkg=@opencode/ai/providers/amazon-bedrock-mantle cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "AWS_ACCESS_KEY_ID" -> Some "AK"
+            | "AWS_SECRET_ACCESS_KEY" -> Some "SK"
+            | "AWS_REGION" -> Some "us-west-2"
+            | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/amazon-bedrock-mantle"
+                "amazon-bedrock"
+                [ { (model304 "amazon-bedrock" "claude-x") with
+                    model_id = "anthropic.claude-x" } ] ]
+          "amazon-bedrock" "claude-x"
+        = "route=Bedrock_mantle_messages wire=anthropic.claude-x base=https://bedrock-mantle..api.aws/anthropic/v1 url=https://bedrock-mantle..api.aws/anthropic/v1/messages auth=No_auth src=Keyless cred=None rh=[] req=false bedrock=Some vertex=None pkg=@opencode/ai/providers/amazon-bedrock-mantle cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "CLOUDFLARE_ACCOUNT_ID" -> Some "acc 1"
+            | "CLOUDFLARE_API_KEY" -> Some "cf-k"
+            | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/cloudflare-workers-ai"
+                "cloudflare"
+                [ { (model304 "cloudflare" "llama") with
+                    model_id = "@cf/meta/llama" } ] ]
+          "cloudflare" "llama"
+        = "route=Cloudflare_workers_chat wire=@cf/meta/llama base=https://api.cloudflare.com/client/v4/accounts/acc%201/ai/v1 url=https://api.cloudflare.com/client/v4/accounts/acc%201/ai/v1/chat/completions auth=Api_key(authorization,Bearer ,cf-k) src=Env(CLOUDFLARE_API_KEY) cred=None rh=[] req=true bedrock=None vertex=None pkg=@opencode/ai/providers/cloudflare-workers-ai cred_id=None"
+     && resolve304 ~getenv:(fun _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/cloudflare-workers-ai"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"apiKey":"cf-k"}|})
+                "cloudflare" [ model304 "cloudflare" "m1" ] ]
+          "cloudflare" "m1"
+        = "Error type=unknown msg=CloudflareWorkersAI.configure requires accountId unless baseURL is supplied status=None retryMs=None retryable=true code=None raw=Some(CloudflareWorkersAI.configure requires accountId unless baseURL is supplied) cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "CLOUDFLARE_ACCOUNT_ID" -> Some "acc1"
+            | "CLOUDFLARE_API_TOKEN" -> Some "gw-t"
+            | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/cloudflare-ai-gateway"
+                ~settings:
+                  (parse304
+                     {|{"gatewayId":"gw1","cacheTtl":3600,"skipCache":true,"metadata":{"a":1}}|})
+                "cloudflare"
+                [ { (model304 "cloudflare" "llama") with
+                    model_id = "workers-ai/@cf/meta/llama" } ] ]
+          "cloudflare" "llama"
+        = "route=Cloudflare_gateway_chat wire=@cf/meta/llama base=https://api.cloudflare.com/client/v4/accounts/acc1/ai/v1 url=https://api.cloudflare.com/client/v4/accounts/acc1/ai/v1/chat/completions auth=Api_key(authorization,Bearer ,gw-t) src=Env(CLOUDFLARE_API_TOKEN) cred=None rh=[cf-aig-metadata={\"a\":1};cf-aig-cache-ttl=3600;cf-aig-skip-cache=true;cf-aig-gateway-id=gw1] req=true bedrock=None vertex=None pkg=@opencode/ai/providers/cloudflare-ai-gateway cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "CLOUDFLARE_ACCOUNT_ID" -> Some "acc1"
+            | "CF_AIG_TOKEN" -> Some "gw-t"
+            | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/cloudflare-ai-gateway"
+                "cloudflare"
+                [ { (model304 "cloudflare" "gpt-x") with
+                    model_id = "openai/gpt-x" } ] ]
+          "cloudflare" "gpt-x"
+        = "route=Cloudflare_gateway_responses wire=gpt-x base=https://gateway.ai.cloudflare.com/v1/acc1/default/openai url=https://gateway.ai.cloudflare.com/v1/acc1/default/openai/responses auth=Api_key(cf-aig-authorization,Bearer ,gw-t) src=Env(CF_AIG_TOKEN) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/cloudflare-ai-gateway cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "CLOUDFLARE_ACCOUNT_ID" -> Some "acc1"
+            | "CF_AIG_TOKEN" -> Some "gw-t"
+            | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/cloudflare-ai-gateway"
+                "cloudflare"
+                [ { (model304 "cloudflare" "claude") with
+                    model_id = "anthropic/claude-sonnet-4.5" } ] ]
+          "cloudflare" "claude"
+        = "route=Cloudflare_gateway_messages wire=claude-sonnet-4-5 base=https://gateway.ai.cloudflare.com/v1/acc1/default/anthropic/v1 url=https://gateway.ai.cloudflare.com/v1/acc1/default/anthropic/v1/messages auth=Api_key(cf-aig-authorization,Bearer ,gw-t) src=Env(CF_AIG_TOKEN) cred=None rh=[] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/cloudflare-ai-gateway cred_id=None"
+     && resolve304 ~getenv:(fun _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/cloudflare-ai-gateway"
+                ~activation:enabled304
+                ~settings:
+                  (parse304
+                     {|{"baseURL":"https://gw.example/v1","gatewayApiKey":"gwk","gatewayId":"gw9"}|})
+                "cloudflare"
+                [ { (model304 "cloudflare" "gpt-x") with
+                    model_id = "openai/gpt-x" } ] ]
+          "cloudflare" "gpt-x"
+        = "route=Cloudflare_gateway_responses wire=openai/gpt-x base=https://gw.example/v1 url=https://gw.example/v1/responses auth=Api_key(authorization,Bearer ,gwk) src=Configured cred=None rh=[cf-aig-gateway-id=gw9] req=false bedrock=None vertex=None pkg=@opencode/ai/providers/cloudflare-ai-gateway cred_id=None");
+  check "D304 resolve vertex"
+    (resolve304
+       ~getenv:(function "GOOGLE_VERTEX_API_KEY" -> Some "vx-k" | _ -> None)
+       ~catalog:
+         [ snap304 ~package:"@opencode/ai/providers/google-vertex"
+             "google-vertex" [ model304 "google-vertex" "gemini-x" ] ]
+       "google-vertex" "gemini-x"
+     = "Error type=unknown msg=Google Vertex requires a project when baseURL is not configured status=None retryMs=None retryable=true code=None raw=Some(Google Vertex requires a project when baseURL is not configured) cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "GOOGLE_VERTEX_PROJECT" -> Some "proj1"
+            | "GOOGLE_VERTEX_LOCATION" -> Some "us-central1"
+            | _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/google-vertex"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"accessToken":"vx-t"}|})
+                "google-vertex" [ model304 "google-vertex" "gemini-x" ] ]
+          "google-vertex" "gemini-x"
+        = "route=Vertex_gemini wire=gemini-x base=https://us-central1-aiplatform.googleapis.com/v1beta1/projects/proj1/locations/us-central1/publishers/google url=https://us-central1-aiplatform.googleapis.com/v1beta1/projects/proj1/locations/us-central1/publishers/google/models/gemini-x:streamGenerateContent?alt=sse auth=No_auth src=Configured cred=None rh=[] req=false bedrock=None vertex=Some pkg=@opencode/ai/providers/google-vertex cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "GOOGLE_VERTEX_API_KEY" -> Some "vx-k"
+            | "GOOGLE_VERTEX_PROJECT" -> Some "proj1"
+            | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/google-vertex/messages"
+                "google-vertex" [ model304 "google-vertex" "claude-x" ] ]
+          "google-vertex" "claude-x"
+        = "route=Vertex_messages wire=claude-x base=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/publishers/anthropic/models url=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/publishers/anthropic/models/claude-x:streamRawPredict auth=No_auth src=Configured cred=None rh=[] req=false bedrock=None vertex=Some pkg=@opencode/ai/providers/google-vertex/messages cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "GOOGLE_VERTEX_PROJECT" -> Some "proj1" | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/google-vertex/messages"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"accessToken":"vx-t"}|})
+                "google-vertex" [ model304 "google-vertex" "claude-x" ] ]
+          "google-vertex" "claude-x"
+        = "route=Vertex_messages wire=claude-x base=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/publishers/anthropic/models url=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/publishers/anthropic/models/claude-x:streamRawPredict auth=No_auth src=Configured cred=None rh=[] req=false bedrock=None vertex=Some pkg=@opencode/ai/providers/google-vertex/messages cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "GOOGLE_VERTEX_PROJECT" -> Some "proj1" | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/google-vertex/mistral"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"accessToken":"vx-t"}|})
+                "google-vertex" [ model304 "google-vertex" "mistral-x" ] ]
+          "google-vertex" "mistral-x"
+        = "route=Vertex_mistral wire=mistral-x base=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/publishers/mistralai/models url=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/publishers/mistralai/models/mistral-x:streamRawPredict auth=No_auth src=Configured cred=None rh=[] req=false bedrock=None vertex=Some pkg=@opencode/ai/providers/google-vertex/mistral cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "GOOGLE_VERTEX_PROJECT" -> Some "proj1" | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/google-vertex/responses"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"accessToken":"vx-t"}|})
+                "google-vertex" [ model304 "google-vertex" "gpt-x" ] ]
+          "google-vertex" "gpt-x"
+        = "route=Vertex_responses wire=gpt-x base=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/endpoints/openapi url=https://aiplatform.googleapis.com/v1/projects/proj1/locations/global/endpoints/openapi/responses auth=No_auth src=Configured cred=None rh=[] req=false bedrock=None vertex=Some pkg=@opencode/ai/providers/google-vertex/responses cred_id=None"
+     && resolve304 ~getenv:(fun _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:"@opencode/ai/providers/google-vertex/responses"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"accessToken":"vx-t"}|})
+                "google-vertex" [ model304 "google-vertex" "gpt-x" ] ]
+          "google-vertex" "gpt-x"
+        = "Error type=unknown msg=Google Vertex requires a project when baseURL is not configured status=None retryMs=None retryable=true code=None raw=Some(Google Vertex requires a project when baseURL is not configured) cred_id=None"
+     && resolve304
+          ~getenv:(function
+            | "GOOGLE_VERTEX_PROJECT" -> Some "proj1" | _ -> None)
+          ~catalog:
+            [ snap304
+                ~package:
+                  "@opencode/ai/providers/google-vertex/interactions"
+                ~activation:enabled304
+                ~settings:
+                  (parse304 {|{"accessToken":"vx-t","serviceTier":"flex"}|})
+                "google-vertex" [ model304 "google-vertex" "gemini-x" ] ]
+          "google-vertex" "gemini-x"
+        = "route=Vertex_interactions wire=gemini-x base=https://aiplatform.googleapis.com/v1beta1/projects/proj1/locations/global url=https://aiplatform.googleapis.com/v1beta1/projects/proj1/locations/global/interactions?alt=sse auth=No_auth src=Configured cred=None rh=[x-vertex-ai-llm-shared-request-type=flex] req=false bedrock=None vertex=Some pkg=@opencode/ai/providers/google-vertex/interactions cred_id=None"
+     && resolve304 ~getenv:(fun _ -> None)
+          ~catalog:
+            [ snap304 ~package:"@opencode/ai/providers/google-vertex"
+                ~activation:enabled304
+                ~settings:(parse304 {|{"apiKey":false,"project":"proj1"}|})
+                "google-vertex" [ model304 "google-vertex" "gemini-x" ] ]
+          "google-vertex" "gemini-x"
+        = "route=Vertex_gemini wire=gemini-x base=https://aiplatform.googleapis.com/v1beta1/projects/proj1/locations/global/publishers/google url=https://aiplatform.googleapis.com/v1beta1/projects/proj1/locations/global/publishers/google/models/gemini-x:streamGenerateContent?alt=sse auth=No_auth src=Configured cred=None rh=[] req=false bedrock=None vertex=Some pkg=@opencode/ai/providers/google-vertex cred_id=None");
+  let base304 id : Message.base =
+    { id; metadata = None; time_created = 304000L }
+  in
+  let user304 id text =
+    Message.User
+      { base = base304 id; text; files = None; agents = None; skills = None }
+  in
+  let tool304 id name ?native ?(executed = None) state :
+      Message.assistant_content =
+    Message.Tool
+      { id; name; executed; native; state; time_created = 1L;
+        time_ran = None; time_completed = None }
+  in
+  let completed304 input text =
+    Message.Completed
+      { input; content = [ Message.ToolText { text } ]; metadata = None }
+  in
+  let assistant304 id pid mid content =
+    Message.Assistant
+      { base = base304 id; agent = "build";
+        model = { Message.id = mid; providerID = pid; variant = None };
+        credentialID = None; content; snapshot = None;
+        finish = Some "stop"; rawFinish = None; native = None; cost = None;
+        tokens = None; error = None; retry = None; time_first_token = None;
+        time_streamed = None; time_completed = Some 304001L }
+  in
+  let reasoning304 sig_ =
+    Message.Reasoning
+      { text = "why"; native = Some [ ("signature", Message.String sig_) ];
+        time_created = None; time_completed = None }
+  in
+  let hist304 =
+    [ user304 "u1" "hello"; user304 "u2" "";
+      Message.Synthetic
+        { base = base304 "s1"; text = "synth"; description = None };
+      Message.System
+        { base = base304 "sys1"; text = "sys note"; description = None };
+      assistant304 "a1" "google" "g1"
+        [ Message.Text { text = "answer"; native = None };
+          reasoning304 "sig1";
+          tool304 "call1" "read"
+            (completed304 [ ("path", Message.String "x") ] "file body") ];
+      assistant304 "a2" "other" "m2" [ reasoning304 "sig2" ];
+      Message.Idle
+        { base = base304 "i1"; outcome = "succeeded"; error = None } ]
+  in
+  let hist_req304 =
+    req304 ~model:(mref304 "google" "g1" None) ~history:hist304
+      ~system:[ "sys A"; ""; "sys B" ] ()
+  in
+  let gemini_str304 = function
+    | Provider_gemini.User t -> "User " ^ t
+    | Provider_gemini.System t -> "System " ^ t
+    | Provider_gemini.User_content _ -> "User_content"
+    | Provider_gemini.Assistant a ->
+        Printf.sprintf "Assistant text=%S reasoning=%s sig=%s calls=%d"
+          a.text (so304 a.reasoning) (so304 a.reasoning_signature)
+          (List.length a.tool_calls)
+    | Provider_gemini.Tool_result r ->
+        Printf.sprintf "Tool_result %s %s %S" r.id r.name r.content
+    | Provider_gemini.Tool_result_content r -> "Tool_result_content " ^ r.id
+    | Provider_gemini.Assistant_content _ -> "Assistant_content"
+  in
+  let bedrock_str304 = function
+    | Provider_bedrock.User t -> "User " ^ t
+    | Provider_bedrock.System t -> "System " ^ t
+    | Provider_bedrock.User_content _ -> "User_content"
+    | Provider_bedrock.Assistant a ->
+        Printf.sprintf "Assistant text=%S reasoning=%s sig=%s calls=%d"
+          a.text (so304 a.reasoning) (so304 a.signature)
+          (List.length a.tool_calls)
+    | Provider_bedrock.Tool_result r ->
+        Printf.sprintf "Tool_result %s %S err=%b" r.id r.content r.is_error
+    | Provider_bedrock.Tool_result_content r ->
+        "Tool_result_content " ^ r.id
+    | Provider_bedrock.Assistant_content _ -> "Assistant_content"
+  in
+  check "D304 history gemini bedrock lowering"
+    (A304.tool_names hist_req304 = [ ("call1", "read") ]
+     && List.map gemini_str304 (A304.gemini_messages hist_req304)
+        = [ "User hello"; "User synth"; "System sys note";
+            "Assistant text=\"answer\" reasoning=Some(why) sig=Some(sig1) calls=1";
+            "Tool_result call1 read \"file body\"" ]
+     && List.map bedrock_str304 (A304.bedrock_messages hist_req304)
+        = [ "User hello"; "User synth"; "System sys note";
+            "Assistant text=\"answer\" reasoning=Some(why) sig=Some(sig1) calls=1";
+            "Tool_result call1 \"file body\" err=false" ]
+     && List.map gemini_str304
+          (A304.gemini_messages
+             (req304 ~model:(mref304 "google" "g1" None)
+                ~history:
+                  [ assistant304 "a1" "other" "m2"
+                      [ reasoning304 "sig1";
+                        Message.Text { text = "hi"; native = None } ] ]
+                ()))
+        = [ "Assistant text=\"hi\" reasoning=None sig=None calls=0" ]
+     && A304.gemini_messages (req304 ()) = []
+     && A304.bedrock_messages (req304 ()) = []);
+  let mj304 = Provider_openai.json_to_string in
+  let cf_hist304 =
+    [ assistant304 "a1" "cloudflare" "m1"
+        [ Message.Reasoning
+            { text = "why";
+              native =
+                Some
+                  [ ( "cloudflare",
+                      Message.Object
+                        [ ( "reasoningDetails",
+                            Message.Array [ Message.String "d1" ] );
+                          ("reasoningField", Message.String "reasoning_content");
+                          ("reasoningOpaque", Message.String "opaque1") ] ) ];
+              time_created = None; time_completed = None };
+          Message.Text { text = "hi"; native = None } ] ]
+  in
+  let cf_req304 =
+    req304 ~model:(mref304 "cloudflare" "m1" None) ~history:cf_hist304 ()
+  in
+  let cf_body304 =
+    Message.Object
+      [ ("model", Message.String "m1");
+        ( "messages",
+          Message.Array
+            [ Message.Object
+                [ ("role", Message.String "user");
+                  ("content", Message.String "q") ];
+              Message.Object
+                [ ("role", Message.String "assistant");
+                  ("content", Message.Null) ];
+              Message.Object [ ("role", Message.String "assistant") ] ] ) ]
+  in
+  check "D304 history google venice native cloudflare body"
+    (List.map
+       (function
+         | Provider_google_inter.User parts ->
+             "User parts=" ^ string_of_int (List.length parts)
+         | Provider_google_inter.System r -> "System text=" ^ so304 r.text
+         | Provider_google_inter.Assistant parts ->
+             "Assistant parts=" ^ string_of_int (List.length parts)
+         | Provider_google_inter.Tool parts ->
+             "Tool parts=" ^ string_of_int (List.length parts))
+       (A304.google_messages ~metadata_key:"google" hist_req304)
+     = [ "User parts=1"; "User parts=1"; "System text=Some(sys note)";
+         "Assistant parts=3"; "Tool parts=1"; "Assistant parts=1" ]
+     && List.map
+          (function
+            | Provider_zai_venice.Chat_message (Provider_openai.System t) ->
+                "System " ^ t
+            | Provider_zai_venice.Chat_message (Provider_openai.User t) ->
+                "User " ^ t
+            | Provider_zai_venice.Chat_message
+                (Provider_openai.System_update t) ->
+                "System_update " ^ t
+            | Provider_zai_venice.Chat_message
+                (Provider_openai.Tool_result r) ->
+                "Tool_result " ^ r.id ^ " " ^ r.content
+            | Provider_zai_venice.Chat_message _ -> "Chat_other"
+            | Provider_zai_venice.Assistant a ->
+                Printf.sprintf
+                  "Assistant text=%S reasoning=%s enc=%s sig=%s calls=%d"
+                  a.text (so304 a.reasoning) (so304 a.encrypted_reasoning)
+                  (so304 a.message_signature) (List.length a.tool_calls))
+          (A304.venice_messages hist_req304)
+        = [ "System sys A\nsys B"; "User hello"; "User synth";
+            "System_update sys note";
+            "Assistant text=\"answer\" reasoning=Some(why) enc=None sig=None calls=1";
+            "Tool_result call1 file body";
+            "Assistant text=\"\" reasoning=Some(why) enc=None sig=None calls=0" ]
+     && (let native =
+           Some
+             [ ( "venice",
+                 Message.Object
+                   [ ("k", Message.String "v"); ("n", Message.Int 3) ] );
+               ("plain", Message.String "x") ]
+         in
+         A304.native_string native "venice" "k" = Some "v"
+         && A304.native_string native "venice" "n" = None
+         && A304.native_string native "plain" "k" = None
+         && A304.native_string None "venice" "k" = None
+         && A304.native_field native "venice" "n" = Some (Message.Int 3))
+     && A304.affinity_of
+          (cfg304 ~parent_session_id:"par" ~fork_session_id:"fork" ())
+          hist_req304
+        = "par"
+     && A304.affinity_of (cfg304 ~fork_session_id:"fork" ()) hist_req304
+        = "fork"
+     && A304.affinity_of (cfg304 ()) hist_req304 = "ses_304"
+     && mj304
+          (A304.cloudflare_chat_body ~provider_id:"cloudflare"
+             ~require_content:true cf_req304 cf_body304)
+        = {|{"messages":[{"role":"user","content":"q"},{"reasoning_content":"opaque1","reasoning_details":["d1"],"content":"","role":"assistant"},{"content":"","role":"assistant"}],"model":"m1"}|}
+     && mj304
+          (A304.cloudflare_chat_body ~provider_id:"cloudflare"
+             ~require_content:false cf_req304 cf_body304)
+        = {|{"messages":[{"role":"user","content":"q"},{"reasoning_content":"opaque1","reasoning_details":["d1"],"role":"assistant","content":null},{"role":"assistant"}],"model":"m1"}|}
+     && mj304
+          (A304.cloudflare_chat_body ~provider_id:"cloudflare"
+             ~require_content:true cf_req304 (Message.String "x"))
+        = {|"x"|}
+     && mj304
+          (A304.cloudflare_chat_body ~provider_id:"cloudflare"
+             ~require_content:true cf_req304
+             (Message.Object [ ("model", Message.String "m") ]))
+        = {|{"model":"m"}|}
+     && mj304
+          (A304.remove_fields [ "a"; "c" ]
+             (Message.Object
+                [ ("a", Message.Int 1); ("b", Message.Int 2);
+                  ("c", Message.Int 3) ]))
+        = {|{"b":2}|}
+     && mj304 (A304.remove_fields [ "a" ] (Message.Int 5)) = "5"
+     && mj304
+          (A304.set_field "b" (Message.Int 9)
+             (Message.Object [ ("a", Message.Int 1); ("b", Message.Int 2) ]))
+        = {|{"a":1,"b":9}|}
+     && mj304 (A304.set_field "b" (Message.Int 9) (Message.Int 5)) = "5");
+  let gem_cfg304 =
+    cfg304
+      ~catalog:
+        [ snap304 ~package:"@opencode/ai/providers/google"
+            ~activation:enabled304
+            ~settings:(parse304 {|{"apiKey":"k"}|})
+            "google"
+            [ { (model304 "google" "g1") with
+                variants =
+                  [ { Models_catalog.id = "high"; settings = None;
+                      headers = None; body = None };
+                    { Models_catalog.id = "turbo"; settings = None;
+                      headers = None; body = None } ] } ] ]
+      ()
+  in
+  let gem_res304 =
+    match
+      A304.resolve gem_cfg304
+        (req304 ~model:(mref304 "google" "g1" (Some "high")) ())
+    with
+    | Ok r -> r
+    | Error e -> failwith e.error.message
+  in
+  let turbo_res304 =
+    match
+      A304.resolve gem_cfg304
+        (req304 ~model:(mref304 "google" "g1" (Some "turbo")) ())
+    with
+    | Ok r -> r
+    | Error e -> failwith e.error.message
+  in
+  let simple304 pid mid =
+    req304 ~model:(mref304 pid mid None)
+      ~history:[ user304 "u1" "hello" ] ~system:[ "be brief" ] ()
+  in
+  let body304 config request =
+    match A304.resolve config request with
+    | Error e -> "resolve-error " ^ e.error.message
+    | Ok resolved -> (
+        try mj304 (A304.body_of config request resolved)
+        with Failure msg -> "Failure " ^ msg)
+  in
+  check "D304 options and body of"
+    (A304.effort_of gem_res304
+       (Some (parse304 {|{"reasoningEffort":"low"}|}))
+       None
+     = Some "low"
+     && A304.effort_of gem_res304
+          (Some (parse304 {|{"reasoningEffort":"low"}|}))
+          (Some (parse304 {|{"effort":"max"}|}))
+        = Some "low"
+     && A304.effort_of gem_res304 None None = Some "high"
+     && A304.effort_of turbo_res304 None None = None
+     && List.map mj304
+          (A304.hosted_declarations
+             (Some (parse304 {|{"hostedTools":[{"type":"web_search"}]}|}))
+             (Some
+                (parse304
+                   {|{"tools":[{"type":"function","name":"f"},{"type":"web_search_preview"}]}|})))
+        = [ {|{"type":"web_search_preview"}|} ]
+     && List.map mj304
+          (A304.hosted_declarations
+             (Some (parse304 {|{"hostedTools":[{"type":"web_search"}]}|}))
+             None)
+        = [ {|{"type":"web_search"}|} ]
+     && A304.hosted_declarations None None = []
+     && (match
+           A304.strip_hosted_overlay
+             (Some
+                (parse304
+                   {|{"hostedTools":[1],"tools":[{"type":"function"},{"type":"web"}],"x":1}|}))
+         with
+         | Some j -> Json.to_string j
+         | None -> "None")
+        = {|{"tools":[{"type":"function"}],"x":1}|}
+     && (match A304.strip_hosted_overlay (Some (parse304 {|"str"|})) with
+         | Some j -> Json.to_string j
+         | None -> "None")
+        = {|"str"|}
+     && (match
+           A304.strip_overlay_keys
+             (Some (parse304 {|{"a":1,"b":2}|}))
+             [ "a" ]
+         with
+         | Some j -> Json.to_string j
+         | None -> "None")
+        = {|{"b":2}|}
+     && A304.text_verbosity_of gem_res304
+          (Some (parse304 {|{"textVerbosity":"high"}|}))
+          None
+        = Some "high"
+     && A304.text_verbosity_of gem_res304 None None = None
+     && (let vo =
+           A304.venice_options_of
+             (Some
+                (parse304
+                   {|{"reasoningEffort":"low","veniceParameters":{"enableWebSearch":"auto","enable_web_scraping":true,"characterSlug":"slug1"},"parallelToolCalls":true,"maxTokens":100,"minP":0.1,"stopTokenIds":[1,"x",2],"user":"u1"}|}))
+             None
+         in
+         vo.Provider_zai_venice.reasoning_effort = Some "low"
+         && vo.parameters.enable_web_search = Some "auto"
+         && vo.parameters.enable_web_scraping = Some true
+         && vo.parameters.character_slug = Some "slug1"
+         && vo.parallel_tool_calls = Some true
+         && vo.max_tokens = Some 100
+         && vo.min_p = Some 0.1
+         && vo.stop_token_ids = Some [ 1; 2 ]
+         && vo.user = Some "u1")
+     && (let vo = A304.venice_options_of None None in
+         vo.reasoning_effort = None && vo.stop_token_ids = None)
+     && (let go =
+           A304.google_options_of gem_res304
+             (Some
+                (parse304
+                   {|{"previousInteractionId":"prev1","store":true,"thinkingLevel":"low","safetySettings":[{"category":"HARM","threshold":"BLOCK"},{"category":"X"}]}|}))
+             None
+         in
+         go.previous_interaction_id = Some "prev1"
+         && go.store = Some true
+         && go.thinking_level = Some "low"
+         && go.safety_settings = Some [ ("HARM", "BLOCK") ])
+     && (let go =
+           A304.google_options_of gem_res304
+             (Some
+                (parse304
+                   {|{"safetySettings":{"CAT1":"BLOCK","CAT2":3}}|}))
+             None
+         in
+         go.thinking_level = Some "high"
+         && go.safety_settings = Some [ ("CAT1", "BLOCK") ])
+     && body304 gem_cfg304 (simple304 "google" "g1")
+        = {|{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"systemInstruction":{"parts":[{"text":"be brief"}]},"generationConfig":{"maxOutputTokens":32000}}|}
+     && body304
+          (cfg304
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/venice"
+                   ~activation:enabled304
+                   ~settings:(parse304 {|{"apiKey":"k"}|})
+                   "venice" [ model304 "venice" "v-x" ] ]
+             ())
+          (simple304 "venice" "v-x")
+        = {|{"model":"v-x","prompt_cache_key":"ses_304","venice_parameters":{"include_venice_system_prompt":false},"max_completion_tokens":32000,"messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hello"}],"stream_options":{"include_usage":true},"stream":true}|}
+     && body304
+          (cfg304
+             ~getenv:(function
+               | "CLOUDFLARE_ACCOUNT_ID" -> Some "acc1"
+               | "CLOUDFLARE_API_KEY" -> Some "k"
+               | _ -> None)
+             ~catalog:
+               [ snap304
+                   ~package:"@opencode/ai/providers/cloudflare-workers-ai"
+                   "cloudflare"
+                   [ { (model304 "cloudflare" "llama") with
+                       model_id = "@cf/meta/llama" } ] ]
+             ())
+          (simple304 "cloudflare" "llama")
+        = {|{"model":"@cf/meta/llama","messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hello"}],"stream_options":{"include_usage":true},"max_tokens":32000,"stream":true}|}
+     && body304
+          (cfg304 ~getenv:(fun _ -> Some "k")
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/openai/responses"
+                   ~activation:enabled304 "openai"
+                   [ model304 "openai" "gpt-x" ] ]
+             ())
+          (simple304 "openai" "gpt-x")
+        = {|{"model":"gpt-x","input":[{"type":"message","role":"developer","content":"be brief"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}],"max_output_tokens":32000,"store":false,"prompt_cache_key":"ses_304","include":["reasoning.encrypted_content"],"stream":true}|}
+     && body304
+          (cfg304 ~getenv:(fun _ -> Some "k")
+             ~catalog:
+               [ snap304
+                   ~package:"@opencode/ai/providers/google/interactions"
+                   ~activation:enabled304
+                   ~settings:
+                     (parse304 {|{"hostedTools":[{"type":"web_search"}]}|})
+                   "google" [ model304 "google" "g1" ] ]
+             ())
+          (simple304 "google" "g1")
+        = "Failure Google Interactions hosted tools are not supported"
+     && body304
+          (cfg304
+             ~getenv:(function
+               | "AWS_BEARER_TOKEN_BEDROCK" -> Some "bt"
+               | "AWS_REGION" -> Some "us-east-1"
+               | _ -> None)
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/amazon-bedrock"
+                   "amazon-bedrock"
+                   [ model304 "amazon-bedrock" "anthropic.claude-x" ] ]
+             ())
+          (simple304 "amazon-bedrock" "anthropic.claude-x")
+        = {|{"messages":[{"role":"user","content":[{"text":"hello"},{"cachePoint":{"type":"default"}}]}],"system":[{"text":"be brief"},{"cachePoint":{"type":"default"}}],"inferenceConfig":{"maxTokens":32000},"modelId":"anthropic.claude-x"}|});
+  let prep304 config request =
+    match A304.prepare config request with
+    | Error e -> "Error " ^ e.error.type_ ^ " " ^ e.error.message
+    | Ok (A304.Legacy (_, t)) ->
+        "Legacy url=" ^ t.Provider_transport.url ^ " body_len="
+        ^ string_of_int (String.length t.body)
+    | Ok (A304.Extended (r, t)) ->
+        "Extended url=" ^ t.url ^ " headers=" ^ hdrs304 t.headers
+        ^ " body_has_model="
+        ^ string_of_bool (contains t.body "# Your Model")
+        ^ " route=" ^ route304 r.route
+  in
+  let ws304 pid package settings =
+    let config =
+      cfg304 ~getenv:(fun _ -> Some "k")
+        ~catalog:
+          [ snap304 ~package ~activation:enabled304 ?settings pid
+              [ model304 pid "m1" ] ]
+        ()
+    in
+    match A304.resolve config (simple304 pid "m1") with
+    | Error e -> "resolve-error " ^ e.error.message
+    | Ok r ->
+        Printf.sprintf "transport=%b explicit=%b rotate=%d name=%s"
+          (A304.websocket_transport r) (A304.explicit_websocket r)
+          (A304.websocket_rotate_after_ms r) (A304.websocket_name r)
+  in
+  let stream304 script =
+    let calls = ref 0 in
+    let bodies = ref [] in
+    let events = ref [] in
+    let send_sse (request : Provider_transport.request) ~on_payload =
+      incr calls;
+      bodies := request.Provider_transport.body :: !bodies;
+      match List.nth_opt script (!calls - 1) with
+      | Some (payloads, result) ->
+          List.iter on_payload payloads;
+          result
+      | None ->
+          Error
+            (Provider_transport.make_error ~message:"no script"
+               ~problem:"network" ())
+    in
+    let result =
+      A304.stream_gemini_with ~send_sse
+        (Provider_transport.make_request ~url:"https://g.example/stream"
+           ~body:{|{"contents":[]}|} ())
+        ~on_event:(fun e -> events := e :: !events)
+    in
+    Printf.sprintf "calls=%d events=%d bodies=[%s] result=%s" !calls
+      (List.length !events)
+      (String.concat " | " (List.rev !bodies))
+      (match result with
+       | Ok () -> "Ok"
+       | Error e -> "Error " ^ e.error.type_ ^ " " ^ e.error.message)
+  in
+  let chunk304 text finish token =
+    Printf.sprintf
+      {|{"candidates":[{"content":{"role":"model","parts":[{"text":%S}]},"finishReason":%S%s}]}|}
+      text finish
+      (match token with
+       | None -> ""
+       | Some t -> Printf.sprintf {|,"continuationToken":%S|} t)
+  in
+  let ok_info304 = Ok { Provider_transport.status = 200; headers = [] } in
+  let compact304 config request =
+    match A304.compact_native config request ~retained:[] with
+    | Ok _ -> "Ok"
+    | Error e -> "Error " ^ e.error.type_ ^ " " ^ e.error.message
+  in
+  check "D304 prepare websocket stream compact"
+    (prep304 gem_cfg304 (simple304 "google" "g1")
+     = "Extended url=https://generativelanguage.googleapis.com/v1beta/models/g1:streamGenerateContent?alt=sse headers=x-opencode-session-id=ses_304;x-session-affinity=ses_304;X-Session-Id=ses_304;User-Agent=opencode/unknown/unknown/opencode;x-opencode-project=global;x-opencode-session=ses_304;x-opencode-client=opencode body_has_model=true route=Gemini"
+     && prep304
+          (cfg304 ~getenv:(fun _ -> Some "k")
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/openai/chat"
+                   ~activation:enabled304 "openai"
+                   [ model304 "openai" "gpt-x" ] ]
+             ())
+          (simple304 "openai" "gpt-x")
+        = "Legacy url=https://api.openai.com/v1/chat/completions body_len=3457"
+     && prep304
+          (cfg304 ~getenv:(fun _ -> Some "k")
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/unknown"
+                   ~activation:enabled304 "acme" [ model304 "acme" "m1" ] ]
+             ())
+          (simple304 "acme" "m1")
+        = "Error provider.no-route Unsupported package for acme/m1: @opencode/ai/providers/unknown"
+     && prep304
+          (cfg304
+             ~getenv:(function
+               | "HOME" -> Some "/nonexistent-d304" | _ -> None)
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/amazon-bedrock"
+                   ~activation:enabled304
+                   ~settings:
+                     (parse304 {|{"profile":"work","region":"us-east-1"}|})
+                   "amazon-bedrock" [ model304 "amazon-bedrock" "m1" ] ]
+             ())
+          (simple304 "amazon-bedrock" "m1")
+        = "Error provider.auth AWS default credential chain failed: could not load credentials from any providers"
+     && ws304 "openai" "@opencode/ai/providers/openai/responses" None
+        = "transport=true explicit=false rotate=3300000 name=OpenAI Responses"
+     && ws304 "xai" "@opencode/ai/providers/xai/responses"
+          (Some (parse304 {|{"baseURL":"https://x.example/v1"}|}))
+        = "transport=true explicit=false rotate=1440000 name=xAI Responses"
+     && ws304 "azure" "@opencode/ai/providers/azure/responses"
+          (Some
+             (parse304
+                {|{"baseURL":"https://az.example/v1","apiVersion":"v1"}|}))
+        = "transport=true explicit=false rotate=3300000 name=Azure OpenAI Responses"
+     && ws304 "azure" "@opencode/ai/providers/azure/responses"
+          (Some
+             (parse304
+                {|{"baseURL":"https://az.example/v1","apiVersion":"2024-01-01"}|}))
+        = "transport=false explicit=false rotate=3300000 name=Azure OpenAI Responses"
+     && ws304 "acme" "@opencode/ai/providers/openai-compatible/responses"
+          (Some
+             (parse304
+                {|{"baseURL":"https://a.example/v1","transport":"websocket"}|}))
+        = "transport=true explicit=true rotate=3300000 name=OpenAI Responses"
+     && ws304 "openai" "@opencode/ai/providers/openai/responses"
+          (Some (parse304 {|{"transport":"http"}|}))
+        = "transport=false explicit=false rotate=3300000 name=OpenAI Responses"
+     && List.map
+          (fun payload ->
+            let tok, fin = A304.gemini_checkpoint payload in
+            so304 tok ^ "/" ^ so304 fin)
+          [ {|{"candidates":[{"continuationToken":"tok1","finishReason":"CONTINUATION"}]}|};
+            {|{"candidates":[{"finishReason":"STOP"}]}|};
+            {|{"candidates":[{"finishReason":"FINISH_REASON_UNSPECIFIED"}]}|};
+            {|{"candidates":[]}|}; "not json"; {|{}|} ]
+        = [ "Some(tok1)/Some(CONTINUATION)"; "None/Some(STOP)";
+            "None/None"; "None/None"; "None/None"; "None/None" ]
+     && stream304 [ ([ chunk304 "hello" "STOP" None ], ok_info304) ]
+        = {|calls=1 events=4 bodies=[{"contents":[]}] result=Ok|}
+     && stream304
+          [ ( [ chunk304 "part1 " "CONTINUATION" (Some "tok1") ],
+              ok_info304 );
+            ([ chunk304 "part2" "STOP" None ], ok_info304) ]
+        = {|calls=2 events=5 bodies=[{"contents":[]} | {"continuationToken":"tok1","contents":[]}] result=Ok|}
+     && stream304
+          [ ([ chunk304 "part1" "CONTINUATION" None ], ok_info304) ]
+        = {|calls=1 events=2 bodies=[{"contents":[]}] result=Error invalid-output Gemini continued the response without a token|}
+     && stream304
+          [ ( [ chunk304 "part1 " "CONTINUATION" (Some "tok1") ],
+              Error
+                (Provider_transport.make_error ~message:"conn reset"
+                   ~problem:"network" ()) );
+            ([ chunk304 "part2" "STOP" None ], ok_info304) ]
+        = {|calls=2 events=5 bodies=[{"contents":[]} | {"continuationToken":"tok1","contents":[]}] result=Ok|}
+     && stream304
+          [ ( [ chunk304 "part1" "STOP" None ],
+              Error
+                (Provider_transport.make_error ~message:"conn reset"
+                   ~problem:"network" ()) ) ]
+        = {|calls=1 events=2 bodies=[{"contents":[]}] result=Error network conn reset|}
+     && stream304 [ ([], ok_info304) ]
+        = {|calls=1 events=0 bodies=[{"contents":[]}] result=Error incomplete-stream The stream ended without a finish event.|}
+     && stream304 [ ([ "not json" ], ok_info304) ]
+        = {|calls=1 events=0 bodies=[{"contents":[]}] result=Error unknown Invalid google/generate-content stream event|}
+     && compact304 gem_cfg304 (simple304 "google" "g1")
+        = "Error provider.unsupported-operation Native compaction is not supported for google/gemini"
+     && compact304
+          (cfg304 ~getenv:(fun _ -> Some "k")
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/openai/chat"
+                   ~activation:enabled304 "openai"
+                   [ model304 "openai" "gpt-x" ] ]
+             ())
+          (simple304 "openai" "gpt-x")
+        = "Error provider.unsupported-operation Native compaction is not supported for openai/chat-completions"
+     && compact304
+          (cfg304 ~getenv:(fun _ -> Some "k")
+             ~catalog:
+               [ snap304 ~package:"@opencode/ai/providers/unknown"
+                   ~activation:enabled304 "acme" [ model304 "acme" "m1" ] ]
+             ())
+          (simple304 "acme" "m1")
+        = "Error provider.no-route Unsupported package for acme/m1: @opencode/ai/providers/unknown"
+     && String.length (A304.datetime_now ()) = 16);
   print_endline "test_serve_slice_a ok"
