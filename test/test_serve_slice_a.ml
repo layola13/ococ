@@ -122276,4 +122276,121 @@ None, None ));
       && List.sort_uniq String.compare R.generation_option_fields
          |> List.length = 8));
 
+  (* D414 (self-select, serve P0, codemode skipped): Npm_config
+     deep remainder boundary. D83/D212/D342 pinned camel basics and
+     collapse, parse_value case, bare keys, comments, CRLF, list
+     append/reset and registry fallbacks. This pins the remainder:
+     repeated/trailing hyphens in camel, quoted and empty values
+     kept literal, equals signs inside values, list markers not at
+     the end staying literal, a bare [] line, scoped list keys
+     camelCasing through the colon, registry double-slash and
+     empty-string handling, case-mismatched registry keys missing,
+     a file as the directory loading empty, and an empty .npmrc.
+     Residual pinned as-is: only one trailing slash is stripped
+     from the registry, and an explicitly empty registry stays
+     empty instead of falling back. *)
+  (let root414 = Filename.temp_file "d414-npm" "" in
+   Sys.remove root414;
+   Unix.mkdir root414 0o755;
+   let write414 content =
+     let oc = open_out (Filename.concat root414 ".npmrc") in
+     output_string oc content;
+     close_out oc
+   in
+   write414 "a--b=1\na-=2\n--c=3\na---1=4\n1-a=5\n";
+   check "D414 camel repeated and trailing hyphens"
+     (Npm_config.load root414
+      = [
+          ("aB", Json.String "1");
+          ("a", Json.String "2");
+          ("C", Json.String "3");
+          ("a1", Json.String "4");
+          ("1A", Json.String "5");
+        ]);
+   write414 "a=\"true\"\nb='x'\nc=\nd= \n";
+   check "D414 quoted and empty values kept literal"
+     (Npm_config.load root414
+      = [
+          ("a", Json.String "\"true\"");
+          ("b", Json.String "'x'");
+          ("c", Json.String "");
+          ("d", Json.String "");
+        ]);
+   write414 "a==b\n==x\n=\n";
+   check "D414 equals signs inside values first wins split"
+     (Npm_config.load root414
+      = [ ("a", Json.String "=b"); ("", Json.String "") ]);
+   write414 "a[]b=1\na-b[]=2\na-b[]=3\n";
+   check "D414 list marker only at end appends"
+     (Npm_config.load root414
+      = [
+          ("a[]b", Json.String "1");
+          ("aB", Json.Array [ Json.String "2"; Json.String "3" ]);
+        ]);
+   write414 "[]\n[]=x\n";
+   check "D414 bare and valued empty list marker literal"
+     (Npm_config.load root414 = [ ("[]", Json.String "x") ]);
+   write414 "@s:reg-istry[]=a\n@s:reg-istry[]=b\n";
+   check "D414 scoped list key camelCases through colon"
+     (Npm_config.load root414
+      = [
+          ( "@s:regIstry",
+            Json.Array [ Json.String "a"; Json.String "b" ] );
+        ]);
+   write414 "a[]=\na[]=\n";
+   check "D414 list empty elements kept"
+     (Npm_config.load root414
+      = [ ("a", Json.Array [ Json.String ""; Json.String "" ]) ]);
+   write414 "registry=https://x.test//\n";
+   check "D414 registry double slash strips one"
+     (Npm_config.registry root414 = "https://x.test/");
+   write414 "registry=\n";
+   check "D414 registry explicit empty stays empty"
+     (Npm_config.registry root414 = "");
+   write414 "REGISTRY=https://up.test/\nRegistry=https://cap.test/\nreg-istry=https://hy.test/\n";
+   check "D414 registry key case and camel mismatch misses"
+     (Npm_config.registry root414 = "https://registry.npmjs.org"
+      && Npm_config.load root414
+         = [
+             ("REGISTRY", Json.String "https://up.test/");
+             ("Registry", Json.String "https://cap.test/");
+             ("regIstry", Json.String "https://hy.test/");
+           ]);
+   write414 "";
+   check "D414 empty npmrc loads empty default registry"
+     (Npm_config.load root414 = []
+      && Npm_config.registry root414 = "https://registry.npmjs.org");
+   write414 "a = spaced \t\n\tb\t=\t2\t\n";
+   check "D414 spaces and tabs around key and value trimmed"
+     (Npm_config.load root414
+      = [ ("a", Json.String "spaced"); ("b", Json.String "2") ]);
+   write414 "a=x#y\nb=x;y\nc=#lead\nd=;lead\n";
+   check "D414 comment chars inside values kept"
+     (Npm_config.load root414
+      = [
+          ("a", Json.String "x#y");
+          ("b", Json.String "x;y");
+          ("c", Json.String "#lead");
+          ("d", Json.String ";lead");
+        ]);
+   write414 "  ; comment\n\t# comment\na=1\n";
+   check "D414 indented semicolon and hash comments skipped"
+     (Npm_config.load root414 = [ ("a", Json.String "1") ]);
+   write414 "@s:registry=https://a.test/\nb=2\n@s:registry=https://b.test/\n";
+   check "D414 duplicate scoped key moves last verbatim"
+     (Npm_config.load root414
+      = [
+          ("b", Json.String "2");
+          ("@s:registry", Json.String "https://b.test/");
+        ]);
+   check "D414 file as directory loads empty"
+     (let file414 = Filename.temp_file "d414-file" "" in
+      let loaded = Npm_config.load file414 in
+      let registry = Npm_config.registry file414 in
+      Sys.remove file414;
+      loaded = [] && registry = "https://registry.npmjs.org");
+   Sys.remove (Filename.concat root414 ".npmrc");
+   Unix.rmdir root414);
+
+
   print_endline "test_serve_slice_a ok"
