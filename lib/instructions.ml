@@ -3247,6 +3247,92 @@ let parse_markdown content =
               && bare <> ""
               && String.contains raw ':'
             in
+            (* A verbatim tag on a flow collection that fails --
+               a collection tag's failed resolve, an unknown
+               tag, invalid flow syntax, trailing junk, or a
+               multi-line flow under a scalar tag -- recovers
+               the same way: the tag supplies the colon and
+               keeps the value from starting with [ or {, which
+               sanitize leaves alone, and the line alone is
+               invalid (an unclosed first line always is)
+               (par741). Shorthand collection tags stay the
+               collection-tag residual. *)
+            let verbatim_tag =
+              match tag with
+              | Some token ->
+                  String.length token > 3
+                  && String.sub token 0 2 = "!<"
+                  && token.[String.length token - 1] = '>'
+              | None -> false
+            in
+            let unknown_verbatim =
+              match tag with
+              | Some token ->
+                  verbatim_tag && String.contains token ':'
+                  && not (yaml_verbatim_known token)
+              | None -> false
+            in
+            let flow_sanitize =
+              sanitize && String.contains raw ':' && bare <> ""
+              && (bare.[0] = '[' || bare.[0] = '{')
+              && (verbatim_tag || sanitize_literal)
+            in
+            (* The sanitize rewrite drops anchors, including any
+               defined inside the flow collection, so a literal
+               recovery restores the anchors from before it. *)
+            let flow_anchors =
+              if flow_sanitize then Some (Hashtbl.copy yaml_anchors)
+              else None
+            in
+            (* The literal sanitize builds from this line and
+               the following lines unchanged: blank or indented
+               lines join it dedented by the two spaces
+               sanitize inserts (sanitize only reaches a
+               top-level line, so indent is 0), trailing blanks
+               stripped by its |-; a line indented by one ends
+               the rewritten block scalar and leaves a stray
+               indented line, still a parse error (par740). *)
+            let flow_literal following =
+              (match flow_anchors with
+               | Some snapshot ->
+                   Hashtbl.clear yaml_anchors;
+                   Hashtbl.iter (Hashtbl.replace yaml_anchors) snapshot
+               | None -> ());
+              let rec collect acc = function
+                | line :: tail
+                  when trim line = "" || indent_of line > indent ->
+                    collect (line :: acc) tail
+                | rest -> (List.rev acc, rest)
+              in
+              let collected, rest = collect [] following in
+              lines := rest;
+              if
+                List.exists
+                  (fun line -> trim line <> "" && indent_of line < 2)
+                  collected
+              then None
+              else
+                let body =
+                  List.map
+                    (fun line ->
+                      if trim line = "" then ""
+                      else String.sub line 2 (String.length line - 2))
+                    collected
+                in
+                let rec drop_trailing_blank = function
+                  | [] -> []
+                  | "" :: tail
+                    when List.for_all (fun line -> line = "") tail ->
+                      []
+                  | head :: tail -> head :: drop_trailing_blank tail
+                in
+                let literal =
+                  String.concat "\n"
+                    (trim raw :: drop_trailing_blank body)
+                in
+                if yaml_nonprintable literal then None
+                else Some (YString literal)
+            in
             let finish value =
               let value =
                 match tag with
@@ -3500,22 +3586,74 @@ let parse_markdown content =
                   if yaml_nonprintable literal then None
                   else Some (YString literal)
               else None
-            else if flow_open bare then begin
-              let joined = ref bare in
-              let rec join () =
-                if not (flow_open !joined) then ()
-                else
-                  match !lines with
-                  | [] -> ()
-                  | line :: tail ->
-                      lines := tail;
-                      joined := !joined ^ "\n" ^ line;
-                      join ()
-              in
-              join ();
-              match yaml_scalar !joined with
-              | YInvalid -> None
-              | value -> finish value
+            else if bare.[0] = '[' || bare.[0] = '{' then begin
+              (* A flow collection node. An unknown verbatim tag
+                 on it is a js-yaml parse error; only the
+                 sanitize retry above recovers it, and only on a
+                 top-level simple-key line, so nested
+                 occurrences error instead of keeping the
+                 literal text or the collection (par741). *)
+              let following = !lines in
+              if unknown_verbatim then
+                if flow_sanitize then flow_literal following else None
+              else if flow_open bare then begin
+                let joined = ref bare in
+                let rec join () =
+                  if not (flow_open !joined) then ()
+                  else
+                    match !lines with
+                    | [] -> ()
+                    | line :: tail ->
+                        lines := tail;
+                        joined := !joined ^ "\n" ^ line;
+                        join ()
+                in
+                join ();
+                match yaml_scalar !joined with
+                | YInvalid ->
+                    if flow_sanitize then flow_literal following
+                    else None
+                | value -> (
+                    match finish value with
+                    | None ->
+                        if flow_sanitize then flow_literal following
+                        else None
+                    | Some _ as result ->
+                        (* A resolving multi-line flow is
+                           untouched, unless a stray indented
+                           line after it fails the document:
+                           its first line alone is invalid, so
+                           sanitize rewrites it and the stray
+                           line joins the literal. A valid
+                           closed line alone is not rewritten
+                           that way, below. *)
+                        let rec extra = function
+                          | line :: tail
+                            when trim line = ""
+                                 || indent_of line > indent ->
+                              (trim line <> ""
+                              && (trim line).[0] <> '#')
+                              || extra tail
+                          | _ -> false
+                        in
+                        if flow_sanitize && extra !lines then
+                          flow_literal following
+                        else result)
+              end
+              else
+                match
+                  yaml_scalar
+                    (if anchor = None && tag = None then bare else raw)
+                with
+                | YInvalid ->
+                    if flow_sanitize then flow_literal following
+                    else None
+                | value -> (
+                    match finish value with
+                    | None ->
+                        if flow_sanitize then flow_literal following
+                        else None
+                    | result -> result)
             end
             else if
               (bare.[0] = '"' || bare.[0] = '\'')
