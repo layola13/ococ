@@ -137724,4 +137724,497 @@ None, None ));
          = "31ba777a9ad3d8c25c0460ed05d01da00aac635720b29b8b793db832e01e3f5b"));
 
 
+  (* D472 (self-select): Oauth_refresh deep boundary remainder
+     beyond D153 (expiring/lock/refresh outcome matrix, token
+     endpoint parse/form/apply, external cache, resolve gate).
+     Explore-first against the verbatim lib closure
+     (json/message/credential/oauth_refresh). Residuals pinned
+     as-is for muse ruling: refresh accepts and stores a
+     Key/External result verbatim (no OAuth shape check on the
+     refreshed value); the changed-meanwhile guard compares only
+     access/refresh, so a metadata/expires/method-only change
+     during refresh is silently overwritten; timeout wording
+     truncates timeout_ms/1000 (999ms reports 0 seconds, a
+     negative timeout times out immediately); parse accepts
+     empty tokens and float/scientific expires_in via Json.as_int
+     but drops string/huge expires_in to None; apply splits
+     scope on space only (tab/newline stay inside a scope) and
+     expires arithmetic wraps on overflow; external_token
+     accepts an already-past positive expiry and caches it (the
+     next call refetches); resolve's injected now_ms gates only
+     the outer expiring check while the inner stale re-check
+     uses the real clock, so a past injected now returns a
+     real-expired credential unrefreshed. *)
+  let module OR472 = Oauth_refresh in
+  let oauth472 ?(method_id = "m1") ?(refresh = "r1") ?(access = "a1")
+      ?(expires = 1000) ?metadata () =
+    Credential.OAuth { method_id; refresh; access; expires; metadata }
+  in
+  let store472 value =
+    let store = Credential.create_store () in
+    ignore
+      (Credential.create store ~id:"cred472" ~integration_id:"int472" value);
+    store
+  in
+  let stored472 store =
+    match Credential.get store "cred472" with
+    | Some entry -> entry.Credential.value
+    | None -> Credential.Key { key = "gone472"; metadata = None }
+  in
+  check "D472 lock filename residual bytes"
+    (OR472.lock_filename ".." = "credential-refresh-...lock"
+     && OR472.lock_filename "\195\169\226\130\172"
+        = "credential-refresh-_____.lock"
+     && OR472.lock_filename "a\nb\tc\127d"
+        = "credential-refresh-a_b_c_d.lock"
+     && OR472.lock_filename "~x" = "credential-refresh-_x.lock");
+  check "D472 expiring negative edges"
+    (OR472.expiring ~now_ms:1000 (oauth472 ~expires:(-5) ())
+     && not (OR472.expiring ~margin_ms:(-1000) ~now_ms:1000
+               (oauth472 ~expires:1 ()))
+     && not (OR472.expiring ~margin_ms:(-1000) ~now_ms:1000
+               (oauth472 ~expires:0 ()))
+     && not (OR472.expiring ~now_ms:(-400_000) (oauth472 ~expires:1 ())));
+  check "D472 stale args and now calls"
+    (let calls = ref 0 in
+     let seen = ref [] in
+     let store = store472 (oauth472 ()) in
+     let result =
+       OR472.refresh store ~now_ms:(fun () -> incr calls; 4242) ~id:"cred472"
+         ~stale:(fun value now -> seen := (value, now) :: !seen; true)
+         ~refresh:(fun _ -> Ok (oauth472 ~access:"a2" ())) ()
+     in
+     !seen = [ (oauth472 (), 4242) ] && !calls = 3
+     && result = Ok (OR472.Refreshed (oauth472 ~access:"a2" ())));
+  check "D472 timeout wording truncation"
+    (let run timeout advance =
+       let clock = ref 10_000 in
+       OR472.refresh (store472 (oauth472 ())) ~timeout_ms:timeout
+         ~now_ms:(fun () -> !clock) ~id:"cred472" ~stale:(fun _ _ -> true)
+         ~refresh:(fun _ ->
+           clock := !clock + advance;
+           Ok (oauth472 ~access:"a2" ()))
+         ()
+     in
+     run 1500 1501
+     = Error (OR472.Authorization_error
+                "credential refresh timed out after 1 seconds")
+     && run 999 1000
+        = Error (OR472.Authorization_error
+                   "credential refresh timed out after 0 seconds")
+     && (match run 0 0 with Ok (OR472.Refreshed _) -> true | _ -> false)
+     && run 0 1
+        = Error (OR472.Authorization_error
+                   "credential refresh timed out after 0 seconds")
+     && run (-5) 0
+        = Error (OR472.Authorization_error
+                   "credential refresh timed out after 0 seconds")
+     && (match run 5 (-100) with Ok (OR472.Refreshed _) -> true | _ -> false));
+  check "D472 refresh stores key external verbatim"
+    (let store = store472 (oauth472 ()) in
+     let key = Credential.Key { key = "k2"; metadata = None } in
+     OR472.refresh store ~id:"cred472" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ -> Ok key) ()
+     = Ok (OR472.Refreshed key)
+     && stored472 store = key
+     &&
+     let store2 = store472 (oauth472 ()) in
+     let external_ =
+       Credential.External { method_id = "ext"; metadata = None }
+     in
+     OR472.refresh store2 ~id:"cred472" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ -> Ok external_) ()
+     = Ok (OR472.Refreshed external_)
+     && stored472 store2 = external_);
+  check "D472 metadata only change overwritten"
+    (let store = store472 (oauth472 ()) in
+     let latest =
+       oauth472 ~expires:7777 ~method_id:"m-other"
+         ~metadata:[ ("x", Json.String "y") ] ()
+     in
+     OR472.refresh store ~id:"cred472" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ ->
+         ignore (Credential.update store "cred472" ~value:latest ());
+         Ok (oauth472 ~access:"a2" ()))
+       ()
+     = Ok (OR472.Refreshed (oauth472 ~access:"a2" ()))
+     && stored472 store = oauth472 ~access:"a2" ());
+  check "D472 key meanwhile gone kept"
+    (let store = store472 (oauth472 ()) in
+     let key = Credential.Key { key = "kk"; metadata = None } in
+     OR472.refresh store ~id:"cred472" ~stale:(fun _ _ -> true)
+       ~refresh:(fun _ ->
+         ignore (Credential.update store "cred472" ~value:key ());
+         Ok (oauth472 ~access:"a2" ()))
+       ()
+     = Ok OR472.Gone
+     && stored472 store = key);
+  check "D472 empty token callback one side"
+    (let count current =
+       let seen = ref 0 in
+       ignore
+         (OR472.refresh (store472 current)
+            ~on_updated:(fun ~integration_id:_ ~credential_id:_ -> incr seen)
+            ~id:"cred472" ~stale:(fun _ _ -> true)
+            ~refresh:(fun _ -> Ok (oauth472 ~access:"" ~refresh:"" ())) ());
+       !seen
+     in
+     count (oauth472 ~access:"a" ~refresh:"" ()) = 1
+     && count (oauth472 ~access:"" ~refresh:"r" ()) = 1
+     && count (oauth472 ~access:"" ~refresh:"" ()) = 0);
+  check "D472 callback raise after save pending cleared"
+    (let store = store472 (oauth472 ()) in
+     let raised =
+       try
+         ignore
+           (OR472.refresh store
+              ~on_updated:(fun ~integration_id:_ ~credential_id:_ ->
+                failwith "cb472")
+              ~id:"cred472" ~stale:(fun _ _ -> true)
+              ~refresh:(fun _ -> Ok (oauth472 ~access:"" ~refresh:"" ())) ());
+         "no-raise"
+       with Failure message -> message
+     in
+     raised = "cb472"
+     && stored472 store = oauth472 ~access:"" ~refresh:"" ()
+     && OR472.refresh store ~id:"cred472" ~stale:(fun _ _ -> false)
+          ~refresh:(fun _ -> Error "unused") ()
+        = Ok (OR472.Already_refreshed (oauth472 ~access:"" ~refresh:"" ())));
+  check "D472 nested refresh id scope"
+    (let store_a = store472 (oauth472 ()) in
+     let store_b = Credential.create_store () in
+     ignore
+       (Credential.create store_b ~id:"other472" ~integration_id:"int472"
+          (oauth472 ()));
+     let inner = ref (Ok OR472.Gone) in
+     let outer =
+       OR472.refresh store_a ~id:"cred472" ~stale:(fun _ _ -> true)
+         ~refresh:(fun _ ->
+           inner :=
+             OR472.refresh store_b ~id:"other472" ~stale:(fun _ _ -> true)
+               ~refresh:(fun _ -> Ok (oauth472 ~access:"inner" ())) ();
+           Ok (oauth472 ~access:"a2" ()))
+         ()
+     in
+     !inner = Ok (OR472.Refreshed (oauth472 ~access:"inner" ()))
+     && outer = Ok (OR472.Refreshed (oauth472 ~access:"a2" ()))
+     &&
+     let store_c = store472 (oauth472 ()) in
+     let inner2 = ref (Ok OR472.Gone) in
+     let outer2 =
+       OR472.refresh store_a ~id:"cred472" ~stale:(fun _ _ -> true)
+         ~refresh:(fun _ ->
+           inner2 :=
+             OR472.refresh store_c ~id:"cred472" ~stale:(fun _ _ -> true)
+               ~refresh:(fun _ -> Ok (oauth472 ~access:"inner" ())) ();
+           Ok (oauth472 ~access:"a3" ()))
+         ()
+     in
+     !inner2
+     = Error (OR472.Authorization_error
+                "credential refresh already in progress")
+     && outer2 = Ok (OR472.Refreshed (oauth472 ~access:"a3" ())));
+  check "D472 bad lock dir raises pending cleared"
+    (let store = store472 (oauth472 ()) in
+     let raised =
+       try
+         ignore
+           (OR472.refresh store ~lock_dir:"/nonexistent472/sub" ~id:"cred472"
+              ~stale:(fun _ _ -> true) ~refresh:(fun _ -> Ok (oauth472 ()))
+              ());
+         "no-raise"
+       with Unix.Unix_error (Unix.ENOENT, "open", _) -> "ENOENT open"
+     in
+     raised = "ENOENT open"
+     && OR472.refresh store ~id:"cred472" ~stale:(fun _ _ -> false)
+          ~refresh:(fun _ -> Error "unused") ()
+        = Ok (OR472.Already_refreshed (oauth472 ())));
+  check "D472 parse token residual shapes"
+    (let expires_of body =
+       match OR472.parse_token_response body with
+       | Ok tokens -> tokens.OR472.expires_in
+       | Error _ -> Some (-999)
+     in
+     (match OR472.parse_token_response
+              "{\"access_token\":\"\",\"refresh_token\":\"\"}" with
+      | Ok tokens ->
+          tokens.OR472.access_token = "" && tokens.OR472.refresh_token = ""
+      | Error _ -> false)
+     && expires_of
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":7200.0}"
+        = Some 7200
+     && expires_of
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":1e3}"
+        = Some 1000
+     && expires_of
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":-5}"
+        = Some (-5)
+     && expires_of
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":\"7200\"}"
+        = None
+     && expires_of
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":99999999999999999999}"
+        = None
+     && expires_of
+          "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":1,\"expires_in\":2}"
+        = Some 2
+     && OR472.parse_token_response "" = Error "token response is not valid JSON"
+     && OR472.parse_token_response "null"
+        = Error "token response is missing access_token or refresh_token");
+  check "D472 invalid grant residual shapes"
+    (not (OR472.is_invalid_grant "{\"error\":{\"error\":\"invalid_grant\"}}")
+     && not (OR472.is_invalid_grant "[{\"error\":\"invalid_grant\"}]")
+     && not (OR472.is_invalid_grant "{\"error\":\"Invalid_Grant\"}")
+     && not (OR472.is_invalid_grant "{\"error\":\"invalid_grant \"}")
+     && OR472.is_invalid_grant
+          "{\"error\":\"invalid_client\",\"error\":\"invalid_grant\"}"
+     && not (OR472.is_invalid_grant
+               "{\"error\":\"invalid_grant\",\"error\":\"invalid_client\"}"));
+  check "D472 form encode residual bytes"
+    (OR472.form_encode [ ("k", "\195\169") ] = "k=%C3%A9"
+     && OR472.form_encode [ ("k", "!*'()") ] = "k=%21%2A%27%28%29"
+     && OR472.form_encode [ ("k", "\n\t\127%") ] = "k=%0A%09%7F%25"
+     && OR472.form_encode [ ("a", "1"); ("a", "2") ] = "a=1&a=2");
+  check "D472 refresh request residual shapes"
+    ((match OR472.refresh_request ~url:"u" ~client_id:"c" ~resource:""
+              (oauth472 ()) with
+      | Ok request ->
+          request.OR472.body
+          = "grant_type=refresh_token&client_id=c&refresh_token=r1&resource="
+      | Error _ -> false)
+     && OR472.refresh_request ~url:"u" ~client_id:"c"
+          (Credential.External { method_id = "m"; metadata = None })
+        = Error "credential is not an OAuth credential"
+     && (match OR472.refresh_request ~url:"" ~client_id:""
+                 (oauth472 ~refresh:"" ()) with
+         | Ok request ->
+             request.OR472.url = ""
+             && request.OR472.body
+                = "grant_type=refresh_token&client_id=&refresh_token="
+         | Error _ -> false));
+  check "D472 apply scope split and overflow"
+    (let tokens scope =
+       {
+         OR472.access_token = "at2";
+         refresh_token = "rt2";
+         expires_in = Some 60;
+         scope;
+       }
+     in
+     OR472.apply_token_response ~now_ms:0 (oauth472 ())
+       (tokens (Some "a\tb\nc d"))
+     = oauth472 ~access:"at2" ~refresh:"rt2" ~expires:60_000
+         ~metadata:
+           [ ("scopes", Json.Array [ Json.String "a\tb\nc"; Json.String "d" ]) ]
+         ()
+     && OR472.apply_token_response ~now_ms:0 (oauth472 ())
+          (tokens (Some "a a b"))
+        = oauth472 ~access:"at2" ~refresh:"rt2" ~expires:60_000
+            ~metadata:
+              [
+                ( "scopes",
+                  Json.Array
+                    [ Json.String "a"; Json.String "a"; Json.String "b" ] );
+              ]
+            ()
+     && OR472.apply_token_response ~now_ms:0
+          (oauth472
+             ~metadata:
+               [
+                 ("scopes", Json.String "one");
+                 ("keep", Json.Number "1");
+                 ("scopes", Json.String "two");
+               ]
+             ())
+          (tokens (Some "x"))
+        = oauth472 ~access:"at2" ~refresh:"rt2" ~expires:60_000
+            ~metadata:
+              [
+                ("keep", Json.Number "1");
+                ("scopes", Json.Array [ Json.String "x" ]);
+              ]
+            ()
+     && OR472.apply_token_response ~now_ms:0
+          (Credential.External { method_id = "m"; metadata = None })
+          (tokens (Some "x"))
+        = Credential.External { method_id = "m"; metadata = None }
+     && OR472.apply_token_response ~now_ms:max_int (oauth472 ())
+          { (tokens None) with OR472.expires_in = Some max_int }
+        = oauth472 ~access:"at2" ~refresh:"rt2" ~expires:4611686018427386903
+            ());
+  check "D472 via endpoint residual shapes"
+    (let via ?rejected_message status body =
+       OR472.refresh_via_endpoint ~url:"u" ~client_id:"c" ?rejected_message
+         ~send:(fun _ -> Ok (status, body)) ~now_ms:0 (oauth472 ())
+     in
+     via 204 "" = Error "token response is not valid JSON"
+     && (match via 201 "{\"access_token\":\"a2\",\"refresh_token\":\"r2\"}"
+         with
+         | Ok (Credential.OAuth { access = "a2"; expires = 3_600_000; _ }) ->
+             true
+         | _ -> false)
+     && via ~rejected_message:"" 400 "{\"error\":\"invalid_grant\"}"
+        = Error ""
+     && via 500 "{\"error\":\"invalid_grant\"}" = Error "Request failed: 500"
+     &&
+     let captured = ref "" in
+     let result =
+       OR472.refresh_via_endpoint ~url:"https://x/token" ~client_id:"cid"
+         ~resource:"res"
+         ~send:(fun request ->
+           captured :=
+             request.OR472.url ^ "|" ^ request.OR472.content_type ^ "|"
+             ^ request.OR472.body;
+           Error "stop472")
+         ~now_ms:0 (oauth472 ())
+     in
+     result = Error "stop472"
+     && !captured
+        = "https://x/token|application/x-www-form-urlencoded|grant_type=refresh_token&client_id=cid&refresh_token=r1&resource=res"
+     &&
+     let raised =
+       try
+         ignore
+           (OR472.refresh_via_endpoint ~url:"u" ~client_id:"c"
+              ~send:(fun _ -> failwith "send472") ~now_ms:0 (oauth472 ()));
+         "no-raise"
+       with Failure message -> message
+     in
+     raised = "send472"
+     &&
+     let calls = ref 0 in
+     OR472.refresh_via_endpoint ~url:"u" ~client_id:"c"
+       ~send:(fun _ -> incr calls; Ok (200, "{}")) ~now_ms:0
+       (Credential.Key { key = "k"; metadata = None })
+     = Error "credential is not an OAuth credential"
+     && !calls = 0);
+  check "D472 external token residual cache"
+    (let provider_of script =
+       let calls = ref 0 in
+       let queue = ref script in
+       let provider =
+         OR472.external_provider ~method_id:"ext472" ~fetch:(fun metadata ->
+             incr calls;
+             match !queue with
+             | next :: rest ->
+                 queue := rest;
+                 next metadata
+             | [] -> Error "empty script")
+       in
+       (provider, calls)
+     in
+     let provider, calls =
+       provider_of
+         [
+           (fun _ -> Ok { OR472.access = "past"; expires = 1 });
+           (fun _ -> Ok { OR472.access = "past2"; expires = 1 });
+         ]
+     in
+     let first = OR472.external_token provider ~now_ms:1_000_000 None in
+     let second = OR472.external_token provider ~now_ms:1_000_000 None in
+     first = Ok { OR472.access = "past"; expires = 1 }
+     && second = Ok { OR472.access = "past2"; expires = 1 }
+     && !calls = 2
+     &&
+     let provider2, calls2 =
+       provider_of
+         [
+           (fun _ -> Ok { OR472.access = "neg"; expires = -5 });
+           (fun _ -> Ok { OR472.access = "good"; expires = 1_000_000 });
+         ]
+     in
+     OR472.external_token provider2 ~now_ms:0 None
+     = Error (OR472.Authorization_error
+                "external provider returned an invalid token expiration")
+     && OR472.external_token provider2 ~now_ms:0 None
+        = Ok { OR472.access = "good"; expires = 1_000_000 }
+     && !calls2 = 2
+     &&
+     let provider3, calls3 =
+       provider_of
+         [
+           (fun _ -> Ok { OR472.access = "v1"; expires = 1_000_000 });
+           (fun _ -> Error "cli down472");
+           (fun _ -> Ok { OR472.access = "v2"; expires = 2_000_000 });
+         ]
+     in
+     ignore (OR472.external_token provider3 ~now_ms:0 None);
+     OR472.external_token provider3 ~now_ms:700_000 None
+     = Error (OR472.Authorization_error "cli down472")
+     && OR472.external_token provider3 ~now_ms:700_000 None
+        = Ok { OR472.access = "v2"; expires = 2_000_000 }
+     && !calls3 = 3
+     &&
+     let seen_meta = ref "unset" in
+     let provider4, calls4 =
+       provider_of
+         [
+           (fun metadata ->
+             seen_meta :=
+               (match metadata with
+                | None -> "None"
+                | Some fields -> Json.to_string (Json.Object fields));
+             Ok { OR472.access = "t1"; expires = 1_000_000 });
+           (fun _ -> Ok { OR472.access = "t2"; expires = 1_000_000 });
+         ]
+     in
+     ignore
+       (OR472.external_token provider4 ~scope:"Scope" ~now_ms:0
+          (Some [ ("k", Json.String "v") ]));
+     ignore (OR472.external_token provider4 ~scope:"scope" ~now_ms:0 None);
+     !seen_meta = "{\"k\":\"v\"}" && !calls4 = 2
+     && provider4.OR472.method_id = "ext472"
+     &&
+     let provider5, calls5 =
+       provider_of
+         [
+           (fun _ -> Ok { OR472.access = "v1"; expires = 1_000_000 });
+           (fun _ -> failwith "fetch472");
+           (fun _ -> Ok { OR472.access = "v2"; expires = 2_000_000 });
+         ]
+     in
+     ignore (OR472.external_token provider5 ~now_ms:0 None);
+     let raised =
+       try
+         ignore (OR472.external_token provider5 ~now_ms:700_000 None);
+         "no-raise"
+       with Failure message -> message
+     in
+     raised = "fetch472"
+     && OR472.external_token provider5 ~now_ms:700_000 None
+        = Ok { OR472.access = "v2"; expires = 2_000_000 }
+     && !calls5 = 3);
+  check "D472 resolve residual gates"
+    (let calls = ref 0 in
+     OR472.resolve (store472 (oauth472 ~expires:1 ()))
+       ~now_ms:(fun () -> -400_000) ~id:"cred472"
+       ~refresh_impl:
+         (Some (fun _ -> incr calls; Ok (oauth472 ~access:"a2" ())))
+       ()
+     = Ok (Some (oauth472 ~expires:1 ()))
+     && !calls = 0
+     &&
+     let store = store472 (oauth472 ~expires:1 ()) in
+     OR472.resolve store ~id:"cred472"
+       ~refresh_impl:
+         (Some
+            (fun _ ->
+              ignore (Credential.remove store "cred472");
+              Ok (oauth472 ~access:"a2" ())))
+       ()
+     = Ok None
+     &&
+     let store2 = store472 (oauth472 ~expires:1 ()) in
+     let latest = oauth472 ~access:"a-other" ~expires:9_999_999 () in
+     OR472.resolve store2 ~id:"cred472"
+       ~refresh_impl:
+         (Some
+            (fun _ ->
+              ignore (Credential.update store2 "cred472" ~value:latest ());
+              Ok (oauth472 ~access:"a2" ())))
+       ()
+     = Ok (Some latest)
+     && stored472 store2 = latest);
+
+
   print_endline "test_serve_slice_a ok"
