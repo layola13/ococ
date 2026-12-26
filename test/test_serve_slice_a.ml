@@ -107590,4 +107590,120 @@ None, None ));
      (chunks = [ [ 1; 2 ]; [ 3 ] ] && !seen = [ "model-xyz" ]));
 
 
+  (* D349 (self-select, muse 96732 booked D348 b442107a and directed
+     D349 self-select, codemode skipped): Provider_env deep remainder
+     boundary. D88/D203 pinned the field names, a few known providers,
+     configured-replaces, credential override, first-truthy lookup and
+     configured_model basics. This face pins the remainder: the rest
+     of the known-provider table verbatim, provider-id case /
+     whitespace / separator sensitivity, configured and catalog lists
+     kept verbatim (duplicates and empty names, no dedup), lookup
+     whitespace-value truthiness, short-circuit after a hit, empty
+     env name matching, present_names duplicate retention with a
+     getenv call per entry, configured_model slash/hash edges,
+     slash inside the model id, and whitespace never trimmed.
+     Residuals pinned as-is: duplicate and empty configured/catalog
+     names are not cleaned, and a whitespace-only credential value
+     counts as present. *)
+  (let module PE = Provider_env in
+   check "D349 known table first half"
+     (PE.known_env_names "opencode" = Some [ "OPENCODE_API_KEY" ]
+      && PE.known_env_names "google-vertex" = Some [ "GOOGLE_VERTEX_API_KEY" ]
+      && PE.known_env_names "github-copilot" = Some [ "COPILOT_GITHUB_TOKEN" ]
+      && PE.known_env_names "amazon-bedrock"
+         = Some [ "AWS_BEARER_TOKEN_BEDROCK" ]
+      && PE.known_env_names "cloudflare-ai-gateway"
+         = Some [ "CLOUDFLARE_API_TOKEN"; "CF_AIG_TOKEN" ]
+      && PE.known_env_names "alibaba"
+         = Some [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
+      && PE.known_env_names "openrouter" = Some [ "OPENROUTER_API_KEY" ]
+      && PE.known_env_names "groq" = Some [ "GROQ_API_KEY" ]);
+   check "D349 known table second half"
+     (PE.known_env_names "mistral" = Some [ "MISTRAL_API_KEY" ]
+      && PE.known_env_names "xai" = Some [ "XAI_API_KEY" ]
+      && PE.known_env_names "meta" = Some [ "META_API_KEY" ]
+      && PE.known_env_names "deepseek" = Some [ "DEEPSEEK_API_KEY" ]
+      && PE.known_env_names "bifrost" = Some [ "BIFROST_API_KEY" ]
+      && PE.known_env_names "kong" = Some [ "KONG_API_KEY" ]
+      && PE.known_env_names "litellm"
+         = Some [ "LITELLM_API_KEY"; "LITELLM_PROXY_API_KEY" ]
+      && PE.known_env_names "portkey" = Some [ "PORTKEY_API_KEY" ]
+      && PE.known_env_names "databricks" = Some [ "DATABRICKS_TOKEN" ]
+      && PE.known_env_names "neon" = Some [ "NEON_AI_GATEWAY_TOKEN" ]
+      && PE.known_env_names "snowflake-cortex"
+         = Some [ "SNOWFLAKE_CORTEX_TOKEN"; "SNOWFLAKE_CORTEX_PAT" ]);
+   check "D349 known id case whitespace separator sensitive"
+     (PE.known_env_names "Anthropic" = None
+      && PE.known_env_names " anthropic" = None
+      && PE.known_env_names "anthropic " = None
+      && PE.known_env_names "google_vertex" = None
+      && PE.known_env_names "open-ai" = None);
+   check "D349 env_names configured verbatim dup empty unknown"
+     (PE.env_names ~configured:[ "K"; ""; "K" ] "unknown-x" = [ "K"; ""; "K" ]
+      && PE.env_names ~configured:[ "K"; ""; "K" ] "openai"
+         = [ "K"; ""; "K" ]);
+   check "D349 credential known ignores catalog unknown verbatim"
+     (PE.credential_env_names "groq" [] = [ "GROQ_API_KEY" ]
+      && PE.credential_env_names "groq" [ "SETUP_REGION" ]
+         = [ "GROQ_API_KEY" ]
+      && PE.credential_env_names "unknown-x" [ "A"; ""; "A" ]
+         = [ "A"; ""; "A" ]
+      && PE.credential_env_names "unknown-x" [] = []);
+   let calls = ref [] in
+   let getenv = function
+     | "WS" -> Some " "
+     | "" -> Some "empty-name"
+     | "NL" -> Some "a\nb"
+     | name ->
+         calls := name :: !calls;
+         None
+   in
+   check "D349 lookup whitespace value truthy kept"
+     (PE.lookup ~getenv [ "MISS"; "WS"; "NL" ] = Some ("WS", " "));
+   check "D349 lookup short circuits after hit" (!calls = [ "MISS" ]);
+   check "D349 lookup empty name matches newline value kept"
+     (PE.lookup ~getenv [ "" ] = Some ("", "empty-name")
+      && PE.lookup ~getenv [ "NL" ] = Some ("NL", "a\nb"));
+   let seen = ref 0 in
+   let counting name =
+     incr seen;
+     getenv name
+   in
+   check "D349 present duplicates kept order whitespace present"
+     (PE.present_names ~getenv:counting [ "WS"; "WS"; "MISS"; "" ]
+      = [ "WS"; "WS"; "" ]
+      && !seen = 4);
+   check "D349 configured model empty and slash edges error"
+     (PE.configured_model (Some "") = Error "Invalid model reference: "
+      && PE.configured_model (Some "/model")
+         = Error "Invalid model reference: /model"
+      && PE.configured_model (Some "prov/")
+         = Error "Invalid model reference: prov/");
+   check "D349 configured model hash edges error"
+     (PE.configured_model (Some "p/m#") = Error "Invalid model reference: p/m#"
+      && PE.configured_model (Some "p/m#a#b")
+         = Error "Invalid model reference: p/m#a#b"
+      && PE.configured_model (Some "p#x/m")
+         = Error "Invalid model reference: p#x/m");
+   check "D349 configured model slash in model id kept"
+     (match PE.configured_model (Some "p/a/b") with
+      | Ok (Some r) ->
+          r.Model_ref.provider_id = "p" && r.Model_ref.model_id = "a/b"
+          && r.Model_ref.variant = None
+      | _ -> false);
+   check "D349 configured model whitespace not trimmed"
+     ((match PE.configured_model (Some " p/m") with
+       | Ok (Some r) -> r.Model_ref.provider_id = " p"
+       | _ -> false)
+      && (match PE.configured_model (Some "p/m ") with
+          | Ok (Some r) -> r.Model_ref.model_id = "m "
+          | _ -> false)
+      && (match PE.configured_model (Some "p/m# fast") with
+          | Ok (Some r) -> r.Model_ref.variant = Some " fast"
+          | _ -> false));
+   check "D349 getenv is Sys.getenv_opt"
+     (PE.getenv "PATH" = Sys.getenv_opt "PATH"
+      && PE.getenv "XIAOHUOJI_D349_UNSET_9F3K" = None));
+
+
   print_endline "test_serve_slice_a ok"
