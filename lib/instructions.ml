@@ -3384,11 +3384,122 @@ let parse_markdown content =
                 in
                 indicators 1 false false
               in
-              if not header_ok then None
-              else
-                let text = block_scalar bare indent in
-                if yaml_nonprintable text then None
-                else finish (YString text)
+              (* Snapshot the following lines before block_scalar
+                 consumes them: the sanitize literal below is built
+                 from them (par740). *)
+              let following = !lines in
+              let text =
+                if header_ok then block_scalar bare indent else ""
+              in
+              (* An unknown verbatim tag is a js-yaml parse error
+                 on a block scalar, as on any node; only the
+                 markdown.ts sanitize retry below recovers it, and
+                 only on a top-level simple-key line. finish would
+                 pass the content through (the same-line plain
+                 recovery of par171), so apply the tag directly
+                 here and register the anchor only on success:
+                 the sanitize rewrite drops the anchor. *)
+              let unknown_verbatim =
+                match tag with
+                | Some token ->
+                    String.length token > 3
+                    && String.sub token 0 2 = "!<"
+                    && String.contains token ':'
+                    && not (yaml_verbatim_known token)
+                | None -> false
+              in
+              let applied =
+                if unknown_verbatim then YInvalid
+                else yaml_apply_tag tag (YString text)
+              in
+              if
+                header_ok && not (yaml_nonprintable text)
+                && applied <> YInvalid
+              then begin
+                (match anchor with
+                 | Some name -> Hashtbl.replace yaml_anchors name applied
+                 | None -> ());
+                Some applied
+              end
+              else if
+                (* markdown.ts sanitize rewrites a top-level
+                   simple-key line whose value contains a colon
+                   and which is invalid YAML on its own as a
+                   block scalar holding the literal value, with
+                   the following lines unchanged (par729). A
+                   verbatim tag supplies the colon, so a known
+                   verbatim tag whose resolve fails on the block
+                   content (int/float/bool/timestamp/null, or a
+                   collection tag on a scalar node) and an
+                   unknown verbatim tag recover as the literal
+                   header line plus the content lines dedented
+                   by the two spaces sanitize inserts, trailing
+                   blanks stripped by its |- (par740). The line
+                   alone is the same header over an empty block
+                   scalar: !!str, !!binary and ! resolve the
+                   empty string, so their failures (an invalid
+                   !!binary block) never reach sanitize and stay
+                   errors; an invalid header is invalid alone
+                   whatever the tag. A shorthand tag reaches
+                   this only through a colon in the header
+                   comment. *)
+                sanitize && String.contains raw ':'
+                && (not header_ok
+                   ||
+                   match yaml_normalize_tag tag with
+                   | Some ("!!str" | "!!binary" | "!") -> false
+                   | Some _ -> true
+                   | None -> false)
+              then
+                let rec collect acc = function
+                  | line :: tail
+                    when trim line = "" || indent_of line > indent ->
+                      collect (line :: acc) tail
+                  | _ -> List.rev acc
+                in
+                let collected = collect [] following in
+                (* A valid header already consumed these lines
+                   through block_scalar; an invalid one did not. *)
+                if not header_ok then begin
+                  let rec drop count = function
+                    | _ :: tail when count > 0 -> drop (count - 1) tail
+                    | rest -> rest
+                  in
+                  lines := drop (List.length collected) !lines
+                end;
+                if
+                  List.exists
+                    (fun line -> trim line <> "" && indent_of line < 2)
+                    collected
+                then
+                  (* A content line indented by one ends the
+                     rewritten block scalar (whose first line
+                     sanitize indents by two) and leaves a stray
+                     indented line: still a parse error. *)
+                  None
+                else
+                  let body =
+                    List.map
+                      (fun line ->
+                        if trim line = "" then ""
+                        else
+                          String.sub line 2 (String.length line - 2))
+                      collected
+                  in
+                  let rec drop_trailing_blank = function
+                    | [] -> []
+                    | "" :: tail
+                      when List.for_all (fun line -> line = "") tail ->
+                        []
+                    | head :: tail -> head :: drop_trailing_blank tail
+                  in
+                  let literal =
+                    String.concat "\n"
+                      (trim raw :: drop_trailing_blank body)
+                  in
+                  if yaml_nonprintable literal then None
+                  else Some (YString literal)
+              else None
             else if flow_open bare then begin
               let joined = ref bare in
               let rec join () =
