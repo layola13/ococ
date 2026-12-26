@@ -326,9 +326,9 @@ let () =
     really_input_string ic (in_channel_length ic)
   in
   close_in ic;
-  check "sidecar magic DUCKFTS4 (phase206)"
+  check "sidecar magic DUCKFTS5 (phase215)"
     (String.length content >= 9
-     && String.sub content 0 9 = "DUCKFTS4\n");
+     && String.sub content 0 9 = "DUCKFTS5\n");
   let oc = open_out_bin sidecar in
   output_string oc "DUCKFTS2\n";
   output_string oc

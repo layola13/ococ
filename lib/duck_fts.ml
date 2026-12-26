@@ -40,7 +40,8 @@
    is a prefix leaf, ["phrase"] a phrase leaf;
    each leaf (duplicates included) contributes its
    own df/idf/tf as FTS5 does.  Tokenization
-   (phase 202) is unicode61 remove_diacritics 2
+   (phase 202; bare rd2 then, bare rd1 since
+   phase 215) is unicode61
    classification/folding (the phase-66/74/75 tables
    in [Sqlite_file]: case folding plus Latin
    diacritic removal, combining marks dropped) plus
@@ -129,8 +130,9 @@
    Phase 206 adds an optional porter stemming
    tokenizer, selectable at registration
    ([create_with_tokenizer], daemon [fts_create]
-   fourth argument); the default stays the
-   phase-202 unicode61 rd2 + CJK tokenizer.
+   fourth argument); the default then stayed
+   the phase-202 unicode61 rd2 + CJK tokenizer
+   (bare rd1 since phase 215).
    Accepted specs are [unicode61] / [unicode61
    remove_diacritics 2] / [porter] / [porter
    unicode61] / [porter unicode61
@@ -148,9 +150,11 @@
    applies only to non-CJK word tokens, CJK
    unigram/bigram tokens pass through unchanged.
    The choice lives in a side registry table
-   [_duck_fts_tok] (absent row = unicode61, so
-   older databases and the [fts_list] triple keep
-   their shape); re-registering with a different
+   [_duck_fts_tok] (absent row then meant the
+   bare default; since phase 215 it is the
+   legacy rd2 form -- see below -- and the
+   [fts_list] triple keeps its shape);
+   re-registering with a different
    tokenizer is a different-definition error, the
    tokenizer-less [create] keeps an existing
    index's tokenizer, and [drop] removes the
@@ -193,8 +197,9 @@
 
    Phase 208 adds the unicode61 options:
    [remove_diacritics 0/1] (the duck default
-   stays rd2, where sqlite's bare [unicode61]
-   defaults to rd1 -- explicit values align),
+   then stayed rd2, where sqlite's bare
+   [unicode61] defaults to rd1; phase 215
+   aligns the bare default to rd1),
    [categories '...'], [tokenchars '...'] and
    [separators '...'], in any order, repeated
    remove_diacritics/categories last-wins,
@@ -236,6 +241,37 @@
    fingerprint distinguish every option set;
    the sidecar format is unchanged (DUCKFTS4).
 
+   Phase 215 aligns the bare unicode61 (and bare
+   porter / porter unicode61) remove_diacritics
+   default with sqlite: rd1, where phases 202-214
+   used rd2.  Categories/tokenchars/separators
+   without an explicit rd likewise default to
+   rd1.  Explicit rd0/1/2, ascii and trigram are
+   unchanged.  Migration is keep-old: a pre-215
+   index keeps rd2, because the pre-215 registry
+   forms are unambiguous under the new grammar
+   and new code never writes them -- an absent
+   [_duck_fts_tok] row reads as explicit
+   [unicode61 remove_diacritics 2] and a [porter]
+   row as [porter unicode61 remove_diacritics
+   2].  New bare registrations store an explicit
+   rd1 row ([unicode61 remove_diacritics 1] /
+   [porter unicode61 remove_diacritics 1]) so
+   they cannot be confused with the legacy forms;
+   the canonical/stats strings still read
+   [unicode61] / [porter], while a legacy index
+   reports its explicit rd2 canonical string.
+   Re-registering a legacy index with a bare
+   (rd1) spec is a different-definition error,
+   with explicit rd2 it is idempotent, the
+   tokenizer-less [create] keeps rd2, and drop +
+   recreate is the explicit migration to rd1.
+   Sidecar magic DUCKFTS5 and a new fingerprint
+   tokenizer version, so a pre-215 sidecar
+   (whose saved [unicode61]/[porter] strings
+   meant rd2) is ignored and rebuilt under the
+   registry-resolved semantics, never trusted.
+
    Sidecar persistence is best-effort: if the
    sidecar cannot be written (read-only directory)
    search still answers correctly from memory and
@@ -254,19 +290,28 @@ let sidecar_suffix = ".ftsidx"
 (* Phase 202: bumped from DUCKFTS1 with the
    tokenizer widening.  Phase 203: DUCKFTS3 for
    per-column postings.  Phase 206: DUCKFTS4,
-   saved indexes carry their tokenizer.  An
-   old-magic sidecar is ignored and rebuilt. *)
-let sidecar_magic = "DUCKFTS4\n"
-let tokenizer_version = "tok2-unicode61rd2-cjkbigram"
+   saved indexes carry their tokenizer.
+   Phase 215: DUCKFTS5, the bare unicode61 /
+   porter default moved rd2 -> rd1, so a
+   pre-215 sidecar's saved [unicode61] /
+   [porter] strings meant rd2 and must not be
+   trusted under the new reading.  An old-magic
+   sidecar is ignored and rebuilt. *)
+let sidecar_magic = "DUCKFTS5\n"
+let tokenizer_version = "tok3-unicode61rd1-cjkbigram"
 let max_sidecar_bytes = 256 * 1024 * 1024
 
 let other message = Error (D.classified D.Other_error message)
 
 (* Phase 206: selectable tokenizer.  [Unicode61]
-   is the phase-202 default (unicode61
-   remove_diacritics 2 folding + CJK bigrams);
-   [Porter] stems non-CJK word tokens with the
-   classic Porter algorithm after folding.
+   is the bare default (unicode61
+   remove_diacritics 1 folding since phase 215,
+   sqlite's bare default; phases 202-214 used
+   rd2 -- see the legacy forms below -- plus CJK
+   bigrams); [Porter] is bare porter (porter
+   unicode61 rd1, also sqlite's default) and
+   stems non-CJK word tokens with the classic
+   Porter algorithm after folding.
    Phase 207: [Ascii] is sqlite's ascii
    tokenizer; [Trigram (case_sensitive,
    remove_diacritics)] is sqlite's trigram
@@ -276,10 +321,11 @@ let other message = Error (D.classified D.Other_error message)
    (remove_diacritics 0/1/2, categories,
    tokenchars/separators overrides -- the
    phase-75 [Sqlite_file.unicode61_options]
-   record); the plain rd2/no-options form
-   normalizes to [Unicode61] / [Porter], so
-   existing registries and sidecars keep their
-   canonical strings. *)
+   record); the plain rd1/no-options form
+   normalizes to [Unicode61] / [Porter], and an
+   explicit rd2 plain form stays
+   [Unicode61_opts] so its canonical string
+   carries the rd2. *)
 type unicode61_options = Sqlite_file.unicode61_options
 
 type tokenizer =
@@ -290,9 +336,27 @@ type tokenizer =
   | Trigram of bool * int
 
 let default_u61_options : unicode61_options =
+  { Sqlite_file.u61_remove_diacritics = 1;
+    u61_categories = None;
+    u61_overrides = [] }
+
+(* Phase 215 keep-old migration: the pre-215
+   bare defaults were rd2.  An absent
+   [_duck_fts_tok] row and a bare [porter] row
+   are the only registry forms that meant rd2
+   without saying so; new registrations never
+   write either form (bare registrations store
+   an explicit rd1 row), so both read back as
+   these explicit-rd2 tokenizers forever. *)
+let legacy_u61_options : unicode61_options =
   { Sqlite_file.u61_remove_diacritics = 2;
     u61_categories = None;
     u61_overrides = [] }
+
+let legacy_unicode61 =
+  Unicode61_opts (false, legacy_u61_options)
+
+let legacy_porter = Unicode61_opts (true, legacy_u61_options)
 
 (* (porter, options) for the unicode61 family;
    [None] for ascii/trigram *)
@@ -327,6 +391,17 @@ let string_of_tokenizer = function
       ^ if rd > 0 then
           " remove_diacritics " ^ string_of_int rd
         else ""
+
+(* Registry storage string: bare forms store an
+   explicit rd1 pin so a new bare registration
+   can never be confused with a legacy absent
+   row / [porter] row; every other tokenizer
+   stores its canonical string (which already
+   carries its rd / options). *)
+let registry_string_of_tokenizer = function
+  | Unicode61 -> "unicode61 remove_diacritics 1"
+  | Porter -> "porter unicode61 remove_diacritics 1"
+  | tokenizer -> string_of_tokenizer tokenizer
 
 (* Spec words: bare words and single-quoted
    values ([categories 'L* N*'], [tokenchars
@@ -398,9 +473,10 @@ let tokenizer_of_string spec =
      remove_diacritics/categories last-wins,
      tokenchars/separators groups accumulate in
      argument order, as sqlite's constructor
-     takes them (phase 75 probes).  The duck
-     default remove_diacritics is 2 (sqlite's
-     bare unicode61 defaults to 1). *)
+     takes them (phase 75 probes).  The default
+     remove_diacritics is 1, sqlite's bare
+     unicode61 / porter default (phase 215;
+     phases 202-214 defaulted to 2). *)
   let parse_u61 porter options =
     let rec go rd categories overrides = function
       | [] ->
@@ -410,7 +486,7 @@ let tokenizer_of_string spec =
               (List.rev overrides)
           in
           if
-            rd = 2 && categories = None && overrides = []
+            rd = 1 && categories = None && overrides = []
           then Ok (if porter then Porter else Unicode61)
           else
             Ok
@@ -443,7 +519,7 @@ let tokenizer_of_string spec =
           | _ -> constructor_error)
       | _ -> constructor_error
     in
-    go 2 None [] options
+    go 1 None [] options
   in
   match spec_words spec with
   | Error _ as e -> e
@@ -523,11 +599,21 @@ let defs db =
         | _ -> None))
       (D.select_all_classified db registry)
 
-(* Tokenizer registered for [name]; an absent side
-   registry (or row) is the unicode61 default, so
-   pre-phase-206 databases read unchanged. *)
+(* Tokenizer registered for [name].  Phase 215
+   keep-old migration: an absent side registry
+   (or row) is a pre-215 bare registration and
+   reads as explicit rd2 ([legacy_unicode61]),
+   and a bare [porter] row -- which only pre-215
+   code wrote -- reads as explicit porter rd2
+   ([legacy_porter]).  New registrations always
+   store a row carrying their rd (bare forms
+   store the explicit rd1 pin), so no new index
+   can be misread as legacy.  A stored
+   [unicode61] row was never written by pre-215
+   code and reads as the bare rd1 spec. *)
 let tokenizer_of db name =
-  if D.table_columns db tok_registry = None then Ok Unicode61
+  if D.table_columns db tok_registry = None then
+    Ok legacy_unicode61
   else
     match D.select_all_classified db tok_registry with
     | Error _ as e -> e
@@ -540,7 +626,8 @@ let tokenizer_of db name =
               | _ -> None)
             rows
         with
-        | None -> Ok Unicode61
+        | None -> Ok legacy_unicode61
+        | Some "porter" -> Ok legacy_porter
         | Some spec -> tokenizer_of_string spec)
 
 let defs_with_tokenizer db =
@@ -557,10 +644,12 @@ let defs_with_tokenizer db =
       in
       go [] all
 
-(* Phase 202 tokenizer: unicode61 remove_diacritics
-   2 (classification [Sqlite_file.fts_is_token_cp],
-   folding [fts_fold_cp 2], combining marks dropped
-   as sqlite drops them) plus a CJK layer.  A run of
+(* Phase 202 tokenizer: unicode61 (classification
+   [Sqlite_file.fts_is_token_cp], folding
+   [fts_fold_cp] at the registered
+   remove_diacritics -- bare rd1 since phase 215,
+   rd2 before -- combining marks dropped as
+   sqlite drops them) plus a CJK layer.  A run of
    CJK codepoints (Han, hiragana, katakana, hangul)
    emits interleaved unigrams and bigrams --
    [c1; c1c2; c2; c2c3; ...; cn] -- so a substring
@@ -2829,11 +2918,17 @@ let forget mgr name =
 (* Returns [Ok changed]: false when the same
    definition already exists (idempotent).  A
    [None] tokenizer is unspecified: a new index
-   gets the unicode61 default and an existing
-   index keeps its tokenizer; an explicit
-   tokenizer differing from an existing index's
-   is a different-definition error (drop and
-   recreate to change tokenizer). *)
+   gets the bare unicode61 default (rd1 since
+   phase 215) and an existing index keeps its
+   tokenizer (a pre-215 legacy index keeps rd2);
+   an explicit tokenizer differing from an
+   existing index's is a different-definition
+   error (drop and recreate to change tokenizer,
+   which is also the legacy-rd2 -> rd1 migration
+   path).  A new index always stores a
+   [_duck_fts_tok] row carrying its rd (bare
+   forms store the explicit rd1 pin), so it can
+   never be read back as a legacy registration. *)
 let create_gen db name table column tokenizer_opt =
   match columns_of_string column with
   | Error _ as e -> e
@@ -2891,25 +2986,25 @@ let create_gen db name table column tokenizer_opt =
                        with
                        | Error _ as e -> e
                        | Ok () -> (
-                           match tokenizer_opt with
-                           | Some
-                               ((Porter | Unicode61_opts _ | Ascii | Trigram _)
-                                as tokenizer) -> (
-                               match
-                                 ensure tok_registry
-                                   [ "name"; "tokenizer" ]
-                               with
-                               | Error _ as e -> e
-                               | Ok () ->
-                                   Result.map
-                                     (fun () -> true)
-                                     (D.insert_classified db
-                                        tok_registry
-                                        [ D.Text name;
-                                          D.Text
-                                            (string_of_tokenizer
-                                               tokenizer) ]))
-                           | Some Unicode61 | None -> Ok true))))))
+                           let tokenizer =
+                             match tokenizer_opt with
+                             | Some tokenizer -> tokenizer
+                             | None -> Unicode61
+                           in
+                           match
+                             ensure tok_registry
+                               [ "name"; "tokenizer" ]
+                           with
+                           | Error _ as e -> e
+                           | Ok () ->
+                               Result.map
+                                 (fun () -> true)
+                                 (D.insert_classified db
+                                    tok_registry
+                                    [ D.Text name;
+                                      D.Text
+                                        (registry_string_of_tokenizer
+                                           tokenizer) ])))))))
 
 let create db name table column =
   create_gen db name table column None

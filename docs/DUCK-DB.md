@@ -19359,8 +19359,10 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   remove_diacritics 2 / porter / porter
   unicode61 / porter unicode61
   remove_diacritics 2（大小写不敏感），
-  默认仍 phase202 unicode61 rd2 + CJK
-  bigram 不变；未知分词器报 no such
+  默认当时仍 phase202 unicode61 rd2 + CJK
+  bigram（裸默认 rd2 已被 phase215 取代为
+  sqlite rd1，旧索引保 rd2，见 phase215 节）；
+  未知分词器报 no such
   tokenizer（同 FTS5），ascii/trigram 报
   unsupported（通用 FTS 无此二者），rd 非
   2 报 error in tokenizer constructor。
@@ -19550,8 +19552,9 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   （Duck_fts.Unicode61_opts 未绑定，rc=1）。
   本段沿 phase206 的 create_with_tokenizer /
   daemon fts_create 第四参数 / 薄客户端接线
-  把 unicode61 参数做实，默认仍 rd2 + CJK
-  bigram 不变；session_search 与
+  把 unicode61 参数做实，默认当时仍 rd2 +
+  CJK bigram（已被 phase215 取代，见下）；
+  session_search 与
   sqlite_file 的 MATCH/导出未动（其
   categories/tokenchars 本已存在，phase75）。
 - 规格解析：unicode61 带 remove_diacritics
@@ -19566,11 +19569,12 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   指令，双引号/无引号/尾随垃圾报 error in
   tokenizer constructor）；rd 只认恰 0/1/2
   （01 亦拒）；空 tokenchars 组归一丢弃，
-  rd2 无参数形归一回 Unicode61/Porter，
+  rd2 无参数形当时归一回 Unicode61/Porter，
   旧注册表与 sidecar 规范串不变。裸
-  unicode61 仍是 duck 默认 rd2（sqlite 裸形
-  默认 rd1，既有偏离保留并明记；显式 rd
-  与 sqlite 对齐）。
+  unicode61 当时仍是 duck 默认 rd2（sqlite
+  裸形默认 rd1，偏离当时保留；已被
+  phase215 取代：裸形改 rd1、旧索引保
+  rd2，见 phase215 节）。
 - 机制（sqlite 3.45.1 实测，复用 phase66/75
   Sqlite_file 表 fts_fold_cp /
   fts_unicode61_is_token）：rd0 不去变音
@@ -19610,11 +19614,14 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   sqlite 单 token 不同）；rd0/1 下 CJK
   不变。
 - 注册与 sidecar：选择以规范规格串存侧
-  注册表 _duck_fts_tok（无行 = unicode61
-  rd2）；同规格异序重注册幂等，异参数报
+  注册表 _duck_fts_tok（当时无行 = unicode61
+  rd2；phase215 后无行是旧库 rd2 遗留形、
+  新裸注册写显式 rd1 pin 行）；同规格异序
+  重注册幂等，异参数报
   different definition（换参数须 drop
   重建），无参 create 保留既有分词器，
-  drop 删行；sidecar 仍 DUCKFTS4，指纹与
+  drop 删行；sidecar 当时仍 DUCKFTS4
+  （phase215 升 DUCKFTS5），指纹与
   saved 分词器串含规范规格，异参数/旧
   magic sidecar 忽略重建。daemon
   fts_create 第四参数与薄客户端同路，
@@ -19649,7 +19656,9 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   TMPDIR 钉 .tmp-build208 并清理，_build-sq
   未提交。
 - 未验证/诚实界：裸 unicode61 默认 rd2 与
-  sqlite rd1 偏离保留（phase202 口径）；
+  sqlite rd1 的偏离当时保留（phase202
+  口径，已被 phase215 取代，见 phase215
+  节）；
   porter ascii / porter trigram 仍明拒；
   tokenchars 含空格/Zs categories 等使
   token 含空格的形只验分词层、未钉差分
@@ -20203,3 +20212,118 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   字节）不先恢复；真实 opencode.db 本体差分、
   FTS 真实语料同序未验；不声称 lion 合并门槛
   满足。
+
+## 第二百一十五阶段（2026-12-26，裸 unicode61/porter 默认 rd2 改齐 sqlite rd1，旧索引保 rd2）
+
+- 选题与红证：phase202–208 明记偏离——裸
+  unicode61（及裸 porter）duck 默认
+  remove_diacritics 2，sqlite 裸形默认 1。
+  本机 sqlite3 3.45.1 实测（测试侧）：裸
+  unicode61、裸 porter、porter unicode61
+  三形与显式 remove_diacritics 1 逐查询同
+  命中/同序/同 bm25（ā 折、越南语 ế/hồ 与
+  希腊 ά 不折、组合标记丢弃），只有显式
+  rd2 把 ế 折成 e；categories/tokenchars/
+  separators 无显式 rd 时 sqlite 构造器同
+  样取 rd1。修前红：新增
+  test_duck_phase215（sqlite fixture 钉入）
+  在旧代码上 264/357、93 fail、rc=1，失败
+  全在裸/porter/categories/tokenchars 无
+  rd 形的 ế/hồ 等区分查询、注册 pin 行、
+  旧库显式 rd2 报告与 DUCKFTS5 magic；
+  显式 rd0/rd2/porter-rd2 fixture 修前全过。
+- 机制（lib/duck_fts.ml）：parse_u61 默认
+  rd 改 1，plain rd1 形归一回
+  Unicode61/Porter（规范串 unicode61 /
+  porter），显式 rd2 plain 形保留
+  Unicode61_opts、规范串带
+  remove_diacritics 2；重复 rd 后胜、空
+  tokenchars 组归一等 phase208 语义不变。
+  显式 rd0/1/2、ascii、trigram 不变，CJK
+  unigram/bigram 层不变（duck 期望）。
+  daemon fts_create 三参/四参裸形与薄客户
+  端、内嵌双子同走 Duck_fts.create /
+  create_with_tokenizer；薄客户端
+  fts_stats 六字段旧 payload（pre-206
+  daemon 只有裸 rd2）读作显式 rd2 遗留形，
+  不误读为新裸 rd1。
+- 迁移口径（保旧，选一明记）：phase215 前
+  注册的索引保持 rd2 查询语义，不静默改
+  读。旧注册表两形在新文法下无歧义且新
+  代码永不再写：_duck_fts_tok 无行（pre-
+  206/裸形/显式 rd2 注册）读作显式
+  unicode61 remove_diacritics 2，porter
+  行（旧裸 porter/显式 rd2 porter）读作
+  porter unicode61 remove_diacritics 2；
+  stats 尾字段对旧索引回显式 rd2 规范串，
+  用户可见。新建索引一律写带 rd 的注册
+  行：裸形写显式 pin 行 unicode61
+  remove_diacritics 1 / porter unicode61
+  remove_diacritics 1（规范串/stats 仍回
+  unicode61 / porter），其余形写规范串。
+  旧索引以裸形（rd1）重注册报 different
+  definition、以显式 rd2 重注册幂等、无
+  参 create 保留 rd2；drop 后重建裸形即
+  显式迁移到 rd1，drop 删 pin 行。理由：
+  分词器是索引定义的一部分，升级不应静
+  默改变既有索引的命中集；新索引与 sqlite
+  对齐，旧索引迁移须用户显式 drop 重建。
+  降级兼容：新 pin 行在旧代码下是显式
+  rd1 opts、语义不变，旧无行/porter 行在
+  旧代码下仍 rd2。
+- sidecar：magic DUCKFTS4→DUCKFTS5、指纹
+  分词版本串 tok2-unicode61rd2-cjkbigram
+  →tok3-unicode61rd1-cjkbigram。旧 sidecar
+  saved 串 unicode61/porter 当时意为 rd2，
+  新代码忽略重建（按注册表解析出的新裸
+  rd1 或旧保 rd2 语义），不误用旧索引；
+  同 magic 异 rd 的外来 sidecar transplant
+  靠指纹+saved 规范串区分、同样重建。
+  phase202–208 的 magic 断言同步 DUCKFTS5，
+  phase206/208 编码旧默认的断言改新语义，
+  计数不变。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 FTS5 生成、fixture 钉入
+  test_duck_phase215，产品代码不 spawn
+  sqlite3）：裸 unicode61/显式 rd0/显式
+  rd2/裸 porter/porter rd2/categories 无
+  rd/tokenchars 无 rd 七形，title/body/
+  extra 三索引列 + id/note 未索引列 13
+  文档（无 CJK，CJK 另作 duck 期望），
+  查询覆盖 ế/e/tiếng/tieng/café/ā/hồ/
+  running/éclair（预组合对组合标记）/
+  İstanbul/ısparta/άlpha/ñandú/straße/
+  ﬀect/列过滤/^/短语/前缀/OR/NEAR/bm25
+  列权重，命中集、序、bm25 逐项对齐
+  （容差 1e-6 相对）；显式 rd1 与 porter
+  unicode61 索引逐查询与裸形同分同序；
+  snippet/highlight 文本逐字对齐（裸形/
+  porter/rd2/tokenchars，含 e 不标 ế 与
+  rd2 下 e 标 [ế] 的区分形）。旧库样本：
+  无行与 porter 行两形在内嵌与 daemon 两
+  路保 rd2、显式 rd2 幂等、裸形重注册被
+  拒、drop 重建迁 rd1、旧 magic 与外来
+  rd1 sidecar 均重建不误读。
+- 验证：新增 test_duck_phase215 357/357
+  ok。phase19–214 与 test_duck_db 基线
+  6624 逐个亲跑，含 phase215 合计
+  6981 ok/0 fail
+  （OPENCODE_DUCK_DAEMON=off；phase77 本轮 18/18 一次全过、无计时
+  抖动；基线段与 phase214 文档 6632 差 8，
+  phase214 已明记该差为环境条件计数（本轮
+  基线段 = phase213 文档 6584 + phase214
+  的 40），旧测试仅同步断言口径、计数
+  不变）。
+  lib+bin 构建 rc=0（4.14.1 -j2，含
+  pty_daemon_main 与 duck_main）。TMPDIR
+  钉 .tmp-build215 并清理，_build-sq 未
+  提交。
+- 未验证/诚实界：旧索引保 rd2 是有意口
+  径——存量库不 drop 重建就仍与 sqlite
+  裸形不一致，stats 显式 rd2 串是可见
+  信号；手工伪造的 _duck_fts_tok
+  unicode61 行（旧代码从未写过）读作裸
+  rd1；porter ascii / porter trigram 仍
+  明拒（sqlite 接受）；真实 opencode.db
+  本体差分、FTS 真实语料同序未验；不声
+  称 lion 合并门槛满足。

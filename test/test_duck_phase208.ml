@@ -1,10 +1,11 @@
 (* Phase 208: unicode61 tokenizer options for the
    generic duck FTS (the phase-195/202/203/204/
    205/206/207 index): [remove_diacritics 0/1]
-   (the duck default stays remove_diacritics 2,
-   phase 202 -- sqlite's own bare [unicode61]
-   defaults to 1, a pre-existing duck deviation
-   kept and documented, explicit values align),
+   (the duck default then stayed
+   remove_diacritics 2, phase 202 -- sqlite's
+   own bare [unicode61] defaults to 1; phase
+   215 aligns the bare default to rd1 and the
+   plain-index checks below follow it),
    [categories '...'] and [tokenchars '...']
    (plus the sibling [separators '...']), alone
    and combined, in any option order, with and
@@ -76,13 +77,15 @@
    [中文] still hits, unlike sqlite).
 
    The choice lives in [_duck_fts_tok] as the
-   canonical spec string (absent row =
-   unicode61 rd2), re-registering with a
+   canonical spec string (absent row then =
+   unicode61 rd2; since phase 215 that is the
+   legacy form and new bare registrations pin
+   explicit rd1), re-registering with a
    different tokenizer is a different-definition
    error (the same spec in another option order
    is the same tokenizer), the tokenizer-less
    [create] keeps an existing tokenizer, [drop]
-   removes the row, and the DUCKFTS4 sidecar
+   removes the row, and the DUCKFTS4 (DUCKFTS5 since phase 215) sidecar
    fingerprint carries the canonical spec, so a
    sidecar built under other options is rebuilt,
    never trusted.
@@ -588,15 +591,15 @@ let () =
        "baz qux a"
      = [ "baz qux a" ]);
   (* spec parsing / canonical form *)
-  check "spec bare unicode61 is duck rd2 default"
+  check "spec bare unicode61 is rd1 default (phase215)"
     (Duck_fts.tokenizer_of_string "unicode61"
      = Ok Duck_fts.Unicode61
      && Duck_fts.tokenizer_of_string
-          "unicode61 remove_diacritics 2"
+          "unicode61 remove_diacritics 1"
         = Ok Duck_fts.Unicode61);
-  check "spec porter rd2 plain"
+  check "spec porter rd1 plain (phase215)"
     (Duck_fts.tokenizer_of_string
-       "porter unicode61 remove_diacritics 2"
+       "porter unicode61 remove_diacritics 1"
      = Ok Duck_fts.Porter);
   check "spec rd0 constructor"
     (match tok_of "unicode61 remove_diacritics 0" with
@@ -786,8 +789,10 @@ let () =
   (* default tokenizer unchanged *)
   check "plain cafe folds diacritic"
     (search_ids db_path db "plain_fts" "cafe" = [ "a01" ]);
-  check "plain vietnamese folds rd2"
-    (search_ids db_path db "plain_fts" "tieng" = [ "a02" ]);
+  check "plain vietnamese kept rd1 (phase215)"
+    (search_ids db_path db "plain_fts" "ế" = [ "a02" ]
+     && search_ids db_path db "plain_fts" "e"
+        = [ "a12"; "a02" ]);
   check "tokenizer_of rd0"
     (Duck_fts.tokenizer_of db "rd0_fts"
      = Ok (tok_of "unicode61 remove_diacritics 0"));
@@ -864,8 +869,8 @@ let () =
     close_out oc
   in
   let raw = read_file sidecar in
-  check "sidecar magic DUCKFTS4"
-    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS4\n");
+  check "sidecar magic DUCKFTS5 (phase215)"
+    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "rd0_fts" with
      | Ok st -> st.Duck_fts.source = "sidecar"

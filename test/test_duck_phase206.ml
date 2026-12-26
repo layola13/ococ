@@ -4,8 +4,10 @@
    [Duck_fts.create_with_tokenizer] / daemon
    [fts_create] fourth argument / thin-client
    [Duck_client.fts_create_tokenizer].  The default
-   stays the phase-202 unicode61 remove_diacritics
-   2 + CJK unigram/bigram tokenizer, unchanged.
+   then stayed the phase-202 unicode61
+   remove_diacritics 2 + CJK unigram/bigram
+   tokenizer (bare rd1 since phase 215; the
+   explicit-rd2 fixture below is unchanged).
    Accepted specs are [unicode61], [unicode61
    remove_diacritics 2], [porter], [porter
    unicode61] and [porter unicode61
@@ -44,9 +46,11 @@
    layer, not of the stemmer.)
 
    The tokenizer choice is stored in a side
-   registry table [_duck_fts_tok] (absent row =
-   unicode61, so pre-phase-206 databases read
-   unchanged; the [_duck_fts] triple and the
+   registry table [_duck_fts_tok] (absent row
+   then = bare unicode61; since phase 215 the
+   absent row is the legacy rd2 form and new
+   bare registrations pin explicit rd1; the
+   [_duck_fts] triple and the
    [fts_list] payload keep their shape).
    Re-registering with the same definition and
    tokenizer is idempotent, a different tokenizer
@@ -54,7 +58,7 @@
    tokenizer-less create keeps an existing
    index's tokenizer.  Dropping an index drops
    its tokenizer row.  The sidecar magic is
-   DUCKFTS4 and each saved index carries its
+   DUCKFTS4 (DUCKFTS5 since phase 215) and each saved index carries its
    tokenizer; the fingerprint includes the
    tokenizer, so a sidecar built under another
    tokenizer (or an old-magic DUCKFTS3 sidecar)
@@ -406,14 +410,20 @@ let () =
      = [ "p11"; "p12"; "p05"; "p01" ]);
   check "plain connection does not stem"
     (search_ids db_path db "docs_plain" "connection" = [ "p02" ]);
-  check "tokenizer_of porter"
-    (Duck_fts.tokenizer_of db "docs_fts" = Ok Duck_fts.Porter);
+  check "tokenizer_of porter rd2 explicit (phase215)"
+    (match Duck_fts.tokenizer_of db "docs_fts" with
+     | Ok tokenizer ->
+         Duck_fts.string_of_tokenizer tokenizer
+         = "porter unicode61 remove_diacritics 2"
+     | Error _ -> false);
   check "tokenizer_of plain"
     (Duck_fts.tokenizer_of db "docs_plain"
      = Ok Duck_fts.Unicode61);
-  check "stats tokenizer porter"
+  check "stats tokenizer porter rd2 explicit (phase215)"
     (match Duck_fts.stats_embedded ~db_path db "docs_fts" with
-     | Ok st -> st.Duck_fts.tokenizer = Duck_fts.Porter
+     | Ok st ->
+         Duck_fts.string_of_tokenizer st.Duck_fts.tokenizer
+         = "porter unicode61 remove_diacritics 2"
      | Error _ -> false);
   check "stats tokenizer plain"
     (match Duck_fts.stats_embedded ~db_path db "docs_plain" with
@@ -422,7 +432,8 @@ let () =
   (* registration semantics *)
   check "recreate same tokenizer idempotent"
     (Duck_fts.create_with_tokenizer db "docs_fts" "docs"
-       "title,body,extra" "porter"
+       "title,body,extra"
+       "porter unicode61 remove_diacritics 2"
      = Ok false);
   check "recreate plain create keeps porter"
     (Duck_fts.create db "docs_fts" "docs" "title,body,extra"
@@ -456,13 +467,13 @@ let () =
      with
      | Error _ -> true
      | Ok _ -> false);
-  check "spec forms parse"
+  check "spec forms parse (bare rd1 since phase215)"
     (Duck_fts.tokenizer_of_string "PORTER Unicode61"
      = Ok Duck_fts.Porter
-     && Duck_fts.tokenizer_of_string "unicode61 remove_diacritics 2"
+     && Duck_fts.tokenizer_of_string "unicode61 remove_diacritics 1"
         = Ok Duck_fts.Unicode61
      && Duck_fts.tokenizer_of_string "porter" = Ok Duck_fts.Porter);
-  (* sidecar: DUCKFTS4, tokenizer carried, foreign
+  (* sidecar: DUCKFTS5 (phase 215), tokenizer carried, foreign
      or old-magic sidecar rebuilt *)
   let sidecar = db_path ^ ".ftsidx" in
   check "sidecar written" (Sys.file_exists sidecar);
@@ -473,8 +484,8 @@ let () =
     content
   in
   let raw = read_file sidecar in
-  check "sidecar magic DUCKFTS4"
-    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS4\n");
+  check "sidecar magic DUCKFTS5 (phase215)"
+    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "docs_fts" with
      | Ok st -> st.Duck_fts.source = "sidecar"

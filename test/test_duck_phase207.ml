@@ -67,11 +67,12 @@
    style, as are other option shapes; an
    unknown name is [no such tokenizer: foo].
    The choice lives in [_duck_fts_tok] (absent
-   row = unicode61), re-registering with a
+   row then = bare unicode61, legacy rd2 since
+   phase 215), re-registering with a
    different tokenizer is a different-definition
    error, the tokenizer-less [create] keeps an
    existing tokenizer, [drop] removes the row,
-   and the DUCKFTS4 sidecar fingerprint carries
+   and the DUCKFTS4 (DUCKFTS5 since phase 215) sidecar fingerprint carries
    the tokenizer, so a foreign-tokenizer or
    old-magic sidecar is rebuilt, never trusted.
 
@@ -570,8 +571,8 @@ let () =
     close_out oc
   in
   let raw = read_file sidecar in
-  check "sidecar magic DUCKFTS4"
-    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS4\n");
+  check "sidecar magic DUCKFTS5 (phase215)"
+    (String.length raw >= 9 && String.sub raw 0 9 = "DUCKFTS5\n");
   check "sidecar loads (source=sidecar)"
     (match Duck_fts.stats_embedded ~db_path db "tri_fts" with
      | Ok st -> st.Duck_fts.source = "sidecar"

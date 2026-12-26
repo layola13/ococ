@@ -564,12 +564,17 @@ let bool_field b = [ if b then "1" else "0" ]
    the FTS5 shape (AND/OR/NOT/NEAR/parentheses).
    Phase 206: [fts_create] takes an optional
    fourth tokenizer argument ([porter] /
-   [unicode61] specs, default unchanged; phase
-   207 adds [ascii] / [trigram] specs, phase 208
-   unicode61 options) and
-   [fts_stats] appends the tokenizer as a
-   trailing field.  Honest bounds in Duck_fts:
-   sidecar persist best-effort. *)
+   [unicode61] specs; phase 207 adds [ascii] /
+   [trigram] specs, phase 208 unicode61
+   options) and [fts_stats] appends the
+   tokenizer as a trailing field.  Phase 215:
+   a new bare registration (three-argument or
+   bare [unicode61]/[porter] fourth argument)
+   is sqlite's rd1 default, while a pre-215
+   legacy index keeps rd2 (its [fts_stats]
+   trailing field reads the explicit rd2 spec)
+   until drop + recreate.  Honest bounds in
+   Duck_fts: sidecar persist best-effort. *)
 let fts_weights_of_string spec =
   if spec = "" then Ok []
   else

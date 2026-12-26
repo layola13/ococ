@@ -1122,7 +1122,12 @@ let fts_create_columns (call : call) name table columns =
    ([remove_diacritics 0] / [categories 'L*'] /
    [tokenchars '-'] and combinations) too; the
    tokenizer-less helpers
-   keep an existing index's tokenizer). *)
+   keep an existing index's tokenizer).  Phase
+   215: bare [unicode61] / [porter] specs (and a
+   tokenizer-less create of a new index) are
+   sqlite's rd1 default; a pre-215 legacy index
+   keeps rd2 and reports it explicitly in
+   [fts_stats]. *)
 let fts_create_tokenizer (call : call) name table column tokenizer =
   Result.map
     (fun _ -> ())
@@ -1265,10 +1270,14 @@ let fts_stats (call : call) name =
       (docs :: terms :: added :: removed :: source :: persisted
        :: rest) -> (
       (* phase 206 appends the tokenizer; the old
-         six-field payload reads as unicode61 *)
+         six-field payload comes from a pre-206
+         daemon whose only tokenizer was the bare
+         rd2 default, so it reads as the legacy
+         explicit-rd2 form (phase 215), not the
+         new bare rd1 [Unicode61] *)
       let tokenizer =
         match rest with
-        | [] -> Ok Duck_fts.Unicode61
+        | [] -> Ok Duck_fts.legacy_unicode61
         | [ spec ] -> Duck_fts.tokenizer_of_string spec
         | _ ->
             Error
