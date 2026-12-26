@@ -111417,4 +111417,203 @@ None, None ));
       && !seen_b = [] && P.current b = []));
 
 
+  (* D370 (self-select, muse96928 booked D369 and directed D370
+     continue, codemode skipped as a line):
+     Event_logger deep boundary. D77 pinned listing/order/snapshot
+     basics and D228 pinned raising/reentrant/self-unsubscribe
+     publish semantics. This pins the deep remainder: exact
+     event_types order, near-miss type spellings, log_entry shape
+     for all five listed types, data aliasing, listener order and
+     event identity, middle/double unsubscribe, same-closure
+     double registration, add/remove during publish snapshot
+     behaviour, raising listener recovery, attach filtering and
+     raising log, instance isolation and scale.
+     Residuals pinned as-is: unsubscribing one registration of
+     the same listener closure removes both registrations
+     (physical filter); a listener removed during publish still
+     runs for that publish, and one added during publish waits
+     for the next; log_entry embeds the event data value itself,
+     not a copy. *)
+  (let module EL = Event_logger in
+   let drop370 (_ : unit -> unit) = () in
+   let ev370 type_ data : EL.event = { EL.type_; data } in
+   check "D370 event_types exact order"
+     (EL.event_types
+      = [ "agent.updated"; "provider.updated"; "model.updated";
+          "command.updated"; "config.updated" ]);
+   check "D370 is_logged near misses rejected"
+     (List.for_all
+        (fun t -> not (EL.is_logged t))
+        [ ""; "updated"; ".updated"; "agent.updated "; " agent.updated";
+          "Agent.updated"; "agent.Updated"; "agent.updated.extra";
+          "agent"; "config.updated\n"; "session.updated";
+          "agent.created" ]
+      && List.for_all EL.is_logged EL.event_types);
+   check "D370 log_entry shape all five"
+     (List.for_all
+        (fun t ->
+          EL.log_entry (ev370 t (Json.Number "7"))
+          = Some
+              (Json.Array
+                 [ Json.String "event";
+                   Json.Object
+                     [ ( "event",
+                         Json.Object
+                           [ ("type", Json.String t);
+                             ("data", Json.Number "7") ] ) ] ]))
+        EL.event_types);
+   check "D370 log_entry none unlisted"
+     (EL.log_entry (ev370 "session.updated" Json.Null) = None
+      && EL.log_entry (ev370 "" Json.Null) = None
+      && EL.log_entry (ev370 "Agent.updated" Json.Null) = None);
+   check "D370 log_entry data aliasing verbatim"
+     (let data =
+        Json.Object
+          [ ("nested", Json.Array [ Json.Bool true; Json.String "x" ]) ]
+      in
+      match EL.log_entry (ev370 "model.updated" data) with
+      | Some
+          (Json.Array
+             [ Json.String "event";
+               Json.Object
+                 [ ( "event",
+                     Json.Object
+                       [ ("type", Json.String "model.updated");
+                         ("data", embedded) ] ) ] ]) ->
+          embedded == data
+      | _ -> false);
+   check "D370 listener order and event identity"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let event = ev370 "agent.updated" Json.Null in
+      List.iter
+        (fun i ->
+          drop370
+            (EL.listen bus (fun e -> seen := (i, e == event) :: !seen)))
+        [ 1; 2; 3 ];
+      EL.publish bus event;
+      List.rev !seen = [ (1, true); (2, true); (3, true) ]);
+   check "D370 unsubscribe middle and double idempotent"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      drop370 (EL.listen bus (fun _ -> seen := 1 :: !seen));
+      let unsub = EL.listen bus (fun _ -> seen := 2 :: !seen) in
+      drop370 (EL.listen bus (fun _ -> seen := 3 :: !seen));
+      unsub ();
+      unsub ();
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      List.rev !seen = [ 1; 3 ]);
+   check "D370 same closure twice unsubscribe one removes both"
+     (let bus = EL.create () in
+      let calls = ref 0 in
+      let listener _ = incr calls in
+      let unsub_first = EL.listen bus listener in
+      drop370 (EL.listen bus listener);
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      let both = !calls in
+      unsub_first ();
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      both = 2 && !calls = 2);
+   check "D370 distinct closures unsubscribe keeps other"
+     (let bus = EL.create () in
+      let calls = ref 0 in
+      let unsub = EL.listen bus (fun _ -> incr calls) in
+      drop370 (EL.listen bus (fun _ -> incr calls));
+      unsub ();
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      !calls = 1);
+   check "D370 add during publish waits next round"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      drop370
+        (EL.listen bus (fun _ ->
+             seen := 1 :: !seen;
+             drop370 (EL.listen bus (fun _ -> seen := 2 :: !seen))));
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      let first = List.rev !seen in
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      first = [ 1 ] && List.rev !seen = [ 1; 1; 2 ]);
+   check "D370 remove during publish still runs this round"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let unsub_second = ref (fun () -> ()) in
+      drop370
+        (EL.listen bus (fun _ ->
+             seen := 1 :: !seen;
+             !unsub_second ()));
+      unsub_second := EL.listen bus (fun _ -> seen := 2 :: !seen);
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      let first = List.rev !seen in
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      first = [ 1; 2 ] && List.rev !seen = [ 1; 2; 1 ]);
+   check "D370 raising listener skips later then recovers"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      let unsub_raiser =
+        EL.listen bus (fun _ -> failwith "d370 boom")
+      in
+      drop370 (EL.listen bus (fun _ -> seen := 2 :: !seen));
+      let raised =
+        try
+          EL.publish bus (ev370 "agent.updated" Json.Null);
+          false
+        with Failure msg -> msg = "d370 boom"
+      in
+      let skipped = !seen = [] in
+      unsub_raiser ();
+      EL.publish bus (ev370 "agent.updated" Json.Null);
+      raised && skipped && !seen = [ 2 ]);
+   check "D370 attach filters and unsubscribe stops"
+     (let bus = EL.create () in
+      let logged = ref [] in
+      let unsub = EL.attach ~bus ~log:(fun e -> logged := e :: !logged) in
+      EL.publish bus (ev370 "config.updated" (Json.String "v"));
+      EL.publish bus (ev370 "session.updated" Json.Null);
+      EL.publish bus (ev370 "" Json.Null);
+      let first = !logged in
+      unsub ();
+      EL.publish bus (ev370 "config.updated" Json.Null);
+      first
+      = [ Json.Array
+            [ Json.String "event";
+              Json.Object
+                [ ( "event",
+                    Json.Object
+                      [ ("type", Json.String "config.updated");
+                        ("data", Json.String "v") ] ) ] ] ]
+      && !logged = first);
+   check "D370 attach raising log propagates bus intact"
+     (let bus = EL.create () in
+      let seen = ref 0 in
+      drop370 (EL.attach ~bus ~log:(fun _ -> failwith "d370 log"));
+      drop370 (EL.listen bus (fun _ -> incr seen));
+      let raised =
+        try
+          EL.publish bus (ev370 "agent.updated" Json.Null);
+          false
+        with Failure msg -> msg = "d370 log"
+      in
+      let skipped = !seen = 0 in
+      EL.publish bus (ev370 "session.updated" Json.Null);
+      raised && skipped && !seen = 1);
+   check "D370 instances independent empty publish noop"
+     (let a = EL.create () and b = EL.create () in
+      let seen = ref 0 in
+      EL.publish a (ev370 "agent.updated" Json.Null);
+      drop370 (EL.listen a (fun _ -> incr seen));
+      EL.publish b (ev370 "agent.updated" Json.Null);
+      let isolated = !seen = 0 in
+      EL.publish a (ev370 "agent.updated" Json.Null);
+      isolated && !seen = 1);
+   check "D370 scale order and long type verbatim unlogged"
+     (let bus = EL.create () in
+      let seen = ref [] in
+      for i = 1 to 100 do
+        drop370 (EL.listen bus (fun _ -> seen := i :: !seen))
+      done;
+      EL.publish bus (ev370 (String.make 1000 'x') Json.Null);
+      List.rev !seen = List.init 100 (fun i -> i + 1)
+      && EL.log_entry (ev370 (String.make 1000 'x') Json.Null) = None
+      && EL.event_types = EL.event_types));
+
   print_endline "test_serve_slice_a ok"
