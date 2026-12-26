@@ -64,7 +64,9 @@ let () =
 
 (* --- autocomplete.tsx options(): an empty search is not capped
        at 10 (only the fuzzysort branch slices); a searched
-       reference list caps the total at 10, files included --- *)
+       reference list caps the total at 10, files included.
+       Searched command prefix families are uncapped since
+       2026-12-26 (plugin families /cxu-...) --- *)
 
 let () =
   let agents =
@@ -89,8 +91,8 @@ let () =
   check "empty command search uncapped"
     (List.length ac.options = 15);
   let ac = refresh "/cmd" (candidates ~commands ()) in
-  check "searched command capped at 10"
-    (List.length ac.options = 10)
+  check "searched prefix commands uncapped"
+    (List.length ac.options = 15)
 
 (* --- autocomplete.tsx matchedAlias: an exact alias wins over a
        prefix alias, and a display already starting with the

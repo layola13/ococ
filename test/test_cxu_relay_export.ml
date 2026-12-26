@@ -213,6 +213,92 @@ let () =
   check "kiro off" ok;
   let _, ok = run "relay-client auggie off" in
   check "auggie off" ok;
+
+  (* inference scenarios (user 2026-12-26 screenshot:
+     anyrouter/codex selected, agy on said no active cxu
+     model): recent cxu entry, non-cxu same-name, multi
+     group unselected, no relay, no key, unsynced *)
+  let state_dir = home ^ "/.local/state/opencode" in
+  ignore (run_capture ("mkdir -p " ^ Filename.quote state_dir));
+  let write_recent provider_id model_id =
+    write_file (state_dir ^ "/model.json")
+      (Printf.sprintf
+         "{\"recent\":[{\"providerID\":%S,\"modelID\":%S}],\"favorite\":[],\"variant\":{}}"
+         provider_id model_id)
+  in
+  let out, ok =
+    run "add anyrouter http://127.0.0.1:9/v1 sk-any openai models=gpt-6.1-sol"
+  in
+  check ("add anyrouter: " ^ out) ok;
+  (* recent cxu entry, config model absent *)
+  write_file (home ^ "/.config/opencode/opencode.json") "{}\n";
+  write_recent "cxu-9-anyrouter-default" "gpt-6.1-sol";
+  let out, ok = run "relay-client agy on" in
+  check ("agy recent cxu: " ^ out)
+    (ok && contains out "anyrouter/default"
+     && contains out "gpt-6.1-sol");
+  let _, ok = run "relay-client agy off" in
+  check "agy off again" ok;
+  (* non-cxu current model, same-named relay *)
+  write_recent "anyrouter" "gpt-6.1-sol";
+  let out, ok = run "relay-client pi on" in
+  check ("pi same-name: " ^ out)
+    (ok && contains out "anyrouter/default"
+     && contains out "same-named relay");
+  let _, ok = run "relay-client pi off" in
+  check "pi off" ok;
+  (* unselected + multi group: inferred, noted *)
+  write_recent "openai" "unknown-model";
+  let out, ok = run "relay-client grok on" in
+  check ("grok inferred: " ^ out)
+    (ok && contains out "inferred relay");
+  let _, ok = run "relay-client grok off" in
+  check "grok off" ok;
+  (* unsynced group: explicit on syncs into config *)
+  let config_path = home ^ "/.config/opencode/opencode.json" in
+  write_file config_path "{}\n";
+  let out, ok = run "relay-client kilo on mock default" in
+  check ("kilo unsynced syncs: " ^ out)
+    (ok && contains out "synced into /model"
+     && contains (read_file config_path) "cxu-4-mock-default");
+  let _, ok = run "relay-client kilo off" in
+  check "kilo off" ok;
+  (* fresh homes: no relay / no key guide, setall single *)
+  let fresh_home label =
+    let dir = Filename.temp_file label "" in
+    Sys.remove dir;
+    Unix.mkdir dir 0o755;
+    dir
+  in
+  let run_in dir args =
+    run_capture
+      ("HOME=" ^ Filename.quote dir ^ " XDG_CONFIG_HOME="
+      ^ Filename.quote (dir ^ "/.config") ^ " XDG_STATE_HOME="
+      ^ Filename.quote (dir ^ "/.local/state") ^ " "
+      ^ Filename.quote cxu ^ " " ^ args)
+  in
+  let empty_home = fresh_home "cxu-export-empty" in
+  let out, ok = run_in empty_home "relay-client agy on" in
+  check ("no relay guides: " ^ out)
+    ((not ok) && contains out "cxu-guide: no relay yet");
+  let out, ok = run_in empty_home "relay-client setall on" in
+  check ("setall no relay single guide: " ^ out)
+    ((not ok) && contains out "cxu-guide: no relay yet"
+     && not (contains out "14 failed"));
+  let nokey_home = fresh_home "cxu-export-nokey" in
+  ignore
+    (run_capture
+       ("mkdir -p "
+       ^ Filename.quote (nokey_home ^ "/.config/opencode")));
+  write_file
+    (nokey_home ^ "/.config/opencode/cxu.json")
+    "{\"providers\":[{\"id\":\"nokey\",\"name\":\"nokey\",\"baseUrl\":\"http://127.0.0.1:9/v1\",\"apiKey\":\"\",\"groups\":[{\"id\":\"default\",\"status\":\"enabled\",\"keys\":[],\"models\":[\"m1\"]}]}]}\n";
+  let out, ok = run_in nokey_home "relay-client claude on" in
+  check ("no key guides: " ^ out)
+    ((not ok) && contains out "has no key yet");
+  let out, ok = run_in nokey_home "relay-client claude on nokey default" in
+  check ("explicit no key guides: " ^ out)
+    ((not ok) && contains out "has no key yet");
   let _, ok = run "gateway stop" in
   check "gateway stop" ok;
   print_endline "test_cxu_relay_export ok"

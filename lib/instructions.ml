@@ -1212,6 +1212,32 @@ let yaml_split_prefix raw =
   in
   go None None raw
 
+(* A mapping key that is an alias node: with a tag or anchor
+   property it is js-yaml's "alias node should not have any
+   properties" parse error; bare, it renders as the aliased
+   scalar, and an undefined name errors. [None] is the error;
+   a non-scalar aliased key keeps its literal text (residual:
+   js-yaml coerces it with String()). Other keys pass through
+   unchanged (par743). *)
+let yaml_alias_key text =
+  let anchor, tag, bare = yaml_split_prefix text in
+  if bare = "" || bare.[0] <> '*' then Some text
+  else if anchor <> None || tag <> None then None
+  else
+    match
+      Hashtbl.find_opt yaml_anchors
+        (trim (String.sub bare 1 (String.length bare - 1)))
+    with
+    | Some (YString value) -> Some value
+    | Some (YBool value) -> Some (string_of_bool value)
+    | Some (YNumber value) ->
+        Some
+          (if Float.is_integer value then
+             string_of_int (int_of_float value)
+           else Printf.sprintf "%g" value)
+    | Some _ -> Some text
+    | None -> None
+
 let yaml_verbatim_known token =
   let prefix = "!<tag:yaml.org,2002:" in
   String.length token > String.length prefix
@@ -1329,8 +1355,9 @@ let yaml_apply_tag tag value =
       | _ -> YInvalid)
   (* Plain, quoted and block scalar text reaches the YString
      branch above (par732/par733 route plain !!int/!!float text
-     there); a YNumber here is an aliased value or parse_value
-     re-applying the tag to the already-resolved scalar. *)
+     there); a YNumber here is parse_value re-applying the
+     tag to the already-resolved scalar (an alias node under
+     a tag never reaches here, par743). *)
   | Some ("!!int" | "!!float" as tag), YNumber number ->
       if
         tag = "!!float"
@@ -1357,7 +1384,7 @@ let yaml_apply_tag tag value =
   | Some "!!binary", YString text ->
       (* js-yaml returns a Buffer, never a string (par171), and
          only for text the binary type resolves (par731): a
-         block scalar or an aliased/quoted string that is not
+         block scalar or a quoted string that is not
          canonical base64 is a parse error. The plain/quoted
          scalar paths check the raw text in yaml_scalar, since
          the parsed value has already lost it (false, 0012, ~). *)
@@ -1367,8 +1394,9 @@ let yaml_apply_tag tag value =
          yaml_scalar already resolved, re-applied by parse_value. *)
       YOther
   | Some "!!binary", YBool bool ->
-      (* An aliased bool reaches here already parsed:
-         true is four base64 characters, false is five. *)
+      (* A bool reaches here already parsed, re-applied by
+         parse_value: true is four base64 characters, false
+         is five. *)
       if yaml_binary_resolves (string_of_bool bool) then YOther
       else YInvalid
   | Some "!!binary", YNumber number ->
@@ -2221,8 +2249,9 @@ let parse_flow ?(js = false) text =
          [!!binary ~] / [!!binary 1e3] do not resolve while
          [!!binary 0012] constructs a Buffer. Capture the raw
          text (and an anchor after the tag) before the untagged
-         resolution loses it; quoted, aliased and collection
-         nodes keep the yaml_apply_tag path. *)
+         resolution loses it; quoted and collection nodes
+         keep the yaml_apply_tag path, and an alias node
+         under the tag errors below (par743). *)
       let flow_anchor = ref None in
       let plain_text =
         if
@@ -2259,10 +2288,18 @@ let parse_flow ?(js = false) text =
           else
             let parsed = yaml_apply_tag (Some token) (YString raw) in
             (match !flow_anchor with
-             | Some name -> Hashtbl.replace yaml_anchors name parsed
-             | None -> ());
+             | Some name when parsed <> YInvalid ->
+                 Hashtbl.replace yaml_anchors name parsed
+             | _ -> ());
             if parsed = YInvalid then None else Some parsed
       | None -> (
+          (* An alias node under this anchor/tag property (or
+             under a second property the recursion reads) is
+             js-yaml's "alias node should not have any
+             properties" error, in flow as in block (par743). *)
+          skip_space ();
+          if (not js) && !pos < length && text.[!pos] = '*' then None
+          else
           match value () with
           | None -> None
           | Some parsed ->
@@ -2270,13 +2307,14 @@ let parse_flow ?(js = false) text =
                 if token.[0] = '!' then yaml_apply_tag (Some token) parsed
                 else parsed
               in
-              if token.[0] = '&' then
+              if token.[0] = '&' && parsed <> YInvalid then
                 Hashtbl.replace yaml_anchors
                   (String.sub token 1 (String.length token - 1))
                   parsed;
               (match !flow_anchor with
-               | Some name -> Hashtbl.replace yaml_anchors name parsed
-               | None -> ());
+               | Some name when parsed <> YInvalid ->
+                   Hashtbl.replace yaml_anchors name parsed
+               | _ -> ());
               (* A nested tag that cannot resolve its node fails
                  the whole flow collection, as js-yaml errors
                  (par728); the js engine keeps YInvalid for
@@ -2367,7 +2405,9 @@ let parse_flow ?(js = false) text =
           then quoted ()
           else
             let raw = plain ":,}" in
-            if raw = "" then None else Some raw
+            if raw = "" then None
+            else if js then Some raw
+            else yaml_alias_key raw
         in
         match key with
         | None -> None
@@ -2493,6 +2533,17 @@ let yaml_scalar raw =
   let anchor, tag, value = yaml_split_prefix raw in
   let parsed =
     if
+      (* An alias node carries no properties of its own: js-yaml
+         throws "alias node should not have any properties" for
+         a tag or an anchor on *alias, whatever the tag would
+         resolve the aliased value as (par743; this supersedes
+         the par731/par735/par736 aliased-content model). The
+         markdown.ts sanitize recovery for a top-level line
+         whose value contains a colon lives in parse_value. *)
+      value <> "" && value.[0] = '*'
+      && (anchor <> None || tag <> None)
+    then YInvalid
+    else if
       (* An unknown verbatim tag recovers as the literal text
          (config/markdown.ts sanitize fallback, par171). *)
       match tag with
@@ -2513,12 +2564,31 @@ let yaml_scalar raw =
     else if value.[0] = '#' then YNull
     else if yaml_plain_invalid value then YInvalid
     else if value.[0] = '*' then
-      match
-        Hashtbl.find_opt yaml_anchors
-          (trim (String.sub value 1 (String.length value - 1)))
-      with
-      | Some aliased -> aliased
-      | None -> YInvalid
+      (* The alias name is one token; only a comment may follow
+         it. An undefined name is js-yaml's "unidentified
+         alias" parse error. Redefining an anchor name is not
+         an error: the table holds the most recent definition,
+         and an alias already read keeps the value it read
+         (par743). *)
+      let stop =
+        let rec find index =
+          if index >= String.length value then index
+          else if value.[index] = ' ' || value.[index] = '\t' then index
+          else find (index + 1)
+        in
+        find 1
+      in
+      let rest =
+        trim (String.sub value stop (String.length value - stop))
+      in
+      if rest <> "" && rest.[0] <> '#' then YInvalid
+      else
+        match
+          Hashtbl.find_opt yaml_anchors
+            (String.sub value 1 (stop - 1))
+        with
+        | Some aliased -> aliased
+        | None -> YInvalid
     else if value.[0] = '[' || value.[0] = '{' then
       match scan_flow value with
       | Flow_invalid | Flow_open -> YInvalid
@@ -2585,7 +2655,7 @@ let yaml_scalar raw =
            constructs decimal 10. A quoted scalar resolves on
            its unquoted text. A collection node falls through to
            yaml_apply_tag, which rejects it (par729); an alias
-           resolves on the aliased value there. *)
+           node under a tag is already YInvalid above (par743). *)
         let text =
           match parsed with
           | YString text when value.[0] = '"' || value.[0] = '\'' -> text
@@ -2618,9 +2688,14 @@ let yaml_scalar raw =
         YString (find 0)
     | _ -> yaml_apply_tag tag parsed
   in
+  (* A node that failed to resolve registers no anchor: where
+     the markdown.ts sanitize retry recovers the line as a
+     literal, the rewrite drops the anchor, and an earlier
+     definition of the same name stays in force (par743). *)
   (match anchor with
-   | Some name -> Hashtbl.replace yaml_anchors name parsed
-   | None -> ());
+   | Some name when parsed <> YInvalid ->
+       Hashtbl.replace yaml_anchors name parsed
+   | _ -> ());
   parsed
 
 let rec yaml_to_json = function
@@ -3107,15 +3182,22 @@ let parse_markdown content =
                         if text = "?" then ""
                         else trim (String.sub text 2 (String.length text - 2))
                       in
+                      (* An alias key with a property, or an
+                         undefined alias key, is a parse error
+                         (par743). *)
                       let key =
-                        match yaml_scalar key_text with
-                        | YString value -> value
-                        | YBool value -> string_of_bool value
-                        | YNumber value ->
-                            if Float.is_integer value then
-                              string_of_int (int_of_float value)
-                            else Printf.sprintf "%g" value
-                        | _ -> key_text
+                        match yaml_alias_key key_text with
+                        | None -> None
+                        | Some _ ->
+                            Some
+                              (match yaml_scalar key_text with
+                               | YString value -> value
+                               | YBool value -> string_of_bool value
+                               | YNumber value ->
+                                   if Float.is_integer value then
+                                     string_of_int (int_of_float value)
+                                   else Printf.sprintf "%g" value
+                               | _ -> key_text)
                       in
                       let colon_line =
                         match peek () with
@@ -3127,8 +3209,9 @@ let parse_markdown content =
                             Some line
                         | _ -> None
                       in
-                      match colon_line with
-                      | Some line ->
+                      match (key, colon_line) with
+                      | None, _ -> None
+                      | Some key, Some line ->
                           advance ();
                           let raw_value =
                             let trimmed = trim line in
@@ -3143,12 +3226,15 @@ let parse_markdown content =
                            with
                            | None -> None
                            | Some value -> entries ((key, value) :: acc))
-                      | None -> entries ((key, YNull) :: acc)
+                      | Some key, None -> entries ((key, YNull) :: acc)
                     end
                     else
                       match entry_of text with
                       | None -> None
                       | Some (key, raw_value) -> (
+                          match yaml_alias_key key with
+                          | None -> None
+                          | Some key ->
                           advance ();
                           (* markdown.ts sanitize only rewrites a
                              top-level line whose key matches
@@ -3238,14 +3324,108 @@ let parse_markdown content =
                a block scalar, i.e. the literal text (par729). *)
             let sanitize_literal =
               sanitize
-              && (match yaml_normalize_tag tag with
-                  | Some
-                      ("!!str" | "!!int" | "!!float" | "!!bool" | "!!null"
-                      | "!!timestamp" | "!!binary") ->
-                      true
-                  | _ -> false)
+              && ((match yaml_normalize_tag tag with
+                   | Some
+                       ("!!str" | "!!int" | "!!float" | "!!bool" | "!!null"
+                       | "!!timestamp" | "!!binary") ->
+                       true
+                   | _ -> false)
+                  (* An alias node that fails on its own line --
+                     a property on the alias, an undefined name,
+                     trailing junk -- is invalid YAML alone
+                     whatever property it carries (a collection
+                     or unknown tag, a bare anchor, none), so a
+                     colon in the value recovers the literal
+                     text the same way (par743). *)
+                  || bare <> "" && bare.[0] = '*')
               && bare <> ""
               && String.contains raw ':'
+            in
+            (* A verbatim tag on a flow collection that fails --
+               a collection tag's failed resolve, an unknown
+               tag, invalid flow syntax, trailing junk, or a
+               multi-line flow under a scalar tag -- recovers
+               the same way: the tag supplies the colon and
+               keeps the value from starting with [ or {, which
+               sanitize leaves alone, and the line alone is
+               invalid (an unclosed first line always is)
+               (par741). Shorthand collection tags stay the
+               collection-tag residual. *)
+            let verbatim_tag =
+              match tag with
+              | Some token ->
+                  String.length token > 3
+                  && String.sub token 0 2 = "!<"
+                  && token.[String.length token - 1] = '>'
+              | None -> false
+            in
+            let unknown_verbatim =
+              match tag with
+              | Some token ->
+                  verbatim_tag && String.contains token ':'
+                  && not (yaml_verbatim_known token)
+              | None -> false
+            in
+            let flow_sanitize =
+              sanitize && String.contains raw ':' && bare <> ""
+              && (bare.[0] = '[' || bare.[0] = '{')
+              && (verbatim_tag || sanitize_literal)
+            in
+            (* The sanitize rewrite drops anchors, including any
+               defined inside the flow collection, so a literal
+               recovery restores the anchors from before it. *)
+            let flow_anchors =
+              if flow_sanitize then Some (Hashtbl.copy yaml_anchors)
+              else None
+            in
+            (* The literal sanitize builds from this line and
+               the following lines unchanged: blank or indented
+               lines join it dedented by the two spaces
+               sanitize inserts (sanitize only reaches a
+               top-level line, so indent is 0), trailing blanks
+               stripped by its |-; a line indented by one ends
+               the rewritten block scalar and leaves a stray
+               indented line, still a parse error (par740). *)
+            let flow_literal following =
+              (match flow_anchors with
+               | Some snapshot ->
+                   Hashtbl.clear yaml_anchors;
+                   Hashtbl.iter (Hashtbl.replace yaml_anchors) snapshot
+               | None -> ());
+              let rec collect acc = function
+                | line :: tail
+                  when trim line = "" || indent_of line > indent ->
+                    collect (line :: acc) tail
+                | rest -> (List.rev acc, rest)
+              in
+              let collected, rest = collect [] following in
+              lines := rest;
+              if
+                List.exists
+                  (fun line -> trim line <> "" && indent_of line < 2)
+                  collected
+              then None
+              else
+                let body =
+                  List.map
+                    (fun line ->
+                      if trim line = "" then ""
+                      else String.sub line 2 (String.length line - 2))
+                    collected
+                in
+                let rec drop_trailing_blank = function
+                  | [] -> []
+                  | "" :: tail
+                    when List.for_all (fun line -> line = "") tail ->
+                      []
+                  | head :: tail -> head :: drop_trailing_blank tail
+                in
+                let literal =
+                  String.concat "\n"
+                    (trim raw :: drop_trailing_blank body)
+                in
+                if yaml_nonprintable literal then None
+                else Some (YString literal)
             in
             let finish value =
               let value =
@@ -3259,25 +3439,114 @@ let parse_markdown content =
                 | _ -> yaml_apply_tag tag value
               in
               (match anchor with
-               | Some name -> Hashtbl.replace yaml_anchors name value
-               | None -> ());
+               | Some name when value <> YInvalid ->
+                   Hashtbl.replace yaml_anchors name value
+               | _ -> ());
               (* A tag that cannot resolve its block node is a
                  js-yaml parse error for the whole frontmatter,
                  like the scalar/flow paths (par728). *)
               if value = YInvalid then None else Some value
             in
-            if
-              bare = ""
-              || bare.[0] = '#'
-                 && (tag = None || not (String.contains raw ':'))
-            then
+            let tag_unknown = function
+              | None
+              | Some
+                  ("!" | "!!str" | "!!int" | "!!float" | "!!bool"
+                  | "!!null" | "!!timestamp" | "!!binary" | "!!seq"
+                  | "!!map" | "!!set" | "!!omap" | "!!pairs") ->
+                  false
+              | Some _ -> true
+            in
+            let unknown_tag = tag_unknown (yaml_normalize_tag tag) in
+            (* A bare tag whose node follows (or is absent) reaches
+               the markdown.ts sanitize retry exactly when the
+               key line is invalid YAML on its own and its value
+               contains a colon: !!int/!!float/!!bool/!!timestamp
+               and any unknown tag do not resolve an empty node
+               (a verbatim tag supplies the colon, a shorthand or
+               colon-free verbatim tag needs one in the trailing
+               comment), while !!str/!!binary/!!null/! and the
+               collection tags resolve it, so their following-line
+               failures stay errors (par742). *)
+            let following_sanitize =
+              sanitize && String.contains raw ':'
+              && (unknown_tag
+                 ||
+                 match yaml_normalize_tag tag with
+                 | Some ("!!int" | "!!float" | "!!bool" | "!!timestamp") ->
+                     true
+                 | _ -> false)
+            in
+            (* The sanitize rewrite of the key line as a block
+               scalar holding the literal value, following lines
+               unchanged: the literal tag line plus the following
+               indented/blank lines dedented by the two spaces
+               sanitize inserts, trailing blanks stripped by its
+               |-, as in the block-scalar recovery (par740). The
+               rewrite drops any anchor defined on the key or
+               following lines, so restore the anchors from
+               before the attempt. *)
+            let recover_following following anchors =
+              let rec collect acc = function
+                | line :: tail
+                  when trim line = "" || indent_of line > indent ->
+                    collect (line :: acc) tail
+                | _ -> List.rev acc
+              in
+              let collected = collect [] following in
+              if
+                List.exists
+                  (fun line -> trim line <> "" && indent_of line < 2)
+                  collected
+              then
+                (* A following line indented by one ends the
+                   rewritten block scalar and leaves a stray
+                   indented line: still a parse error. *)
+                None
+              else
+                let body =
+                  List.map
+                    (fun line ->
+                      if trim line = "" then ""
+                      else String.sub line 2 (String.length line - 2))
+                    collected
+                in
+                let rec drop_trailing_blank = function
+                  | [] -> []
+                  | "" :: tail
+                    when List.for_all (fun line -> line = "") tail ->
+                      []
+                  | head :: tail -> head :: drop_trailing_blank tail
+                in
+                let literal =
+                  String.concat "\n"
+                    (trim raw :: drop_trailing_blank body)
+                in
+                if yaml_nonprintable literal then None
+                else begin
+                  Hashtbl.clear yaml_anchors;
+                  Hashtbl.iter (Hashtbl.replace yaml_anchors) anchors;
+                  let rec drop count = function
+                    | _ :: tail when count > 0 -> drop (count - 1) tail
+                    | rest -> rest
+                  in
+                  lines := drop (List.length collected) following;
+                  Some (YString literal)
+                end
+            in
+            if bare = "" || bare.[0] = '#' then
               (* Empty, a comment-only value, or a bare anchor/tag
-                 whose node follows. A tag followed by a comment
-                 containing a colon keeps the plain path below:
-                 its markdown sanitize literal recovery is the
-                 verbatim residual. *)
-              match peek () with
-              | Some line when indent_of line > indent -> (
+                 whose node follows. Snapshot the following lines
+                 and anchors before peek/attempt consume them:
+                 the sanitize literal below is built from them
+                 (par742). *)
+              let following = !lines in
+              let anchors =
+                if following_sanitize then Hashtbl.copy yaml_anchors
+                else Hashtbl.create 0
+              in
+              let attempt =
+                match peek () with
+                | Some line when indent_of line > indent -> (
                   let line_indent = indent_of line in
                   let text =
                     trim
@@ -3291,10 +3560,11 @@ let parse_markdown content =
                      on the next line is the explicit-tag error,
                      !!str over ~ is "~", !!binary over 0012 is a
                      Buffer (par737). Collections keep the
-                     parse_node path; an unknown tag keeps failing
-                     here (its sanitize literal recovery is the
-                     verbatim residual). The scalar is parsed at
-                     the key's indent so plain continuation lines
+                     parse_node path; an unknown tag fails here,
+                     recovered only by the sanitize literal below
+                     on a top-level simple-key line (par742). The
+                     scalar is parsed at the key's indent so plain
+                     continuation lines
                      at the scalar's own indent fold in, while
                      sibling keys stop it. *)
                   let scalar_line =
@@ -3325,10 +3595,16 @@ let parse_markdown content =
                     in
                     (* Anchor and tag may split across the two
                        lines, but a duplicated property is a
-                       js-yaml parse error. *)
+                       js-yaml parse error. An unknown tag on the
+                       following line alone is an error too: the
+                       same-line literal recovery in yaml_scalar
+                       belongs to a top-level key line, not to an
+                       indented node (par742). *)
                     if
                       (anchor <> None && inner_anchor <> None)
                       || (tag <> None && inner_tag <> None)
+                      || tag = None
+                         && tag_unknown (yaml_normalize_tag inner_tag)
                     then None
                     else begin
                       advance ();
@@ -3350,14 +3626,32 @@ let parse_markdown content =
                   end
                   else
                     match parse_node line_indent with
-                    | Some value -> finish value
+                    | Some value ->
+                        if unknown_tag then None else finish value
                     | None -> None)
-              | _ ->
-                  finish
-                    (match tag with
-                     | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!") ->
-                         YString ""
-                     | _ -> YNull)
+                | _ ->
+                    if unknown_tag then None
+                    else
+                      finish
+                        (match tag with
+                         | Some
+                             ("!!str" | "!<tag:yaml.org,2002:str>" | "!") ->
+                             YString ""
+                         | _ -> YNull)
+              in
+              match attempt with
+              | Some value when following_sanitize -> (
+                  (* A stray indented line after a resolving node
+                     fails the whole parse, so the sanitize retry
+                     still recovers the literal (par742). *)
+                  match peek () with
+                  | Some line when indent_of line > indent ->
+                      recover_following following anchors
+                  | _ -> Some value)
+              | Some value -> Some value
+              | None when following_sanitize ->
+                  recover_following following anchors
+              | None -> None
             else if bare.[0] = '|' || bare.[0] = '>' then
               (* Block scalar header: [|>] then an optional chomping
                  and indent indicator in either order, then spaces
@@ -3500,22 +3794,74 @@ let parse_markdown content =
                   if yaml_nonprintable literal then None
                   else Some (YString literal)
               else None
-            else if flow_open bare then begin
-              let joined = ref bare in
-              let rec join () =
-                if not (flow_open !joined) then ()
-                else
-                  match !lines with
-                  | [] -> ()
-                  | line :: tail ->
-                      lines := tail;
-                      joined := !joined ^ "\n" ^ line;
-                      join ()
-              in
-              join ();
-              match yaml_scalar !joined with
-              | YInvalid -> None
-              | value -> finish value
+            else if bare.[0] = '[' || bare.[0] = '{' then begin
+              (* A flow collection node. An unknown verbatim tag
+                 on it is a js-yaml parse error; only the
+                 sanitize retry above recovers it, and only on a
+                 top-level simple-key line, so nested
+                 occurrences error instead of keeping the
+                 literal text or the collection (par741). *)
+              let following = !lines in
+              if unknown_verbatim then
+                if flow_sanitize then flow_literal following else None
+              else if flow_open bare then begin
+                let joined = ref bare in
+                let rec join () =
+                  if not (flow_open !joined) then ()
+                  else
+                    match !lines with
+                    | [] -> ()
+                    | line :: tail ->
+                        lines := tail;
+                        joined := !joined ^ "\n" ^ line;
+                        join ()
+                in
+                join ();
+                match yaml_scalar !joined with
+                | YInvalid ->
+                    if flow_sanitize then flow_literal following
+                    else None
+                | value -> (
+                    match finish value with
+                    | None ->
+                        if flow_sanitize then flow_literal following
+                        else None
+                    | Some _ as result ->
+                        (* A resolving multi-line flow is
+                           untouched, unless a stray indented
+                           line after it fails the document:
+                           its first line alone is invalid, so
+                           sanitize rewrites it and the stray
+                           line joins the literal. A valid
+                           closed line alone is not rewritten
+                           that way, below. *)
+                        let rec extra = function
+                          | line :: tail
+                            when trim line = ""
+                                 || indent_of line > indent ->
+                              (trim line <> ""
+                              && (trim line).[0] <> '#')
+                              || extra tail
+                          | _ -> false
+                        in
+                        if flow_sanitize && extra !lines then
+                          flow_literal following
+                        else result)
+              end
+              else
+                match
+                  yaml_scalar
+                    (if anchor = None && tag = None then bare else raw)
+                with
+                | YInvalid ->
+                    if flow_sanitize then flow_literal following
+                    else None
+                | value -> (
+                    match finish value with
+                    | None ->
+                        if flow_sanitize then flow_literal following
+                        else None
+                    | result -> result)
             end
             else if
               (bare.[0] = '"' || bare.[0] = '\'')
@@ -3601,8 +3947,59 @@ let parse_markdown content =
               in
               match yaml_scalar text with
               | YInvalid ->
-                  if sanitize_literal then Some (YString (trim raw))
-                  else None
+                  if not sanitize_literal then None
+                  else if bare.[0] <> '*' then
+                    Some (YString (trim raw))
+                  else
+                    (* The sanitize rewrite is a |- block scalar
+                       holding the literal value, with the
+                       following lines unchanged: indented lines
+                       join the block dedented by the two spaces
+                       sanitize inserts, trailing blanks are
+                       stripped, and a line indented by one ends
+                       the block and leaves a stray line, still
+                       an error (par740's block-scalar shape,
+                       par743). *)
+                    let rec collect acc = function
+                      | line :: tail
+                        when trim line = "" || indent_of line > indent ->
+                          collect (line :: acc) tail
+                      | rest -> (List.rev acc, rest)
+                    in
+                    let collected, rest = collect [] !lines in
+                    lines := rest;
+                    if
+                      List.exists
+                        (fun line ->
+                          trim line <> "" && indent_of line < 2)
+                        collected
+                    then None
+                    else
+                      let body =
+                        List.map
+                          (fun line ->
+                            if trim line = "" then ""
+                            else
+                              String.sub line 2
+                                (String.length line - 2))
+                          collected
+                      in
+                      let rec drop_trailing_blank = function
+                        | [] -> []
+                        | "" :: tail
+                          when List.for_all
+                                 (fun line -> line = "")
+                                 tail ->
+                            []
+                        | head :: tail ->
+                            head :: drop_trailing_blank tail
+                      in
+                      let literal =
+                        String.concat "\n"
+                          (trim raw :: drop_trailing_blank body)
+                      in
+                      if yaml_nonprintable literal then None
+                      else Some (YString literal)
               | value -> finish value
             end
           in

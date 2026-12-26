@@ -195,7 +195,8 @@ let () =
   check "slash glued then inner" (slash_at "x /a/b" = None);
 
   (* autocomplete options: an empty search is not capped at 10,
-     a searched one is; reference order is skills, references,
+     a searched prefix family is not either (2026-12-26); reference
+     order is skills, references,
      agents, then files *)
   let command i =
     Tui_input.completion_option ~kind:Tui_input.OCommand
@@ -215,8 +216,8 @@ let () =
   in
   check "empty command search uncapped"
     (List.length (options_of "/" candidates) = 15);
-  check "searched commands capped"
-    (List.length (options_of "/cmd" candidates) = 10);
+  check "searched prefix commands uncapped"
+    (List.length (options_of "/cmd" candidates) = 15);
   let named kind name =
     Tui_input.completion_option ~kind ~display:("@" ^ name) name
   in

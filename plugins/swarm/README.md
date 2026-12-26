@@ -30,9 +30,16 @@ All through the single `swarm` tool, `action` field:
   mark `retired`, free the pool slot. **Retired names are
   never reusable** (stale board signals must not address a
   new worker). Worktree is kept unless `removeWorktree`.
-- `pool.list` — workers (name/role/model/modelRule/state/
-  pid/worktree/branch/task/outputTail/exitCode/allocations),
-  retired names, config, allocation rules, state path.
+- `pool.list {scope?}` — workers (name/role/model/modelRule/
+  state/pid/worktree/branch/task/outputTail/exitCode/
+  allocations/coordinatorSessionID), retired names, config,
+  allocation rules, state path. Workers bind to their
+  coordinator session at create/dispatch; by default only
+  this session's workers list (`scope:"session"`,
+  `otherSessionWorkers` counts the rest), `scope:"all"` is
+  the explicit global view. The `/swarm` panel is likewise
+  session-scoped by default with a labelled global toggle,
+  so a new conversation never shows old workers as residue.
 - `board.post {text, channel?, kind?, from?, to?, taskId?,
   meta?}` — append to the board log, monotonic `seq`.
   `workflow.log` is a post with `kind:"log"`.

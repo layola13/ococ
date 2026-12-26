@@ -52,7 +52,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.202)";
+      "  OpenCode command line interface (opencode-fast 0.1.203)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -5467,6 +5467,7 @@ let tui_plugin_dispatch_hook :
      (Tui_plugin_js.toast -> unit) ->
      string ->
      string option ->
+     string ->
      Tui_plugin_js.toast list * Json.t option * Json.t option
      * string option * string option * string option)
     option
@@ -19407,6 +19408,61 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 find ()
               end
               else None));
+  (* Plugin prompt-prefix intercept (cxu share strings):
+     paste/submit of a plugin-declared prefix dispatches the
+     command instead of the model. Waking the lazy load is
+     limited to single-token long strings (share format), so
+     ordinary prompts/pastes never spawn plugins. *)
+  Tui_app.plugin_prompt_prefix_hook :=
+    (fun trimmed ->
+      let find () =
+        match !tui_plugin_commands_hook with
+        | None -> None
+        | Some commands ->
+            List.find_map
+              (fun (c : Tui_plugin_js.command) ->
+                match (c.id, c.prompt_prefix) with
+                | Some id, Some prefix
+                  when String.length trimmed
+                       >= String.length prefix + 8
+                       && String.sub trimmed 0
+                            (String.length prefix)
+                          = prefix ->
+                    Some id
+                | _ -> None)
+              (commands ())
+      in
+      match find () with
+      | Some _ as found -> found
+      | None ->
+          let single_token =
+            String.length trimmed >= 16
+            && not
+                 (String.exists
+                    (fun c -> c = ' ' || c = '\t' || c = '\n')
+                    trimmed)
+          in
+          if
+            (not single_token)
+            || (!tui_plugins_started
+                && not (deferred_plugins_pending ctx))
+          then None
+          else begin
+            (match !tui_plugin_startup_hook with
+             | Some start -> (try start ctx with _ -> ())
+             | None -> ());
+            match find () with
+            | Some _ as found -> found
+            | None ->
+                if deferred_plugins_pending ctx then begin
+                  run_deferred_plugins ctx;
+                  (match !tui_plugin_startup_hook with
+                   | Some start -> (try start ctx with _ -> ())
+                   | None -> ());
+                  find ()
+                end
+                else None
+          end);
   (* typed server commands (/review, /init, /automation, config,
      MCP prompt, plugin transform) execute like session.command *)
   Tui_app.server_command_hook :=
@@ -20642,14 +20698,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 (!last_plugin_slot_texts, [])
               end);
           on_plugin_command =
-            (fun on_dialog on_toast id input ->
+            (fun on_dialog on_toast id input session_id ->
               Mutex.lock plugin_pipe_mutex;
               Fun.protect
                 ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
                 (fun () ->
                   match !tui_plugin_dispatch_hook with
                   | Some dispatch ->
-                      dispatch on_dialog on_toast id input
+                      dispatch on_dialog on_toast id input session_id
                   | None -> ([], None, None, None, None, None)));
           on_service_restart =
             (fun () ->
@@ -27746,7 +27802,7 @@ let () =
                       match tui_plugin_entry_of_id ctx id with
                       | None -> ()
                       | Some entry -> (
-                          match Tui_plugin_js.load entry with
+                          match Tui_plugin_js.load ~on_reverse:Plugin_wiring.on_reverse entry with
                           | Ok loaded ->
                               Hashtbl.remove tui_plugin_failed id;
                               Hashtbl.replace tui_plugin_hosts id loaded;
@@ -27793,6 +27849,7 @@ let () =
                       slash_name = None;
                       slash_aliases = [];
                       slash_arguments = false;
+                      prompt_prefix = None;
                       context_menu = None;
                       bind = None;
                       bind_disabled = false;
@@ -27869,7 +27926,7 @@ let () =
         | None -> ());
   tui_plugin_dispatch_hook :=
     Some
-      (fun on_dialog on_toast id input ->
+      (fun on_dialog on_toast id input session_id ->
         let find_host () =
           List.find_opt
             (fun (loaded : Tui_plugin_js.loaded) ->
@@ -27899,7 +27956,7 @@ let () =
         | Some loaded -> (
             match
               Tui_plugin_js.dispatch ~on_dialog ~on_toast loaded ~id
-                ?input ()
+                ?input ~session_id ()
             with
             | Ok toasts ->
                 ( toasts,
@@ -27996,7 +28053,7 @@ let () =
                   match tui_plugin_entry_of_id ctx id with
                   | None -> Ok ([], [], 0)
                   | Some entry -> (
-                      match Tui_plugin_js.load entry with
+                      match Tui_plugin_js.load ~on_reverse:Plugin_wiring.on_reverse entry with
                       | Error message -> Error message
                       | Ok loaded ->
                           Hashtbl.replace tui_plugin_hosts id loaded;

@@ -144,6 +144,9 @@ let swarm_tool =
                              "{cheap,standard,strong} tier model mapping" );
                        ] );
                    ("providerID", string_prop "Quota provider filter");
+                   ( "scope",
+                     string_prop
+                       "pool.list scope: session (default, only this                         coordinator session's workers) | all (explicit                         global view incl. other/legacy workers)" );
                    ( "limit",
                      Json.Object [ ("type", Json.String "integer") ] );
                    ("meta", Json.Object [ ("description", Json.String "Board metadata") ]);
