@@ -455,3 +455,4 @@
   S328 session/auth import dotdot-path normalize fix on seg295 carrier, true increment.
   S329 session/auth import absolute-path probe on seg295 carrier, zero-increment coverage.
   S330 session/auth import dot-slash-path probe on seg295 carrier, zero-increment coverage.
+  S331 session/auth import trailing-slash-dir probe on seg295 carrier, zero-increment coverage.
