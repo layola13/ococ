@@ -166,8 +166,39 @@ let redact text =
                 incr j
               done;
               if !j < n && is_token_char text.[!j] then begin
-                Buffer.add_string buf "[redacted]";
-                go (skip_token !j)
+                (* An auth scheme is not the credential: for
+                   "authorization: Bearer <cred>" keep the scheme
+                   and redact the token after it, instead of
+                   eating "Bearer" as the value and leaving the
+                   credential in the log (D424, muse 97695). *)
+                let scheme_len =
+                  if starts_with_at !j "bearer" then 6
+                  else if starts_with_at !j "basic" then 5
+                  else 0
+                in
+                let after = !j + scheme_len in
+                if
+                  scheme_len > 0 && after < n
+                  && (text.[after] = ' ' || text.[after] = '\t')
+                then begin
+                  let k = ref after in
+                  while !k < n && (text.[!k] = ' ' || text.[!k] = '\t') do
+                    incr k
+                  done;
+                  if !k < n && is_token_char text.[!k] then begin
+                    Buffer.add_string buf (String.sub text !j (!k - !j));
+                    Buffer.add_string buf "[redacted]";
+                    go (skip_token !k)
+                  end
+                  else begin
+                    Buffer.add_string buf "[redacted]";
+                    go (skip_token !j)
+                  end
+                end
+                else begin
+                  Buffer.add_string buf "[redacted]";
+                  go (skip_token !j)
+                end
               end
               else go !j
           | None ->

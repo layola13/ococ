@@ -148,8 +148,38 @@ fn dl_redact(text: Str) -> Str {
                     j = j + 1;
                 }
                 if j < text.len && dl_is_token_char(str_byte(text, j)) {
-                    out = dl_push_str(out, dl_lit("[redacted]"));
-                    i = dl_skip_token(text, j);
+                    // D424: an auth scheme is not the credential;
+                    // keep Bearer/Basic and redact the token after
+                    // it (mirrors lib/debug_log.ml).
+                    let scheme_len: u64 = 0;
+                    if dl_starts_with_at(lower, j, dl_lit("bearer")) {
+                        scheme_len = 6;
+                    } else if dl_starts_with_at(lower, j, dl_lit("basic")) {
+                        scheme_len = 5;
+                    };
+                    let after: u64 = j + scheme_len;
+                    let handled: bool = false;
+                    if scheme_len > 0 && after < text.len
+                        && (str_byte(text, after) == 32
+                            || str_byte(text, after) == 9) {
+                        let k: u64 = after;
+                        while k < text.len
+                            && (str_byte(text, k) == 32
+                                || str_byte(text, k) == 9) {
+                            k = k + 1;
+                        }
+                        if k < text.len
+                            && dl_is_token_char(str_byte(text, k)) {
+                            out = dl_push_range(out, text, j, k - j);
+                            out = dl_push_str(out, dl_lit("[redacted]"));
+                            i = dl_skip_token(text, k);
+                            handled = true;
+                        };
+                    };
+                    if !handled {
+                        out = dl_push_str(out, dl_lit("[redacted]"));
+                        i = dl_skip_token(text, j);
+                    };
                 } else {
                     i = j;
                 };

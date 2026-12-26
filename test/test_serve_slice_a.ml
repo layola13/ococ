@@ -123886,9 +123886,10 @@ None, None ));
      stays off, second init is a no-op, log/write_line no-op,
      path None, reset). Residuals pinned as-is: env spellings
      are case-sensitive beyond TRUE, redact has no word boundary
-     (mytoken and tokenize both redact), authorization redacts
-     only the Bearer word and leaves the credential after it,
-     and a negative truncate max raises Invalid_argument. *)
+     (mytoken and tokenize both redact) and a negative truncate
+     max raises Invalid_argument. (The authorization/Bearer
+     credential retention pinned here was ruled a defect by muse
+     97695 and fixed in D424; the check below now pins the fix.) *)
   let module DL422 = Debug_log in
   check "D422 args empty and unrelated"
     (not (DL422.args_enabled [])
@@ -123984,9 +123985,9 @@ None, None ));
   check "D422 redact no word boundary"
     (DL422.redact "mytoken=abc" = "mytoken=[redacted]"
      && DL422.redact "tokenize=abc" = "token[redacted]");
-  check "D422 redact authorization leaves credential"
+  check "D422 redact authorization bearer fixed D424"
     (DL422.redact "authorization: Bearer abc"
-     = "authorization: [redacted] abc"
+     = "authorization: Bearer [redacted]"
      && DL422.redact "bearer token=abc" = "bearer [redacted]");
   let tmp422 = Filename.temp_file "d422" ".txt" in
   let oc422 = open_out tmp422 in
@@ -124211,5 +124212,55 @@ None, None ));
   check "D423 sixel alpha 128 equals 255"
     (TG423.sixel_encode ~width:1 ~height:1 "\255\000\000\128"
      = TG423.sixel_encode ~width:1 ~height:1 red423);
+
+
+  (* D424 (muse 97695): fix Debug_log.redact Bearer credential
+     retention. A sensitive key whose value is an auth scheme
+     (Bearer/Basic) must keep the scheme and redact the token
+     after it, in both lib/debug_log.ml and the SLA mirror
+     sla/crates/debug_log. Scheme alone or glued to the
+     credential still redacts as one value; other keys and
+     plain values are unchanged. *)
+  let module DL424 = Debug_log in
+  check "D424 authorization bearer colon"
+    (DL424.redact "authorization: Bearer abc123 rest"
+     = "authorization: Bearer [redacted] rest");
+  check "D424 authorization bearer case and equals"
+    (DL424.redact "Authorization=BEARER abc123"
+     = "Authorization=BEARER [redacted]"
+     && DL424.redact "AUTHORIZATION: bearer abc123"
+        = "AUTHORIZATION: bearer [redacted]");
+  check "D424 authorization basic"
+    (DL424.redact "authorization: Basic dXNlcjpwYXNz end"
+     = "authorization: Basic [redacted] end");
+  check "D424 bearer extra spaces tab"
+    (DL424.redact "authorization: Bearer  abc123"
+     = "authorization: Bearer  [redacted]"
+     && DL424.redact "authorization:\tBearer\tabc123"
+        = "authorization:\tBearer\t[redacted]");
+  check "D424 quoted bearer"
+    (DL424.redact "authorization: \"Bearer abc123\""
+     = "authorization: \"Bearer [redacted]\"");
+  check "D424 other key bearer value"
+    (DL424.redact "token=Bearer abc123" = "token=Bearer [redacted]"
+     && DL424.redact "secret: Basic abc123" = "secret: Basic [redacted]");
+  check "D424 scheme alone redacts"
+    (DL424.redact "authorization: Bearer" = "authorization: [redacted]"
+     && DL424.redact "authorization: Bearer " = "authorization: [redacted] ");
+  check "D424 glued scheme redacts whole"
+    (DL424.redact "authorization: Bearerabc123"
+     = "authorization: [redacted]");
+  check "D424 non scheme value unchanged shape"
+    (DL424.redact "authorization: abc123" = "authorization: [redacted]"
+     && DL424.redact "authorization: Digest abc123"
+        = "authorization: [redacted] abc123");
+  check "D424 bearer credential charset stop"
+    (DL424.redact "authorization: Bearer abc123, next"
+     = "authorization: Bearer [redacted], next");
+  check "D424 bare bearer still"
+    (DL424.redact "Bearer abc123" = "Bearer [redacted]"
+     && DL424.redact "bearer abc123 rest" = "bearer [redacted] rest");
+  check "D424 plain bearer word no key"
+    (DL424.redact "the bearer of news" = "the bearer [redacted] news");
 
   print_endline "test_serve_slice_a ok"
