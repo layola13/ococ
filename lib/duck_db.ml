@@ -16557,16 +16557,22 @@ external punch_hole : Unix.file_descr -> int -> int -> bool
    [Gc.compact], never per batch.  See duck_stubs.c. *)
 external malloc_trim : unit -> bool = "ocaml_duck_malloc_trim"
 
-(* Phase 226 memory: evict the main program's cold
-   loader pages (.rela.dyn + .eh_frame interiors) after
-   startup; returns bytes dropped, 0 where unsupported.
-   The standalone duck binary calls this once at start;
-   the embedded library never does (the host owns its
-   own residency policy).  Pages refault from the file
-   if touched again, so this is residency-only.  See
-   duck_stubs.c. *)
+(* Phase 226/227 memory: evict the main program's cold
+   loader pages after startup; returns bytes dropped,
+   0 where unsupported.  The standalone duck and
+   duck-reader binaries call this once at start (and
+   once before main, from a constructor); the embedded
+   library never does (the host owns its own residency
+   policy).  Pages refault from the file if touched
+   again, so this is residency-only.  The mask form
+   selects sections (bits in duck_stubs.c) so each
+   section's contribution is measurable; -1 is the
+   default mask.  See duck_stubs.c. *)
 external drop_cold_pages : unit -> int
   = "ocaml_duck_drop_cold_pages"
+
+external drop_cold_pages_mask : int -> int
+  = "ocaml_duck_drop_cold_pages_mask"
 
 let write_all fd data =
   let written = ref 0 in

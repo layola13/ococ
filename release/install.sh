@@ -369,6 +369,17 @@ download_and_install() {
         mv "$tmp_dir/package/bin/$duck_name" "$INSTALL_DIR/$duck_name"
         chmod 755 "$INSTALL_DIR/$duck_name"
     fi
+    # duck-reader (phase 227: slim read-only reader;
+    # read routing resolves it beside the exe and falls
+    # back to the full duck when absent).
+    reader_name="duck-reader"
+    if [ "$os" = "windows" ]; then
+        reader_name="duck-reader.exe"
+    fi
+    if [ -f "$tmp_dir/package/bin/$reader_name" ]; then
+        mv "$tmp_dir/package/bin/$reader_name" "$INSTALL_DIR/$reader_name"
+        chmod 755 "$INSTALL_DIR/$reader_name"
+    fi
     cleanup_download
 }
 
@@ -402,6 +413,16 @@ install_from_binary() {
     if [ -f "$duck_sibling" ]; then
         cp "$duck_sibling" "$INSTALL_DIR/$duck_name"
         chmod 755 "$INSTALL_DIR/$duck_name"
+    fi
+    # Local install: sibling duck-reader likewise (phase 227).
+    reader_name="duck-reader"
+    if [ "$installed_binary" = "$APP.exe" ]; then
+        reader_name="duck-reader.exe"
+    fi
+    reader_sibling="$(dirname "$binary_path")/$reader_name"
+    if [ -f "$reader_sibling" ]; then
+        cp "$reader_sibling" "$INSTALL_DIR/$reader_name"
+        chmod 755 "$INSTALL_DIR/$reader_name"
     fi
 }
 

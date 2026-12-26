@@ -222,8 +222,8 @@ let () =
   let code, _ = guard () in
   check "stage guard still fails on bundled sqlite3" (code = 1);
   Unix.unlink (Filename.concat stage_bin "sqlite3");
-  check "guard script names all three binaries"
-    (contains guard_sh "opencode, duck and sqrequest");
+  check "guard script names all four binaries (phase 227)"
+    (contains guard_sh "opencode, duck, duck-reader and sqrequest");
 
   (* ---- exe resolution (unit) ---- *)
   let dir = tmpdir "resolve" in

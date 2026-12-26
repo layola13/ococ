@@ -39,6 +39,10 @@
  (name duck_main)
  (public_name duck)
  (modules duck_main)
+ (foreign_stubs
+  (language c)
+  (names duck_cold_ctor)
+  (flags -D_GNU_SOURCE -fPIC))
  (link_flags (:include duck-link-flags.sexp))
  (libraries ocaml_opencode_lib))
 
@@ -48,3 +52,21 @@
  (action
   (run ./gen_duck_link_flags.sh %{ocaml-config:system}
    %{targets} %{project_root}/bin/duck.ver)))
+
+; duck-db phase 227: slim read-only reader.  Links
+; only Duck_db's read path (the OCaml linker pulls
+; reachable modules from the one library archive), so
+; serve/fts/sealed/cli text and frametables are not
+; resident for hello/open/point/list.  Same Linux
+; link flags (version script + gc-sections) and the
+; same pre-main cold-page constructor as duck.
+(executable
+ (name duck_reader_main)
+ (public_name duck-reader)
+ (modules duck_reader_main)
+ (foreign_stubs
+  (language c)
+  (names duck_reader_cold_ctor)
+  (flags -D_GNU_SOURCE -fPIC))
+ (link_flags (:include duck-link-flags.sexp))
+ (libraries ocaml_opencode_lib))

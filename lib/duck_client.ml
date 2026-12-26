@@ -366,6 +366,38 @@ let resolve_daemon_exe () =
   resolve_daemon_exe_for ~self:Sys.executable_name
     ~env_exe:(Sys.getenv_opt "OPENCODE_DUCK_DAEMON_EXE")
 
+(* Phase 227: slim read-only reader routing.  The
+   reader (bin/duck_reader_main.ml) serves snapshot
+   reads (hello/stats/row_get/row_list_stream) at a
+   materially lower resident peak than the full
+   daemon because it does not link serve/fts/sealed/
+   cli.  Resolution mirrors the daemon's: an explicit
+   OPENCODE_DUCK_READER_EXE wins, else a [duck-reader]
+   sibling of the running executable (the release
+   stage layout).  Absence is [None], not an error:
+   the caller falls back to the full duck daemon and
+   records that it did -- reads stay correct either
+   way, only the peak differs.  Writes never route
+   here, and a reader snapshot does not see writes
+   landed after it opened, so only callers that accept
+   snapshot reads may use it. *)
+let standalone_reader_name =
+  if Sys.win32 then "duck-reader.exe" else "duck-reader"
+
+let resolve_reader_exe_for ~self ~env_exe =
+  match env_exe with
+  | Some path when path <> "" -> Some path
+  | _ ->
+      let sibling =
+        Filename.concat (Filename.dirname self)
+          standalone_reader_name
+      in
+      if is_executable_file sibling then Some sibling else None
+
+let resolve_reader_exe () =
+  resolve_reader_exe_for ~self:Sys.executable_name
+    ~env_exe:(Sys.getenv_opt "OPENCODE_DUCK_READER_EXE")
+
 let spawn_default duck_file sock =
   let exe, argv_prefix, source = resolve_daemon_exe () in
   try

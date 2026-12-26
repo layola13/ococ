@@ -121,9 +121,9 @@ if [ "$os" = "linux" ]; then
   -ccopt -Wl,--no-as-needed -cclib -l:libdl.so.2 -cclib -l:libpthread.so.0
   -cclib -l:libutil.so.1)))
 WORKSPACE
-    dune build --profile release --workspace "$workspace_file" bin/main.exe bin/duck_main.exe sqrequest/sqrequest.exe
+    dune build --profile release --workspace "$workspace_file" bin/main.exe bin/duck_main.exe bin/duck_reader_main.exe sqrequest/sqrequest.exe
 else
-    dune build --profile release bin/main.exe bin/duck_main.exe sqrequest/sqrequest.exe
+    dune build --profile release bin/main.exe bin/duck_main.exe bin/duck_reader_main.exe sqrequest/sqrequest.exe
 fi
 binary="$ROOT/_build/default/bin/main.exe"
 if [ ! -f "$binary" ]; then
@@ -146,13 +146,21 @@ if [ ! -f "$duck_binary" ]; then
     echo "Error: built duck not found at $duck_binary" >&2
     exit 1
 fi
+# duck-reader: slim read-only reader (duck-db phase 227),
+# shipped beside duck; read-only routing resolves it as a
+# sibling and falls back to the full duck when absent.
+reader_binary="$ROOT/_build/default/bin/duck_reader_main.exe"
+if [ ! -f "$reader_binary" ]; then
+    echo "Error: built duck-reader not found at $reader_binary" >&2
+    exit 1
+fi
 
 # glibc 2.31 (Ubuntu 20.04 / Debian 11, the original's floor):
 # fail the release if the
 # binary picked up a newer GLIBC symbol version (lib/pty_stubs.c
 # pins the known ones; this catches future drift).
 if [ "$os" = "linux" ] && command -v objdump >/dev/null 2>&1; then
-    for check_binary in "$binary" "$sq_binary" "$duck_binary"; do
+    for check_binary in "$binary" "$sq_binary" "$duck_binary" "$reader_binary"; do
         max_glibc=$(objdump -T "$check_binary" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
         if [ -n "$max_glibc" ]; then
             echo "Max GLIBC symbol version ($(basename "$check_binary")): $max_glibc"
@@ -187,6 +195,12 @@ if [ "$os" = "windows" ]; then
 fi
 cp "$duck_binary" "$stage/package/bin/$duck_installed"
 chmod 755 "$stage/package/bin/$duck_installed"
+reader_installed="duck-reader"
+if [ "$os" = "windows" ]; then
+    reader_installed="duck-reader.exe"
+fi
+cp "$reader_binary" "$stage/package/bin/$reader_installed"
+chmod 755 "$stage/package/bin/$reader_installed"
 # Web UI bundle (serve mode): ship beside the binary as web/ when
 # a bundle is available (OPENCODE_WEB_DIR or ./web in the repo).
 # The same bundle is embedded in the binary (lib/web_bundle.ml,
@@ -214,7 +228,7 @@ fi
 # directly on synthetic stages; a failure here fails
 # packaging explicitly instead of silently shipping a stage
 # whose ococ auto-spawn has no standalone duck to prefer.
-bash "$ROOT/release/stage-guard.sh" "$stage" "$installed_binary" "$duck_installed" "$sq_installed"
+bash "$ROOT/release/stage-guard.sh" "$stage" "$installed_binary" "$duck_installed" "$sq_installed" "$reader_installed"
 # Dune's release profile still compiles with -g and ocamlopt emits a
 # full symtab: debug_info + symtab/strtab are ~12MB of the 36.8MB
 # binary and compress poorly. Ship stripped; keep the debug info as
@@ -222,6 +236,7 @@ bash "$ROOT/release/stage-guard.sh" "$stage" "$installed_binary" "$duck_installe
 debug_file=""
 sq_debug_file=""
 duck_debug_file=""
+reader_debug_file=""
 if [ "$os" = "linux" ] && command -v strip >/dev/null 2>&1; then
     if command -v objcopy >/dev/null 2>&1; then
         debug_file="opencode-$target.debug"
@@ -233,10 +248,14 @@ if [ "$os" = "linux" ] && command -v strip >/dev/null 2>&1; then
         duck_debug_file="duck-$target.debug"
         objcopy --only-keep-debug "$stage/package/bin/$duck_installed" \
             "$OUT_DIR/$duck_debug_file"
+        reader_debug_file="duck-reader-$target.debug"
+        objcopy --only-keep-debug "$stage/package/bin/$reader_installed" \
+            "$OUT_DIR/$reader_debug_file"
     fi
     strip --strip-all "$stage/package/bin/$installed_binary"
     strip --strip-all "$stage/package/bin/$sq_installed"
     strip --strip-all "$stage/package/bin/$duck_installed"
+    strip --strip-all "$stage/package/bin/$reader_installed"
 fi
 cat > "$stage/package/package.json" <<EOF
 {
@@ -246,6 +265,7 @@ cat > "$stage/package/package.json" <<EOF
   "bin": {
     "opencode": "./bin/$installed_binary",
     "duck": "./bin/$duck_installed",
+    "duck-reader": "./bin/$reader_installed",
     "sqrequest": "./bin/$sq_installed"
   },
   "files": [
@@ -265,8 +285,8 @@ printf '%s\n' "$VERSION" > "$OUT_DIR/latest.txt"
 case "$target" in
     linux-*)
         archive="opencode-$target.tar.gz"
-        touch -d '1980-01-01T00:00:00Z' "$stage/package/bin/$installed_binary" "$stage/package/bin/$duck_installed" "$stage/package/bin/$sq_installed" 2>/dev/null || true
-        archive_members="$installed_binary $duck_installed $sq_installed"
+        touch -d '1980-01-01T00:00:00Z' "$stage/package/bin/$installed_binary" "$stage/package/bin/$duck_installed" "$stage/package/bin/$reader_installed" "$stage/package/bin/$sq_installed" 2>/dev/null || true
+        archive_members="$installed_binary $duck_installed $reader_installed $sq_installed"
         if [ -d "$stage/package/bin/web" ]; then
             archive_members="$archive_members web"
         fi
@@ -276,7 +296,7 @@ case "$target" in
     *)
         archive="opencode-$target.zip"
         if command -v zip >/dev/null 2>&1; then
-            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$duck_installed" "$sq_installed")
+            (cd "$stage/package/bin" && zip -X -q "$OUT_DIR/$archive" "$installed_binary" "$duck_installed" "$reader_installed" "$sq_installed")
         else
             archive=""
             echo "Warning: no zip found, skipping standalone archive" >&2
@@ -287,9 +307,9 @@ chmod 755 "$OUT_DIR/install.sh"
 
 # Checksums in sha256sum format so installers can verify downloads.
 if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$OUT_DIR" && sha256sum "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} ${duck_debug_file:+"$duck_debug_file"} > checksums.txt)
+    (cd "$OUT_DIR" && sha256sum "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} ${duck_debug_file:+"$duck_debug_file"} ${reader_debug_file:+"$reader_debug_file"} > checksums.txt)
 elif command -v shasum >/dev/null 2>&1; then
-    (cd "$OUT_DIR" && shasum -a 256 "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} ${duck_debug_file:+"$duck_debug_file"} > checksums.txt)
+    (cd "$OUT_DIR" && shasum -a 256 "$filename" install.sh latest.txt ${archive:+"$archive"} ${debug_file:+"$debug_file"} ${sq_debug_file:+"$sq_debug_file"} ${duck_debug_file:+"$duck_debug_file"} ${reader_debug_file:+"$reader_debug_file"} > checksums.txt)
 else
     echo "Warning: no sha256sum/shasum found, skipping checksums.txt" >&2
 fi

@@ -114,26 +114,85 @@ CAMLprim value ocaml_duck_malloc_trim(value unit) {
 #endif
 }
 
-/* Phase 226 memory: drop the main program's cold
-   loader pages after startup.  A PIE OCaml binary
-   carries one R_X86_64_RELATIVE relocation per data
-   pointer (about 31k entries, 724 KiB of .rela.dyn in
-   the duck binary); the loader faults the whole table
-   in to apply it, and nothing reads it again -- lazy
-   PLT binding uses .rela.plt, and the version script
-   localises every symbol so dlopen'ed libraries never
-   resolve against the main program.  .eh_frame is the
-   same shape (C unwinding only; OCaml exceptions walk
-   frametables).  MADV_DONTNEED on the page-aligned
-   interior evicts those pages; the mapping stays, so
-   any later touch simply refaults from the file --
-   this can cost a page fault, never correctness.
-   Returns bytes dropped; 0 on non-Linux or when the
-   ranges are not found.  Measured on the reader
-   prototype: point-query VmHWM -508 KiB, idle RSS
-   -568 KiB.  RELR encoding would shrink the table
-   itself but needs a glibc >= 2.36 floor (pending
-   ruling); eviction needs no floor change. */
+/* Phase 226/227 memory: drop the main program's cold
+   loader pages.  A PIE OCaml binary carries one
+   R_X86_64_RELATIVE relocation per data pointer (about
+   31k entries, 728 KiB of .rela.dyn in the duck
+   binary); the loader faults the whole table in to
+   apply it, and nothing reads it again.  Phase 227
+   widens the eviction surface section by section,
+   each behind a mask bit so the contribution of every
+   section is measurable (OPENCODE_DUCK_DROP_MASK in
+   the standalone binaries; the embedded library never
+   evicts on its own):
+
+     1  .rela.dyn        (DT_RELA/DT_RELASZ)
+     2  .eh_frame_hdr    (PT_GNU_EH_FRAME)
+     4  .gnu.hash/.dynsym/.dynstr/.gnu.version
+        and .gnu.version_r   (DT_GNU_HASH..DT_STRTAB+DT_STRSZ,
+                          one contiguous range; with
+                          BIND_NOW and the version script
+                          localising every symbol, nothing
+                          resolves against the main program
+                          again -- a later dlopen (libcrypto/
+                          libz, sealed mode) at worst refaults
+                          these pages from the file)
+     8  .rela.plt        (DT_JMPREL/DT_PLTRELSZ; BIND_NOW
+                          applied it at startup)
+    16  .eh_frame        (the bytes after .eh_frame_hdr
+                          to the end of its R PT_LOAD; C
+                          unwinding only, OCaml exceptions
+                          walk frametables)
+    32  .rodata range    (start of the R PT_LOAD that
+                          holds .eh_frame_hdr, up to it;
+                          module constants -- hot pages
+                          refault during init, cold ones
+                          stay out)
+    64  MADV_RANDOM on the RX PT_LOAD (no eviction;
+                          suppresses fault-around/readahead
+                          while module initialisers touch
+                          scattered text pages)
+
+   .init shares its page with .plt and .note.* share
+   the first page with the ELF header, so neither has
+   a page-aligned interior to drop.  MADV_DONTNEED on
+   the page-aligned interior evicts those pages; the
+   mapping stays, so any later touch simply refaults
+   from the file -- this can cost a page fault, never
+   correctness.  Returns bytes dropped; 0 on non-Linux
+   or when the ranges are not found.  RELR encoding
+   would shrink the relocation table itself but needs
+   a glibc >= 2.36 floor (pending ruling); eviction
+   needs no floor change, and phase 227 re-measured
+   the RELR remainder on the current binary (see
+   docs/DUCK-DB.md).  The standalone duck/duck-reader
+   binaries also call this from a pre-main constructor
+   (bin/duck_cold_ctor.c) so the pages are gone before
+   OCaml module initialisers fault text/data in; the
+   main-time call is the second pass for anything init
+   refaulted.  VmHWM is a historical peak, so the
+   reported peak always includes whatever the loader
+   faulted in before the constructor ran -- eviction
+   cannot hide a peak, it can only stop later phases
+   from adding to it. */
+#define DUCK_DROP_RELA 1
+#define DUCK_DROP_EH_HDR 2
+#define DUCK_DROP_DYNSYM 4
+#define DUCK_DROP_RELA_PLT 8
+#define DUCK_DROP_EH_FRAME 16
+#define DUCK_DROP_RODATA 32
+#define DUCK_DROP_RANDOM_TEXT 64
+/* Default mask, phase 227 measurement (9 interleaved
+   reps, duck daemon empty/point KiB): mask 0
+   5192/5516, 31 (rela+eh_hdr+dynsym+rela.plt+
+   eh_frame) 4420/4776, +rodata (63) 4416/4844,
+   +MADV_RANDOM text (127) 4564/4828 -- rodata
+   eviction and MADV_RANDOM measured no gain (empty
+   worse under RANDOM), so both stay opt-in bits for
+   re-measurement, not defaults. */
+#define DUCK_DROP_DEFAULT_MASK                                     \
+  (DUCK_DROP_RELA | DUCK_DROP_EH_HDR | DUCK_DROP_DYNSYM |          \
+   DUCK_DROP_RELA_PLT | DUCK_DROP_EH_FRAME)
 #if defined(__linux__)
 #include <elf.h>
 #include <link.h>
@@ -152,53 +211,128 @@ static long duck_drop_range(uintptr_t start, uintptr_t end,
   return (long)(hi - lo);
 }
 
+struct duck_drop_ctx {
+  long total;
+  long mask;
+};
+
+static uintptr_t duck_dyn_ptr(const struct dl_phdr_info *info,
+                              uintptr_t p) {
+  /* glibc rewrites some DT_* pointers in memory to
+     include the load bias; accept either form */
+  return p >= info->dlpi_addr ? p : info->dlpi_addr + p;
+}
+
 static int duck_drop_cold_cb(struct dl_phdr_info *info, size_t size,
                              void *data) {
   (void)size;
-  long *total = (long *)data;
+  struct duck_drop_ctx *ctx = (struct duck_drop_ctx *)data;
+  long mask = ctx->mask;
   /* main program only: its name is empty */
   if (info->dlpi_name && info->dlpi_name[0]) return 0;
   long page_sz = sysconf(_SC_PAGESIZE);
   if (page_sz <= 0) return 0;
+  uintptr_t eh_hdr = 0, eh_hdr_end = 0;
+  for (int i = 0; i < info->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+    if (ph->p_type == PT_GNU_EH_FRAME) {
+      eh_hdr = info->dlpi_addr + ph->p_vaddr;
+      eh_hdr_end = eh_hdr + ph->p_memsz;
+      if (mask & DUCK_DROP_EH_HDR)
+        ctx->total += duck_drop_range(eh_hdr, eh_hdr_end, page_sz);
+    }
+  }
   for (int i = 0; i < info->dlpi_phnum; i++) {
     const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
     if (ph->p_type == PT_DYNAMIC) {
       const ElfW(Dyn) *dyn =
           (const ElfW(Dyn) *)(info->dlpi_addr + ph->p_vaddr);
-      uintptr_t rela = 0;
-      size_t relasz = 0;
+      uintptr_t rela = 0, jmprel = 0, gnu_hash = 0, strtab = 0;
+      size_t relasz = 0, pltrelsz = 0, strsz = 0;
       for (; dyn->d_tag != DT_NULL; dyn++) {
-        if (dyn->d_tag == DT_RELA) {
-          /* glibc rewrites DT_RELA in memory to include
-             the load bias; accept either form */
-          rela = dyn->d_un.d_ptr >= info->dlpi_addr
-                     ? dyn->d_un.d_ptr
-                     : info->dlpi_addr + dyn->d_un.d_ptr;
+        switch (dyn->d_tag) {
+        case DT_RELA: rela = duck_dyn_ptr(info, dyn->d_un.d_ptr); break;
+        case DT_RELASZ: relasz = dyn->d_un.d_val; break;
+        case DT_JMPREL:
+          jmprel = duck_dyn_ptr(info, dyn->d_un.d_ptr);
+          break;
+        case DT_PLTRELSZ: pltrelsz = dyn->d_un.d_val; break;
+        case DT_GNU_HASH:
+          gnu_hash = duck_dyn_ptr(info, dyn->d_un.d_ptr);
+          break;
+        case DT_STRTAB:
+          strtab = duck_dyn_ptr(info, dyn->d_un.d_ptr);
+          break;
+        case DT_STRSZ: strsz = dyn->d_un.d_val; break;
+        default: break;
         }
-        if (dyn->d_tag == DT_RELASZ) relasz = dyn->d_un.d_val;
       }
-      if (rela && relasz)
-        *total += duck_drop_range(rela, rela + relasz, page_sz);
+      if ((mask & DUCK_DROP_RELA) && rela && relasz)
+        ctx->total += duck_drop_range(rela, rela + relasz, page_sz);
+      if ((mask & DUCK_DROP_RELA_PLT) && jmprel && pltrelsz)
+        ctx->total +=
+            duck_drop_range(jmprel, jmprel + pltrelsz, page_sz);
+      /* .gnu.hash .. end of .dynstr also covers .dynsym;
+         .gnu.version/_r sit between .dynstr and
+         .rela.dyn, so extend to the relocation table
+         when it directly follows. */
+      if ((mask & DUCK_DROP_DYNSYM) && gnu_hash && strtab && strsz) {
+        uintptr_t end = strtab + strsz;
+        if (rela > end && rela - end < 0x10000) end = rela;
+        ctx->total += duck_drop_range(gnu_hash, end, page_sz);
+      }
     }
-    if (ph->p_type == PT_GNU_EH_FRAME) {
-      uintptr_t s = info->dlpi_addr + ph->p_vaddr;
-      *total += duck_drop_range(s, s + ph->p_memsz, page_sz);
+    if (ph->p_type == PT_LOAD && eh_hdr &&
+        (ph->p_flags & PF_W) == 0 && (ph->p_flags & PF_X) == 0) {
+      uintptr_t seg = info->dlpi_addr + ph->p_vaddr;
+      uintptr_t seg_end = seg + ph->p_filesz;
+      if (eh_hdr >= seg && eh_hdr < seg_end) {
+        if (mask & DUCK_DROP_RODATA)
+          ctx->total += duck_drop_range(seg, eh_hdr, page_sz);
+        if (mask & DUCK_DROP_EH_FRAME)
+          ctx->total +=
+              duck_drop_range(eh_hdr_end, seg_end, page_sz);
+      }
+    }
+    if ((mask & DUCK_DROP_RANDOM_TEXT) && ph->p_type == PT_LOAD &&
+        (ph->p_flags & PF_X)) {
+      uintptr_t seg = info->dlpi_addr + ph->p_vaddr;
+      uintptr_t lo = seg & ~(uintptr_t)(page_sz - 1);
+      uintptr_t hi =
+          (seg + ph->p_filesz + (uintptr_t)page_sz - 1) &
+          ~(uintptr_t)(page_sz - 1);
+      if (hi > lo)
+        (void)madvise((void *)lo, (size_t)(hi - lo), MADV_RANDOM);
     }
   }
   return 0;
 }
 #endif
 
+/* Plain-C entry for the standalone binaries'
+   pre-main constructor (bin/duck_cold_ctor.c); mask
+   < 0 means the default mask. */
+long duck_drop_cold_pages_mask(long mask) {
+#if defined(__linux__)
+  struct duck_drop_ctx ctx;
+  ctx.total = 0;
+  ctx.mask = mask < 0 ? DUCK_DROP_DEFAULT_MASK : mask;
+  dl_iterate_phdr(duck_drop_cold_cb, &ctx);
+  return ctx.total;
+#else
+  (void)mask;
+  return 0;
+#endif
+}
+
 CAMLprim value ocaml_duck_drop_cold_pages(value unit) {
   CAMLparam1(unit);
-#if defined(__linux__)
-  long total = 0;
-  dl_iterate_phdr(duck_drop_cold_cb, &total);
-  CAMLreturn(Val_long(total));
-#else
-  (void)unit;
-  CAMLreturn(Val_long(0));
-#endif
+  CAMLreturn(Val_long(duck_drop_cold_pages_mask(-1)));
+}
+
+CAMLprim value ocaml_duck_drop_cold_pages_mask(value mask) {
+  CAMLparam1(mask);
+  CAMLreturn(Val_long(duck_drop_cold_pages_mask(Long_val(mask))));
 }
 
 /* Phase 224 memory: FNV-1a over a byte range, the

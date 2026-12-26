@@ -21800,3 +21800,133 @@ cli 才是量级解法，单拆冷模块收益在噪声级。
   不声称内存已打平 sqlite（空跑差约 316KiB、
   open 约 276、点查约 304，导入/list 已低于），
   不声称 lion 合并门槛满足。
+
+## 第二百二十七阶段（2026-12-26，内存第十刀：slim reader 入仓、冷页驱逐扩面与 ctor 提前、峰值对账、RELR 重测，保持 PIE）
+
+人话：phase226 量出的 reader 上限本阶段入仓成真
+二进制 `duck-reader`（只链 Duck_db 读路径，不链
+serve/fts/sealed/cli/client/domain/tokenizer/
+geopoly，测试逐符号面核对），与 duck 同包四
+二进制（opencode/duck/duck-reader/sqrequest，
+stage guard 第五参要求 reader 在场，build.sh
+构建/拷贝/strip/debug/归档/checksums/package.json
+全线带上）。统一 harness（phase226 口径不变：
+长驻进程、id/body190/n、10 万行、batch=2000、
+VmHWM 5 次中位、sqlite 带 PRIMARY KEY 索引而
+duck 流式键扫不对称明记）五项读数 KiB
+（reader 读 + duck daemon 导入 / sqlite）：
+空跑 3516/4328（低 812）、导入 5796/6652
+（低 856，时间中位约 4.4s/5.6s）、open
+4012/4376（低 364）、点查 4112/4436（低 324）、
+list 4676/6448（低 1772）。五项全 ≤ sqlite，
+且都不是贴线。但口径须说清：这是「读走
+reader、写走 daemon」的路由下打平；全功能
+daemon 单独同 harness 为空跑 4380（高 52）、
+导入 5736（低 916）、open 4648（高 272）、
+点查 4804（高 368）、list 5748（低 700），
+daemon 本身仍未打平，不声称 daemon 打平。
+
+reader 语义与回退（诚实界）：打开时快照，
+他人后落的写不见、重开刷新；永不写库文件、
+不取 daemon 锁、不跑跨文件事务恢复（挂着的
+两阶段提交留给全功能 duck，快照可能是提交前
+状态）；sealed 文件由 loader 分类
+[unsupported] 拒绝、写 op 与 qualified/FTS
+一律 [unsupported] 拒绝，须用全功能 duck；
+serve 只 speak 帧协议子集（hello/ping/identify/
+stats/row_get 单键/row_list/row_list_stream/
+close/shutdown），单连接串行、其余在 backlog
+排队；另有一次性 open/get/list。路由：
+Duck_client.resolve_reader_exe（OPENCODE_DUCK_
+READER_EXE 优先，其次运行程序同目录
+duck-reader），缺席返回 None、调用方回退全
+功能 daemon 并记录，读正确性不变、只峰值
+不同；写路径 auto-spawn 永不走 reader。本
+阶段只入仓二进制 + 解析路由 + 打包守卫，
+ococ 内部读路径尚未自动改走 reader（快照
+语义须调用方明确接受），不声称已全员切换。
+
+冷页驱逐扩面（逐 section 量，mask 位见
+duck_stubs.c，OPENCODE_DUCK_DROP_MASK 可覆写、
+0 禁用；duck daemon 空跑/点查 9 次交错中位
+KiB）：mask0 5192/5516；+.rela.dyn（1）
+4544/4812；+.eh_frame_hdr（3）4504/4836；
++.gnu.hash/.dynsym/.dynstr/.gnu.version(_r)
+（7）4472/4800；+.rela.plt（15）4428/4820；
++.eh_frame 本体（31，默认）4344/4776。
+空跑逐段增量约 −648/−40/−32/−44/−84，点查
+增量多在噪声内、总增量 −740。+.rodata（63）
+4416/4844 无收益、+MADV_RANDOM text（127）
+4564/4828 空跑更差，两者只留 opt-in 位不进
+默认。.init 与 .plt 同页、.note 与 ELF 头同
+页，无页对齐内部可驱。驱逐时机提前：独立
+二进制链 pre-main constructor
+（bin/duck_cold_ctor.c，嵌入库不链），loader
+重定位后、OCaml 模块 init 前先驱一遍，main
+再驱第二遍接 init refault 的页。dlopen 路径
+核对：BIND_NOW + 版本脚本本地化全部符号，
+sealed 懒加载 libcrypto/libz 不向主程序解析；
+即便踩到已驱逐 dynsym 页也只是从文件
+refault，测试在驱逐后做 seal/unseal 往返与
+异常 unwind 均正常，只影响驻留不影响正确性。
+热聚拢实验：-z noseparate-code 空跑/点查
+4424/4756、--sort-section=name 4456/4744，
+对默认 4356/4748 均无收益（且 noseparate
+弱化 W^X），未取。libc 驻留（smaps 约
+1592KiB，两边共有）：LC_ALL=C/C.UTF-8、
+MALLOC_ARENA_MAX=1、glibc.malloc tunables
+（trim/mmap threshold、arena、top_pad）空跑/
+点查全在 ±150KiB 噪声内，本机环境本就是
+POSIX locale，未动。Unix stub 按 lion 排法
+仍最后，未实施。
+
+峰值对账（驱逐没藏峰值）：VmHWM 是历史峰值，
+loader 在 ctor 前 fault 进来的页已计入，后续
+驱逐降不掉它。ctor 报告
+（OPENCODE_DUCK_DROP_REPORT=1）duck 驱逐前
+瞬间 VmHWM 3560KiB、reader 2972KiB，均远低
+于各自服务峰值（daemon 点查 4804、reader
+4112），即 loader 阶段峰值不是总峰值、驱逐
+没有把峰值藏到读数之前。ru_maxrss 独立
+对账（小 launcher wait4）：reader 一次性点查
+4104KiB、duck help 3888、sqlite 一次性点查
+4652，与 VmHWM 量级一致。
+
+RELR 账面更新（当前二进制实测重链
+-z pack-relative-relocs，未入仓、双构建仍待
+用户裁定）：.relr.dyn 11.7KiB 替 .rela.dyn
+728KiB。无驱逐时 RELR 空跑/点查 4456/4820
+对普通 5148/5528（省约 692/708）；有默认
+驱逐时 RELR 4328/4684 对普通 4356/4748，
+剩余净收益仅约 28/64KiB（噪声量级），外加
+文件小约 716KiB、ctor 前峰值 3620→2860KiB。
+即旧账 RELR −1040（phase220 量级）已被驱逐
+拿走绝大部分，剩余主要是文件体积与
+loader 阶段峰值，不是服务峰值；是否值得
+glibc ≥2.36 地板/双构建，数字如上供裁定，
+本阶段不取。
+
+- 验证：新增 test_duck_phase227 36/36 ok
+  （mask 0/默认/幂等/逐位、驱逐后异常与
+  sealed dlopen 往返、reader 符号面与体积、
+  一次性 open/get、serve 子集+写拒绝+list
+  流、点查 VmHWM 4088<4608 预算与 list
+  4704<5632 预算、stage guard 缺/有 reader、
+  build.sh 带 reader、resolve 路由三形）。
+  lib+bin 构建 rc=0（4.14.1 -j2，duck 与
+  duck-reader 均核对 pie executable）。全量
+  test_duck_* 210 个可执行文件 7478 ok/0 fail
+  （基线 7442 + 本阶段 36，逐个亲跑；phase174/
+  198 两处三二进制打包 pin 随四二进制形状
+  同步更新）。TMPDIR 钉 .tmp-mem227
+  并清理，_build-sq 未提交。
+- 未验证/诚实界：真实 opencode.db 本体差分、
+  FTS 真实语料同序未验；reader 快照语义
+  （不见后写、sealed/qualified/FTS 拒绝、
+  单连接）如上，ococ 内部读未自动改走
+  reader；冷页驱逐与 ctor 在 Windows/macOS
+  为 no-op（未验）；RELR 双构建待用户裁定
+  未取；daemon 单独空跑/open/点查仍高于
+  sqlite（+52/+272/+368），打平只在读走
+  reader 的路由下成立；不声称 lion 合并
+  门槛满足。

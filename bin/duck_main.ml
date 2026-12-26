@@ -80,12 +80,24 @@ let () =
            Gc.max_overhead = 500;
            Gc.minor_heap_size = 2048;
          });
-  (* Phase 226 memory: evict cold loader pages
-     (.rela.dyn/.eh_frame) before any command runs, so
-     the daemon's peak is set by serving, not by the
-     relocation table the loader faulted in.  No-op
-     off Linux; pages refault if ever touched. *)
-  ignore (Ocaml_opencode_lib.Duck_db.drop_cold_pages ());
+  (* Phase 226/227 memory: evict cold loader pages
+     before any command runs, so the daemon's peak is
+     set by serving, not by the relocation table the
+     loader faulted in.  The pre-main constructor
+     (bin/duck_cold_ctor.c) already ran the first pass
+     before module init; this is the second pass for
+     anything init refaulted.  OPENCODE_DUCK_DROP_MASK
+     overrides the section mask in both passes (0
+     disables, for measurement).  No-op off Linux;
+     pages refault if ever touched. *)
+  ignore
+    (Ocaml_opencode_lib.Duck_db.drop_cold_pages_mask
+       (match Sys.getenv_opt "OPENCODE_DUCK_DROP_MASK" with
+        | Some m -> (
+            match int_of_string_opt m with
+            | Some n -> n
+            | None -> -1)
+        | None -> -1));
   let args = Array.to_list Sys.argv |> List.tl in
   let args =
     match args with "duck" :: rest -> rest | _ -> args

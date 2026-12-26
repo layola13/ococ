@@ -122,9 +122,9 @@ let () =
     (contains build_sh "\"opencode\": \"./bin/$installed_binary\""
      && contains build_sh "\"duck\": \"./bin/$duck_installed\""
      && contains build_sh "\"sqrequest\": \"./bin/$sq_installed\"");
-  check "build.sh windows zip members are the three binaries"
+  check "build.sh windows zip members are the four binaries (phase 227)"
     (contains build_sh
-       "zip -X -q \"$OUT_DIR/$archive\" \"$installed_binary\" \"$duck_installed\" \"$sq_installed\"");
+       "zip -X -q \"$OUT_DIR/$archive\" \"$installed_binary\" \"$duck_installed\" \"$reader_installed\" \"$sq_installed\"");
   check "build.sh has windows targets and no android target"
     (contains build_sh "windows-x64 x86_64-w64-mingw32"
      && contains build_sh "windows-arm64 aarch64-w64-mingw32"
