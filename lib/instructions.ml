@@ -3352,18 +3352,106 @@ let parse_markdown content =
                  like the scalar/flow paths (par728). *)
               if value = YInvalid then None else Some value
             in
-            if
-              bare = ""
-              || bare.[0] = '#'
-                 && (tag = None || not (String.contains raw ':'))
-            then
+            let tag_unknown = function
+              | None
+              | Some
+                  ("!" | "!!str" | "!!int" | "!!float" | "!!bool"
+                  | "!!null" | "!!timestamp" | "!!binary" | "!!seq"
+                  | "!!map" | "!!set" | "!!omap" | "!!pairs") ->
+                  false
+              | Some _ -> true
+            in
+            let unknown_tag = tag_unknown (yaml_normalize_tag tag) in
+            (* A bare tag whose node follows (or is absent) reaches
+               the markdown.ts sanitize retry exactly when the
+               key line is invalid YAML on its own and its value
+               contains a colon: !!int/!!float/!!bool/!!timestamp
+               and any unknown tag do not resolve an empty node
+               (a verbatim tag supplies the colon, a shorthand or
+               colon-free verbatim tag needs one in the trailing
+               comment), while !!str/!!binary/!!null/! and the
+               collection tags resolve it, so their following-line
+               failures stay errors (par742). *)
+            let following_sanitize =
+              sanitize && String.contains raw ':'
+              && (unknown_tag
+                 ||
+                 match yaml_normalize_tag tag with
+                 | Some ("!!int" | "!!float" | "!!bool" | "!!timestamp") ->
+                     true
+                 | _ -> false)
+            in
+            (* The sanitize rewrite of the key line as a block
+               scalar holding the literal value, following lines
+               unchanged: the literal tag line plus the following
+               indented/blank lines dedented by the two spaces
+               sanitize inserts, trailing blanks stripped by its
+               |-, as in the block-scalar recovery (par740). The
+               rewrite drops any anchor defined on the key or
+               following lines, so restore the anchors from
+               before the attempt. *)
+            let recover_following following anchors =
+              let rec collect acc = function
+                | line :: tail
+                  when trim line = "" || indent_of line > indent ->
+                    collect (line :: acc) tail
+                | _ -> List.rev acc
+              in
+              let collected = collect [] following in
+              if
+                List.exists
+                  (fun line -> trim line <> "" && indent_of line < 2)
+                  collected
+              then
+                (* A following line indented by one ends the
+                   rewritten block scalar and leaves a stray
+                   indented line: still a parse error. *)
+                None
+              else
+                let body =
+                  List.map
+                    (fun line ->
+                      if trim line = "" then ""
+                      else String.sub line 2 (String.length line - 2))
+                    collected
+                in
+                let rec drop_trailing_blank = function
+                  | [] -> []
+                  | "" :: tail
+                    when List.for_all (fun line -> line = "") tail ->
+                      []
+                  | head :: tail -> head :: drop_trailing_blank tail
+                in
+                let literal =
+                  String.concat "\n"
+                    (trim raw :: drop_trailing_blank body)
+                in
+                if yaml_nonprintable literal then None
+                else begin
+                  Hashtbl.clear yaml_anchors;
+                  Hashtbl.iter (Hashtbl.replace yaml_anchors) anchors;
+                  let rec drop count = function
+                    | _ :: tail when count > 0 -> drop (count - 1) tail
+                    | rest -> rest
+                  in
+                  lines := drop (List.length collected) following;
+                  Some (YString literal)
+                end
+            in
+            if bare = "" || bare.[0] = '#' then
               (* Empty, a comment-only value, or a bare anchor/tag
-                 whose node follows. A tag followed by a comment
-                 containing a colon keeps the plain path below:
-                 its markdown sanitize literal recovery is the
-                 verbatim residual. *)
-              match peek () with
-              | Some line when indent_of line > indent -> (
+                 whose node follows. Snapshot the following lines
+                 and anchors before peek/attempt consume them:
+                 the sanitize literal below is built from them
+                 (par742). *)
+              let following = !lines in
+              let anchors =
+                if following_sanitize then Hashtbl.copy yaml_anchors
+                else Hashtbl.create 0
+              in
+              let attempt =
+                match peek () with
+                | Some line when indent_of line > indent -> (
                   let line_indent = indent_of line in
                   let text =
                     trim
@@ -3377,10 +3465,11 @@ let parse_markdown content =
                      on the next line is the explicit-tag error,
                      !!str over ~ is "~", !!binary over 0012 is a
                      Buffer (par737). Collections keep the
-                     parse_node path; an unknown tag keeps failing
-                     here (its sanitize literal recovery is the
-                     verbatim residual). The scalar is parsed at
-                     the key's indent so plain continuation lines
+                     parse_node path; an unknown tag fails here,
+                     recovered only by the sanitize literal below
+                     on a top-level simple-key line (par742). The
+                     scalar is parsed at the key's indent so plain
+                     continuation lines
                      at the scalar's own indent fold in, while
                      sibling keys stop it. *)
                   let scalar_line =
@@ -3411,10 +3500,16 @@ let parse_markdown content =
                     in
                     (* Anchor and tag may split across the two
                        lines, but a duplicated property is a
-                       js-yaml parse error. *)
+                       js-yaml parse error. An unknown tag on the
+                       following line alone is an error too: the
+                       same-line literal recovery in yaml_scalar
+                       belongs to a top-level key line, not to an
+                       indented node (par742). *)
                     if
                       (anchor <> None && inner_anchor <> None)
                       || (tag <> None && inner_tag <> None)
+                      || tag = None
+                         && tag_unknown (yaml_normalize_tag inner_tag)
                     then None
                     else begin
                       advance ();
@@ -3436,14 +3531,32 @@ let parse_markdown content =
                   end
                   else
                     match parse_node line_indent with
-                    | Some value -> finish value
+                    | Some value ->
+                        if unknown_tag then None else finish value
                     | None -> None)
-              | _ ->
-                  finish
-                    (match tag with
-                     | Some ("!!str" | "!<tag:yaml.org,2002:str>" | "!") ->
-                         YString ""
-                     | _ -> YNull)
+                | _ ->
+                    if unknown_tag then None
+                    else
+                      finish
+                        (match tag with
+                         | Some
+                             ("!!str" | "!<tag:yaml.org,2002:str>" | "!") ->
+                             YString ""
+                         | _ -> YNull)
+              in
+              match attempt with
+              | Some value when following_sanitize -> (
+                  (* A stray indented line after a resolving node
+                     fails the whole parse, so the sanitize retry
+                     still recovers the literal (par742). *)
+                  match peek () with
+                  | Some line when indent_of line > indent ->
+                      recover_following following anchors
+                  | _ -> Some value)
+              | Some value -> Some value
+              | None when following_sanitize ->
+                  recover_following following anchors
+              | None -> None
             else if bare.[0] = '|' || bare.[0] = '>' then
               (* Block scalar header: [|>] then an optional chomping
                  and indent indicator in either order, then spaces
