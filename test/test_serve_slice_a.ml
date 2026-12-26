@@ -130297,4 +130297,212 @@ None, None ));
              { S446.audio_base64 = "x"; items = [] } ]
          = [ "audio-delta"; "timestamps"; "audio-delta"; "timestamps";
              "finish" ]));
+  (* D447 (self-select, serve P0, codemode skipped):
+     Ai_job_outcomes deep boundary remainder. Prior D faces are
+     D94 and D322 only (git log --grep Ai_job_outcomes) and
+     D400-D446 did not touch it; those pinned the main
+     status/failure tables, duplicate keys first-wins, case and
+     whitespace non-normalization, non-object bodies, MiniMax
+     task shadowing and numeric-code spelling. This face pins
+     the remainder: the exact table contents and lengths, the
+     percent-S escaping of the unknown-status message (quote,
+     newline, backslash, tab, NUL and non-ASCII bytes as decimal
+     escapes), unmapped table values (capitalized, empty,
+     whitespace-padded) reporting unknown without the raw,
+     empty table and empty or percent name verbatim, empty raw
+     key present in a table, MiniMax top-level error ignored
+     when a task is present and duplicate task/code first-wins,
+     error code case sensitivity, queued-image and AssemblyAI
+     error fields ignored so failed stays Provider, AssemblyAI
+     queued/processing aliases, MiniMax one-l canceled rejected
+     while xAI accepts it, nested-object and array status/task
+     shapes, state_of/failure_of empty key and empty mapped
+     value passthrough, result_failure over every outcome, and
+     unfinished_message empty and percent name/id verbatim.
+     Pure text, no files, no network; no lib change: no true
+     bug found. Residuals pinned as-is: the unknown-status
+     message escapes non-ASCII bytes as decimal escapes rather
+     than passing UTF-8 through; an unmapped table value drops
+     the raw status from the message; MiniMax reads the error
+     only inside the task, a top-level error beside a task is
+     ignored; queued-image and AssemblyAI never classify, a
+     failed job is always Provider even with an error code;
+     failure_of returns an empty mapped tag verbatim instead
+     of the Provider default. *)
+  (let module J447 = Ai_job_outcomes in
+   let obj447 fields = Json.Object fields in
+   let s447 k v = (k, Json.String v) in
+   check "D447 xai status table exact contents"
+     (J447.xai_video_status_table
+      = [ ("pending", "running"); ("queued", "running");
+          ("running", "running"); ("processing", "running");
+          ("in_progress", "running"); ("done", "completed");
+          ("completed", "completed"); ("cancelled", "cancelled");
+          ("canceled", "cancelled"); ("failed", "failed");
+          ("expired", "expired") ]);
+   check "D447 minimax status table exact contents"
+     (J447.minimax_video_status_table
+      = [ ("queued", "running"); ("running", "running");
+          ("succeeded", "completed"); ("failed", "failed");
+          ("cancelled", "cancelled"); ("expired", "expired") ]);
+   check "D447 failure tables exact contents"
+     (J447.xai_video_failure_table
+      = [ ("invalid_argument", "InvalidRequest");
+          ("failed_precondition", "InvalidRequest");
+          ("permission_denied", "Authentication");
+          ("imagine:content-moderated", "ContentFilter") ]
+      && J447.minimax_video_failure_table
+         = [ ("1002", "RateLimit"); ("1004", "Authentication");
+             ("1026", "ContentFilter"); ("1027", "ContentFilter");
+             ("1039", "RateLimit"); ("2013", "InvalidRequest");
+             ("2049", "Authentication") ]);
+   check "D447 unknown message escapes quote newline backslash tab"
+     (J447.xai_video_status (obj447 [ s447 "status" "a\"b" ])
+      = J447.Invalid_output
+          "xAI Video reported an unknown job status: \"a\\\"b\""
+      && J447.xai_video_status (obj447 [ s447 "status" "a\nb" ])
+         = J447.Invalid_output
+             "xAI Video reported an unknown job status: \"a\\nb\""
+      && J447.xai_video_status (obj447 [ s447 "status" "a\\b\tc" ])
+         = J447.Invalid_output
+             "xAI Video reported an unknown job status: \"a\\\\b\\tc\"");
+   check "D447 unknown message escapes nul and nonascii decimal"
+     (J447.xai_video_status (obj447 [ s447 "status" "a\000b" ])
+      = J447.Invalid_output
+          "xAI Video reported an unknown job status: \"a\\000b\""
+      && J447.xai_video_status (obj447 [ s447 "status" "\xc3\xa9\xff" ])
+         = J447.Invalid_output
+             "xAI Video reported an unknown job status: \
+              \"\\195\\169\\255\"");
+   check "D447 unmapped table values unknown without raw"
+     (List.for_all
+        (fun value ->
+          J447.status ~name:"J" ~table:[ ("x", value) ] ~raw:"x"
+            ~failed_tag:"P"
+          = J447.Invalid_output "J reported an unknown job status")
+        [ "Running"; "COMPLETED"; ""; " running"; "running "; "paused";
+          "unknown"; "error" ]);
+   check "D447 empty table and empty percent name verbatim"
+     (J447.status ~name:"J" ~table:[] ~raw:"x" ~failed_tag:"P"
+      = J447.Invalid_output "J reported an unknown job status: \"x\""
+      && J447.status ~name:"" ~table:[] ~raw:"x" ~failed_tag:"P"
+         = J447.Invalid_output " reported an unknown job status: \"x\""
+      && J447.status ~name:"%s%d" ~table:[] ~raw:"x" ~failed_tag:"P"
+         = J447.Invalid_output "%s%d reported an unknown job status: \"x\"");
+   check "D447 empty raw key present in table resolves"
+     (J447.status ~name:"J" ~table:[ ("", "completed") ] ~raw:""
+        ~failed_tag:"P"
+      = J447.Completed
+      && J447.state_of [ ("", "running") ] "" = "running");
+   check "D447 minimax top level error ignored beside task"
+     (J447.minimax_video_status
+        (obj447
+           [ ("task", obj447 [ s447 "status" "failed" ]);
+             ("error", obj447 [ ("code", Json.Number "1002") ]) ])
+      = J447.Failed "Provider"
+      && J447.minimax_video_status
+           (obj447
+              [ ( "task",
+                  obj447
+                    [ s447 "status" "failed";
+                      ("error", obj447 [ s447 "code" "1026" ]) ] );
+                ("error", obj447 [ ("code", Json.Number "1002") ]) ])
+         = J447.Failed "ContentFilter");
+   check "D447 minimax duplicate task and code first wins"
+     (J447.minimax_video_status
+        (obj447
+           [ ("task", obj447 [ s447 "status" "running" ]);
+             ("task", obj447 [ s447 "status" "failed" ]) ])
+      = J447.Running
+      && J447.minimax_video_status
+           (obj447
+              [ s447 "status" "failed";
+                ( "error",
+                  obj447
+                    [ ("code", Json.Number "1002");
+                      ("code", Json.Number "1004") ] ) ])
+         = J447.Failed "RateLimit");
+   check "D447 xai error code case sensitive"
+     (J447.xai_video_status
+        (obj447
+           [ s447 "status" "failed";
+             ("error", obj447 [ s447 "code" "Permission_Denied" ]) ])
+      = J447.Failed "Provider"
+      && J447.xai_video_status
+           (obj447
+              [ s447 "status" "failed";
+                ("error", obj447 [ s447 "code" " permission_denied" ]) ])
+         = J447.Failed "Provider");
+   check "D447 queued and assemblyai error field ignored"
+     (J447.queued_image_status
+        (obj447
+           [ s447 "status" "failed";
+             ("error", obj447 [ s447 "code" "permission_denied" ]) ])
+      = J447.Failed "Provider"
+      && J447.assemblyai_status
+           (obj447
+              [ s447 "status" "error";
+                ("error", obj447 [ s447 "code" "1002" ]) ])
+         = J447.Failed "Provider");
+   check "D447 assemblyai queued processing completed aliases"
+     (J447.assemblyai_status (obj447 [ s447 "status" "queued" ])
+      = J447.Running
+      && J447.assemblyai_status (obj447 [ s447 "status" "processing" ])
+         = J447.Running
+      && J447.assemblyai_status (obj447 [ s447 "status" "completed" ])
+         = J447.Completed);
+   check "D447 minimax one l canceled rejected xai accepted"
+     (J447.minimax_video_status (obj447 [ s447 "status" "canceled" ])
+      = J447.Invalid_output
+          "MiniMax Video reported an unknown job status: \"canceled\""
+      && J447.xai_video_status (obj447 [ s447 "status" "canceled" ])
+         = J447.Cancelled
+      && J447.xai_video_status (obj447 [ s447 "status" "expired" ])
+         = J447.Expired);
+   check "D447 nested object status and array task invalid"
+     (J447.xai_video_status
+        (obj447 [ ("status", obj447 [ s447 "x" "done" ]) ])
+      = J447.Invalid_output "xAI Video returned an invalid response"
+      && J447.minimax_video_status
+           (obj447
+              [ ("task", Json.Array []); s447 "status" "succeeded" ])
+         = J447.Invalid_output "MiniMax Video returned an invalid response"
+      && J447.queued_image_status
+           (obj447 [ ("status", Json.Array [ Json.String "done" ]) ])
+         = J447.Invalid_output "Queued Image returned an invalid response");
+   check "D447 state_of failure_of empty mapped value passthrough"
+     (J447.failure_of [ ("c", "") ] (Some "c") = ""
+      && J447.state_of [ ("a", "") ] "a" = ""
+      && J447.failure_of J447.xai_video_failure_table None = "Provider"
+      && J447.state_of J447.xai_video_status_table "done" = "completed"
+      && J447.state_of J447.minimax_video_status_table "done" = "unknown");
+   check "D447 result_failure every outcome"
+     (J447.result_failure J447.Running = "JobIncomplete"
+      && J447.result_failure J447.Cancelled = "JobIncomplete"
+      && J447.result_failure J447.Expired = "JobIncomplete"
+      && J447.result_failure J447.Completed = "Completed"
+      && J447.result_failure (J447.Failed "RateLimit") = "RateLimit"
+      && J447.result_failure (J447.Invalid_output "m") = "InvalidOutput");
+   check "D447 unfinished message empty and percent verbatim"
+     (J447.unfinished_message ~name:"" ~id:"" J447.Running
+      = " generation  has not finished; await it before reading the result"
+      && J447.unfinished_message ~name:"%s" ~id:"%d" J447.Cancelled
+         = "%s generation %d was cancelled"
+      && J447.unfinished_message ~name:"V" ~id:"j" J447.Expired
+         = "V generation j expired");
+   check "D447 field helpers empty key and nested object"
+     (J447.field_string (obj447 [ s447 "" "v" ]) "" = Some "v"
+      && J447.field (obj447 [ ("k", obj447 [ s447 "n" "1" ]) ]) "k"
+         = Some (obj447 [ s447 "n" "1" ])
+      && J447.field_string (obj447 [ ("k", Json.Bool true) ]) "k" = None
+      && J447.field (Json.String "k") "k" = None);
+   check "D447 status each mapped value resolves"
+     (List.for_all
+        (fun (value, expected) ->
+          J447.status ~name:"J" ~table:[ ("x", value) ] ~raw:"x"
+            ~failed_tag:"Tag"
+          = expected)
+        [ ("running", J447.Running); ("completed", J447.Completed);
+          ("cancelled", J447.Cancelled); ("expired", J447.Expired);
+          ("failed", J447.Failed "Tag") ]));
   print_endline "test_serve_slice_a ok"
