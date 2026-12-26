@@ -108014,4 +108014,183 @@ None, None ));
    check "D351 batch exception leaves pending queued"
      (batch_raised && after_exn = [] && !order = [ "b1" ]));
 
+  (* D352 (self-select, D351 sent 96757 awaiting booking, codemode
+     skipped): Ai_tool_stream deep boundary. D114 pinned replace,
+     missing-identity matrix and final-override edges; this pins the
+     remainder: event_to_json exact shapes for all five variants
+     (providerExecuted present only when true), append_or_start on a
+     new key emitting start then delta with partial-parsed input,
+     append_existing missing verbatim, start defaults, replace
+     resetting provider_executed, finish_all keeping valid parallel
+     calls after a malformed local one in insertion order,
+     partial_input completing incomplete nested/string/array text
+     and ignoring trailing junk while finish stays strict on the
+     same trailing junk, interleaved keys accumulating
+     independently, an empty delta on an existing key still
+     emitting, and a valid final overriding malformed accumulated
+     text. Residual pinned as-is: re-starting a provider-executed
+     key without the flag silently demotes it to a local call. *)
+  (let module TS = Ai_tool_stream in
+   let ok = function
+     | Ok value -> value
+     | Error message -> failwith ("D352 unexpected Error " ^ message)
+   in
+   let jeq a b = Json.equal a (Json.parse_exn b) in
+   check "D352 event json start delta end"
+     (jeq
+        (TS.event_to_json (TS.Input_start { id = "i"; name = "n" }))
+        {|{"type":"tool-input-start","id":"i","name":"n"}|}
+      && jeq
+           (TS.event_to_json
+              (TS.Input_delta
+                 {
+                   id = "i";
+                   name = "n";
+                   text = "x";
+                   input = Json.parse_exn {|{"a":1}|};
+                 }))
+           {|{"type":"tool-input-delta","id":"i","name":"n","text":"x","input":{"a":1}}|}
+      && jeq
+           (TS.event_to_json (TS.Input_end { id = "i"; name = "n" }))
+           {|{"type":"tool-input-end","id":"i","name":"n"}|});
+   check "D352 event json error and call provider flag"
+     (jeq
+        (TS.event_to_json
+           (TS.Input_error { id = "i"; name = "n"; raw = "bad{" }))
+        {|{"type":"tool-input-error","id":"i","name":"n","raw":"bad{"}|}
+      && jeq
+           (TS.event_to_json
+              (TS.Call
+                 {
+                   id = "i";
+                   name = "n";
+                   input = Json.Object [];
+                   provider_executed = true;
+                 }))
+           {|{"type":"tool-call","id":"i","name":"n","input":{},"providerExecuted":true}|}
+      && jeq
+           (TS.event_to_json
+              (TS.Call
+                 {
+                   id = "i";
+                   name = "n";
+                   input = Json.Object [];
+                   provider_executed = false;
+                 }))
+           {|{"type":"tool-call","id":"i","name":"n","input":{}}|});
+   let st, evs =
+     ok
+       (TS.append_or_start ~adapter:"t" TS.empty "0"
+          {
+            TS.d_id = Some "i";
+            d_name = Some "n";
+            d_text = {|{"a":1|};
+          }
+          ~missing:"m")
+   in
+   check "D352 append_or_start new key start then delta"
+     (match evs with
+      | [
+          TS.Input_start { id = "i"; name = "n" };
+          TS.Input_delta { id = "i"; name = "n"; text; input };
+        ] ->
+          text = {|{"a":1|} && jeq input {|{"a":1}|}
+      | _ -> false);
+   let _, evs = ok (TS.finish ~adapter:"t" st "0" ~final:{|{"a":2}|} ()) in
+   check "D352 new key call is local"
+     (match evs with
+      | _ :: [ TS.Call { provider_executed = false; input; _ } ] ->
+          jeq input {|{"a":2}|}
+      | _ -> false);
+   check "D352 append_existing missing verbatim"
+     (match
+        TS.append_existing ~adapter:"t" TS.empty "nope" "{}"
+          ~missing:"no such tool"
+      with
+      | Error message -> message = "no such tool"
+      | Ok _ -> false);
+   let st = TS.start TS.empty "0" ~id:"i" ~name:"n" () in
+   let _, evs = ok (TS.finish ~adapter:"t" st "0" ()) in
+   check "D352 start defaults empty input local call"
+     (match evs with
+      | _ :: [ TS.Call { input; provider_executed = false; _ } ] ->
+          input = Json.Object []
+      | _ -> false);
+   let st =
+     TS.start TS.empty "0" ~id:"i" ~name:"web" ~input:"{}"
+       ~provider_executed:true ()
+   in
+   let st = TS.start st "0" ~id:"i" ~name:"web" ~input:"bad{" () in
+   let _, evs = ok (TS.finish ~adapter:"t" st "0" ()) in
+   check "D352 replace resets provider_executed"
+     (match evs with
+      | _ :: [ TS.Input_error { raw = "bad{"; _ } ] -> true
+      | _ -> false);
+   let st = TS.start TS.empty "0" ~id:"a" ~name:"bad" ~input:"bad{" () in
+   let st = TS.start st "1" ~id:"b" ~name:"good" ~input:"{}" () in
+   let st', evs = ok (TS.finish_all ~adapter:"t" st) in
+   check "D352 finish_all local error keeps parallel"
+     (st' = []
+      &&
+      match evs with
+      | [
+          TS.Input_end { id = "a"; _ };
+          TS.Input_error { id = "a"; raw = "bad{"; _ };
+          TS.Input_end { id = "b"; _ };
+          TS.Call { id = "b"; _ };
+        ] ->
+          true
+      | _ -> false);
+   check "D352 partial completes incomplete"
+     (jeq (TS.partial_input {|{"a":{"b":[1,2|}) {|{"a":{"b":[1,2]}}|}
+      && jeq (TS.partial_input {|{"a":"x|}) {|{"a":"x"}|}
+      && jeq (TS.partial_input "[1,2") "[1,2]"
+      && jeq (TS.partial_input "42") "42");
+   check "D352 partial ignores trailing junk"
+     (jeq (TS.partial_input {|{"a":1} junk|}) {|{"a":1}|});
+   let st =
+     TS.start TS.empty "0" ~id:"i" ~name:"n" ~input:{|{"a":1} junk|} ()
+   in
+   let _, evs = ok (TS.finish ~adapter:"t" st "0" ()) in
+   check "D352 finish strict on trailing junk"
+     (match evs with
+      | _ :: [ TS.Input_error { raw; _ } ] -> raw = {|{"a":1} junk|}
+      | _ -> false);
+   let st = TS.start TS.empty "0" ~id:"a" ~name:"first" ~input:{|{"x"|} () in
+   let st = TS.start st "1" ~id:"b" ~name:"second" ~input:{|{"y"|} () in
+   let st, _ =
+     ok (TS.append_existing ~adapter:"t" st "0" ":1}" ~missing:"m")
+   in
+   let st, _ =
+     ok (TS.append_existing ~adapter:"t" st "1" ":2}" ~missing:"m")
+   in
+   let _, evs = ok (TS.finish_all ~adapter:"t" st) in
+   check "D352 interleaved keys independent"
+     (match evs with
+      | _ :: TS.Call { id = "a"; input = ia; _ }
+        :: _ :: [ TS.Call { id = "b"; input = ib; _ } ] ->
+          jeq ia {|{"x":1}|} && jeq ib {|{"y":2}|}
+      | _ -> false);
+   let st = TS.start TS.empty "0" ~id:"i" ~name:"n" ~input:"{}" () in
+   let _, evs =
+     ok
+       (TS.append_or_start ~adapter:"t" st "0"
+          { TS.d_id = None; d_name = None; d_text = "" }
+          ~missing:"m")
+   in
+   check "D352 empty delta on existing still emits"
+     (match evs with
+      | [ TS.Input_delta { id = "i"; text = ""; input; _ } ] ->
+          input = Json.Object []
+      | _ -> false);
+   let st = TS.start TS.empty "0" ~id:"i" ~name:"n" ~input:"bad{" () in
+   let _, evs =
+     ok (TS.finish ~adapter:"t" st "0" ~final:{|{"ok":true}|} ())
+   in
+   check "D352 valid final overrides malformed accumulated"
+     (match evs with
+      | _ :: [ TS.Call { input; _ } ] -> jeq input {|{"ok":true}|}
+      | _ -> false));
+
+
   print_endline "test_serve_slice_a ok"
