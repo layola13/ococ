@@ -104508,4 +104508,139 @@ None, None ));
       true));
 
 
+  (* D331 (self-select, serve P0): Session_execution deep boundary.
+     Hooks/interrupt/owner pinned at D122; slice_a had zero refs.
+     This deepens the remainder: claim state machine (Owned /
+     Adopted / Reentry / Busy, incl. same-thread adopt after
+     begin_drain and cross-thread adopt), await_idle block/wake,
+     finish clearing active+interrupted+owner and not being
+     owner-checked, idle interrupt/finish no-ops, multi-session
+     independence, empty/case-sensitive keys, and deleted/settle
+     hook registration order with exception swallowing (hooks are
+     process-global and never unregistered, so they filter on the
+     d331- prefix). Non-codemode.
+     Probe-verified against verbatim lib/session_execution.ml. *)
+  (let module SE = Session_execution in
+   let a = "d331-a" and b = "d331-b" in
+   check "D331 unknown idle"
+     (not (SE.is_active a) && not (SE.is_interrupted a)
+      && not (SE.is_owner a));
+   check "D331 interrupt idle noop"
+     (not (SE.interrupt a) && not (SE.is_interrupted a));
+   check "D331 await idle returns" (SE.await_idle a; true);
+   check "D331 finish idle noop"
+     (SE.finish_drain a; SE.finish_drain a; not (SE.is_active a));
+   check "D331 begin true" (SE.begin_drain a);
+   check "D331 begin again false" (not (SE.begin_drain a));
+   check "D331 active and owner"
+     (SE.is_active a && SE.is_owner a && List.mem a (SE.active ()));
+   check "D331 claim after begin adopted" (SE.claim_drain a = SE.Adopted);
+   check "D331 claim again reentry" (SE.claim_drain a = SE.Reentry);
+   check "D331 interrupt active"
+     (SE.interrupt a && SE.is_interrupted a && SE.interrupt a);
+   check "D331 other thread busy"
+     (let other = ref "" in
+      let t =
+        Thread.create
+          (fun () ->
+            let c =
+              match SE.claim_drain a with
+              | SE.Busy -> "busy"
+              | SE.Owned -> "owned"
+              | SE.Adopted -> "adopted"
+              | SE.Reentry -> "reentry"
+            in
+            let o = if SE.is_owner a then "/owner" else "/notowner" in
+            let bg = if SE.begin_drain a then "/begin" else "/nobegin" in
+            other := c ^ o ^ bg)
+          ()
+      in
+      Thread.join t;
+      !other = "busy/notowner/nobegin");
+   check "D331 await blocks then wakes"
+     (let woke = ref false in
+      let w =
+        Thread.create (fun () -> SE.await_idle a; woke := true) ()
+      in
+      Thread.delay 0.15;
+      let blocked = not !woke in
+      SE.finish_drain a;
+      Thread.join w;
+      blocked && !woke);
+   check "D331 finish clears all"
+     (not (SE.is_active a) && not (SE.is_interrupted a)
+      && not (SE.is_owner a) && not (List.mem a (SE.active ())));
+   check "D331 interrupt after finish false" (not (SE.interrupt a));
+   check "D331 claim fresh owned"
+     (SE.claim_drain a = SE.Owned && SE.claim_drain a = SE.Reentry
+      && not (SE.begin_drain a));
+   SE.finish_drain a;
+   check "D331 claim owned again after finish"
+     (SE.claim_drain a = SE.Owned);
+   SE.finish_drain a;
+   check "D331 begin for adopt" (SE.begin_drain b);
+   check "D331 other adopts then reentry"
+     (let adopted = ref "" in
+      let t =
+        Thread.create
+          (fun () ->
+            let c1 =
+              match SE.claim_drain b with
+              | SE.Adopted -> "adopted"
+              | _ -> "other"
+            in
+            let c2 =
+              match SE.claim_drain b with
+              | SE.Reentry -> "/reentry"
+              | _ -> "/other"
+            in
+            adopted := c1 ^ c2)
+          ()
+      in
+      Thread.join t;
+      !adopted = "adopted/reentry");
+   check "D331 main busy after adopt" (SE.claim_drain b = SE.Busy);
+   SE.finish_drain b;
+   check "D331 finish not owner checked" (not (SE.is_active b));
+   ignore (SE.begin_drain a);
+   ignore (SE.begin_drain b);
+   ignore (SE.begin_drain "");
+   ignore (SE.begin_drain "D331-A");
+   check "D331 multi active"
+     (let act = SE.active () in
+      List.mem a act && List.mem b act && List.mem "" act
+      && List.mem "D331-A" act);
+   SE.finish_drain a;
+   check "D331 finish one leaves others"
+     (not (SE.is_active a) && SE.is_active b && SE.is_active ""
+      && SE.is_active "D331-A");
+   SE.finish_drain b;
+   SE.finish_drain "";
+   SE.finish_drain "D331-A";
+   check "D331 deleted hooks order swallow"
+     (let log = ref [] in
+      let mine id =
+        String.length id >= 5 && String.sub id 0 5 = "d331-"
+      in
+      SE.on_deleted (fun id ->
+          if mine id then log := !log @ [ "del1:" ^ id ]);
+      SE.on_deleted (fun _ -> failwith "boom");
+      SE.on_deleted (fun id ->
+          if mine id then log := !log @ [ "del2:" ^ id ]);
+      SE.notify_deleted "d331-ghost";
+      !log = [ "del1:d331-ghost"; "del2:d331-ghost" ]);
+   check "D331 settle hooks order swallow"
+     (let log = ref [] in
+      let mine id =
+        String.length id >= 5 && String.sub id 0 5 = "d331-"
+      in
+      SE.on_settle_asks (fun id ->
+          if mine id then log := !log @ [ "set1:" ^ id ]);
+      SE.on_settle_asks (fun _ -> failwith "boom");
+      SE.on_settle_asks (fun id ->
+          if mine id then log := !log @ [ "set2:" ^ id ]);
+      SE.settle_asks "d331-ghost";
+      !log = [ "set1:d331-ghost"; "set2:d331-ghost" ]));
+
+
   print_endline "test_serve_slice_a ok"
