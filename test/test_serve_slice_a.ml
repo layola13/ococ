@@ -130778,4 +130778,337 @@ None, None ));
       && M448.file_media_type "" "a.txt" = Some "text/plain"
       && M448.file_media_type "" "" = None
       && M448.file_media_type "GIF8" "a.txt" = Some "image/gif"));
+  (* D449 (self-select, serve P0, codemode skipped):
+     Session_blob deep boundary remainder. Prior D face is
+     D143 only (git log --grep Session_blob), D400-D448 did
+     not touch it; D143 pinned the happy paths. This face
+     pins the remainder: is_hash charset/length edges,
+     strict hash_of_ref vs unvalidated ref_of_hash,
+     kept_inline exact-match only, non-string/duplicate
+     file fields (first wins), extra-field order with uri
+     prepended, empty/invalid/partial base64 collapsing
+     to empty/zero blobs, non-object and uri-only pass-
+     through, physical identity when nothing pending,
+     blob order/first-wins dedupe across files and tools,
+     data-uri header/payload edges, tool-side text/plain
+     asymmetry, refs_of field-shape skips, nested stage
+     modes, existing-target trust, stage_all short-
+     circuit and .part cleanup, externalize creating
+     nothing with no blob pending. No lib change: no true
+     bug. Residuals as-is: kept_inline is exact-match, so
+     parameterized/case-varied text/plain externalizes
+     and a text/plain tool file always does; invalid or
+     partial base64 silently becomes an empty/zero blob;
+     ref_of_hash does not validate; stage trusts an
+     existing target (file or directory) without byte
+     comparison, only chmods read-only; a slash hash
+     fails at rename with .part cleaned up. *)
+  (let module SB449 = Session_blob in
+   let hi449 = "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4" in
+   let empty449 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" in
+   let a449 = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" in
+   let b449 = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" in
+   let h64_449 = String.make 64 'a' in
+   let base449 id = { Message.id; metadata = None; time_created = 0L } in
+   let user449 files =
+     Message.User
+       { base = base449 "d449u"; text = "hi449"; files; agents = None; skills = None }
+   in
+   let assistant449 content =
+     Message.Assistant
+       { base = base449 "d449a"; agent = "build";
+         model = { Message.id = "model"; providerID = "provider"; variant = None };
+         credentialID = None; content; snapshot = None; finish = None;
+         rawFinish = None; native = None; cost = None; tokens = None;
+         error = None; time_first_token = None; time_streamed = None;
+         time_completed = None; retry = None }
+   in
+   let tool449 id state =
+     Message.Tool
+       { id; name = "execute"; executed = None; native = None; state;
+         time_created = 0L; time_ran = None; time_completed = None }
+   in
+   let obj449 fields = Message.Object fields in
+   let str449 s = Message.String s in
+   let file449 mime data = obj449 [ ("mime", str449 mime); ("data", str449 data) ] in
+   check "D449 is_hash charset and length edges"
+     (SB449.is_hash h64_449 && SB449.is_hash (String.make 64 '9')
+      && SB449.is_hash (String.make 63 'a' ^ "f") && not (SB449.is_hash (h64_449 ^ "a"))
+      && not (SB449.is_hash (String.make 63 'a' ^ "g"))
+      && not (SB449.is_hash (String.make 63 'a' ^ "A"))
+      && not (SB449.is_hash (String.make 63 'a' ^ "/"))
+      && not (SB449.is_hash (String.make 63 'a' ^ "\n")));
+   check "D449 hash_of_ref strict ref_of_hash unvalidated"
+     (SB449.hash_of_ref ("media:" ^ h64_449 ^ " ") = None
+      && SB449.hash_of_ref ("media:" ^ h64_449 ^ "\n") = None
+      && SB449.hash_of_ref ("MEDIA:" ^ h64_449) = None && SB449.hash_of_ref (" media:" ^ h64_449) = None
+      && SB449.hash_of_ref ("media:media:" ^ h64_449) = None
+      && SB449.hash_of_ref ("media:" ^ h64_449 ^ ":x") = None
+      && SB449.ref_of_hash "not-a-hash" = "media:not-a-hash" && SB449.ref_of_hash "" = "media:");
+   check "D449 kept_inline exact match only"
+     (List.for_all
+        (fun mime ->
+          match SB449.split (user449 (Some [ file449 mime "aGk=" ])) with
+          | stored, [ blob ] ->
+              blob.SB449.hash = hi449 && blob.SB449.mime = mime && stored
+                 = user449
+                     (Some [ obj449 [ ("uri", str449 ("media:" ^ hi449));
+                                      ("mime", str449 mime) ] ]) | _ -> false)
+        [ "text/plain; charset=utf-8"; "Text/Plain"; " text/plain";
+          "text/plain "; "application/x-directory; x=1"; "" ]
+      && SB449.split (user449 (Some [ file449 "text/plain" "aGk=" ]))
+         = (user449 (Some [ file449 "text/plain" "aGk=" ]), []));
+   let untouched449 =
+     [ obj449 [ ("mime", Message.Int 3); ("data", str449 "aGk=") ];
+       obj449 [ ("mime", str449 "image/png"); ("data", Message.Bool true) ];
+       obj449 [ ("mime", str449 "text/plain"); ("mime", str449 "image/png");
+                ("data", str449 "aGk=") ] ]
+   in
+   check "D449 file non-string and duplicate fields first wins"
+     (SB449.split (user449 (Some untouched449)) = (user449 (Some untouched449), [])
+      && (match SB449.split
+                  (user449
+                     (Some [ obj449 [ ("mime", str449 "image/png");
+                                      ("mime", str449 "text/plain");
+                                      ("data", str449 "aGk=");
+                                      ("data", str449 "aG8=");
+                                      ("name", str449 "n449") ] ])) with | _, [ blob ] ->
+             blob.SB449.bytes = "hi" && blob.SB449.mime = "image/png" && blob.SB449.name = Some "n449"
+         | _ -> false));
+   check "D449 file extra fields order uri prepended name shape"
+     (match SB449.split
+              (user449
+                 (Some [ obj449 [ ("id", str449 "f449"); ("uri", str449 "old449");
+                                  ("mime", str449 "image/png");
+                                  ("size", Message.Int 2);
+                                  ("data", str449 "aGk=");
+                                  ("name", Message.Int 7) ] ])) with
+     | stored, [ blob ] ->
+         blob.SB449.name = None && stored
+            = user449
+                (Some [ obj449 [ ("uri", str449 ("media:" ^ hi449));
+                                 ("id", str449 "f449");
+                                 ("mime", str449 "image/png");
+                                 ("size", Message.Int 2);
+                                 ("name", Message.Int 7) ] ]) | _ -> false);
+   check "D449 empty invalid partial base64 data blobs"
+     (List.for_all
+        (fun (data, bytes, hash) ->
+          match SB449.split (user449 (Some [ file449 "image/png" data ])) with
+          | _, [ blob ] -> blob.SB449.bytes = bytes && blob.SB449.hash = hash | _ -> false)
+        [ ("", "", empty449); ("!!!", "", empty449); ("aGk", "", empty449);
+          ("!!!!", "\000\000\000",
+           "709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c");
+          ("====", "\000",
+           "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d");
+          ("aGk=\n", "hi", hi449) ]);
+   let plain449 = user449 (Some [ file449 "text/plain" "aGk=" ]) in
+   let synth449 =
+     Message.Synthetic { base = base449 "d449s"; text = "x"; description = None }
+   in
+   let idle449 =
+     Message.Idle { base = base449 "d449i"; outcome = "done"; error = None }
+   in
+   check "D449 non-object uri-only pass physical identity"
+     (let msg =
+        user449
+          (Some [ Message.Null; Message.Bool false; Message.Int 1;
+                  Message.Float 1.5; Message.Array [ str449 "x" ];
+                  str449 "plain449";
+                  obj449 [ ("mime", str449 "image/png");
+                           ("uri", str449 ("media:" ^ h64_449)) ] ])
+      in
+      let stored, blobs = SB449.split msg in
+      stored == msg && blobs = [] && (let stored, blobs = SB449.split plain449 in
+          stored == plain449 && blobs = []) && SB449.split synth449 = (synth449, [])
+      && SB449.split idle449 = (idle449, [])
+      && SB449.split (user449 (Some [])) = (user449 (Some []), []));
+   let named449 mime data name =
+     obj449 [ ("mime", str449 mime); ("data", str449 data); ("name", str449 name) ]
+   in
+   check "D449 blob order dedupe first wins user"
+     (match SB449.split
+              (user449 (Some [ named449 "image/png" "YQ==" "a449";
+                               named449 "image/png" "Yg==" "b449";
+                               named449 "image/jpeg" "YQ==" "a2-449" ])) with | _, blobs ->
+         List.map (fun (b : SB449.blob) -> (b.SB449.hash, b.SB449.name)) blobs
+         = [ (a449, Some "a449"); (b449, Some "b449") ]);
+   check "D449 data uri payload header edges"
+     (SB449.data_uri_payload "data:base64,aGk=" = None
+      && SB449.data_uri_payload "data:x;base64;base64,aGk=" = Some "aGk="
+      && SB449.data_uri_payload "data:;base64" = None
+      && SB449.data_uri_payload "DATA:image/png;base64,aGk=" = None
+      && SB449.data_uri_payload "data" = None && SB449.data_uri_payload "data:" = None
+      && SB449.data_uri_payload "data:,aGk=" = None
+      && SB449.data_uri_payload "data:image/png;charset=utf-8;base64,aGk=" = Some "aGk="
+      && SB449.data_uri_payload "data:a,b;base64,aGk=" = None
+      && SB449.data_uri_payload "data:image/png; base64,aGk=" = None
+      && SB449.data_uri_payload "data:image/png;base64 ,aGk=" = None);
+   check "D449 data uri payload commas newline empty"
+     (SB449.data_uri_payload "data:image/png;base64,aGk=,extra" = Some "aGk=,extra"
+      && SB449.data_uri_payload "data:image/png;base64,aGk=\n" = Some "aGk=\n"
+      && SB449.data_uri_payload "data:;base64," = Some "");
+   let tool_file449 uri mime =
+     assistant449
+       [ tool449 "d449t"
+           (Message.Completed
+              { input = [];
+                content = [ Message.ToolFile { uri; mime; name = Some "tf449" } ];
+                metadata = None }) ]
+   in
+   check "D449 tool text plain externalizes empty existing plain"
+     ((match SB449.split (tool_file449 "data:text/plain;base64,aGk=" "text/plain") with
+      | _, [ blob ] -> blob.SB449.hash = hi449 && blob.SB449.mime = "text/plain" | _ -> false)
+     && (match SB449.split (tool_file449 "data:image/png;base64," "image/png") with
+        | _, [ blob ] -> blob.SB449.hash = empty449 && blob.SB449.bytes = "" | _ -> false)
+     && SB449.split (tool_file449 ("media:" ^ h64_449) "image/png")
+        = (tool_file449 ("media:" ^ h64_449) "image/png", [])
+     && SB449.split (tool_file449 "data:image/png,aGk=" "image/png")
+        = (tool_file449 "data:image/png,aGk=" "image/png", []));
+   let reasoning449 =
+     Message.Reasoning
+       { text = "data:image/png;base64,aGk="; native = None;
+         time_created = None; time_completed = None }
+   in
+   let tool_blob449 uri mime name =
+     Message.ToolFile { uri; mime; name = Some name }
+   in
+   let two_tools449 =
+     assistant449
+       [ reasoning449;
+         tool449 "d449t1"
+           (Message.Completed
+              { input = [];
+                content = [ tool_blob449 "data:image/png;base64,YQ==" "image/png" "a449" ];
+                metadata = None });
+         tool449 "d449t2"
+           (Message.Error
+              { input = []; error = Message.tools_interrupted_error;
+                content = Some [ tool_blob449 "data:image/jpeg;base64,YQ==" "image/jpeg" "a2-449";
+                                 tool_blob449 "data:image/png;base64,Yg==" "image/png" "b449" ];
+                metadata = None }) ]
+   in
+   check "D449 assistant dedupe across tools refs order"
+     (let stored, blobs = SB449.split two_tools449 in
+      List.map (fun (b : SB449.blob) -> (b.SB449.hash, b.SB449.name)) blobs
+      = [ (a449, Some "a449"); (b449, Some "b449") ] && SB449.refs_of stored
+         = [ (a449, "image/png", Some "a449"); (b449, "image/png", Some "b449") ] && (match stored with
+         | Message.Assistant m -> (
+             match m.content with part :: _ -> part = reasoning449 | [] -> false) | _ -> false));
+   let err_empty449 =
+     assistant449
+       [ tool449 "d449te"
+           (Message.Error
+              { input = []; error = Message.tools_interrupted_error;
+                content = Some []; metadata = None }) ]
+   in
+   check "D449 refs assistant running streaming text ignored"
+     (SB449.refs_of
+        (assistant449
+           [ tool449 "d449tr" (Message.Running { input = []; metadata = []; data = None });
+             tool449 "d449ts" (Message.Streaming { input = "media:" ^ h64_449 });
+             tool449 "d449tc"
+               (Message.Completed
+                  { input = [];
+                    content = [ Message.ToolText { text = "media:" ^ h64_449 };
+                                Message.ToolFile { uri = "media:" ^ h64_449;
+                                                   mime = "image/png"; name = None };
+                                Message.ToolFile { uri = "media:" ^ h64_449;
+                                                   mime = "image/jpeg";
+                                                   name = Some "dup449" } ];
+                    metadata = None }) ]) = [ (h64_449, "image/png", None) ]
+      && SB449.split err_empty449 = (err_empty449, []));
+   check "D449 refs user field shape skips dup first wins"
+     (SB449.refs_of
+        (user449
+           (Some [ obj449 [ ("uri", str449 ("media:" ^ h64_449));
+                            ("mime", Message.Int 1) ];
+                   obj449 [ ("uri", str449 ("media:" ^ String.make 64 'b'));
+                            ("uri", str449 ("media:" ^ String.make 64 'c'));
+                            ("mime", str449 "image/png");
+                            ("name", str449 "first449");
+                            ("name", str449 "second449") ];
+                   obj449 [ ("uri", str449 ("media:" ^ String.make 64 'd'));
+                            ("mime", str449 "image/gif"); ("name", Message.Int 2) ];
+                   obj449 [ ("uri", str449 ("media:" ^ String.make 64 'b'));
+                            ("mime", str449 "image/jpeg") ] ]))
+      = [ (String.make 64 'b', "image/png", Some "first449");
+          (String.make 64 'd', "image/gif", None) ]);
+   check "D449 hash_of_bytes binary vectors"
+     (SB449.hash_of_bytes "\000"
+      = "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+      && SB449.hash_of_bytes "hi" = hi449 && SB449.hash_of_bytes "a" = a449
+      && SB449.hash_of_bytes "b" = b449);
+   let tmp449 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("d449-blobs-" ^ string_of_int (Unix.getpid ()))
+   in
+   let blob_hi449 : SB449.blob =
+     { SB449.hash = hi449; bytes = "hi"; mime = "image/png"; name = None }
+   in
+   let nested449 = Filename.concat (Filename.concat tmp449 "deep/deeper") "blobs" in
+   check "D449 stage nested dirs modes no part left"
+     (SB449.stage ~blob_dir:nested449 blob_hi449 = Ok ()
+      && Sys.file_exists (Filename.concat nested449 hi449)
+      && (Unix.stat nested449).Unix.st_perm land 0o777 = 0o700
+      && (Unix.stat (Filename.dirname nested449)).Unix.st_perm land 0o777 = 0o700
+      && Array.to_list (Sys.readdir nested449) = [ hi449 ]);
+   let wrong449 = Filename.concat nested449 (String.make 64 'd') in
+   let oc449 = open_out_bin wrong449 in
+   output_string oc449 "WRONG449";
+   close_out oc449;
+   Unix.chmod wrong449 0o644;
+   let dir_target449 = Filename.concat nested449 (String.make 64 'e') in
+   Unix.mkdir dir_target449 0o755;
+   let blob449 hash bytes : SB449.blob =
+     { SB449.hash; bytes; mime = "image/png"; name = None }
+   in
+   check "D449 stage existing target trusted not overwritten"
+     (SB449.stage ~blob_dir:nested449 (blob449 (String.make 64 'd') "right449") = Ok ()
+      && (let ic = open_in_bin wrong449 in
+          let content = really_input_string ic (in_channel_length ic) in
+          close_in ic;
+          content = "WRONG449") && (Unix.stat wrong449).Unix.st_perm land 0o777 = 0o400
+      && SB449.stage ~blob_dir:nested449 (blob449 (String.make 64 'e') "hi") = Ok ()
+      && (Unix.stat dir_target449).Unix.st_perm land 0o777 = 0o400);
+   Unix.chmod dir_target449 0o755;
+   Unix.rmdir dir_target449;
+   Unix.chmod wrong449 0o600;
+   Sys.remove wrong449;
+   let blob_bad449 = blob449 "sub/evil449" "x" in
+   let dir_bad_first449 = Filename.concat tmp449 "bad-first" in
+   let dir_good_first449 = Filename.concat tmp449 "good-first" in
+   let is_error449 = function Error _ -> true | Ok _ -> false in
+   check "D449 stage_all short circuit part cleanup"
+     (is_error449 (SB449.stage_all ~blob_dir:dir_bad_first449 [ blob_bad449; blob_hi449 ])
+      && not (Sys.file_exists (Filename.concat dir_bad_first449 hi449))
+      && Array.to_list (Sys.readdir dir_bad_first449) = [] && is_error449
+           (SB449.stage_all ~blob_dir:dir_good_first449 [ blob_hi449; blob_bad449 ])
+      && Sys.file_exists (Filename.concat dir_good_first449 hi449)
+      && Array.to_list (Sys.readdir dir_good_first449) = [ hi449 ]);
+   let file_dir449 = Filename.temp_file "d449" ".tmp" in
+   check "D449 stage into and under file errors"
+     (is_error449 (SB449.stage ~blob_dir:file_dir449 blob_hi449) && is_error449
+           (SB449.stage ~blob_dir:(Filename.concat file_dir449 "sub") blob_hi449));
+   let nodir449 = Filename.concat tmp449 "never-created" in
+   let png449 = user449 (Some [ file449 "image/png" "aGk=" ]) in
+   check "D449 externalize no blob creates nothing identity"
+     ((match SB449.externalize ~enabled:true ~blob_dir:nodir449 plain449 with
+      | Ok (msg, blobs) -> msg == plain449 && blobs = []
+      | Error _ -> false) && not (Sys.file_exists nodir449)
+      && (match SB449.externalize ~enabled:false ~blob_dir:nodir449 png449 with
+         | Ok (msg, blobs) -> msg == png449 && blobs = []
+         | Error _ -> false) && not (Sys.file_exists nodir449)
+      && is_error449 (SB449.externalize ~enabled:true ~blob_dir:file_dir449 png449));
+   Sys.remove file_dir449;
+   List.iter
+     (fun path ->
+       (try Unix.chmod path 0o600 with _ -> ());
+       try Sys.remove path with _ -> ())
+     [ Filename.concat nested449 hi449; Filename.concat dir_good_first449 hi449 ];
+   List.iter
+     (fun dir -> try Unix.rmdir dir with _ -> ())
+     [ nested449; Filename.dirname nested449;
+       Filename.dirname (Filename.dirname nested449);
+       dir_bad_first449; dir_good_first449; tmp449 ]);
   print_endline "test_serve_slice_a ok"
