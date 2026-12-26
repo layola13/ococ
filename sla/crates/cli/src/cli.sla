@@ -4690,6 +4690,15 @@ fn cl_session_import_run(st: &ClState, text: Str) -> ClFlow {
         },
         None => { false },
     };
+    let parse_failed: bool = match parsed_json {
+        Some(_) => { false },
+        None => { true },
+    };
+    if parse_failed {
+        cl_eprintln(st, cl_s(
+            "SchemaError: Expected a valid JSON string"));
+        return cl_flow_ok(1);
+    };
     if !is_object {
         cl_eprintln(st, cl_s("SchemaError: Expected object"));
         return cl_flow_ok(1);

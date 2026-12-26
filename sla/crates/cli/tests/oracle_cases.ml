@@ -1408,6 +1408,9 @@ let setups : (string * setup) list = [
 
   ("ab7-session-import-bool-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "true\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-bool-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "true\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-session-import-badjson-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "{bad\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-badjson2-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "{bad\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6048,6 +6051,12 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
   );
   ("ab7-auth-import-bool-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
+  );
+  ("ab7-session-import-badjson-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
+  );
+  ("ab7-auth-import-badjson2-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
   );
 ]
