@@ -110262,5 +110262,146 @@ None, None ));
       && Which_util.which ~env:[ ("PATH", a) ] "a/" = None
       && Which_util.which ~env:[ ("PATH", a) ] ~bin:b "" = None));
 
+  (* D363 (self-select, muse 96856 booked D361 and directed D362
+     continue, D362 sent 96853 delivered awaiting booking, codemode
+     skipped): Pty_protocol deep boundary. D78 pinned replay_chunk
+     value, meta_frame 0/-1/large, exact-multiple and chunk+2
+     slicing, Text passthrough, Binary valid/invalid basics and the
+     UTF-8 accept/reject boundary table. This pins the deep
+     remainder: meta_frame digit transitions and int extremes with
+     no clamping, meta frame shape, chunks empty/small/65535/
+     65536/65537 and 3*chunk+1, byte-pattern content preservation
+     across boundaries, a multi-byte character straddling a chunk
+     boundary split by byte (each side alone invalid UTF-8, concat
+     restores it), NUL/control bytes verbatim, all-ASCII validity,
+     the remaining valid lead ranges, bad continuation at every
+     position, truncation after a valid prefix, every single high
+     byte invalid alone, and decode_input verbatim/None edges.
+     Residual pinned as-is: a negative cursor is framed verbatim,
+     never clamped or rejected. *)
+  check "D363 meta_frame digit transitions"
+    (Pty_protocol.meta_frame 9 = "\000{\"cursor\":9}"
+     && Pty_protocol.meta_frame 10 = "\000{\"cursor\":10}"
+     && Pty_protocol.meta_frame 99 = "\000{\"cursor\":99}"
+     && Pty_protocol.meta_frame 100 = "\000{\"cursor\":100}"
+     && Pty_protocol.meta_frame (-9) = "\000{\"cursor\":-9}"
+     && Pty_protocol.meta_frame (-10) = "\000{\"cursor\":-10}");
+  check "D363 meta_frame int extremes unclamped"
+    (Pty_protocol.meta_frame max_int
+     = "\000{\"cursor\":" ^ string_of_int max_int ^ "}"
+     && Pty_protocol.meta_frame min_int
+        = "\000{\"cursor\":" ^ string_of_int min_int ^ "}"
+     && String.length (Pty_protocol.meta_frame max_int)
+        = String.length (string_of_int max_int) + 12);
+  check "D363 meta_frame shape nul prefix no spaces"
+    (let frame363 = Pty_protocol.meta_frame 42 in
+     String.length frame363 = 14
+     && frame363.[0] = '\000'
+     && String.sub frame363 1 13 = "{\"cursor\":42}"
+     && not (String.contains frame363 ' ')
+     && not (String.contains frame363 '\n'));
+  check "D363 chunks empty and small identity"
+    (Pty_protocol.chunks "" = []
+     && Pty_protocol.chunks "x" = [ "x" ]
+     && Pty_protocol.chunks "hello" = [ "hello" ]
+     && Pty_protocol.chunks "\000" = [ "\000" ]);
+  check "D363 chunks just below and at chunk size single"
+    (let below363 = String.make 65535 'a' in
+     let at363 = String.make 65536 'b' in
+     Pty_protocol.chunks below363 = [ below363 ]
+     && Pty_protocol.chunks at363 = [ at363 ]);
+  check "D363 chunks one past chunk size splits 65536 plus 1"
+    (let data363 = String.make 65536 'a' ^ "z" in
+     match Pty_protocol.chunks data363 with
+     | [ first363; second363 ] ->
+         first363 = String.make 65536 'a' && second363 = "z"
+     | _ -> false);
+  check "D363 chunks three chunks plus one lengths and concat"
+    (let data363 =
+       String.init (3 * 65536 + 1) (fun i363 -> Char.chr (i363 mod 251))
+     in
+     let parts363 = Pty_protocol.chunks data363 in
+     List.map String.length parts363 = [ 65536; 65536; 65536; 1 ]
+     && String.concat "" parts363 = data363);
+  check "D363 chunks byte pattern preserved across boundary"
+    (let data363 =
+       String.init 70000 (fun i363 -> Char.chr ((i363 * 31 + 7) mod 256))
+     in
+     match Pty_protocol.chunks data363 with
+     | [ first363; second363 ] ->
+         first363 = String.sub data363 0 65536
+         && second363 = String.sub data363 65536 (70000 - 65536)
+         && first363.[65535] = data363.[65535]
+         && second363.[0] = data363.[65536]
+     | _ -> false);
+  check "D363 chunks multibyte straddle split by byte"
+    (let data363 = String.make 65535 'a' ^ "\xc3\xa9" ^ "b" in
+     match Pty_protocol.chunks data363 with
+     | [ first363; second363 ] ->
+         String.length first363 = 65536
+         && first363.[65535] = '\xc3'
+         && second363 = "\xa9b"
+         && not (Pty_protocol.valid_utf8 first363)
+         && not (Pty_protocol.valid_utf8 second363)
+         && Pty_protocol.valid_utf8 (first363 ^ second363)
+     | _ -> false);
+  check "D363 chunks nul and control bytes verbatim"
+    (let data363 = "\000\001\002\033[31m\000\127\000" in
+     Pty_protocol.chunks data363 = [ data363 ]
+     && Pty_protocol.valid_utf8 data363);
+  check "D363 valid_utf8 all ascii bytes and mixed valid ranges"
+    (Pty_protocol.valid_utf8 (String.init 128 Char.chr)
+     && Pty_protocol.valid_utf8
+          "a\xc2\x80\xdf\xbf\xe1\x80\x80\xec\xbf\xbf\xee\x80\x80\
+           \xef\xbf\xbf\xf1\x80\x80\x80\xf3\xbf\xbf\xbf\
+           \xf0\x9f\x98\x80z");
+  check "D363 valid_utf8 bad continuation at every position"
+    (not (Pty_protocol.valid_utf8 "\xc3\x7f")
+     && not (Pty_protocol.valid_utf8 "\xc3\xc0")
+     && not (Pty_protocol.valid_utf8 "\xe2\x28\xac")
+     && not (Pty_protocol.valid_utf8 "\xe2\x82\x28")
+     && not (Pty_protocol.valid_utf8 "\xe2\x82\xc0")
+     && not (Pty_protocol.valid_utf8 "\xf0\x28\x98\x80")
+     && not (Pty_protocol.valid_utf8 "\xf0\x9f\x28\x80")
+     && not (Pty_protocol.valid_utf8 "\xf0\x9f\x98\x28")
+     && not (Pty_protocol.valid_utf8 "\xf0\x9f\x98\xff"));
+  check "D363 valid_utf8 truncation after valid prefix"
+    (not (Pty_protocol.valid_utf8 "ok\xc3")
+     && not (Pty_protocol.valid_utf8 "ok\xe2")
+     && not (Pty_protocol.valid_utf8 "ok\xe2\x82")
+     && not (Pty_protocol.valid_utf8 "ok\xf0")
+     && not (Pty_protocol.valid_utf8 "ok\xf0\x9f")
+     && not (Pty_protocol.valid_utf8 "ok\xf0\x9f\x98")
+     && not (Pty_protocol.valid_utf8 "\xe0")
+     && not (Pty_protocol.valid_utf8 "\xed")
+     && not (Pty_protocol.valid_utf8 "\xf4"));
+  check "D363 valid_utf8 every single high byte invalid alone"
+    (let ok363 = ref true in
+     for byte363 = 0x80 to 0xff do
+       if Pty_protocol.valid_utf8 (String.make 1 (Char.chr byte363))
+       then ok363 := false
+     done;
+     !ok363);
+  check "D363 decode_input text verbatim binary strict tail"
+    (Pty_protocol.decode_input (Pty_protocol.Text "\000{\"cursor\":1}")
+     = Some "\000{\"cursor\":1}"
+     && Pty_protocol.decode_input (Pty_protocol.Text "\xff\x80abc")
+        = Some "\xff\x80abc"
+     && Pty_protocol.decode_input
+          (Pty_protocol.Binary "ok\xc3\xa9\xe2\x82\xac")
+        = Some "ok\xc3\xa9\xe2\x82\xac"
+     && Pty_protocol.decode_input (Pty_protocol.Binary "ok\xff")
+        = None
+     && Pty_protocol.decode_input (Pty_protocol.Binary "ok\xe2\x82")
+        = None
+     && Pty_protocol.decode_input (Pty_protocol.Binary "\xed\xa0\x80")
+        = None);
+  check "D363 meta frame is valid utf8 single chunk decodable"
+    (let frame363 = Pty_protocol.meta_frame 65536 in
+     Pty_protocol.valid_utf8 frame363
+     && Pty_protocol.chunks frame363 = [ frame363 ]
+     && Pty_protocol.decode_input (Pty_protocol.Binary frame363)
+        = Some frame363);
+
 
   print_endline "test_serve_slice_a ok"
