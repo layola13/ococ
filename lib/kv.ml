@@ -179,7 +179,7 @@ module Leader_lease = struct
         ^ " OR json_extract(kv.value, '$.until') <= " ^ string_of_int now
         ^ " RETURNING key;")
     with
-    | Ok lines -> List.exists (fun line -> String.trim line <> "") lines
+    | Ok lines -> lines <> []
     | Error _ -> false
 
   let release lease =

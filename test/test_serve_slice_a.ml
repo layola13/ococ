@@ -135828,5 +135828,283 @@ None, None ));
       && entry464 "codemode" = None && entry464 "" = None
       && entry464 "EDIT" = None));
 
+  (* D465 Kv deep boundary remainder (self-select). D125 pinned
+     prefix_end basics, D225 pinned get/set/scan/lease basics; this
+     pins the remainder: remove exactness and idempotence, stored
+     serialization exactness (key order, number text, escapes),
+     raw-value parse leniency (JSONC trailing comma/comment,
+     duplicate keys last-wins, empty/garbage invalid), scan range
+     exactness (whole-table order, special-char prefixes are ranges
+     not LIKE, after at/past the bound, page-boundary next, the
+     1000 cap against 1005 rows, scan_all limit clamps), invalid
+     rows inside pages, prefix_end lenient-decode extras and
+     truncated raises, lease ttl-zero/quote-owner/empty-key,
+     timestamp preservation, and until overflow wrap. Residuals
+     as-is: lone continuation bytes raise in prefix_end, duplicate
+     JSON keys keep the last, lease until wraps on overflow. One
+     fix: Leader_lease.claim judged RETURNING output by trimmed
+     non-empty lines, so an empty or whitespace-only lease key was
+     written to the table yet reported unclaimed; claim now checks
+     for any returned line. *)
+  (let module K = Kv in
+   let dir465 =
+     Filename.concat (Filename.get_temp_dir_name ())
+       ("d465-kv-" ^ string_of_int (Unix.getpid ()))
+   in
+   (try Unix.mkdir dir465 0o755 with _ -> ());
+   (try Sys.remove (Filename.concat dir465 "kv.db") with _ -> ());
+   let db465 =
+     match Sqlite_store.open_store (Filename.concat dir465 "kv.db") with
+     | Ok db -> db
+     | Error _ -> failwith "D465 kv open"
+   in
+   let raw465 key =
+     match
+       Sqlite_store.query_one db465
+         [ "value"; "time_created"; "time_updated" ]
+         ("FROM kv WHERE key = " ^ Sqlite_store.sql_text key)
+     with
+     | Ok (Some [ Some v; Some c; Some u ]) -> Some (v, c, u)
+     | _ -> None
+   in
+   let keys465 r =
+     List.map (fun (e : K.entry) -> e.key) r.K.entries
+   in
+   let insert465 key value =
+     ignore
+       (Sqlite_store.exec db465
+          ("INSERT INTO kv VALUES (" ^ Sqlite_store.sql_text key
+          ^ ", " ^ Sqlite_store.sql_text value ^ ", 0, 0);"))
+   in
+   check "D465 remove exact idempotent siblings kept"
+     (K.set db465 "rm465:a" (Json.Number "1");
+      K.set db465 "rm465:ab" (Json.Number "2");
+      K.set db465 "rm465:a'b" (Json.Number "3");
+      K.remove db465 "rm465:a";
+      K.remove db465 "rm465:a";
+      K.remove db465 "rm465:never";
+      K.get db465 "rm465:a" = None
+      && K.get db465 ~on_invalid:Json.Null "rm465:a" = None
+      && K.get db465 "rm465:ab" = Some (Json.Number "2")
+      && K.get db465 "rm465:a'b" = Some (Json.Number "3")
+      && (K.remove db465 "rm465:a'b";
+          K.get db465 "rm465:a'b" = None));
+   check "D465 stored serialization exact key order number text"
+     (K.set db465 "nest465"
+        (Json.Object
+           [ ("b", Json.Array [ Json.Number "1.50"; Json.String "x" ]);
+             ( "a",
+               Json.Object
+                 [ ("z", Json.Null); ("y", Json.Bool false) ] ) ]);
+      (match raw465 "nest465" with
+       | Some (v, _, _) ->
+           v = "{\"b\":[1.50,\"x\"],\"a\":{\"z\":null,\"y\":false}}"
+       | None -> false)
+      && K.get db465 "nest465"
+         = Some
+             (Json.Object
+                [ ("b", Json.Array [ Json.Number "1.50"; Json.String "x" ]);
+                  ( "a",
+                    Json.Object
+                      [ ("z", Json.Null); ("y", Json.Bool false) ] ) ]));
+   check "D465 string escapes stored exact roundtrip"
+     (let s = "a\"b\\c\nd\te\001f\228\184\173\240\159\152\128" in
+      K.set db465 "esc465" (Json.String s);
+      (match raw465 "esc465" with
+       | Some (v, _, _) ->
+           v
+           = "\"a\\\"b\\\\c\\nd\\te\\u0001f\228\184\173\240\159\152\128\""
+       | None -> false)
+      && K.get db465 "esc465" = Some (Json.String s));
+   check "D465 raw parse leniency duplicate last wins"
+     (insert465 "raw465:ws" "  { \"a\" : 1 }  ";
+      insert465 "raw465:dup" "{\"a\":1,\"a\":2}";
+      insert465 "raw465:trailing" "{\"a\":1,}";
+      insert465 "raw465:comment" "{/*c*/\"a\":1}";
+      insert465 "raw465:scalar" "true";
+      insert465 "raw465:str" "\"hi\"";
+      insert465 "raw465:num" "1e999";
+      K.get db465 "raw465:ws"
+      = Some (Json.Object [ ("a", Json.Number "1") ])
+      && K.get db465 "raw465:dup"
+         = Some (Json.Object [ ("a", Json.Number "2") ])
+      && K.get db465 "raw465:trailing"
+         = Some (Json.Object [ ("a", Json.Number "1") ])
+      && K.get db465 "raw465:comment"
+         = Some (Json.Object [ ("a", Json.Number "1") ])
+      && K.get db465 "raw465:scalar" = Some (Json.Bool true)
+      && K.get db465 "raw465:str" = Some (Json.String "hi")
+      && K.get db465 "raw465:num" = Some (Json.Number "1e999"));
+   check "D465 raw empty garbage invalid uses on_invalid"
+     (insert465 "raw465:empty" "";
+      insert465 "raw465:garbage" "{\"a\":1} xyz";
+      K.get db465 ~on_invalid:(Json.String "FB") "raw465:empty"
+      = Some (Json.String "FB")
+      && K.get db465 ~on_invalid:(Json.String "FB") "raw465:garbage"
+         = Some (Json.String "FB")
+      && K.get db465 "raw465:empty" = None
+      && K.get db465 "raw465:garbage" = None);
+   check "D465 scan prefix range exactness"
+     (K.set db465 "ab465" (Json.Number "1");
+      K.set db465 "ab465x" (Json.Number "2");
+      K.set db465 "ab465:" (Json.Number "3");
+      keys465 (K.scan db465 ~prefix:"ab465" ())
+      = [ "ab465"; "ab465:"; "ab465x" ]
+      && keys465 (K.scan db465 ~prefix:"ab465:" ()) = [ "ab465:" ]
+      && (K.scan db465 ~prefix:"ab465" ()).K.next = None);
+   check "D465 scan special char prefixes are ranges not like"
+     (K.set db465 "sp465:%a" (Json.Number "1");
+      K.set db465 "sp465:_a" (Json.Number "2");
+      K.set db465 "sp465:'a" (Json.Number "3");
+      K.set db465 "sp465:\\a" (Json.Number "4");
+      K.set db465 "sp465:aa" (Json.Number "5");
+      keys465 (K.scan db465 ~prefix:"sp465:%" ()) = [ "sp465:%a" ]
+      && keys465 (K.scan db465 ~prefix:"sp465:_" ()) = [ "sp465:_a" ]
+      && keys465 (K.scan db465 ~prefix:"sp465:'" ()) = [ "sp465:'a" ]
+      && keys465 (K.scan db465 ~prefix:"sp465:\\" ()) = [ "sp465:\\a" ]);
+   check "D465 scan after at and past bound"
+     (List.iter
+        (fun s -> K.set db465 ("af465:" ^ s) (Json.String s))
+        [ "a"; "b"; "c" ];
+      keys465 (K.scan db465 ~prefix:"af465:" ~after:"af465:c" ()) = []
+      && keys465 (K.scan db465 ~prefix:"af465:" ~after:"af465;" ())
+         = []
+      && keys465 (K.scan db465 ~prefix:"af465:" ~after:"af465" ())
+         = [ "af465:a"; "af465:b"; "af465:c" ]
+      && keys465 (K.scan db465 ~prefix:"af465:" ~after:"zz465" ())
+         = []
+      && (K.scan db465 ~prefix:"af465:" ~after:"af465:c" ()).K.next
+         = None);
+   check "D465 scan page boundary next exact"
+     (let full = K.scan db465 ~prefix:"af465:" ~limit:3. () in
+      let part = K.scan db465 ~prefix:"af465:" ~limit:2. () in
+      let frac = K.scan db465 ~prefix:"af465:" ~limit:2.9 () in
+      let neg = K.scan db465 ~prefix:"af465:" ~limit:(-0.5) () in
+      keys465 full = [ "af465:a"; "af465:b"; "af465:c" ]
+      && full.K.next = None
+      && keys465 part = [ "af465:a"; "af465:b" ]
+      && part.K.next = Some "af465:b"
+      && keys465 frac = keys465 part && frac.K.next = part.K.next
+      && keys465 neg = [ "af465:a" ] && neg.K.next = Some "af465:a");
+   check "D465 scan_all limit clamps and empty"
+     (List.length (K.scan_all db465 ~limit:Float.nan "af465:") = 3
+      && List.length (K.scan_all db465 ~limit:0. "af465:") = 3
+      && List.length (K.scan_all db465 ~limit:Float.infinity "af465:")
+         = 3
+      && K.scan_all db465 "nope465:" = []
+      && List.map (fun (e : K.entry) -> e.key)
+           (K.scan_all db465 ~limit:2. "af465:")
+         = [ "af465:a"; "af465:b"; "af465:c" ]);
+   check "D465 scan invalid rows inside pages"
+     (insert465 "iv465:a" "{";
+      K.set db465 "iv465:b" (Json.Number "2");
+      insert465 "iv465:c" "nope";
+      K.set db465 "iv465:d" (Json.Number "4");
+      keys465 (K.scan db465 ~prefix:"iv465:" ())
+      = [ "iv465:b"; "iv465:d" ]
+      && (let page = K.scan db465 ~prefix:"iv465:" ~limit:2. () in
+          keys465 page = [ "iv465:b" ]
+          && page.K.next = Some "iv465:b")
+      && List.map (fun (e : K.entry) -> e.key)
+           (K.scan_all db465 ~limit:1. "iv465:")
+         = [ "iv465:b"; "iv465:d" ]);
+   check "D465 prefix_end lenient extras truncated raises"
+     (K.prefix_end "\191\191" = Some "\224\160\128"
+      && K.prefix_end "\224\159\191" = Some "\224\160\128"
+      && K.prefix_end "\240\143\191\191" = Some "\240\144\128\128"
+      && K.prefix_end "\255\255\255\255" = None
+      && (try
+            ignore (K.prefix_end "\128");
+            false
+          with Invalid_argument _ -> true)
+      && (try
+            ignore (K.prefix_end "a\128");
+            false
+          with Invalid_argument _ -> true)
+      && (try
+            ignore (K.prefix_end "\254");
+            false
+          with Invalid_argument _ -> true)
+      && (try
+            ignore (K.scan db465 ~prefix:"\195" ());
+            false
+          with Invalid_argument _ -> true));
+   check "D465 lease ttl zero quote owner empty key"
+     (let lease key owner ttl = K.Leader_lease.make db465 ~key ~owner ~ttl in
+      K.Leader_lease.claim (lease "ls465:zero" "a" 0) 1000
+      && K.Leader_lease.claim (lease "ls465:zero" "b" 0) 1000
+      && (match raw465 "ls465:zero" with
+          | Some (v, c, u) ->
+              v = "{\"owner\":\"b\",\"until\":1000}" && c = "1000"
+              && u = "1000"
+          | None -> false)
+      && K.Leader_lease.claim
+           (lease "ls465:q" "o'clock\228\184\173" 500)
+           1000
+      && (match raw465 "ls465:q" with
+          | Some (v, _, _) ->
+              v
+              = "{\"owner\":\"o'clock\228\184\173\",\"until\":1500}"
+          | None -> false)
+      && (K.Leader_lease.release
+            (lease "ls465:q" "o'clock\228\184\173" 500);
+          raw465 "ls465:q" = None)
+      && K.Leader_lease.claim (lease "" "" 500) 1000
+      && (match raw465 "" with
+          | Some (v, _, _) -> v = "{\"owner\":\"\",\"until\":1500}"
+          | None -> false)
+      && K.Leader_lease.claim (lease " " "a" 500) 1000
+      && not (K.Leader_lease.claim (lease " " "b" 500) 1200));
+   check "D465 lease timestamps preserved release missing noop"
+     (let lease key owner ttl = K.Leader_lease.make db465 ~key ~owner ~ttl in
+      K.Leader_lease.claim (lease "ls465:ts" "a" 500) 1000
+      && (match raw465 "ls465:ts" with
+          | Some (v, c, u) ->
+              v = "{\"owner\":\"a\",\"until\":1500}" && c = "1000"
+              && u = "1000"
+          | None -> false)
+      && K.Leader_lease.claim (lease "ls465:ts" "a" 500) 1400
+      && (match raw465 "ls465:ts" with
+          | Some (v, c, u) ->
+              v = "{\"owner\":\"a\",\"until\":1900}" && c = "1000"
+              && u = "1400"
+          | None -> false)
+      && (K.Leader_lease.release (lease "ls465:never" "a" 1);
+          K.Leader_lease.claim (lease "ls465:never" "a" 1) 100));
+   check "D465 lease until overflow wraps claimable"
+     (let lease key owner ttl = K.Leader_lease.make db465 ~key ~owner ~ttl in
+      K.Leader_lease.claim (lease "ls465:ovf" "a" 100) (max_int - 10)
+      && (match raw465 "ls465:ovf" with
+          | Some (v, c, u) ->
+              v
+              = "{\"owner\":\"a\",\"until\":"
+                ^ string_of_int (max_int - 10 + 100)
+                ^ "}"
+              && c = string_of_int (max_int - 10)
+              && u = string_of_int (max_int - 10)
+          | None -> false)
+      && max_int - 10 + 100 < 0
+      && K.Leader_lease.claim (lease "ls465:ovf" "b" 100)
+           (max_int - 10));
+   check "D465 scan thousand cap against 1005 rows whole order"
+     (ignore
+        (Sqlite_store.exec db465
+           "WITH RECURSIVE c(n) AS (SELECT 0 UNION ALL SELECT n+1 \
+            FROM c WHERE n < 1004) INSERT INTO kv SELECT \
+            printf('bulk465:%04d', n), '1', 0, 0 FROM c;");
+      let capped = K.scan db465 ~prefix:"bulk465:" ~limit:5000. () in
+      List.length capped.K.entries = 1000
+      && (List.hd capped.K.entries).K.key = "bulk465:0000"
+      && (List.nth capped.K.entries 999).K.key = "bulk465:0999"
+      && capped.K.next = Some "bulk465:0999"
+      && List.length (K.scan_all db465 ~limit:1000. "bulk465:")
+         = 1005
+      && List.length
+           (K.scan db465 ~prefix:"bulk465:" ~limit:1000.9 ()).K.entries
+         = 1000
+      && keys465 (K.scan db465 ~prefix:"" ~limit:3. ())
+         = [ ""; " "; "ab465" ]);
+   Sqlite_store.close db465);
+
 
   print_endline "test_serve_slice_a ok"
