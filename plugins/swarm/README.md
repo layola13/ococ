@@ -59,14 +59,38 @@ All through the single `swarm` tool, `action` field:
   allocation. `OPENCODE_SWARM_QUOTA_HOST=0` skips the host
   call (offline tests).
 - `workflow.agent {name?, prompt, role?, model?, tier?,
-  kind?, background?, timeoutMs?, killOnTimeout?}` — spawn
-  one worker (existing idle member or a new pool member),
-  await by default.
-- `workflow.parallel {tasks:[{name?,prompt,...}],
+  kind?, await?, timeoutMs?, killOnTimeout?}` — spawn one
+  worker (existing idle member or a new pool member),
+  background by default; `await:true` joins with a capped
+  wait (below the host tool timeout) and returns a
+  still-running worker instead of dying.
+- `workflow.parallel {tasks:[{name?,prompt,...}], await?,
   timeoutMs?, killOnTimeout?}` — wave: spawn every task
-  first, then join on terminal states; per-task spawn
-  failures are recorded, not fatal to the wave. Also
-  accepts `prompts:[...]` or `workers:[names]` + `prompt`.
+  (each isolated, `spawnMs` recorded, wave-start board
+  entry first so a missing worker is visible and can be
+  re-dispatched by name), return immediately by default;
+  the coordinator is woken per `worker-done`. A
+  synchronous join blocked the single plugin host lock
+  for the whole wave and timed out board/pool calls
+  queued behind it — that is why background is default.
+  Also accepts `prompts:[...]` or `workers:[names]` +
+  `prompt`. Outside a git repo the default isolation
+  degrades to `degraded-shared` (run in the directory,
+  marked on the worker and counted in the wave result)
+  instead of failing every worker; explicit
+  `worktree:true` still fails fast.
+- `pool.land {name, target?, push?}` / `land
+  {names:[...]|all:true, target?, push?}` — land worker
+  output: auto-commit the worker worktree, then merge
+  its branch into the target (default: repo current
+  branch) one at a time under a merge lock (agy land.sh
+  semantics). Dirty main worktree is refused; a conflict
+  aborts the merge, leaves main untouched, and reports
+  `conflictFiles`. Workers that finish `done` in a
+  worktree are also auto-committed on settle
+  (`landStatus: committed`), so output never sits
+  uncommitted on the branch. Shared/degraded workers
+  report `nothing-to-land`.
 - `config` / `config.set {maxWorkers?, models:{coordinator,
   worker,reviewer}, tiers:{cheap,standard,strong},
   wakeupIntervalMs?}`.

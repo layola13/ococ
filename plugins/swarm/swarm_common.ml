@@ -198,6 +198,12 @@ type worker = {
   mutable finished_at : int option;
   mutable kill_requested : bool;
   mutable allocations : Json.t list;
+  mutable isolation : string;
+    (* worktree | shared | degraded-shared (non-git fallback) *)
+  mutable land_status : string;
+    (* "" | committed | landed | conflict | nothing-to-land *)
+  mutable committed_sha : string;
+  mutable landed_sha : string;
   worker_extras : (string * Json.t) list;
 }
 
@@ -361,6 +367,10 @@ let worker_known =
     "finishedAt";
     "allocations";
     "killRequested";
+    "isolation";
+    "landStatus";
+    "committedSha";
+    "landedSha";
   ]
 
 let worker_of_json json =
@@ -397,6 +407,10 @@ let worker_of_json json =
           kill_requested =
             Option.value (jbool "killRequested" json) ~default:false;
           allocations = Option.value (jarr "allocations" json) ~default:[];
+          isolation = text "isolation";
+          land_status = text "landStatus";
+          committed_sha = text "committedSha";
+          landed_sha = text "landedSha";
           worker_extras = extras_of worker_known json;
         }
 
@@ -426,6 +440,10 @@ let worker_to_json (w : worker) =
        ("finishedAt", opt_num w.finished_at);
        ("killRequested", Json.Bool w.kill_requested);
        ("allocations", Json.Array w.allocations);
+       ("isolation", str w.isolation);
+       ("landStatus", str w.land_status);
+       ("committedSha", str w.committed_sha);
+       ("landedSha", str w.landed_sha);
      ]
     @ w.worker_extras)
 
@@ -702,7 +720,15 @@ let append_board st ~channel ~kind ~text ~from_ ~to_ ~task_id ~claim_ref
     }
   in
   st.next_seq <- st.next_seq + 1;
-  st.board <- st.board @ [ entry ];
+  (* Bounded board: the whole state file is rewritten on
+     every post, so an unbounded board makes board.post /
+     board.list slower forever. Keep the newest 2000
+     entries; seq stays monotonic across the trim. *)
+  let board = st.board @ [ entry ] in
+  let len = List.length board in
+  st.board <-
+    (if len <= 2000 then board
+     else List.filteri (fun index _ -> index >= len - 2000) board);
   entry
 
 (* ---------- model allocation (explicit rules, no black box) ---------- *)
@@ -1228,6 +1254,27 @@ let refresh_all st =
     (fun dirty w -> refresh_worker w || dirty)
     false st.workers
 
+(* Local-only refresh: pid/log workers only, never a host
+   reverse RPC. Read paths (pool.list, tick at the head of
+   every tool call) must stay fast and must not hold the
+   state lock across a host round-trip per running worker
+   -- that, queued behind a synchronous parallel join on
+   the single plugin host lock, is what made board.post /
+   pool.list / board.list time out in real use. Host-session
+   workers still settle via worker-done board events and
+   explicit waits. *)
+let refresh_all_local st =
+  let saved = !host_calls_allowed in
+  host_calls_allowed := false;
+  let dirty =
+    try refresh_all st
+    with exn ->
+      host_calls_allowed := saved;
+      raise exn
+  in
+  host_calls_allowed := saved;
+  dirty
+
 let signal_worker pid signal =
   try Unix.kill (-pid) signal
   with _ -> ( try Unix.kill pid signal with _ -> ())
@@ -1327,6 +1374,10 @@ let create_worker input context =
             finished_at = None;
             kill_requested = false;
             allocations = [ allocation_json alloc ];
+            isolation = "";
+            land_status = "";
+            committed_sha = "";
+            landed_sha = "";
             worker_extras = [];
           }
         in
@@ -1343,6 +1394,22 @@ let create_worker input context =
            ((), true)))
   in
   let dir = resolve_dir input context in
+  (* Explicit worktree demand (worktree:true, a worktree
+     path, isolation:"worktree") fails fast outside a git
+     repo. The DEFAULT (no isolation fields at all)
+     degrades to running in the directory itself, marked
+     degraded-shared: a coordinator session outside a git
+     repo must not lose the whole wave (real-use failure:
+     workflow.parallel in a non-git dir, every worker
+     errored). *)
+  let explicit_worktree =
+    jbool "worktree" input = Some true
+    || jstr_any [ "worktreePath"; "worktreeDir" ] input <> None
+    || (match Json.find "worktree" input with
+        | Some (Json.String path) -> path <> ""
+        | _ -> false)
+    || jstr "isolation" input = Some "worktree"
+  in
   let want_worktree =
     match jbool "worktree" input with
     | Some value -> value
@@ -1352,14 +1419,16 @@ let create_worker input context =
         | _ -> true)
   in
   try
-    let repo, worktree, branch =
-      if not want_worktree then (dir, dir, "")
+    let repo, worktree, branch, isolation =
+      if not want_worktree then (dir, dir, "", "shared")
       else
-        let repo =
-          match git_toplevel dir with
-          | Ok repo -> repo
-          | Error message -> raise (Swarm_error message)
-        in
+        match git_toplevel dir with
+        | Error message when not explicit_worktree ->
+            ignore message;
+            (dir, dir, "", "degraded-shared")
+        | Error message -> raise (Swarm_error message)
+        | Ok repo ->
+        let repo = repo in
         let worktree =
           match jstr_any [ "worktreePath"; "worktreeDir" ] input with
           | Some path -> path
@@ -1394,13 +1463,22 @@ let create_worker input context =
               base;
             ]
         in
+        (* Re-dispatch after a partial wave: the branch may
+           already exist from the first attempt. Reuse it
+           instead of failing the补派. *)
+        let code, output =
+          if code <> 0 && contains output "already exists" then
+            run_capture (git_bin ())
+              [ "-C"; repo; "worktree"; "add"; worktree; branch ]
+          else (code, output)
+        in
         if code <> 0 then
           fail
             "swarm: git worktree add failed for worker %S (branch %s, \
              path %s): %s"
             name branch worktree
             (if output = "" then "git produced no output" else output);
-        (repo, worktree, branch)
+        (repo, worktree, branch, "worktree")
     in
     transact (fun st ->
         match find_worker st name with
@@ -1409,6 +1487,7 @@ let create_worker input context =
             w.repo <- repo;
             w.worktree <- worktree;
             w.branch <- branch;
+            w.isolation <- isolation;
             w.state <- "idle";
             touch w;
             ((), true));
@@ -1419,7 +1498,7 @@ let create_worker input context =
 
 let worker_snapshot name =
   transact (fun st ->
-      let dirty = refresh_all st in
+      let dirty = refresh_all_local st in
       match find_worker st name with
       | None -> fail "swarm: no worker named %S" name
       | Some w -> (worker_to_json w, dirty))
@@ -1431,7 +1510,7 @@ let worker_snapshot name =
 let start_run ?parent_session_id name input prompt =
   let worktree, log_path, model, agent =
     transact (fun st ->
-        let _ = refresh_all st in
+        let _ = refresh_all_local st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
@@ -1556,10 +1635,14 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
   let rec loop () =
     let snapshot, state =
       transact (fun st ->
-          let dirty = refresh_all st in
+          (* target worker only: a host session.status RPC
+             per running worker, every poll, under the state
+             lock, starved every other swarm call *)
           match find_worker st name with
           | None -> fail "swarm: no worker named %S" name
-          | Some w -> ((worker_to_json w, w.state), dirty))
+          | Some w ->
+              let dirty = refresh_worker w in
+              ((worker_to_json w, w.state), dirty))
     in
     if state <> "running" && state <> "creating" then (snapshot, false)
     else
@@ -1580,7 +1663,7 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
             sleep_ms 100;
             let snapshot, _ =
               transact (fun st ->
-                  let dirty = refresh_all st in
+                  let dirty = refresh_all_local st in
                   match find_worker st name with
                   | Some w ->
                       if w.state = "running" then begin
@@ -1596,7 +1679,7 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
           end
           else (snapshot, true)
       | _ ->
-          sleep_ms 50;
+          sleep_ms 200;
           loop ()
   in
   loop ()
@@ -1604,7 +1687,7 @@ let wait_worker name ~timeout_ms ~kill_on_timeout =
 let kill_or_retire name ~retire ~remove_worktree =
   let pid, state, repo, worktree, session_id =
     transact (fun st ->
-        let _dirty = refresh_all st in
+        let _dirty = refresh_all_local st in
         match find_worker st name with
         | None -> fail "swarm: no worker named %S" name
         | Some w ->
@@ -1628,7 +1711,7 @@ let kill_or_retire name ~retire ~remove_worktree =
          let rec wait_grace () =
            let current =
              transact (fun st ->
-                 let dirty = refresh_all st in
+                 let dirty = refresh_all_local st in
                  match find_worker st name with
                  | Some w -> (w.state, dirty)
                  | None -> ("gone", dirty))
@@ -1642,7 +1725,7 @@ let kill_or_retire name ~retire ~remove_worktree =
          wait_grace ();
          let current =
            transact (fun st ->
-               let dirty = refresh_all st in
+               let dirty = refresh_all_local st in
                match find_worker st name with
                | Some w -> (w.state, dirty)
                | None -> ("gone", dirty))
@@ -1654,7 +1737,7 @@ let kill_or_retire name ~retire ~remove_worktree =
      | _ -> ());
     let snapshot =
       transact (fun st ->
-          let _ = refresh_all st in
+          let _ = refresh_all_local st in
           match find_worker st name with
           | None -> fail "swarm: no worker named %S" name
           | Some w ->
@@ -1957,6 +2040,369 @@ let board_list input =
       ("total", num (snd entries));
     ]
 
+(* ---------- land: auto-commit + merge (agy land.sh
+   semantics, in-plugin: one landing at a time under a
+   merge lock, conflict aborts cleanly and is reported,
+   never a half-merged main worktree) ---------- *)
+
+let git dir args = run_capture (git_bin ()) ("-C" :: dir :: args)
+
+let git_identity_args dir =
+  let code, email = git dir [ "config"; "user.email" ] in
+  if code = 0 && String.trim email <> "" then []
+  else [ "-c"; "user.name=swarm"; "-c"; "user.email=swarm@localhost" ]
+
+(* Commit everything in a worker worktree. Returns
+   (sha option, note): None sha = clean tree, nothing to
+   commit. *)
+let commit_worktree ~name ~worktree ~message =
+  let code, status = git worktree [ "status"; "--porcelain" ] in
+  if code <> 0 then
+    fail "swarm: git status failed in %s: %s" worktree status;
+  if String.trim status = "" then (None, "clean")
+  else begin
+    let code, output = git worktree [ "add"; "-A" ] in
+    if code <> 0 then fail "swarm: git add failed in %s: %s" worktree output;
+    let code, output =
+      run_capture (git_bin ())
+        (git_identity_args worktree
+        @ [ "-C"; worktree; "commit"; "-m"; message ])
+    in
+    if code <> 0 then
+      fail "swarm: git commit failed for worker %S in %s: %s" name worktree
+        output;
+    let _, sha = git worktree [ "rev-parse"; "HEAD" ] in
+    (Some (String.trim sha), "committed")
+  end
+
+let auto_commit_inflight : (string, unit) Hashtbl.t = Hashtbl.create 16
+let auto_commit_mutex = Mutex.create ()
+
+(* Worker finished done in its own worktree branch: commit
+   its output so land is a plain merge and nothing sits
+   uncommitted on the branch (real-use gap). Runs outside
+   the state lock; once per worker via committedSha. *)
+let auto_commit_worker name =
+  let claimed =
+    Mutex.lock auto_commit_mutex;
+    let fresh = not (Hashtbl.mem auto_commit_inflight name) in
+    if fresh then Hashtbl.replace auto_commit_inflight name ();
+    Mutex.unlock auto_commit_mutex;
+    fresh
+  in
+  if claimed then
+    Fun.protect
+      ~finally:(fun () ->
+        Mutex.lock auto_commit_mutex;
+        Hashtbl.remove auto_commit_inflight name;
+        Mutex.unlock auto_commit_mutex)
+      (fun () ->
+        let target =
+          transact (fun st ->
+              match find_worker st name with
+              | Some w
+                when w.state = "done" && w.branch <> ""
+                     && w.committed_sha = "" && w.land_status <> "landed" ->
+                  (Some (w.worktree, w.branch, w.task), false)
+              | _ -> (None, false))
+        in
+        match target with
+        | None -> ()
+        | Some (worktree, branch, task) -> (
+            try
+              let sha, _note =
+                commit_worktree ~name ~worktree
+                  ~message:
+                    (Printf.sprintf "swarm: %s%s" name
+                       (if task = "" then ""
+                        else ": " ^ String.sub task 0 (min 72 (String.length task))))
+              in
+              transact (fun st ->
+                  match find_worker st name with
+                  | Some w ->
+                      (match sha with
+                       | Some sha ->
+                           w.committed_sha <- sha;
+                           if w.land_status = "" then
+                             w.land_status <- "committed"
+                       | None ->
+                           (* clean branch tip is the commit *)
+                           let _, tip = git worktree [ "rev-parse"; "HEAD" ] in
+                           w.committed_sha <- String.trim tip;
+                           if w.land_status = "" then
+                             w.land_status <- "committed");
+                      touch w;
+                      ignore
+                        (append_board st ~channel:"swarm" ~kind:"committed"
+                           ~text:
+                             (Printf.sprintf
+                                "worker %s committed %s on %s" name
+                                w.committed_sha branch)
+                           ~from_:name ~to_:"coordinator" ~task_id:""
+                           ~claim_ref:"" ~meta:Json.Null);
+                      ((), true)
+                  | None -> ((), false))
+            with Swarm_error message ->
+              ignore
+                (with_state (fun st ->
+                     ignore
+                       (append_board st ~channel:"swarm"
+                          ~kind:"commit-error" ~text:message ~from_:name
+                          ~to_:"coordinator" ~task_id:"" ~claim_ref:""
+                          ~meta:Json.Null);
+                     ((), true)))))
+
+let land_one input name =
+  let w_repo, w_worktree, w_branch, w_state, w_isolation =
+    transact (fun st ->
+        let _ = refresh_all_local st in
+        match find_worker st name with
+        | None -> fail "swarm: no worker named %S" name
+        | Some w -> ((w.repo, w.worktree, w.branch, w.state, w.isolation), false))
+  in
+  if w_state = "running" || w_state = "creating" then
+    fail "swarm: worker %S is still %s; land after it finishes" name w_state;
+  if w_branch = "" then begin
+    transact (fun st ->
+        match find_worker st name with
+        | Some w ->
+            w.land_status <- "nothing-to-land";
+            touch w;
+            ((), true)
+        | None -> ((), false));
+    Json.Object
+      [
+        ("name", str name);
+        ("landed", Json.Bool false);
+        ("landStatus", str "nothing-to-land");
+        ( "note",
+          str
+            (Printf.sprintf
+               "worker ran %s in %s (no branch); its files are already \
+                in that directory, nothing to merge"
+               (if w_isolation = "" then "shared" else w_isolation)
+               w_worktree) );
+      ]
+  end
+  else begin
+    (* auto-commit first, outside the merge lock *)
+    auto_commit_worker name;
+    let commit_sha, _ =
+      try
+        commit_worktree ~name ~worktree:w_worktree
+          ~message:(Printf.sprintf "swarm: %s (land)" name)
+      with Swarm_error message -> fail "%s" message
+    in
+    let target =
+      match jstr_any [ "target"; "targetBranch"; "into" ] input with
+      | Some target -> target
+      | None ->
+          let code, current =
+            git w_repo [ "symbolic-ref"; "--short"; "HEAD" ]
+          in
+          if code <> 0 then
+            fail
+              "swarm: land needs a target branch (repo %s is on a \
+               detached HEAD)"
+              w_repo;
+          String.trim current
+    in
+    (* merge lock, one landing at a time (land.sh) *)
+    let _, git_dir = git w_repo [ "rev-parse"; "--git-common-dir" ] in
+    let git_dir =
+      let git_dir = String.trim git_dir in
+      if Filename.is_relative git_dir then Filename.concat w_repo git_dir
+      else git_dir
+    in
+    let lock_fd =
+      Unix.openfile
+        (Filename.concat git_dir "swarm-land.lock")
+        [ Unix.O_CREAT; Unix.O_RDWR ]
+        0o644
+    in
+    Fun.protect
+      ~finally:(fun () ->
+        (try Unix.lockf lock_fd Unix.F_ULOCK 0 with _ -> ());
+        try Unix.close lock_fd with _ -> ())
+      (fun () ->
+        let deadline = Unix.gettimeofday () +. 20.0 in
+        let rec acquire () =
+          match Unix.lockf lock_fd Unix.F_TLOCK 0 with
+          | () -> ()
+          | exception Unix.Unix_error _ ->
+              if Unix.gettimeofday () >= deadline then
+                fail "swarm: merge lock busy for %s; retry land" w_repo;
+              sleep_ms 100;
+              acquire ()
+        in
+        acquire ();
+        let code, status = git w_repo [ "status"; "--porcelain" ] in
+        if code <> 0 then fail "swarm: git status failed in %s: %s" w_repo status;
+        if String.trim status <> "" then
+          fail
+            "swarm: cannot land %S: main worktree %s is dirty (commit \
+             or stash first):\n%s"
+            name w_repo status;
+        let _, current = git w_repo [ "symbolic-ref"; "--short"; "HEAD" ] in
+        if String.trim current <> target then begin
+          let code, output = git w_repo [ "checkout"; target ] in
+          if code <> 0 then
+            fail "swarm: cannot checkout target %S in %s: %s" target w_repo
+              output
+        end;
+        let code, output =
+          run_capture (git_bin ())
+            (git_identity_args w_repo
+            @ [
+                "-C";
+                w_repo;
+                "merge";
+                "--no-ff";
+                "-m";
+                Printf.sprintf "swarm: land %s (%s)" name w_branch;
+                w_branch;
+              ])
+        in
+        if code <> 0 then begin
+          let _, conflicts =
+            git w_repo [ "diff"; "--name-only"; "--diff-filter=U" ]
+          in
+          ignore (git w_repo [ "merge"; "--abort" ]);
+          transact (fun st ->
+              match find_worker st name with
+              | Some w ->
+                  w.land_status <- "conflict";
+                  touch w;
+                  ignore
+                    (append_board st ~channel:"swarm" ~kind:"land-conflict"
+                       ~text:
+                         (Printf.sprintf
+                            "land %s into %s conflicts: %s" name target
+                            (String.trim conflicts))
+                       ~from_:"coordinator" ~to_:"coordinator" ~task_id:""
+                       ~claim_ref:"" ~meta:Json.Null);
+                  ((), true)
+              | None -> ((), false));
+          Json.Object
+            [
+              ("name", str name);
+              ("landed", Json.Bool false);
+              ("landStatus", str "conflict");
+              ("branch", str w_branch);
+              ("target", str target);
+              ( "conflictFiles",
+                Json.Array
+                  (String.split_on_char '\n' (String.trim conflicts)
+                  |> List.filter (fun s -> s <> "")
+                  |> List.map str) );
+              ("error", str output);
+              ( "note",
+                str
+                  "merge aborted, main worktree untouched; resolve on \
+                   the worker branch, then land again" );
+            ]
+        end
+        else begin
+          let _, sha = git w_repo [ "rev-parse"; "HEAD" ] in
+          let sha = String.trim sha in
+          let push_note =
+            if jbool "push" input = Some true then
+              let code, output = git w_repo [ "push"; "origin"; target ] in
+              if code = 0 then "pushed origin/" ^ target
+              else "push failed: " ^ output
+            else ""
+          in
+          transact (fun st ->
+              match find_worker st name with
+              | Some w ->
+                  w.land_status <- "landed";
+                  w.landed_sha <- sha;
+                  (match commit_sha with
+                   | Some c -> w.committed_sha <- c
+                   | None -> ());
+                  touch w;
+                  ignore
+                    (append_board st ~channel:"swarm" ~kind:"landed"
+                       ~text:
+                         (Printf.sprintf "landed %s (%s) into %s as %s"
+                            name w_branch target sha)
+                       ~from_:"coordinator" ~to_:"coordinator" ~task_id:""
+                       ~claim_ref:"" ~meta:Json.Null);
+                  ((), true)
+              | None -> ((), false));
+          Json.Object
+            [
+              ("name", str name);
+              ("landed", Json.Bool true);
+              ("landStatus", str "landed");
+              ("branch", str w_branch);
+              ("target", str target);
+              ("landedSha", str sha);
+              ("note", str push_note);
+            ]
+        end)
+  end
+
+let land_action input =
+  let names =
+    match jstr_any [ "name"; "worker" ] input with
+    | Some name -> [ name ]
+    | None -> (
+        match jarr "names" input with
+        | Some items ->
+            List.filter_map
+              (function Json.String s -> Some s | _ -> None)
+              items
+        | None -> (
+            match jarr "workers" input with
+            | Some items ->
+                List.filter_map
+                  (function Json.String s -> Some s | _ -> None)
+                  items
+            | None ->
+                if jbool "all" input = Some true then
+                  transact (fun st ->
+                      let _ = refresh_all_local st in
+                      ( List.filter_map
+                          (fun (w : worker) ->
+                            if
+                              w.state = "done" && w.branch <> ""
+                              && w.land_status <> "landed"
+                            then Some w.name
+                            else None)
+                          st.workers,
+                        false ))
+                else
+                  fail
+                    "swarm: land needs name, names:[...] or all:true \
+                     (land every done, unlanded worker)"))
+  in
+  let results =
+    List.map
+      (fun name ->
+        try land_one input name
+        with Swarm_error message ->
+          Json.Object
+            [
+              ("name", str name);
+              ("landed", Json.Bool false);
+              ("landStatus", str "error");
+              ("error", str message);
+            ])
+      names
+  in
+  let landed =
+    List.length
+      (List.filter (fun r -> Json.find "landed" r = Some (Json.Bool true)) results)
+  in
+  Json.Object
+    [
+      ("ok", Json.Bool true);
+      ("landed", num landed);
+      ("total", num (List.length results));
+      ("results", Json.Array results);
+    ]
+
 (* Fire due schedules into the board (kind "wakeup") and
    reap finished workers, posting worker-done/error board
    entries: the coordinator wakeup surface. Runs on the
@@ -1964,6 +2410,16 @@ let board_list input =
    wakeups land even without the thread. Never calls the
    host (stdin belongs to the main loop). *)
 let tick () =
+  let finished_done = ref [] in
+  (* tick never calls the host: it runs at the head of
+     every tool call and on the scheduler thread, and a
+     session.status RPC per running worker here made
+     board/list calls queue behind host round-trips *)
+  let saved = !host_calls_allowed in
+  host_calls_allowed := false;
+  Fun.protect
+    ~finally:(fun () -> host_calls_allowed := saved)
+    (fun () ->
   ignore
     (with_state (fun st ->
          let now = now_ms () in
@@ -1993,6 +2449,8 @@ let tick () =
              let before = w.state in
              if refresh_worker w then begin
                dirty := true;
+               if before = "running" && w.state = "done" then
+                 finished_done := w.name :: !finished_done;
                if
                  before = "running"
                  && (w.state = "done" || w.state = "error")
@@ -2019,7 +2477,21 @@ let tick () =
                            ]))
              end)
            st.workers;
-         ((), !dirty)))
+         (* also catch workers settled by a pool.list /
+            wait refresh, not only tick transitions *)
+         List.iter
+           (fun (w : worker) ->
+             if
+               w.state = "done" && w.branch <> "" && w.committed_sha = ""
+               && w.land_status <> "landed"
+               && not (List.mem w.name !finished_done)
+             then finished_done := w.name :: !finished_done)
+           st.workers;
+         ((), !dirty))));
+  (* auto-commit finished worktree workers outside the
+     state lock; on the scheduler thread this is free, at
+     a tool-call head it is one small git commit *)
+  List.iter auto_commit_worker !finished_done
 
 let scheduler_started = ref false
 
@@ -2234,7 +2706,7 @@ let quota_action input =
   in
   let summary =
     transact (fun st ->
-        let _ = refresh_all st in
+        let _ = refresh_all_local st in
         let record =
           Json.Object
             [
@@ -2287,11 +2759,30 @@ let ensure_worker input context =
   | Some name ->
       let exists =
         transact (fun st ->
-            let dirty = refresh_all st in
+            let dirty = refresh_all_local st in
             (find_worker st name <> None, dirty))
       in
       if exists then name else create_worker input context
   | None -> create_worker input context
+
+(* A synchronous join inside one tool call blocks the
+   single plugin host lock for the whole wave: the host
+   tool timeout (30s) kills the call, and every board.post
+   / pool.list / board.list queued behind it times out too
+   (real-use failure). So workflow actions spawn and
+   return by default; the coordinator is woken by
+   worker-done. await:true joins, but the wait is capped
+   below the host tool timeout and returns running
+   workers instead of dying. *)
+let join_cap_ms = 20_000
+
+let join_timeout_ms input =
+  match jint "timeoutMs" input with
+  | Some ms when ms > 0 -> min ms join_cap_ms
+  | _ -> join_cap_ms
+
+let want_await input =
+  jbool "await" input = Some true || jbool "background" input = Some false
 
 let agent_action input context =
   let prompt = prompt_of input in
@@ -2299,29 +2790,30 @@ let agent_action input context =
   let pid =
     start_run ?parent_session_id:(jstr "sessionID" context) name input prompt
   in
-  let background =
-    Option.value (jbool "background" input) ~default:false
-    || jbool "await" input = Some false
-  in
-  if background then
+  if not (want_await input) then
     Json.Object
       [
         ("ok", Json.Bool true);
         ("worker", worker_snapshot name);
         ("pid", num pid);
         ("background", Json.Bool true);
+        ( "note",
+          str
+            "worker running in background; coordinator is woken on \
+             worker-done, or poll pool.list / board.list" );
       ]
   else
     let snapshot, timed_out =
       wait_worker name
-        ~timeout_ms:(jint "timeoutMs" input)
+        ~timeout_ms:(Some (join_timeout_ms input))
         ~kill_on_timeout:
           (Option.value (jbool "killOnTimeout" input) ~default:false)
     in
+    if not timed_out then auto_commit_worker name;
     Json.Object
       [
         ("ok", Json.Bool true);
-        ("worker", snapshot);
+        ("worker", (if timed_out then snapshot else worker_snapshot name));
         ("pid", num pid);
         ("timedOut", Json.Bool timed_out);
       ]
@@ -2390,10 +2882,38 @@ let parallel_action input context =
              ])
          (match input with Json.Object fields -> fields | _ -> []))
   in
+  (* wave-start lands BEFORE spawning: if anything dies
+     mid-wave, the board shows the intended wave and the
+     missing worker can be re-dispatched by name *)
+  ignore
+    (with_state (fun st ->
+         ignore
+           (append_board st ~channel:"swarm" ~kind:"wave-start"
+              ~text:
+                (Printf.sprintf "parallel wave: %d task(s) [%s]"
+                   (List.length tasks)
+                   (String.concat ", "
+                      (List.map
+                         (fun item ->
+                           Option.value (jstr "name" item)
+                             ~default:"(unnamed)")
+                         tasks)))
+              ~from_:"coordinator" ~to_:"" ~task_id:"" ~claim_ref:""
+              ~meta:Json.Null);
+         ((), true)));
+  (* Spawn phase: every task isolated -- one failure
+     (non-git explicit worktree, name clash, host error)
+     is recorded per task and never stops the rest of the
+     wave. spawnMs per task makes a slow spawn visible
+     instead of a silent missing worker. *)
   let started =
     List.map
       (fun item ->
         let item = merge_input defaults item in
+        let t0 = Unix.gettimeofday () in
+        let spawn_ms () =
+          int_of_float ((Unix.gettimeofday () -. t0) *. 1000.0)
+        in
         try
           let prompt = prompt_of item in
           let name = ensure_worker item context in
@@ -2401,35 +2921,27 @@ let parallel_action input context =
             start_run ?parent_session_id:(jstr "sessionID" context) name item
               prompt
           in
-          (name, Ok pid)
+          (name, Ok pid, spawn_ms ())
         with Swarm_error message ->
           ( Option.value (jstr "name" item) ~default:"(unnamed)",
-            Error message ))
+            Error message,
+            spawn_ms () ))
       tasks
   in
-  ignore
-    (with_state (fun st ->
-         ignore
-           (append_board st ~channel:"swarm" ~kind:"wave-start"
-              ~text:
-                (Printf.sprintf "parallel wave: %d task(s)"
-                   (List.length tasks))
-              ~from_:"coordinator" ~to_:"" ~task_id:"" ~claim_ref:""
-              ~meta:Json.Null);
-         ((), true)));
-  let timeout_ms = jint "timeoutMs" input in
+  let await = want_await input in
   let kill_on_timeout =
     Option.value (jbool "killOnTimeout" input) ~default:false
   in
   let deadline =
-    match timeout_ms with
-    | Some ms when ms > 0 ->
-        Some (Unix.gettimeofday () +. (float_of_int ms /. 1000.0))
-    | _ -> None
+    if await then
+      Some
+        (Unix.gettimeofday ()
+        +. (float_of_int (join_timeout_ms input) /. 1000.0))
+    else None
   in
   let results =
     List.map
-      (fun (name, outcome) ->
+      (fun (name, outcome, spawn_ms) ->
         match outcome with
         | Error message ->
             Json.Object
@@ -2437,28 +2949,43 @@ let parallel_action input context =
                 ("name", str name);
                 ("state", str "error");
                 ("error", str message);
+                ("spawnMs", num spawn_ms);
               ]
         | Ok pid ->
-            let remaining =
-              match deadline with
-              | Some limit ->
-                  Some
-                    (max 1
-                       (int_of_float ((limit -. Unix.gettimeofday ()) *. 1000.0)))
-              | None -> None
-            in
-            let snapshot, timed_out =
-              wait_worker name ~timeout_ms:remaining ~kill_on_timeout
-            in
-            (match snapshot with
-             | Json.Object fields ->
-                 Json.Object
-                   (fields
-                   @ [
-                       ("pid", num pid);
-                       ("timedOut", Json.Bool timed_out);
-                     ])
-             | other -> other))
+            if not await then
+              match worker_snapshot name with
+              | Json.Object fields ->
+                  Json.Object
+                    (fields
+                    @ [ ("pid", num pid); ("spawnMs", num spawn_ms) ])
+              | other -> other
+            else
+              let remaining =
+                match deadline with
+                | Some limit ->
+                    Some
+                      (max 1
+                         (int_of_float
+                            ((limit -. Unix.gettimeofday ()) *. 1000.0)))
+                | None -> None
+              in
+              let snapshot, timed_out =
+                wait_worker name ~timeout_ms:remaining ~kill_on_timeout
+              in
+              if not timed_out then auto_commit_worker name;
+              let snapshot =
+                if timed_out then snapshot else worker_snapshot name
+              in
+              (match snapshot with
+               | Json.Object fields ->
+                   Json.Object
+                     (fields
+                     @ [
+                         ("pid", num pid);
+                         ("spawnMs", num spawn_ms);
+                         ("timedOut", Json.Bool timed_out);
+                       ])
+               | other -> other))
       started
   in
   let count_state state =
@@ -2467,22 +2994,37 @@ let parallel_action input context =
          (fun result -> jstr "state" result = Some state)
          results)
   in
+  let degraded =
+    List.length
+      (List.filter
+         (fun result -> jstr "isolation" result = Some "degraded-shared")
+         results)
+  in
   ignore
     (with_state (fun st ->
          ignore
-           (append_board st ~channel:"swarm" ~kind:"wave-done"
+           (append_board st ~channel:"swarm"
+              ~kind:(if await then "wave-done" else "wave-spawned")
               ~text:
                 (Printf.sprintf
-                   "parallel wave joined: %d done, %d error, %d killed, \
-                    %d running"
+                   "parallel wave %s: %d done, %d error, %d killed, %d \
+                    running%s"
+                   (if await then "joined" else "spawned (background)")
                    (count_state "done") (count_state "error")
-                   (count_state "killed") (count_state "running"))
+                   (count_state "killed") (count_state "running")
+                   (if degraded > 0 then
+                      Printf.sprintf
+                        ", %d degraded-shared (non-git dir, no worktree \
+                         isolation)"
+                        degraded
+                    else ""))
               ~from_:"coordinator" ~to_:"" ~task_id:"" ~claim_ref:""
               ~meta:Json.Null);
          ((), true)));
   Json.Object
     [
       ("ok", Json.Bool true);
+      ("background", Json.Bool (not await));
       ( "wave",
         Json.Object
           [
@@ -2491,7 +3033,17 @@ let parallel_action input context =
             ("error", num (count_state "error"));
             ("killed", num (count_state "killed"));
             ("running", num (count_state "running"));
+            ("degradedShared", num degraded);
           ] );
+      ( "note",
+        str
+          (if await then
+             "joined with a capped wait; still-running workers keep \
+              going and wake the coordinator on worker-done"
+           else
+             "workers running in background; coordinator is woken per \
+              worker-done, then land with action land {all:true} or \
+              pool.land {name}") );
       ("results", Json.Array results);
     ]
 
@@ -2499,7 +3051,7 @@ let parallel_action input context =
 
 let pool_list () =
   transact (fun st ->
-      let dirty = refresh_all st in
+      let dirty = refresh_all_local st in
       ( Json.Object
           [
             ("ok", Json.Bool true);
@@ -2526,14 +3078,15 @@ let pool_add input context =
       in
       if await then
         let snapshot, timed_out =
-          wait_worker name ~timeout_ms:(jint "timeoutMs" input)
+          wait_worker name ~timeout_ms:(Some (join_timeout_ms input))
             ~kill_on_timeout:
               (Option.value (jbool "killOnTimeout" input) ~default:false)
         in
+        if not timed_out then auto_commit_worker name;
         Json.Object
           [
             ("ok", Json.Bool true);
-            ("worker", snapshot);
+            ("worker", (if timed_out then snapshot else worker_snapshot name));
             ("pid", num pid);
             ("timedOut", Json.Bool timed_out);
           ]
@@ -2579,6 +3132,7 @@ let normalize_action input =
   | "review" -> "board.review"
   | "log" | "workflow.log" -> "board.post"
   | "agent" -> "workflow.agent"
+  | "land" | "merge" -> "pool.land"
   | "parallel" -> "workflow.parallel"
   | "settings" | "config.get" -> "config"
   | other -> other
@@ -2602,7 +3156,8 @@ let help_json =
                "schedule {id?,atEpochMs|delayMs,event,channel?} / schedule.list / schedule.cancel {id}";
                "quota {providerID?}";
                "workflow.agent {name?,prompt,role?,model?,tier?,background?,timeoutMs?}";
-               "workflow.parallel {tasks:[{name?,prompt,...}],timeoutMs?} (wave join)";
+               "workflow.parallel {tasks:[{name?,prompt,...}],await?,timeoutMs?} (spawn wave, background by default; await joins capped)";
+               "pool.land {name} / land {names:[...]|all:true,target?,push?} (auto-commit worker branch, merge into target under merge lock, conflict reported)";
                "config / config.set {maxWorkers?,models:{coordinator,worker,reviewer},tiers:{cheap,standard,strong}}";
              ]) );
       ("allocationRules", allocation_rules_json);
@@ -2656,8 +3211,40 @@ let on_host_event event =
                            ~default:"swarm")
                       ~kind ~text ~from_:"host" ~to_:"coordinator"
                       ~task_id:"" ~claim_ref:"" ~meta);
+                 (* host child settled: settle the pool record
+                    here too, so pool.list (local-only) and
+                    auto-commit/land see done without a host
+                    session.status round-trip per worker *)
+                 (if kind = "worker-done" then
+                    match (jstr "sessionID" meta, jstr "state" meta) with
+                    | Some session_id, Some state ->
+                        List.iter
+                          (fun (w : worker) ->
+                            if w.session_id = session_id && w.state = "running"
+                            then begin
+                              w.state <-
+                                (if state = "done" then "done" else "error");
+                              w.finished_at <- Some (now_ms ());
+                              touch w
+                            end)
+                          st.workers
+                    | _ -> ());
                  ((), true)
-               end))
+               end));
+        if kind = "worker-done" && jstr "state" meta = Some "done" then
+          (match jstr "sessionID" meta with
+           | Some session_id ->
+               let names =
+                 transact (fun st ->
+                     ( List.filter_map
+                         (fun (w : worker) ->
+                           if w.session_id = session_id then Some w.name
+                           else None)
+                         st.workers,
+                       false ))
+               in
+               List.iter auto_commit_worker names
+           | None -> ())
     | Some "wakeup" ->
         ignore
           (with_state (fun st ->
@@ -2733,13 +3320,14 @@ let handle ~input ~context =
       | "quota" -> quota_action input
       | "workflow.agent" -> agent_action input context
       | "workflow.parallel" -> parallel_action input context
+      | "pool.land" | "workflow.land" | "land" -> land_action input
       | "config" -> config_get ()
       | "config.set" -> config_set input
       | other ->
           fail
             "swarm: unknown action %S (try action:\"help\"; actions: \
              pool.add/kill/retire/list, board.post/claim/review/list, \
-             schedule, quota, workflow.agent/parallel/log, config)"
+             schedule, quota, workflow.agent/parallel/log, pool.land, config)"
             other
     in
     Ok result

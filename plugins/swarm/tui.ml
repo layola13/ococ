@@ -39,6 +39,9 @@ type worker_view = {
   output_tail : string;
   exit_code : int option;
   allocations : Json.t list;
+  isolation : string;
+  land_status : string;
+  landed_sha : string;
 }
 
 type snapshot = {
@@ -71,6 +74,9 @@ let load_snapshot () : snapshot =
               output_tail = w.output_tail;
               exit_code = w.exit_code;
               allocations = w.allocations;
+              isolation = w.isolation;
+              land_status = w.land_status;
+              landed_sha = w.landed_sha;
             })
           st.workers
       in
@@ -410,6 +416,9 @@ let worker_detail (w : worker_view) =
        ^ (if w.model_rule = "" then "(none recorded)" else w.model_rule);
        "worktree: " ^ (if w.worktree = "" then "(repo dir)" else w.worktree);
        "branch: " ^ w.branch;
+       "isolation: " ^ (if w.isolation = "" then "-" else w.isolation);
+       "land: " ^ (if w.land_status = "" then "(not landed)" else w.land_status)
+       ^ (if w.landed_sha = "" then "" else " " ^ w.landed_sha);
        "task: " ^ (if w.task = "" then "(none)" else w.task);
      ]
     @ (match w.allocations with
@@ -462,6 +471,8 @@ let worker_panel name =
                 ("Set model…", "manual pick/type; sticks (explicit)");
                 ("Set role…", "coordinator / worker / reviewer");
                 ("Set tier…", "cheap / standard / strong / none");
+                ( "Land",
+                  "auto-commit branch + merge into current branch;                    conflict reported, main untouched" );
                 ("Kill", "SIGTERM process group, SIGKILL after grace");
                 ( "Retire",
                   "free the slot; the name is burned, never reusable" );
@@ -535,6 +546,25 @@ let worker_panel name =
                          again ())
                  | 5 ->
                      if
+                       dialog_confirm ~title:("Land " ^ name ^ "?")
+                         ~message:
+                           "Auto-commit the worker branch and merge it \
+                            into the repo current branch (merge lock, \
+                            one at a time). Conflict aborts cleanly."
+                         ~confirm_label:"Land" ()
+                     then
+                       ignore
+                         (run_write ~title:"swarm land"
+                            ~ok_message:("swarm worker " ^ name ^ " land attempted (see board)")
+                            (fun () ->
+                              call_action
+                                [
+                                  ("action", Json.String "pool.land");
+                                  ("name", Json.String name);
+                                ]));
+                     again ()
+                 | 6 ->
+                     if
                        dialog_confirm ~title:("Kill " ^ name ^ "?")
                          ~message:
                            "SIGTERM the worker process group (SIGKILL \
@@ -551,7 +581,7 @@ let worker_panel name =
                                   ("name", Json.String name);
                                 ]));
                      again ()
-                 | 6 ->
+                 | 7 ->
                      if
                        dialog_confirm ~title:("Retire " ^ name ^ "?")
                          ~message:

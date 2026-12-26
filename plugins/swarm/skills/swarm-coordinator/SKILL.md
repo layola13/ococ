@@ -26,6 +26,12 @@ file) is the truth — never rely on memory of what a worker
    goal, files in scope, files off-limits, acceptance
    check (exact command), and "post progress to the board
    with workflow.log". Workers cannot see your context.
+   Parallel/agent spawn in the background and return at
+   once (a synchronous join would block board/pool calls
+   behind the plugin host lock and time out); you are
+   woken per worker-done. Outside a git repo workers
+   degrade to shared-directory runs (marked
+   degraded-shared) — keep their file surfaces disjoint.
 3. **Claim.** Before a worker starts a shared task,
    `board.claim {taskId}` — the git ref
    `refs/claims/<taskId>` makes double-claims impossible.
@@ -40,11 +46,14 @@ file) is the truth — never rely on memory of what a worker
    (`approve|reject|changes|comment`). Rejected work goes
    back as a new task on the same worker with the review
    text in the brief.
-5. **Land.** Only approved work lands, one workstream at a
-   time, running the acceptance check after each. Then
-   `pool.retire` the worker (`removeWorktree:true` once
-   landed). Retired names are burned forever — always use
-   fresh names for new members.
+5. **Land.** Only approved work lands: `pool.land {name}`
+   (or `land {all:true}`) auto-commits the worker branch
+   and merges it into the current branch under a merge
+   lock; conflicts abort cleanly and report files — fix
+   on the worker branch, land again. Run the acceptance
+   check after each landing. Then `pool.retire` the
+   worker (`removeWorktree:true` once landed). Retired
+   names are burned forever — always use fresh names.
 
 ## Rules
 
