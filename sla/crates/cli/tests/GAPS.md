@@ -420,3 +420,4 @@
   S293 auth login openai OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S294 auth logout openai OPENCODE_CONFIG_CONTENT seeded segment coverage.
   S295 service get/set unknown-key probe on new seg295 carrier (seg144 frozen at 302 cases), zero-increment coverage.
+  S296 auth import array (zero-increment) + session import array SchemaError fix on seg295 carrier.

@@ -4678,8 +4678,22 @@ fn cl_session_not_found(st: &ClState, session_id: Str) -> ClFlow {
     return cl_flow_ok(1);
 }
 
-fn cl_session_import_run(st: &ClState) -> ClFlow {
+fn cl_session_import_run(st: &ClState, text: Str) -> ClFlow {
     cl_session_ctx(st);
+    let parsed_json: Option<JsonT> = jsonm_parse(text);
+    let is_object: bool = match parsed_json {
+        Some(v) => {
+            match v {
+                JsonT::JObject(_) => { true },
+                _ => { false },
+            }
+        },
+        None => { false },
+    };
+    if !is_object {
+        cl_eprintln(st, cl_s("SchemaError: Expected object"));
+        return cl_flow_ok(1);
+    };
     cl_eprintln(st, cl_s(
         "Error: Failed to import session: Bad Request"));
     return cl_flow_ok(1);
@@ -4865,12 +4879,12 @@ fn cl_cmd_session_import(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let content: Option<Str> = cl_fs_read(st, resolved);
     match content {
-        Some(_text) => { return cl_session_import_run(st); },
+        Some(text) => { return cl_session_import_run(st, text); },
         None => {
             return cl_flow_handler_error(0, cl_cat3(cl_s("Failed to read session data: ENOENT: no such file or directory, open '"), file, cl_s("'")), frames);
         },
     }
-    return cl_session_import_run(st);
+    return cl_session_import_run(st, cl_s("{}"));
 }
 
 fn cl_cmd_session(st: &ClState, args: &Vec<Str>) -> ClFlow {

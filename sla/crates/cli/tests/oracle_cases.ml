@@ -1333,6 +1333,9 @@ let setups : (string * setup) list = [
 
   ("ab7-service-get-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-service-set-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-auth-import-array-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "[]")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-import-array-probe", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/sess.json", "[]")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5824,5 +5827,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-service-set-probe", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "theme"; "dark"]))
+  );
+  ("ab7-auth-import-array-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
+  );
+  ("ab7-session-import-array-probe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "sess.json"]))
   );
 ]
