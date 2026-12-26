@@ -128884,4 +128884,512 @@ None, None ));
      && ev.R443.location = Some (loc443 "/a" None)
      && ev2.R443.location = None);
 
+  (* D444 (self-select, serve P0, codemode skipped): Deps deep
+     boundary remainder. D150 is the only prior D face
+     (git log --grep Deps: D150 alone) and D400-D443 did not
+     touch it; D150 pinned the happy shapes (dep tables, env
+     override names, package names, yes answers, find/bin/
+     override/downloaded basics, manager order, hints, argv
+     sudo rules, check/first-run/gate basics, run_install exit
+     codes). This face pins the remainder: exact purposes,
+     case/whitespace variants, downloaded-rg preference and
+     lexicographic scan, PATH order and slash names, override
+     precedence and getenv call sequence, missing order and
+     duplicates, manager precedence skips, empty/duplicate
+     hint and argv inputs, check plumbing through bin/getenv,
+     exact first-run text, marker/state filesystem edges, gate
+     no-manager/all-present/still-missing/EOF/negative-code
+     paths, and run_install signal handling. Injected
+     path/bin/getenv and gate IO, fake executables in a temp
+     tree, no real package manager runs; no lib change: no
+     true bug found. Residuals pinned as-is: the downloaded-rg
+     scan is lexicographic by directory name (14.0.0 beats
+     2.0.0), a whitespace ffmpeg override is authoritative, an
+     empty install hint keeps its trailing space, a negative
+     euid is treated as non-root, first_run on a state path
+     that is a file still returns a message with no marker,
+     and a successful fake install does not clear the final
+     check while tools remain missing. *)
+  let module DP444 = Deps in
+  let dir444 =
+    Filename.concat (Filename.get_temp_dir_name ())
+      ("xhj-d444-" ^ string_of_int (Unix.getpid ()))
+  in
+  let mkdir444 d =
+    try Unix.mkdir d 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+  in
+  mkdir444 dir444;
+  let sub444 name =
+    let d = Filename.concat dir444 name in
+    mkdir444 d;
+    d
+  in
+  let tool444 dir name =
+    let p = Filename.concat dir name in
+    let oc = open_out_bin p in
+    output_string oc "#!/bin/sh\nexit 0\n";
+    close_out oc;
+    Unix.chmod p 0o755;
+    p
+  in
+  let plain444 dir name =
+    let p = Filename.concat dir name in
+    let oc = open_out_bin p in
+    output_string oc "not exec";
+    close_out oc;
+    Unix.chmod p 0o644;
+    p
+  in
+  let env444 pairs = Some (fun var -> List.assoc_opt var pairs) in
+  let names444 deps = List.map (fun d -> d.DP444.name) deps in
+  let empty444 = sub444 "empty" in
+  check "D444 dep purposes exact and names unique"
+    (List.map
+       (fun d -> (d.DP444.name, d.DP444.purpose, d.DP444.required))
+       (DP444.required_deps @ DP444.optional_deps)
+     = [
+         ("sqlite3", "session and credential database", true);
+         ("curl", "HTTP fallback if sqrequest is missing", false);
+         ("zstd", "request compression (falls back to plain)", false);
+         ("gzip", "request compression (falls back to plain)", false);
+         ("ffmpeg", "image resizing", false);
+         ("git", "project, worktree and snapshot features", false);
+         ("openssl", "cloud credential signing", false);
+         ("rg", "fast grep tool", false);
+       ]);
+  check "D444 env override case and whitespace variants"
+    (DP444.env_override "RG" = None
+    && DP444.env_override "Rg" = None
+    && DP444.env_override " rg" = None
+    && DP444.env_override "rg " = None
+    && DP444.env_override "FFMPEG" = None
+    && DP444.env_override "" = None
+    && DP444.env_override "sqlite3" = None);
+  check "D444 package name full manager matrix"
+    (List.for_all
+       (fun manager ->
+         DP444.package_name manager "rg" = "ripgrep"
+         && DP444.package_name manager "curl" = "curl"
+         && DP444.package_name manager "" = ""
+         && DP444.package_name manager "RG" = "RG"
+         && DP444.package_name manager "sqlite" = "sqlite")
+       [ DP444.Apt; DP444.Brew; DP444.Pacman; DP444.Dnf ]
+    && DP444.package_name DP444.Apt "sqlite3" = "sqlite3"
+    && List.for_all
+         (fun manager -> DP444.package_name manager "sqlite3" = "sqlite")
+         [ DP444.Brew; DP444.Pacman; DP444.Dnf ]);
+  check "D444 yes answer trim variants"
+    (DP444.yes_answer (Some "\tyes\t")
+    && DP444.yes_answer (Some "y\n")
+    && DP444.yes_answer (Some "  YeS  ")
+    && not (DP444.yes_answer (Some "yess"))
+    && not (DP444.yes_answer (Some "y e s"))
+    && not (DP444.yes_answer (Some "yes please"))
+    && not (DP444.yes_answer (Some "1")));
+  check "D444 marker path variants"
+    (DP444.marker_path "" = "deps-checked"
+    && DP444.marker_path "/" = "/deps-checked"
+    && DP444.marker_path "/x/" = "/x/deps-checked"
+    && DP444.marker_path "rel" = "rel/deps-checked");
+  check "D444 missing list message empty single duplicate"
+    (DP444.missing_list_message []
+     = "Some system dependencies are missing:"
+    && DP444.missing_list_message
+         [ DP444.{ name = "rg"; purpose = "grep"; required = false } ]
+       = "Some system dependencies are missing:\n  rg (optional) - grep"
+    && DP444.missing_list_message
+         [
+           DP444.{ name = "rg"; purpose = "grep"; required = false };
+           DP444.{ name = "rg"; purpose = "grep"; required = false };
+         ]
+       = "Some system dependencies are missing:\n  rg (optional) - grep\n  \
+          rg (optional) - grep");
+  let dl444 versions =
+    let bin = sub444 ("dl" ^ string_of_int (List.length versions)
+                      ^ String.concat "-" versions) in
+    mkdir444 (Filename.concat bin "ripgrep");
+    List.iter
+      (fun version ->
+        let d = Filename.concat (Filename.concat bin "ripgrep") version in
+        mkdir444 d;
+        ignore (tool444 d "rg"))
+      versions;
+    bin
+  in
+  let dl_pref444 = dl444 [ "9.0.0"; "16.0.0"; "17.0.0" ] in
+  let dl_scan444 = dl444 [ "15.0.0"; "14.0.0"; "2.0.0" ] in
+  let dl_root_file444 = sub444 "dlrootfile" in
+  ignore (plain444 dl_root_file444 "ripgrep");
+  check "D444 downloaded rg preference lexicographic scan root edges"
+    (DP444.downloaded_rg dl_pref444
+     = Some
+         (Filename.concat
+            (Filename.concat (Filename.concat dl_pref444 "ripgrep") "16.0.0")
+            "rg")
+    && DP444.downloaded_rg dl_scan444
+       = Some
+           (Filename.concat
+              (Filename.concat (Filename.concat dl_scan444 "ripgrep")
+                 "14.0.0")
+              "rg")
+    && DP444.downloaded_rg (Filename.concat dir444 "no-such-bin") = None
+    && DP444.downloaded_rg dl_root_file444 = None
+    && DP444.downloaded_rg empty444 = None);
+  let dl_skip444 = sub444 "dlskip" in
+  mkdir444 (Filename.concat dl_skip444 "ripgrep");
+  let dl16_444 =
+    Filename.concat (Filename.concat dl_skip444 "ripgrep") "16.0.0"
+  in
+  mkdir444 dl16_444;
+  ignore (plain444 dl16_444 "rg");
+  let dl15_444 =
+    Filename.concat (Filename.concat dl_skip444 "ripgrep") "15.0.0"
+  in
+  mkdir444 dl15_444;
+  let dl15_rg444 = tool444 dl15_444 "rg" in
+  let dl_file_entry444 = sub444 "dlfileentry" in
+  mkdir444 (Filename.concat dl_file_entry444 "ripgrep");
+  ignore
+    (plain444 (Filename.concat dl_file_entry444 "ripgrep") "1.0.0");
+  let dl2_444 =
+    Filename.concat (Filename.concat dl_file_entry444 "ripgrep") "2.0.0"
+  in
+  mkdir444 dl2_444;
+  let dl2_rg444 = tool444 dl2_444 "rg" in
+  check "D444 downloaded rg nonexec preferred and file entries skipped"
+    (DP444.downloaded_rg dl_skip444 = Some dl15_rg444
+    && DP444.downloaded_rg dl_file_entry444 = Some dl2_rg444);
+  let pa444 = sub444 "pa" in
+  let pb444 = sub444 "pb" in
+  let sqlite_a444 = tool444 pa444 "sqlite3" in
+  let sqlite_b444 = tool444 pb444 "sqlite3" in
+  check "D444 find path order duplicates trailing colon"
+    (DP444.find_tool ~path:(Some (pa444 ^ ":" ^ pb444)) "sqlite3"
+     = Some sqlite_a444
+    && DP444.find_tool ~path:(Some (pb444 ^ ":" ^ pa444)) "sqlite3"
+       = Some sqlite_b444
+    && DP444.find_tool ~path:(Some (empty444 ^ ":" ^ empty444 ^ ":" ^ pa444))
+         "sqlite3"
+       = Some sqlite_a444
+    && DP444.find_tool ~path:(Some (pa444 ^ ":")) "sqlite3"
+       = Some sqlite_a444);
+  let plain_tool444 = plain444 pa444 "plain444" in
+  mkdir444 (Filename.concat pa444 "dirtool444");
+  check "D444 find slash names empty name empty path"
+    (DP444.find_tool ~path:(Some pb444) sqlite_a444 = Some sqlite_a444
+    && DP444.find_tool ~path:(Some pa444) plain_tool444 = None
+    && DP444.find_tool ~path:(Some pa444)
+         (Filename.concat pa444 "dirtool444")
+       = None
+    && DP444.find_tool ~path:(Some pa444) "/nonexistent444/x" = None
+    && DP444.find_tool ~path:(Some pa444) "" = None
+    && DP444.find_tool ~path:(Some "") "sqlite3" = None);
+  check "D444 find bin empty missing and alias equivalence"
+    (DP444.find_tool ~path:(Some pa444) ~bin:(Some "") "sqlite3"
+     = Some sqlite_a444
+    && DP444.find_tool ~path:(Some empty444)
+         ~bin:(Some (Filename.concat dir444 "no-bin")) "sqlite3"
+       = None
+    && DP444.find_in_path ~path:(Some pa444) "sqlite3" = Some sqlite_a444
+    && DP444.present ~path:(Some pa444) "sqlite3"
+    && not (DP444.present ~path:(Some empty444) "sqlite3"));
+  ignore (tool444 pa444 "ffmpeg");
+  let ff_dir444 = sub444 "ffdir" in
+  check "D444 ffmpeg override dir nonexec whitespace authoritative"
+    (DP444.find_tool ~path:(Some pa444)
+       ~getenv:(env444 [ ("OPENCODE_FFMPEG_PATH", ff_dir444) ]) "ffmpeg"
+     = None
+    && DP444.find_tool ~path:(Some pa444)
+       ~getenv:(env444 [ ("OPENCODE_FFMPEG_PATH", plain_tool444) ]) "ffmpeg"
+       = None
+    && DP444.find_tool ~path:(Some pa444)
+       ~getenv:(env444 [ ("OPENCODE_FFMPEG_PATH", " ") ]) "ffmpeg"
+       = None);
+  let rg_path444 = tool444 pa444 "rg" in
+  let rg_override444 = tool444 (sub444 "rgoverride") "rg" in
+  check "D444 rg path beats override override edges fall to downloaded"
+    (DP444.find_tool ~path:(Some pa444)
+       ~getenv:(env444 [ ("OPENCODE_RIPGREP_PATH", rg_override444) ]) "rg"
+     = Some rg_path444
+    && DP444.find_tool ~path:(Some empty444) ~bin:(Some dl_skip444)
+       ~getenv:(env444 [ ("OPENCODE_RIPGREP_PATH", plain_tool444) ]) "rg"
+       = Some dl15_rg444
+    && DP444.find_tool ~path:(Some empty444) ~bin:(Some dl_skip444)
+       ~getenv:(env444 [ ("OPENCODE_RIPGREP_PATH", "") ]) "rg"
+       = Some dl15_rg444
+    && DP444.find_tool ~path:(Some empty444) ~bin:(Some dl_skip444)
+       ~getenv:(env444 [ ("OPENCODE_RIPGREP_PATH", ff_dir444) ]) "rg"
+       = Some dl15_rg444);
+  let getenv_calls444 path name =
+    let calls = ref [] in
+    let result =
+      DP444.find_tool ~path:(Some path)
+        ~getenv:
+          (Some
+             (fun var ->
+               calls := var :: !calls;
+               None))
+        name
+    in
+    (result, List.rev !calls)
+  in
+  check "D444 getenv call sequence per tool"
+    (getenv_calls444 pa444 "curl"
+     = (None, [ "OPENCODE_FFMPEG_PATH" ])
+    && getenv_calls444 pa444 "rg"
+       = (Some rg_path444, [ "OPENCODE_FFMPEG_PATH" ])
+    && getenv_calls444 empty444 "rg"
+       = (None, [ "OPENCODE_FFMPEG_PATH"; "OPENCODE_RIPGREP_PATH" ])
+    && getenv_calls444 empty444 "ffmpeg"
+       = (None, [ "OPENCODE_FFMPEG_PATH"; "OPENCODE_FFMPEG_PATH" ]));
+  let custom444 =
+    [
+      DP444.{ name = "rg"; purpose = "g"; required = false };
+      DP444.{ name = "sqlite3"; purpose = "d"; required = true };
+      DP444.{ name = "rg"; purpose = "g"; required = false };
+      DP444.{ name = "nope444"; purpose = "n"; required = false };
+    ]
+  in
+  check "D444 missing preserves order duplicates custom empty"
+    (names444 (DP444.missing ~path:(Some empty444) custom444)
+     = [ "rg"; "sqlite3"; "rg"; "nope444" ]
+    && names444 (DP444.missing ~path:(Some pa444) custom444)
+       = [ "nope444" ]
+    && DP444.missing ~path:(Some empty444) [] = []);
+  let mgr444 name tools =
+    let d = sub444 name in
+    List.iter (fun t -> ignore (tool444 d t)) tools;
+    d
+  in
+  let mgr_pd444 = mgr444 "mgrpd" [ "pacman"; "dnf" ] in
+  let mgr_bp444 = mgr444 "mgrbp" [ "brew"; "pacman"; "dnf" ] in
+  let mgr_skip444 = sub444 "mgrskip" in
+  ignore (plain444 mgr_skip444 "apt-get");
+  mkdir444 (Filename.concat mgr_skip444 "brew");
+  ignore (tool444 mgr_skip444 "dnf");
+  check "D444 detect manager precedence and nonexec skips"
+    (DP444.detect_manager ~path:(Some mgr_pd444) () = Some DP444.Pacman
+    && DP444.detect_manager ~path:(Some mgr_bp444) () = Some DP444.Brew
+    && DP444.detect_manager ~path:(Some mgr_skip444) () = Some DP444.Dnf);
+  let apt444 = mgr444 "apt" [ "apt-get" ] in
+  check "D444 install hint empty duplicate unknown"
+    (DP444.install_hint ~path:(Some apt444) [] = "sudo apt install "
+    && DP444.install_hint ~path:(Some apt444) [ "rg"; "rg"; "what444" ]
+       = "sudo apt install ripgrep ripgrep what444"
+    && DP444.install_hint ~path:(Some empty444) []
+       = "install with your system package manager: "
+    && DP444.install_hint ~path:(Some mgr_bp444) [ "sqlite3"; "sqlite3" ]
+       = "brew install sqlite sqlite");
+  let sudo_bad444 = sub444 "sudobad" in
+  ignore (plain444 sudo_bad444 "sudo");
+  let sudo_dir444 = sub444 "sudodir" in
+  mkdir444 (Filename.concat sudo_dir444 "sudo");
+  check "D444 install argv empty duplicate negative euid bad sudo"
+    (DP444.install_argv ~path:(Some empty444) ~euid:0 DP444.Apt []
+     = Some [ "apt-get"; "install"; "-y" ]
+    && DP444.install_argv ~path:(Some empty444) ~euid:0 DP444.Dnf
+         [ "rg"; "rg" ]
+       = Some [ "dnf"; "install"; "-y"; "ripgrep"; "ripgrep" ]
+    && DP444.install_argv ~path:(Some empty444) ~euid:(-1) DP444.Apt
+         [ "rg" ]
+       = None
+    && DP444.install_argv ~path:(Some empty444) ~euid:(-1) DP444.Brew
+         [ "rg" ]
+       = Some [ "brew"; "install"; "ripgrep" ]
+    && DP444.install_argv ~path:(Some sudo_bad444) ~euid:1000 DP444.Apt
+         [ "rg" ]
+       = None
+    && DP444.install_argv ~path:(Some sudo_dir444) ~euid:1000 DP444.Apt
+         [ "rg" ]
+       = None);
+  let apt_sqlite444 = mgr444 "aptsqlite" [ "apt-get"; "sqlite3" ] in
+  check "D444 check required missing manager hint exact"
+    (DP444.check ~path:(Some apt444) ()
+     = ( Some 1,
+         String.concat "\n"
+           [
+             "opencode: missing required system dependencies:";
+             "  sqlite3 - session and credential database";
+             "Install them, then run opencode again:";
+             "  sudo apt install sqlite3";
+           ] ));
+  let ff_override444 = tool444 (sub444 "ffoverride") "ffmpeg" in
+  check "D444 check bin and getenv plumbing optional list"
+    (DP444.check ~path:(Some apt_sqlite444) ~bin:(Some dl_skip444)
+       ~getenv:(env444 [ ("OPENCODE_FFMPEG_PATH", ff_override444) ]) ()
+     = ( None,
+         "opencode: optional tools not found (some features disabled): \
+          curl, zstd, gzip, git, openssl" )
+    && DP444.check ~path:(Some apt_sqlite444)
+       ~getenv:
+         (env444 [ ("OPENCODE_FFMPEG_PATH", "/nonexistent444/ff") ])
+       ()
+       = ( None,
+           "opencode: optional tools not found (some features disabled): \
+            curl, zstd, gzip, ffmpeg, git, openssl, rg" ));
+  check "D444 first run message exact all missing"
+    (DP444.first_run_message ~path:(Some empty444) ()
+     = String.concat "\n"
+         [
+           "opencode: first run - system dependencies:";
+           "  [missing] sqlite3 (required) - session and credential \
+            database";
+           "  [missing] curl (optional) - HTTP fallback if sqrequest is \
+            missing";
+           "  [missing] zstd (optional) - request compression (falls \
+            back to plain)";
+           "  [missing] gzip (optional) - request compression (falls \
+            back to plain)";
+           "  [missing] ffmpeg (optional) - image resizing";
+           "  [missing] git (optional) - project, worktree and snapshot \
+            features";
+           "  [missing] openssl (optional) - cloud credential signing";
+           "  [missing] rg (optional) - fast grep tool";
+           "Install the missing ones with:";
+           "  install with your system package manager: sqlite3 curl \
+            zstd gzip ffmpeg git openssl rg";
+         ]);
+  let frm_mix444 =
+    DP444.first_run_message ~path:(Some apt_sqlite444)
+      ~bin:(Some dl_skip444) ~hint:false ()
+  in
+  check "D444 first run message mix installed lines no hint"
+    (contains frm_mix444 "  [installed] sqlite3 (required)"
+    && contains frm_mix444 "  [installed] rg (optional)"
+    && contains frm_mix444 "  [missing] curl (optional)"
+    && not (contains frm_mix444 "Install the missing ones")
+    && not (contains frm_mix444 "All dependencies are installed."));
+  let state_dir_marker444 = sub444 "statedirmarker" in
+  mkdir444 (DP444.marker_path state_dir_marker444);
+  let state_file444 = plain444 dir444 "statefile444" in
+  let state_deep444 =
+    Filename.concat (sub444 "statedeep") "a/b/c"
+  in
+  ignore (DP444.first_run ~path:(Some pa444) ~state_dir:state_deep444 ());
+  let marker_content444 =
+    let ic = open_in_bin (DP444.marker_path state_deep444) in
+    let content = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    content
+  in
+  Sys.remove (DP444.marker_path state_deep444);
+  check "D444 first run marker dir state file content rerun"
+    (DP444.first_run ~path:(Some pa444) ~state_dir:state_dir_marker444 ()
+     = None
+    && Option.is_some
+         (DP444.first_run ~path:(Some pa444) ~state_dir:state_file444 ())
+    && marker_content444 = "1\n"
+    && Option.is_some
+         (DP444.first_run ~path:(Some pa444) ~state_dir:state_deep444 ()));
+  let gate444 ~path ~state_dir ~interactive ~answer ~code ~euid =
+    let written = Buffer.create 256 in
+    let ran = ref [] in
+    let reads = ref 0 in
+    let result =
+      DP444.gate ~path:(Some path) ~state_dir ~interactive
+        ~read_line:(fun () ->
+          incr reads;
+          answer)
+        ~write:(Buffer.add_string written)
+        ~run_command:(fun argv ->
+          ran := argv :: !ran;
+          code)
+        ~euid ()
+    in
+    (result, Buffer.contents written, List.rev !ran, !reads)
+  in
+  let g_nomgr444, gw_nomgr444, gran_nomgr444, greads_nomgr444 =
+    gate444 ~path:empty444 ~state_dir:(sub444 "gnomgr") ~interactive:true
+      ~answer:(Some "y") ~code:0 ~euid:1000
+  in
+  check "D444 gate interactive no manager no prompt hint shown"
+    (g_nomgr444.DP444.exit_code = Some 1
+    && gran_nomgr444 = [] && greads_nomgr444 = 0
+    && contains gw_nomgr444 "Install the missing ones with:"
+    && not (contains gw_nomgr444 "Install them now?"));
+  let all444 = sub444 "all" in
+  List.iter
+    (fun name -> ignore (tool444 all444 name))
+    ("sqlite3" :: names444 DP444.optional_deps);
+  let g_all444, gw_all444, gran_all444, greads_all444 =
+    gate444 ~path:all444 ~state_dir:(sub444 "gall") ~interactive:true
+      ~answer:(Some "y") ~code:0 ~euid:1000
+  in
+  check "D444 gate first all present no prompt"
+    (g_all444.DP444.exit_code = None && g_all444.DP444.message = ""
+    && gran_all444 = [] && greads_all444 = 0
+    && contains gw_all444 "All dependencies are installed."
+    && not (contains gw_all444 "Install them now?"));
+  let g_still444_state = sub444 "gstill" in
+  let oc444 = open_out_bin (DP444.marker_path g_still444_state) in
+  output_string oc444 "1\n";
+  close_out oc444;
+  let g_still444, gw_still444, gran_still444, greads_still444 =
+    gate444 ~path:apt444 ~state_dir:g_still444_state ~interactive:true
+      ~answer:(Some "y") ~code:0 ~euid:0
+  in
+  check "D444 gate yes install ok still missing blocks"
+    (g_still444.DP444.exit_code = Some 1
+    && greads_still444 = 1
+    && gran_still444
+       = [
+           [
+             "apt-get"; "install"; "-y"; "sqlite3"; "curl"; "zstd"; "gzip";
+             "ffmpeg"; "git"; "openssl"; "ripgrep";
+           ];
+         ]
+    && contains gw_still444 "Some system dependencies are missing:"
+    && contains gw_still444 "Install them now? (y/n) Running: apt-get"
+    && contains g_still444.DP444.message "sudo apt install sqlite3");
+  let g_eof444_state = sub444 "geof" in
+  let oc444 = open_out_bin (DP444.marker_path g_eof444_state) in
+  output_string oc444 "1\n";
+  close_out oc444;
+  let _g_eof444, _gw_eof444, gran_eof444, greads_eof444 =
+    gate444 ~path:apt444 ~state_dir:g_eof444_state ~interactive:true
+      ~answer:None ~code:0 ~euid:0
+  in
+  let g_neg444_state = sub444 "gneg" in
+  let oc444 = open_out_bin (DP444.marker_path g_neg444_state) in
+  output_string oc444 "1\n";
+  close_out oc444;
+  let _g_neg444, gw_neg444, gran_neg444, _greads_neg444 =
+    gate444 ~path:apt444 ~state_dir:g_neg444_state ~interactive:true
+      ~answer:(Some "yes") ~code:(-2) ~euid:0
+  in
+  check "D444 gate eof no run negative install code reported"
+    (gran_eof444 = [] && greads_eof444 = 1
+    && List.length gran_neg444 = 1
+    && contains gw_neg444 "dependency install failed (exit -2).");
+  let g_later444_state = sub444 "glater" in
+  let oc444 = open_out_bin (DP444.marker_path g_later444_state) in
+  output_string oc444 "1\n";
+  close_out oc444;
+  let g_later444, gw_later444, gran_later444, greads_later444 =
+    gate444 ~path:apt444 ~state_dir:g_later444_state ~interactive:false
+      ~answer:(Some "y") ~code:0 ~euid:0
+  in
+  check "D444 gate noninteractive later required silent write"
+    (g_later444.DP444.exit_code = Some 1
+    && gw_later444 = "" && gran_later444 = [] && greads_later444 = 0
+    && contains g_later444.DP444.message
+         "missing required system dependencies");
+  let run_dir444 = sub444 "run" in
+  let exit7_444 = Filename.concat run_dir444 "exit7" in
+  let oc444 = open_out_bin exit7_444 in
+  output_string oc444 "#!/bin/sh\nexit 7\n";
+  close_out oc444;
+  Unix.chmod exit7_444 0o755;
+  let sig444 = Filename.concat run_dir444 "sig" in
+  let oc444 = open_out_bin sig444 in
+  output_string oc444 "#!/bin/sh\nkill -SEGV $$\n";
+  close_out oc444;
+  Unix.chmod sig444 0o755;
+  check "D444 run install exit code args signal nonexec"
+    (DP444.run_install [ exit7_444 ] = 7
+    && DP444.run_install [ exit7_444; "a"; "b" ] = 7
+    && DP444.run_install [ sig444 ] = 1
+    && DP444.run_install [ plain_tool444 ] = 1
+    && DP444.run_install [ Filename.concat pa444 "dirtool444" ] = 1);
+
   print_endline "test_serve_slice_a ok"
