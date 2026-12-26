@@ -108509,4 +108509,419 @@ None, None ));
       = parse354
           {|{"mode":"form","sessionId":"","toolCallId":"","message":"","requestedSchema":null}|}));
 
+
+  (* D355 (self-select, D354 sent 96786 awaiting booking, codemode
+     skipped): Form_present deep boundary. D163 pins the main
+     presenter/view/step paths; this pins the remainder: the empty
+     field list (immediately confirm, Enter answers []), type_
+     case sensitivity and an empty title not falling back to key,
+     duplicate keys in defaults/set_answer/answered_count,
+     unvalidated defaults (boolean TRUE, number abc, multiselect
+     string, integer 2.5), selected_for/text_for type-mismatch
+     shapes, validate passing whitespace/false/empty-number and
+     first-field error order, commit_text numeric spellings
+     (inf/nan/hex/underscore/-0/huge), commit of empty text and
+     editing a boolean, digit-key edges (0, multi-char, custom
+     row, textual digit), out-of-range selected wrapping,
+     uppercase J/K noop, multi-char paste, Enter on optional
+     empty / unknown types, negative tab/selected raising
+     Invalid_argument, toggle_multi duplicate removal,
+     display_value duplicate labels and nested values, action
+     label on textual/review, focus/advance/Tab wrapping off the
+     review tab, and a presenter exception propagating with the
+     presenter left installed. Residuals pinned as-is: inf/nan
+     commit as invalid JSON numbers, a huge integer commits as
+     0 through int_of_float, and a negative tab or selected
+     crashes instead of clamping. *)
+  (let module P = Form_present in
+   let fld355 ?(title = None) ?(required = false) ?(custom = false)
+       ?(default = None) ?(options = []) key type_ : P.field =
+     {
+       P.key;
+       title;
+       description = None;
+       type_;
+       required;
+       custom;
+       default;
+       options;
+     }
+   in
+   let opts355 = [ ("a", "A", Some "first"); ("b", "B", None) ] in
+   let view355 fields = P.create_view ~title:"T355" ~fields in
+   check "D355 empty fields view"
+     (let v = view355 [] in
+      v.P.tab = 0 && P.confirm v && P.current_field v = None
+      && P.validate v = None && P.answered_count v = 0
+      && P.action_label v = "submit"
+      && (match P.step_view v P.Enter_key with
+         | _, Some (P.Answered answers) -> answers = []
+         | _ -> false)
+      && (match P.step_view v P.Tab_key with
+         | v, None -> v.P.tab = 0
+         | _ -> false)
+      && (match P.advance v with v, None -> v.P.tab = 0 | _ -> false)
+      && match P.step_view v P.Escape_key with
+        | _, Some P.Cancelled -> true
+        | _ -> false);
+   check "D355 type case sensitivity empty title"
+     (let boolf = fld355 ~custom:true ~options:opts355 "a" "Boolean" in
+      (not (P.textual boolf))
+      && P.rows boolf
+         = [
+             (Json.String "a", "A", Some "first");
+             (Json.String "b", "B", None);
+           ]
+      && (not (P.single (view355 [ boolf ])))
+      && (not (P.has_custom boolf))
+      && (not (P.textual (fld355 "a" "STRING")))
+      && (not (P.textual (fld355 "a" "Number")))
+      && P.field_label (fld355 ~title:(Some "") "a" "string") = "");
+   check "D355 duplicate keys defaults set count"
+     (let v =
+        view355
+          [
+            fld355 ~default:(Some "x") "a" "string";
+            fld355 ~default:(Some "y") "a" "string";
+          ]
+      in
+      v.P.answers
+      = [ ("a", Json.String "x"); ("a", Json.String "y") ]
+      && P.answer_of v "a" = Some (Json.String "x")
+      && P.answered_count v = 2
+      && (P.set_answer v "a" (Json.String "z")).P.answers
+         = [ ("a", Json.String "z") ]
+      && P.answered_count (P.set_answer v "extra" Json.Null) = 2);
+   check "D355 defaults unvalidated"
+     (let v =
+        view355
+          [
+            fld355 ~default:(Some "TRUE") "b1" "boolean";
+            fld355 ~default:(Some " true") "b2" "boolean";
+            fld355 ~default:(Some "abc") "n" "number";
+            fld355 ~default:(Some "2.5") "i" "integer";
+            fld355 ~default:(Some "a") ~options:opts355 "m" "multiselect";
+            fld355 ~default:(Some "d") "u" "weird";
+          ]
+      in
+      P.answer_of v "b1" = Some (Json.Bool false)
+      && P.answer_of v "b2" = Some (Json.Bool false)
+      && P.answer_of v "n" = Some (Json.Number "abc")
+      && P.answer_of v "i" = Some (Json.Number "2.5")
+      && P.answer_of v "m" = Some (Json.String "a")
+      && P.answer_of v "u" = Some (Json.String "d"));
+   check "D355 selected_for mismatch shapes"
+     (let dup =
+        fld355 ~options:[ ("a", "A", None); ("a", "A2", None); ("b", "B", None) ]
+          "s" "string"
+      in
+      P.selected_for (P.set_answer (view355 [ dup ]) "s" (Json.String "a")) dup
+      = 0
+      && P.selected_for
+           (P.set_answer (view355 [ dup ]) "s" (Json.String "b")) dup
+         = 2
+      &&
+      let boolf = fld355 "b" "boolean" in
+      P.selected_for
+        (P.set_answer (view355 [ boolf ]) "b" (Json.String "true")) boolf
+      = 0
+      &&
+      let sel = fld355 ~custom:true ~options:opts355 "a" "string" in
+      P.selected_for (P.set_answer (view355 [ sel ]) "a" (Json.Bool true)) sel
+      = 2
+      &&
+      let multi = fld355 ~custom:true ~options:opts355 "m" "multiselect" in
+      P.selected_for
+        (P.set_answer (view355 [ multi ]) "m"
+           (Json.Array [ Json.String "a" ]))
+        multi
+      = 2);
+   check "D355 text_for mismatch shapes"
+     (let num = fld355 "n" "number" in
+      P.text_for (P.set_answer (view355 [ num ]) "n" (Json.String "abc")) num
+      = "abc"
+      &&
+      let sel = fld355 ~options:opts355 "a" "string" in
+      P.text_for (P.set_answer (view355 [ sel ]) "a" (Json.Number "42")) sel
+      = "42"
+      &&
+      let boolf = fld355 "b" "boolean" in
+      P.text_for
+        (P.set_answer (view355 [ boolf ]) "b" (Json.String "true")) boolf
+      = "true"
+      &&
+      let multi =
+        fld355 ~default:(Some "dflt") ~options:opts355 "m" "multiselect"
+      in
+      P.text_for
+        (P.set_answer (view355 [ multi ]) "m"
+           (Json.Array [ Json.String "a" ]))
+        multi
+      = "dflt"
+      &&
+      let plain = fld355 ~default:(Some "dflt") "a" "string" in
+      P.text_for (P.set_answer (view355 [ plain ]) "a" (Json.Bool true)) plain
+      = "dflt");
+   check "D355 validate passes and order"
+     (let req_s = fld355 ~required:true "a" "string" in
+      P.validate (P.set_answer (view355 [ req_s ]) "a" (Json.String " "))
+      = None
+      &&
+      let req_b = fld355 ~required:true "b" "boolean" in
+      P.validate (P.set_answer (view355 [ req_b ]) "b" (Json.Bool false))
+      = None
+      &&
+      let req_n = fld355 ~required:true "n" "number" in
+      P.validate (P.set_answer (view355 [ req_n ]) "n" (Json.Number ""))
+      = None
+      &&
+      let opt_m = fld355 ~options:opts355 "m" "multiselect" in
+      P.validate (P.set_answer (view355 [ opt_m ]) "m" (Json.Array []))
+      = None
+      &&
+      let req_m = fld355 ~required:true ~options:opts355 "m" "multiselect" in
+      let both = view355 [ req_m; req_s ] in
+      P.validate (P.set_answer both "m" (Json.Array []))
+      = Some "Select at least one option"
+      && P.validate (P.set_answer (view355 [ req_s; req_m ]) "m" (Json.Array []))
+         = Some "Answer required");
+   check "D355 commit numeric spellings"
+     (let commit355 type_ text =
+        let f = fld355 "n" type_ in
+        P.answer_of (P.commit_text { (view355 [ f ]) with P.text }) "n"
+      in
+      commit355 "number" "inf" = Some (Json.Number "inf")
+      && commit355 "number" "nan" = Some (Json.Number "nan")
+      && commit355 "number" "0x10" = Some (Json.Number "16")
+      && commit355 "number" "1_000" = Some (Json.Number "1000")
+      && commit355 "number" "-0" = Some (Json.Number "0")
+      && commit355 "number" "1e20" = Some (Json.Number "0")
+      && commit355 "integer" "+3" = Some (Json.Number "3")
+      && commit355 "number" ".5" = Some (Json.Number "0.5")
+      && commit355 "integer" "inf" = None);
+   check "D355 commit empty editing boolean toggle off"
+     (let s = fld355 "a" "string" in
+      P.answer_of (P.commit_text { (view355 [ s ]) with P.text = "" }) "a"
+      = Some (Json.String "")
+      &&
+      let n = fld355 "n" "number" in
+      let committed =
+        P.commit_text { (view355 [ n ]) with P.text = ""; error = "keep" }
+      in
+      P.answer_of committed "n" = None && committed.P.error = "keep"
+      &&
+      let boolf = fld355 "b" "boolean" in
+      let committed =
+        P.commit_text
+          { (view355 [ boolf ]) with P.editing = true; text = "yes" }
+      in
+      (not committed.P.editing)
+      && P.answer_of committed "b" = Some (Json.String "yes")
+      &&
+      let multi = fld355 ~custom:true ~options:opts355 "m" "multiselect" in
+      let v =
+        P.set_answer (view355 [ multi ]) "m"
+          (Json.Array [ Json.String "extra"; Json.String "a" ])
+      in
+      let committed =
+        P.commit_text { v with P.editing = true; text = " extra " }
+      in
+      P.answer_of committed "m" = Some (Json.Array [ Json.String "a" ]));
+   check "D355 digit key edges"
+     (let sel = fld355 ~custom:true ~options:opts355 "a" "string" in
+      let v = view355 [ sel; fld355 "b" "string" ] in
+      (match P.step_view v (P.Char_key "0") with
+      | v, None -> v.P.selected = 0 && P.answer_of v "a" = None
+      | _ -> false)
+      && (match P.step_view v (P.Char_key "10") with
+         | v, None -> v.P.selected = 0 && P.answer_of v "a" = None
+         | _ -> false)
+      && (match P.step_view v (P.Char_key "3") with
+         | v, None -> v.P.editing && v.P.selected = 2 && v.P.tab = 0
+         | _ -> false)
+      &&
+      let textual = { (view355 [ fld355 "t" "string" ]) with P.text = "x" } in
+      (match P.step_view textual (P.Char_key "2") with
+      | v, None -> v.P.text = "x2"
+      | _ -> false)
+      &&
+      let multi = fld355 ~options:opts355 "m" "multiselect" in
+      match P.step_view (view355 [ multi ]) (P.Char_key "2") with
+      | v, None ->
+          v.P.tab = 0
+          && P.answer_of v "m" = Some (Json.Array [ Json.String "b" ])
+      | _ -> false);
+   check "D355 move wrap uppercase paste"
+     (let sel = fld355 ~options:opts355 "a" "string" in
+      let v = view355 [ sel; fld355 "b" "string" ] in
+      (match P.step_view { v with P.selected = 98 } P.Down_key with
+      | v, None -> v.P.selected = 1
+      | _ -> false)
+      && (match P.step_view { v with P.selected = -1 } P.Down_key with
+         | v, None -> v.P.selected = 0
+         | _ -> false)
+      && (match P.step_view v (P.Char_key "J") with
+         | v, None -> v.P.selected = 0
+         | _ -> false)
+      && (match P.step_view v (P.Char_key "K") with
+         | v, None -> v.P.selected = 0
+         | _ -> false)
+      &&
+      let textual = { (view355 [ fld355 "t" "string" ]) with P.text = "x" } in
+      (match P.step_view textual (P.Char_key "ab") with
+      | v, None -> v.P.text = "xab"
+      | _ -> false)
+      && match P.step_view textual (P.Char_key "") with
+        | v, None -> v.P.text = "x"
+        | _ -> false);
+   check "D355 enter optional empty unknown"
+     (let plain = fld355 "a" "string" in
+      let v = { (view355 [ plain; fld355 "b" "string" ]) with P.text = "" } in
+      (match P.step_view v P.Enter_key with
+      | v, None ->
+          v.P.tab = 1 && P.answer_of v "a" = Some (Json.String "")
+      | _ -> false)
+      &&
+      let num = fld355 "n" "number" in
+      let v = { (view355 [ num; fld355 "b" "string" ]) with P.text = "" } in
+      (match P.step_view v P.Enter_key with
+      | v, None -> v.P.error = "Expected a number" && v.P.tab = 0
+      | _ -> false)
+      &&
+      let intf = fld355 "i" "integer" in
+      let v =
+        { (view355 [ intf; fld355 "b" "string" ]) with P.text = "inf" }
+      in
+      (match P.step_view v P.Enter_key with
+      | v, None -> v.P.error = "Expected an integer"
+      | _ -> false)
+      &&
+      let unknown = fld355 ~options:opts355 "u" "weird" in
+      let v =
+        { (view355 [ unknown; fld355 "b" "string" ]) with P.selected = 1 }
+      in
+      (match P.step_view v P.Enter_key with
+      | v, None ->
+          v.P.tab = 1 && P.answer_of v "u" = Some (Json.String "b")
+      | _ -> false)
+      &&
+      let bare = fld355 "u" "weird" in
+      match P.step_view (view355 [ bare ]) P.Enter_key with
+      | v, None -> v.P.tab = 0 && P.answer_of v "u" = None
+      | _ -> false);
+   check "D355 negative tab selected raises"
+     (let v = view355 [ fld355 "a" "string"; fld355 "b" "string" ] in
+      (not (P.confirm { v with P.tab = -1 }))
+      && (try
+            ignore (P.current_field { v with P.tab = -1 });
+            false
+          with Invalid_argument _ -> true)
+      && (try
+            ignore (P.action_label { v with P.tab = -1 });
+            false
+          with Invalid_argument _ -> true)
+      &&
+      let multi = fld355 ~options:opts355 "m" "multiselect" in
+      (try
+         ignore
+           (P.step_view
+              { (view355 [ multi ]) with P.selected = -1 }
+              P.Space_key);
+         false
+       with Invalid_argument _ -> true)
+      &&
+      let sel = fld355 ~options:opts355 "a" "string" in
+      try
+        ignore
+          (P.step_view { (view355 [ sel ]) with P.selected = -1 } P.Enter_key);
+        false
+      with Invalid_argument _ -> true);
+   check "D355 toggle duplicates display nested"
+     (let multi = fld355 ~options:opts355 "m" "multiselect" in
+      let v =
+        P.set_answer (view355 [ multi ]) "m"
+          (Json.Array [ Json.String "a"; Json.String "a"; Json.String "b" ])
+      in
+      P.answer_of (P.toggle_multi v multi (Json.String "a")) "m"
+      = Some (Json.Array [ Json.String "b" ])
+      && P.answer_of (P.toggle_multi v multi (Json.String "c")) "m"
+         = Some
+             (Json.Array
+                [
+                  Json.String "a";
+                  Json.String "a";
+                  Json.String "b";
+                  Json.String "c";
+                ])
+      &&
+      let dup =
+        fld355 ~options:[ ("a", "A", None); ("a", "A2", None) ] "s" "string"
+      in
+      P.display_value
+        (P.set_answer (view355 [ dup ]) "s" (Json.String "a")) dup
+      = "A"
+      && P.display_value
+           (P.set_answer (view355 [ multi ]) "m"
+              (Json.Array [ Json.Object []; Json.Array [] ]))
+           multi
+         = ", "
+      &&
+      let boolf = fld355 "b" "boolean" in
+      P.display_value
+        (P.set_answer (view355 [ boolf ]) "b" (Json.String "yes")) boolf
+      = "yes");
+   check "D355 action focus advance review wrap"
+     (P.action_label (view355 [ fld355 "a" "string" ]) = "confirm"
+     &&
+     let multi = fld355 ~custom:true ~options:opts355 "m" "multiselect" in
+     P.action_label
+       { (view355 [ multi ]) with P.tab = 1; editing = true }
+     = "submit"
+     &&
+     let fields = [ fld355 "a" "string"; fld355 "b" "string" ] in
+     let v =
+       {
+         (view355 fields) with
+         P.selected = 1;
+         text = "keep";
+         editing = true;
+         error = "old";
+       }
+     in
+     let review = P.focus_tab v 2 in
+     review.P.tab = 2 && review.P.selected = 1 && review.P.text = "keep"
+     && (not review.P.editing) && review.P.error = ""
+     && (match P.advance review with v, None -> v.P.tab = 0 | _ -> false)
+     && (match P.step_view review P.Tab_key with
+        | v, None -> v.P.tab = 0
+        | _ -> false)
+     && (match P.step_view review P.Shift_tab_key with
+        | v, None -> v.P.tab = 1
+        | _ -> false)
+     && match P.step_view review P.Escape_key with
+       | _, Some P.Cancelled -> true
+       | _ -> false);
+   check "D355 presenter exception single extra answers"
+     (P.presenter := Some (fun ~session_id:_ ~title:_ ~fields:_ ~timeout_ms:_ ->
+          failwith "boom355");
+      let raised =
+        try
+          ignore
+            (P.present ~session_id:None ~title:"T" ~fields:[]
+               ~timeout_ms:None);
+          false
+        with Failure _ -> true
+      in
+      let still_installed = !P.presenter <> None in
+      P.presenter := None;
+      raised && still_installed
+      &&
+      let v = view355 [ fld355 "a" "boolean" ] in
+      let v = P.set_answer v "a" (Json.Bool true) in
+      let v = P.set_answer v "extra" (Json.String "x") in
+      match P.advance v with
+      | _, Some (P.Answered answers) ->
+          answers = [ ("extra", Json.String "x"); ("a", Json.Bool true) ]
+      | _ -> false));
+
   print_endline "test_serve_slice_a ok"
