@@ -447,3 +447,4 @@
   S320 session/auth import bool probe on seg295 carrier, zero-increment coverage.
   S321 session import badjson SchemaError valid JSON string fix on seg295 carrier, true increment.
   S322 session/auth import empty probe on seg295 carrier, zero-increment coverage.
+  S323 session/auth import whitespace probe on seg295 carrier, zero-increment coverage.
