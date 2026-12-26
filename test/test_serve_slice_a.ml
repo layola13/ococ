@@ -107007,4 +107007,125 @@ None, None ));
       | Some r -> r.MR.model_id = "a/b" && r.MR.variant = Some "v/w"
       | None -> false));
 
+  (* D344 (self-select, D343 sent 96696 awaiting booking):
+     Verbosity deep remainder boundary. D64 pinned package gating,
+     prefix stripping, minor/mini/nano forms and textVerbosity
+     precedence. This face pins the remainder: exact package
+     lists, starts_with/contains helper edges, package-name case
+     and whitespace sensitivity, empty remainder after prefix
+     strip, double-dot and nested-prefix ids, ascii-only
+     lowercasing with NUL kept, gpt-6 substring anywhere (even
+     gpt-60 and after -chat), boundary-after slash rejection,
+     second-occurrence rescue vs the global -chat veto, nested
+     and array textVerbosity not counted, and non-object options
+     not suppressing the default. Codemode skipped. *)
+  (let module V = Verbosity in
+   let direct = "@opencode/ai/providers/openai" in
+   let bedrock =
+     "@opencode/ai/providers/amazon-bedrock/mantle/responses"
+   in
+   let gw = "@opencode/ai/providers/vercel-ai-gateway" in
+   let id package model_id = V.openai_model_id ~package ~model_id in
+   let sup = V.supports_verbosity in
+   let def package model_id options =
+     V.default ~package ~model_id ~options ~settings:None
+       ~variant_settings:None
+   in
+   check "D344 direct packages exact list and order"
+     (V.direct_packages
+      = [ "@opencode/ai/providers/openai";
+          "@opencode/ai/providers/openai/responses";
+          "@opencode/ai/providers/azure";
+          "@opencode/ai/providers/azure/responses" ]);
+   check "D344 gateway packages exact list and order"
+     (V.gateway_packages
+      = [ "@opencode/ai/providers/cloudflare-ai-gateway";
+          "@opencode/ai/providers/vercel-ai-gateway";
+          "aisdk:@ai-sdk/gateway" ]);
+   check "D344 starts_with empty longer and case edges"
+     (V.starts_with "" "abc" && V.starts_with "" ""
+      && V.starts_with "abc" "abc"
+      && not (V.starts_with "abcd" "abc")
+      && not (V.starts_with "A" "abc")
+      && not (V.starts_with "bc" "abc"));
+   check "D344 contains empty longer and case edges"
+     (V.contains "" "abc" && V.contains "" ""
+      && V.contains "bc" "abc" && V.contains "abc" "abc"
+      && not (V.contains "a" "") && not (V.contains "abcd" "abc")
+      && not (V.contains "A" "abc"));
+   check "D344 package name case slash and space sensitive"
+     (id "@OPCODE/AI/PROVIDERS/OPENAI" "gpt-5" = None
+      && id (direct ^ "/") "gpt-5" = None
+      && id (" " ^ direct) "gpt-5" = None
+      && id (direct ^ " ") "gpt-5" = None);
+   check "D344 bedrock empty remainder and double dot"
+     (id bedrock "openai." = Some ""
+      && id bedrock "openai..gpt-5" = Some ".gpt-5"
+      && id bedrock "openai/openai.gpt-5" = None);
+   check "D344 gateway empty remainder nested strip once"
+     (id gw "openai/" = Some ""
+      && id gw "openai/openai/gpt-5" = Some "openai/gpt-5"
+      && id gw "openai.gpt-5" = None);
+   check "D344 direct keeps prefix ascii-only lowercase nul kept"
+     (id direct "openai/gpt-5" = Some "openai/gpt-5"
+      && id direct "GPT-\xc3\x89" = Some "gpt-\xc3\x89"
+      && id direct "gpt-5\000x" = Some "gpt-5\000x");
+   check "D344 supports gpt-6 substring anywhere"
+     (sup "xgpt-6" && sup "gpt-60" && sup "gpt-6.5"
+      && sup "foo-chat-gpt-6" && sup "gpt-6-image-chat");
+   check "D344 supports uppercase id not matched"
+     (not (sup "GPT-5") && not (sup "GPT-5.2")
+      && not (sup "Gpt-6"));
+   check "D344 supports boundary after slash and letter rejected"
+     (not (sup "gpt-5.1x") && not (sup "gpt-5.1/")
+      && not (sup "gpt-5-mini/") && not (sup "gpt-5-nanox")
+      && sup "gpt-5-nano." && sup "gpt-5-mini-");
+   check "D344 supports second occurrence rescues"
+     (sup "gpt-5.7/gpt-5.2" && sup "gpt-5-pro/gpt-5"
+      && sup "gpt-5.0/gpt-5" && sup "a.gpt-5.6:b");
+   check "D344 supports chat veto is global"
+     (not (sup "gpt-5-chat/gpt-5.2") && not (sup "gpt-5.2-chat")
+      && not (sup "-chat") && not (sup "chatgpt-5"));
+   check "D344 supports glued digits and double dot rejected"
+     (not (sup "gpt-55") && not (sup "gpt-5.55")
+      && not (sup "gpt-5..2") && sup "gpt-5.6.7");
+   check "D344 has_text_verbosity nested array case key ignored"
+     (not
+        (V.has_text_verbosity
+           (Some
+              (Json.Object
+                 [ ("a", Json.Object [ ("textVerbosity", Json.Null) ]) ])))
+      && not
+           (V.has_text_verbosity
+              (Some
+                 (Json.Array
+                    [ Json.Object [ ("textVerbosity", Json.Null) ] ])))
+      && not
+           (V.has_text_verbosity
+              (Some (Json.Object [ ("TextVerbosity", Json.Null) ]))));
+   check "D344 has_text_verbosity any value type counts"
+     (V.has_text_verbosity
+        (Some (Json.Object [ ("textVerbosity", Json.Bool false) ]))
+      && V.has_text_verbosity
+           (Some
+              (Json.Object
+                 [ ("x", Json.Null); ("textVerbosity", Json.Number "1") ]))
+      && V.has_text_verbosity
+           (Some (Json.Object [ ("textVerbosity", Json.Array []) ])));
+   check "D344 default non-object options do not suppress"
+     (def direct "gpt-5" (Some (Json.String "textVerbosity"))
+      = Some "low"
+      && def direct "gpt-5.2" (Some (Json.Array [])) = Some "low"
+      && def direct "gpt-5" (Some Json.Null) = Some "low");
+   check "D344 default gpt-6 chat still low"
+     (def direct "gpt-6-chat" None = Some "low"
+      && def direct "gpt-60" None = Some "low");
+   check "D344 default empty remainder id unsupported"
+     (def bedrock "openai." None = None
+      && def gw "openai/" None = None
+      && def gw "openai/gpt-5-chat" None = None);
+   check "D344 default nested prefix id rescues via boundary"
+     (def gw "openai/openai/gpt-5" None = Some "low"
+      && def bedrock "openai..gpt-5" None = Some "low"));
+
   print_endline "test_serve_slice_a ok"
