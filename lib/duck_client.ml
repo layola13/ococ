@@ -132,7 +132,8 @@
 
    Phase 210: attach/detach thin-client helpers
    ([attach]/[detach]/[attached]/[save_schema] and
-   the qualified row ops) over the daemon ops of the
+   the qualified row ops -- phase 211 completes them
+   with get/replace/delete) over the daemon ops of the
    same names, with [*_embedded] twins over the
    phase-165 embedded entries -- one semantics,
    sqlite error shapes verbatim on both paths.
@@ -1504,6 +1505,68 @@ let list_rows_qualified (call : call) qualified =
   | Ok payload -> rows_of_payload payload
   | Error _ as e -> e
 
+(* Phase 211: qualified get/replace/delete helpers.
+   [get_row_qualified] answers [Ok None] for an absent
+   row, never a fabricated one; the deletes answer the
+   removed-row count.  Op constructors ride [apply] /
+   batch exactly as [replace_op] / [delete_keys_op]. *)
+let get_row_qualified (call : call) qualified pairs =
+  let args =
+    qualified :: string_of_int (List.length pairs)
+    :: List.concat_map
+         (fun (col, cell) ->
+           [ col; Duck_serve.cell_to_field cell ])
+         pairs
+  in
+  match call "row_get_qualified" args with
+  | Ok [ "0" ] -> Ok None
+  | Ok ("1" :: ncols :: cells) -> (
+      match int_of_string_opt ncols with
+      | Some ncols when ncols >= 0 && List.length cells = ncols ->
+          Result.map Option.some (Duck_serve.cells_of_fields cells)
+      | _ -> malformed_attach)
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let replace_qualified_op qualified key_cols cells =
+  ( "row_replace_qualified",
+    qualified :: string_of_int (List.length key_cols) :: key_cols
+    @ List.map Duck_serve.cell_to_field cells )
+
+let row_replace_qualified (call : call) qualified key_cols cells =
+  let op, args = replace_qualified_op qualified key_cols cells in
+  match call op args with
+  | Ok [] -> Ok ()
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let delete_keys_qualified_op qualified pairs =
+  ( "row_delete_keys_qualified",
+    qualified :: string_of_int (List.length pairs)
+    :: List.concat_map
+         (fun (col, cell) -> [ col; Duck_serve.cell_to_field cell ])
+         pairs )
+
+let count_reply = function
+  | Ok [ n ] -> (
+      match int_of_string_opt n with
+      | Some n -> Ok n
+      | None -> malformed_attach)
+  | Ok _ -> malformed_attach
+  | Error _ as e -> e
+
+let row_delete_keys_qualified (call : call) qualified pairs =
+  let op, args = delete_keys_qualified_op qualified pairs in
+  count_reply (call op args)
+
+let delete_qualified_op qualified key_column key =
+  ( "row_delete_qualified",
+    [ qualified; key_column; Duck_serve.cell_to_field key ] )
+
+let row_delete_qualified (call : call) qualified key_column key =
+  let op, args = delete_qualified_op qualified key_column key in
+  count_reply (call op args)
+
 (* Embedded twins: same semantics directly on an
    embedded db (off mode); the caller owns saving
    main, attached files save at [save_schema_embedded]
@@ -1532,3 +1595,16 @@ let row_put_qualified_embedded db qualified cells =
 
 let list_rows_qualified_embedded db qualified =
   Duck_db.select_all_qualified_classified db qualified
+
+let get_row_qualified_embedded db qualified pairs =
+  Duck_db.get_row_qualified_classified db qualified pairs
+
+let row_replace_qualified_embedded db qualified key_cols cells =
+  Duck_db.replace_qualified_classified db qualified key_cols cells
+
+let row_delete_keys_qualified_embedded db qualified pairs =
+  Duck_db.delete_keys_qualified_classified db qualified pairs
+
+let row_delete_qualified_embedded db qualified key_column key =
+  Duck_db.delete_by_key_qualified_classified db qualified key_column
+    key

@@ -1,4 +1,16 @@
-(* Phase 210: attach/detach ops + cross-schema
+(* Phase 211: qualified get/replace/delete ops
+   ([row_get_qualified] / [row_replace_qualified] /
+   [row_delete_keys_qualified] / [row_delete_qualified]),
+   completing the qualified row face phase 210 left at
+   create/put/list.  Frame shapes mirror the unqualified
+   ops; semantics and validation live in the Duck_db
+   qualified entries (see apply_op), so embedded and
+   daemon messages are byte-identical, readonly mounts
+   refuse writes with sqlite's message, and the writes
+   are batchable, idem-wrappable and transaction-usable
+   exactly as [row_put_qualified].  Sealed attached
+   files still refuse at attach (phase 210 bound, not
+   extended).  Phase 210: attach/detach ops + cross-schema
    transactions over the daemon.  [attach name path
    [ro|rw]] / [detach name] / [attached] /
    [save_schema name] and the qualified row ops
@@ -1358,6 +1370,106 @@ let apply_op srv op args =
             (string_of_int (List.length rows)
              :: string_of_int ncols
              :: List.concat_map (List.map cell_to_field) rows))
+  (* Phase 211: qualified get/replace/delete, completing
+     the row face.  Frame shapes mirror the unqualified
+     ops with [qualified] in place of [table]:
+     [row_get_qualified qualified nkeys (col cell)...]
+     answers the row_get shape (["0"] absent, never a
+     fabricated row); [row_replace_qualified qualified
+     nkeys col... cells...] answers []; the two deletes
+     answer [count].  All validation and semantics live
+     in the Duck_db qualified entries, so daemon and
+     embedded messages are byte-identical; only frame
+     shape (nkeys parsing, cell decoding) is checked
+     here, before any write. *)
+  | "row_get_qualified", qualified :: nkeys_s :: rest -> (
+      match int_of_string_opt nkeys_s with
+      | None -> other ("bad row_get_qualified nkeys: " ^ nkeys_s)
+      | Some nkeys ->
+          if nkeys < 1 || List.length rest <> 2 * nkeys then
+            other "row_get_qualified needs nkeys col/cell pairs"
+          else
+            let rec pairs acc = function
+              | [] -> Ok (List.rev acc)
+              | col :: cell :: tl -> (
+                  match cell_of_field cell with
+                  | Ok cell -> pairs ((col, cell) :: acc) tl
+                  | Error _ as e -> e)
+              | _ -> other "row_get_qualified needs col/cell pairs"
+            in
+            (match pairs [] rest with
+             | Error _ as e -> e
+             | Ok pairs -> (
+                 match
+                   D.get_row_qualified_classified db qualified pairs
+                 with
+                 | Error _ as e -> e
+                 | Ok None -> Ok [ "0" ]
+                 | Ok (Some row) ->
+                     Ok
+                       ("1" :: string_of_int (List.length row)
+                       :: List.map cell_to_field row))))
+  | "row_replace_qualified", qualified :: nkeys_s :: rest -> (
+      match int_of_string_opt nkeys_s with
+      | None ->
+          other ("bad row_replace_qualified nkeys: " ^ nkeys_s)
+      | Some nkeys ->
+          if nkeys < 1 || List.length rest < nkeys then
+            other
+              "row_replace_qualified needs at least one key column"
+          else
+            let key_cols, cell_fields =
+              let rec take n acc = function
+                | [] -> (List.rev acc, [])
+                | x :: xs ->
+                    if n = 0 then (List.rev acc, x :: xs)
+                    else take (n - 1) (x :: acc) xs
+              in
+              take nkeys [] rest
+            in
+            (match cells_of_fields cell_fields with
+             | Error _ as e -> e
+             | Ok cells ->
+                 srv.dirty <- true;
+                 Result.map
+                   (fun () -> [])
+                   (D.replace_qualified_classified db qualified
+                      key_cols cells)))
+  | "row_delete_keys_qualified", qualified :: nkeys_s :: rest -> (
+      match int_of_string_opt nkeys_s with
+      | None ->
+          other ("bad row_delete_keys_qualified nkeys: " ^ nkeys_s)
+      | Some nkeys ->
+          if nkeys < 1 || List.length rest <> 2 * nkeys then
+            other
+              "row_delete_keys_qualified needs nkeys col/cell pairs"
+          else
+            let rec pairs acc = function
+              | [] -> Ok (List.rev acc)
+              | col :: cell :: tl -> (
+                  match cell_of_field cell with
+                  | Ok cell -> pairs ((col, cell) :: acc) tl
+                  | Error _ as e -> e)
+              | _ ->
+                  other "row_delete_keys_qualified needs col/cell pairs"
+            in
+            (match pairs [] rest with
+             | Error _ as e -> e
+             | Ok pairs ->
+                 srv.dirty <- true;
+                 Result.map
+                   (fun n -> [ string_of_int n ])
+                   (D.delete_keys_qualified_classified db qualified
+                      pairs)))
+  | "row_delete_qualified", [ qualified; key_column; key ] -> (
+      match cell_of_field key with
+      | Error _ as e -> e
+      | Ok key ->
+          srv.dirty <- true;
+          Result.map
+            (fun n -> [ string_of_int n ])
+            (D.delete_by_key_qualified_classified db qualified
+               key_column key))
   | "stats", [] ->
       let tables = D.table_names db in
       Ok
@@ -1380,7 +1492,9 @@ let batchable = function
   | "fts_drop" | "fts_list" | "fts_search" | "fts_bm25"
   | "fts_snippet" | "fts_highlight" | "fts_stats"
   | "create_table_qualified" | "row_put_qualified"
-  | "row_list_qualified" | "attached" ->
+  | "row_list_qualified" | "attached" | "row_get_qualified"
+  | "row_replace_qualified" | "row_delete_keys_qualified"
+  | "row_delete_qualified" ->
       true
   | _ -> false
 
@@ -1486,7 +1600,8 @@ let is_write_op = function
   | "row_delete" | "lease_acquire" | "lease_renew" | "lease_release"
   | "claim" | "claim_release" | "claim_append" | "fts_create"
   | "fts_drop" | "create_table_qualified" | "row_put_qualified"
-  | "save_schema" ->
+  | "save_schema" | "row_replace_qualified"
+  | "row_delete_keys_qualified" | "row_delete_qualified" ->
       true
   | _ -> false
 
@@ -1497,7 +1612,7 @@ let is_read_op = function
   | "lease_get" | "claim_get"
   | "fts_list" | "fts_search" | "fts_bm25" | "fts_snippet"
   | "fts_highlight" | "fts_stats" | "row_list_qualified"
-  | "attached" ->
+  | "attached" | "row_get_qualified" ->
       true
   | _ -> false
 

@@ -25572,6 +25572,129 @@ let select_all_qualified db qualified =
   Result.map_error classified_error_to_string
     (select_all_qualified_classified db qualified)
 
+(* Phase 211: qualified get / replace / delete, completing
+   the row face phase 210 left at create/put/list.  Each
+   entry resolves [schema.table] to the owning db value
+   and then runs exactly the validation the unqualified
+   daemon op runs (phase 183/194 shapes), so embedded,
+   daemon and thin-client messages are byte-identical:
+   unknown table "no such table: <table>" and unknown
+   column "no such column: <col>" (sqlite's column shape;
+   sqlite spells the table "aux.nope" and an unmounted
+   schema "no such table: nope.notes", where the
+   established qualified face says "no such schema:
+   nope" -- kept consistent across every qualified op
+   rather than forked).  Writes on a readonly mount
+   refuse with sqlite's "attempt to write a readonly
+   database" before any table lookup, as [qualified_write]
+   does for create/insert.  [delete_by_key_qualified] is
+   the single-key keyed delete: declared index required,
+   FK cascade in the owning schema, exactly as
+   [delete_by_key].  Replace is the p15_put shape (every
+   row matching the key columns' values in [cells] is
+   replaced, insert when none matches; FK checks on the
+   owning schema only).  Sealed attached files still
+   refuse at [attach_db] -- not extended here. *)
+let qualified_columns owner table key_cols =
+  match table_columns owner table with
+  | None ->
+      Error (classified Other_error ("no such table: " ^ table))
+  | Some columns -> (
+      let index_of col =
+        let rec go i = function
+          | [] -> None
+          | c :: _ when c = col -> Some i
+          | _ :: cs -> go (i + 1) cs
+        in
+        go 0 columns
+      in
+      match List.find_opt (fun c -> index_of c = None) key_cols with
+      | Some col ->
+          Error
+            (classified Other_error ("no such column: " ^ col))
+      | None ->
+          Ok
+            ( columns,
+              List.map (fun c -> Option.get (index_of c)) key_cols ))
+
+let get_row_qualified_classified db qualified pairs =
+  if pairs = [] then
+    Error
+      (classified Other_error
+         "row_get_qualified needs nkeys col/cell pairs")
+  else
+    Result.bind (resolve_qualified db qualified)
+      (fun (owner, _, table) ->
+        let key_cols = List.map fst pairs in
+        Result.bind (qualified_columns owner table key_cols)
+          (fun (_, key_idx) ->
+            match pairs with
+            | (first_col, first_cell) :: _ ->
+                Result.map
+                  (List.find_opt (fun row ->
+                       List.for_all2
+                         (fun i (_, cell) ->
+                           List.nth_opt row i = Some cell)
+                         key_idx pairs))
+                  (lookup_by_classified owner table first_col
+                     first_cell)
+            | [] -> assert false))
+
+let get_row_qualified db qualified pairs =
+  Result.map_error classified_error_to_string
+    (get_row_qualified_classified db qualified pairs)
+
+let replace_qualified_classified db qualified key_cols cells =
+  if key_cols = [] then
+    Error
+      (classified Other_error
+         "row_replace_qualified needs at least one key column")
+  else
+    qualified_write db qualified (fun owner table ->
+        Result.bind (qualified_columns owner table key_cols)
+          (fun (columns, key_idx) ->
+            if List.length cells <> List.length columns then
+              Error
+                (classified Other_error "column count mismatch")
+            else
+              p15_put_classified owner table cells (fun row ->
+                  List.for_all
+                    (fun i ->
+                      List.nth_opt row i = List.nth_opt cells i)
+                    key_idx)))
+
+let replace_qualified db qualified key_cols cells =
+  Result.map_error classified_error_to_string
+    (replace_qualified_classified db qualified key_cols cells)
+
+let delete_keys_qualified_classified db qualified pairs =
+  if pairs = [] then
+    Error
+      (classified Other_error
+         "row_delete_keys_qualified needs nkeys col/cell pairs")
+  else
+    qualified_write db qualified (fun owner table ->
+        Result.bind
+          (qualified_columns owner table (List.map fst pairs))
+          (fun (_, key_idx) ->
+            let pairs = List.combine key_idx (List.map snd pairs) in
+            delete_where_classified owner table (fun row ->
+                List.for_all
+                  (fun (i, cell) -> List.nth_opt row i = Some cell)
+                  pairs)))
+
+let delete_keys_qualified db qualified pairs =
+  Result.map_error classified_error_to_string
+    (delete_keys_qualified_classified db qualified pairs)
+
+let delete_by_key_qualified_classified db qualified key_column key =
+  qualified_write db qualified (fun owner table ->
+      delete_by_key_classified owner table key_column key)
+
+let delete_by_key_qualified db qualified key_column key =
+  Result.map_error classified_error_to_string
+    (delete_by_key_qualified_classified db qualified key_column key)
+
 (* ---- Phase 166: SAVEPOINT / RELEASE / ROLLBACK TO ----
 
    [savepoint db name] pushes a named snapshot of the
@@ -28277,6 +28400,36 @@ let select_all_qualified_classified db a1 =
 
 let select_all_qualified db a1 =
   with_db_lock db (fun () -> select_all_qualified db a1)
+
+(* Phase 211: qualified get/replace/delete, same lock *)
+let get_row_qualified_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      get_row_qualified_classified db a1 a2)
+
+let get_row_qualified db a1 a2 =
+  with_db_lock db (fun () -> get_row_qualified db a1 a2)
+
+let replace_qualified_classified db a1 a2 a3 =
+  with_db_lock db (fun () ->
+      replace_qualified_classified db a1 a2 a3)
+
+let replace_qualified db a1 a2 a3 =
+  with_db_lock db (fun () -> replace_qualified db a1 a2 a3)
+
+let delete_keys_qualified_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      delete_keys_qualified_classified db a1 a2)
+
+let delete_keys_qualified db a1 a2 =
+  with_db_lock db (fun () -> delete_keys_qualified db a1 a2)
+
+let delete_by_key_qualified_classified db a1 a2 a3 =
+  with_db_lock db (fun () ->
+      delete_by_key_qualified_classified db a1 a2 a3)
+
+let delete_by_key_qualified db a1 a2 a3 =
+  with_db_lock db (fun () ->
+      delete_by_key_qualified db a1 a2 a3)
 
 (* Phase 166: savepoint trio and its observers *)
 let in_transaction db =

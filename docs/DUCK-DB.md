@@ -19837,3 +19837,92 @@ set_backend/Kv.Sqlite/Duck_backend.Sqlite 等旧名。
   row_get/delete/FTS/kv）；真实
   opencode.db 本体差分、FTS 真实语料
   同序未验；不声称 lion 合并门槛满足。
+
+## 第二百一十一阶段（2026-12-26，限定 get/replace/delete op 补全）
+
+- 选题（A/B 盘点）：A sealed 挂载库——
+  每挂载一份 sealed session（密钥因子、
+  work 文件、commit/detach/reload 各自封
+  装与清理、错钥分类）横跨 attach/
+  detach/save_schema/reload/commit 五条
+  路径，且密钥来源口径（主库因子是否延
+  伸、per-mount 因子如何给）未定，风险
+  与设计面都大。B 限定 op 补全——内嵌
+  已有 resolve_qualified/qualified_write
+  与 delete_where_qualified，daemon 只缺
+  get/replace/delete 三族接线，语义可全
+  部复用既有未限定 op 的校验与原形。
+  选 B 完整落地，A 在未验证里明记仍缺。
+  修前红：新增 test_duck_phase211 编译红
+  （Unbound value
+  D.get_row_qualified_classified，rc=1）。
+- 机制：内嵌新增 get_row_qualified /
+  replace_qualified / delete_keys_qualified
+  / delete_by_key_qualified（classified +
+  字符串形，同 per-db 锁）：解析
+  schema.table 到所属 db 值后跑与未限定
+  daemon op 完全相同的校验（phase183/
+  194 形），故内嵌/daemon/薄客户端错误
+  文案逐字一致——未知表 "no such table:
+  <table>"、未知列 "no such column:
+  <col>"（sqlite 列形）、只读挂载写
+  "attempt to write a readonly database"
+  （表查找前拒）、空键/列数不符明确拒
+  绝且不写。get 复合键首列走
+  lookup_by（声明索引或扫描）、缺行
+  None 不造行；replace 是 p15_put 形
+  （键列值全等行全替换、无匹配插入，
+  FK 只看所属 schema）；delete_keys 复
+  合键删并回计数、FK 级联同
+  delete_where；单键 delete 是 keyed 删
+  （须声明索引、无索引原形拒绝、FK 级
+  联），与未限定 row_delete 同界。
+  daemon 新增 row_get_qualified /
+  row_replace_qualified /
+  row_delete_keys_qualified /
+  row_delete_qualified，帧形镜像未限定
+  op（qualified 代 table），只做帧形检
+  查（nkeys/格解码）、语义全在内嵌条
+  目；写 op 可进 batch 与 idem、事务内
+  骑 session 锁、save-before-ack 与
+  commit 保存挂载文件（phase210 路
+  径），get 是读 op。薄客户端
+  get_row_qualified / row_replace_qualified
+  / row_delete_keys_qualified /
+  row_delete_qualified + op 构造器 +
+  *_embedded 双子。hello 版本拒绝不降
+  级（测试钉死），classified 六类透传
+  不变（新 op 全走既有 classified 条
+  目）。
+- sqlite 差分（测试侧 python3 sqlite3
+  3.45.1 实测、钉入
+  test_duck_phase211，产品代码不 spawn
+  sqlite3）：aux.notes 限定 SELECT/
+  DELETE/INSERT OR REPLACE 可走，未知
+  列 "no such column: nope"、只读写拒
+  绝同形。偏离明记：sqlite 未知表报
+  "no such table: aux.nope"、未挂载
+  schema 报 "no such table: nope.notes"，
+  duck 既有限定面（phase165）报
+  "no such table: nope" / "no such
+  schema: nope"，本段与 create/put/list
+  保持一致、不按 op 分叉。
+- 新增 test_duck_phase211 49/49 ok。
+  phase19–210 与 test_duck_db 基线
+  6341 逐个亲跑计数不变全过（phase77
+  计时抖动 17/18，单独重跑 18/18），含
+  phase211 合计 6390 ok 全过。lib+bin
+  构建 rc=0（4.14.1 -j2，含
+  pty_daemon_main 与 duck_main）。
+  TMPDIR 钉 .tmp-build211 并清理，
+  _build-sq 未提交。
+- 未验证/诚实界：sealed 挂载库仍不支
+  持（选项 A 未做：sealed 挂载文件与内
+  嵌一样拒绝、主库 sealed 不延伸，密
+  钥因子口径未定）；限定 op 仍无
+  row_get_many/exists/lookup/FTS/kv 限
+  定形；挂载 daemon 全局而非
+  per-connection、无跨文件两阶段提交
+  （phase209/210 同界）；真实
+  opencode.db 本体差分、FTS 真实语料
+  同序未验；不声称 lion 合并门槛满足。
