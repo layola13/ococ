@@ -110403,5 +110403,203 @@ None, None ));
      && Pty_protocol.decode_input (Pty_protocol.Binary frame363)
         = Some frame363);
 
+  (* D364 (self-select, no new muse message, D363 sent 96860
+     delivered awaiting booking, codemode skipped): Location deep
+     boundary. D203 pinned the four main bind flag combinations,
+     resolve_remote global/no-vcs ignoring flags, and is_dir basics;
+     D226 pinned odd paths and symlink/fifo handling. This pins the
+     deep remainder: an empty workspace id still counts as remote,
+     host-unavailable with a workspace, a regular file as local
+     non-dir, directory and workspace strings verbatim (empty,
+     trailing slash, relative, non-ASCII), resolve called exactly
+     once, a mismatched resolve result passed through untouched,
+     resolve exceptions propagating, resolve_remote verbatim with
+     no normalization under every flag pair, is_dir on root/dotdot
+     collapses and character devices, overlong and through-file
+     paths, and the NUL probing asymmetry.
+     Residual pinned as-is: a NUL-containing directory is simply
+     not a dir, so a local bind resolves it unpersisted and a
+     remote bind keeps it verbatim; nothing rejects it. *)
+  check "D364 empty workspace id counts as remote"
+    (let seen364 = ref None in
+     let resolve364 directory ~persist ~local =
+       seen364 := Some (directory, persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let bound364 =
+       Location.bind ~host_available:true ~resolve:resolve364
+         { Location.directory = "/tmp"; workspace_id = Some "" }
+     in
+     !seen364 = Some ("/tmp", true, false)
+     && bound364.Location.workspace_id = Some ""
+     && bound364.Location.project.Location.id = "global");
+  check "D364 host unavailable with workspace persists not local"
+    (let seen364 = ref None in
+     let resolve364 directory ~persist ~local =
+       seen364 := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let bound364 =
+       Location.bind ~host_available:false ~resolve:resolve364
+         { Location.directory = "/nonexistent-xhj-d364";
+           workspace_id = Some "ws364" }
+     in
+     !seen364 = Some (true, false)
+     && bound364.Location.workspace_id = Some "ws364"
+     && bound364.Location.vcs = None);
+  check "D364 local regular file is local but not persisted"
+    (let seen364 = ref None in
+     let resolve364 directory ~persist ~local =
+       seen364 := Some (persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let _bound364 =
+       Location.bind ~host_available:true ~resolve:resolve364
+         { Location.directory = "/etc/hostname"; workspace_id = None }
+     in
+     !seen364 = Some (false, true));
+  check "D364 bind strings verbatim empty directory remote"
+    (let seen364 = ref None in
+     let resolve364 directory ~persist ~local =
+       seen364 := Some (directory, persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let bound364 =
+       Location.bind ~host_available:true ~resolve:resolve364
+         { Location.directory = ""; workspace_id = Some "ws364" }
+     in
+     !seen364 = Some ("", true, false)
+     && bound364.Location.directory = ""
+     && bound364.Location.project.Location.directory = ""
+     && bound364.Location.project.Location.canonical = "");
+  check "D364 bind directory verbatim slash relative nonascii"
+    (let seen364 = ref [] in
+     let resolve364 directory ~persist ~local =
+       seen364 := directory :: !seen364;
+       Location.resolve_remote directory ~persist ~local
+     in
+     let dirs364 = [ "/tmp/"; "//tmp//"; "relative/dir"; "/tmp/\xc3\xa9" ] in
+     let bounds364 =
+       List.map
+         (fun directory ->
+           Location.bind ~host_available:true ~resolve:resolve364
+             { Location.directory; workspace_id = Some "ws364" })
+         dirs364
+     in
+     List.rev !seen364 = dirs364
+     && List.map (fun b364 -> b364.Location.directory) bounds364 = dirs364
+     && List.map
+          (fun b364 -> b364.Location.project.Location.canonical)
+          bounds364
+        = dirs364);
+  check "D364 resolve called exactly once"
+    (let calls364 = ref 0 in
+     let resolve364 directory ~persist ~local =
+       incr calls364;
+       Location.resolve_remote directory ~persist ~local
+     in
+     let _bound364 =
+       Location.bind ~host_available:true ~resolve:resolve364
+         { Location.directory = "/tmp"; workspace_id = None }
+     in
+     !calls364 = 1);
+  check "D364 mismatched resolve result passed through untouched"
+    (let resolve364 _directory ~persist:_ ~local:_ =
+       { Location.project =
+           { Location.id = ""; directory = "/elsewhere";
+             canonical = "" };
+         vcs = Some { Location.type_ = ""; store = "" } }
+     in
+     let bound364 =
+       Location.bind ~host_available:true ~resolve:resolve364
+         { Location.directory = "/tmp"; workspace_id = Some "ws364" }
+     in
+     bound364.Location.directory = "/tmp"
+     && bound364.Location.project.Location.id = ""
+     && bound364.Location.project.Location.directory = "/elsewhere"
+     && bound364.Location.project.Location.canonical = ""
+     && bound364.Location.vcs
+        = Some { Location.type_ = ""; store = "" });
+  check "D364 resolve exception propagates unchanged"
+    (let resolve364 _directory ~persist:_ ~local:_ =
+       raise (Failure "x364")
+     in
+     try
+       let _bound364 =
+         Location.bind ~host_available:true ~resolve:resolve364
+           { Location.directory = "/tmp"; workspace_id = None }
+       in
+       false
+     with Failure msg364 -> msg364 = "x364");
+  check "D364 resolve_remote verbatim no normalization"
+    (let dirs364 = [ ""; "/"; "/srv/app/"; "rel"; "/a//b"; "/\xc3\xa9" ] in
+     List.for_all
+       (fun directory ->
+         let r364 =
+           Location.resolve_remote directory ~persist:true ~local:true
+         in
+         r364.Location.project
+         = { Location.id = "global"; directory; canonical = directory }
+         && r364.Location.vcs = None)
+       dirs364);
+  check "D364 resolve_remote equal under every flag pair"
+    (let base364 =
+       Location.resolve_remote "/srv/app" ~persist:false ~local:false
+     in
+     List.for_all
+       (fun (persist, local) ->
+         Location.resolve_remote "/srv/app" ~persist ~local = base364)
+       [ (false, false); (false, true); (true, false); (true, true) ]);
+  check "D364 is_dir root and dotdot collapses"
+    (Location.is_dir "/"
+     && Location.is_dir "/tmp/.."
+     && Location.is_dir "/tmp/../tmp"
+     && Location.is_dir "/./"
+     && Location.is_dir "/tmp//."
+     && Location.is_dir "/dev");
+  check "D364 is_dir character devices are not dirs"
+    (not (Location.is_dir "/dev/null")
+     && not (Location.is_dir "/dev/zero"));
+  check "D364 is_dir overlong and through-file paths false"
+    (not (Location.is_dir ("/tmp/" ^ String.make 300 'a'))
+     && not (Location.is_dir "/etc/hostname/..")
+     && not (Location.is_dir "/etc/hostname/."));
+  check "D364 is_dir nul path is simply false"
+    (not (Location.is_dir "/tmp/\000x")
+     && not (Location.is_dir "\000"));
+  check "D364 local bind nul directory resolves unpersisted"
+    (let seen364 = ref None in
+     let resolve364 directory ~persist ~local =
+       seen364 := Some (directory, persist, local);
+       Location.resolve_remote directory ~persist ~local
+     in
+     let bound364 =
+       Location.bind ~host_available:true ~resolve:resolve364
+         { Location.directory = "/tmp/\000x"; workspace_id = None }
+     in
+     !seen364 = Some ("/tmp/\000x", false, true)
+     && bound364.Location.directory = "/tmp/\000x"
+     && bound364.Location.project.Location.id = "global");
+  check "D364 remote and host-down binds never probe nul directory"
+    (let seen364 = ref [] in
+     let resolve364 directory ~persist ~local =
+       seen364 := (persist, local) :: !seen364;
+       Location.resolve_remote directory ~persist ~local
+     in
+     let remote364 =
+       Location.bind ~host_available:true ~resolve:resolve364
+         { Location.directory = "/tmp/\000x";
+           workspace_id = Some "ws364" }
+     in
+     let host_down364 =
+       Location.bind ~host_available:false ~resolve:resolve364
+         { Location.directory = "/tmp/\000x"; workspace_id = None }
+     in
+     List.rev !seen364 = [ (true, false); (false, false) ]
+     && remote364.Location.directory = "/tmp/\000x"
+     && remote364.Location.project.Location.canonical = "/tmp/\000x"
+     && host_down364.Location.workspace_id = None
+     && host_down364.Location.vcs = None);
+
 
   print_endline "test_serve_slice_a ok"
