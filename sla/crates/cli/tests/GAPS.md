@@ -434,3 +434,4 @@
   S307 service get port/hostname probe on seg295 carrier, zero-increment coverage.
   S308 service unset port/hostname probe on seg295 carrier, zero-increment coverage.
   S309 service unset remote/disabled probe on seg295 carrier, zero-increment coverage.
+  S310 service set/unset env probe on seg295 carrier, zero-increment coverage.
