@@ -116379,5 +116379,439 @@ None, None ));
       | Some r -> MR388.equal r r
       | None -> false));
 
+  (* D389 (self-select, serve P0): Session_usage deep boundary.
+     D197 pinned main paths; this pins non-finite visible output,
+     fractional/huge token preservation, cache_ttl duplicate-key
+     first-wins and fallthrough/blocking shapes, duplicate and
+     degenerate cost tiers, negative/NaN context sizing, record
+     source-string exactness and add propagation. Extracted probe
+     verified locally against the lib source; native deferred.
+     Residuals pinned as-is for muse ruling: visible_output_tokens
+     returns NaN for inf-inf and NaN output (tokens coerces it to
+     zero); a negative context yields negative cache tokens and a
+     NaN context yields NaN prompt tokens in context_sized_tokens
+     (record safe-coerces context to zero first, so record never
+     shows either); negative rates and negative billed tokens
+     produce negative cost; provider cost inf is verbatim. *)
+  (let module U389 = Session_usage in
+   let usage389 ?input ?read ?write ?output ?reasoning ?context ?cost
+       ?source ?(native = []) () : U389.usage =
+     {
+       U389.non_cached_input_tokens = input;
+       cache_read_input_tokens = read;
+       cache_write_input_tokens = write;
+       output_tokens = output;
+       reasoning_tokens = reasoning;
+       context_tokens = context;
+       cost_usd = cost;
+       cost_source = source;
+       native;
+     }
+   in
+   let tok389 input output reasoning cache_read cache_write :
+       Message.tokens =
+     { Message.input; output; reasoning; cache_read; cache_write }
+   in
+   let cost389 ?tier input output cache_read cache_write : U389.cost =
+     {
+       U389.tier_context_size = tier;
+       input;
+       output;
+       cache_read;
+       cache_write;
+     }
+   in
+   let obj389 fields = Message.Object fields in
+   check "D389 visible inf minus inf and nan output are nan"
+     (Float.is_nan
+        (U389.visible_output_tokens
+           (usage389 ~output:Float.infinity
+              ~reasoning:Float.infinity ()))
+      && Float.is_nan
+           (U389.visible_output_tokens (usage389 ~output:Float.nan ()))
+      && (U389.tokens (usage389 ~output:Float.nan ())).output = 0.);
+   check "D389 visible inf output, inf reasoning clamps, tokens zero inf"
+     (U389.visible_output_tokens
+        (usage389 ~output:Float.infinity ~reasoning:1. ())
+      = Float.infinity
+      && U389.visible_output_tokens
+           (usage389 ~output:1. ~reasoning:Float.infinity ())
+         = 0.
+      && (U389.tokens
+            (usage389 ~output:Float.infinity ~reasoning:1. ()))
+           .output
+         = 0.);
+   check "D389 tokens fractional preserved exactly"
+     (U389.tokens
+        (usage389 ~input:1.5 ~read:2.25 ~write:0.125 ~output:3.5
+           ~reasoning:1.25 ())
+      = tok389 1.5 2.25 1.25 2.25 0.125);
+   check "D389 tokens huge finite preserved"
+     (U389.tokens (usage389 ~input:1e308 ~output:1e308 ())
+      = tok389 1e308 1e308 0. 0. 0.);
+   check "D389 cache_ttl duplicate native key first wins"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "k",
+                 obj389
+                   [
+                     ( "cache_creation",
+                       obj389
+                         [
+                           ( "ephemeral_5m_input_tokens",
+                             Message.Int 1 );
+                         ] );
+                   ] );
+               ( "k",
+                 obj389
+                   [
+                     ( "cache_creation",
+                       obj389
+                         [
+                           ( "ephemeral_1h_input_tokens",
+                             Message.Int 1 );
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = Some "5m");
+   check "D389 cache_ttl duplicate field first wins"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "k",
+                 obj389
+                   [
+                     ( "cache_creation",
+                       obj389
+                         [
+                           ("ephemeral_1h_input_tokens", Message.Int 0);
+                           ("ephemeral_1h_input_tokens", Message.Int 5);
+                           ("ephemeral_5m_input_tokens", Message.Int 1);
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = Some "5m");
+   check "D389 cache_ttl non-object creation falls to details"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "k",
+                 obj389
+                   [
+                     ("cache_creation", Message.String "x");
+                     ( "input_tokens_details",
+                       obj389
+                         [
+                           ( "cache_write_tokens_details",
+                             obj389
+                               [ ("ttl_12h_tokens", Message.Int 1) ] );
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = Some "12h");
+   check "D389 cache_ttl empty creation falls to prompt details"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "k",
+                 obj389
+                   [
+                     ("cache_creation", obj389 []);
+                     ( "prompt_tokens_details",
+                       obj389
+                         [
+                           ( "cache_write_tokens_details",
+                             obj389
+                               [ ("ttl_30m_tokens", Message.Int 1) ] );
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = Some "30m");
+   check "D389 cache_ttl present details blocks prompt fallback"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "k",
+                 obj389
+                   [
+                     ("input_tokens_details", Message.String "x");
+                     ( "prompt_tokens_details",
+                       obj389
+                         [
+                           ( "cache_write_tokens_details",
+                             obj389
+                               [ ("ttl_12h_tokens", Message.Int 1) ] );
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = None
+      && U389.cache_ttl
+           (usage389
+              ~native:
+                [
+                  ( "k",
+                    obj389
+                      [
+                        ("input_tokens_details", obj389 []);
+                        ( "prompt_tokens_details",
+                          obj389
+                            [
+                              ( "cache_write_tokens_details",
+                                obj389
+                                  [ ("ttl_12h_tokens", Message.Int 1) ]
+                              );
+                            ] );
+                      ] );
+                ]
+              ())
+           "k"
+         = None);
+   check "D389 cache_ttl non-object writes ignored"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "k",
+                 obj389
+                   [
+                     ( "input_tokens_details",
+                       obj389
+                         [ ("cache_write_tokens_details", Message.Int 3) ]
+                     );
+                   ] );
+             ]
+           ())
+        "k"
+      = None);
+   check "D389 cache_ttl inf positive, nan and neg zero not"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "k",
+                 obj389
+                   [
+                     ( "cache_creation",
+                       obj389
+                         [
+                           ( "ephemeral_1h_input_tokens",
+                             Message.Float Float.infinity );
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = Some "1h"
+      && U389.cache_ttl
+           (usage389
+              ~native:
+                [
+                  ( "k",
+                    obj389
+                      [
+                        ( "cache_creation",
+                          obj389
+                            [
+                              ( "ephemeral_1h_input_tokens",
+                                Message.Float Float.nan );
+                              ( "ephemeral_5m_input_tokens",
+                                Message.Float (-0.) );
+                            ] );
+                        ] );
+                ]
+              ())
+           "k"
+         = None);
+   check "D389 cache_ttl key case sensitive, empty key works"
+     (U389.cache_ttl
+        (usage389
+           ~native:
+             [
+               ( "K",
+                 obj389
+                   [
+                     ( "cache_creation",
+                       obj389
+                         [
+                           ( "ephemeral_1h_input_tokens",
+                             Message.Int 1 );
+                         ] );
+                   ] );
+             ]
+           ())
+        "k"
+      = None
+      && U389.cache_ttl
+           (usage389
+              ~native:
+                [
+                  ( "",
+                    obj389
+                      [
+                        ( "cache_creation",
+                          obj389
+                            [
+                              ( "ephemeral_1h_input_tokens",
+                                Message.Int 1 );
+                            ] );
+                      ] );
+                ]
+              ())
+           ""
+         = Some "1h");
+   check "D389 calculate_cost duplicate tier first wins"
+     (U389.calculate_cost
+        [
+          cost389 1. 0. 0. 0.;
+          cost389 ~tier:100. 10. 0. 0. 0.;
+          cost389 ~tier:100. 20. 0. 0. 0.;
+        ]
+        (tok389 200. 0. 0. 0. 0.)
+        None
+      = 0.002);
+   check "D389 calculate_cost negative rate and tokens pass through"
+     (U389.calculate_cost [ cost389 (-2.) 0. 0. 0. ]
+        (tok389 1_000_000. 0. 0. 0. 0.)
+        None
+      = -2.
+      && U389.calculate_cost [ cost389 2. 0. 0. 0. ]
+           (tok389 (-1_000_000.) 0. 0. 0. 0.)
+           None
+         = -2.);
+   check "D389 calculate_cost nan inf negative context safe to base"
+     (let costs389 =
+        [ cost389 1. 0. 0. 0.; cost389 ~tier:100. 10. 0. 0. 0. ]
+      in
+      U389.calculate_cost costs389 (tok389 50. 0. 0. 0. 0.)
+        (Some Float.nan)
+      = 0.00005
+      && U389.calculate_cost costs389 (tok389 50. 0. 0. 0. 0.)
+           (Some Float.infinity)
+         = 0.00005
+      && U389.calculate_cost costs389 (tok389 50. 0. 0. 0. 0.)
+           (Some (-5.))
+         = 0.00005);
+   check "D389 calculate_cost nan inf tier never, negative tier wins"
+     (U389.calculate_cost
+        [ cost389 1. 0. 0. 0.; cost389 ~tier:Float.nan 10. 0. 0. 0. ]
+        (tok389 500. 0. 0. 0. 0.)
+        None
+      = 0.0005
+      && U389.calculate_cost
+           [
+             cost389 1. 0. 0. 0.;
+             cost389 ~tier:Float.infinity 10. 0. 0. 0.;
+           ]
+           (tok389 500. 0. 0. 0. 0.)
+           None
+         = 0.0005
+      && U389.calculate_cost
+           [ cost389 1. 0. 0. 0.; cost389 ~tier:(-5.) 10. 0. 0. 0. ]
+           (tok389 1_000_000. 0. 0. 0. 0.)
+           (Some 0.)
+         = 10.);
+   check "D389 calculate_cost fractional rates exact"
+     (U389.calculate_cost [ cost389 0.5 0.25 0.125 0.0625 ]
+        (tok389 100. 100. 100. 100. 100.)
+        None
+      = 0.00011875);
+   check "D389 context_sized prompt zero grow and zero"
+     (U389.context_sized_tokens (tok389 0. 5. 1. 0. 0.) (Some 40.)
+      = tok389 40. 5. 1. 0. 0.
+      && U389.context_sized_tokens (tok389 0. 5. 1. 0. 0.) (Some 0.)
+         = tok389 0. 5. 1. 0. 0.);
+   check "D389 context_sized negative context negative cache"
+     (U389.context_sized_tokens (tok389 10. 0. 0. 20. 30.) (Some (-60.))
+      = tok389 0. 0. 0. (-20.) (-40.));
+   check "D389 context_sized nan context nan prompt keeps output"
+     (let t389 =
+        U389.context_sized_tokens (tok389 10. 5. 1. 20. 30.)
+          (Some Float.nan)
+      in
+      Float.is_nan t389.input && Float.is_nan t389.cache_read
+      && Float.is_nan t389.cache_write && t389.output = 5.
+      && t389.reasoning = 1.);
+   check "D389 context_sized half up read wins over write"
+     (U389.context_sized_tokens (tok389 0. 0. 0. 1. 1.) (Some 1.)
+      = tok389 0. 0. 0. 1. 0.
+      && U389.context_sized_tokens (tok389 0. 0. 0. 3. 3.) (Some 2.)
+         = tok389 0. 0. 0. 1. 1.);
+   check "D389 record nan inf negative context zeroes prompt tokens"
+     (let r389 ctx =
+        U389.record
+          (usage389 ~input:10. ~read:20. ~write:30. ~context:ctx ())
+          [ cost389 1. 0. 0. 0. ]
+      in
+      (r389 Float.nan).tokens = tok389 0. 0. 0. 0. 0.
+      && (r389 Float.nan).cost = 0.00001
+      && (r389 Float.infinity).tokens = tok389 0. 0. 0. 0. 0.
+      && (r389 (-5.)).tokens = tok389 0. 0. 0. 0. 0.);
+   check "D389 record source string exact match only"
+     ((U389.record
+         (usage389 ~input:1_000_000. ~cost:7. ~source:"Provider" ())
+         [ cost389 2. 0. 0. 0. ])
+        .cost
+      = 2.
+      && (U389.record
+            (usage389 ~input:1_000_000. ~cost:7. ~source:"provider " ())
+            [ cost389 2. 0. 0. 0. ])
+           .cost
+         = 2.);
+   check "D389 record provider inf cost verbatim"
+     ((U389.record
+         (usage389 ~cost:Float.infinity ~source:"provider" ())
+         [])
+        .cost
+      = Float.infinity);
+   check "D389 record empty usage zero despite costs"
+     (U389.record U389.empty_usage [ cost389 2. 10. 1. 5. ]
+      = { U389.tokens = tok389 0. 0. 0. 0. 0.; cost = 0. });
+   check "D389 add self doubles, negative cancels"
+     (let a389 =
+        { U389.tokens = tok389 1.5 2. 3. 4. 5.; cost = 0.5 }
+      in
+      U389.add a389 a389
+      = { U389.tokens = tok389 3. 4. 6. 8. 10.; cost = 1. }
+      && U389.add a389
+           {
+             U389.tokens = tok389 (-1.5) (-2.) 0. 0. 0.;
+             cost = -0.5;
+           }
+         = { U389.tokens = tok389 0. 0. 3. 4. 5.; cost = 0. });
+   check "D389 add nan and inf propagate"
+     (let a389 =
+        { U389.tokens = tok389 1. 2. 3. 4. 5.; cost = 1. }
+      in
+      Float.is_nan
+        (U389.add a389
+           {
+             U389.tokens = tok389 Float.nan 0. 0. 0. 0.;
+             cost = Float.nan;
+           })
+          .cost
+      && (U389.add a389
+            {
+              U389.tokens = tok389 0. 0. 0. 0. 0.;
+              cost = Float.infinity;
+            })
+           .cost
+         = Float.infinity));
+
 
   print_endline "test_serve_slice_a ok"
