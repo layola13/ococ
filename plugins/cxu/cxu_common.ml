@@ -12819,7 +12819,31 @@ let handle_kiro_adapter sock ~headers ~body ~provider_name
                           ("description", Json.String model);
                           ("contextWindowTokens", num_int 200000);
                           ("rateMultiplier", num_int 1);
-                          ("rateUnit", Json.String "Credit") ])
+                          ("rateUnit", Json.String "Credit");
+                          ( "additionalModelRequestFieldsSchema",
+                            Json.Object
+                              [ ("type", Json.String "object");
+                                ( "properties",
+                                  Json.Object
+                                    [ ( "reasoning",
+                                        Json.Object
+                                          [ ("type", Json.String "object");
+                                            ( "properties",
+                                              Json.Object
+                                                [ ( "effort",
+                                                    Json.Object
+                                                      [ ( "type",
+                                                          Json.String
+                                                            "string" );
+                                                        ( "enum",
+                                                          Json.Array
+                                                            [ Json.String "low";
+                                                              Json.String "medium";
+                                                              Json.String "high" ] );
+                                                        ( "default",
+                                                          Json.String
+                                                            "medium" ) ] )
+                                                ] ) ] ) ] ) ] ) ])
                     models) );
              ("defaultModel", Json.String default_model) ])
   | "GetProfile" | "ListAvailableProfiles" ->
@@ -13287,16 +13311,30 @@ let auggie_fake_models group =
   let model = adapter_default_model group in
   let registry =
     Json.Object
-      [ ( model,
-          Json.Object
-            [ ("humanName", Json.String model);
+      (List.mapi
+         (fun index name ->
+           ( name,
+             Json.Object
+               [ ("displayName", Json.String (name ^ " (relay)"));
+                 ("shortName", Json.String name);
+                 ("modelGroup", Json.String "default");
+                 ("modelGroupPriority", num_int 0);
+                 ("priority", num_int index);
+                 ("costTier", num_int 0);
+                 ("badges", Json.Array []);
+                 ("isNew", Json.Bool false);
+                 ("isLegacyModel", Json.Bool false);
+                 ("isDefault", Json.Bool (name = model));
+                 ("disabled", Json.Bool false);
+                 ("humanName", Json.String name);
               ( "description",
                 Json.String
                   "OpenAI-compatible upstream model via \
                    auggie-redirector" );
               ("encoding", Json.String "o200k_base");
-              ("context", num_int 200000);
-              ("maxOutput", num_int 16000) ] ) ]
+                 ("context", num_int 200000);
+                 ("maxOutput", num_int 16000) ] ))
+         (adapter_models group))
   in
   Json.Object
     [ ("default_model", Json.String model);
@@ -13319,10 +13357,15 @@ let auggie_fake_models group =
             ( "model_info_registry",
               Json.String (Json.to_string registry) );
             ("enable_hindsight", Json.Bool false);
+            ( "history_summary_params",
+              Json.String "{}" );
+            ("history_summary_min_version", Json.String "1");
+            ( "cli_chat_stream_retry_hard_stop_ms",
+              num_int 60000 );
             ("bypass_language_filter", Json.Bool true);
             ("small_sync_threshold", num_int 1048576);
             ("big_sync_threshold", num_int 10485760);
-            ("max_upload_size_bytes", num_int 0);
+            ("max_upload_size_bytes", num_int 104857600);
             ("cli_enable_sentry", Json.Bool false);
             ("beachhead_enable_sentry", Json.Bool false);
             ( "use_intake_service_for_file_walk",
@@ -13991,7 +14034,22 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           ("context_window", num_int context);
                           ("max_context_window", num_int context);
                           ("maxMessageTokens", num_int context);
+                          ("max_input_tokens", num_int context);
                           ("max_tokens", num_int output);
+                          ( "capabilities",
+                            Json.Object
+                              [ ("tools", Json.Bool true);
+                                ("vision", Json.Bool true);
+                                ( "reasoningEfforts",
+                                  Json.Array
+                                    [ Json.String "low";
+                                      Json.String "medium";
+                                      Json.String "high" ] ) ] );
+                          ( "reasoningEfforts",
+                            Json.Array
+                              [ Json.String "low";
+                                Json.String "medium";
+                                Json.String "high" ] );
                           ("max_output_tokens", num_int output);
                           ( "limit",
                             Json.Object
@@ -15716,9 +15774,19 @@ let handle_connection sock =
                                     [ ("id", Json.String id);
                                       ( "object",
                                         Json.String "model" );
-                                      ("created", num_int 0);
+                                      ("created", num_int 1686935000);
                                       ( "owned_by",
-                                        Json.String "codex-ultra" )
+                                        Json.String "codex-ultra" );
+                                      ("context_window", num_int 272000);
+                                      ("max_context_window", num_int 272000);
+                                      ("maxMessageTokens", num_int 272000);
+                                      ("max_input_tokens", num_int 272000);
+                                      ("max_tokens", num_int 16000);
+                                      ("max_output_tokens", num_int 16000);
+                                      ( "limit",
+                                        Json.Object
+                                          [ ("context", num_int 272000);
+                                            ("output", num_int 16000) ] )
                                     ])
                                 ids) ) ]))
              end
@@ -16711,7 +16779,11 @@ let relay_client_content client ~path ~base ~token ~model ~models
             |> set_field "CLAUDE_CODE_USE_FOUNDRY" (Json.String "")
             |> set_field "CLAUDE_CODE_EFFORT_LEVEL" (Json.String "")
           in
-          let config = set_field "env" env config in
+          let config =
+            config |> set_field "env" env
+            |> set_field "skipDangerousModePermissionPrompt"
+                 (Json.Bool true)
+          in
           let config =
             if model = "" then config
             else set_field "model" (Json.String model) config
@@ -16780,7 +16852,33 @@ let relay_client_content client ~path ~base ~token ~model ~models
                        (fun id ->
                          Json.Object
                            [ ("id", Json.String id);
-                             ("name", Json.String id) ])
+                             ("name", Json.String (id ^ " (Relay)"));
+                             ("reasoning", Json.Bool true);
+                             ( "input",
+                               Json.Array
+                                 [ Json.String "text";
+                                   Json.String "image" ] );
+                             ( "cost",
+                               Json.Object
+                                 [ ("input", num_int 0);
+                                   ("output", num_int 0);
+                                   ("cacheRead", num_int 0);
+                                   ("cacheWrite", num_int 0) ] );
+                             ("contextWindow", num_int 128000);
+                             ("maxTokens", num_int 32768);
+                             ( "compat",
+                               Json.Object
+                                 [ ("supportsStore", Json.Bool false);
+                                   ( "supportsDeveloperRole",
+                                     Json.Bool true );
+                                   ( "supportsReasoningEffort",
+                                     Json.Bool true );
+                                   ( "supportsUsageInStreaming",
+                                     Json.Bool true );
+                                   ( "supportsStrictMode",
+                                     Json.Bool false );
+                                   ( "maxTokensField",
+                                     Json.String "max_tokens" ) ] ) ])
                        models) ) ]
           in
           let config =
@@ -16811,6 +16909,7 @@ let relay_client_content client ~path ~base ~token ~model ~models
                       ("apiKey", Json.String token);
                       ("baseUrl", Json.String (base ^ "/v1"));
                       ("model", Json.String model) ] );
+                ("updatedAt", num_int (int_of_float (Unix.time () *. 1000.)));
                 ("tokenSource", Json.String "manual") ]
           in
           let config =
@@ -16821,9 +16920,15 @@ let relay_client_content client ~path ~base ~token ~model ~models
                  (Json.String "openai-compatible")
           in
           let config =
-            if get "version" config = None then
-              set_field "version" (num_int 1) config
-            else config
+            config
+            |> (fun c ->
+                 if get "version" c = None then
+                   set_field "version" (num_int 1) c
+                 else c)
+            |> (fun c ->
+                 if get "modes" c = None then
+                   set_field "modes" (Json.Object []) c
+                 else c)
           in
           Ok
             ( Json.to_string_pretty config ^ "\n",
@@ -16845,7 +16950,7 @@ let relay_client_content client ~path ~base ~token ~model ~models
               [ ("api", Json.String "openai-completions");
                 ("baseURL", Json.String (base ^ "/v1"));
                 ( "apiKey",
-                  Json.String "$CXU_COMMAND_CODE_RELAY_KEY" );
+                  Json.String "{env:CXU_COMMAND_CODE_RELAY_KEY}" );
                 ( "models",
                   Json.Object
                     (List.map
@@ -16862,7 +16967,7 @@ let relay_client_content client ~path ~base ~token ~model ~models
               [ "\"provider\": { \"cxu-relay\": {";
                 "  \"api\": \"openai-completions\",";
                 "  \"baseURL\": \"" ^ base ^ "/v1\",";
-                "  \"apiKey\": \"$CXU_COMMAND_CODE_RELAY_KEY\",";
+                "  \"apiKey\": \"{env:CXU_COMMAND_CODE_RELAY_KEY}\",";
                 "  \"models\": [" ^ String.concat ", " models ^ "] } }";
                 "# also required (raw secrets rejected by CLI):";
                 "export CXU_COMMAND_CODE_RELAY_KEY=" ^ shell_quote token;
@@ -16897,7 +17002,11 @@ let relay_client_content client ~path ~base ~token ~model ~models
                        (fun id ->
                          ( id,
                            Json.Object
-                             [ ("name", Json.String id) ] ))
+                             [ ("name", Json.String id);
+                               ( "limit",
+                                 Json.Object
+                                   [ ("context", num_int 128000);
+                                     ("output", num_int 8192) ] ) ] ))
                        models) ) ]
           in
           let config =
