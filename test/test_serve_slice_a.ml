@@ -173151,4 +173151,458 @@ None, None ));
         | Error e524 -> "Error " ^ err524 e524 in
       sse524 "" = "Ok[0] " && sse524 "data: [DONE]\n\n" = "Ok[0] ")
 );
+  (* D525 Ai_core fifth deep boundary remainder (self-select):
+     D524 suggested Ai_core or Provider_openai fifth; 3060-line
+     Ai_core has D484+D519+D520+D522 with 88 checks, 2004-line
+     Provider_openai has four faces with 96, so Ai_core fifth
+     remainder is thicker per line. Pins what none asserted:
+     gateway_cache tilde/case/prefix/qwen forms, resolve Object
+     defaults and Some-None messages, select_policy target case
+     and duplicates, places_markers/request_ttl gates,
+     breakpoints cap zero/negative and cache_control empty ttl
+     (sequenced, OCaml argument order is right-to-left),
+     data-url empty mime/no-base64/empty param/case/params/
+     comma-in-data/empty data, is_base64 padding and whitespace
+     shapes, base64_decode_head degenerate heads, base64_encode
+     length shapes, inline case lowering and url/ref None,
+     source_to_json expires %g shapes, source_of_json degenerate
+     forms, kind_of case/parameter/space forms, of_source empty
+     declared type, from_tool_file scheme-anywhere forms, make
+     string/url/bytes/asset forms, image gate, local-file
+     rejection shapes, parse_partial truncation/junk/allow-mask
+     shapes, repair_json passthrough, sanitize control bytes,
+     partial/tool-result/merge degenerates, Extraction/
+     Compaction/Request_encoding degenerates. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 171 lines). Residuals pinned for muse
+     ruling: gateway_cache strips only one leading tilde and is
+     case-sensitive, bare anthropic/qwen without slash is
+     No_explicit while alibaba/qwen3 matches; select_policy
+     target matching is case-sensitive; cache_control keeps an
+     empty-string ttl; a data-url mime keeps its case while the
+     base64 param match is case-insensitive, and commas inside
+     the data are kept; is_base64 accepts urlsafe and interior
+     whitespace and a space between paddings; base64_decode_head
+     silently drops invalid chars and decodes past padding;
+     source_to_json renders expires_at with %g (1.23457e+08) and
+     inf verbatim; kind_of application/pdf with parameters is
+     other while text/html with parameters is document;
+     from_tool_file treats any :// anywhere as a url, including
+     file:// and bare ://; make Asset ignores the media_type
+     override; parse_partial allow masks do not gate a complete
+     parse (allow=str still parses 42, allow=0 parses objects),
+     NaN/Infinity parse as literals, a colon-less member drops
+     the object to {} and [1 2] drops to []; is_compaction
+     requires a decodable compaction part, type alone is false. *)
+  (let module A525 = Ai_core in
+   let module M525 = Ai_core.Media in
+   let module C525 = Ai_core.Cache_policy in
+   let js525 = Json.to_string in
+   let parse525 s525 =
+     match Json.parse s525 with Ok j525 -> j525 | Error _ -> failwith s525
+   in
+   let b525 = string_of_bool in
+   let expl525 = function
+     | C525.No_explicit -> "none"
+     | C525.Explicit_all -> "all"
+     | C525.Explicit_targets { targets; max_breakpoints } ->
+         "targets[" ^ String.concat "," targets ^ "]cap="
+         ^ (match max_breakpoints with
+            | None -> "-"
+            | Some n525 -> string_of_int n525)
+   in
+   let asset525 a525 =
+     a525.M525.media_type ^ "|"
+     ^ (match a525.M525.source with
+        | M525.Bytes r525 -> "bytes:" ^ r525.data ^ ":" ^ r525.media_type
+        | M525.Base64 r525 -> "b64:" ^ r525.data ^ ":" ^ r525.media_type
+        | M525.Url r525 ->
+            "url:" ^ r525.url ^ ":"
+            ^ (match r525.media_type with None -> "-" | Some t525 -> t525)
+            ^ ":"
+            ^ (match r525.expires_at with
+               | None -> "-"
+               | Some f525 -> string_of_float f525)
+        | M525.Ref r525 ->
+            "ref:" ^ r525.provider ^ "/" ^ r525.id ^ ":"
+            ^ (match r525.media_type with None -> "-" | Some t525 -> t525))
+   in
+   let try525 f525 =
+     try asset525 (f525 ()) with M525.Invalid m525 -> "Invalid:" ^ m525
+   in
+   check "D525 gateway tilde case prefix"
+     (List.map
+        (fun id525 -> expl525 (C525.gateway_cache id525))
+        [ "~anthropic/x"; "~~anthropic/x"; "Anthropic/x"; "anthropic"; "";
+          "~"; "xanthropic/y" ]
+      = [ "all"; "none"; "none"; "none"; "none"; "none"; "none" ]);
+   check "D525 gateway qwen forms"
+     (List.map
+        (fun id525 -> expl525 (C525.gateway_cache id525))
+        [ "qwen"; "qwen/"; "alibaba/qwen3"; "~qwen/x"; "alibaba/qwen" ]
+      = [ "none";
+          "targets[system,messages]cap=-";
+          "targets[system,messages]cap=-";
+          "targets[system,messages]cap=-";
+          "targets[system,messages]cap=-" ]);
+   let res525 r525 =
+     b525 r525.C525.r_tools ^ "," ^ b525 r525.C525.r_system ^ ","
+     ^ (match r525.C525.r_messages with
+        | None -> "none"
+        | Some C525.Latest_user_message -> "latest-user"
+        | Some C525.Latest_assistant -> "latest-asst"
+        | Some (C525.Tail n525) -> "tail" ^ string_of_int n525)
+   in
+   check "D525 resolve object shapes"
+     (res525
+        (C525.resolve
+           (Some
+              (C525.Object
+                 { tools = Some false; system = None; messages = Some None;
+                   ttl = Some "1h" })))
+      = "false,true,none"
+      && res525
+           (C525.resolve
+              (Some
+                 (C525.Object
+                    { tools = None; system = None; messages = None;
+                      ttl = None })))
+         = "true,true,tail1"
+      && res525 (C525.resolve (Some C525.None_policy)) = "false,false,none"
+      && res525 (C525.resolve None) = "true,true,tail1");
+   check "D525 select policy case dup"
+     (res525
+        (C525.select_policy
+           (C525.Explicit_targets
+              { targets = [ "Tools"; "tools"; "tools" ];
+                max_breakpoints = Some 0 })
+           (Some C525.Auto))
+      = "true,false,none"
+      && res525 (C525.select_policy C525.No_explicit (Some C525.Auto))
+         = "false,false,none"
+      && res525
+           (C525.select_policy
+              (C525.Explicit_targets
+                 { targets = []; max_breakpoints = None })
+              (Some C525.Auto))
+         = "false,false,none");
+   let req525 cache525 explicit525 : C525.request =
+     { tools = []; system = []; messages = []; cache = cache525;
+       explicit = explicit525 }
+   in
+   check "D525 places markers request ttl"
+     (not (C525.places_markers (req525 (Some C525.Auto) C525.No_explicit))
+      && not
+           (C525.places_markers
+              (req525 (Some C525.None_policy) C525.Explicit_all))
+      && C525.places_markers (req525 (Some C525.Auto) C525.Explicit_all)
+      && C525.request_ttl (req525 (Some C525.Auto) C525.Explicit_all) = None
+      && C525.request_ttl
+           (req525
+              (Some
+                 (C525.Object
+                    { tools = None; system = None; messages = None;
+                      ttl = Some "24h" }))
+              C525.No_explicit)
+         = Some "24h");
+   check "D525 breakpoints cap zero negative"
+     (let bp525 = C525.new_breakpoints ~cap:0 () in
+      let r525 = C525.take bp525 in
+      let r525' = C525.take bp525 in
+      (not r525) && (not r525') && bp525.C525.dropped = 2
+      && bp525.C525.remaining = 0
+      && (let bp525 = C525.new_breakpoints ~cap:(-1) () in
+          let r525 = C525.take bp525 in
+          (not r525) && bp525.C525.dropped = 1
+          && bp525.C525.remaining = -1));
+   check "D525 cache control empty ttl exhausted"
+     (let bp525 = C525.new_breakpoints ~cap:1 () in
+      let cc525 h525 =
+        match C525.cache_control bp525 h525 with
+        | None -> "None"
+        | Some (Message.Object fields525) ->
+            String.concat ","
+              (List.map
+                 (fun (k525, v525) ->
+                   k525 ^ "="
+                   ^ (match v525 with Message.String s525 -> s525 | _ -> "?"))
+                 fields525)
+        | Some _ -> "non-object"
+      in
+      let a525 = cc525 None in
+      let rem525 = bp525.C525.remaining in
+      let b525' = cc525 (Some { C525.ttl = Some "" }) in
+      let c525 = cc525 (Some { C525.ttl = None }) in
+      a525 = "None" && rem525 = 1 && b525' = "type=ephemeral,ttl="
+      && c525 = "None" && bp525.C525.dropped = 1);
+   check "D525 data url invalid forms"
+     (List.map
+        (fun u525 -> try525 (fun () -> M525.from_data_url u525))
+        [ "data:;base64,AA"; "data:text/plain,hi";
+          "data:image/png;;base64,AA"; "data:image/png;base64";
+          "data:;charset=utf-8;base64,AA" ]
+      = List.init 5 (fun _ ->
+            "Invalid:Media data URLs must contain a MIME type and base64 \
+             data"));
+   check "D525 data url case params comma"
+     (List.map
+        (fun u525 -> try525 (fun () -> M525.from_data_url u525))
+        [ "DATA:TEXT/PLAIN;BASE64,AA==";
+          "data:image/png;charset=utf-8;base64,AA";
+          "data:image/png;Base64,AA"; "data:image/png;base64,AA,BB";
+          "data:image/png;base64,"; "data:image/png;base64;charset=x,AA" ]
+      = [ "TEXT/PLAIN|b64:AA==:TEXT/PLAIN";
+          "image/png|b64:AA:image/png";
+          "image/png|b64:AA:image/png";
+          "image/png|b64:AA,BB:image/png";
+          "image/png|b64::image/png";
+          "image/png|b64:AA:image/png" ]);
+   check "D525 is base64 padding whitespace"
+     (List.map M525.is_base64
+        [ "AB=C"; "AB==="; "===="; "A B="; "-_"; "AB=C "; "AB= ="; "";
+          "===A"; "AB\tCD" ]
+      = [ false; false; false; true; true; false; true; true; false; true ]
+      && not (M525.is_base64 "AB\x00CD"));
+   check "D525 base64 decode head shapes"
+     (List.map
+        (fun s525 -> String.escaped (M525.base64_decode_head s525))
+        [ "QQ"; "Q"; ""; "QQ==QQ"; "Q Q"; "!!!!"; "-_"; "QUJDRA" ]
+      = [ "A"; ""; ""; "A\\004\\016"; "A"; ""; "\\251"; "ABCD" ]);
+   check "D525 base64 encode shapes"
+     (List.map M525.base64_encode
+        [ ""; "f"; "fo"; "foo"; "foob"; "\x00\xff\xfe"; "\xff" ]
+      = [ ""; "Zg=="; "Zm8="; "Zm9v"; "Zm9vYg=="; "AP/+"; "/w==" ]);
+   let inl525 a525 =
+     match M525.inline a525 with
+     | None -> "None"
+     | Some (t525, d525, u525) -> t525 ^ "|" ^ d525 ^ "|" ^ u525
+   in
+   check "D525 inline case url ref empty"
+     (inl525 (M525.bytes ~media_type:"IMAGE/PNG" "hi")
+      = "image/png|aGk=|data:image/png;base64,aGk="
+      && inl525 (M525.base64 "AA==" "Text/Plain")
+         = "text/plain|AA==|data:text/plain;base64,AA=="
+      && inl525 (M525.url "https://x/y.png") = "None"
+      && inl525 (M525.ref_ "p" "i") = "None"
+      && inl525 (M525.bytes ~media_type:"image/png" "")
+         = "image/png||data:image/png;base64,");
+   check "D525 source json expires g"
+     (js525
+        (M525.source_to_json
+           (M525.Url
+              { url = "u"; media_type = None; expires_at = Some 123456789.5 }))
+      = {|{"type":"url","url":"u","expiresAt":1.23457e+08}|}
+      && js525
+           (M525.source_to_json
+              (M525.Url
+                 { url = "u"; media_type = None;
+                   expires_at = Some 0.0000123 }))
+         = {|{"type":"url","url":"u","expiresAt":1.23e-05}|}
+      && js525
+           (M525.source_to_json
+              (M525.Url
+                 { url = "u"; media_type = None; expires_at = Some infinity }))
+         = {|{"type":"url","url":"u","expiresAt":inf}|});
+   let src525 s525 =
+     match M525.source_of_json (parse525 s525) with
+     | None -> "None"
+     | Some src525 -> asset525 (M525.of_source src525)
+   in
+   check "D525 source of json degenerate"
+     (List.map src525
+        [ {|{"type":"URL","url":"u"}|}; {|{"type":"url"}|};
+          {|{"type":"url","url":" u ","expiresAt":"5","mediaType":3}|};
+          {|{"type":"ref","provider":"p"}|};
+          {|{"type":"bytes","data":"aGk="}|};
+          {|{"type":"bytes","data":"aGk=","mediaType":"text/plain"}|};
+          {|{"type":"base64","data":"AA","mediaType":""}|};
+          {|{"type":"x"}|}; {|[]|}; {|{"type":3}|} ]
+      = [ "None"; "None"; "application/octet-stream|url:u:-:-"; "None";
+          "None"; "text/plain|bytes:hi:text/plain"; "|b64:AA:"; "None";
+          "None"; "None" ]);
+   check "D525 kind of case params space"
+     (List.map M525.kind_of
+        [ "IMAGE/PNG"; "application/pdf;charset=x"; "text"; "video";
+          "audio/"; " image/png"; "image"; "application/PDF";
+          "text/html; charset=utf-8" ]
+      = [ "image"; "other"; "other"; "other"; "audio"; "other"; "other";
+          "document"; "document" ]);
+   check "D525 of source declared empty none"
+     (asset525
+        (M525.of_source
+           (M525.Url { url = "u"; media_type = None; expires_at = None }))
+      = "application/octet-stream|url:u:-:-"
+      && asset525 (M525.of_source (M525.Bytes { data = "x"; media_type = "" }))
+         = "|bytes:x:"
+      && asset525
+           (M525.of_source
+              (M525.Ref
+                 { provider = "p"; id = "i"; media_type = Some "video/mp4" }))
+         = "video/mp4|ref:p/i:video/mp4");
+   check "D525 from tool file scheme anywhere"
+     (List.map
+        (fun (uri525, mime525) ->
+          try525 (fun () -> M525.from_tool_file ~uri:uri525 ~mime:mime525))
+        [ ("a://b", "image/png"); ("file:///x.png", "image/png");
+          ("QUJD", "image/png"); ("data:image/gif;base64,AA", "image/png");
+          ("", "image/png"); ("://", "text/plain") ]
+      = [ "image/png|url:a://b:image/png:-";
+          "image/png|url:file:///x.png:image/png:-";
+          "image/png|b64:QUJD:image/png";
+          "image/png|b64:AA:image/png";
+          "image/png|b64::image/png";
+          "text/plain|url:://:text/plain:-" ]);
+   check "D525 make string url forms"
+     (try525 (fun () -> M525.make (M525.String_input "HTTP://x/y"))
+      = "application/octet-stream|url:HTTP://x/y:-:-"
+      && try525 (fun () -> M525.make (M525.String_input "data:bad"))
+         = "Invalid:Media data URLs must contain a MIME type and base64 data"
+      && try525 (fun () -> M525.make (M525.String_input ""))
+         = "Invalid:Media data needs a mediaType because its type cannot be \
+            detected"
+      && try525
+           (fun () ->
+             M525.make ~media_type:"text/plain" (M525.String_input ""))
+         = "text/plain|b64::text/plain"
+      && try525 (fun () -> M525.make (M525.Url_input "ftp://x"))
+         = "application/octet-stream|url:ftp://x:-:-"
+      && try525
+           (fun () ->
+             M525.make ~media_type:"image/png"
+               (M525.Url_input "data:image/gif;base64,AA"))
+         = "image/png|b64:AA:image/png");
+   check "D525 make bytes asset image gate"
+     (try525 (fun () -> M525.make (M525.Bytes_input ""))
+      = "Invalid:Media data needs a mediaType because its type cannot be \
+         detected"
+      && try525
+           (fun () ->
+             M525.make ~media_type:"text/plain" (M525.Bytes_input ""))
+         = "text/plain|bytes::text/plain"
+      && try525
+           (fun () ->
+             M525.make ~media_type:"video/mp4"
+               (M525.Asset (M525.url "https://x")))
+         = "application/octet-stream|url:https://x:-:-"
+      && try525 (fun () -> M525.image (M525.Asset (M525.ref_ "p" "i")))
+         = "application/octet-stream|ref:p/i:-"
+      && try525
+           (fun () ->
+             M525.image
+               (M525.Asset (M525.bytes ~media_type:"text/plain" "hi")))
+         = "Invalid:expected an image, got text/plain"
+      && try525
+           (fun () ->
+             M525.image
+               (M525.Asset
+                  (M525.url ~media_type:"application/octet-stream"
+                     "https://x")))
+         = "Invalid:expected an image, got application/octet-stream");
+   check "D525 local rejection expires asset json"
+     (let rej525 a525 =
+        match M525.local_file_rejection a525 with
+        | None -> "None"
+        | Some m525 -> m525
+      in
+      let msg525 =
+        "local files cannot be sent by reference; read them with \
+         ai.file(path)"
+      in
+      List.map rej525
+        [ M525.url " FILE:x"; M525.ref_ "p" "file:x"; M525.url "filex:";
+          M525.url "https://x/file:y";
+          M525.bytes ~media_type:"text/plain" "file:x" ]
+      = [ msg525; msg525; "None"; "None"; "None" ]
+      && M525.expires_at (M525.ref_ "p" "i") = None
+      && js525 (M525.asset_to_json ~info:Json.Null (M525.url "u"))
+         = {|{"source":{"type":"url","url":"u"},"info":null}|});
+   let pp525 ?allow s525 =
+     try js525 (A525.parse_partial ?allow s525)
+     with
+     | Failure m525 -> "Failure:" ^ m525
+     | A525.Partial_json m525 -> "Partial:" ^ m525
+     | A525.Malformed_json m525 -> "Malformed:" ^ m525
+   in
+   check "D525 parse partial truncation junk"
+     (List.map pp525
+        [ "[1,2"; "{\"a\":}"; "'x'"; "01"; "+1"; ".5"; "1e"; "nul";
+          "truex"; "[1,]"; "{\"a\":1,}"; "\"abc"; "  [1]  "; ""; "   ";
+          "{a:1}"; "[1 2]" ]
+      = [ "[1,2]"; "{}"; "Malformed:invalid number at position 0";
+          "Malformed:invalid number at position 0";
+          "Malformed:invalid number at position 0";
+          "Malformed:invalid number at position 0"; "1"; "null"; "true";
+          "[1]"; "{\"a\":1}"; "\"abc\""; "[1]"; "Failure: is empty";
+          "Failure:    is empty"; "{}"; "[]" ]);
+   check "D525 parse partial allow nan infinity"
+     (pp525 "NaN" = "NaN" && pp525 "Infinity" = "Infinity"
+      && pp525 "-Infinity" = "-Infinity"
+      && pp525 ~allow:A525.Allow.str "42" = "42"
+      && pp525 ~allow:A525.Allow.num "\"x\"" = "\"x\""
+      && pp525 ~allow:A525.Allow.nan "NaN" = "NaN"
+      && pp525 ~allow:A525.Allow.neg_infinity "Infinity" = "Infinity"
+      && pp525 ~allow:0 "{\"a\":1}" = "{\"a\":1}"
+      && pp525 ~allow:0 "[1]" = "[1]");
+   check "D525 repair passthrough sanitize control"
+     (List.map A525.repair_json
+        [ "{\"a\":1"; "[1,2"; "\"abc"; "{\"a\":\"b\""; "[{\"a\":1}]";
+          "{'a':1}"; "{\"a\":undefined}"; "" ]
+      = [ "{\"a\":1"; "[1,2"; "\"abc"; "{\"a\":\"b\""; "[{\"a\":1}]";
+          "{'a':1}"; "{\"a\":undefined}"; "" ]
+      && String.escaped (A525.sanitize_surrogates "a\x00b\x7fc")
+         = "a\\000b\\127c");
+   check "D525 partial tool result merge degenerate"
+     (js525 (A525.partial_to_json { A525.text = "" }) = {|{"text":""}|}
+      && (match A525.partial_of_json (parse525 {|{"text":""}|}) with
+          | Some q525 -> q525.A525.text = ""
+          | None -> false)
+      && js525 (A525.tool_result_value ~result_type:"" (Json.String "x"))
+         = {|{"type":"","value":"x"}|}
+      && not (A525.is_tool_result_value (parse525 {|{"type":"text"}|}))
+      && not
+           (A525.is_tool_result_value
+              (parse525 {|{"type":"text","value":null}|}))
+      && js525 (A525.merge_json (parse525 {|{"a":[1,2]}|}) (parse525 {|{"a":[3]}|}))
+         = {|{"a":[3]}|}
+      && js525 (A525.merge_json Json.Null (parse525 {|{"a":1}|}))
+         = {|{"a":1}|});
+   check "D525 extraction compaction encoding degenerate"
+     (not (A525.Extraction.is_answer_type "Text")
+      && A525.Extraction.is_answer_type "text"
+      && A525.Extraction.endpoint_path "" = "/"
+      && A525.Extraction.endpoint_path "/m" = "//m"
+      && (match A525.Extraction.validate_fields [] with
+          | Ok () -> false
+          | Error e525 ->
+              e525.A525.Extraction.tag = "InvalidRequest"
+              && e525.A525.Extraction.message
+                 = "Extraction fields must not be empty")
+      && List.map A525.Compaction.is_compaction
+           [ Message.Object [ ("type", Message.String "compaction") ];
+             Message.Object [ ("type", Message.String "Compaction") ];
+             Message.Object []; Message.String "compaction";
+             Message.Object [ ("kind", Message.String "compaction") ];
+             Message.Object [ ("type", Message.Int 3) ] ]
+         = [ false; false; false; false; false; false ]
+      && List.map
+           (fun s525 ->
+             match A525.Request_encoding.of_string s525 with
+             | Some e525 -> A525.Request_encoding.to_string e525
+             | None -> "None")
+           [ "gzip"; "GZIP"; "zstd"; ""; "identity"; "br" ]
+         = [ "gzip"; "None"; "zstd"; "None"; "None"; "None" ]
+      && (let hdrs525, body525 =
+            A525.Request_encoding.headers
+              ~encoding:A525.Request_encoding.None_encoding "{}"
+          in
+          hdrs525 = [ ("content-type", "application/json") ]
+          && body525 = "{}")
+      && A525.Request_encoding.decompress
+           A525.Request_encoding.None_encoding "abc"
+         = Some "abc"
+      && A525.Request_encoding.compress "abc"
+           (Some A525.Request_encoding.None_encoding)
+         = None
+      && A525.Request_encoding.compress "abc" None = None)
+);
   print_endline "test_serve_slice_a ok"
