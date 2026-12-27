@@ -162147,4 +162147,658 @@ None, None ));
       && S508.blob_refs_sql db508 "ses508" 0 user508 [] = "");
    S508.close db508)
 ;
+  (* D509 Mcp second deep boundary remainder (self-select):
+     D481 pinned constants/protocol/resolve_timeout, decode_timeout,
+     decode_config native/legacy clash, decode_server fields, oauth
+     decoding, server_to_json/render_list/status, add_server/url/
+     config text, naming/permission/capabilities/cwd/stream basics,
+     elicitation field mapping and modes, base64 lenient decode,
+     header_params/param_headers, matcher core/combinators, event
+     type/known/iso8601, decode_event_notification, app_view/skill
+     decode, verify_skill_file and catalog decoders/content. This
+     face pins what D481 never asserted: server_disabled/
+     server_codemode/no_timeout/empty_config, apply_codemode_defaults
+     (local executor command, remote executor.sh endpoint, PostHog
+     tools-mode header), timeout/string_map/oauth to_json,
+     resolve_config_path candidate walk, event_stream create/poke/
+     deliver, subscription_of/cursor_of, decode_skills/skill_name/
+     skill_file_uri, client_capabilities combinations,
+     extension_offered/settings, trimmed/contains_exited/
+     header_token/unreachable_keys/event_stream_error_to_string,
+     decode_resource_template/decode_resource_part/
+     prompt_message_text, normalized_name/tool_name/namespace/
+     permission_request/added_message/config_candidates, and the
+     in-process client surface advertised/events_offered/
+     skills_offered/server_title/instructions/roots_result/
+     changed_callback, send_json/reply_json/reply_error,
+     handle_server_message requests and notifications (including
+     events routing and termination), settle_pending/
+     fail_all_pending, exited_message/drain_stderr. codemode
+     skipped. Explore-first against the verbatim 26-module closure
+     (explore.out 98 lines).
+     Residuals pinned as-is for muse ruling: apply_codemode_defaults
+     only matches a lowercase executor mcp command prefix and an
+     https executor.sh authority with no port and exactly one
+     non-empty path segment before mcp (http, :443, empty segment,
+     deeper path and uppercase scheme/host all miss, while trailing
+     slashes, query and fragment still match); the PostHog header is
+     appended for the four known hosts even on a nonstandard port,
+     suppressed by a mode or mode= query pair or an existing header
+     in any case, but model= does not suppress it, and a server with
+     codemode already configured is left wholly untouched (no
+     PostHog header either); oauth_to_json emits callback_port last
+     after the string fields and string_map_to_json keeps duplicate
+     keys; resolve_config_path falls back to the first candidate
+     even when that path is a directory; poke_event_stream on a
+     closed wake pipe is a silent no-op; subscription_of reads a
+     numeric id only when it is integral (7.5 reads None);
+     skill_file_uri on a uri with no slash appends /ref to the whole
+     uri; advertised is true when capabilities are absent or
+     non-object, so an unknown capability state lists everything;
+     decode_resource_template accepts an empty name (unlike
+     decode_tool/decode_prompt), decode_resource_part prefers text
+     over blob and drops a non-object _meta; prompt_message_text
+     reads an embedded blob resource and any non-text type as "";
+     handle_server_message drops unknown notifications, non-object
+     messages and id-only messages silently, and an elicitation
+     complete without elicitationId does not call the handler;
+     settle_pending on an unknown id is a silent no-op;
+     exited_message with pid 0 never reports a code and appends the
+     trimmed stderr tail; drain_stderr keeps only the last 1000
+     bytes. *)
+  (let module M509 = Mcp in
+   let parse509 s =
+     match Json.parse s with Ok v -> v | Error _ -> Json.Null
+   in
+   let js509 = Json.to_string in
+   let local509 ?(command = [ "srv" ]) ?disabled ?codemode () : M509.local =
+     { M509.command; cwd = None; environment = None; disabled; codemode;
+       timeout = None; protocol = None; pool = None }
+   in
+   let remote509 ?headers ?disabled ?codemode url : M509.remote =
+     { M509.url; headers; oauth = M509.Oauth_default; identity = None;
+       disabled; codemode; timeout = None; protocol = None; pool = None }
+   in
+   let codemode509 = function
+     | M509.Local l -> l.M509.codemode
+     | M509.Remote r -> r.M509.codemode
+   in
+   let headers509 = function
+     | M509.Remote r -> r.M509.headers
+     | M509.Local _ -> None
+   in
+   let acd509 server =
+     match M509.apply_codemode_defaults [ ("a", server) ] with
+     | [ (_, s) ] -> s
+     | _ -> server
+   in
+   check "D509 server_disabled codemode defaults"
+     (M509.server_disabled (M509.Local (local509 ~disabled:true ()))
+      && not (M509.server_disabled (M509.Local (local509 ())))
+      && not (M509.server_disabled (M509.Local (local509 ~disabled:false ())))
+      && M509.server_disabled
+           (M509.Remote (remote509 ~disabled:true "https://x/"))
+      && not (M509.server_disabled (M509.Remote (remote509 "https://x/")))
+      && M509.server_codemode (M509.Local (local509 ()))
+      && M509.server_codemode (M509.Local (local509 ~codemode:true ()))
+      && not (M509.server_codemode (M509.Local (local509 ~codemode:false ())))
+      && M509.server_codemode (M509.Remote (remote509 "https://x/"))
+      && not
+           (M509.server_codemode
+              (M509.Remote (remote509 ~codemode:false "https://x/")))
+      && M509.no_timeout
+         = { M509.startup = None; catalog = None; execution = None }
+      && M509.empty_config = { M509.timeout = None; servers = [] });
+   check "D509 apply_codemode_defaults local executor"
+     (codemode509
+        (acd509 (M509.Local (local509 ~command:[ "executor"; "mcp"; "serve" ] ())))
+      = Some false
+      && codemode509
+           (acd509 (M509.Local (local509 ~command:[ "executor"; "mcp" ] ())))
+         = Some false
+      && codemode509 (acd509 (M509.Local (local509 ~command:[ "executor" ] ())))
+         = None
+      && codemode509
+           (acd509 (M509.Local (local509 ~command:[ "Executor"; "mcp" ] ())))
+         = None
+      && codemode509
+           (acd509 (M509.Local (local509 ~command:[ "executor"; "other" ] ())))
+         = None
+      && codemode509
+           (acd509
+              (M509.Local
+                 (local509 ~command:[ "executor"; "mcp" ] ~codemode:true ())))
+         = Some true
+      && codemode509 (acd509 (M509.Local (local509 ()))) = None);
+   check "D509 apply_codemode_defaults remote executor endpoint"
+     (codemode509 (acd509 (M509.Remote (remote509 "https://executor.sh/ws1/mcp")))
+      = Some false
+      && codemode509
+           (acd509 (M509.Remote (remote509 "https://executor.sh/ws1/mcp///")))
+         = Some false
+      && codemode509
+           (acd509 (M509.Remote (remote509 "https://executor.sh/ws1/mcp?x=1")))
+         = Some false
+      && codemode509
+           (acd509 (M509.Remote (remote509 "https://executor.sh/ws1/mcp#frag")))
+         = Some false
+      && codemode509
+           (acd509 (M509.Remote (remote509 "http://executor.sh/ws1/mcp")))
+         = None
+      && codemode509
+           (acd509 (M509.Remote (remote509 "https://executor.sh:443/ws1/mcp")))
+         = None
+      && codemode509 (acd509 (M509.Remote (remote509 "https://executor.sh//mcp")))
+         = None
+      && codemode509
+           (acd509 (M509.Remote (remote509 "https://executor.sh/a/b/mcp")))
+         = None
+      && codemode509
+           (acd509 (M509.Remote (remote509 "HTTPS://EXECUTOR.SH/ws1/mcp")))
+         = None
+      && codemode509
+           (acd509
+              (M509.Remote
+                 (remote509 ~codemode:true "https://executor.sh/ws1/mcp")))
+         = Some true);
+   check "D509 apply_codemode_defaults posthog header"
+     (headers509 (acd509 (M509.Remote (remote509 "https://mcp.posthog.com/mcp")))
+      = Some [ ("x-posthog-mcp-mode", "tools") ]
+      && headers509
+           (acd509 (M509.Remote (remote509 "https://mcp-eu.posthog.com:8443/x")))
+         = Some [ ("x-posthog-mcp-mode", "tools") ]
+      && headers509
+           (acd509
+              (M509.Remote
+                 (remote509 ~headers:[ ("a", "1") ]
+                    "https://mcp.us.posthog.com/mcp")))
+         = Some [ ("a", "1"); ("x-posthog-mcp-mode", "tools") ]
+      && headers509
+           (acd509
+              (M509.Remote
+                 (remote509 "https://mcp.posthog.com/mcp?mode=code")))
+         = None
+      && headers509
+           (acd509
+              (M509.Remote (remote509 "https://mcp.posthog.com/mcp?x=1&mode")))
+         = None
+      && headers509
+           (acd509
+              (M509.Remote (remote509 "https://mcp.posthog.com/mcp?model=1")))
+         = Some [ ("x-posthog-mcp-mode", "tools") ]
+      && headers509
+           (acd509
+              (M509.Remote
+                 (remote509 ~headers:[ ("X-PostHog-MCP-Mode", "code") ]
+                    "https://mcp.posthog.com/mcp")))
+         = Some [ ("X-PostHog-MCP-Mode", "code") ]
+      && headers509
+           (acd509 (M509.Remote (remote509 "https://example.com/mcp")))
+         = None);
+   check "D509 apply_codemode_defaults preset garbage order"
+     (headers509
+        (acd509
+           (M509.Remote
+              (remote509 ~codemode:true "https://mcp.posthog.com/mcp")))
+      = None
+      && codemode509 (acd509 (M509.Remote (remote509 "not a url"))) = None
+      && codemode509 (acd509 (M509.Remote (remote509 ""))) = None
+      && List.map fst
+           (M509.apply_codemode_defaults
+              [ ("z", M509.Local (local509 ())); ("a", M509.Local (local509 ())) ])
+         = [ "z"; "a" ]
+      && M509.apply_codemode_defaults [] = []);
+   check "D509 timeout string_map oauth to_json"
+     (js509 (M509.timeout_to_json M509.no_timeout) = "{}"
+      && js509
+           (M509.timeout_to_json
+              { M509.startup = Some 1; catalog = None; execution = Some 3 })
+         = "{\"startup\":1,\"execution\":3}"
+      && js509 (M509.string_map_to_json [ ("a", "1"); ("b", "2") ])
+         = "{\"a\":\"1\",\"b\":\"2\"}"
+      && js509 (M509.string_map_to_json [ ("a", "1"); ("a", "2") ])
+         = "{\"a\":\"1\",\"a\":\"2\"}"
+      && js509 (M509.string_map_to_json []) = "{}"
+      && js509
+           (M509.oauth_to_json
+              { M509.client_id = Some "id"; client_secret = None;
+                scope = Some "s"; callback_port = Some 8080;
+                redirect_uri = None;
+                auth_server_metadata_url = Some "https://m/" })
+         = "{\"client_id\":\"id\",\"scope\":\"s\",\"auth_server_metadata_url\":\"https://m/\",\"callback_port\":8080}"
+      && js509
+           (M509.oauth_to_json
+              { M509.client_id = None; client_secret = None; scope = None;
+                callback_port = None; redirect_uri = None;
+                auth_server_metadata_url = None })
+         = "{}");
+   check "D509 resolve_config_path candidate walk"
+     (let dir = Filename.temp_file "d509" "" in
+      Sys.remove dir;
+      Unix.mkdir dir 0o755;
+      let touch path =
+        let oc = open_out path in
+        output_string oc "{}";
+        close_out oc
+      in
+      let none_path = M509.resolve_config_path dir in
+      Unix.mkdir (Filename.concat dir ".opencode") 0o755;
+      touch
+        (Filename.concat (Filename.concat dir ".opencode") "opencode.jsonc");
+      let dot_jsonc = M509.resolve_config_path dir in
+      touch (Filename.concat dir "opencode.jsonc");
+      let root_jsonc = M509.resolve_config_path dir in
+      touch (Filename.concat dir "opencode.json");
+      let root_json = M509.resolve_config_path dir in
+      let dir2 = Filename.temp_file "d509b" "" in
+      Sys.remove dir2;
+      Unix.mkdir dir2 0o755;
+      Unix.mkdir (Filename.concat dir2 "opencode.json") 0o755;
+      none_path = Filename.concat dir "opencode.json"
+      && dot_jsonc
+         = Filename.concat (Filename.concat dir ".opencode") "opencode.jsonc"
+      && root_jsonc = Filename.concat dir "opencode.jsonc"
+      && root_json = Filename.concat dir "opencode.json"
+      && M509.resolve_config_path dir2
+         = Filename.concat dir2 "opencode.json");
+   check "D509 event_stream create poke deliver"
+     (let st = M509.create_event_stream "ev509" in
+      let initial =
+        st.M509.stream_name = "ev509" && st.M509.silence_ms = 90_000
+        && st.M509.terminated = None && Queue.length st.M509.queue = 0
+      in
+      Unix.set_nonblock st.M509.wake_r;
+      M509.poke_event_stream st;
+      let buf = Bytes.create 8 in
+      let poked = try Unix.read st.M509.wake_r buf 0 8 = 1 with _ -> false in
+      st.M509.last_heard <- 0.0;
+      M509.deliver_event st (M509.Event_heartbeat { cursor = Some "c1" });
+      let delivered =
+        Queue.length st.M509.queue = 1 && st.M509.last_heard > 0.0
+        && (match Queue.take st.M509.queue with
+            | M509.Event_heartbeat { cursor = Some "c1" } -> true
+            | _ -> false)
+      in
+      Unix.close st.M509.wake_w;
+      M509.poke_event_stream st;
+      initial && poked && delivered);
+   check "D509 subscription_of cursor_of"
+     (let fields s = match parse509 s with Json.Object f -> f | _ -> [] in
+      M509.subscription_of
+        (fields
+           "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":\"7\"}}")
+      = Some "7"
+      && M509.subscription_of
+           (fields "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":7}}")
+         = Some "7"
+      && M509.subscription_of
+           (fields
+              "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":7.5}}")
+         = None
+      && M509.subscription_of
+           (fields
+              "{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":true}}")
+         = None
+      && M509.subscription_of [] = None
+      && M509.subscription_of (fields "{\"_meta\":5}") = None
+      && M509.cursor_of [ ("cursor", Json.String "x") ] = Some (Some "x")
+      && M509.cursor_of [ ("cursor", Json.Null) ] = Some None
+      && M509.cursor_of [] = Some None
+      && M509.cursor_of [ ("cursor", Json.Number "1") ] = None);
+   check "D509 decode_skills skill_name skill_file_uri"
+     (let skill_json uri name =
+        parse509
+          (Printf.sprintf
+             "{\"uri\":%S,\"frontmatter\":{\"name\":%S,\"description\":\"d\"},\"resources\":\"dynamic\"}"
+             uri name)
+      in
+      let skills =
+        M509.decode_skills
+          [ skill_json "file:///s/SKILL.md" "alpha"; parse509 "{}";
+            skill_json "file:///t/SKILL.md" "beta" ]
+      in
+      List.length skills = 2
+      && List.filter_map M509.skill_name skills = [ "alpha"; "beta" ]
+      && (match skills with
+          | sk :: _ ->
+              M509.skill_file_uri sk None = "file:///s/SKILL.md"
+              && M509.skill_file_uri sk (Some "refs/a.md")
+                 = "file:///s/refs/a.md"
+              && M509.skill_file_uri { sk with M509.uri = "SKILL.md" }
+                   (Some "a.md")
+                 = "SKILL.md/a.md"
+              && M509.skill_file_uri { sk with M509.uri = "file:///s/" }
+                   (Some "a.md")
+                 = "file:///s/a.md"
+              && M509.skill_name { sk with M509.frontmatter = Json.String "x" }
+                 = None
+          | [] -> false)
+      && M509.decode_skills [] = []);
+   check "D509 client_capabilities combinations"
+     (js509 (M509.client_capabilities ~elicitation:true ~roots:true ())
+      = "{\"elicitation\":{\"form\":{},\"url\":{}},\"roots\":{},\"extensions\":{\"io.modelcontextprotocol/events\":{},\"io.modelcontextprotocol/skills\":{}}}"
+      && js509
+           (M509.client_capabilities ~events:false ~skills:false
+              ~elicitation:false ~roots:false ())
+         = "{}"
+      && js509
+           (M509.client_capabilities ~events:false ~skills:false ~apps:true
+              ~elicitation:false ~roots:false ())
+         = "{\"extensions\":{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}}"
+      && js509
+           (M509.client_capabilities ~skills:false ~elicitation:false
+              ~roots:true ())
+         = "{\"roots\":{},\"extensions\":{\"io.modelcontextprotocol/events\":{}}}");
+   check "D509 extension trimmed contains header_token errors"
+     (let caps =
+        Some
+          (parse509
+             "{\"extensions\":{\"io.modelcontextprotocol/events\":{\"listChanged\":true}}}")
+      in
+      M509.extension_offered caps M509.events_extension
+      && not (M509.extension_offered caps "nope")
+      && M509.extension_settings caps M509.events_extension
+         = Some (parse509 "{\"listChanged\":true}")
+      && M509.extension_settings caps "nope" = None
+      && not (M509.extension_offered None M509.events_extension)
+      && not
+           (M509.extension_offered (Some (Json.String "x"))
+              M509.events_extension)
+      && M509.trimmed (Some "  hi ") = Some "hi"
+      && M509.trimmed (Some "   ") = None
+      && M509.trimmed None = None
+      && M509.contains_exited "xx MCP server process exited with code 1"
+      && M509.contains_exited "MCP server process exited"
+      && not (M509.contains_exited "mcp server process exited")
+      && not (M509.contains_exited "exited")
+      && M509.header_token "X-Custom_1"
+      && not (M509.header_token "")
+      && not (M509.header_token "a b")
+      && not (M509.header_token "a:b")
+      && M509.header_token "~`|^"
+      && List.length M509.unreachable_keys = 18
+      && List.hd M509.unreachable_keys = "items"
+      && List.mem "$defs" M509.unreachable_keys
+      && M509.event_stream_error_to_string
+           (M509.Event_rejected { code = 1; message = "rej" })
+         = "rej"
+      && M509.event_stream_error_to_string
+           (M509.Event_terminated
+              { M509.code = 2; message = "term"; data = None })
+         = "term"
+      && M509.event_stream_error_to_string (M509.Event_failed "fail")
+         = "fail");
+   check "D509 resource template part prompt_message_text"
+     ((match
+         M509.decode_resource_template ~server:"s"
+           (parse509
+              "{\"name\":\"t\",\"uriTemplate\":\"file:///{p}\",\"mimeType\":\"text/plain\"}")
+       with
+       | Some t ->
+           t.M509.name = "t" && t.M509.uri_template = "file:///{p}"
+           && t.M509.mime_type = Some "text/plain" && t.M509.server = "s"
+       | None -> false)
+      && (match
+            M509.decode_resource_template ~server:"s"
+              (parse509 "{\"name\":\"\",\"uriTemplate\":\"u\"}")
+          with
+          | Some t -> t.M509.name = ""
+          | None -> false)
+      && M509.decode_resource_template ~server:"s" (parse509 "{\"name\":\"t\"}")
+         = None
+      && M509.decode_resource_template ~server:"s" (parse509 "[]") = None
+      && (match
+            M509.decode_resource_part
+              (parse509 "{\"uri\":\"u\",\"text\":\"hi\",\"_meta\":{\"a\":1}}")
+          with
+          | Some (M509.Resource_text { uri; text; meta; _ }) ->
+              uri = "u" && text = "hi" && meta = Some (parse509 "{\"a\":1}")
+          | _ -> false)
+      && (match
+            M509.decode_resource_part
+              (parse509 "{\"uri\":\"u\",\"text\":\"hi\",\"blob\":\"AA==\"}")
+          with
+          | Some (M509.Resource_text { text; _ }) -> text = "hi"
+          | _ -> false)
+      && (match
+            M509.decode_resource_part
+              (parse509 "{\"uri\":\"u\",\"blob\":\"AA==\",\"_meta\":5}")
+          with
+          | Some (M509.Resource_blob { blob; meta; _ }) ->
+              blob = "AA==" && meta = None
+          | _ -> false)
+      && M509.decode_resource_part (parse509 "{\"uri\":\"u\"}") = None
+      && M509.decode_resource_part (parse509 "{\"text\":\"hi\"}") = None
+      && M509.prompt_message_text (parse509 "{\"type\":\"text\",\"text\":\"hi\"}")
+         = "hi"
+      && M509.prompt_message_text
+           (parse509 "{\"type\":\"resource\",\"resource\":{\"text\":\"rt\"}}")
+         = "rt"
+      && M509.prompt_message_text
+           (parse509 "{\"type\":\"resource\",\"resource\":{\"blob\":\"AA\"}}")
+         = ""
+      && M509.prompt_message_text
+           (parse509 "{\"type\":\"image\",\"text\":\"hi\"}")
+         = ""
+      && M509.prompt_message_text (parse509 "\"hi\"") = ""
+      && M509.prompt_message_text (parse509 "{\"type\":\"text\"}") = "");
+   check "D509 naming permission added candidates"
+     (M509.normalized_name "a b.c/d-e_f" = "a_b_c_d-e_f"
+      && M509.namespace "a b" = "a_b"
+      && M509.tool_name "my.server" "do thing!" = "my_server_do_thing_"
+      && (let r =
+            M509.permission_request ~server:"s v" ~tool:"t.x"
+              ~input:(parse509 "{\"a\":1}")
+          in
+          r.M509.action = "s_v_t_x" && r.M509.resources = [ "*" ]
+          && r.M509.save = [ "*" ]
+          && js509 r.M509.metadata_input = "{\"a\":1}")
+      && M509.added_message "srv" "/w/opencode.json"
+         = "MCP server \"srv\" added to /w/opencode.json\n"
+      && M509.config_candidates "/w"
+         = [ "/w/opencode.json"; "/w/opencode.jsonc";
+             "/w/.opencode/opencode.json"; "/w/.opencode/opencode.jsonc" ]);
+   let make_client509 ?(roots = true) () =
+     let in_r, in_w = Unix.pipe ~cloexec:true () in
+     let out_r, _out_w = Unix.pipe ~cloexec:true () in
+     let err_r, err_w = Unix.pipe ~cloexec:true () in
+     Unix.set_nonblock in_r;
+     Unix.set_nonblock err_r;
+     let client : M509.client =
+       { M509.name = "srv509"; directory = "/work/dir"; version = "2.5.1";
+         roots; pid = 0; stdin = in_w; stdout = out_r; stderr = err_r;
+         stderr_tail = ""; next_id = 1; progress_counter = 0;
+         protocol_version = None; modern = false; instructions = None;
+         server_info = None; capabilities = None;
+         client_capabilities = Json.Object []; closed = false;
+         elicitation = None; on_tools_changed = None;
+         on_prompts_changed = None; on_resources_changed = None;
+         on_close = None; declare_events = true; declare_skills = true;
+         declare_apps = false; event_types = Hashtbl.create 4;
+         event_streams = Hashtbl.create 4; listed_tools = [];
+         pending = Hashtbl.create 4; mutex = Mutex.create ();
+         write_mutex = Mutex.create (); reader_started = false;
+         listen_id = None; listen_kinds = []; listen_backoff_ms = 5000;
+         listen_generation = 0 }
+     in
+     (client, in_r, err_w)
+   in
+   let drain509 fd =
+     let buf = Bytes.create 8192 in
+     let rec go acc =
+       match Unix.read fd buf 0 8192 with
+       | 0 -> acc
+       | n -> go (acc ^ Bytes.sub_string buf 0 n)
+       | exception Unix.Unix_error (Unix.EAGAIN, _, _) -> acc
+       | exception _ -> acc
+     in
+     go ""
+   in
+   check "D509 client advertised offered title roots changed"
+     (let client, _, _ = make_client509 () in
+      let advertised_none = M509.advertised client "tools" in
+      client.M509.capabilities <- Some (parse509 "{\"tools\":{}}");
+      let advertised_tools = M509.advertised client "tools" in
+      let advertised_prompts = M509.advertised client "prompts" in
+      client.M509.capabilities <- Some (Json.String "x");
+      let advertised_nonobj = M509.advertised client "tools" in
+      client.M509.capabilities <- None;
+      let offered_before =
+        (not (M509.events_offered client))
+        && not (M509.skills_offered client)
+      in
+      client.M509.modern <- true;
+      client.M509.capabilities <-
+        Some
+          (parse509
+             "{\"resources\":{},\"extensions\":{\"io.modelcontextprotocol/events\":{},\"io.modelcontextprotocol/skills\":{}}}");
+      let offered_after =
+        M509.events_offered client && M509.skills_offered client
+      in
+      client.M509.declare_events <- false;
+      let title_none = M509.server_title client = None in
+      client.M509.server_info <- Some (parse509 "{\"title\":\"  My Server \"}");
+      client.M509.instructions <- Some "do things";
+      client.M509.on_tools_changed <- Some (fun () -> ());
+      advertised_none && advertised_tools && not advertised_prompts
+      && advertised_nonobj && offered_before && offered_after
+      && not (M509.events_offered client)
+      && title_none && M509.server_title client = Some "My Server"
+      && M509.instructions client = Some "do things"
+      && js509 (M509.roots_result client)
+         = "{\"roots\":[{\"uri\":\"file:///work/dir\"}]}"
+      && M509.changed_callback client "tools" <> None
+      && M509.changed_callback client "prompts" = None
+      && M509.changed_callback client "bogus" = None);
+   check "D509 send_json reply_json reply_error closed"
+     (let client, in_r, _ = make_client509 () in
+      let sent_ok = M509.send_json client (parse509 "{\"a\":1}") = Ok () in
+      let sent = drain509 in_r in
+      M509.reply_json client (Json.Number "7") (Json.Object []);
+      M509.reply_error client (Json.String "x") (-32601)
+        "Method not found: foo";
+      let replies = drain509 in_r in
+      client.M509.closed <- true;
+      let closed_result = M509.send_json client (Json.Object []) in
+      sent_ok && sent = "{\"a\":1}\n"
+      && replies
+         = "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\n\
+            {\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"code\":-32601,\"message\":\"Method not found: foo\"}}\n"
+      && closed_result = Error "Not connected");
+   check "D509 handle_server_message requests"
+     (let client, in_r, _ = make_client509 () in
+      M509.handle_server_message client
+        (parse509 "{\"id\":1,\"method\":\"ping\"}");
+      let ping = drain509 in_r in
+      M509.handle_server_message client
+        (parse509 "{\"id\":2,\"method\":\"roots/list\"}");
+      let roots = drain509 in_r in
+      let client2, in_r2, _ = make_client509 ~roots:false () in
+      M509.handle_server_message client2
+        (parse509 "{\"id\":3,\"method\":\"roots/list\"}");
+      let denied = drain509 in_r2 in
+      M509.handle_server_message client2
+        (parse509 "{\"id\":4,\"method\":\"elicitation/create\",\"params\":{}}");
+      let elicit = drain509 in_r2 in
+      M509.handle_server_message client2
+        (parse509 "{\"id\":5,\"method\":\"unknown/method\"}");
+      let unknown = drain509 in_r2 in
+      ping = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n"
+      && roots
+         = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"roots\":[{\"uri\":\"file:///work/dir\"}]}}\n"
+      && denied
+         = "{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32601,\"message\":\"Method not found: roots/list\"}}\n"
+      && elicit
+         = "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32601,\"message\":\"Method not found: elicitation/create\"}}\n"
+      && unknown
+         = "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32601,\"message\":\"Method not found: unknown/method\"}}\n");
+   check "D509 handle_server_message notifications events"
+     (let client, in_r, _ = make_client509 () in
+      M509.handle_server_message client
+        (parse509
+           "{\"method\":\"notifications/subscriptions/acknowledged\"}");
+      let ack = client.M509.listen_backoff_ms = 1_000 && drain509 in_r = "" in
+      M509.handle_server_message client
+        (parse509 "{\"method\":\"notifications/unknown\"}");
+      M509.handle_server_message client (parse509 "[]");
+      M509.handle_server_message client (parse509 "{\"id\":6}");
+      let dropped = drain509 in_r = "" in
+      let completed = ref "" in
+      client.M509.elicitation <-
+        Some
+          { M509.ask = (fun _ -> M509.Not_answered);
+            complete =
+              (fun ~server ~elicitation_id ->
+                completed := server ^ ":" ^ elicitation_id);
+            new_form_id = (fun () -> "f1") };
+      M509.handle_server_message client
+        (parse509
+           "{\"method\":\"notifications/elicitation/complete\",\"params\":{\"elicitationId\":\"e9\"}}");
+      let complete1 = !completed in
+      M509.handle_server_message client
+        (parse509
+           "{\"method\":\"notifications/elicitation/complete\",\"params\":{}}");
+      let st = M509.create_event_stream "ev509" in
+      Hashtbl.replace client.M509.event_streams 7 st;
+      M509.handle_server_message client
+        (parse509
+           "{\"method\":\"notifications/events/active\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":7},\"cursor\":null,\"heartbeatMs\":1000}}");
+      let active =
+        Queue.length st.M509.queue = 1 && st.M509.silence_ms = 3_000
+      in
+      M509.handle_server_message client
+        (parse509
+           "{\"method\":\"notifications/events/heartbeat\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":99},\"cursor\":\"c9\"}}");
+      let unrouted = Queue.length st.M509.queue = 1 in
+      M509.handle_server_message client
+        (parse509
+           "{\"method\":\"notifications/events/terminated\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":7},\"error\":{\"code\":42,\"message\":\"gone\"}}}");
+      ack && dropped && complete1 = "srv509:e9" && !completed = "srv509:e9"
+      && active && unrouted
+      && (match st.M509.terminated with
+          | Some e -> e.M509.code = 42 && e.M509.message = "gone"
+          | None -> false));
+   check "D509 settle_pending fail_all_pending"
+     (let client, _, _ = make_client509 () in
+      let wake_r, wake_w = Unix.pipe ~cloexec:true () in
+      Unix.set_nonblock wake_r;
+      let entry : M509.pending = { M509.outcome = None; wake = wake_w } in
+      Hashtbl.replace client.M509.pending 11 entry;
+      M509.settle_pending client 11 (Ok (parse509 "{\"r\":1}"));
+      let settled =
+        (match entry.M509.outcome with
+         | Some (Ok v) -> js509 v = "{\"r\":1}"
+         | _ -> false)
+        && Hashtbl.length client.M509.pending = 0 && drain509 wake_r = "x"
+      in
+      M509.settle_pending client 99 (Ok Json.Null);
+      let missing = Hashtbl.length client.M509.pending = 0 in
+      let wake2_r, wake2_w = Unix.pipe ~cloexec:true () in
+      Unix.set_nonblock wake2_r;
+      let e1 : M509.pending = { M509.outcome = None; wake = wake_w } in
+      let e2 : M509.pending = { M509.outcome = None; wake = wake2_w } in
+      Hashtbl.replace client.M509.pending 1 e1;
+      Hashtbl.replace client.M509.pending 2 e2;
+      M509.fail_all_pending client "boom";
+      settled && missing && Hashtbl.length client.M509.pending = 0
+      && (match e1.M509.outcome with
+          | Some (Error e) -> e.M509.message = "boom" && e.M509.code = None
+          | _ -> false)
+      && (match e2.M509.outcome with
+          | Some (Error e) -> e.M509.message = "boom"
+          | _ -> false)
+      && drain509 wake2_r = "x");
+   check "D509 exited_message drain_stderr tail"
+     (let client, _, err_w = make_client509 () in
+      let plain = M509.exited_message client in
+      client.M509.stderr_tail <- "  some error\n";
+      let with_tail = M509.exited_message client in
+      ignore (Unix.write err_w (Bytes.of_string (String.make 1500 'e')) 0 1500);
+      client.M509.stderr_tail <- "";
+      M509.drain_stderr client;
+      plain = "MCP server process exited"
+      && with_tail = "MCP server process exited: some error"
+      && String.length client.M509.stderr_tail = 1000
+      && client.M509.stderr_tail = String.make 1000 'e'))
+;
   print_endline "test_serve_slice_a ok"
