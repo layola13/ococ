@@ -3179,10 +3179,73 @@ let gateway_alive ?store () =
       else None
   | None -> None
 
+(* Build stamp of a cxu binary: size+mtime. The gateway
+   state file records the stamp of the binary that started
+   it; ensure_gateway restarts a live gateway whose stamp
+   differs from the sibling binary on disk, so upgrading
+   the plugin never leaves the old gateway serving stale
+   routes/catalogs (207 agy maxMessageTokens: the 206
+   gateway stayed alive with the bare model list). *)
+let gateway_exe_stamp path =
+  try
+    let stat = Unix.stat path in
+    Printf.sprintf "%d:%d" stat.Unix.st_size
+      (int_of_float stat.Unix.st_mtime)
+  with Unix.Unix_error _ -> ""
+
+let gateway_stale () =
+  let sibling =
+    Filename.concat (Filename.dirname Sys.executable_name) "cxu"
+  in
+  if not (Sys.file_exists sibling) then false
+  else
+    match gateway_state () with
+    | Some state ->
+        get_string "exeStamp" state
+        <> Some (gateway_exe_stamp sibling)
+    | None -> false
+
+let stop_stale_gateway () =
+  match gateway_state () with
+  | Some state -> (
+      match get_int "pid" state with
+      | Some pid when pid > 0 && pid <> Unix.getpid () ->
+          let verified =
+            let cmdline_path =
+              Printf.sprintf "/proc/%d/cmdline" pid
+            in
+            if Sys.file_exists cmdline_path then
+              contains_sub (read_file cmdline_path)
+                "gateway-serve"
+            else gateway_alive () <> None
+          in
+          if verified then begin
+            (try Unix.kill pid Sys.sigterm
+             with Unix.Unix_error _ -> ());
+            let deadline = Unix.gettimeofday () +. 3.0 in
+            while
+              gateway_alive () <> None
+              && Unix.gettimeofday () < deadline
+            do
+              Unix.sleepf 0.1
+            done;
+            (match gateway_state () with
+             | Some current
+               when get_int "pid" current = Some pid ->
+                 (try Sys.remove (gateway_state_path ())
+                  with Sys_error _ -> ())
+             | _ -> ())
+          end
+      | _ -> ())
+  | None -> ()
+
 let ensure_gateway () =
   match gateway_alive () with
-  | Some port -> Ok port
-  | None ->
+  | Some port when not (gateway_stale ()) -> Ok port
+  | _ ->
+      (match gateway_alive () with
+       | Some _ -> stop_stale_gateway ()
+       | None -> ());
       let sibling =
         Filename.concat
           (Filename.dirname Sys.executable_name)
@@ -13886,8 +13949,31 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                 | rest -> rest
               in
               let rest_path = "/" ^ String.concat "/" rest in
+              (* model catalog sources agy may read: gateway
+                 discovery /v1/models (trailing slash folds in
+                 segment parsing), single-model
+                 /v1/models/<id>, and the Code Assist fixture
+                 routes original agyCompatibleProxy serves
+                 (loadCodeAssist / fetchAvailableModels).
+                 Every shape publishes positive token budgets. *)
+              let single_model_id =
+                match rest with
+                | [ "v1"; "models"; id ] | [ "models"; id ]
+                  when id <> ""
+                       && not (contains_sub id ":") ->
+                    Some id
+                | _ -> None
+              in
+              let is_code_assist_models =
+                Filename.check_suffix rest_path
+                  "fetchAvailableModels"
+                || Filename.check_suffix rest_path
+                     "loadCodeAssist"
+              in
               let is_models =
                 rest_path = "/v1/models" || rest_path = "/models"
+                || single_model_id <> None
+                || is_code_assist_models
               in
               let route_suffixes =
                 [ "/chat/completions"; "/chat"; "/responses";
@@ -13922,7 +14008,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                 Filename.check_suffix rest_path
                   "/responses/compact"
               in
-              if is_models && meth <> "GET" && meth <> "HEAD" then begin
+              if
+                is_models && not is_code_assist_models
+                && meth <> "GET" && meth <> "HEAD"
+              then begin
                 log_status := Some 405;
                 send_all sock
                   "HTTP/1.1 405 Method Not Allowed\r\nAllow: \
@@ -14035,6 +14124,11 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           ("max_context_window", num_int context);
                           ("maxMessageTokens", num_int context);
                           ("max_input_tokens", num_int context);
+                          ("contextWindow", num_int context);
+                          ("context_length", num_int context);
+                          ("max_context_tokens", num_int context);
+                          ("maxTokens", num_int context);
+                          ("maxOutputTokens", num_int output);
                           ("max_tokens", num_int output);
                           ( "capabilities",
                             Json.Object
@@ -14060,14 +14154,163 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         ]
                     in
                     let body =
-                      Json.to_string
-                        (Json.Object
-                           [
-                             ("object", Json.String "list");
-                             ( "data",
-                               Json.Array
-                                 (List.map model_json models) );
-                           ])
+                      if
+                        Filename.check_suffix rest_path
+                          "loadCodeAssist"
+                      then
+                        Json.to_string
+                          (Json.Object
+                             [
+                               ( "currentTier",
+                                 Json.Object
+                                   [ ("id", Json.String "free-tier");
+                                     ( "name",
+                                       Json.String "Antigravity" ) ]
+                               );
+                               ( "allowedTiers",
+                                 Json.Array
+                                   [ Json.Object
+                                       [ ( "id",
+                                           Json.String "free-tier" );
+                                         ( "name",
+                                           Json.String "Antigravity" )
+                                       ] ] );
+                               ( "cloudaicompanionProject",
+                                 Json.String "cxu-relay" );
+                               ("gcpManaged", Json.Bool false);
+                             ])
+                      else if is_code_assist_models then
+                        (* original buildModelsResp fixture
+                           shape: models map entries carry
+                           maxTokens/maxOutputTokens positive
+                           (template 1048576/65536), group
+                           caps/contextWindow win *)
+                        let entry (group, model) =
+                          let caps =
+                            match get "modelCapabilities" group with
+                            | Some caps -> get model caps
+                            | None -> None
+                          in
+                          let cap field =
+                            Option.bind caps (fun caps ->
+                                match get_int field caps with
+                                | Some value when value > 0 ->
+                                    Some value
+                                | _ -> None)
+                          in
+                          let context =
+                            match
+                              get_int "contextWindow" group
+                            with
+                            | Some value when value >= 1024 ->
+                                value
+                            | _ ->
+                                Option.value
+                                  (cap "contextWindow")
+                                  ~default:1_048_576
+                          in
+                          let output =
+                            Option.value
+                              (cap "maxOutputTokens")
+                              ~default:65_536
+                          in
+                          ( model,
+                            Json.Object
+                              [
+                                ("displayName", Json.String model);
+                                ("supportsImages", Json.Bool true);
+                                ("supportsThinking", Json.Bool true);
+                                ("thinkingBudget", num_int 4000);
+                                ("recommended", Json.Bool true);
+                                ("maxTokens", num_int context);
+                                ( "maxOutputTokens",
+                                  num_int output );
+                                ( "maxMessageTokens",
+                                  num_int context );
+                                ( "tokenizerType",
+                                  Json.String
+                                    "LLAMA_WITH_SPECIAL" );
+                                ( "quotaInfo",
+                                  Json.Object
+                                    [ ( "remainingFraction",
+                                        num_float 1.0 ) ] );
+                                ("model", Json.String model);
+                                ( "apiProvider",
+                                  Json.String
+                                    "API_PROVIDER_GOOGLE_GEMINI" );
+                                ( "modelProvider",
+                                  Json.String
+                                    "MODEL_PROVIDER_GOOGLE" );
+                              ] )
+                        in
+                        let ids =
+                          List.map snd models
+                        in
+                        Json.to_string
+                          (Json.Object
+                             [
+                               ( "models",
+                                 Json.Object
+                                   (List.map entry models) );
+                               ( "defaultAgentModelId",
+                                 Json.String
+                                   (match ids with
+                                    | first :: _ -> first
+                                    | [] -> "") );
+                               ( "agentModelSorts",
+                                 Json.Array
+                                   [ Json.Object
+                                       [ ( "displayName",
+                                           Json.String
+                                             "Recommended" );
+                                         ( "groups",
+                                           Json.Array
+                                             [ Json.Object
+                                                 [ ( "modelIds",
+                                                     Json.Array
+                                                       (List.map
+                                                          (fun id ->
+                                                            Json.String
+                                                              id)
+                                                          ids) )
+                                                 ] ] ) ] ] );
+                               ( "commandModelIds",
+                                 Json.Array
+                                   (List.map
+                                      (fun id -> Json.String id)
+                                      ids) );
+                               ( "tabModelIds",
+                                 Json.Array
+                                   (List.map
+                                      (fun id -> Json.String id)
+                                      ids) );
+                             ])
+                      else
+                        match single_model_id with
+                        | Some id -> (
+                            match
+                              List.find_opt
+                                (fun (_, model) -> model = id)
+                                models
+                            with
+                            | Some entry ->
+                                Json.to_string (model_json entry)
+                            | None ->
+                                (* unknown id still positive:
+                                   agy must never derive 0 *)
+                                Json.to_string
+                                  (model_json
+                                     (List.hd groups, id)))
+                        | None ->
+                            Json.to_string
+                              (Json.Object
+                                 [
+                                   ("object", Json.String "list");
+                                   ( "data",
+                                     Json.Array
+                                       (List.map model_json models)
+                                   );
+                                 ])
                     in
                     log_status := Some 200;
                     if meth = "HEAD" then
@@ -15781,6 +16024,9 @@ let handle_connection sock =
                                       ("max_context_window", num_int 272000);
                                       ("maxMessageTokens", num_int 272000);
                                       ("max_input_tokens", num_int 272000);
+                                      ("contextWindow", num_int 272000);
+                                      ("maxTokens", num_int 272000);
+                                      ("maxOutputTokens", num_int 16000);
                                       ("max_tokens", num_int 16000);
                                       ("max_output_tokens", num_int 16000);
                                       ( "limit",
@@ -15911,6 +16157,10 @@ let gateway_serve () =
           [
             ("pid", num_int (Unix.getpid ()));
             ("port", num_int port);
+            ("exe", Json.String Sys.executable_name);
+            ( "exeStamp",
+              Json.String
+                (gateway_exe_stamp Sys.executable_name) );
             ("startedAt", num_int (now_ms ()));
           ])
     ^ "\n");
@@ -15973,7 +16223,7 @@ let relay_clients =
       rc_note = "env CODEBUDDY_BASE_URL/CODEBUDDY_API_KEY (original flavor env)" };
     { rc_id = "agy"; rc_label = "Antigravity (agy)"; rc_icon = "🚀";
       rc_kind = `Env;
-      rc_note = "env AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL/MODELS + launcher/alias (gateway auth, no Google login)" };
+      rc_note = "env AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL/MODELS + launcher (gateway auth, no Google login)" };
     { rc_id = "pi"; rc_label = "pi"; rc_icon = "π";
       rc_kind = `Pi;
       rc_note = "writes ~/.pi/agent/models.json providers.cxu-relay" };
@@ -16475,7 +16725,13 @@ let relay_launch_env client ~path ~base ~token ~model ~models
          terminalPty: a stale CLOUD_CODE_URL /
          GOOGLE_GEMINI_BASE_URL pulls agy back into the
          Google login path *)
-      ( [ "CLOUD_CODE_URL"; "GOOGLE_GEMINI_BASE_URL" ],
+      (* original threadTuiLaunch agy case: gateway URL/key/
+         wire + MODELS alias list; buildSafeAgyEnv clears
+         CLOUD_CODE_URL/GOOGLE_GEMINI_BASE_URL/GEMINI_API_KEY
+         conflicts. Token budgets come from gateway
+         /v1/models discovery (positive metadata above). *)
+      ( [ "CLOUD_CODE_URL"; "GOOGLE_GEMINI_BASE_URL";
+          "GEMINI_API_KEY" ],
         [ ("AGY_LLM_GATEWAY_URL", base ^ "/v1");
           ("AGY_LLM_GATEWAY_API_KEY", token);
           ("AGY_LLM_GATEWAY_WIRE_PROTOCOL", "openai") ]
@@ -17340,6 +17596,18 @@ let relay_wrapper_content client ~path ~base ~token ~model
           ^ " \"$@\"" ])
     ^ "\n"
 
+(* every env var this client's launcher sets or clears;
+   off prints these so an already-open shell can be
+   restored exactly (original cxu spawns per process, so
+   off there is just process exit; our profile function
+   must not strand a stale alias/env in a live shell) *)
+let relay_client_env_names client =
+  let unsets, pairs =
+    relay_launch_env client ~path:"" ~base:"" ~token:""
+      ~model:"m" ~models:[ "m" ] ~protocol:"openai"
+  in
+  dedup_strings (unsets @ List.map fst pairs)
+
 (* write launcher + profile alias; returns (lines, state
    fields). Never fails the whole on: a profile problem
    degrades to the explicit launch command. *)
@@ -17406,9 +17674,20 @@ let relay_install_launch client ~path ~base ~token ~model
            then ""
            else "\n"
          in
+         (* shell function, not a bare alias: after off
+            deletes the launcher, an already-open shell
+            still holding this definition falls through to
+            the real CLI with gateway env cleared instead
+            of "agy-launch: No such file" (user 207).
+            Re-on rewrites the block (refresh). *)
+         let env_names = relay_client_env_names client in
          let block =
            relay_profile_marker_begin client ^ "\n"
-           ^ "alias " ^ bin ^ "=" ^ shell_quote wrapper ^ "\n"
+           ^ bin ^ "() { if [ -x " ^ shell_quote wrapper
+           ^ " ]; then " ^ shell_quote wrapper
+           ^ " \"$@\"; else unset "
+           ^ String.concat " " env_names
+           ^ "; command " ^ bin ^ " \"$@\"; fi; }\n"
            ^ relay_profile_marker_end client ^ "\n"
          in
          write_file ~perm:0o644 target (stripped ^ separator ^ block);
@@ -17418,7 +17697,7 @@ let relay_install_launch client ~path ~base ~token ~model
                ("profileHadOriginal", Json.Bool had_original) ];
          lines :=
            !lines
-           @ [ "new shells: " ^ bin ^ " alias installed in "
+           @ [ "new shells: " ^ bin ^ " launcher function installed in "
                ^ target
                ^ (if existed && not had_any_block then
                     " (backup: " ^ target ^ ".cxu-bak)"
@@ -17529,6 +17808,18 @@ let relay_remove_launch client ~state =
            !lines
            @ [ "WARNING: could not clean shell profile: "
                ^ Printexc.to_string exn ]));
+  (* a plugin process cannot unalias/unset in the user's
+     already-open shell; the profile function above falls
+     through to the real CLI once the launcher is gone,
+     and this exact line restores a pre-function shell *)
+  lines :=
+    !lines
+    @ [ "current shell: unalias " ^ relay_bin client
+        ^ " 2>/dev/null; unset -f " ^ relay_bin client
+        ^ " 2>/dev/null; unset "
+        ^ String.concat " " (relay_client_env_names client)
+        ^ "; hash -r  (or open a new shell; bare "
+        ^ relay_bin client ^ " is the original again)" ];
   !lines
 
 

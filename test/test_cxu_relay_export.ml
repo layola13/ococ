@@ -164,25 +164,27 @@ let () =
   let out, ok = run "relay-client agy on" in
   check ("agy on: " ^ out)
     (ok && contains out "agy-launch" && contains out "--model"
-     && contains out "alias");
+     && contains out "launcher function");
   let agy =
     read_file (home ^ "/.config/opencode/cxu-export/agy.env")
   in
-  check "agy env four vars"
+  check "agy env four vars (original)"
     (contains agy "AGY_LLM_GATEWAY_URL"
     && contains agy "/api/relay-gateway/mock/default/v1"
     && contains agy "AGY_LLM_GATEWAY_API_KEY"
     && contains agy "AGY_LLM_GATEWAY_WIRE_PROTOCOL='openai'"
     && contains agy "AGY_LLM_GATEWAY_MODELS='m1'"
-    && contains agy "unset CLOUD_CODE_URL GOOGLE_GEMINI_BASE_URL"
+    && contains agy
+         "unset CLOUD_CODE_URL GOOGLE_GEMINI_BASE_URL GEMINI_API_KEY"
     && not (contains agy "sk-test123"));
   let wrapper = home ^ "/.config/opencode/cxu-export/agy-launch" in
   check "agy launcher executable"
     (Sys.file_exists wrapper
     && (Unix.stat wrapper).Unix.st_perm land 0o100 <> 0);
   let bashrc = read_file (home ^ "/.bashrc") in
-  check "agy alias in profile, user content kept"
-    (contains bashrc "KEEP_ME" && contains bashrc "alias agy="
+  check "agy launcher function in profile, user content kept"
+    (contains bashrc "KEEP_ME" && contains bashrc "agy() {"
+     && contains bashrc "command agy"
      && contains bashrc "cxu-relay-agy");
   check "profile backup is original"
     (read_file (home ^ "/.bashrc.cxu-bak") = bashrc_orig);
@@ -202,13 +204,14 @@ let () =
     run_capture
       ("HOME=" ^ Filename.quote home ^ " PATH="
       ^ Filename.quote fake_bin
-      ^ ":$PATH CLOUD_CODE_URL=http://stale.example "
+      ^ ":$PATH CLOUD_CODE_URL=http://stale.example AGY_LLM_GATEWAY_MODELS=stale "
       ^ Filename.quote wrapper ^ " hello")
   in
   check ("agy launcher run: " ^ out)
     (ok && contains out "ARGS: --model m1 hello"
      && contains out "WIRE=openai MODELS=m1 CLOUD=unset"
-     && contains out "\"id\":\"m1\"");
+     && contains out "\"id\":\"m1\""
+     && contains out "\"maxMessageTokens\":272000");
   let out, ok = run "relay-client agy status" in
   check ("agy status: " ^ out)
     (ok && contains out "launch:" && contains out "models: m1"
@@ -223,6 +226,16 @@ let () =
   check "profile restored byte-for-byte"
     (read_file (home ^ "/.bashrc") = bashrc_orig
     && not (Sys.file_exists (home ^ "/.bashrc.cxu-bak")));
+  check "agy off prints current-shell cleanup"
+    (contains out "unalias agy"
+     && contains out "unset -f agy"
+     && contains out "AGY_LLM_GATEWAY_URL"
+     && contains out "AGY_LLM_GATEWAY_API_KEY"
+     && contains out "AGY_LLM_GATEWAY_WIRE_PROTOCOL"
+     && contains out "AGY_LLM_GATEWAY_MODELS"
+     && contains out "CLOUD_CODE_URL"
+     && contains out "GOOGLE_GEMINI_BASE_URL"
+     && contains out "GEMINI_API_KEY");
   (* meta/muse: launcher args + gateway catalog endpoint.
      Mock upstream speaks responses; chat inbound must
      cross-translate instead of 400 *)
@@ -245,7 +258,7 @@ let () =
   check ("add xproto: " ^ out) ok;
   let out, ok = run "relay-client meta on xproto default" in
   check ("meta on: " ^ out)
-    (ok && contains out "meta-launch" && contains out "alias");
+    (ok && contains out "meta-launch" && contains out "launcher function");
   let meta_env =
     read_file (home ^ "/.config/opencode/cxu-export/meta.env")
   in
@@ -322,9 +335,9 @@ let () =
       "grok"; "mini"; "cline"; "command-code"; "copilot";
       "kilo"; "kiro"; "auggie" ];
   let bashrc = read_file (home ^ "/.bashrc") in
-  check "setall aliases in profile"
-    (contains bashrc "alias codex=" && contains bashrc "alias muse="
-     && contains bashrc "alias kiro-cli="
+  check "setall launcher functions in profile"
+    (contains bashrc "codex() {" && contains bashrc "muse() {"
+     && contains bashrc "kiro-cli() {"
      && contains bashrc "KEEP_ME");
   let out, ok = run "relay-client setall off" in
   check ("setall off: " ^ out) ok;
