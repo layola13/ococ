@@ -213403,5 +213403,853 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap573\"}]}";
         "{\"model\":\"m573\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f573\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D574 Provider_gemini twenty-first deep boundary
+     remainder (self-select): rotation D571 gemini
+     twentieth/D572 ai_core twenty-first/D573 openai
+     twentieth; explore measured Provider_gemini
+     1117 lines with D270+D514+D518+D524+D527+D530+
+     D533+D535+D538+D541+D544+D547+D550+D553+D556+
+     D559+D562+D565+D568+D571 twenty faces still has
+     a full remainder (179/256 values differ from
+     D571 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     twenty-first is taken, no fallback Ai_core.
+     Pins flipped spellings/shapes (574/1148
+     numerics): path semicolon/paren/amp/percent/
+     models-double-slash and consts sentinel-pipe-
+     min1148-base/native-keys semicolon-rev/lower-
+     starts edges, legacy flash.574/pro-574x/flash_
+     574/semicolon-comma-paren-bracket-angle punct/
+     2.5.5741/2.52/2.505/2.055/2.5-live-flash574/
+     live574-2.5/caps-Pro574/tab, omission majors
+     7-22/574x/00004/live 7-15-574-pro/gemma-6/
+     1148/trail-space/3.0000/32-pro/3-pro574/live-3-
+     pro-574, fit 566-576/1148/32768-32767/negatives/
+     131072-131073, escape dquote-amp/entity-quot/
+     wrap space-tab/CR-LF/text sig space-trail/sig-
+     only-empty/tool schema array-bool-string/config
+     function-trail/auto/function-lead/escape emoji-
+     amp/wrap angle-tags/tool name-desc-empty/content
+     space, media gs-avi/gif-query/wav/data-mpeg/
+     ref-png/bytes-png/b64-json/gs-mp3/bmp/pad-eq/
+     slash-png/bytes-empty-ogg/ref-anthropic/gs-csv/
+     x-icon/gs-mp4-query, contents system-triple/
+     user-pair/reasoning-plain/text-reasoning/media-
+     text-order/assistant media-only/result-assistant/
+     system-assistant-system/sig-pair-empty/user-empty/
+     system-empty/user-CR-tab/results same-name/user-
+     content-empty/assistant-content-empty/gemini4-
+     keep/gemini2-omit/system-emoji/user-spaces/
+     reasoning-LF-tab, calls two-signed/signed-last/
+     space-tab-sigs/input string-int-bool-true/nested-
+     array/result space/json-obj/same-id-diff-name/
+     media-only-modern/legacy text-media/pending mp4-
+     assistant/result-user/gemini2.5-omit-result/
+     gemini4-keep-result/name slash/id spaces/result
+     name-empty/two-media/text-media/legacy head-mp3/
+     modern ref-cap/text-call-unsigned, generation
+     temp 0.574-neg/top-p one/top-k zero/seed neg/
+     max zero/penalties neg-pos/stop pair-dup/budget
+     0-neg-32768/level low574-LOW-empty, body cached
+     named/tier flex574-priority/labels empty-kv/
+     safety array-empty-null-int/system pair-empty/
+     tools two/choice auto-no-tools/function-one/
+     model 2.0-flash/gen extremes, error invalid-
+     argument/unauthenticated/403-429 plain/500-502/
+     deadline-504/499/message-empty/code string429-
+     float400.5/array-int error/details list/status
+     lowercase/top string, finish stop-max-safety
+     tool swaps/recitation/blocklist-caps/prohibited-
+     content/spii/image-prohibited/image-other/other/
+     none-no-tools/terminal max-recitation-blocklist-
+     none/filtered image-spii-blocklist-max/list
+     lengths rotated, usage prompt-candidates/
+     candidates-thoughts/total-prompt/cached-thoughts/
+     tooluse-thoughts-candidates/negative/float-total/
+     cost-int/traffic-on-demand/null/all-fields-cost0/
+     candidates-total/continued single-three/cached/
+     thoughts/cost/sum pair-none, parser stop-thought/
+     max-pre-call/sig-only/two-calls args swapped/
+     thought-true-sig/empty-plain-max/args string-
+     array-null/id numeric/name numeric/args missing/
+     executable-code/inline data-only/data-num/file
+     no-mime/index1-safety/finish numeric/usage string/
+     feedback blocklist/error 503/candidates obj-int/
+     top array-number/role model/thought string/text-
+     call order, seq thought-recitation/call-error500/
+     next swaps/sse crlf/event-line/done-space/comment-
+     only/raw-error503/two-finish stop-max/feedback-
+     first/usage stop/vertex route-metadata/reasoning-
+     call-stop/finish-events empty. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M574 = struct
+   module G574 = Provider_gemini let js574 = Provider_openai.json_to_string let obj574 f574 = Message.Object f574
+   let str574 s574 = Message.String s574 let b574 = string_of_bool
+   let asset574 source574 media_type574 : Ai_core.Media.asset = { source = source574; media_type = media_type574 }
+   let url574 url media_type574 = asset574 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type574 let ref574 provider id media_type574 =
+   asset574 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type574 let b64_574 data media_type574 =
+   asset574 (Ai_core.Media.Base64 { data; media_type = media_type574 }) media_type574
+   let bytes574 data media_type574 = asset574 (Ai_core.Media.Bytes { data; media_type = media_type574 })
+   media_type574 let try574 f574 = try js574 (f574 ()) with Failure m574 -> "Failure: " ^ m574
+   let req574 ?(model574 = "gemini-3-pro") msgs574 =
+   G574.default_request ~provider:"google" ~model:model574 msgs574 let contents574 ?model574 msgs574 =
+   js574 (Message.Array (G574.lower_contents (req574 ?model574 msgs574))) let call574 id574 name574 ?signature574
+   ?(input574 = obj574 [ ("a", Message.Int 1) ]) () : G574.tool_call =
+   { id = id574; name = name574; input = input574; signature = signature574 }
+   let asst574 ?(text574 = "") ?text_signature574 ?reasoning574 ?reasoning_signature574 ?(tool_calls574 = []) () =
+   G574.Assistant { text = text574; text_signature = text_signature574;
+   reasoning = reasoning574; reasoning_signature = reasoning_signature574; tool_calls = tool_calls574 }
+   let mcp574 asset574 = Ai_core.Content_part.Media { asset = asset574; filename = None; native = None }
+   let tcp574 t574 = Ai_core.Content_part.Text t574 let tool574 name574 : G574.tool =
+   Provider_openai.make_tool ~name:name574 ~description:("d-" ^ name574)
+   ~input_schema:(obj574 [ ("type", str574 "object") ]) () let err574 (e574 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e574.problem e574.message
+   (match e574.status with None -> "-" | Some i574 -> string_of_int i574) (Option.value e574.code ~default:"-")
+   (Option.value e574.body ~default:"-") (Option.value e574.cause ~default:"-") let native574 = function
+   | None -> "None" | Some l574 -> String.concat "," (List.map (fun (k574, v574) -> k574 ^ "=" ^ js574 v574) l574)
+   let usage574 = function | None -> "None" | Some u574 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u574.Turn.inputTokens with
+   | None -> "-" | Some f574 -> string_of_float f574) (match u574.outputTokens with
+   | None -> "-" | Some f574 -> string_of_float f574) (match u574.nonCachedInputTokens with
+   | None -> "-" | Some f574 -> string_of_float f574) (match u574.cacheReadInputTokens with
+   | None -> "-" | Some f574 -> string_of_float f574) (match u574.reasoningTokens with
+   | None -> "-" | Some f574 -> string_of_float f574) (match u574.totalTokens with
+   | None -> "-" | Some f574 -> string_of_float f574) (match u574.cost_usd with
+   | None -> "-" | Some f574 -> string_of_float f574) (Option.value u574.cost_source ~default:"-")
+   let norm_id574 id574 = if String.length id574 > 5 && String.sub id574 0 5 = "tool_" then "tool_GEN" else id574
+   let ev574 = function | Turn.Text_start t574 -> "Text_start " ^ t574.id | Turn.Text_delta t574 ->
+   "Text_delta " ^ t574.id ^ " " ^ t574.text ^ " native=" ^ native574 t574.native
+   | Turn.Text_end t574 -> "Text_end " ^ t574.id ^ " native=" ^ native574 t574.native
+   | Turn.Reasoning_start t574 -> "Reasoning_start " ^ t574.id | Turn.Reasoning_delta t574 ->
+   "Reasoning_delta " ^ t574.id ^ " " ^ t574.text ^ " native=" ^ native574 t574.native | Turn.Reasoning_end t574 ->
+   "Reasoning_end " ^ t574.id ^ " native=" ^ native574 t574.native | Turn.Tool_call t574 ->
+   "Tool_call " ^ norm_id574 t574.id ^ " " ^ t574.name ^ " " ^ js574 t574.input
+   ^ " native=" ^ native574 t574.native | Turn.Finish t574 ->
+   "Finish " ^ Turn.finish_reason_to_string t574.finish.reason
+   ^ " raw=" ^ Option.value t574.finish.raw ~default:"-" ^ " usage=" ^ usage574 t574.usage
+   ^ " native=" ^ native574 t574.native | Turn.Raw r574 -> "Raw " ^ js574 r574 | _ -> "Other" let evs574 = function
+   | Error e574 -> "Error " ^ err574 e574 | Ok es574 -> Printf.sprintf "Ok[%d] %s" (List.length es574)
+   (String.concat " | " (List.map ev574 es574))
+   let step1_574 payload574 = evs574 (G574.step (G574.create_parser ()) payload574) let seq574 payloads574 =
+   let parser574 = G574.create_parser () in
+   let steps574 = List.map (fun p574 -> evs574 (G574.step parser574 p574)) payloads574 in
+   String.concat " ;; " steps574 ^ " ;; finish: " ^ evs574 (Ok (G574.finish_events parser574))
+   let seqnr574 items574 = let parser574 = G574.create_parser () in let steps574 = List.map (fun item574 ->
+   match item574 with | `S s574 -> evs574 (G574.step parser574 s574)
+   | `N -> "next:" ^ evs574 (Ok (G574.next_request parser574))) items574 in String.concat " ;; " steps574
+   ^ " ;; finish: " ^ evs574 (Ok (G574.finish_events parser574)) let cand574 parts574 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts574 let gen574 r574 =
+   js574 (Option.value (G574.generation_config r574) ~default:Message.Null)
+   let body574 r574 = js574 (G574.body r574) let contains574 needle574 hay574 =
+   let n574 = String.length needle574 and h574 = String.length hay574 in let rec go574 i574 = i574 + n574 <= h574
+   && (String.sub hay574 i574 n574 = needle574 || go574 (i574 + 1)) in go574 0 let collected574 = ref []
+   let p574 _label574 value574 = let buf574 = Buffer.create (String.length value574) in String.iter (function
+   | '\n' -> Buffer.add_string buf574 "\\n" | '\t' -> Buffer.add_string buf574 "\\t"
+   | '\r' -> Buffer.add_string buf574 "\\r" | c574 -> Buffer.add_char buf574 c574) value574;
+   collected574 := Buffer.contents buf574 :: !collected574
+   let () =
+   (* A path consts (8) *)
+   p574 "path slash" (G574.path "m574;x"); p574 "path paren" (G574.path "m574(y)");
+   p574 "path star" (G574.path "m574&x"); p574 "path dquote" (G574.path "m574%q");
+   p574 "path models nested" (G574.path "models//m574");
+   p574 "consts base sentinel min" (G574.skip_thought_signature_validator ^ "|" ^ string_of_int (G574.min_thinking_budget + 1148)
+   ^ "|" ^ G574.default_base_url);
+   p574 "native keys order" (String.concat ";" (List.rev G574.native_keys));
+   p574 "lower starts edges" (G574.lower "GeMiNi574" ^ " " ^ b574 (G574.starts_with "gemini-574" "gemini")
+   ^ " " ^ b574 (G574.starts_with "" "") ^ " " ^ b574 (G574.starts_with "g574" "g574x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p574 ("routes " ^ m) (b574 (G574.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.574"; "gemini-2.5-pro-574x"; "gemini-2.5-flash_574"; "gemini-2.5;574";
+   "gemini-2.5,574"; "gemini-2.5(574)"; "gemini-2.5[574]"; "gemini-2.5<574>";
+   "gemini-2.5.5741"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash574"; "gemini-live574-2.5"; "Gemini-2.5-Pro574"; "gemini-2.5\t574" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p574 ("omits " ^ m) (b574 (G574.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-574x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-574-pro"; "gemma-6"; "gemini-1148"; "gemini-574 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro574"; "gemini-live-3-pro-574" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p574 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G574.fit_thinking_budget b m)))
+   [ (1148, Some 574); (574, Some 1148); (574, Some 576); (574, Some 566);
+   (32768, None); (32767, None); (-574, Some 574); (5, Some 574);
+   (574, Some (-1148)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p574 "escape quotes" (G574.escape_system_update_text "\"574\"&<>");
+   p574 "escape double amp" (G574.escape_system_update_text "&quot;574&quot;");
+   p574 "wrap space only" (String.escaped (G574.wrap_system_update " \t "));
+   p574 "wrap crlf" (String.escaped (G574.wrap_system_update "\ra574\nb574"));
+   p574 "text part sig empty" (js574 (G574.text_part ~signature:" " "v574 "));
+   p574 "text part empty sig" (js574 (G574.text_part ~signature:"s574" ""));
+   p574 "lower tool schema string" (js574 (G574.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str574 "574" ]) ())));
+   p574 "lower tool schema null" (js574 (G574.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p574 "lower tool schema float" (js574 (G574.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str574 "574") ())));
+   p574 "tool config required" (js574 (G574.lower_tool_config (G574.Function "f574 ")));
+   p574 "tool config none" (js574 (G574.lower_tool_config G574.Auto));
+   p574 "tool config function spaces" (js574 (G574.lower_tool_config (G574.Function " f574")));
+   p574 "escape unicode lt" (G574.escape_system_update_text "\240\159\152\128&574");
+   p574 "wrap nested tags" (G574.wrap_system_update "<<574>>");
+   p574 "lower tool desc empty" (js574 (G574.lower_tool
+   (Provider_openai.make_tool ~name:"f574" ~description:"" ~input_schema:(obj574 [ ("type", str574 "string574") ]) ())));
+   p574 "lower content part text" (js574 (G574.lower_content_part (tcp574 " ")));
+   (* F media part (16) *)
+   p574 "media video Gs mixed" (try574 (fun () -> G574.media_part (url574 "gs://b574/v574.avi" "video/x-msvideo")));
+   p574 "media image https url" (try574 (fun () -> G574.media_part (url574 "https://h574/i574.gif?x=574" "image/gif")));
+   p574 "media pdf http url" (try574 (fun () -> G574.media_part (url574 "http://h574/a574.wav" "audio/wav")));
+   p574 "media data uri video" (try574 (fun () -> G574.media_part (url574 "data:audio/mpeg;base64,AA574" "audio/mpeg")));
+   p574 "media ref google video" (try574 (fun () -> G574.media_part (ref574 "google" "files/574" "image/png")));
+   p574 "media bytes wav" (try574 (fun () -> G574.media_part (bytes574 "\137PNG574" "image/png")));
+   p574 "media b64 pdf" (try574 (fun () -> G574.media_part (b64_574 "AA574" "application/json")));
+   p574 "media url audio mp3" (try574 (fun () -> G574.media_part (url574 "gs://b574/a574.mp3" "audio/mpeg")));
+   p574 "media type svg" (try574 (fun () -> G574.media_part (b64_574 "AA574" "image/bmp")));
+   p574 "media type empty" (try574 (fun () -> G574.media_part (b64_574 "====" "image/png")));
+   p574 "media type slash only" (try574 (fun () -> G574.media_part (b64_574 "AA574" "/png")));
+   p574 "media bytes empty video" (try574 (fun () -> G574.media_part (bytes574 "" "audio/ogg")));
+   p574 "media ref other provider" (try574 (fun () -> G574.media_part (ref574 "anthropic" "file-574" "application/pdf")));
+   p574 "media gs pdf url" (try574 (fun () -> G574.media_part (url574 "gs://b574/d574.csv" "text/csv")));
+   p574 "media b64 webp" (try574 (fun () -> G574.media_part (b64_574 "AA574" "image/x-icon")));
+   p574 "media video gs query" (try574 (fun () -> G574.media_part (url574 "gs://b574/v574.mp4?x=574#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p574 "contents system only" (contents574 [ G574.System "s574"; G574.System "t574"; G574.System "u574" ]);
+   p574 "contents user assistant" (contents574 [ G574.User "u574"; G574.User "v574" ]);
+   p574 "contents reasoning sig" (contents574 [ asst574 ~reasoning574:"r574" () ]);
+   p574 "contents text sig reasoning sig" (contents574 [ asst574 ~text574:"t574" ~reasoning574:"r574" () ]);
+   p574 "contents user content media only" (contents574
+   [ G574.User_content [ mcp574 (b64_574 "AA574" "image/png"); tcp574 "x574" ] ]);
+   p574 "contents assistant content text only" ((try contents574 [ G574.Assistant_content [ mcp574 (b64_574 "AA574" "image/png") ] ] with Failure m574 -> "Failure: " ^ m574));
+   p574 "contents result then assistant" (contents574
+   [ G574.Tool_result { id = "c574"; name = "f"; content = "r574" }; asst574 ~text574:"a574" () ]);
+   p574 "contents system user system user" (contents574
+   [ G574.System "s574"; asst574 ~text574:"a574" (); G574.System "t574" ]);
+   p574 "contents reasoning sig only empty" (contents574 [ asst574 ~text_signature574:"ts574" ~reasoning_signature574:"rs574" () ]);
+   p574 "contents empty assistant" (contents574 [ G574.User "" ]);
+   p574 "contents user spaces" (contents574 [ G574.System "" ]);
+   p574 "contents system tab merge" (contents574 [ G574.User "\r574\t" ]);
+   p574 "contents two results diff" (contents574
+   [ G574.Tool_result { id = "c1"; name = "f"; content = "r574" };
+   G574.Tool_result { id = "c2"; name = "f"; content = "s574" } ]);
+   p574 "contents user content empty" (contents574 [ G574.User_content [] ]);
+   p574 "contents assistant content empty" (contents574 [ G574.Assistant_content [] ]);
+   p574 "contents live3 call keep" (contents574 ~model574:"gemini-4-pro"
+   [ asst574 ~tool_calls574:[ call574 "id574" "f" () ] () ]);
+   p574 "contents gemini2 call omit" (contents574 ~model574:"gemini-2-flash"
+   [ asst574 ~tool_calls574:[ call574 "id574" "f" () ] () ]);
+   p574 "contents user emoji" (contents574 [ G574.System "\240\159\152\128574 & \"q\"" ]);
+   p574 "contents system tags" (contents574 [ G574.User " 574 " ]);
+   p574 "contents assistant text spaces" (contents574 [ asst574 ~reasoning574:"\n574\t" () ]);
+   (* H calls results tool content (24) *)
+   p574 "calls four unsigned" (contents574 [ asst574 ~tool_calls574:
+   [ call574 "c1" "a" ~signature574:"s1" (); call574 "c2" "b" ~signature574:"s2" () ] () ]);
+   p574 "calls signed first only" (contents574 [ asst574 ~tool_calls574:
+   [ call574 "c1" "a" (); call574 "c2" "b" (); call574 "c3" "c" ~signature574:"s574" () ] () ]);
+   p574 "calls signed last only" (contents574 [ asst574 ~tool_calls574:
+   [ call574 "c1" "a" ~signature574:" " (); call574 "c2" "b" ~signature574:"\t" () ] () ]);
+   p574 "call input string" (contents574 [ asst574 ~tool_calls574:[ call574 "c574" "f" ~input574:(str574 "574") () ] () ]);
+   p574 "call input int" (contents574 [ asst574 ~tool_calls574:[ call574 "c574" "f" ~input574:(Message.Int 574) () ] () ]);
+   p574 "call input bool" (contents574 [ asst574 ~tool_calls574:[ call574 "c574" "f" ~input574:(Message.Bool true) () ] () ]);
+   p574 "call input nested array" (contents574 [ asst574 ~tool_calls574:[ call574 "c574" "f"
+   ~input574:(Message.Array [ Message.Int 574; str574 "x574" ]) () ] () ]);
+   p574 "result spaces content" (contents574 [ G574.Tool_result { id = "c574"; name = "f"; content = " " } ]);
+   p574 "result json like" (contents574 [ G574.Tool_result { id = "c574"; name = "f"; content = "{\"x\":574}" } ]);
+   p574 "results same id diff name" (contents574
+   [ G574.Tool_result { id = "c574"; name = "f"; content = "r574" };
+   G574.Tool_result { id = "c574"; name = "g"; content = "r574" } ]);
+   p574 "tool content media only modern" (contents574 [ G574.Tool_result_content { id = "c574"; name = "f";
+   content = [ mcp574 (b64_574 "AA574" "image/png") ] } ]);
+   p574 "tool content legacy text only" (contents574 ~model574:"gemini-2.5-pro"
+   [ G574.Tool_result_content { id = "c574"; name = "f"; content = [ tcp574 "a574"; mcp574 (b64_574 "AA574" "image/png") ] } ]);
+   p574 "pending flush by user" ((try contents574 [ G574.Tool_result_content { id = "c574"; name = "f";
+   content = [ mcp574 (url574 "gs://b574/v574.mp4" "video/mp4") ] }; asst574 ~text574:"next574" () ] with Failure m574 -> "Failure: " ^ m574));
+   p574 "pending flush by result" (contents574 [ G574.Tool_result_content { id = "c574"; name = "f";
+   content = [ mcp574 (b64_574 "AA574" "image/png") ] };
+   G574.User "u574" ]);
+   p574 "result omit gemini2" (contents574 ~model574:"gemini-2.5-flash"
+   [ G574.Tool_result { id = "c574"; name = "f"; content = "r574" } ]);
+   p574 "result keep gemini3" (contents574 ~model574:"gemini-4-pro"
+   [ G574.Tool_result { id = "c574"; name = "f"; content = "r574" } ]);
+   p574 "call name unicode" (contents574 [ asst574 ~tool_calls574:[ call574 "c574" "f574/g" () ] () ]);
+   p574 "call id spaces" (contents574 [ asst574 ~tool_calls574:[ call574 " c574 " "f574" () ] () ]);
+   p574 "result name empty" (contents574 [ G574.Tool_result { id = "c574"; name = ""; content = "r574" } ]);
+   p574 "tool content three texts" (contents574 [ G574.Tool_result_content { id = "c574"; name = "f";
+   content = [ mcp574 (b64_574 "AA574" "image/png"); mcp574 (b64_574 "BB574" "image/jpeg") ] } ]);
+   p574 "tool content media text media" (contents574 [ G574.Tool_result_content { id = "c574"; name = "f";
+   content = [ tcp574 "pre574"; mcp574 (b64_574 "AA574" "image/png") ] } ]);
+   p574 "tool content legacy bytes text" ((try contents574 ~model574:"gemini-2.5-flash"
+   [ G574.Tool_result_content { id = "c574"; name = "f"; content =
+   [ tcp574 "head574"; mcp574 (url574 "gs://b574/a574.mp3" "audio/mpeg") ] } ] with Failure m574 -> "Failure: " ^ m574));
+   p574 "tool content modern ref inline" ((try contents574 [ G574.Tool_result_content { id = "c574"; name = "f";
+   content = [ mcp574 (ref574 "google" "files/574" "image/png"); tcp574 "cap574" ] } ] with Failure m574 -> "Failure: " ^ m574));
+   p574 "calls text reasoning calls" (contents574 [ asst574 ~text574:"t574"
+   ~tool_calls574:[ call574 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req574 [ G574.User "hi574" ] in
+   p574 "gen temp zero" (gen574 { req0 with temperature = Some 0.574 });
+   p574 "gen temp negative" (gen574 { req0 with temperature = Some (-1.) });
+   p574 "gen top p one" (gen574 { req0 with top_p = Some 1. });
+   p574 "gen top k zero" (gen574 { req0 with top_k = Some 0 });
+   p574 "gen seed negative" (gen574 { req0 with seed = Some (-574) });
+   p574 "gen max zero" (gen574 { req0 with max_tokens = Some 0 });
+   p574 "gen penalties zero" (gen574 { req0 with frequency_penalty = Some (-0.574); presence_penalty = Some 0.574 });
+   p574 "gen stop empty list" (gen574 { req0 with stop = Some [ ""; "" ] });
+   p574 "gen stop one empty" (gen574 { req0 with stop = Some [ "a574"; "a574"; "b574" ] });
+   p574 "gen budget zero" (gen574 { req0 with options = { G574.default_options with thinking_config =
+   Some { G574.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p574 "gen budget negative" (gen574 { req0 with options = { G574.default_options with thinking_config =
+   Some { G574.thinking_budget = Some (-574); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p574 "gen include false" (gen574 { req0 with options = { G574.default_options with thinking_config =
+   Some { G574.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p574 "gen level high" (gen574 { req0 with options = { G574.default_options with thinking_config =
+   Some { G574.thinking_budget = None; include_thoughts = None; thinking_level = Some "low574" } } });
+   p574 "gen level High caps" (gen574 { req0 with options = { G574.default_options with thinking_config =
+   Some { G574.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p574 "gen level empty" (gen574 { req0 with options = { G574.default_options with thinking_config =
+   Some { G574.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p574 "body cached spaces" (body574 { req0 with options = { G574.default_options with cached_content = Some "cachedContents/abc574" } });
+   p574 "body tier flex" (body574 { req0 with options = { G574.default_options with service_tier = Some "flex574" } });
+   p574 "body tier unknown" (body574 { req0 with options = { G574.default_options with service_tier = Some "priority" } });
+   p574 "body labels empty key val" (body574 { req0 with options = { G574.default_options with
+   labels = [ ("", "v574"); ("k574", "") ] } });
+   p574 "body safety array" (body574 { req0 with options = { G574.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p574 "body safety null" (body574 { req0 with options = { G574.default_options with
+   safety_settings = Some Message.Null } });
+   p574 "body safety int" (body574 { req0 with options = { G574.default_options with
+   safety_settings = Some (Message.Int 574) } });
+   p574 "body system one empty" (body574 { req0 with system = [ ""; "" ] });
+   p574 "body tools two" (body574 { req0 with tools = [ tool574 "f574"; tool574 "g574" ] });
+   p574 "body choice required no tools" (body574 { req0 with tool_choice = Some G574.Auto });
+   p574 "body choice auto tools" (body574 { req0 with tools = [ tool574 "f574" ]; tool_choice = Some (G574.Function "f574") });
+   p574 "body model legacy" (body574 (req574 ~model574:"gemini-2.0-flash" [ G574.User "hi574" ]));
+   p574 "gen all fields" (gen574 { req0 with max_tokens = Some 1148; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 574; stop = Some [ "x574" ] });
+   (* J error of event (16) *)
+   let eoe s = err574 (G574.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p574 "err code 400 plain" (eoe {|{"error":{"message":"ia574","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p574 "err code 401" (eoe {|{"error":{"message":"ua574","code":401,"status":"UNAUTHENTICATED"}}|});
+   p574 "err code 403 plain" (eoe {|{"error":{"message":"pd574","code":403}}|});
+   p574 "err code 429 plain" (eoe {|{"error":{"message":"rl574","code":429}}|});
+   p574 "err code 500 plain" (eoe {|{"error":{"message":"int574","code":500}}|});
+   p574 "err code 502" (eoe {|{"error":{"message":"bg574","code":502}}|});
+   p574 "err code 503 no status" (eoe {|{"error":{"message":"de574","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p574 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc574","code":499}}|});
+   p574 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p574 "err code string numeric" (eoe {|{"error":{"message":"m574","code":"429"}}|});
+   p574 "err code float" (eoe {|{"error":{"message":"m574","code":400.5}}|});
+   p574 "err null fields" (eoe {|{"error":[]}|});
+   p574 "err empty object" (eoe {|{"error":574}|});
+   p574 "err details message" (eoe {|{"error":{"message":"m574","code":400,"details":[{"x":574}]}}|});
+   p574 "err status lowercase" (eoe {|{"error":{"message":"m574","code":400,"status":"invalid_argument"}}|});
+   p574 "err top level string" (eoe {|"e574"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G574.map_finish_reason r tc) in
+   p574 "fin stop no tools" (fin (Some "STOP") false);
+   p574 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p574 "fin safety no tools" (fin (Some "SAFETY") true);
+   p574 "fin recitation" (fin (Some "RECITATION") false);
+   p574 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p574 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p574 "fin spii" (fin (Some "SPII") false);
+   p574 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p574 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p574 "fin other" (fin (Some "OTHER") false);
+   p574 "fin unspecified no tools" (fin None false);
+   p574 "terminal stop" (match G574.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p574 "terminal max tokens" (match G574.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p574 "terminal other" (match G574.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p574 "terminal none" (match G574.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p574 "filtered recitation" (b574 (G574.content_filtered (Some "IMAGE_SAFETY")));
+   p574 "filtered blocklist" (b574 (G574.content_filtered (Some "SPII")));
+   p574 "filtered spii" (b574 (G574.content_filtered (Some "BLOCKLIST")));
+   p574 "filtered none" (b574 (G574.content_filtered (Some "MAX_TOKENS")));
+   p574 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G574.content_filter_reasons)
+   (List.length G574.error_finish_reasons) (List.length G574.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage574 (G574.map_usage (Stream.Json.parse_opt s)) in
+   p574 "usage prompt only" (mu {|{"promptTokenCount":1148,"candidatesTokenCount":574}|});
+   p574 "usage candidates only" (mu {|{"candidatesTokenCount":1148,"thoughtsTokenCount":574}|});
+   p574 "usage total only" (mu {|{"totalTokenCount":1148,"promptTokenCount":574}|});
+   p574 "usage thoughts only" (mu {|{"promptTokenCount":574,"cachedContentTokenCount":1148,"thoughtsTokenCount":574}|});
+   p574 "usage cached only" (mu {|{"toolUsePromptTokenCount":574,"thoughtsTokenCount":574,"candidatesTokenCount":574}|});
+   p574 "usage tooluse only" (mu {|{"promptTokenCount":-574,"candidatesTokenCount":574}|});
+   p574 "usage negative prompt" (mu {|{"totalTokenCount":574.9,"promptTokenCount":1148.5}|});
+   p574 "usage float counts" (mu {|{"promptTokenCount":574,"cost":574}|});
+   p574 "usage cost string" (mu {|{"trafficType":"ON_DEMAND574","promptTokenCount":574}|});
+   p574 "usage empty object" (mu {|null|});
+   p574 "usage null json" (mu {|{"promptTokenCount":574,"candidatesTokenCount":574,"totalTokenCount":1148,"cachedContentTokenCount":574,"thoughtsTokenCount":574,"toolUsePromptTokenCount":574,"cost":0.574}|});
+   p574 "usage extra fields" (mu {|{"candidatesTokenCount":574,"totalTokenCount":574}|});
+   let cont ss = usage574 (G574.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p574 "continued empty" (cont [ {|{"candidatesTokenCount":574,"cost":1.574}|} ]);
+   p574 "continued single" (cont [ {|{"promptTokenCount":574,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1148,"candidatesTokenCount":6}|}; {|{"promptTokenCount":574,"candidatesTokenCount":7}|} ]);
+   p574 "continued three cost" (cont
+   [ {|{"promptTokenCount":574,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p574 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":574,"totalTokenCount":1148}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":574}|} ]);
+   p574 "continued cached sum" (cont
+   [ {|{"promptTokenCount":574,"cost":0.574}|}; {|{"promptTokenCount":1148,"cost":0.444}|} ]);
+   p574 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":574}|}; {|{"candidatesTokenCount":1148}|} ]);
+   p574 "sum tokens empty" (match G574.sum_tokens [ Some 1148.; Some (-574.) ] with None -> "none" | Some f -> string_of_float f);
+   p574 "sum tokens single neg" (match G574.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p574 "step text finish same" (seq574
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi574","thought":true}]}}]}|} ]);
+   p574 "step call finish same" (seq574
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre574"},{"functionCall":{"id":"c574","name":"f","args":{"x":574}}}]}}]}|} ]);
+   p574 "step reasoning only frame" (step1_574 (cand574 {|{"thoughtSignature":"ts574"}|}));
+   p574 "step two calls same frame" (step1_574 (cand574
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":574}}}|}));
+   p574 "step thought sig only part" (step1_574 (cand574 {|{"text":"t574","thought":true,"thoughtSignature":"sig574"}|}));
+   p574 "step text empty no thought" (seq574 [ cand574 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p574 "step call args string" (step1_574 (cand574 {|{"functionCall":{"id":"c574","name":"f","args":"574"}}|}));
+   p574 "step call args int" (step1_574 (cand574 {|{"functionCall":{"id":"c574","name":"f","args":[574]}}|}));
+   p574 "step call args null" (step1_574 (cand574 {|{"functionCall":{"id":"c574","name":"f","args":null}}|}));
+   p574 "step call args array" (step1_574 (cand574 {|{"functionCall":{"id":574,"name":"f","args":{}}}|}));
+   p574 "step call id numeric" (step1_574 (cand574 {|{"functionCall":{"id":"c574","name":574,"args":{}}}|}));
+   p574 "step call name numeric" (step1_574 (cand574 {|{"functionCall":{"id":"c574","name":"f"}}|}));
+   p574 "step executable code part" (step1_574 (cand574 {|{"executableCode":{"language":"PYTHON","code":"x=574"}}|}));
+   p574 "step inline missing mime" (step1_574 (cand574 {|{"inlineData":{"data":"AA574"}}|}));
+   p574 "step inline missing data" (step1_574 (cand574 {|{"inlineData":{"mimeType":"image/png","data":574}}|}));
+   p574 "step file data part" (step1_574 (cand574 {|{"fileData":{"fileUri":"gs://b574/v574.mp4"}}|}));
+   p574 "step candidate index" (step1_574
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p574 "step finish numeric" (seq574 [ {|{"candidates":[{"finishReason":574}]}|} ]);
+   p574 "step usage only frame" (seq574 [ {|{"usageMetadata":"u574"}|} ]);
+   p574 "step feedback other" (seq574 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p574 "step error code string" (step1_574 {|{"error":{"message":"m574","code":503,"status":"UNAVAILABLE"}}|});
+   p574 "step candidates empty" (seq574 [ {|{"candidates":[{}]}|} ]);
+   p574 "step candidates null" (seq574 [ {|{"candidates":[574]}|} ]);
+   p574 "step top array" (step1_574 {|[]|});
+   p574 "step top number" (step1_574 {|574|});
+   p574 "step role MODEL caps" (step1_574 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi574"}]}}]}|});
+   p574 "step text thought false" (step1_574 (cand574 {|{"text":"hi574","thought":"true"}|}));
+   p574 "step text thought string" (step1_574 (cand574 {|{"text":"hi574"},{"functionCall":{"id":"c574","name":"f","args":{}},"thoughtSignature":"cs574"}|}));
+   (* N seq finish next sse (16) *)
+   p574 "seq text then error" (seq574 [ cand574 {|{"text":"hi574","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p574 "seq call finish max" (seq574 [ cand574 {|{"functionCall":{"id":"c574","name":"f","args":{}}}|};
+   {|{"error":{"message":"m574","code":500}}|} ]);
+   p574 "seq next before any" (seqnr574 [ `N; `S {|{"text":"hi574"}|}; `N ]);
+   p574 "seq next after finish" (seqnr574 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late574"}|} ]);
+   p574 "sse crlf" (evs574 (G574.parse_sse ("data: " ^ cand574 {|{"text":"hi574"}|} ^ "\r\n\r\n")));
+   p574 "sse multiline data" (evs574 (G574.parse_sse ("event: message574\ndata: " ^ cand574 {|{"text":"hi574"}|} ^ "\n\n")));
+   p574 "sse done marker" (evs574 (G574.parse_sse "data: [DONE] \n\n"));
+   p574 "sse empty body" (evs574 (G574.parse_sse ": only574\n\n"));
+   p574 "sse include raw error" (evs574 (G574.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m574\",\"code\":503}}\n\n"));
+   p574 "seq two finishes" (seq574 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p574 "seq feedback then finish" (seq574 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p574 "seq usage twice finish" (seq574
+   [ {|{"usageMetadata":{"promptTokenCount":574,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1148,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p574 "sse custom route valid" (evs574 (G574.parse_sse ~route:"vertex/generate574"
+   ("data: " ^ cand574 {|{"text":"hi574"}|} ^ "\n\n")));
+   p574 "sse custom metadata key" (evs574 (G574.parse_sse ~metadata_key:"vertex574"
+   ("data: " ^ cand574 {|{"text":"hi574"}|} ^ "\n\n")));
+   p574 "seq reasoning call sig" (seq574 [ cand574 {|{"text":"r574","thought":true,"thoughtSignature":"rs574"}|};
+   cand574 {|{"functionCall":{"id":"c574","name":"f","args":{}},"thoughtSignature":"cs574"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p574 "finish events empty parser" (evs574 (Ok (G574.finish_events (G574.create_parser ()))))
+   end in
+   let all574 = List.rev !M574.collected574 in
+   let slice574 a574 b574 =
+     List.filteri (fun i574 _ -> i574 >= a574 && i574 < b574) all574
+   in
+   check "D574 1 path consts"
+     (slice574 0 8 =
+      [
+        "/models/m574;x:streamGenerateContent?alt=sse";
+        "/models/m574(y):streamGenerateContent?alt=sse";
+        "/models/m574&x:streamGenerateContent?alt=sse";
+        "/models/m574%q:streamGenerateContent?alt=sse";
+        "/models/models//m574:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1660|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini574 false true true" ])
+   ;
+   check "D574 2 legacy suffix punct"
+     (slice574 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D574 3 legacy version caps"
+     (slice574 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D574 4 omits majors"
+     (slice574 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D574 5 omits live gemma"
+     (slice574 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D574 6 fit escape wrap"
+     (slice574 40 48 =
+      [
+        "512";
+        "574";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-574";
+        "5" ])
+   ;
+   check "D574 7 escape tool schema"
+     (slice574 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"574\"&amp;&lt;&gt;";
+        "&amp;quot;574&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra574\\nb574\\n</system-update>" ])
+   ;
+   check "D574 8 tool config media"
+     (slice574 56 64 =
+      [
+        "{\"text\":\"v574 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s574\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"574\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"574\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f574 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f574\"]}}" ])
+   ;
+   check "D574 9 media ref bytes"
+     (slice574 64 72 =
+      [
+        "\240\159\152\128&amp;574";
+        "<system-update>\\n&lt;&lt;574&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f574\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string574\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b574/v574.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D574 10 media types gs"
+     (slice574 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/574\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzU3NA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA574\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA574\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA574\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D574 11 contents system sig"
+     (slice574 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA574\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b574/v574.mp4?x=574#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns574\\n</system-update>\"},{\"text\":\"<system-update>\\nt574\\n</system-update>\"},{\"text\":\"<system-update>\\nu574\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u574\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v574\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r574\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r574\",\"thought\":true},{\"text\":\"t574\"}]}]" ])
+   ;
+   check "D574 12 contents empty lists"
+     (slice574 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA574\"}},{\"text\":\"x574\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA574\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r574\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a574\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns574\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a574\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt574\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r574\\t\"}]}]" ])
+   ;
+   check "D574 13 contents omit emoji"
+     (slice574 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r574\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s574\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id574\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128574 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 574 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n574\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D574 14 calls signed inputs"
+     (slice574 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s574\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c574\",\"name\":\"f\",\"args\":\"574\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c574\",\"name\":\"f\",\"args\":574},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c574\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c574\",\"name\":\"f\",\"args\":[574,\"x574\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D574 15 call inputs results"
+     (slice574 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":574}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r574\"}}},{\"functionResponse\":{\"id\":\"c574\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r574\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA574\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a574\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA574\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b574/v574.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next574\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA574\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u574\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r574\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r574\"}}}]}]" ])
+   ;
+   check "D574 16 tool content pending"
+     (slice574 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c574\",\"name\":\"f574/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c574 \",\"name\":\"f574\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r574\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA574\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB574\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre574\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA574\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c574\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap574\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/574\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t574\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D574 17 result omit keep"
+     (slice574 128 136 =
+      [
+        "{\"temperature\":0.574}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-574}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.574,\"presencePenalty\":0.574}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D574 18 tool content order"
+     (slice574 136 144 =
+      [
+        "{\"stopSequences\":[\"a574\",\"a574\",\"b574\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-574,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low574\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc574\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}]}" ])
+   ;
+   check "D574 19 gen temp top seed"
+     (slice574 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"serviceTier\":\"flex574\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"labels\":{\"\":\"v574\",\"k574\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"safetySettings\":574}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f574\",\"description\":\"d-f574\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g574\",\"description\":\"d-g574\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D574 20 gen budget level body"
+     (slice574 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f574\",\"description\":\"d-f574\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f574\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi574\"}]}]}";
+        "{\"maxOutputTokens\":1148,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":574,\"stopSequences\":[\"x574\"]}";
+        "problem=invalid-request message=ia574 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia574\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua574 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua574\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd574 status=403 code=- body={\"error\":{\"message\":\"pd574\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl574 status=429 code=- body={\"error\":{\"message\":\"rl574\",\"code\":429}} cause=-" ])
+   ;
+   check "D574 21 body tier labels safety"
+     (slice574 160 168 =
+      [
+        "problem=internal message=int574 status=500 code=- body={\"error\":{\"message\":\"int574\",\"code\":500}} cause=-";
+        "problem=internal message=bg574 status=502 code=- body={\"error\":{\"message\":\"bg574\",\"code\":502}} cause=-";
+        "problem=internal message=de574 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de574\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc574 status=499 code=- body={\"error\":{\"message\":\"cc574\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m574 status=- code=429 body={\"error\":{\"message\":\"m574\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m574 status=400 code=- body={\"error\":{\"message\":\"m574\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D574 22 body system tools choice"
+     (slice574 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":574} cause=-";
+        "problem=invalid-request message=m574 status=400 code=- body={\"error\":{\"message\":\"m574\",\"code\":400,\"details\":[{\"x\":574}]}} cause=-";
+        "problem=invalid-request message=m574 status=400 code=invalid_argument body={\"error\":{\"message\":\"m574\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e574\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D574 23 error codes status"
+     (slice574 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D574 24 error fields top"
+     (slice574 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D574 25 finish mapping terminal"
+     (slice574 192 200 =
+      [
+        "in=1148. out=574. noncached=1148. cached=- reasoning=- total=1722. cost=- src=-";
+        "in=- out=1722. noncached=- cached=- reasoning=574. total=1722. cost=- src=-";
+        "in=574. out=- noncached=574. cached=- reasoning=- total=1148. cost=- src=-";
+        "in=574. out=- noncached=0. cached=1148. reasoning=574. total=574. cost=- src=-";
+        "in=574. out=1148. noncached=574. cached=- reasoning=574. total=1722. cost=- src=-";
+        "in=-574. out=574. noncached=-574. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1148.5 out=- noncached=1148.5 cached=- reasoning=- total=574.9 cost=- src=-";
+        "in=574. out=- noncached=574. cached=- reasoning=- total=574. cost=574. src=provider" ])
+   ;
+   check "D574 26 filtered usage single"
+     (slice574 200 208 =
+      [
+        "in=574. out=- noncached=574. cached=- reasoning=- total=574. cost=- src=-";
+        "None";
+        "in=1148. out=1148. noncached=574. cached=574. reasoning=574. total=1148. cost=0.574 src=provider";
+        "in=- out=574. noncached=- cached=- reasoning=- total=574. cost=- src=-";
+        "in=- out=574. noncached=- cached=- reasoning=- total=574. cost=1.574 src=provider";
+        "in=574. out=18. noncached=574. cached=- reasoning=- total=592. cost=- src=-";
+        "in=574. out=3. noncached=474. cached=100. reasoning=- total=577. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=624. total=- cost=- src=-" ])
+   ;
+   check "D574 27 usage combos continued"
+     (slice574 208 216 =
+      [
+        "in=574. out=- noncached=574. cached=- reasoning=- total=574. cost=1.018 src=provider";
+        "in=- out=1722. noncached=- cached=- reasoning=- total=1722. cost=- src=-";
+        "574.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi574 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre574 native=None | Text_end text-0 native=None | Tool_call c574 f {\"x\":574} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":574} native=None" ])
+   ;
+   check "D574 28 continued sum parser"
+     (slice574 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t574 native=google={\"thoughtSignature\":\"sig574\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c574 f \"574\" native=None";
+        "Ok[1] Tool_call c574 f [574] native=None";
+        "Ok[1] Tool_call c574 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c574 f {} native=None" ])
+   ;
+   check "D574 29 parser calls args"
+     (slice574 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA574\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":574}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D574 30 parser parts candidates"
+     (slice574 232 240 =
+      [
+        "Error problem=internal message=m574 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m574\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi574 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi574 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi574 native=None | Text_end text-0 native=None | Tool_call c574 f {} native=google={\"thoughtSignature\":\"cs574\"}" ])
+   ;
+   check "D574 31 seq next sse"
+     (slice574 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi574 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c574 f {} native=None ;; Error problem=internal message=m574 status=500 code=- body={\"error\":{\"message\":\"m574\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi574 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi574 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D574 32 sse seq text finish"
+     (slice574 248 256 =
+      [
+        "Error problem=internal message=m574 status=503 code=- body={\"error\":{\"message\":\"m574\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1148. out=2. noncached=1148. cached=- reasoning=- total=1150. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi574 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi574 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r574 native=google={\"thoughtSignature\":\"rs574\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs574\"} | Tool_call c574 f {} native=google={\"thoughtSignature\":\"cs574\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
