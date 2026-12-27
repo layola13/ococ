@@ -7473,8 +7473,13 @@ let async_image_result ~submit_url ~headers ~query_key ~submit_status
 type a2c_part =
   | A2c_text of string * Json.t option
   | A2c_image of string * Json.t option
-  (* document/PDF: url or data URI, filename, cache_control *)
-  | A2c_document of string * string option * Json.t option
+  (* document/PDF: url or data URI, filename, cache_control,
+     context, citations enabled (Anthropic document fields;
+     context rides other wires as a text block before the
+     file, citations only has an Anthropic spelling) *)
+  | A2c_document of
+      string * string option * Json.t option * string option
+      * bool option
 
 type a2c_tool_call = {
   a2c_id : string;
@@ -7579,6 +7584,16 @@ let a2c_document_filename url filename =
       else "document.bin"
 
 let a2c_document_of_json item cache =
+  let context =
+    match get_string "context" item with
+    | Some text when text <> "" -> Some text
+    | _ -> None
+  in
+  let citations =
+    match get "citations" item with
+    | Some citations -> get_bool "enabled" citations
+    | None -> None
+  in
   let filename =
     match get_string "filename" item with
     | Some _ as value -> value
@@ -7630,7 +7645,7 @@ let a2c_document_of_json item cache =
   in
   match url with
   | Some url when url <> "" ->
-      Some (A2c_document (url, filename, cache))
+      Some (A2c_document (url, filename, cache, context, citations))
   | _ -> (
       (* text document source: the body is plain text *)
       let text_body =
@@ -7642,6 +7657,11 @@ let a2c_document_of_json item cache =
       in
       match text_body with
       | Some text when text <> "" ->
+          let text =
+            match context with
+            | Some context -> context ^ "\n" ^ text
+            | None -> text
+          in
           Some (A2c_text (text, cache))
       | _ ->
           let file_id =
@@ -7675,6 +7695,27 @@ let a2c_chat_file_block url filename =
               Json.String
                 (a2c_document_filename url filename) );
             ("file_data", Json.String url) ] ) ]
+
+(* wires without a document context field carry the context
+   as a plain text part immediately before the document, so
+   it reaches the model instead of vanishing; the Anthropic
+   emit keeps the native context/citations fields instead *)
+let a2c_expand_document_context messages =
+  List.map
+    (fun message ->
+      { message with
+        a2c_parts =
+          List.concat_map
+            (function
+              | A2c_document
+                  (url, filename, cache, Some context, citations)
+                when context <> "" ->
+                  [ A2c_text (context, None);
+                    A2c_document
+                      (url, filename, cache, None, citations) ]
+              | part -> [ part ])
+            message.a2c_parts })
+    messages
 
 (* parseContent (tool_result content). Anthropic image blocks
    ({type:image, source:{...}}) are also carried so
@@ -7772,7 +7813,7 @@ let a2c_parse_content value =
                        && String.sub url 0 5 = "data:"
                        && not (contains_sub url "data:image/")
                      then
-                       Some (A2c_document (url, None, cache))
+                       Some (A2c_document (url, None, cache, None, None))
                      else Some (A2c_image (url, cache))
                  | _ -> None)
           | _ -> None)
@@ -8119,7 +8160,10 @@ let a2c_translate_request body model =
             } ]
         else messages
       in
-      let messages = a2c_repair_tool_pairs messages in
+      let messages =
+        a2c_expand_document_context
+          (a2c_repair_tool_pairs messages)
+      in
       let tools =
         match get "tools" record with
         | Some (Json.Array items) ->
@@ -8203,7 +8247,7 @@ let a2c_translate_request body model =
                                Json.Object
                                  [ ("url", Json.String url) ] )
                            ])
-                  | A2c_document (url, filename, _) ->
+                  | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
                   | A2c_text _ -> None)
                 message.a2c_parts
@@ -8244,7 +8288,7 @@ let a2c_translate_request body model =
                                  Json.Object
                                    [ ("url", Json.String url) ] )
                              ]
-                       | A2c_document (url, filename, _) ->
+                       | A2c_document (url, filename, _, _, _) ->
                            a2c_chat_file_block url filename)
                      message.a2c_parts)
               else
@@ -9400,6 +9444,10 @@ let xp_unique_tools tools =
     tools
 
 let xp_emit_chat req =
+  let req =
+    { req with
+      xp_messages = a2c_expand_document_context req.xp_messages }
+  in
   let messages = ref [] in
   (match req.xp_instructions with
    | Some text when text <> "" ->
@@ -9435,7 +9483,7 @@ let xp_emit_chat req =
                          ( "image_url",
                            Json.Object
                              [ ("url", Json.String url) ] ) ])
-              | A2c_document (url, filename, _) ->
+              | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
               | A2c_text _ -> None)
             message.a2c_parts
@@ -9470,7 +9518,7 @@ let xp_emit_chat req =
                            ( "image_url",
                              Json.Object
                                [ ("url", Json.String url) ] ) ]
-                   | A2c_document (url, filename, _) ->
+                   | A2c_document (url, filename, _, _, _) ->
                        a2c_chat_file_block url filename)
                  message.a2c_parts)
           else
@@ -9580,6 +9628,10 @@ let xp_responses_file_block url filename =
         ("file_data", Json.String url) ]
 
 let xp_emit_responses req =
+  let req =
+    { req with
+      xp_messages = a2c_expand_document_context req.xp_messages }
+  in
   let input = ref [] in
   List.iter
     (fun message ->
@@ -9593,7 +9645,7 @@ let xp_emit_responses req =
                        [ ("type", Json.String "input_image");
                          ("image_url", Json.String url);
                          ("detail", Json.String "high") ])
-              | A2c_document (url, filename, _) ->
+              | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
               | A2c_text _ -> None)
             message.a2c_parts
@@ -9647,7 +9699,7 @@ let xp_emit_responses req =
                                [ ( "type",
                                    Json.String "input_image" );
                                  ("image_url", Json.String url) ]
-                         | A2c_document (url, filename, _) ->
+                         | A2c_document (url, filename, _, _, _) ->
                              xp_responses_file_block url filename)
                        message.a2c_parts) ) ]
             :: !input
@@ -9748,12 +9800,27 @@ let xp_anthropic_image_block url =
             [ ("type", Json.String "url");
               ("url", Json.String url) ] ) ]
 
-let xp_anthropic_document_block url filename =
+let xp_anthropic_document_block url filename cache context
+    citations =
   let title =
-    match filename with
-    | Some name when name <> "" ->
-        [ ("title", Json.String name) ]
-    | _ -> []
+    (match filename with
+     | Some name when name <> "" ->
+         [ ("title", Json.String name) ]
+     | _ -> [])
+    @ (match context with
+       | Some text when text <> "" ->
+           [ ("context", Json.String text) ]
+       | _ -> [])
+    @ (match citations with
+       | Some enabled ->
+           [ ( "citations",
+               Json.Object [ ("enabled", Json.Bool enabled) ] )
+           ]
+       | None -> [])
+    @
+    match cache with
+    | Some cache -> [ ("cache_control", cache) ]
+    | None -> []
   in
   if String.length url > 5 && String.sub url 0 5 = "data:" then
     match String.index_opt url ',' with
@@ -9802,9 +9869,11 @@ let xp_emit_anthropic req =
               (function
                 | A2c_image (url, _) ->
                     Some (xp_anthropic_image_block url)
-                | A2c_document (url, filename, _) ->
+                | A2c_document
+                    (url, filename, cache, context, citations) ->
                     Some
-                      (xp_anthropic_document_block url filename)
+                      (xp_anthropic_document_block url filename
+                         cache context citations)
                 | A2c_text _ -> None)
               message.a2c_parts
           in
@@ -9843,8 +9912,10 @@ let xp_emit_anthropic req =
                       ("text", Json.String text) ]
               | A2c_image (url, _) ->
                   xp_anthropic_image_block url
-              | A2c_document (url, filename, _) ->
-                  xp_anthropic_document_block url filename)
+              | A2c_document
+                  (url, filename, cache, context, citations) ->
+                  xp_anthropic_document_block url filename cache
+                    context citations)
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -9967,6 +10038,10 @@ let xp_gemini_document_part url =
     url
 
 let xp_emit_gemini req =
+  let req =
+    { req with
+      xp_messages = a2c_expand_document_context req.xp_messages }
+  in
   let call_names = Hashtbl.create 16 in
   List.iter
     (fun message ->
@@ -10022,7 +10097,7 @@ let xp_emit_gemini req =
             (function
               | A2c_image (url, _) ->
                   Some (xp_gemini_image_part url)
-              | A2c_document (url, _, _) ->
+              | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
               | A2c_text _ -> None)
             message.a2c_parts
@@ -10043,7 +10118,7 @@ let xp_emit_gemini req =
                       (Json.Object [ ("text", Json.String text) ])
               | A2c_image (url, _) ->
                   Some (xp_gemini_image_part url)
-              | A2c_document (url, _, _) ->
+              | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url))
             message.a2c_parts
           @ List.map
