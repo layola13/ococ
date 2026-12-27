@@ -9,6 +9,22 @@
    the original binary: --version stays opencode v2.6.6). *)
 let app_channel, version = Cli_wire.release_identity ()
 
+(* The real OAuth refresh transport for MCP registries: one form
+   POST through Mcp_remote.http_request, carrying the request's
+   extra headers (the server's configured headers when the
+   token endpoint shares its origin, computed by the wiring). *)
+let mcp_refresh_send (request : Oauth_refresh.token_request) =
+  match
+    Mcp_remote.http_request ~method_name:"POST" ~url:request.url
+      ~headers:
+        (("Content-Type", request.content_type)
+        :: ("Accept", "application/json")
+        :: request.headers)
+      ~body:request.body ~timeout_ms:30_000 ()
+  with
+  | Ok response -> Ok (response.status, response.body)
+  | Error error -> Error (Mcp_remote.error_to_string error)
+
 let global_flags =
   String.concat "\n"
     [
@@ -2314,11 +2330,11 @@ type context = {
      down this file), plugin transform commands/default model and
      the loaded plugin host. *)
   formatter : Formatter.t;
-  identity_service : unit option ref;
+  identity_service : Identity.service option ref;
   goal : Goal_wire.t option ref;
   mutable plugin_commands : (string * string option) list;
   mutable plugin_default_model : Model_ref.t option;
-  mutable plugin_wiring : Lite_stub.Plugin_wiring.t option;
+  mutable plugin_wiring : Plugin_wiring.t option;
   (* Server plugin load deferred off the TUI first frame
      (root_tui); run once by the startup thread, merging plugin
      agents/catalog/commands into this context. *)
@@ -2328,9 +2344,6 @@ type context = {
      took ~0.5s before any paint. The startup thread runs this;
      a turn submitted before it lands waits in ensure_catalog. *)
   deferred_catalog_load : (unit -> unit) option ref;
-  (* Expand a snapshot-filtered catalog to the full decode (lite:
-     a provider outside the usable set just connected). *)
-  expand_catalog_load : (unit -> unit) option ref;
   (* Plugin transform re-apply over the landed catalog, running
      in the background after the catalog itself published (the
      /models picker shows cached/free rows at once instead of
@@ -2448,7 +2461,7 @@ let fff_enabled () =
 
 (* server-process.ts simulation: truthy(OPENCODE_SIMULATE) swaps
    the service graph for the simulation backend. *)
-let simulation_enabled () = false (* lite: simulation backend cut *)
+let simulation_enabled () = truthy_env "OPENCODE_SIMULATE"
 
 let integrations_activated = ref false
 
@@ -2504,15 +2517,181 @@ let discover_sources paths start =
    become model tools for the step; calls invoke over the Drive
    socket with the registration generation captured here, so a
    replaced registration fails the call instead of running stale. *)
-let simulated_tools_snapshot () = (None, [])
+let simulated_tools_snapshot () =
+  if not (simulation_enabled ()) then (None, [])
+  else
+    match Simulated_provider.current_opt () with
+    | None -> (None, [])
+    | Some provider ->
+        let generation, registrations =
+          Simulated_provider.registrations_snapshot provider
+        in
+        let tools =
+          List.map
+            (fun registration ->
+              let name = Simulated_provider.exposed_tool_name registration in
+              let description =
+                Option.value
+                  (Option.bind (Json.find "description" registration)
+                     Json.as_string)
+                  ~default:""
+              in
+              let input_schema =
+                Tool_loop.message_json_of_json
+                  (Option.value (Json.find "inputSchema" registration)
+                     ~default:(Json.Object []))
+              in
+              let output_schema =
+                Option.map Tool_loop.message_json_of_json
+                  (Json.find "outputSchema" registration)
+              in
+              let permission =
+                Option.value
+                  (Option.bind (Json.find "permission" registration)
+                     Json.as_string)
+                  ~default:name
+              in
+              let codemode =
+                match Json.find "options" registration with
+                | Some options ->
+                    Json.find "codemode" options <> Some (Json.Bool false)
+                | None -> true
+              in
+              (* Registry catalog path (simulated-provider.ts
+                 draft.add keeps name + options.namespace): the
+                 Code Mode catalog lists ns.leaf, while the
+                 provider-facing direct name is the exposed
+                 ns_leaf. *)
+              let catalog_path =
+                match Json.find "options" registration with
+                | Some options -> (
+                    match
+                      ( Option.bind (Json.find "namespace" options)
+                          Json.as_string,
+                        Option.bind (Json.find "name" registration)
+                          Json.as_string )
+                    with
+                    | Some namespace, Some leaf -> namespace ^ "." ^ leaf
+                    | _ -> name)
+                | None -> name
+              in
+              ( name,
+                description,
+                input_schema,
+                output_schema,
+                permission,
+                codemode,
+                catalog_path ))
+            registrations
+        in
+        (Some (provider, generation), tools)
 
-let simulated_handler_of _snapshot ~session_id:_ ~agent_id:_ ~message_id:_
-    ~progress:_ =
-  None
+let simulated_handler_of snapshot ~session_id ~agent_id ~message_id
+    ~progress =
+  match snapshot with
+  | None -> None
+  | Some (provider, generation) ->
+      Some
+        (fun name input ->
+          try
+            match
+              Simulated_provider.invoke_tool provider ~name
+                ~input:(Tool_loop.json_of_message_json input) ~session_id
+                ~agent:agent_id ~message_id ~call_id:name
+                ~progress:(fun update ->
+                  match update with
+                  | Json.Object fields ->
+                      progress
+                        (List.map
+                           (fun (key, value) ->
+                             (key, Tool_loop.message_json_of_json value))
+                           fields)
+                  | _ -> ())
+                ~generation:(Some generation) ()
+            with
+            | Error message -> Error message
+            | Ok (structured, content) ->
+                let content =
+                  List.filter_map
+                    (fun part ->
+                      match
+                        Option.bind (Json.find "type" part) Json.as_string
+                      with
+                      | Some "text" ->
+                          Some
+                            (Message.ToolText
+                               {
+                                 text =
+                                   Option.value
+                                     (Option.bind (Json.find "text" part)
+                                        Json.as_string)
+                                     ~default:"";
+                               })
+                      | Some "file" ->
+                          Some
+                            (Message.ToolFile
+                               {
+                                 uri =
+                                   Option.value
+                                     (Option.bind (Json.find "uri" part)
+                                        Json.as_string)
+                                     ~default:"";
+                                 mime =
+                                   Option.value
+                                     (Option.bind (Json.find "mime" part)
+                                        Json.as_string)
+                                     ~default:"";
+                                 name =
+                                   Option.bind (Json.find "name" part)
+                                     Json.as_string;
+                               })
+                      | _ -> None)
+                    content
+                in
+                let content =
+                  if content = [] then
+                    [
+                      Message.ToolText
+                        { text = Json.to_string structured };
+                    ]
+                  else content
+                in
+                Ok
+                  ( content,
+                    Some (Tool_loop.message_json_of_json structured),
+                    None )
+          with Failure message -> Error message)
 
-let simulated_dynamic_handler ~session_id:_ ~agent_id:_ ~message_id:_
-    ~progress:_ =
-  None
+
+(* Code Mode inner calls resolve registrations at call time: the
+   cached host context outlives a single step's snapshot. *)
+let simulated_dynamic_handler ~session_id ~agent_id ~message_id ~progress =
+  if not (simulation_enabled ()) then None
+  else
+    Some
+      (fun name input ->
+        let snapshot, tools = simulated_tools_snapshot () in
+        let exposed =
+          List.find_map
+            (fun (tool_name, _, _, _, _, _, catalog_path) ->
+              if tool_name = name || catalog_path = name then Some tool_name
+              else None)
+            tools
+        in
+        match exposed with
+        | None ->
+          Error
+            (Printf.sprintf
+               "No tool named \"%s\" is currently available. Please use a \
+                tool from the available tool list."
+               name)
+        | Some exposed -> (
+            match
+              simulated_handler_of snapshot ~session_id ~agent_id ~message_id
+                ~progress
+            with
+            | Some handler -> handler exposed input
+            | None -> Error "Drive tool controller is not attached"))
 
 let simulated_permission_list tools =
   List.concat_map
@@ -2625,6 +2804,18 @@ let catalog_fetch_of (paths : Platform.Paths.t) =
 let load_catalog ?on_refresh (paths : Platform.Paths.t) =
   (* Simulation backend (simulation/src/backend): the models route
      answers an empty catalog; providers come from seeded config. *)
+  if simulation_enabled () then begin
+    (* OPENCODE_DRIVE set: DriveManifest.resolve runs at backend
+       startup; an invalid manifest aborts with its message. *)
+    (match Sys.getenv_opt "OPENCODE_DRIVE" with
+    | Some _ ->
+        (* layerDrive: start the backend control websocket; a
+           failed driver installation aborts startup (orDie). *)
+        ignore (Simulated_provider.ensure_started ~version ())
+    | None -> ());
+    []
+  end
+  else
   let singleton = catalog_fetch_of paths in
   let options = singleton.options and fetch = singleton.fetch in
   (match on_refresh with
@@ -2640,10 +2831,6 @@ let load_catalog ?on_refresh (paths : Platform.Paths.t) =
         ("Failed to load models.dev catalog: " ^ error.Catalog_fetch.message);
       []
   | Ok base ->
-      (* caller derives its working catalog from [base] and holds
-         the reference; the fetch object's retained decoded copies
-         are duplicates from here on (lite stage3) *)
-      Catalog_fetch.release_decoded_copies fetch;
       if
         options.file = None && options.fetch_enabled && base <> []
         && not singleton.thread_started
@@ -2729,12 +2916,12 @@ let load_catalog ?on_refresh (paths : Platform.Paths.t) =
    for commands the original answers from the already-running
    service without waiting on a catalog fetch (auth export). *)
 let load_catalog_cached (paths : Platform.Paths.t) =
+  if simulation_enabled () then []
+  else
     let singleton = catalog_fetch_of paths in
     match Catalog_fetch.get singleton.fetch with
     | Error _ -> []
-    | Ok base ->
-        Catalog_fetch.release_decoded_copies singleton.fetch;
-        base
+    | Ok base -> base
 
 (* Config discovery/load only, without store/catalog/plugins:
    for flag checks the original resolves before starting or
@@ -2767,11 +2954,102 @@ let console_connection : string option ref = ref None
 let console_watch_wake_hook : (context -> string -> unit) option ref =
   ref None
 
-(* Lite: console watches are cut; no host to install. Console
-   config discovery below still runs (provider config), only the
-   watch connection/tools are gone. *)
-let install_console_watch_host _ctx = ()
+let console_watch_memory : (string, Json.t) Hashtbl.t = Hashtbl.create 8
 
+let install_console_watch_host ctx =
+  let db = Option.map Store_wiring.db ctx.wired in
+  Console_watch.install_host
+    {
+      Console_watch.storage_get =
+        (fun key ->
+          match db with
+          | Some db -> Kv.get db key
+          | None -> Hashtbl.find_opt console_watch_memory key);
+      storage_set =
+        (fun key value ->
+          match db with
+          | Some db -> Kv.set db key value
+          | None -> Hashtbl.replace console_watch_memory key value);
+      storage_remove =
+        (fun key ->
+          match db with
+          | Some db -> Kv.remove db key
+          | None -> Hashtbl.remove console_watch_memory key);
+      storage_scan =
+        (fun ~prefix ~limit ->
+          match db with
+          | Some db ->
+              List.map
+                (fun (entry : Kv.entry) -> (entry.key, entry.value))
+                (Kv.scan db ~prefix ~limit:(float_of_int limit) ()).entries
+          | None ->
+              Hashtbl.fold
+                (fun key value acc ->
+                  if String.starts_with ~prefix key then
+                    (key, value) :: acc
+                  else acc)
+                console_watch_memory []
+              |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+              |> List.filteri (fun i _ -> i < limit));
+      session =
+        (fun session_id ->
+          match Session_store.get ctx.store session_id with
+          | None -> None
+          | Some session ->
+              let running =
+                match (session.Session.time_busy, session.time_idle) with
+                | Some _busy, None -> true
+                | Some busy, Some idle -> Int64.compare busy idle > 0
+                | None, _ -> false
+              in
+              Some (running, session.parentID));
+      synthetic =
+        (fun ~session_id ~id ~text ~description ~metadata ~delivery
+             ~resume ->
+          (* SyntheticConflictError: the id already made a
+             message, in history or still in the inbox. *)
+          let conflict =
+            (match Session_store.get ctx.store session_id with
+            | Some session ->
+                Session.history session
+                |> List.exists (fun message -> Message.id message = id)
+            | None -> false)
+            || Session_deep.find_inbox ctx.deep id <> None
+          in
+          if conflict then false
+          else begin
+            ignore
+              (Session_deep.admit ctx.deep ~session_id ~id
+                 ~kind:"synthetic"
+                 ~payload:
+                   (Json.Object
+                      ([
+                         ("text", Json.String text);
+                         ("metadata", metadata);
+                       ]
+                      @
+                      match description with
+                      | Some description ->
+                          [ ("description", Json.String description) ]
+                      | None -> []))
+                 ~delivery ~admitted_after:0);
+            Session_deep.set_wake_on_restart ctx.deep ~session_id ~id;
+            if resume then
+              Option.iter
+                (fun wake -> wake ctx session_id)
+                !console_watch_wake_hook;
+            true
+          end);
+      http =
+        (fun ~method_ ~url ~headers ~body ~timeout ->
+          (* Every request here goes to the Console, which reads
+             the User-Agent to tell which OpenCode a member runs. *)
+          Console_watch.http_transport ~method_ ~url
+            ~headers:
+              (("user-agent", user_agent ())
+              :: ("accept", "application/json") :: headers)
+            ~body ~timeout);
+    }
 let wellknown_entries : Config_load.entry list ref = ref []
 
 let insert_remote_entries entries =
@@ -2892,7 +3170,7 @@ let wellknown_http : Wellknown.http =
                 | Unix.WEXITED 0 -> Ok (200, collected.raw)
                 | _ ->
                     Error
-                      (let message = Lite_stub.Http.trim collected.stderr in
+                      (let message = Http_server.trim collected.stderr in
                        if message = "" then "request failed" else message))));
   }
 
@@ -4123,13 +4401,55 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      stops when either no longer holds (opencode.ts publish +
      syncWatches). Headers resolve on every use, so a refreshed
      token is the one sent. *)
-  (* Lite: console watches cut; syncing is a no-op and the
-     console_watch tools stay gated off. *)
-  let sync_console_watches ~connection_id:_ ~server:_ ~metadata:_
-      ~watching:_ =
-    ()
+  let sync_console_watches ~connection_id ~server ~metadata ~watching =
+    if not watching then Console_watch.sync None
+    else
+      let org_id =
+        match List.assoc_opt "orgID" metadata with
+        | Some (Json.String org_id) -> Some org_id
+        | _ -> None
+      in
+      Console_watch.sync
+        (Some
+           {
+             Console_watch.key =
+               Json.to_string
+                 (Json.Array
+                    [
+                      Json.String server;
+                      Json.String connection_id;
+                      (match org_id with
+                      | Some org_id -> Json.String org_id
+                      | None -> Json.Null);
+                    ]);
+             server;
+             headers =
+               (fun () ->
+                 match Credential.active_entry credentials "opencode" with
+                 | Some { Credential.value = Credential.External _; _ }
+                 | None ->
+                     None
+                 | Some { Credential.value; _ } ->
+                     let access, metadata =
+                       match value with
+                       | Credential.OAuth { access; metadata; _ } ->
+                           (access, metadata)
+                       | Credential.Key { key; metadata } -> (key, metadata)
+                       | Credential.External _ -> ("", None)
+                     in
+                     if access = "" then None
+                     else
+                       Some
+                         (Connect.console_headers ~access
+                            ~metadata:(Option.value metadata ~default:[])));
+           })
   in
-  let console_watches_flag () = false in
+  let console_watches_flag () =
+    Server_seed.resolve_flags ~channel:app_channel config_entries
+    |> List.assoc_opt "console_watches"
+    |> Option.map (fun (state : Server_seed.flag_state) -> state.enabled)
+    |> Option.value ~default:false
+  in
   let discover_console catalog =
     let credential =
       match Credential.active_entry credentials "opencode" with
@@ -4140,7 +4460,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     | None ->
         console_entry := None;
         console_connection := None;
-        ();
+        Console_watch.sync None;
         catalog
     | Some ({ id = connection_id; value; _ } : Credential.entry) -> (
         let access, metadata =
@@ -4152,7 +4472,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
         if access = "" then begin
           console_entry := None;
           console_connection := None;
-          ();
+          Console_watch.sync None;
           catalog
         end
         else
@@ -4177,12 +4497,12 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
             else begin
               console_entry := None;
               console_connection := Some connection_id;
-              ();
+              Console_watch.sync None;
               catalog
             end
           in
           match
-            Lite_stub.console_http_transport ~method_:"GET"
+            Console_watch.http_transport ~method_:"GET"
               ~url:(Connect.console_config_url ~server)
               ~headers:
                 (("user-agent", user_agent ())
@@ -4194,7 +4514,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
           | Ok (404, _, _) | Ok (401, _, _) | Ok (403, _, _) ->
               console_entry := None;
               console_connection := Some connection_id;
-              ();
+              Console_watch.sync None;
               catalog
           | Ok (status, response_headers, body)
             when status >= 200 && status < 300 -> (
@@ -4232,7 +4552,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
                         ~metadata:(Option.value metadata ~default:[])
                         ~watching:
                           ((not denied)
-                          && List.mem_assoc Lite_stub.console_header
+                          && List.mem_assoc Console_watch.header
                                response_headers
                           && console_watches_flag ());
                       console_entry := Some entry;
@@ -4568,16 +4888,8 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     in
     Claude_agent.inject_catalog ?price_source overlaid saved
   in
-  (* Lite: only usable providers are decoded (free + configured
-     + connected + env-keyed), as --mem 32 did. The full catalog
-     is ~10.5k models; retaining it after first use cost ~6.5 MiB
-     anon at idle (measured stage3). The /connect list itself
-     comes from known_provider_ids + configured + credentials, so
-     the long tail stays listed (names fall back to ids); when a
-     connection lands for a provider outside the decoded set,
-     refresh_connected expands to the full catalog (see
-     expand_catalog below) so its models appear without restart. *)
-  begin
+  (* --mem 32 and below: only usable providers are decoded *)
+  if Gc_policy.minimal_ui () then begin
     let configured =
       List.map fst
         (Option.value (live_config ()).Config.providers ~default:[])
@@ -4616,7 +4928,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      over the seeded registries and their agent/command/provider/
      model snapshots merge back (core/state.ts replay), before the
      free-model transforms run over the merged catalog. *)
-  let plugin_entries, _diagnostics = Lite_stub.Plugin.entries_of_config config in
+  let plugin_entries, _diagnostics = Plugin.entries_of_config config in
   (* plugin/module.ts: plugin.use deny blocks the load. *)
   let plugin_entries =
     let statements =
@@ -4624,7 +4936,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     in
     List.filter
       (fun entry ->
-        let spec = Lite_stub.Plugin.entry_target entry in
+        let spec = Plugin.entry_target entry in
         let target =
           if Filename.is_relative spec then spec
           else
@@ -4711,28 +5023,11 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      Kept so a connection change can re-finalize (paid opencode
      models enable on sign-in, disable on sign-out). *)
   let merged_base = ref !catalog_base in
-  let ctx_ref = ref None in
-  let expand_catalog_hook = ref (fun () -> ()) in
   let refresh_connected () =
     let ids = connected_ids_of () in
     if ids <> !connected_ids then begin
       connected_ids := ids;
       connected := List.mem Free_models.provider_id ids;
-      (* a newly connected provider outside the snapshot-filtered
-         decode: expand to the full catalog first, or its models
-         stay missing until restart (lite stage3) *)
-      if
-        !Models_catalog.snapshot_filter <> None
-        && List.exists
-             (fun id ->
-               not
-                 (List.exists
-                    (fun (snap : Models_catalog.snapshot) ->
-                      snap.provider.id = id
-                      || snap.provider.integration_id = Some id)
-                    !merged_base))
-             ids
-      then (try !expand_catalog_hook () with _ -> ());
       match !ctx_ref with
       | Some ctx ->
           ctx.connected <- !connected;
@@ -4761,7 +5056,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       plugin_wiring = None;
       deferred_plugin_load = ref None;
       deferred_catalog_load = ref None;
-      expand_catalog_load = ref None;
       catalog_plugins_wait = ref None;
       finalize_reloaded_catalog = ref None;
       catalog_mutex = Mutex.create ();
@@ -4866,8 +5160,11 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
    ());
   shell_notice_ctx := Some ctx;
   install_console_watch_host ctx;
-  (* Lite: no console watches / browser attachments to notify
-     on prompt or session move. *)
+  Session_deep.prompt_hook :=
+    (fun session_id ->
+      Console_watch.on_prompt session_id;
+      Browser_tools.on_prompt session_id);
+  Session_deep.moved_hook := Browser_tools.on_session_moved;
   (* Remote documents reload (config.ts): WellKnown.Event.Updated
      and the 10-minute well-known manifest poll re-resolve the
      well-known documents into entries/catalog/agents; a failed
@@ -4939,16 +5236,8 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
    end);
   let plugins_applied = ref false in
   let apply_server_plugins () =
-    (* The deferred catalog load releases [catalog_base] once the
-       base is retained in [merged_base]; a plugin load that runs
-       after it (the --prompt / line-home startup thread ensures
-       the catalog first) must transform that retained base, not
-       the released empty one -- loading over [] clobbered
-       ctx.catalog and the first turn settled provider.no-route
-       for configured providers. *)
-    let base = if !catalog_base <> [] then !catalog_base else !merged_base in
     let agents, catalog, plugin_commands, plugin_default_model, plugin_wiring =
-      load_server_plugins agents base
+      load_server_plugins agents !catalog_base
     in
     ctx.agents <- agents;
     merged_base := catalog;
@@ -4959,31 +5248,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     plugins_applied := true;
     integrations_activated := true
   in
-  (* Expand the snapshot-filtered decode to the full catalog
-     (lite stage3): clear the filter, drop any filtered pending/
-     cached copies so populate re-decodes unfiltered, recompute
-     and re-apply plugin transforms. Idempotent once expanded. *)
-  let expand_catalog () =
-    if !Models_catalog.snapshot_filter <> None then begin
-      Models_catalog.snapshot_filter := None;
-      let singleton = catalog_fetch_of paths in
-      Catalog_fetch.release_transient singleton.fetch;
-      Catalog_fetch.invalidate singleton.fetch;
-      Catalog_fetch.release_decoded_copies singleton.fetch;
-      let base = compute_catalog () in
-      catalog_base := base;
-      ctx.config_entries <- insert_console_entry ctx.config_entries;
-      if !plugins_applied then apply_server_plugins ()
-      else begin
-        merged_base := base;
-        ctx.catalog <- finalize_catalog base
-      end;
-      catalog_base := [];
-      Gc_policy.request_compact ()
-    end
-  in
-  expand_catalog_hook := expand_catalog;
-  ctx.expand_catalog_load := Some expand_catalog;
   if defer_catalog then
     ctx.deferred_catalog_load :=
       Some
@@ -5006,7 +5270,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
              out (ensure_catalog_full). *)
           merged_base := base;
           ctx.catalog <- finalize_catalog base;
-          catalog_base := [];
           (match !catalog_loaded_hook with
            | Some hook -> (try hook ctx with _ -> ())
            | None -> ());
@@ -5050,14 +5313,39 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
   else apply_server_plugins ();
   ctx
 
-(* Run a deferred server-plugin load exactly once (TUI startup
-   thread); no-op when plugins already loaded synchronously. *)
+(* Run a deferred server-plugin load exactly once; no-op when
+   plugins already loaded synchronously. Serialized: a turn that
+   arrives while the background lazy load is mid-flight waits for
+   it (plugin tools/providers must be in the surface), instead of
+   seeing the cleared ref and routing without plugins. *)
+let deferred_plugin_mutex = Mutex.create ()
+
 let run_deferred_plugins ctx =
-  match !(ctx.deferred_plugin_load) with
-  | Some load ->
-      ctx.deferred_plugin_load := None;
-      (try load () with _ -> ())
-  | None -> ()
+  Mutex.lock deferred_plugin_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock deferred_plugin_mutex)
+    (fun () ->
+      match !(ctx.deferred_plugin_load) with
+      | Some load ->
+          ctx.deferred_plugin_load := None;
+          let started = Unix.gettimeofday () in
+          (try load () with _ -> ());
+          Tui_wiring.timing_log "plugins.server_lazy_load" started
+      | None -> ())
+
+(* The deferred server-plugin load has not landed yet: still
+   queued, or a background thread is mid-load (the mutex is
+   held; [run_deferred_plugins] then waits it out). A slash
+   command submitted in this window must wake/wait for it
+   instead of resolving against a plugin-less registry. *)
+let deferred_plugins_pending ctx =
+  !(ctx.deferred_plugin_load) <> None
+  ||
+  if Mutex.try_lock deferred_plugin_mutex then begin
+    Mutex.unlock deferred_plugin_mutex;
+    false
+  end
+  else true
 
 (* Run a deferred catalog load exactly once; a turn submitted
    before the startup thread lands it waits here instead of
@@ -5085,6 +5373,9 @@ let catalog_models_pending ctx =
    catalog readers) take the published catalog as-is. *)
 let ensure_catalog_full ctx =
   ensure_catalog ctx;
+  (* first turn is a plugin use: wake the lazy server-plugin load
+     now (background thread normally lands it long before) *)
+  run_deferred_plugins ctx;
   match !(ctx.catalog_plugins_wait) with
   | Some wait -> wait ()
   | None -> ()
@@ -5123,7 +5414,7 @@ let ensure_catalog_deadline ctx seconds =
 
 let close_context ctx =
   (match ctx.plugin_wiring with
-   | Some wiring -> Lite_stub.Plugin_wiring.shutdown wiring
+   | Some wiring -> Plugin_wiring.shutdown wiring
    | None -> ());
   match ctx.wired with Some wired -> Store_wiring.close wired | None -> ()
 
@@ -5205,12 +5496,13 @@ let default_model_ref ctx : Message.model_ref option =
 (* The Oauth_exec env builder lives with the auth section below;
    runner_config (above it) reaches it through this hook, filled
    at module load before any command runs. *)
-let oauth_env_hook : (context -> unit) option ref = ref None
+let oauth_env_hook : (context -> Oauth_exec.env) option ref = ref None
 
 (* Identity service / goal plugin builders live with the auth and
    turn sections below; load_context callers reach them through
    these hooks, filled at module load before any command runs. *)
-let identity_service_hook : (context -> unit) option ref = ref None
+let identity_service_hook : (context -> Identity.service) option ref =
+  ref None
 
 let goal_hook : (context -> Goal_wire.t) option ref = ref None
 
@@ -5232,6 +5524,17 @@ let plugin_action_hook :
 (* External TUI plugin host lifecycle (startup auto-load, command
    table feed, keymap dispatch) lives with the plugin section. *)
 let tui_plugin_startup_hook : (context -> unit) option ref = ref None
+
+(* Context for on-demand TUI plugin wake (slash dispatch before
+   the lazy background load lands); set by root_tui at entry. *)
+let tui_plugin_ctx : context option ref = ref None
+
+(* A TUI plugin startup pass has completed (background lazy
+   load or an on-demand wake): slash wake then resolves from
+   the loaded commands only, without rescanning the plugin
+   inventory on every unknown slash. The deferred-install
+   retry in the wake still runs while server plugins pend. *)
+let tui_plugins_started = ref false
 
 (* Video recovery sweep (restart.ts recoverVideoJob): the original
    sweeps on managed/embedded server boot, and the TUI autostarts
@@ -5272,12 +5575,12 @@ let start_video_recovery ctx =
          ())
 
 let tui_plugin_commands_hook :
-    (unit -> Lite_stub.Tui_plugin_js.command list) option ref =
+    (unit -> Tui_plugin_js.command list) option ref =
   ref None
 
 let tui_plugin_slots_hook :
-    (Lite_stub.Tui_plugin_js.slot_input ->
-     (string * string * string) list * Lite_stub.Tui_plugin_js.panel_event list)
+    (Tui_plugin_js.slot_input ->
+     (string * string * string) list * Tui_plugin_js.panel_event list)
     option
     ref =
   ref None
@@ -5289,26 +5592,35 @@ let tui_plugin_panel_hook :
 let tui_plugin_panel_close_hook : (unit -> unit) option ref = ref None
 
 let tui_plugin_pending_dialogs_hook :
-    ((Lite_stub.Tui_plugin_js.dialog_request -> Json.t) ->
-     bool * Lite_stub.Tui_plugin_js.toast list)
+    ((Tui_plugin_js.dialog_request -> Json.t) ->
+     bool * Tui_plugin_js.toast list)
     option
     ref =
   ref None
 
 let tui_plugin_dispatch_hook :
-    ((Lite_stub.Tui_plugin_js.dialog_request -> Json.t) ->
-     (Lite_stub.Tui_plugin_js.toast -> unit) ->
+    ((Tui_plugin_js.dialog_request -> Json.t) ->
+     (Tui_plugin_js.toast -> unit) ->
      string ->
      string option ->
      string ->
-     Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
+     Tui_plugin_js.toast list * Json.t option * Json.t option
      * string option * string option * string option
      * string option)
     option
     ref =
   ref None
 
-let identity_service_of _ctx = None
+let identity_service_of ctx =
+  match !(ctx.identity_service) with
+  | Some service -> Some service
+  | None -> (
+      match !identity_service_hook with
+      | None -> None
+      | Some build ->
+          let service = build ctx in
+          ctx.identity_service := Some service;
+          Some service)
 
 let goal_of ctx =
   (* config "-opencode.goal" (plugin supervisor remove) disables
@@ -5316,7 +5628,7 @@ let goal_of ctx =
      re-adding it re-enables. Checked per call so config reload
      takes effect; disabling disposes timers + the loaded
      instance reachability, as scope disposal does. *)
-  if not (Lite_stub.Plugin.builtin_enabled_of_config ctx.config Goal.plugin_id) then begin
+  if not (Plugin.builtin_enabled_of_config ctx.config Goal.plugin_id) then begin
     (match !(ctx.goal) with
      | Some goal -> Goal_wire.clear_current goal
      | None -> ());
@@ -5577,13 +5889,13 @@ let policy_of (agent : Agent.info) (session : Session.t) =
   Permission.from_rules
     [
       agent.Agent.permissions;
-      Lite_stub.browser_access_deny_rules;
+      Browser_connection.access_deny_rules;
       Permission.rules_of_json session.Session.permissions;
     ]
 
 let agent_policy_of (agent : Agent.info) =
   Permission.from_rules
-    [ agent.Agent.permissions; Lite_stub.browser_access_deny_rules ]
+    [ agent.Agent.permissions; Browser_connection.access_deny_rules ]
 
 
 (* System prompt assembly (session/model-request.ts baseTranscript +
@@ -5960,15 +6272,54 @@ let reference_service_of ?directory ctx =
       end;
       service
 
-let namespace_mcp_registry : Lite_stub.Mcp_wiring.t option ref = ref None
+let namespace_mcp_registry : Mcp_wiring.t option ref = ref None
 
 (* ---------- skill resolution ---------- *)
 
 (* MCP-origin skills (plugin/mcp-skill.ts) over the connected MCP
    registry, when one exists: listed skills register as
    server:name, confirmed ones resolve by SKILL.md URI. *)
-(* Lite: no MCP-origin skills. *)
-let mcp_skill_registry () = None
+let mcp_skill_registry_cache :
+    (Mcp_wiring.t * Mcp_skill.registry) option ref =
+  ref None
+
+let mcp_skill_registry () =
+  match !namespace_mcp_registry with
+  | None -> None
+  | Some registry -> (
+      match !mcp_skill_registry_cache with
+      | Some (owner, cached) when owner == registry -> Some cached
+      | _ ->
+          let created =
+            Mcp_skill.create
+           ~read_skill:(fun ~server ~entry ~file ->
+             match
+               Mcp_wiring.read_skill registry ~server entry ?ref:file ()
+             with
+             | Ok (file : Mcp.skill_file) ->
+                 let bytes =
+                   match (file.text, file.blob) with
+                   | Some text, _ -> text
+                   | None, Some blob -> blob
+                   | None, None -> ""
+                 in
+                 Ok { Mcp_skill.body = file.text; bytes }
+             | Error (`Mismatch mismatch) ->
+                 Error
+                   (`Mismatch
+                      ( (match mismatch.Mcp.check with
+                        | `Unlisted -> "unlisted"
+                        | `Size -> "size"
+                        | `Digest -> "digest"
+                        | `Frontmatter -> "frontmatter"),
+                        mismatch.Mcp.message ))
+             | Error (`Failed message) -> Error (`Failed message))
+              ~get_skill:(fun ~server ~uri ->
+                Mcp_wiring.get_skill registry ~server ~uri)
+              (Mcp_wiring.skills registry)
+          in
+          mcp_skill_registry_cache := Some (registry, created);
+          Some created)
 
 (* Builtin skills (plugin/skill.ts, codemode-agents.ts): registered
    first, config/MCP skills override by id keeping position. *)
@@ -6149,7 +6500,7 @@ let skills_of ?directory ctx =
     match ctx.plugin_wiring with
     | None -> []
     | Some wiring ->
-        Lite_stub.Plugin_transform.registry_skills wiring.Lite_stub.Plugin_wiring.registry
+        Plugin_transform.registry_skills wiring.Plugin_wiring.registry
         |> List.filter_map (fun (id, item) ->
                let string_field name =
                  match Json.find name item with
@@ -6215,7 +6566,19 @@ let skills_of ?directory ctx =
                 (Managed_policy.statements_of_entries ctx.config_entries)
                 "skill.use" skill.id))
   in
-  local
+  match mcp_skill_registry () with
+  | None -> local
+  | Some registry ->
+      let local_ids = List.map (fun (s : Instructions.skill) -> s.id) local in
+      local
+      @ List.filter
+          (fun (s : Instructions.skill) ->
+            not (List.mem s.id local_ids)
+            && not
+                 (Managed_policy.denied
+                    (Managed_policy.statements_of_entries ctx.config_entries)
+                    "skill.use" s.id))
+          (Mcp_skill.skills registry)
 
 let system_parts_for ?directory ?session ctx agent =
   let paths = Platform.Paths.current () in
@@ -6239,7 +6602,7 @@ let system_parts_for ?directory ?session ctx agent =
     | None -> []
     | Some registry -> (
         match
-          Lite_stub.Mcp_wiring.guidance_summaries
+          Mcp_wiring.guidance_summaries
             ~policy:
               (match session with
                | Some session -> policy_of agent session
@@ -6307,7 +6670,7 @@ let system_parts_for ?directory ?session ctx agent =
      an error and never reaches the model. See Prompt_guard. *)
   (match ctx.plugin_wiring with
    | Some wiring
-     when Lite_stub.Plugin_wiring.has_hook_point wiring ~domain:"session"
+     when Plugin_wiring.has_hook_point wiring ~domain:"session"
             ~name:"context" ->
        let tools =
          List.map
@@ -6338,7 +6701,7 @@ let system_parts_for ?directory ?session ctx agent =
            ]
        in
        (match
-          Lite_stub.Plugin_wiring.trigger wiring ~domain:"session" ~name:"context"
+          Plugin_wiring.trigger wiring ~domain:"session" ~name:"context"
             event
         with
         | Error message -> failwith message
@@ -6359,18 +6722,48 @@ let system_parts_for ?directory ?session ctx agent =
 let empty_model_ref : Message.model_ref =
   { id = ""; providerID = ""; variant = None }
 
-(* lite: Code Mode script execution is not included; the execute
-   tool definition and catalog stay byte-identical, dispatch fails
-   with the lite message. *)
+let codemode_hosts : (string, Codemode_exec.host) Hashtbl.t =
+  Hashtbl.create 8
+
+(* codemode/warmup.ts: once per process, background, full Code
+   Mode only, failures ignored. *)
+let codemode_warmup_started = ref false
+
+(* repl.ts forget: session projector (fork/revert) drops warm
+   bindings in every cached codemode host. *)
 let () =
-  Session_deep.repl_forget_hook := (fun _session_id -> ());
-  Session_deep.repl_cancel_hook := (fun _session_id -> ());
-  Sqlite_store.repl_release_hook := (fun _session_id -> ());
-  Tool_loop.execute_hook :=
-    Some
-      (fun _context call ->
-        Tool_loop.failed call "tool.execution"
-          (Lite_stub.unavailable "the execute (Code Mode) tool"))
+  Session_deep.repl_forget_hook :=
+    fun session_id ->
+      Hashtbl.iter
+        (fun _ host -> Codemode_exec.repl_forget host ~session_id)
+        codemode_hosts
+;
+  Session_deep.repl_cancel_hook := Codemode_exec.cancel_session_jobs
+
+(* Inner-tool context of each cached codemode host, so each turn
+   can adopt its surface ask + saved approvals into the host
+   (execute-script tools ask through the same surface as direct
+   tools, not the default reject of the spawning turn). *)
+let codemode_contexts : (string, Tool_loop.context) Hashtbl.t =
+  Hashtbl.create 8
+
+let codemode_asks :
+    (string,
+     (Permission.request -> Permission.reply * string option) ref)
+    Hashtbl.t =
+  Hashtbl.create 8
+
+(* projector session delete: repl.releaseSession warm side. *)
+let () =
+  Sqlite_store.repl_release_hook :=
+    fun session_id ->
+      Codemode_exec.cancel_session_jobs session_id;
+      Hashtbl.iter
+        (fun _ host -> Codemode_exec.repl_forget host ~session_id)
+        codemode_hosts;
+      Hashtbl.remove codemode_hosts session_id;
+      Hashtbl.remove codemode_contexts session_id;
+      Hashtbl.remove codemode_asks session_id
 
 (* worktree_wiring lives with the run command below; the namespace
    tool handler reaches it through this hook, filled at module
@@ -6463,21 +6856,64 @@ let subagent_depth_limit ctx =
    instead of prompting/cancelling locally. *)
 let form_client_attached = ref false
 
-(* Lite: the ACP server is cut (acp.ml not compiled in). The
-   hooks below stay as never-installed seams so retained call
-   sites keep their shape; [acp] itself answers with the explicit
-   lite error. *)
+(* ACP elicitation hook (acp/elicitation.ts): installed by the acp
+   command; form_ask routes credential-free question/websearch
+   forms through elicitation/create, others cancel unshown. *)
+(* ACP live child updates: installed while the ACP server serves;
+   subagent start/settle report child status through it (turn.ts
+   ChildUpdate). Root is the parent session for a direct child. *)
 let acp_child_sink :
-    (root_session_id:string -> unit -> unit -> unit) option ref =
+    (root_session_id:string ->
+     Acp.child_session ->
+     Acp.child_event ->
+     unit)
+    option
+    ref =
   ref None
 
-let acp_child_of _ctx (_session : Session.t) = None
+(* translate.ts childCreated: depth is parent depth + 1 (root
+   children are 1), title is the session title, root is the
+   topmost ancestor. *)
+let acp_child_of ctx (session : Session.t) =
+  match session.parentID with
+  | None -> None
+  | Some parent_id ->
+      let rec walk depth seen id =
+        if List.mem id seen then (depth, id)
+        else
+          match Session_store.get ctx.store id with
+          | Some parent -> (
+              match parent.Session.parentID with
+              | Some grandparent -> walk (depth + 1) (id :: seen) grandparent
+              | None -> (depth, id))
+          | None -> (depth, id)
+      in
+      let depth, root_session_id = walk 1 [ session.id ] parent_id in
+      Some
+        ( root_session_id,
+          {
+            Acp.child_id = session.id;
+            parent_id;
+            depth;
+            child_title = session.title;
+          } )
 
-let acp_child_status _ctx ~child_id:_ _status _error = ()
+let acp_child_status ctx ~child_id status error =
+  match (!acp_child_sink, Session_store.get ctx.store child_id) with
+  | Some sink, Some session -> (
+      match acp_child_of ctx session with
+      | Some (root_session_id, child) ->
+          sink ~root_session_id child (Acp.Child_status { status; error })
+      | None -> ())
+  | _ -> ()
 
+(* Child internal updates (translate.ts route): installed by the
+   acp command; a child session's stream_turn emits through its
+   own translator so text/tool updates project as child updates
+   instead of merging into the parent turn. *)
 let acp_child_emit_hook :
     (root_session_id:string ->
-     unit ->
+     Acp.child_session ->
      cwd:string ->
      (Turn.event -> unit) option)
     option
@@ -6520,13 +6956,15 @@ let acp_title_hook :
 (* session.renamed funnel (session.ts rename + title.ts): every
    title write publishes to ACP (session_info_update) and serve
    SSE (session.renamed) alike; producers register here. *)
-let title_event_producer : unit option ref = ref None
+let title_event_producer : Server_events.t option ref = ref None
 
 let notify_title_changed ~session_id ~title =
   (match !acp_title_hook with
    | Some hook -> hook ~session_id ~title
    | None -> ());
-  ignore (!title_event_producer, session_id, title)
+  match !title_event_producer with
+  | Some producer -> Server_events.session_renamed producer ~session_id ~title
+  | None -> ()
 
 (* ACP slash command execution (turn.ts submit -> session.command):
    execute_server_command is defined with the serve section below;
@@ -6551,7 +6989,7 @@ let acp_command_hook :
 let tui_server_command_hook :
     (context ->
      directory:string ->
-     mcp_registry:Lite_stub.Mcp_wiring.t ->
+     mcp_registry:Mcp_wiring.t ->
      session_id:string ->
      name:string ->
      args:string ->
@@ -6898,6 +7336,50 @@ let form_ask ctx = form_ask_deep ctx.deep
    terminal prompt, or a server client poll. Without this the
    elicitation only registered and polled, so a TUI user never
    saw the URL/form request and the tool call hung. *)
+let () =
+  Mcp_wiring.elicitation_present_hook :=
+    Some
+      (fun deep (request : Mcp.form_request) ->
+        let fields =
+          List.map
+            (fun (field : Auth_login.form_field) ->
+              Form_present.make_field ~key:field.key ?title:field.title
+                ?description:field.description ~required:field.required
+                ~custom:field.custom ~hidden:field.hidden
+                ~has_options:field.has_options
+                ?default:field.default
+                ~options:
+                  (List.map
+                     (fun (value, label) ->
+                       ( value,
+                         label,
+                         List.assoc_opt value field.option_descriptions ))
+                     field.options)
+                ?format:field.format ?min_length:field.min_length
+                ?max_length:field.max_length ?pattern:field.pattern
+                ?placeholder:field.placeholder ?minimum:field.minimum
+                ?maximum:field.maximum ?min_items:field.min_items
+                ?max_items:field.max_items
+                ~when_:
+                  (List.map
+                     (fun (key, op, value) ->
+                       {
+                         Form_present.when_key = key;
+                         when_op = op;
+                         when_value = value;
+                       })
+                     field.when_)
+                ?url:field.url field.field_type)
+            request.fields
+        in
+        match
+          form_ask_deep deep ~session_id:request.session_id
+            ~title:request.title ~metadata:request.metadata ~fields
+            ?form_id:request.id ()
+        with
+        | Form_answered answer -> Mcp.Answered answer
+        | Form_cancelled _ -> Mcp.Not_answered)
+
 let question_ask_of ctx =
   fun (request : Tool_task.Question.form_request) ->
     let fields =
@@ -7780,7 +8262,19 @@ let skill_resolve_of ctx ~session =
     with
     | Some _ as found -> Ok found
     | None -> (
-        Ok None)
+        (* server:SKILL.md-uri addresses confirm through skills/get. *)
+        match mcp_skill_registry () with
+        | None -> Ok None
+        | Some registry -> (
+            match Mcp_skill.resolve registry id with
+            | Error message -> Error message
+            | Ok None -> Ok None
+            | Ok (Some resolved) ->
+                Ok
+                  (List.find_opt
+                     (fun (skill : Instructions.skill) ->
+                       skill.id = resolved)
+                     (Mcp_skill.skills registry))))
 
 (* SessionInstructions.discover: after a successful read, nearby
    AGENTS.md/CLAUDE.md (below the cwd/location, already covered
@@ -7881,7 +8375,18 @@ let instruction_discover_of ctx ~session =
 (* ---------- wait / cancel ---------- *)
 
 let wait_jobs_of _ctx ~session =
-  let codemode = [] in
+  let codemode =
+    Codemode_exec.job_snapshots session.Session.id
+    |> List.map (fun (job : Codemode_exec.job_snapshot) ->
+           Tool_hooks.Wait.job ~id:job.id ~session_id:session.Session.id
+             ~kind:"codemode" ~status:job.status
+             ~started_ms:(int_of_float (job.started_at *. 1000.))
+             ?completed_ms:
+               (Option.map
+                  (fun at -> int_of_float (at *. 1000.))
+                  job.completed_at)
+             ())
+  in
   let subagents =
     with_subagent_jobs (fun () ->
         Hashtbl.fold
@@ -7962,7 +8467,7 @@ let wait_handler_of ctx ~session =
             let settled =
               List.exists
                 (fun id ->
-                  match None with
+                  match Codemode_exec.job_status id with
                   | Some status -> status <> "running"
                   | None -> (
                       match Background_jobs.find session.Session.id id with
@@ -8004,10 +8509,29 @@ let wait_handler_of ctx ~session =
                        output_length = Some (String.length job.body);
                      }
                | _ -> None))
-        @ []
+        @ (claimable
+        |> List.filter_map (fun id ->
+               Codemode_exec.job_snapshots session.Session.id
+               |> List.find_opt (fun (job : Codemode_exec.job_snapshot) ->
+                      job.id = id && job.status <> "running")
+               |> Option.map (fun (job : Codemode_exec.job_snapshot) ->
+                      {
+                        Tool_hooks.Wait.id = job.id;
+                        status = job.status;
+                        duration_ms =
+                          Option.map
+                            (fun completed ->
+                              max 0
+                                (int_of_float
+                                   ((completed -. job.started_at) *. 1000.)))
+                            job.completed_at;
+                        body = job.body;
+                        output_length = None;
+                      })))
       in
       List.iter
         (fun (entry : Tool_hooks.Wait.finished) ->
+          ignore (Codemode_exec.claim_job entry.id);
           match Background_jobs.find session.Session.id entry.id with
           | Some job -> Background_jobs.claim job
           | None -> ())
@@ -8046,8 +8570,16 @@ let wait_handler_of ctx ~session =
 let cancel_handler_of ctx ~session =
   fun ids ->
     let outcome id =
-      match None with
-      | Some _ -> Tool_hooks.Cancel.Finished
+      let codemode =
+        Codemode_exec.job_snapshots session.Session.id
+        |> List.find_opt (fun (job : Codemode_exec.job_snapshot) ->
+               job.id = id && job.status = "running")
+      in
+      match codemode with
+      | Some _ ->
+          if Codemode_exec.cancel_job ~quiet:true id then
+            Tool_hooks.Cancel.Cancelled
+          else Tool_hooks.Cancel.Finished
       | None -> (
           match Background_jobs.cancel ~quiet:true session.Session.id id with
           | Background_jobs.Cancelled_now -> Tool_hooks.Cancel.Cancelled
@@ -8249,7 +8781,17 @@ let env_secret_retire name value =
    cli/TUI paths (TUI /secret entry, request_secret form flow)
    publish through the same queue so attached clients observe
    the update whichever entry point stored the secret. *)
-let env_secret_publish_updated ?session:_ _ctx ~name:_ ~scope:_ = ()
+let env_secret_publish_updated ?session ctx ~name ~scope =
+  Server_gap.record_event Server_gap.default_state "env_secret.updated"
+    (Json.Object
+       ([ ("name", Json.String name);
+          ( "scope",
+            Json.String (Tool_hooks.Env_secret.scope_to_string scope) ) ]
+       @
+       match scope with
+       | Tool_hooks.Env_secret.Project ->
+           [ ("projectID", Json.String (env_secret_project_id ?session ctx)) ]
+       | Global -> []))
 
 let env_secret_set ?session ctx ~name ~scope ~value =
   match env_secret_validate name value with
@@ -8465,15 +9007,18 @@ let env_secret_handler_of ctx ~session =
    store/deep state, worktree wiring, catalog, server-gap
    artifact/automation/machine state and the MCP wiring. *)
 
-let namespace_gates ?session_id:_ ctx =
+let namespace_gates ?session_id ctx =
   Tool_namespace_wire.gates_of ~machines:(flag_of ctx "machines")
     ~automations:(Option.value ctx.config.Config.automations ~default:true)
     ~artifacts:
       (List.mem "opencode_artifact_create"
          (gated_tools_of ctx).Flag_service.registered)
     ~session_search:(flag_of ctx "sqlite_fts")
-    (* Lite: browser/console_watch gates can never open. *)
-    ~browser:false ~console_watch:false
+    ~browser:
+      (match session_id with
+       | Some session_id -> Browser_tools.is_attached session_id
+       | None -> Browser_tools.any_attached ())
+    ~console_watch:(Console_watch.is_active ())
     ()
 
 (* Artifact provider registry (artifact.ts + opencode-artifacts.ts):
@@ -8482,7 +9027,7 @@ let namespace_gates ?session_id:_ ctx =
 let rec refresh_artifact_providers ctx =
   (* artifact.reload from a JS plugin refreshes the active
      registry immediately, not only on the next explicit refresh. *)
-  Lite_stub.Plugin_wiring.on_artifact_reload (fun () ->
+  Plugin_wiring.on_artifact_reload (fun () ->
       ignore (refresh_artifact_providers ctx));
   let registry = Artifact_provider.create_registry () in
   let local : Artifact_provider.provider =
@@ -8563,7 +9108,7 @@ let rec refresh_artifact_providers ctx =
              match db with
              | Some db -> Kv.remove db key
              | None -> ())
-           ~wakes:false);
+           ~wakes:(Console_watch.is_active ()));
       Artifact_provider.set_default registry
         Artifact_provider.console_provider_id
   | None -> ());
@@ -8572,9 +9117,9 @@ let rec refresh_artifact_providers ctx =
   (match ctx.plugin_wiring with
    | Some wiring ->
        List.iter (Artifact_provider.add registry)
-         (Lite_stub.Plugin_wiring.artifact_providers wiring);
+         (Plugin_wiring.artifact_providers wiring);
        Option.iter (Artifact_provider.set_default registry)
-         (Lite_stub.Plugin_wiring.artifact_default wiring)
+         (Plugin_wiring.artifact_default wiring)
    | None -> ());
   Tool_namespace_wire.artifact_providers := registry;
   Artifact_provider.active := registry;
@@ -8586,6 +9131,8 @@ let artifact_description_of ctx =
 
 let namespace_handler_of ctx ~session ~run_child =
   Tool_namespace_wire.search_db :=
+    Option.map Store_wiring.db ctx.wired;
+  Tool_namespace_wire.artifact_record_db :=
     Option.map Store_wiring.db ctx.wired;
   Tool_namespace_wire.depth_limit := subagent_depth_limit ctx;
   Tool_namespace_wire.on_title_changed := Some notify_title_changed;
@@ -8635,6 +9182,11 @@ let namespace_handler_of ctx ~session ~run_child =
             | None -> ());
       interrupt_session =
         (fun session_id ->
+          List.iter
+            (fun (job : Codemode_exec.job_snapshot) ->
+              if job.status = "running" then
+                ignore (Codemode_exec.cancel_job ~quiet:true job.id))
+            (Codemode_exec.job_snapshots session_id);
           let cancelled_job =
             with_subagent_jobs (fun () ->
                 match Hashtbl.find_opt subagent_jobs session_id with
@@ -8680,13 +9232,14 @@ let namespace_handler_of ctx ~session ~run_child =
                   worktree = session_directory session;
                   start_command = None;
                 } ));
+      server_state = Server_gap.default_state;
       mcp =
         (fun () ->
           match !namespace_mcp_registry with
           | Some registry -> registry
           | None ->
               let registry =
-                Lite_stub.Mcp_wiring.of_config
+                Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
                   ~directory:(session_directory session) ~version
                   ~managed:
                     (Managed_policy.statements_of_entries ctx.config_entries)
@@ -8696,10 +9249,12 @@ let namespace_handler_of ctx ~session ~run_child =
                   ?workspace_id:None (* local location: workspaceID undefined *)
                   ~credentials:ctx.credentials
                   ?identity_service:(identity_service_of ctx)
-                  ~identities:[]
+                  ~identities:
+                    (Identity_wire.configured
+                       (Cli_wire.entries_configs ctx.config_entries))
                   ctx.config
               in
-              ignore (Lite_stub.Mcp_wiring.connect_all registry);
+              ignore (Mcp_wiring.connect_all registry);
               namespace_mcp_registry := Some registry;
               registry);
     }
@@ -8797,13 +9352,566 @@ let () =
             Some (artifact_description_of ctx)
           else None ))
 
-(* Lite: generate/voice/space ops are cut (generate_ops.ml,
-   server_media.ml and friends not compiled in). The
-   generate_image/generate_video tools keep their definitions and
-   descriptions for tool shape and fail loudly at execution (see
-   media_handler_of); pending video-recovery rows are left in
-   place for a full build to resume, shell recovery below still
-   runs. *)
+let media_model_of (model : Models_catalog.model_info) : Tool_media.model =
+  {
+    provider_id = model.provider_id;
+    id = model.id;
+    variants =
+      List.map (fun (variant : Models_catalog.variant) -> variant.id)
+        model.variants;
+    input = model.capabilities.input;
+  }
+
+(* generate.ts providerError + credentials(): a missing
+   credential (no http status) is Unavailable; a provider
+   refusal keeps its reason, status and retryAfterMs
+   (ContentFilter included). *)
+let gen_error_of_session_error (model_ref : Message.model_ref)
+    (error : Session_runner.provider_error) =
+  let session_error = error.Session_runner.error in
+  let message = session_error.message in
+  let status = session_error.status in
+  let retry_after_ms = session_error.retryAfterMs in
+  let provider_request reason =
+    Server_media.Provider_request
+      {
+        provider = model_ref.providerID;
+        reason;
+        message;
+        status;
+        retry_after_ms;
+      }
+  in
+  match session_error.type_ with
+  | "provider.auth" | "auth" when status = None ->
+      Server_media.Unavailable
+        {
+          message = "Generation credentials are unavailable";
+          service = None;
+        }
+  | "provider.auth" | "auth" -> provider_request "authentication"
+  | "rate-limit" | "provider.rate-limit" | "quota" | "provider.quota"
+  | "provider.free-limit" | "provider.go-limit" | "provider.budget-limit"
+  | "provider.model-budget-limit" ->
+      provider_request "rate_limit"
+  | "content-policy" | "content-filter" | "provider.content-filter" ->
+      provider_request "content_filter"
+  | "invalid-request" | "context-overflow" | "payload-too-large"
+  | "media-limit" | "invalid-reasoning" | "provider.invalid-request" ->
+      if status = None then
+        Server_media.Invalid_request { message; field = None }
+      else provider_request "invalid_request"
+  | "unsupported" | "provider.unsupported-operation" | "provider.no-route"
+  | "configuration" ->
+      Server_media.Invalid_request { message; field = None }
+  | "internal" | "provider.internal" | "unknown" | "provider.unknown" ->
+      provider_request
+        (match status with Some (503 | 529) -> "overloaded" | _ -> "provider")
+  | _ -> provider_request "provider"
+
+(* Language-model transcription turn: stateless fresh ses_
+   session (x-opencode-session attribution, nothing stored),
+   verbatim system, ordered text/media parts, no tools,
+   variant passthrough; retryOneShot retries not-run failures
+   at most three times and never ContentFilter. *)
+let language_generate_of ctx ~model:(model : Server_media.model_ref) ~system
+    ~parts ~native_safety =
+  let model_ref : Message.model_ref =
+    { id = model.id; providerID = model.provider; variant = model.variant }
+  in
+  (* Ordered parts ride Message.User.files with a native marker
+     media_lowering lowers verbatim in sequence (text markers
+     decode back to text, media markers to MediaPart); the
+     marker never reaches the wire. *)
+  let marker kind =
+    ( "native",
+      Message.Object
+        [
+          ( "opencode",
+            Message.Object
+              [ ("transcriptionPart", Message.String kind) ] );
+        ] )
+  in
+  let parts_json =
+    List.map
+      (function
+        | Generate_ops.Language_text text ->
+            Message.Object
+              [
+                ("data", Message.String (Ai_core.Media.base64_encode text));
+                ("mime", Message.String "text/plain");
+                marker "text";
+              ]
+        | Generate_ops.Language_media { data; mime } ->
+            Message.Object
+              [
+                ("data", Message.String data);
+                ("mime", Message.String mime);
+                marker "media";
+              ])
+      parts
+  in
+  let request : Session_runner.request =
+    {
+      session_id = Message.create_session_id ();
+      agent = agent_info ctx (default_agent_id ctx);
+      model = model_ref;
+      step = 1;
+      attempt = 1;
+      last_step = false;
+      system = [ system ];
+      history = [ Message.user ~files:parts_json "" ];
+    }
+  in
+  let text = Buffer.create 256 in
+  let usage = ref None in
+  let finish = ref None in
+  let saw_delta = ref false in
+  match
+    Session_runner.retry_one_shot (fun () ->
+        Buffer.clear text;
+        usage := None;
+        finish := None;
+        saw_delta := false;
+        Runner_routing.stream
+          ~on_event:(function
+            | Turn.Text_delta { text = delta; _ } ->
+                saw_delta := true;
+                Buffer.add_string text delta
+            | Turn.Text_end { text = Some whole; _ } when not !saw_delta ->
+                Buffer.add_string text whole
+            | Turn.Step_finish { finish = details; usage = reported; _ }
+            | Turn.Finish { finish = details; usage = reported; _ } ->
+                finish := Some details;
+                (match reported with
+                 | Some _ as reported -> usage := reported
+                 | None -> ())
+            | _ -> ())
+          (runner_config ~tools:[] ~kind:"generate" ~verbatim_system:true
+             ?native_safety ctx)
+          request)
+  with
+  | Ok _ ->
+      Ok
+        {
+          Generate_ops.text = Buffer.contents text;
+          usage = !usage;
+          finish = !finish;
+        }
+  | Error error -> Error (gen_error_of_session_error model_ref error)
+
+let media_env ctx =
+  Generate_ops.make_env ~catalog:ctx.catalog ~credentials:ctx.credentials
+    ~connected_ids:ctx.connected_ids
+    ?db:(Option.map Store_wiring.db ctx.wired)
+    ~directory:(Sys.getcwd ())
+    ~text_generate:(fun ~prompt:_ ~model:_ ->
+      Error
+        (Server_media.Unavailable
+           {
+             message = "Generation credentials are unavailable";
+             service = None;
+           }))
+    ~language_generate:(language_generate_of ctx)
+    ~user_agent:(user_agent ()) ()
+
+let media_gen_error_message = function
+  | Server_media.Unavailable { message; _ } -> message
+  | Server_media.Provider_request { message; _ } -> message
+  | Server_media.Video_not_found { message; _ } -> message
+  | Server_media.Invalid_request { message; _ } -> message
+  | Server_media.Model_not_found { message; _ } -> message
+  | Server_media.Unsupported_model { message; _ } -> message
+
+let media_mkdir_p dir =
+  let rec go path =
+    if path <> "/" && path <> "." && path <> "" && not (Sys.file_exists path)
+    then begin
+      go (Filename.dirname path);
+      Unix.mkdir path 0o700
+    end
+  in
+  go dir
+
+let media_write_file path bytes =
+  media_mkdir_p (Filename.dirname path);
+  let channel = open_out_bin path in
+  output_string channel bytes;
+  close_out channel
+
+let media_read_file path =
+  let channel = open_in_bin path in
+  let length = in_channel_length channel in
+  let bytes = really_input_string channel length in
+  close_in channel;
+  bytes
+
+let media_is_url value =
+  String.starts_with ~prefix:"http://" value
+  || String.starts_with ~prefix:"https://" value
+
+let media_resolve_path ~cwd value =
+  if Filename.is_relative value then Filename.concat cwd value else value
+
+let media_strip_extension path =
+  let base = Filename.basename path in
+  match String.rindex_opt base '.' with
+  | Some dot when dot > 0 ->
+      Filename.concat (Filename.dirname path) (String.sub base 0 dot)
+  | _ -> path
+
+(* background-result notice into the session inbox (synthetic,
+   steer), unless wait already claimed the job inline. With a
+   [notification_id] the synthetic is admitted under that id
+   (the durable job row key); an id already owned by another
+   session is a conflict and returns [false] so the caller keeps
+   the recovery row for the next sweep, while an id already
+   admitted/promoted for this session counts as delivered.
+   [resume:false] admits without waking an idle owner (restart
+   recovery notices). *)
+let deliver_media_notice ctx ~session_id ~kind ~id ~state ?notification_id
+    ?(resume = true) ?path body =
+  match Background_jobs.find session_id id with
+  | Some job when job.claimed || job.quiet_cancelled -> true
+  | _ -> (
+      let notice_id =
+        match notification_id with
+        | Some notification_id -> notification_id
+        | None -> "msg_" ^ Message.Identifier.ascending ()
+      in
+      match Session_deep.find_inbox ctx.deep notice_id with
+      | Some item when item.Session_deep.session_id <> session_id -> false
+      | Some _ -> true
+      | None ->
+          let already_promoted =
+            notification_id <> None
+            &&
+            match Session_store.get ctx.store session_id with
+            | Some session ->
+                Session.history session
+                |> List.exists (fun message -> Message.id message = notice_id)
+            | None -> false
+          in
+          if already_promoted then true
+          else begin
+            let text = Tool_media.background_notice ~kind ~id ~state body in
+            ignore
+              (Session_deep.admit ctx.deep ~session_id ~id:notice_id
+                 ~kind:"synthetic"
+                 ~payload:
+                   (Json.Object
+                      [
+                        ("text", Json.String text);
+                        ( "description",
+                          Json.String
+                            (if kind = "video" then "Video generation"
+                             else "Image generation") );
+                        ( "metadata",
+                          Json.Object
+                            ([
+                               ( "source",
+                                 Json.String
+                                   (match kind with
+                                    | "video" -> "generate_video"
+                                    | "image" -> "generate_image"
+                                    | other -> other) );
+                               ("jobID", Json.String id);
+                               ("state", Json.String state);
+                             ]
+                            @
+                            match path with
+                            | Some path -> [ ("path", Json.String path) ]
+                            | None -> []) );
+                      ])
+                 ~delivery:"steer" ~admitted_after:0);
+            if resume then wake_for_notice ctx session_id;
+            true
+          end)
+
+(* VideoGenerateTool.track: wait for the video, copy each blob to
+   videoPath(path, index), admit the notice under the notification
+   id. The single registration entry shared by the generate_video
+   tool and restart recovery (Job_recovery.track persists the
+   running row before forking). *)
+let track_video ctx ~session_id ~notification_id ~video_id ~path ~model
+    ~target ~agent ~resume =
+  let env = media_env ctx in
+  let db = Option.map Store_wiring.db ctx.wired in
+  let recovery =
+    { Job_recovery.session_id; path; video_id; target }
+  in
+  let record = Job_recovery.make_record ~notification_id ~recovery () in
+  (* videos.wait over the KV polling layer: poll video_get until
+     the job settles, keeping each result video for copy_blob. *)
+  let videos_by_index = Hashtbl.create 4 in
+  let wait () =
+    let deadline = Unix.gettimeofday () +. 7200. in
+    let rec poll () =
+      match Background_jobs.find session_id video_id with
+      | Some job when job.Background_jobs.status = Background_jobs.Cancelled
+        ->
+          Error "cancelled"
+      | _ -> (
+          match Generate_ops.video_get env video_id with
+          | Error error -> Error (media_gen_error_message error)
+          | Ok result -> (
+              let status =
+                Option.bind (Json.find "status" result) Json.as_string
+              in
+              match status with
+              | Some "completed" ->
+                  let videos =
+                    match Json.find "videos" result with
+                    | Some (Json.Array items) -> items
+                    | _ -> (
+                        match Json.find "blobs" result with
+                        | Some (Json.Array items) ->
+                            List.map
+                              (fun blob ->
+                                Json.Object
+                                  [
+                                    ( "data",
+                                      Json.String
+                                        (match
+                                           Option.bind
+                                             (Json.find "id" blob)
+                                             Json.as_string
+                                         with
+                                         | Some blob_id -> (
+                                             match
+                                               Generate_ops.video_blob_bytes
+                                                 env blob_id
+                                             with
+                                             | Some bytes ->
+                                                 Generate_ops.base64_encode
+                                                   bytes
+                                             | None -> "")
+                                         | None -> "") );
+                                  ])
+                              items
+                        | _ -> [])
+                  in
+                  if videos = [] then
+                    Error
+                      (match model with
+                       | Some model -> model ^ " returned no video."
+                       | None -> "The video model returned no video.")
+                  else begin
+                    List.iteri
+                      (fun index video ->
+                        Hashtbl.replace videos_by_index index video)
+                      videos;
+                    Ok
+                      (List.mapi
+                         (fun index _ -> string_of_int index)
+                         videos)
+                  end
+              | Some "error" ->
+                  Error
+                    (Option.value
+                       (Option.bind (Json.find "error" result) Json.as_string)
+                       ~default:"generation failed")
+              | _ ->
+                  if Unix.gettimeofday () >= deadline then
+                    Error "Video generation timed out after 30 minutes."
+                  else begin
+                    Thread.delay 5.;
+                    poll ()
+                  end))
+    in
+    poll ()
+  in
+  let copy_blob ~index ~target ~blob:_ =
+    match Hashtbl.find_opt videos_by_index index with
+    | None -> Error "no video data"
+    | Some video -> (
+        let url = Option.bind (Json.find "url" video) Json.as_string in
+        let data = Option.bind (Json.find "data" video) Json.as_string in
+        let write bytes =
+          try
+            media_write_file target bytes;
+            Ok ()
+          with error -> Error (Printexc.to_string error)
+        in
+        match (data, url) with
+        | Some data, _ -> write (Provider_media.base64_decode data)
+        | None, Some url
+          when String.length url >= 5 && String.sub url 0 5 = "data:" -> (
+            match String.index_opt url ',' with
+            | Some comma ->
+                write
+                  (Provider_media.base64_decode
+                     (String.sub url (comma + 1)
+                        (String.length url - comma - 1)))
+            | None -> Error "no video data")
+        | None, Some url -> (
+            (* Provider-origin URLs download with the API key;
+               cross-origin hops strip it (media-io.ts). *)
+            match Generate_ops.video_download_url env video_id url with
+            | Ok (_info, bytes) -> write bytes
+            | Error error -> Error (media_gen_error_message error))
+        | None, None -> Error "no video data")
+  in
+  (* Per-file authorization re-walk when the recovery carries a
+     target, decided from the target context alone
+     (video-generate.ts track authorization + restart.ts
+     recoverVideoJob): invocation {sessionID, agent =
+     target.agent ?? session.agent ?? default, messageID =
+     target.messageID, callID = target.callID}, resources against
+     target.base, authorized external directories and
+     non-replacing edits only re-check for a deny
+     (assertNotDenied), an unauthorized external directory or a
+     replacing sibling asks. Never the ambient leaf authorizer:
+     by copy time some other call may own it, or none. *)
+  let authorize ~index ~target:file =
+    match target with
+    | None -> Ok ()
+    | Some target -> (
+        match Session_store.get ctx.store session_id with
+        | None -> Error "Session not found"
+        | Some session ->
+            let agent_id =
+              match target.Job_recovery.agent with
+              | Some agent_id -> agent_id
+              | None -> (
+                  match agent with
+                  | Some agent_id -> agent_id
+                  | None ->
+                      Option.value session.Session.agent
+                        ~default:(default_agent_id ctx))
+            in
+            let context =
+              Job_recovery.authorize_context ~session_id ~agent:agent_id
+                target
+            in
+            let policy = policy_of (agent_info ctx context.agent) session in
+            let saved = permission_saved_load ctx session in
+            let exists = Sys.file_exists file in
+            let run (request : Job_recovery.authorize_request) =
+              let permission_request =
+                Permission.make_request ~session_id:context.session_id
+                  ~action:request.action ~resources:request.resources
+                  ?save:request.save
+                  ~source:
+                    {
+                      Permission.message_id = context.message_id;
+                      id = context.call_id;
+                    }
+                  ~scope:(project_id_of (session_directory session))
+                  ~tool_name:"generate_video" ()
+              in
+              match
+                Permission.decide
+                  ~managed:
+                    (Managed_policy.statements_of_entries
+                       ctx.config_entries)
+                  ~policy ~saved permission_request
+              with
+              | Permission.Allowed -> Ok ()
+              | Permission.Denied blocked ->
+                  Error (Permission.blocked_message blocked)
+              | Permission.Asking asking -> (
+                  match request.mode with
+                  | Job_recovery.Assert_not_denied -> Ok ()
+                  | Job_recovery.Assert -> (
+                      match Permission.wait_reply asking with
+                      | Permission.Once, _ -> Ok ()
+                      | Permission.Always, _ ->
+                          (match asking.Permission.save with
+                           | Some resources ->
+                               List.iter
+                                 (permission_saved_persist ctx session
+                                    asking.Permission.action)
+                                 resources
+                           | None -> ());
+                          Ok ()
+                      | Permission.Reject, Some feedback -> Error feedback
+                      | Permission.Reject, None ->
+                          Error Permission.permission_rejected_feedback))
+            in
+            let rec run_all = function
+              | [] -> Ok ()
+              | request :: rest -> (
+                  match run request with
+                  | Ok () -> run_all rest
+                  | Error _ as error -> error)
+            in
+            run_all
+              (Job_recovery.authorize_plan target ~index ~file ~exists))
+  in
+  let deliver (record : Job_recovery.record) ~state ~body ~resume =
+    if
+      deliver_media_notice ctx ~session_id ~kind:"video" ~id:video_id ~state
+        ~notification_id:record.Job_recovery.notification_id ~resume ~path
+        body
+    then `Delivered
+    else `Conflict
+  in
+  Job_recovery.track ~db ~record ~model ~resume
+    {
+      Job_recovery.wait;
+      authorize;
+      copy_blob;
+      cancel =
+        (fun () -> ignore (Generate_ops.video_cancel env video_id));
+      deliver;
+    }
+
+(* Restart sweep (restart.ts recoverVideoJob): run after the
+   video polling layer starts. Terminal rows re-deliver their
+   notice without waking the owner, running rows re-track under
+   the same notification id, unrecoverable running rows degrade
+   to a cancelled notice. *)
+let sweep_video_recovery ctx =
+  let db = Option.map Store_wiring.db ctx.wired in
+  (* Shell recovery rows ride the same store (job.ts durable
+     background rows); attach before any shell can background. *)
+  Job_recovery.attach db;
+  Job_recovery.sweep ~db
+    {
+      Job_recovery.session =
+        (fun session_id ->
+          Option.map
+            (fun session ->
+              (session.Session.agent, session.Session.location.directory))
+            (Session_store.get ctx.store session_id));
+      directory_exists =
+        (fun directory ->
+          directory <> ""
+          && (try Sys.is_directory directory with _ -> false));
+      track =
+        (fun record ~agent ->
+          ensure_catalog ctx;
+          (* The recovered agent (target.agent ?? session.agent ??
+             default) feeds the track authorization context. *)
+          ignore
+            (track_video ctx ~agent:(Some agent)
+               ~session_id:record.Job_recovery.recovery.session_id
+               ~notification_id:record.Job_recovery.notification_id
+               ~video_id:record.Job_recovery.recovery.video_id
+               ~path:record.Job_recovery.recovery.path ~model:None
+               ~target:record.Job_recovery.recovery.target
+               (* re-track completion wakes the owner, like the
+                  original synthetic default; only terminal-row
+                  replay is resume:false. *)
+               ~resume:true));
+      deliver =
+        (fun record ~state ~body ~resume ->
+          match
+            Session_store.get ctx.store
+              record.Job_recovery.recovery.session_id
+          with
+          | None -> `Session_gone
+          | Some _ ->
+              if
+                deliver_media_notice ctx
+                  ~session_id:record.Job_recovery.recovery.session_id
+                  ~kind:"video" ~id:record.Job_recovery.id ~state
+                  ~notification_id:record.Job_recovery.notification_id
+                  ~resume ~path:record.Job_recovery.recovery.path body
+              then `Delivered
+              else `Conflict);
+    }
 
 (* Restart sweep for shell rows (restart.ts recoverShellJob):
    a running row whose shell this process still knows is watched
@@ -8890,14 +9998,706 @@ let sweep_shell_recovery ctx =
    settle_turn in stream_turn; direct calls pass their own. *)
 let active_tool_message_id : string option ref = ref None
 
-let media_handler_of _ctx ~session:_ ~(agent : Agent.info) =
-  ignore agent;
-  fun ~message_id:_ ~call_id:_ name _input ->
-    Error
-      (Lite_stub.unavailable
-         (if name = "generate_video" then "video generation"
-          else "image generation"))
+let media_handler_of ctx ~session ~(agent : Agent.info) =
+  (* auth.context {messageID, id} of the in-flight call, filled
+     at handler entry for the video recovery target. *)
+  let call_ids = ref ("", "") in
+  let cwd = session_directory session in
+  let wait =
+    flag_of ctx "full_codemode" && flag_of ctx "codemode_wait"
+    && not (flag_of ctx "subagent_join")
+  in
+  let session_provider =
+    Option.map (fun (model : Message.model_ref) -> model.providerID)
+      session.Session.model
+  in
+  let field input name =
+    match input with
+    | Message.Object fields -> List.assoc_opt name fields
+    | _ -> None
+  in
+  let string_field input name =
+    match field input name with
+    | Some (Message.String value) -> Some value
+    | _ -> None
+  in
+  let resource_of absolute =
+    if Tool_read.contains ~root:cwd absolute then
+      if absolute = cwd then "."
+      else
+        String.sub absolute (String.length cwd + 1)
+          (String.length absolute - String.length cwd - 1)
+    else absolute
+  in
+  let assert_leaf action resources save metadata =
+    Permission.assert_leaf
+      { Permission.action; resources; save; metadata }
+  in
+  (* FileAccess.authorizeExternal + edit/read asserts, in leaf
+     order: external boundary first, then the action itself. *)
+  let authorize_external paths =
+    let outside =
+      List.filter
+        (fun path -> not (Tool_read.contains ~root:cwd path))
+        paths
+    in
+    match outside with
+    | [] -> Ok ()
+    | _ ->
+        assert_leaf "external_directory"
+          (List.map
+             (fun path -> Filename.dirname path ^ "/*")
+             outside)
+          (Some [ "*" ]) []
+  in
+  let authorize_target paths =
+    match authorize_external paths with
+    | Error message -> Error message
+    | Ok () ->
+        assert_leaf "edit"
+          (List.map resource_of paths)
+          (Some [ "*" ]) []
+  in
+  let authorize_read path =
+    match authorize_external [ path ] with
+    | Error message -> Error message
+    | Ok () ->
+        assert_leaf "read" [ resource_of path ] (Some [ "*" ]) []
+  in
+  let assert_generate action input model_ref =
+    let metadata =
+      match input with
+      | Message.Object fields ->
+          List.filter
+            (fun (name, _) ->
+              List.mem name
+                [
+                  "prompt";
+                  "images";
+                  "start";
+                  "end";
+                  "references";
+                  "aspect";
+                  "resolution";
+                  "duration";
+                  "sound";
+                  "path";
+                ])
+            fields
+          @ [ ("model", Message.String model_ref) ]
+      | _ -> [ ("model", Message.String model_ref) ]
+    in
+    assert_leaf action [ model_ref ] (Some [ "*" ]) metadata
+  in
+  let download ~source ~max_bytes =
+    match
+      assert_leaf "webfetch" [ source ]
+        (Some (Permission.site source))
+        [ ("url", Message.String source) ]
+    with
+    | Error message -> Error message
+    | Ok () ->
+        let request =
+          Provider_transport.make_request ~url:source ~body:""
+            ~headers:[ ("User-Agent", user_agent ()) ] ~method_:"GET"
+            ~timeouts:(Provider_transport.timeouts_of_total 30_000)
+            ()
+        in
+        (match Provider_transport.send_collect request with
+         | Error error ->
+             if error.Provider_transport.scope <> None then
+               Error (Printf.sprintf "Timed out downloading %s." source)
+             else Error (Printf.sprintf "Unable to download %s" source)
+         | Ok (_info, bytes) ->
+             if String.length bytes > max_bytes then
+               Error
+                 (Printf.sprintf "%s is larger than %d MiB." source
+                    (max_bytes / 1024 / 1024))
+             else Ok bytes)
+  in
+  let load_local ~source ~max_bytes =
+    let path = media_resolve_path ~cwd source in
+    match authorize_read path with
+    | Error message -> Error message
+    | Ok () ->
+        if not (Sys.file_exists path) then
+          Error ("File not found: " ^ source)
+        else
+          let bytes = media_read_file path in
+          if String.length bytes > max_bytes then
+            Error
+              (Printf.sprintf "%s is larger than %d MiB." source
+                 (max_bytes / 1024 / 1024))
+          else Ok bytes
+  in
+  let generate_image input =
+    let prompt = Option.value (string_field input "prompt") ~default:"" in
+    let images =
+      match field input "images" with
+      | Some (Message.Array items) ->
+          List.filter_map
+            (function Message.String value -> Some value | _ -> None)
+            items
+      | _ -> []
+    in
+    let aspect = string_field input "aspect" in
+    let configured =
+      match media_setting ctx "image" with
+      | Tool_media.Enabled configured -> configured
+      | Tool_media.Disabled -> None
+    in
+    let available = List.map media_model_of (media_models ctx "image") in
+    match
+      Tool_media.resolve ~kind:"image" ~available ~configured
+        ~session_provider ~images:(images <> [])
+        (string_field input "model")
+    with
+    | Error message -> Error message
+    | Ok resolved -> (
+        match aspect with
+        | Some aspect when not (Tool_media.valid_aspect aspect) ->
+            Error
+              (Printf.sprintf
+                 "Invalid aspect \"%s\". Use \"width:height\", such as \
+                  \"16:9\" or \"1:1\"."
+                 aspect)
+        | _ ->
+            let model_ref =
+              Tool_media.ref_string resolved.model resolved.variant
+            in
+            let stem =
+              match string_field input "path" with
+              | Some path ->
+                  media_strip_extension (media_resolve_path ~cwd path)
+              | None ->
+                  let paths = Platform.Paths.current () in
+                  Filename.concat
+                    (Filename.concat
+                       (Filename.concat paths.tmp "images")
+                       session.Session.id)
+                    ("image_" ^ Message.Identifier.ascending ())
+            in
+            match assert_generate "generate_image" input model_ref with
+            | Error message -> Error message
+            | Ok () -> (
+                match
+                  if string_field input "path" = None then Ok ()
+                  else authorize_target [ stem; stem ^ ".png" ]
+                with
+                | Error error -> Error error
+                | Ok () ->
+                (* Load input images in the foreground so a bad
+                   source fails the call, as in the original. *)
+                let rec load acc = function
+                  | [] -> Ok (List.rev acc)
+                  | source :: rest -> (
+                      let loaded =
+                        if media_is_url source then
+                          download ~source
+                            ~max_bytes:Tool_media.Image.max_input_bytes
+                        else
+                          load_local ~source
+                            ~max_bytes:Tool_media.Image.max_input_bytes
+                      in
+                      match loaded with
+                      | Error message -> Error message
+                      | Ok bytes -> (
+                          match Mime.detect_media_type bytes with
+                          | Some mime
+                            when List.mem mime
+                                   Tool_media.Image.input_types ->
+                              load ((bytes, mime) :: acc) rest
+                          | _ ->
+                              Error
+                                (source
+                               ^ " is not a PNG, JPEG, WebP or GIF image.")))
+                in
+                (match load [] images with
+                 | Error message -> Error message
+                 | Ok loaded -> (
+                          let id =
+                            "image_" ^ Message.Identifier.ascending ()
+                          in
+                          let job =
+                            Background_jobs.register
+                              ~session_id:session.Session.id
+                              ~kind:Background_jobs.Image ~id ~path:stem
+                              ~model:model_ref ()
+                          in
+                          let payload =
+                            Json.Object
+                              ([
+                                 ( "model",
+                                   Json.Object
+                                     ([
+                                        ( "providerID",
+                                          Json.String
+                                            resolved.model.provider_id );
+                                        ("id", Json.String resolved.model.id);
+                                      ]
+                                     @
+                                     match resolved.variant with
+                                     | Some variant ->
+                                         [ ("variant", Json.String variant) ]
+                                     | None -> []) );
+                                 ("prompt", Json.String prompt);
+                                 ( "images",
+                                   Json.Array
+                                     (List.map
+                                        (fun (bytes, mime) ->
+                                          Json.Object
+                                            [
+                                              ( "data",
+                                                Json.String
+                                                  (Generate_ops
+                                                   .base64_encode bytes) );
+                                              ("mime", Json.String mime);
+                                            ])
+                                        loaded) );
+                               ]
+                              @ (match aspect with
+                                 | Some aspect ->
+                                     [ ("aspect", Json.String aspect) ]
+                                 | None -> [])
+                              @
+                              match string_field input "resolution" with
+                              | Some resolution ->
+                                  [ ("resolution", Json.String resolution) ]
+                              | None -> [])
+                          in
+                          let env = media_env ctx in
+                          ignore
+                            (Thread.create
+                               (fun () ->
+                                 let settle state body =
+                                   Background_jobs.settle job
+                                     (if state = "error" then
+                                        Background_jobs.Error_status
+                                      else Background_jobs.Completed)
+                                     body;
+                                   ignore
+                                     (deliver_media_notice ctx
+                                        ~session_id:session.Session.id
+                                        ~kind:"image" ~id ~state ~path:stem
+                                        body)
+                                 in
+                                 match
+                                   Generate_ops.generate_image env payload
+                                 with
+                                 | Error error ->
+                                     settle "error"
+                                       (Printf.sprintf
+                                          "Image request failed for %s: %s"
+                                          (Filename.basename stem)
+                                          (media_gen_error_message error))
+                                 | Ok result -> (
+                                     let outputs =
+                                       match Json.find "images" result with
+                                       | Some (Json.Array items) -> items
+                                       | _ -> []
+                                     in
+                                     if outputs = [] then
+                                       settle "error"
+                                         (Printf.sprintf
+                                            "Image request failed for %s: \
+                                             %s returned no image."
+                                            (Filename.basename stem) model_ref)
+                                     else
+                                       let warnings =
+                                         match Json.find "warnings" result with
+                                         | Some (Json.Array items) ->
+                                             List.filter_map
+                                               (function
+                                                 | Json.String w -> Some w
+                                                 | _ -> None)
+                                               items
+                                         | _ -> []
+                                       in
+                                       let written = ref [] in
+                                       let failed = ref None in
+                                       List.iteri
+                                         (fun index output ->
+                                           if !failed = None then
+                                             let data =
+                                               Option.bind
+                                                 (Json.find "data" output)
+                                                 Json.as_string
+                                             in
+                                             let mime =
+                                               Option.bind
+                                                 (Json.find "mime" output)
+                                                 Json.as_string
+                                             in
+                                             let bytes =
+                                               Option.map
+                                                 Provider_media.base64_decode
+                                                 data
+                                             in
+                                             let extension =
+                                               let detected =
+                                                 Option.bind bytes
+                                                   Mime.detect_media_type
+                                               in
+                                               let mime =
+                                                 match detected with
+                                                 | Some _ -> detected
+                                                 | None -> mime
+                                               in
+                                               Option.value
+                                                 (Option.bind mime (fun mime ->
+                                                      List.assoc_opt mime
+                                                        Tool_media.Image
+                                                        .extensions))
+                                                 ~default:".png"
+                                             in
+                                             let file =
+                                               if index = 0 then
+                                                 stem ^ extension
+                                               else
+                                                 Printf.sprintf "%s-%d%s" stem
+                                                   index extension
+                                             in
+                                             match bytes with
+                                             | None ->
+                                                 failed :=
+                                                   Some
+                                                     ( file,
+                                                       "no image data" )
+                                             | Some bytes -> (
+                                                 try
+                                                   media_write_file file bytes;
+                                                   written :=
+                                                     !written @ [ file ]
+                                                 with error ->
+                                                   failed :=
+                                                     Some
+                                                       ( file,
+                                                         Printexc.to_string
+                                                           error )))
+                                         outputs;
+                                       if !written = [] then
+                                         settle "error"
+                                           (Printf.sprintf
+                                              "Image request failed for %s: \
+                                               %s"
+                                              (Filename.basename stem)
+                                              (match !failed with
+                                               | Some (_, reason) -> reason
+                                               | None -> "no image"))
+                                       else
+                                         settle "completed"
+                                           (Tool_media.Image.finished_output
+                                              ~written:!written
+                                              ~total:(List.length outputs)
+                                              ~ref:model_ref ~warnings
+                                              ~failed:!failed)))
+                               ());
+                          let started =
+                            Tool_media.Image.started_output ~id
+                              ~ref:model_ref ~stem ~note:resolved.note ~wait
+                          in
+                          Ok
+                            ( started,
+                              Some (Message.String started),
+                              Some
+                                [
+                                  ("path", Message.String stem);
+                                  ("model", Message.String model_ref);
+                                  ("jobID", Message.String id);
+                                ] )))))
+  in
+  let generate_video input =
+    let prompt = Option.value (string_field input "prompt") ~default:"" in
+    let aspect = string_field input "aspect" in
+    let configured =
+      match media_setting ctx "video" with
+      | Tool_media.Enabled configured -> configured
+      | Tool_media.Disabled -> None
+    in
+    let available = List.map media_model_of (media_models ctx "video") in
+    match
+      Tool_media.resolve ~kind:"video" ~available ~configured
+        ~session_provider ~images:false (string_field input "model")
+    with
+    | Error message -> Error message
+    | Ok resolved -> (
+        match aspect with
+        | Some aspect when not (Tool_media.valid_video_aspect aspect) ->
+            Error
+              (Printf.sprintf
+                 "Invalid aspect \"%s\". Use \"width:height\", such as \
+                  \"16:9\", or \"auto\"."
+                 aspect)
+        | _ ->
+            let model_ref =
+              Tool_media.ref_string resolved.model resolved.variant
+            in
+            let file =
+              match string_field input "path" with
+              | Some path -> media_resolve_path ~cwd path
+              | None ->
+                  let paths = Platform.Paths.current () in
+                  Filename.concat
+                    (Filename.concat
+                       (Filename.concat paths.tmp "videos")
+                       session.Session.id)
+                    ("video_" ^ Message.Identifier.ascending () ^ ".mp4")
+            in
+            match assert_generate "generate_video" input model_ref with
+            | Error message -> Error message
+            | Ok () -> (
+                match
+                  if string_field input "path" = None then Ok ()
+                  else
+                    authorize_target
+                      [
+                        file;
+                        media_strip_extension file ^ "-1"
+                        ^ Filename.extension file;
+                      ]
+                with
+                | Error message -> Error message
+                | Ok () ->
+                (* Media inputs: URLs pass through after webfetch
+                   permission; local files are read inline. *)
+                let load_media ~expect value =
+                  if media_is_url value then
+                    match
+                      assert_leaf "webfetch" [ value ]
+                        (Some (Permission.site value))
+                        [ ("url", Message.String value) ]
+                    with
+                    | Error message -> Error message
+                    | Ok () ->
+                      Ok
+                        (Json.Object
+                           ([
+                              ("type", Json.String "url");
+                              ("url", Json.String value);
+                            ]
+                           @
+                           match Tool_media.Video.url_type value with
+                           | Some mime -> [ ("mime", Json.String mime) ]
+                           | None -> []))
+                  else
+                    match
+                      load_local ~source:value
+                        ~max_bytes:Tool_media.Video.max_input_bytes
+                    with
+                    | Error message -> Error message
+                    | Ok bytes -> (
+                        match Mime.detect_media bytes with
+                        | None ->
+                            Error
+                              (value
+                             ^ " is not a supported image, video or audio \
+                                file.")
+                        | Some mime ->
+                            let kind =
+                              match String.split_on_char '/' mime with
+                              | kind :: _ -> kind
+                              | [] -> "other"
+                            in
+                            if expect <> [] && not (List.mem kind expect)
+                            then
+                              Error
+                                (Printf.sprintf "%s must be %s." value
+                                   (String.concat ", " expect))
+                            else
+                              Ok
+                                (Json.Object
+                                   [
+                                     ("type", Json.String kind);
+                                     ( "data",
+                                       Json.String
+                                         (Generate_ops.base64_encode bytes) );
+                                     ("mime", Json.String mime);
+                                   ]))
+                in
+                let start = string_field input "start" in
+                let finish = string_field input "end" in
+                let references =
+                  match field input "references" with
+                  | Some (Message.Array items) ->
+                      List.filter_map
+                        (function Message.String v -> Some v | _ -> None)
+                        items
+                  | _ -> []
+                in
+                let rec load_all acc = function
+                  | [] -> Ok (List.rev acc)
+                  | (expect, value) :: rest -> (
+                      match load_media ~expect value with
+                      | Error message -> Error message
+                      | Ok media -> load_all (media :: acc) rest)
+                in
+                let inputs =
+                  (match start with
+                   | Some value -> [ ([ "image" ], value) ]
+                   | None -> [])
+                  @ (match finish with
+                     | Some value -> [ ([ "image" ], value) ]
+                     | None -> [])
+                  @ List.map
+                      (fun value -> ([ "image"; "video"; "audio" ], value))
+                      references
+                in
+                (match load_all [] inputs with
+                 | Error message -> Error message
+                 | Ok loaded ->
+                     let duration =
+                       match field input "duration" with
+                       | Some (Message.Int value) -> Some value
+                       | Some (Message.Float value) ->
+                           Some (int_of_float value)
+                       | _ ->
+                           Tool_media.configured_duration configured
+                             resolved.model
+                     in
+                     (
+                          let payload =
+                            Json.Object
+                              ([
+                                 ( "model",
+                                   Json.Object
+                                     ([
+                                        ( "providerID",
+                                          Json.String
+                                            resolved.model.provider_id );
+                                        ("id", Json.String resolved.model.id);
+                                      ]
+                                     @
+                                     match resolved.variant with
+                                     | Some variant ->
+                                         [ ("variant", Json.String variant) ]
+                                     | None -> []) );
+                                 ("prompt", Json.String prompt);
+                               ]
+                              @ (let start_media, rest =
+                                   match (start, loaded) with
+                                   | Some _, first :: rest ->
+                                       ([ ("start", first) ], rest)
+                                   | _ -> ([], loaded)
+                                 in
+                                 let end_media, references_media =
+                                   match (finish, rest) with
+                                   | Some _, first :: rest ->
+                                       ([ ("end", first) ], rest)
+                                   | _ -> ([], rest)
+                                 in
+                                 start_media @ end_media
+                                 @
+                                 if references_media = [] then []
+                                 else
+                                   [
+                                     ( "references",
+                                       Json.Array references_media );
+                                   ])
+                              @ (match duration with
+                                 | Some duration ->
+                                     [
+                                       ( "duration",
+                                         Json.Number
+                                           (string_of_int duration) );
+                                     ]
+                                 | None -> [])
+                              @ (match aspect with
+                                 | Some aspect ->
+                                     [ ("aspect", Json.String aspect) ]
+                                 | None -> [])
+                              @ (match string_field input "resolution" with
+                                 | Some resolution ->
+                                     [ ("resolution", Json.String resolution) ]
+                                 | None -> [])
+                              @ (match field input "sound" with
+                                 | Some (Message.Bool sound) ->
+                                     [ ("sound", Json.Bool sound) ]
+                                 | _ -> [])
+                              @ [
+                                  ("sessionID", Json.String session.Session.id);
+                                  ("name", Json.String file);
+                                  ("path", Json.String file);
+                                  ( "directory",
+                                    Json.String (session_directory session) );
+                                ])
+                          in
+                          let env = media_env ctx in
+                          (* Submit in the foreground so a rejection
+                             fails the call. *)
+                          (match Generate_ops.video_create env payload with
+                           | Error error ->
+                               Error (media_gen_error_message error)
+                           | Ok created ->
+                               let provider_id =
+                                 Option.value
+                                   (Option.bind (Json.find "id" created)
+                                      Json.as_string)
+                                   ~default:""
+                               in
+                               (* One id贯穿 server/tool/job
+                                  (VideoID video_<descending>). *)
+                               let id = provider_id in
+                               let target =
+                                 {
+                                   Job_recovery.base_directory = cwd;
+                                   cwd =
+                                     Some (session_cwd_directory session);
+                                   agent = Some agent.Agent.id;
+                                   message_id = fst !call_ids;
+                                   call_id = snd !call_ids;
+                                   authorized_external =
+                                     (if
+                                        Tool_read.contains ~root:cwd file
+                                      then []
+                                      else
+                                        [ Filename.dirname file ^ "/*" ]);
+                                 }
+                               in
+                               ignore
+                                 (track_video ctx
+                                    ~session_id:session.Session.id
+                                    ~notification_id:
+                                      ("msg_"
+                                      ^ Message.Identifier.ascending ())
+                                    ~video_id:id ~path:file
+                                    ~model:(Some model_ref)
+                                    ~target:(Some target) ~agent:None ~resume:true);
+                               Ok
+                                 (let started =
+                                    Tool_media.Video.started_output ~id
+                                      ~ref:model_ref
+                                      ~model_given:
+                                        (match string_field input "model" with
+                                         | Some model -> model <> ""
+                                         | None -> false)
+                                      ~file ~wait
+                                  in
+                                  ( started,
+                                    Some (Message.String started),
+                                   Some
+                                     [
+                                       ("path", Message.String file);
+                                       ("model", Message.String model_ref);
+                                       ("jobID", Message.String id);
+                                     ] )))))))
+  in
+  fun ~message_id ~call_id name input ->
+    call_ids :=
+      ( Option.value
+          (match message_id with
+           | Some _ as id -> id
+           | None -> !active_tool_message_id)
+          ~default:"",
+        call_id );
+    if name = "generate_image" then generate_image input
+    else generate_video input
 
+
+(* cd tool host (tool/plugin/cd.ts): local paths here; a machine
+   path settles with the unable wording (no paired-machine tool
+   environment in this replica yet). External targets authorize
+   before probing, project worktrees exempt; takes effect from
+   the next step via the stored session cwd, location untouched. *)
 let cd_handler_of ctx ~session authorize path =
   let module Cd = Tool_cd_classify.Cd in
   match path with
@@ -9056,8 +10856,67 @@ let classify_handler_of ctx ~session payload =
   in
   match resolve with
   | Error _ as e -> e
-  | Ok _model ->
-      Error (Lite_stub.unavailable "decision-model generation (classify)")
+  | Ok model ->
+      let ref = model.provider_id ^ "/" ^ model.model_id in
+      let rec to_json = function
+        | Message.Null -> Json.Null
+        | Message.Bool b -> Json.Bool b
+        | Message.Int n -> Json.Number (string_of_int n)
+        | Message.Float f -> Json.Number (Printf.sprintf "%g" f)
+        | Message.String s -> Json.String s
+        | Message.Array items -> Json.Array (List.map to_json items)
+        | Message.Object fields ->
+            Json.Object (List.map (fun (k, v) -> (k, to_json v)) fields)
+      in
+      let rec of_json = function
+        | Json.Null -> Message.Null
+        | Json.Bool b -> Message.Bool b
+        | Json.Number n -> (
+            match int_of_string_opt n with
+            | Some i -> Message.Int i
+            | None ->
+                Message.Float (Option.value (float_of_string_opt n) ~default:0.))
+        | Json.String s -> Message.String s
+        | Json.Array items -> Message.Array (List.map of_json items)
+        | Json.Object fields ->
+            Message.Object (List.map (fun (k, v) -> (k, of_json v)) fields)
+      in
+      let body =
+        Json.Object
+          [
+            ( "model",
+              Json.Object
+                [
+                  ("providerID", Json.String model.provider_id);
+                  ("modelID", Json.String model.model_id);
+                ] );
+            ("input", to_json (Option.value (field "input") ~default:Message.Null));
+            ( "questions",
+              to_json (Option.value (field "questions") ~default:Message.Null) );
+          ]
+      in
+      (match Generate_ops.generate_decisions (media_env ctx) body with
+      | Error _ -> Error Classify.unable
+      | Ok result ->
+          let answers =
+            match Json.find "answers" result with
+            | Some (Json.Array items) -> List.map of_json items
+            | _ -> []
+          in
+          let metadata =
+            [ ("model", Message.String ref) ]
+            @ (match Json.find "cost" result with
+              | Some cost -> [ ("cost", of_json cost) ]
+              | None -> [])
+            @ (match Json.find "tokens" result with
+              | Some tokens -> [ ("tokens", of_json tokens) ]
+              | None -> [])
+            @ []
+          in
+          Ok
+            ( String.concat "\n" (List.map Classify.line answers),
+              Some (Classify.output_of_answers answers),
+              Some metadata ))
 
 
 (* ---------- assembled hooks ---------- *)
@@ -9333,14 +11192,16 @@ let maybe_generate_title ctx ?(regenerate = false) ~session ~model () =
 (* Serve SSE producer (set by serve_with_events): the whole serve
    turn publishes through it (execution/status/step/text/reasoning/
    tool events on the SSE bus, publish-stream-event.ts). *)
-let serve_event_producer : unit option ref = ref None
+let serve_event_producer : Server_events.t option ref = ref None
 
 (* Plugin event.publish (tui events): also fan out to serve SSE
    subscribers when a producer is mounted; the TUI mailbox
    half is delivered by Plugin_wiring itself. *)
 let () =
-  (* Lite10: no serve, no SSE producer; tui event fan-out is a no-op. *)
-  Plugin_wiring.set_tui_event_publisher (fun _json -> ())
+  Plugin_wiring.set_tui_event_publisher (fun json ->
+      match !serve_event_producer with
+      | Some producer -> Server_events.publish_tui_event producer json
+      | None -> ())
 
 (* stream_turn's result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
@@ -9406,11 +11267,53 @@ let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
         Some entry
     | _ -> None
   in
-  let force_refresh _integration_id _method_id ~fatal:_ =
-    (* lite: OAuth refresh is not included; the stored OAuth
-       credential fails in resolved_credential_value with the lite
-       message before any request is sent. *)
-    false
+  let force_refresh integration_id method_id ~fatal =
+    match (!oauth_env_hook, active_oauth integration_id method_id) with
+    | Some build, Some entry -> (
+        let rejected =
+          match entry.Credential.value with
+          | Credential.OAuth { access; _ } -> Some access
+          | _ -> None
+        in
+        (* Stale check: another process/turn may already have
+           refreshed past the rejected token. *)
+        match Credential.get ctx.credentials entry.id with
+        | Some current
+          when (match current.Credential.value with
+                | Credential.OAuth { access; _ } -> Some access <> rejected
+                | _ -> false) ->
+            true
+        | _ -> (
+            match
+              Oauth_exec.refresh_impl (build ctx) ~integration_id
+                entry.Credential.value
+            with
+            | Some (Ok value) -> (
+                (* Persist before touching the in-memory copy: a
+                   failed write must not report a refreshed
+                   credential the database does not hold. *)
+                match ctx.wired with
+                | Some wired -> (
+                    match
+                      Store_wiring.credential_update wired entry.id ~value ()
+                    with
+                    | Ok _ ->
+                        ignore
+                          (Credential.update ctx.credentials entry.id ~value
+                             ());
+                        true
+                    | Error error ->
+                        if fatal then
+                          raise (Retry_refresh_failed (Store_wiring.error_to_string error))
+                        else false)
+                | None ->
+                    ignore
+                      (Credential.update ctx.credentials entry.id ~value ());
+                    true)
+            | Some (Error message) ->
+                if fatal then raise (Retry_refresh_failed message) else false
+            | None -> false))
+    | _ -> false
   in
   let provider_id = model.Message.providerID in
   let retry, delay_ms =
@@ -9457,7 +11360,7 @@ let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
   let proposed = if retry then Some delay_ms else None in
   match ctx.plugin_wiring with
   | Some wiring
-    when Lite_stub.Plugin_wiring.has_hook_point wiring ~domain:"session"
+    when Plugin_wiring.has_hook_point wiring ~domain:"session"
            ~name:"retry" -> (
       let event =
         Json.Object
@@ -9493,7 +11396,7 @@ let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
           ]
       in
       match
-        Lite_stub.Plugin_wiring.trigger wiring ~domain:"session" ~name:"retry" event
+        Plugin_wiring.trigger wiring ~domain:"session" ~name:"retry" event
       with
       | Error _ -> proposed
       | Ok edited -> (
@@ -9646,9 +11549,12 @@ let resolve_copilot_auto ctx ~session (model : Message.model_ref) =
                   })
 
 (* Plugin-registered tools for this context's model surface
-   (tool.ts transform): lite has no plugin host, so the surface
-   and prompt shape stay plugin-free identical. *)
-let plugin_surface_tools _ctx = []
+   (tool.ts transform): empty when no plugin registers tools, so
+   the surface and prompt shape stay plugin-free identical. *)
+let plugin_surface_tools ctx =
+  match ctx.plugin_wiring with
+  | Some wiring -> Plugin_wiring.surface_tools wiring
+  | None -> []
 
 let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
     ~agent_id ~model ~emit =
@@ -9817,8 +11723,68 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                        frames name the message that settles below.
                        Later steps rotate it in the publisher. *)
                     let assistant_message_id = Message.create_id () in
-                    let publisher = None
+                    let publisher =
+                      Option.map
+                        (fun producer ->
+                          (* step.ts Input: resolved credential,
+                             catalog pricing, snapshot service. *)
+                          (* Resolved.credentialID from the actual
+                             route resolution: stored credential
+                             only, env/configured/keyless/identity
+                             carry none. *)
+                          let credential_id =
+                            Runner_routing.credential_id_of
+                              (runner_config ctx)
+                              {
+                                Session_runner.session_id;
+                                agent = agent_info ctx agent_id;
+                                model;
+                                step = 1;
+                                attempt = 1;
+                                last_step = false;
+                                system = [];
+                                history = [];
+                              }
+                          in
+                          let costs =
+                            match
+                              Models_catalog.find_model ctx.catalog
+                                model.providerID model.id
+                            with
+                            | Some info ->
+                                List.map
+                                  (fun (cost : Models_catalog.cost) ->
+                                    {
+                                      Session_usage.tier_context_size =
+                                        Option.map float_of_int
+                                          cost.tier_size;
+                                      input = cost.input;
+                                      output = cost.output;
+                                      cache_read = cost.cache_read;
+                                      cache_write = cost.cache_write;
+                                    })
+                                  info.cost
+                            | None -> []
+                          in
+                          let snapshot =
+                            ctx.config_wire.Config_wire.snapshot
+                          in
+                          Server_events.turn_publisher producer
+                            ~session_id ~agent:agent_id ~model
+                            ~assistant_message_id ?credential_id ~costs
+                            ~capture_snapshot:(fun () ->
+                              Snapshot.capture snapshot)
+                            ~snapshot_files:(fun ~from ~to_ ->
+                              match Snapshot.files snapshot ~from ~to_ with
+                              | Ok files -> Some files
+                              | Error _ -> None)
+                            ())
+                        !serve_event_producer
                     in
+                    Option.iter
+                      (fun publisher ->
+                        Server_events.turn_begin publisher ~inbox_ids ())
+                      publisher;
                     let acp_emit =
                       match !acp_wake_emit_hook with
                       | Some hook ->
@@ -9829,7 +11795,12 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                     let emit event =
                       events := event :: !events;
                       Option.iter (fun emit -> emit event) acp_emit;
-                      ignore (publisher, event)
+                      match (publisher, event) with
+                      | Some publisher, Turn.Step_start { index } ->
+                          Server_events.turn_step_start publisher ~index
+                      | Some publisher, event ->
+                          Server_events.turn_publish_event publisher event
+                      | None, _ -> ()
                     in
                     (match
                        stream_turn
@@ -9837,23 +11808,45 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                            (match !acp_ask_hook with
                             | Some ask -> ask
                             | None -> Permission.wait_reply)
+                         ?on_retry:
+                           (Option.map
+                              (fun publisher ~attempt ~delay_ms ~error
+                                   ~fresh_assistant ->
+                                Server_events.turn_retry_scheduled
+                                  publisher ~attempt ~delay_ms ~error
+                                  ~fresh_assistant)
+                              publisher)
                          ctx ~session ~agent_id ~model ~emit
                      with
                      | Ok () -> (
+                         Option.iter
+                           (fun publisher ->
+                             Server_events.turn_finish publisher
+                               ~outcome:(Ok ()))
+                           publisher;
                          match
                            Turn.complete (Turn.fold (List.rev !events))
                          with
                          | Ok turn ->
                              let settled_snapshot, settled_raw_finish,
                                  settled_cost, settled_credential =
-                               (None, None, None, None)
+                               match publisher with
+                               | Some publisher ->
+                                   Server_events.turn_settled publisher
+                               | None -> (None, None, None, None)
                              in
                              ignore
                                (Session.add_message session
                                   (Message.assistant
                                      ?time_first_token:turn.time_first_token
                                      ?time_streamed:turn.time_streamed
-                                     ~id:assistant_message_id
+                                     ~id:
+                                       (match publisher with
+                                        | Some publisher ->
+                                            Server_events
+                                            .turn_assistant_message_id
+                                              publisher
+                                        | None -> assistant_message_id)
                                      ~agent:agent_id ~model
                                      ~time_completed:(Message.now_ms ())
                                      ~finish:
@@ -9896,6 +11889,16 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                          let typed_error =
                            take_turn_error session_id message
                          in
+                         Option.iter
+                           (fun publisher ->
+                             Server_events.turn_finish publisher
+                               ~outcome:
+                                 (Error
+                                    (Option.value typed_error
+                                       ~default:
+                                         (Message.error_of_message
+                                            message))))
+                           publisher;
                          Session.record_turn_failure ~agent:agent_id ~model
                            ?error:typed_error session message);
                     persist_session ctx session
@@ -9925,9 +11928,49 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
 (* Code Mode execute host for this session: real agent()/llm() over
    child sessions (Codemode_agents_wire) and background-job notice
    delivery into the session, resuming it for another turn. *)
-and ensure_codemode ?ask:_ ?saved:_ ctx (session : Session.t)
-    ~agent_id:_ ~(model : Message.model_ref) ~emit:_ =
-  ignore model;
+and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
+    ~(model : Message.model_ref) ~emit =
+  let ask_fn =
+    Option.value ask
+      ~default:(fun request ->
+        Permission.noninteractive_reply ~auto:false request)
+  in
+  let ask_ref =
+    match Hashtbl.find_opt codemode_asks session.id with
+    | Some existing ->
+        existing := ask_fn;
+        existing
+    | None ->
+        let created = ref ask_fn in
+        Hashtbl.replace codemode_asks session.id created;
+        created
+  in
+  (match Hashtbl.find_opt codemode_contexts session.id with
+   | Some context ->
+       context.Tool_loop.ask <- ask_fn;
+       (match saved with
+        | Some saved ->
+            context.Tool_loop.saved <- saved;
+            context.Tool_loop.permission_scope <-
+              Some (project_id_of (session_directory session))
+        | None -> ())
+   | None -> ());
+  Codemode_exec.set_notice_handler
+    (fun ~session_id ~job_id ~status ~output ~error ->
+      ignore
+        (Codemode_agents_wire.deliver_notice ~store:ctx.store
+           ~persist:(persist_session ctx)
+           ~resume:(fun resumed ->
+             ignore
+               (stream_turn ~settle_final:true ctx ~session:resumed
+                  ~agent_id:
+                    (Option.value resumed.Session.agent
+                       ~default:(default_agent_id ctx))
+                  ~model:
+                    (Option.value resumed.Session.model
+                       ~default:empty_model_ref)
+                  ~emit:(fun _ -> ())))
+           ~session_id ~job_id ~status ?output ?error ()));
   let flags =
     Server_seed.resolve_flags ~channel:app_channel ctx.config_entries
   in
@@ -9944,9 +11987,550 @@ and ensure_codemode ?ask:_ ?saved:_ ctx (session : Session.t)
       subagent = session.parentID <> None;
     }
   in
+  (* wait-guidance.ts: wait offered with full codemode + codemode_wait
+     and without subagent_join. *)
   let wait =
     mode.full && flag "codemode_wait" && not (flag "subagent_join")
   in
+  if mode.full && not !codemode_warmup_started then begin
+    codemode_warmup_started := true;
+    ignore (Thread.create Codemode_exec.warmup ())
+  end;
+  (* tool.ts snapshot: hidden (model policy) and whole-tool
+     permission-denied tools never enter the Code Mode inventory, so
+     the runtime catalog/search cannot offer them. Rebuilt every
+     turn: a browser attaching/detaching (or any gate/permission
+     change) refreshes the cached host's inventory, matching the
+     catalog text the runner rebuilds per request. *)
+  let codemode_entries () =
+    let policy = policy_of (agent_info ctx agent_id) session in
+    let gates = namespace_gates ~session_id:session.Session.id ctx in
+    let plugin_tools = plugin_surface_tools ctx in
+    let plugin_claimed =
+      List.map
+        (fun ((d : Tool_loop.definition), _) -> d.name)
+        plugin_tools
+    in
+    let denied_actions =
+      List.filter
+        (Permission.is_action_denied policy)
+        (List.map
+           (fun (d : Tool_loop.definition) -> d.permission_action)
+           (Tool_loop.registry
+           @ List.map fst plugin_tools))
+    in
+    let plugin_entries =
+      Codemode_exec.entries_of_schemas
+        (List.filter_map
+           (fun ((d : Tool_loop.definition), input_schema) ->
+             if
+               d.codemode = Tool_loop.Direct
+               || List.mem d.permission_action denied_actions
+             then None
+             else
+               Some
+                 ( d.name,
+                   d.description,
+                   Option.value input_schema
+                     ~default:
+                       (Message.Object
+                          [
+                            ("type", Message.String "object");
+                            ("properties", Message.Object []);
+                          ]),
+                   None,
+                   d.freeform <> None ))
+           plugin_tools)
+    in
+    Codemode_exec.registry_entries ~mode
+      ~input_schemas:Runner_provider.tool_schemas
+      ~output_schemas:Runner_provider.tool_output_schemas
+      ~subagent_join:(flag_of ctx "subagent_join")
+      ~codemode_shell_timeout:(flag_of ctx "codemode_shell_timeout")
+      ~shell_name:
+        (Platform.Shell.name
+           (Platform.Shell.resolve_service ctx.config_wire.Config_wire.shell
+              Platform.Shell.Compat))
+      ~gates
+      ?artifact_description:
+        (if gates.Tool_namespace.artifacts then
+           Some (artifact_description_of ctx)
+         else None)
+      ~image:(media_available ctx "image")
+      ~video:(media_available ctx "video")
+      ~machines:(flag_of ctx "machines")
+      ~decision:(media_models ctx "decision" <> [])
+      ~hidden:
+        (Codemode.model_tools_hidden
+           ?model:
+             (if model.Message.id = "" then None
+              else
+                match
+                  Models_catalog.find_model ctx.catalog model.providerID
+                    model.id
+                with
+                | Some info -> Some (info.id, info.model_id)
+                | None -> Some (model.id, model.id))
+           ~websearch:(websearch_available ctx)
+           ~full_codemode:mode.full ()
+        @ plugin_claimed)
+      ~denied_actions ~extra_entries:plugin_entries ()
+  in
+  (match Hashtbl.find_opt codemode_hosts session.id with
+  | Some host -> Codemode_exec.set_entries host (codemode_entries ())
+  | None -> ());
+  if not (Hashtbl.mem codemode_hosts session.id) then (
+    let generate ~model ~system ~prompt ~output =
+      let model =
+        match model with
+        | Some model -> model
+        | None ->
+            Option.value (default_model_ref ctx) ~default:empty_model_ref
+      in
+      let prompt =
+        match output with
+        | None -> prompt
+        | Some (output : Codemode_exec.output_schema) ->
+            prompt
+            ^ "\n\nAnswer with only a JSON value matching this schema:\n"
+            ^ Json.to_string
+                (Codemode_agents_wire.json_of_message output.json)
+      in
+      let text = Buffer.create 256 in
+      let request : Session_runner.request =
+        {
+          session_id = session.id;
+          agent = agent_info ctx agent_id;
+          model;
+          step = 1;
+          attempt = 1;
+          last_step = false;
+          system =
+            (match system with Some system -> [ system ] | None -> []);
+          history = [ Message.user prompt ];
+        }
+      in
+      match
+        Runner_routing.stream
+          ~on_event:(function
+            | Turn.Text_delta { text = delta; _ } ->
+                Buffer.add_string text delta
+            | _ -> ())
+          (runner_config ~session ~tools:[] ~kind:"generate" ctx)
+          request
+      with
+      | Error error ->
+          Error
+            (Codemode_exec.call_error
+               ~limit:
+                 (Codemode_agents_wire.is_limit
+                    error.Session_runner.error.type_)
+               error.Session_runner.error.message)
+      | Ok _ ->
+          let text = Buffer.contents text in
+          if output = None then Ok (Message.String text)
+          else
+            match Json.parse text with
+            | Ok parsed ->
+                let rec convert = function
+                  | Json.Null -> Message.Null
+                  | Json.Bool b -> Message.Bool b
+                  | Json.Number raw -> (
+                      match int_of_string_opt raw with
+                      | Some n -> Message.Int n
+                      | None -> Message.Float (float_of_string raw))
+                  | Json.String s -> Message.String s
+                  | Json.Array items ->
+                      Message.Array (List.map convert items)
+                  | Json.Object fields ->
+                      Message.Object
+                        (List.map (fun (k, v) -> (k, convert v)) fields)
+                in
+                Ok (convert parsed)
+            | Error _ -> Ok (Message.String text)
+    in
+    let env : Codemode_agents_wire.env =
+      {
+        store = ctx.store;
+        agents = ctx.agents;
+        catalog = ctx.catalog;
+        parent_id = session.id;
+        depth_limit = subagent_depth_limit ctx;
+        authorize =
+          (fun agent ->
+            let info = agent_info ctx agent_id in
+            authorize_subagent
+              ~policy:(policy_of info session)
+              ~managed_fn:(fun () ->
+                Managed_policy.statements_of_entries ctx.config_entries)
+              ~session_id:session.id
+              ~scope:(project_id_of (session_directory session))
+              ~ask:(fun request -> !ask_ref request)
+              ?saved
+              ~on_save:(permission_saved_persist ctx session)
+              {
+                Tool_task.action = "subagent";
+                resources = [ agent ];
+                save = Some [ agent ];
+              });
+        run_turn =
+          (fun child ->
+            match
+              stream_turn ~ask:(fun request -> !ask_ref request) ctx
+                ~session:child
+                ~agent_id:
+                  (Option.value child.Session.agent ~default:"general")
+                ~model:
+                  (Option.value child.Session.model
+                     ~default:empty_model_ref)
+                ~emit
+            with
+            | Ok () -> Ok ()
+            | Error message ->
+                Error
+                  (Codemode_exec.call_error
+                     ~limit:(Codemode_agents_wire.is_limit message)
+                     message));
+        generate;
+        persist = persist_session ctx;
+        stop = (fun _ -> ());
+      }
+    in
+    let hooks =
+      tool_hooks_of ctx ~session ~agent:(agent_info ctx agent_id) ~emit
+        ~run_child:(fun child ->
+          stream_turn ~ask:(fun request -> !ask_ref request)
+            ~settle_final:true ctx ~session:child
+            ~agent_id:
+              (Option.value child.Session.agent ~default:"general")
+            ~model:
+              (Option.value child.Session.model ~default:empty_model_ref)
+            ~emit:(fun _ -> ()))
+        ~ask:(fun request -> !ask_ref request) ?saved
+        ~on_save:(permission_saved_persist ctx session) ()
+    in
+    let context =
+      Tool_loop.make_context ~cwd:(session_cwd_directory session)
+        ~location:(session_directory session)
+        ~project_directory:
+          (System_prompt.project_directory (session_directory session))
+        ~subagent_join:(flag_of ctx "subagent_join")
+        ~codemode_shell_timeout:(flag_of ctx "codemode_shell_timeout")
+        ~wait_offered:wait
+        ~session_id:session.id
+        ~permission_scope:(project_id_of (session_directory session))
+        ~policy:(policy_of (agent_info ctx agent_id) session)
+        ~managed_fn:(fun () ->
+          Managed_policy.statements_of_entries ctx.config_entries)
+        ~ask:ask_fn ?saved
+        ~formatter:ctx.formatter ?question_ask:hooks.question_ask
+        ?subagent_handler:hooks.subagent_handler
+        ?websearch_handler:hooks.websearch_handler
+        ?skill_resolve:hooks.skill_resolve
+        ?instruction_discover:hooks.instruction_discover
+        ?wait_handler:hooks.wait_handler ?cancel_handler:hooks.cancel_handler
+        ?env_secret_handler:hooks.env_secret_handler
+        ?shell_env:hooks.shell_env ?redactor:hooks.redactor
+        ?namespace_handler:hooks.namespace_handler
+        ?media_handler:hooks.media_handler
+        ?cd_handler:hooks.cd_handler
+        ?classify_handler:hooks.classify_handler
+        ~todo_enabled:(flag_of ctx "todo")
+        ~full_codemode:(flag_of ctx "full_codemode")
+        ~tool_output:ctx.config_wire.Config_wire.tool_output
+        ~shell_select:ctx.config_wire.Config_wire.shell ~agent_id
+        ~home:(Platform.Paths.current ()).home
+        ~simulated_tools:
+          (simulated_permission_list (snd (simulated_tools_snapshot ())))
+        ?simulated_handler:
+          (simulated_dynamic_handler ~session_id:session.id ~agent_id
+             ~message_id:"" ~progress:(fun _ -> ()))
+        ()
+    in
+    let handler =
+      Codemode_exec.registry_handler
+        ?agents:
+          (if mode.agents then Some (Codemode_agents_wire.handler env)
+           else None)
+        ~plugin_execute:(fun context call ->
+          (* dynamic: a plugin reload swaps ctx.plugin_wiring
+             under the cached codemode host *)
+          match ctx.plugin_wiring with
+          | Some wiring ->
+              Plugin_wiring.execute_plugin_tool wiring context call
+          | None -> None)
+        context
+    in
+    (* fetch.ts fetchOpencode: the in-process API, gated by the
+       opencode_api flag (disabled message otherwise), with
+       x-opencode-directory injected for the session directory. *)
+    let codemode_api (request : Codemode_exec.api_request) =
+      let flags =
+        Server_seed.resolve_flags ~channel:app_channel ctx.config_entries
+      in
+      let enabled =
+        match List.assoc_opt "opencode_api" flags with
+        | Some state -> state.Server_seed.enabled
+        | None -> false
+      in
+      if not enabled then
+        Error
+          (Codemode_exec.diagnostic "ExecutionFailure"
+             Codemode.api_disabled_message)
+      else
+        let directory = session_directory session in
+        let headers =
+          Codemode_fetch.opencode_headers ~directory
+            ~path:request.api_path request.api_headers
+        in
+        let path, query =
+          match String.index_opt request.api_path '?' with
+          | Some i ->
+              ( String.sub request.api_path 0 i,
+                String.sub request.api_path (i + 1)
+                  (String.length request.api_path - i - 1)
+                |> String.split_on_char '&'
+                |> List.filter_map (fun pair ->
+                       match String.index_opt pair '=' with
+                       | Some j ->
+                           Some
+                             ( Http_server.percent_decode
+                                 (String.sub pair 0 j),
+                               Http_server.percent_decode
+                                 (String.sub pair (j + 1)
+                                    (String.length pair - j - 1)) )
+                       | None -> Some (Http_server.percent_decode pair, "")) )
+          | None -> (request.api_path, [])
+        in
+        let server_ctx =
+          Server_handlers.make_context ~directory
+            ~project_id:(project_id_of directory) ~version
+            ~project_worktree:(project_worktree_of ctx)
+            ~deep:ctx.deep
+            ~prompt_wake:(wake_session ctx ~current_session_id:session.id)
+            ~compaction_wake:(fun session_id ->
+              match !compaction_wake_ctx_hook with
+              | Some wake -> wake ctx session_id
+              | None -> (
+                  match !compaction_wake_hook with
+                  | Some wake -> wake session_id
+                  | None -> ()))
+            ~skill_registry:(fun ~directory -> skills_of ~directory ctx)
+            ~skill_resolve:(fun ~directory id ->
+              match
+                List.find_opt
+                  (fun (skill : Instructions.skill) -> skill.id = id)
+                  (skills_of ~directory ctx)
+              with
+              | Some _ as found -> Ok found
+              | None -> (
+                  match mcp_skill_registry () with
+                  | None -> Ok None
+                  | Some registry -> (
+                      match Mcp_skill.resolve registry id with
+                      | Error message -> Error message
+                      | Ok None -> Ok None
+                      | Ok (Some resolved) ->
+                          Ok
+                            (List.find_opt
+                               (fun (skill : Instructions.skill) ->
+                                 skill.id = resolved)
+                               (Mcp_skill.skills registry)))))
+            ~config_entries:(Server_seed.entries_json ctx.config_entries)
+            ~persist_session:(persist_session ctx)
+            ctx.store
+        in
+        server_ctx.Server_handlers.config_entries_for <-
+          Some config_entries_json_for;
+        let response =
+          Http_server.handle ~handler:(Server_handlers.handler server_ctx)
+            {
+              Http_server.method_ = request.api_method;
+              path;
+              query;
+              headers;
+              body = Option.value request.api_body ~default:"";
+            }
+        in
+        Ok
+          {
+            Codemode_exec.api_status = response.status;
+            api_status_text = Http_server.reason response.status;
+            api_response_headers = response.headers;
+            api_response_body = response.body;
+          }
+    in
+    let host =
+      Codemode_exec.spawn ~api:codemode_api ~entries:(codemode_entries ())
+        ~handler ()
+    in
+    (* Durable agent()/shell phases and plugin execute hooks enter
+       the execute path (codemode/tool.ts Host wiring): agent only
+       under codemode_agents, shell over a session registry in the
+       data shell directory, hooks from the plugin wiring when one
+       is loaded. *)
+    Codemode_exec.set_directory host (session_directory session);
+    (match ctx.wired with
+     | Some wired ->
+         Codemode_exec.set_repl_db host (Store_wiring.db wired)
+           ~agents:mode.agents
+     | None -> ());
+    if mode.agents then
+      Codemode_exec.set_agent_durable host
+        (Codemode_agents_wire.agent_durable env);
+    let shell_registry =
+      Shell_registry.make
+        ~output_dir:
+          (Filename.concat
+             (Filename.concat (Platform.Paths.current ()).data
+                Shell_registry.directory_name)
+             (let project = project_id_of (session_directory session) in
+              if project = "" then "global" else project))
+        ~directory:(session_directory session) ()
+    in
+    Codemode_exec.register_shell_durable host
+      (Codemode_exec.shell_durable_phases ~registry:shell_registry
+         ~authorize:(fun (request : Tool_bash.permission_request) ->
+           match
+             Tool_loop.authorize_with_metadata context
+               (Tool_loop.call ~id:"execute" ~name:"shell" Message.Null)
+               ~action:request.action ~resources:request.resources
+               ~metadata:request.metadata ~save:request.save ()
+           with
+           | true -> Ok ()
+           | false -> Error ("Permission denied: " ^ request.action)
+           | exception Tool_loop.Blocked_call blocked ->
+               Error (Permission.blocked_message blocked)
+           | exception Tool_loop.Corrected_call feedback -> Error feedback
+           | exception Tool_loop.Declined_call ->
+               Error Permission.permission_rejected_feedback)
+         ~cwd:(session_cwd_directory session) ~session_id:session.id
+         ~codemode_timeout:(flag_of ctx "codemode_shell_timeout")
+         ~subagent_join:(flag_of ctx "subagent_join")
+         ~shell:
+           (Platform.Shell.resolve_service ctx.config_wire.Config_wire.shell
+              Platform.Shell.Compat)
+         ~max_lines:
+           ctx.config_wire.Config_wire.tool_output.Tool_output.limits
+             .max_lines
+         ~max_bytes:
+           (min
+              ctx.config_wire.Config_wire.tool_output.Tool_output.limits
+                .max_bytes (64 * 1024 * 1024))
+         ~extra_env:
+           (if flag_of ctx "env_secrets" then
+              env_secret_resolved ~session ctx
+            else [])
+         ());
+    Codemode_exec.set_fetch_permission host
+      ~authorize:(fun ~url ~save ->
+        match
+          Tool_loop.authorize context
+            (Tool_loop.call ~id:"execute" ~name:"webfetch" Message.Null)
+            ~action:"webfetch" ~resources:[ url ] ~save:(Some save)
+        with
+        | true -> Ok ()
+        | false -> Error ("Permission denied: webfetch")
+        | exception Tool_loop.Blocked_call blocked ->
+            Error (Permission.blocked_message blocked)
+        | exception Tool_loop.Corrected_call feedback ->
+            Error ("The user rejected fetching " ^ url ^ ": " ^ feedback)
+        | exception Tool_loop.Declined_call ->
+            Error Permission.permission_rejected_feedback)
+      ~assert_not_denied:(fun ~url ~redirected_from:_ ->
+        let request =
+          Permission.make_request ~session_id:session.id ~action:"webfetch"
+            ~resources:[ url ] ?scope:context.Tool_loop.permission_scope ()
+        in
+        match
+          Permission.decide ?unattended:context.Tool_loop.unattended
+            ~managed:(context.Tool_loop.managed ())
+            ~policy:context.Tool_loop.policy
+            ~saved:!(context.Tool_loop.saved) request
+        with
+        | Permission.Denied blocked ->
+            Error (Permission.blocked_message blocked)
+        | Permission.Allowed | Permission.Asking _ -> Ok ())
+      ~api_authorize:(fun ~url ~method_ ~path ->
+        (* fetch.ts fetchOpencode: shell rules for the equivalent
+           `opencode api` command, saving what shell saves. *)
+        match
+          Tool_loop.authorize context
+            (Tool_loop.call ~id:"execute" ~name:"shell" Message.Null)
+            ~action:"shell"
+            ~resources:
+              [
+                "opencode api " ^ String.lowercase_ascii method_ ^ " " ^ path;
+              ]
+            ~save:(Some [ "opencode *" ])
+        with
+        | true -> Ok ()
+        | false -> Error "Permission denied: shell"
+        | exception Tool_loop.Blocked_call blocked ->
+            Error (Permission.blocked_message blocked)
+        | exception Tool_loop.Corrected_call feedback ->
+            Error ("The user rejected fetching " ^ url ^ ": " ^ feedback)
+        | exception Tool_loop.Declined_call ->
+            Error Permission.permission_rejected_feedback)
+      ();
+    (* bun.ts: Bun.file/Bun.write/Glob through FileAccess +
+       permission, as the file tools ask. *)
+    Codemode_exec.set_file_authorize host (fun ~action ~path ->
+        let cwd = session_directory session in
+        let access : File_access.context =
+          {
+            directory = cwd;
+            (* Same internal boundary as the file tools: the cwd
+               or the project worktree, not the cwd alone. *)
+            project_directory = System_prompt.project_directory cwd;
+            home = (Platform.Paths.current ()).home;
+            environment_id = "local";
+            type_following =
+              (fun absolute ->
+                try
+                  match (Unix.stat absolute).Unix.st_kind with
+                  | Unix.S_DIR -> Some File_access.Directory
+                  | _ -> Some File_access.File
+                with _ -> None);
+            exists = Sys.file_exists;
+            ready = true;
+          }
+        in
+        let target = File_access.resolve access path in
+        let ask ~action ~resources ~save =
+          match
+            Tool_loop.authorize context
+              (Tool_loop.call ~id:"execute"
+                 ~name:(if action = "edit" then "write" else "read")
+                 Message.Null)
+              ~action ~resources ~save
+          with
+          | true -> Ok ()
+          | false -> Error ("Permission denied: " ^ action)
+          | exception Tool_loop.Blocked_call blocked ->
+              Error (Permission.blocked_message blocked)
+          | exception Tool_loop.Corrected_call feedback -> Error feedback
+          | exception Tool_loop.Declined_call ->
+              Error Permission.permission_rejected_feedback
+        in
+        match File_access.external_directory_request [ target ] with
+        | Some (ext_action, resources, save) -> (
+            match ask ~action:ext_action ~resources ~save with
+            | Error _ as error -> error
+            | Ok () ->
+                ask ~action ~resources:[ target.resource ]
+                  ~save:(Some [ File_access.always target ]))
+        | None ->
+            ask ~action ~resources:[ target.resource ]
+              ~save:(Some [ File_access.always target ]));
+    (match ctx.plugin_wiring with
+     | Some wiring ->
+         Codemode_exec.set_hooks host
+           (Plugin_wiring.codemode_hooks wiring ~session_id:session.id)
+     | None -> ());
+    Hashtbl.replace codemode_hosts session.id host;
+    Hashtbl.replace codemode_contexts session.id context;
+    Codemode_exec.register ~session_id:session.id ~mode host);
   (mode, wait)
 
 and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
@@ -10037,7 +12621,11 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
               @ List.map fst (plugin_surface_tools ctx))))
       ~plugin_tools:(plugin_surface_tools ctx)
       ?structured_schema:
-None
+        (if mode.agents then
+           Option.map
+             (fun (output : Codemode_exec.output_schema) -> output.json)
+             (Codemode_agents_wire.expected_output session)
+         else None)
       ~gates:(namespace_gates ~session_id:session.Session.id ctx)
       ~artifact_description:
         (artifact_description_of ctx)
@@ -10073,6 +12661,13 @@ None
   (* tool.ts DirectOffers: the unlisted-tool resolver may reach a
      registry tool outside the execute inventory only while this
      request offers it direct. *)
+  (match Hashtbl.find_opt codemode_hosts session.Session.id with
+   | Some host ->
+       Codemode_exec.set_offered host
+         (List.map
+            (fun (tool : Provider_openai.tool) -> tool.name)
+            tools)
+   | None -> ());
   (* History is loaded fresh at every step (advanceToStep), not
      snapshotted at turn start: messages admitted mid-turn (steer
      prompt, background-child notice, goal synthetic, a landed
@@ -10085,6 +12680,32 @@ None
     (* runner/llm.ts loadContext: mode.repl + needsEmptyNotice +
        repl.isEmpty publishes the repl-reset synthetic once and
        reloads history with it. *)
+    (if mode.Codemode.repl then
+       let history = Session.history session in
+       if Codemode_exec.needs_empty_notice history then
+         let empty =
+           match
+             ( Hashtbl.find_opt codemode_hosts session.Session.id,
+               ctx.wired )
+           with
+           | Some host, Some wired ->
+               Codemode_exec.repl_is_empty host (Store_wiring.db wired)
+                 ~session_id:session.Session.id
+           | Some host, None ->
+               (* No database: warm bindings are the whole state. *)
+               Codemode_exec.bindings host ~session_id:session.Session.id
+               = []
+           | None, _ -> true
+         in
+         if empty then begin
+           ignore
+             (Session.add_message session
+                (Message.synthetic
+                   ~metadata:[ ("notice", Message.String "repl-reset") ]
+                   ~description:"Code Mode REPL reset"
+                   Codemode_exec.empty_notice));
+           persist_session ctx session
+         end);
     (* Window first, then the goal reminder: inserting the
        reminder into the full history put it before the
        compaction checkpoint, where the downstream window
@@ -10193,7 +12814,7 @@ None
        fail a call). *)
     (match ctx.plugin_wiring with
      | Some wiring
-       when Lite_stub.Plugin_wiring.has_hook_point wiring ~domain:"session"
+       when Plugin_wiring.has_hook_point wiring ~domain:"session"
               ~name:"experimental.step" -> (
          let event =
            Json.Object
@@ -10211,12 +12832,12 @@ None
              | None -> [])
          in
          match
-           Lite_stub.Plugin_wiring.trigger wiring ~domain:"session"
+           Plugin_wiring.trigger wiring ~domain:"session"
              ~name:"experimental.step" event
          with
          | Error _ -> ()
          | Ok edited ->
-             let recorded = Lite_stub.Plugin_wiring.step_messages edited in
+             let recorded = Plugin_wiring.step_messages edited in
              if recorded <> [] then begin
                List.iter
                  (fun message ->
@@ -10256,7 +12877,7 @@ None
              history
              @ [
                  Message.assistant_text ~agent:agent_id ~model
-                   (match None with
+                   (match Codemode_agents_wire.expected_output session with
                     | Some _ ->
                         "This is your last step: only structured_output \
                          will run. Call structured_output now with your \
@@ -10531,7 +13152,9 @@ None
                  ~retryable:(turn.finish.reason = Turn.Unknown)
                  error)
         | Ok turn ->
-            let structured : unit option = None in
+            let structured =
+              Codemode_agents_wire.expected_output session
+            in
             (* session.tool.progress: publish to the surface and
                keep the last metadata per call, so a failure
                settles with the progress snapshot merged under its
@@ -10609,10 +13232,9 @@ None
                   (Option.map (fun _ -> "structured_output") structured)
                 ?structured_output:
                   (Option.map
-                     (fun _ _input ->
-                       Error
-                         (Lite_stub.unavailable
-                            "structured_output (Code Mode agents)"))
+                     (fun _ ->
+                       Codemode_agents_wire.structured_output_handler
+                         session)
                      structured)
                 ()
             in
@@ -10623,10 +13245,14 @@ None
                 (fun () ->
                   (* tool.ts snapshot.execute: plugin tools and
                      execute.before/after hooks wrap every direct
-                     call in main and subagent turns alike; lite
-                     has no plugin host, so the plain path keeps
+                     call in main and subagent turns alike; with
+                     no plugin tool surface the plain path keeps
                      settlement byte-identical. *)
-                  Tool_loop.settle_turn context turn)
+                  match ctx.plugin_wiring with
+                  | Some wiring
+                    when Plugin_wiring.has_tool_surface wiring ->
+                      Plugin_wiring.settle_turn wiring context turn
+                  | _ -> Tool_loop.settle_turn context turn)
             in
             List.iter
               (fun (settled : Tool_loop.settled) ->
@@ -10882,7 +13508,22 @@ None
                           }
                       else None)
              in
-             let codemode = [] in
+             let codemode =
+               Codemode_exec.all_job_snapshots ()
+               |> List.filter_map
+                    (fun (job : Codemode_exec.job_snapshot) ->
+                      if
+                        job.session_id = session.Session.id
+                        && job.status = "running"
+                      then
+                        Some
+                          {
+                            Goal.kind = Goal.Codemode;
+                            session_id = session.Session.id;
+                            command = "";
+                          }
+                      else None)
+             in
              jobs @ codemode @ children
            in
            let inbox_before =
@@ -10919,7 +13560,6 @@ None
    (collecting text, overflow mapped to the goal layer's
    ContextOverflow convention), compaction admission, rpc changed
    onto the server event bus when serving. *)
-
 (* ---------- generic plugin host hooks (session.*/quota) ----------
 
    docs/SWARM-HOOKS.md: core gains only generic reverse-RPC
@@ -11727,7 +14367,10 @@ and build_compaction_executor ctx =
                          (Store_wiring.db wired) session_id)
                 | None -> ())
             | _ -> ());
-            ignore (!goal_event_producer, event));
+            match !goal_event_producer with
+            | Some producer ->
+                Server_events.publish_compaction_event producer event
+            | None -> ());
         persist = persist_session ctx;
         clear_media = Media_limit_wire.clear_session;
         settings = Compaction.settings_of_config ctx.config;
@@ -11788,7 +14431,14 @@ and build_compaction_executor ctx =
            subagent jobs, as OutstandingItem shapes. *)
         running_background =
           (fun () ->
-            let codemode = [] in
+            let codemode =
+              Codemode_exec.all_running_jobs ()
+              |> List.map (fun (job : Codemode_exec.job_info) ->
+                     Message.Object
+                       [ ("kind", Message.String "codemode");
+                         ("sessionID", Message.String job.session_id);
+                         ("jobID", Message.String job.id) ])
+            in
             let media_shell =
               Background_jobs.all_running ()
               |> List.map (fun (job : Background_jobs.job) ->
@@ -11845,13 +14495,158 @@ and build_compaction_executor ctx =
             codemode @ media_shell @ subagents);
       }
 
-let publish_job_updated _info = ()
+let publish_job_updated info =
+  match !serve_event_producer with
+  | Some producer ->
+      Server_events.publish producer ~type_:"experimental.job.updated"
+        ~data:(Json.Object [ ("info", info) ])
+  | None -> ()
 
 let () =
   Background_jobs.updated_hook :=
-    Some (fun _job -> ());
-  subagent_updated_hook := Some publish_job_updated
+    Some (fun job -> publish_job_updated (Server_gap.job_json job));
+  Codemode_exec.set_updated_handler (fun (event : Codemode_exec.job_event) ->
+      publish_job_updated
+        (Server_gap.codemode_job_json ~id:event.id
+           ~session_id:event.session_id ~status:event.status
+           ~started_at:event.started_at
+           ~completed_at:event.completed_at));
+  subagent_updated_hook := Some publish_job_updated;
+  Server_gap.configured_shell_hook :=
+    (fun ~session_id ~request_directory ->
+      let directory =
+        match !shell_notice_ctx with
+        | Some ctx -> (
+            match Session_store.get ctx.store session_id with
+            | Some session -> session.Session.location.directory
+            | None -> request_directory)
+        | None -> request_directory
+      in
+      configured_shell_for directory);
+  Server_gap.extra_job_items :=
+    (fun () ->
+      with_subagent_jobs (fun () ->
+          Hashtbl.fold
+            (fun child_id job acc ->
+              if job.claimed then acc
+              else subagent_job_json child_id job :: acc)
+            subagent_jobs []));
+  Server_gap.extra_job_cancel :=
+    (fun id ~quiet ->
+      let cancelled_job =
+        with_subagent_jobs (fun () ->
+            match Hashtbl.find_opt subagent_jobs id with
+            | Some job when job.status = "running" ->
+                job.status <- "cancelled";
+                (* quiet: claimed, so no notice and no job.list
+                   entry; non-quiet delivers the cancelled notice
+                   below and stays listed until claimed. *)
+                if quiet then job.claimed <- true;
+                job.completed_ms <-
+                  Some (int_of_float (Unix.gettimeofday () *. 1000.));
+                Some job
+            | _ -> None)
+      in
+      match cancelled_job with
+      | None -> false
+      | Some job ->
+          notify_subagent_updated id job;
+          Background_jobs.cancel_session id;
+          ignore (Session_execution.interrupt id);
+          if not quiet then
+            Option.iter
+              (fun ctx -> deliver_subagent_notice ctx job id)
+              !shell_notice_ctx;
+          true);
+  Background_jobs.notify_hook :=
+    Some
+      (fun job ->
+        match !shell_notice_ctx with
+        | None -> ()
+        | Some ctx ->
+            let state = Background_jobs.status_to_string job.status in
+            let command = Option.value job.command ~default:"" in
+            let text =
+              Printf.sprintf
+                "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
+                job.id state command job.body
+            in
+            ignore
+              (Session_deep.admit ctx.deep ~session_id:job.session_id
+                 ~id:
+                   (Option.value job.Background_jobs.notification_id
+                      ~default:("msg_" ^ Message.Identifier.ascending ()))
+                 ~kind:"synthetic"
+                 ~payload:
+                   (Json.Object
+                      [
+                        ("text", Json.String text);
+                        ( "description",
+                          Json.String
+                            (Option.value job.command ~default:"") );
+                        ( "metadata",
+                          Json.Object
+                            ([
+                               ("source", Json.String "shell");
+                               ("shellID", Json.String job.id);
+                               ("jobID", Json.String job.id);
+                               ("state", Json.String state);
+                             ]
+                            @ !(job.notice_metadata)) );
+                      ])
+                 ~delivery:"steer" ~admitted_after:0);
+            (* Notice admitted: the durable row is complete
+               (job.ts completeBackground). *)
+            (match job.Background_jobs.notification_id with
+             | Some notification_id ->
+                 ignore
+                   (Job_recovery.delete_shell
+                      (Option.map Store_wiring.db ctx.wired)
+                      notification_id)
+             | None -> ());
+            wake_for_notice ctx job.session_id);
+  notice_wake_hook :=
+    Some (fun ctx session_id -> wake_session ctx session_id);
+  console_watch_wake_hook :=
+    Some (fun ctx session_id -> wake_session ctx session_id);
+  home_memory_wake_hook :=
+    Some (fun ctx session_id -> wake_session ctx session_id);
+  compaction_wake_ctx_hook :=
+    Some
+      (fun ctx session_id ->
+        Compaction_exec.wake (compaction_executor ctx) ~session_id ());
+  compaction_boundary_hook :=
+    Some
+      (fun ctx session_id ->
+        Compaction_exec.wake (compaction_executor ctx) ~session_id ());
+  compaction_auto_hook :=
+    Some
+      (fun ctx session_id ->
+        match Compaction_exec.auto (compaction_executor ctx) ~session_id with
+        | Compaction_exec.Failed error -> Error error
+        | _ -> Ok ());
+  compaction_precompute_hook :=
+    Some
+      (fun ctx session_id idle ->
+        Compaction_exec.precompute (compaction_executor ctx) ~session_id
+          ?idle ());
+  compaction_resume_hook :=
+    Some
+      (fun ctx session_id ->
+        Compaction_exec.resume (compaction_executor ctx) ~session_id);
+  compaction_overflow_hook :=
+    Some
+      (fun ctx session_id ->
+        match
+          Compaction_exec.overflow (compaction_executor ctx) ~session_id
+        with
+        | Compaction_exec.Completed _ -> true
+        | _ -> false)
 
+(* session.compact admission + wake, shared by the goal plugin,
+   the TUI session.compact command, and mini /compact: one
+   pending compaction inbox item (staged revert commits first),
+   then the drain consumes it and runs the summary now. *)
 let compact_session_now ctx session_id =
   Subscription_models.Copilot_auto.mark_reroute session_id;
   ignore
@@ -11945,7 +14740,17 @@ let build_goal ctx =
         Session_execution.is_active session_id
         && not (Session_execution.is_owner session_id)
       then wake_session_ids ctx ~inbox_ids:[ inbox_id ] session_id)
-    ~on_enqueued:(fun ~session_id:_ ~inbox_id:_ ~item:_ -> ())
+    ~on_enqueued:(fun ~session_id ~inbox_id ~item ->
+      Option.iter
+        (fun producer ->
+          (* par110 publish-site rule: prompt admission carries
+             location, synthetic admission does not *)
+          let location =
+            Json.find "type" item <> Some (Json.String "synthetic")
+          in
+          Server_events.inbox_enqueued producer ~location ~session_id
+            ~inbox_id ~item)
+        !serve_event_producer)
     ~on_title_changed:notify_title_changed ~store:ctx.store
     ~db:(Option.map Store_wiring.db ctx.wired)
     ~generate
@@ -11968,7 +14773,19 @@ let build_goal ctx =
                goal_reason = state.Goal.reason;
              })
            goal);
-      ignore (!goal_event_producer, session_id, goal))
+      match !goal_event_producer with
+      | Some producer ->
+          Server_events.publish producer ~type_:"rpc.opencode.goal.changed"
+            ~data:
+              (Json.Object
+                 [
+                   ("sessionID", Json.String session_id);
+                   ( "goal",
+                     match goal with
+                     | Some goal -> Goal.state_to_json goal
+                     | None -> Json.Null );
+                 ])
+      | None -> ())
     ~persist:(persist_session ctx)
     ~compact:(fun ~session_id -> compact_session_now ctx session_id) ()
 
@@ -12026,7 +14843,9 @@ let integrations ctx =
       Auth_models.integration_of_store ~store:ctx.credentials ~id ~name
         ~env_names:(provider_env_names ctx id) ~getenv:Sys.getenv_opt
         ~shared:
-          []
+          (Identity_wire.shared_groups
+             ~entries:(Cli_wire.entries_configs ctx.config_entries)
+             ~provider_id:id)
         ())
     ids
 
@@ -13388,153 +16207,6 @@ let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
                    poll ())))
 
 
-(* Lite: run executes in-process (the standalone server is not
-   included); --server still talks to a full build's server through
-   run_remote. Dialogue + tools are the retained core. *)
-let run_local ~(options : Run_cmd.options) ~(sink : Run_cmd.sink) ~directory ~piped =
-  let fail message =
-    Run_cmd.report_error ~sink ~format:options.Run_cmd.format message;
-    1
-  in
-  match Run_cmd.prepare_message options piped with
-  | Error message -> fail message
-  | Ok message -> (
-      match Run_cmd.prepare_files ~directory options.Run_cmd.files with
-      | Error message -> fail message
-      | Ok file_parts -> (
-          let text =
-            String.concat "\n\n"
-              (message
-              :: List.filter_map
-                   (function
-                     | Run_cmd.Text_file text -> Some text
-                     | Run_cmd.Attachment _ -> None)
-                   file_parts)
-          in
-          let files =
-            List.filter_map
-              (function
-                | Run_cmd.Attachment { uri; name } ->
-                    Some
-                      (Json.Object
-                         [ ("uri", Json.String uri);
-                           ("name", Json.String name) ])
-                | Run_cmd.Text_file _ -> None)
-              file_parts
-          in
-          let model_result =
-            match options.Run_cmd.model with
-            | None | Some "" -> Ok None
-            | Some value -> (
-                match Model_ref.parse value with
-                | Ok ref -> Ok (Some ref)
-                | Error message -> Error message)
-          in
-          match model_result with
-          | Error message -> fail message
-          | Ok model_ref ->
-              let previous = Sys.getcwd () in
-              (try Sys.chdir directory with _ -> ());
-              let ctx = load_context () in
-              let model =
-                match model_ref with
-                | Some ref ->
-                    {
-                      Message.id = ref.Model_ref.model_id;
-                      providerID = ref.Model_ref.provider_id;
-                      variant = ref.Model_ref.variant;
-                    }
-                | None ->
-                    Option.value (default_model_ref ctx)
-                      ~default:empty_model_ref
-              in
-              let agent_id =
-                Option.value options.Run_cmd.agent
-                  ~default:(default_agent_id ctx)
-              in
-              let session_result =
-                match options.Run_cmd.session with
-                | Some session_id -> (
-                    match Session_store.get ctx.store session_id with
-                    | Some session -> Ok session
-                    | None ->
-                        if options.Run_cmd.fork then
-                          Error "Session not found"
-                        else
-                          Session_store.create ctx.store ~id:session_id
-                            ~agent:agent_id ~model
-                            ~location:
-                              { Session.directory; workspaceID = None }
-                            ()
-                          |> Result.map_error (fun _ ->
-                                 "Session not found"))
-                | None ->
-                    if options.Run_cmd.continue_ then
-                      match
-                        Session_store.list ctx.store ~directory
-                          ~limit:50 ()
-                        |> List.find_opt (fun (session : Session.t) ->
-                               session.parentID = None
-                               && session.time_archived = None)
-                      with
-                      | Some session -> Ok session
-                      | None ->
-                          Session_store.create ctx.store ~agent:agent_id
-                            ~model
-                            ~location:
-                              { Session.directory; workspaceID = None }
-                            ()
-                          |> Result.map_error (fun _ ->
-                                 "Session create failed")
-                    else
-                      Session_store.create ctx.store ~agent:agent_id ~model
-                        ~location:{ Session.directory; workspaceID = None }
-                        ()
-                      |> Result.map_error (fun _ ->
-                             "Session create failed")
-              in
-              let outcome =
-                match session_result with
-                | Error message -> fail message
-                | Ok session ->
-                    let payload =
-                      Json.Object
-                        ([ ("text", Json.String text) ]
-                        @
-                        if files = [] then []
-                        else [ ("files", Json.Array files) ])
-                    in
-                    ignore
-                      (Session_deep.admit ctx.deep
-                         ~session_id:session.id
-                         ~id:(Message.create_id ()) ~kind:"user" ~payload
-                         ~delivery:"steer"
-                         ~admitted_after:(Session.count session));
-                    begin                        let ask request =
-                          Permission.noninteractive_reply
-                            ~auto:options.Run_cmd.auto request
-                        in
-                        let emit event =
-                          match event with
-                          | Turn.Text_delta { text; _ } ->
-                              sink.stdout text
-                          | _ -> ()
-                        in
-                        ensure_catalog ctx;
-                        (match
-                           stream_turn ~ask ctx ~session ~agent_id ~model
-                             ~emit
-                         with
-                        | Ok () ->
-                            sink.stdout "\n";
-                            0
-                        | Error message -> fail message)
-                    end
-              in
-              close_context ctx;
-              (try Sys.chdir previous with _ -> ());
-              outcome))
-
 let run_command args =
   if has_help args then begin
     print_string run_help;
@@ -13660,33 +16332,38 @@ let run_command args =
               Run_cmd.report_error ~sink ~format:options.Run_cmd.format
                 message;
               1
-          | Ok directory ->
-              if options.Run_cmd.server = None then
-                run_local ~options ~sink ~directory ~piped
-              else (
-                match
-                  Service.resolve_connection
-                    ?server:
-                      (Option.map
-                         (fun url ->
-                           match Service.infer_server_url url with
-                           | Ok inferred -> inferred
-                           | Error _ -> url)
-                         options.Run_cmd.server)
-                    ~standalone:false ~autostart:false ~mismatch:`Ignore
-                    ~version
-                    ~standalone_command:[ self_executable (); "serve" ]
-                    ~command:[ self_executable (); "serve"; "--service" ]
-                    (Platform.Paths.current ()) ()
-                with
-                | Error message ->
-                    Run_cmd.report_error ~sink
-                      ~format:options.Run_cmd.format message;
-                    1
-                | Ok connection ->
+          | Ok directory -> (
+              match
+                Service.resolve_connection
+                  ?server:
+                    (Option.map
+                       (fun url ->
+                         match Service.infer_server_url url with
+                         | Ok inferred -> inferred
+                         | Error _ -> url)
+                       options.Run_cmd.server)
+                  ~standalone:options.Run_cmd.standalone
+                  ~autostart:false ~mismatch:`Ignore ~version
+                  ~standalone_command:[ self_executable (); "serve" ]
+                  ~command:[ self_executable (); "serve"; "--service" ]
+                  (Platform.Paths.current ()) ()
+              with
+              | Error message ->
+                  Debug_log.logf "run resolve_connection error: %s" message;
+                  Run_cmd.report_error ~sink
+                    ~format:options.Run_cmd.format message;
+                  1
+              | Ok connection ->
+                  let code =
                     run_remote
                       ~endpoint:(Service.connection_endpoint connection)
-                      ~options ~sink ~directory ~piped)
+                      ~options ~sink ~directory ~piped
+                  in
+                  (match connection with
+                   | Service.Standalone_conn standalone ->
+                       Service.stop_standalone standalone
+                   | Service.Explicit _ | Service.Managed _ -> ());
+                  code)
         in
         restore_signals ();
         if !run_signal_exit <> 0 then !run_signal_exit else outcome
@@ -13703,50 +16380,3428 @@ let run_command args =
    mutex-serialized and seq-guarded against out-of-order frames
    from the turn thread; the cursor parks at the input insertion
    point after every paint. *)
+let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
+    ~options session =
+  match Mini.validate_options options with
+  | Error message -> Mini.fail message
+  | Ok () ->
+      if not (Unix.isatty Unix.stdout) then
+        Mini.fail "opencode mini requires a TTY stdout"
+      else
+        let piped =
+          if Unix.isatty Unix.stdin then None
+          else Some (Mini.read_all_stdin ())
+        in
+        let initial = Mini.merge_input piped options.Mini.prompt in
+        let input_fd, close_input =
+          if Unix.isatty Unix.stdin then (Unix.stdin, fun () -> ())
+          else
+            try
+              let fd =
+                Unix.openfile Platform.Terminal.controlling_terminal_path
+                  [ Unix.O_CLOEXEC; Unix.O_RDONLY ] 0
+              in
+              (fd, fun () -> Unix.close fd)
+            with Unix.Unix_error _ -> (Unix.stdin, fun () -> ())
+        in
+        if (not (Unix.isatty Unix.stdin)) && input_fd = Unix.stdin then
+          Mini.fail "opencode mini requires a controlling terminal for input"
+        else begin
+          let options =
+            if options.Mini.directory = "" then
+              { options with Mini.directory = Sys.getcwd () }
+            else options
+          in
+          let options =
+            if plugin_frontend then
+              {
+                options with
+                Mini.thinking_show = true;
+                show_tokens = true;
+              }
+            else options
+          in
+          (* No --model: footer/request model is the resolved
+             default (configured -> recent -> free), as root TUI. *)
+          let options =
+            match options.Mini.model with
+            | Some _ -> options
+            | None -> (
+                match default_model_ref ctx with
+                | Some ref ->
+                    {
+                      options with
+                      Mini.model =
+                        Some
+                          (ref.Message.providerID ^ "/" ^ ref.Message.id
+                          ^
+                          match ref.Message.variant with
+                          | Some variant -> "#" ^ variant
+                          | None -> "");
+                    }
+                | None -> options)
+          in
+          (* The turn runs against the session the prompt was
+             admitted to (request.session), never the startup
+             session: after /new the startup object is the old
+             conversation. Register the live object so id-keyed
+             lookups find a /new session, persist on settle. *)
+          let transport (request : Mini_live.request) emit ask =
+            Mini_live.set_structured_error None;
+            let session = request.Mini_live.session in
+            ignore (Session_store.put ctx.store session);
+            ignore (Session.switch_agent session request.agent);
+            (if request.Mini_live.model.Message.id <> "" then
+               ignore
+                 (Session.switch_model session
+                    request.Mini_live.model));
+            let prompt = String.trim request.prompt in
+            let goal_text =
+              if prompt = "/goal" then Some ""
+              else if
+                String.length prompt > 6
+                && String.sub prompt 0 5 = "/goal"
+                && (prompt.[5] = ' ' || prompt.[5] = '\t'
+                   || prompt.[5] = '\n' || prompt.[5] = '\r')
+              then
+                Some (String.sub prompt 6 (String.length prompt - 6))
+              else None
+            in
+            let result =
+              match (goal_text, goal_of ctx) with
+              | Some text, Some goal -> (
+                  match
+                    Goal_wire.execute_outcome goal
+                      ~session_id:session.Session.id
+                      {
+                        Goal_wire.text;
+                        files =
+                          List.map Acp.json_of_message
+                            (Option.value
+                               (Prompt_attach.files_json request.files)
+                               ~default:[]);
+                        agents = [];
+                        skills = [];
+                        delivery =
+                          (match request.Mini_live.delivery with
+                           | Mini_service.Steer -> Session_runner.Steer
+                           | Mini_service.Queue -> Session_runner.Queue);
+                      }
+                  with
+                  | Error message -> Error message
+                  | Ok false -> Ok ()
+                  | Ok true ->
+                      stream_turn ~ask ctx ~session
+                        ~agent_id:request.agent
+                        ~model:request.Mini_live.model ~emit)
+              | _ ->
+                  stream_turn ~ask ctx ~session
+                    ~agent_id:request.agent
+                    ~model:request.Mini_live.model ~emit
+            in
+            persist_session ctx session;
+            match result with
+            | Ok () -> Ok ()
+            | Error message ->
+                Mini_live.set_structured_error
+                  (take_turn_error session.Session.id message);
+                Error message
+          in
+          (* Shell turn: async in the engine, stdout/stderr drained
+             concurrently, esc kills the process group. Record a
+             Shell message (never a user prompt); scrollback shows
+             "$ cmd" plus output only when shell_output=show. *)
+          let shell ~register_kill state command =
+            let session = state.Mini_live.mini.Mini.session in
+            let directory =
+              session.Session.location.Session.directory
+            in
+            let result =
+              Mini_live.run_shell_command ~directory ~register_kill command
+            in
+            ignore
+              (Session.add_message session
+                 (Message.shell
+                    ~shellID:("shl_" ^ Message.Identifier.ascending ())
+                    ~command ~status:"exited"
+                    ~exit:(float_of_int result.Mini_live.exit_code)
+                    ~output:
+                      {
+                        Message.output = result.output;
+                        cursor = String.length result.output;
+                        size = String.length result.output;
+                        truncated = false;
+                      }
+                    ~time_completed:(Message.now_ms ()) ()));
+            persist_session ctx session;
+            result
+          in
+          let startup_start = Unix.gettimeofday () in
+          let paint_mutex = Mutex.create () in
+          let printed = ref 0 in
+          let frame_height = ref 0 in
+          let parked_row = ref 0 in
+          let paint_width = ref 0 in
+          let last_seq = ref (-1) in
+          let paint_suppressed = ref false in
+          (* plugin frontend renderer: the plugin's own TUI
+             process owns layout/cells/composer/footer and all
+             frontend logic (slash parsing, dialogue tools,
+             notices); host forwards snapshots, executes generic
+             core actions and paints returned lines *)
+          let renderer = renderer in
+          let renderer_cursor = ref (0, 0) in
+          (* goal snapshot cache: storage read only when the
+             session/message/running key moves (paint is hot) *)
+          let goal_cache = ref None in
+          (* terminal default fg/bg probed once after raw mode
+             (generic snapshot extra for plugin frontends) *)
+          let terminal_colors = ref (None, None) in
+          (* unloaded transcript history for plugin frontends:
+             replay only loads the newest replay-limit messages;
+             the older prefix (frozen per session at first paint,
+             so appended turns never slide it) is served in
+             bounded chunks when a renderer asks with the generic
+             "load-older-history" action (frame or key). *)
+          let older_history_session = ref "" in
+          let older_history_total = ref 0 in
+          let older_history_loaded = ref 0 in
+          let older_history_pending = ref false in
+          (* OSC 7501 program status (mini/footer.ts): blocked on
+             the permission/form footer, working while a turn
+             runs, prompts queue, or a subagent runs. Synced on
+             paint (deduped by the sent list, subagent scan
+             throttled), queried before the first report, root
+             cleared on exit. *)
+          let program_sent = ref [] in
+          let program_queried = ref false in
+          let program_last_sync = ref 0. in
+          let sync_mini_program_status state =
+            (* plugin frontends run inside the root TUI, which
+               already reports program status for the session *)
+            let now = Unix.gettimeofday () in
+            if (not plugin_frontend) && now -. !program_last_sync >= 0.2
+            then begin
+              program_last_sync := now;
+              if not !program_queried then begin
+                program_queried := true;
+                print_string Tui_program_status.query
+              end;
+              let mini = state.Mini_live.mini in
+              let session = mini.Mini.session in
+              let subagent_running =
+                Session_store.children ctx.store session.Session.id
+                |> List.exists (fun child ->
+                       Tui_app.drive_running child.Session.id
+                       || Session_claim.foreign_active child.Session.id)
+              in
+              let pending =
+                Tui_program_status.mini_pending
+                  ~session_id:session.Session.id ~title:session.title
+                  ~view:
+                    (match Mini_live.footer_view state with
+                     | Mini_live.Permission_blocker -> `Permission
+                     | Mini_live.Form_blocker -> `Form
+                     | Mini_live.Prompt_blocker -> `Prompt)
+                  ~running:(Mini_live.is_running state)
+                  ~queued:(Mini_live.pending_count state)
+                  ~subagent_running
+              in
+              program_sent :=
+                Tui_program_status.sync ~sent:!program_sent pending
+                  (fun record ->
+                    print_string (Tui_program_status.encode record);
+                    true);
+              flush stdout
+            end
+          in
+          let clear_mini_program_status () =
+            if !program_queried then begin
+              program_sent :=
+                Tui_program_status.clear_root ~sent:!program_sent
+                  (fun record ->
+                    print_string (Tui_program_status.encode record);
+                    true);
+              flush stdout
+            end
+          in
+          let paint_state seq state =
+            Mutex.lock paint_mutex;
+            (try sync_mini_program_status state with _ -> ());
+            if (not !paint_suppressed) && seq >= !last_seq then begin
+              last_seq := seq;
+              let width, height = Mini.terminal_size () in
+              let renderer_frame =
+                match renderer with
+                | Some renderer when plugin_frontend && renderer.Frontend_plugin.alive ->
+                    let mini = state.Mini_live.mini in
+                    let kind_name = function
+                      | Mini.User -> "user"
+                      | Mini.Assistant -> "assistant"
+                      | Mini.Reasoning -> "reasoning"
+                      | Mini.Tool -> "tool"
+                      | Mini.System -> "system"
+                      | Mini.Error_entry -> "error"
+                      | Mini.Summary -> "summary"
+                    in
+                    let entry_pair (entry : Mini.entry) =
+                      ( kind_name entry.Mini.kind,
+                        entry.Mini.text,
+                        entry.Mini.detail )
+                    in
+                    let totals =
+                      Session.history mini.Mini.session
+                      |> List.fold_left
+                           (fun (acc : Message.tokens) message ->
+                             match message with
+                             | Message.Assistant { tokens = Some t; _ } ->
+                                 {
+                                   Message.input = acc.input +. t.input;
+                                   output = acc.output +. t.output;
+                                   reasoning = acc.reasoning +. t.reasoning;
+                                   cache_read = acc.cache_read +. t.cache_read;
+                                   cache_write = acc.cache_write +. t.cache_write;
+                                 }
+                             | _ -> acc)
+                           {
+                             Message.input = 0.; output = 0.; reasoning = 0.;
+                             cache_read = 0.; cache_write = 0.;
+                           }
+                    in
+                    (* generic snapshot extras: question form,
+                       goal, agent roster, blocker kind. Any
+                       frontend may render them; missing on old
+                       hosts, null/[] when absent. *)
+                    let option_json ~label ~description ~checked =
+                      Json.Object
+                        [
+                          ("label", Json.String label);
+                          ( "description",
+                            Json.String
+                              (Option.value description ~default:"") );
+                          ("checked", Json.Bool checked);
+                        ]
+                    in
+                    let field_json ~key ~label ~description ~type_
+                        ~required ~custom ~options ~answer =
+                      Json.Object
+                        [
+                          ("key", Json.String key);
+                          ("label", Json.String label);
+                          ( "description",
+                            Json.String
+                              (Option.value description ~default:"") );
+                          ("type", Json.String type_);
+                          ("required", Json.Bool required);
+                          ("custom", Json.Bool custom);
+                          ("options", Json.Array options);
+                          ("answer", Json.String answer);
+                        ]
+                    in
+                    let question_json =
+                      match state.Mini_live.form_view with
+                      | Some view ->
+                          Json.Object
+                            [
+                              ("title", Json.String view.Form_present.view_title);
+                              ( "fields",
+                                Json.Array
+                                  (List.map
+                                     (fun (field : Form_present.field) ->
+                                       let checked value =
+                                         match
+                                           Form_present.answer_of view
+                                             field.key
+                                         with
+                                         | Some (Json.Array values) ->
+                                             List.mem value values
+                                         | Some answer -> answer = value
+                                         | None -> false
+                                       in
+                                       field_json ~key:field.key
+                                         ~label:
+                                           (Form_present.field_label field)
+                                         ~description:field.description
+                                         ~type_:field.type_
+                                         ~required:field.required
+                                         ~custom:
+                                           (Form_present.has_custom field)
+                                         ~options:
+                                           (List.map
+                                              (fun (value, label, desc) ->
+                                                option_json ~label
+                                                  ~description:desc
+                                                  ~checked:(checked value))
+                                              (Form_present.rows_of view field))
+                                         ~answer:
+                                           (Form_present.display_value view
+                                              field))
+                                     (Form_present.active_fields view)) );
+                              ("tab", Json.Number (string_of_int view.tab));
+                              ( "selected",
+                                Json.Number (string_of_int view.selected) );
+                              ("editing", Json.Bool view.editing);
+                              ("text", Json.String view.text);
+                              ("error", Json.String view.error);
+                              ("review", Json.Bool (Form_present.confirm view));
+                              ("single", Json.Bool (Form_present.single view));
+                            ]
+                      | None -> (
+                          match state.Mini_live.form with
+                          | None -> Json.Null
+                          | Some (form, footer) ->
+                              let type_name = function
+                                | Mini_service.F_string -> "string"
+                                | Mini_service.F_number -> "number"
+                                | Mini_service.F_integer -> "integer"
+                                | Mini_service.F_boolean -> "boolean"
+                                | Mini_service.F_multiselect -> "multiselect"
+                                | Mini_service.F_external -> "external"
+                                | Mini_service.F_unknown name -> name
+                              in
+                              let answer_text field =
+                                match
+                                  List.assoc_opt field.Mini_service.key
+                                    footer.Mini_service.answers
+                                with
+                                | None -> ""
+                                | Some (Mini_service.Str value) -> value
+                                | Some (Mini_service.Num value) ->
+                                    if Float.is_integer value then
+                                      string_of_int (int_of_float value)
+                                    else string_of_float value
+                                | Some (Mini_service.Bool value) ->
+                                    string_of_bool value
+                                | Some (Mini_service.Str_list values) ->
+                                    String.concat ", " values
+                              in
+                              Json.Object
+                                [
+                                  ("title", Json.String "");
+                                  ( "fields",
+                                    Json.Array
+                                      (List.map
+                                         (fun (field : Mini_service.form_field) ->
+                                           let checked row_value =
+                                             match
+                                               List.assoc_opt field.key
+                                                 footer.answers
+                                             with
+                                             | Some (Mini_service.Str_list vs) ->
+                                                 (match row_value with
+                                                  | Mini_service.Str v ->
+                                                      List.mem v vs
+                                                  | _ -> false)
+                                             | Some value -> value = row_value
+                                             | None -> false
+                                           in
+                                           field_json ~key:field.key
+                                             ~label:
+                                               (Mini_service.form_label field)
+                                             ~description:None
+                                             ~type_:(type_name field.field_type)
+                                             ~required:field.required
+                                             ~custom:
+                                               (Mini_service.form_custom
+                                                  (Some field))
+                                             ~options:
+                                               (List.map
+                                                  (fun (row : Mini_service.form_row) ->
+                                                    option_json
+                                                      ~label:row.label
+                                                      ~description:
+                                                        row.description
+                                                      ~checked:
+                                                        (checked row.value))
+                                                  (Mini_service.form_rows
+                                                     (Some field)))
+                                             ~answer:(answer_text field))
+                                         form.fields) );
+                                  ( "tab",
+                                    Json.Number (string_of_int footer.field) );
+                                  ( "selected",
+                                    Json.Number
+                                      (string_of_int footer.selected) );
+                                  ("editing", Json.Bool footer.editing);
+                                  ( "text",
+                                    Json.String
+                                      (if footer.editing then mini.Mini.input
+                                       else "") );
+                                  ("error", Json.String footer.error);
+                                  ( "review",
+                                    Json.Bool
+                                      (Mini_service.form_confirm form footer) );
+                                  ( "single",
+                                    Json.Bool (Mini_service.form_single form) );
+                                ])
+                    in
+                    let goal_json =
+                      let key =
+                        ( mini.Mini.session.Session.id,
+                          Session.count mini.Mini.session,
+                          Mini_live.is_running state )
+                      in
+                      match !goal_cache with
+                      | Some (cached_key, json) when cached_key = key -> json
+                      | _ ->
+                          let json =
+                            match goal_of ctx with
+                            | None -> Json.Null
+                            | Some goal -> (
+                                match
+                                  Goal_wire.rpc_get goal
+                                    mini.Mini.session.Session.id
+                                with
+                                | None -> Json.Null
+                                | Some goal_state ->
+                                    Json.Object
+                                      [
+                                        ( "objective",
+                                          Json.String goal_state.Goal.objective );
+                                        ( "status",
+                                          Json.String
+                                            (Goal.status_to_string
+                                               goal_state.status) );
+                                        ( "reason",
+                                          Json.String
+                                            (Option.value goal_state.reason
+                                               ~default:"") );
+                                        ( "rounds",
+                                          Json.Number
+                                            (string_of_int goal_state.rounds) );
+                                        ( "maxRounds",
+                                          Json.Number
+                                            (string_of_int
+                                               goal_state.max_rounds) );
+                                      ])
+                          in
+                          goal_cache := Some (key, json);
+                          json
+                    in
+                    let agents_json =
+                      Json.Array
+                        (Agent.list ctx.agents
+                         |> List.filter (fun (agent : Agent.info) ->
+                                not agent.hidden)
+                         |> List.map (fun (agent : Agent.info) ->
+                                Json.Object
+                                  [
+                                    ("id", Json.String agent.id);
+                                    ("name", Json.String agent.name);
+                                    ( "description",
+                                      Json.String
+                                        (Option.value agent.description
+                                           ~default:"") );
+                                    ( "mode",
+                                      Json.String
+                                        (Agent.mode_to_string agent.mode) );
+                                    ( "current",
+                                      Json.Bool (agent.id = mini.Mini.agent) );
+                                  ]))
+                    in
+                    let older_fields =
+                      let session_id = mini.Mini.session.Session.id in
+                      if session_id <> !older_history_session then begin
+                        older_history_session := session_id;
+                        older_history_loaded := 0;
+                        older_history_pending := false;
+                        let replayed =
+                          Session.history mini.Mini.session
+                          |> List.filter (fun message ->
+                                 Mini.replayed_type
+                                   (Message.type_name message))
+                          |> List.length
+                        in
+                        older_history_total :=
+                          if not mini.Mini.options.Mini.replay then replayed
+                          else
+                            let limit =
+                              Option.value
+                                mini.Mini.options.Mini.replay_limit
+                                ~default:Mini.default_replay_limit
+                            in
+                            max 0 (replayed - limit)
+                      end;
+                      let chunk_entries =
+                        if not !older_history_pending then []
+                        else begin
+                          older_history_pending := false;
+                          let remaining =
+                            !older_history_total - !older_history_loaded
+                          in
+                          if remaining <= 0 then []
+                          else
+                            let take = min 50 remaining in
+                            let start =
+                              !older_history_total
+                              - !older_history_loaded - take
+                            in
+                            older_history_loaded :=
+                              !older_history_loaded + take;
+                            Session.history mini.Mini.session
+                            |> List.filter (fun message ->
+                                   Mini.replayed_type
+                                     (Message.type_name message))
+                            |> List.filteri (fun i _ ->
+                                   i >= start && i < start + take)
+                            |> List.concat_map
+                                 (Mini.entries_of_message
+                                    mini.Mini.options)
+                            |> List.map (fun entry ->
+                                   let kind, text, detail =
+                                     entry_pair entry
+                                   in
+                                   Json.Object
+                                     [
+                                       ("kind", Json.String kind);
+                                       ("text", Json.String text);
+                                       ("detail", Json.String detail);
+                                     ])
+                        end
+                      in
+                      [
+                        ( "hasOlderHistory",
+                          Json.Bool
+                            (!older_history_loaded
+                             < !older_history_total) );
+                        ("olderEntries", Json.Array chunk_entries);
+                      ]
+                    in
+                    Frontend_plugin.frame renderer ~width ~height
+                      ~settled:(List.map entry_pair mini.Mini.entries)
+                      ~live:
+                        (List.map entry_pair
+                           (Mini_live.live_entries state))
+                      ~state_fields:
+                        ([
+                          ("input", Json.String mini.Mini.input);
+                          ("cursor", Json.Number (string_of_int mini.Mini.cursor));
+                          ("model", Json.String mini.Mini.model);
+                          ("provider", Json.String mini.Mini.provider);
+                          ("agent", Json.String mini.Mini.agent);
+                          ( "variant",
+                            Json.String
+                              (Option.value mini.Mini.variant ~default:"") );
+                          ("directory", Json.String (Sys.getcwd ()));
+                          ("version", Json.String options.Mini.version);
+                          ( "tokens",
+                            Json.String (Mini_live.format_tokens totals) );
+                          ("running", Json.Bool (Mini_live.is_running state));
+                          ("notice", Json.String mini.Mini.notice);
+                          ( "pending",
+                            Json.Number
+                              (string_of_int
+                                 (Mini_live.pending_count state)) );
+                          ("shell", Json.Bool (mini.Mini.mode = Mini.Shell));
+                          ("exitArmed", Json.Bool mini.Mini.exit_armed);
+                          ("now", Json.Number (string_of_float (Unix.gettimeofday ())));
+                          ( "sessionID",
+                            Json.String mini.Mini.session.Session.id );
+                          ( "messages",
+                            Json.Number
+                              (string_of_int
+                                 (Session.count mini.Mini.session)) );
+                          (* generic snapshot extras for plugin
+                             frontends: queued prompt texts,
+                             context usage vs model limit, and
+                             the pending permission/form ask *)
+                          ( "pendingTexts",
+                            Json.Array
+                              (List.map
+                                 (fun (q : Mini_service.queued_prompt) ->
+                                   Json.Object
+                                     [
+                                       ("text", Json.String q.text);
+                                       ( "delivery",
+                                         Json.String
+                                           (match q.delivery with
+                                            | Mini_service.Steer ->
+                                                "steer"
+                                            | Mini_service.Queue ->
+                                                "queue") );
+                                     ])
+                                 state.Mini_live.pending) );
+                          (* contextUsed = last completed step's
+                             usage (tokens in the window now),
+                             not the cumulative session total *)
+                          ( "contextUsed",
+                            Json.Number
+                              (string_of_int
+                                 (Mini.last_context_used
+                                    (Session.history
+                                       mini.Mini.session))) );
+                          ( "contextUsedTotal",
+                            Json.Number
+                              (string_of_int
+                                 (int_of_float
+                                    (totals.input +. totals.cache_read
+                                   +. totals.cache_write
+                                   +. totals.output))) );
+                          ( "approvalDecisions",
+                            Json.Array
+                              (List.map
+                                 (fun (d : Mini_live.permission_decision) ->
+                                   Json.Object
+                                     [
+                                       ("id", Json.String d.request_id);
+                                       ("action", Json.String d.action);
+                                       ( "resources",
+                                         Json.Array
+                                           (List.map
+                                              (fun r -> Json.String r)
+                                              d.resources) );
+                                       ( "decision",
+                                         Json.String d.decision );
+                                       ("actor", Json.String d.actor);
+                                       ( "message",
+                                         Json.String
+                                           (Option.value d.message
+                                              ~default:"") );
+                                     ])
+                                 state.Mini_live.permission_decisions) );
+                          ( "terminalFg",
+                            Json.String
+                              (match fst !terminal_colors with
+                               | Some (r, g, b) ->
+                                   Printf.sprintf "%d;%d;%d" r g b
+                               | None -> "") );
+                          ( "terminalBg",
+                            Json.String
+                              (match snd !terminal_colors with
+                               | Some (r, g, b) ->
+                                   Printf.sprintf "%d;%d;%d" r g b
+                               | None -> "") );
+                          ( "contextLimit",
+                            Json.Number
+                              (string_of_int
+                                 (match
+                                    Models_catalog.find_model
+                                      ctx.catalog mini.Mini.provider
+                                      mini.Mini.model
+                                  with
+                                  | Some info -> info.limit_context
+                                  | None -> 0)) );
+                          ( "approval",
+                            match state.Mini_live.permission with
+                            | None -> Json.Null
+                            | Some (request, footer) ->
+                                let options =
+                                  Mini_service.permission_options_of_state
+                                    footer
+                                in
+                                let selected =
+                                  let rec find index = function
+                                    | [] -> 0
+                                    | option :: _
+                                      when option = footer.selected ->
+                                        index
+                                    | _ :: rest -> find (index + 1) rest
+                                  in
+                                  find 0 options
+                                in
+                                Json.Object
+                                  [
+                                    ( "action",
+                                      Json.String request.Permission.action );
+                                    ( "resources",
+                                      Json.Array
+                                        (List.map
+                                           (fun r -> Json.String r)
+                                           request.Permission.resources) );
+                                    ( "message",
+                                      Json.String
+                                        (Option.value request.Permission.message
+                                           ~default:"") );
+                                    ( "stage",
+                                      Json.String
+                                        (match footer.stage with
+                                         | Mini_service.Permission ->
+                                             "permission"
+                                         | Mini_service.Always -> "always"
+                                         | Mini_service.Reject_stage ->
+                                             "reject") );
+                                    ( "options",
+                                      Json.Array
+                                        (List.map
+                                           (fun option ->
+                                             Json.String
+                                               (Mini_service.permission_label
+                                                  option))
+                                           options) );
+                                    ( "selected",
+                                      Json.Number (string_of_int selected) );
+                                    ( "alwaysLines",
+                                      Json.Array
+                                        (if footer.stage = Mini_service.Always
+                                         then
+                                           List.map
+                                             (fun line -> Json.String line)
+                                             (Mini_service
+                                              .permission_always_lines
+                                                ~action:request.action
+                                                ~save:
+                                                  (Option.value request.save
+                                                     ~default:[ "*" ]))
+                                         else []) );
+                                    ( "rejectMessage",
+                                      Json.String
+                                        (if
+                                           footer.stage
+                                           = Mini_service.Reject_stage
+                                         then footer.message
+                                         else "") );
+                                  ] );
+                          ("question", question_json);
+                          ("goal", goal_json);
+                          ("agents", agents_json);
+                          ( "blocker",
+                            Json.String
+                              (match Mini_live.footer_view state with
+                               | Mini_live.Permission_blocker -> "permission"
+                               | Mini_live.Form_blocker -> "form"
+                               | Mini_live.Prompt_blocker -> "prompt") );
+                        ]
+                        @ older_fields)
+                | _ -> None
+              in
+              (match renderer_frame with
+               | Some frame
+                 when frame.Frontend_plugin.action
+                      = Some "load-older-history" ->
+                   older_history_pending := true
+               | _ -> ());
+              let fallback_entry_lines entries =
+                List.concat_map
+                  (fun (entry : Mini.entry) ->
+                    match layout with
+                    | Some layout ->
+                        Mini.layout_entry_lines ~width
+                          ~mono:options.Mini.mono layout entry
+                    | None ->
+                        Mini.entry_lines ~width
+                          ~mono:options.Mini.mono entry)
+                  entries
+              in
+              let settled =
+                match renderer_frame with
+                | Some frame -> frame.Frontend_plugin.settled
+                | None -> (
+                    match layout with
+                    | Some layout ->
+                        let mini = state.Mini_live.mini in
+                        Mini.layout_header_lines ~width layout
+                          ~model:mini.Mini.model
+                          ~provider:mini.Mini.provider
+                          ~agent:mini.Mini.agent
+                          ~directory:(Sys.getcwd ())
+                          ~version:options.Mini.version
+                        @ fallback_entry_lines
+                            state.Mini_live.mini.Mini.entries
+                    | None ->
+                        Mini.scrollback_lines ~width state.Mini_live.mini)
+              in
+              (* resize rewraps settled scrollback, so its line
+                 count no longer matches what was printed: skip
+                 reprinting it and repaint the live frame whole *)
+              if !paint_width <> 0 && width <> !paint_width then begin
+                printed :=
+                  (match renderer_frame with
+                   | Some _ -> 0
+                   | None -> List.length settled);
+                print_string "\027[H\027[2J";
+                frame_height := 0;
+                parked_row := 0
+              end;
+              paint_width := width;
+              (match renderer_frame with
+               | Some _ -> ()
+               | None ->
+                   if List.length settled < !printed then
+                     printed := List.length settled);
+              let fresh =
+                match renderer_frame with
+                | Some _ -> settled
+                | None -> List.filteri (fun i _ -> i >= !printed) settled
+              in
+              let live =
+                match renderer_frame with
+                | Some frame -> frame.Frontend_plugin.live
+                | None ->
+                    fallback_entry_lines (Mini_live.live_entries state)
+              in
+              let renderer_owns_footer =
+                match (renderer, renderer_frame) with
+                | Some renderer, Some _ ->
+                    (not (Mini_live.awaiting_blocker state))
+                    || renderer.Frontend_plugin.blockers
+                | _ -> false
+              in
+              let footer =
+                match renderer_frame with
+                | Some frame when renderer_owns_footer ->
+                    renderer_cursor :=
+                      (frame.Frontend_plugin.cursor_row,
+                       frame.Frontend_plugin.cursor_col);
+                    frame.Frontend_plugin.footer
+                | _ -> (
+                    match layout with
+                    | Some layout
+                      when not (Mini_live.awaiting_blocker state) ->
+                        let mini = state.Mini_live.mini in
+                        let totals =
+                          Session.history mini.Mini.session
+                          |> List.fold_left
+                               (fun (acc : Message.tokens) message ->
+                                 match message with
+                                 | Message.Assistant
+                                     { tokens = Some t; _ } ->
+                                     {
+                                       Message.input =
+                                         acc.input +. t.input;
+                                       output = acc.output +. t.output;
+                                       reasoning =
+                                         acc.reasoning +. t.reasoning;
+                                       cache_read =
+                                         acc.cache_read +. t.cache_read;
+                                       cache_write =
+                                         acc.cache_write +. t.cache_write;
+                                     }
+                                 | _ -> acc)
+                               {
+                                 Message.input = 0.;
+                                 output = 0.;
+                                 reasoning = 0.;
+                                 cache_read = 0.;
+                                 cache_write = 0.;
+                               }
+                        in
+                        (if Mini_live.is_running state then
+                           [ Mini.pad width layout.Mini.working_label ]
+                         else [])
+                        @ [
+                            Mini.layout_composer_line ~width layout mini;
+                            Mini.layout_footer_line ~width layout
+                              ~model:mini.Mini.model
+                              ~provider:mini.Mini.provider
+                              ~agent:mini.Mini.agent
+                              ~directory:(Sys.getcwd ())
+                              ~version:options.Mini.version
+                              ~tokens:(Mini_live.format_tokens totals);
+                          ]
+                    | _ -> Mini_live.footer_lines ~width ~height state)
+              in
+              let frame = live @ footer in
+              (* No trailing newline after the last frame line:
+                 printing it at the bottom row scrolls the screen,
+                 the parked-row math then lands one row off and
+                 every repaint leaves a copy of the footer info
+                 line in the scrollback.
+                 Lines are joined, stale lines below are erased
+                 with ED instead of newline-clearing. *)
+              if !frame_height > 0 && !parked_row > 0 then
+                Printf.printf "\r\027[%dA" !parked_row
+              else print_string "\r";
+              let lines = fresh @ frame in
+              List.iteri
+                (fun i line ->
+                  if i > 0 then print_string "\r\n";
+                  print_string ("\r\027[2K" ^ line))
+                lines;
+              if lines = [] then print_string "\r\027[2K";
+              print_string "\027[J";
+              printed :=
+                (match renderer_frame with
+                 | Some _ -> !printed + List.length settled
+                 | None -> List.length settled);
+              frame_height := List.length frame;
+              (match
+                 if renderer_owns_footer then Some !renderer_cursor
+                 else
+                   match layout with
+                   | Some layout
+                     when not (Mini_live.awaiting_blocker state) ->
+                       Some
+                         ( (if Mini_live.is_running state then 1 else 0),
+                           Mini.text_width layout.Mini.composer_prompt
+                           + Mini.text_width
+                               state.Mini_live.mini.Mini.input )
+                   | _ -> Mini_live.footer_cursor ~width ~height state
+               with
+               | Some (row, col) ->
+                   let row = List.length live + row in
+                   parked_row := row;
+                   let up = List.length frame - 1 - row in
+                   if up > 0 then Printf.printf "\027[%dA" up;
+                   print_string "\r";
+                   if col > 0 then Printf.printf "\027[%dC" col
+               | None ->
+                   parked_row := max 0 (List.length frame - 1));
+              flush stdout
+            end;
+            Mutex.unlock paint_mutex
+          in
+          (* Mid-turn admission into the session inbox, as the
+             root TUI wires it: Enter steer promotes before the
+             next model call, leader+return queue stays parked. *)
+          Mini_live.set_pending_hooks
+            ~admit:(fun session_id (queued : Mini_service.queued_prompt) ->
+              let rec json_of_message = function
+                | Message.Null -> Json.Null
+                | Message.Bool value -> Json.Bool value
+                | Message.Int value -> Json.Number (string_of_int value)
+                | Message.Float value ->
+                    Json.Number (Printf.sprintf "%g" value)
+                | Message.String value -> Json.String value
+                | Message.Array items ->
+                    Json.Array (List.map json_of_message items)
+                | Message.Object fields ->
+                    Json.Object
+                      (List.map
+                         (fun (key, value) -> (key, json_of_message value))
+                         fields)
+              in
+              let payload =
+                Json.Object
+                  ([ ("text", Json.String queued.text) ]
+                  @
+                  match Prompt_attach.files_json queued.files with
+                  | Some files ->
+                      [ ("files", Json.Array (List.map json_of_message files)) ]
+                  | None -> [])
+              in
+              ignore
+                (Session_deep.admit_at ctx.deep
+                   ~time_created:queued.admitted_at ~session_id
+                   ~id:queued.message_id ~kind:"user" ~payload
+                   ~delivery:
+                     (match queued.delivery with
+                      | Mini_service.Steer -> "steer"
+                      | Mini_service.Queue -> "queue")
+                   ~admitted_after:0))
+            ~update:(fun session_id inbox_id action ->
+              match action with
+              | `Cancel ->
+                  Session_deep.cancel_inbox ctx.deep ~session_id ~inbox_id
+              | `Steer ->
+                  ignore
+                    (Session_deep.change_delivery ctx.deep ~session_id
+                       ~inbox_id ~delivery:"steer")
+              | `Queue ->
+                  ignore
+                    (Session_deep.change_delivery ctx.deep ~session_id
+                       ~inbox_id ~delivery:"queue"));
+          (* Catalog slash commands execute like session.command
+             (footer.prompt.tsx parseSlashCommand), sharing the
+             main TUI's server-command execution; the MCP
+             registry builds lazily on first command so plain
+             mini startup stays untouched. Register the live
+             session first: after /new it is a draft the store
+             has never seen, and template execution resolves it
+             by id. *)
+          let mini_mcp_registry = ref None in
+          Mini_live.set_server_command_hook
+            (fun ~session ~name ~args ->
+              match !tui_server_command_hook with
+              | None -> None
+              | Some execute ->
+                  ignore (Session_store.put ctx.store session);
+                  let directory =
+                    session.Session.location.Session.directory
+                  in
+                  let registry =
+                    match !mini_mcp_registry with
+                    | Some registry -> registry
+                    | None ->
+                        let registry =
+                          Mcp_wiring.of_config
+                            ~refresh_send:mcp_refresh_send ~directory
+                            ~version
+                            ~managed:
+                              (Managed_policy.statements_of_entries
+                                 ctx.config_entries)
+                            ~apps:(flag_enabled ctx "mcp_apps")
+                            ~form_state:ctx.deep
+                            ?kv_db:
+                              (Option.map Store_wiring.db ctx.wired)
+                            ?workspace_id:None
+                            ~credentials:ctx.credentials
+                            ?identity_service:(identity_service_of ctx)
+                            ~identities:
+                              (Identity_wire.configured
+                                 (Cli_wire.entries_configs
+                                    ctx.config_entries))
+                            ctx.config
+                        in
+                        mini_mcp_registry := Some registry;
+                        registry
+                  in
+                  execute ctx ~directory ~mcp_registry:registry
+                    ~session_id:session.Session.id ~name ~args);
+          (* Subagent inspector tabs (stream-v2.subagent.ts): the
+             current session's child family (BFS over parentID,
+             capped at the tracker's 100) with the in-process
+             subagent jobs supplying agent/description/status for
+             children this process started; a child with no job
+             reads running only while its drain is active, else
+             completed, as the tracker's hydration reconcile
+             does. Detail entries are the child's replayed
+             transcript (80-message cap). The snapshot is cached
+             for a second: the footer refreshes on tick/key and
+             must not walk the store on every frame. *)
+          let subagent_cache = ref (0., "", []) in
+          Mini_live.set_subagent_hooks
+            ~tabs:(fun parent_id ->
+              let now = Unix.gettimeofday () in
+              let cached_at, cached_parent, cached = !subagent_cache in
+              if cached_parent = parent_id && now -. cached_at < 1. then
+                cached
+              else begin
+                let jobs =
+                  with_subagent_jobs (fun () ->
+                      Hashtbl.fold
+                        (fun child_id job acc ->
+                          (child_id, job) :: acc)
+                        subagent_jobs [])
+                in
+                let job_of child_id = List.assoc_opt child_id jobs in
+                let titlecase agent =
+                  if agent = "" then "Subagent"
+                  else
+                    String.make 1 (Char.uppercase_ascii agent.[0])
+                    ^ String.sub agent 1 (String.length agent - 1)
+                in
+                let tab_of (child : Session.t) =
+                  let job = job_of child.id in
+                  let agent =
+                    match job with
+                    | Some job -> job.agent
+                    | None -> Option.value child.agent ~default:""
+                  in
+                  let status =
+                    match job with
+                    | Some job ->
+                        Mini_service.subagent_status_of_string job.status
+                    | None ->
+                        if Session_execution.is_active child.id then
+                          Mini_service.Subagent_running
+                        else Mini_service.Subagent_completed
+                  in
+                  ( {
+                      Mini_service.tab_session_id = child.id;
+                      tab_label = titlecase agent;
+                      tab_description =
+                        (match job with
+                         | Some job -> job.description
+                         | None -> "");
+                      tab_status = status;
+                      tab_title = child.title;
+                    },
+                    Mini.replay_entries
+                      {
+                        options with
+                        Mini.replay = true;
+                        replay_limit = Some 80;
+                      }
+                      child )
+                in
+                let rec family queue seen acc =
+                  match queue with
+                  | [] -> List.rev acc
+                  | owner :: rest ->
+                      if List.length acc >= 100 then List.rev acc
+                      else
+                        let children =
+                          Session_store.list ctx.store
+                            ~parent:(Session_store.Parent owner)
+                            ~limit:(100 - List.length acc) ()
+                          |> List.filter (fun (child : Session.t) ->
+                                 not (List.mem child.id seen))
+                        in
+                        family
+                          (rest
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (seen
+                          @ List.map
+                              (fun (child : Session.t) -> child.id)
+                              children)
+                          (List.fold_left
+                             (fun acc child -> tab_of child :: acc)
+                             acc children)
+                in
+                (* jobs whose child session is not in the store
+                   yet still get a tab, as the tracker admits a
+                   child from the tool metadata before hydration *)
+                let stored = family [ parent_id ] [ parent_id ] [] in
+                let stored_ids =
+                  List.map
+                    (fun (tab, _) -> tab.Mini_service.tab_session_id)
+                    stored
+                in
+                let extra =
+                  jobs
+                  |> List.filter (fun (child_id, job) ->
+                         job.parent_id = parent_id
+                         && not (List.mem child_id stored_ids))
+                  |> List.map (fun (child_id, job) ->
+                         ( {
+                             Mini_service.tab_session_id = child_id;
+                             tab_label = titlecase job.agent;
+                             tab_description = job.description;
+                             tab_status =
+                               Mini_service.subagent_status_of_string
+                                 job.status;
+                             tab_title = None;
+                           },
+                           [] ))
+                in
+                let tabs = stored @ extra in
+                subagent_cache := (now, parent_id, tabs);
+                tabs
+              end)
+            ~interrupt:(fun child_id ->
+              ignore (Session_execution.interrupt child_id));
+          let engine =
+            Mini_live.create_engine ~on_frame:paint_state ~shell
+              ~on_settle:(persist_session ctx) transport
+              (Mini_live.create ~options session)
+          in
+          let paint_current () =
+            let seq, state = Mini_live.engine_snapshot engine in
+            paint_state seq state
+          in
+          let clear_and_repaint () =
+            Mutex.lock paint_mutex;
+            print_string "\027[H\027[2J";
+            printed := 0;
+            frame_height := 0;
+            parked_row := 0;
+            last_seq := -1;
+            Mutex.unlock paint_mutex;
+            paint_current ()
+          in
+          let cycle_agent () =
+            let ids =
+              Agent.list ctx.agents
+              |> List.filter (fun (agent : Agent.info) ->
+                     agent.mode <> Agent.Subagent && not agent.hidden)
+              |> List.map (fun (agent : Agent.info) -> agent.id)
+            in
+            match ids with
+            | [] -> ()
+            | _ ->
+                Mini_live.engine_update engine (fun state ->
+                    let current = state.Mini_live.mini.Mini.agent in
+                    let rec next = function
+                      | a :: b :: _ when a = current -> b
+                      | _ :: rest -> next rest
+                      | [] -> List.hd ids
+                    in
+                    {
+                      state with
+                      Mini_live.mini =
+                        { state.Mini_live.mini with Mini.agent = next ids };
+                    })
+          in
+          (* Windows: console VT raw mode (Enter is CR, ctrl+c
+             is a byte); POSIX: the exact termios transform. *)
+          let term_mode =
+            Platform.Terminal.create input_fd ~windows:Platform.Terminal.Raw_no_isig
+              (fun original ->
+                {
+                  original with
+                  Unix.c_icanon = false;
+                  c_echo = false;
+                  c_isig = false;
+                  c_ixon = false;
+                  c_icrnl = false;
+                  c_vmin = 1;
+                  c_vtime = 0;
+                })
+          in
+          let exit_now = ref false in
+          let open_editor () =
+            if Mini_live.is_running (Mini_live.engine_state engine) then
+              Mini_live.engine_update engine (fun state ->
+                  {
+                    state with
+                    Mini_live.mini =
+                      {
+                        state.Mini_live.mini with
+                        Mini.notice = "editor unavailable while running";
+                      };
+                  })
+            else begin
+              let editor =
+                match Sys.getenv_opt "VISUAL" with
+                | Some editor when editor <> "" -> editor
+                | _ -> (
+                    match Sys.getenv_opt "EDITOR" with
+                    | Some editor when editor <> "" -> editor
+                    | _ -> "vi")
+              in
+              let file = Filename.temp_file "opencode-mini" ".md" in
+              let draft =
+                (Mini_live.engine_state engine).Mini_live.mini.Mini.input
+              in
+              Mutex.lock paint_mutex;
+              paint_suppressed := true;
+              Mutex.unlock paint_mutex;
+              (try
+                 let oc = open_out file in
+                 output_string oc draft;
+                 close_out oc;
+                 print_string "\027[?2004l\027[?1004l";
+                 flush stdout;
+                 Platform.Terminal.restore term_mode;
+                 let code =
+                   Sys.command (editor ^ " " ^ Filename.quote file)
+                 in
+                 Platform.Terminal.apply term_mode;
+                 print_string "\027[?2004h\027[?1004h";
+                 flush stdout;
+                 if code = 0 then begin
+                   let ic = open_in file in
+                   let text =
+                     really_input_string ic (in_channel_length ic)
+                   in
+                   close_in ic;
+                   let text =
+                     if
+                       String.length text > 0
+                       && text.[String.length text - 1] = '\n'
+                     then String.sub text 0 (String.length text - 1)
+                     else text
+                   in
+                   Mini_live.engine_update engine (fun state ->
+                       {
+                         state with
+                         Mini_live.mini =
+                           {
+                             state.Mini_live.mini with
+                             Mini.input = text;
+                             cursor =
+                               List.length (Mini.codepoints text);
+                           };
+                       })
+                 end
+                 else
+                   Mini_live.engine_update engine (fun state ->
+                       {
+                         state with
+                         Mini_live.mini =
+                           {
+                             state.Mini_live.mini with
+                             Mini.notice = "failed to open editor";
+                           };
+                       })
+               with _ ->
+                 (try Platform.Terminal.apply term_mode with _ -> ());
+                 print_string "\027[?2004h\027[?1004h";
+                 flush stdout;
+                 Mini_live.engine_update engine (fun state ->
+                     {
+                       state with
+                       Mini_live.mini =
+                         {
+                           state.Mini_live.mini with
+                           Mini.notice = "failed to open editor";
+                         };
+                     }));
+              (try Sys.remove file with _ -> ());
+              Mutex.lock paint_mutex;
+              paint_suppressed := false;
+              Mutex.unlock paint_mutex;
+              clear_and_repaint ()
+            end
+          in
+          (* Plugin frontend logic lives in the renderer process
+             (slash parsing, dialogue-tool validation, notices,
+             memory/status/help text). The host forwards the
+             submitted line / tool call with a live state
+             snapshot and executes the generic core action the
+             plugin returns. *)
+          let frontend_notice text =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.input = "";
+                      cursor = 0;
+                      entries =
+                        mini.Mini.entries
+                        @ [ { Mini.kind = Mini.System; text; detail = "" } ];
+                    };
+                })
+          in
+          let frontend_error_notice text =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.input = "";
+                      cursor = 0;
+                      entries =
+                        mini.Mini.entries
+                        @ [
+                            {
+                              Mini.kind = Mini.Error_entry;
+                              text;
+                              detail = "";
+                            };
+                          ];
+                    };
+                })
+          in
+          let frontend_mini () =
+            (Mini_live.engine_state engine).Mini_live.mini
+          in
+          (* One conversation, resumed on every start: clearing
+             archives the old transcript and resets the same
+             session in place. Reset requested mid-turn is
+             applied once the turn settles. The notice text is
+             the plugin's. *)
+          let frontend_pending_reset = ref false in
+          let frontend_pending_reset_notice = ref "" in
+          let frontend_reset notice =
+            let mini = frontend_mini () in
+            let session = mini.Mini.session in
+            let archived = Session.archive_and_reset session in
+            ignore (Session_store.put ctx.store archived);
+            persist_session ctx archived;
+            ignore (Session_store.put ctx.store session);
+            persist_session ctx session;
+            (match goal_of ctx with
+             | Some goal ->
+                 ignore
+                   (Goal_wire.execute_outcome goal
+                      ~session_id:session.Session.id
+                      {
+                        Goal_wire.text = "clear";
+                        files = [];
+                        agents = [];
+                        skills = [];
+                        delivery = Session_runner.Steer;
+                      })
+             | None -> ());
+            Mini_live.engine_update engine (fun state ->
+                let m = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      m with
+                      Mini.input = "";
+                      cursor = 0;
+                      first = true;
+                      entries =
+                        [
+                          {
+                            Mini.kind = Mini.System;
+                            text = notice;
+                            detail = "";
+                          };
+                        ];
+                      history = [];
+                      history_keys = [];
+                      history_parts_list = [];
+                      history_index = None;
+                      history_draft = "";
+                      history_draft_parts = Mini.empty_history_parts;
+                      draft_mentions = [];
+                      attachments = [];
+                    };
+                });
+            clear_and_repaint ()
+          in
+          let shell_text command =
+            let ic =
+              Unix.open_process_in
+                (command ^ " 2>&1 | head -c 4000")
+            in
+            let buf = Buffer.create 1024 in
+            (try
+               while true do
+                 Buffer.add_string buf (input_line ic ^ "\n")
+               done
+             with End_of_file -> ());
+            ignore (Unix.close_process_in ic);
+            String.trim (Buffer.contents buf)
+          in
+          let live_models () =
+            Models_catalog.available_catalog ~getenv:Sys.getenv_opt
+              ~connected_ids:ctx.connected_ids ctx.catalog
+            |> Models_catalog.available_models
+          in
+          let live_agents () =
+            Agent.list ctx.agents
+            |> List.filter (fun (agent : Agent.info) ->
+                   agent.mode <> Agent.Subagent && not agent.hidden)
+          in
+          (* mini catalog (footer.prompt.tsx catalog event +
+             footer.command.tsx panels): slash commands, mention
+             agents/references/files, model providers and the
+             current model's variants. Built lazily and cached;
+             the file walk is the main TUI's candidate walk,
+             ranked per query like reference completion. *)
+          Mini_live.set_completion_enabled (not plugin_frontend);
+          (* variants.rs context_limit for the mini statusline
+             usage percent *)
+          Mini_live.set_context_limit_hook (fun mini ->
+              live_models ()
+              |> List.find_opt
+                   (fun (model : Models_catalog.model_info) ->
+                     model.provider_id = mini.Mini.provider
+                     && model.id = mini.Mini.model)
+              |> Option.map
+                   (fun (model : Models_catalog.model_info) ->
+                     model.limit_context)
+              |> Option.value ~default:0
+              |> fun limit -> if limit > 0 then Some limit else None);
+          let mini_catalog_cache = ref None in
+          let mini_file_cache = ref None in
+          Mini_live.set_catalog_hook (fun mini ->
+              match !mini_catalog_cache with
+              | Some catalog ->
+                  let variants =
+                    live_models ()
+                    |> List.find_opt
+                         (fun (model : Models_catalog.model_info) ->
+                           model.provider_id = mini.Mini.provider
+                           && model.id = mini.Mini.model)
+                    |> Option.map (fun (model : Models_catalog.model_info) ->
+                           List.map
+                             (fun (variant : Models_catalog.variant) ->
+                               variant.id)
+                             model.variants)
+                    |> Option.value ~default:[]
+                  in
+                  { catalog with Mini_live.variants }
+              | None ->
+                  let directory = options.Mini.directory in
+                  let commands =
+                    Server_seed.commands_with
+                      ~plugin_commands:ctx.plugin_commands
+                      ~entries:ctx.config_entries
+                      ~mcp_prompts:
+                        (match !mini_mcp_registry with
+                         | Some registry -> Mcp_wiring.prompts registry
+                         | None -> [])
+                      ctx.config
+                    |> List.filter_map (fun command ->
+                           match Json.find "name" command with
+                           | Some (Json.String name) ->
+                               Some
+                                 {
+                                   Mini_service.name;
+                                   description =
+                                     (match
+                                        Json.find "description" command
+                                      with
+                                      | Some (Json.String description) ->
+                                          Some description
+                                      | _ -> None);
+                                   source = None;
+                                 }
+                           | _ -> None)
+                  in
+                  let paths = Platform.Paths.current () in
+                  let references =
+                    Server_seed.references ~directory
+                      ~home:paths.home ~repos:paths.repos
+                      ctx.config_entries
+                    |> List.filter_map (fun item ->
+                           match
+                             ( Option.bind (Json.find "name" item)
+                                 Json.as_string,
+                               Option.bind (Json.find "path" item)
+                                 Json.as_string )
+                           with
+                           | Some name, Some path ->
+                               let source = Json.find "source" item in
+                               let field key =
+                                 Option.bind source (fun source ->
+                                     Option.bind (Json.find key source)
+                                       Json.as_string)
+                               in
+                               Some
+                                 {
+                                   Mini_service.name;
+                                   description = None;
+                                   source =
+                                     Option.value
+                                       (match field "type" with
+                                        | Some "git" ->
+                                            field "repository"
+                                        | _ -> field "path")
+                                       ~default:path;
+                                   path;
+                                 }
+                           | _ -> None)
+                  in
+                  let providers =
+                    let snapshots =
+                      Models_catalog.available_catalog
+                        ~getenv:Sys.getenv_opt
+                        ~connected_ids:ctx.connected_ids ctx.catalog
+                    in
+                    List.map
+                      (fun (snapshot : Models_catalog.snapshot) ->
+                        {
+                          Mini_service.id = snapshot.provider.id;
+                          name = snapshot.provider.name;
+                          models =
+                            List.map
+                              (fun (model : Models_catalog.model_info) ->
+                                {
+                                  Mini_service.id = model.id;
+                                  name = model.name;
+                                  cost_input =
+                                    Models_catalog.default_cost_input
+                                      model.cost;
+                                  status = model.status;
+                                  variants =
+                                    List.map
+                                      (fun
+                                        (variant : Models_catalog.variant)
+                                      -> variant.id)
+                                      model.variants;
+                                })
+                              snapshot.models;
+                        })
+                      snapshots
+                  in
+                  let find_files query =
+                    let candidates =
+                      match !mini_file_cache with
+                      | Some candidates -> candidates
+                      | None ->
+                          let candidates =
+                            Tui_wiring.file_candidates directory
+                          in
+                          mini_file_cache := Some candidates;
+                          candidates
+                    in
+                    Tui_input.rank_files query candidates
+                    |> List.map
+                         (fun (option : Tui_input.completion_option) ->
+                           option.value)
+                  in
+                  let catalog =
+                    {
+                      Mini_live.commands = Some commands;
+                      agents = Agent.list ctx.agents;
+                      references;
+                      providers = Some providers;
+                      variants = [];
+                      find_files;
+                    }
+                  in
+                  mini_catalog_cache := Some catalog;
+                  catalog);
+          (* settings panel persistence: cli.json mini section,
+             merged over the existing document *)
+          let persist_mini_settings () =
+            let mini =
+              (Mini_live.engine_state engine).Mini_live.mini
+            in
+            let options = mini.Mini.options in
+            let show value =
+              Json.String (if value then "show" else "hide")
+            in
+            let mini_fields =
+              [
+                ("thinking", show options.Mini.thinking_show);
+                ("tools", show options.Mini.tools_show);
+                ("shell_output", show options.Mini.shell_output_show);
+                ("turn_summary", show options.Mini.turn_summary_show);
+                ("footer", show options.Mini.footer_show);
+                ("splash", show options.Mini.splash_show);
+                ("work_spinner", Json.String options.Mini.work_spinner);
+                ("mono", Json.Bool options.Mini.mono);
+              ]
+            in
+            let path =
+              Filename.concat (Platform.Paths.current ()).config
+                "cli.json"
+            in
+            let document =
+              match
+                (try
+                   let ic = open_in_bin path in
+                   let text =
+                     really_input_string ic (in_channel_length ic)
+                   in
+                   close_in ic;
+                   Some text
+                 with _ -> None)
+              with
+              | Some text -> (
+                  match Json.parse text with
+                  | Ok (Json.Object fields) -> fields
+                  | _ -> [])
+              | None -> []
+            in
+            let existing_mini =
+              match List.assoc_opt "mini" document with
+              | Some (Json.Object fields) -> fields
+              | _ -> []
+            in
+            let merged_mini =
+              List.fold_left
+                (fun acc (key, value) ->
+                  (key, value) :: List.remove_assoc key acc)
+                existing_mini mini_fields
+              |> List.rev
+            in
+            let document =
+              ("mini", Json.Object merged_mini)
+              :: List.remove_assoc "mini" document
+              |> List.rev
+            in
+            (try
+               let oc = open_out_bin path in
+               output_string oc
+                 (Json.to_string_pretty (Json.Object document) ^ "\n");
+               close_out oc
+             with Sys_error _ ->
+               Mini_live.engine_update engine (fun state ->
+                   {
+                     state with
+                     Mini_live.mini =
+                       {
+                         state.Mini_live.mini with
+                         Mini.notice = "failed to save settings";
+                       };
+                   }))
+          in
+          (* Live state snapshot for plugin command/tool/header
+             decisions: core data only, no frontend logic. *)
+          let frontend_state_json () =
+            let mini = frontend_mini () in
+            let goal_fields =
+              match goal_of ctx with
+              | None -> [ ("goalEnabled", Json.Bool false) ]
+              | Some goal -> (
+                  match
+                    Goal_wire.rpc_get goal mini.Mini.session.Session.id
+                  with
+                  | Some state ->
+                      [
+                        ("goalEnabled", Json.Bool true);
+                        ("goalText", Json.String (Goal.describe state));
+                        ( "goalRounds",
+                          Json.Number (string_of_int state.Goal.rounds) );
+                        ( "goalMaxRounds",
+                          Json.Number
+                            (string_of_int state.Goal.max_rounds) );
+                      ]
+                  | None -> [ ("goalEnabled", Json.Bool true) ])
+            in
+            Json.Object
+              ([
+                 ("provider", Json.String mini.Mini.provider);
+                 ("model", Json.String mini.Mini.model);
+                 ( "variant",
+                   match mini.Mini.variant with
+                   | Some variant -> Json.String variant
+                   | None -> Json.Null );
+                 ("agent", Json.String mini.Mini.agent);
+                 ("directory", Json.String (Sys.getcwd ()));
+                 ("sessionID", Json.String mini.Mini.session.Session.id);
+                 ( "messages",
+                   Json.Number
+                     (string_of_int (Session.count mini.Mini.session)) );
+                 ( "running",
+                   Json.Bool
+                     (Mini_live.is_running
+                        (Mini_live.engine_state engine)) );
+                 ( "thinking",
+                   Json.Bool mini.Mini.options.Mini.thinking_show );
+                 ( "toolsDisplay",
+                   Json.Bool mini.Mini.options.Mini.tools_show );
+                 ( "models",
+                   Json.Array
+                     (List.map
+                        (fun (m : Models_catalog.model_info) ->
+                          Json.Object
+                            [
+                              ("provider", Json.String m.provider_id);
+                              ("id", Json.String m.id);
+                              ("name", Json.String m.name);
+                              ( "variants",
+                                Json.Array
+                                  (List.map
+                                     (fun
+                                       (v : Models_catalog.variant) ->
+                                       Json.String v.id)
+                                     m.variants) );
+                            ])
+                        (live_models ())) );
+                 ( "agents",
+                   Json.Array
+                     (List.map
+                        (fun (agent : Agent.info) ->
+                          Json.String agent.id)
+                        (live_agents ())) );
+                 ( "themes",
+                   Json.Array
+                     (List.map
+                        (fun name -> Json.String name)
+                        (Tui_themes.all_names
+                           Tui_themes.empty_registry)) );
+                 ( "connected",
+                   Json.Array
+                     (List.map
+                        (fun id -> Json.String id)
+                        ctx.connected_ids) );
+               ]
+              @ goal_fields)
+          in
+          let action_str fields name =
+            match List.assoc_opt name fields with
+            | Some (Json.String value) -> value
+            | _ -> ""
+          in
+          let action_opt fields name =
+            match List.assoc_opt name fields with
+            | Some (Json.String value) -> Some value
+            | _ -> None
+          in
+          let action_bool fields name =
+            List.assoc_opt name fields = Some (Json.Bool true)
+          in
+          (* Generic core mutations shared by command and tool
+             actions. [entry] adds the system entry command
+             actions show; tool actions stay silent (receipt). *)
+          let apply_switch_model ~entry fields =
+            let provider = action_str fields "provider" in
+            let model = action_str fields "model" in
+            let name = action_str fields "name" in
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                if
+                  Session.switch_model mini.Mini.session
+                    {
+                      Message.id = model;
+                      providerID = provider;
+                      variant = None;
+                    }
+                then persist_session ctx mini.Mini.session;
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.model;
+                      provider;
+                      variant = None;
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text =
+                                   Printf.sprintf
+                                     "已切换到模型 %s/%s（%s）" provider
+                                     model name;
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let apply_switch_agent ~entry name =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                if Session.switch_agent mini.Mini.session name then
+                  persist_session ctx mini.Mini.session;
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.agent = name;
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text = "已切换到 agent " ^ name;
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let apply_switch_variant ~entry variant =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                if
+                  Session.switch_model mini.Mini.session
+                    {
+                      Message.id = mini.Mini.model;
+                      providerID = mini.Mini.provider;
+                      variant;
+                    }
+                then persist_session ctx mini.Mini.session;
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.variant;
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text =
+                                   "思考强度已切换到 "
+                                   ^ Option.value variant
+                                       ~default:"default";
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let apply_switch_dir ~entry dir =
+            try
+              Unix.chdir dir;
+              let cwd = Sys.getcwd () in
+              Mini_live.engine_update engine (fun state ->
+                  let mini = state.Mini_live.mini in
+                  mini.Mini.session.Session.location <-
+                    {
+                      mini.Mini.session.Session.location with
+                      Session.directory = cwd;
+                    };
+                  {
+                    state with
+                    Mini_live.mini =
+                      {
+                        mini with
+                        Mini.input =
+                          (if entry then "" else mini.Mini.input);
+                        cursor =
+                          (if entry then 0 else mini.Mini.cursor);
+                        options =
+                          { mini.Mini.options with
+                            Mini.directory = cwd };
+                        entries =
+                          (if entry then
+                             mini.Mini.entries
+                             @ [
+                                 {
+                                   Mini.kind = Mini.System;
+                                   text = "工作目录已切换到 " ^ cwd;
+                                   detail = "";
+                                 };
+                               ]
+                           else mini.Mini.entries);
+                      };
+                  });
+              persist_session ctx (frontend_mini ()).Mini.session;
+              Ok cwd
+            with Unix.Unix_error (err, _, _) ->
+              Error
+                (Printf.sprintf "chdir %s: %s" dir
+                   (Unix.error_message err))
+          in
+          let apply_display ~entry ~thinking on =
+            Mini_live.engine_update engine (fun state ->
+                let mini = state.Mini_live.mini in
+                {
+                  state with
+                  Mini_live.mini =
+                    {
+                      mini with
+                      Mini.options =
+                        (if thinking then
+                           {
+                             mini.Mini.options with
+                             Mini.thinking_show = on;
+                           }
+                         else
+                           {
+                             mini.Mini.options with
+                             Mini.tools_show = on;
+                           });
+                      input = (if entry then "" else mini.Mini.input);
+                      cursor = (if entry then 0 else mini.Mini.cursor);
+                      entries =
+                        (if entry then
+                           mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text =
+                                   (if thinking then
+                                      if on then "思考内容已显示"
+                                      else "思考内容已隐藏"
+                                    else if on then "工具行已显示"
+                                    else "工具行已隐藏");
+                                 detail = "";
+                               };
+                             ]
+                         else mini.Mini.entries);
+                    };
+                })
+          in
+          let contains_text hay needle =
+            let n = String.length needle and h = String.length hay in
+            let rec go i =
+              i + n <= h
+              && (String.sub hay i n = needle || go (i + 1))
+            in
+            n = 0 || go 0
+          in
+          (* Execute one generic host action from a plugin
+             command decision. Returns true when consumed. *)
+          let execute_command_action fields =
+            match action_str fields "op" with
+            | "reset" ->
+                if Mini_live.is_running (Mini_live.engine_state engine)
+                then begin
+                  frontend_pending_reset := true;
+                  frontend_pending_reset_notice :=
+                    action_str fields "notice";
+                  frontend_notice (action_str fields "runningNotice")
+                end
+                else frontend_reset (action_str fields "notice");
+                true
+            | "compact" ->
+                compact_session_now ctx
+                  (frontend_mini ()).Mini.session.Session.id;
+                frontend_notice "已压缩上下文";
+                paint_current ();
+                true
+            | "switch_model" ->
+                apply_switch_model ~entry:true fields;
+                true
+            | "switch_agent" ->
+                apply_switch_agent ~entry:true (action_str fields "name");
+                true
+            | "switch_variant" ->
+                apply_switch_variant ~entry:true
+                  (action_opt fields "variant");
+                true
+            | "switch_dir" -> (
+                match
+                  apply_switch_dir ~entry:true (action_str fields "path")
+                with
+                | Ok _ -> true
+                | Error message ->
+                    frontend_error_notice message;
+                    true)
+            | "set_thinking" ->
+                apply_display ~entry:true ~thinking:true
+                  (action_bool fields "enabled");
+                true
+            | "set_tools" ->
+                apply_display ~entry:true ~thinking:false
+                  (action_bool fields "enabled");
+                true
+            | "goal_submit" ->
+                ignore
+                  (Mini_live.engine_submit engine
+                     (action_str fields "text"));
+                true
+            | "rename" ->
+                let title = action_str fields "title" in
+                let mini = frontend_mini () in
+                mini.Mini.session.Session.title <- Some title;
+                persist_session ctx mini.Mini.session;
+                frontend_notice ("会话已重命名为 " ^ title);
+                true
+            | "undo" ->
+                let mini = frontend_mini () in
+                let session_id = mini.Mini.session.Session.id in
+                let last_user =
+                  Session.history mini.Mini.session
+                  |> List.rev
+                  |> List.find_opt (function
+                       | Message.User _ -> true
+                       | _ -> false)
+                in
+                (match last_user with
+                 | None ->
+                     frontend_error_notice
+                       "undo failed: 没有可撤销的消息"
+                 | Some message -> (
+                     match
+                       Session_deep.stage_revert ctx.deep ctx.store
+                         ~session_id
+                         ~message_id:(Message.id message) ()
+                     with
+                     | Ok _ ->
+                         frontend_notice
+                           "已撤销上一条（revert 已暂存，说「重做」可恢复）"
+                     | Error _ ->
+                         frontend_error_notice
+                           "undo failed: revert 暂存失败"));
+                true
+            | "redo" -> (
+                let session_id =
+                  (frontend_mini ()).Mini.session.Session.id
+                in
+                match
+                  Session_deep.clear_revert ctx.deep ctx.store
+                    ~session_id
+                with
+                | Ok () -> frontend_notice "已重做（revert 已清除）"
+                | Error _ ->
+                    frontend_error_notice
+                      "redo failed: 没有可重做的撤销");
+                true
+            | "copy_last" ->
+                let mini = frontend_mini () in
+                let last =
+                  Session.history mini.Mini.session
+                  |> List.rev
+                  |> List.find_map (function
+                       | Message.Assistant { content; _ } ->
+                           let text =
+                             content
+                             |> List.filter_map (function
+                                  | Message.Text { text; _ } -> Some text
+                                  | _ -> None)
+                             |> String.concat "\n"
+                           in
+                           if String.trim text = "" then None
+                           else Some text
+                       | _ -> None)
+                in
+                frontend_notice
+                  (match last with
+                   | Some text -> "上一条回答：\n" ^ text
+                   | None -> "还没有回答可复制");
+                true
+            | "export" ->
+                let mini = frontend_mini () in
+                let path =
+                  Filename.concat (Sys.getcwd ())
+                    ("opencode-session-" ^ mini.Mini.session.Session.id
+                   ^ ".md")
+                in
+                (try
+                   ignore
+                     (Session_store.put ctx.store mini.Mini.session);
+                   (match
+                      Session_cmd.export_by_id ctx.store
+                        ~project_id:mini.Mini.session.Session.projectID
+                        ~directory:(Sys.getcwd ())
+                        mini.Mini.session.Session.id
+                    with
+                    | Ok text ->
+                        let oc = open_out path in
+                        output_string oc text;
+                        close_out oc;
+                        frontend_notice ("会话已导出到 " ^ path)
+                    | Error message -> frontend_error_notice message)
+                 with e ->
+                   frontend_error_notice
+                     ("export failed: " ^ Printexc.to_string e));
+                true
+            | "timeline" ->
+                let mini = frontend_mini () in
+                let lines =
+                  Session.history mini.Mini.session
+                  |> List.filter_map (function
+                       | Message.User { text; _ } ->
+                           Some ("› " ^ Mini.truncate 70 text)
+                       | Message.Assistant _ -> Some "  (assistant)"
+                       | Message.Shell { command; _ } ->
+                           Some ("$ " ^ Mini.truncate 70 command)
+                       | Message.Compaction _ -> Some "  (compaction)"
+                       | _ -> None)
+                in
+                frontend_notice
+                  ("时间线：\n"
+                  ^ if lines = [] then "(空会话)"
+                    else String.concat "\n" lines);
+                true
+            | "find" ->
+                let query = action_str fields "query" in
+                let mini = frontend_mini () in
+                let hits =
+                  Session.history mini.Mini.session
+                  |> List.filter_map (fun message ->
+                         let text =
+                           match message with
+                           | Message.User { text; _ } -> text
+                           | Message.Assistant { content; _ } ->
+                               content
+                               |> List.filter_map (function
+                                    | Message.Text { text; _ } -> Some text
+                                    | _ -> None)
+                               |> String.concat "\n"
+                           | _ -> ""
+                         in
+                         if text <> "" && contains_text text query then
+                           Some (Mini.truncate 100 text)
+                         else None)
+                in
+                frontend_notice
+                  (Printf.sprintf "找到 %d 条含「%s」的消息%s"
+                     (List.length hits) query
+                     (if hits = [] then ""
+                      else "：\n" ^ String.concat "\n" hits));
+                true
+            | "usage" ->
+                let mini = frontend_mini () in
+                let totals, cost =
+                  Session.history mini.Mini.session
+                  |> List.fold_left
+                       (fun ((acc : Message.tokens), cost) message ->
+                         match message with
+                         | Message.Assistant
+                             { tokens = Some t; cost = c; _ } ->
+                             ( {
+                                 Message.input = acc.input +. t.input;
+                                 output = acc.output +. t.output;
+                                 reasoning =
+                                   acc.reasoning +. t.reasoning;
+                                 cache_read =
+                                   acc.cache_read +. t.cache_read;
+                                 cache_write =
+                                   acc.cache_write +. t.cache_write;
+                               },
+                               cost +. Option.value c ~default:0. )
+                         | _ -> (acc, cost))
+                       ( {
+                           Message.input = 0.;
+                           output = 0.;
+                           reasoning = 0.;
+                           cache_read = 0.;
+                           cache_write = 0.;
+                         },
+                         0. )
+                in
+                frontend_notice
+                  (Printf.sprintf "用量 %s · 费用 $%.4f"
+                     (Mini_live.format_tokens totals) cost);
+                true
+            | "list_mcps" ->
+                let names =
+                  match List.assoc_opt "mcp" ctx.config.Config.extra with
+                  | Some (Json.Object fields) -> (
+                      match List.assoc_opt "servers" fields with
+                      | Some (Json.Object servers) ->
+                          List.map fst servers
+                      | _ -> List.map fst fields)
+                  | _ -> []
+                in
+                frontend_notice
+                  (if names = [] then
+                     "没有配置 MCP server（config 的 mcp.servers 为空）"
+                   else
+                     "MCP server（懒连接，工具调用时拉起）："
+                     ^ String.concat ", " names);
+                true
+            | "list_plugins" ->
+                let names =
+                  Option.value ctx.config.Config.plugins ~default:[]
+                  |> List.map (function
+                       | Json.String s -> s
+                       | Json.Array (Json.String s :: _) -> s
+                       | other -> Json.to_string other)
+                in
+                frontend_notice
+                  ((if names = [] then "没有配置插件"
+                    else "插件：" ^ String.concat ", " names)
+                  ^ "\n内置：goal（/goal）、question/permission 表单");
+                true
+            | "list_skills" ->
+                let skills = skills_of ctx in
+                frontend_notice
+                  (if skills = [] then "没有可用技能"
+                   else
+                     "技能：\n"
+                     ^ String.concat "\n"
+                         (List.map
+                            (fun (s : Instructions.skill) ->
+                              "· " ^ s.name
+                              ^
+                              match s.description with
+                              | Some d -> " — " ^ Mini.truncate 60 d
+                              | None -> "")
+                            skills));
+                true
+            | "diff" ->
+                let stat = shell_text "git diff --stat" in
+                let status = shell_text "git status --short" in
+                frontend_notice
+                  ("工作区改动：\n"
+                  ^ (if status = "" then "(干净)" else status)
+                  ^ if stat = "" then "" else "\n" ^ stat);
+                true
+            | "todo" ->
+                let mini = frontend_mini () in
+                let latest =
+                  Session.history mini.Mini.session
+                  |> List.rev
+                  |> List.find_map (function
+                       | Message.Assistant { content; _ } ->
+                           content
+                           |> List.rev
+                           |> List.find_map (function
+                                | Message.Tool
+                                    {
+                                      name = "todowrite";
+                                      state =
+                                        Message.Completed { content; _ };
+                                      _;
+                                    } ->
+                                    let text =
+                                      content
+                                      |> List.filter_map (function
+                                           | Message.ToolText { text } ->
+                                               Some text
+                                           | _ -> None)
+                                      |> String.concat "\n"
+                                    in
+                                    if text = "" then None else Some text
+                                | _ -> None)
+                       | _ -> None)
+                in
+                frontend_notice
+                  (match latest with
+                   | Some text -> "待办：\n" ^ text
+                   | None ->
+                       "当前会话还没有 todo（模型用 todowrite 后显示）");
+                true
+            | "jobs" ->
+                let mini = frontend_mini () in
+                let jobs =
+                  Background_jobs.list mini.Mini.session.Session.id
+                in
+                frontend_notice
+                  (if jobs = [] then "没有后台任务"
+                   else
+                     "后台任务：\n"
+                     ^ String.concat "\n"
+                         (List.map
+                            (fun (j : Background_jobs.job) ->
+                              "· " ^ j.id ^ " "
+                              ^ Option.value j.command
+                                  ~default:
+                                    (Option.value j.path ~default:""))
+                            jobs));
+                true
+            | "subagents" ->
+                let mini = frontend_mini () in
+                let children =
+                  Session_store.children ctx.store
+                    mini.Mini.session.Session.id
+                in
+                frontend_notice
+                  (if children = [] then "没有子会话/subagent"
+                   else
+                     "子会话：\n"
+                     ^ String.concat "\n"
+                         (List.map
+                            (fun s ->
+                              "· "
+                              ^ Option.value s.Session.title
+                                  ~default:s.Session.id
+                              ^ "（" ^ s.Session.id ^ "）")
+                            children));
+                true
+            | "worktrees" ->
+                let out = shell_text "git worktree list" in
+                frontend_notice
+                  ("worktree：\n" ^ if out = "" then "(无)" else out);
+                true
+            | "settings" ->
+                ignore (Mini_live.engine_submit engine "/settings");
+                true
+            | "editor" ->
+                open_editor ();
+                true
+            | "clear_screen" ->
+                clear_and_repaint ();
+                true
+            | "btw" ->
+                ignore
+                  (Mini_live.engine_submit engine
+                     (action_str fields "question"));
+                true
+            | _ -> false
+          in
+          (* Execute one generic host action delegated by a
+             plugin dialogue tool; the plugin's receipt becomes
+             the tool result. *)
+          let execute_tool_action fields =
+            let receipt = action_str fields "receipt" in
+            match action_str fields "op" with
+            | "switch_model" ->
+                apply_switch_model ~entry:false fields;
+                Ok receipt
+            | "switch_agent" ->
+                apply_switch_agent ~entry:false
+                  (action_str fields "name");
+                Ok receipt
+            | "set_variant" ->
+                apply_switch_variant ~entry:false
+                  (action_opt fields "variant");
+                Ok receipt
+            | "change_directory" -> (
+                match
+                  apply_switch_dir ~entry:false
+                    (action_str fields "path")
+                with
+                | Ok _ -> Ok receipt
+                | Error message ->
+                    Error
+                      (Printf.sprintf "Cannot change directory to %s"
+                         message))
+            | "new_session" ->
+                frontend_pending_reset := true;
+                frontend_pending_reset_notice :=
+                  action_str fields "notice";
+                Ok receipt
+            | "compact" ->
+                ignore (Mini_live.engine_submit engine "/compact");
+                Ok receipt
+            | "set_thinking" ->
+                apply_display ~entry:false ~thinking:true
+                  (action_bool fields "enabled");
+                Ok receipt
+            | "set_tools" ->
+                apply_display ~entry:false ~thinking:false
+                  (action_bool fields "enabled");
+                Ok receipt
+            | "goal" -> (
+                match goal_of ctx with
+                | None -> Error "Goal is not enabled in this config."
+                | Some goal -> (
+                    match
+                      Goal_wire.execute_outcome goal
+                        ~session_id:
+                          (frontend_mini ()).Mini.session.Session.id
+                        {
+                          Goal_wire.text = action_str fields "text";
+                          files = [];
+                          agents = [];
+                          skills = [];
+                          delivery = Session_runner.Steer;
+                        }
+                    with
+                    | Error message -> Error message
+                    | Ok _ -> Ok receipt))
+            | other -> Error ("Unknown frontend action: " ^ other)
+          in
+          let message_json_of_json json =
+            let rec go = function
+              | Json.Null -> Message.Null
+              | Json.Bool value -> Message.Bool value
+              | Json.Number n -> (
+                  match int_of_string_opt n with
+                  | Some value -> Message.Int value
+                  | None ->
+                      Message.Float
+                        (Option.value (float_of_string_opt n)
+                           ~default:0.))
+              | Json.String value -> Message.String value
+              | Json.Array items -> Message.Array (List.map go items)
+              | Json.Object fields ->
+                  Message.Object
+                    (List.map (fun (key, value) -> (key, go value)) fields)
+            in
+            go json
+          in
+          let json_of_message_json json =
+            let rec go = function
+              | Message.Null -> Json.Null
+              | Message.Bool value -> Json.Bool value
+              | Message.Int value -> Json.Number (string_of_int value)
+              | Message.Float value ->
+                  Json.Number (Printf.sprintf "%g" value)
+              | Message.String value -> Json.String value
+              | Message.Array items -> Json.Array (List.map go items)
+              | Message.Object fields ->
+                  Json.Object
+                    (List.map (fun (key, value) -> (key, go value)) fields)
+            in
+            go json
+          in
+          (* Dialogue tool call: the plugin decides (validate /
+             answer / delegate a generic core action). *)
+          let frontend_tool_handler renderer name input =
+            match
+              Frontend_plugin.capability renderer "tool"
+                [
+                  ("name", Json.String name);
+                  ("input", json_of_message_json input);
+                  ("state", frontend_state_json ());
+                ]
+            with
+            | Some fields -> (
+                match List.assoc_opt "action" fields with
+                | Some (Json.Object action_fields) ->
+                    execute_tool_action action_fields
+                | _ -> (
+                    match List.assoc_opt "result" fields with
+                    | Some (Json.String text) -> Ok text
+                    | _ -> (
+                        match List.assoc_opt "error" fields with
+                        | Some (Json.String text) -> Error text
+                        | _ -> Error ("Unknown settings tool: " ^ name))))
+            | None -> Error ("Unknown settings tool: " ^ name)
+          in
+          let frontend_submit text =
+            (* Plugin frontend exit slashes leave back to the
+               original opencode frontend, same session. *)
+            let layout_exit =
+              let trimmed = String.trim text in
+              (match layout with
+               | Some layout ->
+                   List.exists
+                     (fun slash -> trimmed = "/" ^ slash)
+                     layout.Mini.exit_slashes
+               | None -> false)
+              ||
+              match renderer with
+              | Some renderer ->
+                  List.exists
+                    (fun slash -> trimmed = "/" ^ slash)
+                    renderer.Frontend_plugin.exit_slashes
+              | None -> false
+            in
+            if layout_exit then begin
+              pending_frontend :=
+                Some
+                  ( "opencode",
+                    (frontend_mini ()).Mini.session.Session.id,
+                    None );
+              exit_now := true;
+              true
+            end
+            else
+              match renderer with
+              | None -> false
+              | Some renderer -> (
+                  match
+                    Frontend_plugin.capability renderer "command"
+                      [
+                        ("text", Json.String text);
+                        ("state", frontend_state_json ());
+                      ]
+                  with
+                  | Some fields -> (
+                      match List.assoc_opt "action" fields with
+                      | Some (Json.Object action_fields) -> (
+                          match action_str action_fields "kind" with
+                          | "prompt" -> false
+                          | "exit" ->
+                              exit_now := true;
+                              true
+                          | "mode" ->
+                              pending_frontend :=
+                                Some
+                                  ( action_str action_fields "mode",
+                                    (frontend_mini ()).Mini.session
+                                      .Session.id,
+                                    None );
+                              exit_now := true;
+                              true
+                          | "notice" ->
+                              frontend_notice
+                                (action_str action_fields "text");
+                              true
+                          | "host" ->
+                              execute_command_action action_fields
+                          | _ -> false)
+                      | _ -> false)
+                  | None -> false)
+          in
+          (* Register the generic frontend context hook: per
+             turn, the renderer injects its dialogue tools for
+             this session only. *)
+          (match renderer with
+           | Some renderer when plugin_frontend ->
+               frontend_context_host :=
+                 Some
+                   (fun session_id ->
+                     if
+                       session_id
+                       <> (frontend_mini ()).Mini.session.Session.id
+                     then None
+                     else
+                       match
+                         Frontend_plugin.capability renderer "context"
+                           [ ("sessionID", Json.String session_id) ]
+                       with
+                       | Some fields ->
+                           let definitions =
+                             match List.assoc_opt "tools" fields with
+                             | Some (Json.Array items) ->
+                                 List.filter_map
+                                   (function
+                                     | Json.Object tool_fields ->
+                                         let name =
+                                           action_str tool_fields "name"
+                                         in
+                                         if name = "" then None
+                                         else
+                                           Some
+                                             {
+                                               Provider_openai.name;
+                                               description =
+                                                 action_str tool_fields
+                                                   "description";
+                                               input_schema =
+                                                 message_json_of_json
+                                                   (Option.value
+                                                      (List.assoc_opt
+                                                         "inputSchema"
+                                                         tool_fields)
+                                                      ~default:
+                                                        (Json.Object []));
+                                               async_ = None;
+                                               native = None;
+                                               freeform = None;
+                                             }
+                                     | _ -> None)
+                                   items
+                             | _ -> []
+                           in
+                           Some
+                             {
+                               definitions;
+                               instruction =
+                                 (match
+                                    List.assoc_opt "instruction" fields
+                                  with
+                                  | Some (Json.String text)
+                                    when text <> "" ->
+                                      Some text
+                                  | _ -> None);
+                               handler =
+                                 frontend_tool_handler renderer;
+                             }
+                       | None -> None)
+           | _ -> ());
+          let handle_action = function
+            | Mini_live.Exit -> exit_now := true
+            | Mini_live.Clear_screen -> clear_and_repaint ()
+            | Mini_live.Agent_cycle -> cycle_agent ()
+            | Mini_live.Settings -> paint_current ()
+            | Mini_live.Agent_select name ->
+                apply_switch_agent ~entry:false name;
+                paint_current ()
+            | Mini_live.Model_select (provider, model) ->
+                apply_switch_model ~entry:false
+                  [ ("provider", Json.String provider);
+                    ("model", Json.String model);
+                    ("name", Json.String model) ];
+                paint_current ()
+            | Mini_live.Variant_select variant ->
+                apply_switch_variant ~entry:false variant;
+                paint_current ()
+            | Mini_live.Setting_changed _key ->
+                persist_mini_settings ();
+                paint_current ()
+            | Mini_live.Editor -> open_editor ()
+            | Mini_live.New_session ->
+                (* scrollback is append-only (runtime.ts): /new
+                   appends its system row below the old
+                   conversation, never clears the terminal *)
+                paint_current ()
+            | Mini_live.Memory args ->
+                let message =
+                  match apply_memory_command ctx args with
+                  | Ok message -> message
+                  | Error message -> message
+                in
+                Mini_live.engine_update engine (fun state ->
+                    {
+                      state with
+                      Mini_live.mini =
+                        {
+                          state.Mini_live.mini with
+                          Mini.entries =
+                            state.Mini_live.mini.Mini.entries
+                            @ [
+                                {
+                                  Mini.kind = Mini.System;
+                                  text = message;
+                                  detail = "";
+                                };
+                              ];
+                        };
+                    });
+                paint_current ()
+            | Mini_live.Fps args ->
+                let message =
+                  match apply_fps_command args with
+                  | Ok message -> message
+                  | Error message -> message
+                in
+                Mini_live.engine_update engine (fun state ->
+                    {
+                      state with
+                      Mini_live.mini =
+                        {
+                          state.Mini_live.mini with
+                          Mini.entries =
+                            state.Mini_live.mini.Mini.entries
+                            @ [
+                                {
+                                  Mini.kind = Mini.System;
+                                  text = message;
+                                  detail = "";
+                                };
+                              ];
+                        };
+                    });
+                paint_current ()
+            | Mini_live.Compact ->
+                compact_session_now ctx
+                  (Mini_live.engine_state engine).Mini_live.mini.Mini
+                    .session.Session.id;
+                paint_current ()
+            | _ -> ()
+          in
+          let previous_presenter = !Form_present.presenter in
+          let restore () =
+            if plugin_frontend then frontend_context_host := None;
+            Form_present.presenter := previous_presenter;
+            (try clear_mini_program_status () with _ -> ());
+            print_string "\027[?1000l\027[?1006l\027[?2004l";
+            flush stdout;
+            Platform.Terminal.restore term_mode;
+            close_input ()
+          in
+          Platform.Terminal.apply term_mode;
+          print_string "\027[?2004h\027[?1004h";
+          flush stdout;
+          (* one bounded OSC 10/11 probe for plugin frontends;
+             terminals that do not answer keep the empty fields *)
+          (if renderer <> None then
+             terminal_colors := Mini.probe_terminal_colors input_fd);
+          (* form/question asks render in the mini footer and
+             block the turn thread until answered/cancelled;
+             without this they fell to terminal_form, which hangs
+             against raw-mode input *)
+          Form_present.presenter :=
+            Some (Mini_live.engine_present_form engine);
+          (try
+             if options.Mini.show_timing then
+               Mini_live.engine_update engine (fun state ->
+                   let ms =
+                     max 0
+                       (int_of_float
+                          ((Unix.gettimeofday () -. startup_start)
+                           *. 1000.))
+                   in
+                   {
+                     state with
+                     Mini_live.mini =
+                       {
+                         state.Mini_live.mini with
+                         Mini.entries =
+                           state.Mini_live.mini.Mini.entries
+                           @ [
+                               {
+                                 Mini.kind = Mini.System;
+                                 text = Printf.sprintf "startup %dms" ms; detail = "";
+                               };
+                             ];
+                       };
+                   });
+             (* plugin frontend header entry (plugin text) *)
+             (match renderer with
+              | Some renderer when plugin_frontend -> (
+                  match
+                    Frontend_plugin.capability renderer "header"
+                      [ ("state", frontend_state_json ()) ]
+                  with
+                  | Some fields -> (
+                      match List.assoc_opt "text" fields with
+                      | Some (Json.String text) when text <> "" ->
+                          Mini_live.engine_update engine (fun state ->
+                              let mini = state.Mini_live.mini in
+                              {
+                                state with
+                                Mini_live.mini =
+                                  {
+                                    mini with
+                                    Mini.entries =
+                                      mini.Mini.entries
+                                      @ [
+                                          {
+                                            Mini.kind = Mini.System;
+                                            text;
+                                            detail = "";
+                                          };
+                                        ];
+                                  };
+                              })
+                      | _ -> ())
+                  | None -> ())
+              | _ -> ());
+             paint_current ();
+             (match initial with
+              | Some text when String.trim text <> "" ->
+                  if not (plugin_frontend && frontend_submit text) then
+                    handle_action (Mini_live.engine_submit engine text)
+              | _ -> ());
+             while not !exit_now do
+               List.iter handle_action
+                 (Mini_live.engine_drain_events engine);
+               (if
+                  !frontend_pending_reset
+                  && not
+                       (Mini_live.is_running
+                          (Mini_live.engine_state engine))
+                then begin
+                  frontend_pending_reset := false;
+                  frontend_reset !frontend_pending_reset_notice
+                end);
+               if not !exit_now then
+                 match Mini.read_key_timeout input_fd (Some 0.1) with
+                 | None ->
+                    Mini_live.engine_tick engine;
+                    (* an older-history chunk request riding a
+                       frame needs a paint to deliver the chunk
+                       (idle tick alone does not paint) *)
+                    if !older_history_pending then paint_current ()
+                 | Some key ->
+                     let renderer_key =
+                       match renderer with
+                       | Some renderer when plugin_frontend ->
+                           let name =
+                             match key with
+                             | Mini.Ctrl_t -> Some "ctrl+t"
+                             | Mini.Ctrl_p -> Some "ctrl+p"
+                             | Mini.Ctrl_l -> Some "ctrl+l"
+                             | Mini.Ctrl_k -> Some "ctrl+k"
+                             | Mini.Ctrl_u -> Some "ctrl+u"
+                             | Mini.Tab -> Some "tab"
+                             | Mini.Shift_tab -> Some "shift+tab"
+                             | Mini.Ctrl_space -> Some "ctrl+space"
+                             | Mini.Ctrl_f -> Some "ctrl+f"
+                             | Mini.Ctrl_n -> Some "ctrl+n"
+                             | Mini.Function_key n ->
+                                 Some ("f" ^ string_of_int n)
+                             | Mini.Wheel_up -> Some "wheel-up"
+                             | Mini.Wheel_down -> Some "wheel-down"
+                             | _ -> None
+                           in
+                           (* while the renderer owns a modal
+                              surface (transcript pager), navigation
+                              keys go to it *)
+                           let modal_name =
+                             if renderer.Frontend_plugin.modal then
+                               (* modal surface owns the keyboard:
+                                  forward navigation, search typing,
+                                  selection and wheel events *)
+                               match key with
+                               | Mini.Up -> Some "up"
+                               | Mini.Down -> Some "down"
+                               | Mini.Left -> Some "left"
+                               | Mini.Right -> Some "right"
+                               | Mini.Page_up -> Some "pageup"
+                               | Mini.Page_down -> Some "pagedown"
+                               | Mini.Home -> Some "home"
+                               | Mini.End -> Some "end"
+                               | Mini.Escape -> Some "esc"
+                               | Mini.Enter | Mini.Newline -> Some "enter"
+                               | Mini.Backspace -> Some "backspace"
+                               | Mini.Ctrl_c -> Some "ctrl+c"
+                               | Mini.Ctrl_u -> Some "ctrl+u"
+                               | Mini.Ctrl_d -> Some "ctrl+d"
+                               | Mini.Ctrl_n -> Some "ctrl+n"
+                               | Mini.Ctrl_p -> Some "ctrl+p"
+                               | Mini.Ctrl_f -> Some "ctrl+f"
+                               | Mini.Ctrl_space -> Some "ctrl+space"
+                               | Mini.Function_key n ->
+                                   Some ("f" ^ string_of_int n)
+                               | Mini.Wheel_up -> Some "wheel-up"
+                               | Mini.Wheel_down -> Some "wheel-down"
+                               | Mini.Shift_up -> Some "shift+up"
+                               | Mini.Shift_down -> Some "shift+down"
+                               | Mini.Shift_left -> Some "shift+left"
+                               | Mini.Shift_right -> Some "shift+right"
+                               | Mini.Mouse (button, x, y, pressed) ->
+                                   Some
+                                     (Printf.sprintf "mouse:%d:%d:%d:%s"
+                                        button x y
+                                        (if pressed then "press"
+                                         else "release"))
+                               | Mini.Char c -> Some c
+                               | _ -> None
+                             else None
+                           in
+                           let name =
+                             match modal_name with
+                             | Some _ -> modal_name
+                             | None -> name
+                           in
+                           (match name with
+                            | Some name
+                              when modal_name <> None
+                                   || List.mem name
+                                        renderer.Frontend_plugin.keys ->
+                                let was_modal =
+                                  renderer.Frontend_plugin.modal
+                                in
+                                (match
+                                   Frontend_plugin.key renderer name
+                                 with
+                                 | Some "load-older-history" ->
+                                     older_history_pending := true
+                                 | Some action
+                                   when String.length action > 5
+                                        && String.sub action 0 5
+                                           = "copy:" ->
+                                     (* generic clipboard hook: the
+                                        renderer asks the host (tty
+                                        owner) to copy plain text *)
+                                     ignore
+                                       (Tui_effects.copy_to_clipboard
+                                          (String.sub action 5
+                                             (String.length action - 5)))
+                                 | _ -> ());
+                                (* mouse reporting only while a
+                                   renderer modal surface is up, so
+                                   native selection/scrollback keep
+                                   working in the main view *)
+                                if renderer.Frontend_plugin.modal
+                                   && not was_modal
+                                then begin
+                                  print_string "\027[?1000h\027[?1006h";
+                                  flush stdout
+                                end
+                                else if
+                                  (not renderer.Frontend_plugin.modal)
+                                  && was_modal
+                                then begin
+                                  print_string "\027[?1000l\027[?1006l";
+                                  flush stdout
+                                end;
+                                paint_current ();
+                                true
+                            | _ -> false)
+                       | _ -> false
+                     in
+                     if renderer_key then ()
+                     else
+                     let frontend_esc =
+                       plugin_frontend && key = Mini.Escape
+                       && not
+                            (Mini_live.awaiting_blocker
+                               (Mini_live.engine_state engine))
+                     in
+                     if frontend_esc then begin
+                       (* plugin frontend esc: busy -> interrupt
+                          the current turn with a single press;
+                          idle -> clear the input. Dialog/question
+                          esc is handled by the engine blocker
+                          path above. *)
+                       let state = Mini_live.engine_state engine in
+                       if Mini_live.is_running state then begin
+                         ignore (Mini_live.engine_interrupt engine);
+                         Mini_live.engine_update engine (fun state ->
+                             {
+                               state with
+                               Mini_live.mini =
+                                 {
+                                   state.Mini_live.mini with
+                                   Mini.notice = "interrupting";
+                                   interrupt_armed = false;
+                                 };
+                             })
+                       end
+                       else
+                         Mini_live.engine_update engine (fun state ->
+                             {
+                               state with
+                               Mini_live.mini =
+                                 {
+                                   state.Mini_live.mini with
+                                   Mini.input = "";
+                                   cursor = 0;
+                                   mode = Mini.Normal;
+                                   interrupt_armed = false;
+                                   exit_armed = false;
+                                 };
+                             })
+                     end
+                     else
+                       let consumed =
+                         plugin_frontend && key = Mini.Enter
+                         && not
+                              (Mini_live.awaiting_blocker
+                                 (Mini_live.engine_state engine))
+                         && frontend_submit
+                              (Mini_live.engine_state engine)
+                                .Mini_live.mini.Mini.input
+                       in
+                       if not consumed then
+                         handle_action
+                           (Mini_live.engine_step_key engine key)
+             done
+           with e ->
+             Mini_live.engine_close engine;
+             restore ();
+             raise e);
+          Mini_live.engine_close engine;
+          (match renderer with
+           | Some renderer -> Frontend_plugin.close renderer
+           | None -> ());
+          restore ();
+          let final_state = Mini_live.engine_state engine in
+          if
+            (not plugin_frontend)
+            && (not final_state.Mini_live.mini.Mini.first)
+            && options.Mini.splash_show
+          then begin
+            let width, _ = Mini.terminal_size () in
+            List.iter print_endline
+              (Mini.exit_splash_lines ~width final_state.Mini_live.mini)
+          end;
+          0
+        end
+
 let plugin_frontend_entry = ref false
 
-(* Lite: mini / plugin frontends are not included. *)
-let mini_command ?(plugin_frontend = false) ?layout:_ ?renderer_path:_ args =
-  ignore plugin_frontend;
+let mini_command ?(plugin_frontend = false) ?layout ?renderer_path args =
   if has_help args then begin
     print_string mini_help;
     0
   end
   else if has_version args then print_version ()
-  else begin
-    prerr_endline (Lite_stub.unavailable "the mini frontend");
-    1
-  end
+  else
+    match
+      parse_spec ~command:"opencode mini"
+        ~value_flags:
+          [
+            ("--session", "--session"); ("-s", "--session");
+            ("--replay-limit", "--replay-limit");
+            ("--model", "--model"); ("-m", "--model");
+            ("--agent", "--agent"); ("--prompt", "--prompt");
+            ("-p", "--prompt");
+          ]
+        ~bool_flags:
+          [
+            "--continue"; "-c"; "--fork"; "--replay"; "--no-replay";
+            "--demo";
+          ]
+        args
+    with
+    | Error message -> error_exit mini_help message
+    | Ok parsed ->
+        if parsed.positionals <> [] then
+          error_exit mini_help
+            (unexpected_positionals parsed.positionals)
+        else
+          let replay_limit =
+            match value_of parsed "--replay-limit" with
+            | None -> Ok None
+            | Some text ->
+                Result.map Option.some (parse_int_flag "--replay-limit" text)
+          in
+          (match replay_limit with
+           | Error message -> error_exit mini_help message
+           | Ok replay_limit ->
+               (* mini.ts validate(): the TTY check runs before any
+                  context/server load, so a piped stdout fails
+                  immediately instead of after startup. *)
+               if not (Unix.isatty Unix.stdout) then
+                 Mini.fail "opencode mini requires a TTY stdout"
+               else begin
+               flush_deps_gate ();
+               let ctx = load_context () in
+               start_video_recovery ctx;
+               (* Spawn the plugin frontend renderer up front: its
+                  hello declares the single global conversation
+                  (sessionId/title, globalSession) it resumes. *)
+               let renderer =
+                 match renderer_path with
+                 | Some path -> Frontend_plugin.spawn path
+                 | None -> None
+               in
+               (* Session target (mini.ts/session-target.ts):
+                  --session resumes or creates that id, --continue
+                  resumes the newest root non-archived session in
+                  this directory, --fork copies the target history
+                  into a new session before continuing (a missing
+                  fork target is an error, not a fresh session). *)
+               let fork = has_bool parsed "--fork" in
+               let session_result =
+                 match renderer with
+                 | Some renderer
+                   when plugin_frontend
+                        && renderer.Frontend_plugin.session_id <> None ->
+                     (* Plugin frontend: exactly one conversation.
+                        A global-session frontend always resumes
+                        its declared session, whatever the
+                        previous frontend was on; others keep the
+                        --session hand-off so switching frontends
+                        stays in the same conversation, defaulting
+                        to their declared session. The launch
+                        directory becomes the working directory;
+                        model/agent selection stored on the
+                        session carries over (flags still
+                        override, applied to options below). *)
+                     let declared =
+                       Option.value
+                         renderer.Frontend_plugin.session_id
+                         ~default:""
+                     in
+                     let global_id =
+                       if renderer.Frontend_plugin.global_session then
+                         declared
+                       else
+                         Option.value (value_of parsed "--session")
+                           ~default:declared
+                     in
+                     let session =
+                       match Session_store.get ctx.store global_id with
+                       | Some session -> session
+                       | None ->
+                           Session_store.put ctx.store
+                             (Session.create
+                                ~location:
+                                  {
+                                    Session.directory = Sys.getcwd ();
+                                    workspaceID = None;
+                                  }
+                                ?title:renderer.Frontend_plugin.title
+                                global_id)
+                     in
+                     session.Session.location <-
+                       {
+                         session.Session.location with
+                         Session.directory = Sys.getcwd ();
+                       };
+                     session.Session.time_archived <- None;
+                     (if renderer.Frontend_plugin.global_session then
+                        session.Session.title <-
+                          renderer.Frontend_plugin.title);
+                     Ok session
+                 | _ ->
+                 match value_of parsed "--session" with
+                 | Some id -> (
+                     match Session_store.get ctx.store id with
+                     | Some session ->
+                         Ok
+                           (if fork then Run_cmd.fork_session ?db:(Option.map Store_wiring.db ctx.wired)
+                                ctx.store session
+                            else session)
+                     | None ->
+                         if fork then Error "Session not found"
+                         else
+                           Ok
+                             (Session_store.put ctx.store
+                                (Session.create
+                                   ~location:
+                                     {
+                                       Session.directory = Sys.getcwd ();
+                                       workspaceID = None;
+                                     }
+                                   id)))
+                 | None ->
+                     if has_bool parsed "--continue" || has_bool parsed "-c"
+                     then
+                       match
+                         Session_store.list ctx.store
+                           ~parent:Session_store.Root
+                           ~directory:(Sys.getcwd ()) ~archived:false
+                           ~limit:1 ()
+                       with
+                       | listed :: _ ->
+                           (* list returns metadata for unloaded
+                              sessions; materialize the live session
+                              (with history) before continuing/forking *)
+                           let session =
+                             Option.value
+                               (Session_store.get ctx.store listed.Session.id)
+                               ~default:listed
+                           in
+                           Ok
+                             (if fork then
+                                Run_cmd.fork_session ?db:(Option.map Store_wiring.db ctx.wired)
+                                ctx.store session
+                              else session)
+                       | [] ->
+                           if fork then Error "Session not found"
+                           else
+                             Ok
+                               (Session_store.put ctx.store
+                                  (Session.create_new
+                                     ~location:
+                                       {
+                                         Session.directory = Sys.getcwd ();
+                                         workspaceID = None;
+                                       }
+                                     ()))
+                     else
+                       Ok
+                         (Session_store.put ctx.store
+                            (Session.create_new
+                               ~location:
+                                 {
+                                   Session.directory = Sys.getcwd ();
+                                   workspaceID = None;
+                                 }
+                               ()))
+               in
+               match session_result with
+               | Error message ->
+                   Option.iter Frontend_plugin.close renderer;
+                   close_context ctx;
+                   Mini.fail message
+               | Ok session ->
+               (* handlers/mini.ts + cli config: replay/replayLimit
+                  resolve flag ?? config.mini.* (cli.json merged with
+                  OPENCODE_CLI_CONFIG_CONTENT); the other mini
+                  settings come from the same config section. The
+                  last of --replay/--no-replay wins, as the boolean
+                  flag's final occurrence. *)
+               let flag_replay =
+                 List.fold_left
+                   (fun acc arg ->
+                     match arg with
+                     | "--replay" -> Some true
+                     | "--no-replay" -> Some false
+                     | _ -> acc)
+                   None args
+               in
+               let cli_config_text path =
+                 try
+                   let ic = open_in_bin path in
+                   let text =
+                     really_input_string ic (in_channel_length ic)
+                   in
+                   close_in ic;
+                   Some text
+                 with Sys_error _ -> None
+               in
+               let mini_config =
+                 let paths = Platform.Paths.current () in
+                 (* Whole-document Info decode first: a
+                    schema-invalid section anywhere drops the
+                    document (file -> content-only, env -> dropped
+                    whole), as Config.get would. *)
+                 let decoded text =
+                   match Json.parse text with
+                   | Ok json ->
+                       Option.bind (Tui_effects.decode_cli_config json)
+                         Mini.mini_config_of_json
+                   | Error _ -> None
+                 in
+                 let file =
+                   Option.bind
+                     (cli_config_text
+                        (Filename.concat paths.Platform.Paths.config
+                           "cli.json"))
+                     decoded
+                 in
+                 let content =
+                   match Sys.getenv_opt "OPENCODE_CLI_CONFIG_CONTENT" with
+                   | Some text when text <> "" -> decoded text
+                   | _ -> None
+                 in
+                 Mini.merge_mini_config file content
+               in
+               let options =
+                 Mini.apply_mini_config
+                   {
+                     Mini.default_options with
+                     continue_ =
+                       has_bool parsed "--continue" || has_bool parsed "-c";
+                     session_id = value_of parsed "--session";
+                     fork = has_bool parsed "--fork";
+                     model =
+                       (match value_of parsed "--model" with
+                        | Some _ as flag -> flag
+                        | None ->
+                            if plugin_frontend then
+                              Option.map
+                                (fun (m : Message.model_ref) ->
+                                  m.Message.providerID ^ "/" ^ m.Message.id
+                                  ^
+                                  match m.Message.variant with
+                                  | Some variant -> "#" ^ variant
+                                  | None -> "")
+                                session.Session.model
+                            else None);
+                     agent =
+                       (match value_of parsed "--agent" with
+                        | Some _ as flag -> flag
+                        | None ->
+                            if plugin_frontend then session.Session.agent
+                            else None);
+                     prompt = value_of parsed "--prompt";
+                     directory = Sys.getcwd ();
+                     version;
+                     demo = has_bool parsed "--demo";
+                   }
+                   mini_config ~flag_replay ~flag_replay_limit:replay_limit
+               in
+               let code =
+                 mini_live_terminal ~plugin_frontend ?layout ?renderer ctx ~options
+                   session
+               in
+               persist_session ctx session;
+               close_context ctx;
+               code
+               end)
 
+(* Installed plugin inventory (plugin list / plugins panel):
+   config entries resolved against the config directory plus
+   discovered plugin files in config and project .opencode. *)
+(* TUI plugin setup failures by id, recorded by the startup
+   activation / toggle paths; home footer counts them *)
+let tui_plugin_failed : (string, string) Hashtbl.t = Hashtbl.create 16
+
+(* Set semantics of inventory.ts configured targets: first
+   occurrence wins, configured order is preserved. *)
 let dedup_targets targets =
   List.fold_left
     (fun kept target -> if List.mem target kept then kept else kept @ [ target ])
     [] targets
 
-(* Lite: only builtin plugin rows exist (external plugins are not
-   loaded; configured ones are announced at load). *)
 let plugins_of_ctx ctx =
-  let entries, _diagnostics = Lite_stub.Plugin.entries_of_config ctx.config in
+  let paths = Platform.Paths.current () in
+  let entries, _diagnostics = Plugin.entries_of_config ctx.config in
+  (* Config documents merge in load order with plugins
+     concatenated (OPENCODE_CONFIG_CONTENT last among user
+     sources), so remove operations apply across documents: an
+     env "-target" drops the file entry, a later add re-adds. *)
   let operations =
-    List.filter_map
-      (fun entry ->
-        match Lite_stub.Plugin.operation_of_entry entry with
-        | Ok operation -> Some operation
-        | Error _ -> None)
-      entries
+    entries
+    |> List.filter_map (fun entry ->
+           match Plugin.operation_of_entry entry with
+           | Ok operation -> Some operation
+           | Error _ -> None)
+    |> Plugin.apply_operations
+    |> List.filter_map (function
+         | Plugin.Add { target; _ }
+           when not (Plugin.is_skipped_target target) ->
+             Some target
+         | _ -> None)
+    |> dedup_targets
   in
-  let pre, post = Lite_stub.Plugin.builtin_infos_of_operations operations in
-  pre @ post
+  let info_of_local path =
+    if is_directory path then
+      {
+        Plugin.id = Some (Plugin.package_id path);
+        source = Plugin.Local path;
+        features =
+          Plugin.features_of_entrypoints (Plugin.resolve_entrypoints path);
+        state = Plugin.Active;
+      }
+    else
+      (* a discovered/configured source file is a server plugin *)
+      {
+        Plugin.id = None;
+        source = Plugin.Local path;
+        features = { Plugin.no_features with server = true };
+        state = Plugin.Active;
+      }
+  in
+  let info_of_target target =
+    let resolved =
+      Plugin.resolve_target ~config_directory:paths.config target
+    in
+    if is_directory resolved || Sys.file_exists resolved then
+      info_of_local resolved
+    else
+      {
+        Plugin.id = None;
+        source =
+          Plugin.Package
+            { target; version = None; outdated = false; updating = false };
+        (* config plugin entries are server plugins until the
+           installed package entrypoints say otherwise *)
+        features = { Plugin.no_features with server = true };
+        state = Plugin.Active;
+      }
+  in
+  let discovered =
+    Plugin.discover_in paths.config
+    @ Plugin.discover_in (Filename.concat (Sys.getcwd ()) ".opencode")
+  in
+  let infos =
+    List.map info_of_target operations @ List.map info_of_local discovered
+  in
+  (* server plugin load failures from the wiring inventory, and
+     TUI setup failures, mark the row failed (home/footer.tsx
+     counts failed TUI + failed server) *)
+  let server_failed =
+    match ctx.plugin_wiring with
+    | Some wiring ->
+        List.filter_map
+          (fun (info : Plugin.info) ->
+            match info.state with
+            | Plugin.Failed { error; _ } -> Some (info.id, error)
+            | Plugin.Active -> None)
+          (Plugin_wiring.infos wiring)
+    | None -> []
+  in
+  List.map
+    (fun (info : Plugin.info) ->
+      let failure =
+        match info.id with
+        | Some id -> (
+            match Hashtbl.find_opt tui_plugin_failed id with
+            | Some _ as found -> found
+            | None ->
+                List.find_map
+                  (fun (failed_id, error) ->
+                    if failed_id = Some id then Some error else None)
+                  server_failed)
+        | None -> None
+      in
+      match failure with
+      | Some error -> { info with state = Plugin.failed_state error }
+      | None -> info)
+    infos
 
+(* Plugins panel rows (feature-plugins/system/plugins.tsx):
+   the same inventory the plugin list command prints. *)
 let plugin_panel_lines ctx =
-  List.filter_map
-    (fun (info : Lite_stub.Plugin.info) -> info.id)
-    (plugins_of_ctx ctx)
+  match Plugin.format_list (plugins_of_ctx ctx) [] with
+  | "" -> []
+  | output -> String.split_on_char '\n' output
 
 (* Terminal panel rows (terminals-tab.tsx): live pty terminals
    from the server registry; empty keeps the + New terminal
    empty state. *)
-let terminal_panel_lines () = []
+let terminal_panel_lines () =
+  match Pty.list (Server_gap.pty_registry Server_gap.default_state) with
+  | [] -> []
+  | terminals ->
+      "+ New terminal"
+      :: List.map
+           (fun (info : Pty.info) ->
+             Printf.sprintf "%s (%s)" info.title info.status)
+           terminals
 
 let config_watcher_hook :
     (context -> paths:Platform.Paths.t -> directory:string -> unit)
@@ -14004,9 +20059,57 @@ let remote_int json name =
    the same handler the HTTP server mounts: list for the active
    directory, pause/resume/run/delete by id. Run executes inline
    server-side, so callers run these on a thread. *)
-let automation_request ~automations_enabled:_ _operation ?query:_ ?params:_
-    () =
-  Error (Lite_stub.unavailable "automations")
+let automation_request ~automations_enabled operation ?(query = [])
+    ?(params = []) () =
+  (* tool_namespace_wire ensure_server_flags: the gate follows
+     config on every call *)
+  let state = Server_gap.default_state in
+  let existing =
+    match state.Server_gap.flags with
+    | Json.Object fields -> fields
+    | _ -> []
+  in
+  state.Server_gap.flags <-
+    Json.Object
+      (("automations", Json.Bool automations_enabled)
+       :: List.remove_assoc "automations" existing);
+  match
+    List.find_opt
+      (fun (route : Protocol.route) -> route.operation = operation)
+      Protocol.routes
+  with
+  | None -> Error ("Unknown operation: " ^ operation)
+  | Some route -> (
+      let request : Http_server.request =
+        {
+          method_ = route.method_;
+          path = route.path;
+          query;
+          headers = [];
+          body = "";
+        }
+      in
+      match
+        Server_gap.handler Server_gap.default_state request route params
+      with
+      | None -> Error "Automations unavailable"
+      | Some response ->
+          if response.status >= 200 && response.status < 300 then
+            if response.body = "" then Ok None
+            else
+              match Json.parse response.body with
+              | Ok json -> Ok (Json.find "data" json)
+              | Error error -> Error (Json.error_to_string error)
+          else
+            let message =
+              match Json.parse response.body with
+              | Ok json -> (
+                  match Json.find "message" json with
+                  | Some (Json.String message) -> message
+                  | _ -> response.body)
+              | Error _ -> response.body
+            in
+            Error message)
 
 let generate_for_session ctx ~session_id ~prompt ~payload =
   (* handlers/session.ts session.generate: the v2.5.1 payload is
@@ -14122,6 +20225,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   Debug_log.logf "root_tui: enter stdin_tty=%b stdout_tty=%b"
     (Unix.isatty Unix.stdin) (Unix.isatty Unix.stdout);
   let ctx = load_context ~defer_plugins:true ~defer_catalog:true () in
+  tui_plugin_ctx := Some ctx;
   Debug_log.log "root_tui: context loaded";
   (* Local frontend: run the video recovery sweep the managed
      service boot would have run. A remote --server TUI leaves
@@ -14275,9 +20379,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
        | None -> [])
       @ Prompt_attach.mention_files_json mentions
     in
-    ( List.map Lite_stub.json_of_message files,
-      List.map Lite_stub.json_of_message (Prompt_attach.agents_json mentions),
-      List.map Lite_stub.json_of_message (Prompt_attach.skills_json mentions) )
+    ( List.map Acp.json_of_message files,
+      List.map Acp.json_of_message (Prompt_attach.agents_json mentions),
+      List.map Acp.json_of_message (Prompt_attach.skills_json mentions) )
   in
   Tui_app.set_goal_command_hook
     (fun ~session_id ~text ~files ~mentions ~delivery ->
@@ -14587,12 +20691,31 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         match Credential.active_entry ctx.credentials "opencode" with
         | None -> Ok None
         | Some entry -> (
-            match entry.value with
-            | Credential.OAuth _ ->
-                Error
-                  (Lite_stub.unavailable
-                     "OAuth credentials (use an API key, or the full build)")
-            | value -> Ok (Some value)))
+            match (!oauth_env_hook, entry.value) with
+            | Some build, Credential.OAuth _ -> (
+                let state_dir = (Platform.Paths.current ()).state in
+                (try Unix.mkdir state_dir 0o700 with _ -> ());
+                match
+                  Oauth_exec.resolve_credential (build ctx) ctx.credentials
+                    ~lock_dir:state_dir ~id:entry.id ()
+                with
+                | Ok (Some value) ->
+                    if value = entry.value then Ok (Some value)
+                    else (
+                      match ctx.wired with
+                      | Some wired -> (
+                          match
+                            Store_wiring.credential_update wired entry.id
+                              ~value ()
+                          with
+                          | Ok _ -> Ok (Some value)
+                          | Error error ->
+                              Error (Store_wiring.error_to_string error))
+                      | None -> Ok (Some value))
+                | Ok None -> Ok None
+                | Error error ->
+                    Error (Oauth_refresh.error_message error))
+            | _ -> Ok (Some entry.value)))
       ~http:Usage_limits.engine_http
       ~refresh:Provider_refresh.request
       ~now_ms:(fun () -> int_of_float (Unix.gettimeofday () *. 1000.))
@@ -14679,27 +20802,29 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       | Some registry -> registry
       | None ->
           let registry =
-            Lite_stub.Mcp_wiring.of_config
+            Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
               ~directory ~version
               ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
               ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
               ?kv_db:(Option.map Store_wiring.db ctx.wired)
               ?workspace_id:None ~credentials:ctx.credentials
               ?identity_service:(identity_service_of ctx)
-              ~identities:[]
+              ~identities:
+                (Identity_wire.configured
+                   (Cli_wire.entries_configs ctx.config_entries))
               ctx.config
           in
           mcp_registry_cache := Some registry;
           (* location MCP connects off the first frame; the home
              footer/sidebar read configured rows now and connected
              statuses after the startup refresh *)
-          if registry.Lite_stub.Mcp_wiring.servers <> [] && not !mcp_connect_started
+          if registry.Mcp_wiring.servers <> [] && not !mcp_connect_started
           then begin
             mcp_connect_started := true;
             ignore
               (Thread.create
                  (fun () ->
-                   (try ignore (Lite_stub.Mcp_wiring.connect_all registry)
+                   (try ignore (Mcp_wiring.connect_all registry)
                     with _ -> ());
                    mcp_connected := true)
                  ())
@@ -14708,18 +20833,130 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
           registry
     in
     List.map
-      (fun (server : Lite_stub.Mcp_wiring.server_state) ->
+      (fun (server : Mcp_wiring.server_state) ->
         {
           Tui_dialogs.name = server.name;
-          status = Lite_stub.Mcp.status_to_string server.status;
+          status = Mcp.status_to_string server.status;
           error =
             (match server.status with
-             | Lite_stub.Mcp.Failed error | Lite_stub.Mcp.Needs_auth error -> Some error
+             | Mcp.Failed error | Mcp.Needs_auth error -> Some error
              | _ -> None);
           integration_id = server.integration_id;
         })
-      registry.Lite_stub.Mcp_wiring.servers
+      registry.Mcp_wiring.servers
   in
+  (* Plugin slash typed before the lazy load lands: wake the
+     TUI plugins (waiting out a background load in flight) and
+     resolve the name against their commands, so the submit
+     dispatches to the plugin instead of sending the slash to
+     the model as an ordinary prompt. A package TUI plugin
+     whose entrypoint only exists after the deferred server
+     install gets one retry behind that load. Unknown names
+     return None and keep the ordinary-prompt behavior. This
+     runs only on an explicit slash submit; the first frame
+     still spawns no plugin process. *)
+  Tui_app.plugin_slash_wake_hook :=
+    (fun name ->
+      let find () =
+        match !tui_plugin_commands_hook with
+        | None -> None
+        | Some commands ->
+            List.find_map
+              (fun (c : Tui_plugin_js.command) ->
+                match (c.id, c.slash_name) with
+                | Some id, Some slash
+                  when slash = name || List.mem name c.slash_aliases ->
+                    Some
+                      (Tui_input.completion_option
+                         ~kind:Tui_input.OCommand
+                         ~display:("/" ^ slash) ~aliases:c.slash_aliases
+                         ~takes_arguments:c.slash_arguments
+                         ~command_id:id ?plugin_owner:c.owner
+                         ?description:
+                           (match c.description with
+                            | Some _ as description -> description
+                            | None -> c.title)
+                         slash)
+                | _ -> None)
+              (commands ())
+      in
+      let start_tui_plugins () =
+        match !tui_plugin_startup_hook with
+        | Some start -> (try start ctx with _ -> ())
+        | None -> ()
+      in
+      match find () with
+      | Some _ as found -> found
+      | None
+        when !tui_plugins_started
+             && not (deferred_plugins_pending ctx) ->
+          None
+      | None -> (
+          start_tui_plugins ();
+          match find () with
+          | Some _ as found -> found
+          | None ->
+              if deferred_plugins_pending ctx then begin
+                run_deferred_plugins ctx;
+                start_tui_plugins ();
+                find ()
+              end
+              else None));
+  (* Plugin prompt-prefix intercept (cxu share strings):
+     paste/submit of a plugin-declared prefix dispatches the
+     command instead of the model. Waking the lazy load is
+     limited to single-token long strings (share format), so
+     ordinary prompts/pastes never spawn plugins. *)
+  Tui_app.plugin_prompt_prefix_hook :=
+    (fun trimmed ->
+      let find () =
+        match !tui_plugin_commands_hook with
+        | None -> None
+        | Some commands ->
+            List.find_map
+              (fun (c : Tui_plugin_js.command) ->
+                match (c.id, c.prompt_prefix) with
+                | Some id, Some prefix
+                  when String.length trimmed
+                       >= String.length prefix + 8
+                       && String.sub trimmed 0
+                            (String.length prefix)
+                          = prefix ->
+                    Some id
+                | _ -> None)
+              (commands ())
+      in
+      match find () with
+      | Some _ as found -> found
+      | None ->
+          let single_token =
+            String.length trimmed >= 16
+            && not
+                 (String.exists
+                    (fun c -> c = ' ' || c = '\t' || c = '\n')
+                    trimmed)
+          in
+          if
+            (not single_token)
+            || (!tui_plugins_started
+                && not (deferred_plugins_pending ctx))
+          then None
+          else begin
+            (match !tui_plugin_startup_hook with
+             | Some start -> (try start ctx with _ -> ())
+             | None -> ());
+            match find () with
+            | Some _ as found -> found
+            | None ->
+                if deferred_plugins_pending ctx then begin
+                  run_deferred_plugins ctx;
+                  (match !tui_plugin_startup_hook with
+                   | Some start -> (try start ctx with _ -> ())
+                   | None -> ());
+                  find ()
+                end
+                else None
+          end);
   (* typed server commands (/review, /init, /automation, config,
      MCP prompt, plugin transform) execute like session.command *)
   Tui_app.server_command_hook :=
@@ -14751,9 +20988,23 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
             | Some s -> s.Session.location.directory
             | None -> directory
           in
-          let result =
+          let execute () =
             execute ctx ~directory ~mcp_registry:registry ~session_id
               ~name ~args
+          in
+          let result =
+            match execute () with
+            | None when deferred_plugins_pending ctx ->
+                (* A plugin transform command typed before the
+                   lazy server-plugin load lands resolves as
+                   not-found against the plugin-less registry;
+                   wake/wait for the load and retry once instead
+                   of submitting the slash to the model. A name
+                   still unknown after the load keeps the
+                   ordinary-prompt behavior. *)
+                run_deferred_plugins ctx;
+                execute ()
+            | result -> result
           in
           (match (result, session) with
            | Some (Ok (Some _)), Some s
@@ -14954,6 +21205,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     end
   in
   let last_plugin_slot_texts = ref [] in
+  let last_plugin_slot_at = ref 0. in
   let build_data_inner ?(light = false) () =
     ctx.refresh_connected ();
     let started = Unix.gettimeofday () in
@@ -14981,7 +21233,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       ~project_id:!current_session.Session.projectID
       ?project_info:env.project_info
       ~goal_enabled:
-        (Lite_stub.Plugin.builtin_enabled_of_config ctx.config Goal.plugin_id)
+        (Plugin.builtin_enabled_of_config ctx.config Goal.plugin_id)
       ~automation_enabled:(ctx.config.Config.automations <> Some false)
       ~mcp_servers:(mcp_servers ())
       ~skills:
@@ -15091,7 +21343,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            ~entries:ctx.config_entries
            ~mcp_prompts:
              (match !mcp_registry_cache with
-              | Some registry -> Lite_stub.Mcp_wiring.prompts registry
+              | Some registry -> Mcp_wiring.prompts registry
               | None -> [])
            ctx.config
          |> List.filter_map (fun command ->
@@ -15116,16 +21368,28 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            slot poll. *)
         (match !tui_plugin_slots_hook with
          | Some slots ->
-             let texts =
-               fst
-                 (slots
-                    {
-                      Lite_stub.Tui_plugin_js.default_slot_input with
-                      session_id = !current_session.Session.id;
-                    })
-             in
-             last_plugin_slot_texts := texts;
-             texts
+             (* slot_render is an RPC round-trip per loaded plugin;
+                startup builds several snapshots back to back, so
+                reuse texts younger than 1s (idle slot poll keeps
+                indicators fresh between builds) *)
+             if Unix.gettimeofday () -. !last_plugin_slot_at < 1. then
+               !last_plugin_slot_texts
+             else if Mutex.try_lock plugin_pipe_mutex then
+               Fun.protect
+                 ~finally:(fun () -> Mutex.unlock plugin_pipe_mutex)
+                 (fun () ->
+                   let texts =
+                     fst
+                       (slots
+                          {
+                            Tui_plugin_js.default_slot_input with
+                            session_id = !current_session.Session.id;
+                          })
+                   in
+                   last_plugin_slot_texts := texts;
+                   last_plugin_slot_at := Unix.gettimeofday ();
+                   texts)
+             else !last_plugin_slot_texts
          | None -> [])
       ?plugin_panel:
         (match !tui_plugin_panel_hook with
@@ -15428,33 +21692,19 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
      background re-feed the TUI; an open /models picker rebuilds
      in place (refresh_data), a closed one just gains the rows *)
   catalog_refreshed_hook := Some (fun () -> push_startup_data ());
-  (* plugin/context.tsx reconcile starts on mount, gated on
-     neither catalog nor server-plugin wiring: local TUI
-     plugins (config + discovered, plugins_of_ctx needs no
-     catalog) activate on their own thread so slot claims land
-     on the first frames. The deferred thread below re-runs
-     the hook for package plugins whose entrypoints only exist
-     after deferred install; the hook is idempotent per id. *)
-  (* lite stage3: with no TUI plugin startup hook installed the
-     light push below only duplicated the main thread's light
-     first-frame build (same data, extra heap/page churn); the
-     deferred thread's full push is the one that lands new state *)
-  (match !tui_plugin_startup_hook with
-   | Some start ->
-       ignore
-         (Thread.create
-            (fun () ->
-              (try start ctx with _ -> ());
-              push_startup_data ~light:true ())
-            ())
-   | None -> ());
-  (* Lazy catalog (memory, all tiers): the catalog decode no
-     longer runs on the startup thread. Idle TUI RSS stays at the
-     pre-catalog level until first use -- first prompt send
-     (transport ensure_catalog), opening the model/connect dialog
-     (on_catalog_needed -> refresh ensure), or a --prompt startup
-     (a send is already intended). Model selection before that
-     rides the config/recent/preferred-free fallback above. *)
+  (* Lazy plugin load (user 2026-12-26: cxu+savmtool+swarm made
+     entry visibly slow): no plugin process spawns before the
+     first frame. The light first-frame build runs with zero
+     plugin threads competing for the runtime lock; one
+     background thread then loads sequentially -- catalog, TUI
+     plugins (slash commands/slots), server plugins (tools/
+     providers) -- after a short settle delay so first frames
+     and early keystrokes are not contended. A turn or a plugin
+     slash dispatch before that lands wakes the load on demand
+     (ensure_catalog_full / dispatch retry), and the startup
+     refresh re-feeds commands/models/slots when it lands.
+     OPENCODE_PLUGIN_LAZY_DELAY_MS overrides the settle delay
+     (0 = load as soon as the background thread runs). *)
   let catalog_wanted = ref false in
   let start_lazy_startup () =
     ignore
@@ -15490,29 +21740,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            (match !tui_plugin_startup_hook with
             | Some start -> (try start ctx with _ -> ())
             | None -> ());
-           (* trim startup churn promptly; the full-build wait below
-              must not delay the idle compaction that returns those
-              pages (measured: deferring it left RSS ~4 MiB higher
-              at t=5 s) *)
-           Gc_policy.request_compact ();
-           (* lite stage3: the full build (skills/references/git
-              scans/workspace inventory/update fetch) waits for an
-              idle window instead of stacking on the first frames
-              and the user's first keystrokes; a catalog request or
-              the 60 s cap ends the wait, and any dialog refresh in
-              the meantime builds full data on demand *)
-           let wait_deadline = Unix.gettimeofday () +. 60. in
-           while
-             (not !catalog_wanted)
-             && Gc_policy.idle_for_now () < 4.0
-             && Unix.gettimeofday () < wait_deadline
-           do
-             Thread.delay 0.1
-           done;
            push_startup_data ();
-           (* wait for the MCP connect + update check started by
-              the light first-frame build, bounded so a hung server
-              still lands plugin state *)
            let deadline = Unix.gettimeofday () +. 10. in
            let was_pending =
              (not !mcp_connected) || Tui_data.update_pending ()
@@ -15523,16 +21751,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            do
              Thread.delay 0.05
            done;
-           (* already settled before the wait: the push above
-              already carries MCP/update state; a third full
-              build_data was pure startup CPU/heap churn *)
            if was_pending then push_startup_data ();
-           (* Startup churn (config/plugin/build_data) faulted in
-              init-only text and heap pages. The catalog burst used
-              to request the idle compaction that trims them; with
-              the catalog lazy, request it here instead. idle_tick
-              runs it only once the user has been quiet, so the
-              pause never lands mid-keystroke. *)
            Gc_policy.request_compact ())
          ())
   in
@@ -15641,11 +21860,11 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 (Thread.create
                    (fun () ->
                      let result =
-                       Lite_stub.run_shell_command ~directory
+                       Mini_live.run_shell_command ~directory
                          ~register_kill:(fun f -> kill := f)
                          ~output_path command
                      in
-                     let output = result.Lite_stub.output in
+                     let output = result.Mini_live.output in
                      let killed =
                        job.Background_jobs.status
                        = Background_jobs.Cancelled
@@ -15659,7 +21878,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                              ~shellID:shell_id ~command
                              ~status:(if killed then "killed" else "exited")
                              ~exit:
-                               (float_of_int result.Lite_stub.exit_code)
+                               (float_of_int result.Mini_live.exit_code)
                              ~time_completed:(Message.now_ms ())
                              ~output:
                                {
@@ -15769,6 +21988,8 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               in
               (match result with
                | Ok () ->
+                   Console_watch.on_session_deleted session_id;
+                   Browser_tools.on_session_deleted session_id;
                    Goal_wire.notify_deleted session_id;
                    Claude_agent.remove ~getenv:Sys.getenv_opt
                      ~storage:(Claude_agent.default_storage ())
@@ -15816,10 +22037,10 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               match !mcp_registry_cache with
               | None -> done_ None
               | Some registry -> (
-                  match Lite_stub.Mcp_wiring.find registry name with
+                  match Mcp_wiring.find registry name with
                   | None -> done_ None
                   | Some server ->
-                      let connected = server.Lite_stub.Mcp_wiring.status = Lite_stub.Mcp.Connected in
+                      let connected = server.Mcp_wiring.status = Mcp.Connected in
                       ignore
                         (Thread.create
                            (fun () ->
@@ -15827,13 +22048,13 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                                (try
                                   if connected then begin
                                     ignore
-                                      (Lite_stub.Mcp_wiring.disconnect_one registry
+                                      (Mcp_wiring.disconnect_one registry
                                          name);
                                     None
                                   end
                                   else
                                     match
-                                      Lite_stub.Mcp_wiring.connect_one registry name
+                                      Mcp_wiring.connect_one registry name
                                     with
                                     | Ok () -> None
                                     | Error message -> Some message
@@ -15996,7 +22217,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                   | None -> ([], None, None, None, None, None, None)));
           on_service_restart =
             (fun () ->
-              Error (Lite_stub.unavailable "the background server"));
+              match
+                Service.restart ~version
+                  ~command:
+                    [ self_executable (); "serve"; "--service" ]
+                  ()
+              with
+              | Ok _endpoint -> Ok ()
+              | Error message -> Error message);
           on_location_reload =
             (fun () ->
               match !config_reload_hook with
@@ -16357,7 +22585,9 @@ let auth_connections ctx id =
     (Auth_models.connections ~store:ctx.credentials ~integration_id:id
     ~env_names:(provider_env_names ctx id) ~getenv:Sys.getenv_opt
     ~shared:
-      []
+      (Identity_wire.shared_groups
+             ~entries:(Cli_wire.entries_configs ctx.config_entries)
+         ~provider_id:id)
     ())
 
 (* integration.list equivalent: built-in console/plan/plugin
@@ -16409,8 +22639,10 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
   let connections id =
     claude_agent_connection_status id
       (Auth_models.connections ~store:credentials ~integration_id:id
-         ~env_names:(env_names id) ~getenv:Sys.getenv_opt ~shared:[]
-         ())
+      ~env_names:(env_names id) ~getenv:Sys.getenv_opt
+      ~shared:(Identity_wire.shared_groups
+        ~entries:(Cli_wire.entries_configs entries) ~provider_id:id)
+      ())
   in
   let catalog_name id =
     List.find_map
@@ -16936,6 +23168,15 @@ let auth_credential_remove ctx id =
      delete from SQLite, and only then from the in-memory store:
      a failed database delete must not leave the credential gone
      in memory but present (and resurrecting) on disk. *)
+  (match (!oauth_env_hook, Credential.get ctx.credentials id) with
+   | Some build, Some entry -> (
+       match entry.Credential.value with
+       | Credential.OAuth _ as value ->
+           ignore
+             (Oauth_exec.revoke_impl (build ctx)
+                ~integration_id:entry.integration_id value)
+       | _ -> ())
+   | _ -> ());
   match ctx.wired with
   | Some wired -> (
       match Store_wiring.credential_remove wired id with
@@ -17027,14 +23268,243 @@ let bodyless_length_args method_ =
   | "POST" | "PUT" | "PATCH" -> [ "-H"; "content-length: 0" ]
   | _ -> []
 
-(* lite: OAuth/command/identity sign-in is not included; the
-   /connect API-key path below is the retained core. *)
-let lite_oauth_error () =
-  Error
-    (Lite_stub.unavailable
-       "OAuth sign-in (use an API key, or the full build)")
+(* Body-only JSON over Http_engine: curl argv has no -i, so on the
+   sqrequest engine the head is split off here; status handling
+   matches the old curl shape (any HTTP status with a JSON body
+   parses, transport failure is "request failed"). *)
+let auth_http_body ~method_ ~url ~headers ~body ~curl_argv =
+  match
+    Http_engine.request ~method_ ~url ~headers ~body ~redirects:0
+      ~curl_argv
+      ~deadline:(Unix.gettimeofday () +. 30.0)
+      ()
+  with
+  | Error _ -> Error "request failed"
+  | Ok collected -> (
+      let text =
+        match collected.engine with
+        | Sqrequest.Curl -> collected.raw
+        | Sqrequest.Sqrequest _ -> (
+            match Http_engine.split_head collected.raw with
+            | Some (_status, _headers, body) -> body
+            | None -> "")
+      in
+      match collected.status with
+      | Unix.WEXITED 0 -> (
+          match Json.parse text with
+          | Ok json -> Ok json
+          | Error _ -> Error text)
+      | _ -> Error (if text = "" then "request failed" else text))
+
+(* provider/opencode.ts send(): acceptJson + schemaBodyJson, and
+   every Console request carries App.useragent via mapRequest.
+   The replica sent neither accept nor User-Agent on the device
+   flow, so the request shape differed from the original. *)
+let auth_http_json ~url ~body ~headers =
+  let headers =
+    ("accept", "application/json")
+    :: ("content-type", "application/json")
+    :: ("user-agent", user_agent ())
+    :: headers
+  in
+  let curl_argv _config =
+    [ "curl"; "-sS"; "--max-time"; "30"; "-X"; "POST"; url ]
+    @ List.concat_map (fun (k, v) -> [ "-H"; k ^ ": " ^ v ]) headers
+    @ [ "--data-binary"; "@-" ]
+  in
+  auth_http_body ~method_:"POST" ~url ~headers
+    ~body:(Some (Json.to_string body)) ~curl_argv
+
+let auth_http_get_json ~url ~headers =
+  let headers =
+    ("accept", "application/json")
+    :: ("user-agent", user_agent ())
+    :: headers
+  in
+  let curl_argv _config =
+    [ "curl"; "-sS"; "--max-time"; "30"; url ]
+    @ List.concat_map (fun (k, v) -> [ "-H"; k ^ ": " ^ v ]) headers
+  in
+  auth_http_body ~method_:"GET" ~url ~headers ~body:None ~curl_argv
+
+(* Oauth_exec transport: the shared Http_engine transport in
+   Oauth_exec (status/headers/body, no redirect following --
+   LiteLLM posts must not replay codes). *)
+let oauth_transport = Oauth_exec.curl_transport
+
+let oauth_storage_path () =
+  Filename.concat (Platform.Paths.current ()).state "plugin-storage.json"
+
+let oauth_storage_load () =
+  match
+    (let ic = open_in_bin (oauth_storage_path ()) in
+     let text = really_input_string ic (in_channel_length ic) in
+     close_in ic;
+     Json.parse text)
+  with
+  | Ok (Json.Object fields) -> fields
+  | _ -> []
+  | exception _ -> []
+
+let oauth_env ctx : Oauth_exec.env =
+    {
+      Oauth_exec.transport = oauth_transport;
+      user_agent = user_agent ();
+      now_ms = (fun () -> int_of_float (Unix.gettimeofday () *. 1000.));
+      sleep_ms = (fun ms -> Unix.sleepf (float_of_int ms /. 1000.));
+      getenv = Sys.getenv_opt;
+      save =
+        (fun ~integration_id ~label value ->
+          auth_credential_create ctx ?label ~integration_id value);
+      storage_get =
+        (fun key -> List.assoc_opt key (oauth_storage_load ()));
+      storage_set =
+        (fun key value ->
+          let fields =
+            (key, value)
+            :: List.remove_assoc key (oauth_storage_load ())
+          in
+          let path = oauth_storage_path () in
+          (try Unix.mkdir (Filename.dirname path) 0o700 with _ -> ());
+          (* Atomic replace via pid-unique tmp: a direct truncate
+             write torn by a crash or a concurrent process reads
+             back as empty storage and loses every oauth entry. *)
+          let tmp =
+            Printf.sprintf "%s.%d.tmp" path (Unix.getpid ())
+          in
+          let fd =
+            Unix.openfile tmp
+              [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
+              0o600
+          in
+          Fun.protect
+            ~finally:(fun () -> Unix.close fd)
+            (fun () ->
+              let oc = Unix.out_channel_of_descr fd in
+              output_string oc (Json.to_string (Json.Object fields));
+              flush oc);
+          Unix.rename tmp path);
+      active_credential =
+        (fun integration_id ->
+          Credential.all ctx.credentials
+          |> List.filter (fun (entry : Credential.entry) ->
+                 entry.integration_id = integration_id && entry.active)
+          |> (function
+               | entry :: _ -> Some entry.Credential.value
+               | [] -> None));
+      command_of =
+        (fun ~integration_id ~method_id ->
+          auth_integrations ctx
+          |> List.find_opt (fun item -> item.Auth_login.id = integration_id)
+          |> fun found ->
+          Option.bind found (fun item ->
+                 List.find_map
+                   (function
+                     | Auth_login.Command_method { id; command; _ }
+                       when id = method_id ->
+                         Some command
+                     | _ -> None)
+                   item.Auth_login.methods));
+      litellm_base_url =
+        (match List.assoc_opt "litellm" (configured_providers ctx) with
+         | Some provider -> (
+             match provider.Config.settings with
+             | Some settings -> (
+                 match Json.find "baseURL" settings with
+                 | Some (Json.String url) -> Some url
+                 | _ -> None)
+             | None -> None)
+         | None -> None);
+    }
+
+let oauth_executor ctx = Oauth_exec.create (oauth_env ctx)
+
+let () = oauth_env_hook := Some oauth_env
+
+(* Identity token service over the same transport/clock; renewed
+   credentials persist under the identity integration. *)
+let build_identity_service ctx =
+  Cli_wire.identity_service ~env:(oauth_env ctx)
+    ~entries:ctx.config_entries ~credentials:ctx.credentials
+    ~save:(fun ~integration_id value ->
+      auth_credential_create ctx ~integration_id value)
+
+let () = identity_service_hook := Some build_identity_service
+
+(* Identity sign-in attempt (identity/oidc.ts authorize): loopback
+   callback or pasted redirect, settled credential stored under
+   the identity integration. *)
+let identity_attempt :
+    (string * string * Oauth_exec.authorization) option ref =
+  ref None
+
+let identity_oauth_connect ctx ~integration_id:_ ~method_id =
+  let prefix = "identity:" in
+  if
+    String.length method_id <= String.length prefix
+    || String.sub method_id 0 (String.length prefix) <> prefix
+  then None
+  else
+    let identity_id =
+      String.sub method_id (String.length prefix)
+        (String.length method_id - String.length prefix)
+    in
+    let entries = Cli_wire.entries_configs ctx.config_entries in
+    match List.assoc_opt identity_id (Identity_wire.configured entries) with
+    | Some (Identity.Oidc identity) -> (
+        match
+          Identity.authorize (oauth_env ctx) ~id:identity_id ~identity
+        with
+        | Error message -> Some (Error message)
+        | Ok authorization ->
+            let attempt_id =
+              "con_" ^ Message.Identifier.ascending ()
+            in
+            identity_attempt :=
+              Some (attempt_id, identity_id, authorization);
+            let now = int_of_float (Unix.gettimeofday () *. 1000.) in
+            Some
+              (Ok
+                 {
+                   Auth_login.attempt_id;
+                   url = authorization.url;
+                   instructions = authorization.instructions;
+                   mode = "auto";
+                   paste = authorization.paste;
+                   notice = authorization.notice;
+                   created_ms = now;
+                   expires_ms =
+                     Option.value authorization.expires_at
+                       ~default:(now + 10 * 60 * 1000);
+                 }))
+    | _ -> None
+
+let identity_oauth_status ctx ~attempt_id =
+  match !identity_attempt with
+  | Some (id, identity_id, authorization) when id = attempt_id -> (
+      match authorization.poll () with
+      | None -> Some (Ok Auth_login.Pending)
+      | Some (Oauth_exec.Failed message) ->
+          identity_attempt := None;
+          Some (Ok (Auth_login.Failed message))
+      | Some (Oauth_exec.Settled (label, value)) ->
+          identity_attempt := None;
+          Some
+            (match
+               auth_credential_create ctx ?label
+                 ~integration_id:(Identity.integration_id identity_id)
+                 value
+             with
+             | Ok () -> Ok Auth_login.Complete
+             | Error message -> Ok (Auth_login.Failed message)))
+  | _ -> None
 
 let auth_client ctx : Auth_login.client =
+  let device = ref None in
+  let executor = oauth_executor ctx in
+  let json_string json key =
+    Option.bind (Json.find key json) Json.as_string
+  in
   {
     Auth_login.load_integrations = (fun () -> Ok (auth_integrations ctx));
     wellknown_add =
@@ -17065,24 +23535,226 @@ let auth_client ctx : Auth_login.client =
         auth_credential_create ctx ~integration_id
           (Credential.External { method_id; metadata }));
     oauth_connect =
-      (fun ~integration_id:_ ~method_id:_ ~answer:_ ~label:_ ->
-        lite_oauth_error ());
+      (fun ~integration_id ~method_id ~answer ~label ->
+        if
+          integration_id = Connect.console_integration_id
+          && method_id = Connect.console_method_id
+        then
+          let server =
+            match answer with
+            | Some fields -> (
+                match List.assoc_opt "server" fields with
+                | Some (Json.String value) -> value
+                | _ -> Connect.console_default_server)
+            | None -> Connect.console_default_server
+          in
+          match Connect.normalize_server server with
+          | Error _ as error -> error
+          | Ok server -> (
+              let url, body = Connect.console_device_code_request ~server in
+              match auth_http_json ~url ~body ~headers:[] with
+              | Error _ as error -> error
+              | Ok json -> (
+                  match
+                    ( json_string json "device_code",
+                      json_string json "user_code",
+                      json_string json "verification_uri_complete" )
+                  with
+                  | Some device_code, Some user_code, Some verification ->
+                      let interval_ms =
+                        Option.value
+                          (Option.bind (Json.find "interval" json)
+                             Json.as_int)
+                          ~default:5
+                        * 1000
+                      in
+                      let expires_ms =
+                        int_of_float (Unix.gettimeofday () *. 1000.)
+                        + (Option.value
+                             (Option.bind (Json.find "expires_in" json)
+                                Json.as_int)
+                             ~default:900
+                          * 1000)
+                      in
+                      device :=
+                        Some (server, device_code, ref interval_ms, ref 0);
+                      (match
+                         Connect.console_verification_url ~server
+                           verification
+                       with
+                       | Error _ as error -> error
+                       | Ok url ->
+                           Ok
+                             {
+                               Auth_login.attempt_id =
+                                 "con_" ^ Message.Identifier.ascending ();
+                               url;
+                               instructions =
+                                 Connect.console_instructions user_code;
+                               mode = "auto";
+                               paste = false;
+                               notice = None;
+                               created_ms =
+                                 int_of_float (Unix.gettimeofday () *. 1000.);
+                               expires_ms;
+                             })
+                  | _ -> Error "Device authorization failed"))
+        else
+          match identity_oauth_connect ctx ~integration_id ~method_id with
+          | Some result -> result
+          | None ->
+              executor.Oauth_exec.oauth_connect ~integration_id ~method_id
+                ~answer ~label);
     oauth_status =
-      (fun ~integration_id:_ ~attempt_id:_ -> lite_oauth_error ());
+      (fun ~integration_id ~attempt_id ->
+        match identity_oauth_status ctx ~attempt_id with
+        | Some result -> result
+        | None -> (
+            match !device with
+        | None -> executor.Oauth_exec.oauth_status ~integration_id ~attempt_id
+        | Some (server, device_code, interval, next_poll_ms) -> (
+            (* Never sleep here: the TUI wiring loop calls this on
+               its idle tick, and sleeping the device interval
+               (5s+) froze mouse/key handling in the dialog --
+               link/button clicks and ESC appeared dead. Gate by
+               time instead and report Pending until due. *)
+            let now_ms = int_of_float (Unix.gettimeofday () *. 1000.) in
+            if now_ms < !next_poll_ms then Ok Auth_login.Pending
+            else (
+              next_poll_ms := now_ms + !interval;
+            let url, body =
+              Connect.console_device_token_request ~server ~device_code
+            in
+            match auth_http_json ~url ~body ~headers:[] with
+            | Error message -> Ok (Auth_login.Failed message)
+            | Ok json -> (
+                match json_string json "error" with
+                | Some error -> (
+                    match Connect.device_poll_step (`Error error) with
+                    | Connect.Device_pending -> Ok Auth_login.Pending
+                    | Connect.Device_slow_down ->
+                        interval :=
+                          Connect.device_next_interval_ms
+                            ~interval_ms:!interval Connect.Device_slow_down;
+                        next_poll_ms := now_ms + !interval;
+                        Ok Auth_login.Pending
+                    | Connect.Device_failed message ->
+                        Ok (Auth_login.Failed message)
+                    | Connect.Device_token -> Ok Auth_login.Pending)
+                | None -> (
+                    match
+                      ( json_string json "access_token",
+                        json_string json "refresh_token" )
+                    with
+                    | Some access, Some refresh ->
+                        let expires =
+                          int_of_float (Unix.gettimeofday () *. 1000.)
+                          + (Option.value
+                               (Option.bind (Json.find "expires_in" json)
+                                  Json.as_int)
+                               ~default:0
+                            * 1000)
+                        in
+                        (* credential(): user + orgs, org choice,
+                           account/email/org metadata + label *)
+                        let headers =
+                          [ ("authorization", "Bearer " ^ access) ]
+                        in
+                        (* credential(): user + orgs concurrent
+                           (Effect.all concurrency 2), not serial *)
+                        let user_slot = ref None in
+                        let user_thread =
+                          Thread.create
+                            (fun () ->
+                              user_slot :=
+                                Some
+                                  (auth_http_get_json
+                                     ~url:(Connect.console_user_url ~server)
+                                     ~headers))
+                            ()
+                        in
+                        let orgs_json =
+                          auth_http_get_json
+                            ~url:(Connect.console_orgs_url ~server)
+                            ~headers
+                        in
+                        Thread.join user_thread;
+                        let user =
+                          Option.value !user_slot
+                            ~default:(Error "request failed")
+                        in
+                        let orgs =
+                          match orgs_json with
+                          | Ok (Json.Array items) ->
+                              List.filter_map
+                                (fun item ->
+                                  match
+                                    ( json_string item "id",
+                                      json_string item "name" )
+                                  with
+                                  | Some id, Some name -> Some (id, name)
+                                  | _ -> None)
+                                items
+                          | _ -> []
+                        in
+                        let account_id, email =
+                          match user with
+                          | Ok json ->
+                              ( Option.value (json_string json "id")
+                                  ~default:"",
+                                Option.value (json_string json "email")
+                                  ~default:"" )
+                          | Error _ -> ("", "")
+                        in
+                        let metadata =
+                          match
+                            Connect.console_choose_org
+                              ~org_id:(json_string json "org_id") orgs
+                          with
+                          | Ok org ->
+                              Connect.console_credential_metadata ~server
+                                ~account_id ~email ~org
+                          | Error _ ->
+                              [ ("server", Json.String server) ]
+                        in
+                        (match
+                           auth_credential_create ctx
+                             ?label:(Connect.console_label metadata)
+                             ~integration_id:Connect.console_integration_id
+                             (Credential.OAuth
+                                {
+                                  method_id = Connect.console_method_id;
+                                  refresh;
+                                  access;
+                                  expires;
+                                  metadata = Some metadata;
+                                })
+                         with
+                         | Ok () -> Ok Auth_login.Complete
+                         | Error message -> Ok (Auth_login.Failed message))
+                    | _ -> Ok Auth_login.Pending))))));
     oauth_complete =
-      (fun ~integration_id:_ ~attempt_id:_ ~code:_ -> lite_oauth_error ());
-    oauth_cancel = (fun ~integration_id:_ ~attempt_id:_ -> ());
-    command_connect =
-      (fun ~integration_id:_ ~method_id:_ ->
-        Error
-          (Lite_stub.unavailable
-             "command sign-in (use an API key, or the full build)"));
-    command_status =
-      (fun ~integration_id:_ ~attempt_id:_ ->
-        Error
-          (Lite_stub.unavailable
-             "command sign-in (use an API key, or the full build)"));
-    command_cancel = (fun ~integration_id:_ ~attempt_id:_ -> ());
+      (fun ~integration_id ~attempt_id ~code ->
+        match !identity_attempt with
+        | Some (id, _, authorization) when id = attempt_id -> (
+            match authorization.submit with
+            | Some submit -> submit code
+            | None -> Error "This sign-in does not accept a pasted code")
+        | _ ->
+            executor.Oauth_exec.oauth_complete ~integration_id ~attempt_id
+              ~code);
+    oauth_cancel =
+      (fun ~integration_id ~attempt_id ->
+        device := None;
+        (match !identity_attempt with
+         | Some (id, _, authorization) when id = attempt_id ->
+             authorization.cancel ();
+             identity_attempt := None
+         | _ -> ());
+        executor.Oauth_exec.oauth_cancel ~integration_id ~attempt_id);
+    command_connect = executor.Oauth_exec.command_connect;
+    command_status = executor.Oauth_exec.command_status;
+    command_cancel = executor.Oauth_exec.command_cancel;
     select_integration =
       (fun choices ->
         auth_prompt_select "Select integration"
@@ -17824,6 +24496,8 @@ let session_delete_command args =
             let result = Session_cmd.delete ctx.store session_id in
             (match result with
              | Ok output ->
+                 Console_watch.on_session_deleted session_id;
+                 Browser_tools.on_session_deleted session_id;
                  (match ctx.wired with
                   | Some wired ->
                       ignore (Store_wiring.remove_session wired session_id)
@@ -18153,7 +24827,7 @@ let session_import_command args =
                       (Printf.sprintf
                          "Failed to read session data: Failed to fetch \
                           session data: %s"
-                         (Lite_stub.Http.reason status))
+                         (Http_server.reason status))
                 | Error message ->
                     Error ("Failed to read session data: " ^ message)
               else if is_directory file then
@@ -18232,11 +24906,826 @@ let acp_command args =
     with
     | Error message -> error_exit acp_help message
     | Ok parsed ->
+        (* handlers/acp.ts: OPENCODE_CLIENT=acp for provider headers *)
+        Unix.putenv "OPENCODE_CLIENT" "acp";
         if parsed.positionals <> [] then
           error_exit acp_help
             (unexpected_positionals parsed.positionals)
         else if has_bool parsed "--login" then auth_login_command []
-        else error_exit acp_help (Lite_stub.unavailable "the ACP server")
+        else begin
+          flush_deps_gate ();
+          let ctx = load_context () in
+          (* The ACP server owns its session store; the turn closure
+             reads history from it once create_server returns. *)
+          let acp_store = ref None in
+          let acp_server = ref None in
+          (* acp/translate.ts sessionEvent fold, one translator per
+             session: root updates emit directly, child updates
+             route through emit_child_live (child.ts project). *)
+          let make_translator ~cwd ~sink =
+            let assistant_id = Message.create_id () in
+            let events = ref [] in
+            let emit = sink in
+                let tools = Hashtbl.create 8 in
+                let tool_of id name =
+                  match Hashtbl.find_opt tools id with
+                  | Some tool -> tool
+                  | None ->
+                      let tool =
+                        ( Option.value name ~default:"tool",
+                          ref (Some (Message.Object [])),
+                          ref None )
+                      in
+                      Hashtbl.replace tools id tool;
+                      tool
+                in
+                let emit_event event =
+                  events := event :: !events;
+                  match event with
+                  | Turn.Text_delta { text; _ } ->
+                      emit
+                        (Acp.agent_message_chunk ~message_id:assistant_id
+                           text)
+                  | Turn.Reasoning_delta { text; _ } ->
+                      emit
+                        (Acp.agent_thought_chunk ~message_id:assistant_id
+                           ~ordinal:0 text)
+                  | Turn.Tool_input_start { id; name; _ } ->
+                      ignore (tool_of id (Some name));
+                      emit
+                        (Acp.pending_tool_call ~cwd ~tool_call_id:id
+                           ~tool_name:name
+                           ~input:(Some (Message.Object [])))
+                  | Turn.Tool_call { id; name; input; _ } ->
+                      let _, input_ref, _ = tool_of id (Some name) in
+                      input_ref := Some input;
+                      emit
+                        (Acp.running_tool_update ~cwd ~tool_call_id:id
+                           ~tool_name:name ~input:(Some input))
+                  | Turn.Tool_progress { id; metadata } -> (
+                      match Hashtbl.find_opt tools id with
+                      | None -> ()
+                      | Some (name, input_ref, metadata_ref) ->
+                          metadata_ref := Some metadata;
+                          emit
+                            (Acp.running_tool_update ~cwd
+                               ~tool_call_id:id ~tool_name:name
+                               ~input:!input_ref))
+                  | Turn.Tool_result { id; name; result; metadata; _ } ->
+                      let tool_name, input_ref, metadata_ref =
+                        tool_of id (Some name)
+                      in
+                      Hashtbl.remove tools id;
+                      let field key =
+                        match result with
+                        | Message.Object fields ->
+                            List.assoc_opt key fields
+                        | _ -> None
+                      in
+                      (match field "type" with
+                       | Some (Message.String "error") ->
+                           let error =
+                             match field "value" with
+                             | Some (Message.String message) -> message
+                             | Some (Message.Object fields) -> (
+                                 match List.assoc_opt "error" fields with
+                                 | Some (Message.Object error) -> (
+                                     match
+                                       List.assoc_opt "message" error
+                                     with
+                                     | Some (Message.String message) ->
+                                         message
+                                     | _ -> "")
+                                 | _ -> "")
+                             | _ -> ""
+                           in
+                           emit
+                             (Acp.error_tool_update ~cwd
+                                ~tool_call_id:id ~tool_name
+                                ~input:!input_ref
+                                ~metadata:
+                                  (match metadata with
+                                   | Some _ -> metadata
+                                   | None -> !metadata_ref)
+                                ~content:[] ~error)
+                       | _ ->
+                           let content =
+                             match (field "type", field "value") with
+                             | Some (Message.String "text"), Some (Message.String text) ->
+                                 [ Message.ToolText { text } ]
+                             | Some (Message.String "content"), Some (Message.Array items) ->
+                                 List.filter_map
+                                   (function
+                                     | Message.Object fields -> (
+                                         match
+                                           ( List.assoc_opt "type" fields,
+                                             List.assoc_opt "text" fields,
+                                             List.assoc_opt "uri" fields,
+                                             List.assoc_opt "mime" fields )
+                                         with
+                                         | Some (Message.String "text"), Some (Message.String text), _, _ ->
+                                             Some (Message.ToolText { text })
+                                         | Some (Message.String "file"), _, Some (Message.String uri), Some (Message.String mime) ->
+                                             Some
+                                               (Message.ToolFile
+                                                  { uri; mime; name = None })
+                                         | _ -> None)
+                                     | _ -> None)
+                                   items
+                             | _, Some value ->
+                                 [
+                                   Message.ToolText
+                                     {
+                                       text =
+                                         Json.to_string
+                                           (Acp.json_of_message value);
+                                     };
+                                 ]
+                             | _ -> []
+                           in
+                           emit
+                             (Acp.with_completed_diffs ~cwd
+                                {
+                                  Acp.tool_name;
+                                  input = !input_ref;
+                                  metadata;
+                                }
+                                (Acp.completed_tool_update ~cwd
+                                   ~tool_call_id:id ~tool_name
+                                   ~input:!input_ref ~metadata ~content)))
+                  | _ -> ()
+                in
+                (events, emit_event)
+          in
+          (* acp/permission.ts: ask the client via
+             session/request_permission; no channel or a failed
+             round trip rejects. Shared by the prompt turn and
+             background/woken turns. *)
+          let acp_ask request =
+            match !acp_server with
+            | None ->
+                (Permission.Reject, Some Permission.permission_rejected_feedback)
+            | Some server -> (
+                let cwd =
+                  match
+                    Session_store.get ctx.store request.Permission.session_id
+                  with
+                  | Some session -> session.Session.location.directory
+                  | None -> Sys.getcwd ()
+                in
+                match
+                  Acp.request_permission server
+                    ?child:
+                      (match
+                         Session_store.get ctx.store
+                           request.Permission.session_id
+                       with
+                       | Some child_session ->
+                           Option.map snd (acp_child_of ctx child_session)
+                       | None -> None)
+                    ~cwd request
+                with
+                | Ok reply -> (reply, None)
+                | Error _ ->
+                    ( Permission.Reject,
+                      Some Permission.permission_rejected_feedback ))
+          in
+          let turn ~session_id ~prompt:prepared ~emit =
+            let session =
+              Option.bind !acp_store (fun store ->
+                  Session_store.get store session_id)
+            in
+            match session with
+            | None ->
+                Error
+                  (Acp.service_failure ("Session not found: " ^ session_id))
+            | Some session ->
+                let cwd = session.Session.location.directory in
+                let events, emit_event =
+                  make_translator ~cwd ~sink:emit
+                in
+                let model =
+                  Option.value session.Session.model
+                    ~default:empty_model_ref
+                in
+                let agent_id =
+                  Option.value session.Session.agent
+                    ~default:(default_agent_id ctx)
+                in
+                (* turn.ts submit: synthetic context first (steer,
+                   resume:false), then compaction / catalog command
+                   / prompt with files+skills. Previously only the
+                   visible text was admitted and the rest dropped. *)
+                if prepared.Acp.synthetic <> [] then
+                  ignore
+                    (Session_deep.admit ctx.deep ~session_id
+                       ~id:("msg_" ^ Message.Identifier.ascending ())
+                       ~kind:"synthetic"
+                       ~payload:
+                         (Json.Object
+                            [
+                              ( "text",
+                                Json.String
+                                  (String.concat "\n\n"
+                                     prepared.Acp.synthetic) );
+                              ( "description",
+                                Json.String "ACP embedded context" );
+                            ])
+                       ~delivery:"steer"
+                       ~admitted_after:(Session.count session));
+                let slash = prepared.Acp.slash in
+                let command_names =
+                  Server_seed.commands_with
+                    ~plugin_commands:ctx.plugin_commands
+                    ~entries:ctx.config_entries ~mcp_prompts:[] ctx.config
+                  |> List.filter_map (fun command ->
+                         match Json.find "name" command with
+                         | Some (Json.String name) -> Some name
+                         | _ -> None)
+                in
+                let outcome =
+                  match slash with
+                  | Some ("compact", _) ->
+                      compact_session_now ctx session_id;
+                      `Done
+                  | Some (name, args)
+                    when List.mem name command_names -> (
+                      match !acp_command_hook with
+                      | Some hook -> (
+                          match
+                            hook ctx ~directory:cwd ~session_id ~name
+                              ~text:args
+                          with
+                          | Ok true -> `Command
+                          | Ok false -> `Done
+                          | Error message -> `Error message)
+                      | None -> `Prompt)
+                  | _ -> `Prompt
+                in
+                (match outcome with
+                 | `Done ->
+                     Ok (Acp.prompt_response ~terminal:Acp.Succeeded ())
+                 | `Error message -> Error (Acp.service_failure message)
+                 | `Command ->
+                     (* turn.ts execute: command prompt returns
+                        succeeded at once; the admitted turn streams
+                        behind it through the live emit. *)
+                     ignore
+                       (Thread.create
+                          (fun () ->
+                            ignore
+                              (stream_turn ~ask:acp_ask ctx ~session
+                                 ~agent_id
+                                 ~model:
+                                   (Option.value session.Session.model
+                                      ~default:model)
+                                 ~emit:emit_event);
+                            persist_session ctx session)
+                          ());
+                     Ok (Acp.prompt_response ~terminal:Acp.Succeeded ())
+                 | `Prompt ->
+                     let skill =
+                       match slash with
+                       | Some (name, _) ->
+                           List.find_opt
+                             (fun (skill : Instructions.skill) ->
+                               skill.id = name)
+                             (skills_of ~directory:cwd ctx)
+                       | None -> None
+                     in
+                     (match skill with
+                      | Some skill ->
+                          ignore
+                            (Session.add_message session
+                               (Message.Skill
+                                  {
+                                    base =
+                                      {
+                                        Message.id = Message.create_id ();
+                                        metadata = None;
+                                        time_created = Message.now_ms ();
+                                        extra = [];
+                                      };
+                                    skill = skill.id;
+                                    name = skill.name;
+                                    text = skill.content;
+                                  }))
+                      | None -> ());
+                     let files =
+                       match prepared.Acp.files with
+                       | [] -> None
+                       | files ->
+                           Some
+                             (List.map
+                                (fun (uri, name) ->
+                                  Message.Object
+                                    ([ ("uri", Message.String uri) ]
+                                    @
+                                    match name with
+                                    | Some name ->
+                                        [ ("name", Message.String name) ]
+                                    | None -> []))
+                                files)
+                     in
+                     let skills =
+                       Option.map
+                         (fun (skill : Instructions.skill) ->
+                           [
+                             Message.Object
+                               [
+                                 ("id", Message.String skill.id);
+                                 ("name", Message.String skill.name);
+                                 ("text", Message.String skill.content);
+                               ];
+                           ])
+                         skill
+                     in
+                     ignore
+                       (Session.add_message session
+                          (Message.user ?files ?skills prepared.Acp.text));
+                     persist_session ctx session;
+                (let turn_result =
+                   stream_turn
+                     ~ask:acp_ask
+                     ctx ~session ~agent_id ~model ~emit:emit_event
+                 in
+                 (* acp/turn.ts settle + translate.ts failure():
+                    interrupted (aborted) and content-filter are
+                    not failures -- usage_update still goes out
+                    before a cancelled response carrying turn
+                    usage. Other errors ride as service/errorName/
+                    status/retryAfterMs data. *)
+                 let turn_error =
+                   match turn_result with
+                   | Error message -> take_turn_error session_id message
+                   | Ok () -> None
+                 in
+                 let interrupted =
+                   match turn_error with
+                   | Some error -> error.Message.type_ = "aborted"
+                   | None -> false
+                 in
+                 let content_filter =
+                   match turn_error with
+                   | Some error ->
+                       error.Message.type_ = "provider.content-filter"
+                   | None -> false
+                 in
+                 match turn_result with
+                 | Error message when not (interrupted || content_filter) -> (
+                     match turn_error with
+                     | Some error
+                       when error.Message.type_ = "provider.auth" ->
+                         Error Acp.auth_required
+                     | Some error ->
+                         Error
+                           (Acp.service_failure ~service:"session"
+                              ~error_name:error.Message.type_
+                              ?status:error.Message.status
+                              ?retry_after_ms:error.Message.retryAfterMs
+                              (if error.Message.message = "" then
+                                 "OpenCode prompt failed"
+                               else error.Message.message))
+                     | None -> Error (Acp.service_failure message))
+                 | _ ->
+                     let finish, text =
+                       match Turn.complete (Turn.fold (List.rev !events)) with
+                       | Ok turn ->
+                           ( Some
+                               (Turn.finish_reason_to_string
+                                  turn.Turn.finish.reason),
+                             turn.Turn.content
+                             |> List.filter_map (function
+                                  | Message.Text { text; _ } -> Some text
+                                  | _ -> None)
+                             |> String.concat "" )
+                       | Error _ -> (None, "")
+                     in
+                     if text <> "" && turn_result = Ok () then
+                       Session.add_assistant ~agent:agent_id ~model session
+                         text;
+                     (* turn.ts settle: usage_update before the
+                        response (used = last step total, size =
+                        model context limit, cost = session +
+                        subagents), response usage = turn sum.
+                        Step_finish is per step; Finish repeats the
+                        last step, so it only counts alone. *)
+                     let step_usages =
+                       List.filter_map
+                         (function
+                           | Turn.Step_finish { usage = Some usage; _ } ->
+                               Some usage
+                           | _ -> None)
+                         (List.rev !events)
+                     in
+                     let step_usages =
+                       match step_usages with
+                       | [] ->
+                           List.filter_map
+                             (function
+                               | Turn.Finish { usage = Some usage; _ } ->
+                                   Some usage
+                               | _ -> None)
+                             (List.rev !events)
+                       | usages -> usages
+                     in
+                     let step_tokens =
+                       List.map
+                         (fun (usage : Turn.usage) ->
+                           (Session_usage.record
+                              {
+                                Session_usage.non_cached_input_tokens =
+                                  usage.nonCachedInputTokens;
+                                cache_read_input_tokens =
+                                  usage.cacheReadInputTokens;
+                                cache_write_input_tokens =
+                                  usage.cacheWriteInputTokens;
+                                output_tokens = usage.outputTokens;
+                                reasoning_tokens = usage.reasoningTokens;
+                                context_tokens = usage.contextTokens;
+                                cost_usd = usage.cost_usd;
+                                cost_source = usage.cost_source;
+                                native = [];
+                              }
+                              [])
+                             .Session_usage.tokens)
+                         step_usages
+                     in
+                     let acp_usage =
+                       match step_tokens with
+                       | [] -> None
+                       | tokens ->
+                           let sum pick =
+                             List.fold_left
+                               (fun acc t -> acc +. pick t)
+                               0. tokens
+                           in
+                           Some
+                             {
+                               Acp.input_tokens =
+                                 int_of_float
+                                   (sum (fun t -> t.Message.input));
+                               output_tokens =
+                                 int_of_float
+                                   (sum (fun t -> t.Message.output));
+                               reasoning_tokens =
+                                 int_of_float
+                                   (sum (fun t -> t.Message.reasoning));
+                               cache_read_tokens =
+                                 int_of_float
+                                   (sum (fun t -> t.Message.cache_read));
+                               cache_write_tokens =
+                                 int_of_float
+                                   (sum (fun t -> t.Message.cache_write));
+                             }
+                     in
+                     (match List.rev step_tokens with
+                      | last :: _ ->
+                          let used =
+                            int_of_float (Acp.tokens_total last)
+                          in
+                          let size =
+                            match
+                              Models_catalog.find_model ctx.catalog
+                                model.providerID model.id
+                            with
+                            | Some info -> info.limit_context
+                            | None -> 0
+                          in
+                          if used > 0 && size > 0 then begin
+                            let rec subagent_cost session_id =
+                              Session_store.list ctx.store ~limit:100000 ()
+                              |> List.filter (fun (child : Session.t) ->
+                                     child.parentID = Some session_id)
+                              |> List.fold_left
+                                   (fun acc (child : Session.t) ->
+                                     acc +. child.cost
+                                     +. subagent_cost child.id)
+                                   0.
+                            in
+                            emit
+                              (Acp.usage_update ~used ~size
+                                 ~cost:
+                                   (session.Session.cost
+                                   +. subagent_cost session_id))
+                          end
+                      | [] -> ());
+                     Ok
+                       (Acp.prompt_response
+                          ~terminal:
+                            (if interrupted then Acp.Interrupted
+                             else Acp.Succeeded)
+                          ?finish
+                          ?error:
+                            (if content_filter then
+                               Some "provider.content-filter"
+                             else None)
+                          ?usage:acp_usage ())))
+          in
+          (* acp/catalog.ts: models/modes/commands for
+             configOptions + available_commands_update, loaded
+             per session location (catalog.get(cwd)): agents,
+             commands and skills come from that directory's
+             config discovery, not the process startup directory.
+             Models stay on the live ctx catalog (provider config
+             overlay is not re-derived per location). *)
+          let acp_catalog ~cwd =
+            ensure_catalog_full ctx;
+            let paths = Platform.Paths.current () in
+            let config, config_entries, agents =
+              if
+                Acp.resolve_directory cwd
+                = Acp.resolve_directory (Sys.getcwd ())
+              then (ctx.config, ctx.config_entries, ctx.agents)
+              else
+                try
+                  let sources = discover_sources paths cwd in
+                  let loaded =
+                    Config_load.load
+                      ?content:(Sys.getenv_opt "OPENCODE_CONFIG_CONTENT")
+                      ~paths ~sources ~start:cwd ()
+                  in
+                  let entries =
+                    insert_remote_entries loaded.Config_load.entries
+                  in
+                  let agents =
+                    Agent.apply_documents ~home:paths.home
+                      (Agent.registry_of
+                         (Agent.builtins ~home:paths.home
+                            ~full_codemode:(flag_of ctx "full_codemode")
+                            ()))
+                      (agent_documents entries)
+                  in
+                  (loaded.Config_load.config, entries, agents)
+                with _ -> (ctx.config, ctx.config_entries, ctx.agents)
+            in
+            let available =
+              Models_catalog.available_catalog ~getenv:Sys.getenv_opt
+                ~connected_ids:ctx.connected_ids ctx.catalog
+            in
+            let provider_name provider_id =
+              match
+                List.find_opt
+                  (fun (snap : Models_catalog.snapshot) ->
+                    snap.provider.id = provider_id)
+                  available
+              with
+              | Some snap -> snap.provider.name
+              | None -> provider_id
+            in
+            let models =
+              Models_catalog.available_models available
+              |> List.map (fun (model : Models_catalog.model_info) ->
+                     {
+                       Acp.provider_id = model.provider_id;
+                       provider_name = provider_name model.provider_id;
+                       model_id = model.id;
+                       model_name = model.name;
+                       variants =
+                         List.map
+                           (fun (variant : Models_catalog.variant) ->
+                             variant.id)
+                           model.variants;
+                     })
+            in
+            let modes =
+              Agent.list agents
+              |> List.filter (fun (agent : Agent.info) ->
+                     (agent.mode = Agent.Primary || agent.mode = Agent.All)
+                     && not agent.hidden)
+              |> List.map (fun (agent : Agent.info) ->
+                     {
+                       Acp.mode_id = agent.id;
+                       mode_name = agent.name;
+                       mode_description = agent.description;
+                     })
+            in
+            let mcp_prompts =
+              match !namespace_mcp_registry with
+              | Some registry -> Mcp_wiring.prompts registry
+              | None -> []
+            in
+            (* acp/catalog.ts: command.list (builtins, MCP prompts,
+               config/markdown, plugin) minus ACP builtin compact;
+               skills whose id no command claims. *)
+            let acp_commands =
+              Server_seed.commands_with
+                ~plugin_commands:ctx.plugin_commands
+                ~entries:config_entries ~mcp_prompts config
+              |> List.filter_map (fun command ->
+                     match Json.find "name" command with
+                     | Some (Json.String name) when name <> "compact" ->
+                         Some
+                           ( name,
+                             match Json.find "description" command with
+                             | Some (Json.String text) -> text
+                             | _ -> "" )
+                     | _ -> None)
+            in
+            let claimed = "compact" :: List.map fst acp_commands in
+            let acp_skills =
+              List.filter_map
+                (fun (skill : Instructions.skill) ->
+                  if List.mem skill.id claimed then None
+                  else
+                    Some
+                      (skill.id, Option.value skill.description ~default:""))
+                (skills_of ~directory:cwd ctx)
+            in
+            {
+              Acp.models;
+              modes;
+              (* catalog.ts read: the preferred default (the
+                 location config's model, else model.default) when
+                 it is in the enabled list, else the first model. *)
+              default_model =
+                (let preferred =
+                   match config.Config.model with
+                   | Some (ref : Model_ref.t) ->
+                       Some (ref.provider_id, ref.model_id)
+                   | None ->
+                       Option.map
+                         (fun (ref : Message.model_ref) ->
+                           (ref.providerID, ref.id))
+                         (default_model_ref ctx)
+                 in
+                 match preferred with
+                 | Some (provider_id, model_id)
+                   when List.exists
+                          (fun (model : Acp.catalog_model) ->
+                            model.provider_id = provider_id
+                            && model.model_id = model_id)
+                          models ->
+                     preferred
+                 | _ -> (
+                     match models with
+                     | model :: _ ->
+                         Some (model.provider_id, model.model_id)
+                     | [] -> None));
+              default_mode =
+                Option.map
+                  (fun (agent : Agent.info) -> agent.id)
+                  (Agent.selected_default agents);
+              commands = acp_commands;
+              skills = acp_skills;
+            }
+          in
+          let server =
+            Acp.create_server ~version ~turn
+              ~catalog_for:(fun ~cwd -> Ok (acp_catalog ~cwd))
+              ~store:ctx.store ~persist:(persist_session ctx)
+              ?db:(Option.map Store_wiring.db ctx.wired) ()
+          in
+          server.Acp.cancel_handler <-
+            Some
+              (fun session_id ->
+                ignore (Session_execution.interrupt session_id));
+          server.Acp.steer_handler <-
+            Some
+              (fun session_id prepared ->
+                if not (Session_execution.is_active session_id) then false
+                else begin
+                  List.iter
+                    (fun text ->
+                      ignore
+                        (Session_deep.admit ctx.deep ~session_id
+                           ~id:("msg_" ^ Message.Identifier.ascending ())
+                           ~kind:"synthetic"
+                           ~payload:
+                             (Json.Object [ ("text", Json.String text) ])
+                           ~delivery:"steer" ~admitted_after:0))
+                    prepared.Acp.synthetic;
+                  ignore
+                    (Session_deep.admit ctx.deep ~session_id
+                       ~id:("msg_" ^ Message.Identifier.ascending ())
+                       ~kind:"user"
+                       ~payload:
+                         (Json.Object
+                            ([ ("text", Json.String prepared.Acp.text) ]
+                            @
+                            match prepared.Acp.files with
+                            | [] -> []
+                            | files ->
+                                [
+                                  ( "files",
+                                    Json.Array
+                                      (List.map
+                                         (fun (uri, name) ->
+                                           Json.Object
+                                             ([ ("uri", Json.String uri) ]
+                                             @
+                                             match name with
+                                             | Some name ->
+                                                 [
+                                                   ( "name",
+                                                     Json.String name );
+                                                 ]
+                                             | None -> []))
+                                         files) );
+                                ]))
+                       ~delivery:"steer" ~admitted_after:0);
+                  true
+                end);
+          acp_store := Some server.Acp.store;
+          acp_server := Some server;
+          acp_child_sink :=
+            Some
+              (fun ~root_session_id child event ->
+                Acp.emit_child_live server ~root_session_id child event);
+          acp_child_emit_hook :=
+            Some
+              (fun ~root_session_id child ~cwd ->
+                let _, emit_event =
+                  make_translator ~cwd
+                    ~sink:(fun update ->
+                      Acp.emit_child_live server ~root_session_id child
+                        (Acp.Child_update update))
+                in
+                Some emit_event);
+          acp_ask_hook := Some acp_ask;
+          acp_goal_hook :=
+            Some
+              (fun ~session_id goal ->
+                Acp.emit_session_update server ~session_id
+                  (Acp.session_info_update
+                     ~meta:
+                       (Json.Object
+                          [
+                            ( "opencode/goal",
+                              match goal with
+                              | Some state -> Goal.state_to_json state
+                              | None -> Json.Null );
+                          ])
+                     ()));
+          acp_title_hook :=
+            Some
+              (fun ~session_id ~title ->
+                Acp.emit_title_update server ~session_id ~title);
+          acp_wake_emit_hook :=
+            Some
+              (fun ~session_id ~cwd ->
+                let _, emit_event =
+                  make_translator ~cwd
+                    ~sink:(fun update ->
+                      Acp.emit_session_update server ~session_id update)
+                in
+                Some emit_event);
+          acp_elicit_hook :=
+            Some
+              (fun ~session_id ~title ~metadata ~fields ->
+                match
+                  Form_elicitation.requested_schema
+                    ~form_elicitation:
+                      server.Acp.capabilities.Acp.form_elicitation
+                    ~metadata:(Some metadata) ~fields
+                with
+                | None -> None
+                | Some requested_schema -> (
+                    match
+                      let child =
+                      match Session_store.get ctx.store session_id with
+                      | Some child_session ->
+                          Option.map snd (acp_child_of ctx child_session)
+                      | None -> None
+                    in
+                    let tool_call_id =
+                      match Json.find "tool" metadata with
+                      | Some tool ->
+                          Option.map
+                            (Acp.child_tool_call_id child)
+                            (Option.bind (Json.find "id" tool)
+                               Json.as_string)
+                      | None -> None
+                    in
+                    Acp.elicit server
+                        (Form_elicitation.create_params ~session_id
+                           ?tool_call_id
+                           ~message:(Acp.child_prefix_title child title)
+                           ~requested_schema ())
+                    with
+                    | Error _ -> None
+                    | Ok response ->
+                        Form_elicitation.answer ~fields
+                          ~action:
+                            (Option.value
+                               (Option.bind
+                                  (Json.find "action" response)
+                                  Json.as_string)
+                               ~default:"cancel")
+                          ~content:(Json.find "content" response)));
+          Acp.serve_stdio server ();
+          acp_child_sink := None;
+          acp_child_emit_hook := None;
+          acp_ask_hook := None;
+          acp_goal_hook := None;
+          acp_title_hook := None;
+          acp_wake_emit_hook := None;
+          acp_elicit_hook := None;
+          close_context ctx;
+          0
+        end
+
+(* --- stats --- *)
 
 let stats_of_store store options range : Stats_debug.stats =
   let in_range ms =
@@ -18711,26 +26200,28 @@ let service_command args =
           service_simple_help "Start the background server" "start",
           service_simple_command "start" "Start the background server"
             (fun () ->
-              prerr_endline (Lite_stub.unavailable "the background server");
-              1) );
+              service_result
+                (Service.start ~version
+                   ~command:(service_command_line ()) ())) );
         ( "restart",
           service_simple_help "Restart the background server" "restart",
           service_simple_command "restart" "Restart the background server"
             (fun () ->
-              prerr_endline (Lite_stub.unavailable "the background server");
-              1) );
+              service_result
+                (Service.restart ~version
+                   ~command:(service_command_line ()) ())) );
         ( "status",
           service_simple_help "Show background server status" "status",
           service_simple_command "status" "Show background server status"
             (fun () ->
-              prerr_endline (Lite_stub.unavailable "the background server");
-              1) );
+              print_endline (Service.status ());
+              0) );
         ( "stop",
           service_simple_help "Stop the background server" "stop",
           service_simple_command "stop" "Stop the background server"
             (fun () ->
-              prerr_endline (Lite_stub.unavailable "the background server");
-              1) );
+              Service.stop ();
+              0) );
         ("get", service_get_help, service_get_command);
         ("set", service_set_help, service_set_command);
         ("unset", service_unset_help, service_unset_command);
@@ -18840,7 +26331,14 @@ let reload_config_now ctx ~paths ~directory =
         if cached == ctx then
           register_reference_config ~directory ctx service)
       !reference_services;
-    ignore !goal_event_producer;
+    (match !goal_event_producer with
+     | Some producer ->
+         List.iter
+           (fun type_ ->
+             Server_events.publish producer ~type_
+               ~data:(Json.Object []))
+           [ "config.updated"; "provider.updated"; "model.updated" ]
+     | None -> ());
     (match !config_reloaded_hook with
      | Some sync -> (try sync () with _ -> ())
      | None -> ());
@@ -18895,8 +26393,339 @@ let () =
 (* Set when serve stops via SIGINT/SIGTERM: the original turns
    signals into interruption, cleans up (registration file,
    connections) and exits 130/143. *)
+let serve_signal_exit_code = ref 0
+
+let serve_with_events paths (options : Service.serve_options) server_ctx =
+  Debug_log.log "serve stage: enter";
+  (* app-assets.ts load(): OPENCODE_WEB_DIR disk bundle registers
+     for serveUI and wins over the embedded web bundle
+     (lib/web_bundle.ml); without it the embedded UI serves. *)
+  Http_server.load_web_bundle_from_env ();
+  Http_server.set_cors_origins options.Service.cors;
+  match Service.resolve_serve paths options with
+  | Error _ as error -> error
+  | Ok resolved -> (
+      let file = Service.registration_file paths () in
+      let incumbent_found =
+        if resolved.Service.mode = Service.Service_mode then
+          match resolved.port with
+          | Some port ->
+              Service.incumbent ~file
+                ~url:(Service.service_url resolved.hostname port) ()
+              <> None
+          | None -> false
+        else false
+      in
+      if incumbent_found then Ok ()
+      else
+        try
+          let fd =
+            (* server-process.ts: a managed service whose port is
+               taken polls for an incumbent and retries the bind
+               for up to 15s (the old service may be exiting),
+               then reports the managed-service message. *)
+            let deadline =
+              Unix.gettimeofday ()
+              +. (match
+                    Sys.getenv_opt "OPENCODE_SERVICE_BIND_TIMEOUT_MS"
+                  with
+                 | Some value -> (
+                     match float_of_string_opt value with
+                     | Some ms when ms > 0. -> ms /. 1000.
+                     | _ -> 15.)
+                 | None -> 15.)
+            in
+            let rec attempt () =
+              try Service.listen_serve resolved
+              with Unix.Unix_error (Unix.EADDRINUSE, _, _) as error ->
+                if
+                  resolved.Service.mode <> Service.Service_mode
+                  || Unix.gettimeofday () >= deadline
+                then raise error
+                else begin
+                  Unix.sleepf 0.1;
+                  match resolved.port with
+                  | Some port
+                    when Service.incumbent ~file
+                           ~url:
+                             (Service.service_url resolved.hostname port)
+                           ()
+                         <> None ->
+                      raise error
+                  | _ -> attempt ()
+                end
+            in
+            attempt ()
+          in
+          Debug_log.log "serve stage: listening";
+          let bound_port = Http_server.port_of_socket fd in
+          Http_server.set_server_port bound_port;
+          (* process.ts: the server's own port is reserved against
+             browser egress. *)
+          Server_gap.add_browser_reserved_port Server_gap.default_state
+            bound_port;
+          Server_gap.configure ~password:resolved.password ();
+          Debug_log.log "serve stage: configured";
+          let url = Service.service_url resolved.hostname bound_port in
+          (* server.info: bound url + machine hostname
+             (handlers/server.ts ServerInfo). *)
+          server_ctx.Server_handlers.urls <-
+            (let host = resolved.hostname in
+             if host = "0.0.0.0" || host = "::" || host = "[::]" then
+               (* server-info.ts connectionURLs: wildcard binds
+                  report loopback plus non-internal interfaces,
+                  never the wildcard itself (pair links are
+                  built from these). *)
+               let loopback =
+                 if host = "0.0.0.0" then "127.0.0.1" else "::1"
+               in
+               let interfaces =
+                 try
+                   let entry = Unix.gethostbyname (Unix.gethostname ()) in
+                   Array.to_list entry.Unix.h_addr_list
+                   |> List.map Unix.string_of_inet_addr
+                   |> List.filter (fun addr ->
+                          (not
+                             (String.length addr >= 4
+                              && String.sub addr 0 4 = "127."))
+                          && addr <> "::1"
+                          && (host = "0.0.0.0"
+                              = (not (String.contains addr ':'))))
+                 with _ -> []
+               in
+               List.sort_uniq String.compare (loopback :: interfaces)
+               |> List.map (fun addr ->
+                      Service.service_url addr bound_port)
+               |> fun urls ->
+               (* loopback first, as the original *)
+               let loop_url = Service.service_url loopback bound_port in
+               loop_url :: List.filter (fun u -> u <> loop_url) urls
+             else [ url ]);
+          Debug_log.log "serve stage: urls";
+          server_ctx.Server_handlers.hostname <-
+            (try Some (Unix.gethostname ()) with _ -> None);
+          let info =
+            {
+              Service.id = Some (Service.random_uuid ());
+              version = Some version;
+              url;
+              pid = Unix.getpid ();
+              password = Some resolved.password;
+            }
+          in
+          if resolved.mode = Service.Service_mode then begin
+            (match Service.read_config paths () with
+             | Ok config when config.password = None ->
+                 ignore
+                   (Service.config_password paths
+                      ~value:resolved.password ())
+             | _ -> ());
+            Service.write_info file info
+          end;
+          Debug_log.log "serve stage: printing";
+          (match resolved.mode with
+           | Service.Stdio_mode ->
+               (* Readiness line for the parent's pipe: write the
+                  fd directly.  The stdout channel flush raises
+                  Sys_error("Invalid argument") on Windows when
+                  stdout is the standalone pipe (CI gate), which
+                  killed serve before it could report readiness. *)
+               let line =
+                 Json.to_string
+                   (Json.Object [ ("url", Json.String url) ])
+                 ^ "\n"
+               in
+               let bytes = Bytes.unsafe_of_string line in
+               let rec write_all offset =
+                 if offset < Bytes.length bytes then
+                   write_all
+                     (offset
+                      + Unix.write Unix.stdout bytes offset
+                          (Bytes.length bytes - offset))
+               in
+               write_all 0
+           | Service.Default | Service.Service_mode ->
+               print_endline ("server listening on " ^ url);
+               if
+                 resolved.mode = Service.Default
+                 && not resolved.environment_password
+               then print_endline ("server password " ^ resolved.password);
+               flush stdout);
+          Debug_log.log "serve stage: printed";
+          let producer =
+            Server_events.of_context server_ctx (Server_sse.create_bus ())
+          in
+          goal_event_producer := Some producer;
+          Browser_tools.publish_hook :=
+            Some
+              (fun ~session_id:_ control ->
+                Server_events.publish producer
+                  ~type_:"rpc.experimental.browser.control" ~data:control);
+          serve_event_producer := Some producer;
+          title_event_producer := Some producer;
+          reference_publish_hook :=
+            Some
+              (fun () ->
+                Server_events.publish producer
+                  ~type_:Reference.updated_event ~data:(Json.Object []));
+          instructions_publish_hook :=
+            Some
+              (fun ~session_id ~delta ~text ~initial ->
+                Server_events.instructions_updated producer ~session_id
+                  ~delta ~text ~initial);
+          Debug_log.log "serve stage: producer";
+          let last_check = ref (Unix.gettimeofday ()) in
+          let replaced = ref false in
+          (* server-process.ts waitForStdinClose: --stdio serves
+             until stdin ends/closes, then shuts down. *)
+          let stdin_closed = ref false in
+          let signal_stop = ref false in
+          (* shutdown-deadline.ts: teardown bounded by the
+             client-service deadline (Service.shutdown_deadline_ms);
+             a second signal reports and exits at once, SIGHUP
+             forwards as SIGTERM only with a terminal. *)
+          let _release_deadline =
+            Shutdown_deadline.install
+              ~on_first:(fun signum ->
+                serve_signal_exit_code :=
+                  (if signum = Sys.sigint then 130 else 143);
+                signal_stop := true)
+              ()
+          in
+          Debug_log.log "serve stage: deadline installed";
+          if resolved.mode = Service.Stdio_mode then
+            ignore
+              (Thread.create
+                 (fun () ->
+                   (try
+                      let buffer = Bytes.create 4096 in
+                      while Unix.read Unix.stdin buffer 0 4096 > 0 do
+                        ()
+                      done
+                    with _ -> ());
+                   stdin_closed := true)
+                 ());
+          let should_stop () =
+            if !stdin_closed || !signal_stop then true
+            else
+              begin
+                if resolved.mode = Service.Service_mode && not !replaced
+                then begin
+                  let now = Unix.gettimeofday () in
+                  if now -. !last_check >= 5.0 then begin
+                    last_check := now;
+                    match Service.read_info file with
+                    | Some registered when Service.owns_info registered info ->
+                        ()
+                    | _ -> replaced := true
+                  end
+                end;
+                !replaced
+              end
+          in
+          Debug_log.log "serve stage: serve_fd";
+          Server_events.serve_fd ~password:resolved.password ~should_stop
+            ~ctx:server_ctx producer fd;
+          Debug_log.log "serve stage: serve_fd returned";
+          Unix.close fd;
+          if resolved.mode = Service.Service_mode then
+            (match Service.read_info file with
+             | Some registered when Service.owns_info registered info ->
+                 (try Sys.remove file with Sys_error _ -> ())
+             | _ -> ());
+          Ok ()
+        with
+        | Unix.Unix_error (Unix.EADDRINUSE, _, _) -> (
+            match resolved.port with
+            | Some port
+              when resolved.Service.mode = Service.Service_mode ->
+                (* port-owner.ts describe: name who holds the port
+                   when lsof/ps can tell. *)
+                Error
+                  (Port_owner.managed_message ~port
+                     ~hostname:resolved.hostname
+                     ?owner:
+                       (Port_owner.describe ~hostname:resolved.hostname
+                          port)
+                     ())
+            | Some port ->
+                Error
+                  (Printf.sprintf
+                     "Failed to start server. Is port %d in use?" port)
+            | None -> Error "Address already in use")
+        | Unix.Unix_error (error, _, _) ->
+            Error (Unix.error_message error))
+
+(* Generate / voice real ops (core/generate.ts + voice.ts): the
+   runner serves text (fresh session id for gateway attribution, no
+   Session stored), catalog + credentials resolve media and voice
+   models, Realtime.connect negotiates over the same transport. *)
 let configure_generate_ops ?(sweep = true) ctx =
-  if sweep then sweep_shell_recovery ctx
+  let text_generate ~prompt ~model =
+    let model_ref =
+      match model with
+      | Some (ref : Server_media.model_ref) ->
+          Some
+            {
+              Message.id = ref.id;
+              providerID = ref.provider;
+              variant = ref.variant;
+            }
+      | None -> default_model_ref ctx
+    in
+    match model_ref with
+    | None ->
+        Error
+          (Server_media.Unavailable
+             {
+               message =
+                 "No model specified and no supported model is available";
+               service = None;
+             })
+    | Some model_ref ->
+        let text = Buffer.create 256 in
+        let request : Session_runner.request =
+          {
+            session_id = Message.create_session_id ();
+            agent = agent_info ctx (default_agent_id ctx);
+            model = model_ref;
+            step = 1;
+            attempt = 1;
+            last_step = false;
+            system = [];
+            history = [ Message.user prompt ];
+          }
+        in
+        (match
+           (* model-retry.ts retryOneShot: text generation retries
+              only not-run failures, at most three times. Partial
+              text from a failed attempt is discarded. *)
+           Session_runner.retry_one_shot (fun () ->
+               Buffer.clear text;
+               Runner_routing.stream
+                 ~on_event:(function
+                   | Turn.Text_delta { text = delta; _ } ->
+                       Buffer.add_string text delta
+                   | _ -> ())
+                 (runner_config ~tools:[] ~kind:"generate" ctx) request)
+         with
+         | Ok _ -> Ok (Buffer.contents text)
+         | Error error ->
+             Error (gen_error_of_session_error model_ref error))
+  in
+  Generate_ops.configure
+    (Generate_ops.make_env ~catalog:ctx.catalog
+       ~credentials:ctx.credentials ~connected_ids:ctx.connected_ids
+       ?db:(Option.map Store_wiring.db ctx.wired)
+       ~directory:(Sys.getcwd ())
+       ~text_generate ~language_generate:(language_generate_of ctx)
+       ~user_agent:(user_agent ()) ());
+  (* Video recovery sweep after the polling layer starts
+     (restart.ts recoverVideoJob), once per process. *)
+  if sweep then begin
+    sweep_video_recovery ctx;
+    sweep_shell_recovery ctx
+  end
 
 let () = video_recovery_hook := Some (configure_generate_ops)
 
@@ -18912,6 +26741,82 @@ let () =
    provider.ts, agent.ts): models and available providers come
    from the available catalog; provider.get searches the full
    catalog. *)
+let server_catalog_lists ctx =
+  let available =
+    Models_catalog.available_catalog ~getenv:Sys.getenv_opt
+      ~connected_ids:ctx.connected_ids ctx.catalog
+  in
+  let paired =
+    List.concat_map
+      (fun (snapshot : Models_catalog.snapshot) ->
+        List.map (fun model -> (snapshot.provider, model)) snapshot.models)
+      available
+    |> List.filter (fun (_, (model : Models_catalog.model_info)) ->
+           model.enabled
+           && Models_catalog.speed_offered available model)
+    |> List.sort (fun (_, (a : Models_catalog.model_info)) (_, b) ->
+           compare b.released a.released)
+  in
+  let models =
+    (* Model.available: preferFree judged on chat models only. *)
+    let chat =
+      List.filter_map
+        (fun (_, (model : Models_catalog.model_info)) ->
+          if Models_catalog.is_chat_model model then Some model else None)
+        paired
+    in
+    let preferred = Models_catalog.prefer_free chat in
+    let reordered =
+      if preferred = chat then paired
+      else
+        let pick_ids = List.map (fun (m : Models_catalog.model_info) -> (m.provider_id, m.id)) preferred in
+        let picked =
+          List.filter_map
+            (fun key ->
+              List.find_opt
+                (fun (_, (m : Models_catalog.model_info)) ->
+                  (m.provider_id, m.id) = key)
+                paired)
+            pick_ids
+        in
+        picked
+        @ List.filter
+            (fun (_, (m : Models_catalog.model_info)) ->
+              not (List.mem (m.provider_id, m.id) pick_ids))
+            paired
+    in
+    List.map
+      (fun (provider, model) ->
+        Models_catalog.snapshot_model_json provider model)
+      reordered
+  in
+  let providers =
+    List.map
+      (fun (snapshot : Models_catalog.snapshot) ->
+        Models_catalog.provider_to_json snapshot.provider)
+      available
+  in
+  let all_providers =
+    List.map
+      (fun (snapshot : Models_catalog.snapshot) ->
+        Models_catalog.provider_to_json snapshot.provider)
+      ctx.catalog
+  in
+  let default_model =
+    Option.bind (default_model_ref ctx) (fun (ref : Message.model_ref) ->
+        List.find_map
+          (fun (snapshot : Models_catalog.snapshot) ->
+            if snapshot.provider.id <> ref.providerID then None
+            else
+              List.find_opt
+                (fun (m : Models_catalog.model_info) ->
+                  m.id = ref.id || m.model_id = ref.id)
+                snapshot.models
+              |> Option.map (Models_catalog.snapshot_model_json snapshot.provider))
+          available)
+  in
+  (models, providers, all_providers, default_model)
+
 let server_agent_json (agent : Agent.info) =
   let opt name value fields =
     match value with
@@ -18996,22 +26901,293 @@ let server_agent_json (agent : Agent.info) =
                agent.permissions) );
       ])
 
-let seed_server_lists ctx (_paths : Platform.Paths.t) directory =
+let seed_server_lists ctx (paths : Platform.Paths.t) directory =
+  (* skill.list / skill.file are location-scoped: a request naming
+     another directory answers that location's registry, not the
+     static seed for the serve directory. *)
+  Server_gap.set_skill_provider Server_gap.default_state (fun directory ->
+      Server_seed.skills (skills_of ~directory ctx));
   let mcp_registry =
-    Lite_stub.Mcp_wiring.of_config
+    Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
       ~directory ~version
       ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
       ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
       ?kv_db:(Option.map Store_wiring.db ctx.wired)
-      ?workspace_id:None ~credentials:ctx.credentials
+      ?workspace_id:None (* local location: workspaceID undefined *)
+      ~credentials:ctx.credentials
       ?identity_service:(identity_service_of ctx)
-      ~identities:[]
+      ~identities:
+        (Identity_wire.configured
+           (Cli_wire.entries_configs ctx.config_entries))
       ctx.config
   in
-  ignore (Lite_stub.Mcp_wiring.connect_all mcp_registry);
+  (* Location load connects MCP servers; failures are statuses,
+     prompts then feed command.list. *)
+  ignore (Mcp_wiring.connect_all mcp_registry);
   namespace_mcp_registry := Some mcp_registry;
+  (* handlers/mcp.ts over the live registry: add/remove/connect/
+     disconnect mutate it, the resource catalog and MCP Apps calls
+     read it; mcp.list answers current statuses, name-sorted. *)
+  (* handlers/mcp.ts reads the request location's MCP service:
+     each directory owns a registry built from that location's
+     config, created on first use (dual-serve par151). *)
+  let mcp_registries = Hashtbl.create 4 in
+  let mcp_registries_mutex = Mutex.create () in
+  Hashtbl.replace mcp_registries
+    (Server_gap.normalize_directory directory) mcp_registry;
+  let registry_for requested =
+    let key = Server_gap.normalize_directory requested in
+    Mutex.lock mcp_registries_mutex;
+    match Hashtbl.find_opt mcp_registries key with
+    | Some registry ->
+        Mutex.unlock mcp_registries_mutex;
+        registry
+    | None ->
+        let registry =
+          try
+            let sources = discover_sources paths requested in
+            let loaded =
+              Config_load.load
+                ?content:(Sys.getenv_opt "OPENCODE_CONFIG_CONTENT")
+                ~paths ~sources ~start:requested ()
+            in
+            let entries = insert_remote_entries loaded.Config_load.entries in
+            let registry =
+              Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+                ~directory:requested ~version
+                ~managed:(Managed_policy.statements_of_entries entries)
+                ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
+                ?kv_db:(Option.map Store_wiring.db ctx.wired)
+                ?workspace_id:None ~credentials:ctx.credentials
+                ?identity_service:(identity_service_of ctx)
+                ~identities:
+                  (Identity_wire.configured
+                     (Cli_wire.entries_configs entries))
+                loaded.Config_load.config
+            in
+            ignore (Mcp_wiring.connect_all registry);
+            registry
+          with _ ->
+            Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+              ~directory:requested ~version
+              ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
+              ?kv_db:(Option.map Store_wiring.db ctx.wired)
+              ?workspace_id:None ~credentials:ctx.credentials Config.empty
+        in
+        Hashtbl.replace mcp_registries key registry;
+        Mutex.unlock mcp_registries_mutex;
+        registry
+  in
+  Server_gap.set_mcp_provider Server_gap.default_state
+    {
+      Server_gap.mcp_list =
+        (fun requested ->
+          Server_seed.mcp_servers
+            (List.map
+               (fun (server : Mcp_wiring.server_state) ->
+                 ( {
+                     Mcp.name = server.name;
+                     status = server.status;
+                     title = server.title;
+                   },
+                   server.integration_id ))
+               (registry_for requested).servers));
+      mcp_add =
+        (fun requested -> Mcp_wiring.add_server (registry_for requested));
+      mcp_remove =
+        (fun requested -> Mcp_wiring.remove_server (registry_for requested));
+      mcp_connect =
+        (fun requested name ->
+          let registry = registry_for requested in
+          match Mcp_wiring.connect_one registry name with
+          | Ok () -> true
+          | Error _ -> Mcp_wiring.find registry name <> None);
+      mcp_disconnect =
+        (fun requested ->
+          Mcp_wiring.disconnect_one (registry_for requested));
+      mcp_catalog =
+        (fun requested ->
+          Mcp_wiring.catalog_json
+            (Mcp_wiring.resource_catalog (registry_for requested)));
+      mcp_app_resource =
+        (fun requested server uri ->
+          Mcp_wiring.app_resource (registry_for requested)
+            ~authorize:(fun ~action:_ ~resources:_ ~save:_ ~metadata:_ ->
+              `Allow)
+            ~server ~uri
+          |> Result.map Mcp_wiring.resource_content_json);
+      mcp_app_call =
+        (fun requested server name arguments ->
+          Mcp_wiring.app_call (registry_for requested)
+            ~authorize:(fun ~action:_ ~resources:_ ~save:_ ~metadata:_ ->
+              `Allow)
+            ~server ~name ~input:arguments);
+    };
+  let skills = skills_of ~directory ctx in
+  let mcp_statuses =
+    List.map
+      (fun (server : Mcp_wiring.server_state) ->
+        ( {
+            Mcp.name = server.name;
+            status = server.status;
+            title = server.title;
+          },
+          server.integration_id ))
+      mcp_registry.servers
+  in
+  let plugin_infos =
+    let entries, _diagnostics = Plugin.entries_of_config ctx.config in
+    let operations =
+      entries
+      |> List.filter_map (fun entry ->
+             match Plugin.operation_of_entry entry with
+             | Ok operation -> Some operation
+             | Error _ -> None)
+    in
+    let targets =
+      operations
+      |> Plugin.apply_operations
+      |> List.filter_map (function
+           | Plugin.Add { target; _ }
+             when not (Plugin.is_skipped_target target) ->
+               Some target
+           | _ -> None)
+      |> dedup_targets
+    in
+    let info_of_local path =
+      if is_directory path then
+        {
+          Plugin.id = Some (Plugin.package_id path);
+          source = Plugin.Local path;
+          features =
+            Plugin.features_of_entrypoints
+              (Plugin.resolve_entrypoints path);
+          state = Plugin.Active;
+        }
+      else
+        {
+          Plugin.id = None;
+          source = Plugin.Local path;
+          features = { Plugin.no_features with server = true };
+          state = Plugin.Active;
+        }
+    in
+    let info_of_target target =
+      let resolved =
+        Plugin.resolve_target ~config_directory:paths.config target
+      in
+      if is_directory resolved || Sys.file_exists resolved then
+        info_of_local resolved
+      else
+        {
+          Plugin.id = Some target;
+          source =
+            Plugin.Package
+              { target; version = None; outdated = false; updating = false };
+          features = { Plugin.no_features with server = true };
+          state = Plugin.Active;
+        }
+    in
+    let external_rows =
+      List.map info_of_target targets
+      @ List.map info_of_local
+          (Plugin.discover_in paths.config
+          @ Plugin.discover_in (Filename.concat directory ".opencode"))
+    in
+    (* supervisor.ts: pre builtins, package plugins, post builtins;
+       a duplicate id becomes a failed row after the active rows *)
+    let pre, post = Plugin.builtin_infos_of_operations operations in
+    let rows = pre @ external_rows @ post in
+    let seen = Hashtbl.create 128 in
+    let active, failed =
+      List.partition
+        (fun (info : Plugin.info) ->
+          match info.id with
+          | None -> true
+          | Some id ->
+              if Hashtbl.mem seen id then false
+              else begin
+                Hashtbl.add seen id ();
+                true
+              end)
+        rows
+    in
+    active
+    @ List.map
+        (fun (info : Plugin.info) ->
+          {
+            info with
+            Plugin.state =
+              Plugin.Failed
+                {
+                  error =
+                    "Duplicate plugin ID: "
+                    ^ Option.value info.id ~default:"";
+                  ref_ = None;
+                };
+          })
+        failed
+  in
+  Server_seed.seed_with_mcp_prompts
+    ~plugin_commands:ctx.plugin_commands Server_gap.default_state
+    {
+      Server_seed.config = ctx.config;
+      entries = ctx.config_entries;
+      directory;
+      home = paths.home;
+      repos = paths.repos;
+      project_id = project_id_of directory;
+      channel = app_channel;
+      skills;
+      mcp_statuses;
+      plugin_infos;
+      integrations =
+        (* MCP remote servers register OAuth integrations with
+           metadata.source=mcp (core mcp/index.ts register) *)
+        (let mcp_rows =
+          List.filter_map
+            (fun ((server : Mcp.server_status), integration_id) ->
+              Option.map
+                (fun id ->
+                  {
+                    Auth_login.id;
+                    name = server.name;
+                    metadata_source = Some "mcp";
+                    experimental_status = None;
+                    methods =
+                      [
+                        Auth_login.OAuth_method
+                          { id; label = server.name; form = None };
+                      ];
+                    connections =
+                      Auth_models.connections ~store:ctx.credentials
+                        ~integration_id:id ~env_names:[]
+                        ~getenv:Sys.getenv_opt ();
+                  })
+                integration_id)
+            mcp_statuses
+        in
+        List.stable_sort
+          (fun (a : Auth_login.integration)
+               (b : Auth_login.integration) ->
+            locale_compare_name a.name b.name)
+          (auth_integrations ctx @ mcp_rows));
+      permission_saved = [];
+      permission_requests = [];
+      forms = [];
+      shells = [];
+      ptys = [];
+    }
+    (Mcp_wiring.prompts mcp_registry);
+  Server_gap.set_migration_status Server_gap.default_state (fun () ->
+      Cli_wire.v1_status_json ~db_path:paths.db);
   mcp_registry
 
+
+(* --- server hook wiring (session.command / session.generate /
+   websearch.query / rpc.call registries) --- *)
+
+(* plugin/command.ts builtin templates (initialize.txt/review.txt). *)
 let command_initialize_template = "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an agent likely miss this without help?\" If not, leave it out.\n\nUser-provided focus or constraints (honor these):\n$ARGUMENTS\n\n## How to investigate\n\nRead the highest-value sources first:\n- `README*`, root manifests, workspace config, lockfiles\n- build, test, lint, formatter, typecheck, and codegen config\n- CI workflows and pre-commit / task runner config\n- existing instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`)\n- repo-local OpenCode config such as `opencode.json`\n\nIf architecture is still unclear after reading config and docs, inspect a small number of representative code files to find the real entrypoints, package boundaries, and execution flow. Prefer reading the files that explain how the system is wired together over random leaf files.\n\nPrefer executable sources of truth over prose. If docs conflict with config or scripts, trust the executable source and only keep what you can verify.\n\n## What to extract\n\nLook for the highest-signal facts for an agent working in this repo:\n- exact developer commands, especially non-obvious ones\n- how to run a single test, a single package, or a focused verification step\n- required command order when it matters, such as `lint -> typecheck -> test`\n- monorepo or multi-package boundaries, ownership of major directories, and the real app/library entrypoints\n- framework or toolchain quirks: generated code, migrations, codegen, build artifacts, special env loading, dev servers, infra deploy flow\n- testing quirks: fixtures, integration test prerequisites, snapshot workflows, required services, flaky or expensive suites\n- important constraints from existing instruction files worth preserving\n\nGood `AGENTS.md` content is usually hard-earned context that took reading multiple files to infer.\n\n## Questions\n\nOnly ask the user questions if the repo cannot answer something important. Use the `question` tool for one short batch at most.\n\nGood questions:\n- undocumented team conventions\n- branch / PR / release expectations\n- missing setup or test prerequisites that are known but not written down\n\nDo not ask about anything the repo already makes clear.\n\n## Writing rules\n\nInclude only high-signal, repo-specific guidance such as:\n- exact commands and shortcuts the agent would otherwise guess wrong\n- architecture notes that are not obvious from filenames\n- conventions that differ from language or framework defaults\n- setup requirements, environment quirks, and operational gotchas\n- references to existing instruction sources that matter\n\nExclude:\n- generic software advice\n- long tutorials or exhaustive file trees\n- obvious language conventions\n- speculative claims or anything you could not verify\n- content better stored in another file referenced via `opencode.json` `instructions`\n\nWhen in doubt, omit.\n\nPrefer short sections and bullets. If the repo is simple, keep the file simple. If the repo is large, summarize the few structural facts that actually change how an agent should work.\n\nIf `AGENTS.md` already exists at `${path}`, improve it in place rather than rewriting blindly. Preserve verified useful guidance, delete fluff or stale claims, and reconcile it with the current codebase.\n"
 
 let command_review_template = "You are a code reviewer. Your job is to review code changes and provide actionable feedback.\n\n---\n\nInput: $ARGUMENTS\n\n---\n\n## Determining What to Review\n\nBased on the input provided, determine which type of review to perform:\n\n1. **No arguments (default)**: Review all uncommitted changes\n   - Run: `git diff` for unstaged changes\n   - Run: `git diff --cached` for staged changes\n   - Run: `git status --short` to identify untracked (net new) files\n\n2. **Commit hash** (40-char SHA or short hash): Review that specific commit\n   - Run: `git show $ARGUMENTS`\n\n3. **Branch name**: Compare current branch to the specified branch\n   - Run: `git diff $ARGUMENTS...HEAD`\n\n4. **PR URL or number** (contains \"github.com\" or \"pull\" or looks like a PR number): Review the pull request\n   - Run: `gh pr view $ARGUMENTS` to get PR context\n   - Run: `gh pr diff $ARGUMENTS` to get the diff\n\nUse best judgement when processing input.\n\n---\n\n## Gathering Context\n\n**Diffs alone are not enough.** After getting the diff, read the entire file(s) being modified to understand the full context. Code that looks wrong in isolation may be correct given surrounding logic—and vice versa.\n\n- Use the diff to identify which files changed\n- Use `git status --short` to identify untracked files, then read their full contents\n- Read the full file to understand existing patterns, control flow, and error handling\n- Check for existing style guide or conventions files (CONVENTIONS.md, AGENTS.md, .editorconfig, etc.)\n\n---\n\n## What to Look For\n\n**Bugs** - Your primary focus.\n- Logic errors, off-by-one mistakes, incorrect conditionals\n- If-else guards: missing guards, incorrect branching, unreachable code paths\n- Edge cases: null/empty/undefined inputs, error conditions, race conditions\n- Security issues: injection, auth bypass, data exposure\n- Broken error handling that swallows failures, throws unexpectedly or returns error types that are not caught.\n\n**Structure** - Does the code fit the codebase?\n- Does it follow existing patterns and conventions?\n- Are there established abstractions it should use but doesn't?\n- Excessive nesting that could be flattened with early returns or extraction\n\n**Performance** - Only flag if obviously problematic.\n- O(n²) on unbounded data, N+1 queries, blocking I/O on hot paths\n\n**Behavior Changes** - If a behavioral change is introduced, raise it (especially if it's possibly unintentional).\n\n---\n\n## Before You Flag Something\n\n**Be certain.** If you're going to call something a bug, you need to be confident it actually is one.\n\n- Only review the changes - do not review pre-existing code that wasn't modified\n- Don't flag something as a bug if you're unsure - investigate first\n- Don't invent hypothetical problems - if an edge case matters, explain the realistic scenario where it breaks\n- If you need more context to be sure, use the tools below to get it\n\n**Don't be a zealot about style.** When checking code against conventions:\n\n- Verify the code is *actually* in violation. Don't complain about else statements if early returns are already being used correctly.\n- Some \"violations\" are acceptable when they're the simplest option. A `let` statement is fine if the alternative is convoluted.\n- Excessive nesting is a legitimate concern regardless of other style choices.\n\n---\n\n## Tools\n\nUse these to inform your review:\n\n- **Explore agent** - Find how existing code handles similar problems. Check patterns, conventions, and prior art before claiming something doesn't fit.\n- **Available documentation and code-search tools** - Verify correct usage of libraries/APIs before flagging something as wrong.\n- **Web Search** - Research best practices if you're unsure about a pattern.\n\nIf you're uncertain about something and can't verify it with these tools, say \"I'm not sure about X\" rather than flagging it as a definite issue.\n\n---\n\n## Output\n\n1. If there is a bug, be direct and clear about why it is a bug.\n2. Clearly communicate severity of issues. Do not overstate severity.\n3. Critiques should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n4. Your tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n5. Write so the reader can quickly understand the issue without reading too closely.\n6. AVOID flattery, do not give any comments that are not helpful to the reader.\n"
@@ -19051,7 +27227,7 @@ type server_command =
       subagent : bool option;
       description : string option;
     }
-  | Command_mcp_prompt of Lite_stub.Mcp.prompt
+  | Command_mcp_prompt of Mcp.prompt
   | Command_plugin
 
 let command_model_of_json value =
@@ -19139,8 +27315,8 @@ let server_command_registry ctx ~directory ~mcp_registry =
          });
   List.iter
     (fun prompt ->
-      add (Lite_stub.Mcp_wiring.prompt_command_name prompt) (Command_mcp_prompt prompt))
-    (Lite_stub.Mcp_wiring.prompts mcp_registry);
+      add (Mcp_wiring.prompt_command_name prompt) (Command_mcp_prompt prompt))
+    (Mcp_wiring.prompts mcp_registry);
   List.iter
     (function
       | Config_load.Document { info; _ } ->
@@ -19244,454 +27420,11 @@ let server_command_registry ctx ~directory ~mcp_registry =
     ctx.plugin_commands;
   !registry
 
-(* Extracted from server_handlers.ml: prompt file materialization
-   for retained slash-command admission. *)
-let max_attachment_bytes = 20 * 1024 * 1024
-
-let attachment_mime_of_name name =
-  let ext =
-    match String.rindex_opt name '.' with
-    | Some i ->
-        String.lowercase_ascii (String.sub name i (String.length name - i))
-    | None -> ""
-  in
-  match ext with
-  | ".zip" -> Some "application/zip"
-  | ".tar" -> Some "application/x-tar"
-  | ".gz" -> Some "application/gzip"
-  | ".bz2" -> Some "application/x-bzip2"
-  | ".xz" -> Some "application/x-xz"
-  | ".7z" -> Some "application/x-7z-compressed"
-  | ".rar" -> Some "application/vnd.rar"
-  | ".mp3" -> Some "audio/mpeg"
-  | ".wav" -> Some "audio/wav"
-  | ".ogg" -> Some "audio/ogg"
-  | ".flac" -> Some "audio/flac"
-  | ".mp4" -> Some "video/mp4"
-  | ".mov" -> Some "video/quicktime"
-  | ".webm" -> Some "video/webm"
-  | ".doc" -> Some "application/msword"
-  | ".docx" ->
-      Some
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-  | ".xls" -> Some "application/vnd.ms-excel"
-  | ".xlsx" ->
-      Some "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-  | ".ppt" -> Some "application/vnd.ms-powerpoint"
-  | ".pptx" ->
-      Some
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-  | ".bin" | ".exe" | ".dll" | ".so" | ".dylib" ->
-      Some "application/octet-stream"
-  | _ -> Prompt_attach.mime_of_path name
-
-let attachment_is_textual mime =
-  mime = ""
-  || (String.length mime >= 5 && String.sub mime 0 5 = "text/")
-  || mime = "application/json"
-  || mime = "application/xml"
-  || mime = "application/javascript"
-  || mime = "application/x-javascript"
-  ||
-  let suffix s =
-    String.length mime >= String.length s
-    && String.sub mime (String.length mime - String.length s)
-         (String.length s)
-       = s
-  in
-  suffix "+json" || suffix "+xml"
-
-let attachment_fallback_mime candidates =
-  let rec go = function
-    | [] -> "application/octet-stream"
-    | Some mime :: _rest
-      when mime <> ""
-           && mime <> "application/octet-stream"
-           && not
-                (String.length mime >= 6 && String.sub mime 0 6 = "image/")
-           && mime <> "application/pdf"
-           && not (attachment_is_textual mime) ->
-        mime
-    | _ :: rest -> go rest
-  in
-  go candidates
-
-let attachment_label item uri =
-  match Option.bind (Json.find "name" item) Json.as_string with
-  | Some name -> name
-  | None ->
-      if String.length uri >= 5 && String.sub uri 0 5 = "data:" then
-        "inline attachment"
-      else uri
-
-let materialize_one_file item =
-  let uri =
-    Option.value (Option.bind (Json.find "uri" item) Json.as_string)
-      ~default:""
-  in
-  let label = attachment_label item uri in
-  let name_field =
-    Option.bind (Json.find "name" item) Json.as_string
-  in
-  let finish ~bytes ~base64 ~source ~resolved_name ~declared ~start ~end_
-      ~detected_mime =
-    if String.length bytes > max_attachment_bytes then
-      Error
-        (Printf.sprintf "Attachment exceeds the %d byte limit: %s"
-           max_attachment_bytes label)
-    else
-      let detected =
-        Option.value detected_mime ~default:(Mime.detect bytes)
-      in
-      let file_name =
-        match resolved_name with Some _ as n -> n | None -> name_field
-      in
-      let mime =
-        if detected = "application/octet-stream" then
-          attachment_fallback_mime
-            [
-              declared;
-              Option.bind file_name attachment_mime_of_name;
-            ]
-        else detected
-      in
-      let content, base64 =
-        if mime = "text/plain" && start <> None then
-          let start = Option.get start in
-          let lines = String.split_on_char '\n' bytes in
-          let sliced =
-            lines
-            |> List.filteri (fun i _ ->
-                   i >= start - 1
-                   && (match end_ with None -> true | Some e -> i < e))
-          in
-          (String.concat "\n" sliced, None)
-        else (bytes, base64)
-      in
-      let data =
-        match base64 with
-        | Some value -> value
-        | None -> Image_resize.base64_encode content
-      in
-      let resizable =
-        List.mem mime
-          [ "image/png"; "image/jpeg"; "image/gif"; "image/webp";
-            "image/bmp" ]
-      in
-      let normalized =
-        if not resizable then Ok (data, mime)
-        else
-          match
-            Image_resize.normalize ~limits:Image_resize.default_limits
-              ~resource:label { Image_resize.mime; base64 = data }
-          with
-          | Ok result -> Ok (result.base64, result.mime)
-          | Error Image_resize.Resizer_unavailable -> Ok (data, mime)
-          | Error error -> Error (Image_resize.error_message error)
-      in
-      match normalized with
-      | Error _ as error -> error
-      | Ok (data, mime) ->
-          Ok
-            (Json.Object
-               ([
-                  ("data", Json.String data);
-                  ("mime", Json.String mime);
-                  ("source", source);
-                ]
-               @ (match
-                    match name_field with
-                    | Some _ as n -> n
-                    | None -> resolved_name
-                  with
-                 | Some name -> [ ("name", Json.String name) ]
-                 | None -> [])
-               @ (match Json.find "description" item with
-                 | Some value -> [ ("description", value) ]
-                 | None -> [])
-               @
-               match Json.find "mention" item with
-               | Some value -> [ ("mention", value) ]
-               | None -> []))
-  in
-  let starts prefix =
-    String.length uri >= String.length prefix
-    && String.sub uri 0 (String.length prefix) = prefix
-  in
-  if starts "data:" then
-    match String.index_opt uri ',' with
-    | None -> Error ("Invalid attachment data URL: " ^ label)
-    | Some comma ->
-        let metadata = String.sub uri 5 (comma - 5) in
-        let payload =
-          String.sub uri (comma + 1) (String.length uri - comma - 1)
-        in
-        let declared =
-          match String.split_on_char ';' metadata with
-          | first :: _ ->
-              Some (String.lowercase_ascii (String.trim first))
-          | [] -> None
-        in
-        let is_base64 =
-          String.split_on_char ';' metadata
-          |> List.exists (fun part ->
-                 String.lowercase_ascii (String.trim part) = "base64")
-        in
-        let decoded =
-          if is_base64 then
-            match Image_resize.base64_decode payload with
-            | Some bytes
-              when Image_resize.base64_encode bytes = payload ->
-                Ok (bytes, Some payload)
-            | _ -> Error ("Invalid attachment data URL: " ^ label)
-          else
-            (* decodeURIComponent: %XX only, '+' stays literal *)
-            let buf = Buffer.create (String.length payload) in
-            let rec go i =
-              if i >= String.length payload then Ok (Buffer.contents buf)
-              else if payload.[i] = '%' then
-                if i + 2 < String.length payload then
-                  match
-                    int_of_string_opt
-                      ("0x" ^ String.sub payload (i + 1) 2)
-                  with
-                  | Some value ->
-                      Buffer.add_char buf (Char.chr value);
-                      go (i + 3)
-                  | None -> Error ()
-                else Error ()
-              else begin
-                Buffer.add_char buf payload.[i];
-                go (i + 1)
-              end
-            in
-            match go 0 with
-            | Ok bytes -> Ok (bytes, None)
-            | Error () -> Error ("Invalid attachment data URL: " ^ label)
-        in
-        (match decoded with
-        | Error _ as error -> error
-        | Ok (bytes, base64) ->
-            finish ~bytes ~base64
-              ~source:
-                (Option.value (Json.find "source" item)
-                   ~default:
-                     (Json.Object [ ("type", Json.String "inline") ]))
-              ~resolved_name:None ~declared ~start:None ~end_:None
-              ~detected_mime:None)
-  else
-    let media_ref =
-      String.length uri = 70
-      && starts "media:"
-      &&
-      let rec hex i =
-        i >= 70
-        || ((uri.[i] >= '0' && uri.[i] <= '9')
-            || (uri.[i] >= 'a' && uri.[i] <= 'f'))
-           && hex (i + 1)
-      in
-      hex 6
-    in
-    if media_ref then Error ("Attachment is no longer stored: " ^ uri)
-    else
-      let scheme =
-        match String.index_opt uri ':' with
-        | Some i when i > 0 ->
-            let candidate = String.sub uri 0 i in
-            let valid =
-              let rec go j =
-                j >= String.length candidate
-                || ((candidate.[j] >= 'a' && candidate.[j] <= 'z')
-                    || (candidate.[j] >= 'A' && candidate.[j] <= 'Z')
-                    || (candidate.[j] >= '0' && candidate.[j] <= '9')
-                    || candidate.[j] = '+' || candidate.[j] = '-'
-                    || candidate.[j] = '.')
-                   && go (j + 1)
-              in
-              (candidate.[0] >= 'a' && candidate.[0] <= 'z')
-              || (candidate.[0] >= 'A' && candidate.[0] <= 'Z')
-              && go 1
-            in
-            if valid then Some (String.lowercase_ascii candidate)
-            else None
-        | _ -> None
-      in
-      match scheme with
-      | None -> Error ("Invalid attachment URI: " ^ uri)
-      | Some scheme when scheme <> "file" ->
-          Error ("Unsupported attachment URI: " ^ uri)
-      | Some _ ->
-          let rest =
-            String.sub uri 5 (String.length uri - 5)
-          in
-          let path_part, query =
-            match String.index_opt rest '?' with
-            | Some i ->
-                ( String.sub rest 0 i,
-                  String.sub rest (i + 1) (String.length rest - i - 1) )
-            | None -> (rest, "")
-          in
-          let path_part =
-            match String.index_opt path_part '#' with
-            | Some i -> String.sub path_part 0 i
-            | None -> path_part
-          in
-          (* WHATWG file URL: a non-local host is an invalid file
-             URI; a relative path (file:file.txt, file:., file:,
-             file:./) resolves against the root, with dot segments
-             normalized away (dual-serve v2.5.1, par178). *)
-          let normalize_path path =
-            let segments =
-              String.split_on_char '/' path
-              |> List.fold_left
-                   (fun acc segment ->
-                     match segment with
-                     | "" | "." -> acc
-                     | ".." -> (
-                         match acc with _ :: rest -> rest | [] -> [])
-                     | segment -> segment :: acc)
-                   []
-              |> List.rev
-            in
-            "/" ^ String.concat "/" segments
-          in
-          let target =
-            if
-              String.length path_part >= 2
-              && String.sub path_part 0 2 = "//"
-            then
-              let after = String.sub path_part 2 (String.length path_part - 2) in
-              match String.index_opt after '/' with
-              | Some i ->
-                  let host = String.sub after 0 i in
-                  if host = "" || host = "localhost" then
-                    Ok
-                      (normalize_path
-                         (Lite_stub.Http.percent_decode
-                            (String.sub after i (String.length after - i))))
-                  else Error ("Invalid file URI: " ^ uri)
-              | None ->
-                  if after = "" || after = "localhost" then Ok "/"
-                  else Error ("Invalid file URI: " ^ uri)
-            else
-              Ok
-                (normalize_path
-                   (Lite_stub.Http.percent_decode ("/" ^ path_part)))
-          in
-          (match target with
-          | Error _ as error -> error
-          | Ok target -> (
-              let positive_int key =
-                query |> String.split_on_char '&'
-                |> List.find_map (fun pair ->
-                       match String.split_on_char '=' pair with
-                       | [ k; v ] when k = key -> (
-                           match float_of_string_opt v with
-                           | Some value
-                             when value = Float.floor value && value > 0. ->
-                               Some (int_of_float value)
-                           | _ -> None)
-                       | _ -> None)
-              in
-              let start = positive_int "start" in
-              let end_ = positive_int "end" in
-              match Unix.stat target with
-              | exception _ -> Error ("Unable to read attachment: " ^ uri)
-              | st -> (
-                  match st.Unix.st_kind with
-                  | Unix.S_DIR -> (
-                      match Sys.readdir target with
-                      | exception _ ->
-                          Error ("Unable to read attachment: " ^ uri)
-                      | entries ->
-                          let entries =
-                            Array.to_list entries
-                            |> List.filter_map (fun entry ->
-                                   match
-                                     Unix.lstat
-                                       (Filename.concat target entry)
-                                   with
-                                   | { Unix.st_kind = Unix.S_REG; _ } ->
-                                       Some (false, entry)
-                                   | { Unix.st_kind = Unix.S_DIR; _ } ->
-                                       Some (true, entry)
-                                   | _ -> None
-                                   | exception _ -> None)
-                            |> List.sort (fun (a_dir, a) (b_dir, b) ->
-                                   if a_dir = b_dir then
-                                     Fuzzy.locale_compare a b
-                                   else if a_dir then -1
-                                   else 1)
-                          in
-                          let bytes =
-                            entries
-                            |> List.map (fun (is_dir, entry) ->
-                                   entry ^ if is_dir then "/" else "")
-                            |> String.concat "\n"
-                          in
-                          finish ~bytes ~base64:None
-                            ~source:
-                              (Json.Object
-                                 [
-                                   ("type", Json.String "uri");
-                                   ("uri", Json.String uri);
-                                 ])
-                            ~resolved_name:
-                              (Some
-                                 (if target = "/" then ""
-                                  else Filename.basename target))
-                            ~declared:None ~start:None ~end_:None
-                            ~detected_mime:
-                              (Some "application/x-directory"))
-                  | Unix.S_REG ->
-                      if st.Unix.st_size > max_attachment_bytes then
-                        Error
-                          (Printf.sprintf
-                             "Attachment exceeds the %d byte limit: %s"
-                             max_attachment_bytes uri)
-                      else
-                        (match
-                           let ic = open_in_bin target in
-                           Fun.protect
-                             ~finally:(fun () -> close_in_noerr ic)
-                             (fun () ->
-                               really_input_string ic st.Unix.st_size)
-                         with
-                        | exception _ ->
-                            Error ("Unable to read attachment: " ^ uri)
-                        | bytes ->
-                            finish ~bytes ~base64:None
-                              ~source:
-                                (Json.Object
-                                   [
-                                     ("type", Json.String "uri");
-                                     ("uri", Json.String uri);
-                                   ])
-                              ~resolved_name:
-                                (Some (Filename.basename target))
-                              ~declared:None ~start ~end_
-                              ~detected_mime:None)
-                  | _ -> Error ("Attachment is not a file: " ^ uri))))
-
-(* Ok None: no files field. Error message: AttachmentError wording. *)
-let materialize_prompt_files payload =
-  match Json.find "files" payload with
-  | Some (Json.Array items) ->
-      let rec go acc = function
-        | [] -> Ok (Some (Json.Array (List.rev acc)))
-        | item :: rest -> (
-            match materialize_one_file item with
-            | Ok file -> go (file :: acc) rest
-            | Error _ as error -> error)
-      in
-      go [] items
-  | _ -> Ok None
-
 let admit_command_prompt ctx ~session_id ~text ~payload =
   match Session_store.get ctx.store session_id with
   | None -> Error ("execution", "Session not found: " ^ session_id)
   | Some session -> (
-      match materialize_prompt_files payload with
+      match Server_handlers.materialize_prompt_files payload with
       | Error message -> Error ("execution", message)
       | Ok materialized_files ->
       let delivery =
@@ -19789,10 +27522,10 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
          host registry snapshot; admission is the observable part. *)
       admit_command_prompt ctx ~session_id ~text ~payload
   | Some (Command_mcp_prompt prompt) -> (
-      let args = Lite_stub.Mcp_wiring.parse_arguments text in
+      let args = Mcp_wiring.parse_arguments text in
       let missing =
         List.filteri
-          (fun index (argument : Lite_stub.Mcp.prompt_argument) ->
+          (fun index (argument : Mcp.prompt_argument) ->
             argument.required = Some true
             && List.nth_opt args index = None)
           prompt.arguments
@@ -19803,12 +27536,12 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
             Printf.sprintf "/%s needs %s. Usage: /%s %s" name
               (String.concat ", "
                  (List.map
-                    (fun (argument : Lite_stub.Mcp.prompt_argument) -> argument.name)
+                    (fun (argument : Mcp.prompt_argument) -> argument.name)
                     missing))
               name
               (String.concat " "
                  (List.map
-                    (fun (argument : Lite_stub.Mcp.prompt_argument) ->
+                    (fun (argument : Mcp.prompt_argument) ->
                       if argument.required = Some true then
                         "<" ^ argument.name ^ ">"
                       else "[" ^ argument.name ^ "]")
@@ -19816,7 +27549,7 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
       else
         let supplied =
           List.filter_map
-            (fun (index, (argument : Lite_stub.Mcp.prompt_argument)) ->
+            (fun (index, (argument : Mcp.prompt_argument)) ->
               Option.map
                 (fun value -> (argument.name, value))
                 (List.nth_opt args index))
@@ -19824,7 +27557,7 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
                prompt.arguments)
         in
         match
-          Lite_stub.Mcp_wiring.prompt mcp_registry ~server:prompt.server
+          Mcp_wiring.prompt mcp_registry ~server:prompt.server
             ~name:prompt.name ~args:supplied
         with
         | Error error ->
@@ -19840,7 +27573,7 @@ let execute_server_command ctx ~directory ~mcp_registry ~session_id ~name
         | Ok (Some result) ->
             let text =
               result.messages
-              |> List.map (fun (message : Lite_stub.Mcp.prompt_message) ->
+              |> List.map (fun (message : Mcp.prompt_message) ->
                      match Json.find "type" message.content with
                      | Some (Json.String "text") ->
                          Option.value
@@ -19962,7 +27695,7 @@ let () =
               (match !namespace_mcp_registry with
                | Some registry -> registry
                | None ->
-                   Lite_stub.Mcp_wiring.of_config
+                   Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
                      ~directory ~version
                      ~managed:
                        (Managed_policy.statements_of_entries
@@ -19972,7 +27705,9 @@ let () =
                      ?workspace_id:None
                      ~credentials:ctx.credentials
                      ?identity_service:(identity_service_of ctx)
-                     ~identities:[]
+                     ~identities:
+                       (Identity_wire.configured
+                          (Cli_wire.entries_configs ctx.config_entries))
                      ctx.config)
             ~session_id ~name ~text
             ~payload:(Json.Object [ ("delivery", Json.String "steer") ])
@@ -20010,32 +27745,1580 @@ let () =
    authorizing-agent lookup (automation.ts checkWatch /
    AutomationEvent.follow), fed from this context's store, agent
    registry and MCP registry. *)
+let configure_automation_hooks ctx ~mcp_registry =
+  (* Per-directory config: automations enablement resolves from
+     each automation directory's own config chain (location
+     config), cached per directory. *)
+  (* Cache keyed by directory with the config files' mtimes:
+     a changed/added/removed config file invalidates the entry
+     (config/watch), so per-directory enablement tracks edits
+     without a restart. *)
+  let directory_config_cache = Hashtbl.create 8 in
+  let config_mtimes sources =
+    let files =
+      List.filter_map
+        (fun item -> item)
+        [
+          Option.map fst sources.Config_discovery.system;
+          sources.Config_discovery.global;
+          sources.Config_discovery.explicit;
+        ]
+      @ sources.Config_discovery.direct
+      @ List.map fst sources.Config_discovery.project
+      @ sources.Config_discovery.claude @ sources.Config_discovery.agents
+    in
+    List.map
+      (fun file ->
+        ( file,
+          try (Unix.stat file).Unix.st_mtime with _ -> -1. ))
+      files
+  in
+  Server_gap.set_automation_directory_config Server_gap.default_state
+    (fun directory ->
+      if directory = "" then ctx.config.Config.automations
+      else
+        try
+          let paths = Platform.Paths.current () in
+          let sources = discover_sources paths directory in
+          let mtimes = config_mtimes sources in
+          match Hashtbl.find_opt directory_config_cache directory with
+          | Some (value, cached) when cached = mtimes -> value
+          | _ ->
+              let value =
+                try
+                  let loaded =
+                    Config_load.load
+                      ?content:(Sys.getenv_opt "OPENCODE_CONFIG_CONTENT")
+                      ~paths ~sources ~start:directory ()
+                  in
+                  loaded.Config_load.config.Config.automations
+                with _ -> None
+              in
+              Hashtbl.replace directory_config_cache directory
+                (value, mtimes);
+              value
+        with _ -> None);
+  Server_gap.set_automation_session_agent Server_gap.default_state
+    (fun session_id ->
+      match Session_store.get ctx.store session_id with
+      | None -> None
+      | Some session ->
+          Some (Option.value session.Session.agent ~default:"build"));
+  Server_gap.set_automation_watch_check Server_gap.default_state
+    (fun item server ->
+      let owner =
+        Option.bind (json_string_field item "sessionID")
+          (Session_store.get ctx.store)
+      in
+      match owner with
+      | None ->
+          Error "The session that authorized this watch moved or was deleted"
+      | Some owner ->
+          if
+            owner.Session.projectID
+            <> Option.value (json_string_field item "projectID") ~default:""
+            || owner.Session.location.directory
+               <> Option.value (json_string_field item "directory")
+                    ~default:""
+            || owner.Session.location.workspaceID <> None
+          then
+            Error
+              "The session that authorized this watch moved or was deleted"
+          else
+            let authorized =
+              match Json.find "eventPosition" item with
+              | Some position -> json_string_field position "agent"
+              | None -> None
+            in
+            let selection = Agent.select ctx.agents owner.Session.agent in
+            if selection.Agent.info = None || Some selection.Agent.id <> authorized
+            then
+              Error "The session agent that authorized this watch changed"
+            else
+              let agent = Option.get selection.Agent.info in
+              let request : Permission.request =
+                {
+                  id = "";
+                  session_id = owner.Session.id;
+                  action = "opencode_watch_mcp_event";
+                  resources = [ server ];
+                  save = None;
+                  source = None;
+                  message = None;
+                  required = false;
+                  metadata = [];
+                  metadata_json = None;
+                  tool_name = None;
+                  tool_input = None;
+                  scope = None;
+                  files = None;
+                }
+              in
+              (match
+                 Permission.decide
+                   ~managed:
+                     (Managed_policy.statements_of_entries ctx.config_entries)
+                   ~policy:(policy_of agent owner)
+                   ~saved:[]
+                   ~unattended:
+                     [
+                       {
+                         Permission.action = "opencode_watch_mcp_event";
+                         resource = server;
+                         effect = Permission.Allow;
+                       };
+                     ]
+                   request
+               with
+               | Permission.Allowed -> Ok ()
+               | Permission.Denied blocked ->
+                   Error
+                     (Option.value blocked.Permission.reason
+                        ~default:
+                          ("Permission opencode_watch_mcp_event denied for "
+                          ^ server))
+               | Permission.Asking _ ->
+                   Error
+                     ("Permission opencode_watch_mcp_event needs approval                        for " ^ server)));
+  Server_gap.set_automation_event_source Server_gap.default_state
+    (fun server event_name arguments cursor on_update ->
+      match Mcp_wiring.events_list mcp_registry ~server with
+      | Error _ | Ok [] ->
+          Error
+            (Printf.sprintf
+               "MCP server %s is not connected or offers no events" server)
+      | Ok _ -> (
+          match
+            Mcp_wiring.events_stream mcp_registry ~server ~name:event_name
+              ?arguments ~cursor:cursor
+              ~on_message:(fun message ->
+                ignore
+                  (match message with
+                | Mcp.Event_active { cursor; truncated } ->
+                    ignore truncated;
+                    on_update
+                      (Server_gap.Watch_position { cursor })
+                | Mcp.Event_heartbeat { cursor } ->
+                    on_update (Server_gap.Watch_position { cursor })
+                | Mcp.Event_event { event_id; timestamp; data; cursor; _ } ->
+                    on_update
+                      (Server_gap.Watch_event
+                         {
+                           event =
+                             Json.Object
+                               [
+                                 ("id", Json.String event_id);
+                                 ("timestamp", Json.String timestamp);
+                                 ("data", data);
+                               ];
+                           cursor;
+                           truncated = false;
+                         })
+                   | Mcp.Event_error_message _ -> false))
+              ()
+          with
+          | Ok () -> Ok ()
+          | Error error ->
+              Error (Mcp.event_stream_error_to_string error)))
+
+let configure_server_hooks ctx ~directory ~mcp_registry =
+  configure_automation_hooks ctx ~mcp_registry;
+  Server_handlers.command_hook :=
+    Some
+      (fun ~session_id ~name ~text ~payload ->
+        match
+          execute_server_command ctx ~directory ~mcp_registry
+            ~session_id ~name ~text ~payload
+        with
+        | Ok _ -> Ok ()
+        | Error _ as error -> error);
+  Server_handlers.generate_hook :=
+    Some
+      (fun ~session_id ~prompt ~payload ->
+        generate_for_session ctx ~session_id ~prompt ~payload);
+  Server_gap.websearch_executor_hook :=
+    Some
+      (fun payload ->
+        match json_string_field payload "query" with
+        | None -> Error Server_gap.Websearch_provider_required
+        | Some query -> (
+            let service = websearch_service_of ctx in
+            match
+              Tool_hooks.Websearch.query service
+                ?provider_id:(json_string_field payload "providerID")
+                ~query ()
+            with
+            | Ok response ->
+                Ok
+                  (Json.Object
+                     [
+                       ("providerID", Json.String response.provider_id);
+                       ( "results",
+                         Json.Array
+                           (List.map
+                              (fun (result : Tool_web.Websearch.search_result) ->
+                                Json.Object
+                                  ([ ("url", Json.String result.url) ]
+                                  @ (match result.title with
+                                     | Some title ->
+                                         [ ("title", Json.String title) ]
+                                     | None -> [])
+                                  @ (match result.content with
+                                     | Some content ->
+                                         [ ("content", Json.String content) ]
+                                     | None -> [])
+                                  @ [
+                                      ( "time",
+                                        Json.Object
+                                          (match result.published with
+                                          | Some published ->
+                                              [
+                                                ( "published",
+                                                  Json.Number
+                                                    (Printf.sprintf "%g"
+                                                       published) );
+                                              ]
+                                          | None -> []) );
+                                    ]))
+                              response.results) );
+                     ])
+            | Error error ->
+                Error
+                  (match error with
+                   | Tool_web.Websearch.Provider_required ->
+                       Server_gap.Websearch_provider_required
+                   | Tool_web.Websearch.Provider_not_found id ->
+                       Server_gap.Websearch_provider_not_found id
+                   | Tool_web.Websearch.Disabled ->
+                       Server_gap.Websearch_disabled
+                   | Tool_web.Websearch.Request { provider_id; _ } ->
+                       Server_gap.Websearch_request_failed provider_id)));
+  Server_gap.seed Server_gap.default_state "websearch"
+    (List.map
+       (fun (provider : Tool_hooks.Websearch.provider) ->
+         Json.Object
+           [
+             ("id", Json.String provider.id);
+             ("name", Json.String provider.name);
+           ])
+       Tool_hooks.Websearch.providers_sorted);
+  (* plugin-browser (opencode.browser, connection.ts): grant/revoke
+     write the ACCESS allow rules into session.permissions
+     (machine.ts reconcileBrowserPermissions), recording the grant
+     owner in plugin storage first / forgetting it after revoke so a
+     crash's stale grant is reconciled at startup; refuse reads
+     config/agent/session rules minus the grant, deny only, never
+     prompts. *)
+  let browser_storage_namespace =
+    Cli_wire.plugin_storage_namespace "opencode.browser"
+  in
+  let browser_grant_key session_id =
+    browser_storage_namespace ^ "grant:" ^ session_id
+  in
+  let browser_db = Option.map Store_wiring.db ctx.wired in
+  let browser_storage_set key value =
+    match browser_db with
+    | Some db -> Kv.set db key value
+    | None -> ()
+  in
+  let browser_storage_remove key =
+    match browser_db with
+    | Some db -> Kv.remove db key
+    | None -> ()
+  in
+  let browser_owner_json =
+    Json.Object
+      [
+        ("host", Json.String (Unix.gethostname ()));
+        ("pid", Json.Number (string_of_int (Unix.getpid ())));
+        ( "location",
+          Json.Object [ ("directory", Json.String directory) ] );
+      ]
+  in
+  let browser_write_permissions session_id allow =
+    match Session_store.get ctx.store session_id with
+    | None -> false
+    | Some session -> (
+        let current =
+          match session.Session.permissions with
+          | None -> None
+          | Some _ ->
+              Some (Permission.rules_of_json session.Session.permissions)
+        in
+        match
+          Browser_connection.reconcile_browser_permissions current allow
+        with
+        | None -> true
+        | Some rules ->
+            session.Session.permissions <-
+              Some
+                (Json.Array
+                   (List.map
+                      (fun (rule : Permission.rule) ->
+                        Json.Object
+                          [
+                            ("action", Json.String rule.action);
+                            ("resource", Json.String rule.resource);
+                            ( "effect",
+                              Json.String
+                                (Permission.effect_to_string rule.effect) );
+                          ])
+                      rules));
+            persist_session ctx session;
+            true)
+  in
+  (* reconcileStaleGrants: a crash or SIGKILL skips the revokes, so a
+     session keeps its grant with no attachment behind it. Revoke
+     this location's recorded grants except those of a process that
+     still runs (several servers can share one database). Runs
+     before the RPC registers, so no attach here can race it. *)
+  let browser_reconcile_stale_grants () =
+    match browser_db with
+    | None -> ()
+    | Some db ->
+        let prefix = browser_storage_namespace ^ "grant:" in
+        List.iter
+          (fun (entry : Kv.entry) ->
+            let owner =
+              match
+                ( Json.find "host" entry.value,
+                  Json.find "pid" entry.value,
+                  Json.find "location" entry.value )
+              with
+              | Some (Json.String host), Some pid, Some location -> (
+                  match
+                    ( Json.as_int pid,
+                      Json.find "directory" location,
+                      Json.find "workspaceID" location )
+                  with
+                  | Some pid, Some (Json.String owner_directory), workspace ->
+                      Some
+                        ( host,
+                          pid,
+                          owner_directory,
+                          match workspace with
+                          | Some (Json.String id) -> Some id
+                          | _ -> None )
+                  | _ -> None)
+              | _ -> None
+            in
+            match owner with
+            | None -> ()
+            | Some (host, pid, owner_directory, workspace_id) ->
+                let running =
+                  if host <> Unix.gethostname () then true
+                  else
+                    try
+                      Platform.Process.kill pid Platform.Process.Probe;
+                      true
+                    with Unix.Unix_error (Unix.EPERM, _, _) -> true
+                    | Unix.Unix_error _ -> false
+                in
+                if
+                  owner_directory = directory && workspace_id = None
+                  && not running
+                then begin
+                  let session_id =
+                    String.sub entry.key (String.length prefix)
+                      (String.length entry.key - String.length prefix)
+                  in
+                  ignore (browser_write_permissions session_id false);
+                  browser_storage_remove entry.key
+                end)
+          (Kv.scan_all db prefix)
+  in
+  browser_reconcile_stale_grants ();
+  Browser_tools.grant_hook :=
+    Some
+      (fun ~session_id ~connection_id:_ ->
+        (* The owner is recorded before the grant, so a stored grant
+           always has one. *)
+        browser_storage_set (browser_grant_key session_id)
+          browser_owner_json;
+        browser_write_permissions session_id true);
+  Browser_tools.revoke_hook :=
+    Some
+      (fun ~session_id ~connection_id:_ ->
+        ignore (browser_write_permissions session_id false);
+        browser_storage_remove (browser_grant_key session_id));
+  Browser_tools.grant_forget_hook :=
+    Some
+      (fun ~session_id ->
+        browser_storage_remove (browser_grant_key session_id));
+  Browser_tools.refuse_hook :=
+    Some
+      (fun ~session_id operations ->
+        match Session_store.get ctx.store session_id with
+        | None -> Some ("Session not found: " ^ session_id)
+        | Some session ->
+            (* rulesFor: the agent's configured rules (an agent core
+               cannot resolve is denied everything), then the
+               session's own rules minus the grant. The ACCESS deny
+               appended for listing is not part of this read. *)
+            let configured =
+              match session.Session.agent with
+              | Some agent_id -> (
+                  match Agent.resolve ctx.agents (Some agent_id) with
+                  | Some agent -> agent.Agent.permissions
+                  | None ->
+                      [
+                        {
+                          Permission.action = "*";
+                          resource = "*";
+                          effect = Permission.Deny;
+                        };
+                      ])
+              | None ->
+                  (agent_info ctx (default_agent_id ctx)).Agent.permissions
+            in
+            let session_rules =
+              Permission.rules_of_json session.Session.permissions
+              |> List.filter (fun rule ->
+                     not (Browser_connection.is_grant_rule rule))
+            in
+            Browser_connection.denial (configured @ session_rules)
+              operations);
+  Browser_tools.attach_guard_hook :=
+    Some
+      (fun ~session_id ->
+        match Session_store.get ctx.store session_id with
+        | None -> Error "Session not found."
+        | Some session ->
+            if session.Session.location.directory <> directory then
+              Error "Session belongs to another location."
+            else Ok ());
+  Browser_tools.prompt_hook :=
+    Some
+      (fun ~session_id ->
+        (* A child copies its parent's permissions, grant included,
+           but not the attachment: revoke while its prompt is
+           admitted, unless it has an attachment of its own. *)
+        match Session_store.get ctx.store session_id with
+        | Some session
+          when session.Session.parentID <> None
+               && List.exists Browser_connection.is_grant_rule
+                    (Permission.rules_of_json session.Session.permissions)
+               && not (Browser_tools.has_session session_id) ->
+            ignore (browser_write_permissions session_id false)
+        | _ -> ());
+  Browser_tools.stream_enabled_hook :=
+    Some (fun () -> flag_of ctx "browser_stream_tunnel");
+  Browser_tools.reserved_local_ports_hook :=
+    Some
+      (fun () -> Server_gap.browser_reserved_ports Server_gap.default_state);
+  Browser_tools.revoke_attachment_hook :=
+    Some
+      (fun ~session_id ~connection_id ~attempt ->
+        Server_gap.revoke_browser_attachment Server_gap.default_state
+          ~session_id ~connection_id ~generation:attempt);
+  Browser_tools.issue_ticket_hook :=
+    Some
+      (fun ~session_id ~connection_id ~attempt ~protocol:_ ~on_upgrade ->
+        Server_gap.issue_browser_ticket Server_gap.default_state ~session_id
+          ~connection_id ~generation:attempt ~directory
+          ~on_upgrade:(fun socket ->
+            let mux_socket : Browser_stream_mux.socket =
+              {
+                send =
+                  (fun data ->
+                    try
+                      socket.Server_gap.send_binary data;
+                      Ok ()
+                    with exn -> Error (Printexc.to_string exn));
+                buffered_amount = socket.Server_gap.buffered_amount;
+                ready_state = socket.Server_gap.ready_state;
+                ping = socket.Server_gap.ping;
+                close = socket.Server_gap.close;
+                terminate = socket.Server_gap.terminate;
+              }
+            in
+            match on_upgrade mux_socket with
+            | Some mux ->
+                {
+                  Server_gap.on_binary =
+                    Browser_stream_mux.feed_binary mux;
+                  on_text =
+                    (fun _ -> Browser_stream_mux.feed_text mux);
+                  on_close =
+                    (fun code reason ->
+                      Browser_stream_mux.socket_closed mux ~code ~reason);
+                  on_pong = (fun () -> Browser_stream_mux.pong mux);
+                }
+            | None ->
+                socket.Server_gap.close
+                  Browser_stream_mux.close_attachment_closed
+                  "attachment closed";
+                {
+                  Server_gap.on_binary = (fun _ -> ());
+                  on_text = (fun _ -> ());
+                  on_close = (fun _ _ -> ());
+                  on_pong = (fun () -> ());
+                })
+          ());
+  Server_gap.rpc_handler_hook :=
+    Some
+      (fun ~rpc_id ~method_ ~input ->
+        if rpc_id = "experimental.browser" then
+          Browser_tools.rpc_call ~method_ ~input
+        else
+        (* builtin goal plugin RPC (schema/goal.ts Definition):
+           get -> State | null *)
+        if rpc_id = Goal.plugin_id && method_ = "get" then
+          match
+            Option.bind input (fun input ->
+                Option.bind (Json.find "sessionID" input) Json.as_string)
+          with
+          | Some session_id -> (
+              match goal_of ctx with
+              | Some goal ->
+                  Ok
+                    (Some
+                       (match Goal_wire.rpc_get goal session_id with
+                        | Some state -> Goal.state_to_json state
+                        | None -> Json.Null))
+              | None ->
+                  Error
+                    ( "rpc.unavailable",
+                      "RPC is unavailable: " ^ rpc_id,
+                      None ))
+          | None ->
+              Error
+                ( "rpc.invalid_input",
+                  "Invalid RPC input",
+                  None )
+        else
+        match
+          Option.bind ctx.plugin_wiring (fun wiring ->
+              Plugin_wiring.host_for_rpc wiring ~rpc_id)
+        with
+        | Some host -> (
+            match
+              Plugin_js.rpc_call host ~rpc_id ~method_name:method_
+                ~input:(Option.value input ~default:Json.Null)
+            with
+            | Ok Json.Null -> Ok None
+            | Ok output -> Ok (Some output)
+            | Error failure ->
+                Error (failure.type_, failure.message, failure.data))
+        | _ ->
+            Error
+              ( "rpc.unavailable",
+                "RPC is unavailable: " ^ rpc_id,
+                None ))
+
+
 let serve_command args =
+  form_client_attached := true;
   if has_help args then begin
     print_string serve_help;
     0
   end
   else if has_version args then print_version ()
-  else begin
-    prerr_endline (Lite_stub.unavailable "the server (serve)");
-    1
-  end
+  else
+    match
+      parse_spec ~server_flags:false ~command:"opencode serve"
+        ~value_flags:
+          [
+            ("--hostname", "--hostname"); ("--port", "--port");
+            ("--cors", "--cors");
+          ]
+        ~bool_flags:[ "--service"; "--stdio" ] args
+    with
+    | Error message -> error_exit serve_help message
+    | Ok parsed -> (
+        let port =
+          match value_of parsed "--port" with
+          | None -> Ok None
+          | Some text ->
+              Result.map Option.some (parse_int_flag "--port" text)
+        in
+        match port with
+        | Error message -> error_exit serve_help message
+        | Ok port ->
+            let options =
+              {
+                Service.hostname = value_of parsed "--hostname";
+                port;
+                cors =
+                  List.filter_map
+                    (fun (name, value) ->
+                      if name = "--cors" then Some value else None)
+                    parsed.values;
+                service = has_bool parsed "--service";
+                stdio = has_bool parsed "--stdio";
+              }
+            in
+            (match Service.validate_serve_options options with
+             | Error message ->
+                 raise
+                   (handler_fail message
+                      [ "at <anonymous> \
+                         (/$bunfs/root/chunk-myhqv5h9.js:3:9409)" ])
+             | Ok () ->
+                 require_positionals ~help:serve_help ~max:0 parsed;
+                 flush_deps_gate ();
+                 let ctx = load_context ~tolerate_config_defect:true () in
+                 let paths = Platform.Paths.current () in
+                 let directory = Sys.getcwd () in
+                 (* Database-backed services attach before serving:
+                    space rows/epoch, machine registry/invitations
+                    and session deep inbox/location/fork/revert. *)
+                 Cli_wire.attach_serve_db ~deep:ctx.deep
+                   ~db:(Option.map Store_wiring.db ctx.wired)
+                   ~directory ~project_id:(project_id_of directory);
+                 (* handlers/machine.ts machineRelays +
+                    cli/server-process.ts OPENCODE_PTY_HANDOFF: the
+                    inherited handoff is consumed once (deleted from
+                    the environment tools inherit), an invalid one
+                    warns and terminals start fresh. *)
+                 let pty_handoff =
+                   match Sys.getenv_opt "OPENCODE_PTY_HANDOFF" with
+                   | None -> None
+                   | Some inherited ->
+                       Unix.putenv "OPENCODE_PTY_HANDOFF" "";
+                       (match Cli_wire.pty_handoff_of_string inherited with
+                        | Some _ as handoff -> handoff
+                        | None ->
+                            prerr_endline Cli_wire.pty_handoff_warning;
+                            None)
+                 in
+                 Server_gap.configure ~directory
+                   ~project_id:(project_id_of directory)
+                   ~machine_relays:
+                     (Cli_wire.machine_relays_of_entries
+                        ctx.config_entries)
+                   ~pty_handoff ();
+                 (* V1Migration.layer fork + goal plugin load
+                    (startup sweep) beside the server. *)
+                 Cli_wire.start_v1_migration ~db_path:paths.db
+                   ~data_dir:paths.data;
+                 ignore (goal_of ctx);
+                 configure_generate_ops
+                  ~sweep:(claim_video_recovery ()) ctx;
+                 let mcp_registry = seed_server_lists ctx paths directory in
+                 configure_server_hooks ctx ~directory ~mcp_registry;
+                 let worktree, _project =
+                   worktree_wiring ctx ~directory
+                 in
+                 let models, providers, all_providers, default_model =
+                   server_catalog_lists ctx
+                 in
+                 (* session.prompt execution.wake: run the agent
+                    turn beside the server; one turn per session at
+                    a time, later prompts are picked up from history
+                    by the next wake. *)
+                 (* Artifact providers for the server routes too:
+                    local plus Console while connected, Console
+                    default then (artifact.ts registry). *)
+                 ignore (refresh_artifact_providers ctx);
+                 let prompt_wake = wake_session ctx in
+                 compaction_wake_hook :=
+                   Some
+                     (fun session_id ->
+                       Compaction_exec.wake (compaction_executor ctx)
+                         ~session_id ());
+                 Server_gap.set_automation_wake
+                   Server_gap.default_state prompt_wake;
+                 let server_ctx =
+                   Server_handlers.make_context ~directory
+                     ~project_id:(project_id_of directory) ~version
+                     ~project_worktree:(project_worktree_of ctx)
+                     ~tmp:paths.tmp ~worktree ~deep:ctx.deep ~models
+                     ~providers ~all_providers ?default_model
+                     ~agents:
+                       (List.map server_agent_json (Agent.list ctx.agents))
+                     ~compaction_wake:(fun session_id ->
+                       (* Original execution.wake is async: the
+                          compact response returns with the item
+                          still in the inbox, drain settles after
+                          (par189 dual-serve). *)
+                       ignore
+                         (Thread.create
+                            (fun () ->
+                              try
+                                Compaction_exec.wake
+                                  (compaction_executor ctx) ~session_id ()
+                              with _ -> ())
+                            ()))
+                     ~prompt_wake
+                     ~on_inbox_enqueued:
+                       (fun ~session_id ~inbox_id ~item ~location ->
+                         Option.iter
+                           (fun producer ->
+                             Server_events.inbox_enqueued producer ~location
+                               ~session_id ~inbox_id ~item)
+                           !serve_event_producer)
+                     ~prompt_wake_inbox:(fun ~session_id ~inbox_id ->
+                       wake_session_ids ctx ~inbox_ids:[ inbox_id ]
+                         session_id)
+                     ~on_inbox_cancelled:(fun ~session_id ~inbox_id ->
+                       Option.iter
+                         (fun producer ->
+                           Server_events.inbox_cancelled producer
+                             ~session_id ~inbox_id)
+                         !serve_event_producer)
+                     ~on_inbox_delivery_changed:
+                       (fun ~session_id ~inbox_id ~delivery ->
+                         Option.iter
+                           (fun producer ->
+                             Server_events.inbox_delivery_changed producer
+                               ~session_id ~inbox_id ~delivery)
+                           !serve_event_producer)
+                     ~on_skill_activated:
+                       (fun ~session_id ~id ~name ~text ->
+                         Option.iter
+                           (fun producer ->
+                             Server_events.publish producer
+                               ~type_:"session.skill.activated"
+                               ~data:
+                                 (Json.Object
+                                    [
+                                      ("sessionID", Json.String session_id);
+                                      ("id", Json.String id);
+                                      ("name", Json.String name);
+                                      ("text", Json.String text);
+                                    ]))
+                           !serve_event_producer)
+                     ~skill_registry:(fun ~directory -> skills_of ~directory ctx)
+                     ~skill_resolve:(fun ~directory id ->
+              match
+                List.find_opt
+                  (fun (skill : Instructions.skill) -> skill.id = id)
+                  (skills_of ~directory ctx)
+              with
+              | Some _ as found -> Ok found
+              | None -> (
+                  match mcp_skill_registry () with
+                  | None -> Ok None
+                  | Some registry -> (
+                      match Mcp_skill.resolve registry id with
+                      | Error message -> Error message
+                      | Ok None -> Ok None
+                      | Ok (Some resolved) ->
+                          Ok
+                            (List.find_opt
+                               (fun (skill : Instructions.skill) ->
+                                 skill.id = resolved)
+                               (Mcp_skill.skills registry)))))
+                     ~prompt_hook:(fun ~session_id:_ ~message_id:_ ~event ->
+                       match ctx.plugin_wiring with
+                       | None -> event
+                       | Some wiring -> (
+                           match
+                             Plugin_wiring.trigger wiring
+                               ~domain:"session" ~name:"prompt" event
+                           with
+                           | Ok edited -> edited
+                           | Error _ -> event))
+                     ~config_entries:
+                       (Server_seed.entries_json ctx.config_entries)
+                     ?config_defect:!serve_config_defect
+                     ~persist_session:(persist_session ctx)
+                     ~remove_session:(fun session_id ->
+                       let result =
+                         match ctx.wired with
+                         | Some wired ->
+                             Result.map_error Store_wiring.error_to_string
+                               (Store_wiring.remove_session wired session_id)
+                         | None -> (
+                             match
+                               Session_store.remove ctx.store session_id
+                             with
+                             | Ok () -> Ok ()
+                             | Error (Session_store.Not_found id) ->
+                                 Error ("Session not found: " ^ id))
+                       in
+                       (match result with
+                       | Ok () ->
+                           Console_watch.on_session_deleted session_id;
+                           Browser_tools.on_session_deleted session_id
+                       | Error _ -> ());
+                       result)
+                     ctx.store
+                 in
+                 server_ctx.Server_handlers.refresh_catalog_lists <-
+                   Some (fun () -> server_catalog_lists ctx);
+                 server_ctx.Server_handlers.config_entries_for <-
+                   Some config_entries_json_for;
+                 start_config_watcher ctx ~paths ~directory;
+                 (* experimental.config.update reloads synchronously
+                    after writing the global document (config.ts
+                    update), refreshing what config.get and
+                    experimental.flag.get serve. *)
+                 let sync_server_config () =
+                   Server_handlers.set_config_entries server_ctx
+                     (Server_seed.entries_json ctx.config_entries);
+                   Server_gap.set_flags Server_gap.default_state
+                     (Json.Object
+                        (List.map
+                           (fun (key, flag_state) ->
+                             ( key,
+                               Json.Bool flag_state.Server_seed.enabled ))
+                           (Server_seed.resolve_flags
+                              ~channel:app_channel ctx.config_entries)
+                        @ [ ( "automations",
+                              Json.Bool
+                                (Option.value ctx.config.Config.automations
+                                   ~default:true) ) ]))
+                 in
+                 config_reloaded_hook := Some sync_server_config;
+                 Server_gap.set_config_reload Server_gap.default_state
+                   (fun () ->
+                     ignore (reload_config_now ctx ~paths ~directory));
+                 let result =
+                   serve_with_events paths options server_ctx
+                 in
+                 close_context ctx;
+                 (match result with
+                  | Ok () -> !serve_signal_exit_code
+                  | Error message ->
+                      prerr_endline message;
+                      1)))
 
-let mcp_lite_command help args =
+(* --- mcp --- *)
+
+let mcp_list_command args =
   if has_help args then begin
-    print_string help;
+    print_string mcp_list_help;
     0
   end
   else if has_version args then print_version ()
-  else begin
-    prerr_endline (Lite_stub.unavailable "MCP servers");
-    1
-  end
+  else
+    match
+      parse_spec ~command:"opencode mcp list" ~value_flags:[] ~bool_flags:[]
+        args
+    with
+    | Error message -> error_exit mcp_list_help message
+    | Ok parsed ->
+        require_positionals ~help:mcp_list_help ~max:0 parsed;
+        match explicit_server_endpoint parsed with
+        | Error message ->
+            raise
+              (server_connection_error ~handler:"mcp.list"
+                 ~chunk:"chunk-0kyyhqd9.js" ~resolve_at:"2:1022"
+                 ~definition_at:"2:969" message)
+        | Ok (Some endpoint) -> (
+            match remote_data endpoint ~method_:"GET" "/api/mcp" None with
+            | Error message -> prerr_endline message; 1
+            | Ok (Json.Array rows) ->
+                let servers =
+                  List.filter_map
+                    (fun row ->
+                      match remote_string row "name" with
+                      | None -> None
+                      | Some name ->
+                          let status =
+                            match Json.find "status" row with
+                            | Some (Json.Object _ as st) -> (
+                                match remote_string st "status" with
+                                | Some "connected" -> Mcp.Connected
+                                | Some "disabled" -> Mcp.Disabled
+                                | Some "failed" ->
+                                    Mcp.Failed
+                                      (Option.value
+                                         (remote_string st "error")
+                                         ~default:"")
+                                | Some "needs_auth" ->
+                                    Mcp.Needs_auth
+                                      (Option.value
+                                         (remote_string st "error")
+                                         ~default:"")
+                                | _ -> Mcp.Pending)
+                            | Some (Json.String "connected") -> Mcp.Connected
+                            | Some (Json.String "disabled") -> Mcp.Disabled
+                            | _ -> Mcp.Pending
+                          in
+                          Some
+                            {
+                              Mcp.name;
+                              status;
+                              title = remote_string row "title";
+                            })
+                    rows
+                in
+                print_string (Mcp.render_list servers);
+                0
+            | Ok _ -> prerr_endline "Invalid response from server"; 1)
+        | Ok None ->
+        let ctx = load_context () in
+        let config = Mcp.of_config ctx.config in
+        let servers =
+          List.map
+            (fun (name, server) ->
+              {
+                Mcp.name;
+                status =
+                  (if Mcp.server_disabled server then Mcp.Disabled
+                   else Mcp.Pending);
+                title = None;
+              })
+            config.servers
+        in
+        print_string (Mcp.render_list servers);
+        close_context ctx;
+        0
 
-let mcp_list_command args = mcp_lite_command mcp_list_help args
-let mcp_add_command args = mcp_lite_command mcp_add_help args
-let mcp_auth_command args = mcp_lite_command mcp_auth_help args
-let mcp_logout_command args = mcp_lite_command mcp_logout_help args
+let split_key_value text =
+  match String.index_opt text '=' with
+  | Some i ->
+      Some
+        ( String.sub text 0 i,
+          String.sub text (i + 1) (String.length text - i - 1) )
+  | None -> None
+
+let mcp_add_command args =
+  if has_help args then begin
+    print_string mcp_add_help;
+    0
+  end
+  else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~server_flags:false ~command:"opencode mcp add"
+        ~value_flags:
+          [
+            ("--url", "--url"); ("--header", "--header");
+            ("--env", "--env");
+          ]
+        ~bool_flags:[ "--global" ] args
+    with
+    | Error message -> error_exit mcp_add_help message
+    | Ok parsed -> (
+        match parsed.positionals with
+        | [] -> error_exit mcp_add_help "Missing required argument: name"
+        | name :: command ->
+            let collect flag =
+              let values =
+                List.filter_map
+                  (fun (n, v) -> if n = flag then Some v else None)
+                  parsed.values
+              in
+              match values with
+              | [] -> None
+              | _ -> Some (List.filter_map split_key_value values)
+            in
+            let input =
+              {
+                Mcp.name;
+                command;
+                url = value_of parsed "--url";
+                headers = collect "--header";
+                environment = collect "--env";
+                global = has_bool parsed "--global";
+              }
+            in
+            (match Mcp.add_server input with
+             | Error message ->
+                 let site =
+                   if String.length message >= 11 && String.sub message 0 11 = "Invalid URL" then "2:733"
+                   else if message = "Provide either --url <url> or a command after --, not both" then "2:542"
+                   else if message = "--env is only valid for local MCP servers" then "2:784"
+                   else if message = "--header is only valid for remote MCP servers" then "2:859"
+                   else "2:636"
+                 in
+                 raise
+                   (handler_fail message
+                        [ "at <anonymous> (/$bunfs/root/chunk-8zpbk6kj.js:"
+                          ^ site ^ ")";
+                          "at cli.mcp.add \
+                           (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+                          "at cli.mcp.add (definition) \
+                           (/$bunfs/root/chunk-8zpbk6kj.js:2:352)" ])
+             | Ok server ->
+                 let directory =
+                   if input.global then (Platform.Paths.current ()).config
+                   else Sys.getcwd ()
+                 in
+                 let config_path = Mcp.resolve_config_path directory in
+                 let existing =
+                   (* add.ts: only ENOENT means start from {}; any
+                      other read error propagates instead of
+                      truncating the existing config. *)
+                   try read_file config_path
+                   with Sys_error message ->
+                     if Sys.file_exists config_path then
+                       raise
+                         (handler_fail
+                            ("Failed to read config: " ^ message)
+                            [ "at cli.mcp.add \
+                               (/$bunfs/root/chunk-q3t3fa98.js:7:24446)" ])
+                     else "{}"
+                 in
+                 (try
+                    let channel = open_out_bin config_path in
+                    output_string channel
+                      (Mcp.add_to_config_text existing name server);
+                    close_out channel;
+                    print_string (Mcp.added_message name config_path);
+                    0
+                  with Sys_error message ->
+                    prerr_endline message;
+                    1)))
+
+(* --- mcp auth / logout (handlers/mcp/auth.ts, logout.ts) --- *)
+
+let interactive_terminal () = Unix.isatty Unix.stdin && Unix.isatty Unix.stdout
+
+(* clack intro/outro/log rendering as the original prints it. *)
+let clack_intro message = Printf.printf "┌  %s\n│\n%!" message
+let clack_outro message = Printf.printf "│\n└  %s\n\n%!" message
+let clack_log symbol message = Printf.printf "%s  %s\n%!" symbol message
+
+let mcp_registry ctx =
+  Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+    ~directory:(Sys.getcwd ()) ~version
+    ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
+    ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
+    ?kv_db:(Option.map Store_wiring.db ctx.wired)
+    ?workspace_id:None (* local location: workspaceID undefined *)
+    ~credentials:ctx.credentials
+    ?identity_service:(identity_service_of ctx)
+    ~identities:
+      (Identity_wire.configured
+         (Cli_wire.entries_configs ctx.config_entries))
+    ctx.config
+
+(* Mcp_wiring mutates the in-memory credential store; write the
+   difference through to sqlite so logout/re-auth persist. Any
+   failed write is returned: reporting a saved/removed credential
+   the database does not reflect is the failure being fixed. *)
+let sync_credentials ctx before =
+  match ctx.wired with
+  | None -> Ok ()
+  | Some wired ->
+      let after = Credential.all ctx.credentials in
+      let result = ref (Ok ()) in
+      let run operation =
+        match !result with
+        | Error _ -> ()
+        | Ok () ->
+            result :=
+              operation ()
+              |> Result.map_error Store_wiring.error_to_string
+              |> Result.map ignore
+      in
+      let after_ids = List.map (fun (e : Credential.entry) -> e.id) after in
+      List.iter
+        (fun (entry : Credential.entry) ->
+          if not (List.mem entry.id after_ids) then
+            run (fun () -> Store_wiring.credential_remove wired entry.id))
+        before;
+      List.iter
+        (fun (entry : Credential.entry) ->
+          match
+            List.find_opt
+              (fun (old : Credential.entry) -> old.id = entry.id)
+              before
+          with
+          | None ->
+              run (fun () ->
+                  Store_wiring.credential_create wired ~id:entry.id
+                    ~label:entry.label ~activate:entry.active
+                    ~integration_id:entry.integration_id entry.value)
+          | Some old ->
+              if old.label <> entry.label || old.value <> entry.value then
+                run (fun () ->
+                    Store_wiring.credential_update wired entry.id
+                      ~label:entry.label ~value:entry.value ());
+              if entry.active && not old.active then
+                run (fun () ->
+                    Store_wiring.credential_activate wired entry.id))
+        after;
+      !result
+
+let http_json ~method_name ~url ~headers ~body =
+  match
+    Mcp_remote.http_request ~method_name ~url ~headers ~body
+      ~timeout_ms:30_000 ()
+  with
+  | Error error -> Error (Mcp_remote.error_to_string error)
+  | Ok response -> Ok response
+
+(* Discovery fetches go through oauth_headers: the server's
+   configured headers ride only to its own origin. *)
+let fetch_json ~server_url ~configured url =
+  match
+    http_json ~method_name:"GET" ~url
+      ~headers:
+        (Mcp_remote.oauth_headers ~server_url ~configured ~url
+           [ ("Accept", "application/json") ])
+      ~body:""
+  with
+  | Ok response when response.status >= 200 && response.status < 300 -> (
+      match Json.parse response.body with
+      | Ok json -> Some json
+      | Error _ -> None)
+  | _ -> None
+
+(* authorize steps over real HTTP: RFC 9728 protected-resource
+   metadata, RFC 8414/OpenID authorization-server metadata, static /
+   CIMD / dynamic client registration, browser open, loopback
+   callback listener, token exchange. *)
+let mcp_authorize ctx (plan : Mcp_wiring.auth_plan) =
+  match plan.server.config with
+  | Mcp.Remote { identity = Some identity_id; _ } -> (
+      let entries = Cli_wire.entries_configs ctx.config_entries in
+      match
+        List.assoc_opt identity_id (Identity_wire.configured entries)
+      with
+      | Some (Identity.Oidc identity) -> (
+          match
+            Identity.authorize (oauth_env ctx) ~id:identity_id ~identity
+          with
+          | Error message -> Error message
+          | Ok authorization ->
+              Printf.printf "Sign in: %s\n%!" authorization.url;
+              let rec poll () =
+                match authorization.poll () with
+                | Some (Oauth_exec.Settled (_, value)) -> Ok value
+                | Some (Oauth_exec.Failed message) -> Error message
+                | None ->
+                    Unix.sleepf 0.5;
+                    poll ()
+              in
+              poll ())
+      | _ -> Error (Mcp_remote.auth_not_oauth_capable plan.server.name))
+  | _ -> (
+      match plan.server.config with
+  | Mcp.Local _ -> Error (Mcp_remote.auth_not_oauth_capable plan.server.name)
+  | Mcp.Remote remote ->
+      let oauth =
+        match remote.oauth with
+        | Mcp.Oauth_config config -> config
+        | Mcp.Oauth_default | Mcp.Oauth_disabled ->
+            {
+              Mcp.client_id = None;
+              client_secret = None;
+              scope = None;
+              callback_port = None;
+              redirect_uri = None;
+              auth_server_metadata_url = None;
+            }
+      in
+      let port = Option.value oauth.callback_port ~default:19876 in
+      let redirect_uri =
+        Option.value oauth.redirect_uri
+          ~default:(Printf.sprintf "http://127.0.0.1:%d/callback" port)
+      in
+      let state = Mcp_remote.new_state () in
+      let verifier = Mcp_remote.new_code_verifier () in
+      let configured_headers = Option.value remote.headers ~default:[] in
+      let fetch_json =
+        fetch_json ~server_url:remote.url ~configured:configured_headers
+      in
+      let oauth_headers ~url headers =
+        Mcp_remote.oauth_headers ~server_url:remote.url
+          ~configured:configured_headers ~url headers
+      in
+      let listener = ref None in
+      let steps : Mcp_remote.authorize_steps =
+        {
+          discover =
+            (fun () ->
+              let resource_meta =
+                match Mcp_remote.protected_resource_metadata_url remote.url with
+                | None -> None
+                | Some url ->
+                    fetch_json url
+                    |> Option.fold ~none:None
+                         ~some:Mcp_remote.decode_resource_metadata
+              in
+              let issuer =
+                match oauth.auth_server_metadata_url with
+                | Some _ -> None
+                | None -> (
+                    match resource_meta with
+                    | Some { authorization_servers = first :: _; _ } ->
+                        Some first
+                    | _ -> (
+                        match Mcp_remote.parse_url remote.url with
+                        | Some parts -> Some (Mcp_remote.origin_of parts)
+                        | None -> None))
+              in
+              let metadata_urls =
+                match oauth.auth_server_metadata_url with
+                | Some url -> [ url ]
+                | None -> (
+                    match issuer with
+                    | Some issuer ->
+                        Mcp_remote.authorization_server_metadata_urls issuer
+                    | None -> [])
+              in
+              let metadata =
+                List.find_map
+                  (fun url ->
+                    fetch_json url
+                    |> Option.fold ~none:None
+                         ~some:Mcp_remote.decode_server_metadata)
+                  metadata_urls
+              in
+              match (issuer, metadata) with
+              | None, None ->
+                  Error
+                    (Printf.sprintf
+                       "Could not discover OAuth authorization server for %s"
+                       plan.server.name)
+              | Some expected, Some metadata -> (
+                  (* RFC 8414 section 3.3, with Entra's
+                     {tenantid} template forgiven. *)
+                  match
+                    Mcp_remote.validate_metadata_issuer ~expected metadata
+                  with
+                  | Error _ as error -> error
+                  | Ok () ->
+                      Ok
+                        {
+                          Mcp_remote.authorization_server = expected;
+                          metadata = Some metadata;
+                          resource =
+                            Option.bind resource_meta (fun meta ->
+                                meta.resource);
+                        })
+              | _ ->
+                  Ok
+                    {
+                      Mcp_remote.authorization_server =
+                        (match (issuer, metadata) with
+                        | Some issuer, _ -> issuer
+                        | None, Some { issuer = Some issuer; _ } -> issuer
+                        | None, _ -> remote.url);
+                      metadata;
+                      resource =
+                        Option.bind resource_meta (fun meta -> meta.resource);
+                    });
+          register =
+            (fun discovery ->
+              match
+                Mcp_remote.registration_kind ~oauth:remote.oauth
+                  ~metadata:discovery.metadata
+              with
+              | `Static ->
+                  Ok
+                    {
+                      Mcp_remote.client_id = Option.get oauth.client_id;
+                      client_secret = oauth.client_secret;
+                      redirect_uris = Some [ redirect_uri ];
+                      raw = Json.Object [];
+                    }
+              | `Cimd ->
+                  Ok
+                    {
+                      Mcp_remote.client_id = Mcp_remote.client_metadata_url;
+                      client_secret = None;
+                      redirect_uris = None;
+                      raw = Json.Object [];
+                    }
+              | `Dynamic -> (
+                  let endpoint =
+                    match discovery.metadata with
+                    | Some { registration_endpoint = Some endpoint; _ } ->
+                        Some endpoint
+                    | _ -> None
+                  in
+                  match endpoint with
+                  | None ->
+                      Error
+                        "OAuth server does not support dynamic client registration"
+                  | Some endpoint -> (
+                      let body =
+                        Json.to_string
+                          (Mcp_remote.client_metadata
+                             ~redirect_uris:
+                               (Mcp_remote.loopback_redirects ~port
+                                  ~path:"/callback")
+                             ~scope:oauth.scope
+                             ~has_secret:(oauth.client_secret <> None))
+                      in
+                      match
+                        http_json ~method_name:"POST" ~url:endpoint
+                          ~headers:
+                            (oauth_headers ~url:endpoint
+                               [ ("Content-Type", "application/json");
+                                 ("Accept", "application/json") ])
+                          ~body
+                      with
+                      | Error _ as error -> error
+                      | Ok response -> (
+                          match Json.parse response.body with
+                          | Ok json -> (
+                              match Mcp_remote.decode_client_information json with
+                              | Some client -> Ok client
+                              | None ->
+                                  Error
+                                    "OAuth client registration did not return a client_id")
+                          | Error _ ->
+                              Error "OAuth client registration failed"))));
+          open_url =
+            (fun url ->
+              (* Bind the loopback listener before opening the browser
+                 so the redirect cannot race past us. *)
+              (match Mcp_remote.parse_url redirect_uri with
+              | Some parts
+                when String.starts_with ~prefix:"127.0.0.1" parts.authority
+                     || String.starts_with ~prefix:"localhost" parts.authority ->
+                  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+                  Unix.set_close_on_exec sock;
+                  Unix.setsockopt sock Unix.SO_REUSEADDR true;
+                  Unix.bind sock
+                    (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+                  Unix.listen sock 4;
+                  listener := Some sock
+              | _ -> ());
+              clack_log "◇" (Mcp_remote.authorize_instructions plan.server.name);
+              Printf.printf "│  %s\n%!" url;
+              ignore
+                (match Platform.Open.argv url with
+                 | None -> -1
+                 | Some argv -> (
+                     try
+                       Platform.Process.create_process argv.(0) argv Unix.stdin
+                         Unix.stdout Unix.stderr
+                     with _ -> -1));
+              Ok ());
+          wait_callback =
+            (fun () ->
+              match !listener with
+              | None ->
+                  Error
+                    "OAuth callback listener is not available for this redirect_uri"
+              | Some sock -> (
+                  match Platform.Process.select [ sock ] [] [] 300.0 with
+                  | [], _, _ -> Error "OAuth authorization timed out"
+                  | _ ->
+                      let client, _ = Unix.accept ~cloexec:true sock in
+                      let buf = Bytes.create 8192 in
+                      let count = Unix.read client buf 0 (Bytes.length buf) in
+                      let request = Bytes.sub_string buf 0 count in
+                      let target =
+                        match String.split_on_char ' ' request with
+                        | _ :: target :: _ -> target
+                        | _ -> "/"
+                      in
+                      let html =
+                        "<!doctype html><html><body><p>Authorization complete. You can close this window.</p></body></html>"
+                      in
+                      let response =
+                        Printf.sprintf
+                          "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+                          (String.length html) html
+                      in
+                      ignore
+                        (Unix.write client (Bytes.of_string response) 0
+                           (String.length response));
+                      Unix.close client;
+                      Ok
+                        (Mcp_remote.parse_callback ~state
+                           ~host:(Some "127.0.0.1")
+                           ("http://127.0.0.1" ^ target))));
+          exchange =
+            (fun discovery client ~code ~redirect_uri ~verifier ->
+              let endpoint =
+                match discovery.metadata with
+                | Some { token_endpoint = Some endpoint; _ } -> endpoint
+                | _ -> discovery.authorization_server ^ "/token"
+              in
+              let resource =
+                match
+                  Mcp_remote.select_resource ~configured:remote.url
+                    ~published:discovery.resource
+                with
+                | Ok resource -> Some resource
+                | Error _ -> None
+              in
+              let body =
+                Mcp_remote.token_request_body ~grant:"authorization_code"
+                  ~client ~redirect_uri:(Some redirect_uri) ~code:(Some code)
+                  ~verifier:(Some verifier) ~refresh_token:None
+                  ~scope:oauth.scope ~resource
+              in
+              match
+                http_json ~method_name:"POST" ~url:endpoint
+                  ~headers:
+                    (oauth_headers ~url:endpoint
+                       [ ("Content-Type", "application/x-www-form-urlencoded");
+                         ("Accept", "application/json") ])
+                  ~body
+              with
+              | Error _ as error -> error
+              | Ok response -> (
+                  match Json.parse response.body with
+                  | Ok json -> Mcp_remote.decode_tokens json
+                  | Error _ -> Error "OAuth token response was not JSON"));
+        }
+      in
+      let result =
+        Mcp_remote.run_authorize ~name:plan.server.name ~server_url:remote.url
+          ~method_id:plan.method_id ~scope:oauth.scope ~redirect_uri ~state
+          ~verifier
+          ~now_ms:(int_of_float (Unix.gettimeofday () *. 1000.))
+          steps
+      in
+      (match !listener with
+      | Some sock -> ( try Unix.close sock with _ -> ())
+      | None -> ());
+      Result.map (fun (r : Mcp_remote.authorize_result) -> r.credential) result)
+
+let pick_mcp_server choices =
+  List.iteri
+    (fun index (choice : Mcp_remote.auth_choice) ->
+      Printf.printf "│  %d. %s%s%s\n%!" (index + 1) choice.label
+        (if choice.connected then " (connected)" else "")
+        (match choice.hint with Some hint -> " (" ^ hint ^ ")" | None -> ""))
+    choices;
+  Printf.printf "│  Select MCP server: %!";
+  match read_line () with
+  | exception End_of_file -> Error "Cancelled"
+  | line -> (
+      match int_of_string_opt (String.trim line) with
+      | Some n when n >= 1 && n <= List.length choices ->
+          Ok (List.nth choices (n - 1)).label
+      | _ ->
+          let name = String.trim line in
+          if
+            List.exists
+              (fun (c : Mcp_remote.auth_choice) -> c.label = name)
+              choices
+          then Ok name
+          else Error "Cancelled")
+
+let mcp_auth_command args =
+  if has_help args then begin
+    print_string mcp_auth_help;
+    0
+  end
+  else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~command:"opencode mcp auth" ~value_flags:[] ~bool_flags:[]
+        args
+    with
+    | Error message -> error_exit mcp_auth_help message
+    | Ok parsed -> (
+        require_positionals ~help:mcp_auth_help ~max:1 parsed;
+        let name =
+          match parsed.positionals with [] -> None | name :: _ -> Some name
+        in
+        let interactive = interactive_terminal () in
+        if name = None && not interactive then begin
+          Printf.printf "│\n■  %s\n" Mcp_remote.auth_pass_name;
+          clack_outro "Failed";
+          1
+        end
+        else begin
+          clack_intro Mcp_remote.auth_intro;
+          let ctx = load_context () in
+          let before = Credential.all ctx.credentials in
+          let registry = mcp_registry ctx in
+          let finish code =
+            let synced = sync_credentials ctx before in
+            close_context ctx;
+            match synced with
+            | Ok () -> code
+            | Error message ->
+                prerr_endline
+                  ("failed to save credential changes: " ^ message);
+                if code = 0 then 1 else code
+          in
+          let fail message =
+            clack_log "■" message;
+            clack_outro "Failed";
+            finish 1
+          in
+          let run_plan (plan : Mcp_wiring.auth_plan) =
+            (match plan.warning with
+            | Some warning -> clack_log "▲" warning
+            | None -> ());
+            let proceed =
+              match plan.confirm with
+              | None -> Ok true
+              | Some question ->
+                  Printf.printf "│  %s (y/N) %!" question;
+                  (match read_line () with
+                  | exception End_of_file -> Ok false
+                  | line ->
+                      let answer = String.lowercase_ascii (String.trim line) in
+                      Ok (answer = "y" || answer = "yes"))
+            in
+            match proceed with
+            | Error message -> fail message
+            | Ok false ->
+                clack_outro "Cancelled";
+                finish 0
+            | Ok true -> (
+                match
+                  Mcp_wiring.complete_auth registry plan
+                    ~authorize:(mcp_authorize ctx)
+                with
+                | Ok _ ->
+                    clack_outro "Done";
+                    finish 0
+                | Error message -> fail message)
+          in
+          match
+            Mcp_wiring.start_auth ~interactive registry name
+          with
+          | Error message -> fail message
+          | Ok (Mcp_wiring.Auth_no_servers message) ->
+              clack_log "▲" Mcp_remote.auth_no_servers;
+              clack_log "●"
+                (String.sub message
+                   (String.length Mcp_remote.auth_no_servers + 1)
+                   (String.length message
+                   - String.length Mcp_remote.auth_no_servers - 1));
+              clack_outro "Done";
+              finish 0
+          | Ok (Mcp_wiring.Auth_plan plan) -> run_plan plan
+          | Ok (Mcp_wiring.Auth_pick choices) -> (
+              match pick_mcp_server choices with
+              | Error _ ->
+                  clack_outro "Cancelled";
+                  finish 0
+              | Ok picked -> (
+                  match Mcp_wiring.plan_auth ~interactive registry picked with
+                  | Error message -> fail message
+                  | Ok plan -> run_plan plan))
+        end)
+
+let mcp_logout_command args =
+  if has_help args then begin
+    print_string mcp_logout_help;
+    0
+  end
+  else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~command:"opencode mcp logout" ~value_flags:[]
+        ~bool_flags:[] args
+    with
+    | Error message -> error_exit mcp_logout_help message
+    | Ok parsed -> (
+        require_positionals ~help:mcp_logout_help ~max:1 parsed;
+        match parsed.positionals with
+        | [] -> error_exit mcp_logout_help "Missing required argument: name"
+        | name :: _ ->
+            let ctx = load_context () in
+            let before = Credential.all ctx.credentials in
+            let registry = mcp_registry ctx in
+            let result = Mcp_wiring.logout registry name in
+            let synced = sync_credentials ctx before in
+            close_context ctx;
+            (match (result, synced) with
+            | Ok _, Error message ->
+                prerr_endline
+                  ("failed to save credential changes: " ^ message);
+                1
+            | Ok message, Ok () ->
+                print_endline message;
+                0
+            | Error message, _ ->
+                raise
+                  (handler_fail message
+                     [ "at <anonymous> \
+                        (/$bunfs/root/chunk-c44mwh5r.js:2:1066)";
+                       "at cli.mcp.logout \
+                        (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+                       "at cli.mcp.logout (definition) \
+                        (/$bunfs/root/chunk-c44mwh5r.js:2:1303)" ])))
 
 let mcp_command args =
   parent_dispatch ~help:mcp_help ~command:"opencode mcp"
@@ -20064,22 +29347,1474 @@ let mcp_command args =
    content alone; a missing file loads as merge(content) and
    replaces last-good. No {env:} substitution happens on this
    path, unlike server config. *)
-let plugin_lite_command help args =
+let cli_config_plugins_last : (string * Json.t list) list ref = ref []
+
+let cli_config_plugins path =
+  (* The whole document goes through the Info decode first: a
+     schema-invalid field anywhere (not just plugins) fails the
+     load, and a schema-invalid env document is dropped whole,
+     its plugins included. *)
+  let plugins_field fields =
+    match List.assoc_opt "plugins" fields with
+    | Some (Json.Array entries) -> Some (Some entries)
+    | _ -> Some None
+  in
+  let of_text text =
+    match Json.parse text with
+    | Ok json -> (
+        match Tui_effects.decode_cli_config json with
+        | Some (Json.Object fields) -> plugins_field fields
+        | _ -> None)
+    | Error _ -> None
+  in
+  let file =
+    match (try Some (read_file path) with Sys_error _ -> None) with
+    | None -> if Sys.file_exists path then None else Some None
+    | Some text -> of_text text
+  in
+  let content =
+    match Sys.getenv_opt "OPENCODE_CLI_CONFIG_CONTENT" with
+    | Some text when text <> "" -> of_text text
+    | _ -> Some None
+  in
+  let remember entries =
+    cli_config_plugins_last :=
+      (path, entries)
+      :: List.remove_assoc path !cli_config_plugins_last;
+    entries
+  in
+  match file with
+  | None ->
+      (* Load failed: last-good, which starts as merge(content). *)
+      (match List.assoc_opt path !cli_config_plugins_last with
+       | Some entries -> entries
+       | None -> (
+           match content with Some (Some entries) -> entries | _ -> []))
+  | Some file_plugins ->
+      remember
+        (match content with
+         | Some (Some entries) -> entries
+         | Some None | None -> (
+             match file_plugins with Some entries -> entries | None -> []))
+
+let plugin_entry_target = function
+  | Json.String target -> Some target
+  | Json.Object fields -> (
+      match List.assoc_opt "package" fields with
+      | Some (Json.String target) -> Some target
+      | _ -> None)
+  | _ -> None
+
+(* npm-package-arg registry/git classification (util/npm.ts parse):
+   registry name[@spec] or a git specifier; local paths, file: and
+   bare URLs are not installable plugin targets. *)
+let plugin_target_kind spec =
+  let starts prefix = String.starts_with ~prefix spec in
+  if
+    starts "git+" || starts "git://" || starts "github:" || starts "gitlab:"
+    || starts "bitbucket:" || starts "gist:"
+    || (String.contains spec '/' && String.contains spec ':'
+        && (starts "http://" || starts "https://" || starts "ssh://")
+        && String.ends_with ~suffix:".git"
+             (match String.index_opt spec '#' with
+             | Some i -> String.sub spec 0 i
+             | None -> spec))
+  then `Git
+  else if
+    starts "." || starts "/" || starts "~" || starts "file:" || starts "link:"
+    || starts "http://" || starts "https://" || spec = ""
+    || String.contains spec ' ' || String.contains spec '\\'
+  then `Invalid
+  else
+    (* name or @scope/name, optional @spec *)
+    let name_part =
+      if starts "@" then
+        match String.index_from_opt spec 1 '/' with
+        | None -> None
+        | Some slash -> (
+            match String.index_from_opt spec (slash + 1) '@' with
+            | Some at -> Some (String.sub spec 0 at)
+            | None -> Some spec)
+      else
+        match String.index_opt spec '@' with
+        | Some at -> Some (String.sub spec 0 at)
+        | None -> Some spec
+    in
+    match name_part with
+    | Some name
+      when name <> ""
+           && String.for_all
+                (fun c ->
+                  (c >= 'a' && c <= 'z')
+                  || (c >= '0' && c <= '9')
+                  || c = '-' || c = '.' || c = '_' || c = '~' || c = '@'
+                  || c = '/')
+                name ->
+        `Registry name
+    | _ -> `Invalid
+
+let plugin_cache_key spec =
+  match plugin_target_kind spec with
+  | `Registry name ->
+      let spec_part =
+        if spec = name then "latest"
+        else String.sub spec (String.length name + 1)
+               (String.length spec - String.length name - 1)
+      in
+      name ^ "@" ^ spec_part
+  | _ -> spec
+
+let plugin_install_dir paths spec =
+  let base =
+    Filename.concat (Filename.concat paths.Platform.Paths.cache "npm")
+      (plugin_cache_key spec)
+  in
+  let generations =
+    try
+      Sys.readdir base |> Array.to_list
+      |> List.filter_map int_of_string_opt
+      |> List.sort compare
+    with Sys_error _ -> []
+  in
+  match List.rev generations with
+  | latest :: _ -> Filename.concat base (string_of_int latest)
+  | [] -> Filename.concat base "1"
+
+(* handlers/plugin/list.ts configured TUI rows: entries from the
+   merged cli config (file + OPENCODE_CLI_CONFIG_CONTENT); skipped
+   directives drop out, a local directory lists only with a TUI
+   entrypoint, and a package lists only when installed in the npm
+   cache with a TUI entrypoint (npm.resolve + Host.resolve). *)
+let tui_plugin_rows paths =
+  let config_path = Filename.concat paths.Platform.Paths.config "cli.json" in
+  cli_config_plugins config_path
+  |> List.filter_map plugin_entry_target
+  |> List.filter (fun target -> not (Plugin.is_skipped_target target))
+  |> dedup_targets
+  |> List.filter_map (fun target ->
+         let local =
+           if String.starts_with ~prefix:"file://" target then
+             Some (String.sub target 7 (String.length target - 7))
+           else if
+             String.starts_with ~prefix:"./" target
+             || String.starts_with ~prefix:"../" target
+           then Some (Filename.concat paths.Platform.Paths.config target)
+           else if String.starts_with ~prefix:"/" target then Some target
+           else None
+         in
+         match local with
+         | Some directory ->
+             let directory = Plugin.normalize_path directory in
+             if
+               is_directory directory
+               && (Plugin.resolve_entrypoints directory).Plugin.tui <> None
+             then
+               Some
+                 { Plugin.target = directory; version = Some "local" }
+             else None
+         | None -> (
+             match plugin_target_kind target with
+             | `Invalid -> None
+             | kind ->
+                 let name =
+                   match kind with `Registry name -> name | _ -> target
+                 in
+                 let directory =
+                   Filename.concat
+                     (Filename.concat (plugin_install_dir paths target)
+                        "node_modules")
+                     name
+                 in
+                 if
+                   not (is_directory directory)
+                   || (Plugin.resolve_entrypoints ~name directory).Plugin.tui
+                      = None
+                 then None
+                 else
+                   let version =
+                     match
+                       (try
+                          Some
+                            (read_file
+                               (Filename.concat directory "package.json"))
+                        with Sys_error _ -> None)
+                     with
+                     | Some text -> (
+                         match Json.parse text with
+                         | Ok json -> (
+                             match Json.find "version" json with
+                             | Some (Json.String version) -> Some version
+                             | _ -> None)
+                         | Error _ -> None)
+                     | None -> None
+                   in
+                   Some { Plugin.target; version }))
+
+let plugin_list_command args =
   if has_help args then begin
-    print_string help;
+    print_string plugin_list_help;
     0
   end
   else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~command:"opencode plugin list" ~value_flags:[]
+        ~bool_flags:[ "--builtin" ] args
+    with
+    | Error message -> error_exit plugin_list_help message
+    | Ok parsed ->
+        require_positionals ~help:plugin_list_help ~max:0 parsed;
+        match explicit_server_endpoint parsed with
+        | Error message ->
+            raise
+              (server_connection_error ~handler:"plugin.list"
+                 ~chunk:"chunk-a1hjtrtz.js" ~resolve_at:"2:1572"
+                 ~definition_at:"2:1515" message)
+        | Ok (Some endpoint) -> (
+            match remote_data endpoint ~method_:"GET" "/api/plugin" None with
+            | Error message -> prerr_endline message; 1
+            | Ok (Json.Array rows) ->
+                let builtin = has_bool parsed "--builtin" in
+                let plugins =
+                  List.map
+                    (fun row ->
+                      let source =
+                        match Json.find "source" row with
+                        | Some source -> (
+                            match remote_string source "type" with
+                            | Some "package" ->
+                                Plugin.Package
+                                  {
+                                    target =
+                                      Option.value
+                                        (remote_string source "target")
+                                        ~default:"-";
+                                    version = remote_string source "version";
+                                    outdated = false;
+                                    updating = false;
+                                  }
+                            | Some "local" ->
+                                Plugin.Local
+                                  (Option.value
+                                     (remote_string source "path")
+                                     ~default:"-")
+                            | Some "sdk" -> Plugin.Sdk
+                            | _ -> Plugin.Builtin)
+                        | None -> Plugin.Builtin
+                      in
+                      {
+                        Plugin.id = remote_string row "id";
+                        source;
+                        features = Plugin.no_features;
+                        state = Plugin.Active;
+                      })
+                    rows
+                in
+                print_endline (Plugin.list_output ~builtin plugins []);
+                0
+            | Ok _ -> prerr_endline "Invalid response from server"; 1)
+        | Ok None ->
+        let ctx = load_context () in
+        let plugins = plugins_of_ctx ctx in
+        print_endline
+          (Plugin.list_output ~builtin:(has_bool parsed "--builtin") plugins
+             (tui_plugin_rows (Platform.Paths.current ())));
+        close_context ctx;
+        0
+
+(* --- plugin add/check/update/remove (handlers/plugin/*.ts) --- *)
+
+let mkdir_p path =
+  let rec go dir =
+    if dir = "" || dir = "." || Sys.file_exists dir then ()
+    else begin
+      go (Filename.dirname dir);
+      try Unix.mkdir dir 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+    end
+  in
+  go path
+
+let write_file_atomic path text =
+  mkdir_p (Filename.dirname path);
+  let temporary = path ^ ".tmp" in
+  let channel = open_out_bin temporary in
+  output_string channel text;
+  close_out channel;
+  Unix.rename temporary path
+
+let run_capture argv =
+  let out_path = Filename.temp_file "opencode-plugin-" ".log" in
+  let fd = Unix.openfile out_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 in
+  let status =
+    try
+      let pid =
+        Platform.Process.create_process argv.(0) argv Unix.stdin fd fd
+      in
+      snd (Unix.waitpid [] pid)
+    with Unix.Unix_error _ -> Unix.WEXITED 127
+  in
+  Unix.close fd;
+  let output = try read_file out_path with Sys_error _ -> "" in
+  (try Sys.remove out_path with Sys_error _ -> ());
+  (status, output)
+
+(* Npm.add: install into cache/npm/<key>/<generation> with scripts
+   ignored; an existing install is reused. *)
+let plugin_install paths spec =
+  let dir = plugin_install_dir paths spec in
+  let name =
+    match plugin_target_kind spec with `Registry name -> name | _ -> spec
+  in
+  let installed = Filename.concat (Filename.concat dir "node_modules") name in
+  if Sys.file_exists installed then Ok installed
   else begin
-    prerr_endline (Lite_stub.unavailable "plugins");
-    1
+    mkdir_p dir;
+    let manifest = Filename.concat dir "package.json" in
+    if not (Sys.file_exists manifest) then
+      write_file_atomic manifest "{\"private\":true}\n";
+    let status, output =
+      run_capture
+        [| "npm"; "install"; "--prefix"; dir; "--ignore-scripts";
+           "--no-audit"; "--no-fund"; "--save-exact"; spec |]
+    in
+    match status with
+    | Unix.WEXITED 0 when Sys.file_exists installed -> Ok installed
+    | _ ->
+        (* git specs install under their real package name *)
+        let modules = Filename.concat dir "node_modules" in
+        let found =
+          try
+            Sys.readdir modules |> Array.to_list
+            |> List.find_map (fun entry ->
+                   let candidate = Filename.concat modules entry in
+                   if entry = ".package-lock.json" then None
+                   else if String.starts_with ~prefix:"@" entry then
+                     try
+                       Sys.readdir candidate |> Array.to_list
+                       |> List.find_map (fun sub ->
+                              Some (Filename.concat candidate sub))
+                     with Sys_error _ -> None
+                   else Some candidate)
+          with Sys_error _ -> None
+        in
+        (match (status, found) with
+        | Unix.WEXITED 0, Some directory -> Ok directory
+        | _ ->
+            Error
+              (Printf.sprintf "Failed to install %s%s" spec
+                 (let detail =
+                    (* npm error 404 Not Found - GET <url> - Not found *)
+                    let lines = String.split_on_char '\n' output in
+                    let strip line =
+                      let line = String.trim line in
+                      if String.starts_with ~prefix:"npm error " line then
+                        String.sub line 10 (String.length line - 10)
+                      else line
+                    in
+                    match
+                      List.find_opt
+                        (fun line ->
+                          let line = strip line in
+                          String.contains line '-'
+                          && (String.starts_with ~prefix:"404 " line
+                             || String.starts_with ~prefix:"E404" line
+                             || String.starts_with ~prefix:"ENOTFOUND" line))
+                        lines
+                    with
+                    | Some line -> strip line
+                    | None -> (
+                        match
+                          List.find_opt
+                            (fun line ->
+                              String.starts_with ~prefix:"npm error "
+                                (String.trim line)
+                              && not
+                                   (String.starts_with
+                                      ~prefix:"npm error code"
+                                      (String.trim line))
+                              && not
+                                   (String.starts_with
+                                      ~prefix:"npm error A complete log"
+                                      (String.trim line)))
+                            lines
+                        with
+                        | Some line -> strip line
+                        | None -> String.trim output)
+                  in
+                  if detail = "" then "" else ": " ^ detail)))
   end
 
-let plugin_list_command args = plugin_lite_command plugin_list_help args
-let plugin_add_command args = plugin_lite_command plugin_add_help args
-let plugin_check_command args = plugin_lite_command plugin_check_help args
-let plugin_update_command args = plugin_lite_command plugin_update_help args
-let plugin_remove_command args = plugin_lite_command plugin_remove_help args
+let () =
+  plugin_install_hook :=
+    Some
+      (fun spec ->
+        let paths = Platform.Paths.current () in
+        match plugin_install paths spec with
+        | Error _ as error -> error
+        | Ok directory ->
+            let name =
+              match plugin_target_kind spec with
+              | `Registry name -> Some name
+              | _ -> Plugin.package_name directory
+            in
+            Ok (directory, name))
+
+let plugins_of_config_text path =
+  match (try Some (read_file path) with Sys_error _ -> None) with
+  | None -> Ok (`Missing, [])
+  | Some text -> (
+      match Json.parse text with
+      | Ok (Json.Object fields) -> (
+          match List.assoc_opt "plugins" fields with
+          | None -> Ok (`Present (text, fields), [])
+          | Some (Json.Array entries) -> Ok (`Present (text, fields), entries)
+          | Some _ -> Error (Plugin.invalid_plugins_configuration path))
+      | _ -> Error (Plugin.invalid_global_configuration path))
+
+let entry_matches spec = function
+  | Json.String entry -> entry = spec
+  | Json.Object fields -> List.assoc_opt "package" fields = Some (Json.String spec)
+  | _ -> false
+
+(* writePluginConfig/removePluginConfig edit the JSONC document in
+   place (jsonc-parser modify/applyEdits): comments and formatting
+   outside the plugins array survive. *)
+let write_plugins path text entries =
+  let updated =
+    match Jsonc_edit.modify text [ "plugins" ] (Json.Array entries) with
+    | Some updated -> updated
+    | None ->
+        Json.to_string_pretty
+          (Json.Object [ ("plugins", Json.Array entries) ])
+  in
+  write_file_atomic path
+    (if String.ends_with ~suffix:"\n" updated then updated
+     else updated ^ "\n")
+
+(* writePluginConfig: returns whether the config changed. *)
+let write_plugin_config path spec =
+  match plugins_of_config_text path with
+  | Error _ as error -> error
+  | Ok (`Missing, _) ->
+      write_plugins path "{}" [ Json.String spec ];
+      Ok true
+  | Ok (`Present (text, _), entries) ->
+      if List.exists (entry_matches spec) entries then Ok false
+      else begin
+        (* add.ts configured(): a previous registry entry for the
+           same package (name or name@spec) is replaced in place,
+           preserving object options; never duplicated. *)
+        let previous =
+          match plugin_target_kind spec with
+          | `Registry name ->
+              List.find_opt
+                (fun entry ->
+                  match plugin_entry_target entry with
+                  | Some target ->
+                      target = name
+                      || (String.starts_with ~prefix:(name ^ "@") target
+                          && plugin_target_kind target = `Registry name)
+                  | None -> false)
+                entries
+          | _ -> None
+        in
+        let entries =
+          match previous with
+          | None -> entries @ [ Json.String spec ]
+          | Some old ->
+              List.map
+                (fun entry ->
+                  if entry <> old then entry
+                  else
+                    match entry with
+                    | Json.Object fields ->
+                        Json.Object
+                          (List.map
+                             (fun (key, value) ->
+                               if key = "package" then
+                                 (key, Json.String spec)
+                               else (key, value))
+                             fields)
+                    | _ -> Json.String spec)
+                entries
+        in
+        write_plugins path text entries;
+        Ok true
+      end
+
+let remove_plugin_config path spec =
+  match plugins_of_config_text path with
+  | Error _ as error -> error
+  | Ok (`Missing, _) -> Ok false
+  | Ok (`Present (text, _), entries) ->
+      if not (List.exists (entry_matches spec) entries) then Ok false
+      else begin
+        write_plugins path text
+          (List.filter (fun entry -> not (entry_matches spec entry)) entries);
+        Ok true
+      end
+
+let tui_config_path paths = Filename.concat paths.Platform.Paths.config "cli.json"
+
+let plugin_add_command args =
+  if has_help args then begin
+    print_string plugin_add_help;
+    0
+  end
+  else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~server_flags:false ~command:"opencode plugin add"
+        ~value_flags:[] ~bool_flags:[] args
+    with
+    | Error message -> error_exit plugin_add_help message
+    | Ok parsed -> (
+        require_positionals ~help:plugin_add_help ~max:1 parsed;
+        match parsed.positionals with
+        | [] -> error_exit plugin_add_help "Missing required argument: package"
+        | package :: _ -> (
+            match plugin_target_kind package with
+            | `Invalid ->
+                raise
+                  (handler_fail Plugin.add_target_error
+                     [ "at <anonymous> \
+                        (/$bunfs/root/chunk-6ab9x9ba.js:2:1306)";
+                       "at cli.plugin.add \
+                        (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+                       "at cli.plugin.add (definition) \
+                        (/$bunfs/root/chunk-6ab9x9ba.js:2:1220)" ])
+            | _ -> (
+                let paths = Platform.Paths.current () in
+                match plugin_install paths package with
+                | Error message ->
+                    (* Npm.add failure: NpmInstallFailedError with
+                       the registry cause (util/npm.ts). *)
+                    let detail =
+                      let prefix = "Failed to install " ^ package in
+                      if String.starts_with ~prefix message then
+                        let rest =
+                          String.sub message (String.length prefix)
+                            (String.length message - String.length prefix)
+                        in
+                        if String.starts_with ~prefix:": " rest then
+                          String.sub rest 2 (String.length rest - 2)
+                        else rest
+                      else message
+                    in
+                    raise
+                      (Handler_pretty
+                         ( Fail,
+                           Printf.sprintf
+                             "NpmInstallFailedError: Failed to install %s: %s\n\
+                             \    at catch (/$bunfs/root/chunk-v9c2w6hg.js:3:3481)\n\
+                             \    at Npm.reify (/$bunfs/root/chunk-v9c2w6hg.js:3:3520)\n\
+                             \    at Npm.add (/$bunfs/root/chunk-6ab9x9ba.js:2:1408)\n\
+                             \    at Npm.add (definition) (/$bunfs/root/chunk-v9c2w6hg.js:3:5246)\n\
+                             \    at cli.plugin.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n\
+                             \    at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220) {\n\
+                             \  [cause]: G_: %s\n\
+                             \      at <anonymous> (/$bunfs/root/chunk-4ysedf75.js:32:1158)\n\
+                             \      at processTicksAndRejections (native:7:39)\n}"
+                             package detail detail ))
+                | Ok directory -> (
+                    let name =
+                      match plugin_target_kind package with
+                      | `Registry name -> Some name
+                      | _ -> Plugin.package_name directory
+                    in
+                    let entrypoints =
+                      Plugin.resolve_entrypoints ?name directory
+                    in
+                    let target = Plugin.configuration_target entrypoints in
+                    (match target with
+                     | Some _ ->
+                         Option.iter prerr_endline
+                           (Plugin.legacy_gui_warning_for package entrypoints)
+                     | None -> ());
+                    match target with
+                    | None ->
+                        prerr_endline
+                          (Printf.sprintf
+                             "Error: Plugin package has no server, GUI, or TUI entrypoint: %s"
+                             package);
+                        1
+                    | Some Plugin.Server_config -> (
+                        let config_path =
+                          Mcp.resolve_config_path paths.config
+                        in
+                        match write_plugin_config config_path package with
+                        | Error message ->
+                            prerr_endline ("Error: " ^ message);
+                            1
+                        | Ok changed ->
+                            print_endline
+                              (Plugin.added_message ~package ~config_path
+                                 ~changed);
+                            0)
+                    | Some Plugin.Tui_config -> (
+                        let config_path = tui_config_path paths in
+                        match write_plugin_config config_path package with
+                        | Error message ->
+                            prerr_endline ("Error: " ^ message);
+                            1
+                        | Ok _ ->
+                            print_endline
+                              (Plugin.tui_added_message ~package ~config_path);
+                            0)))))
+
+let plugin_remove_command args =
+  if has_help args then begin
+    print_string plugin_remove_help;
+    0
+  end
+  else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~server_flags:false ~command:"opencode plugin remove"
+        ~value_flags:[] ~bool_flags:[] args
+    with
+    | Error message -> error_exit plugin_remove_help message
+    | Ok parsed -> (
+        require_positionals ~help:plugin_remove_help ~max:1 parsed;
+        match parsed.positionals with
+        | [] ->
+            error_exit plugin_remove_help "Missing required argument: package"
+        | package :: _ -> (
+            let paths = Platform.Paths.current () in
+            let config_path = Mcp.resolve_config_path paths.config in
+            match remove_plugin_config config_path package with
+            | Error message ->
+                prerr_endline ("Error: " ^ message);
+                1
+            | Ok server -> (
+                let tui_path = tui_config_path paths in
+                match remove_plugin_config tui_path package with
+                | Error message ->
+                    prerr_endline ("Error: " ^ message);
+                    1
+                | Ok tui ->
+                    let removed =
+                      (if server then [ config_path ] else [])
+                      @ if tui then [ tui_path ] else []
+                    in
+                    print_endline
+                      (Plugin.removed_message ~package ~paths:removed);
+                    0)))
+
+(* inventory.inspect: configured package plugins from the global
+   (server) config and the TUI cli config; installed version from
+   the npm cache, outdated via the registry dist-tag when the
+   target follows latest/a range. *)
+let plugin_inventory ctx paths selected =
+  let entries, _ = Plugin.entries_of_config ctx.config in
+  (* Server entries arrive already merged across config documents
+     in load order (global < project < OPENCODE_CONFIG_CONTENT,
+     plugins concatenated), so a later "-target" remove operation
+     from the env content drops an earlier file entry and a later
+     add re-adds it (config/plugin/source.ts operations). *)
+  let server_targets =
+    entries
+    |> List.filter_map (fun entry ->
+           match Plugin.operation_of_entry entry with
+           | Ok operation -> Some operation
+           | Error _ -> None)
+    |> Plugin.apply_operations
+    |> List.filter_map (function
+         | Plugin.Add { target; _ }
+           when not (Plugin.is_skipped_target target)
+                && plugin_target_kind target <> `Invalid ->
+             Some target
+         | _ -> None)
+    |> dedup_targets
+  in
+  (* TUI entries come from the merged cli config: the
+     OPENCODE_CLI_CONFIG_CONTENT plugins array replaces cli.json's
+     (see cli_config_plugins); "-target" here is only a skipped
+     directive, it does not remove an earlier TUI entry. *)
+  let tui_targets =
+    cli_config_plugins (tui_config_path paths)
+    |> List.filter_map plugin_entry_target
+    |> List.filter (fun target ->
+           not (Plugin.is_skipped_target target)
+           && plugin_target_kind target <> `Invalid)
+    |> dedup_targets
+  in
+  let item runtime target =
+    let dir = plugin_install_dir paths target in
+    let name =
+      match plugin_target_kind target with
+      | `Registry name -> name
+      | _ -> target
+    in
+    let manifest =
+      Filename.concat
+        (Filename.concat (Filename.concat dir "node_modules") name)
+        "package.json"
+    in
+    let version =
+      match (try Some (read_file manifest) with Sys_error _ -> None) with
+      | Some text -> (
+          match Json.parse text with
+          | Ok json -> (
+              match Json.find "version" json with
+              | Some (Json.String version) ->
+                  Some (Plugin.display_version version)
+              | _ -> None)
+          | Error _ -> None)
+      | None -> None
+    in
+    (* npm.check: unpinned/latest registry targets compare the
+       installed version against the registry latest dist-tag;
+       pinned specs and git targets are not outdated. *)
+    let outdated, error =
+      match (plugin_target_kind target, version) with
+      | `Registry name, Some installed
+        when plugin_cache_key target = name ^ "@latest" -> (
+          let encoded =
+            String.concat "%2f" (String.split_on_char '/' name)
+          in
+          let registry_url = "https://registry.npmjs.org/" ^ encoded in
+          let status, output =
+            (* Http_engine (sqrequest, curl fallback); -fsSL =
+               follow redirects, non-2xx fails. *)
+            match
+              Http_engine.request ~method_:"GET" ~url:registry_url
+                ~headers:[] ~body:None ~redirects:20
+                ~curl_argv:(fun _config ->
+                  [ "curl"; "-fsSL"; "--max-time"; "15"; registry_url ])
+                ~deadline:(Unix.gettimeofday () +. 15.0)
+                ()
+            with
+            | Error message -> (Unix.WEXITED 1, message)
+            | Ok collected -> (
+                match collected.engine with
+                | Sqrequest.Curl -> (collected.status, collected.raw)
+                | Sqrequest.Sqrequest _ -> (
+                    match Http_engine.split_head collected.raw with
+                    | Some (code, _headers, body)
+                      when code >= 200 && code < 300 ->
+                        (Unix.WEXITED 0, body)
+                    | Some (code, _headers, _body) ->
+                        ( Unix.WEXITED 22,
+                          Printf.sprintf
+                            "curl: (22) The requested URL returned error: %d"
+                            code )
+                    | None -> (Unix.WEXITED 1, collected.stderr)))
+          in
+          match status with
+          | Unix.WEXITED 0 -> (
+              match Json.parse output with
+              | Ok json -> (
+                  match
+                    Json.find "dist-tags" json
+                    |> Option.map (Json.find "latest")
+                    |> Option.join
+                  with
+                  | Some (Json.String latest) ->
+                      (Plugin.display_version latest <> installed, None)
+                  | _ -> (false, Some "registry response has no latest"))
+              | Error _ -> (false, Some "registry response is not JSON"))
+          | _ ->
+              ( false,
+                Some
+                  (let text = String.trim output in
+                   if text = "" then "registry check failed" else text) ))
+      | _ -> (false, None)
+    in
+    { Plugin.runtime; target; name = target; version; outdated; error }
+  in
+  let items =
+    List.map (item Plugin.Server) server_targets
+    @ List.map (item Plugin.Tui) tui_targets
+  in
+  match selected with
+  | None -> Ok items
+  | Some target -> (
+      match List.filter (fun (i : Plugin.inventory_item) -> i.target = target) items with
+      | [] -> Error (Plugin.not_configured target)
+      | items -> Ok items)
+
+let plugin_check_command args =
+  if has_help args then begin
+    print_string plugin_check_help;
+    0
+  end
+  else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~command:"opencode plugin check" ~value_flags:[]
+        ~bool_flags:[] args
+    with
+    | Error message -> error_exit plugin_check_help message
+    | Ok parsed ->
+        require_positionals ~help:plugin_check_help ~max:1 parsed;
+        let ctx = load_context () in
+        let paths = Platform.Paths.current () in
+        let selected =
+          match parsed.positionals with [] -> None | target :: _ -> Some target
+        in
+        let result = plugin_inventory ctx paths selected in
+        close_context ctx;
+        (match result with
+        | Error message ->
+            raise
+              (handler_fail message
+                 [ "at <anonymous> \
+                    (/$bunfs/root/chunk-93ndear0.js:2:1642)";
+                   "at cli.plugin.inspect \
+                    (/$bunfs/root/chunk-93jmm3pb.js:2:1360)";
+                   "at cli.plugin.inspect (definition) \
+                    (/$bunfs/root/chunk-93ndear0.js:2:339)";
+                   "at cli.plugin.check \
+                    (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+                   "at cli.plugin.check (definition) \
+                    (/$bunfs/root/chunk-93jmm3pb.js:2:1312)" ])
+        | Ok items ->
+            print_endline (Plugin.check_output items);
+            if List.exists (fun (i : Plugin.inventory_item) -> i.error <> None) items
+            then 1
+            else 0)
+
+let plugin_update_command args =
+  if has_help args then begin
+    print_string plugin_update_help;
+    0
+  end
+  else if has_version args then print_version ()
+  else
+    match
+      parse_spec ~command:"opencode plugin update" ~value_flags:[]
+        ~bool_flags:[] args
+    with
+    | Error message -> error_exit plugin_update_help message
+    | Ok parsed ->
+        require_positionals ~help:plugin_update_help ~max:1 parsed;
+        let ctx = load_context () in
+        let paths = Platform.Paths.current () in
+        let selected =
+          match parsed.positionals with [] -> None | target :: _ -> Some target
+        in
+        let result = plugin_inventory ctx paths selected in
+        close_context ctx;
+        (match result with
+        | Error message ->
+            raise
+              (handler_fail message
+                 [ "at <anonymous> \
+                    (/$bunfs/root/chunk-93ndear0.js:2:1642)";
+                   "at cli.plugin.inspect \
+                    (/$bunfs/root/chunk-j8trqj22.js:2:1385)";
+                   "at cli.plugin.inspect (definition) \
+                    (/$bunfs/root/chunk-93ndear0.js:2:339)";
+                   "at cli.plugin.update \
+                    (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+                   "at cli.plugin.update (definition) \
+                    (/$bunfs/root/chunk-j8trqj22.js:2:1336)" ])
+        | Ok items ->
+            List.iter
+              (fun (item : Plugin.inventory_item) ->
+                match item.error with
+                | Some error ->
+                    prerr_endline (Plugin.check_failed_message item error)
+                | None -> ())
+              items;
+            let outdated =
+              List.filter (fun (i : Plugin.inventory_item) -> i.outdated) items
+            in
+            if outdated = [] then begin
+              print_endline Plugin.no_updates_available;
+              if
+                List.exists
+                  (fun (i : Plugin.inventory_item) -> i.error <> None)
+                  items
+              then 1
+              else 0
+            end
+            else
+              List.fold_left
+                (fun code (item : Plugin.inventory_item) ->
+                  (* Update installs into a fresh generation. *)
+                  let base =
+                    Filename.concat
+                      (Filename.concat paths.cache "npm")
+                      (plugin_cache_key item.target)
+                  in
+                  let next =
+                    let generations =
+                      try
+                        Sys.readdir base |> Array.to_list
+                        |> List.filter_map int_of_string_opt
+                      with Sys_error _ -> []
+                    in
+                    List.fold_left max 0 generations + 1
+                  in
+                  let dir = Filename.concat base (string_of_int next) in
+                  mkdir_p dir;
+                  write_file_atomic
+                    (Filename.concat dir "package.json")
+                    "{\"private\":true}\n";
+                  let status, output =
+                    run_capture
+                      [| "npm"; "install"; "--prefix"; dir;
+                         "--ignore-scripts"; "--no-audit"; "--no-fund";
+                         "--save-exact"; item.target |]
+                  in
+                  match status with
+                  | Unix.WEXITED 0 ->
+                      print_endline (Plugin.updated_message item);
+                      code
+                  | _ ->
+                      prerr_endline
+                        (Plugin.update_failed_message item
+                           (String.trim output));
+                      1)
+                0 outdated)
+
+(* plugins.tsx check/update: check re-queries the registry for the
+   whole inventory and returns fresh entries (outdated flags
+   applied directly); update installs the target into a fresh
+   generation then refetches. Toggle is local TUI gating. *)
+let tui_plugin_registrations :
+    (string, Tui_feature.tui_plugin_registration) Hashtbl.t =
+  Hashtbl.create 16
+
+let tui_config_targets paths =
+  cli_config_plugins (tui_config_path paths)
+  |> List.filter_map plugin_entry_target
+
+let tui_plugin_enabled paths id =
+  Plugin.tui_enabled_of_targets (tui_config_targets paths) id
+
+let plugin_entries_checked ctx paths =
+  match plugin_inventory ctx paths None with
+  | Error message -> Error message
+  | Ok items ->
+      let infos =
+        List.map
+          (fun (info : Plugin.info) ->
+            match info.source with
+            | Plugin.Package package -> (
+                match
+                  List.find_opt
+                    (fun (item : Plugin.inventory_item) ->
+                      item.target = package.target)
+                    items
+                with
+                | Some item ->
+                    {
+                      info with
+                      source =
+                        Plugin.Package
+                          {
+                            package with
+                            version = item.version;
+                            outdated = item.outdated;
+                          };
+                      state =
+                        (match item.error with
+                         | Some error -> Plugin.Failed { error; ref_ = None }
+                         | None -> info.state);
+                    }
+                | None -> info)
+            | _ -> info)
+          (plugins_of_ctx ctx)
+      in
+      Ok
+        (List.map
+           (fun (entry : Tui_feature.plugin_entry) ->
+             (* A session toggle is local gating and never
+                rewrites the config these entries are built
+                from: without the registration override a
+                check/update resurrects a toggled-off plugin
+                as "active" (host still deactivated) and the
+                next toggle press inverts against the backend.
+                A failed entry keeps its failed status. *)
+             match entry.id with
+             | Some id
+               when entry.runtime = `Tui
+                    && (entry.status = "active"
+                       || entry.status = "inactive") -> (
+                 match Hashtbl.find_opt tui_plugin_registrations id with
+                 | Some reg ->
+                     {
+                       entry with
+                       status =
+                         (if reg.Tui_feature.plugin_active then "active"
+                          else "inactive");
+                     }
+                 | None -> entry)
+             | _ -> entry)
+           (Tui_feature.builtin_plugin_entries
+              ~active:
+                (List.filter (tui_plugin_enabled paths)
+                   Tui_feature.builtin_tui_plugins)
+           @ List.map
+               (fun (entry : Tui_feature.plugin_entry) ->
+                 match entry.id with
+                 | Some id
+                   when entry.runtime = `Tui
+                        && entry.status = "active"
+                        && not (tui_plugin_enabled paths id) ->
+                     { entry with status = "inactive" }
+                 | _ -> entry)
+               (Tui_feature.plugin_entries_of_infos infos)))
+
+let plugin_update_install paths (item : Plugin.inventory_item) =
+  (* Update installs into a fresh generation. *)
+  let base =
+    Filename.concat
+      (Filename.concat paths.Platform.Paths.cache "npm")
+      (plugin_cache_key item.target)
+  in
+  let next =
+    let generations =
+      try
+        Sys.readdir base |> Array.to_list
+        |> List.filter_map int_of_string_opt
+      with Sys_error _ -> []
+    in
+    List.fold_left max 0 generations + 1
+  in
+  let dir = Filename.concat base (string_of_int next) in
+  mkdir_p dir;
+  write_file_atomic
+    (Filename.concat dir "package.json")
+    "{\"private\":true}\n";
+  let status, output =
+    run_capture
+      [| "npm"; "install"; "--prefix"; dir; "--ignore-scripts";
+         "--no-audit"; "--no-fund"; "--save-exact"; item.target |]
+  in
+  match status with
+  | Unix.WEXITED 0 -> Ok ()
+  | _ -> Error (Plugin.update_failed_message item (String.trim output))
+
+(* External TUI plugins are OCaml executables speaking NDJSON
+   (Tui_plugin_js): activate loads + setup, deactivate cleanup.
+   JS/TS TUI entries fail load with a migration error recorded
+   in tui_plugin_failed; Bun/Node is never spawned. *)
+let tui_plugin_hosts : (string, Tui_plugin_js.loaded) Hashtbl.t =
+  Hashtbl.create 16
+
+
+(* Enable order of loaded TUI plugin hosts (plugin/context.tsx
+   registrations record order): slot claims compose, commands
+   register, pending dialogs present, and dispatch resolves in
+   this order, never Hashtbl iteration order. *)
+let tui_plugin_order : string list ref = ref []
+
+let tui_plugin_remember id =
+  if not (List.mem id !tui_plugin_order) then
+    tui_plugin_order := !tui_plugin_order @ [ id ]
+
+let tui_plugin_forget id =
+  tui_plugin_order := List.filter (fun other -> other <> id) !tui_plugin_order
+
+let tui_plugin_ordered_hosts () =
+  Hashtbl.fold (fun id loaded acc -> (id, loaded) :: acc) tui_plugin_hosts []
+  |> Tui_plugin_js.in_enable_order !tui_plugin_order fst
+  |> List.map snd
+
+(* Startup activation runs on two threads (early local load,
+   then again after deferred package install): serialize the
+   hook so both cannot pass the hosts check for the same id
+   and spawn duplicate plugin processes. *)
+let tui_plugin_load_mutex = Mutex.create ()
+
+let tui_plugin_entry_of_info (info : Plugin.info) =
+  match info.source with
+  | Plugin.Local path -> Some path
+  | Plugin.Package { target; _ } ->
+      let paths = Platform.Paths.current () in
+      let dir = plugin_install_dir paths target in
+      let name =
+        match plugin_target_kind target with
+        | `Registry name -> name
+        | _ -> target
+      in
+      Some (Filename.concat (Filename.concat dir "node_modules") name)
+  | Plugin.Builtin | Plugin.Sdk -> None
+
+let tui_plugin_entry_of_id ctx id =
+  List.find_map
+    (fun (info : Plugin.info) ->
+      if info.id = Some id then tui_plugin_entry_of_info info else None)
+    (plugins_of_ctx ctx)
+
+let () =
+  tui_plugin_startup_hook :=
+    Some
+      (fun ctx ->
+        tui_plugin_ctx := Some ctx;
+        Mutex.lock tui_plugin_load_mutex;
+        Fun.protect
+          ~finally:(fun () -> Mutex.unlock tui_plugin_load_mutex)
+          (fun () ->
+            (* One inventory scan + one cli.json read for the
+               whole batch: entry_of_id/enabled per plugin
+               rescanned the plugin directories and re-read the
+               config for every plugin. *)
+            let targets = tui_config_targets (Platform.Paths.current ()) in
+            List.iter
+              (fun (info : Plugin.info) ->
+                match (info.id, info.state) with
+                | Some id, Plugin.Active
+                  when info.features.tui
+                       && Plugin.tui_enabled_of_targets targets id
+                       && not (Hashtbl.mem tui_plugin_hosts id) -> (
+                    let already_inactive =
+                      match Hashtbl.find_opt tui_plugin_registrations id with
+                      | Some reg -> not reg.Tui_feature.plugin_active
+                      | None -> false
+                    in
+                    if not already_inactive then
+                      match tui_plugin_entry_of_info info with
+                      | None -> ()
+                      | Some entry -> (
+                          let load_started = Unix.gettimeofday () in
+                          let result =
+                            Tui_plugin_js.load
+                              ~on_reverse:Plugin_wiring.on_reverse entry
+                          in
+                          Tui_util.timing_log
+                            ("plugins.tui_load_one " ^ id) load_started;
+                          match result with
+                          | Ok loaded ->
+                              Hashtbl.remove tui_plugin_failed id;
+                              Hashtbl.replace tui_plugin_hosts id loaded;
+                              tui_plugin_remember id;
+                              let reg =
+                                Tui_feature.tui_plugin_register id
+                              in
+                              Hashtbl.replace tui_plugin_registrations id
+                                { reg with plugin_active = true }
+                          | Error message ->
+                              Hashtbl.replace tui_plugin_failed id message))
+                | _ -> ())
+              (plugins_of_ctx ctx);
+            tui_plugins_started := true));
+  tui_plugin_commands_hook :=
+    Some
+      (fun () ->
+        List.fold_left
+          (fun acc (loaded : Tui_plugin_js.loaded) ->
+            if not loaded.alive then acc
+            else
+              (* custom layer modes are reachable only while the
+                 plugin holds the mode (keymap.mode.push) *)
+              let mode_reachable mode =
+                List.mem mode [ "base"; "global"; "modal"; "autocomplete" ]
+                || List.mem mode loaded.modes
+              in
+              let commands =
+                List.map
+                  (fun (c : Tui_plugin_js.command) ->
+                    (* tag the owner before flattening: the
+                       completion gate needs it to hide this
+                       plugin's slash commands while toggled
+                       off, snapshot timing notwithstanding *)
+                    let c = { c with owner = Some loaded.plugin_id } in
+                    if mode_reachable c.layer_mode then c
+                    else { c with layer_enabled = false })
+                  loaded.commands
+              in
+              let bindings =
+                List.map
+                  (fun (b : Tui_plugin_js.layer_binding) ->
+                    {
+                      Tui_plugin_js.owner = Some loaded.plugin_id;
+                      key = "binding:" ^ b.binding_id;
+                      id = Some b.binding_id;
+                      title = None;
+                      description = None;
+                      group = None;
+                      slash_name = None;
+                      slash_aliases = [];
+                      slash_arguments = false;
+                      prompt_prefix = None;
+                      context_menu = None;
+                      bind = None;
+                      bind_disabled = false;
+                      palette = false;
+                      suggested = false;
+                      enabled = true;
+                      layer_mode = b.binding_mode;
+                      layer_priority = b.binding_priority;
+                      layer_enabled =
+                        b.binding_enabled && mode_reachable b.binding_mode;
+                      layer_target = None;
+                      layer_target_active = b.binding_target_active;
+                    })
+                  loaded.bindings
+              in
+              acc @ commands @ bindings)
+          [] (tui_plugin_ordered_hosts ()));
+  tui_plugin_pending_dialogs_hook :=
+    Some
+      (fun on_dialog ->
+        let presented = ref false in
+        let setup_toasts = ref [] in
+        List.iter
+          (fun (loaded : Tui_plugin_js.loaded) ->
+            (* A panel dispatch in flight on its own thread owns
+               this host's pipe and dialog surface: presenting a
+               queued dialog now would race its dialog_result
+               writes and split terminal keys. Next tick. *)
+            if loaded.alive && not (Tui_plugin_js.request_in_flight loaded)
+            then begin
+              (* ui.toast.show during setup shows once the TUI
+                 is up, in enable order *)
+              setup_toasts := !setup_toasts @ loaded.toasts;
+              loaded.toasts <- [];
+              List.iter
+                (fun (seq, request) ->
+                  presented := true;
+                  let answer = on_dialog request in
+                  Tui_plugin_js.answer_pending_dialog loaded seq answer)
+                loaded.pending_dialogs
+            end)
+          (tui_plugin_ordered_hosts ());
+        (!presented, !setup_toasts));
+  tui_plugin_slots_hook :=
+    Some
+      (fun input ->
+        List.fold_left
+          (fun (texts, events) (loaded : Tui_plugin_js.loaded) ->
+            if loaded.alive then
+              let fresh, raised =
+                Tui_plugin_js.render_slots loaded input
+              in
+              (texts @ fresh, events @ raised)
+            else (texts, events))
+          ([], []) (tui_plugin_ordered_hosts ()));
+  tui_plugin_panel_hook :=
+    Some
+      (fun () ->
+        List.fold_left
+          (fun acc (loaded : Tui_plugin_js.loaded) ->
+            match (acc, loaded.panel_state) with
+            | Some _, _ -> acc
+            | None, Some (name, presentation) ->
+                Some (loaded.plugin_id, name, presentation)
+            | None, None -> None)
+          None (tui_plugin_ordered_hosts ()));
+  tui_plugin_panel_close_hook :=
+    Some
+      (fun () ->
+        (* context/panel.tsx release(plugin): closing the
+           current panel clears only its owner's state *)
+        match
+          List.find_opt
+            (fun (loaded : Tui_plugin_js.loaded) ->
+              loaded.panel_state <> None)
+            (tui_plugin_ordered_hosts ())
+        with
+        | Some loaded -> loaded.panel_state <- None
+        | None -> ());
+  tui_plugin_dispatch_hook :=
+    Some
+      (fun on_dialog on_toast id input session_id ->
+        let find_host () =
+          List.find_opt
+            (fun (loaded : Tui_plugin_js.loaded) ->
+              loaded.alive
+              && List.exists
+                   (fun (c : Tui_plugin_js.command) ->
+                     c.id = Some id || c.slash_name = Some id
+                     || List.mem id c.slash_aliases)
+                   loaded.commands)
+            (tui_plugin_ordered_hosts ())
+        in
+        let host =
+          match find_host () with
+          | Some _ as found -> found
+          | None -> (
+              (* lazy load has not landed yet: wake it now (the
+                 panel dispatch already runs behind dialog_loading)
+                 and retry once *)
+              match (!tui_plugin_ctx, !tui_plugin_startup_hook) with
+              | Some ctx, Some start ->
+                  (try start ctx with _ -> ());
+                  find_host ()
+              | _ -> None)
+        in
+        match host with
+        | None -> ([], None, None, None, None, None, None)
+        | Some loaded -> (
+            match
+              Tui_plugin_js.dispatch ~on_dialog ~on_toast loaded ~id
+                ?input ~session_id ()
+            with
+            | Ok toasts ->
+                ( toasts,
+                  loaded.pending_theme,
+                  loaded.pending_layout,
+                  loaded.pending_mode,
+                  loaded.pending_permission,
+                  loaded.pending_model,
+                  loaded.pending_open_session )
+            | Error message ->
+                ( [
+                    {
+                      Tui_plugin_js.title = None;
+                      message;
+                      variant = Some "error";
+                      duration_ms = None;
+                      session_id = None;
+                    };
+                  ],
+                  None,
+                  None,
+                  None,
+                  None,
+                  None,
+                  (* an open-session request raised before the
+                     command errored still rides the result
+                     (plugin_sdk emits it on the error path) *)
+                  loaded.pending_open_session )));
+  plugin_action_hook :=
+    Some
+      (fun ctx command ->
+        let paths = Platform.Paths.current () in
+        if command = "dialog.plugins.check" then
+          match plugin_entries_checked ctx paths with
+          | Ok entries -> Ok (Some entries)
+          | Error message -> Error message
+        else if String.starts_with ~prefix:"dialog.plugins.update:" command
+        then begin
+          let target =
+            String.sub command
+              (String.length "dialog.plugins.update:")
+              (String.length command
+              - String.length "dialog.plugins.update:")
+          in
+          match plugin_inventory ctx paths (Some target) with
+          | Error message -> Error message
+          | Ok items -> (
+              match
+                List.find_opt
+                  (fun (item : Plugin.inventory_item) -> item.outdated)
+                  items
+              with
+              | None -> (
+                  match plugin_entries_checked ctx paths with
+                  | Ok entries -> Ok (Some entries)
+                  | Error message -> Error message)
+              | Some item -> (
+                  match plugin_update_install paths item with
+                  | Error message -> Error message
+                  | Ok () -> (
+                      match plugin_entries_checked ctx paths with
+                      | Ok entries -> Ok (Some entries)
+                      | Error message -> Error message)))
+        end
+        else if String.starts_with ~prefix:"plugins.toggle:" command then begin
+          (* plugin/context.tsx activate/deactivate lifecycle *)
+          let id =
+            String.sub command (String.length "plugins.toggle:")
+              (String.length command - String.length "plugins.toggle:")
+          in
+          let reg =
+            match Hashtbl.find_opt tui_plugin_registrations id with
+            | Some reg -> reg
+            | None ->
+                let reg = Tui_feature.tui_plugin_register id in
+                (* Builtins start active only when config
+                   enables them: a config-disabled builtin
+                   seeded active here made the first toggle
+                   press deactivate (a no-op the UI then
+                   reseeded inactive) instead of activating,
+                   so it took two presses to turn it on. A
+                   loaded host is active whatever config now
+                   says. *)
+                let reg =
+                  if
+                    (List.mem id Tui_feature.builtin_tui_plugins
+                    && tui_plugin_enabled paths id)
+                    || Hashtbl.mem tui_plugin_hosts id
+                  then { reg with plugin_active = true }
+                  else reg
+                in
+                Hashtbl.replace tui_plugin_registrations id reg;
+                reg
+          in
+          let reg, _ =
+            if reg.plugin_active then
+              Tui_feature.tui_plugin_deactivate reg ~cleanup:(fun () ->
+                  (match Hashtbl.find_opt tui_plugin_hosts id with
+                   | Some loaded ->
+                       Tui_plugin_js.deactivate loaded;
+                       Hashtbl.remove tui_plugin_hosts id;
+                       tui_plugin_forget id
+                   | None -> ());
+                  Ok ())
+            else
+              Tui_feature.tui_plugin_activate reg ~setup:(fun () ->
+                  match tui_plugin_entry_of_id ctx id with
+                  | None -> Ok ([], [], 0)
+                  | Some entry -> (
+                      match Tui_plugin_js.load ~on_reverse:Plugin_wiring.on_reverse entry with
+                      | Error message ->
+                          (* record like a startup load failure:
+                             the next check must show failed, not
+                             a plain inactive that hides why *)
+                          Hashtbl.replace tui_plugin_failed id message;
+                          Error message
+                      | Ok loaded ->
+                          (* clear any startup failure: leaving it
+                             made the next check resurrect this
+                             now-active plugin as "failed" (the
+                             registration override only rewrites
+                             active/inactive), and the next toggle
+                             press then deactivated against a UI
+                             that read inactive *)
+                          Hashtbl.remove tui_plugin_failed id;
+                          Hashtbl.replace tui_plugin_hosts id loaded;
+                          tui_plugin_remember id;
+                          Ok
+                            ( List.filter_map
+                                (fun (c : Tui_plugin_js.command) -> c.id)
+                                loaded.commands,
+                              loaded.slots,
+                              List.length loaded.commands )))
+          in
+          Hashtbl.replace tui_plugin_registrations id reg;
+          match reg.Tui_feature.plugin_setup_error with
+          | Some message ->
+              (* activate failed (plugin did not load): report
+                 it so the optimistic UI flip rolls back
+                 instead of showing a dead plugin as active *)
+              Error message
+          | None -> (
+              match plugin_entries_checked ctx paths with
+              | Error _ ->
+                  (* the toggle itself already applied; an
+                     entries-refresh failure must not roll the
+                     UI back to the pre-toggle state *)
+                  Ok None
+              | Ok entries ->
+              Ok
+                (Some
+                   (List.map
+                      (fun (e : Tui_feature.plugin_entry) ->
+                        (* same plugin, two rows: the toggle is
+                           the TUI registration only -- matching
+                           on id alone flipped the Server row to
+                           the TUI state too (and the dialog,
+                           rebuilt on the next press from these
+                           entries, showed it inverted) *)
+                        if e.runtime = `Tui && e.id = Some id then
+                          {
+                            e with
+                            status =
+                              (if reg.plugin_active then "active"
+                               else "inactive");
+                          }
+                        else e)
+                      entries)))
+        end
+        else Ok None)
+
 
 let plugin_command args =
   parent_dispatch ~help:plugin_help ~command:"opencode plugin"
@@ -22028,6 +32763,65 @@ let pair_command args =
 
 (* --- machine execution (handlers/machine/*.ts) --- *)
 
+let machine_report_error ?name error =
+  prerr_endline (Machine.format_error ?name error);
+  1
+
+(* ensureMachineClient: --standalone and a disabled background
+   service are refused before resolving the server connection. *)
+let machine_client parsed =
+  if has_bool parsed "--standalone" then
+    Error
+      (Machine.plain_error
+         "--standalone starts a server for this command only; a machine needs one that keeps running.")
+  else
+    let paths = Platform.Paths.current () in
+    let server = value_of parsed "--server" in
+    let disabled =
+      match Service.read_config paths () with
+      | Ok config -> config.disabled = Some true
+      | Error _ -> false
+    in
+    if server = None && disabled then
+      Error
+        (Machine.plain_error
+           "Managing machines requires the background service; run `opencode service unset disabled` first.")
+    else if
+      (* The server gates every machine route on the machines
+         flag and answers ForbiddenError; resolve the same flag
+         locally (OPENCODE_FLAGS / experimental.machines) so a
+         disabled setup reports that immediately instead of
+         after a background-service start attempt. An explicit
+         --server still decides for itself. *)
+      server = None
+      &&
+      let _paths, _config, entries = load_config_only () in
+      not
+        (Server_seed.resolve_flags ~channel:app_channel entries
+         |> List.assoc_opt "machines"
+         |> Option.map (fun (state : Server_seed.flag_state) ->
+                state.enabled)
+         |> Option.value ~default:false)
+    then
+      Error
+        {
+          Machine.tag = "ForbiddenError";
+          message = "";
+          kind = None;
+          resource = None;
+          machine = None;
+        }
+    else
+      match
+        Service.resolve_connection paths ?server ~standalone:false ~version
+          ()
+      with
+      | Error message -> Error (Machine.plain_error message)
+      | Ok connection ->
+          Ok
+            (Machine.http_client
+               ~endpoint:(Service.connection_endpoint connection))
+
 (* Shared parse/validate for machine subcommands: help/version,
    unknown flags, --server/--url URL shapes, positional count. *)
 let machine_parse ~help ~command ~value_flags ~bool_flags ~max_positionals
@@ -22113,9 +32907,34 @@ let machine_add_command args =
       ~max_positionals:1 ~required:"name" args
   with
   | Error code -> code
-  | Ok _parsed ->
-      prerr_endline (Lite_stub.unavailable "machines");
-      1
+  | Ok parsed -> (
+      let name = List.hd parsed.positionals in
+      match machine_client parsed with
+      | Error error -> machine_report_error ~name error
+      | Ok client -> (
+          let urls =
+            match value_of parsed "--url" with
+            | Some url -> Ok [ url ]
+            | None -> Machine.info_urls client
+          in
+          match urls with
+          | Error error -> machine_report_error ~name error
+          | Ok urls -> (
+              let reach = Machine.machine_reach urls in
+              match
+                Machine.add client ~name ~reach
+                  ~replace:(has_bool parsed "--replace")
+              with
+              | Error error -> machine_report_error ~name error
+              | Ok invited ->
+                  print_string
+                    (Machine.format_add ~name:invited.name
+                       ~join:invited.join ~expires:invited.expires
+                       ~reach:(Option.value invited.reach ~default:reach)
+                       ~tty:(Unix.isatty Unix.stdout)
+                       ~now:
+                         (int_of_float (Unix.gettimeofday () *. 1000.0)));
+                  0)))
 
 let machine_list_command args =
   match
@@ -22123,9 +32942,15 @@ let machine_list_command args =
       ~value_flags:[] ~bool_flags:[] ~max_positionals:0 args
   with
   | Error code -> code
-  | Ok _parsed ->
-      prerr_endline (Lite_stub.unavailable "machines");
-      1
+  | Ok parsed -> (
+      match machine_client parsed with
+      | Error error -> machine_report_error error
+      | Ok client -> (
+          match Machine.list client with
+          | Error error -> machine_report_error error
+          | Ok machines ->
+              print_endline (Machine.format_list machines);
+              0))
 
 let machine_remove_command args =
   match
@@ -22134,9 +32959,16 @@ let machine_remove_command args =
       ~max_positionals:1 ~required:"name" args
   with
   | Error code -> code
-  | Ok _parsed ->
-      prerr_endline (Lite_stub.unavailable "machines");
-      1
+  | Ok parsed -> (
+      let name = List.hd parsed.positionals in
+      match machine_client parsed with
+      | Error error -> machine_report_error ~name error
+      | Ok client -> (
+          match Machine.remove client ~name with
+          | Error error -> machine_report_error ~name error
+          | Ok () ->
+              Printf.printf "Removed machine %s.\n" name;
+              0))
 
 let machine_update_command args =
   match
@@ -22146,9 +32978,44 @@ let machine_update_command args =
       ~bool_flags:[ "--all"; "--force"; "--wait" ] ~max_positionals:1 args
   with
   | Error code -> code
-  | Ok _parsed ->
-      prerr_endline (Lite_stub.unavailable "machines");
-      1
+  | Ok parsed -> (
+      let name =
+        match parsed.positionals with [] -> None | name :: _ -> Some name
+      in
+      (* ensureMachineClient refuses --standalone before the
+         name/--all validation (verified against the binary). *)
+      if has_bool parsed "--standalone" then
+        machine_report_error
+          (Machine.plain_error
+             "--standalone starts a server for this command only; a machine needs one that keeps running.")
+      else if name <> None && has_bool parsed "--all" then begin
+        prerr_endline "Pass a machine name or --all, not both.";
+        1
+      end
+      else if name = None && not (has_bool parsed "--all") then begin
+        prerr_endline
+          "Pass a machine name, or --all to update every online machine.";
+        1
+      end
+      else
+      match machine_client parsed with
+      | Error error -> machine_report_error ?name error
+      | Ok client -> (
+          let output =
+            {
+              Machine.stdout = print_endline;
+              stderr = prerr_endline;
+            }
+          in
+          match
+            Machine.run_update client ~name
+              ~all:(has_bool parsed "--all")
+              ~version:(value_of parsed "--to")
+              ~force:(has_bool parsed "--force")
+              ~wait:(has_bool parsed "--wait") ~output ()
+          with
+          | Error error -> machine_report_error ?name error
+          | Ok failed -> if failed then 1 else 0))
 
 let machine_command args =
   parent_dispatch ~help:machine_help ~command:"opencode machine"
@@ -22406,48 +33273,15 @@ let root_command args =
               1
           | None ->
               flush_deps_gate ();
-              let auto =
-                has_bool parsed "--auto" || has_bool parsed "--yolo"
-                || has_bool parsed "--dangerously-skip-permissions"
-              in
-              let continue_ =
-                has_bool parsed "--continue" || has_bool parsed "-c"
-              in
-              (* Lite line home (lib/lite_line_home.ml): a plain
-                 interactive start lands on the cooked-mode line
-                 prompt instead of the TUI home screen, so idle
-                 never faults in Tui_app home/dialog pages or the
-                 startup context.  The first submitted line
-                 becomes the startup prompt and auto-submits into
-                 the normal transcript.  Explicit session/
-                 continue/prompt/server starts and non-tty stdio
-                 keep the exact previous path. *)
-              let line_home_prompt =
-                if
-                  server_endpoint = None
-                  && value_of parsed "--session" = None
-                  && value_of parsed "--prompt" = None
-                  && not continue_
-                  && Unix.isatty Unix.stdin
-                  && Unix.isatty Unix.stdout
-                  && Lite_line_home.enabled ()
-                then
-                  match Lite_line_home.run ~directory with
-                  | None -> `Quit
-                  | Some text -> `Prompt text
-                else `Direct
-              in
-              (match line_home_prompt with
-               | `Quit -> 0
-               | `Direct ->
-                   root_tui ~server_endpoint ~auto ~directory
-                     ~prompt:(value_of parsed "--prompt")
-                     ~session_id:(value_of parsed "--session")
-                     ~continue_
-               | `Prompt text ->
-                   root_tui ~server_endpoint ~auto ~directory
-                     ~prompt:(Some text) ~session_id:None
-                     ~continue_:false)
+              root_tui ~server_endpoint
+                ~auto:
+                  (has_bool parsed "--auto" || has_bool parsed "--yolo"
+                  || has_bool parsed "--dangerously-skip-permissions")
+                ~directory
+                ~prompt:(value_of parsed "--prompt")
+                ~session_id:(value_of parsed "--session")
+                ~continue_:
+                  (has_bool parsed "--continue" || has_bool parsed "-c")
         in
         match parsed.positionals with
         | [] -> start (Sys.getcwd ())
@@ -23790,15 +34624,70 @@ and ocmini_run argv =
 and frontend_loop code =
   match !pending_frontend with
   | None -> code
-  | Some (mode, session_id, _descriptor) ->
+  | Some (mode, session_id, descriptor) ->
       pending_frontend := None;
-      if mode <> "opencode" then
-        prerr_endline (Lite_stub.unavailable "plugin frontends");
-      frontend_loop (root_command [ "--session"; session_id ])
+      let code =
+        let renderer_of_descriptor =
+          match descriptor with
+          | Some (Json.Object fields) -> (
+              match List.assoc_opt "frontendRenderer" fields with
+              | Some (Json.String path) -> Some path
+              | _ -> None)
+          | _ -> None
+        in
+        match (mode, descriptor) with
+        | "opencode", _ -> root_command [ "--session"; session_id ]
+        | _, Some descriptor -> (
+            (* Plugin layout mode: waterfall frontend rendered
+               through the plugin's renderer or layout
+               descriptor, same session and slash set. *)
+            match renderer_of_descriptor with
+            | Some renderer_path ->
+                mini_command ~plugin_frontend:true ~renderer_path
+                  [ "--session"; session_id ]
+            | None -> (
+                match Mini.layout_of_json descriptor with
+                | Some layout ->
+                    mini_command ~plugin_frontend:true ~layout
+                      [ "--session"; session_id ]
+                | None -> root_command [ "--session"; session_id ]))
+        | mode, None ->
+            (* Named plugin frontend (mode is the renderer's
+               hello name): discover the installed renderer.
+               A global-session frontend ignores the --session
+               hand-off and resumes its declared conversation. *)
+            let renderer_path =
+              match renderer_of_descriptor with
+              | Some _ as path -> path
+              | None -> (
+                  match Frontend_plugin.discover ~name:mode with
+                  | Some (path, renderer) ->
+                      Frontend_plugin.close renderer;
+                      Some path
+                  | None -> None)
+            in
+            (match renderer_path with
+             | Some renderer_path ->
+                 mini_command ~plugin_frontend:true ~renderer_path
+                   [ "--session"; session_id ]
+             | None -> root_command [ "--session"; session_id ])
+      in
+      frontend_loop code
 
 and dispatch = function
   | "run" :: rest -> run_command rest
-  | "mini" :: rest -> mini_command rest
+  | "mini" :: rest ->
+      frontend_loop
+        (if !plugin_frontend_entry then
+           let renderer_path =
+             match Frontend_plugin.discover ~name:"mini" with
+             | Some (path, renderer) ->
+                 Frontend_plugin.close renderer;
+                 Some path
+             | None -> None
+           in
+           mini_command ~plugin_frontend:true ?renderer_path rest
+         else mini_command rest)
   | "auth" :: rest -> auth_command rest
   | "login" :: rest ->
       auth_login_command ~help:login_help ~command:"opencode login" rest

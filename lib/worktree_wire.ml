@@ -89,7 +89,9 @@ let make ~data_dir ~resolve_project ?config ?plugins ?(local = true)
       fun project_id ->
         (* Event.Updated {projectID} on create/remove/refresh
            inventory change, no envelope location. *)
-        ignore project_id)
+        Server_gap.record_event Server_gap.default_state
+          "worktree.updated"
+          (Json.Object [ ("projectID", Json.String project_id) ]))
     ?store () =
   let store = Option.value store ~default:(Worktree.store_create ()) in
   let service =
@@ -137,7 +139,7 @@ let seed_root wiring (project : Worktree.project) =
 (* ---------- server handlers (handlers/worktree.ts) ---------- *)
 
 let project_not_found project_id =
-  Lite_stub.Http.json_response ~status:404
+  Http_server.json_response ~status:404
     (Json.Object
        [
          ("_tag", Json.String "ProjectNotFoundError");
@@ -148,9 +150,9 @@ let project_not_found project_id =
 let worktree_error error =
   match error with
   | Worktree.Project_not_found project_id -> project_not_found project_id
-  | _ -> Lite_stub.Http.json_response ~status:400 (Worktree.error_to_json error)
+  | _ -> Http_server.json_response ~status:400 (Worktree.error_to_json error)
 
-let no_content = { Lite_stub.Http.status = 204; headers = []; body = "" }
+let no_content = { Http_server.status = 204; headers = []; body = "" }
 
 let with_project wiring project_id f =
   match wiring.resolve_project project_id with
@@ -163,19 +165,19 @@ let with_project wiring project_id f =
       seed_root wiring project;
       f project
 
-let parse_body (request : Lite_stub.Http.request) =
+let parse_body (request : Http_server.request) =
   match Json.parse_strict request.body with Ok json -> Some json | Error _ -> None
 
 (* worktree.list: query projectID, saved inventory only *)
-let handle_list wiring (request : Lite_stub.Http.request) =
+let handle_list wiring (request : Http_server.request) =
   match List.assoc_opt "projectID" request.query with
   | None -> project_not_found ""
   | Some project_id ->
       with_project wiring project_id (fun project ->
-          Lite_stub.Http.json_response
+          Http_server.json_response
             (Worktree.list_to_json (Worktree.list wiring.service project)))
 
-let handle_create wiring (request : Lite_stub.Http.request) =
+let handle_create wiring (request : Http_server.request) =
   match parse_body request with
   | None -> worktree_error (Worktree.Operation { message = "Invalid worktree create payload"; force_required = None })
   | Some json -> (
@@ -187,10 +189,10 @@ let handle_create wiring (request : Lite_stub.Http.request) =
           with_project wiring input.project_id (fun project ->
               match Worktree.create wiring.service project input with
               | Ok info ->
-                  Lite_stub.Http.json_response (Worktree.info_to_json info)
+                  Http_server.json_response (Worktree.info_to_json info)
               | Error error -> worktree_error error))
 
-let handle_remove wiring (request : Lite_stub.Http.request) =
+let handle_remove wiring (request : Http_server.request) =
   match parse_body request with
   | None -> worktree_error (Worktree.Operation { message = "Invalid worktree remove payload"; force_required = None })
   | Some json -> (
@@ -204,7 +206,7 @@ let handle_remove wiring (request : Lite_stub.Http.request) =
               | Ok () -> no_content
               | Error error -> worktree_error error))
 
-let handle_refresh wiring (request : Lite_stub.Http.request) =
+let handle_refresh wiring (request : Http_server.request) =
   match parse_body request with
   | None -> project_not_found ""
   | Some json -> (
@@ -217,7 +219,7 @@ let handle_refresh wiring (request : Lite_stub.Http.request) =
       | _ -> project_not_found "")
 
 (* Dispatch for the four protocol operations; None = not ours. *)
-let handle wiring (request : Lite_stub.Http.request)
+let handle wiring (request : Http_server.request)
     (route : Protocol.route) =
   match route.operation with
   | "worktree.list" -> Some (handle_list wiring request)
@@ -227,7 +229,6 @@ let handle wiring (request : Lite_stub.Http.request)
   | _ -> None
 
 (* ---------- CLI location (session-target.ts) ---------- *)
-
 
 type location = { root : string; directory : string }
 

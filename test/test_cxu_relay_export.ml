@@ -455,6 +455,43 @@ let () =
   let out, ok = run_in nokey_home "relay-client claude on nokey default" in
   check ("explicit no key guides: " ^ out)
     ((not ok) && contains out "has no key yet");
+  (* caps propagation: group modelCapabilities reach the
+     pi/kilo catalog exports; models without caps keep the
+     reference defaults, never zero *)
+  let caps_home = fresh_home "cxu-export-caps" in
+  ignore
+    (run_capture
+       ("mkdir -p "
+       ^ Filename.quote (caps_home ^ "/.config/opencode")));
+  write_file
+    (caps_home ^ "/.config/opencode/cxu.json")
+    "{\"providers\":[{\"id\":\"caps\",\"name\":\"caps\",\"baseUrl\":\"http://127.0.0.1:9/v1\",\"apiKey\":\"sk-caps\",\"groups\":[{\"id\":\"default\",\"status\":\"enabled\",\"keys\":[\"sk-caps\"],\"models\":[\"m1\",\"m2\"],\"modelCapabilities\":{\"m1\":{\"contextWindow\":200000,\"maxOutputTokens\":64000}}}]}]}\n";
+  let out, ok = run_in caps_home "relay-client pi on caps default" in
+  check ("pi caps on: " ^ out) ok;
+  let pi_models =
+    read_file (caps_home ^ "/.pi/agent/models.json")
+  in
+  check "pi caps propagated"
+    (contains pi_models "\"contextWindow\": 200000"
+    && contains pi_models "\"maxTokens\": 64000");
+  check "pi defaults for unknown model"
+    (contains pi_models "\"contextWindow\": 128000"
+    && contains pi_models "\"maxTokens\": 32768");
+  let out, ok =
+    run_in caps_home "relay-client kilo on caps default"
+  in
+  check ("kilo caps on: " ^ out) ok;
+  let kilo_config =
+    read_file (caps_home ^ "/.config/kilo/kilo.json")
+  in
+  check "kilo caps propagated"
+    (contains kilo_config "\"context\": 200000"
+    && contains kilo_config "\"output\": 64000");
+  check "kilo defaults for unknown model"
+    (contains kilo_config "\"context\": 128000"
+    && contains kilo_config "\"output\": 8192");
+  let _, ok = run_in caps_home "gateway stop" in
+  check "caps gateway stop" ok;
   let _, ok = run "gateway stop" in
   check "gateway stop" ok;
   print_endline "test_cxu_relay_export ok"

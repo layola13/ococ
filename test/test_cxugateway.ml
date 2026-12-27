@@ -579,7 +579,8 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
      check "auto models union"
        (contains reply "\"id\":\"m1\""
         && contains reply "\"id\":\"unpriced\"");
-     check "models created" (contains reply "\"created\":0");
+     check "models created"
+       (contains reply "\"created\":1686935000");
      (* agy derives maxMessageTokens from the catalog entry;
         bare entries read as 0 and it refuses to run *)
      check "models positive token metadata"

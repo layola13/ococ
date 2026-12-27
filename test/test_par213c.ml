@@ -194,21 +194,18 @@ let test_headless_empty_archive () =
       in
       (match response "GET" "/" with
        | Some r ->
-           check "root lite 404"
-             (r.Http_server.status = 404
-              && contains r.body "opencode lite")
+           check "root empty 404"
+             (r.Http_server.status = 404 && r.body = "" && r.headers = [])
        | None -> failwith "par213c: root should be web 404");
       (match response "POST" "/some/route" with
        | Some r ->
-           check "non-GET lite 404, not 405"
-             (r.Http_server.status = 404
-              && contains r.body "opencode lite")
+           check "non-GET empty 404, not 405"
+             (r.Http_server.status = 404 && r.body = "")
        | None -> failwith "par213c: POST route should be web 404");
       (match response "GET" "/favicon.ico" with
        | Some r ->
-           check "favicon lite 404"
-             (r.Http_server.status = 404
-              && contains r.body "opencode lite")
+           check "favicon empty 404"
+             (r.Http_server.status = 404 && r.body = "")
        | None -> failwith "par213c: favicon should be web 404");
       (match response "GET" "/assets/app.js" with
        | Some r ->

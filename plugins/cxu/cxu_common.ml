@@ -14028,7 +14028,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         [
                           ("id", Json.String model);
                           ("object", Json.String "model");
-                          ("created", num_int 0);
+                          ("created", num_int 1686935000);
                           ( "owned_by",
                             Json.String (provider_id provider) );
                           ("context_window", num_int context);
@@ -16714,8 +16714,39 @@ let protocol_warning client protocol =
 
 (* merge into the client's own config, preserving unrelated
    fields; returns full new file content + preview snippet *)
+(* Per-model context/output for client catalog exports:
+   group contextWindow / modelCapabilities win (same
+   precedence as the gateway /v1/models catalog), unknown
+   models keep the client's reference defaults, always
+   positive. *)
+let relay_model_limits group id ~default_context
+    ~default_output =
+  let caps =
+    match get "modelCapabilities" group with
+    | Some caps -> get id caps
+    | None -> None
+  in
+  let cap field =
+    Option.bind caps (fun caps ->
+        match get_int field caps with
+        | Some value when value > 0 -> Some value
+        | _ -> None)
+  in
+  let context =
+    match get_int "contextWindow" group with
+    | Some value when value >= 1024 -> value
+    | _ ->
+        Option.value (cap "contextWindow")
+          ~default:default_context
+  in
+  let output =
+    Option.value (cap "maxOutputTokens")
+      ~default:default_output
+  in
+  (context, output)
+
 let relay_client_content client ~path ~base ~token ~model ~models
-    ~protocol ~provider_id ~group_id =
+    ~protocol ~provider_id ~group_id ~group =
   let existing =
     if Sys.file_exists path then Some (read_file path) else None
   in
@@ -16850,6 +16881,11 @@ let relay_client_content client ~path ~base ~token ~model ~models
                   Json.Array
                     (List.map
                        (fun id ->
+                         let context, output =
+                           relay_model_limits group id
+                             ~default_context:128000
+                             ~default_output:32768
+                         in
                          Json.Object
                            [ ("id", Json.String id);
                              ("name", Json.String (id ^ " (Relay)"));
@@ -16864,8 +16900,8 @@ let relay_client_content client ~path ~base ~token ~model ~models
                                    ("output", num_int 0);
                                    ("cacheRead", num_int 0);
                                    ("cacheWrite", num_int 0) ] );
-                             ("contextWindow", num_int 128000);
-                             ("maxTokens", num_int 32768);
+                             ("contextWindow", num_int context);
+                             ("maxTokens", num_int output);
                              ( "compat",
                                Json.Object
                                  [ ("supportsStore", Json.Bool false);
@@ -17000,13 +17036,18 @@ let relay_client_content client ~path ~base ~token ~model ~models
                   Json.Object
                     (List.map
                        (fun id ->
+                         let context, output =
+                           relay_model_limits group id
+                             ~default_context:128000
+                             ~default_output:8192
+                         in
                          ( id,
                            Json.Object
                              [ ("name", Json.String id);
                                ( "limit",
                                  Json.Object
-                                   [ ("context", num_int 128000);
-                                     ("output", num_int 8192) ] ) ] ))
+                                   [ ("context", num_int context);
+                                     ("output", num_int output) ] ) ] ))
                        models) ) ]
           in
           let config =
@@ -17588,7 +17629,7 @@ let relay_client_preview store client provider_group =
         relay_client_content client ~path ~base ~token ~model
           ~models ~protocol
           ~provider_id:(provider_id provider)
-          ~group_id:(group_id group)
+          ~group_id:(group_id group) ~group
       with
       | Error _ as error -> error
       | Ok (_content, snippet) ->
@@ -17639,7 +17680,7 @@ let relay_client_on store client provider_group =
         relay_client_content client ~path ~base ~token ~model
           ~models ~protocol
           ~provider_id:(provider_id provider)
-          ~group_id:(group_id group)
+          ~group_id:(group_id group) ~group
       with
       | Error _ as error -> error
       | Ok (content, _snippet) ->
