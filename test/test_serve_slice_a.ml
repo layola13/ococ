@@ -164804,6 +164804,867 @@ None, None ));
           ~input_id:None ())
      = "completed:sumlen=28"
      && !cap_seen = 8000
-     && not (Hashtbl.mem ops.output_cap "ses_cap511"))
-;
+     && not (Hashtbl.mem ops.output_cap "ses_cap511"));
+  (* D512 Tui_sidebar second deep boundary remainder
+     (self-select): D294 pinned layout constants/clamps, basic
+     wrap/wrap_chars/money, context/limit/mcp/todo sections,
+     onboarding/content/scroll/render/hit basics, tab marker
+     priority, detail/open/close, closed stack cap/reopen/move/
+     cycle, history cap/pin/rotate/activate, step_tabs keys,
+     vertical/horizontal rails and marquee, storage
+     cwd/global/legacy, step_sidebar and composer basics. This
+     face pins what D294 never asserted: wrap edge shapes
+     (trailing/leading space, tab, exact-width word, trailing
+     newline, wide chars, newline inside wrap_chars), group and
+     money extremes (nan/inf render $0.00), negative clamps,
+     zero/negative tokens and percent, tiny cost, limit zero,
+     mcp four-server open/closed and narrow overflow, todo
+     cancelled/empty/remaining-zero/narrow hard-split,
+     onboarding at width 10 (body wrap vanishes), content gap
+     accounting, negative scroll body, toggle round-trips, hit
+     negatives/todo rows/closed header/long-title shift/footer,
+     drop_last_cell ansi-only/esc/wide/invalid/osc, render
+     empty title/directory-only/scrollbar thumb/color/w2, marker
+     priority combos and frame wrap, empty-string title, detail
+     empty branch, open/close duplicates, reopen negative index
+     and duplicate entries, cycle direction 2 and unknown
+     direction 0, history direction 0/cap-100/skip-missing,
+     close_by_id non-active/last, pin/rotate dedupe, step digit
+     10/negative/unknown-active/single/empty/unread-only-active,
+     render_tabs height 0/compact boundary/empty/hover-unknown/
+     busy marker absence/100-tab number width, marquee
+     negative offset/width, horizontal layout tiny width/unknown
+     active/100 tabs, tab_at marker area, add_at on empty,
+     draft/busy horizontal render, step_sidebar ctrl_c/show/
+     negative widths, composer labels/busy negatives/default
+     tab/assoc dup/hints matrix/selected out of range/switch
+     reset/empty-registered render, and storage preservation
+     across cwd/global/weird scope, legacy precedence and empty
+     legacy fallthrough, non-string title, cwd array entry,
+     scalar json, deep-path save, dismiss overwrite, mcp/todo
+     open wrappers and view string values. codemode skipped.
+     Residuals pinned for muse ruling: money nan and +inf
+     render $0.00 and -inf renders -$0.00; mcp row at width 8
+     overflows to 16 cells (gap floor 1, label untruncated);
+     todo at width 10 hard-splits hello world into he/o/wo/d
+     fragments; onboarding at width 10 drops all body lines
+     (wrap inner 0) yet keeps the 26-cell title; vertical rail
+     never shows the busy spinner (compact/horizontal do);
+     composer Return with selected=99 emits Select_entry 99
+     unchecked, and an active_tab outside registered switches
+     from index 0; empty registered composer still renders esc
+     header and show-inactive footer; add_at_horizontal claims
+     columns 0-2 on an empty strip; cycle_tab unknown active
+     with direction 0 returns the first tab; alt-shift unread
+     cycling lands back on the active tab when it alone is
+     unread; reopen_by_id with duplicate stack entries uses the
+     first entry and consumes both; legacy tabs key shadows
+     cwd storage entirely, but an empty legacy array falls
+     through to cwd. *)
+  let module A512 = Tui_sidebar in
+  let rtrim512 s =
+    let rec go i =
+      if i > 0 && s.[i - 1] = ' ' then go (i - 1) else String.sub s 0 i
+    in
+    go (String.length s)
+  in
+  let lines512 xs = List.map rtrim512 xs in
+  let sb512 ?tokens ?percent ?(cost = 0.) ?limit_left ?(mcp = [])
+      ?(todos = []) ?(mcp_open = true) ?(todo_open = true)
+      ?(onboarding = false) ?directory ?(title = "T") ?(visible = true)
+      ?(scroll = 0) () =
+    A512.create_sidebar ~visible ~title ?tokens ?percent ~cost ?limit_left
+      ~mcp ~mcp_open ~todos ~todo_open ~onboarding ~scroll ?directory
+      ~color_enabled:false ()
+  in
+  let tab512 ?title ?(detail = "") ?unread ?(busy = false) ?attention
+      ?(draft = false) id =
+    A512.make_tab ?title ~detail ?unread ~busy ?attention ~draft id
+  in
+  let ids512 tabs =
+    String.concat ","
+      (List.map (fun (t : A512.tab) -> t.A512.session_id) tabs)
+  in
+  let m512 name status = { A512.name; status } in
+  let t512 content status = { A512.content; status } in
+  let m4_512 =
+    [
+      m512 "a" A512.Connected;
+      m512 "b" A512.Pending_mcp;
+      m512 "c" A512.Disabled;
+      m512 "d" A512.Failed;
+    ]
+  in
+  let t3_512 = [ tab512 ~title:"A" "a"; tab512 "b"; tab512 "c" ] in
+  let state512 = A512.create_tabs ~color_enabled:false t3_512 "a" in
+  let full512 =
+    sb512 ~tokens:100
+      ~mcp:
+        [
+          m512 "a" A512.Connected;
+          m512 "bb" A512.Failed;
+          m512 "ccc" A512.Needs_auth;
+        ]
+      ~todos:
+        [
+          t512 "one" A512.Pending;
+          t512 "two" A512.In_progress;
+          t512 "three" A512.Completed;
+        ]
+      ()
+  in
+  check "D512 wrap group money extremes"
+    (A512.wrap (-1) "abc" = []
+     && A512.wrap 5 "ab " = [ "ab " ]
+     && A512.wrap 5 " ab" = [ "ab" ]
+     && A512.wrap 5 "abcde f" = [ "abcde"; "f" ]
+     && A512.wrap 5 "a\tb c" = [ "a\tb c" ]
+     && A512.wrap 3 "abcdefg hi" = [ "abc"; "def"; "g"; "hi" ]
+     && A512.wrap 5 "ab\n" = [ "ab"; "" ]
+     && A512.wrap_chars 3 "ab\ncdef" = [ "ab\n"; "cde"; "f" ]
+     && A512.wrap_chars 2 "中文x" = [ "中"; "文"; "x" ]
+     && A512.wrap 4 "中文 ab" = [ "中文"; "ab" ]
+     && A512.group_thousands 999 = "999"
+     && A512.group_thousands 1000 = "1,000"
+     && A512.group_thousands (-999) = "-999"
+     && A512.group_thousands (-1000) = "-1,000"
+     && A512.group_thousands 123456789 = "123,456,789"
+     && A512.money 0.004 = "$0.00"
+     && A512.money 0.005 = "$0.01"
+     && A512.money 2.675 = "$2.68"
+     && A512.money (-0.) = "$0.00"
+     && A512.money 99.999 = "$100.00"
+     && A512.money nan = "$0.00"
+     && A512.money infinity = "$0.00"
+     && A512.money neg_infinity = "-$0.00"
+     && A512.clamp_tabs_width 42 (-100) = 5
+     && A512.clamp_tabs_width 0 0 = 5
+     && A512.clamp_pane_width 42 (-10) = 1
+     && A512.clamp_pane_width 100 48 = 24
+     && A512.clamp_pane_width 100 47 = 23
+     && A512.find_index (fun _ -> true) [] = None);
+  check "D512 context limit zero negative"
+    (lines512 (A512.context_section ~width:42 (sb512 ~tokens:0 ()))
+     = [ "  Context"; "  0 tokens" ]
+     && lines512
+          (A512.context_section ~width:42
+             (sb512 ~tokens:0 ~percent:0 ()))
+        = [ "  Context"; "  0 tokens"; "  0% used" ]
+     && lines512
+          (A512.context_section ~width:42
+             (sb512 ~tokens:10 ~percent:(-5) ()))
+        = [ "  Context"; "  10 tokens"; "  -5% used" ]
+     && lines512
+          (A512.context_section ~width:42
+             (sb512 ~tokens:10 ~percent:150 ()))
+        = [ "  Context"; "  10 tokens"; "  150% used" ]
+     && lines512 (A512.context_section ~width:42 (sb512 ~cost:0.001 ()))
+        = [ "  Context"; "  $0.00 spent" ]
+     && lines512 (A512.context_section ~width:42 (sb512 ~tokens:(-1234) ()))
+        = [ "  Context"; "  -1,234 tokens" ]
+     && lines512 (A512.limit_section ~width:42 (sb512 ~limit_left:0. ()))
+        = [ "  Limit"; "  $0.00 remaining" ]
+     && lines512
+          (A512.limit_section ~width:42 (sb512 ~limit_left:(-0.001) ()))
+        = [ "  Limit"; "  -$0.00 remaining" ]);
+  check "D512 mcp todo remainder"
+    (lines512 (A512.mcp_section ~width:42 (sb512 ~mcp:m4_512 ()))
+     = [
+         "  ▼ MCP";
+         "  • a                          Connected";
+         "  • b                         Connecting";
+         "  • c                           Disabled";
+         "  • d                              Error";
+       ]
+     && lines512
+          (A512.mcp_section ~width:42 (sb512 ~mcp:m4_512 ~mcp_open:false ()))
+        = [ "  ▶ MCP (1 active, 1 error)" ]
+     && lines512
+          (A512.mcp_section ~width:42
+             (sb512
+                ~mcp:[ m512 "a" A512.Connected; m512 "b" A512.Failed ]
+                ()))
+        = [ "  MCP"; "  • a                          Connected";
+            "  • b                              Error" ]
+     && lines512
+          (A512.mcp_section ~width:42
+             (sb512 ~mcp:[ m512 "a" A512.Disabled ] ~mcp_open:false ()))
+        = [ "  MCP (0 active)"; "  • a                           Disabled" ]
+     && lines512
+          (A512.mcp_section ~width:42 (sb512 ~mcp:[ m512 "" A512.Connected ] ()))
+        = [ "  MCP"; "  •                            Connected" ]
+     && lines512
+          (A512.mcp_section ~width:8
+             (sb512 ~mcp:[ m512 "server" A512.Connected ] ()))
+        = [ "  MCP"; "  •  Connected" ]
+     && List.map A512.text_width
+          (A512.mcp_section ~width:8
+             (sb512 ~mcp:[ m512 "server" A512.Connected ] ()))
+        = [ 8; 16 ]
+     && lines512
+          (A512.todo_section ~width:42
+             (sb512 ~todos:[ t512 "gone" A512.Cancelled ] ()))
+        = [ "  Todo"; "  [-] gone" ]
+     && lines512
+          (A512.todo_section ~width:42 (sb512 ~todos:[ t512 "" A512.Pending ] ()))
+        = [ "  Todo"; "  [ ]" ]
+     && lines512
+          (A512.todo_section ~width:42
+             (sb512
+                ~todos:
+                  [
+                    t512 "a" A512.Completed;
+                    t512 "b" A512.Cancelled;
+                    t512 "c" A512.Completed;
+                  ]
+                ~todo_open:false ()))
+        = [ "  ▶ Todo (0 remaining)" ]
+     && lines512
+          (A512.todo_section ~width:10
+             (sb512 ~todos:[ t512 "hello world" A512.Pending ] ()))
+        = [ "  Todo"; "  [ ] he"; "      o"; "      wo"; "      d" ]);
+  check "D512 onboarding content scroll toggle"
+    (lines512
+       (A512.onboarding_lines ~width:42 ~height:22 (sb512 ~onboarding:true ()))
+     = [
+         "";
+         "    ⬖ Getting started                ✕";
+         "";
+         "      OpenCode includes free models so";
+         "      you can start immediately.";
+         "";
+         "      Connect from 75+ providers to";
+         "      use other models, including";
+         "      Claude, GPT, Gemini etc";
+         "";
+         "      Connect provider        /connect";
+         "";
+       ]
+     && (let ls =
+           A512.onboarding_lines ~width:10 ~height:22
+             (sb512 ~onboarding:true ())
+         in
+         List.length ls = 7
+         && List.map A512.text_width ls = [ 10; 26; 10; 10; 10; 10; 10 ])
+     && lines512 (A512.content_rows ~width:42 (sb512 ~limit_left:5. ()))
+        = [ "  Limit"; "  $5.00 remaining" ]
+     && List.length
+          (A512.content_rows ~width:42
+             (sb512 ~tokens:1 ~limit_left:5.
+                ~mcp:[ m512 "a" A512.Connected ]
+                ~todos:[ t512 "x" A512.Pending ] ()))
+        = 11
+     && A512.clamp_sidebar_scroll ~body_height:(-2)
+          { full512 with A512.scroll = 99 }
+        = 12
+     && (A512.scroll_sidebar ~body_height:3 ~delta:(-9)
+           { full512 with A512.scroll = 2 })
+          .A512.scroll
+        = 0
+     && (A512.toggle_mcp (A512.toggle_mcp (sb512 ~mcp:m4_512 ()))).A512.mcp_open
+     && (A512.toggle_todo
+           (sb512
+              ~todos:
+                [
+                  t512 "a" A512.Pending;
+                  t512 "b" A512.Pending;
+                  t512 "c" A512.Pending;
+                ]
+              ~todo_open:false ()))
+          .A512.todo_open);
+  check "D512 hit drop render remainder"
+    (let hit ?(width = 42) ?(height = 20) s x y =
+       match A512.sidebar_hit ~width ~height s ~x ~y with
+       | A512.Hit_mcp_header -> "mcp_header"
+       | A512.Hit_todo_header -> "todo_header"
+       | A512.Hit_mcp_row n -> "mcp_row:" ^ n
+       | A512.Hit_none -> "none"
+     in
+     hit full512 (-1) 6 = "none"
+     && hit full512 5 (-1) = "none"
+     && hit full512 5 12 = "none"
+     && hit (sb512 ~mcp:m4_512 ~mcp_open:false ~todos:[ t512 "x" A512.Pending ] ()) 5 3
+        = "mcp_header"
+     && hit (sb512 ~mcp:m4_512 ~mcp_open:false ()) 5 4 = "none"
+     && (let long =
+           sb512 ~title:(String.make 80 'x')
+             ~mcp:
+               [
+                 m512 "a" A512.Connected;
+                 m512 "b" A512.Failed;
+                 m512 "c" A512.Disabled;
+               ]
+             ()
+         in
+         hit long 5 6 = "mcp_row:a" && hit long 5 8 = "mcp_row:c")
+     && hit ~height:10 (sb512 ~mcp:[ m512 "a" A512.Connected ] ~directory:"/proj" ()) 5 8
+        = "none"
+     && hit ~height:10 (sb512 ~mcp:[ m512 "a" A512.Connected ] ~directory:"/proj" ()) 5 4
+        = "mcp_row:a"
+     && hit ~height:30 (sb512 ~onboarding:true ~mcp:[ m512 "a" A512.Connected ] ()) 5 25
+        = "none"
+     && A512.drop_last_cell "\027[31m" = "\027[31"
+     && A512.drop_last_cell "\027" = "\027"
+     && A512.drop_last_cell "a中" = "a"
+     && A512.drop_last_cell "a\255b" = "a"
+     && A512.drop_last_cell "ab\027]8;;http://x\007c" = "ab\027]8;;http://x\007"
+     && lines512 (A512.render_sidebar ~width:20 ~height:5 (sb512 ~title:"" ()))
+        = [ ""; ""; ""; ""; "" ]
+     && List.length
+          (A512.render_sidebar ~width:42 ~height:20
+             (sb512 ~title:(String.make 100 'y') ()))
+        = 20
+     && lines512
+          (A512.render_sidebar ~width:42 ~height:6
+             (sb512 ~directory:"/proj:main" ()))
+        = [ ""; "  T"; ""; ""; "  /proj:main"; "" ]
+     && lines512 (A512.render_sidebar ~width:42 ~height:8 full512)
+        = [
+            "";
+            "  T";
+            "";
+            "  Context                                █";
+            "  100 tokens";
+            "";
+            "  ▼ MCP";
+            "";
+          ]
+     && List.length
+          (A512.render_sidebar ~width:10 ~height:0 (sb512 ~visible:false ()))
+        = 1
+     && String.contains
+          (List.hd
+             (A512.render_sidebar ~width:42 ~height:6 ~color:true
+                (sb512 ~tokens:1 ())))
+          '\027'
+     && List.map A512.text_width (A512.render_sidebar ~width:2 ~height:6 full512)
+        = [ 2; 2; 2; 2; 2; 2 ]);
+  check "D512 marker detail open close dup"
+    (String.concat "" A512.tab_spinner_frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+     && A512.tab_marker
+          (tab512 ~attention:A512.Attention_permission ~draft:true "a")
+        = "!"
+     && A512.tab_marker ~frame:3
+          (tab512 ~busy:true ~unread:A512.Error_unread "a")
+        = "⠸"
+     && A512.tab_marker ~frame:25 (tab512 ~busy:true "a") = "⠴"
+     && A512.tab_marker ~frame:(-11) (tab512 ~busy:true "a") = "⠏"
+     && A512.tab_title (tab512 ~title:"" "a") = ""
+     && (let mt = tab512 "zz" in
+         mt.A512.session_id = "zz" && mt.A512.detail = ""
+         && not mt.A512.busy && not mt.A512.draft && mt.A512.title = None)
+     && A512.tab_detail ~project:"p" ~current:None
+          ~default_branch:(Some "main") ~worktree:true
+        = "p"
+     && A512.tab_detail ~project:"p" ~current:(Some "")
+          ~default_branch:None ~worktree:true
+        = "p ⎇ "
+     && (match
+           A512.open_tab
+             [ tab512 ~title:"A" ~detail:"d1" "a" ]
+             (tab512 ~title:"A2" ~detail:"d2" "a")
+         with
+         | t :: _ -> A512.tab_title t = "A2" && t.A512.detail = "d1"
+         | [] -> false)
+     && ids512 (A512.open_tab [] (tab512 "x")) = "x"
+     && (let tabs, next =
+           A512.close_tab [ tab512 "a"; tab512 "a"; tab512 "b" ] "a"
+         in
+         ids512 tabs = "a,b" && next = Some "a")
+     && (let tabs, next = A512.close_tab [] "a" in
+         tabs = [] && next = None));
+  check "D512 reopen move cycle remainder"
+    ((let _, tabs, id =
+        A512.reopen_tab [ { A512.tab = tab512 "x"; index = -3 } ] t3_512
+      in
+      ids512 (Option.value tabs ~default:[]) = "x,a,b,c" && id = Some "x")
+     && (let st, tabs, id = A512.reopen_tab [] t3_512 in
+         st = [] && tabs = None && id = None)
+     && (let st, tabs, id =
+           A512.reopen_tab_by_id
+             [ { A512.tab = tab512 "x"; index = 0 } ] t3_512 "zz"
+         in
+         List.length st = 1 && tabs = None && id = None)
+     && (let st, tabs, _ =
+           A512.reopen_tab_by_id
+             [
+               { A512.tab = tab512 ~title:"first" "x"; index = 0 };
+               { A512.tab = tab512 ~title:"second" "x"; index = 2 };
+             ]
+             t3_512 "x"
+         in
+         st = []
+         && ids512 (Option.value tabs ~default:[]) = "x,a,b,c"
+         && (match Option.value tabs ~default:[] with
+             | t :: _ -> A512.tab_title t = "first"
+             | [] -> false))
+     && (match A512.record_closed [] (tab512 "x") (-5) with
+         | e :: _ -> e.A512.index = -5
+         | [] -> false)
+     && ids512 (A512.move_tab t3_512 "b" 1) = "a,b,c"
+     && ids512 (A512.move_tab [ tab512 "a" ] "a" 5) = "a"
+     && (let cyc ?matches active dir =
+           match A512.cycle_tab ?matches t3_512 active dir with
+           | Some t -> t.A512.session_id
+           | None -> "-"
+         in
+         cyc "a" 2 = "c" && cyc "a" (-2) = "b" && cyc "zz" 0 = "a"
+         && cyc ~matches:(fun t -> t.A512.session_id <> "b") "a" 1 = "c")
+     && (match A512.cycle_tab [ tab512 "a" ] "a" 1 with
+         | Some t -> t.A512.session_id = "a"
+         | None -> false));
+  check "D512 history state ops remainder"
+    ((let h' =
+        A512.record_history { A512.entries = [ "a"; "b"; "c" ]; index = 1 } "c"
+      in
+      h'.A512.entries = [ "a"; "b"; "c" ] && h'.A512.index = 2)
+     && (let h', id =
+           A512.move_history { A512.entries = [ "a"; "b"; "c" ]; index = 1 }
+             t3_512 0
+         in
+         id = Some "c" && h'.A512.index = 2)
+     && (let h', id = A512.move_history A512.empty_history t3_512 (-1) in
+         id = None && h'.A512.index = -1)
+     && (let h' = A512.record_history A512.empty_history "a" in
+         h'.A512.entries = [ "a" ] && h'.A512.index = 0)
+     && (let hh =
+           List.fold_left
+             (fun acc i -> A512.record_history acc (Printf.sprintf "h%d" i))
+             A512.empty_history (List.init 100 (fun i -> i))
+         in
+         List.length hh.A512.entries = 100
+         && List.hd hh.A512.entries = "h0" && hh.A512.index = 99)
+     && (let h', id =
+           A512.move_history { A512.entries = [ "a"; "zz"; "c" ]; index = 2 }
+             t3_512 (-1)
+         in
+         id = Some "a" && h'.A512.index = 0)
+     && (A512.create_tabs ~color_enabled:false t3_512 "zz").A512.active = "zz"
+     && (match
+           (A512.create_tabs ~color_enabled:false
+              [ tab512 ~title:"first" "a"; tab512 ~title:"second" "a" ] "a")
+             .A512.tabs
+         with
+         | t :: _ -> A512.tab_title t = "first"
+         | [] -> false)
+     && (let s, a = A512.close_tab_by_id state512 "c" in
+         ids512 s.A512.tabs = "a,b" && s.A512.active = "a"
+         && a = A512.Closed "c")
+     && (let s, _ =
+           A512.close_tab_by_id
+             (A512.create_tabs ~color_enabled:false [ tab512 "a" ] "a") "a"
+         in
+         s.A512.tabs = [] && s.A512.active = ""
+         && List.length s.A512.closed = 1)
+     && ids512 (A512.pin_active [ tab512 "a"; tab512 "b"; tab512 "a" ] "b")
+        = "b,a"
+     && ids512 (A512.rotate_to_front [ tab512 "a"; tab512 "b"; tab512 "a" ] "b")
+        = "b,a"
+     && (let s, _ = A512.activate state512 "a" in
+         ids512 s.A512.tabs = "a,b,c" && s.A512.history.A512.entries = [ "a" ])
+     && (let s, _ = A512.activate_cyclic state512 "a" in
+         ids512 s.A512.tabs = "a,b,c"));
+  check "D512 step_tabs remainder"
+    (let step s k =
+       let s', a = A512.step_tabs s k in
+       ids512 s'.A512.tabs ^ " active=" ^ s'.A512.active ^ " "
+       ^ (match a with
+          | A512.Activate i -> "Act:" ^ i
+          | A512.Closed i -> "Closed:" ^ i
+          | A512.Reopened i -> "Reopened:" ^ i
+          | A512.No_tab_action -> "none")
+     in
+     step
+       (A512.create_tabs ~color_enabled:false
+          (List.init 10 (fun i -> tab512 (Printf.sprintf "s%d" i))) "s0")
+       (A512.Leader_digit 10)
+     = "s9,s0,s1,s2,s3,s4,s5,s6,s7,s8 active=s9 Act:s9"
+     && step state512 (A512.Leader_digit (-1)) = "a,b,c active=a none"
+     && step { state512 with A512.active = "zz" } A512.Leader_w
+        = "a,b,c active=zz none"
+     && step (A512.create_tabs ~color_enabled:false [ tab512 "a" ] "a")
+          A512.Ctrl_tab
+        = "a active=a Act:a"
+     && step (A512.create_tabs ~color_enabled:false [] "") A512.Ctrl_tab
+        = " active= none"
+     && step
+          (A512.create_tabs ~color_enabled:false
+             [ tab512 ~unread:A512.Activity "a"; tab512 "b" ] "a")
+          A512.Alt_shift_down
+        = "a,b active=a Act:a"
+     && step
+          (A512.create_tabs ~color_enabled:false
+             [ tab512 "a"; tab512 "b"; tab512 ~unread:A512.Error_unread "c" ]
+             "a")
+          A512.Alt_shift_up
+        = "c,a,b active=c Act:c"
+     && step
+          { state512 with
+            A512.history = { A512.entries = [ "a"; "zz"; "b" ]; index = 0 } }
+          A512.Ctrl_i
+        = "a,b,c active=b Act:b"
+     && (let after, _ = A512.step_tabs state512 A512.Leader_w in
+         let after2, _ = A512.step_tabs after A512.Ctrl_tab in
+         step after2 A512.Ctrl_shift_t = "a,c,b active=a Reopened:a"));
+  check "D512 render_tabs remainder"
+    (lines512 (A512.render_tabs ~width:42 ~height:0 state512) = [ "" ]
+     && lines512 (A512.render_tabs ~width:11 ~height:4 state512)
+        = [ ""; "     ⌕"; ""; "  1" ]
+     && lines512
+          (A512.render_tabs ~width:42 ~height:3
+             (A512.create_tabs ~color_enabled:false [] ""))
+        = [ ""; ""; "" ]
+     && not
+          (List.exists
+             (fun l -> String.contains l '\195')
+             (A512.render_tabs ~width:20 ~height:8 ~hovered:"zz" state512))
+     && lines512
+          (A512.render_tabs ~width:42 ~height:4 ~frame:1
+             (A512.create_tabs ~color_enabled:false
+                [ tab512 ~title:"A" ~busy:true "a" ] "a"))
+        = [ ""; "1  A"; ""; "" ]
+     && lines512
+          (A512.render_tabs ~width:42 ~height:5
+             (A512.create_tabs ~color_enabled:false
+                (List.init 100 (fun i -> tab512 (Printf.sprintf "s%d" i)))
+                "s0"))
+        = [ ""; "1   Untitled session"; ""; ""; "2   Untitled session" ]
+     && (let f y =
+           match A512.tab_at_vertical ~width:42 state512 y with
+           | Some (i, t) -> string_of_int i ^ ":" ^ t.A512.session_id
+           | None -> "-"
+         in
+         f (-1) = "-" && f 100 = "-" && f 9 = "-"));
+  check "D512 marquee horizontal remainder"
+    (A512.marquee_text "hello world" 5 (-3) = "hello"
+     && A512.marquee_text "hello" (-1) 1 = ""
+     && A512.marquee_text "hello" 5 3 = "hello"
+     && A512.marquee_text "" 5 3 = ""
+     && (let lay w s =
+           let l = A512.horizontal_layout ~width:w s in
+           Printf.sprintf
+             "start=%d count=%d cell=%d before_w=%d after=%d markers=%d"
+             l.A512.hl_start l.A512.hl_count l.A512.hl_cell_width
+             l.A512.hl_before_width l.A512.hl_after l.A512.hl_markers
+         in
+         let many100 =
+           A512.create_tabs ~color_enabled:false
+             (List.init 100 (fun i -> tab512 (Printf.sprintf "s%d" i))) "s0"
+         in
+         lay 0 many100 = "start=0 count=1 cell=8 before_w=0 after=99 markers=4"
+         && lay 8 state512
+            = "start=0 count=1 cell=8 before_w=0 after=2 markers=3"
+         && lay 40
+              { (A512.create_tabs ~color_enabled:false
+                   (List.init 10 (fun i -> tab512 (Printf.sprintf "s%d" i)))
+                   "s0")
+                with
+                A512.active = "zz" }
+            = "start=0 count=2 cell=17 before_w=0 after=8 markers=3"
+         && lay 80 { many100 with A512.active = "s99" }
+            = "start=93 count=7 cell=10 before_w=4 after=0 markers=4"
+         && lay 67
+              (A512.create_tabs ~color_enabled:false [ tab512 "a"; tab512 "b" ]
+                 "a")
+            = "start=0 count=2 cell=32 before_w=0 after=0 markers=0")
+     && (let s9 =
+           { (A512.create_tabs ~color_enabled:false
+                (List.init 10 (fun i -> tab512 (Printf.sprintf "s%d" i))) "s0")
+             with
+             A512.active = "s9" }
+         in
+         let tah x =
+           match A512.tab_at_horizontal ~width:40 s9 x with
+           | Some (i, t, cx) ->
+               Printf.sprintf "%d:%s:close%d" i t.A512.session_id cx
+           | None -> "-"
+         in
+         tah 0 = "-" && tah 3 = "8:s8:close18")
+     && (let empty = A512.create_tabs ~color_enabled:false [] "" in
+         A512.add_at_horizontal ~width:20 empty 0
+         && A512.add_at_horizontal ~width:20 empty 2
+         && not (A512.add_at_horizontal ~width:20 empty 3))
+     && rtrim512
+          (A512.render_tabs_horizontal ~width:40
+             (A512.create_tabs ~color_enabled:false
+                [ tab512 ~draft:true "d"; tab512 ~title:"B" "b" ] "d"))
+        = " + New session       B"
+     && rtrim512
+          (A512.render_tabs_horizontal ~width:40 ~frame:2
+             (A512.create_tabs ~color_enabled:false
+                [ tab512 ~title:"A" ~busy:true "a" ] "a"))
+        = " ⠹ A                             +"
+     && A512.render_tabs_horizontal ~width:1 state512 = " "
+     && A512.hover_marquee_active ~width:14 state512 (Some "b"));
+  check "D512 step_sidebar composer model remainder"
+    ((A512.step_sidebar ~total_width:100 ~tabs_width:42 (sb512 ()) A512.Ctrl_c)
+       .A512.visible
+     = false
+     && (A512.step_sidebar ~total_width:100 ~tabs_width:42
+           (sb512 ~visible:false ()) A512.Leader_b)
+          .A512.visible
+     && (A512.step_sidebar ~total_width:100 ~tabs_width:42 (sb512 ())
+           A512.Ctrl_tab)
+          .A512.visible
+     && not
+          (A512.step_sidebar ~total_width:(-50) ~tabs_width:42 (sb512 ())
+             A512.Escape)
+            .A512.visible
+     && List.map A512.composer_tab_label A512.composer_tab_order
+        = [ "Subagents"; "Shell"; "Scripts"; "Terminals" ]
+     && A512.busy_tab ~scripts:(-1) ~subagents:0 ~shells:(-2) = A512.Subagents
+     && (A512.create_composer
+           ~registered:[ A512.Shell; A512.Scripts ]
+           ~default_tab:A512.Scripts ~color_enabled:false ())
+          .A512.active_tab
+        = A512.Scripts
+     && A512.composer_entries
+          (A512.create_composer
+             ~entries:
+               [ (A512.Subagents, [ "first" ]); (A512.Subagents, [ "second" ]) ]
+             ~color_enabled:false ())
+        = [ "first" ]
+     && (let hints c =
+           String.concat ","
+             (List.map (fun (a, b) -> a ^ ":" ^ b) (A512.composer_hints c))
+         in
+         hints (A512.create_composer ~color_enabled:false ())
+         = "show inactive:tab"
+         && hints
+              { (A512.create_composer ~color_enabled:false ()) with
+                A512.active_tab = A512.Shell }
+            = ""
+         && hints
+              { (A512.create_composer
+                   ~entries:[ (A512.Scripts, [ "x" ]) ]
+                   ~color_enabled:false ())
+                with
+                A512.active_tab = A512.Scripts }
+            = "cancel:ctrl+d"
+         && hints
+              { (A512.create_composer
+                   ~entries:[ (A512.Terminals, [ "x" ]) ]
+                   ~color_enabled:false ())
+                with
+                A512.active_tab = A512.Terminals }
+            = "")
+     && List.map A512.composer_empty_text A512.composer_tab_order
+        = [
+            " No active subagents";
+            " No shell commands";
+            " No scripts";
+            " No terminals";
+          ]);
+  check "D512 composer step render remainder"
+    (let comp =
+       A512.create_composer ~open_:true ~color_enabled:false
+         ~entries:[ (A512.Subagents, [ "j1"; "j2" ]); (A512.Shell, [ "ls" ]) ]
+         ()
+     in
+     let cstep c k =
+       let c', a = A512.step_composer c k in
+       A512.composer_tab_label c'.A512.active_tab
+       ^ " sel=" ^ string_of_int c'.A512.selected
+       ^ " open=" ^ string_of_bool c'.A512.open_
+       ^ " chosen=" ^ string_of_bool c'.A512.chosen ^ " "
+       ^ (match a with
+          | A512.Composer_continue -> "cont"
+          | A512.Close_composer -> "close"
+          | A512.Select_entry (t, i) ->
+              "select:" ^ A512.composer_tab_label t ^ ":" ^ string_of_int i
+          | A512.Interrupt_entry (t, i) ->
+              "intr:" ^ A512.composer_tab_label t ^ ":" ^ string_of_int i)
+     in
+     cstep { comp with A512.selected = 1 } A512.Right
+     = "Shell sel=0 open=true chosen=true cont"
+     && cstep { comp with A512.selected = 99 } A512.Return
+        = "Subagents sel=99 open=true chosen=false select:Subagents:99"
+     && cstep { comp with A512.selected = 99 } A512.Down
+        = "Subagents sel=1 open=true chosen=false cont"
+     && cstep { comp with A512.selected = -3 } A512.Up
+        = "Subagents sel=0 open=true chosen=false cont"
+     && cstep (A512.create_composer ~open_:true ~color_enabled:false ()) A512.Down
+        = "Subagents sel=0 open=true chosen=false cont"
+     && cstep
+          (A512.create_composer ~open_:true
+             ~registered:A512.composer_tab_order ~color_enabled:false ())
+          A512.Left
+        = "Terminals sel=0 open=true chosen=true cont"
+     && cstep { comp with A512.active_tab = A512.Terminals } A512.Right
+        = "Shell sel=0 open=true chosen=true cont"
+     && lines512
+          (A512.render_composer ~width:42
+             (A512.create_composer ~open_:true ~registered:[]
+                ~color_enabled:false ()))
+        = [
+            "┃";
+            "┃                                    esc";
+            "┃";
+            "┃  No active subagents";
+            "┃";
+            "┃  show inactive tab";
+            "┃";
+          ]
+     && List.map A512.text_width (A512.render_composer ~width:10 comp)
+        = [ 10; 25; 10; 10; 10; 10; 50; 10 ]
+     && lines512 (A512.render_composer ~width:42 { comp with A512.selected = 99 })
+        = [
+            "┃";
+            "┃  Subagents  Shell                  esc";
+            "┃";
+            "┃   j1";
+            "┃   j2";
+            "┃";
+            "┃  interrupt ctrl+d  show inactive tab  tabs ←/→";
+            "┃";
+          ]);
+  check "D512 storage preservation remainder"
+    (let dir = Filename.temp_file "d512" "" in
+     Sys.remove dir;
+     Unix.mkdir dir 0o755;
+     let path = Filename.concat dir "tabs.json" in
+     let write pth text =
+       let oc = open_out_bin pth in
+       output_string oc text;
+       close_out oc
+     in
+     let read pth =
+       let ic = open_in_bin pth in
+       let s = really_input_string ic (in_channel_length ic) in
+       close_in ic;
+       s
+     in
+     A512.save_stored_tabs ~path ~directory:"/proj"
+       [ tab512 ~title:"A" "a" ];
+     A512.save_stored_tabs ~path ~directory:"/other" [ tab512 "o" ];
+     ids512 (A512.load_stored_tabs ~path ~directory:"/proj" ()) = "a"
+     && ids512 (A512.load_stored_tabs ~path ~directory:"/other" ()) = "o"
+     && read path
+        = "{\"global\":{\"tabs\":[],\"unread\":{}},\"cwd\":{\"/other\":{\"tabs\":[{\"sessionID\":\"o\"}],\"unread\":{}},\"/proj\":{\"tabs\":[{\"sessionID\":\"a\",\"title\":\"A\"}],\"unread\":{}}}}"
+     && (A512.save_stored_tabs ~path ~scope:"global" ~directory:"/proj"
+           [ tab512 "g" ];
+         ids512 (A512.load_stored_tabs ~path ~directory:"/proj" ()) = "a"
+         && ids512
+              (A512.load_stored_tabs ~path ~scope:"global" ~directory:"/x" ())
+            = "g")
+     && (A512.save_stored_tabs ~path ~scope:"weird" ~directory:"/weird"
+           [ tab512 "w" ];
+         ids512 (A512.load_stored_tabs ~path ~directory:"/weird" ()) = "w")
+     && (write path
+           "{\"tabs\":[],\"cwd\":{\"/proj\":{\"tabs\":[{\"sessionID\":\"c\"}]}}}";
+         ids512 (A512.load_stored_tabs ~path ~directory:"/proj" ()) = "c")
+     && (write path
+           "{\"tabs\":[{\"sessionID\":\"leg\"}],\"cwd\":{\"/proj\":{\"tabs\":[{\"sessionID\":\"c\"}]}}}";
+         ids512 (A512.load_stored_tabs ~path ~directory:"/proj" ()) = "leg")
+     && (write path "{\"global\":{\"tabs\":[{\"sessionID\":\"g2\",\"title\":123}]}}";
+         let loaded =
+           A512.load_stored_tabs ~path ~scope:"global" ~directory:"/p" ()
+         in
+         ids512 loaded = "g2"
+         && List.map A512.tab_title loaded = [ "Untitled session" ])
+     && (write path "{\"cwd\":{\"/proj\":[{\"sessionID\":\"arr\"}]}}";
+         ids512 (A512.load_stored_tabs ~path ~directory:"/proj" ()) = "")
+     && (write path "123";
+         ids512 (A512.load_stored_tabs ~path ~directory:"/p" ()) = "")
+     && (let deep = Filename.concat dir "no/such/deep/tabs.json" in
+         A512.save_stored_tabs ~path:deep ~directory:"/p" [ tab512 "x" ];
+         ids512 (A512.load_stored_tabs ~path:deep ~directory:"/p" ()) = "x")
+     && (let opath = Filename.concat dir "onb.json" in
+         write opath "{\"dismissed\":false,\"extra\":1}";
+         not (A512.onboarding_dismissed ~path:opath ())
+         && (A512.dismiss_onboarding ~path:opath ();
+             read opath = "{\"dismissed\":true}"
+             && A512.onboarding_dismissed ~path:opath ()))
+     && (let vpath = Filename.concat dir "view.json" in
+         A512.save_mcp_open ~path:vpath false;
+         not (A512.load_mcp_open ~path:vpath ())
+         && read vpath = "{\"open\":false}"
+         && (A512.save_todo_open ~path:vpath true;
+             A512.load_todo_open ~path:vpath ()
+             && read vpath = "{\"open\":true}")
+         && (write vpath "{\"open\":\"false\"}";
+             A512.load_sidebar_open ~path:vpath "p")
+         && (write vpath "{\"open\":true}";
+             A512.load_sidebar_open ~path:vpath "p"))
+     && Filename.basename (A512.tabs_file_path ()) = "tabs.json"
+     && Filename.basename (A512.onboarding_file_path ()) = "getting-started.json"
+     && Filename.basename (A512.sidebar_view_path "plug.x")
+        = "plugin.plug.x.view.json");
+  check "D512 direct helpers defaults"
+    (let s = A512.create_sidebar ~color_enabled:false () in
+     s.A512.visible && s.A512.title = "Untitled session"
+     && not s.A512.title_pending && s.A512.tokens = None
+     && s.A512.percent = None && s.A512.cost = 0.
+     && s.A512.limit_left = None && not s.A512.limit_danger
+     && s.A512.mcp = [] && s.A512.mcp_open && s.A512.todos = []
+     && s.A512.todo_open && not s.A512.onboarding && s.A512.scroll = 0
+     && s.A512.directory = None
+     && rtrim512 (A512.sidebar_line ~width:42 s s.A512.theme.text_base true "Hi")
+        = "  Hi"
+     && A512.text_width (A512.sidebar_line ~width:10 s s.A512.theme.text_base false "0123456789ABCDEF")
+        = 10
+     && rtrim512 (A512.sidebar_blank ~width:42 s) = ""
+     && ids512 (A512.dedupe_tabs [ tab512 "a"; tab512 "b"; tab512 "a"; tab512 "b" ])
+        = "a,b"
+     && ids512 (A512.tabs_of_json None) = ""
+     && ids512 (A512.tabs_of_json (Some (Json.String "x"))) = ""
+     && A512.read_tabs_file "/nonexistent/d512/nope.json" = None);
+  check "D512 composer entry ids chosen"
+    (let comp =
+       A512.create_composer ~open_:true ~color_enabled:false
+         ~entries:[ (A512.Shell, [ "ls"; "pwd" ]) ]
+         ~entry_ids:[ (A512.Shell, [ "e1"; "e2" ]) ] ()
+     in
+     comp.A512.entry_ids = [ (A512.Shell, [ "e1"; "e2" ]) ]
+     && not comp.A512.chosen && comp.A512.selected = 0 && comp.A512.open_
+     && A512.composer_entries { comp with A512.active_tab = A512.Shell }
+        = [ "ls"; "pwd" ]
+     && A512.composer_entries { comp with A512.active_tab = A512.Terminals }
+        = []
+     && (let c', a = A512.step_composer { comp with A512.active_tab = A512.Shell } A512.Ctrl_d in
+         c'.A512.selected = 0
+         && a = A512.Interrupt_entry (A512.Shell, 0))
+     && lines512
+          (A512.render_composer ~width:42
+             { comp with A512.active_tab = A512.Shell; A512.selected = 1 })
+        = [
+            "┃";
+            "┃  Subagents  Shell                  esc";
+            "┃";
+            "┃   ls";
+            "┃ ┃ pwd";
+            "┃";
+            "┃  output return  kill ctrl+d  tabs ←/→";
+            "┃";
+          ]);
+  check "D512 horizontal hover marquee offsets"
+    (let st =
+       A512.create_tabs ~color_enabled:false
+         [ tab512 ~title:"a very long title here" "a"; tab512 "b" ] "a"
+     in
+     let r off =
+       rtrim512
+         (A512.render_tabs_horizontal ~width:30 ~hovered:"a"
+            ~marquee_offset:off st)
+     in
+     r 0 = "   a very long title h✕  1› +"
+     && r 5 = "   y long title here ·✕  1› +"
+     && A512.hover_marquee_active ~width:30 st (Some "b") = false
+     && A512.marquee_text "a very long title here" 12 5 = "y long title"
+     && A512.marquee_cycle_width "" = 3
+     && not (A512.marquee_overflows "" 0));
+  check "D512 sidebar color theme passthrough"
+    (let s = sb512 ~tokens:5 ~mcp:[ m512 "a" A512.Connected ] () in
+     List.length (A512.content_rows ~width:42 ~color:true s)
+     = List.length (A512.content_rows ~width:42 s)
+     && String.contains (List.hd (A512.context_section ~width:42 ~color:true s)) '\027'
+     && not
+          (String.contains
+             (List.hd (A512.context_section ~width:42 ~color:false s)) '\027')
+     && (let st = { state512 with A512.color_enabled = true } in
+         String.contains (List.nth (A512.render_tabs ~width:42 ~height:4 st) 1) '\027')
+     && (let comp =
+           A512.create_composer ~open_:true ~color_enabled:true ()
+         in
+         String.contains (List.hd (A512.render_composer ~width:42 comp)) '\027'));
   print_endline "test_serve_slice_a ok"
