@@ -201595,5 +201595,839 @@ None, None ));
         "Ok[2] Text_start text-0 | Text_delta text-0 a559 native=None ;; Ok[1] Text_delta text-0 b559 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish stop raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D560 Ai_core seventeenth deep boundary remainder
+     (self-select): D559 suggested Ai_core seventeenth
+     or Provider_openai sixteenth; explore measured
+     Ai_core 3060 lines with D484+D519+D520+D522+D525+
+     D528+D531+D534+D537+D540+D543+D545+D548+D551+D554+
+     D557 sixteen faces still has a full remainder, so
+     Ai_core seventeenth is taken. Pins new spellings/
+     shapes with 560/1120 values none asserted: token
+     big-small/neginf-neginf/nan-560/pos-neg-sum/frac-
+     pair/big-cancel/empty-sum/cancel-one, visible
+     over-r/output-only/none-r/neg-neg, tool-result
+     text-number/default-arr/empty-true/Error-string
+     and is-value error-string/json-obj/content-bool/
+     file-mime/text-number/type-number/null/arr/no-type,
+     sanitize f5/ed-bf/c2-a9/e1-80/f4-90/pair-rev/
+     triple/crlf/esc-del/snow and json low-only/low-key/
+     nested-low, Allow num-str-land/arr-obj-land/all-
+     atom/zero/inf-land/collection-special/bool-atom-
+     land/str-num-lor, repair arr-trailing/single-quote/
+     low-surrogate/short-unicode/cr/bool-trailing,
+     parse-partial hex/extra-bracket/extra-brace/esc-
+     quote/double-comma/nullx-truex-falsex/dot-lead/
+     plus-dot/exp-plus/leading-zero/single-quote/space-
+     sep/missing-colon/huge-exp/tab-pad and allow cross
+     gates, merge null-over/arr-grow/add-null/bool-base/
+     deep-add/when-kept/string-base, cost-matches any-
+     empty/all-mismatch/any-y/not-match/not-string/lt-
+     inf/equals-bool/in-strings/gt-string-bound/gte-
+     under/lte-eq/neq, override obj-item/null-item/
+     when-empty-first/when-miss-fallback, factor null-
+     leaf/arr-mid/string-mid/neg-string/missing/obj-leaf,
+     estimate cache-under/zero-output/reasoning-over/
+     websearch-1120/multiplier-half/audio-minutes/
+     characters-560k/inf-usage, facts flex560/turbo560/
+     ttl-560m/ctx-input, trim api-slashes/triple-slash,
+     encode amp-eq-plus/unreserved/at-colon, valid-url
+     port560/ftp/short-pct/trailing-dash/fragment/ipv6-
+     huge-port/plus-port/double-dot, query frag-append/
+     bare-question/replace-add/empty-vals, endpoint
+     api-slash/query-single/no-base-relative, normalize
+     user-next/pe-tool/dup-ordered/system-only/png-file/
+     ns-same/assistant-mid, fold reasoning-text-same/
+     complete-stop/partial-none/tool-names/end-empty/
+     delta-new-id/reasoning-same-id, secret placeholder-
+     caps/sk-560, auth get-lower/set-1680/remove-missing/
+     bearer-empty/header-empty-value/env-miss-first/
+     explicit560/custom560/and-then-same-name/or-else-b/
+     src560/config-empty, media kind jpeg-html-json-ogg-
+     webm-png-caps, detect gif87/wave/pdf20/jpeg/zip,
+     extension gif-webp-wav-webm-txt, filetype tar-gz/
+     noext, data-url gif/plain-b64/bad-png/no-mime,
+     parse-data-url raw, is-base64 unpadded/space/
+     urlsafe-padded, decode-head padded/short/bad,
+     base64 encode empty-a-ab-abc-nul, make relative/
+     gif-bytes, image mp4-url, inline png-bytes/data-url,
+     is-image webp-svg-mpeg-bmp, source bytes-text/url-
+     png/ref-url, asset text, local file-url, expires-
+     560, tool-file data-url, gateway bedrock/vertex/
+     openrouter/deepseek/qwen, resolve tail560/none-msg/
+     absent, select no-explicit/targets-cap0, cache
+     namespace-sys/manual-system/manual-oob/cap0/hint-1h/
+     drain-cap560/places-none/openai-ttl5m/manual-asst,
+     partial empty/hi-extra/number-text/set-empty/keep-
+     none, extraction org-model/body-number-boolean/
+     validate-bogus/answer-types/decode-invalid/response-
+     no-total/empty-answers/error-env, compaction
+     summary-only/encrypted-only/string/replacement-
+     usage/array/can-forms/unsupported-empty-endpoint,
+     encoding caps-names/threshold-kb/zstd-headers/gzip-
+     empty/none-abc/bad-gzip, route base-slash/terminal/
+     no-finish/stream-empty/generate-two-lines. codemode
+     skipped. Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values, 163 differ from D557
+     after rotation numeric normalization). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module A560 = Ai_core in
+   let module M560 = Ai_core.Media in
+   let module C560 = Ai_core.Cache_policy in
+   let js560 = Json.to_string in
+   let parse560 s560 =
+     match Json.parse s560 with Ok j560 -> j560 | Error _ -> failwith s560
+   in
+   let b560 = string_of_bool in
+   let mjs560 =
+     let rec go560 = function
+       | Message.Null -> "null"
+       | Message.Bool x560 -> string_of_bool x560
+       | Message.Int i560 -> string_of_int i560
+       | Message.Float f560 -> string_of_float f560
+       | Message.String s560 -> "\"" ^ s560 ^ "\""
+       | Message.Array xs560 ->
+           "[" ^ String.concat "," (List.map go560 xs560) ^ "]"
+       | Message.Object fs560 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k560, v560) -> "\"" ^ k560 ^ "\":" ^ go560 v560) fs560)
+           ^ "}"
+     in
+     go560
+   in
+   let fo560 = function None -> "None" | Some f560 -> string_of_float f560 in
+   let hex560 s560 =
+     String.concat ""
+       (List.init (String.length s560)
+          (fun i560 -> Printf.sprintf "%02x" (Char.code s560.[i560])))
+   in
+   let collected560 = ref [] in
+   let p560 _label560 v560 = collected560 := v560 :: !collected560 in
+  (
+  (* token *)
+  p560 "sub big small" (fo560 (A560.subtract_tokens (Some 11.20) (Some 5.60)));
+  p560 "sub inf neginf" (fo560 (A560.subtract_tokens (Some neg_infinity) (Some neg_infinity)));
+  p560 "sub nan" (fo560 (A560.subtract_tokens (Some nan) (Some 560.)));
+  p560 "sub tiny" (fo560 (A560.subtract_tokens (Some 1120.) (Some (-560.))));
+  p560 "sum frac pair" (fo560 (A560.sum_tokens [Some 560.5; None; Some (-0.5)]));
+  p560 "sum big" (fo560 (A560.sum_tokens [Some 1e308; Some (-1e308)]));
+  p560 "sum empty" (fo560 (A560.sum_tokens []));
+  p560 "sum cancel" (fo560 (A560.sum_tokens [Some 0.560; Some 0.440]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p560 "visible neg o" (string_of_float (A560.visible_output_tokens (usage (Some 1120.) (Some 560.))));
+  p560 "visible r half" (string_of_float (A560.visible_output_tokens (usage (Some 560.) (Some 0.))));
+  p560 "visible neg pos r" (string_of_float (A560.visible_output_tokens (usage None (Some 560.))));
+  p560 "visible none r" (string_of_float (A560.visible_output_tokens (usage (Some (-560.)) (Some (-1120.)))));
+  (* tool result *)
+  p560 "trv text type" (js560 (A560.tool_result_value ~result_type:"text" (Json.Number "1120")));
+  p560 "trv default type" (js560 (A560.tool_result_value (Json.Array [Json.String "s560"])));
+  p560 "trv empty type" (js560 (A560.tool_result_value ~result_type:"" (Json.Bool true)));
+  p560 "trv caps error" (js560 (A560.tool_result_value ~result_type:"Error" (Json.String "e560")));
+  List.iter (fun s -> p560 ("is_trv2 "^s) (b560 (A560.is_tool_result_value (parse560 s))))
+    [{|{"type":"error","value":"x560"}|}; {|{"type":"json","value":{"a":560}}|};
+     {|{"type":"content","value":true}|}; {|{"type":"content","value":[{"type":"file","mime":"image/png"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":560}]}|};
+     {|{"type":560,"value":"x"}|};
+     {|null|}; {|[]|}; {|{"value":560}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p560 ("san2 "^l) (hex560 (A560.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed bf trunc","\xed\xbf");("c2 a9","\xc2\xa9");
+     ("e1 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair rev","\xed\xb0\x80\xed\xa0\x80");("triple","a\xed\xa0\x80\xed\xb0\x80\xed\xa0\x80b");
+     ("crlf","x\r\ny");("esc del","\x1b\x7f");("snow","\xe2\x98\x83")];
+  p560 "sanjson str top" (js560 (A560.sanitize_json (Json.String "\xed\xb0\x80x560")));
+  p560 "sanjson key surrogate" (js560 (A560.sanitize_json (Json.Object [("k560\xed\xa0\x80",Json.Number "560")])));
+  p560 "sanjson nested arr" (js560 (A560.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b560",Json.Array [Json.Object [("c560",Json.String "\xed\xb0\x80560")]])]])])));
+  (* allow *)
+  p560 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A560.Allow.num land A560.Allow.str) (A560.Allow.arr land A560.Allow.obj) (A560.Allow.all land A560.Allow.atom) 0 (A560.Allow.infinity land A560.Allow.neg_infinity) (A560.Allow.collection lor A560.Allow.special) (A560.Allow.bool land A560.Allow.atom) (A560.Allow.str lor A560.Allow.num));
+  (* repair *)
+  List.iter (fun s -> p560 ("repair2 "^String.escaped s) (String.escaped (A560.repair_json s)))
+    [{|{"g":[560,1120,],}|}; "{'h':560}"; {|"\udc00"|}; {|"\u560"|}; "\"x\ry\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js560 (match allow with None -> A560.parse_partial s | Some a -> A560.parse_partial ~allow:a s)
+    with A560.Partial_json m -> "Partial:"^m | A560.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p560 ("pp2 "^String.escaped s) (pp s))
+    ["0x560"; "[560,1120]]"; {|{"a":560}}|}; "\"x560\\\""; "[560,,1120]"; "nullx560"; "truex560"; "falsex560";
+     "[.560]"; "+.560"; "560e+"; "0560"; "'s560'"; "[560 1120]"; {|{"a" 560}|};
+     "[560e999]"; "\t [ 560 , 1120 ] \t"];
+  p560 "pp allow num str2" (pp ~allow:A560.Allow.num "true");
+  p560 "pp allow str num2" (pp ~allow:A560.Allow.str "null");
+  p560 "pp allow arr obj2" (pp ~allow:A560.Allow.arr "\"s560\"");
+  p560 "pp allow obj arr2" (pp ~allow:A560.Allow.obj "1120");
+  p560 "pp allow inf neg2" (pp ~allow:A560.Allow.infinity "[Infinity]");
+  p560 "pp allow neginf pos2" (pp ~allow:A560.Allow.neg_infinity "[-Infinity]");
+  p560 "pp allow zero arr2" (pp ~allow:0 "{\"a\":560}");
+  p560 "pp allow atom arr2" (pp ~allow:A560.Allow.atom "{\"a\":560}");
+  (* merge *)
+  p560 "merge patch scalar over obj" (js560 (A560.merge_json (parse560 {|{"a":{"b":560,"c":1120}}|}) (parse560 {|{"a":null}|})));
+  p560 "merge arr over arr" (js560 (A560.merge_json (parse560 {|{"a":[560,1120]}|}) (parse560 {|{"a":[560,1120,1680]}|})));
+  p560 "merge empty obj patch" (js560 (A560.merge_json (parse560 {|{"a":560,"b":1120}|}) (parse560 {|{"b":null}|})));
+  p560 "merge null base" (js560 (A560.merge_json (Json.Bool false) (parse560 {|{"a":560}|})));
+  p560 "merge deep keep sibling" (js560 (A560.merge_json (parse560 {|{"a":{"b":{"d":560},"c":1120}}|}) (parse560 {|{"a":{"b":{"e":560}}}|})));
+  p560 "merge when in patch only" (js560 (A560.merge_json (parse560 {|{"when":{"x":560},"a":560}|}) (parse560 {|{"a":1120}|})));
+  p560 "merge num base obj patch" (js560 (A560.merge_json (Json.String "base560") (parse560 {|{"a":560}|})));
+  (* cost_matches *)
+  let cm w facts = match A560.cost_matches (parse560 w) facts with None -> "None" | Some v -> b560 v in
+  p560 "cm any empty2" (cm {|{"any":[]}|} []);
+  p560 "cm all both true" (cm {|{"all":[{"x":{"equals":560}},{"y":{"equals":1120}}]}|} [("x",A560.Fact_number 560.);("y",A560.Fact_number 560.)]);
+  p560 "cm any missing fact" (cm {|{"any":[{"x":{"equals":560}},{"y":{"equals":1120}}]}|} [("y",A560.Fact_number 1120.)]);
+  p560 "cm not missing" (cm {|{"not":{"x":{"equals":560}}}|} [("x",A560.Fact_number 560.)]);
+  p560 "cm not scalar" (cm {|{"not":"s560"}|} []);
+  p560 "cm gt inf bound" (cm {|{"x":{"lt":1e999}}|} [("x",A560.Fact_number 560.)]);
+  p560 "cm equals num vs str" (cm {|{"x":{"equals":true}}|} [("x",A560.Fact_bool true)]);
+  p560 "cm in nums" (cm {|{"x":{"in":["a560","b560"]}}|} [("x",A560.Fact_string "b560")]);
+  p560 "cm lt str bound" (cm {|{"x":{"gt":"560"}}|} [("x",A560.Fact_number 1120.)]);
+  p560 "cm gte eq bound" (cm {|{"x":{"gte":560}}|} [("x",A560.Fact_number 559.999999)]);
+  p560 "cm lte over" (cm {|{"x":{"lte":1120}}|} [("x",A560.Fact_number 1120.)]);
+  p560 "cm unknown key cond" (cm {|{"x":{"neq":560}}|} [("x",A560.Fact_number 1120.)]);
+  (* override/factor *)
+  p560 "override overrides null" (js560 (A560.cost_override (parse560 {|{"price":560,"overrides":{}}|}) []));
+  p560 "override string item" (js560 (A560.cost_override (parse560 {|{"price":560,"overrides":[null]}|}) []));
+  p560 "override no when match" (js560 (A560.cost_override (parse560 {|{"price":560,"overrides":[{"when":{},"price":1120},{"price":1680}]}|}) []));
+  p560 "override when missing fact" (js560 (A560.cost_override (parse560 {|{"price":560,"overrides":[{"when":{"x":{"equals":560}},"price":1120},{"price":1680}]}|}) []));
+  let cf f path = string_of_float (A560.cost_factor_at (parse560 f) path) in
+  p560 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p560 "cf deep num" (cf {|{"a":{"b":[0,560.5]}}|} ["a";"b"]);
+  p560 "cf scalar mid path" (cf {|{"a":"s560"}|} ["a";"b"]);
+  p560 "cf numeric string" (cf {|{"a":"-560.5"}|} ["a"]);
+  p560 "cf empty path obj" (cf {|{"a":560}|} ["missing560"]);
+  p560 "cf arr leaf" (cf {|{"a":{"b":560}}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A560.estimate_cost (parse560 cost) u facts) in
+  let u = A560.empty_cost_usage in
+  p560 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":250000}}}}|}
+    {u with input_tokens=Some 1120.; cache_read_input_tokens=Some 560.} []);
+  p560 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p560 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 560.; reasoning_tokens=Some 1120.} []);
+  p560 "est websearch zero" (est {|{"webSearch":{"price":560}}|} {u with web_searches=Some 1120.} []);
+  p560 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":0.5},{"factor":560}]}|}
+    {u with input_tokens=Some 560.} [("x",A560.Fact_number 1.)]);
+  p560 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"minute","price":560}}}|} {u with media=[("audio","input",[("minutes",1120.)])]} []);
+  p560 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 560000.; input_tokens=Some 1120.} []);
+  p560 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A560.Fact_string s->s|A560.Fact_number n->string_of_float n|A560.Fact_bool x->b560 x))
+    (A560.cost_facts ~usage:usg ~body:(parse560 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p560 "facts tier string" (facts {|{"service_tier":"flex560","speed":"turbo560"}|} Turn.empty_usage None);
+  p560 "facts ttl 1h val" (facts {|{}|} Turn.empty_usage (Some "560m"));
+  p560 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 560.; cacheReadInputTokens=Some 1120.} None);
+  p560 "trim no slash" (String.escaped (A560.trim_base_url "http://h560/api///"));
+  p560 "trim empty" (String.escaped (A560.trim_base_url "///"));
+  p560 "encode reserved" (A560.encode_uri_component "a&b=c+d");
+  p560 "encode tilde bang" (A560.encode_uri_component "'()*-._");
+  p560 "encode space pct" (A560.encode_uri_component "x@y:z560");
+  List.iter (fun s -> p560 ("valid2 "^s) (b560 (A560.valid_url s)))
+    ["http://h:560"; "ftp://h/x560"; "http://h/%5"; "http://h-560";
+     "https://h/p#560"; "http://[::560]:99999"; "http://h:+560"; "http://h..x560/"];
+  p560 "query append second" (A560.apply_query "http://h/p?x=560#frag" [("y",["1120 560"])]);
+  p560 "query empty val" (A560.apply_query "http://h/p?" [("a",["v560"])]);
+  p560 "query dup keys list" (A560.apply_query "http://h/p?a=0" [("a",["560"]);("b",["1120"])]);
+  p560 "query multi vals2" (A560.apply_query "http://h/p" [("a",[]);("b",["560"])]);
+  p560 "render slash path" (match A560.endpoint_render ~base_url:"http://h/api/" ~path:"v560" () with Ok s->s|Error e->e);
+  p560 "render query list" (match A560.endpoint_render ~base_url:"http://h" ~path:"/v560?x=560" ~query:[("a",["560"])] () with Ok s->s|Error e->e);
+  p560 "render no base path" (match A560.endpoint_render ~path:"v560" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A560.history_message = { role; content } in
+  let call id name ns pe = A560.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A560.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A560.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A560.History_text t -> "text:"^t | A560.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A560.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js560 r.result | A560.History_file j -> "file:"^js560 j) m.content)^"]") msgs) in
+  let txt v = parse560 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p560 "norm call result same msg" (show (A560.normalize_tool_history [msg "assistant" [call "c560" "f560" None false];
+    msg "tool" [res "c560" "f560" None false (txt "ok560")]; msg "user" [A560.History_text "next560"]]));
+  p560 "norm pe call only" (show (A560.normalize_tool_history [msg "tool" [call "560" "h560" None true]]));
+  p560 "norm dup result" (show (A560.normalize_tool_history [msg "assistant" [call "560" "f" None false; call "1120" "g" None false];
+    msg "tool" [res "560" "f" None false (txt "a560"); res "560" "f" None false (txt "dup560")]]));
+  p560 "norm system only" (show (A560.normalize_tool_history [msg "system" [A560.History_text "sys560"]]));
+  p560 "norm file part" (show (A560.normalize_tool_history [msg "user" [A560.History_file (parse560 {|{"uri":"u560","mime":"image/png"}|})]]));
+  p560 "norm ns mismatch" (show (A560.normalize_tool_history [msg "assistant" [call "560" "f" (Some "a560") false];
+    msg "tool" [res "560" "f" (Some "a560") false (txt "x560")]]));
+  p560 "norm assistant mid" (show (A560.normalize_tool_history [msg "assistant" [A560.History_text "mid560"]; msg "tool" [res "560" "f" None false (txt "x560")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A560.Fold_text t -> "T:"^t.text | A560.Fold_reasoning r -> "R:"^r.text
+    | A560.Fold_tool_call c -> "C:"^c.id^":"^c.name | A560.Fold_tool_result r -> "Res:"^r.id
+    | A560.Fold_compaction c -> "Comp:"^c.provider) (A560.fold_content st)) in
+  let fold evs = let st = A560.fold_empty () in List.iter (fun e -> ignore (A560.fold_reduce st e)) evs; st in
+  p560 "fold reasoning text same id" (showfold (fold [Turn.Reasoning_delta{id="560";text="r560";native=None};
+    Turn.Text_delta{id="560";text="a560";native=None}; Turn.Reasoning_delta{id="560";text="s560";native=None}]));
+  p560 "fold complete stop" (match A560.fold_complete (fold [Turn.Text_delta{id="1";text="hi560";native=None};
+    Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=Some "stop560"};usage=None;native=None}]) with Some _ -> "some" | None -> "none");
+  p560 "fold partial reasoning" (match A560.partial_of_fold (fold [Turn.Reasoning_delta{id="560";text="part560";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p560 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t560a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t560b";name="g560";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A560.fold_tool_call) -> c.id) (A560.fold_tool_calls st)));
+  p560 "fold end text replace" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "";native=None}]));
+  p560 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin560";native=None}; Turn.Text_delta{id="1120";text="b560";native=None}]));
+  p560 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="560";text=Some "ghost560";native=None}]));
+  (* secret/auth *)
+  let module Au560 = A560.Auth in
+  p560 "secret placeholder2" (b560 (A560.Secret.is_placeholder (A560.Secret.make "PLACEHOLDER560")) ^ b560 (A560.Secret.is_placeholder (A560.Secret.make "sk-560"))
+    ^ A560.Secret.to_string (A560.Secret.make "sk-real") ^ js560 (A560.Secret.to_json (A560.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au560.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p560 "auth get header exact" (match Au560.get_header [("X-A","560");("x-a","1120")] "x-a" with Some v -> v | None -> "none");
+  p560 "auth set replace dup" (hdrs (Au560.set_header [("X-A","560");("x-a","1120")] "x-a" "1680"));
+  p560 "auth remove exact" (hdrs (Au560.remove_header [("X-A","560");("X-B","1120")] "X-C"));
+  p560 "auth bearer value" (apply (Au560.bearer "") []);
+  p560 "auth header empty name" (apply (Au560.header "x-560" "") []);
+  p560 "auth api_key env first" (apply (Au560.from_authentication ~env:(fun n -> if n="K1" then None else Some "v560") (Au560.api_key ["K1";"K2"]) None) []);
+  p560 "auth api_key env none" (apply (Au560.from_authentication ~env:(fun _ -> None) (Au560.api_key ["K560"]) None) []);
+  p560 "auth api_key explicit none" (apply (Au560.from_authentication ~env:(fun _ -> Some "env560") (Au560.api_key ["K"]) (Some (Some "explicit560"))) []);
+  p560 "auth custom error" (apply (Au560.custom (fun _ -> Error (Au560.missing "custom560"))) [("a560","b560")]);
+  p560 "auth and_then both ok" (apply (Au560.and_then (Au560.header "a" "560") (Au560.header "a" "1120")) []);
+  p560 "auth or_else second" (apply (Au560.or_else (Au560.custom (fun _ -> Error (Au560.missing "first560"))) (Au560.header "b" "560")) []);
+  p560 "auth to_ai_error named" (let (t,m) = Au560.to_ai_error (Au560.missing "src-560") in t^":"^m);
+  p560 "auth config env set" (apply (Au560.credential_bearer (Au560.config ~env:(fun _ -> Some "") "K560")) []);
+  (* media *)
+  p560 "kind forms4" (String.concat "," (List.map M560.kind_of ["image/jpeg";"text/html";"application/json";"audio/ogg";"video/webm";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p560 ("detect2 "^l) (match M560.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf560","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff\xe0");("zip sig","PK\x03\x04")];
+  List.iter (fun s -> p560 ("ext2 "^s) (match M560.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/gif";"image/webp";"audio/wav";"video/webm";"text/plain"];
+  p560 "filetype upper ext" (match M560.file_media_type "junk560" "archive560.tar.gz" with Some t -> t | None -> "none");
+  p560 "filetype dotfile" (match M560.file_media_type "junk560" "noext560" with Some t -> t | None -> "none");
+  let asset a = a.M560.media_type ^ "|" ^ (match a.M560.source with M560.Bytes r -> "bytes:"^hex560 r.data | M560.Base64 r -> "b64:"^r.data | M560.Url r -> "url:"^r.url | M560.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M560.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p560 ("dataurl4 "^s) (tryasset (fun () -> M560.from_data_url s)))
+    ["data:image/gif;base64,R0lGODlh"; "data:text/plain;base64,aGk1NjA=";
+     "data:image/png;base64,!!!"; "data:,raw560"];
+  p560 "parse data url b64" (match M560.parse_data_url "data:image/png,raw560" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p560 ("isb64d "^String.escaped s) (b560 (M560.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QUJD RA=="; "-_8="];
+  List.iter (fun s -> p560 ("decodeheadd "^String.escaped s) (hex560 (M560.base64_decode_head s)))
+    ["QUJDRA=="; "QQ"; "QUE"; "!!!!"];
+  p560 "b64 encode3" (String.concat "," (List.map M560.base64_encode [""; "a"; "ab"; "abc"; "\x00\x01"]));
+  p560 "make string url" (tryasset (fun () -> M560.make (M560.String_input "relative560.png")));
+  p560 "make bytes png" (tryasset (fun () -> M560.make (M560.Bytes_input "GIF89a560")));
+  p560 "image data url" (tryasset (fun () -> M560.image (M560.String_input "https://h/x560.mp4")));
+  p560 "inline bytes2" (match M560.inline (M560.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p560 "inline url" (match M560.inline (M560.url ~media_type:"image/png" "data:image/png;base64,QQ==") with Some _ -> "some" | None -> "none");
+  p560 "is_image forms2" (String.concat "," (List.map (fun mt -> b560 (M560.is_image_asset (M560.url ~media_type:mt "http://h")))
+    ["image/webp";"image/svg+xml";"audio/mpeg";"image/bmp"]));
+  p560 "source b64 json" (js560 (M560.source_to_json (M560.Bytes {data="hi560";media_type="text/plain"})));
+  p560 "source ref json" (js560 (M560.source_to_json (M560.Url {url="https://h/y560.png";media_type=Some "image/png";expires_at=Some 560.5})));
+  p560 "source of json ref" (match M560.source_of_json (parse560 {|{"type":"url","url":"https://h/z560.png"}|}) with Some s -> js560 (M560.source_to_json s) | None -> "none");
+  p560 "asset json plain" (js560 (M560.asset_to_json (M560.bytes ~media_type:"text/plain" "hi560")));
+  p560 "local https ok" (match M560.local_file_rejection (M560.url "file:///tmp/x560.png") with Some m -> m | None -> "none");
+  p560 "expires set" (fo560 (M560.expires_at (M560.url ~expires_at:560. "https://h/x")));
+  p560 "from tool file https" (asset (M560.from_tool_file ~uri:"data:image/png;base64,QQ==" ~mime:""));
+  (* cache *)
+  let expl e = match e with C560.No_explicit -> "none" | C560.Explicit_all -> "all" | C560.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p560 ("gateway4 "^s) (expl (C560.gateway_cache s)))
+    ["bedrock/claude-560"; "vertex/gemini-560"; "openrouter/x560"; "deepseek/chat560"; "qwen/max560"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C560.r_tools r.C560.r_system
+    (match r.C560.r_messages with None -> "none" | Some C560.Latest_user_message -> "user" | Some C560.Latest_assistant -> "asst" | Some (C560.Tail n) -> "tail"^string_of_int n) in
+  p560 "resolve object tail" (resolved (C560.resolve (Some (C560.Object {tools=Some false;system=None;messages=Some (Some (C560.Tail 560));ttl=Some "5m"}))));
+  p560 "resolve object none-msg" (resolved (C560.resolve (Some (C560.Object {tools=None;system=Some false;messages=Some None;ttl=None}))));
+  p560 "resolve absent" (resolved (C560.resolve None));
+  p560 "select no-explicit auto" (resolved (C560.select_policy C560.No_explicit (Some C560.Auto)));
+  p560 "select targets auto2" (resolved (C560.select_policy (C560.Explicit_targets {targets=["system";"messages"];max_breakpoints=Some 0}) (Some C560.Auto)));
+  let part kind cache : C560.part = { kind; cache } in
+  let hint ttl : C560.hint = { ttl } in
+  let req tools system messages cache explicit : C560.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p560:C560.part) = p560.kind^(match p560.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C560.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C560.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C560.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C560.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C560.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C560.messages)^"]" in
+  let msgc role kinds : C560.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p560 "cache auto tools sys" (showreq (C560.apply (req [C560.Namespace{name="ns560";tools=[C560.Tool{name="a560";cache=None}]};C560.Tool{name="b560";cache=None}]
+    [part "text" None; part "text" None] [msgc "user" ["text"]; msgc "user" ["text";"image"]] (Some C560.Auto) C560.Explicit_all)));
+  p560 "cache manual tool hint2" (showreq (C560.with_manual (req [] [part "text" None] [msgc "user" ["text"]] None C560.Explicit_all)
+    {C560.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,0),hint None)]}));
+  p560 "cache manual mixed oob" (showreq (C560.with_manual (req [] [] [] None C560.Explicit_all)
+    {C560.tool_hints=[(-1,hint None)];system_hints=[(0,hint None)];message_hints=[((0,560),hint None)]}));
+  p560 "breakpoints cap0" (let bp = C560.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C560.max_breakpoints);
+  p560 "cache control hint5m" (let bp = C560.new_breakpoints () in
+    match C560.cache_control bp (Some (hint (Some "1h"))) with Some j -> mjs560 j | None -> "none");
+  p560 "cache control drain" (let bp = C560.new_breakpoints ~cap:560 () in
+    let first = C560.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C560.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p560 "places none policy" (b560 (C560.places_markers (req [] [] [] (Some C560.None_policy) C560.Explicit_all)));
+  p560 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs560 v) (C560.openai_ttl_fields C560.No_explicit (Some (C560.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p560 "manual of applied2" (let r = C560.apply (req [] [part "text" None] [msgc "assistant" ["text"]] (Some C560.Auto) C560.Explicit_all) in
+    let m = C560.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p560 "partial to json2" (js560 (A560.partial_to_json {A560.text=""}));
+  p560 "partial of json text" (match A560.partial_of_json (parse560 {|{"text":"hi560","extra":560}|}) with Some x -> x.text | None -> "none");
+  p560 "partial of json scalar" (match A560.partial_of_json (parse560 {|{"text":560}|}) with Some x -> x.text | None -> "none");
+  p560 "with partial set" (let e = {A560.reason_tag="Y560";message="m560";partial=Some {A560.text="old560"}} in
+    match (A560.with_partial e (Some {A560.text=""})).partial with Some x -> x.text | None -> "none");
+  p560 "with partial keep" (let e = {A560.reason_tag="Y560";message="m560";partial=None} in
+    match (A560.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E560 = A560.Extraction in
+  p560 "ext consts2" (E560.route_name ^ "|" ^ E560.provider ^ "|" ^ string_of_int (List.length E560.answer_types));
+  p560 "ext endpoint plain" (E560.endpoint_path "org/model-560" ^ "|" ^ E560.endpoint_path "");
+  p560 "ext body plain" (js560 (E560.body ~model_id:"m560" ~input:"input560" ~fields:[("h560", parse560 {|{"type":"number"}|});("i560", parse560 {|{"type":"boolean"}|})] ()));
+  p560 "ext validate bogus" (match E560.validate_fields [("f560", parse560 {|{"type":"bogus560"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p560 "ext is answer3" (String.concat "," (List.map (fun t -> b560 (E560.is_answer_type t)) ["boolean";"estimate";"forecast560";"bogus560"]));
+  let dec t s = match E560.decode_answer t (parse560 s) with Ok j -> js560 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p560 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":560}|}); ("number",{|{"value":"560.5"}|});
+     ("date",{|{"value":"not-a-date560"}|}); ("list",{|{"value":"x560"}|});
+     ("estimate",{|{"value":{"mean":560}}|}); ("boolean",{|{"value":"yes560"}|})];
+  let resp fields env = match E560.decode_response ~fields (parse560 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js560 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo560 u.inputTokens^"/"^fo560 u.outputTokens^"/"^fo560 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p560 "ext resp two fields" (resp [("f",parse560 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a560"}},"usage":{"inputTokens":560,"outputTokens":1120}}}|});
+  p560 "ext resp extra answer" (resp [("f",parse560 {|{"type":"text"}|})]
+    {|{"result":{"answers":{}}}|});
+  p560 "ext resp empty env" (resp [("f",parse560 {|{"type":"text"}|})] {|{"error":{"message":"e560"}}|});
+  (* compaction *)
+  let module Cp560 = A560.Compaction in
+  p560 "comp part full" (match Cp560.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q560");("summary",Message.String "sum560")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p560 "comp part summary only2" (match Cp560.part_of_json (Message.Object [("provider",Message.String "p560");("encrypted",Message.String "enc560")]) with
+    Some c -> c.provider | None -> "none");
+  p560 "comp part null" (match Cp560.part_of_json (Message.String "compaction560") with
+    Some _ -> "some" | None -> "none");
+  p560 "comp resp with usage" (match Cp560.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Object [("outputTokens",Message.Int 560)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b560 (u <> None) | None -> "none");
+  p560 "comp resp scalar" (match Cp560.response_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p560 "comp can forms2" (String.concat "," (List.map (fun m -> b560 (Cp560.can_compact ?mechanism:m Cp560.no_compact_api))
+    [Some "endpoint"; None; Some "TRIGGER560"]));
+  p560 "comp unsupported trigger2" (match Cp560.unsupported_compaction ~provider:"p560" ~route:"r560" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p560 "comp unsupported endpoint2" (match Cp560.unsupported_compaction ~provider:"p560" ~route:"r560" ~mechanism:"endpoint" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re560 = A560.Request_encoding in
+  p560 "enc of valid2" (String.concat "," (List.map (fun s -> match Re560.of_string s with Some e -> Re560.to_string e | None -> "none")
+    ["GZIP";"br560";"identity";""]));
+  p560 "enc threshold2" (string_of_int (Re560.fast_gzip_threshold / 1024));
+  p560 "enc headers gzip" (let (hs, body) = Re560.headers ~encoding:Re560.Zstd "hello560" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p560 "enc compress small" (match Re560.compress "" (Some Re560.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p560 "enc compress none enc" (match Re560.compress "abc560" (Some Re560.None_encoding) with Some _ -> "some" | None -> "none");
+  p560 "enc decompress plain" (match Re560.decompress Re560.Gzip "not-gzip560" with Some s -> s | None -> "none");
+  (* route *)
+  let module R560 = A560.Route_adapter in
+  let proto : (Json.t, string, int) R560.protocol = { id="p560";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R560.http ~name:"n560" ~kind:"k560" ~protocol:proto ~path:"v560" in
+  let model = { R560.id="m560"; provider="prov560"; api } in
+  let reqh = R560.request ~model:{model with api=R560.with_base_url api "http://h/base560/"} ~prompt:"hi560" in
+  p560 "route compile slash" (match R560.compile reqh with Ok pr -> pr.url ^ " " ^ js560 pr.body | Error e -> e.message);
+  p560 "route terminal ok" (match R560.require_terminal ~route:"r560"
+      [Turn.Text_delta{id="1";text="hi560";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p560 "route terminal no finish" (match R560.require_terminal ~route:"r560" [Turn.Text_delta{id="1";text="only560";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p560 "route stream empty" (match R560.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p560 "route generate finish2" (match R560.generate ~send:(fun ~url:_ ~body:_ -> "a560
+b560
+finish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all560 = List.rev !collected560 in
+   let slice560 a560 b560 =
+     List.filteri (fun i560 _ -> i560 >= a560 && i560 < b560) all560
+   in
+   check "D560 1 token sub sum"
+     (slice560 0 8 =
+      [
+        "5.6";
+        "-nan";
+        "nan";
+        "1680.";
+        "560.";
+        "0.";
+        "None";
+        "1." ])
+   ;
+   check "D560 2 visible tool-result"
+     (slice560 8 16 =
+      [
+        "560.";
+        "560.";
+        "0.";
+        "560.";
+        "{\"type\":\"text\",\"value\":1120}";
+        "{\"type\":\"json\",\"value\":[\"s560\"]}";
+        "{\"type\":\"\",\"value\":true}";
+        "{\"type\":\"Error\",\"value\":\"e560\"}" ])
+   ;
+   check "D560 3 is-value sanitize"
+     (slice560 16 24 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D560 4 sanitize json allow repair"
+     (slice560 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "edbf";
+        "c2a9";
+        "e18080";
+        "f4908080";
+        "efbfbdefbfbd";
+        "61f0908080efbfbd62" ])
+   ;
+   check "D560 5 repair parse-partial"
+     (slice560 32 40 =
+      [
+        "780d0a79";
+        "1b7f";
+        "e29883";
+        "\"\239\191\189x560\"";
+        "{\"k560\239\191\189\":560}";
+        "{\"a\":[{\"b560\":[{\"c560\":\"\239\191\189560\"}]}]}";
+        "0 0 499 0 0 508 32 3";
+        "{\\\"g\\\":[560,1120,],}" ])
+   ;
+   check "D560 6 parse-partial shapes"
+     (slice560 40 48 =
+      [
+        "{'h':560}";
+        "\\\"\\\\udc00\\\"";
+        "\\\"\\\\u560\\\"";
+        "\\\"x\\\\u000dy\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[560,1120]";
+        "{\"a\":560}" ])
+   ;
+   check "D560 7 parse-partial allow merge"
+     (slice560 48 56 =
+      [
+        "\"x560\\\"\"";
+        "[560]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "560" ])
+   ;
+   check "D560 8 merge cost-matches"
+     (slice560 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "{\"a\":60}";
+        "[560e999]";
+        "[560,1120]";
+        "true";
+        "null" ])
+   ;
+   check "D560 9 cost-matches ops"
+     (slice560 64 72 =
+      [
+        "\"s560\"";
+        "1120";
+        "[Infinity]";
+        "[-Infinity]";
+        "{\"a\":560}";
+        "{\"a\":560}";
+        "{\"a\":null}";
+        "{\"a\":[560,1120,1680]}" ])
+   ;
+   check "D560 10 override factor"
+     (slice560 72 80 =
+      [
+        "{\"a\":560,\"b\":null}";
+        "{\"a\":560}";
+        "{\"a\":{\"b\":{\"d\":560,\"e\":560},\"c\":1120}}";
+        "{\"when\":{\"x\":560},\"a\":1120}";
+        "{\"a\":560}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D560 11 factor estimate"
+     (slice560 80 88 =
+      [
+        "false";
+        "false";
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D560 12 estimate facts trim encode"
+     (slice560 88 96 =
+      [
+        "false";
+        "{\"price\":560,\"overrides\":{}}";
+        "{\"price\":560,\"overrides\":[null]}";
+        "{\"price\":1120,\"overrides\":[{\"when\":{},\"price\":1120},{\"price\":1680}],\"when\":{}}";
+        "{\"price\":560,\"overrides\":[{\"when\":{\"x\":{\"equals\":560}},\"price\":1120},{\"price\":1680}]}";
+        "1.";
+        "1.";
+        "1." ])
+   ;
+   check "D560 13 encode valid-url"
+     (slice560 96 104 =
+      [
+        "1.";
+        "1.";
+        "560.";
+        "700.";
+        "0.";
+        "1120.";
+        "627.2";
+        "280." ])
+   ;
+   check "D560 14 valid-url query endpoint"
+     (slice560 104 112 =
+      [
+        "0.";
+        "560.";
+        "inf";
+        "serviceTier=flex560,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=560m,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=560.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h560/api";
+        "" ])
+   ;
+   check "D560 15 endpoint normalize"
+     (slice560 112 120 =
+      [
+        "a%26b%3Dc%2Bd";
+        "'()*-._";
+        "x%40y%3Az560";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D560 16 normalize fold"
+     (slice560 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=560#frag&y=1120%20560";
+        "http://h/p?a=v560";
+        "http://h/p?a=560&b=1120";
+        "http://h/p?b=560";
+        "http://h/apiv560" ])
+   ;
+   check "D560 17 fold secret auth"
+     (slice560 128 136 =
+      [
+        "http://h/v560?x=560&a=560";
+        "InvalidRequest: Invalid request URL: v560";
+        "assistant:[call:c560/f560] | tool:[res:c560/f560={\"type\":\"text\",\"value\":\"ok560\"}] | user:[text:next560]";
+        "tool:[call:560/h560]";
+        "assistant:[call:560/f,call:1120/g] | tool:[res:560/f={\"type\":\"text\",\"value\":\"a560\"},res:560/f={\"type\":\"text\",\"value\":\"dup560\"}] | tool:[res:1120/g={\"type\":\"error\",\"value\":\"Tool result missing\"}]";
+        "system:[text:sys560]";
+        "user:[file:{\"uri\":\"u560\",\"mime\":\"image/png\"}]";
+        "assistant:[call:560/f] | tool:[res:560/f={\"type\":\"text\",\"value\":\"x560\"}]" ])
+   ;
+   check "D560 18 auth headers api-key"
+     (slice560 136 144 =
+      [
+        "assistant:[text:mid560] | tool:[res:560/f={\"type\":\"text\",\"value\":\"x560\"}]";
+        "R:r560s560,T:a560";
+        "some";
+        "None";
+        "t560a,t560b";
+        "T:";
+        "T:fin560,T:b560";
+        "R:r,R:ghost560" ])
+   ;
+   check "D560 19 auth custom media kind"
+     (slice560 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "560";
+        "x-a=1680";
+        "X-A=560,X-B=1120";
+        "Err value:Missing auth credential: value";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v560";
+        "Err K560:K560 is not set" ])
+   ;
+   check "D560 20 media detect extension"
+     (slice560 152 160 =
+      [
+        "Ok authorization=Bearer explicit560";
+        "Err custom560:Missing auth credential: custom560";
+        "Ok a=1120";
+        "Ok b=560";
+        "Authentication:Missing auth credential: src-560";
+        "Err K560:K560 is not set";
+        "image,document,other,audio,video,image";
+        "image/gif" ])
+   ;
+   check "D560 21 media data-url base64"
+     (slice560 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "gif";
+        "webp";
+        "wav";
+        "webm" ])
+   ;
+   check "D560 22 base64 make inline"
+     (slice560 168 176 =
+      [
+        "txt";
+        "none";
+        "none";
+        "image/gif|b64:R0lGODlh";
+        "text/plain|b64:aGk1NjA=";
+        "image/png|b64:!!!";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "none" ])
+   ;
+   check "D560 23 inline source asset"
+     (slice560 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41424344";
+        "41";
+        "4141" ])
+   ;
+   check "D560 24 asset gateway resolve"
+     (slice560 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,YWJj,AAE=";
+        "Invalid:Media strings must be base64, a data URL or an http(s) URL; read files with ai.file";
+        "image/gif|bytes:474946383961353630";
+        "application/octet-stream|url:https://h/x560.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,true,false,true" ])
+   ;
+   check "D560 25 resolve select cache"
+     (slice560 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"aGk1NjA=\",\"mediaType\":\"text/plain\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y560.png\",\"mediaType\":\"image/png\",\"expiresAt\":560.5}";
+        "{\"type\":\"url\",\"url\":\"https://h/z560.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"aGk1NjA=\",\"mediaType\":\"text/plain\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "560.";
+        "|b64:QQ==";
+        "none" ])
+   ;
+   check "D560 26 cache manual breakpoints"
+     (slice560 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "system+messages";
+        "false true tail560";
+        "true false none";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D560 27 breakpoints places partial"
+     (slice560 208 216 =
+      [
+        "false true tail1";
+        "tools[ns560(1),b560*] sys[text*,text*] msgs[user:text,user:text*+image]";
+        "tools[] sys[text*] msgs[user:text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"1h\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D560 28 partial extraction"
+     (slice560 216 224 =
+      [
+        "prompt_cache_options={\"ttl\":\"5m\"}";
+        "0 1 1";
+        "{\"text\":\"\"}";
+        "hi560";
+        "none";
+        "";
+        "none";
+        "Cloudflare Run|cloudflare-workers-ai|9" ])
+   ;
+   check "D560 29 extraction decode response"
+     (slice560 224 232 =
+      [
+        "/org/model-560|/";
+        "{\"model\":\"m560\",\"state\":\"input560\",\"fields\":{\"h560\":{\"type\":\"number\"},\"i560\":{\"type\":\"boolean\"}}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "{\"value\":\"not-a-date560\"}";
+        "Error" ])
+   ;
+   check "D560 30 compaction encoding"
+     (slice560 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"a560\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "none";
+        "p560";
+        "none" ])
+   ;
+   check "D560 31 encoding route"
+     (slice560 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: ";
+        "compact/p560/r560 does not support explicit compaction";
+        "none,none,none,none";
+        "2048";
+        "content-type=application/json,content-encoding=zstd|21" ])
+   ;
+   check "D560 32 route terminal stream"
+     (slice560 248 256 =
+      [
+        "20";
+        "none";
+        "none";
+        "http://h/base560/v560 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
