@@ -170362,4 +170362,646 @@ None, None ));
               (parse519 {|{"a":{"x":1,"y":2},"b":1}|})
               (parse519 {|{"a":{"y":3,"z":4},"c":5}|}))
          = {|{"a":{"x":1,"y":3,"z":4},"b":1,"c":5}|}));
+  (* D520 Ai_core third deep boundary remainder (self-select):
+     Provider_openai (2004 lines) already has D489 plus D516 with
+     47 checks, while 3060-line Ai_core has D484 plus D519 with 41,
+     so this third remainder pins what neither asserted: Extraction
+     decode_answer per-type shapes (guess/span/p_null/confidence,
+     list spans, estimate quantiles/probabilities, forecast steps)
+     and decode_response envelope/native/usage edges, Compaction
+     part/response codec xor shapes, can_compact matrix and
+     unsupported messages, Request_encoding compress/decompress/
+     headers (gzip roundtrip conditional on a gzip binary),
+     Route_adapter compile base-url/slash shapes, require_terminal
+     raw-after-finish and second-finish, stream/generate pipeline
+     with a fake protocol, Cache_policy breakpoint budget/dropped
+     accounting and openai_ttl_fields/places_markers_for matrix,
+     with_partial/partial_of_fold, Auth and_then/or_else/remove/
+     custom/to_ai_error and with_key override propagation through
+     from_authentication/and_then/or_else, Media image gate,
+     asset_to_json info, expires_at and local_file_rejection,
+     sanitize_surrogates valid/truncated/overlong/CESU-pair shapes
+     and repair_json/parse_partial truncation shapes. codemode
+     skipped. Explore-first against the verbatim lib copy
+     (probe/explore.out, 142 lines).
+     Residuals pinned for muse ruling: Extraction null list value
+     drops confidence/spans validation entirely, estimate silently
+     drops a non-numeric-or-date mean instead of erroring, forecast
+     accepts empty value/steps, decode_response passes unknown
+     field types and typeless fields through verbatim and keeps a
+     usage record of all-None when tokens are non-numeric;
+     Compaction part_of_json silently drops a non-string id;
+     Route_adapter compile concatenates base_url and path with no
+     slash normalization (double slash kept), a second finish is
+     an after-terminal error while raw frames may trail;
+     openai_ttl_fields fires for an empty explicit target list but
+     not when any marker target is selected; Auth or_else keeps
+     the left with_key override even when the left apply fails;
+     Media image accepts a typeless URL whose media_type is
+     application/octet-stream/kind other; sanitize_surrogates
+     combines a CESU-8 surrogate pair into one astral codepoint
+     and passes truncated/overlong sequences through verbatim;
+     repair_json leaves single quotes, trailing commas, unquoted
+     keys and undefined untouched; parse_partial completes tru/
+     fals/nul literals and drops a trailing exponent marker. *)
+  (let module A520 = Ai_core in
+   let parse520 s520 =
+     match Json.parse s520 with Ok j520 -> j520 | Error _ -> failwith "parse520"
+   in
+   let js520 = Json.to_string in
+   let rec mjs520 = function
+     | Message.Null -> "null"
+     | Message.Bool b520 -> string_of_bool b520
+     | Message.Int i520 -> string_of_int i520
+     | Message.Float f520 -> string_of_float f520
+     | Message.String x520 -> "\"" ^ x520 ^ "\""
+     | Message.Array xs520 ->
+         "[" ^ String.concat "," (List.map mjs520 xs520) ^ "]"
+     | Message.Object fs520 ->
+         "{"
+         ^ String.concat ","
+             (List.map (fun (k520, v520) -> "\"" ^ k520 ^ "\":" ^ mjs520 v520) fs520)
+         ^ "}"
+   in
+   let dec520 t520 s520 =
+     match A520.Extraction.decode_answer t520 (parse520 s520) with
+     | Ok j520 -> js520 j520
+     | Error () -> "ERR"
+   in
+   check "D520 extraction text shapes"
+     (dec520 "text"
+        {|{"value":"hi","guess":"yo","p_null":0.1,"confidence":0.9,"span":[1,3],"type":"text","extra":1}|}
+      = {|{"value":"hi","guess":"yo","nullProbability":0.1,"confidence":0.9,"span":[1,3]}|}
+      && dec520 "text" {|{"value":"hi","guess":3}|} = "ERR"
+      && dec520 "text" {|{"value":"hi","span":[1]}|} = "ERR"
+      && dec520 "text" {|{"value":"hi","span":["a","b"]}|} = "ERR"
+      && dec520 "text" {|{"value":"hi","p_null":"x"}|} = "ERR"
+      && dec520 "text" {|{"value":null,"guess":"g"}|}
+         = {|{"value":null,"guess":"g"}|});
+   check "D520 extraction type gates"
+     (dec520 "text" {|{"guess":"g"}|} = "ERR"
+      && dec520 "number" {|{"value":null,"confidence":1}|}
+         = {|{"value":null,"confidence":1}|}
+      && dec520 "duration" {|{"value":"5m"}|} = "ERR"
+      && dec520 "date" {|{"value":20260101}|} = "ERR"
+      && dec520 "bogus" {|{"value":"hi"}|} = "ERR"
+      && dec520 "text" {|"hi"|} = "ERR");
+   check "D520 extraction list shapes"
+     (dec520 "list"
+        {|{"value":["a",2],"spans":[[0,1],[2,3]],"confidence":0.5,"guess":"x"}|}
+      = {|{"value":["a",2],"spans":[[0,1],[2,3]],"confidence":0.5}|}
+      && dec520 "list" {|{"value":["a",true]}|} = "ERR"
+      && dec520 "list" {|{"value":[],"spans":[[0]]}|} = "ERR"
+      && dec520 "list" {|{"value":null,"confidence":"x"}|} = {|{"value":null}|});
+   check "D520 extraction estimate shapes"
+     (dec520 "estimate"
+        {|{"value":10,"mean":11,"median":10,"p10":5,"p90":20,"p_below":0.2,"p_above":0.3,"quantiles":[5,"2026-01-01"]}|}
+      = {|{"value":10,"mean":11,"median":10,"p10":5,"p90":20,"belowProbability":0.2,"aboveProbability":0.3,"quantiles":[5,"2026-01-01"]}|}
+      && dec520 "estimate" {|{"value":10,"mean":true,"median":10,"p10":5,"p90":20}|}
+         = {|{"value":10,"median":10,"p10":5,"p90":20}|}
+      && dec520 "estimate"
+           {|{"value":10,"median":10,"p10":5,"p90":20,"quantiles":[true]}|}
+         = "ERR"
+      && dec520 "estimate" {|{"value":10,"p10":5,"p90":20}|} = "ERR"
+      && dec520 "estimate"
+           {|{"value":"2026-01-02","median":"2026-01-02","p10":"2026-01-01","p90":"2026-01-03"}|}
+         = {|{"value":"2026-01-02","median":"2026-01-02","p10":"2026-01-01","p90":"2026-01-03"}|});
+   check "D520 extraction forecast shapes"
+     (dec520 "forecast"
+        {|{"value":[1,"2026-01-02"],"steps":[{"value":1,"median":1,"p10":0,"p90":2}]}|}
+      = {|{"value":[1,"2026-01-02"],"steps":[{"value":1,"median":1,"p10":0,"p90":2}]}|}
+      && dec520 "forecast" {|{"value":[1],"steps":[3]}|} = "ERR"
+      && dec520 "forecast" {|{"value":[true],"steps":[]}|} = "ERR"
+      && dec520 "forecast" {|{"value":[],"steps":[]}|}
+         = {|{"value":[],"steps":[]}|});
+   let resp520 fields520 envelope520 =
+     match A520.Extraction.decode_response ~fields:fields520 (parse520 envelope520) with
+     | Ok r520 ->
+         js520 (Json.Object r520.answers)
+         ^ " usage="
+         ^ (match r520.usage with
+            | None -> "none"
+            | Some u520 ->
+                Printf.sprintf "%s/%s/%s"
+                  (match u520.inputTokens with
+                   | Some f520 -> string_of_float f520
+                   | None -> "-")
+                  (match u520.outputTokens with
+                   | Some f520 -> string_of_float f520
+                   | None -> "-")
+                  (match u520.totalTokens with
+                   | Some f520 -> string_of_float f520
+                   | None -> "-"))
+         ^ " native=" ^ js520 r520.native ^ " usage_native="
+         ^ (match r520.usage_native with Some j520 -> js520 j520 | None -> "none")
+     | Error e520 -> "ERR " ^ e520.tag ^ ": " ^ e520.message
+   in
+   check "D520 extraction response ok"
+     (resp520
+        [ ("a", parse520 {|{"type":"text"}|}); ("b", parse520 {|{"type":"weird"}|}) ]
+        {|{"result":{"answers":{"a":{"value":"x","junk":1},"b":{"any":[1]},"c":{"value":"dropped"}},"usage":{"input_tokens":3,"output_tokens":4},"model":"m1","truncated":true,"state_text":"st"}}|}
+      = {|{"a":{"value":"x"},"b":{"any":[1]}} usage=3./4./7. native={"cloudflare-workers-ai":{"model":"m1","truncated":true,"stateText":"st"}} usage_native={"input_tokens":3,"output_tokens":4}|});
+   check "D520 extraction response edges"
+     (resp520 [ ("a", parse520 {|{"type":"text"}|}) ] {|{"result":{"answers":{}}}|}
+      = "ERR InvalidOutput: Cloudflare Run returned no answer for a"
+      && resp520
+           [ ("a", parse520 {|{"type":"number"}|}) ]
+           {|{"result":{"answers":{"a":{"value":"x"}}}}|}
+         = "ERR InvalidOutput: Cloudflare Run returned an invalid answer for a"
+      && resp520 [] {|{}|}
+         = {|{} usage=none native={"cloudflare-workers-ai":{"model":""}} usage_native=none|}
+      && resp520 []
+           {|{"result":{"answers":{},"usage":{"input_tokens":"3"},"model":7,"truncated":"yes"}}|}
+         = {|{} usage=-/-/- native={"cloudflare-workers-ai":{"model":""}} usage_native={"input_tokens":"3"}|}
+      && resp520
+           [ ("a", parse520 {|{}|}) ]
+           {|{"result":{"answers":{"a":{"value":1}}}}|}
+         = {|{"a":{"value":1}} usage=none native={"cloudflare-workers-ai":{"model":""}} usage_native=none|});
+   let comp520 s520 =
+     match
+       A520.Compaction.part_of_json
+         (match Stream.Json.parse_opt s520 with
+          | Some j520 -> j520
+          | None -> failwith s520)
+     with
+     | None -> "none"
+     | Some part520 -> mjs520 (A520.Compaction.part_to_json part520)
+   in
+   check "D520 compaction part codec"
+     (comp520 {|{"type":"compaction","provider":"p","id":"i1","encrypted":"E"}|}
+      = {|{"type":"compaction","provider":"p","id":"i1","encrypted":"E"}|}
+      && comp520 {|{"provider":"p","text":"sum"}|}
+         = {|{"type":"compaction","provider":"p","text":"sum"}|}
+      && comp520 {|{"provider":"p","text":null}|}
+         = {|{"type":"compaction","provider":"p","text":null}|}
+      && comp520 {|{"provider":"p","encrypted":"E","text":"sum"}|} = "none"
+      && comp520 {|{"provider":"p"}|} = "none"
+      && comp520 {|{"provider":"p","id":7,"encrypted":"E"}|}
+         = {|{"type":"compaction","provider":"p","encrypted":"E"}|}
+      && comp520 {|{"provider":7,"encrypted":"E"}|} = "none"
+      && mjs520
+           (A520.Compaction.part_to_json
+              (A520.Compaction.make ~provider:"p" (Turn.Summary None)))
+         = {|{"type":"compaction","provider":"p","text":null}|});
+   check "D520 compaction is and response"
+     (not
+        (A520.Compaction.is_compaction
+           (Message.Object
+              [ ("provider", Message.String "p");
+                ("encrypted", Message.String "E") ]))
+      && not
+           (A520.Compaction.is_compaction
+              (Message.Object
+                 [ ("type", Message.String "text");
+                   ("provider", Message.String "p");
+                   ("encrypted", Message.String "E") ]))
+      && A520.Compaction.is_compaction
+           (Message.Object
+              [ ("type", Message.String "compaction");
+                ("provider", Message.String "p");
+                ("encrypted", Message.String "E") ])
+      && (match
+            A520.Compaction.response_of_json
+              (Message.Object
+                 [ ("replacement", Message.Array [ Message.String "m" ]);
+                   ("usage", Message.Int 3); ("messages", Message.Array []) ])
+          with
+          | Some (repl520, Some usage520) ->
+              mjs520 (Message.Array repl520) = {|["m"]|} && mjs520 usage520 = "3"
+          | _ -> false)
+      && A520.Compaction.response_of_json
+           (Message.Object [ ("replacement", Message.String "x") ])
+         = None
+      && mjs520
+           (A520.Compaction.response_to_json
+              ~replacement:[ Message.String "a" ] ())
+         = {|{"replacement":["a"]}|});
+   check "D520 compaction can and unsupported"
+     (let can520 api520 mech520 =
+        A520.Compaction.can_compact ?mechanism:mech520 api520
+      in
+      can520 A520.Compaction.responses_api None
+      && can520 A520.Compaction.responses_api (Some "trigger")
+      && can520 A520.Compaction.xai_responses_api None
+      && not (can520 A520.Compaction.xai_responses_api (Some "trigger"))
+      && not (can520 A520.Compaction.no_compact_api (Some "endpoint"))
+      && not (can520 A520.Compaction.responses_api (Some "bogus"))
+      && not (can520 A520.Compaction.responses_api (Some "Endpoint"))
+      && (match
+            A520.Compaction.unsupported_compaction ~provider:"prov" ~route:"rt"
+              ()
+          with
+          | Ok u520 ->
+              u520.tag = "Unsupported" && u520.operation = "compact"
+              && u520.message = "prov/rt does not support explicit compaction"
+          | Error _ -> false)
+      && (match
+            A520.Compaction.unsupported_compaction ~provider:"prov" ~route:"rt"
+              ~mechanism:"trigger" ()
+          with
+          | Ok u520 ->
+              u520.operation = "compact.trigger"
+              && u520.message = "prov/rt does not support trigger compaction"
+          | Error _ -> false)
+      && A520.Compaction.unsupported_compaction ~provider:"prov" ~route:"rt"
+           ~mechanism:"bogus" ()
+         = Error "Unknown compaction mechanism: bogus");
+   check "D520 request encoding names and none"
+     (let re520 = A520.Request_encoding.of_string in
+      List.map
+        (fun s520 ->
+          match re520 s520 with
+          | Some e520 -> A520.Request_encoding.to_string e520
+          | None -> "none")
+        [ "zstd"; "gzip"; "none"; "GZIP"; "identity"; "" ]
+      = [ "zstd"; "gzip"; "none"; "none"; "none"; "none" ]
+      && A520.Request_encoding.fast_gzip_threshold = 2097152
+      && A520.Request_encoding.compress "hello" None = None
+      && A520.Request_encoding.compress "hello"
+           (Some A520.Request_encoding.None_encoding)
+         = None
+      && A520.Request_encoding.decompress A520.Request_encoding.None_encoding
+           "raw"
+         = Some "raw"
+      && A520.Request_encoding.decompress A520.Request_encoding.Gzip
+           "not gzip at all"
+         = None);
+   check "D520 request encoding gzip and headers"
+     ((match
+         A520.Request_encoding.compress "hello hello hello"
+           (Some A520.Request_encoding.Gzip)
+       with
+       | None -> true
+       | Some (enc520, body520) ->
+           enc520 = A520.Request_encoding.Gzip
+           && A520.Request_encoding.decompress A520.Request_encoding.Gzip body520
+              = Some "hello hello hello")
+      && (let hs520, body520 = A520.Request_encoding.headers "abc" in
+          hs520 = [ ("content-type", "application/json") ] && body520 = "abc")
+      && (let hs520, body520 =
+            A520.Request_encoding.headers
+              ~encoding:A520.Request_encoding.Gzip "abcabcabc"
+          in
+          match hs520 with
+          | [ ("content-type", "application/json") ] -> body520 = "abcabcabc"
+          | [ ("content-type", "application/json");
+              ("content-encoding", "gzip") ] ->
+              A520.Request_encoding.decompress A520.Request_encoding.Gzip
+                body520
+              = Some "abcabcabc"
+          | _ -> false));
+   let module R520 = A520.Route_adapter in
+   let proto520 : (string, string, int) R520.protocol =
+     { R520.id = "proto1";
+       body_from =
+         (fun msgs520 tools520 ->
+           String.concat "|"
+             (List.map
+                (fun (m520 : R520.message) ->
+                  m520.role ^ ":"
+                  ^ String.concat ","
+                      (List.map
+                         (function
+                           | R520.Text t520 -> t520
+                           | R520.Other j520 -> js520 j520)
+                         m520.content))
+                msgs520)
+           ^ "#"
+           ^ String.concat "," (List.map (fun (t520 : R520.tool) -> t520.name) tools520));
+       body_json = (fun b520 -> Json.Object [ ("body", Json.String b520) ]);
+       frame = (fun s520 -> String.split_on_char ';' s520);
+       initial = (fun () -> 0);
+       step =
+         (fun st520 fr520 ->
+           ( st520 + 1,
+             match fr520 with
+             | "text" ->
+                 [ Turn.Text_delta { id = "t1"; text = "hi"; native = None } ]
+             | "finish" ->
+                 [ Turn.Finish
+                     { finish =
+                         { Turn.reason = Turn.Stop; detail = None; raw = None };
+                       usage = None; native = None } ]
+             | "raw" -> [ Turn.Raw (Message.String "r") ]
+             | _ -> [] )) }
+   in
+   let api520 =
+     R520.http ~name:"api1" ~kind:"http" ~protocol:proto520 ~path:"/v1/chat"
+   in
+   let model520 : (string, string, int) R520.model =
+     { R520.id = "m1"; provider = "prov"; api = api520 }
+   in
+   let req520 = R520.request ~model:model520 ~prompt:"hello" in
+   let api2_520 = R520.with_base_url api520 "https://h.example" in
+   let req2_520 = { req520 with R520.model = { model520 with R520.api = api2_520 } } in
+   check "D520 route compile shapes"
+     ((match R520.compile req520 with
+       | Ok _ -> false
+       | Error e520 ->
+           e520.tag = "InvalidRequest"
+           && e520.message = "prov/api1 needs a baseURL"
+           && e520.problem = None && e520.route = None)
+      && api520.base_url = None
+      && (match R520.compile req2_520 with
+          | Ok prep520 ->
+              prep520.api = "api1"
+              && prep520.url = "https://h.example/v1/chat"
+              && prep520.body = "user:hello#"
+          | Error _ -> false)
+      && (match
+            R520.compile
+              { req520 with
+                R520.model =
+                  { model520 with
+                    R520.api = R520.with_base_url api520 "https://h.example/" } }
+          with
+          | Ok prep520 -> prep520.url = "https://h.example//v1/chat"
+          | Error _ -> false));
+   let fin520 =
+     Turn.Finish
+       { finish = { Turn.reason = Turn.Stop; detail = None; raw = None };
+         usage = None; native = None }
+   in
+   let raw520 = Turn.Raw (Message.String "r") in
+   let txt520 = Turn.Text_delta { id = "t1"; text = "x"; native = None } in
+   let term520 evts520 =
+     match R520.require_terminal ~route:"api1" evts520 with
+     | Ok evts520 -> "ok " ^ string_of_int (List.length evts520)
+     | Error e520 ->
+         e520.tag ^ ": " ^ e520.message ^ " problem="
+         ^ (match e520.problem with Some s520 -> s520 | None -> "-")
+         ^ " route=" ^ (match e520.route with Some s520 -> s520 | None -> "-")
+   in
+   check "D520 route require terminal"
+     (term520 [ fin520; raw520; raw520 ] = "ok 3"
+      && term520 [ fin520; txt520 ]
+         = "InvalidOutput: Provider emitted text-delta after the terminal \
+            event problem=- route=api1"
+      && term520 [ txt520 ]
+         = "Provider: The provider response ended unexpectedly. \
+            problem=incomplete-stream route=-"
+      && term520 []
+         = "Provider: The provider response ended unexpectedly. \
+            problem=incomplete-stream route=-"
+      && term520 [ raw520 ]
+         = "Provider: The provider response ended unexpectedly. \
+            problem=incomplete-stream route=-"
+      && term520 [ fin520; fin520 ]
+         = "InvalidOutput: Provider emitted finish after the terminal event \
+            problem=- route=api1");
+   check "D520 route stream and generate"
+     (let sent520 = ref "" in
+      let send520 ~url:url520 ~body:body520 =
+        sent520 := url520 ^ " " ^ body520;
+        "text;finish;raw"
+      in
+      (match R520.stream ~send:send520 req2_520 with
+       | Ok evts520 -> List.length evts520 = 3
+       | Error _ -> false)
+      && !sent520 = {|https://h.example/v1/chat {"body":"user:hello#"}|}
+      && (match
+            R520.stream ~send:(fun ~url:_ ~body:_ -> "text") req2_520
+          with
+          | Ok _ -> false
+          | Error e520 ->
+              e520.tag = "Provider"
+              && e520.message = "The provider response ended unexpectedly.")
+      && (match R520.generate ~send:send520 req2_520 with
+          | Ok resp520 -> List.length resp520.content = 1
+          | Error _ -> false)
+      && (match
+            R520.generate ~send:(fun ~url:_ ~body:_ -> "text") req2_520
+          with
+          | Ok _ -> false
+          | Error e520 -> e520.tag = "Provider")
+      && (match
+            R520.generate ~send:(fun ~url:_ ~body:_ -> "finish") req2_520
+          with
+          | Ok resp520 -> List.length resp520.content = 0
+          | Error _ -> false));
+   let module C520 = A520.Cache_policy in
+   check "D520 cache breakpoint budget"
+     (let bp520 = C520.new_breakpoints ~cap:2 () in
+      let cc520 hint520 =
+        match C520.cache_control bp520 hint520 with
+        | None -> "none"
+        | Some j520 -> mjs520 j520
+      in
+      let r1_520 = cc520 None in
+      let rem1_520 = bp520.remaining in
+      let r2_520 = cc520 (Some { C520.ttl = Some "1h" }) in
+      let r3_520 = cc520 (Some { C520.ttl = None }) in
+      let r4_520 = cc520 (Some { C520.ttl = None }) in
+      let dropped1_520 = bp520.dropped in
+      let r5_520 = cc520 (Some { C520.ttl = Some "5m" }) in
+      r1_520 = "none" && rem1_520 = 2
+      && r2_520 = {|{"type":"ephemeral","ttl":"1h"}|}
+      && r3_520 = {|{"type":"ephemeral"}|}
+      && r4_520 = "none" && dropped1_520 = 1 && r5_520 = "none"
+      && bp520.remaining = 0 && bp520.dropped = 2
+      && (let bp0_520 = C520.new_breakpoints ~cap:0 () in
+          let took520 = C520.take bp0_520 in
+          (not took520) && bp0_520.dropped = 1)
+      && (let bpneg520 = C520.new_breakpoints ~cap:(-1) () in
+          let took520 = C520.take bpneg520 in
+          (not took520) && bpneg520.remaining = -1 && bpneg520.dropped = 1));
+   check "D520 cache ttl fields and places"
+     (let obj520 ttl520 : C520.policy =
+        C520.Object
+          { tools = None; system = None; messages = None; ttl = ttl520 }
+      in
+      let fields520 explicit520 policy520 =
+        String.concat ","
+          (List.map
+             (fun (k520, v520) -> k520 ^ "=" ^ mjs520 v520)
+             (C520.openai_ttl_fields explicit520 policy520))
+      in
+      fields520 C520.No_explicit (Some (obj520 (Some "24h")))
+      = {|prompt_cache_retention="24h"|}
+      && fields520 C520.No_explicit (Some (obj520 (Some "1h")))
+         = {|prompt_cache_options={"ttl":"1h"}|}
+      && fields520 C520.No_explicit (Some (obj520 None)) = ""
+      && fields520 C520.No_explicit (Some C520.Auto) = ""
+      && fields520 C520.No_explicit None = ""
+      && fields520 C520.Explicit_all (Some (obj520 (Some "24h"))) = ""
+      && fields520
+           (C520.Explicit_targets
+              { targets = [ "tools" ]; max_breakpoints = None })
+           (Some (obj520 (Some "24h")))
+         = ""
+      && fields520
+           (C520.Explicit_targets { targets = []; max_breakpoints = None })
+           (Some (obj520 (Some "24h")))
+         = {|prompt_cache_retention="24h"|}
+      && (not (C520.places_markers_for C520.No_explicit (Some C520.Auto)))
+      && (not
+            (C520.places_markers_for C520.Explicit_all (Some C520.None_policy)))
+      && C520.places_markers_for C520.Explicit_all None
+      && (not
+            (C520.places_markers_for
+               (C520.Explicit_targets
+                  { targets = [ "messages" ]; max_breakpoints = None })
+               (Some
+                  (C520.Object
+                     { tools = Some false; system = Some false;
+                       messages = Some None; ttl = None })))));
+   check "D520 partial with and fold"
+     (let err520 : A520.ai_error =
+        { reason_tag = "Provider"; message = "boom"; partial = None }
+      in
+      (A520.with_partial err520 None).partial = None
+      && (match (A520.with_partial err520 (Some { A520.text = "part" })).partial with
+          | Some pt520 -> pt520.text = "part"
+          | None -> false)
+      && (let err2_520 = { err520 with partial = Some { A520.text = "old" } } in
+          (match (A520.with_partial err2_520 (Some { A520.text = "new" })).partial with
+           | Some pt520 -> pt520.text = "new"
+           | None -> false)
+          && (match (A520.with_partial err2_520 None).partial with
+              | Some pt520 -> pt520.text = "old"
+              | None -> false))
+      && (match
+            A520.partial_of_fold (A520.fold_reduce (A520.fold_empty ()) txt520)
+          with
+          | Some pt520 -> pt520.text = "x"
+          | None -> false)
+      && A520.partial_of_fold (A520.fold_empty ()) = None
+      && js520 (A520.partial_to_json { A520.text = "t" }) = {|{"text":"t"}|}
+      && (match A520.partial_of_json (parse520 {|{"text":"u","extra":1}|}) with
+          | Some pt520 -> pt520.text = "u"
+          | None -> false)
+      && A520.partial_of_json (parse520 {|{"text":3}|}) = None);
+   let module Au520 = A520.Auth in
+   let apply520 def520 hs520 =
+     match def520.Au520.apply hs520 with
+     | Ok hs520 ->
+         String.concat "," (List.map (fun (k520, v520) -> k520 ^ "=" ^ v520) hs520)
+     | Error e520 -> "ERR " ^ e520.source ^ ": " ^ e520.message
+   in
+   check "D520 auth composition"
+     (apply520 Au520.none [ ("x-a", "1") ] = "x-a=1"
+      && apply520 (Au520.remove "X-A") [ ("x-a", "1"); ("x-b", "2") ] = "x-b=2"
+      && apply520
+           (Au520.and_then (Au520.bearer (A520.Secret.make "k1"))
+              (Au520.header "x-extra" (A520.Secret.make "v")))
+           []
+         = "authorization=Bearer k1,x-extra=v"
+      && apply520
+           (Au520.and_then (Au520.bearer (A520.Secret.make ""))
+              (Au520.header "x-extra" (A520.Secret.make "v")))
+           []
+         = "ERR value: Missing auth credential: value"
+      && apply520
+           (Au520.or_else (Au520.bearer (A520.Secret.make ""))
+              (Au520.header "x-fb" (A520.Secret.make "v")))
+           []
+         = "x-fb=v"
+      && apply520
+           (Au520.or_else (Au520.bearer (A520.Secret.make "k"))
+              (Au520.header "x-fb" (A520.Secret.make "v")))
+           []
+         = "authorization=Bearer k"
+      && apply520
+           (Au520.custom (fun _ -> Error (Au520.missing "custom-src")))
+           []
+         = "ERR custom-src: Missing auth credential: custom-src"
+      && Au520.to_ai_error (Au520.missing "src1")
+         = ("Authentication", "Missing auth credential: src1"));
+   check "D520 auth from authentication with key"
+     (let fmt520 = Au520.api_key [ "ENV_KEY" ] in
+      let env520 _ = None in
+      let def_none520 = Au520.from_authentication ~env:env520 fmt520 (Some None) in
+      let render520 def520 =
+        match def520.Au520.with_key with
+        | None -> "no-override"
+        | Some render520 ->
+            apply520
+              (render520 (Au520.optional (Some (A520.Secret.make "kk"))))
+              []
+      in
+      apply520 def_none520 [ ("x-a", "1") ] = "x-a=1"
+      && render520 def_none520 = "authorization=Bearer kk"
+      && apply520
+           (Au520.from_authentication ~env:env520 fmt520
+              (Some (Some (A520.Secret.make "explicit"))))
+           []
+         = "authorization=Bearer explicit"
+      && apply520
+           (Au520.from_authentication ~env:(fun _ -> Some "envkey") fmt520 None)
+           []
+         = "authorization=Bearer envkey"
+      && apply520 (Au520.from_authentication ~env:env520 fmt520 None) []
+         = "ERR ENV_KEY: ENV_KEY is not set"
+      && render520 (Au520.and_then Au520.none def_none520)
+         = "authorization=Bearer kk"
+      && render520 (Au520.and_then def_none520 Au520.none)
+         = "authorization=Bearer kk"
+      && render520
+           (Au520.or_else def_none520 (Au520.bearer (A520.Secret.make "k")))
+         = "authorization=Bearer kk");
+   let module M520 = A520.Media in
+   check "D520 media image asset expires"
+     (let try_image520 input520 =
+        try
+          let a520 = M520.image input520 in
+          a520.media_type ^ " kind=" ^ M520.kind a520
+        with M520.Invalid m520 -> "INVALID " ^ m520
+      in
+      try_image520 (M520.Url_input "https://x.example/pic")
+      = "application/octet-stream kind=other"
+      && try_image520 (M520.Bytes_input "hello world plain")
+         = "INVALID Media data needs a mediaType because its type cannot be \
+            detected"
+      && try_image520 (M520.Bytes_input "\x89PNG\r\n\x1a\nrest")
+         = "image/png kind=image"
+      && try_image520 (M520.String_input "not base64!!")
+         = "INVALID Media strings must be base64, a data URL or an http(s) \
+            URL; read files with ai.file"
+      && js520
+           (M520.asset_to_json ~info:(parse520 {|{"w":10}|})
+              (M520.url ~media_type:"image/png" ~expires_at:123.5
+                 "https://x/p.png"))
+         = {|{"source":{"type":"url","url":"https://x/p.png","mediaType":"image/png","expiresAt":123.5},"info":{"w":10}}|}
+      && M520.expires_at (M520.url ~expires_at:99.0 "https://x/p") = Some 99.0
+      && M520.expires_at (M520.bytes "abc") = None);
+   check "D520 media local file rejection"
+     (let rejection520 =
+        "local files cannot be sent by reference; read them with ai.file(path)"
+      in
+      M520.local_file_rejection (M520.url "file:///etc/passwd")
+      = Some rejection520
+      && M520.local_file_rejection (M520.url "  FILE:///etc/passwd")
+         = Some rejection520
+      && M520.local_file_rejection (M520.ref_ "prov" "file:abc")
+         = Some rejection520
+      && M520.local_file_rejection (M520.url "https://x/file:abc") = None
+      && M520.local_file_rejection (M520.bytes "file:///etc/passwd") = None);
+   check "D520 sanitize third shapes"
+     (A520.sanitize_surrogates "\xc3\xa9" = "\xc3\xa9"
+      && A520.sanitize_surrogates "\xf0\x9f\x98\x80" = "\xf0\x9f\x98\x80"
+      && A520.sanitize_surrogates "a\xe2\x82" = "a\xe2\x82"
+      && A520.sanitize_surrogates "a\x80b" = "a\x80b"
+      && A520.sanitize_surrogates "\xc0\xaf" = "\xc0\xaf"
+      && A520.sanitize_surrogates "\xed\xa0\x80\xed\xb0\x80"
+         = "\xf0\x90\x80\x80");
+   check "D520 repair and parse partial third"
+     (A520.repair_json "\"a\x01b\"" = "\"a\\u0001b\""
+      && A520.repair_json "{'a':1}" = "{'a':1}"
+      && A520.repair_json "[1,2,]" = "[1,2,]"
+      && A520.repair_json "{a:1}" = "{a:1}"
+      && A520.repair_json "{\"a\":undefined}" = "{\"a\":undefined}"
+      && (let pp520 s520 =
+            try js520 (A520.parse_partial s520)
+            with A520.Partial_json m520 -> "PARTIAL " ^ m520
+               | A520.Malformed_json m520 -> "MALFORMED " ^ m520
+               | Failure m520 -> "FAIL " ^ m520
+          in
+          pp520 {|{"a":[1,{"b":"x|} = {|{"a":[1,{"b":"x"}]}|}
+          && pp520 {|"abc\|} = {|"abc"|}
+          && pp520 {|"abc\u12|} = {|"abc"|}
+          && pp520 "12e" = "12"
+          && pp520 "-" = "MALFORMED Not sure what '-' is at position 0"
+          && pp520 "tru" = "true"
+          && pp520 "fals" = "false"
+          && pp520 "nul" = "null")));
   print_endline "test_serve_slice_a ok"
