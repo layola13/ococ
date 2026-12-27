@@ -205793,5 +205793,848 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap564\"}]}";
         "{\"model\":\"m564\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f564\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D565 Provider_gemini eighteenth deep boundary
+     remainder (self-select): D564 suggested
+     Provider_gemini eighteenth or Ai_core nineteenth;
+     explore measured Provider_gemini 1117 lines with
+     D270+D514+D518+D524+D527+D530+D533+D535+D538+D541+
+     D544+D547+D550+D553+D556+D559+D562 seventeen faces
+     still has a full remainder (181/256 values differ
+     from D562 after rotation numeric normalization,
+     generic-numeric 165/256), so Provider_gemini
+     eighteenth is taken. Pins new spellings/shapes
+     (565/1130 numerics): path slash/paren/star/dquote/
+     models-nested and consts base-min565-sentinel/
+     native-keys raw-semicolon/lower-starts swapped,
+     legacy flash-565/pro565/underscore/colon-semicolon-
+     comma-pipe-caret/2.5.5/2.55.5/02.5/2.05.5/live-
+     flash565/2.5-live/caps-flash/newline, omission
+     majors 5-11/565/003/live 4-565/gemma-3/1130-pro/
+     lead-space/3.5/33/3-flash-565/live-3-flash565,
+     fit 564-566/1131/4096-4095/negatives/65536-65537,
+     escape squote-lt-gt/entity-lt-gt/wrap tab/newline-
+     trail/text sig space-tab/empty-sig/tool schema
+     object-null-negfloat/config empty-function/none/
+     required/escape gt-emoji/wrap reversed-tags/tool
+     empty-name/content x, media gs-mov/png-frag/flac/
+     data-png/ref-video/bytes-gif/b64-pdf/gs-ogg/svg/
+     empty-b64/image-slash/bytes-wav/ref-openai/gs-txt/
+     webp/gs-webm, contents system-user-system/user-
+     assistant/reasoning-sig/text-sig/text-media-order/
+     assistant text-media/user-result/assistant-system-
+     user/empty-text-reasoning/empty-assistant/user-
+     spaces/system-tab-cr/results r-s-g/text-empty/
+     gemini3-keep/gemini2.5-omit/user-emoji/system-
+     spaces/text-tab-newline, calls unsigned/first-
+     signed/empty-sig/input empty-float-false/object-
+     array/result empty/array-json/same-id-s/text-empty-
+     media/media-text-legacy/pending mov-user/result-
+     result/gemini2-omit/gemini3-keep/name dot/id empty/
+     result id-empty/three-texts/media-text-media/
+     legacy bytes-tail/modern cap-ref/text-reasoning-
+     signed-call, generation temp high-zero/top-p frac/
+     top-k 565/seed 1130/max neg/penalties zero-negzero/
+     stop empty-list-single/budget 565-1130-65536/level
+     high565-spaced-minimal-565, body cached empty/tier
+     standard-empty/labels dup-key/safety array-int-
+     string-bool/system single/tools one/choice required-
+     no-tools/none-two-tools/model gemini-565/gen
+     extremes, error failed-precondition/permission-
+     denied/resource-exhausted/501-503-404/no-message/
+     code string400-float429.9/bool-null error/details
+     object/status empty/top string, finish stop-tools/
+     max-no-tools/safety-no-tools/recitation565/
+     blocklist-lower/prohibited/spii565-tools/image-
+     safety/image-other565/empty/none-tools/terminal
+     stop-safety-other-565/filtered recitation-
+     prohibited-stop-none/list lengths rotated, usage
+     prompt-candidates-total-thoughts-cached-tooluse
+     singles/negatives/floats/cost-string/empty-object/
+     traffic-1130/all-fields-cost5.65/continued empty-
+     single-cost/three/cached-thoughts-cost/sum empty-
+     neg, parser max-text/stop-call-post/text-sig/two-
+     calls swapped-args/thought-false-sig/empty-thought-
+     stop/args int-bool-string/id null/name missing/
+     args missing/code-exec-result/inline no-data/
+     mime-num/file mime-mov/index0-stop/finish null/
+     usage prompt/feedback safety/error 429/candidates
+     empty-null/top object-string/role MODEL565/thought
+     false/call-text order, seq text-safety/call-max/
+     next-after-text/next-stop-next/sse lf-only/id-line/
+     done-nospace/empty-body/raw-error500/two-finish
+     reversed/feedback-after-finish/usage swapped-max/
+     google route-metadata/call-reasoning-max/next-
+     request empty. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out,
+     256 values). Residuals pinned as-is for muse ruling:
+     see report.md. *)
+  (let module M565 = struct
+   module G565 = Provider_gemini let js565 = Provider_openai.json_to_string let obj565 f565 = Message.Object f565
+   let str565 s565 = Message.String s565 let b565 = string_of_bool
+   let asset565 source565 media_type565 : Ai_core.Media.asset = { source = source565; media_type = media_type565 }
+   let url565 url media_type565 = asset565 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type565 let ref565 provider id media_type565 =
+   asset565 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type565 let b64_565 data media_type565 =
+   asset565 (Ai_core.Media.Base64 { data; media_type = media_type565 }) media_type565
+   let bytes565 data media_type565 = asset565 (Ai_core.Media.Bytes { data; media_type = media_type565 })
+   media_type565 let try565 f565 = try js565 (f565 ()) with Failure m565 -> "Failure: " ^ m565
+   let req565 ?(model565 = "gemini-3-pro") msgs565 =
+   G565.default_request ~provider:"google" ~model:model565 msgs565 let contents565 ?model565 msgs565 =
+   js565 (Message.Array (G565.lower_contents (req565 ?model565 msgs565))) let call565 id565 name565 ?signature565
+   ?(input565 = obj565 [ ("a", Message.Int 1) ]) () : G565.tool_call =
+   { id = id565; name = name565; input = input565; signature = signature565 }
+   let asst565 ?(text565 = "") ?text_signature565 ?reasoning565 ?reasoning_signature565 ?(tool_calls565 = []) () =
+   G565.Assistant { text = text565; text_signature = text_signature565;
+   reasoning = reasoning565; reasoning_signature = reasoning_signature565; tool_calls = tool_calls565 }
+   let mcp565 asset565 = Ai_core.Content_part.Media { asset = asset565; filename = None; native = None }
+   let tcp565 t565 = Ai_core.Content_part.Text t565 let tool565 name565 : G565.tool =
+   Provider_openai.make_tool ~name:name565 ~description:("d-" ^ name565)
+   ~input_schema:(obj565 [ ("type", str565 "object") ]) () let err565 (e565 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e565.problem e565.message
+   (match e565.status with None -> "-" | Some i565 -> string_of_int i565) (Option.value e565.code ~default:"-")
+   (Option.value e565.body ~default:"-") (Option.value e565.cause ~default:"-") let native565 = function
+   | None -> "None" | Some l565 -> String.concat "," (List.map (fun (k565, v565) -> k565 ^ "=" ^ js565 v565) l565)
+   let usage565 = function | None -> "None" | Some u565 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u565.Turn.inputTokens with
+   | None -> "-" | Some f565 -> string_of_float f565) (match u565.outputTokens with
+   | None -> "-" | Some f565 -> string_of_float f565) (match u565.nonCachedInputTokens with
+   | None -> "-" | Some f565 -> string_of_float f565) (match u565.cacheReadInputTokens with
+   | None -> "-" | Some f565 -> string_of_float f565) (match u565.reasoningTokens with
+   | None -> "-" | Some f565 -> string_of_float f565) (match u565.totalTokens with
+   | None -> "-" | Some f565 -> string_of_float f565) (match u565.cost_usd with
+   | None -> "-" | Some f565 -> string_of_float f565) (Option.value u565.cost_source ~default:"-")
+   let norm_id565 id565 = if String.length id565 > 5 && String.sub id565 0 5 = "tool_" then "tool_GEN" else id565
+   let ev565 = function | Turn.Text_start t565 -> "Text_start " ^ t565.id | Turn.Text_delta t565 ->
+   "Text_delta " ^ t565.id ^ " " ^ t565.text ^ " native=" ^ native565 t565.native
+   | Turn.Text_end t565 -> "Text_end " ^ t565.id ^ " native=" ^ native565 t565.native
+   | Turn.Reasoning_start t565 -> "Reasoning_start " ^ t565.id | Turn.Reasoning_delta t565 ->
+   "Reasoning_delta " ^ t565.id ^ " " ^ t565.text ^ " native=" ^ native565 t565.native | Turn.Reasoning_end t565 ->
+   "Reasoning_end " ^ t565.id ^ " native=" ^ native565 t565.native | Turn.Tool_call t565 ->
+   "Tool_call " ^ norm_id565 t565.id ^ " " ^ t565.name ^ " " ^ js565 t565.input
+   ^ " native=" ^ native565 t565.native | Turn.Finish t565 ->
+   "Finish " ^ Turn.finish_reason_to_string t565.finish.reason
+   ^ " raw=" ^ Option.value t565.finish.raw ~default:"-" ^ " usage=" ^ usage565 t565.usage
+   ^ " native=" ^ native565 t565.native | Turn.Raw r565 -> "Raw " ^ js565 r565 | _ -> "Other" let evs565 = function
+   | Error e565 -> "Error " ^ err565 e565 | Ok es565 -> Printf.sprintf "Ok[%d] %s" (List.length es565)
+   (String.concat " | " (List.map ev565 es565))
+   let step1_565 payload565 = evs565 (G565.step (G565.create_parser ()) payload565) let seq565 payloads565 =
+   let parser565 = G565.create_parser () in
+   let steps565 = List.map (fun p565 -> evs565 (G565.step parser565 p565)) payloads565 in
+   String.concat " ;; " steps565 ^ " ;; finish: " ^ evs565 (Ok (G565.finish_events parser565))
+   let seqnr565 items565 = let parser565 = G565.create_parser () in let steps565 = List.map (fun item565 ->
+   match item565 with | `S s565 -> evs565 (G565.step parser565 s565)
+   | `N -> "next:" ^ evs565 (Ok (G565.next_request parser565))) items565 in String.concat " ;; " steps565
+   ^ " ;; finish: " ^ evs565 (Ok (G565.finish_events parser565)) let cand565 parts565 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts565 let gen565 r565 =
+   js565 (Option.value (G565.generation_config r565) ~default:Message.Null)
+   let body565 r565 = js565 (G565.body r565) let contains565 needle565 hay565 =
+   let n565 = String.length needle565 and h565 = String.length hay565 in let rec go565 i565 = i565 + n565 <= h565
+   && (String.sub hay565 i565 n565 = needle565 || go565 (i565 + 1)) in go565 0 let collected565 = ref []
+   let p565 _label565 value565 = let buf565 = Buffer.create (String.length value565) in String.iter (function
+   | '\n' -> Buffer.add_string buf565 "\\n" | '\t' -> Buffer.add_string buf565 "\\t"
+   | '\r' -> Buffer.add_string buf565 "\\r" | c565 -> Buffer.add_char buf565 c565) value565;
+   collected565 := Buffer.contents buf565 :: !collected565
+   let () =
+   (* A path consts (8) *)
+   p565 "path slash" (G565.path "m565/x"); p565 "path paren" (G565.path "m565(y)");
+   p565 "path star" (G565.path "m565*x"); p565 "path dquote" (G565.path "m565\"q");
+   p565 "path models nested" (G565.path "models/m565/models");
+   p565 "consts base sentinel min" (G565.default_base_url ^ "@" ^ string_of_int (G565.min_thinking_budget - 565)
+   ^ "@" ^ G565.skip_thought_signature_validator);
+   p565 "native keys order" (String.concat ";" G565.native_keys);
+   p565 "lower starts edges" (G565.lower "GeMiNi-565" ^ " " ^ b565 (G565.starts_with "gemini" "gemini-565")
+   ^ " " ^ b565 (G565.starts_with "g" "") ^ " " ^ b565 (G565.starts_with "g" "g565"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p565 ("routes " ^ m) (b565 (G565.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-565"; "gemini-2.5-pro565"; "gemini-2.5_flash"; "gemini-2.5:565";
+   "gemini-2.5;565"; "gemini-2.5,565"; "gemini-2.5|565"; "gemini-2.5^565";
+   "gemini-2.5.5"; "gemini-2.55.5"; "gemini-02.5"; "gemini-2.05.5";
+   "gemini-live-2.5-flash565"; "gemini-2.5-live"; "GEMINI-2.5-FLASH"; "gemini-2.5\n565" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p565 ("omits " ^ m) (b565 (G565.omits_function_call_ids m)))
+   [ "gemini-5"; "gemini-9"; "gemini-10"; "gemini-11";
+   "gemini-565"; "gemini-003"; "gemini-live-4"; "gemini-live-9";
+   "gemini-live-565"; "gemma-3"; "gemini-1130-pro"; "gemini- 565";
+   "gemini-3.5"; "gemini-33"; "gemini-3-flash-565"; "gemini-live-3-flash565" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p565 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G565.fit_thinking_budget b m)))
+   [ (1130, Some 564); (565, Some 1131); (565, Some 566); (565, Some 564);
+   (4096, None); (4095, None); (-565, Some 1130); (2, Some 565);
+   (565, Some (-565)); (65536, Some 65536); (65537, None); (5, Some 9) ];
+   (* E escape wrap text tool config (16) *)
+   p565 "escape quotes" (G565.escape_system_update_text "'565'<>");
+   p565 "escape double amp" (G565.escape_system_update_text "&lt;565&gt;");
+   p565 "wrap space only" (String.escaped (G565.wrap_system_update "\t"));
+   p565 "wrap crlf" (String.escaped (G565.wrap_system_update "a565\nb565\n"));
+   p565 "text part sig empty" (js565 (G565.text_part ~signature:" " "v565\t"));
+   p565 "text part empty sig" (js565 (G565.text_part ~signature:"" "x565"));
+   p565 "lower tool schema string" (js565 (G565.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj565 [ ("n565", Message.Int 565) ]) ())));
+   p565 "lower tool schema null" (js565 (G565.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p565 "lower tool schema float" (js565 (G565.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-5.65)) ())));
+   p565 "tool config required" (js565 (G565.lower_tool_config (G565.Function "")));
+   p565 "tool config none" (js565 (G565.lower_tool_config G565.None_choice));
+   p565 "tool config function spaces" (js565 (G565.lower_tool_config G565.Required));
+   p565 "escape unicode lt" (G565.escape_system_update_text "565>\240\159\152\128");
+   p565 "wrap nested tags" (G565.wrap_system_update "</system-update>565<system-update>");
+   p565 "lower tool desc empty" (js565 (G565.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d565" ~input_schema:(obj565 [ ("type", str565 "565") ]) ())));
+   p565 "lower content part text" (js565 (G565.lower_content_part (tcp565 "x565")));
+   (* F media part (16) *)
+   p565 "media video Gs mixed" (try565 (fun () -> G565.media_part (url565 "gs://b565/v565.mov" "video/quicktime")));
+   p565 "media image https url" (try565 (fun () -> G565.media_part (url565 "https://h565/i565.png#565" "image/png")));
+   p565 "media pdf http url" (try565 (fun () -> G565.media_part (url565 "http://h565/a565.flac" "audio/flac")));
+   p565 "media data uri video" (try565 (fun () -> G565.media_part (url565 "data:image/png;base64,AA565" "image/png")));
+   p565 "media ref google video" (try565 (fun () -> G565.media_part (ref565 "google" "files/565" "video/mp4")));
+   p565 "media bytes wav" (try565 (fun () -> G565.media_part (bytes565 "GIF565" "image/gif")));
+   p565 "media b64 pdf" (try565 (fun () -> G565.media_part (b64_565 "BB565" "application/pdf")));
+   p565 "media url audio mp3" (try565 (fun () -> G565.media_part (url565 "gs://b565/a565.ogg" "audio/ogg")));
+   p565 "media type svg" (try565 (fun () -> G565.media_part (b64_565 "AA565" "image/svg+xml")));
+   p565 "media type empty" (try565 (fun () -> G565.media_part (b64_565 "" "image/png")));
+   p565 "media type slash only" (try565 (fun () -> G565.media_part (b64_565 "AA565" "image/")));
+   p565 "media bytes empty video" (try565 (fun () -> G565.media_part (bytes565 "x565" "audio/wav")));
+   p565 "media ref other provider" (try565 (fun () -> G565.media_part (ref565 "openai" "file-565" "image/png")));
+   p565 "media gs pdf url" (try565 (fun () -> G565.media_part (url565 "gs://b565/d565.txt" "text/plain")));
+   p565 "media b64 webp" (try565 (fun () -> G565.media_part (b64_565 "AA565" "image/webp")));
+   p565 "media video gs query" (try565 (fun () -> G565.media_part (url565 "gs://b565/v565.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p565 "contents system only" (contents565 [ G565.System "s565"; G565.User "u565"; G565.System "t565" ]);
+   p565 "contents user assistant" (contents565 [ G565.User "u565"; asst565 ~text565:"a565" () ]);
+   p565 "contents reasoning sig" (contents565 [ asst565 ~reasoning565:"r565" ~reasoning_signature565:"rs565" () ]);
+   p565 "contents text sig reasoning sig" (contents565 [ asst565 ~text565:"t565" ~text_signature565:"ts565" () ]);
+   p565 "contents user content media only" (contents565
+   [ G565.User_content [ tcp565 "x565"; mcp565 (b64_565 "AA565" "image/png") ] ]);
+   p565 "contents assistant content text only" ((try contents565 [ G565.Assistant_content [ tcp565 "a565"; mcp565 (b64_565 "AA565" "image/png") ] ] with Failure m565 -> "Failure: " ^ m565));
+   p565 "contents result then assistant" (contents565
+   [ G565.User "u565"; G565.Tool_result { id = "c565"; name = "f"; content = "r565" } ]);
+   p565 "contents system user system user" (contents565
+   [ asst565 ~text565:"a565" (); G565.System "s565"; G565.User "u565" ]);
+   p565 "contents reasoning sig only empty" (contents565 [ asst565 ~text565:"" ~reasoning565:"" () ]);
+   p565 "contents empty assistant" (contents565 [ asst565 () ]);
+   p565 "contents user spaces" (contents565 [ G565.User "   " ]);
+   p565 "contents system tab merge" (contents565 [ G565.System "\t565\r" ]);
+   p565 "contents two results diff" (contents565
+   [ G565.Tool_result { id = "c1"; name = "f"; content = "r565" };
+   G565.Tool_result { id = "c2"; name = "g565"; content = "s565" } ]);
+   p565 "contents user content empty" (contents565 [ G565.User_content [ tcp565 "" ] ]);
+   p565 "contents assistant content empty" (contents565 [ G565.Assistant_content [ tcp565 "" ] ]);
+   p565 "contents live3 call keep" (contents565 ~model565:"gemini-3-flash"
+   [ asst565 ~tool_calls565:[ call565 "id565" "f" () ] () ]);
+   p565 "contents gemini2 call omit" (contents565 ~model565:"gemini-2.5-flash"
+   [ asst565 ~tool_calls565:[ call565 "id565" "f" () ] () ]);
+   p565 "contents user emoji" (contents565 [ G565.User "\240\159\152\128565 <x>" ]);
+   p565 "contents system tags" (contents565 [ G565.System " 565 " ]);
+   p565 "contents assistant text spaces" (contents565 [ asst565 ~text565:"\t565\n" () ]);
+   (* H calls results tool content (24) *)
+   p565 "calls four unsigned" (contents565 [ asst565 ~tool_calls565:
+   [ call565 "c1" "a" (); call565 "c2" "b" () ] () ]);
+   p565 "calls signed first only" (contents565 [ asst565 ~tool_calls565:
+   [ call565 "c1" "a" ~signature565:"s565" (); call565 "c2" "b" (); call565 "c3" "c" () ] () ]);
+   p565 "calls signed last only" (contents565 [ asst565 ~tool_calls565:
+   [ call565 "c1" "a" ~signature565:"" (); call565 "c2" "b" ~signature565:"s565" () ] () ]);
+   p565 "call input string" (contents565 [ asst565 ~tool_calls565:[ call565 "c565" "f" ~input565:(str565 "") () ] () ]);
+   p565 "call input int" (contents565 [ asst565 ~tool_calls565:[ call565 "c565" "f" ~input565:(Message.Float 5.65) () ] () ]);
+   p565 "call input bool" (contents565 [ asst565 ~tool_calls565:[ call565 "c565" "f" ~input565:(Message.Bool false) () ] () ]);
+   p565 "call input nested array" (contents565 [ asst565 ~tool_calls565:[ call565 "c565" "f"
+   ~input565:(obj565 [ ("x565", Message.Array [ Message.Int 1130 ]) ]) () ] () ]);
+   p565 "result spaces content" (contents565 [ G565.Tool_result { id = "c565"; name = "f"; content = "" } ]);
+   p565 "result json like" (contents565 [ G565.Tool_result { id = "c565"; name = "f"; content = "[565]" } ]);
+   p565 "results same id diff name" (contents565
+   [ G565.Tool_result { id = "c565"; name = "f"; content = "r565" };
+   G565.Tool_result { id = "c565"; name = "f"; content = "s565" } ]);
+   p565 "tool content media only modern" (contents565 [ G565.Tool_result_content { id = "c565"; name = "f";
+   content = [ tcp565 ""; mcp565 (b64_565 "AA565" "image/png") ] } ]);
+   p565 "tool content legacy text only" (contents565 ~model565:"gemini-2.5-pro"
+   [ G565.Tool_result_content { id = "c565"; name = "f"; content = [ mcp565 (b64_565 "AA565" "image/png"); tcp565 "a565" ] } ]);
+   p565 "pending flush by user" ((try contents565 [ G565.Tool_result_content { id = "c565"; name = "f";
+   content = [ mcp565 (url565 "gs://b565/v565.mov" "video/quicktime") ] }; G565.User "next565" ] with Failure m565 -> "Failure: " ^ m565));
+   p565 "pending flush by result" (contents565 [ G565.Tool_result_content { id = "c565"; name = "f";
+   content = [ mcp565 (b64_565 "AA565" "image/png") ] };
+   G565.Tool_result { id = "c2"; name = "g"; content = "r565" } ]);
+   p565 "result omit gemini2" (contents565 ~model565:"gemini-2-flash"
+   [ G565.Tool_result { id = "c565"; name = "f"; content = "r565" } ]);
+   p565 "result keep gemini3" (contents565 ~model565:"gemini-3-pro"
+   [ G565.Tool_result { id = "c565"; name = "f"; content = "r565" } ]);
+   p565 "call name unicode" (contents565 [ asst565 ~tool_calls565:[ call565 "c565" "f565.g" () ] () ]);
+   p565 "call id spaces" (contents565 [ asst565 ~tool_calls565:[ call565 "" "f565" () ] () ]);
+   p565 "result name empty" (contents565 [ G565.Tool_result { id = ""; name = "f565"; content = "r565" } ]);
+   p565 "tool content three texts" (contents565 [ G565.Tool_result_content { id = "c565"; name = "f";
+   content = [ tcp565 "a565"; tcp565 "b565"; tcp565 "c565" ] } ]);
+   p565 "tool content media text media" (contents565 [ G565.Tool_result_content { id = "c565"; name = "f";
+   content = [ mcp565 (b64_565 "AA565" "image/png"); tcp565 "post565"; mcp565 (b64_565 "BB565" "image/jpeg") ] } ]);
+   p565 "tool content legacy bytes text" ((try contents565 ~model565:"gemini-2.5-flash"
+   [ G565.Tool_result_content { id = "c565"; name = "f"; content =
+   [ mcp565 (bytes565 "x565" "audio/wav"); tcp565 "tail565" ] } ] with Failure m565 -> "Failure: " ^ m565));
+   p565 "tool content modern ref inline" ((try contents565 [ G565.Tool_result_content { id = "c565"; name = "f";
+   content = [ tcp565 "cap565"; mcp565 (ref565 "google" "files/565" "image/png") ] } ] with Failure m565 -> "Failure: " ^ m565));
+   p565 "calls text reasoning calls" (contents565 [ asst565 ~text565:"t565" ~reasoning565:"r565"
+   ~tool_calls565:[ call565 "c1" "a" ~signature565:"s565" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req565 [ G565.User "hi565" ] in
+   p565 "gen temp zero" (gen565 { req0 with temperature = Some 2.565 });
+   p565 "gen temp negative" (gen565 { req0 with temperature = Some 0. });
+   p565 "gen top p one" (gen565 { req0 with top_p = Some 0.565 });
+   p565 "gen top k zero" (gen565 { req0 with top_k = Some 565 });
+   p565 "gen seed negative" (gen565 { req0 with seed = Some 1130 });
+   p565 "gen max zero" (gen565 { req0 with max_tokens = Some (-565) });
+   p565 "gen penalties zero" (gen565 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p565 "gen stop empty list" (gen565 { req0 with stop = Some [] });
+   p565 "gen stop one empty" (gen565 { req0 with stop = Some [ "565" ] });
+   p565 "gen budget zero" (gen565 { req0 with options = { G565.default_options with thinking_config =
+   Some { G565.thinking_budget = Some 565; include_thoughts = Some true; thinking_level = None } } });
+   p565 "gen budget negative" (gen565 { req0 with options = { G565.default_options with thinking_config =
+   Some { G565.thinking_budget = Some 1130; include_thoughts = None; thinking_level = Some "high" } } });
+   p565 "gen include false" (gen565 { req0 with options = { G565.default_options with thinking_config =
+   Some { G565.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium565" } } });
+   p565 "gen level high" (gen565 { req0 with options = { G565.default_options with thinking_config =
+   Some { G565.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH565" } } });
+   p565 "gen level High caps" (gen565 { req0 with options = { G565.default_options with thinking_config =
+   Some { G565.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p565 "gen level empty" (gen565 { req0 with options = { G565.default_options with thinking_config =
+   Some { G565.thinking_budget = None; include_thoughts = None; thinking_level = Some "565" } } });
+   p565 "body cached spaces" (body565 { req0 with options = { G565.default_options with cached_content = Some "" } });
+   p565 "body tier flex" (body565 { req0 with options = { G565.default_options with service_tier = Some "standard565" } });
+   p565 "body tier unknown" (body565 { req0 with options = { G565.default_options with service_tier = Some "" } });
+   p565 "body labels empty key val" (body565 { req0 with options = { G565.default_options with
+   labels = [ ("k565", "v565"); ("k565", "w565") ] } });
+   p565 "body safety array" (body565 { req0 with options = { G565.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 565 ]) } });
+   p565 "body safety null" (body565 { req0 with options = { G565.default_options with
+   safety_settings = Some (str565 "565") } });
+   p565 "body safety int" (body565 { req0 with options = { G565.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p565 "body system one empty" (body565 { req0 with system = [ "s565" ] });
+   p565 "body tools two" (body565 { req0 with tools = [ tool565 "f565" ] });
+   p565 "body choice required no tools" (body565 { req0 with tool_choice = Some G565.Required });
+   p565 "body choice auto tools" (body565 { req0 with tools = [ tool565 "f565"; tool565 "g565" ]; tool_choice = Some G565.None_choice });
+   p565 "body model legacy" (body565 (req565 ~model565:"gemini-565" [ G565.User "hi565" ]));
+   p565 "gen all fields" (gen565 { req0 with max_tokens = Some 565; temperature = Some 5.65;
+   top_p = Some (-0.565); top_k = Some 1130; seed = Some (-1130); stop = Some [ ""; "x565" ] });
+   (* J error of event (16) *)
+   let eoe s = err565 (G565.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p565 "err code 400 plain" (eoe {|{"error":{"message":"ia565","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p565 "err code 401" (eoe {|{"error":{"message":"ua565","code":401,"status":"PERMISSION_DENIED"}}|});
+   p565 "err code 403 plain" (eoe {|{"error":{"message":"pd565","code":403,"status":"PERMISSION_DENIED565"}}|});
+   p565 "err code 429 plain" (eoe {|{"error":{"message":"rl565","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p565 "err code 500 plain" (eoe {|{"error":{"message":"int565","code":501}}|});
+   p565 "err code 502" (eoe {|{"error":{"message":"bg565","code":503}}|});
+   p565 "err code 503 no status" (eoe {|{"error":{"message":"de565","code":504,"status":"UNAVAILABLE"}}|});
+   p565 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc565","code":404}}|});
+   p565 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p565 "err code string numeric" (eoe {|{"error":{"message":"m565","code":"400"}}|});
+   p565 "err code float" (eoe {|{"error":{"message":"m565","code":429.9}}|});
+   p565 "err null fields" (eoe {|{"error":true}|});
+   p565 "err empty object" (eoe {|{"error":null}|});
+   p565 "err details message" (eoe {|{"error":{"message":"m565","code":400,"details":{"x":565}}}|});
+   p565 "err status lowercase" (eoe {|{"error":{"message":"m565","code":400,"status":""}}|});
+   p565 "err top level string" (eoe {|565|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G565.map_finish_reason r tc) in
+   p565 "fin stop no tools" (fin (Some "STOP") true);
+   p565 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p565 "fin safety no tools" (fin (Some "SAFETY") false);
+   p565 "fin recitation" (fin (Some "RECITATION565") false);
+   p565 "fin blocklist" (fin (Some "blocklist") true);
+   p565 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p565 "fin spii" (fin (Some "SPII565") true);
+   p565 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p565 "fin image other" (fin (Some "IMAGE_OTHER565") false);
+   p565 "fin other" (fin (Some "") false);
+   p565 "fin unspecified no tools" (fin None true);
+   p565 "terminal stop" (match G565.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p565 "terminal max tokens" (match G565.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p565 "terminal other" (match G565.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p565 "terminal none" (match G565.terminal_finish_reason (Some "565") with None -> "none" | Some s -> s);
+   p565 "filtered recitation" (b565 (G565.content_filtered (Some "RECITATION")));
+   p565 "filtered blocklist" (b565 (G565.content_filtered (Some "PROHIBITED_CONTENT")));
+   p565 "filtered spii" (b565 (G565.content_filtered (Some "STOP")));
+   p565 "filtered none" (b565 (G565.content_filtered None));
+   p565 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G565.error_finish_reasons)
+   (List.length G565.recoverable_finish_reasons) (List.length G565.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage565 (G565.map_usage (Stream.Json.parse_opt s)) in
+   p565 "usage prompt only" (mu {|{"promptTokenCount":565}|});
+   p565 "usage candidates only" (mu {|{"candidatesTokenCount":565}|});
+   p565 "usage total only" (mu {|{"totalTokenCount":565}|});
+   p565 "usage thoughts only" (mu {|{"thoughtsTokenCount":565}|});
+   p565 "usage cached only" (mu {|{"cachedContentTokenCount":565}|});
+   p565 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1130}|});
+   p565 "usage negative prompt" (mu {|{"promptTokenCount":-1130,"candidatesTokenCount":-565}|});
+   p565 "usage float counts" (mu {|{"promptTokenCount":565.5,"candidatesTokenCount":1130.5}|});
+   p565 "usage cost string" (mu {|{"cost":"565","promptTokenCount":565}|});
+   p565 "usage empty object" (mu {|{}|});
+   p565 "usage null json" (mu {|{"trafficType":"565","promptTokenCount":1130}|});
+   p565 "usage extra fields" (mu {|{"promptTokenCount":565,"candidatesTokenCount":565,"totalTokenCount":565,"cachedContentTokenCount":1130,"thoughtsTokenCount":1130,"toolUsePromptTokenCount":565,"cost":5.65}|});
+   let cont ss = usage565 (G565.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p565 "continued empty" (cont []);
+   p565 "continued single" (cont [ {|{"candidatesTokenCount":565,"cost":1.565}|} ]);
+   p565 "continued three cost" (cont
+   [ {|{"promptTokenCount":565,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1130,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":565,"candidatesTokenCount":7}|} ]);
+   p565 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1130,"cachedContentTokenCount":565,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":565,"candidatesTokenCount":2}|} ]);
+   p565 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1130,"totalTokenCount":565}|}; {|{"thoughtsTokenCount":565,"totalTokenCount":1130}|} ]);
+   p565 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":565,"cost":2.565}|}; {|{"promptTokenCount":1130,"cost":0.565}|} ]);
+   p565 "sum tokens empty" (match G565.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p565 "sum tokens single neg" (match G565.sum_tokens [ Some (-565.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p565 "step text finish same" (seq565
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi565"}]}}]}|} ]);
+   p565 "step call finish same" (seq565
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c565","name":"f","args":{"x":565}}},{"text":"post565"}]}}]}|} ]);
+   p565 "step reasoning only frame" (step1_565 (cand565 {|{"text":"t565","thoughtSignature":"ts565"}|}));
+   p565 "step two calls same frame" (step1_565 (cand565
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":565}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p565 "step thought sig only part" (step1_565 (cand565 {|{"text":"t565","thought":false,"thoughtSignature":"sig565"}|}));
+   p565 "step text empty no thought" (seq565 [ cand565 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p565 "step call args string" (step1_565 (cand565 {|{"functionCall":{"id":"c565","name":"f","args":565}}|}));
+   p565 "step call args int" (step1_565 (cand565 {|{"functionCall":{"id":"c565","name":"f","args":true}}|}));
+   p565 "step call args null" (step1_565 (cand565 {|{"functionCall":{"id":"c565","name":"f","args":"x565"}}|}));
+   p565 "step call args array" (step1_565 (cand565 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p565 "step call id numeric" (step1_565 (cand565 {|{"functionCall":{"id":"c565","args":{}}}|}));
+   p565 "step call name numeric" (step1_565 (cand565 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p565 "step executable code part" (step1_565 (cand565 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK565","output":"565"}}|}));
+   p565 "step inline missing mime" (step1_565 (cand565 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p565 "step inline missing data" (step1_565 (cand565 {|{"inlineData":{"mimeType":565,"data":"AA565"}}|}));
+   p565 "step file data part" (step1_565 (cand565 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b565/v565.mov"}}|}));
+   p565 "step candidate index" (step1_565
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p565 "step finish numeric" (seq565 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p565 "step usage only frame" (seq565 [ {|{"usageMetadata":{"promptTokenCount":565}}|} ]);
+   p565 "step feedback other" (seq565 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p565 "step error code string" (step1_565 {|{"error":{"message":"m565","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p565 "step candidates empty" (seq565 [ {|{"candidates":[]}|} ]);
+   p565 "step candidates null" (seq565 [ {|{"candidates":null}|} ]);
+   p565 "step top array" (step1_565 {|{}|});
+   p565 "step top number" (step1_565 {|"x565"|});
+   p565 "step role MODEL caps" (step1_565 {|{"candidates":[{"content":{"role":"MODEL565","parts":[{"text":"hi565"}]}}]}|});
+   p565 "step text thought false" (step1_565 (cand565 {|{"text":"hi565","thought":false}|}));
+   p565 "step text thought string" (step1_565 (cand565 {|{"functionCall":{"id":"c565","name":"f","args":{}},"thoughtSignature":"cs565"},{"text":"hi565"}|}));
+   (* N seq finish next sse (16) *)
+   p565 "seq text then error" (seq565 [ cand565 {|{"text":"hi565"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p565 "seq call finish max" (seq565 [ cand565 {|{"functionCall":{"id":"c565","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p565 "seq next before any" (seqnr565 [ `S {|{"text":"hi565"}|}; `N ]);
+   p565 "seq next after finish" (seqnr565 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p565 "sse crlf" (evs565 (G565.parse_sse ("data: " ^ cand565 {|{"text":"hi565"}|} ^ "\n")));
+   p565 "sse multiline data" (evs565 (G565.parse_sse ("id: 565\ndata: " ^ cand565 {|{"text":"hi565"}|} ^ "\n\n")));
+   p565 "sse done marker" (evs565 (G565.parse_sse "data: [DONE]\n\n"));
+   p565 "sse empty body" (evs565 (G565.parse_sse ""));
+   p565 "sse include raw error" (evs565 (G565.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m565\",\"code\":500}}\n\n"));
+   p565 "seq two finishes" (seq565 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p565 "seq feedback then finish" (seq565 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p565 "seq usage twice finish" (seq565
+   [ {|{"usageMetadata":{"promptTokenCount":1130,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":565,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p565 "sse custom route valid" (evs565 (G565.parse_sse ~route:"google/generate565"
+   ("data: " ^ cand565 {|{"text":"hi565"}|} ^ "\n\n")));
+   p565 "sse custom metadata key" (evs565 (G565.parse_sse ~metadata_key:"google565"
+   ("data: " ^ cand565 {|{"text":"hi565"}|} ^ "\n\n")));
+   p565 "seq reasoning call sig" (seq565 [ cand565 {|{"functionCall":{"id":"c565","name":"f","args":{}},"thoughtSignature":"cs565"}|};
+   cand565 {|{"text":"r565","thought":true,"thoughtSignature":"rs565"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p565 "finish events empty parser" (evs565 (Ok (G565.next_request (G565.create_parser ()))))
+   end in
+   let all565 = List.rev !M565.collected565 in
+   let slice565 a565 b565 =
+     List.filteri (fun i565 _ -> i565 >= a565 && i565 < b565) all565
+   in
+   check "D565 1 path consts"
+     (slice565 0 8 =
+      [
+        "/models/m565/x:streamGenerateContent?alt=sse";
+        "/models/m565(y):streamGenerateContent?alt=sse";
+        "/models/m565*x:streamGenerateContent?alt=sse";
+        "/models/m565\"q:streamGenerateContent?alt=sse";
+        "/models/models/m565/models:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-53@skip_thought_signature_validator";
+        "cachedContent;safetySettings;serviceTier;thinkingConfig";
+        "gemini-565 true false true" ])
+   ;
+   check "D565 2 legacy suffix punct"
+     (slice565 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D565 3 legacy version caps"
+     (slice565 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true";
+        "false" ])
+   ;
+   check "D565 4 omits majors"
+     (slice565 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D565 5 omits live gemma"
+     (slice565 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D565 6 fit escape wrap"
+     (slice565 40 48 =
+      [
+        "512";
+        "565";
+        "512";
+        "512";
+        "4096";
+        "4095";
+        "-565";
+        "2" ])
+   ;
+   check "D565 7 escape tool schema"
+     (slice565 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'565'&lt;&gt;";
+        "&amp;lt;565&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na565\\nb565\\n\\n</system-update>" ])
+   ;
+   check "D565 8 tool config media"
+     (slice565 56 64 =
+      [
+        "{\"text\":\"v565\\t\",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"x565\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n565\":565}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-5.65}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D565 9 media ref bytes"
+     (slice565 64 72 =
+      [
+        "565&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;565&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d565\",\"parametersJsonSchema\":{\"type\":\"565\"}}";
+        "{\"text\":\"x565\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b565/v565.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D565 10 media types gs"
+     (slice565 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/565\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNTY1\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB565\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA565\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA565\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU2NQ==\"}}" ])
+   ;
+   check "D565 11 contents system sig"
+     (slice565 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA565\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b565/v565.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns565\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u565\"},{\"text\":\"<system-update>\\nt565\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u565\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a565\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r565\",\"thought\":true,\"thoughtSignature\":\"rs565\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t565\",\"thoughtSignature\":\"ts565\"}]}]" ])
+   ;
+   check "D565 12 contents empty lists"
+     (slice565 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x565\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA565\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a565\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA565\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u565\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r565\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a565\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns565\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u565\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t565\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D565 13 contents omit emoji"
+     (slice565 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r565\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g565\",\"response\":{\"name\":\"g565\",\"content\":\"s565\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id565\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128565 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 565 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t565\\n\"}]}]" ])
+   ;
+   check "D565 14 calls signed inputs"
+     (slice565 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s565\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s565\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c565\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c565\",\"name\":\"f\",\"args\":5.65},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c565\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c565\",\"name\":\"f\",\"args\":{\"x565\":[1130]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D565 15 call inputs results"
+     (slice565 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[565]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r565\"}}},{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s565\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA565\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a565\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA565\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b565/v565.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next565\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA565\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r565\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r565\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r565\"}}}]}]" ])
+   ;
+   check "D565 16 tool content pending"
+     (slice565 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c565\",\"name\":\"f565.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f565\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f565\",\"response\":{\"name\":\"f565\",\"content\":\"r565\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a565\\nb565\\nc565\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post565\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA565\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB565\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail565\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU2NQ==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c565\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap565\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/565\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r565\",\"thought\":true},{\"text\":\"t565\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s565\"}]}]" ])
+   ;
+   check "D565 17 result omit keep"
+     (slice565 128 136 =
+      [
+        "{\"temperature\":2.565}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.565}";
+        "{\"topK\":565}";
+        "{\"seed\":1130}";
+        "{\"maxOutputTokens\":-565}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D565 18 tool content order"
+     (slice565 136 144 =
+      [
+        "{\"stopSequences\":[\"565\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":565,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1130,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium565\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH565\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"565\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}]}" ])
+   ;
+   check "D565 19 gen temp top seed"
+     (slice565 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"serviceTier\":\"standard565\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"labels\":{\"k565\":\"v565\",\"k565\":\"w565\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"safetySettings\":[565]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"safetySettings\":\"565\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s565\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f565\",\"description\":\"d-f565\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D565 20 gen budget level body"
+     (slice565 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f565\",\"description\":\"d-f565\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g565\",\"description\":\"d-g565\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi565\"}]}]}";
+        "{\"maxOutputTokens\":565,\"temperature\":5.65,\"topP\":-0.565,\"topK\":1130,\"seed\":-1130,\"stopSequences\":[\"\",\"x565\"]}";
+        "problem=invalid-request message=ia565 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia565\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua565 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua565\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd565 status=403 code=PERMISSION_DENIED565 body={\"error\":{\"message\":\"pd565\",\"code\":403,\"status\":\"PERMISSION_DENIED565\"}} cause=-";
+        "problem=rate-limit message=rl565 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl565\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D565 21 body tier labels safety"
+     (slice565 160 168 =
+      [
+        "problem=internal message=int565 status=501 code=- body={\"error\":{\"message\":\"int565\",\"code\":501}} cause=-";
+        "problem=internal message=bg565 status=503 code=- body={\"error\":{\"message\":\"bg565\",\"code\":503}} cause=-";
+        "problem=internal message=de565 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de565\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc565 status=404 code=- body={\"error\":{\"message\":\"cc565\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m565 status=- code=400 body={\"error\":{\"message\":\"m565\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m565 status=429 code=- body={\"error\":{\"message\":\"m565\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D565 22 body system tools choice"
+     (slice565 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m565 status=400 code=- body={\"error\":{\"message\":\"m565\",\"code\":400,\"details\":{\"x\":565}}} cause=-";
+        "problem=invalid-request message=m565 status=400 code= body={\"error\":{\"message\":\"m565\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=565 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D565 23 error codes status"
+     (slice565 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D565 24 error fields top"
+     (slice565 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "565";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D565 25 finish mapping terminal"
+     (slice565 192 200 =
+      [
+        "in=565. out=- noncached=565. cached=- reasoning=- total=565. cost=- src=-";
+        "in=- out=565. noncached=- cached=- reasoning=- total=565. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=565. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=565. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=565. reasoning=- total=- cost=- src=-";
+        "in=1130. out=- noncached=1130. cached=- reasoning=- total=1130. cost=- src=-";
+        "in=-1130. out=-565. noncached=-1130. cached=- reasoning=- total=-1695. cost=- src=-";
+        "in=565.5 out=1130.5 noncached=565.5 cached=- reasoning=- total=1696. cost=- src=-" ])
+   ;
+   check "D565 26 filtered usage single"
+     (slice565 200 208 =
+      [
+        "in=565. out=- noncached=565. cached=- reasoning=- total=565. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1130. out=- noncached=1130. cached=- reasoning=- total=1130. cost=- src=-";
+        "in=1130. out=1695. noncached=0. cached=1130. reasoning=1130. total=565. cost=5.65 src=provider";
+        "None";
+        "in=- out=565. noncached=- cached=- reasoning=- total=565. cost=1.565 src=provider";
+        "in=565. out=18. noncached=565. cached=- reasoning=- total=583. cost=- src=-";
+        "in=1130. out=3. noncached=565. cached=565. reasoning=- total=1133. cost=- src=-" ])
+   ;
+   check "D565 27 usage combos continued"
+     (slice565 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1695. total=- cost=- src=-";
+        "in=565. out=- noncached=565. cached=- reasoning=- total=565. cost=3.13 src=provider";
+        "none";
+        "-565.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi565 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c565 f {\"x\":565} native=None | Text_start text-0 | Text_delta text-0 post565 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t565 native=google={\"thoughtSignature\":\"ts565\"}";
+        "Ok[2] Tool_call c1 f {\"y\":565} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D565 28 continued sum parser"
+     (slice565 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t565 native=google={\"thoughtSignature\":\"sig565\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c565 f 565 native=None";
+        "Ok[1] Tool_call c565 f true native=None";
+        "Ok[1] Tool_call c565 f \"x565\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D565 29 parser calls args"
+     (slice565 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":565,\"data\":\"AA565\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=565. out=- noncached=565. cached=- reasoning=- total=565. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D565 30 parser parts candidates"
+     (slice565 232 240 =
+      [
+        "Error problem=rate-limit message=m565 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m565\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi565 native=None";
+        "Ok[3] Tool_call c565 f {} native=google={\"thoughtSignature\":\"cs565\"} | Text_start text-0 | Text_delta text-0 hi565 native=None" ])
+   ;
+   check "D565 31 seq next sse"
+     (slice565 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi565 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c565 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi565 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D565 32 sse seq text finish"
+     (slice565 248 256 =
+      [
+        "Error problem=internal message=m565 status=500 code=- body={\"error\":{\"message\":\"m565\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=565. out=1. noncached=565. cached=- reasoning=- total=566. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi565 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi565 native=None";
+        "Ok[1] Tool_call c565 f {} native=google={\"thoughtSignature\":\"cs565\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r565 native=google={\"thoughtSignature\":\"rs565\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs565\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
