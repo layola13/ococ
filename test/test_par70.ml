@@ -415,6 +415,12 @@ let () =
       ( "zhipuai-coding-plan",
         [ "ZHIPU_API_KEY" ],
         [ "ZAI_API_KEY"; "ZHIPU_API_KEY" ] );
+      (* Plugin env methods pinned before the catalog loads:
+         empty catalog fallback still resolves the env name. *)
+      ("modal", [], [ "MODAL_PROXY_TOKEN" ]);
+      ("gitlab", [], [ "GITLAB_TOKEN" ]);
+      ("sap-ai-core", [], [ "AICORE_SERVICE_KEY" ]);
+      ("poe", [], [ "POE_API_KEY" ]);
       (* Plan ids with a distinct snapshot key keep the catalog. *)
       ( "alibaba-coding-plan",
         [ "ALIBABA_CODING_PLAN_API_KEY" ],
