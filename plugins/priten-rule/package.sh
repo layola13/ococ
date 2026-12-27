@@ -14,5 +14,7 @@ cp server tui README.md build.sh package.sh \
 mkdir -p "$stage/priten-rule/lib"
 cp ../../lib/json.ml ../../lib/plugin_sdk.ml "$stage/priten-rule/lib/"
 chmod +x "$stage/priten-rule/server" "$stage/priten-rule/tui"
+printf '%s\n' "$VERSION" > "$stage/priten-rule/VERSION"
+printf '{"name":"priten-rule","version":"%s","platform":"linux-x64","server":"server","tui":"tui"}\n' "$VERSION" > "$stage/priten-rule/manifest.json"
 tar czf "priten-rule-plugin-$VERSION-linux-x64.tgz" -C "$stage" priten-rule
 echo "priten-rule-plugin-$VERSION-linux-x64.tgz"

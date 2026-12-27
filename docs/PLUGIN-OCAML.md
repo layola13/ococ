@@ -16,6 +16,8 @@ A plugin directory ships executables:
 my-plugin/
   server    # server part (hooks/tools/commands/...)
   tui       # TUI part (commands/slots/toasts), optional
+  VERSION   # package version, one line (release tarballs)
+  manifest.json  # {name, version, platform, server, tui}
 ```
 
 `index`/`plugin` executables are accepted as the server
@@ -23,6 +25,14 @@ entry. A standalone executable file in a `plugin/` or
 `plugins/` discovery directory is a server plugin. Discovery
 order, configured entries, remove operations and load-failure
 isolation are unchanged from the original semantics.
+
+Release tarballs (`plugins/<name>/package.sh <version>`) write
+`VERSION` and `manifest.json` into the package root from the
+version argument, so the installed directory still knows its
+version after extraction (previously it existed only in the
+tarball filename). The host reads it with
+`Plugin_ocaml.read_version`; packages without a `VERSION` file
+report no version instead of failing.
 
 ## Writing one
 

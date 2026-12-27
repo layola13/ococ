@@ -16,5 +16,7 @@ cp server tui frontend cxu README.md build.sh package.sh \
    explorer_common.ml cxu_theme_common.ml cxu_lang_common.ml \
    split_common.ml cxu_panels.ml server.ml tui.ml frontend.ml cxu.ml "$stage/cxu/"
 chmod +x "$stage/cxu/server" "$stage/cxu/tui" "$stage/cxu/frontend" "$stage/cxu/cxu"
+printf '%s\n' "$VERSION" > "$stage/cxu/VERSION"
+printf '{"name":"cxu","version":"%s","platform":"linux-x64","server":"server","tui":"tui"}\n' "$VERSION" > "$stage/cxu/manifest.json"
 tar czf "cxu-plugin-$VERSION-linux-x64.tgz" -C "$stage" cxu
 echo "cxu-plugin-$VERSION-linux-x64.tgz"

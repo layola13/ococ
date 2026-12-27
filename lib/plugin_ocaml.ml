@@ -17,6 +17,15 @@
    accepted as the server entry. A standalone executable file
    in a plugin/ discovery directory is a server plugin.
 
+   Package identity: release tarballs carry a [VERSION] file
+   (the package version, one line) and a [manifest.json]
+   ({name, version, platform, server, tui}) at the plugin
+   directory root, written by each plugin's package.sh from
+   its <version> argument. Before this, the version existed
+   only in the tarball filename and was lost on extraction.
+   [read_version] is the host-side reader; a missing or empty
+   VERSION (older packages) yields [None], never an error.
+
    JS/TS entries are never silently skipped and never spawn
    Bun/Node: they fail with an explicit migration error. There
    is no legacy JS runtime and no escape hatch. *)
@@ -88,3 +97,19 @@ let resolve_server_entry directory =
   resolve_entry directory [ "server"; "index"; "plugin" ]
 
 let resolve_tui_entry directory = resolve_entry directory [ "tui" ]
+
+(* Package version from <directory>/VERSION, trimmed.
+   None when the file is missing, empty, or unreadable
+   (packages built before VERSION was shipped). *)
+let read_version directory =
+  let path = Filename.concat directory "VERSION" in
+  try
+    let channel = open_in_bin path in
+    let content =
+      Fun.protect
+        ~finally:(fun () -> close_in_noerr channel)
+        (fun () -> really_input_string channel (in_channel_length channel))
+    in
+    let version = String.trim content in
+    if version = "" then None else Some version
+  with Sys_error _ | End_of_file -> None

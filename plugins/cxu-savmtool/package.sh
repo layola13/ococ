@@ -20,5 +20,7 @@ mkdir -p "$stage/cxu-savmtool/lib"
 cp ../../lib/json.ml ../../lib/plugin_sdk.ml "$stage/cxu-savmtool/lib/"
 chmod +x "$stage/cxu-savmtool/server" "$stage/cxu-savmtool/tui" \
   "$stage/cxu-savmtool/cxu-savm"
+printf '%s\n' "$VERSION" > "$stage/cxu-savmtool/VERSION"
+printf '{"name":"cxu-savmtool","version":"%s","platform":"linux-x64","server":"server","tui":"tui"}\n' "$VERSION" > "$stage/cxu-savmtool/manifest.json"
 tar czf "cxu-savmtool-plugin-$VERSION-linux-x64.tgz" -C "$stage" cxu-savmtool
 echo "cxu-savmtool-plugin-$VERSION-linux-x64.tgz"

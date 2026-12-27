@@ -19,5 +19,7 @@ cp skills/swarm-coordinator/SKILL.md \
 # (build.sh prefers the in-repo lib when present)
 cp ../../lib/json.ml ../../lib/plugin_sdk.ml "$stage/swarm/lib/"
 chmod +x "$stage/swarm/server" "$stage/swarm/tui"
+printf '%s\n' "$VERSION" > "$stage/swarm/VERSION"
+printf '{"name":"swarm","version":"%s","platform":"linux-x64","server":"server","tui":"tui"}\n' "$VERSION" > "$stage/swarm/manifest.json"
 tar czf "swarm-plugin-$VERSION-linux-x64.tgz" -C "$stage" swarm
 echo "swarm-plugin-$VERSION-linux-x64.tgz"
