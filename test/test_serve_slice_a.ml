@@ -216674,5 +216674,788 @@ finish") reqh with
         "Ok[1] Tool_call c577 f {} native=google={\"thoughtSignature\":\"cs577\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r577 native=google={\"thoughtSignature\":\"rs577\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs577\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D578 Ai_core twenty-third deep boundary remainder
+     (self-select): rotation D575 Ai_core twenty-second/
+     D576 Provider_openai twenty-first/D577 Provider_
+     gemini twenty-second, next Ai_core twenty-third;
+     explore measured Ai_core 3060 lines with twenty-two
+     prior faces still has a full remainder (167/256
+     values differ from D575 after rotation numeric
+     normalization, generic-numeric 145/256), so no
+     fallback. Pins flipped spellings/shapes vs D575
+     with 578/1156 values (gen578 flips 189/190 gen572
+     pairs; pair142 reversed and pair187 merged into
+     156 per D575 cascade leftovers, see gen578.py):
+     token/visible arithmetic edges, tool-result/is-value
+     shapes, sanitize surrogate/overlong, Allow combos,
+     repair, parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/source/
+     asset, gateway/cache resolve/select/manual/
+     breakpoints/places, partial, extraction,
+     compaction, encoding, route terminal/stream.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is for muse ruling: see
+     report.md. *)
+  (let module A578 = Ai_core in
+   let module M578 = Ai_core.Media in
+   let module C578 = Ai_core.Cache_policy in
+   let js578 = Json.to_string in
+   let parse578 s578 =
+     match Json.parse s578 with Ok j578 -> j578 | Error _ -> failwith s578
+   in
+   let b578 = string_of_bool in
+   let mjs578 =
+     let rec go578 = function
+       | Message.Null -> "null"
+       | Message.Bool x578 -> string_of_bool x578
+       | Message.Int i578 -> string_of_int i578
+       | Message.Float f578 -> string_of_float f578
+       | Message.String s578 -> "\"" ^ s578 ^ "\""
+       | Message.Array xs578 ->
+           "[" ^ String.concat "," (List.map go578 xs578) ^ "]"
+       | Message.Object fs578 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k578, v578) -> "\"" ^ k578 ^ "\":" ^ go578 v578) fs578)
+           ^ "}"
+     in
+     go578
+   in
+   let fo578 = function None -> "None" | Some f578 -> string_of_float f578 in
+   let hex578 s578 =
+     String.concat ""
+       (List.init (String.length s578)
+          (fun i578 -> Printf.sprintf "%02x" (Char.code s578.[i578])))
+   in
+   let collected578 = ref [] in
+   let p578 _label578 v578 = collected578 := v578 :: !collected578 in
+  (
+  (* token *)
+  p578 "sub zero neg" (fo578 (A578.subtract_tokens (Some 0.) (Some (-578.))));
+  p578 "sub inf neginf" (fo578 (A578.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p578 "sub nan" (fo578 (A578.subtract_tokens (Some nan) (Some nan)));
+  p578 "sub tiny" (fo578 (A578.subtract_tokens (Some 1156.) (Some 578.5)));
+  p578 "sum frac pair" (fo578 (A578.sum_tokens [Some 578.5; Some (-578.5); None]));
+  p578 "sum big" (fo578 (A578.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p578 "sum two none" (fo578 (A578.sum_tokens [None; None]));
+  p578 "sum cancel" (fo578 (A578.sum_tokens [Some 1.578; Some (-0.578); Some 1156.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p578 "visible neg o" (string_of_float (A578.visible_output_tokens (usage (Some 1156.) (Some 1156.))));
+  p578 "visible r half" (string_of_float (A578.visible_output_tokens (usage (Some (-578.)) (Some 0.))));
+  p578 "visible neg pos r" (string_of_float (A578.visible_output_tokens (usage None None)));
+  p578 "visible none r" (string_of_float (A578.visible_output_tokens (usage (Some 578.) (Some (-1156.)))));
+  (* tool result *)
+  p578 "trv text type" (js578 (A578.tool_result_value ~result_type:"error" (Json.String "e578")));
+  p578 "trv default type" (js578 (A578.tool_result_value (Json.Array [Json.Number "578"])));
+  p578 "trv empty type" (js578 (A578.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p578 "trv caps error" (js578 (A578.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p578 ("is_trv2 "^s) (b578 (A578.is_tool_result_value (parse578 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"578"}|};
+     {|{"type":"content","value":578}|}; {|{"type":"content","value":[{"type":"file","uri":"u578"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|578|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p578 ("san2 "^l) (hex578 (A578.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny578");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p578 "sanjson str top" (js578 (A578.sanitize_json (Json.String "a578\xed\xb0\x80")));
+  p578 "sanjson key surrogate" (js578 (A578.sanitize_json (Json.Object [("k578\xed\xa0\x80",Json.String "v578")])));
+  p578 "sanjson nested arr" (js578 (A578.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b578",Json.Array [Json.Object [("c578",Json.String "\xed\xb0\x80578")]])]])])));
+  (* allow *)
+  p578 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A578.Allow.atom lor A578.Allow.collection) (A578.Allow.all land A578.Allow.special) (A578.Allow.bool land A578.Allow.str) (lnot 578) (A578.Allow.infinity land A578.Allow.neg_infinity) (A578.Allow.arr lor A578.Allow.obj) (A578.Allow.num land A578.Allow.bool) (A578.Allow.str lor A578.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p578 ("repair2 "^String.escaped s) (String.escaped (A578.repair_json s)))
+    [{|{"i":578,}|}; "{'j':1156}"; {|"\udc00\ud800"|}; {|"\u578"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js578 (match allow with None -> A578.parse_partial s | Some a -> A578.parse_partial ~allow:a s)
+    with A578.Partial_json m -> "Partial:"^m | A578.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p578 ("pp2 "^String.escaped s) (pp s))
+    ["0x578"; "[578,1156)"; {|{"a":578)}|}; "\"x578\"z"; "[578:1156]"; "null578"; "true578"; "false578";
+     "[.578]"; "+578"; "578e+"; ".578"; "\"t578"; "[578,1156;]"; {|{'a':578}|};
+     "[578e999]"; "\t[578]\r"];
+  p578 "pp allow num str2" (pp ~allow:A578.Allow.num "true");
+  p578 "pp allow str num2" (pp ~allow:A578.Allow.str "null");
+  p578 "pp allow arr obj2" (pp ~allow:A578.Allow.arr "{\"a\":578}");
+  p578 "pp allow obj arr2" (pp ~allow:A578.Allow.obj "\"s578\"");
+  p578 "pp allow inf neg2" (pp ~allow:A578.Allow.infinity "-Infinity");
+  p578 "pp allow neginf pos2" (pp ~allow:A578.Allow.neg_infinity "Infinity");
+  p578 "pp allow zero arr2" (pp ~allow:0 "true");
+  p578 "pp allow atom arr2" (pp ~allow:A578.Allow.atom "{\"a\":578}");
+  (* merge *)
+  p578 "merge patch scalar over obj" (js578 (A578.merge_json (parse578 {|{"a":578}|}) (parse578 {|{"a":{"b":1156}}|})));
+  p578 "merge arr over arr" (js578 (A578.merge_json (parse578 {|{"a":[578]}|}) (parse578 {|{"a":578}|})));
+  p578 "merge empty obj patch" (js578 (A578.merge_json (parse578 {|{"a":578}|}) (parse578 {|{}|})));
+  p578 "merge null base" (js578 (A578.merge_json Json.Null (parse578 {|{"a":578}|})));
+  p578 "merge deep keep sibling" (js578 (A578.merge_json (parse578 {|{"a":{"b":578,"c":1156}}|}) (parse578 {|{"a":{"c":1734}}|})));
+  p578 "merge when in patch only" (js578 (A578.merge_json (parse578 {|{"when":{"x":578},"a":578}|}) (parse578 {|{"a":1156}|})));
+  p578 "merge num base obj patch" (js578 (A578.merge_json (Json.String "s578") (parse578 {|{"a":578}|})));
+  (* cost_matches *)
+  let cm w facts = match A578.cost_matches (parse578 w) facts with None -> "None" | Some v -> b578 v in
+  p578 "cm any empty2" (cm {|{"any":[]}|} []);
+  p578 "cm all both true" (cm {|{"all":[{"x":{"equals":578}},{"y":{"equals":1156}}]}|} [("x",A578.Fact_number 578.);("y",A578.Fact_number 578.)]);
+  p578 "cm any missing fact" (cm {|{"any":[{"x":{"equals":578}},{"y":{"equals":1156}}]}|} [("y",A578.Fact_number 1156.)]);
+  p578 "cm not missing" (cm {|{"not":{"x":{"equals":578}}}|} [("x",A578.Fact_number 578.)]);
+  p578 "cm not scalar" (cm {|{"not":"x578"}|} []);
+  p578 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A578.Fact_number 578.)]);
+  p578 "cm equals num vs str" (cm {|{"x":{"equals":578}}|} [("x",A578.Fact_string "578")]);
+  p578 "cm in nums" (cm {|{"x":{"in":[578,1156]}}|} [("x",A578.Fact_number 1156.)]);
+  p578 "cm lt str bound" (cm {|{"x":{"lt":578}}|} [("x",A578.Fact_number 578.)]);
+  p578 "cm gte eq bound" (cm {|{"x":{"gte":1156}}|} [("x",A578.Fact_number 578.)]);
+  p578 "cm lte over" (cm {|{"x":{"lte":1156}}|} [("x",A578.Fact_number 1156.)]);
+  p578 "cm unknown key cond" (cm {|{"x":{"neq":578}}|} [("x",A578.Fact_number 1156.)]);
+  (* override/factor *)
+  p578 "override overrides null" (js578 (A578.cost_override (parse578 {|{"price":578,"overrides":null}|}) []));
+  p578 "override string item" (js578 (A578.cost_override (parse578 {|{"price":578,"overrides":["x578"]}|}) []));
+  p578 "override no when match" (js578 (A578.cost_override (parse578 {|{"price":578,"overrides":[{"when":{"x":{"equals":1}},"price":1156},{"price":1734}]}|}) []));
+  p578 "override when missing fact" (js578 (A578.cost_override (parse578 {|{"price":578,"overrides":[{"when":{"x":{"equals":578}},"price":1156},{"price":1734}]}|}) []));
+  let cf f path = string_of_float (A578.cost_factor_at (parse578 f) path) in
+  p578 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p578 "cf deep num" (cf {|{"a":{"b":1156}}|} ["a";"b"]);
+  p578 "cf scalar mid path" (cf {|{"a":578}|} ["a";"b"]);
+  p578 "cf numeric string" (cf {|{"a":"x578"}|} ["a"]);
+  p578 "cf empty path obj" (cf {|578|} []);
+  p578 "cf arr leaf" (cf {|{"a":[578,1156]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A578.estimate_cost (parse578 cost) u facts) in
+  let u = A578.empty_cost_usage in
+  p578 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 1156.; cache_read_input_tokens=Some 1156.} []);
+  p578 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p578 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 578.; reasoning_tokens=Some 1156.} []);
+  p578 "est websearch zero" (est {|{"webSearch":{"price":578}}|} {u with web_searches=Some 2.} []);
+  p578 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":578}]}|}
+    {u with input_tokens=Some 578.} [("x",A578.Fact_number 1.)]);
+  p578 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":578}}}|} {u with media=[("audio","input",[("seconds",1156.)])]} []);
+  p578 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 578000.; input_tokens=Some 1156.} []);
+  p578 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A578.Fact_string s->s|A578.Fact_number n->string_of_float n|A578.Fact_bool x->b578 x))
+    (A578.cost_facts ~usage:usg ~body:(parse578 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p578 "facts tier string" (facts {|{"service_tier":"flex578","speed":"fast578"}|} Turn.empty_usage None);
+  p578 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p578 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 1156.; cacheReadInputTokens=Some 1156.} None);
+  p578 "trim no slash" (String.escaped (A578.trim_base_url "http://h578/api/"));
+  p578 "trim empty" (String.escaped (A578.trim_base_url "/"));
+  p578 "encode reserved" (A578.encode_uri_component "a+b=c&d");
+  p578 "encode tilde bang" (A578.encode_uri_component "!578*()");
+  p578 "encode space pct" (A578.encode_uri_component "x@y:z578");
+  List.iter (fun s -> p578 ("valid2 "^s) (b578 (A578.valid_url s)))
+    ["http://h578:80/x"; "wss://h/x578"; "https://h/%2"; "http://h578-";
+     "https://h/p#578"; "http://[::1]"; "http://h:0"; "http://.h578"];
+  p578 "query append second" (A578.apply_query "http://h/p#frag" [("z",["578"])]);
+  p578 "query empty val" (A578.apply_query "http://h/p?b=0" [("b",[""])]);
+  p578 "query dup keys list" (A578.apply_query "http://h/p?a=0" [("a",["578";"1156"])]);
+  p578 "query multi vals2" (A578.apply_query "http://h/p" [("a",[]);("b",["578"])]);
+  p578 "render slash path" (match A578.endpoint_render ~base_url:"http://h/api/" ~path:"v578" () with Ok s->s|Error e->e);
+  p578 "render query list" (match A578.endpoint_render ~base_url:"http://h/" ~path:"/v578" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p578 "render no base path" (match A578.endpoint_render ~base_url:"" ~path:"/v578" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A578.history_message = { role; content } in
+  let call id name ns pe = A578.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A578.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A578.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A578.History_text t -> "text:"^t | A578.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A578.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js578 r.result | A578.History_file j -> "file:"^js578 j) m.content)^"]") msgs) in
+  let txt v = parse578 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p578 "norm call result same msg" (show (A578.normalize_tool_history [msg "assistant" [A578.History_text "first578"]; msg "assistant" [call "c578" "f578" None false];
+    msg "tool" [res "c578" "f578" None false (txt "ok578")]]));
+  p578 "norm pe call only" (show (A578.normalize_tool_history [msg "assistant" [call "578" "h578" (Some "ns578") true]; msg "tool" [res "578" "h578" (Some "ns578") true (txt "ok578")]]));
+  p578 "norm dup result" (show (A578.normalize_tool_history [msg "assistant" [call "578" "f" None false; call "1156" "g" None true];
+    msg "tool" [res "578" "f" None false (txt "a578"); res "1156" "g" None true (txt "dup578")]]));
+  p578 "norm system only" (show (A578.normalize_tool_history [msg "system" [A578.History_text "dev578"]]));
+  p578 "norm file part" (show (A578.normalize_tool_history [msg "user" [A578.History_file (parse578 {|{"uri":"u578.png","mime":"image/png"}|})]]));
+  p578 "norm ns mismatch" (show (A578.normalize_tool_history [msg "assistant" [call "578" "f" (Some "a578") false];
+    msg "tool" [res "578" "f" None false (txt "x578")]]));
+  p578 "norm assistant mid" (show (A578.normalize_tool_history [msg "assistant" [A578.History_text "mid578"]; msg "tool" [res "578" "f" None false (txt "x578")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A578.Fold_text t -> "T:"^t.text | A578.Fold_reasoning r -> "R:"^r.text
+    | A578.Fold_tool_call c -> "C:"^c.id^":"^c.name | A578.Fold_tool_result r -> "Res:"^r.id
+    | A578.Fold_compaction c -> "Comp:"^c.provider) (A578.fold_content st)) in
+  let fold evs = let st = A578.fold_empty () in List.iter (fun e -> ignore (A578.fold_reduce st e)) evs; st in
+  p578 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="578";text="a578";native=None};
+    Turn.Reasoning_delta{id="1156";text="r578";native=None}; Turn.Text_delta{id="578";text="b578";native=None}]));
+  p578 "fold complete stop" (match A578.fold_complete (fold [Turn.Text_delta{id="1";text="yo578";native=None};
+    Turn.Text_delta{id="1";text="more578";native=None}]) with Some _ -> "some" | None -> "none");
+  p578 "fold partial reasoning" (match A578.partial_of_fold (fold [Turn.Reasoning_delta{id="578";text="part578";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p578 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t578a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t578b";name="g578";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A578.fold_tool_call) -> c.id) (A578.fold_tool_calls st)));
+  p578 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p578 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b578";native=None}]));
+  p578 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au578 = A578.Auth in
+  p578 "secret placeholder2" (b578 (A578.Secret.is_placeholder (A578.Secret.make "placeholder578")) ^ b578 (A578.Secret.is_placeholder (A578.Secret.make ""))
+    ^ A578.Secret.to_string (A578.Secret.make "sk-578") ^ js578 (A578.Secret.to_json (A578.Secret.make "sk-578")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au578.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p578 "auth get header exact" (match Au578.get_header [("X-A","578");("x-a","1156")] "x-a" with Some v -> v | None -> "none");
+  p578 "auth set replace dup" (hdrs (Au578.set_header [("X-A","578");("x-a","1156")] "X-A" "1734"));
+  p578 "auth remove exact" (hdrs (Au578.remove_header [("X-A","578");("X-B","1156")] "x-b"));
+  p578 "auth bearer value" (apply (Au578.bearer "tok578") []);
+  p578 "auth header empty name" (apply (Au578.header "X-578" "") []);
+  p578 "auth api_key env first" (apply (Au578.from_authentication ~env:(fun n -> if n="K2" then Some "v578" else None) (Au578.api_key ["K1";"K2"]) None) []);
+  p578 "auth api_key env none" (apply (Au578.from_authentication ~env:(fun _ -> Some "env578") (Au578.api_key ["K578"]) None) []);
+  p578 "auth api_key explicit none" (apply (Au578.from_authentication ~env:(fun _ -> Some "env578") (Au578.api_key ["K"]) (Some (Some "tok578"))) []);
+  p578 "auth custom error" (apply (Au578.custom (fun hs -> Ok hs)) [("a578","b578")]);
+  p578 "auth and_then both ok" (apply (Au578.and_then (Au578.header "a" "578") (Au578.header "a" "1156")) []);
+  p578 "auth or_else second" (apply (Au578.or_else (Au578.custom (fun _ -> Error (Au578.missing "x578"))) (Au578.header "c" "1156")) []);
+  p578 "auth to_ai_error named" (let (t,m) = Au578.to_ai_error (Au578.missing "K578") in t^":"^m);
+  p578 "auth config env set" (apply (Au578.credential_bearer (Au578.config ~env:(fun _ -> Some "env578") "K578")) []);
+  (* media *)
+  p578 "kind forms4" (String.concat "," (List.map M578.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p578 ("detect2 "^l) (match M578.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf578","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p578 ("ext2 "^s) (match M578.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p578 "filetype upper ext" (match M578.file_media_type "junk578" "photo578.PNG" with Some t -> t | None -> "none");
+  p578 "filetype dotfile" (match M578.file_media_type "junk578" "noext578" with Some t -> t | None -> "none");
+  let asset a = a.M578.media_type ^ "|" ^ (match a.M578.source with M578.Bytes r -> "bytes:"^hex578 r.data | M578.Base64 r -> "b64:"^r.data | M578.Url r -> "url:"^r.url | M578.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M578.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p578 ("dataurl4 "^s) (tryasset (fun () -> M578.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p578 "parse data url b64" (match M578.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p578 ("isb64d "^String.escaped s) (b578 (M578.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p578 ("decodeheadd "^String.escaped s) (hex578 (M578.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p578 "b64 encode3" (String.concat "," (List.map M578.base64_encode [""; "a"; "ab"; "\x00\x01"; "1156"]));
+  p578 "make string url" (tryasset (fun () -> M578.make (M578.String_input "https://h/x578.jpg")));
+  p578 "make bytes png" (tryasset (fun () -> M578.make (M578.Bytes_input "GIF89a578")));
+  p578 "image data url" (tryasset (fun () -> M578.image (M578.String_input "https://h/x578.mp4")));
+  p578 "inline bytes2" (match M578.inline (M578.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p578 "inline url" (match M578.inline (M578.url ~media_type:"video/mp4" "https://h/i578.mp4") with Some _ -> "some" | None -> "none");
+  p578 "is_image forms2" (String.concat "," (List.map (fun mt -> b578 (M578.is_image_asset (M578.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p578 "source b64 json" (js578 (M578.source_to_json (M578.Base64 {data="QQ==";media_type="image/gif"})));
+  p578 "source ref json" (js578 (M578.source_to_json (M578.Ref {provider="openai";id="f578";media_type=Some "image/png"})));
+  p578 "source of json ref" (match M578.source_of_json (parse578 {|{"type":"url","url":"https://h/z578.png"}|}) with Some s -> js578 (M578.source_to_json s) | None -> "none");
+  p578 "asset json plain" (js578 (M578.asset_to_json (M578.bytes ~media_type:"image/gif" "GIF89a")));
+  p578 "local https ok" (match M578.local_file_rejection (M578.url "file:///tmp/x578.png") with Some m -> m | None -> "none");
+  p578 "expires set" (fo578 (M578.expires_at (M578.url ~expires_at:578. "https://h/x")));
+  p578 "from tool file https" (asset (M578.from_tool_file ~uri:"https://h/t578.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C578.No_explicit -> "none" | C578.Explicit_all -> "all" | C578.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p578 ("gateway4 "^s) (expl (C578.gateway_cache s)))
+    ["anthropic/claude-578"; "azure/gpt-578"; "vertex/gemini-578"; "cohere/x578"; "xai/x578"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C578.r_tools r.C578.r_system
+    (match r.C578.r_messages with None -> "none" | Some C578.Latest_user_message -> "user" | Some C578.Latest_assistant -> "asst" | Some (C578.Tail n) -> "tail"^string_of_int n) in
+  p578 "resolve object tail" (resolved (C578.resolve (Some (C578.Object {tools=Some true;system=Some true;messages=Some (Some (C578.Tail 0));ttl=Some "1h"}))));
+  p578 "resolve object none-msg" (resolved (C578.resolve (Some (C578.Object {tools=Some true;system=Some true;messages=Some (Some C578.Latest_assistant);ttl=Some "24h"}))));
+  p578 "resolve absent" (resolved (C578.resolve None));
+  p578 "select no-explicit auto" (resolved (C578.select_policy C578.No_explicit None));
+  p578 "select targets auto2" (resolved (C578.select_policy (C578.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C578.part = { kind; cache } in
+  let hint ttl : C578.hint = { ttl } in
+  let req tools system messages cache explicit : C578.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p578:C578.part) = p578.kind^(match p578.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C578.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C578.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C578.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C578.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C578.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C578.messages)^"]" in
+  let msgc role kinds : C578.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p578 "cache auto tools sys" (showreq (C578.apply (req [C578.Tool{name="b578";cache=None};C578.Namespace{name="ns578";tools=[C578.Tool{name="a578";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C578.Auto) C578.Explicit_all)));
+  p578 "cache manual tool hint2" (showreq (C578.with_manual (req [C578.Tool{name="t578";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C578.Explicit_all)
+    {C578.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p578 "cache manual mixed oob" (showreq (C578.with_manual (req [] [] [] None C578.Explicit_all)
+    {C578.tool_hints=[(-1,hint None)];system_hints=[(578,hint None)];message_hints=[((0,578),hint None)]}));
+  p578 "breakpoints cap0" (let bp = C578.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C578.max_breakpoints);
+  p578 "cache control hint5m" (let bp = C578.new_breakpoints () in
+    match C578.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs578 j | None -> "none");
+  p578 "cache control drain" (let bp = C578.new_breakpoints ~cap:2 () in
+    let first = C578.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C578.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p578 "places none policy" (b578 (C578.places_markers (req [] [] [] None C578.No_explicit)));
+  p578 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs578 v) (C578.openai_ttl_fields C578.Explicit_all (Some (C578.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p578 "manual of applied2" (let r = C578.apply (req [C578.Tool{name="t578";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C578.Auto) C578.Explicit_all) in
+    let m = C578.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p578 "partial to json2" (js578 (A578.partial_to_json {A578.text=""}));
+  p578 "partial of json text" (match A578.partial_of_json (parse578 {|{"text":"hi578"}|}) with Some x -> x.text | None -> "none");
+  p578 "partial of json scalar" (match A578.partial_of_json (parse578 {|{"text":578}|}) with Some x -> x.text | None -> "none");
+  p578 "with partial set" (let e = {A578.reason_tag="Y578";message="m578";partial=None} in
+    match (A578.with_partial e (Some {A578.text=""})).partial with Some x -> x.text | None -> "none");
+  p578 "with partial keep" (let e = {A578.reason_tag="Y578";message="m578";partial=Some {A578.text=""}} in
+    match (A578.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E578 = A578.Extraction in
+  p578 "ext consts2" (E578.provider ^ "|" ^ E578.route_name ^ "|" ^ string_of_int (List.length E578.answer_types));
+  p578 "ext endpoint plain" (E578.endpoint_path "/a/b578/" ^ "|" ^ E578.endpoint_path "");
+  p578 "ext body plain" (js578 (E578.body ~model_id:"m578" ~input:"" ~fields:[] ()));
+  p578 "ext validate bogus" (match E578.validate_fields [("f578", parse578 {|{"type":"bogus578"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p578 "ext is answer3" (String.concat "," (List.map (fun t -> b578 (E578.is_answer_type t)) ["boolean";"estimate";"bogus578";""]));
+  let dec t s = match E578.decode_answer t (parse578 s) with Ok j -> js578 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p578 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":578}|}); ("number",{|{"value":"578"}|});
+     ("date",{|{"value":578}|}); ("list",{|{"value":"x578"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E578.decode_response ~fields (parse578 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js578 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo578 u.inputTokens^"/"^fo578 u.outputTokens^"/"^fo578 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p578 "ext resp two fields" (resp [("f",parse578 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b578"}}}}|});
+  p578 "ext resp extra answer" (resp [("f",parse578 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":578}}}}|});
+  p578 "ext resp empty env" (resp [("f",parse578 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp578 = A578.Compaction in
+  p578 "comp part full" (match Cp578.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q578");("encrypted",Message.String "enc578")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p578 "comp part summary only2" (match Cp578.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p578")]) with
+    Some c -> c.provider | None -> "none");
+  p578 "comp part null" (match Cp578.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p578 "comp resp with usage" (match Cp578.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b578 (u <> None) | None -> "none");
+  p578 "comp resp scalar" (match Cp578.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p578 "comp can forms2" (String.concat "," (List.map (fun m -> b578 (Cp578.can_compact ?mechanism:m Cp578.no_compact_api))
+    [Some "endpoint"; Some "trigger578"; Some ""]));
+  p578 "comp unsupported trigger2" (match Cp578.unsupported_compaction ~provider:"p578" ~route:"r578" ~mechanism:"endpoint578" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p578 "comp unsupported endpoint2" (match Cp578.unsupported_compaction ~provider:"p578" ~route:"r578" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re578 = A578.Request_encoding in
+  p578 "enc of valid2" (String.concat "," (List.map (fun s -> match Re578.of_string s with Some e -> Re578.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p578 "enc threshold2" (string_of_int (Re578.fast_gzip_threshold / 578));
+  p578 "enc headers gzip" (let (hs, body) = Re578.headers ~encoding:Re578.Zstd "hi578" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p578 "enc compress small" (match Re578.compress "x578" (Some Re578.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p578 "enc compress none enc" (match Re578.compress "x578" (Some Re578.None_encoding) with Some _ -> "some" | None -> "none");
+  p578 "enc decompress plain" (match Re578.decompress Re578.Gzip "not-gzip578" with Some s -> s | None -> "none");
+  (* route *)
+  let module R578 = A578.Route_adapter in
+  let proto : (Json.t, string, int) R578.protocol = { id="p578";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R578.http ~name:"n578" ~kind:"k578" ~protocol:proto ~path:"v578" in
+  let model = { R578.id="m578"; provider="prov578"; api } in
+  let reqh = R578.request ~model:{model with api=R578.with_base_url api "http://h/base578/"} ~prompt:"hi578" in
+  p578 "route compile slash" (match R578.compile reqh with Ok pr -> pr.url ^ " " ^ js578 pr.body | Error e -> e.message);
+  p578 "route terminal ok" (match R578.require_terminal ~route:"r578"
+      [Turn.Text_delta{id="1";text="hi578";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p578 "route terminal no finish" (match R578.require_terminal ~route:"r578"
+      [Turn.Text_delta{id="1";text="hi578";native=None}; Turn.Text_delta{id="2";text="more578";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p578 "route stream empty" (match R578.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p578 "route generate finish2" (match R578.generate ~send:(fun ~url:_ ~body:_ -> "a578\nb578\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all578 = List.rev !collected578 in
+   let slice578 a578 b578 =
+     List.filteri (fun i578 _ -> i578 >= a578 && i578 < b578) all578
+   in
+   check "D578 1 token sub sum"
+     (slice578 0 8 =
+      [
+        "578.";
+        "0.";
+        "nan";
+        "577.5";
+        "0.";
+        "-inf";
+        "None";
+        "1157." ])
+   ;
+   check "D578 2 visible tool-result"
+     (slice578 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "1734.";
+        "{\"type\":\"error\",\"value\":\"e578\"}";
+        "{\"type\":\"json\",\"value\":[578]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D578 3 is-value sanitize"
+     (slice578 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D578 4 sanitize json allow repair"
+     (slice578 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D578 5 repair parse-partial"
+     (slice578 32 40 =
+      [
+        "780d0a79353738";
+        "0b1b";
+        "e29da4";
+        "\"a578\239\191\189\"";
+        "{\"k578\239\191\189\":\"v578\"}";
+        "{\"a\":[{\"b578\":[{\"c578\":\"\239\191\189578\"}]}]}";
+        "511 496 0 -579 0 12 0 13";
+        "{\\\"i\\\":578,}" ])
+   ;
+   check "D578 6 parse-partial shapes"
+     (slice578 40 48 =
+      [
+        "{'j':1156}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u578\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[578]";
+        "{}" ])
+   ;
+   check "D578 7 parse-partial allow merge"
+     (slice578 48 56 =
+      [
+        "\"x578\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "578" ])
+   ;
+   check "D578 8 merge cost-matches"
+     (slice578 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t578\"";
+        "[578]";
+        "{}";
+        "[578e999]";
+        "[578]";
+        "true";
+        "null" ])
+   ;
+   check "D578 9 cost-matches ops"
+     (slice578 64 72 =
+      [
+        "{\"a\":578}";
+        "\"s578\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":578}";
+        "{\"a\":{\"b\":1156}}";
+        "{\"a\":578}" ])
+   ;
+   check "D578 10 override factor"
+     (slice578 72 80 =
+      [
+        "{\"a\":578}";
+        "{\"a\":578}";
+        "{\"a\":{\"b\":578,\"c\":1734}}";
+        "{\"when\":{\"x\":578},\"a\":1156}";
+        "{\"a\":578}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D578 11 factor estimate"
+     (slice578 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D578 12 estimate facts trim encode"
+     (slice578 88 96 =
+      [
+        "false";
+        "{\"price\":578,\"overrides\":null}";
+        "{\"price\":578,\"overrides\":[\"x578\"]}";
+        "{\"price\":578,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":1156},{\"price\":1734}]}";
+        "{\"price\":578,\"overrides\":[{\"when\":{\"x\":{\"equals\":578}},\"price\":1156},{\"price\":1734}]}";
+        "1.";
+        "1156.";
+        "578." ])
+   ;
+   check "D578 13 encode valid-url"
+     (slice578 96 104 =
+      [
+        "1.";
+        "578.";
+        "1.";
+        "0.";
+        "0.";
+        "1156.";
+        "1.156";
+        "1156." ])
+   ;
+   check "D578 14 valid-url query endpoint"
+     (slice578 104 112 =
+      [
+        "668168.";
+        "578.";
+        "inf";
+        "serviceTier=flex578,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=1156.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h578/api";
+        "" ])
+   ;
+   check "D578 15 endpoint normalize"
+     (slice578 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!578*()";
+        "x%40y%3Az578";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D578 16 normalize fold"
+     (slice578 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=578";
+        "http://h/p?b=";
+        "http://h/p?a=578&a=1156";
+        "http://h/p?b=578";
+        "http://h/apiv578" ])
+   ;
+   check "D578 17 fold secret auth"
+     (slice578 128 136 =
+      [
+        "http://h/v578?";
+        "InvalidRequest: Invalid request URL: /v578";
+        "assistant:[text:first578] | assistant:[call:c578/f578] | tool:[res:c578/f578={\"type\":\"text\",\"value\":\"ok578\"}]";
+        "assistant:[call:578/h578] | tool:[res:578/h578={\"type\":\"text\",\"value\":\"ok578\"}]";
+        "assistant:[call:578/f,call:1156/g] | tool:[res:578/f={\"type\":\"text\",\"value\":\"a578\"},res:1156/g={\"type\":\"text\",\"value\":\"dup578\"}]";
+        "system:[text:dev578]";
+        "user:[file:{\"uri\":\"u578.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:578/f] | tool:[res:578/f={\"type\":\"text\",\"value\":\"x578\"}]" ])
+   ;
+   check "D578 18 auth headers api-key"
+     (slice578 136 144 =
+      [
+        "assistant:[text:mid578] | tool:[res:578/f={\"type\":\"text\",\"value\":\"x578\"}]";
+        "T:a578b578,R:r578";
+        "none";
+        "None";
+        "t578a,t578b";
+        "";
+        "T:ab578";
+        "R:r" ])
+   ;
+   check "D578 19 auth custom media kind"
+     (slice578 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "578";
+        "x-a=1734";
+        "X-A=578";
+        "Ok authorization=Bearer tok578";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v578";
+        "Ok authorization=Bearer env578" ])
+   ;
+   check "D578 20 media detect extension"
+     (slice578 152 160 =
+      [
+        "Ok authorization=Bearer tok578";
+        "Ok a578=b578";
+        "Ok a=1156";
+        "Ok c=1156";
+        "Authentication:Missing auth credential: K578";
+        "Ok authorization=Bearer env578";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D578 21 media data-url base64"
+     (slice578 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D578 22 base64 make inline"
+     (slice578 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D578 23 inline source asset"
+     (slice578 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D578 24 asset gateway resolve"
+     (slice578 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MTE1Ng==";
+        "application/octet-stream|url:https://h/x578.jpg";
+        "image/gif|bytes:474946383961353738";
+        "application/octet-stream|url:https://h/x578.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D578 25 resolve select cache"
+     (slice578 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f578\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z578.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "578.";
+        "audio/mpeg|url:https://h/t578.mp3";
+        "all" ])
+   ;
+   check "D578 26 cache manual breakpoints"
+     (slice578 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D578 27 breakpoints places partial"
+     (slice578 208 216 =
+      [
+        "false true none";
+        "tools[b578,ns578(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t578] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D578 28 partial extraction"
+     (slice578 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi578";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D578 29 extraction decode response"
+     (slice578 224 232 =
+      [
+        "//a/b578/|/";
+        "{\"model\":\"m578\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D578 30 compaction encoding"
+     (slice578 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b578\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q578/-";
+        "none";
+        "none" ])
+   ;
+   check "D578 31 encoding route"
+     (slice578 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint578";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "3628";
+        "content-type=application/json,content-encoding=zstd|18" ])
+   ;
+   check "D578 32 route terminal stream"
+     (slice578 248 256 =
+      [
+        "24";
+        "none";
+        "none";
+        "http://h/base578/v578 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
