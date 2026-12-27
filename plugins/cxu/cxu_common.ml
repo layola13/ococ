@@ -13936,11 +13936,70 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           | None -> ""))
                 | groups ->
                     let models =
-                      List.concat_map sync_models groups
-                      |> List.map (fun model ->
-                             fst (split_context_variant model))
-                      |> dedup_strings
-                      |> List.sort String.compare
+                      List.concat_map
+                        (fun group ->
+                          List.map
+                            (fun model ->
+                              ( group,
+                                fst (split_context_variant model) ))
+                            (sync_models group))
+                        groups
+                      |> List.sort_uniq (fun (_, a) (_, b) ->
+                             String.compare a b)
+                    in
+                    (* External CLIs (agy) derive their
+                       per-message token budget from the model
+                       catalog entry; a bare id/object entry
+                       reads as maxMessageTokens=0 and agy
+                       refuses to serialize the trajectory.
+                       Always publish positive context/output
+                       metadata: group contextWindow /
+                       modelCapabilities win, unknown models
+                       get the reference defaults (272k
+                       context, 16k output). *)
+                    let model_json (group, model) =
+                      let caps =
+                        match get "modelCapabilities" group with
+                        | Some caps -> get model caps
+                        | None -> None
+                      in
+                      let cap field =
+                        Option.bind caps (fun caps ->
+                            match get_int field caps with
+                            | Some value when value > 0 ->
+                                Some value
+                            | _ -> None)
+                      in
+                      let context =
+                        match get_int "contextWindow" group with
+                        | Some value when value >= 1024 -> value
+                        | _ ->
+                            Option.value (cap "contextWindow")
+                              ~default:272_000
+                      in
+                      let output =
+                        Option.value (cap "maxOutputTokens")
+                          ~default:16_000
+                      in
+                      Json.Object
+                        [
+                          ("id", Json.String model);
+                          ("object", Json.String "model");
+                          ("created", num_int 0);
+                          ( "owned_by",
+                            Json.String (provider_id provider) );
+                          ("context_window", num_int context);
+                          ("max_context_window", num_int context);
+                          ("maxMessageTokens", num_int context);
+                          ("max_tokens", num_int output);
+                          ("max_output_tokens", num_int output);
+                          ( "limit",
+                            Json.Object
+                              [
+                                ("context", num_int context);
+                                ("output", num_int output);
+                              ] );
+                        ]
                     in
                     let body =
                       Json.to_string
@@ -13949,19 +14008,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                              ("object", Json.String "list");
                              ( "data",
                                Json.Array
-                                 (List.map
-                                    (fun model ->
-                                      Json.Object
-                                        [
-                                          ("id", Json.String model);
-                                          ( "object",
-                                            Json.String "model" );
-                                          ("created", num_int 0);
-                                          ( "owned_by",
-                                            Json.String
-                                              (provider_id provider) );
-                                        ])
-                                    models) );
+                                 (List.map model_json models) );
                            ])
                     in
                     log_status := Some 200;
