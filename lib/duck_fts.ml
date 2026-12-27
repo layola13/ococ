@@ -1136,6 +1136,62 @@ let tokenize_emit tokenizer text emit =
             emit (materialize_span text lo hi has_upper))
           opts text
 
+(* Phase 261: plain-unicode61 ASCII fast scan
+   for the build path.  [tokenize_u61_gen]
+   allocates a word Buffer, four refs and the
+   flush closures per doc even when the text is
+   pure ASCII (the build shape); this loop
+   emits standalone ASCII runs as spans with
+   the same folded hash and allocates nothing.
+   The first non-ASCII byte hands the remainder
+   to the general path: at a separator position
+   the previous token is already closed, and
+   at a run end the fallback starts at the run
+   start, so a combining mark or non-ASCII
+   token character joining that run is handled
+   exactly as the general path handles it.
+   Emission order and token identity are
+   [tokenize_u61_gen]'s for plain options
+   (ASCII token iff [0-9A-Za-z], fold A-Z). *)
+let tokenize_ascii_span_fast emit emit_span opts text =
+  let n = String.length text in
+  let is_alnum b =
+    (b >= 0x30 && b <= 0x39)
+    || (b >= 0x41 && b <= 0x5a)
+    || (b >= 0x61 && b <= 0x7a)
+  in
+  let rec loop i =
+    if i < n then begin
+      let b = Char.code (String.unsafe_get text i) in
+      if b >= 128 then
+        tokenize_u61_gen emit emit_span opts
+          (String.sub text i (n - i))
+      else if not (is_alnum b) then loop (i + 1)
+      else begin
+        let rec scan j h has_upper =
+          if j < n then begin
+            let b = Char.code (String.unsafe_get text j) in
+            if is_alnum b then
+              if b >= 0x41 && b <= 0x5a then
+                scan (j + 1) (token_hash_step h (b + 32)) true
+              else scan (j + 1) (token_hash_step h b) has_upper
+            else (j, h, has_upper)
+          end
+          else (j, h, has_upper)
+        in
+        let j, hash, has_upper = scan i token_hash_seed false in
+        if j < n && Char.code text.[j] >= 128 then
+          tokenize_u61_gen emit emit_span opts
+            (String.sub text i (n - i))
+        else begin
+          emit_span text i j hash has_upper;
+          loop j
+        end
+      end
+    end
+  in
+  loop 0
+
 (* Phase 260: span emit for the index build.
    Standalone ASCII runs of a plain unicode61
    tokenizer arrive as spans with their folded
@@ -1147,7 +1203,7 @@ let tokenize_emit tokenizer text emit =
 let tokenize_emit_span tokenizer text emit emit_span =
   match tokenizer with
   | Unicode61 ->
-      tokenize_u61_gen
+      tokenize_ascii_span_fast
         (fun token _lo _hi -> emit token)
         emit_span default_u61_options text
   | Unicode61_opts _ -> (
@@ -1155,7 +1211,7 @@ let tokenize_emit_span tokenizer text emit emit_span =
       | Some (false, opts)
         when opts.Duck_tokenizer.u61_categories = None
              && opts.Duck_tokenizer.u61_overrides = [] ->
-          tokenize_u61_gen
+          tokenize_ascii_span_fast
             (fun token _lo _hi -> emit token)
             emit_span opts text
       | _ -> tokenize_emit tokenizer text emit)
@@ -1989,7 +2045,23 @@ let lazy_dir_entries lz =
    to 5/4 of live (persist encodes every cell,
    so a build leaves buffers near-exact instead
    of up to 2x; regrowth on the next add
-   doubles from the trimmed size). *)
+   doubles from the trimmed size).
+   Phase 261: headers pack two 31-bit fields
+   per word -- entry word [did | entry_len lsl
+   31], segment word [col | n_pos lsl 31], then
+   positions -- so an entry is [2 + n_pos]
+   words instead of [4 + n_pos] (about 3.5MB
+   live and the same again in build allocation
+   on the 20k-doc shape, which is also GC
+   pacing under the helper's tight heap).
+   Every field is memory-bounded far below
+   2^31 in any index that exists ([did] by the
+   [docs_by_id] array that must hold it,
+   [entry_len]/[n_pos] by the doc's token
+   count, [col] by the column list); the lazy
+   decoder refuses crafted fields at or above
+   2^31 explicitly.  Initial capacity 4 words:
+   a single-occurrence entry is 3 words. *)
 type posting_cell = {
   p_token : string;
   mutable p_buf : int array;
@@ -1997,14 +2069,20 @@ type posting_cell = {
   mutable p_count : int;
 }
 
+let pack_lo_mask = 0x7fffffff
+
+let pack_header lo hi = lo lor (hi lsl 31)
+let header_lo w = w land pack_lo_mask
+let header_hi w = w lsr 31
+
 let new_posting_cell token =
-  { p_token = token; p_buf = Array.make 8 0; p_len = 0;
+  { p_token = token; p_buf = Array.make 4 0; p_len = 0;
     p_count = 0 }
 
 let posting_ensure cell extra =
   let need = cell.p_len + extra in
   if need > Array.length cell.p_buf then begin
-    let cap = ref (max 8 (Array.length cell.p_buf)) in
+    let cap = ref (max 4 (Array.length cell.p_buf)) in
     while !cap < need do
       cap := !cap * 2
     done;
@@ -2135,6 +2213,26 @@ type index = {
      cumulative delta crosses a threshold (see
      [ensure_index]). *)
   mutable pending_persist : int;
+  (* Phase 261: direct-mapped token -> cell
+     cache for the single-column build path,
+     keyed by the grouping hash already computed
+     for the distinct token, so a build does not
+     re-hash every distinct token string into
+     [postings] per doc (the common tokens hit
+     every doc).  Populated only while
+     [lazy_postings] is [None] (a lazy index's
+     cells are replaced by decoding, so it
+     never reads or fills the cache; after
+     materialization the cache fills from the
+     then-current cells).  [remove_doc] clears
+     the slot for each removed term, so a cell
+     dropped from [postings] at count zero is
+     never resurrected from the cache.  The
+     cached token is the cell's canonical
+     [p_token], so the cache retains no string
+     the index does not already hold. *)
+  mutable cell_cache_tok : string array;
+  mutable cell_cache_cell : posting_cell array;
 }
 
 (* Installed where the lazy decoder lives; the
@@ -2221,7 +2319,7 @@ let sidecar_path db_path = db_path ^ sidecar_suffix
    reused across the sync's rows) and digest
    in place, instead of a fresh exact-size
    allocation per row. *)
-let row_key_base_gen scratch row =
+let row_key_digest_gen scratch row =
   let digits_of_int n =
     let rec go n acc =
       if n < 10 then acc + 1 else go (n / 10) (acc + 1)
@@ -2299,25 +2397,63 @@ let row_key_base_gen scratch row =
           at := !at + String.length s;
           put_char ';')
     row;
-  Digest.to_hex (Digest.subbytes bytes 0 size)
+  Digest.subbytes bytes 0 size
+
+let row_key_base_gen scratch row =
+  Digest.to_hex (row_key_digest_gen scratch row)
 
 let row_key_base row = row_key_base_gen (ref Bytes.empty) row
+
+(* Phase 261: doc key [hex(digest) ^ "#" ^ occ]
+   in one allocation, from the binary digest
+   the streaming sync already holds as its
+   seen-table key (16 bytes to hash instead of
+   the 32-char hex, and no [to_hex] plus concat
+   pair per row).  Key bytes are exactly the
+   old [base ^ "#" ^ string_of_int occ]. *)
+let key_of_digest digest occ =
+  let hex = "0123456789abcdef" in
+  let occ_digits =
+    let rec go n acc =
+      if n < 10 then acc + 1 else go (n / 10) (acc + 1)
+    in
+    go occ 0
+  in
+  let bytes = Bytes.create (33 + occ_digits) in
+  for i = 0 to 15 do
+    let b = Char.code digest.[i] in
+    Bytes.unsafe_set bytes (2 * i)
+      (String.unsafe_get hex (b lsr 4));
+    Bytes.unsafe_set bytes (2 * i + 1)
+      (String.unsafe_get hex (b land 15))
+  done;
+  Bytes.unsafe_set bytes 32 '#';
+  let rec put_occ n k =
+    if k > 0 then begin
+      Bytes.unsafe_set bytes (32 + k)
+        (Char.chr (0x30 + (n mod 10)));
+      put_occ (n / 10) (k - 1)
+    end
+  in
+  put_occ occ occ_digits;
+  Bytes.unsafe_to_string bytes
 
 (* Doc keys are row-content digests with an occurrence
    suffix, so identical duplicate rows are distinct
    docs and any cell change is a remove+add. *)
 let keyed_rows rows =
   let seen = Hashtbl.create 64 in
+  let scratch = ref Bytes.empty in
   List.mapi
     (fun ord row ->
-      let base = row_key_base row in
+      let digest = row_key_digest_gen scratch row in
       let occ =
-        match Hashtbl.find_opt seen base with
+        match Hashtbl.find_opt seen digest with
         | Some n -> n
         | None -> 0
       in
-      Hashtbl.replace seen base (occ + 1);
-      (base ^ "#" ^ string_of_int occ, ord, row))
+      Hashtbl.replace seen digest (occ + 1);
+      (key_of_digest digest occ, ord, row))
     rows
 
 let fingerprint_header ?(capacity = 256) table columns tokenizer =
@@ -2398,7 +2534,8 @@ let compact_dids idx =
         let buf = cell.p_buf in
         let at = ref 0 in
         while !at < cell.p_len do
-          let did = buf.(!at) in
+          let header = buf.(!at) in
+          let did = header_lo header in
           let did =
             if remap.(did) >= 0 then remap.(did)
             else begin
@@ -2407,8 +2544,8 @@ let compact_dids idx =
               ndid
             end
           in
-          buf.(!at) <- did;
-          at := !at + buf.(!at + 1)
+          buf.(!at) <- pack_header did (header_hi header);
+          at := !at + header_hi header
         done)
       idx.postings;
     (* orphan ids may have pushed [next] past the
@@ -2691,21 +2828,47 @@ let add_doc idx key ord row col_idxs =
               else Array.make !nd ""
             in
             for d = 0 to !nd - 1 do
-              let cell = cell_of idx.build_dtok.(d) in
+              let cell =
+                if idx.lazy_postings <> None then
+                  cell_of idx.build_dtok.(d)
+                else begin
+                  if Array.length idx.cell_cache_tok = 0
+                  then begin
+                    idx.cell_cache_tok <-
+                      Array.make 1024 "";
+                    idx.cell_cache_cell <-
+                      Array.make 1024
+                        (new_posting_cell "")
+                  end;
+                  let slot =
+                    idx.build_dhash.(d) land 1023
+                  in
+                  let token = idx.build_dtok.(d) in
+                  if
+                    token <> ""
+                    && idx.cell_cache_tok.(slot) = token
+                  then idx.cell_cache_cell.(slot)
+                  else begin
+                    let cell = cell_of token in
+                    idx.cell_cache_tok.(slot) <-
+                      cell.p_token;
+                    idx.cell_cache_cell.(slot) <- cell;
+                    cell
+                  end
+                end
+              in
               if not idx.rows_lazy then
                 terms.(d) <- cell.p_token;
               let n_pos = idx.build_dcount.(d) in
-              let size = 4 + n_pos in
+              let size = 2 + n_pos in
               if cell.p_len + size > Array.length cell.p_buf
               then posting_ensure cell size;
               let buf = cell.p_buf in
               let base = cell.p_len in
-              buf.(base) <- did;
-              buf.(base + 1) <- size;
-              buf.(base + 2) <- 0;
-              buf.(base + 3) <- n_pos;
+              buf.(base) <- pack_header did size;
+              buf.(base + 1) <- pack_header 0 n_pos;
               idx.build_dbuf.(d) <- buf;
-              idx.build_dcursor.(d) <- base + 4;
+              idx.build_dcursor.(d) <- base + 2;
               cell.p_len <- base + size;
               cell.p_count <- cell.p_count + 1
             done;
@@ -2743,15 +2906,13 @@ let add_doc idx key ord row col_idxs =
             terms.(!term_i) <- cell.p_token;
             incr term_i;
             let n_pos = List.length !ps_rev in
-            let size = 4 + n_pos in
+            let size = 2 + n_pos in
             posting_ensure cell size;
             let buf = cell.p_buf in
             let base = cell.p_len in
-            buf.(base) <- did;
-            buf.(base + 1) <- size;
-            buf.(base + 2) <- 0;
-            buf.(base + 3) <- n_pos;
-            let at = ref (base + 4 + n_pos - 1) in
+            buf.(base) <- pack_header did size;
+            buf.(base + 1) <- pack_header 0 n_pos;
+            let at = ref (base + 2 + n_pos - 1) in
             List.iter
               (fun pos ->
                 buf.(!at) <- pos;
@@ -2810,20 +2971,19 @@ let add_doc idx key ord row col_idxs =
             in
             let size =
               List.fold_left
-                (fun acc (_, ps) -> acc + 2 + List.length ps)
-                2 cols
+                (fun acc (_, ps) -> acc + 1 + List.length ps)
+                1 cols
             in
             posting_ensure cell size;
             let buf = cell.p_buf in
             let base = cell.p_len in
-            buf.(base) <- did;
-            buf.(base + 1) <- size;
-            let at = ref (base + 2) in
+            buf.(base) <- pack_header did size;
+            let at = ref (base + 1) in
             List.iter
               (fun (col_pos, ps) ->
-                buf.(!at) <- col_pos;
-                buf.(!at + 1) <- List.length ps;
-                at := !at + 2;
+                buf.(!at) <-
+                  pack_header col_pos (List.length ps);
+                incr at;
                 List.iter
                   (fun pos ->
                     buf.(!at) <- pos;
@@ -2868,6 +3028,18 @@ let remove_doc idx doc =
   if not idx.defer_docs_hash then ensure_docs_hash idx;
   Array.iter
     (fun token ->
+      (* phase 261: never let the build cell
+         cache resurrect a cell this removal
+         drops from [postings] *)
+      if Array.length idx.cell_cache_tok > 0 then begin
+        let slot =
+          (let h = token_hash_of_string token in
+           h lxor (h lsr 29))
+          land 1023
+        in
+        if idx.cell_cache_tok.(slot) = token then
+          idx.cell_cache_tok.(slot) <- ""
+      end;
       match Hashtbl.find_opt idx.postings token with
       | None -> ()
       | Some cell ->
@@ -2875,8 +3047,9 @@ let remove_doc idx doc =
           let read = ref 0 in
           let write = ref 0 in
           while !read < cell.p_len do
-            let entry_len = buf.(!read + 1) in
-            if buf.(!read) <> doc.did then begin
+            let header = buf.(!read) in
+            let entry_len = header_hi header in
+            if header_lo header <> doc.did then begin
               if !write <> !read then
                 Array.blit buf !read buf !write entry_len;
               write := !write + entry_len
@@ -3065,19 +3238,19 @@ let sync_index_streaming ?(seen_hint = 64) idx db table
   let count = ref 0 in
   match
     D.fold_rows_classified db table () (fun () row ->
-        let base = row_key_base_gen key_scratch row in
+        let digest = row_key_digest_gen key_scratch row in
         (* phase 259: exception-form finds (no
-           [Some] allocation per row) and the
-           occurrence-0 key in one concat; keys and
-           fingerprint bytes are unchanged *)
+           [Some] allocation per row); phase 261:
+           the seen table keys on the 16-byte
+           binary digest and the doc key builds
+           in one allocation; keys and fingerprint
+           bytes are unchanged *)
         let occ =
-          try Hashtbl.find seen_base base with Not_found -> 0
+          try Hashtbl.find seen_base digest
+          with Not_found -> 0
         in
-        Hashtbl.replace seen_base base (occ + 1);
-        let key =
-          if occ = 0 then base ^ "#0"
-          else base ^ "#" ^ string_of_int occ
-        in
+        Hashtbl.replace seen_base digest (occ + 1);
+        let key = key_of_digest digest occ in
         if !fp_pos + 1 + String.length key
            > Bytes.length !fp_bytes
         then begin
@@ -3165,7 +3338,8 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     build_slots = [||]; build_used_slots = [||];
     build_dtok = [||]; build_dcount = [||]; build_dhash = [||];
     build_dcell = [||]; build_dbuf = [||];
-    build_dcursor = [||]; pending_persist = 0 }
+    build_dcursor = [||]; pending_persist = 0;
+    cell_cache_tok = [||]; cell_cache_cell = [||] }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -3305,11 +3479,13 @@ type blob_writer = {
 let bw_ensure w extra =
   let need = w.bw_pos + extra in
   if need > Bytes.length w.bw_bytes then begin
-    let cap = ref (max 65536 (Bytes.length w.bw_bytes)) in
-    while !cap < need do
-      cap := !cap * 2
-    done;
-    let grown = Bytes.create !cap in
+    (* phase 261: grow to need + a quarter, not
+       the next power of two -- doubling a
+       multi-MB writer buffer for a small
+       overshoot was transient peak RSS in the
+       helper; quarter growth stays amortized *)
+    let cap = max 65536 (need + (need / 4)) in
+    let grown = Bytes.create cap in
     Bytes.blit w.bw_bytes 0 grown 0 w.bw_pos;
     w.bw_bytes <- grown
   end
@@ -3474,14 +3650,16 @@ let encode_index_blob idx =
     let acc = ref (4096 + (22 * idx.next_did)) in
     Hashtbl.iter
       (fun token cell ->
-        (* entries encode to about 1.4 bytes per
-           posting word on the 20k-doc shape; a
-           loose estimate inflates the helper heap
-           peak (phase 259 measured +4MB RSS from a
+        (* phase 261: packed headers make entry
+           bytes about [p_len + 4 * p_count] on
+           the 20k-doc shape (did/ncols/col/npos
+           varints plus position deltas); a loose
+           estimate inflates the helper heap peak
+           (phase 259 measured +4MB RSS from a
            3.1MB estimate for a 2.3MB blob) *)
         acc :=
-          !acc + String.length token + 8 + cell.p_len
-          + (cell.p_len / 2))
+          !acc + String.length token + 4 + cell.p_len
+          + (4 * cell.p_count))
       idx.postings;
     List.iter
       (fun (token, _off, len) ->
@@ -3675,7 +3853,17 @@ let encode_index_blob idx =
              word, one column count per entry, plus
              the entry count). *)
           let bound = (10 * cell.p_len) + 16 in
-          ensure (String.length token + bound + 16);
+          (* phase 261: ensure in chunks, not the
+             whole-token bound -- ensuring
+             [10 * p_len] for a common token near
+             the end of the blob doubled the
+             writer buffer (about +2.7MB transient
+             and a full copy) even though the
+             estimate already covered the blob.
+             The bound still sizes the reserved
+             length-varint slot; each entry ensures
+             its own encoded bound below. *)
+          ensure (String.length token + 64);
           put_varint (String.length token);
           Bytes.blit_string token 0 !bytes !pos
             (String.length token);
@@ -3688,47 +3876,51 @@ let encode_index_blob idx =
           let pbuf = cell.p_buf in
           let at = ref 0 in
           while !at < cell.p_len do
-            let entry_end = !at + pbuf.(!at + 1) in
+            let header = pbuf.(!at) in
+            let entry_len = header_hi header in
+            let entry_end = !at + entry_len in
+            ensure (16 + (5 * (entry_len + 2)));
             if
-              entry_end - !at >= 4
-              && pbuf.(!at + 2) = 0
-              && entry_end - !at = 4 + pbuf.(!at + 3)
+              entry_len >= 2
+              && header_lo pbuf.(!at + 1) = 0
+              && entry_len = 2 + header_hi pbuf.(!at + 1)
             then begin
-              put_varint pbuf.(!at);
+              put_varint (header_lo header);
               Bytes.unsafe_set !bytes !pos '\001';
               Bytes.unsafe_set !bytes (!pos + 1) '\000';
               pos := !pos + 2;
-              let n_pos = pbuf.(!at + 3) in
+              let n_pos = header_hi pbuf.(!at + 1) in
               put_varint n_pos;
               let prev = ref 0 in
               for i = 0 to n_pos - 1 do
-                let p = pbuf.(!at + 4 + i) in
+                let p = pbuf.(!at + 2 + i) in
                 put_varint (if i = 0 then p else p - !prev);
                 prev := p
               done;
               at := entry_end
             end
             else begin
-              put_varint pbuf.(!at);
+              put_varint (header_lo header);
               let n_cols = ref 0 in
-              let seg = ref (!at + 2) in
+              let seg = ref (!at + 1) in
               while !seg < entry_end do
                 incr n_cols;
-                seg := !seg + 2 + pbuf.(!seg + 1)
+                seg := !seg + 1 + header_hi pbuf.(!seg)
               done;
               put_varint !n_cols;
-              let seg = ref (!at + 2) in
+              let seg = ref (!at + 1) in
               while !seg < entry_end do
-                let n_pos = pbuf.(!seg + 1) in
-                put_varint pbuf.(!seg);
+                let seg_header = pbuf.(!seg) in
+                let n_pos = header_hi seg_header in
+                put_varint (header_lo seg_header);
                 put_varint n_pos;
                 let prev = ref 0 in
                 for i = 0 to n_pos - 1 do
-                  let p = pbuf.(!seg + 2 + i) in
+                  let p = pbuf.(!seg + 1 + i) in
                   put_varint (if i = 0 then p else p - !prev);
                   prev := p
                 done;
-                seg := !seg + 2 + n_pos
+                seg := !seg + 1 + n_pos
               done;
               at := entry_end
             end
@@ -3748,7 +3940,15 @@ let encode_index_blob idx =
     tokens;
   w.bw_bytes <- !bytes;
   w.bw_pos <- !pos;
-  Bytes.sub_string w.bw_bytes 0 w.bw_pos
+  (* phase 261: hand the writer buffer itself
+     to the caller as a slice ([sb_len] bounds
+     every read/write) instead of copying the
+     whole blob out of it -- the copy doubled
+     the encode transient in the helper.  The
+     estimate slack past [sb_len] is never
+     written, checksummed or decoded. *)
+  { sb_raw = Bytes.unsafe_to_string w.bw_bytes;
+    sb_off = 0; sb_len = w.bw_pos }
 
 type blob_cursor = {
   bc_raw : string;
@@ -4059,7 +4259,8 @@ let decode_lazy_entries idx lz token offset =
   let cell = new_posting_cell token in
   for _ = 1 to n_entries do
     let did = varint () in
-    if did >= lz.lz_slots then raise Sidecar_bad;
+    if did >= lz.lz_slots || did > pack_lo_mask then
+      raise Sidecar_bad;
     if stamp.(did) = epoch then raise Sidecar_bad;
     stamp.(did) <- epoch;
     let n_per_col = bounded (varint ()) in
@@ -4070,22 +4271,22 @@ let decode_lazy_entries idx lz token offset =
        mirror the old list form exactly; the
        entry length word is backpatched once
        its segments are read. *)
-    posting_ensure cell 2;
+    posting_ensure cell 1;
     let base = cell.p_len in
-    cell.p_buf.(base) <- did;
-    cell.p_len <- base + 2;
+    cell.p_len <- base + 1;
     for _ = 1 to n_per_col do
       let col = varint () in
-      if col >= max 1 lz.lz_ncols then raise Sidecar_bad;
+      if col >= max 1 lz.lz_ncols || col > pack_lo_mask then
+        raise Sidecar_bad;
       let n_pos = bounded (varint ()) in
       (* each position is at least one varint
          byte: refuse before allocating *)
-      if n_pos > end_ - !pos then raise Sidecar_bad;
-      posting_ensure cell (2 + n_pos);
+      if n_pos > end_ - !pos || n_pos > pack_lo_mask then
+        raise Sidecar_bad;
+      posting_ensure cell (1 + n_pos);
       let buf = cell.p_buf in
       let at = cell.p_len in
-      buf.(at) <- col;
-      buf.(at + 1) <- n_pos;
+      buf.(at) <- pack_header col n_pos;
       let prev = ref 0 in
       for i = 0 to n_pos - 1 do
         let delta = varint () in
@@ -4096,12 +4297,15 @@ let decode_lazy_entries idx lz token offset =
             !prev + delta
           end
         in
-        buf.(at + 2 + i) <- p;
+        buf.(at + 1 + i) <- p;
         prev := p
       done;
-      cell.p_len <- at + 2 + n_pos
+      cell.p_len <- at + 1 + n_pos
     done;
-    cell.p_buf.(base + 1) <- cell.p_len - base;
+    if cell.p_len - base > pack_lo_mask then
+      raise Sidecar_bad;
+    cell.p_buf.(base) <-
+      pack_header did (cell.p_len - base);
     cell.p_count <- cell.p_count + 1;
     match docs_by_id.(did) with
     | Some doc ->
@@ -4133,12 +4337,13 @@ let rebuild_terms idx =
         let buf = cell.p_buf in
         let at = ref 0 in
         while !at < cell.p_len do
-          let did = buf.(!at) in
+          let header = buf.(!at) in
+          let did = header_lo header in
           if did < Array.length counts then
             (match idx.docs_by_id.(did) with
              | Some _ -> counts.(did) <- counts.(did) + 1
              | None -> ());
-          at := !at + buf.(!at + 1)
+          at := !at + header_hi header
         done)
       idx.postings;
     Array.iter
@@ -4152,14 +4357,15 @@ let rebuild_terms idx =
         let buf = cell.p_buf in
         let at = ref 0 in
         while !at < cell.p_len do
-          let did = buf.(!at) in
+          let header = buf.(!at) in
+          let did = header_lo header in
           if did < Array.length cursors then
             (match idx.docs_by_id.(did) with
              | Some doc ->
                  doc.terms.(cursors.(did)) <- token;
                  cursors.(did) <- cursors.(did) + 1
              | None -> ());
-          at := !at + buf.(!at + 1)
+          at := !at + header_hi header
         done)
       idx.postings;
     idx.terms_deferred <- false
@@ -4327,10 +4533,8 @@ let persist mgr =
     mgr.indexes;
   Hashtbl.iter
     (fun name idx ->
-      let blob = encode_index_blob idx in
       Hashtbl.replace mgr.saved name
-        { sb_raw = blob; sb_off = 0;
-          sb_len = String.length blob })
+        (encode_index_blob idx))
     mgr.indexes;
   (* Phase 259: the payload is written in pieces
      (directory header fragments + index blobs)
@@ -4451,7 +4655,20 @@ let persist mgr =
        (match !tmp with
         | Some t -> (try Unix.unlink t with _ -> ())
         | None -> ());
-       false)
+       false);
+  (* Phase 261: a materialized index does not
+     also retain its encoded sidecar blob in
+     [saved] (about 2.3MB duplicate live bytes
+     in the helper on the 20k-doc shape): the
+     next persist re-encodes every index in
+     [indexes] anyway, and [saved] only needs
+     the blobs of indexes not materialized.
+     Dropped on write failure too -- the index
+     itself is the in-memory truth and the next
+     persist re-encodes it. *)
+  Hashtbl.iter
+    (fun name _ -> Hashtbl.remove mgr.saved name)
+    mgr.indexes
 
 (* ---- ensure / search / stats ---- *)
 
@@ -5325,15 +5542,16 @@ let leaf_info idx ~pooled n_docs weights need_occ
   let entry_tf buf base occs =
     let weighted = ref 0.0 in
     let kept_any = ref false in
-    let at = ref (base + 2) in
-    let len = base + buf.(base + 1) in
+    let at = ref (base + 1) in
+    let len = base + header_hi buf.(base) in
     while !at < len do
-      let col = buf.(!at) in
-      let n_pos = buf.(!at + 1) in
+      let seg_header = buf.(!at) in
+      let col = header_lo seg_header in
+      let n_pos = header_hi seg_header in
       if col_kept col then begin
         let w = weight_of col in
         for i = 0 to n_pos - 1 do
-          let pos = buf.(!at + 2 + i) in
+          let pos = buf.(!at + 1 + i) in
           if (not initial) || pos = 0 then begin
             if need_occ then occs := (col, pos, 1) :: !occs;
             weighted := !weighted +. w;
@@ -5341,7 +5559,7 @@ let leaf_info idx ~pooled n_docs weights need_occ
           end
         done
       end;
-      at := !at + 2 + n_pos
+      at := !at + 1 + n_pos
     done;
     if !kept_any then !weighted else nan
   in
@@ -5356,7 +5574,7 @@ let leaf_info idx ~pooled n_docs weights need_occ
           let buf = cell.p_buf in
           let at = ref 0 in
           while !at < cell.p_len do
-            let did = buf.(!at) in
+            let did = header_lo buf.(!at) in
             let occs =
               if need_occ then ref [] else dummy_occs
             in
@@ -5373,7 +5591,7 @@ let leaf_info idx ~pooled n_docs weights need_occ
                 occ_arr.(did) <-
                   List.rev !occs @ occ_arr.(did)
             end;
-            at := !at + buf.(!at + 1)
+            at := !at + header_hi buf.(!at)
           done
         end)
       (tokens_with_prefix idx prefix plen)
@@ -5386,7 +5604,7 @@ let leaf_info idx ~pooled n_docs weights need_occ
            let buf = cell.p_buf in
            let at = ref 0 in
            while !at < cell.p_len do
-             let did = buf.(!at) in
+             let did = header_lo buf.(!at) in
              let occs =
                if need_occ then ref [] else dummy_occs
              in
@@ -5402,7 +5620,7 @@ let leaf_info idx ~pooled n_docs weights need_occ
                if need_occ then
                  occ_arr.(did) <- List.rev !occs
              end;
-             at := !at + buf.(!at + 1)
+             at := !at + header_hi buf.(!at)
            done)
    | Prefix prefix -> add_prefix prefix
    | Phrase ([ only ], true) ->
@@ -5464,9 +5682,9 @@ let leaf_info idx ~pooled n_docs weights need_occ
                        let buf = cell.p_buf in
                        let at = ref 0 in
                        while !at < cell.p_len do
-                         let did = buf.(!at) in
-                         let entry_len = buf.(!at + 1) in
-                         if entry_len > 2 then begin
+                         let did = header_lo buf.(!at) in
+                         let entry_len = header_hi buf.(!at) in
+                         if entry_len > 1 then begin
                            if offs.(did) < 0 then begin
                              touch did;
                              bufs.(did) <- buf;
@@ -5480,19 +5698,20 @@ let leaf_info idx ~pooled n_docs weights need_occ
                              let old_buf = bufs.(did) in
                              let old_off = offs.(did) in
                              let old_len =
-                               old_buf.(old_off + 1)
+                               header_hi old_buf.(old_off)
                              in
                              let merged =
                                Array.make
-                                 (old_len + entry_len - 2)
+                                 (old_len + entry_len - 1)
                                  0
                              in
                              Array.blit old_buf old_off
                                merged 0 old_len;
-                             Array.blit buf (!at + 2) merged
-                               old_len (entry_len - 2);
-                             merged.(1) <-
-                               old_len + entry_len - 2;
+                             Array.blit buf (!at + 1) merged
+                               old_len (entry_len - 1);
+                             merged.(0) <-
+                               pack_header did
+                                 (old_len + entry_len - 1);
                              bufs.(did) <- merged;
                              offs.(did) <- 0
                            end
@@ -5509,13 +5728,14 @@ let leaf_info idx ~pooled n_docs weights need_occ
                      let buf = cell.p_buf in
                      let at = ref 0 in
                      while !at < cell.p_len do
-                       let did = buf.(!at) in
+                       let header = buf.(!at) in
+                       let did = header_lo header in
                        touch did;
-                       if buf.(!at + 1) > 2 then begin
+                       if header_hi header > 1 then begin
                          bufs.(did) <- buf;
                          offs.(did) <- !at
                        end;
-                       at := !at + buf.(!at + 1)
+                       at := !at + header_hi header
                      done
                end)
              rest;
@@ -5530,39 +5750,41 @@ let leaf_info idx ~pooled n_docs weights need_occ
                    offs.(did)
                  && rest_matches did col start (j + 1))
            and per_col_mem col pos buf base =
-             let at = ref (base + 2) in
-             let len = base + buf.(base + 1) in
+             let at = ref (base + 1) in
+             let len = base + header_hi buf.(base) in
              let found = ref false in
              while (not !found) && !at < len do
-               let c = buf.(!at) in
-               let n_pos = buf.(!at + 1) in
+               let seg_header = buf.(!at) in
+               let c = header_lo seg_header in
+               let n_pos = header_hi seg_header in
                if c = col then begin
                  let i = ref 0 in
                  while
                    (not !found) && !i < n_pos
-                   && buf.(!at + 2 + !i) <= pos
+                   && buf.(!at + 1 + !i) <= pos
                  do
-                   if buf.(!at + 2 + !i) = pos then
+                   if buf.(!at + 1 + !i) = pos then
                      found := true;
                    incr i
                  done
                end;
-               at := !at + 2 + n_pos
+               at := !at + 1 + n_pos
              done;
              !found
            in
            let phrase_tf did occs buf base =
              let weighted = ref 0.0 in
              let kept_any = ref false in
-             let at = ref (base + 2) in
-             let len = base + buf.(base + 1) in
+             let at = ref (base + 1) in
+             let len = base + header_hi buf.(base) in
              while !at < len do
-               let col = buf.(!at) in
-               let n_pos = buf.(!at + 1) in
+               let seg_header = buf.(!at) in
+               let col = header_lo seg_header in
+               let n_pos = header_hi seg_header in
                if col_kept col then begin
                  let w = weight_of col in
                  for i = 0 to n_pos - 1 do
-                   let start = buf.(!at + 2 + i) in
+                   let start = buf.(!at + 1 + i) in
                    if (not initial) || start = 0 then begin
                      if rest_matches did col start 0 then begin
                        if need_occ then
@@ -5574,14 +5796,14 @@ let leaf_info idx ~pooled n_docs weights need_occ
                    end
                  done
                end;
-               at := !at + 2 + n_pos
+               at := !at + 1 + n_pos
              done;
              if !kept_any then !weighted else nan
            in
            let first_buf = first_cell.p_buf in
            let at = ref 0 in
            while !at < first_cell.p_len do
-             let did = first_buf.(!at) in
+             let did = header_lo first_buf.(!at) in
              let rec all_present j =
                j >= n_rest
                || (snd rest_arrs.(j)).(did) >= 0
@@ -5606,7 +5828,7 @@ let leaf_info idx ~pooled n_docs weights need_occ
                    occ_arr.(did) <- List.rev !occs
                end
              end;
-             at := !at + first_buf.(!at + 1)
+             at := !at + header_hi first_buf.(!at)
            done;
            (* clear and return the rest arrays *)
            for k = 0 to !touched_count - 1 do

@@ -1715,7 +1715,17 @@ let apply_op_attach srv name path read_only =
    tuning signature, never in a host process with
    its own GC settings -- raise the minor heap and
    space overhead once.  Non-FTS daemon RSS and
-   the idle/point budgets are untouched. *)
+   the idle/point budgets are untouched.
+   Phase 261: 32k/20 -> 64k/30.  Measured on the
+   20k-doc delegated-create shape: 32k/20 create
+   ~410-440ms, tree ~28.6MB after idle compact,
+   helper peak ~34.8MB; 64k/30 create ~370-400ms,
+   tree ~29.3MB, helper peak ~35.9MB, ryw back
+   under 2ms; 128k/40 create ~325-355ms but tree
+   ~31.9MB and helper peak ~40.6MB; host-default
+   256k/80 create ~276-293ms but tree ~40MB.
+   64k/30 is the point where build gains stop
+   paying for themselves in burst RSS. *)
 let fts_gc_bumped = ref false
 
 let maybe_bump_fts_gc op =
@@ -1730,8 +1740,8 @@ let maybe_bump_fts_gc op =
     then
       Gc.set
         { gc with
-          Gc.minor_heap_size = 32768;
-          Gc.space_overhead = 20 }
+          Gc.minor_heap_size = 65536;
+          Gc.space_overhead = 30 }
   end
 
 (* Phase 257: [fts_create] split into registry
