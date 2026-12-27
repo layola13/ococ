@@ -9273,7 +9273,7 @@ let xp_emit_chat req =
    | _ -> ());
   List.iter
     (fun message ->
-      if message.a2c_role = "tool" then
+      if message.a2c_role = "tool" then begin
         messages :=
           Json.Object
             [ ("role", Json.String "tool");
@@ -9283,7 +9283,33 @@ let xp_emit_chat req =
                      ~default:"") );
               ( "content",
                 Json.String (a2c_content_text message.a2c_parts) ) ]
-          :: !messages
+          :: !messages;
+        (* chat tool messages are text-only on the wire;
+           tool-result images ride a follow-up user message,
+           mirroring canonicalToChat in the a2c path *)
+        let images =
+          List.filter_map
+            (function
+              | A2c_image (url, _) -> Some url | _ -> None)
+            message.a2c_parts
+        in
+        if images <> [] then
+          messages :=
+            Json.Object
+              [ ("role", Json.String "user");
+                ( "content",
+                  Json.Array
+                    (List.map
+                       (fun url ->
+                         Json.Object
+                           [ ("type", Json.String "image_url");
+                             ( "image_url",
+                               Json.Object
+                                 [ ("url", Json.String url) ] )
+                           ])
+                       images) ) ]
+            :: !messages
+      end
       else begin
         let has_image =
           List.exists
@@ -9527,11 +9553,64 @@ let xp_emit_responses req =
   in
   Json.Object fields
 
+let xp_anthropic_image_block url =
+  if String.length url > 5 && String.sub url 0 5 = "data:" then
+    match String.index_opt url ',' with
+    | Some comma ->
+        let meta = String.sub url 5 (comma - 5) in
+        let media =
+          match String.index_opt meta ';' with
+          | Some semi -> String.sub meta 0 semi
+          | None -> meta
+        in
+        Json.Object
+          [ ("type", Json.String "image");
+            ( "source",
+              Json.Object
+                [ ("type", Json.String "base64");
+                  ("media_type", Json.String media);
+                  ( "data",
+                    Json.String
+                      (String.sub url (comma + 1)
+                         (String.length url - comma - 1)) ) ] ) ]
+    | None ->
+        Json.Object
+          [ ("type", Json.String "text");
+            ("text", Json.String "[Image attached]") ]
+  else
+    Json.Object
+      [ ("type", Json.String "image");
+        ( "source",
+          Json.Object
+            [ ("type", Json.String "url");
+              ("url", Json.String url) ] ) ]
+
 let xp_emit_anthropic req =
   let messages = ref [] in
   List.iter
     (fun message ->
       if message.a2c_role = "tool" then
+        (* tool_result content is a block array when the
+           result carries images, plain text otherwise *)
+        let content =
+          let images =
+            List.filter_map
+              (function
+                | A2c_image (url, _) -> Some url | _ -> None)
+              message.a2c_parts
+          in
+          if images = [] then
+            Json.String (a2c_content_text message.a2c_parts)
+          else
+            let text = a2c_content_text message.a2c_parts in
+            Json.Array
+              ((if text = "" then []
+                else
+                  [ Json.Object
+                      [ ("type", Json.String "text");
+                        ("text", Json.String text) ] ])
+              @ List.map xp_anthropic_image_block images)
+        in
         messages :=
           Json.Object
             [ ("role", Json.String "user");
@@ -9543,10 +9622,7 @@ let xp_emit_anthropic req =
                           Json.String
                             (Option.value message.a2c_tool_call_id
                                ~default:"") );
-                        ( "content",
-                          Json.String
-                            (a2c_content_text message.a2c_parts) )
-                      ] ] ) ]
+                        ("content", content) ] ] ) ]
           :: !messages
       else if message.a2c_role <> "system" then begin
         let blocks =
@@ -9557,44 +9633,7 @@ let xp_emit_anthropic req =
                     [ ("type", Json.String "text");
                       ("text", Json.String text) ]
               | A2c_image (url, _) ->
-                  if
-                    String.length url > 5
-                    && String.sub url 0 5 = "data:"
-                  then
-                    match String.index_opt url ',' with
-                    | Some comma ->
-                        let meta =
-                          String.sub url 5 (comma - 5)
-                        in
-                        let media =
-                          match String.index_opt meta ';' with
-                          | Some semi -> String.sub meta 0 semi
-                          | None -> meta
-                        in
-                        Json.Object
-                          [ ("type", Json.String "image");
-                            ( "source",
-                              Json.Object
-                                [ ("type", Json.String "base64");
-                                  ( "media_type",
-                                    Json.String media );
-                                  ( "data",
-                                    Json.String
-                                      (String.sub url (comma + 1)
-                                         (String.length url
-                                          - comma - 1)) ) ] ) ]
-                    | None ->
-                        Json.Object
-                          [ ("type", Json.String "text");
-                            ("text", Json.String "[Image attached]")
-                          ]
-                  else
-                    Json.Object
-                      [ ("type", Json.String "image");
-                        ( "source",
-                          Json.Object
-                            [ ("type", Json.String "url");
-                              ("url", Json.String url) ] ) ])
+                  xp_anthropic_image_block url)
             message.a2c_parts
           @ List.map
               (fun call ->

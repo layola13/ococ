@@ -1563,6 +1563,29 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        (contains (xp_capture ())
           {|"path": "/xpresp/v1/responses"|}
         && contains reply "resp hello");
+     (* tool-result images survive cross-protocol emit:
+        responses function_call_output image -> anthropic
+        tool_result image block, and -> chat follow-up user
+        image_url message *)
+     let reply =
+       post_path "xpant1" "/v1/responses"
+         {|{"model":"m1","input":[{"type":"function_call","call_id":"call_img","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"call_img","output":[{"type":"input_text","text":"shot"},{"type":"input_image","image_url":"data:image/png;base64,aGVsbG8="}]}]}|}
+     in
+     check "xp tool image -> anthropic tool_result"
+       (contains (xp_capture ()) {|"type": "tool_result"|}
+        && contains (xp_capture ())
+             {|"media_type": "image/png"|}
+        && contains (xp_capture ()) {|"data": "aGVsbG8="|}
+        && contains reply "ant hello");
+     let reply =
+       post_path "a2c1" "/v1/responses"
+         {|{"model":"m1","input":[{"type":"function_call","call_id":"call_img","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"call_img","output":[{"type":"input_text","text":"shot"},{"type":"input_image","image_url":"data:image/png;base64,aGVsbG8="}]}]}|}
+     in
+     check "xp tool image -> chat follow-up user"
+       (contains (a2c_capture ()) {|"type": "image_url"|}
+        && contains (a2c_capture ())
+             "data:image/png;base64,aGVsbG8="
+        && contains reply "hello text");
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
