@@ -273725,5 +273725,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap649\"}]}";
         "{\"model\":\"m649\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f649\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D650 Provider_gemini forty-sixth deep
+     boundary remainder (self-select): rotation
+     D647 gemini forty-fifth/D648 ai_core
+     forty-sixth/D649 openai forty-sixth; D649
+     delivered sent101954 awaiting booking.
+     explore measured Provider_gemini 1117 lines
+     with forty-five prior faces still has a
+     full remainder (180/256 values differ from
+     D647 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     forty-sixth is taken. Pins flipped
+     spellings/shapes (650/1300 numerics, gen650
+     flips 215/215 gen574 pairs reverse b->a,
+     opposite D647 direction, same as D644):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D647 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M650 = struct
+   module G650 = Provider_gemini let js650 = Provider_openai.json_to_string let obj650 f650 = Message.Object f650
+   let str650 s650 = Message.String s650 let b650 = string_of_bool
+   let asset650 source650 media_type650 : Ai_core.Media.asset = { source = source650; media_type = media_type650 }
+   let url650 url media_type650 = asset650 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type650 let ref650 provider id media_type650 =
+   asset650 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type650 let b64_650 data media_type650 =
+   asset650 (Ai_core.Media.Base64 { data; media_type = media_type650 }) media_type650
+   let bytes650 data media_type650 = asset650 (Ai_core.Media.Bytes { data; media_type = media_type650 })
+   media_type650 let try650 f650 = try js650 (f650 ()) with Failure m650 -> "Failure: " ^ m650
+   let req650 ?(model650 = "gemini-3-pro") msgs650 =
+   G650.default_request ~provider:"google" ~model:model650 msgs650 let contents650 ?model650 msgs650 =
+   js650 (Message.Array (G650.lower_contents (req650 ?model650 msgs650))) let call650 id650 name650 ?signature650
+   ?(input650 = obj650 [ ("a", Message.Int 1) ]) () : G650.tool_call =
+   { id = id650; name = name650; input = input650; signature = signature650 }
+   let asst650 ?(text650 = "") ?text_signature650 ?reasoning650 ?reasoning_signature650 ?(tool_calls650 = []) () =
+   G650.Assistant { text = text650; text_signature = text_signature650;
+   reasoning = reasoning650; reasoning_signature = reasoning_signature650; tool_calls = tool_calls650 }
+   let mcp650 asset650 = Ai_core.Content_part.Media { asset = asset650; filename = None; native = None }
+   let tcp650 t650 = Ai_core.Content_part.Text t650 let tool650 name650 : G650.tool =
+   Provider_openai.make_tool ~name:name650 ~description:("d-" ^ name650)
+   ~input_schema:(obj650 [ ("type", str650 "object") ]) () let err650 (e650 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e650.problem e650.message
+   (match e650.status with None -> "-" | Some i650 -> string_of_int i650) (Option.value e650.code ~default:"-")
+   (Option.value e650.body ~default:"-") (Option.value e650.cause ~default:"-") let native650 = function
+   | None -> "None" | Some l650 -> String.concat "," (List.map (fun (k650, v650) -> k650 ^ "=" ^ js650 v650) l650)
+   let usage650 = function | None -> "None" | Some u650 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u650.Turn.inputTokens with
+   | None -> "-" | Some f650 -> string_of_float f650) (match u650.outputTokens with
+   | None -> "-" | Some f650 -> string_of_float f650) (match u650.nonCachedInputTokens with
+   | None -> "-" | Some f650 -> string_of_float f650) (match u650.cacheReadInputTokens with
+   | None -> "-" | Some f650 -> string_of_float f650) (match u650.reasoningTokens with
+   | None -> "-" | Some f650 -> string_of_float f650) (match u650.totalTokens with
+   | None -> "-" | Some f650 -> string_of_float f650) (match u650.cost_usd with
+   | None -> "-" | Some f650 -> string_of_float f650) (Option.value u650.cost_source ~default:"-")
+   let norm_id650 id650 = if String.length id650 > 5 && String.sub id650 0 5 = "tool_" then "tool_GEN" else id650
+   let ev650 = function | Turn.Text_start t650 -> "Text_start " ^ t650.id | Turn.Text_delta t650 ->
+   "Text_delta " ^ t650.id ^ " " ^ t650.text ^ " native=" ^ native650 t650.native
+   | Turn.Text_end t650 -> "Text_end " ^ t650.id ^ " native=" ^ native650 t650.native
+   | Turn.Reasoning_start t650 -> "Reasoning_start " ^ t650.id | Turn.Reasoning_delta t650 ->
+   "Reasoning_delta " ^ t650.id ^ " " ^ t650.text ^ " native=" ^ native650 t650.native | Turn.Reasoning_end t650 ->
+   "Reasoning_end " ^ t650.id ^ " native=" ^ native650 t650.native | Turn.Tool_call t650 ->
+   "Tool_call " ^ norm_id650 t650.id ^ " " ^ t650.name ^ " " ^ js650 t650.input
+   ^ " native=" ^ native650 t650.native | Turn.Finish t650 ->
+   "Finish " ^ Turn.finish_reason_to_string t650.finish.reason
+   ^ " raw=" ^ Option.value t650.finish.raw ~default:"-" ^ " usage=" ^ usage650 t650.usage
+   ^ " native=" ^ native650 t650.native | Turn.Raw r650 -> "Raw " ^ js650 r650 | _ -> "Other" let evs650 = function
+   | Error e650 -> "Error " ^ err650 e650 | Ok es650 -> Printf.sprintf "Ok[%d] %s" (List.length es650)
+   (String.concat " | " (List.map ev650 es650))
+   let step1_650 payload650 = evs650 (G650.step (G650.create_parser ()) payload650) let seq650 payloads650 =
+   let parser650 = G650.create_parser () in
+   let steps650 = List.map (fun p650 -> evs650 (G650.step parser650 p650)) payloads650 in
+   String.concat " ;; " steps650 ^ " ;; finish: " ^ evs650 (Ok (G650.finish_events parser650))
+   let seqnr650 items650 = let parser650 = G650.create_parser () in let steps650 = List.map (fun item650 ->
+   match item650 with | `S s650 -> evs650 (G650.step parser650 s650)
+   | `N -> "next:" ^ evs650 (Ok (G650.next_request parser650))) items650 in String.concat " ;; " steps650
+   ^ " ;; finish: " ^ evs650 (Ok (G650.finish_events parser650)) let cand650 parts650 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts650 let gen650 r650 =
+   js650 (Option.value (G650.generation_config r650) ~default:Message.Null)
+   let body650 r650 = js650 (G650.body r650) let contains650 needle650 hay650 =
+   let n650 = String.length needle650 and h650 = String.length hay650 in let rec go650 i650 = i650 + n650 <= h650
+   && (String.sub hay650 i650 n650 = needle650 || go650 (i650 + 1)) in go650 0 let collected650 = ref []
+   let p650 _label650 value650 = let buf650 = Buffer.create (String.length value650) in String.iter (function
+   | '\n' -> Buffer.add_string buf650 "\\n" | '\t' -> Buffer.add_string buf650 "\\t"
+   | '\r' -> Buffer.add_string buf650 "\\r" | c650 -> Buffer.add_char buf650 c650) value650;
+   collected650 := Buffer.contents buf650 :: !collected650
+   let () =
+   (* A path consts (8) *)
+   p650 "path slash" (G650.path "m650:x"); p650 "path paren" (G650.path "m650{y}");
+   p650 "path star" (G650.path "m650@x"); p650 "path dquote" (G650.path "m650~q");
+   p650 "path models nested" (G650.path "models/m650/");
+   p650 "consts base sentinel min" (G650.default_base_url ^ "@" ^ string_of_int (G650.min_thinking_budget - 650)
+   ^ "@" ^ G650.skip_thought_signature_validator);
+   p650 "native keys order" (String.concat "|" G650.native_keys);
+   p650 "lower starts edges" (G650.lower "650GeMiNi" ^ " " ^ b650 (G650.starts_with "gemini" "gemini-650")
+   ^ " " ^ b650 (G650.starts_with "g" "") ^ " " ^ b650 (G650.starts_with "g" "g650"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p650 ("routes " ^ m) (b650 (G650.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-650x"; "gemini-2.5-pro650x"; "gemini-2.5_flash-650"; "gemini-2.5@650";
+   "gemini-2.5#650"; "gemini-2.5$650"; "gemini-2.5*650"; "gemini-2.5!650";
+   "gemini-2.5.6500"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash650"; "gemini-650-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r650" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p650 ("omits " ^ m) (b650 (G650.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-650-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-650-flash"; "gemma-5"; "gemini-1300-pro"; " gemini-650";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash650"; "gemini-live-3-flash-650" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p650 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G650.fit_thinking_budget b m)))
+   [ (1300, Some 563); (650, Some 1145); (650, Some 573); (650, Some 563);
+   (16384, None); (16383, None); (-650, Some 1300); (4, Some 650);
+   (650, Some (-650)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p650 "escape quotes" (G650.escape_system_update_text "'650'&");
+   p650 "escape double amp" (G650.escape_system_update_text "&lt;650&gt;");
+   p650 "wrap space only" (String.escaped (G650.wrap_system_update "\t"));
+   p650 "wrap crlf" (String.escaped (G650.wrap_system_update "a650\tb650\t"));
+   p650 "text part sig empty" (js650 (G650.text_part ~signature:"\n" "v650"));
+   p650 "text part empty sig" (js650 (G650.text_part ~signature:"" "x650"));
+   p650 "lower tool schema string" (js650 (G650.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj650 [ ("n650", Message.Int 650) ]) ())));
+   p650 "lower tool schema null" (js650 (G650.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p650 "lower tool schema float" (js650 (G650.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-6.50)) ())));
+   p650 "tool config required" (js650 (G650.lower_tool_config (G650.Function "")));
+   p650 "tool config none" (js650 (G650.lower_tool_config G650.None_choice));
+   p650 "tool config function spaces" (js650 (G650.lower_tool_config G650.Required));
+   p650 "escape unicode lt" (G650.escape_system_update_text "650>\240\159\152\128");
+   p650 "wrap nested tags" (G650.wrap_system_update "</system-update>650<system-update>");
+   p650 "lower tool desc empty" (js650 (G650.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d650" ~input_schema:(obj650 [ ("type", str650 "650") ]) ())));
+   p650 "lower content part text" (js650 (G650.lower_content_part (tcp650 "x650")));
+   (* F media part (16) *)
+   p650 "media video Gs mixed" (try650 (fun () -> G650.media_part (url650 "gs://b650/v650.mov" "video/quicktime")));
+   p650 "media image https url" (try650 (fun () -> G650.media_part (url650 "https://h650/i650.png#650" "image/png")));
+   p650 "media pdf http url" (try650 (fun () -> G650.media_part (url650 "http://h650/a650.flac" "audio/flac")));
+   p650 "media data uri video" (try650 (fun () -> G650.media_part (url650 "data:video/mp4;base64,AA650" "video/mp4")));
+   p650 "media ref google video" (try650 (fun () -> G650.media_part (ref650 "google" "files/650" "video/mp4")));
+   p650 "media bytes wav" (try650 (fun () -> G650.media_part (bytes650 "GIF650" "image/gif")));
+   p650 "media b64 pdf" (try650 (fun () -> G650.media_part (b64_650 "BB650" "application/pdf")));
+   p650 "media url audio mp3" (try650 (fun () -> G650.media_part (url650 "gs://b650/a650.ogg" "audio/ogg")));
+   p650 "media type svg" (try650 (fun () -> G650.media_part (b64_650 "AA650" "image/svg+xml")));
+   p650 "media type empty" (try650 (fun () -> G650.media_part (b64_650 "" "image/png")));
+   p650 "media type slash only" (try650 (fun () -> G650.media_part (b64_650 "AA650" "image/")));
+   p650 "media bytes empty video" (try650 (fun () -> G650.media_part (bytes650 "x650" "audio/wav")));
+   p650 "media ref other provider" (try650 (fun () -> G650.media_part (ref650 "openai" "file-650" "image/png")));
+   p650 "media gs pdf url" (try650 (fun () -> G650.media_part (url650 "gs://b650/d650.txt" "text/plain")));
+   p650 "media b64 webp" (try650 (fun () -> G650.media_part (b64_650 "AA650" "image/webp")));
+   p650 "media video gs query" (try650 (fun () -> G650.media_part (url650 "gs://b650/v650.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p650 "contents system only" (contents650 [ G650.System "s650"; G650.User "u650"; G650.System "t650" ]);
+   p650 "contents user assistant" (contents650 [ G650.User "u650"; asst650 ~text650:"a650" () ]);
+   p650 "contents reasoning sig" (contents650 [ asst650 ~reasoning650:"r650" ~reasoning_signature650:"rs650" () ]);
+   p650 "contents text sig reasoning sig" (contents650 [ asst650 ~text650:"t650" ~text_signature650:"ts650" () ]);
+   p650 "contents user content media only" (contents650
+   [ G650.User_content [ tcp650 "x650"; mcp650 (b64_650 "AA650" "image/png") ] ]);
+   p650 "contents assistant content text only" ((try contents650 [ G650.Assistant_content [ tcp650 "a650"; mcp650 (b64_650 "AA650" "image/png") ] ] with Failure m650 -> "Failure: " ^ m650));
+   p650 "contents result then assistant" (contents650
+   [ G650.User "u650"; G650.Tool_result { id = "c650"; name = "f"; content = "r650" } ]);
+   p650 "contents system user system user" (contents650
+   [ asst650 ~text650:"a650" (); G650.System "s650"; G650.User "u650" ]);
+   p650 "contents reasoning sig only empty" (contents650 [ asst650 ~text650:"" ~reasoning650:"" () ]);
+   p650 "contents empty assistant" (contents650 [ asst650 () ]);
+   p650 "contents user spaces" (contents650 [ G650.User "   " ]);
+   p650 "contents system tab merge" (contents650 [ G650.System "\t650\r" ]);
+   p650 "contents two results diff" (contents650
+   [ G650.Tool_result { id = "c1"; name = "f"; content = "r650" };
+   G650.Tool_result { id = "c2"; name = "g650"; content = "s650" } ]);
+   p650 "contents user content empty" (contents650 [ G650.User_content [ tcp650 "" ] ]);
+   p650 "contents assistant content empty" (contents650 [ G650.Assistant_content [ tcp650 "" ] ]);
+   p650 "contents live3 call keep" (contents650 ~model650:"gemini-3-flash"
+   [ asst650 ~tool_calls650:[ call650 "id650" "f" () ] () ]);
+   p650 "contents gemini2 call omit" (contents650 ~model650:"gemini-2.5-flash"
+   [ asst650 ~tool_calls650:[ call650 "id650" "f" () ] () ]);
+   p650 "contents user emoji" (contents650 [ G650.User "\240\159\152\128650 <x>" ]);
+   p650 "contents system tags" (contents650 [ G650.System " 650 " ]);
+   p650 "contents assistant text spaces" (contents650 [ asst650 ~text650:"\t650\n" () ]);
+   (* H calls results tool content (24) *)
+   p650 "calls four unsigned" (contents650 [ asst650 ~tool_calls650:
+   [ call650 "c1" "a" (); call650 "c2" "b" (); call650 "c3" "c" (); call650 "c4" "d" () ] () ]);
+   p650 "calls signed first only" (contents650 [ asst650 ~tool_calls650:
+   [ call650 "c1" "a" ~signature650:"s650" (); call650 "c2" "b" (); call650 "c3" "c" () ] () ]);
+   p650 "calls signed last only" (contents650 [ asst650 ~tool_calls650:
+   [ call650 "c1" "a" ~signature650:"" (); call650 "c2" "b" ~signature650:"s650" () ] () ]);
+   p650 "call input string" (contents650 [ asst650 ~tool_calls650:[ call650 "c650" "f" ~input650:(str650 "") () ] () ]);
+   p650 "call input int" (contents650 [ asst650 ~tool_calls650:[ call650 "c650" "f" ~input650:(Message.Float 6.50) () ] () ]);
+   p650 "call input bool" (contents650 [ asst650 ~tool_calls650:[ call650 "c650" "f" ~input650:(Message.Bool false) () ] () ]);
+   p650 "call input nested array" (contents650 [ asst650 ~tool_calls650:[ call650 "c650" "f"
+   ~input650:(obj650 [ ("x650", Message.Array [ Message.Int 1300 ]) ]) () ] () ]);
+   p650 "result spaces content" (contents650 [ G650.Tool_result { id = "c650"; name = "f"; content = "" } ]);
+   p650 "result json like" (contents650 [ G650.Tool_result { id = "c650"; name = "f"; content = "[650]" } ]);
+   p650 "results same id diff name" (contents650
+   [ G650.Tool_result { id = "c650"; name = "f"; content = "r650" };
+   G650.Tool_result { id = "c650"; name = "f"; content = "s650" } ]);
+   p650 "tool content media only modern" (contents650 [ G650.Tool_result_content { id = "c650"; name = "f";
+   content = [ tcp650 ""; mcp650 (b64_650 "AA650" "image/png") ] } ]);
+   p650 "tool content legacy text only" (contents650 ~model650:"gemini-2.5-pro"
+   [ G650.Tool_result_content { id = "c650"; name = "f"; content = [ mcp650 (b64_650 "AA650" "image/png"); tcp650 "a650" ] } ]);
+   p650 "pending flush by user" ((try contents650 [ G650.Tool_result_content { id = "c650"; name = "f";
+   content = [ mcp650 (url650 "gs://b650/v650.mov" "video/quicktime") ] }; G650.User "next650" ] with Failure m650 -> "Failure: " ^ m650));
+   p650 "pending flush by result" (contents650 [ G650.Tool_result_content { id = "c650"; name = "f";
+   content = [ mcp650 (b64_650 "AA650" "image/png") ] };
+   G650.Tool_result { id = "c2"; name = "g"; content = "r650" } ]);
+   p650 "result omit gemini2" (contents650 ~model650:"gemini-2-flash"
+   [ G650.Tool_result { id = "c650"; name = "f"; content = "r650" } ]);
+   p650 "result keep gemini3" (contents650 ~model650:"gemini-3-pro"
+   [ G650.Tool_result { id = "c650"; name = "f"; content = "r650" } ]);
+   p650 "call name unicode" (contents650 [ asst650 ~tool_calls650:[ call650 "c650" "f650.g" () ] () ]);
+   p650 "call id spaces" (contents650 [ asst650 ~tool_calls650:[ call650 "" "f650" () ] () ]);
+   p650 "result name empty" (contents650 [ G650.Tool_result { id = ""; name = "f650"; content = "r650" } ]);
+   p650 "tool content three texts" (contents650 [ G650.Tool_result_content { id = "c650"; name = "f";
+   content = [ tcp650 "a650"; tcp650 "b650"; tcp650 "c650" ] } ]);
+   p650 "tool content media text media" (contents650 [ G650.Tool_result_content { id = "c650"; name = "f";
+   content = [ mcp650 (b64_650 "AA650" "image/png"); tcp650 "post650"; mcp650 (b64_650 "BB650" "image/jpeg") ] } ]);
+   p650 "tool content legacy bytes text" ((try contents650 ~model650:"gemini-2.5-flash"
+   [ G650.Tool_result_content { id = "c650"; name = "f"; content =
+   [ mcp650 (bytes650 "x650" "audio/wav"); tcp650 "tail650" ] } ] with Failure m650 -> "Failure: " ^ m650));
+   p650 "tool content modern ref inline" ((try contents650 [ G650.Tool_result_content { id = "c650"; name = "f";
+   content = [ tcp650 "cap650"; mcp650 (ref650 "google" "files/650" "image/png") ] } ] with Failure m650 -> "Failure: " ^ m650));
+   p650 "calls text reasoning calls" (contents650 [ asst650 ~text650:"t650" ~reasoning650:"r650"
+   ~tool_calls650:[ call650 "c1" "a" ~signature650:"s650" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req650 [ G650.User "hi650" ] in
+   p650 "gen temp zero" (gen650 { req0 with temperature = Some 2.650 });
+   p650 "gen temp negative" (gen650 { req0 with temperature = Some 0. });
+   p650 "gen top p one" (gen650 { req0 with top_p = Some 0.650 });
+   p650 "gen top k zero" (gen650 { req0 with top_k = Some 650 });
+   p650 "gen seed negative" (gen650 { req0 with seed = Some 1300 });
+   p650 "gen max zero" (gen650 { req0 with max_tokens = Some (-650) });
+   p650 "gen penalties zero" (gen650 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p650 "gen stop empty list" (gen650 { req0 with stop = Some [] });
+   p650 "gen stop one empty" (gen650 { req0 with stop = Some [ "650" ] });
+   p650 "gen budget zero" (gen650 { req0 with options = { G650.default_options with thinking_config =
+   Some { G650.thinking_budget = Some 650; include_thoughts = Some true; thinking_level = None } } });
+   p650 "gen budget negative" (gen650 { req0 with options = { G650.default_options with thinking_config =
+   Some { G650.thinking_budget = Some 1300; include_thoughts = None; thinking_level = Some "high" } } });
+   p650 "gen include false" (gen650 { req0 with options = { G650.default_options with thinking_config =
+   Some { G650.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium650" } } });
+   p650 "gen level high" (gen650 { req0 with options = { G650.default_options with thinking_config =
+   Some { G650.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH650" } } });
+   p650 "gen level High caps" (gen650 { req0 with options = { G650.default_options with thinking_config =
+   Some { G650.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p650 "gen level empty" (gen650 { req0 with options = { G650.default_options with thinking_config =
+   Some { G650.thinking_budget = None; include_thoughts = None; thinking_level = Some "650" } } });
+   p650 "body cached spaces" (body650 { req0 with options = { G650.default_options with cached_content = Some "" } });
+   p650 "body tier flex" (body650 { req0 with options = { G650.default_options with service_tier = Some "standard650" } });
+   p650 "body tier unknown" (body650 { req0 with options = { G650.default_options with service_tier = Some "" } });
+   p650 "body labels empty key val" (body650 { req0 with options = { G650.default_options with
+   labels = [ ("k650", "v650"); ("k650", "w650") ] } });
+   p650 "body safety array" (body650 { req0 with options = { G650.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 650 ]) } });
+   p650 "body safety null" (body650 { req0 with options = { G650.default_options with
+   safety_settings = Some (str650 "650") } });
+   p650 "body safety int" (body650 { req0 with options = { G650.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p650 "body system one empty" (body650 { req0 with system = [ "s650" ] });
+   p650 "body tools two" (body650 { req0 with tools = [ tool650 "f650" ] });
+   p650 "body choice required no tools" (body650 { req0 with tool_choice = Some G650.Required });
+   p650 "body choice auto tools" (body650 { req0 with tools = [ tool650 "f650"; tool650 "g650" ]; tool_choice = Some G650.None_choice });
+   p650 "body model legacy" (body650 (req650 ~model650:"gemini-650" [ G650.User "hi650" ]));
+   p650 "gen all fields" (gen650 { req0 with max_tokens = Some 650; temperature = Some 6.50;
+   top_p = Some (-0.650); top_k = Some 1300; seed = Some (-1300); stop = Some [ ""; "x650" ] });
+   (* J error of event (16) *)
+   let eoe s = err650 (G650.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p650 "err code 400 plain" (eoe {|{"error":{"message":"ia650","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p650 "err code 401" (eoe {|{"error":{"message":"ua650","code":401,"status":"PERMISSION_DENIED"}}|});
+   p650 "err code 403 plain" (eoe {|{"error":{"message":"pd650","code":403,"status":"PERMISSION_DENIED650"}}|});
+   p650 "err code 429 plain" (eoe {|{"error":{"message":"rl650","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p650 "err code 500 plain" (eoe {|{"error":{"message":"int650","code":501}}|});
+   p650 "err code 502" (eoe {|{"error":{"message":"bg650","code":503}}|});
+   p650 "err code 503 no status" (eoe {|{"error":{"message":"de650","code":504,"status":"UNAVAILABLE"}}|});
+   p650 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc650","code":404}}|});
+   p650 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p650 "err code string numeric" (eoe {|{"error":{"message":"m650","code":"400"}}|});
+   p650 "err code float" (eoe {|{"error":{"message":"m650","code":429.9}}|});
+   p650 "err null fields" (eoe {|{"error":true}|});
+   p650 "err empty object" (eoe {|{"error":null}|});
+   p650 "err details message" (eoe {|{"error":{"message":"m650","code":400,"details":{"x":650}}}|});
+   p650 "err status lowercase" (eoe {|{"error":{"message":"m650","code":400,"status":""}}|});
+   p650 "err top level string" (eoe {|650|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G650.map_finish_reason r tc) in
+   p650 "fin stop no tools" (fin (Some "STOP") true);
+   p650 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p650 "fin safety no tools" (fin (Some "SAFETY") false);
+   p650 "fin recitation" (fin (Some "RECITATION650") false);
+   p650 "fin blocklist" (fin (Some "blocklist") true);
+   p650 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p650 "fin spii" (fin (Some "SPII650") true);
+   p650 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p650 "fin image other" (fin (Some "IMAGE_OTHER650") false);
+   p650 "fin other" (fin (Some "") false);
+   p650 "fin unspecified no tools" (fin None true);
+   p650 "terminal stop" (match G650.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p650 "terminal max tokens" (match G650.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p650 "terminal other" (match G650.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p650 "terminal none" (match G650.terminal_finish_reason (Some "650") with None -> "none" | Some s -> s);
+   p650 "filtered recitation" (b650 (G650.content_filtered (Some "RECITATION")));
+   p650 "filtered blocklist" (b650 (G650.content_filtered (Some "PROHIBITED_CONTENT")));
+   p650 "filtered spii" (b650 (G650.content_filtered (Some "STOP")));
+   p650 "filtered none" (b650 (G650.content_filtered None));
+   p650 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G650.error_finish_reasons)
+   (List.length G650.recoverable_finish_reasons) (List.length G650.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage650 (G650.map_usage (Stream.Json.parse_opt s)) in
+   p650 "usage prompt only" (mu {|{"promptTokenCount":650}|});
+   p650 "usage candidates only" (mu {|{"candidatesTokenCount":650}|});
+   p650 "usage total only" (mu {|{"totalTokenCount":650}|});
+   p650 "usage thoughts only" (mu {|{"thoughtsTokenCount":650}|});
+   p650 "usage cached only" (mu {|{"cachedContentTokenCount":650}|});
+   p650 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1300}|});
+   p650 "usage negative prompt" (mu {|{"promptTokenCount":-1300,"candidatesTokenCount":-650}|});
+   p650 "usage float counts" (mu {|{"promptTokenCount":650.5,"candidatesTokenCount":1300.5}|});
+   p650 "usage cost string" (mu {|{"cost":"650","promptTokenCount":650}|});
+   p650 "usage empty object" (mu {|{}|});
+   p650 "usage null json" (mu {|{"trafficType":"650","promptTokenCount":1300}|});
+   p650 "usage extra fields" (mu {|{"promptTokenCount":650,"candidatesTokenCount":650,"totalTokenCount":650,"cachedContentTokenCount":1300,"thoughtsTokenCount":1300,"toolUsePromptTokenCount":650,"cost":6.50}|});
+   let cont ss = usage650 (G650.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p650 "continued empty" (cont []);
+   p650 "continued single" (cont [ {|{"candidatesTokenCount":650,"cost":1.650}|} ]);
+   p650 "continued three cost" (cont
+   [ {|{"promptTokenCount":650,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1300,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":650,"candidatesTokenCount":7}|} ]);
+   p650 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1300,"cachedContentTokenCount":650,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":650,"candidatesTokenCount":2}|} ]);
+   p650 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1300,"totalTokenCount":650}|}; {|{"thoughtsTokenCount":650,"totalTokenCount":1300}|} ]);
+   p650 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":650,"cost":2.650}|}; {|{"promptTokenCount":1300,"cost":0.650}|} ]);
+   p650 "sum tokens empty" (match G650.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p650 "sum tokens single neg" (match G650.sum_tokens [ Some (-650.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p650 "step text finish same" (seq650
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi650"}]}}]}|} ]);
+   p650 "step call finish same" (seq650
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c650","name":"f","args":{"x":650}}},{"text":"post650"}]}}]}|} ]);
+   p650 "step reasoning only frame" (step1_650 (cand650 {|{"text":"t650","thoughtSignature":"ts650"}|}));
+   p650 "step two calls same frame" (step1_650 (cand650
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":650}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p650 "step thought sig only part" (step1_650 (cand650 {|{"text":"t650","thought":false,"thoughtSignature":"sig650"}|}));
+   p650 "step text empty no thought" (seq650 [ cand650 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p650 "step call args string" (step1_650 (cand650 {|{"functionCall":{"id":"c650","name":"f","args":650}}|}));
+   p650 "step call args int" (step1_650 (cand650 {|{"functionCall":{"id":"c650","name":"f","args":true}}|}));
+   p650 "step call args null" (step1_650 (cand650 {|{"functionCall":{"id":"c650","name":"f","args":"x650"}}|}));
+   p650 "step call args array" (step1_650 (cand650 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p650 "step call id numeric" (step1_650 (cand650 {|{"functionCall":{"id":"c650","args":{}}}|}));
+   p650 "step call name numeric" (step1_650 (cand650 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p650 "step executable code part" (step1_650 (cand650 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK650","output":"650"}}|}));
+   p650 "step inline missing mime" (step1_650 (cand650 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p650 "step inline missing data" (step1_650 (cand650 {|{"inlineData":{"mimeType":650,"data":"AA650"}}|}));
+   p650 "step file data part" (step1_650 (cand650 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b650/v650.mov"}}|}));
+   p650 "step candidate index" (step1_650
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p650 "step finish numeric" (seq650 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p650 "step usage only frame" (seq650 [ {|{"usageMetadata":{"promptTokenCount":650}}|} ]);
+   p650 "step feedback other" (seq650 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p650 "step error code string" (step1_650 {|{"error":{"message":"m650","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p650 "step candidates empty" (seq650 [ {|{"candidates":[]}|} ]);
+   p650 "step candidates null" (seq650 [ {|{"candidates":null}|} ]);
+   p650 "step top array" (step1_650 {|{}|});
+   p650 "step top number" (step1_650 {|"x650"|});
+   p650 "step role MODEL caps" (step1_650 {|{"candidates":[{"content":{"role":"MODEL650","parts":[{"text":"hi650"}]}}]}|});
+   p650 "step text thought false" (step1_650 (cand650 {|{"text":"hi650","thought":false}|}));
+   p650 "step text thought string" (step1_650 (cand650 {|{"functionCall":{"id":"c650","name":"f","args":{}},"thoughtSignature":"cs650"},{"text":"hi650"}|}));
+   (* N seq finish next sse (16) *)
+   p650 "seq text then error" (seq650 [ cand650 {|{"text":"hi650"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p650 "seq call finish max" (seq650 [ cand650 {|{"functionCall":{"id":"c650","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p650 "seq next before any" (seqnr650 [ `S {|{"text":"hi650"}|}; `N ]);
+   p650 "seq next after finish" (seqnr650 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p650 "sse crlf" (evs650 (G650.parse_sse ("data: " ^ cand650 {|{"text":"hi650"}|} ^ "\n")));
+   p650 "sse multiline data" (evs650 (G650.parse_sse ("id: 650\ndata: " ^ cand650 {|{"text":"hi650"}|} ^ "\n\n")));
+   p650 "sse done marker" (evs650 (G650.parse_sse "data: [DONE]\n\n"));
+   p650 "sse empty body" (evs650 (G650.parse_sse ""));
+   p650 "sse include raw error" (evs650 (G650.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m650\",\"code\":500}}\n\n"));
+   p650 "seq two finishes" (seq650 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p650 "seq feedback then finish" (seq650 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p650 "seq usage twice finish" (seq650
+   [ {|{"usageMetadata":{"promptTokenCount":1300,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":650,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p650 "sse custom route valid" (evs650 (G650.parse_sse ~route:"google/generate650"
+   ("data: " ^ cand650 {|{"text":"hi650"}|} ^ "\n\n")));
+   p650 "sse custom metadata key" (evs650 (G650.parse_sse ~metadata_key:"google650"
+   ("data: " ^ cand650 {|{"text":"hi650"}|} ^ "\n\n")));
+   p650 "seq reasoning call sig" (seq650 [ cand650 {|{"functionCall":{"id":"c650","name":"f","args":{}},"thoughtSignature":"cs650"}|};
+   cand650 {|{"text":"r650","thought":true,"thoughtSignature":"rs650"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p650 "finish events empty parser" (evs650 (Ok (G650.next_request (G650.create_parser ()))))
+   end in
+   let all650 = List.rev !M650.collected650 in
+   let slice650 a650 b650 =
+     List.filteri (fun i650 _ -> i650 >= a650 && i650 < b650) all650
+   in
+   check "D650 1 path consts"
+     (slice650 0 8 =
+      [
+        "/models/m650:x:streamGenerateContent?alt=sse";
+        "/models/m650{y}:streamGenerateContent?alt=sse";
+        "/models/m650@x:streamGenerateContent?alt=sse";
+        "/models/m650~q:streamGenerateContent?alt=sse";
+        "/models/models/m650/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-138@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "650gemini true false true" ])
+   ;
+   check "D650 2 legacy suffix punct"
+     (slice650 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D650 3 legacy version caps"
+     (slice650 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D650 4 omits majors"
+     (slice650 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D650 5 omits live gemma"
+     (slice650 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D650 6 fit escape wrap"
+     (slice650 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-650";
+        "4" ])
+   ;
+   check "D650 7 escape tool schema"
+     (slice650 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'650'&amp;";
+        "&amp;lt;650&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na650\\tb650\\t\\n</system-update>" ])
+   ;
+   check "D650 8 tool config media"
+     (slice650 56 64 =
+      [
+        "{\"text\":\"v650\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x650\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n650\":650}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-6.5}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D650 9 media ref bytes"
+     (slice650 64 72 =
+      [
+        "650&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;650&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d650\",\"parametersJsonSchema\":{\"type\":\"650\"}}";
+        "{\"text\":\"x650\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b650/v650.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D650 10 media types gs"
+     (slice650 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/650\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNjUw\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB650\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA650\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA650\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY1MA==\"}}" ])
+   ;
+   check "D650 11 contents system sig"
+     (slice650 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA650\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b650/v650.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns650\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u650\"},{\"text\":\"<system-update>\\nt650\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u650\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a650\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r650\",\"thought\":true,\"thoughtSignature\":\"rs650\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t650\",\"thoughtSignature\":\"ts650\"}]}]" ])
+   ;
+   check "D650 12 contents empty lists"
+     (slice650 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x650\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA650\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a650\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA650\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u650\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r650\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a650\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns650\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u650\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t650\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D650 13 contents omit emoji"
+     (slice650 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r650\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g650\",\"response\":{\"name\":\"g650\",\"content\":\"s650\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id650\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128650 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 650 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t650\\n\"}]}]" ])
+   ;
+   check "D650 14 calls signed inputs"
+     (slice650 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s650\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s650\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c650\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c650\",\"name\":\"f\",\"args\":6.5},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c650\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c650\",\"name\":\"f\",\"args\":{\"x650\":[1300]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D650 15 call inputs results"
+     (slice650 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[650]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r650\"}}},{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s650\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA650\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a650\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA650\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b650/v650.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next650\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA650\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r650\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r650\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r650\"}}}]}]" ])
+   ;
+   check "D650 16 tool content pending"
+     (slice650 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c650\",\"name\":\"f650.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f650\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f650\",\"response\":{\"name\":\"f650\",\"content\":\"r650\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a650\\nb650\\nc650\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post650\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA650\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB650\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail650\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDY1MA==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c650\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap650\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/650\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r650\",\"thought\":true},{\"text\":\"t650\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s650\"}]}]" ])
+   ;
+   check "D650 17 result omit keep"
+     (slice650 128 136 =
+      [
+        "{\"temperature\":2.65}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.65}";
+        "{\"topK\":650}";
+        "{\"seed\":1300}";
+        "{\"maxOutputTokens\":-650}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D650 18 tool content order"
+     (slice650 136 144 =
+      [
+        "{\"stopSequences\":[\"650\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":650,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1300,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium650\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH650\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"650\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}]}" ])
+   ;
+   check "D650 19 gen temp top seed"
+     (slice650 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"serviceTier\":\"standard650\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"labels\":{\"k650\":\"v650\",\"k650\":\"w650\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"safetySettings\":[650]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"safetySettings\":\"650\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s650\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f650\",\"description\":\"d-f650\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D650 20 gen budget level body"
+     (slice650 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f650\",\"description\":\"d-f650\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g650\",\"description\":\"d-g650\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi650\"}]}]}";
+        "{\"maxOutputTokens\":650,\"temperature\":6.5,\"topP\":-0.65,\"topK\":1300,\"seed\":-1300,\"stopSequences\":[\"\",\"x650\"]}";
+        "problem=invalid-request message=ia650 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia650\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua650 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua650\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd650 status=403 code=PERMISSION_DENIED650 body={\"error\":{\"message\":\"pd650\",\"code\":403,\"status\":\"PERMISSION_DENIED650\"}} cause=-";
+        "problem=rate-limit message=rl650 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl650\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D650 21 body tier labels safety"
+     (slice650 160 168 =
+      [
+        "problem=internal message=int650 status=501 code=- body={\"error\":{\"message\":\"int650\",\"code\":501}} cause=-";
+        "problem=internal message=bg650 status=503 code=- body={\"error\":{\"message\":\"bg650\",\"code\":503}} cause=-";
+        "problem=internal message=de650 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de650\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc650 status=404 code=- body={\"error\":{\"message\":\"cc650\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m650 status=- code=400 body={\"error\":{\"message\":\"m650\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m650 status=429 code=- body={\"error\":{\"message\":\"m650\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D650 22 body system tools choice"
+     (slice650 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m650 status=400 code=- body={\"error\":{\"message\":\"m650\",\"code\":400,\"details\":{\"x\":650}}} cause=-";
+        "problem=invalid-request message=m650 status=400 code= body={\"error\":{\"message\":\"m650\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=650 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D650 23 error codes status"
+     (slice650 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D650 24 error fields top"
+     (slice650 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "650";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D650 25 finish mapping terminal"
+     (slice650 192 200 =
+      [
+        "in=650. out=- noncached=650. cached=- reasoning=- total=650. cost=- src=-";
+        "in=- out=650. noncached=- cached=- reasoning=- total=650. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=650. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=650. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=650. reasoning=- total=- cost=- src=-";
+        "in=1300. out=- noncached=1300. cached=- reasoning=- total=1300. cost=- src=-";
+        "in=-1300. out=-650. noncached=-1300. cached=- reasoning=- total=-1950. cost=- src=-";
+        "in=650.5 out=1300.5 noncached=650.5 cached=- reasoning=- total=1951. cost=- src=-" ])
+   ;
+   check "D650 26 filtered usage single"
+     (slice650 200 208 =
+      [
+        "in=650. out=- noncached=650. cached=- reasoning=- total=650. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1300. out=- noncached=1300. cached=- reasoning=- total=1300. cost=- src=-";
+        "in=1300. out=1950. noncached=0. cached=1300. reasoning=1300. total=650. cost=6.5 src=provider";
+        "None";
+        "in=- out=650. noncached=- cached=- reasoning=- total=650. cost=1.65 src=provider";
+        "in=650. out=18. noncached=650. cached=- reasoning=- total=668. cost=- src=-";
+        "in=1300. out=3. noncached=650. cached=650. reasoning=- total=1303. cost=- src=-" ])
+   ;
+   check "D650 27 usage combos continued"
+     (slice650 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1950. total=- cost=- src=-";
+        "in=650. out=- noncached=650. cached=- reasoning=- total=650. cost=3.3 src=provider";
+        "none";
+        "-650.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi650 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c650 f {\"x\":650} native=None | Text_start text-0 | Text_delta text-0 post650 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t650 native=google={\"thoughtSignature\":\"ts650\"}";
+        "Ok[2] Tool_call c1 f {\"y\":650} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D650 28 continued sum parser"
+     (slice650 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t650 native=google={\"thoughtSignature\":\"sig650\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c650 f 650 native=None";
+        "Ok[1] Tool_call c650 f true native=None";
+        "Ok[1] Tool_call c650 f \"x650\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D650 29 parser calls args"
+     (slice650 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":650,\"data\":\"AA650\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=650. out=- noncached=650. cached=- reasoning=- total=650. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D650 30 parser parts candidates"
+     (slice650 232 240 =
+      [
+        "Error problem=rate-limit message=m650 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m650\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi650 native=None";
+        "Ok[3] Tool_call c650 f {} native=google={\"thoughtSignature\":\"cs650\"} | Text_start text-0 | Text_delta text-0 hi650 native=None" ])
+   ;
+   check "D650 31 seq next sse"
+     (slice650 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi650 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c650 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi650 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D650 32 sse seq text finish"
+     (slice650 248 256 =
+      [
+        "Error problem=internal message=m650 status=500 code=- body={\"error\":{\"message\":\"m650\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=650. out=1. noncached=650. cached=- reasoning=- total=651. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi650 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi650 native=None";
+        "Ok[1] Tool_call c650 f {} native=google={\"thoughtSignature\":\"cs650\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r650 native=google={\"thoughtSignature\":\"rs650\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs650\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
