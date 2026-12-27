@@ -227,6 +227,14 @@ let str value = Json.String value
 let obj fields = Json.Object fields
 
 let () =
+  (* providers/azure.ts: bare azure package defaults to Responses,
+     like azure/responses (verbosity.ts direct list has both). *)
+  check "azure bare package"
+    (RR.route_of_package "@opencode/ai/providers/azure"
+     = Some RR.Openai_responses);
+  check "azure responses package"
+    (RR.route_of_package "@opencode/ai/providers/azure/responses"
+     = Some RR.Openai_responses);
   check "google interactions package"
     (RR.route_of_package "@opencode/ai/providers/google/interactions"
      = Some RR.Google_interactions);

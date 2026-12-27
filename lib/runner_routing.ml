@@ -83,6 +83,10 @@ let route_of_package package =
       "@opencode/ai/providers/openai/responses";
       "@opencode/ai/providers/openai-compatible/responses";
       "@opencode/ai/providers/openai-compatible-responses";
+      (* providers/azure.ts: the bare package's first language API
+         is Responses (chat only via the aisdk-native shape
+         rewrite), same as azure/responses. *)
+      "@opencode/ai/providers/azure";
       "@opencode/ai/providers/azure/responses";
       "@opencode/ai/providers/xai/responses";
       "aisdk:@ai-sdk/openai";
@@ -3494,7 +3498,9 @@ let websocket_transport resolved =
   | None ->
       List.mem resolved.model.provider_id [ "openai"; "xai" ]
       || (resolved.model.provider_id = "azure"
-          && Provider_openai.contains_ci resolved.package "azure/responses"
+          && (let package = RP.normalize_package resolved.package in
+              package = "@opencode/ai/providers/azure"
+              || package = "@opencode/ai/providers/azure/responses")
           && (match RP.json_string_field "apiVersion" resolved.settings with
               | None | Some "v1" -> true
               | Some _ -> false))

@@ -649,10 +649,11 @@ validation, free dialog/upsell/autocomplete). What remains:
    control queue limits partial; FFF DP
    scoring done batch 26 but no frecency, empty-query order
    approximate; session variant:"default" done batch 25;
-   verbosity hook not covering compaction/generate/title
-   paths, config overlay no watcher hot pickup,
-   reference publish no-op (reference.updated not sent
-   to serve SSE), background ACP child updates after root
+   verbosity hook covers context/compaction/generate/title
+   (all via Runner_routing body_of; bare azure package routed
+   to Responses 2026-12-27), config overlay no watcher hot
+   pickup, reference.updated publish reaches serve SSE
+   (test_server18), background ACP child updates after root
    turn dropped.
 7. Provider depth: instruction epoch seq approximated by
    event max seq, reference delta persistence approximate;
