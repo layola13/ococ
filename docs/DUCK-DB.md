@@ -25699,3 +25699,133 @@ fixture RSS 预算门、冷 spawn-to-ping、PIE
 相应期望更新。全量 test_duck_* 234 个
 可执行文件亲跑 13519 ok/0 fail，全绿。
 TMPDIR 钉 .tmp251 并清理。
+
+## 第二百五十二阶段（2026-12-27，攻并发写瓶颈：group commit + checkpoint 延后 + 混合读让行，保持 PIE）
+
+用户定调：继续完成 Linux 版本，全面超越
+sqlite。本阶段攻 phase251 量出的并发写瓶颈
+（8x50 row_put wall 7401ms、单 put p50
+101.5ms）与混合读长尾（max 2176ms），耐久
+语义不降：ack 前数据须 fsync 落盘。
+
+本阶段修复（lib/duck_serve.ml）：
+- group commit：事务外单写 op（kv/row/qualified
+  写族）先入队，首到者为 leader，排空已排队写
+  为一批：每写在自己的 guard savepoint 下 apply
+  （被拒写只回滚自己，同批合法写照常落地；旧
+  行为是整库 reload），随后一次 commit（journal
+  append + fsync）后才统一交付全部 ack——没有
+  ack 先于覆盖它的 fsync。batch/idem/事务/
+  lease/claim/fts/save_schema 保持旧路径。
+  commit 失败时已 apply 的写全部回 error（不
+  ack 未落盘写），被拒写保留自己的 error。
+- 聚集暂停：无暂停时批均值不足 3/8（leader 在
+  上批 ack 客户端的下一写到达前就排空，浪费
+  fsync）。仅当上一批 >1（并发已证）时 leader
+  排空前暂停至多 2ms 收集回程中的写；批为 1
+  后永不触发，顺序单写不付任何延迟窗口（单写
+  中位读数与基线同级，见下）。leader 任期上限
+  16 批后交接，防 leader 自己客户端被无限任期
+  饿死（其 ack 帧要等 handler 返回才写）。
+- checkpoint 延后：group commit 的 ack 路径只做
+  journal append + fsync（commit_gen
+  defer_checkpoint，明文 main）；欠下的 checkpoint
+  snapshot 由单飞后台线程在持续 idle 500ms（无
+  排队写、无 rw 等待者、无活跃 writer）或 journal
+  尾达 4x checkpoint 阈值硬界时在写锁内执行。
+  batch/import 路径保持 ack 内 checkpoint 节奏
+  （phase225 RSS 界不变）；sealed main 保持原
+  eviction/reseal 节奏。驻留由 4x 硬尾界住。
+- 混合读让行：rwlock 记录 readers_waiting，
+  leader 批间在有读者/非 group 写者排队时让行
+  2ms，写优先不再把读者饿满整个写运行（基线
+  混合读 max 即整个 wall）。
+- commit_stats op（可观测）：[commits; group
+  writes; max batch; checkpoints; apply_ms;
+  commit_ms; checkpoint_ms]，并发段 commits 与
+  writes 之比即 group commit 证据。
+
+逐项对比读数（合成 20000 行形、id 索引、同机；
+本机 fsync 当日抖动大，单 commit 13-33ms 跨轮
+浮动，报多轮范围与中位数）：
+- 并发写 8x50 row_put：基线 median wall
+  9339.8ms、p50 67-155ms、max 546-1570ms；
+  改后多轮 median wall 878-1930ms（末轮
+  889.8ms、p50 16.4-16.8ms、max 32-77ms），
+  1200 写只用 157-162 次 commit（批均值约
+  7.5、max_batch 8），apply 总计约 1-2ms、
+  commit 总计约 6.8s——瓶颈纯 fsync，合并后
+  fsync 次数降为约 1/7.5。sqlite WAL
+  synchronous=FULL（与 duck 同为 ack 前落盘
+  口径）同机 8 写进程 x50 median wall
+  9922.9ms、p50 约 24ms、max 8.7s（一写者
+  被饿死）；本项 duck wall 与 p50 均已反超。
+  sqlite synchronous=NORMAL（WAL 常用口径，
+  ack 只保进程崩溃、断电可丢末事务，弱于
+  duck）wall 288.6ms，不作同口径超越声称。
+- 单写延迟 3x50 顺序 row_put：基线
+  median-of-medians 28.2ms；改后多轮
+  13.2-29.4ms（fsync 抖动主导，聚集暂停从不
+  触发）；sqlite FULL 28.0ms。单写仍 fsync
+  界，与 sqlite FULL 同级。
+- 混合 4 读 x200 + 2 写 x50：基线读者 p50
+  0.23-0.25ms、p95 0.87-1.02ms、max
+  2058-2536ms（写优先饿读）；改后读者 p50
+  0.27-0.61ms、p95 16-39ms、max 18-90ms
+  ——长尾 max 降两个数量级，但 p95 变差：
+  读者现在排在批 commit 后等 fsync，而非
+  少数读者被饿满全程。sqlite FULL 混合读者
+  p50 0.016ms、max 0.2-77ms，WAL 读者不
+  阻塞，本项仍落后 sqlite。混合写者 max
+  仍有 300-958ms 单点停顿（同期读者 max
+  低，证明非锁长持；CPU 争用/fsync 尖峰），
+  未攻下，如实列。
+- checkpoint 压力（阈值压到 16KiB、顺序
+  x400）：基线 p50 23.3/p95 36.0/max
+  259.0ms；改后 ack commit 400 次、checkpoint
+  后台跑 1 次耗时 276-692ms（20k snapshot 重写+
+  fsync 本身贵），压力形 max 仍见 719-783ms
+  ——延后把压实移出 ack，但 idle 间隙后首写
+  或硬界触发时仍可能排在压实后，不声称本项
+  延迟已攻下。500ms 持续 idle 才压实后未再
+  单独量压力形 max（全量测试 bench 行可见）。
+- daemon RSS 守成：小 fixture idle VmHWM
+  4712-4752KiB < 4864 预算门（测试钉死）；
+  20k 形并发后 VmHWM 约 9.4-14.5MiB 跨轮
+  浮动。
+
+仍落后项（不掩盖）：混合读 p95/max 仍落后
+sqlite WAL（读者排批 commit）；单写 fsync 界
+与 sqlite FULL 同级、弱耐久 NORMAL 口径远快
+于 duck；checkpoint snapshot 本身约 276-692ms、
+触发时仍挡后续写；混合写者单点停顿未攻；
+embedded FTS 首次约 534ms、daemon FTS 约
+14.8ms/次高于 embedded 8.2ms、大 journal
+reload 百毫秒级、materialized 单键 O(n)、
+daemon FTS 后 RSS 224MB 级（phase251 口径，
+本阶段未复测不声称改善）。
+
+未验证/诚实界：真实 opencode.db 本体差分
+未满足（合成数据，未跑模型，未碰真实库/
+真实密钥）；FTS 真实语料同序未验、CJK 为
+超集偏离；Windows/macOS 真机未验（CI 草案
+未实跑，本阶段只验 Linux）；真断电耐久
+未验（kill-9 存活已钉死，见验证）；geopoly
+实验性无 oracle；全量 runtest 未跑（本地只
+跑 test_duck_*）；多机共享同一库文件不支持；
+不声称 lion 合并门槛满足，不声称全面超越
+sqlite——并发写 wall/p50 本阶段反超 sqlite
+FULL 同机读数，混合读、单写、checkpoint
+触发延迟仍落后或同级，如上逐项。
+
+验证：新增 test_duck_phase252（单写中位、
+并发写 8x50 三轮全 ack 与 median wall、
+commit_stats 批均值>=4/max_batch>=4、错误
+隔离（合法写 ack/非法写拒且数据完整）、混合
+读写全 ack、batch/事务路径、checkpoint 压力
+全 ack 且持久、ack 后 kill-9 daemon 重启
+200 写全存活、daemon 小 fixture RSS 预算门、
+PIE 钉死）27/27 ok。全量 test_duck_* 235 个
+可执行文件亲跑（OPENCODE_DUCK_DAEMON=off
+口径）13546 ok/0 fail，全绿（13519 + 27）。
+TMPDIR 钉 .tmp252 并清理。

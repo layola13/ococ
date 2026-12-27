@@ -1,4 +1,13 @@
-(* Phase 212: sealed attached databases.  [attach] of a
+(* Phase 252: group commit for concurrent single
+   write ops (see [group_write] at dispatch): writes
+   already queued when a commit runs share one
+   save-before-ack fsync (a 2ms gather pause arms
+   only under proven concurrency, never for a lone
+   writer), and a checkpoint snapshot owed by a
+   group commit is deferred past the ack to a
+   sustained idle point (hard bound 4x the
+   checkpoint threshold).  Phase 212:
+   sealed attached databases.  [attach] of a
    sealed (DUCKDB8) file -- or of a missing file while
    main is sealed / a sealed mode is declared -- gives
    the mount its own sealed session (Duck_sealed
@@ -333,17 +342,24 @@ type rwlock = {
   mutable readers : int;
   mutable writer : bool;
   mutable writers_waiting : int;
+  (* Phase 252: readers queued behind a writer, so the
+     group-commit leader can yield between batches
+     instead of starving them for a whole write run
+     (mixed-workload reader max was the whole run). *)
+  mutable readers_waiting : int;
 }
 
 let rw_create () =
   { m = Mutex.create (); c = Condition.create (); readers = 0;
-    writer = false; writers_waiting = 0 }
+    writer = false; writers_waiting = 0; readers_waiting = 0 }
 
 let rw_lock_read rw =
   Mutex.lock rw.m;
+  rw.readers_waiting <- rw.readers_waiting + 1;
   while rw.writer || rw.writers_waiting > 0 do
     Condition.wait rw.c rw.m
   done;
+  rw.readers_waiting <- rw.readers_waiting - 1;
   rw.readers <- rw.readers + 1;
   Mutex.unlock rw.m
 
@@ -376,6 +392,15 @@ let with_read rw f =
 let with_write rw f =
   rw_lock_write rw;
   Fun.protect ~finally:(fun () -> rw_unlock_write rw) f
+
+(* Phase 252 group-commit request: one queued single
+   write op awaiting the batch commit that acks it. *)
+type gc_request = {
+  gc_op : string;
+  gc_args : string list;
+  mutable gc_result :
+    (string list, D.classified_error) result option;
+}
 
 type server = {
   db_path : string;
@@ -423,6 +448,32 @@ type server = {
      dispatch stack frames (compacting inside commit
      could not free it). *)
   mutable compact_pending : bool;
+  (* Phase 252 group commit: queued single writes and
+     the leader flag (exactly one handler thread drains
+     the queue in batches; see [group_write]).  The
+     counters back the [commit_stats] op: successful
+     save-before-ack commits (all paths), group writes
+     processed, largest group batch, checkpoint
+     snapshots/evictions run. *)
+  gc_m : Mutex.t;
+  gc_c : Condition.t;
+  gc_queue : gc_request Queue.t;
+  mutable gc_leader : bool;
+  mutable stat_commits : int;
+  mutable stat_gc_writes : int;
+  mutable stat_gc_max_batch : int;
+  mutable stat_checkpoints : int;
+  mutable stat_gc_apply_ms : int;
+  mutable stat_gc_commit_ms : int;
+  (* Phase 252: size of the last group batch; the
+     gather pause below only arms when it exceeded
+     one, i.e. concurrent writers are proven, so a
+     lone sequential writer never pays it. *)
+  mutable gc_last_batch : int;
+  (* Phase 252: single-flight flag for the deferred
+     checkpoint thread (guarded by [gc_m]). *)
+  mutable gc_checkpoint_running : bool;
+  mutable stat_checkpoint_ms : int;
 }
 
 let daemon_idle_timeout_s () =
@@ -573,7 +624,20 @@ let checkpoint_threshold_bytes () =
    re-attaching mounts.  The sealed main flush saves
    the plaintext work file then seals the commit; the
    ack still waits for the commit marker. *)
-let commit srv =
+(* Phase 252: [commit_gen ~defer_checkpoint] is the
+   group-commit form.  With [defer_checkpoint] on a
+   plaintext main the ack path is the journal append +
+   fsync alone (the write is durable at that point,
+   exactly as an append below the checkpoint threshold
+   always was); a checkpoint snapshot the tail now owes
+   is reported as the second component instead of
+   running inside the ack, and a background thread
+   runs it after delivery, at a sustained idle point
+   or the 4x hard bound (see [group_write]).  Sealed mains
+   keep the existing in-commit eviction/reseal rhythm
+   and never report a deferred checkpoint.  Every
+   other caller uses [commit], unchanged. *)
+let commit_gen srv ~defer_checkpoint =
   (* Phase 225 memory: checkpoint threshold 256 KiB of
      journal (was 1 MiB), with the checkpoint folded
      into the save itself (one fsync, see
@@ -585,8 +649,11 @@ let commit srv =
      the post-save checkpoint below is only the sealed
      path and a retry for a tail the flush left. *)
   let checkpointed = ref false in
+  let checkpoint_due = ref false in
   let main_flush () =
     match srv.sealed with
+    | None when defer_checkpoint ->
+        D.save_classified srv.db srv.db_path
     | None -> (
         match
           D.save_checkpoint_evict_classified srv.db
@@ -594,6 +661,9 @@ let commit srv =
         with
         | Ok did ->
             checkpointed := did;
+            if did then
+              srv.stat_checkpoints <-
+                srv.stat_checkpoints + 1;
             Ok ()
         | Error _ as e -> e)
     | Some session -> (
@@ -611,6 +681,7 @@ let commit srv =
   match saved with
   | Ok () ->
       srv.dirty <- false;
+      srv.stat_commits <- srv.stat_commits + 1;
       (* Phase 219: bound bulk-write residency.  Once the
          journal tail crosses 1 MiB, compact it into the
          snapshot and evict resident rows before the ack,
@@ -662,7 +733,10 @@ let commit srv =
                   match
                     Duck_sealed.commit_work session srv.db_path
                   with
-                  | Ok () -> compact_heap ()
+                  | Ok () ->
+                      srv.stat_checkpoints <-
+                        srv.stat_checkpoints + 1;
+                      compact_heap ()
                   | Error _ -> ())
               | _ -> ())
            end
@@ -681,22 +755,38 @@ let commit srv =
                 written rows between reseals. *)
              srv.sealed_evict_mark <- committed;
              match sealed_evict_reload srv session with
-             | Ok () -> compact_heap ()
+             | Ok () ->
+                 srv.stat_checkpoints <-
+                   srv.stat_checkpoints + 1;
+                 compact_heap ()
              | Error _ -> ()
            end
        | None ->
            if !checkpointed then compact_heap ()
+           else if defer_checkpoint then begin
+             (* ack first; the checkpoint thread runs
+                at a sustained idle point / hard bound
+                after delivery *)
+             let _frames, tail_bytes = D.journal_stats srv.db in
+             if tail_bytes >= checkpoint_threshold_bytes ()
+             then checkpoint_due := true
+           end
            else
              match
                D.checkpoint_evict_classified srv.db
                  srv.db_path ~threshold_bytes:(checkpoint_threshold_bytes ())
              with
-             | Ok true -> compact_heap ()
+             | Ok true ->
+                 srv.stat_checkpoints <-
+                   srv.stat_checkpoints + 1;
+                 compact_heap ()
              | _ -> ());
-      Ok ()
+      (Ok (), !checkpoint_due)
   | Error _ as e ->
       ignore (reload srv);
-      e
+      (e, false)
+
+let commit srv = fst (commit_gen srv ~defer_checkpoint:false)
 
 let write_op srv result =
   match result with
@@ -1602,6 +1692,23 @@ let apply_op srv op args =
   let db = srv.db in
   match (op, args) with
   | "ping", [] -> Ok [ "pong" ]
+  | "commit_stats", [] ->
+      (* Phase 252 observability: [commits; group writes;
+         max group batch; checkpoints; apply_ms;
+         commit_ms; checkpoint_ms] since serve start.
+         Commits count every successful save-before-ack
+         (all paths); the group counters only count
+         [group_write] batches, so a concurrent-write
+         segment's commits-vs-writes ratio is the group
+         commit evidence. *)
+      Ok
+        [ string_of_int srv.stat_commits;
+          string_of_int srv.stat_gc_writes;
+          string_of_int srv.stat_gc_max_batch;
+          string_of_int srv.stat_checkpoints;
+          string_of_int srv.stat_gc_apply_ms;
+          string_of_int srv.stat_gc_commit_ms;
+          string_of_int srv.stat_checkpoint_ms ]
   | "identify", [] -> Ok [ srv.db_path ]
   | "kv_scan", [ prefix ] -> (
       match D.kv_scan_prefix_classified db prefix with
@@ -2105,7 +2212,7 @@ let batchable = function
   | "create_table_qualified" | "row_put_qualified"
   | "row_list_qualified" | "attached" | "row_get_qualified"
   | "row_replace_qualified" | "row_delete_keys_qualified"
-  | "row_delete_qualified" ->
+  | "row_delete_qualified" | "commit_stats" ->
       true
   | _ -> false
 
@@ -2663,7 +2770,7 @@ let is_read_op = function
   | "fts_list" | "fts_search" | "fts_bm25" | "fts_snippet"
   | "fts_highlight" | "fts_stats" | "row_list_qualified"
   | "row_list_stream" | "row_list_qualified_stream"
-  | "attached" | "row_get_qualified" ->
+  | "attached" | "row_get_qualified" | "commit_stats" ->
       true
   | _ -> false
 
@@ -2844,6 +2951,322 @@ let session_cleanup srv session =
   | None -> ()
   | Some _ -> ignore (txn_rollback srv session)
 
+(* ---- phase 252: group commit ----
+   Concurrent single write ops used to serialise on the
+   rw write lock, each paying its own save-before-ack
+   journal append + fsync (8 clients x50 row_put on the
+   20k shape: wall ~7.4-9.3s, put p50 ~100ms of pure
+   queueing; sqlite WAL synchronous=FULL same shape
+   wall ~9.9s with a starved writer).  Now a write op
+   outside a transaction enqueues itself; the first
+   arrival becomes leader and drains whatever is
+   already queued into one batch: apply each op under
+   its own guard savepoint (a refused op rolls back
+   alone, concurrent valid writes in the batch still
+   land -- previously a refusal reloaded the whole db),
+   then ONE commit (journal append + fsync) and only
+   then deliver every ack.  Durability is unchanged:
+   no ack is delivered before the fsync that covers
+   its write, and there is no delay window for a lone
+   writer -- a single write is a batch of one and
+   commits immediately, so single-write latency does
+   not regress.  Under proven concurrency (previous
+   batch larger than one) the leader pauses up to 2ms
+   before draining the next batch to collect writes
+   whose clients were acked in the previous batch and
+   are still on the socket round trip; measured
+   without it, batches averaged under 3 of 8 clients
+   because the leader drained before the acked
+   clients' next writes arrived, wasting fsyncs.  The
+   pause never arms after a batch of one, so
+   sequential single-write latency is untouched
+   (phase252 test pins both).  Batch frames, idem
+   and transactions keep their existing paths (a batch
+   already saves once; a transaction holds the lock
+   across frames); lease/claim/fts/save_schema writes
+   also stay on the old path (sidecar / read-modify-
+   write / attached-file save shapes).  A checkpoint
+   snapshot owed by a group commit is deferred past
+   the ack (commit_gen) to a single-flight background
+   thread that checkpoints only when the queue and
+   the rw waiters are empty, or when the journal tail
+   reaches 4x the checkpoint threshold, so sustained
+   write load does not pay snapshot rewrites in ack
+   latency while residency stays bounded by that hard
+   tail; the batch/import path keeps its in-ack
+   checkpoint rhythm (phase 225 RSS bound).  Between
+   batches the leader yields briefly when readers or
+   non-group writers are queued, so writer preference
+   cannot starve readers for a whole write run, and
+   leadership rotates after 16 batches so the leader's
+   own client is not starved by an endless tenure
+   (its ack frame is written only when its handler
+   returns). *)
+
+let is_group_write_op = function
+  | "kv_set" | "kv_delete" | "create_table" | "row_put"
+  | "row_replace" | "row_delete_keys" | "row_delete"
+  | "create_table_qualified" | "row_put_qualified"
+  | "row_replace_qualified" | "row_delete_keys_qualified"
+  | "row_delete_qualified" ->
+      true
+  | _ -> false
+
+let group_write srv op args =
+  let own = { gc_op = op; gc_args = args; gc_result = None } in
+  let deliver batch results =
+    Mutex.lock srv.gc_m;
+    List.iter2
+      (fun req result -> req.gc_result <- Some result)
+      batch results;
+    Condition.broadcast srv.gc_c;
+    Mutex.unlock srv.gc_m
+  in
+  (* Deferred checkpoint thread: waits for a sustained
+     idle point (no queued group writes and no rw
+     waiters for 500ms -- a momentary gap between two
+     sequential writes must not let the checkpoint
+     land in the next write's latency) or the 4x hard
+     tail bound, then checkpoints under the write
+     lock.  Single-flight via [gc_checkpoint_running];
+     a checkpoint failure is best-effort exactly as in
+     [commit] (the write is already durable, the next
+     due commit respawns). *)
+  let maybe_spawn_checkpoint () =
+    Mutex.lock srv.gc_m;
+    let spawn = not srv.gc_checkpoint_running in
+    if spawn then srv.gc_checkpoint_running <- true;
+    Mutex.unlock srv.gc_m;
+    if spawn then
+      ignore
+        (Thread.create
+           (fun () ->
+             let rec poll idle_polls =
+               let threshold =
+                 checkpoint_threshold_bytes ()
+               in
+               let _frames, tail_bytes =
+                 D.journal_stats srv.db
+               in
+               Mutex.lock srv.gc_m;
+               let queue_empty =
+                 Queue.is_empty srv.gc_queue
+               in
+               Mutex.unlock srv.gc_m;
+               Mutex.lock srv.rw.m;
+               let waiters =
+                 srv.rw.readers_waiting
+                 + srv.rw.writers_waiting
+                 + (if srv.rw.writer then 1 else 0)
+               in
+               Mutex.unlock srv.rw.m;
+               if
+                 tail_bytes >= 4 * threshold
+                 || (queue_empty && waiters = 0
+                     && idle_polls >= 100)
+               then begin
+                 rw_lock_write srv.rw;
+                 let ckpt_t0 = Unix.gettimeofday () in
+                 Fun.protect
+                   ~finally:(fun () ->
+                     srv.stat_checkpoint_ms <-
+                       srv.stat_checkpoint_ms
+                       + int_of_float
+                           ((Unix.gettimeofday () -. ckpt_t0)
+                            *. 1000.0);
+                     rw_unlock_write srv.rw)
+                   (fun () ->
+                     match
+                       D.checkpoint_evict_classified srv.db
+                         srv.db_path
+                         ~threshold_bytes:threshold
+                     with
+                     | Ok true ->
+                         srv.stat_checkpoints <-
+                           srv.stat_checkpoints + 1;
+                         srv.compact_pending <- true
+                     | _ -> ())
+               end
+               else begin
+                 Thread.delay 0.005;
+                 poll
+                   (if queue_empty && waiters = 0 then
+                      idle_polls + 1
+                    else 0)
+               end
+             in
+             (try poll 0 with _ -> ());
+             Mutex.lock srv.gc_m;
+             srv.gc_checkpoint_running <- false;
+             Mutex.unlock srv.gc_m)
+           ())
+  in
+  let run_batch batch =
+    rw_lock_write srv.rw;
+    Fun.protect
+      ~finally:(fun () -> rw_unlock_write srv.rw)
+      (fun () ->
+        let apply_t0 = Unix.gettimeofday () in
+        let applied =
+          List.map
+            (fun req ->
+              let result =
+                try
+                  with_guard srv (fun () ->
+                      apply_op srv req.gc_op req.gc_args)
+                with exn ->
+                  err D.Other_error
+                    ("group commit apply failed: "
+                     ^ Printexc.to_string exn)
+              in
+              (req, result))
+            batch
+        in
+        srv.stat_gc_apply_ms <-
+          srv.stat_gc_apply_ms
+          + int_of_float
+              ((Unix.gettimeofday () -. apply_t0) *. 1000.0);
+        let commit_t0 = Unix.gettimeofday () in
+        let results, checkpoint_due =
+          if srv.dirty then begin
+            let commit_result, due =
+              try commit_gen srv ~defer_checkpoint:true
+              with exn ->
+                ignore (reload srv);
+                ( err D.Other_error
+                    ("group commit save failed: "
+                     ^ Printexc.to_string exn),
+                  false )
+            in
+            match commit_result with
+            | Ok () -> (List.map snd applied, due)
+            | Error _ as e ->
+                (* commit already reloaded the acked
+                   state; applied-ok writes did not land
+                   and must not ack, refused ops keep
+                   their own error *)
+                ( List.map
+                    (fun (_req, result) ->
+                      match result with
+                      | Ok _ -> e
+                      | Error _ as refused -> refused)
+                    applied,
+                  false )
+          end
+          else (List.map snd applied, false)
+        in
+        srv.stat_gc_commit_ms <-
+          srv.stat_gc_commit_ms
+          + int_of_float
+              ((Unix.gettimeofday () -. commit_t0) *. 1000.0);
+        srv.stat_gc_writes <-
+          srv.stat_gc_writes + List.length batch;
+        srv.gc_last_batch <- List.length batch;
+        if List.length batch > srv.stat_gc_max_batch then
+          srv.stat_gc_max_batch <- List.length batch;
+        deliver batch results;
+        if checkpoint_due then maybe_spawn_checkpoint ())
+  in
+  let yield_to_waiters () =
+    Mutex.lock srv.rw.m;
+    let waiters =
+      srv.rw.readers_waiting + srv.rw.writers_waiting
+    in
+    Mutex.unlock srv.rw.m;
+    if waiters > 0 then Thread.delay 0.002
+  in
+  let drain () =
+    Mutex.lock srv.gc_m;
+    let batch = ref [] in
+    while not (Queue.is_empty srv.gc_queue) do
+      batch := Queue.pop srv.gc_queue :: !batch
+    done;
+    Mutex.unlock srv.gc_m;
+    List.rev !batch
+  in
+  (* Lead for at most 16 batches, then hand off so the
+     leader's own handler can write its ack frame and
+     take its next request; a queued waiter takes over
+     (see [wait_or_lead]). *)
+  let lead () =
+    let rec loop batches_done =
+      Mutex.lock srv.gc_m;
+      let empty = Queue.is_empty srv.gc_queue in
+      if empty || batches_done >= 16 then begin
+        srv.gc_leader <- false;
+        Condition.broadcast srv.gc_c
+      end;
+      Mutex.unlock srv.gc_m;
+      if empty || batches_done >= 16 then ()
+      else begin
+        let batch = drain () in
+        let batch =
+          if srv.gc_last_batch > 1 && List.length batch < 16
+          then begin
+            (* gather pause: concurrent writers proven,
+               collect the acked clients' next writes
+               still on the round trip (see header) *)
+            Thread.delay 0.002;
+            batch @ drain ()
+          end
+          else batch
+        in
+        run_batch batch;
+        yield_to_waiters ();
+        loop (batches_done + 1)
+      end
+    in
+    try loop 0
+    with exn ->
+      (* Never strand queued writers: hand leadership
+         back and error everything still queued that
+         has no result yet. *)
+      Mutex.lock srv.gc_m;
+      srv.gc_leader <- false;
+      let stranded = ref [] in
+      while not (Queue.is_empty srv.gc_queue) do
+        stranded := Queue.pop srv.gc_queue :: !stranded
+      done;
+      List.iter
+        (fun req ->
+          if req.gc_result = None then
+            req.gc_result <-
+              Some
+                (err D.Other_error
+                   ("group commit leader failed: "
+                    ^ Printexc.to_string exn)))
+        !stranded;
+      if own.gc_result = None then
+        own.gc_result <-
+          Some
+            (err D.Other_error
+               ("group commit leader failed: "
+                ^ Printexc.to_string exn));
+      Condition.broadcast srv.gc_c;
+      Mutex.unlock srv.gc_m
+  in
+  Mutex.lock srv.gc_m;
+  Queue.add own srv.gc_queue;
+  let rec wait_or_lead () =
+    match own.gc_result with
+    | Some result ->
+        Mutex.unlock srv.gc_m;
+        result
+    | None ->
+        if srv.gc_leader then begin
+          Condition.wait srv.gc_c srv.gc_m;
+          wait_or_lead ()
+        end
+        else begin
+          srv.gc_leader <- true;
+          Mutex.unlock srv.gc_m;
+          lead ();
+          Mutex.lock srv.gc_m;
+          wait_or_lead ()
+        end
+  in
+  wait_or_lead ()
+
 (* Run one frame's op under the lock discipline above
    and return the reply payload; the caller writes the
    frame after this returns (lock released, except a
@@ -2936,6 +3359,7 @@ let dispatch srv session op args =
           with exn ->
             ignore (reload srv);
             raise exn)
+  | _ when is_group_write_op op -> group_write srv op args
   | _ when is_write_op op ->
       with_write srv.rw (fun () ->
           try
@@ -3688,7 +4112,16 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
                    | None -> db_path);
               rw = rw_create (); txn_counter = 0;
               daemon_idle_s = daemon_idle_timeout_s ();
-              sealed_evict_mark = 0; compact_pending = false }
+              sealed_evict_mark = 0; compact_pending = false;
+              gc_m = Mutex.create ();
+              gc_c = Condition.create ();
+              gc_queue = Queue.create (); gc_leader = false;
+              stat_commits = 0; stat_gc_writes = 0;
+              stat_gc_max_batch = 0; stat_checkpoints = 0;
+              stat_gc_apply_ms = 0; stat_gc_commit_ms = 0;
+              gc_last_batch = 0;
+              gc_checkpoint_running = false;
+              stat_checkpoint_ms = 0 }
           in
           match reload srv with
           | Error _ as e -> e
