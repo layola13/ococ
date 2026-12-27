@@ -10478,6 +10478,128 @@ let a2c_bash_function_schema =
                       "Set to true to restart the bash \
                        session" ) ] ) ] ) ]
 
+(* Anthropic text editor tool: the same client-tool
+   shape as memory/bash above, in four dated versions.
+   text_editor_20241022 and text_editor_20250124 are
+   named str_replace_editor and carry view / create /
+   str_replace / insert / undo_edit, with the insert
+   text riding new_str (str_replace may omit new_str to
+   delete old_str); text_editor_20250429 renames the
+   tool to str_replace_based_edit_tool, drops undo_edit
+   and gives insert its own insert_text;
+   text_editor_20250728 is otherwise identical and adds
+   the optional max_characters definition field capping
+   how much of a file view returns. Every command takes
+   path; view may take view_range. Flattening a
+   definition to a bare function with empty parameters
+   leaves a non-Anthropic model unable to emit a
+   command, so each version rides the canonical form:
+   verbatim Anthropic definition kept (cache_control,
+   max_characters and any unknown field included),
+   equivalent function declaration below on
+   Chat/Responses/Gemini, exact-schema function
+   recognised on re-entry. Sibling versions share name
+   and command set, so the synthesised schema names its
+   version in the command description -- that is what
+   lets exact-schema recognition restore the version
+   the declaration came from instead of a sibling. A
+   custom tool merely sharing an editor name, or a
+   versioned type under the other era's name, is never
+   rewritten. *)
+let a2c_text_editor_function_description undo =
+  if undo then
+    "Text editor tool: view and modify text files. \
+     Commands: view (path, optional view_range), create \
+     (path, file_text), str_replace (path, old_str, \
+     optional new_str), insert (path, insert_line, \
+     new_str), undo_edit (path). View a file before \
+     editing it; old_str must match exactly, including \
+     whitespace and indentation."
+  else
+    "Text editor tool: view and modify text files. \
+     Commands: view (path, optional view_range), create \
+     (path, file_text), str_replace (path, old_str, \
+     new_str), insert (path, insert_line, insert_text). \
+     View a file before editing it; old_str must match \
+     exactly, including whitespace and indentation."
+
+let a2c_text_editor_function_schema type_ undo =
+  let string_field description =
+    Json.Object
+      [ ("type", Json.String "string");
+        ("description", Json.String description) ]
+  in
+  let commands =
+    [ "view"; "create"; "str_replace"; "insert" ]
+    @ if undo then [ "undo_edit" ] else []
+  in
+  Json.Object
+    [ ("type", Json.String "object");
+      ( "properties",
+        Json.Object
+          ([ ( "command",
+               Json.Object
+                 [ ("type", Json.String "string");
+                   ( "description",
+                     Json.String
+                       ("The command to run (Anthropic "
+                       ^ type_ ^ ")") );
+                   ( "enum",
+                     Json.Array
+                       (List.map
+                          (fun command -> Json.String command)
+                          commands) ) ] );
+             ( "path",
+               string_field
+                 "Absolute path to the file or directory" );
+             ( "view_range",
+               Json.Object
+                 [ ("type", Json.String "array");
+                   ( "items",
+                     Json.Object
+                       [ ("type", Json.String "integer") ] );
+                   ( "description",
+                     Json.String
+                       "[start_line, end_line] for view; \
+                        1-indexed, end_line -1 means to end \
+                        of file; files only, not \
+                        directories" ) ] );
+             ( "file_text",
+               string_field "File contents for create" );
+             ( "old_str",
+               string_field
+                 "Exact text to replace for str_replace \
+                  (must match exactly, including \
+                  whitespace and indentation)" );
+             ( "new_str",
+               string_field
+                 (if undo then
+                    "Replacement text for str_replace \
+                     (omit to delete old_str); text to \
+                     insert for insert"
+                  else "Replacement text for str_replace") );
+             ( "insert_line",
+               Json.Object
+                 [ ("type", Json.String "integer");
+                   ( "description",
+                     Json.String
+                       "Insert after this line (0 = \
+                        beginning of file)" ) ] ) ]
+          @
+          if undo then []
+          else
+            [ ( "insert_text",
+                string_field "Text to insert for insert" ) ]) );
+      ( "required",
+        Json.Array [ Json.String "command"; Json.String "path" ] )
+    ]
+
+let a2c_text_editor_client_tool type_ name undo =
+  ( type_,
+    name,
+    a2c_text_editor_function_description undo,
+    a2c_text_editor_function_schema type_ undo )
+
 (* versioned Anthropic client tools whose definition is
    schema-less: (type, name, synthesised function
    description, synthesised function schema) *)
@@ -10489,17 +10611,39 @@ let a2c_client_tools =
     ( a2c_bash_tool_type,
       "bash",
       a2c_bash_function_description,
-      a2c_bash_function_schema ) ]
+      a2c_bash_function_schema );
+    a2c_text_editor_client_tool "text_editor_20241022"
+      "str_replace_editor" true;
+    a2c_text_editor_client_tool "text_editor_20250124"
+      "str_replace_editor" true;
+    a2c_text_editor_client_tool "text_editor_20250429"
+      "str_replace_based_edit_tool" false;
+    a2c_text_editor_client_tool "text_editor_20250728"
+      "str_replace_based_edit_tool" false ]
 
 (* the synthesised function declaration for a native
    client-tool entry {type:<versioned>, name:<name>}, if
-   the entry is one *)
+   the entry is one; a text_editor_20250728
+   max_characters cap rides the description, since a
+   function declaration has no definition field for it *)
 let a2c_client_tool_function tool name =
   match get_string "type" tool with
   | Some type_ ->
       List.find_map
         (fun (tool_type, tool_name, description, schema) ->
           if tool_type = type_ && tool_name = name then
+            let description =
+              match
+                ( type_ = "text_editor_20250728",
+                  get_int "max_characters" tool )
+              with
+              | true, Some max_characters ->
+                  description
+                  ^ " Truncate view output to at most "
+                  ^ string_of_int max_characters
+                  ^ " characters (max_characters)."
+              | _ -> description
+            in
             Some (description, schema)
           else None)
         a2c_client_tools
