@@ -7472,12 +7472,17 @@ let async_image_result ~submit_url ~headers ~query_key ~submit_status
 
 type a2c_part =
   (* text, cache_control, annotations: citation objects
-     (url_citation / file_citation / ...) carried verbatim
-     from Chat text parts and Responses input_text /
-     output_text parts; Chat and Responses re-emit them,
-     Anthropic and Gemini have no annotation spelling, so
-     those emits append a visible citation line instead of
-     dropping them silently *)
+     carried verbatim from Chat text parts, Responses
+     input_text / output_text parts (url_citation /
+     file_citation / ...) and Anthropic text blocks
+     (native citations array: char_location /
+     page_location / content_block_location /
+     search_result_location / web_search_result_location);
+     Chat and Responses re-emit them as annotations, the
+     Anthropic emit restores native-shaped elements to the
+     text block citations array and appends a visible
+     citation line for the rest, Gemini appends a visible
+     citation line instead of dropping them silently *)
   | A2c_text of string * Json.t option * Json.t list
   (* refusal: assistant refusal text, cache_control.
      Chat and Responses spell it {type:refusal,
@@ -7575,28 +7580,62 @@ let a2c_parse_arguments value =
   | Ok _ -> Json.Object []
   | Error _ -> Json.Object [ ("input", Json.String value) ]
 
-(* annotations array on a text part, verbatim; absent or
-   non-array means none *)
+(* Anthropic native text-citation shapes (the citations
+   array on an assistant text block); every other
+   annotation shape (url_citation / file_citation / ...)
+   has no Anthropic spelling *)
+let a2c_is_anthropic_citation annotation =
+  List.mem (get_string "type" annotation)
+    [ Some "char_location"; Some "page_location";
+      Some "content_block_location";
+      Some "search_result_location";
+      Some "web_search_result_location" ]
+
+(* annotations + native citations arrays on a text part,
+   verbatim (no field dropped, order kept); absent or
+   non-array means none. A document block's citations
+   {enabled} object is not an array and never lands here:
+   document blocks parse through a2c_document_of_json. *)
 let a2c_annotations_of item =
-  match get "annotations" item with
-  | Some (Json.Array items) -> items
+  let array_field name =
+    match get name item with
+    | Some (Json.Array items) -> items
+    | _ -> []
+  in
+  array_field "annotations" @ array_field "citations"
+
+(* split canonical annotations into Anthropic-native
+   citations and the rest, order kept in both *)
+let a2c_partition_citations annotations =
+  List.partition a2c_is_anthropic_citation annotations
+
+(* every annotation/citation on a content-part array,
+   verbatim, in part order (result parse) *)
+let a2c_annotations_of_parts = function
+  | Some (Json.Array items) ->
+      List.concat_map a2c_annotations_of items
   | _ -> []
 
 (* visible citation line for wires without an annotation
    spelling; an annotation with no title/url/file field
-   rides as its compact JSON rather than vanishing *)
+   rides as its compact JSON rather than vanishing.
+   Anthropic native citations read out through
+   document_title (char/page/content-block locations) or
+   title+url (web search results); a bare cited_text
+   rides as a short excerpt instead of the whole JSON. *)
 let a2c_annotation_citation annotation =
   let nonempty = function
     | Some text when text <> "" -> Some text
     | _ -> None
   in
+  let first_field names =
+    List.find_map
+      (fun name -> nonempty (get_string name annotation))
+      names
+  in
   let title =
-    match nonempty (get_string "title" annotation) with
-    | Some _ as value -> value
-    | None -> (
-        match nonempty (get_string "filename" annotation) with
-        | Some _ as value -> value
-        | None -> nonempty (get_string "name" annotation))
+    first_field
+      [ "title"; "filename"; "name"; "document_title" ]
   in
   let url = nonempty (get_string "url" annotation) in
   let file_id = nonempty (get_string "file_id" annotation) in
@@ -7608,8 +7647,27 @@ let a2c_annotation_citation annotation =
   | Some title, None, None -> "[Source: " ^ title ^ "]"
   | None, Some url, _ -> "[Source: " ^ url ^ "]"
   | None, None, Some file_id -> "[Source: file " ^ file_id ^ "]"
-  | None, None, None ->
-      "[Source: " ^ Json.to_string annotation ^ "]"
+  | None, None, None -> (
+      match nonempty (get_string "cited_text" annotation) with
+      | Some cited ->
+          let excerpt =
+            let limit = 80 in
+            if String.length cited <= limit then cited
+            else begin
+              (* back off to a UTF-8 boundary *)
+              let cut = ref limit in
+              while
+                !cut > 0
+                && Char.code cited.[!cut] land 0xC0 = 0x80
+              do
+                decr cut
+              done;
+              String.sub cited 0 !cut ^ "..."
+            end
+          in
+          "[Source: \"" ^ excerpt ^ "\"]"
+      | None ->
+          "[Source: " ^ Json.to_string annotation ^ "]")
 
 let a2c_text_with_citations text annotations =
   match annotations with
@@ -7634,6 +7692,23 @@ let a2c_chat_text_block text cache annotations =
     match cache with
     | Some cache -> [ ("cache_control", cache) ]
     | None -> [])
+
+(* Anthropic wire text block: native-shaped annotations
+   restore verbatim into the citations array, the rest
+   degrade to visible citation lines in the text; the
+   citations key appears only when native citations are
+   present, so an unannotated block is byte-identical to
+   before *)
+let a2c_anthropic_text_block text annotations =
+  let native, other = a2c_partition_citations annotations in
+  Json.Object
+    ([ ( "type", Json.String "text" );
+       ( "text",
+         Json.String (a2c_text_with_citations text other) ) ]
+    @
+    match native with
+    | [] -> []
+    | _ -> [ ("citations", Json.Array native) ])
 
 let a2c_content_text parts =
   String.concat "\n"
@@ -8329,10 +8404,10 @@ let a2c_translate_request body model =
                     | None -> get_string "thinking" part
                   in
                   let text = Option.value text ~default:"" in
-                  if text <> "" then
+                  let annotations = a2c_annotations_of part in
+                  if text <> "" || annotations <> [] then
                     parts :=
-                      A2c_text
-                        (text, cache, a2c_annotations_of part)
+                      A2c_text (text, cache, annotations)
                       :: !parts
               | Some ("image" | "image_url") ->
                   let source =
@@ -8834,6 +8909,10 @@ let a2c_translate_response raw fallback_model tool_names =
         | None -> get_string "reasoning" message
       in
       let text = a2c_content_value_text (get "content" message) in
+      let annotations =
+        a2c_annotations_of message
+        @ a2c_annotations_of_parts (get "content" message)
+      in
       let content =
         (match reasoning with
          | Some reasoning when reasoning <> "" ->
@@ -8842,10 +8921,8 @@ let a2c_translate_response raw fallback_model tool_names =
                    ("thinking", Json.String reasoning);
                    ("signature", Json.String "relay") ] ]
          | _ -> [])
-        @ (if text <> "" then
-             [ Json.Object
-                 [ ("type", Json.String "text");
-                   ("text", Json.String text) ] ]
+        @ (if text <> "" || annotations <> [] then
+             [ a2c_anthropic_text_block text annotations ]
            else [])
         @ List.map
             (fun call ->
@@ -9098,21 +9175,21 @@ let a2c_stream_dispatch state data =
         | Some _ as reason -> state.a2c_finish_reason <- reason
         | None -> ()
       end;
+      let ensure_text_block () =
+        match state.a2c_text_block with
+        | Some index
+          when not (List.mem index state.a2c_closed_blocks) ->
+            index
+        | _ ->
+            let index =
+              start_block "text" [ ("text", Json.String "") ]
+            in
+            state.a2c_text_block <- Some index;
+            index
+      in
       let text = a2c_content_value_text (get "content" delta) in
       if text <> "" then begin
-        let index =
-          match state.a2c_text_block with
-          | Some index
-            when not
-                   (List.mem index state.a2c_closed_blocks) ->
-              index
-          | _ ->
-              let index =
-                start_block "text" [ ("text", Json.String "") ]
-              in
-              state.a2c_text_block <- Some index;
-              index
-        in
+        let index = ensure_text_block () in
         Buffer.add_string out
           (a2c_sse_event "content_block_delta"
              [ ("index", num_int index);
@@ -9121,6 +9198,45 @@ let a2c_stream_dispatch state data =
                    [ ("type", Json.String "text_delta");
                      ("text", Json.String text) ] ) ])
       end;
+      (* delta annotations: native Anthropic citations
+         stream back as citations_delta on the text block,
+         the rest as a visible citation line *)
+      let annotations =
+        a2c_annotations_of delta
+        @ a2c_annotations_of_parts (get "content" delta)
+      in
+      List.iter
+        (fun annotation ->
+          let had_text_block =
+            match state.a2c_text_block with
+            | Some index ->
+                not (List.mem index state.a2c_closed_blocks)
+            | None -> false
+          in
+          let index = ensure_text_block () in
+          if a2c_is_anthropic_citation annotation then
+            Buffer.add_string out
+              (a2c_sse_event "content_block_delta"
+                 [ ("index", num_int index);
+                   ( "delta",
+                     Json.Object
+                       [ ( "type",
+                           Json.String "citations_delta" );
+                         ("citation", annotation) ] ) ])
+          else
+            Buffer.add_string out
+              (a2c_sse_event "content_block_delta"
+                 [ ("index", num_int index);
+                   ( "delta",
+                     Json.Object
+                       [ ("type", Json.String "text_delta");
+                         ( "text",
+                           Json.String
+                             ((if had_text_block then "\n"
+                               else "")
+                             ^ a2c_annotation_citation
+                                 annotation) ) ] ) ]))
+        annotations;
       let reasoning =
         match get_string "reasoning_content" delta with
         | Some _ as value -> value
@@ -9382,6 +9498,9 @@ type xp_request = {
 type xp_result = {
   xp_r_model : string;
   xp_r_text : string;
+  (* citation objects verbatim: Anthropic native citations
+     and/or Chat/Responses annotations on the result text *)
+  xp_r_annotations : Json.t list;
   xp_r_reasoning : string option;
   xp_r_tool_calls : a2c_tool_call list;
   xp_r_input_tokens : Json.t;
@@ -9483,11 +9602,12 @@ let xp_parse_anthropic record model =
                 | Some _ as v -> v
                 | None -> get_string "thinking" part
               in
+              let annotations = a2c_annotations_of part in
               (match text with
-               | Some text when text <> "" ->
+               | Some text
+                 when text <> "" || annotations <> [] ->
                    parts :=
-                      A2c_text
-                        (text, None, a2c_annotations_of part)
+                      A2c_text (text, None, annotations)
                       :: !parts
                | _ -> ())
           | Some
@@ -10205,33 +10325,74 @@ let xp_emit_anthropic req =
     (fun message ->
       if message.a2c_role = "tool" then
         (* tool_result content is a block array when the
-           result carries images, plain text otherwise *)
+           result carries images or annotated text (native
+           citations restore on their text block, the rest
+           stay visible), plain text otherwise *)
         let content =
-          let images =
-            List.filter_map
+          let annotated =
+            List.exists
               (function
-                | A2c_image (url, _) ->
-                    Some (xp_anthropic_image_block url)
-                | A2c_document
-                    (url, filename, cache, context, citations) ->
-                    Some
-                      (xp_anthropic_document_block url filename
-                         cache context citations)
-                | A2c_audio _ | A2c_video _ | A2c_text _
-                | A2c_refusal _ -> None)
+                | A2c_text (_, _, annotations) ->
+                    annotations <> []
+                | _ -> false)
               message.a2c_parts
           in
-          if images = [] then
-            Json.String (a2c_content_text message.a2c_parts)
-          else
-            let text = a2c_content_text message.a2c_parts in
+          if annotated then
             Json.Array
-              ((if text = "" then []
-                else
-                  [ Json.Object
-                      [ ("type", Json.String "text");
-                        ("text", Json.String text) ] ])
-              @ images)
+              (List.map
+                 (function
+                   | A2c_text (text, _, annotations) ->
+                       a2c_anthropic_text_block text
+                         annotations
+                   | A2c_refusal (text, _) ->
+                       Json.Object
+                         [ ("type", Json.String "text");
+                           ("text", Json.String text) ]
+                   | A2c_image (url, _) ->
+                       xp_anthropic_image_block url
+                   | A2c_audio _ ->
+                       Json.Object
+                         [ ("type", Json.String "text");
+                           ( "text",
+                             Json.String "[Audio attached]" ) ]
+                   | A2c_video (url, _) ->
+                       Json.Object
+                         [ ("type", Json.String "text");
+                           ( "text",
+                             Json.String
+                               (a2c_video_placeholder url) ) ]
+                   | A2c_document
+                       (url, filename, cache, context, citations)
+                     ->
+                       xp_anthropic_document_block url filename
+                         cache context citations)
+                 message.a2c_parts)
+          else
+            let images =
+              List.filter_map
+                (function
+                  | A2c_image (url, _) ->
+                      Some (xp_anthropic_image_block url)
+                  | A2c_document
+                      (url, filename, cache, context, citations) ->
+                      Some
+                        (xp_anthropic_document_block url filename
+                           cache context citations)
+                  | A2c_audio _ | A2c_video _ | A2c_text _
+                  | A2c_refusal _ -> None)
+                message.a2c_parts
+            in
+            if images = [] then
+              Json.String (a2c_content_text message.a2c_parts)
+            else
+              let text = a2c_content_text message.a2c_parts in
+              Json.Array
+                ((if text = "" then []
+                  else
+                    [ Json.Object
+                        [ ("type", Json.String "text");
+                          ("text", Json.String text) ] ])
+                @ images)
         in
         messages :=
           Json.Object
@@ -10255,12 +10416,7 @@ let xp_emit_anthropic req =
                     [ ("type", Json.String "text");
                       ("text", Json.String text) ]
               | A2c_text (text, _, annotations) ->
-                  Json.Object
-                    [ ("type", Json.String "text");
-                      ( "text",
-                        Json.String
-                          (a2c_text_with_citations text
-                             annotations) ) ]
+                  a2c_anthropic_text_block text annotations
               | A2c_image (url, _) ->
                   xp_anthropic_image_block url
               | A2c_audio _ ->
@@ -10685,6 +10841,9 @@ let xp_result_of_chat record fallback tool_names =
   { xp_r_model =
       Option.value (get_string "model" record) ~default:fallback;
     xp_r_text = a2c_content_value_text (get "content" message);
+    xp_r_annotations =
+      a2c_annotations_of message
+      @ a2c_annotations_of_parts (get "content" message);
     xp_r_reasoning =
       (match get_string "reasoning_content" message with
        | Some _ as v -> v
@@ -10707,6 +10866,7 @@ let xp_result_of_chat record fallback tool_names =
 let xp_result_of_responses record fallback tool_names =
   let text = Buffer.create 256 in
   let reasoning = Buffer.create 256 in
+  let annotations = ref [] in
   let tool_calls = ref [] in
   (match get "output" record with
    | Some (Json.Array items) ->
@@ -10714,6 +10874,10 @@ let xp_result_of_responses record fallback tool_names =
          (fun item ->
            match get_string "type" item with
            | Some "message" ->
+               annotations :=
+                 !annotations
+                 @ a2c_annotations_of_parts
+                     (get "content" item);
                (match get "content" item with
                 | Some (Json.Array parts) ->
                     List.iter
@@ -10795,11 +10959,15 @@ let xp_result_of_responses record fallback tool_names =
     xp_r_cached = xp_number_field [ "cached_tokens" ] details;
     xp_r_cache_write =
       xp_number_field [ "cache_write_tokens" ] details;
-    xp_r_finish = get_string "status" record }
+    xp_r_finish = get_string "status" record;
+    xp_r_annotations = !annotations }
 
 let xp_result_of_anthropic record fallback tool_names =
   let text = Buffer.create 256 in
   let reasoning = Buffer.create 256 in
+  let annotations =
+    a2c_annotations_of_parts (get "content" record)
+  in
   let tool_calls = ref [] in
   (match get "content" record with
    | Some (Json.Array blocks) ->
@@ -10855,7 +11023,8 @@ let xp_result_of_anthropic record fallback tool_names =
       xp_number_field [ "cache_read_input_tokens" ] usage;
     xp_r_cache_write =
       xp_number_field [ "cache_creation_input_tokens" ] usage;
-    xp_r_finish = get_string "stop_reason" record }
+    xp_r_finish = get_string "stop_reason" record;
+    xp_r_annotations = annotations }
 
 let xp_result_of_gemini record fallback _tool_names =
   let candidate =
@@ -10921,7 +11090,8 @@ let xp_result_of_gemini record fallback _tool_names =
     xp_r_cached =
       xp_number_field [ "cachedContentTokenCount" ] usage;
     xp_r_cache_write = None;
-    xp_r_finish = get_string "finishReason" candidate }
+    xp_r_finish = get_string "finishReason" candidate;
+    xp_r_annotations = [] }
 
 let xp_parse_result target raw fallback tool_names =
   match Json.parse raw with
@@ -10965,10 +11135,12 @@ let xp_emit_result_anthropic result =
                ("thinking", Json.String reasoning);
                ("signature", Json.String "relay") ] ]
      | _ -> [])
-    @ (if result.xp_r_text <> "" then
-         [ Json.Object
-             [ ("type", Json.String "text");
-               ("text", Json.String result.xp_r_text) ] ]
+    @ (if
+         result.xp_r_text <> ""
+         || result.xp_r_annotations <> []
+       then
+         [ a2c_anthropic_text_block result.xp_r_text
+             result.xp_r_annotations ]
        else [])
     @ List.map
         (fun call ->
@@ -11016,6 +11188,10 @@ let xp_emit_result_chat result =
        | Some reasoning when reasoning <> "" ->
            [ ("reasoning_content", Json.String reasoning) ]
        | _ -> [])
+    @ (match result.xp_r_annotations with
+       | [] -> []
+       | annotations ->
+           [ ("annotations", Json.Array annotations) ])
     @
     if result.xp_r_tool_calls = [] then []
     else
@@ -11073,7 +11249,10 @@ let xp_emit_result_responses result =
                          ("text", Json.String reasoning) ] ] ) ]
          ]
      | _ -> [])
-    @ (if result.xp_r_text <> "" || result.xp_r_tool_calls = []
+    @ (if
+         result.xp_r_text <> ""
+         || result.xp_r_annotations <> []
+         || result.xp_r_tool_calls = []
        then
          [ Json.Object
              [ ("type", Json.String "message");
@@ -11085,7 +11264,9 @@ let xp_emit_result_responses result =
                    [ Json.Object
                        [ ("type", Json.String "output_text");
                          ("text", Json.String result.xp_r_text);
-                         ("annotations", Json.Array []) ] ] ) ]
+                         ( "annotations",
+                           Json.Array result.xp_r_annotations )
+                       ] ] ) ]
          ]
        else [])
     @ List.map
@@ -11142,6 +11323,7 @@ let xp_translate_response target inbound raw fallback tool_names =
 
 type xp_event =
   | Xp_text of string
+  | Xp_annotations of Json.t list
   | Xp_reasoning of string
   | Xp_tool of int * string option * string option * string
   | Xp_meta of xp_result
@@ -11162,6 +11344,10 @@ let xp_events_of_chunk target record tool_names next_tool =
             [ Xp_reasoning
                 (Option.value (get_string "delta" record)
                    ~default:"") ]
+        | Some "response.output_text.annotation.added" -> (
+            match get "annotation" record with
+            | Some annotation -> [ Xp_annotations [ annotation ] ]
+            | None -> [])
         | Some "response.function_call_arguments.delta" ->
             let index =
               int_of_float
@@ -11235,6 +11421,12 @@ let xp_events_of_chunk target record tool_names next_tool =
                       a2c_resolve_tool_name tool_names
                         (get_string "name" block),
                       "" ) ]
+            | Some "text" -> (
+                (* a start block may already carry citations;
+                   later ones arrive as citations_delta *)
+                match a2c_annotations_of block with
+                | [] -> []
+                | annotations -> [ Xp_annotations annotations ])
             | _ -> [])
         | Some "content_block_delta" -> (
             let delta =
@@ -11249,6 +11441,10 @@ let xp_events_of_chunk target record tool_names next_tool =
                 [ Xp_reasoning
                     (Option.value (get_string "thinking" delta)
                        ~default:"") ]
+            | Some "citations_delta" -> (
+                match get "citation" delta with
+                | Some citation -> [ Xp_annotations [ citation ] ]
+                | None -> [])
             | Some "input_json_delta" ->
                 let index =
                   int_of_float
@@ -11271,6 +11467,7 @@ let xp_events_of_chunk target record tool_names next_tool =
             in
             [ Xp_meta
                 { xp_r_model = ""; xp_r_text = "";
+                  xp_r_annotations = [];
                   xp_r_reasoning = None; xp_r_tool_calls = [];
                   xp_r_input_tokens =
                     Option.value
@@ -11351,7 +11548,8 @@ let xp_events_of_chunk target record tool_names next_tool =
                   Option.value
                     (get_string "modelVersion" record)
                     ~default:"";
-                xp_r_text = ""; xp_r_reasoning = None;
+                xp_r_text = ""; xp_r_annotations = [];
+                xp_r_reasoning = None;
                 xp_r_tool_calls = [];
                 xp_r_input_tokens =
                   Option.value
@@ -11392,6 +11590,12 @@ let xp_events_of_chunk target record tool_names next_tool =
          | _ -> ());
         let text = a2c_content_value_text (get "content" delta) in
         if text <> "" then events := Xp_text text :: !events;
+        let annotations =
+          a2c_annotations_of delta
+          @ a2c_annotations_of_parts (get "content" delta)
+        in
+        if annotations <> [] then
+          events := Xp_annotations annotations :: !events;
         (match get "tool_calls" delta with
          | Some (Json.Array calls) ->
              List.iter
@@ -11445,6 +11649,7 @@ type xp_stream = {
   mutable xp_next_tool : int;
   mutable xp_failed : bool;
   mutable xp_text_acc : string;
+  mutable xp_annotations_acc : Json.t list;
   mutable xp_reasoning_acc : string;
   mutable xp_tools_acc :
     (int * string option * string option * string) list;
@@ -11466,6 +11671,7 @@ let xp_stream_create inbound target model tool_names =
       xp_model = model; xp_tool_names = tool_names;
       xp_a2c = a2c; xp_frame = []; xp_next_tool = 0;
       xp_failed = false; xp_text_acc = "";
+      xp_annotations_acc = [];
       xp_reasoning_acc = ""; xp_tools_acc = [];
       xp_meta = None; xp_resp_started = false }
   in
@@ -11513,6 +11719,11 @@ let xp_tool_acc_update state index id name arguments =
      | None -> state.xp_tools_acc @ [ entry ])
 
 let xp_emit_event state event =
+  (match event with
+   | Xp_annotations annotations ->
+       state.xp_annotations_acc <-
+         state.xp_annotations_acc @ annotations
+   | _ -> ());
   match state.xp_inbound with
   | "anthropic" -> (
       (* feed synthetic chat chunk into the a2c translator *)
@@ -11531,6 +11742,20 @@ let xp_emit_event state event =
                                     Json.Object
                                       [ ( "content",
                                           Json.String text ) ] );
+                                  ("finish_reason", Json.Null) ]
+                            ] ) ]))
+          | Xp_annotations annotations ->
+              a2c_stream_dispatch a2c
+                (Json.to_string
+                   (Json.Object
+                      [ ( "choices",
+                          Json.Array
+                            [ Json.Object
+                                [ ( "delta",
+                                    Json.Object
+                                      [ ( "annotations",
+                                          Json.Array annotations )
+                                      ] );
                                   ("finish_reason", Json.Null) ]
                             ] ) ]))
           | Xp_reasoning text ->
@@ -11629,6 +11854,27 @@ let xp_emit_event state event =
                   [ ( "type",
                       Json.String "response.output_text.delta" );
                     ("delta", Json.String text) ]))
+      | Xp_annotations annotations ->
+          let base =
+            List.length state.xp_annotations_acc
+            - List.length annotations
+          in
+          String.concat ""
+            (List.mapi
+               (fun offset annotation ->
+                 xp_sse
+                   (Json.to_string
+                      (Json.Object
+                         [ ( "type",
+                             Json.String
+                               "response.output_text.annotation.added"
+                           );
+                           ( "annotation_index",
+                             num_int (base + offset) );
+                           ("content_index", num_int 0);
+                           ("output_index", num_int 0);
+                           ("annotation", annotation) ])))
+               annotations)
       | Xp_reasoning text ->
           state.xp_reasoning_acc <-
             state.xp_reasoning_acc ^ text;
@@ -11697,6 +11943,11 @@ let xp_emit_event state event =
       | Xp_text text ->
           chunk
             (Json.Object [ ("content", Json.String text) ])
+            None None
+      | Xp_annotations annotations ->
+          chunk
+            (Json.Object
+               [ ("annotations", Json.Array annotations) ])
             None None
       | Xp_reasoning text ->
           chunk
@@ -11811,6 +12062,7 @@ let xp_stream_finish state =
           Option.value state.xp_meta
             ~default:
               { xp_r_model = state.xp_model; xp_r_text = "";
+                xp_r_annotations = [];
                 xp_r_reasoning = None; xp_r_tool_calls = [];
                 xp_r_input_tokens = num_int 0;
                 xp_r_output_tokens = num_int 0;
@@ -11823,6 +12075,10 @@ let xp_stream_finish state =
               (if meta.xp_r_model = "" then state.xp_model
                else meta.xp_r_model);
             xp_r_text = state.xp_text_acc;
+            xp_r_annotations =
+              (if meta.xp_r_annotations <> [] then
+                 meta.xp_r_annotations
+               else state.xp_annotations_acc);
             xp_r_reasoning =
               (if state.xp_reasoning_acc = "" then None
                else Some state.xp_reasoning_acc);
@@ -11851,6 +12107,7 @@ let xp_stream_finish state =
           Option.value state.xp_meta
             ~default:
               { xp_r_model = state.xp_model; xp_r_text = "";
+                xp_r_annotations = [];
                 xp_r_reasoning = None; xp_r_tool_calls = [];
                 xp_r_input_tokens = num_int 0;
                 xp_r_output_tokens = num_int 0;
