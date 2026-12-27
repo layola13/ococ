@@ -237326,5 +237326,792 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap603\"}]}";
         "{\"model\":\"m603\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f603\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D604 Provider_gemini thirty-first deep
+     boundary remainder (self-select): rotation
+     D601 gemini thirtieth/D602 ai_core
+     thirty-first/D603 openai thirtieth; explore
+     measured Provider_gemini 1117 lines with
+     thirty prior faces still has a full
+     remainder (180/256 values differ from D601
+     after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     thirty-first is taken. Pins flipped
+     spellings/shapes (604/1208 numerics, gen604
+     flips 215/215 gen574 pairs forward):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D601 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M604 = struct
+   module G604 = Provider_gemini let js604 = Provider_openai.json_to_string let obj604 f604 = Message.Object f604
+   let str604 s604 = Message.String s604 let b604 = string_of_bool
+   let asset604 source604 media_type604 : Ai_core.Media.asset = { source = source604; media_type = media_type604 }
+   let url604 url media_type604 = asset604 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type604 let ref604 provider id media_type604 =
+   asset604 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type604 let b64_604 data media_type604 =
+   asset604 (Ai_core.Media.Base64 { data; media_type = media_type604 }) media_type604
+   let bytes604 data media_type604 = asset604 (Ai_core.Media.Bytes { data; media_type = media_type604 })
+   media_type604 let try604 f604 = try js604 (f604 ()) with Failure m604 -> "Failure: " ^ m604
+   let req604 ?(model604 = "gemini-3-pro") msgs604 =
+   G604.default_request ~provider:"google" ~model:model604 msgs604 let contents604 ?model604 msgs604 =
+   js604 (Message.Array (G604.lower_contents (req604 ?model604 msgs604))) let call604 id604 name604 ?signature604
+   ?(input604 = obj604 [ ("a", Message.Int 1) ]) () : G604.tool_call =
+   { id = id604; name = name604; input = input604; signature = signature604 }
+   let asst604 ?(text604 = "") ?text_signature604 ?reasoning604 ?reasoning_signature604 ?(tool_calls604 = []) () =
+   G604.Assistant { text = text604; text_signature = text_signature604;
+   reasoning = reasoning604; reasoning_signature = reasoning_signature604; tool_calls = tool_calls604 }
+   let mcp604 asset604 = Ai_core.Content_part.Media { asset = asset604; filename = None; native = None }
+   let tcp604 t604 = Ai_core.Content_part.Text t604 let tool604 name604 : G604.tool =
+   Provider_openai.make_tool ~name:name604 ~description:("d-" ^ name604)
+   ~input_schema:(obj604 [ ("type", str604 "object") ]) () let err604 (e604 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e604.problem e604.message
+   (match e604.status with None -> "-" | Some i604 -> string_of_int i604) (Option.value e604.code ~default:"-")
+   (Option.value e604.body ~default:"-") (Option.value e604.cause ~default:"-") let native604 = function
+   | None -> "None" | Some l604 -> String.concat "," (List.map (fun (k604, v604) -> k604 ^ "=" ^ js604 v604) l604)
+   let usage604 = function | None -> "None" | Some u604 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u604.Turn.inputTokens with
+   | None -> "-" | Some f604 -> string_of_float f604) (match u604.outputTokens with
+   | None -> "-" | Some f604 -> string_of_float f604) (match u604.nonCachedInputTokens with
+   | None -> "-" | Some f604 -> string_of_float f604) (match u604.cacheReadInputTokens with
+   | None -> "-" | Some f604 -> string_of_float f604) (match u604.reasoningTokens with
+   | None -> "-" | Some f604 -> string_of_float f604) (match u604.totalTokens with
+   | None -> "-" | Some f604 -> string_of_float f604) (match u604.cost_usd with
+   | None -> "-" | Some f604 -> string_of_float f604) (Option.value u604.cost_source ~default:"-")
+   let norm_id604 id604 = if String.length id604 > 5 && String.sub id604 0 5 = "tool_" then "tool_GEN" else id604
+   let ev604 = function | Turn.Text_start t604 -> "Text_start " ^ t604.id | Turn.Text_delta t604 ->
+   "Text_delta " ^ t604.id ^ " " ^ t604.text ^ " native=" ^ native604 t604.native
+   | Turn.Text_end t604 -> "Text_end " ^ t604.id ^ " native=" ^ native604 t604.native
+   | Turn.Reasoning_start t604 -> "Reasoning_start " ^ t604.id | Turn.Reasoning_delta t604 ->
+   "Reasoning_delta " ^ t604.id ^ " " ^ t604.text ^ " native=" ^ native604 t604.native | Turn.Reasoning_end t604 ->
+   "Reasoning_end " ^ t604.id ^ " native=" ^ native604 t604.native | Turn.Tool_call t604 ->
+   "Tool_call " ^ norm_id604 t604.id ^ " " ^ t604.name ^ " " ^ js604 t604.input
+   ^ " native=" ^ native604 t604.native | Turn.Finish t604 ->
+   "Finish " ^ Turn.finish_reason_to_string t604.finish.reason
+   ^ " raw=" ^ Option.value t604.finish.raw ~default:"-" ^ " usage=" ^ usage604 t604.usage
+   ^ " native=" ^ native604 t604.native | Turn.Raw r604 -> "Raw " ^ js604 r604 | _ -> "Other" let evs604 = function
+   | Error e604 -> "Error " ^ err604 e604 | Ok es604 -> Printf.sprintf "Ok[%d] %s" (List.length es604)
+   (String.concat " | " (List.map ev604 es604))
+   let step1_604 payload604 = evs604 (G604.step (G604.create_parser ()) payload604) let seq604 payloads604 =
+   let parser604 = G604.create_parser () in
+   let steps604 = List.map (fun p604 -> evs604 (G604.step parser604 p604)) payloads604 in
+   String.concat " ;; " steps604 ^ " ;; finish: " ^ evs604 (Ok (G604.finish_events parser604))
+   let seqnr604 items604 = let parser604 = G604.create_parser () in let steps604 = List.map (fun item604 ->
+   match item604 with | `S s604 -> evs604 (G604.step parser604 s604)
+   | `N -> "next:" ^ evs604 (Ok (G604.next_request parser604))) items604 in String.concat " ;; " steps604
+   ^ " ;; finish: " ^ evs604 (Ok (G604.finish_events parser604)) let cand604 parts604 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts604 let gen604 r604 =
+   js604 (Option.value (G604.generation_config r604) ~default:Message.Null)
+   let body604 r604 = js604 (G604.body r604) let contains604 needle604 hay604 =
+   let n604 = String.length needle604 and h604 = String.length hay604 in let rec go604 i604 = i604 + n604 <= h604
+   && (String.sub hay604 i604 n604 = needle604 || go604 (i604 + 1)) in go604 0 let collected604 = ref []
+   let p604 _label604 value604 = let buf604 = Buffer.create (String.length value604) in String.iter (function
+   | '\n' -> Buffer.add_string buf604 "\\n" | '\t' -> Buffer.add_string buf604 "\\t"
+   | '\r' -> Buffer.add_string buf604 "\\r" | c604 -> Buffer.add_char buf604 c604) value604;
+   collected604 := Buffer.contents buf604 :: !collected604
+   let () =
+   (* A path consts (8) *)
+   p604 "path slash" (G604.path "m604;x"); p604 "path paren" (G604.path "m604(y)");
+   p604 "path star" (G604.path "m604&x"); p604 "path dquote" (G604.path "m604%q");
+   p604 "path models nested" (G604.path "models//m604");
+   p604 "consts base sentinel min" (G604.skip_thought_signature_validator ^ "|" ^ string_of_int (G604.min_thinking_budget + 1208)
+   ^ "|" ^ G604.default_base_url);
+   p604 "native keys order" (String.concat ";" (List.rev G604.native_keys));
+   p604 "lower starts edges" (G604.lower "GeMiNi604" ^ " " ^ b604 (G604.starts_with "gemini-604" "gemini")
+   ^ " " ^ b604 (G604.starts_with "" "") ^ " " ^ b604 (G604.starts_with "g604" "g604x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p604 ("routes " ^ m) (b604 (G604.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.604"; "gemini-2.5-pro-604x"; "gemini-2.5-flash_604"; "gemini-2.5;604";
+   "gemini-2.5,604"; "gemini-2.5(604)"; "gemini-2.5[604]"; "gemini-2.5<604>";
+   "gemini-2.5.6041"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash604"; "gemini-live604-2.5"; "Gemini-2.5-Pro604"; "gemini-2.5\t604" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p604 ("omits " ^ m) (b604 (G604.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-604x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-604-pro"; "gemma-6"; "gemini-1208"; "gemini-604 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro604"; "gemini-live-3-pro-604" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p604 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G604.fit_thinking_budget b m)))
+   [ (1208, Some 604); (604, Some 1208); (604, Some 576); (604, Some 566);
+   (32768, None); (32767, None); (-604, Some 604); (5, Some 604);
+   (604, Some (-1208)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p604 "escape quotes" (G604.escape_system_update_text "\"604\"&<>");
+   p604 "escape double amp" (G604.escape_system_update_text "&quot;604&quot;");
+   p604 "wrap space only" (String.escaped (G604.wrap_system_update " \t "));
+   p604 "wrap crlf" (String.escaped (G604.wrap_system_update "\ra604\nb604"));
+   p604 "text part sig empty" (js604 (G604.text_part ~signature:" " "v604 "));
+   p604 "text part empty sig" (js604 (G604.text_part ~signature:"s604" ""));
+   p604 "lower tool schema string" (js604 (G604.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str604 "604" ]) ())));
+   p604 "lower tool schema null" (js604 (G604.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p604 "lower tool schema float" (js604 (G604.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str604 "604") ())));
+   p604 "tool config required" (js604 (G604.lower_tool_config (G604.Function "f604 ")));
+   p604 "tool config none" (js604 (G604.lower_tool_config G604.Auto));
+   p604 "tool config function spaces" (js604 (G604.lower_tool_config (G604.Function " f604")));
+   p604 "escape unicode lt" (G604.escape_system_update_text "\240\159\152\128&604");
+   p604 "wrap nested tags" (G604.wrap_system_update "<<604>>");
+   p604 "lower tool desc empty" (js604 (G604.lower_tool
+   (Provider_openai.make_tool ~name:"f604" ~description:"" ~input_schema:(obj604 [ ("type", str604 "string604") ]) ())));
+   p604 "lower content part text" (js604 (G604.lower_content_part (tcp604 " ")));
+   (* F media part (16) *)
+   p604 "media video Gs mixed" (try604 (fun () -> G604.media_part (url604 "gs://b604/v604.avi" "video/x-msvideo")));
+   p604 "media image https url" (try604 (fun () -> G604.media_part (url604 "https://h604/i604.gif?x=604" "image/gif")));
+   p604 "media pdf http url" (try604 (fun () -> G604.media_part (url604 "http://h604/a604.wav" "audio/wav")));
+   p604 "media data uri video" (try604 (fun () -> G604.media_part (url604 "data:audio/mpeg;base64,AA604" "audio/mpeg")));
+   p604 "media ref google video" (try604 (fun () -> G604.media_part (ref604 "google" "files/604" "image/png")));
+   p604 "media bytes wav" (try604 (fun () -> G604.media_part (bytes604 "\137PNG604" "image/png")));
+   p604 "media b64 pdf" (try604 (fun () -> G604.media_part (b64_604 "AA604" "application/json")));
+   p604 "media url audio mp3" (try604 (fun () -> G604.media_part (url604 "gs://b604/a604.mp3" "audio/mpeg")));
+   p604 "media type svg" (try604 (fun () -> G604.media_part (b64_604 "AA604" "image/bmp")));
+   p604 "media type empty" (try604 (fun () -> G604.media_part (b64_604 "====" "image/png")));
+   p604 "media type slash only" (try604 (fun () -> G604.media_part (b64_604 "AA604" "/png")));
+   p604 "media bytes empty video" (try604 (fun () -> G604.media_part (bytes604 "" "audio/ogg")));
+   p604 "media ref other provider" (try604 (fun () -> G604.media_part (ref604 "anthropic" "file-604" "application/pdf")));
+   p604 "media gs pdf url" (try604 (fun () -> G604.media_part (url604 "gs://b604/d604.csv" "text/csv")));
+   p604 "media b64 webp" (try604 (fun () -> G604.media_part (b64_604 "AA604" "image/x-icon")));
+   p604 "media video gs query" (try604 (fun () -> G604.media_part (url604 "gs://b604/v604.mp4?x=604#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p604 "contents system only" (contents604 [ G604.System "s604"; G604.System "t604"; G604.System "u604" ]);
+   p604 "contents user assistant" (contents604 [ G604.User "u604"; G604.User "v604" ]);
+   p604 "contents reasoning sig" (contents604 [ asst604 ~reasoning604:"r604" () ]);
+   p604 "contents text sig reasoning sig" (contents604 [ asst604 ~text604:"t604" ~reasoning604:"r604" () ]);
+   p604 "contents user content media only" (contents604
+   [ G604.User_content [ mcp604 (b64_604 "AA604" "image/png"); tcp604 "x604" ] ]);
+   p604 "contents assistant content text only" ((try contents604 [ G604.Assistant_content [ mcp604 (b64_604 "AA604" "image/png") ] ] with Failure m604 -> "Failure: " ^ m604));
+   p604 "contents result then assistant" (contents604
+   [ G604.Tool_result { id = "c604"; name = "f"; content = "r604" }; asst604 ~text604:"a604" () ]);
+   p604 "contents system user system user" (contents604
+   [ G604.System "s604"; asst604 ~text604:"a604" (); G604.System "t604" ]);
+   p604 "contents reasoning sig only empty" (contents604 [ asst604 ~text_signature604:"ts604" ~reasoning_signature604:"rs604" () ]);
+   p604 "contents empty assistant" (contents604 [ G604.User "" ]);
+   p604 "contents user spaces" (contents604 [ G604.System "" ]);
+   p604 "contents system tab merge" (contents604 [ G604.User "\r604\t" ]);
+   p604 "contents two results diff" (contents604
+   [ G604.Tool_result { id = "c1"; name = "f"; content = "r604" };
+   G604.Tool_result { id = "c2"; name = "f"; content = "s604" } ]);
+   p604 "contents user content empty" (contents604 [ G604.User_content [] ]);
+   p604 "contents assistant content empty" (contents604 [ G604.Assistant_content [] ]);
+   p604 "contents live3 call keep" (contents604 ~model604:"gemini-4-pro"
+   [ asst604 ~tool_calls604:[ call604 "id604" "f" () ] () ]);
+   p604 "contents gemini2 call omit" (contents604 ~model604:"gemini-2-flash"
+   [ asst604 ~tool_calls604:[ call604 "id604" "f" () ] () ]);
+   p604 "contents user emoji" (contents604 [ G604.System "\240\159\152\128604 & \"q\"" ]);
+   p604 "contents system tags" (contents604 [ G604.User " 604 " ]);
+   p604 "contents assistant text spaces" (contents604 [ asst604 ~reasoning604:"\n604\t" () ]);
+   (* H calls results tool content (24) *)
+   p604 "calls four unsigned" (contents604 [ asst604 ~tool_calls604:
+   [ call604 "c1" "a" ~signature604:"s1" (); call604 "c2" "b" ~signature604:"s2" () ] () ]);
+   p604 "calls signed first only" (contents604 [ asst604 ~tool_calls604:
+   [ call604 "c1" "a" (); call604 "c2" "b" (); call604 "c3" "c" ~signature604:"s604" () ] () ]);
+   p604 "calls signed last only" (contents604 [ asst604 ~tool_calls604:
+   [ call604 "c1" "a" ~signature604:" " (); call604 "c2" "b" ~signature604:"\t" () ] () ]);
+   p604 "call input string" (contents604 [ asst604 ~tool_calls604:[ call604 "c604" "f" ~input604:(str604 "604") () ] () ]);
+   p604 "call input int" (contents604 [ asst604 ~tool_calls604:[ call604 "c604" "f" ~input604:(Message.Int 604) () ] () ]);
+   p604 "call input bool" (contents604 [ asst604 ~tool_calls604:[ call604 "c604" "f" ~input604:(Message.Bool true) () ] () ]);
+   p604 "call input nested array" (contents604 [ asst604 ~tool_calls604:[ call604 "c604" "f"
+   ~input604:(Message.Array [ Message.Int 604; str604 "x604" ]) () ] () ]);
+   p604 "result spaces content" (contents604 [ G604.Tool_result { id = "c604"; name = "f"; content = " " } ]);
+   p604 "result json like" (contents604 [ G604.Tool_result { id = "c604"; name = "f"; content = "{\"x\":604}" } ]);
+   p604 "results same id diff name" (contents604
+   [ G604.Tool_result { id = "c604"; name = "f"; content = "r604" };
+   G604.Tool_result { id = "c604"; name = "g"; content = "r604" } ]);
+   p604 "tool content media only modern" (contents604 [ G604.Tool_result_content { id = "c604"; name = "f";
+   content = [ mcp604 (b64_604 "AA604" "image/png") ] } ]);
+   p604 "tool content legacy text only" (contents604 ~model604:"gemini-2.5-pro"
+   [ G604.Tool_result_content { id = "c604"; name = "f"; content = [ tcp604 "a604"; mcp604 (b64_604 "AA604" "image/png") ] } ]);
+   p604 "pending flush by user" ((try contents604 [ G604.Tool_result_content { id = "c604"; name = "f";
+   content = [ mcp604 (url604 "gs://b604/v604.mp4" "video/mp4") ] }; asst604 ~text604:"next604" () ] with Failure m604 -> "Failure: " ^ m604));
+   p604 "pending flush by result" (contents604 [ G604.Tool_result_content { id = "c604"; name = "f";
+   content = [ mcp604 (b64_604 "AA604" "image/png") ] };
+   G604.User "u604" ]);
+   p604 "result omit gemini2" (contents604 ~model604:"gemini-2.5-flash"
+   [ G604.Tool_result { id = "c604"; name = "f"; content = "r604" } ]);
+   p604 "result keep gemini3" (contents604 ~model604:"gemini-4-pro"
+   [ G604.Tool_result { id = "c604"; name = "f"; content = "r604" } ]);
+   p604 "call name unicode" (contents604 [ asst604 ~tool_calls604:[ call604 "c604" "f604/g" () ] () ]);
+   p604 "call id spaces" (contents604 [ asst604 ~tool_calls604:[ call604 " c604 " "f604" () ] () ]);
+   p604 "result name empty" (contents604 [ G604.Tool_result { id = "c604"; name = ""; content = "r604" } ]);
+   p604 "tool content three texts" (contents604 [ G604.Tool_result_content { id = "c604"; name = "f";
+   content = [ mcp604 (b64_604 "AA604" "image/png"); mcp604 (b64_604 "BB604" "image/jpeg") ] } ]);
+   p604 "tool content media text media" (contents604 [ G604.Tool_result_content { id = "c604"; name = "f";
+   content = [ tcp604 "pre604"; mcp604 (b64_604 "AA604" "image/png") ] } ]);
+   p604 "tool content legacy bytes text" ((try contents604 ~model604:"gemini-2.5-flash"
+   [ G604.Tool_result_content { id = "c604"; name = "f"; content =
+   [ tcp604 "head604"; mcp604 (url604 "gs://b604/a604.mp3" "audio/mpeg") ] } ] with Failure m604 -> "Failure: " ^ m604));
+   p604 "tool content modern ref inline" ((try contents604 [ G604.Tool_result_content { id = "c604"; name = "f";
+   content = [ mcp604 (ref604 "google" "files/604" "image/png"); tcp604 "cap604" ] } ] with Failure m604 -> "Failure: " ^ m604));
+   p604 "calls text reasoning calls" (contents604 [ asst604 ~text604:"t604"
+   ~tool_calls604:[ call604 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req604 [ G604.User "hi604" ] in
+   p604 "gen temp zero" (gen604 { req0 with temperature = Some 0.604 });
+   p604 "gen temp negative" (gen604 { req0 with temperature = Some (-1.) });
+   p604 "gen top p one" (gen604 { req0 with top_p = Some 1. });
+   p604 "gen top k zero" (gen604 { req0 with top_k = Some 0 });
+   p604 "gen seed negative" (gen604 { req0 with seed = Some (-604) });
+   p604 "gen max zero" (gen604 { req0 with max_tokens = Some 0 });
+   p604 "gen penalties zero" (gen604 { req0 with frequency_penalty = Some (-0.604); presence_penalty = Some 0.604 });
+   p604 "gen stop empty list" (gen604 { req0 with stop = Some [ ""; "" ] });
+   p604 "gen stop one empty" (gen604 { req0 with stop = Some [ "a604"; "a604"; "b604" ] });
+   p604 "gen budget zero" (gen604 { req0 with options = { G604.default_options with thinking_config =
+   Some { G604.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p604 "gen budget negative" (gen604 { req0 with options = { G604.default_options with thinking_config =
+   Some { G604.thinking_budget = Some (-604); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p604 "gen include false" (gen604 { req0 with options = { G604.default_options with thinking_config =
+   Some { G604.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p604 "gen level high" (gen604 { req0 with options = { G604.default_options with thinking_config =
+   Some { G604.thinking_budget = None; include_thoughts = None; thinking_level = Some "low604" } } });
+   p604 "gen level High caps" (gen604 { req0 with options = { G604.default_options with thinking_config =
+   Some { G604.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p604 "gen level empty" (gen604 { req0 with options = { G604.default_options with thinking_config =
+   Some { G604.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p604 "body cached spaces" (body604 { req0 with options = { G604.default_options with cached_content = Some "cachedContents/abc604" } });
+   p604 "body tier flex" (body604 { req0 with options = { G604.default_options with service_tier = Some "flex604" } });
+   p604 "body tier unknown" (body604 { req0 with options = { G604.default_options with service_tier = Some "priority" } });
+   p604 "body labels empty key val" (body604 { req0 with options = { G604.default_options with
+   labels = [ ("", "v604"); ("k604", "") ] } });
+   p604 "body safety array" (body604 { req0 with options = { G604.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p604 "body safety null" (body604 { req0 with options = { G604.default_options with
+   safety_settings = Some Message.Null } });
+   p604 "body safety int" (body604 { req0 with options = { G604.default_options with
+   safety_settings = Some (Message.Int 604) } });
+   p604 "body system one empty" (body604 { req0 with system = [ ""; "" ] });
+   p604 "body tools two" (body604 { req0 with tools = [ tool604 "f604"; tool604 "g604" ] });
+   p604 "body choice required no tools" (body604 { req0 with tool_choice = Some G604.Auto });
+   p604 "body choice auto tools" (body604 { req0 with tools = [ tool604 "f604" ]; tool_choice = Some (G604.Function "f604") });
+   p604 "body model legacy" (body604 (req604 ~model604:"gemini-2.0-flash" [ G604.User "hi604" ]));
+   p604 "gen all fields" (gen604 { req0 with max_tokens = Some 1208; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 604; stop = Some [ "x604" ] });
+   (* J error of event (16) *)
+   let eoe s = err604 (G604.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p604 "err code 400 plain" (eoe {|{"error":{"message":"ia604","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p604 "err code 401" (eoe {|{"error":{"message":"ua604","code":401,"status":"UNAUTHENTICATED"}}|});
+   p604 "err code 403 plain" (eoe {|{"error":{"message":"pd604","code":403}}|});
+   p604 "err code 429 plain" (eoe {|{"error":{"message":"rl604","code":429}}|});
+   p604 "err code 500 plain" (eoe {|{"error":{"message":"int604","code":500}}|});
+   p604 "err code 502" (eoe {|{"error":{"message":"bg604","code":502}}|});
+   p604 "err code 503 no status" (eoe {|{"error":{"message":"de604","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p604 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc604","code":499}}|});
+   p604 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p604 "err code string numeric" (eoe {|{"error":{"message":"m604","code":"429"}}|});
+   p604 "err code float" (eoe {|{"error":{"message":"m604","code":400.5}}|});
+   p604 "err null fields" (eoe {|{"error":[]}|});
+   p604 "err empty object" (eoe {|{"error":604}|});
+   p604 "err details message" (eoe {|{"error":{"message":"m604","code":400,"details":[{"x":604}]}}|});
+   p604 "err status lowercase" (eoe {|{"error":{"message":"m604","code":400,"status":"invalid_argument"}}|});
+   p604 "err top level string" (eoe {|"e604"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G604.map_finish_reason r tc) in
+   p604 "fin stop no tools" (fin (Some "STOP") false);
+   p604 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p604 "fin safety no tools" (fin (Some "SAFETY") true);
+   p604 "fin recitation" (fin (Some "RECITATION") false);
+   p604 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p604 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p604 "fin spii" (fin (Some "SPII") false);
+   p604 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p604 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p604 "fin other" (fin (Some "OTHER") false);
+   p604 "fin unspecified no tools" (fin None false);
+   p604 "terminal stop" (match G604.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p604 "terminal max tokens" (match G604.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p604 "terminal other" (match G604.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p604 "terminal none" (match G604.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p604 "filtered recitation" (b604 (G604.content_filtered (Some "IMAGE_SAFETY")));
+   p604 "filtered blocklist" (b604 (G604.content_filtered (Some "SPII")));
+   p604 "filtered spii" (b604 (G604.content_filtered (Some "BLOCKLIST")));
+   p604 "filtered none" (b604 (G604.content_filtered (Some "MAX_TOKENS")));
+   p604 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G604.content_filter_reasons)
+   (List.length G604.error_finish_reasons) (List.length G604.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage604 (G604.map_usage (Stream.Json.parse_opt s)) in
+   p604 "usage prompt only" (mu {|{"promptTokenCount":1208,"candidatesTokenCount":604}|});
+   p604 "usage candidates only" (mu {|{"candidatesTokenCount":1208,"thoughtsTokenCount":604}|});
+   p604 "usage total only" (mu {|{"totalTokenCount":1208,"promptTokenCount":604}|});
+   p604 "usage thoughts only" (mu {|{"promptTokenCount":604,"cachedContentTokenCount":1208,"thoughtsTokenCount":604}|});
+   p604 "usage cached only" (mu {|{"toolUsePromptTokenCount":604,"thoughtsTokenCount":604,"candidatesTokenCount":604}|});
+   p604 "usage tooluse only" (mu {|{"promptTokenCount":-604,"candidatesTokenCount":604}|});
+   p604 "usage negative prompt" (mu {|{"totalTokenCount":604.9,"promptTokenCount":1208.5}|});
+   p604 "usage float counts" (mu {|{"promptTokenCount":604,"cost":604}|});
+   p604 "usage cost string" (mu {|{"trafficType":"ON_DEMAND604","promptTokenCount":604}|});
+   p604 "usage empty object" (mu {|null|});
+   p604 "usage null json" (mu {|{"promptTokenCount":604,"candidatesTokenCount":604,"totalTokenCount":1208,"cachedContentTokenCount":604,"thoughtsTokenCount":604,"toolUsePromptTokenCount":604,"cost":0.604}|});
+   p604 "usage extra fields" (mu {|{"candidatesTokenCount":604,"totalTokenCount":604}|});
+   let cont ss = usage604 (G604.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p604 "continued empty" (cont [ {|{"candidatesTokenCount":604,"cost":1.604}|} ]);
+   p604 "continued single" (cont [ {|{"promptTokenCount":604,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1208,"candidatesTokenCount":6}|}; {|{"promptTokenCount":604,"candidatesTokenCount":7}|} ]);
+   p604 "continued three cost" (cont
+   [ {|{"promptTokenCount":604,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p604 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":604,"totalTokenCount":1208}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":604}|} ]);
+   p604 "continued cached sum" (cont
+   [ {|{"promptTokenCount":604,"cost":0.604}|}; {|{"promptTokenCount":1208,"cost":0.444}|} ]);
+   p604 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":604}|}; {|{"candidatesTokenCount":1208}|} ]);
+   p604 "sum tokens empty" (match G604.sum_tokens [ Some 1208.; Some (-604.) ] with None -> "none" | Some f -> string_of_float f);
+   p604 "sum tokens single neg" (match G604.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p604 "step text finish same" (seq604
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi604","thought":true}]}}]}|} ]);
+   p604 "step call finish same" (seq604
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre604"},{"functionCall":{"id":"c604","name":"f","args":{"x":604}}}]}}]}|} ]);
+   p604 "step reasoning only frame" (step1_604 (cand604 {|{"thoughtSignature":"ts604"}|}));
+   p604 "step two calls same frame" (step1_604 (cand604
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":604}}}|}));
+   p604 "step thought sig only part" (step1_604 (cand604 {|{"text":"t604","thought":true,"thoughtSignature":"sig604"}|}));
+   p604 "step text empty no thought" (seq604 [ cand604 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p604 "step call args string" (step1_604 (cand604 {|{"functionCall":{"id":"c604","name":"f","args":"604"}}|}));
+   p604 "step call args int" (step1_604 (cand604 {|{"functionCall":{"id":"c604","name":"f","args":[604]}}|}));
+   p604 "step call args null" (step1_604 (cand604 {|{"functionCall":{"id":"c604","name":"f","args":null}}|}));
+   p604 "step call args array" (step1_604 (cand604 {|{"functionCall":{"id":604,"name":"f","args":{}}}|}));
+   p604 "step call id numeric" (step1_604 (cand604 {|{"functionCall":{"id":"c604","name":604,"args":{}}}|}));
+   p604 "step call name numeric" (step1_604 (cand604 {|{"functionCall":{"id":"c604","name":"f"}}|}));
+   p604 "step executable code part" (step1_604 (cand604 {|{"executableCode":{"language":"PYTHON","code":"x=604"}}|}));
+   p604 "step inline missing mime" (step1_604 (cand604 {|{"inlineData":{"data":"AA604"}}|}));
+   p604 "step inline missing data" (step1_604 (cand604 {|{"inlineData":{"mimeType":"image/png","data":604}}|}));
+   p604 "step file data part" (step1_604 (cand604 {|{"fileData":{"fileUri":"gs://b604/v604.mp4"}}|}));
+   p604 "step candidate index" (step1_604
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p604 "step finish numeric" (seq604 [ {|{"candidates":[{"finishReason":604}]}|} ]);
+   p604 "step usage only frame" (seq604 [ {|{"usageMetadata":"u604"}|} ]);
+   p604 "step feedback other" (seq604 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p604 "step error code string" (step1_604 {|{"error":{"message":"m604","code":503,"status":"UNAVAILABLE"}}|});
+   p604 "step candidates empty" (seq604 [ {|{"candidates":[{}]}|} ]);
+   p604 "step candidates null" (seq604 [ {|{"candidates":[604]}|} ]);
+   p604 "step top array" (step1_604 {|[]|});
+   p604 "step top number" (step1_604 {|604|});
+   p604 "step role MODEL caps" (step1_604 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi604"}]}}]}|});
+   p604 "step text thought false" (step1_604 (cand604 {|{"text":"hi604","thought":"true"}|}));
+   p604 "step text thought string" (step1_604 (cand604 {|{"text":"hi604"},{"functionCall":{"id":"c604","name":"f","args":{}},"thoughtSignature":"cs604"}|}));
+   (* N seq finish next sse (16) *)
+   p604 "seq text then error" (seq604 [ cand604 {|{"text":"hi604","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p604 "seq call finish max" (seq604 [ cand604 {|{"functionCall":{"id":"c604","name":"f","args":{}}}|};
+   {|{"error":{"message":"m604","code":500}}|} ]);
+   p604 "seq next before any" (seqnr604 [ `N; `S {|{"text":"hi604"}|}; `N ]);
+   p604 "seq next after finish" (seqnr604 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late604"}|} ]);
+   p604 "sse crlf" (evs604 (G604.parse_sse ("data: " ^ cand604 {|{"text":"hi604"}|} ^ "\r\n\r\n")));
+   p604 "sse multiline data" (evs604 (G604.parse_sse ("event: message604\ndata: " ^ cand604 {|{"text":"hi604"}|} ^ "\n\n")));
+   p604 "sse done marker" (evs604 (G604.parse_sse "data: [DONE] \n\n"));
+   p604 "sse empty body" (evs604 (G604.parse_sse ": only604\n\n"));
+   p604 "sse include raw error" (evs604 (G604.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m604\",\"code\":503}}\n\n"));
+   p604 "seq two finishes" (seq604 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p604 "seq feedback then finish" (seq604 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p604 "seq usage twice finish" (seq604
+   [ {|{"usageMetadata":{"promptTokenCount":604,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1208,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p604 "sse custom route valid" (evs604 (G604.parse_sse ~route:"vertex/generate604"
+   ("data: " ^ cand604 {|{"text":"hi604"}|} ^ "\n\n")));
+   p604 "sse custom metadata key" (evs604 (G604.parse_sse ~metadata_key:"vertex604"
+   ("data: " ^ cand604 {|{"text":"hi604"}|} ^ "\n\n")));
+   p604 "seq reasoning call sig" (seq604 [ cand604 {|{"text":"r604","thought":true,"thoughtSignature":"rs604"}|};
+   cand604 {|{"functionCall":{"id":"c604","name":"f","args":{}},"thoughtSignature":"cs604"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p604 "finish events empty parser" (evs604 (Ok (G604.finish_events (G604.create_parser ()))))
+   end in
+   let all604 = List.rev !M604.collected604 in
+   let slice604 a604 b604 =
+     List.filteri (fun i604 _ -> i604 >= a604 && i604 < b604) all604
+   in
+   check "D604 1 path consts"
+     (slice604 0 8 =
+      [
+        "/models/m604;x:streamGenerateContent?alt=sse";
+        "/models/m604(y):streamGenerateContent?alt=sse";
+        "/models/m604&x:streamGenerateContent?alt=sse";
+        "/models/m604%q:streamGenerateContent?alt=sse";
+        "/models/models//m604:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1720|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini604 false true true" ])
+   ;
+   check "D604 2 legacy suffix punct"
+     (slice604 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D604 3 legacy version caps"
+     (slice604 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D604 4 omits majors"
+     (slice604 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D604 5 omits live gemma"
+     (slice604 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D604 6 fit escape wrap"
+     (slice604 40 48 =
+      [
+        "512";
+        "604";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-604";
+        "5" ])
+   ;
+   check "D604 7 escape tool schema"
+     (slice604 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"604\"&amp;&lt;&gt;";
+        "&amp;quot;604&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra604\\nb604\\n</system-update>" ])
+   ;
+   check "D604 8 tool config media"
+     (slice604 56 64 =
+      [
+        "{\"text\":\"v604 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s604\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"604\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"604\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f604 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f604\"]}}" ])
+   ;
+   check "D604 9 media ref bytes"
+     (slice604 64 72 =
+      [
+        "\240\159\152\128&amp;604";
+        "<system-update>\\n&lt;&lt;604&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f604\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string604\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b604/v604.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D604 10 media types gs"
+     (slice604 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/604\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzYwNA==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA604\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA604\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA604\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D604 11 contents system sig"
+     (slice604 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA604\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b604/v604.mp4?x=604#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns604\\n</system-update>\"},{\"text\":\"<system-update>\\nt604\\n</system-update>\"},{\"text\":\"<system-update>\\nu604\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u604\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v604\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r604\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r604\",\"thought\":true},{\"text\":\"t604\"}]}]" ])
+   ;
+   check "D604 12 contents empty lists"
+     (slice604 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA604\"}},{\"text\":\"x604\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA604\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r604\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a604\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns604\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a604\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt604\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r604\\t\"}]}]" ])
+   ;
+   check "D604 13 contents omit emoji"
+     (slice604 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r604\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s604\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id604\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128604 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 604 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n604\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D604 14 calls signed inputs"
+     (slice604 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s604\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c604\",\"name\":\"f\",\"args\":\"604\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c604\",\"name\":\"f\",\"args\":604},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c604\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c604\",\"name\":\"f\",\"args\":[604,\"x604\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D604 15 call inputs results"
+     (slice604 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":604}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r604\"}}},{\"functionResponse\":{\"id\":\"c604\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r604\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA604\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a604\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA604\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b604/v604.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next604\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA604\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u604\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r604\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r604\"}}}]}]" ])
+   ;
+   check "D604 16 tool content pending"
+     (slice604 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c604\",\"name\":\"f604/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c604 \",\"name\":\"f604\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r604\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA604\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB604\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre604\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA604\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c604\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap604\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/604\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t604\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D604 17 result omit keep"
+     (slice604 128 136 =
+      [
+        "{\"temperature\":0.604}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-604}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.604,\"presencePenalty\":0.604}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D604 18 tool content order"
+     (slice604 136 144 =
+      [
+        "{\"stopSequences\":[\"a604\",\"a604\",\"b604\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-604,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low604\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc604\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}]}" ])
+   ;
+   check "D604 19 gen temp top seed"
+     (slice604 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"serviceTier\":\"flex604\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"labels\":{\"\":\"v604\",\"k604\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"safetySettings\":604}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f604\",\"description\":\"d-f604\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g604\",\"description\":\"d-g604\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D604 20 gen budget level body"
+     (slice604 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f604\",\"description\":\"d-f604\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f604\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi604\"}]}]}";
+        "{\"maxOutputTokens\":1208,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":604,\"stopSequences\":[\"x604\"]}";
+        "problem=invalid-request message=ia604 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia604\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua604 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua604\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd604 status=403 code=- body={\"error\":{\"message\":\"pd604\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl604 status=429 code=- body={\"error\":{\"message\":\"rl604\",\"code\":429}} cause=-" ])
+   ;
+   check "D604 21 body tier labels safety"
+     (slice604 160 168 =
+      [
+        "problem=internal message=int604 status=500 code=- body={\"error\":{\"message\":\"int604\",\"code\":500}} cause=-";
+        "problem=internal message=bg604 status=502 code=- body={\"error\":{\"message\":\"bg604\",\"code\":502}} cause=-";
+        "problem=internal message=de604 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de604\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc604 status=499 code=- body={\"error\":{\"message\":\"cc604\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m604 status=- code=429 body={\"error\":{\"message\":\"m604\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m604 status=400 code=- body={\"error\":{\"message\":\"m604\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D604 22 body system tools choice"
+     (slice604 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":604} cause=-";
+        "problem=invalid-request message=m604 status=400 code=- body={\"error\":{\"message\":\"m604\",\"code\":400,\"details\":[{\"x\":604}]}} cause=-";
+        "problem=invalid-request message=m604 status=400 code=invalid_argument body={\"error\":{\"message\":\"m604\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e604\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D604 23 error codes status"
+     (slice604 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D604 24 error fields top"
+     (slice604 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D604 25 finish mapping terminal"
+     (slice604 192 200 =
+      [
+        "in=1208. out=604. noncached=1208. cached=- reasoning=- total=1812. cost=- src=-";
+        "in=- out=1812. noncached=- cached=- reasoning=604. total=1812. cost=- src=-";
+        "in=604. out=- noncached=604. cached=- reasoning=- total=1208. cost=- src=-";
+        "in=604. out=- noncached=0. cached=1208. reasoning=604. total=604. cost=- src=-";
+        "in=604. out=1208. noncached=604. cached=- reasoning=604. total=1812. cost=- src=-";
+        "in=-604. out=604. noncached=-604. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1208.5 out=- noncached=1208.5 cached=- reasoning=- total=604.9 cost=- src=-";
+        "in=604. out=- noncached=604. cached=- reasoning=- total=604. cost=604. src=provider" ])
+   ;
+   check "D604 26 filtered usage single"
+     (slice604 200 208 =
+      [
+        "in=604. out=- noncached=604. cached=- reasoning=- total=604. cost=- src=-";
+        "None";
+        "in=1208. out=1208. noncached=604. cached=604. reasoning=604. total=1208. cost=0.604 src=provider";
+        "in=- out=604. noncached=- cached=- reasoning=- total=604. cost=- src=-";
+        "in=- out=604. noncached=- cached=- reasoning=- total=604. cost=1.604 src=provider";
+        "in=604. out=18. noncached=604. cached=- reasoning=- total=622. cost=- src=-";
+        "in=604. out=3. noncached=504. cached=100. reasoning=- total=607. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=654. total=- cost=- src=-" ])
+   ;
+   check "D604 27 usage combos continued"
+     (slice604 208 216 =
+      [
+        "in=604. out=- noncached=604. cached=- reasoning=- total=604. cost=1.048 src=provider";
+        "in=- out=1812. noncached=- cached=- reasoning=- total=1812. cost=- src=-";
+        "604.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi604 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre604 native=None | Text_end text-0 native=None | Tool_call c604 f {\"x\":604} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":604} native=None" ])
+   ;
+   check "D604 28 continued sum parser"
+     (slice604 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t604 native=google={\"thoughtSignature\":\"sig604\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c604 f \"604\" native=None";
+        "Ok[1] Tool_call c604 f [604] native=None";
+        "Ok[1] Tool_call c604 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c604 f {} native=None" ])
+   ;
+   check "D604 29 parser calls args"
+     (slice604 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA604\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":604}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D604 30 parser parts candidates"
+     (slice604 232 240 =
+      [
+        "Error problem=internal message=m604 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m604\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi604 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi604 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi604 native=None | Text_end text-0 native=None | Tool_call c604 f {} native=google={\"thoughtSignature\":\"cs604\"}" ])
+   ;
+   check "D604 31 seq next sse"
+     (slice604 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi604 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c604 f {} native=None ;; Error problem=internal message=m604 status=500 code=- body={\"error\":{\"message\":\"m604\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi604 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi604 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D604 32 sse seq text finish"
+     (slice604 248 256 =
+      [
+        "Error problem=internal message=m604 status=503 code=- body={\"error\":{\"message\":\"m604\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1208. out=2. noncached=1208. cached=- reasoning=- total=1210. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi604 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi604 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r604 native=google={\"thoughtSignature\":\"rs604\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs604\"} | Tool_call c604 f {} native=google={\"thoughtSignature\":\"cs604\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
