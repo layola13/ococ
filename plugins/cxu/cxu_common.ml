@@ -7473,6 +7473,8 @@ let async_image_result ~submit_url ~headers ~query_key ~submit_status
 type a2c_part =
   | A2c_text of string * Json.t option
   | A2c_image of string * Json.t option
+  (* document/PDF: url or data URI, filename, cache_control *)
+  | A2c_document of string * string option * Json.t option
 
 type a2c_tool_call = {
   a2c_id : string;
@@ -7548,7 +7550,8 @@ let a2c_content_text parts =
     (List.map
        (function
          | A2c_text (text, _) -> text
-         | A2c_image _ -> "[Image attached]")
+         | A2c_image _ -> "[Image attached]"
+         | A2c_document _ -> "[Document attached]")
        parts)
 
 let a2c_content_value_text = function
@@ -7560,6 +7563,118 @@ let a2c_content_value_text = function
              Option.value (get_string "text" item) ~default:"")
            items)
   | _ -> ""
+
+(* document/PDF blocks across the four wires: Anthropic
+   {type:document, source:{type:base64|url, media_type, data|url},
+   title}, Chat {type:file, file:{filename, file_data}},
+   Responses {type:input_file, filename, file_data|file_url}.
+   A bare file_id cannot cross protocols (the id is only
+   meaningful to its issuer), so it degrades to a visible
+   placeholder instead of vanishing silently. *)
+let a2c_document_filename url filename =
+  match filename with
+  | Some name when name <> "" -> name
+  | _ ->
+      if contains_sub url "application/pdf" then "document.pdf"
+      else "document.bin"
+
+let a2c_document_of_json item cache =
+  let filename =
+    match get_string "filename" item with
+    | Some _ as value -> value
+    | None -> (
+        match get_string "title" item with
+        | Some _ as value -> value
+        | None -> (
+            match get "file" item with
+            | Some file -> get_string "filename" file
+            | None -> None))
+  in
+  let wrap_data media data =
+    if String.length data > 5 && String.sub data 0 5 = "data:"
+    then data
+    else "data:" ^ media ^ ";base64," ^ data
+  in
+  let url =
+    match get "source" item with
+    | Some source -> (
+        match get_string "url" source with
+        | Some _ as value -> value
+        | None -> (
+            match get_string "data" source with
+            | Some data ->
+                let media =
+                  Option.value
+                    (get_string "media_type" source)
+                    ~default:"application/pdf"
+                in
+                if get_string "type" source = Some "text" then
+                  None
+                else Some (wrap_data media data)
+            | None -> None))
+    | None -> (
+        match get_string "file_url" item with
+        | Some _ as value -> value
+        | None -> (
+            match get_string "file_data" item with
+            | Some data ->
+                Some (wrap_data "application/pdf" data)
+            | None -> (
+                match get "file" item with
+                | Some file -> (
+                    match get_string "file_data" file with
+                    | Some data ->
+                        Some (wrap_data "application/pdf" data)
+                    | None -> get_string "file_url" file)
+                | None -> get_string "url" item)))
+  in
+  match url with
+  | Some url when url <> "" ->
+      Some (A2c_document (url, filename, cache))
+  | _ -> (
+      (* text document source: the body is plain text *)
+      let text_body =
+        match get "source" item with
+        | Some source
+          when get_string "type" source = Some "text" ->
+            get_string "data" source
+        | _ -> None
+      in
+      match text_body with
+      | Some text when text <> "" ->
+          Some (A2c_text (text, cache))
+      | _ ->
+          let file_id =
+            match get_string "file_id" item with
+            | Some _ as value -> value
+            | None -> (
+                match get "source" item with
+                | Some source -> get_string "file_id" source
+                | None -> (
+                    match get "file" item with
+                    | Some file -> get_string "file_id" file
+                    | None -> None))
+          in
+          (match file_id with
+           | Some _ ->
+               Some
+                 (A2c_text
+                    ( "[Document attached: "
+                      ^ a2c_document_filename "" filename
+                      ^ "]",
+                      cache ))
+           | None -> None))
+
+(* Chat wire file block for a canonical document *)
+let a2c_chat_file_block url filename =
+  Json.Object
+    [ ("type", Json.String "file");
+      ( "file",
+        Json.Object
+          [ ( "filename",
+              Json.String
+                (a2c_document_filename url filename) );
+            ("file_data", Json.String url) ] ) ]
 
 (* parseContent (tool_result content). Anthropic image blocks
    ({type:image, source:{...}}) are also carried so
@@ -7592,6 +7707,11 @@ let a2c_parse_content value =
               in
               let kind = get_string "type" item in
               if
+                List.mem kind
+                  [ Some "document"; Some "file";
+                    Some "input_file" ]
+              then a2c_document_of_json item cache
+              else if
                 text <> None
                 || List.mem kind
                      [ Some "text"; Some "input_text";
@@ -7644,7 +7764,16 @@ let a2c_parse_content value =
                 in
                 (match url with
                  | Some url when url <> "" ->
-                     Some (A2c_image (url, cache))
+                     (* a source whose media is not an image
+                        (e.g. application/pdf) is a document,
+                        not an image with a wrong mime *)
+                     if
+                       String.length url > 5
+                       && String.sub url 0 5 = "data:"
+                       && not (contains_sub url "data:image/")
+                     then
+                       Some (A2c_document (url, None, cache))
+                     else Some (A2c_image (url, cache))
                  | _ -> None)
           | _ -> None)
         items
@@ -7921,6 +8050,11 @@ let a2c_translate_request body model =
                    | Some url when url <> "" ->
                        parts := A2c_image (url, cache) :: !parts
                    | _ -> ())
+              | Some "document" ->
+                  let parsed =
+                    a2c_parse_content (Some (Json.Array [ part ]))
+                  in
+                  parts := List.rev parsed @ !parts
               | Some "tool_use" ->
                   let input =
                     match get "input" part with
@@ -8058,33 +8192,35 @@ let a2c_translate_request body model =
                     Json.String
                       (a2c_content_text message.a2c_parts) ) ]
               :: !chat_messages;
-            let images =
+            let media =
               List.filter_map
                 (function
-                  | A2c_image (url, _) -> Some url | _ -> None)
+                  | A2c_image (url, _) ->
+                      Some
+                        (Json.Object
+                           [ ("type", Json.String "image_url");
+                             ( "image_url",
+                               Json.Object
+                                 [ ("url", Json.String url) ] )
+                           ])
+                  | A2c_document (url, filename, _) ->
+                      Some (a2c_chat_file_block url filename)
+                  | A2c_text _ -> None)
                 message.a2c_parts
             in
-            if images <> [] then
+            if media <> [] then
               chat_messages :=
                 Json.Object
                   [ ("role", Json.String "user");
-                    ( "content",
-                      Json.Array
-                        (List.map
-                           (fun url ->
-                             Json.Object
-                               [ ("type", Json.String "image_url");
-                                 ( "image_url",
-                                   Json.Object
-                                     [ ("url", Json.String url) ]
-                                 ) ])
-                           images) ) ]
+                    ("content", Json.Array media) ]
                 :: !chat_messages
           end
           else begin
             let has_image =
               List.exists
-                (function A2c_image _ -> true | _ -> false)
+                (function
+                  | A2c_image _ | A2c_document _ -> true
+                  | A2c_text _ -> false)
                 message.a2c_parts
             in
             let content =
@@ -8107,7 +8243,9 @@ let a2c_translate_request body model =
                                ( "image_url",
                                  Json.Object
                                    [ ("url", Json.String url) ] )
-                             ])
+                             ]
+                       | A2c_document (url, filename, _) ->
+                           a2c_chat_file_block url filename)
                      message.a2c_parts)
               else
                 match message.a2c_parts with
@@ -9015,7 +9153,7 @@ let xp_parse_anthropic record model =
                | Some text when text <> "" ->
                    parts := A2c_text (text, None) :: !parts
                | _ -> ())
-          | Some ("image" | "image_url") ->
+          | Some ("image" | "image_url" | "document") ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
               in
@@ -9287,33 +9425,34 @@ let xp_emit_chat req =
         (* chat tool messages are text-only on the wire;
            tool-result images ride a follow-up user message,
            mirroring canonicalToChat in the a2c path *)
-        let images =
+        let media =
           List.filter_map
             (function
-              | A2c_image (url, _) -> Some url | _ -> None)
+              | A2c_image (url, _) ->
+                  Some
+                    (Json.Object
+                       [ ("type", Json.String "image_url");
+                         ( "image_url",
+                           Json.Object
+                             [ ("url", Json.String url) ] ) ])
+              | A2c_document (url, filename, _) ->
+                  Some (a2c_chat_file_block url filename)
+              | A2c_text _ -> None)
             message.a2c_parts
         in
-        if images <> [] then
+        if media <> [] then
           messages :=
             Json.Object
               [ ("role", Json.String "user");
-                ( "content",
-                  Json.Array
-                    (List.map
-                       (fun url ->
-                         Json.Object
-                           [ ("type", Json.String "image_url");
-                             ( "image_url",
-                               Json.Object
-                                 [ ("url", Json.String url) ] )
-                           ])
-                       images) ) ]
+                ("content", Json.Array media) ]
             :: !messages
       end
       else begin
         let has_image =
           List.exists
-            (function A2c_image _ -> true | _ -> false)
+            (function
+              | A2c_image _ | A2c_document _ -> true
+              | A2c_text _ -> false)
             message.a2c_parts
         in
         let content =
@@ -9330,7 +9469,9 @@ let xp_emit_chat req =
                          [ ("type", Json.String "image_url");
                            ( "image_url",
                              Json.Object
-                               [ ("url", Json.String url) ] ) ])
+                               [ ("url", Json.String url) ] ) ]
+                   | A2c_document (url, filename, _) ->
+                       a2c_chat_file_block url filename)
                  message.a2c_parts)
           else
             Json.String (a2c_content_text message.a2c_parts)
@@ -9421,6 +9562,23 @@ let xp_emit_chat req =
   in
   Json.Object fields
 
+let xp_responses_file_block url filename =
+  let name = a2c_document_filename url filename in
+  if
+    String.length url > 7
+    && (String.sub url 0 7 = "http://"
+       || String.sub url 0 8 = "https://")
+  then
+    Json.Object
+      [ ("type", Json.String "input_file");
+        ("filename", Json.String name);
+        ("file_url", Json.String url) ]
+  else
+    Json.Object
+      [ ("type", Json.String "input_file");
+        ("filename", Json.String name);
+        ("file_data", Json.String url) ]
+
 let xp_emit_responses req =
   let input = ref [] in
   List.iter
@@ -9428,7 +9586,16 @@ let xp_emit_responses req =
       if message.a2c_role = "tool" then begin
         let images =
           List.filter_map
-            (function A2c_image (url, _) -> Some url | _ -> None)
+            (function
+              | A2c_image (url, _) ->
+                  Some
+                    (Json.Object
+                       [ ("type", Json.String "input_image");
+                         ("image_url", Json.String url);
+                         ("detail", Json.String "high") ])
+              | A2c_document (url, filename, _) ->
+                  Some (xp_responses_file_block url filename)
+              | A2c_text _ -> None)
             message.a2c_parts
         in
         let output =
@@ -9446,13 +9613,7 @@ let xp_emit_responses req =
                         in
                         if text = "" then "[Image attached]"
                         else text) ) ]
-               :: List.map
-                    (fun url ->
-                      Json.Object
-                        [ ("type", Json.String "input_image");
-                          ("image_url", Json.String url);
-                          ("detail", Json.String "high") ])
-                    images)
+               :: images)
         in
         input :=
           Json.Object
@@ -9485,7 +9646,9 @@ let xp_emit_responses req =
                              Json.Object
                                [ ( "type",
                                    Json.String "input_image" );
-                                 ("image_url", Json.String url) ])
+                                 ("image_url", Json.String url) ]
+                         | A2c_document (url, filename, _) ->
+                             xp_responses_file_block url filename)
                        message.a2c_parts) ) ]
             :: !input
         end;
@@ -9585,6 +9748,47 @@ let xp_anthropic_image_block url =
             [ ("type", Json.String "url");
               ("url", Json.String url) ] ) ]
 
+let xp_anthropic_document_block url filename =
+  let title =
+    match filename with
+    | Some name when name <> "" ->
+        [ ("title", Json.String name) ]
+    | _ -> []
+  in
+  if String.length url > 5 && String.sub url 0 5 = "data:" then
+    match String.index_opt url ',' with
+    | Some comma ->
+        let meta = String.sub url 5 (comma - 5) in
+        let media =
+          match String.index_opt meta ';' with
+          | Some semi -> String.sub meta 0 semi
+          | None -> meta
+        in
+        Json.Object
+          ([ ("type", Json.String "document");
+             ( "source",
+               Json.Object
+                 [ ("type", Json.String "base64");
+                   ("media_type", Json.String media);
+                   ( "data",
+                     Json.String
+                       (String.sub url (comma + 1)
+                          (String.length url - comma - 1)) ) ] )
+           ]
+          @ title)
+    | None ->
+        Json.Object
+          [ ("type", Json.String "text");
+            ("text", Json.String "[Document attached]") ]
+  else
+    Json.Object
+      ([ ("type", Json.String "document");
+         ( "source",
+           Json.Object
+             [ ("type", Json.String "url");
+               ("url", Json.String url) ] ) ]
+      @ title)
+
 let xp_emit_anthropic req =
   let messages = ref [] in
   List.iter
@@ -9596,7 +9800,12 @@ let xp_emit_anthropic req =
           let images =
             List.filter_map
               (function
-                | A2c_image (url, _) -> Some url | _ -> None)
+                | A2c_image (url, _) ->
+                    Some (xp_anthropic_image_block url)
+                | A2c_document (url, filename, _) ->
+                    Some
+                      (xp_anthropic_document_block url filename)
+                | A2c_text _ -> None)
               message.a2c_parts
           in
           if images = [] then
@@ -9609,7 +9818,7 @@ let xp_emit_anthropic req =
                   [ Json.Object
                       [ ("type", Json.String "text");
                         ("text", Json.String text) ] ])
-              @ List.map xp_anthropic_image_block images)
+              @ images)
         in
         messages :=
           Json.Object
@@ -9633,7 +9842,9 @@ let xp_emit_anthropic req =
                     [ ("type", Json.String "text");
                       ("text", Json.String text) ]
               | A2c_image (url, _) ->
-                  xp_anthropic_image_block url)
+                  xp_anthropic_image_block url
+              | A2c_document (url, filename, _) ->
+                  xp_anthropic_document_block url filename)
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -9722,7 +9933,7 @@ let xp_emit_anthropic req =
   in
   Json.Object fields
 
-let xp_gemini_image_part url =
+let xp_gemini_media_part default_mime fallback url =
   if String.length url > 5 && String.sub url 0 5 = "data:" then
     match String.index_opt url ',' with
     | Some comma ->
@@ -9740,14 +9951,20 @@ let xp_gemini_image_part url =
                     Json.String
                       (String.sub url (comma + 1)
                          (String.length url - comma - 1)) ) ] ) ]
-    | None ->
-        Json.Object [ ("text", Json.String "[Image attached]") ]
+    | None -> Json.Object [ ("text", Json.String fallback) ]
   else
     Json.Object
       [ ( "fileData",
           Json.Object
-            [ ("mimeType", Json.String "image/*");
+            [ ("mimeType", Json.String default_mime);
               ("fileUri", Json.String url) ] ) ]
+
+let xp_gemini_image_part url =
+  xp_gemini_media_part "image/*" "[Image attached]" url
+
+let xp_gemini_document_part url =
+  xp_gemini_media_part "application/pdf" "[Document attached]"
+    url
 
 let xp_emit_gemini req =
   let call_names = Hashtbl.create 16 in
@@ -9803,8 +10020,11 @@ let xp_emit_gemini req =
         let images =
           List.filter_map
             (function
-              | A2c_image (url, _) -> Some (xp_gemini_image_part url)
-              | _ -> None)
+              | A2c_image (url, _) ->
+                  Some (xp_gemini_image_part url)
+              | A2c_document (url, _, _) ->
+                  Some (xp_gemini_document_part url)
+              | A2c_text _ -> None)
             message.a2c_parts
         in
         add "user" (parts @ images)
@@ -9822,7 +10042,9 @@ let xp_emit_gemini req =
                     Some
                       (Json.Object [ ("text", Json.String text) ])
               | A2c_image (url, _) ->
-                  Some (xp_gemini_image_part url))
+                  Some (xp_gemini_image_part url)
+              | A2c_document (url, _, _) ->
+                  Some (xp_gemini_document_part url))
             message.a2c_parts
           @ List.map
               (fun call ->
