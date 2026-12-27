@@ -180794,4 +180794,669 @@ None, None ));
           String.length t535.id > 5 && String.sub t535.id 0 5 = "tool_"
       | _ -> false)
 );
+  (* D536 Provider_openai eighth deep boundary remainder
+     (self-select): D535 suggested Provider_openai eighth or
+     Ai_core ninth; explore measured Provider_openai 2004
+     lines with D489+D516+D521+D523+D526+D529+D532 seven
+     faces and 190 checks still has a full remainder, so
+     Provider_openai eighth is taken. Pins what none
+     asserted: json deep nest and nested duplicate keys and
+     escapes and DEL and negative zero and 1e100 and
+     subnormal and empty/quote keys and mixed arrays and
+     bare nan/inf, message_of_json hex/octal/binary/plus/
+     underscore/Infinity/NaN spellings and overflow to inf
+     and int64-exact 9007199254740993, json_of_message
+     nan/inf and field truncation and mistyped helpers and
+     native_header null/int/empty entries, audio_format
+     m4a/aac/flac/opus/uppercase/x-m4a/parameter forms,
+     lower_media base64/ref/url source matrix and empty
+     url/data and unicode filename, lower_user_content
+     marker media-only and empty parts, wrap entity and
+     CRLF forms, lower empty system/user/update and
+     duplicate call ids and scalar/array/null/string call
+     inputs, cached marker on system/user/assistant/tool,
+     detection provider/url/port/query/case forms, explicit
+     case and slash forms, split update-between-systems and
+     abstract roles, cache markers empty/tools-only/forced
+     explicit, body zero/negative/max numeric extremes and
+     nan/inf temperature and empty/dup stop and seed forms
+     and stream_usage/store/parallel/choice gates and
+     ghost choice failure and duplicate system and empty
+     messages/metadata/model, classify status 0/999/-1/
+     401/403/404 and empty message/code and duplicate
+     headers and raw scalar/string/int-code bodies,
+     with_http twice, usage zero/negative/string/duplicate
+     keys (last wins)/float/only-total/cost forms and
+     cached/reasoning exceeding totals, sum nan/inf,
+     reasoning mistyped/null/duplicate detail, parser
+     empty/scalar choices and null delta (finish lost) and
+     array/number content and two choices (second ignored)
+     and unknown/error/network finishes, SSE text after
+     finish and error after text and usage-only chunk and
+     reasoning/content order and refusal-then-stop and
+     tool index negative/string/float/missing and args
+     empty/null/number and id/name mutation and two-tool
+     order and framing no-space/CRLF/blank/comment/DONE
+     forms, custom lark/regex/text-field resolve and
+     custom-plus-function body and empty/mismatched custom
+     stream. codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 272 lines).
+     Residuals pinned for muse ruling: message_of_json
+     accepts 0x10/0o17/1_000/+1/Infinity/NaN spellings and
+     2e308 becomes inf; json emits bare nan/inf and 1e100
+     in full decimal; audio_format keeps uppercase WAV and
+     parameters; pdf/audio ref failure says url sources;
+     empty image url and empty pdf data are emitted;
+     duplicate call ids and scalar call inputs pass; body
+     emits zero/negative max_tokens, nan/inf temperature,
+     empty stop entries, empty model/messages/metadata,
+     drops required choice with no tools, and fails ghost
+     choice; usage duplicate keys last-wins while field
+     first-wins, negative tokens pass, cached/reasoning
+     may exceed totals; null delta loses its finish_reason;
+     second choice is ignored; text after finish appends
+     before Finish; usage-only chunk errors incomplete;
+     tool index negative/string/float/missing all accepted;
+     same-index second call merges and errors malformed;
+     custom stream name mismatch still closes as custom. *)
+    (let collected536 = ref [] in
+     let p _label536 v536 = collected536 := v536 :: !collected536 in
+    let module P = Provider_openai in
+    let js = P.json_to_string in
+    let obj f = Message.Object f in
+    let str s = Message.String s in
+    let so = function None -> "None" | Some s -> "Some " ^ s in
+    let fo = function None -> "None" | Some f -> "Some " ^ string_of_float f in
+    let io = function None -> "None" | Some i -> "Some " ^ string_of_int i in
+    let b = string_of_bool in
+    let req ?(provider="openai") ?(base_url="") ?(model="m536") msgs =
+      { (P.default_request ~provider ~model msgs) with P.base_url } in
+    let err (e:P.error) = Printf.sprintf "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e.problem e.message (io e.status) (so e.code) (so e.body)
+      (match e.http with None->"None"|Some h->h.Provider_error.url^"/"^string_of_int h.status^"/"^String.concat "," (List.map (fun (k,v)->k^"="^v) h.headers))
+      (io e.retry_after_ms) (so e.cause) in
+    let ev = function
+      | Turn.Text_start t -> "Text_start "^t.id
+      | Turn.Text_delta t -> "Text_delta "^t.id^" "^t.text
+      | Turn.Text_end t -> "Text_end "^t.id
+      | Turn.Reasoning_start t -> "Reasoning_start "^t.id
+      | Turn.Reasoning_delta t -> "Reasoning_delta "^t.id^" "^t.text
+      | Turn.Reasoning_end t -> "Reasoning_end "^t.id
+      | Turn.Tool_input_start t -> "Tool_input_start "^t.id^" "^t.name
+      | Turn.Tool_input_delta t -> "Tool_input_delta "^t.id^" "^t.name^" "^t.text
+      | Turn.Tool_input_end t -> "Tool_input_end "^t.id^" "^t.name
+      | Turn.Tool_input_error t -> "Tool_input_error "^t.id^" "^t.name^" raw="^t.raw
+      | Turn.Tool_call t -> "Tool_call "^t.id^" "^t.name^" "^js t.input
+        ^" pe="^(match t.providerExecuted with None->"-"|Some x->b x)
+        ^" nat="^(match t.native with None->"-"|Some ns->js (obj ns))
+      | Turn.Finish t -> "Finish "^Turn.finish_reason_to_string t.finish.Turn.reason
+        ^" raw="^Option.value t.finish.Turn.raw ~default:"-"
+        ^" usage="^(match t.usage with None->"None"|Some u->(match u.Turn.totalTokens with Some f->string_of_float f|None->"u-"))
+      | Turn.Raw r -> "Raw "^js r
+      | _ -> "Other" in
+    let evs = function Ok es -> "Ok["^string_of_int (List.length es)^"] "^String.concat " | " (List.map ev es)
+      | Error e -> "Error "^err e in
+    let step payload = evs (P.step (P.create_parser ()) payload) in
+    let sse ?(require=true) ?(raw=false) body = evs (P.parse_sse ~require_finish_reason:require ~include_raw:raw body) in
+    let usage u = match u with None->"None" | Some (u:Turn.usage) ->
+      Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+        (fo u.inputTokens)(fo u.outputTokens)(fo u.nonCachedInputTokens)(fo u.cacheReadInputTokens)
+        (fo u.cacheWriteInputTokens)(fo u.reasoningTokens)(fo u.totalTokens)(fo u.cost_usd)
+        (match u.cost_source with None->"-"|Some s->s) in
+    let expl = function Ai_core.Cache_policy.No_explicit->"none"|Ai_core.Cache_policy.Explicit_all->"all"
+      |Ai_core.Cache_policy.Explicit_targets t->"targets["^String.concat "," t.targets^"]cap="^io t.max_breakpoints in
+    let asset source mt : Ai_core.Media.asset = { source; media_type=mt } in
+    let bytes mt data = asset (Ai_core.Media.Bytes {data; media_type=mt}) mt in
+    let b64 mt data = asset (Ai_core.Media.Base64 {data; media_type=mt}) mt in
+    let url mt u = asset (Ai_core.Media.Url {url=u; media_type=Some mt; expires_at=None}) mt in
+    let refa mt = asset (Ai_core.Media.Ref {provider="p"; id="i"; media_type=Some mt}) mt in
+    let tryjs f = try js (f ()) with Failure m -> "Failure:"^m in
+    let text t = Ai_core.Content_part.Text t in
+    let med ?filename a = Ai_core.Content_part.Media {asset=a; filename; native=None} in
+    let marker = Some (obj [("type",str "ephemeral")]) in
+    let asst ?(text="") ?reasoning ?(calls=[]) () =
+      P.Assistant {text; reasoning; reasoning_parts=[]; tool_calls=calls} in
+    let call id name input : P.tool_call = {id; name; input; native=None} in
+    let tool name = P.make_tool ~name ~description:"d" ~input_schema:(obj []) () in
+    let body r = tryjs (fun () -> P.body r) in
+    (* json *)
+    p "js deep nest" (js (obj [("a",Message.Array [obj [("b",Message.Array [Message.Bool true; Message.Null])]])]));
+    p "js dup nested" (js (obj [("a",obj [("x",Message.Int 1);("x",Message.Int 2)]);("a",Message.Int 3)]));
+    p "js escapes" (js (str "a\bb\fc\rd\te\"f\\g/h"));
+    p "js del" (js (str "a\x7fb"));
+    p "js neg zero float" (js (Message.Float (-0.)));
+    p "js 1e100" (js (Message.Float 1e100));
+    p "js 5e-324" (js (Message.Float 5e-324));
+    p "js max_int" (js (Message.Int max_int));
+    p "js empty key" (js (obj [("",str "v");(" ",Message.Int 0)]));
+    p "js quote key" (js (obj [("a\"b\\c",str "v")]));
+    p "js mixed array" (js (Message.Array [Message.Int 1; str "s"; Message.Float 1.5; Message.Bool false; Message.Null]));
+    p "js nan inf" (js (Message.Array [Message.Float nan; Message.Float infinity; Message.Float neg_infinity]));
+    let mj n = js (P.message_of_json (Json.Number n)) in
+    List.iter (fun n -> p ("mj "^n) (mj n))
+      ["0x10";"1_000";"+1";"Infinity";"NaN";"1e+5";"-1e-5";"9007199254740993";
+       "0.1";"2e308";"5e-324";"-0.0";"1E5";"0.5e1";"123456789012345678901234567890";"1e309"];
+    p "jom nan" (Json.to_string (P.json_of_message (Message.Float nan)));
+    p "jom inf" (Json.to_string (P.json_of_message (Message.Float infinity)));
+    p "jom neg inf" (Json.to_string (P.json_of_message (Message.Float neg_infinity)));
+    p "jom nested dup" (Json.to_string (P.json_of_message (obj [("a",Message.Int 1);("a",Message.Int 2)])));
+    p "int_field trunc pos" (io (P.int_field "n" (obj [("n",Message.Float 3.99)])));
+    p "int_field trunc neg" (io (P.int_field "n" (obj [("n",Message.Float (-3.99))])));
+    p "int_field str bool" (io (P.int_field "n" (obj [("n",str "5")]))^"/"^io (P.int_field "n" (obj [("n",Message.Bool true)])));
+    p "float_field str bool" (fo (P.float_field "n" (obj [("n",str "1.5")]))^"/"^fo (P.float_field "n" (obj [("n",Message.Bool true)])));
+    p "string_field int null" (so (P.string_field "s" (obj [("s",Message.Int 5)]))^"/"^so (P.string_field "s" (obj [("s",Message.Null)])));
+    p "field nonobj" (match P.field "a" (Message.Array [obj [("a",Message.Int 1)]]) with Some v->js v|None->"None");
+    p "field empty name" (match P.field "" (obj [("",Message.Int 7)]) with Some v->js v|None->"None");
+    let nh e = match P.native_header e with None->"None"|Some j->Json.to_string j in
+    p "nh header null then str" (nh (Some [("a",obj [("header",Message.Null)]);("b",obj [("header",str "H")])]));
+    p "nh header int" (nh (Some [("a",obj [("header",Message.Int 5)])]));
+    p "nh empty entries" (nh (Some []));
+    p "nh none" (nh None);
+    (* audio/media *)
+    List.iter (fun m -> p ("audio "^m) (P.audio_format m))
+      ["audio/m4a";"audio/aac";"audio/flac";"audio/opus";"AUDIO/WAV";"audio/x-m4a";
+       "audio/mp4";"audio/webm;codecs=opus";"audio/3gpp";"audio/amr";"audio/x-";"audio//wav"];
+    p "media image b64" (tryjs (fun()->P.lower_media_part (b64 "image/png" "aGk=") None));
+    p "media image ref" (tryjs (fun()->P.lower_media_part (refa "image/png") None));
+    p "media pdf url" (tryjs (fun()->P.lower_media_part (url "application/pdf" "http://d") None));
+    p "media pdf ref" (tryjs (fun()->P.lower_media_part (refa "application/pdf") None));
+    p "media audio url" (tryjs (fun()->P.lower_media_part (url "audio/wav" "http://a") None));
+    p "media audio ref" (tryjs (fun()->P.lower_media_part (refa "audio/wav") None));
+    p "media video b64" (tryjs (fun()->P.lower_media_part (b64 "video/mp4" "eno=") None));
+    p "media image empty url" (tryjs (fun()->P.lower_media_part (url "image/png" "") None));
+    p "media pdf unicode filename" (tryjs (fun()->P.lower_media_part (bytes "application/pdf" "zz") (Some "caf\xc3\xa9.pdf")));
+    p "media audio filename" (tryjs (fun()->P.lower_media_part (bytes "audio/wav" "zz") (Some "x.wav")));
+    p "media image gif" (tryjs (fun()->P.lower_media_part (url "image/gif" "http://g") None));
+    p "media empty type" (tryjs (fun()->P.lower_media_part (bytes "" "zz") None));
+    (* user content / wrap *)
+    p "luc marker media empty text" (tryjs (fun()->P.lower_user_content marker [med (url "image/png" "http://i"); text ""]));
+    p "luc marker two media" (tryjs (fun()->P.lower_user_content marker [med (url "image/png" "http://i"); med (url "image/png" "http://j")]));
+    p "luc nomarker two texts" (tryjs (fun()->P.lower_user_content None [text "a"; text "b"]));
+    p "luc marker empty parts" (tryjs (fun()->P.lower_user_content marker []));
+    p "luc nomarker empty parts" (tryjs (fun()->P.lower_user_content None []));
+    p "luc marker text media media" (tryjs (fun()->P.lower_user_content marker [text "a"; med (url "image/png" "http://i"); med (url "image/png" "http://j")]));
+    p "wrap amp only" (P.wrap_system_update "&");
+    p "wrap quotes tab nl" (P.wrap_system_update "\"q\"\tline1\nline2");
+    p "wrap double escaped" (P.wrap_system_update "&amp;amp; &amp;lt;");
+    p "wrap unicode" (P.wrap_system_update "caf\xc3\xa9 <\xe2\x82\xac>");
+    (* lower message *)
+    p "lower system empty" (tryjs (fun()->P.lower_message (P.System "")));
+    p "lower user empty" (tryjs (fun()->P.lower_message (P.User "")));
+    p "lower system_update empty" (tryjs (fun()->P.lower_message (P.System_update "")));
+    p "lower asst full" (tryjs (fun()->P.lower_message (asst ~text:"t" ~reasoning:"r" ~calls:[call "1" "f" (obj [("x",Message.Int 1)])] ())));
+    p "lower asst dup call ids" (tryjs (fun()->P.lower_message (asst ~calls:[call "1" "f" (obj []); call "1" "g" (obj [])] ())));
+    p "lower call scalar input" (tryjs (fun()->P.lower_message (asst ~calls:[call "1" "f" (Message.Int 42)] ())));
+    p "lower call array input" (tryjs (fun()->P.lower_message (asst ~calls:[call "1" "f" (Message.Array [Message.Int 1])] ())));
+    p "lower call null input" (tryjs (fun()->P.lower_message (asst ~calls:[call "1" "f" Message.Null] ())));
+    p "lower call string input" (tryjs (fun()->P.lower_message (asst ~calls:[call "1" "f" (str "raw")] ())));
+    p "lower tool empty content" (tryjs (fun()->P.lower_message (P.Tool_result {id="1"; content=""})));
+    p "lower groq reasoning text" (tryjs (fun()->P.lower_message ~groq:true (asst ~text:"t" ~reasoning:"r" ())));
+    p "lower user_content text only" (tryjs (fun()->P.lower_message (P.User_content [text "a"; text "b"])));
+    p "lower user_content empty" (tryjs (fun()->P.lower_message (P.User_content [])));
+    p "lower tool_content text media" (js (Message.Array (P.lower_messages_cached None (P.Tool_result_content {id="1"; content=[text "a"; med (url "image/png" "http://i")]}))));
+    p "cached system marker" (tryjs (fun()->P.lower_message_cached marker (P.System "s")));
+    p "cached user marker" (tryjs (fun()->P.lower_message_cached marker (P.User "u")));
+    p "cached asst text marker" (tryjs (fun()->P.lower_message_cached marker (asst ~text:"t" ())));
+    p "cached tool marker" (tryjs (fun()->P.lower_message_cached marker (P.Tool_result {id="1"; content="c"})));
+    p "has_tool system user" (b (P.has_tool_history [P.System "s"; P.User "u"]));
+    p "has_tool asst calls" (b (P.has_tool_history [asst ~calls:[call "1" "f" (obj [])] ()]));
+    p "contains overlap" (b (P.contains_sub "aaaa" "aa")^"/"^b (P.contains_sub "abc" "abcd")^"/"^b (P.contains_sub "abc" "c"));
+    (* detection *)
+    List.iter (fun (pr,u) -> p ("mtf "^pr^" "^u) (P.max_tokens_field (req ~provider:pr ~base_url:u [])))
+      [("openai-compatible","");("azure-openai","");("xai","");("groq","");("mistral","");
+       ("deepseek-ai","");("x","https://api.deepseek.com:443/v1");("x","https://api.deepseek.com/v1?k=1");
+       ("x","HTTPS://API.TOGETHER.XYZ");("x","api.deepseek.com")];
+    List.iter (fun (pr,u) -> p ("store "^pr^" "^u) (b (P.supports_store (req ~provider:pr ~base_url:u []))))
+      [("openai","");("azure-openai","");("x","https://api.openai.com:443/v1");
+       ("x","https://api.openai.com.evil.com/v1");("OpenAI","");("x","http://localhost:8080/v1")];
+    List.iter (fun (pr,u) -> p ("strict "^pr^" "^u) (b (P.supports_strict_mode (req ~provider:pr ~base_url:u []))))
+      [("openai","");("groq","");("x","https://api.groq.com/openai/v1");
+       ("x","https://api.openai.com/v1");("moonshotai","");("x","https://api.moonshot.ai.evil")];
+    List.iter (fun (pr,u,m) -> p ("explicit "^pr^" "^u^" "^m) (expl (P.explicit_of_request (req ~provider:pr ~base_url:u ~model:m []))))
+      [("openrouter","","qwen/qwen-max");("alibaba","","claude-3");("digitalocean","","anthropic/claude");
+       ("OpenRouter","","anthropic/claude");("ALIBABA","","qwen-max");("openrouter","","anthropic/")];
+    (* split/abstract *)
+    let split msgs = let s,i,r = P.split_system msgs in String.concat "," s^"/"^string_of_int i^"/"^string_of_int (List.length r) in
+    p "split system after user" (split [P.User "u"; P.System "s"]);
+    p "split update between systems" (split [P.System "a"; P.System_update "u"; P.System "b"; P.User "x"]);
+    p "split only updates" (split [P.System_update "a"; P.System_update "b"]);
+    let abs m = let a = P.abstract_message m in a.Ai_core.Cache_policy.role^":"^String.concat "," (List.map (fun (pt:Ai_core.Cache_policy.part)->pt.kind) a.content) in
+    p "abstract system" (abs (P.System "s"));
+    p "abstract system_update" (abs (P.System_update "u"));
+    p "abstract tool_result" (abs (P.Tool_result {id="1"; content="c"}));
+    p "abstract assistant_content" (abs (P.Assistant_content [text "a"; med (url "image/png" "http://i")]));
+    p "abstract user" (abs (P.User "u"));
+    (* cache markers *)
+    let markers r = let mm,tm = P.cache_markers r in
+      "msg["^String.concat "," (List.map (fun (i,m)->string_of_int i^"="^(match m with None->"-"|Some v->js v)) mm)
+      ^"] tool["^String.concat "," (List.map (function None->"-"|Some v->js v) tm)^"]" in
+    p "markers empty msgs" (markers (req ~provider:"digitalocean" []));
+    p "markers only system" (markers (req ~provider:"digitalocean" [P.System "s"]));
+    p "markers tools only" (markers {(req ~provider:"digitalocean" []) with P.tools=[tool "f"; tool "g"]});
+    p "markers explicit all forced" (markers {(req [P.System "s"; P.User "u"]) with P.cache_explicit=Some Ai_core.Cache_policy.Explicit_all; tools=[tool "f"]});
+    p "markers explicit none forced" (markers {(req ~provider:"digitalocean" [P.System "s"; P.User "u"]) with P.cache_explicit=Some Ai_core.Cache_policy.No_explicit; tools=[tool "f"]});
+    (* body *)
+    p "body max_tokens zero" (body {(req [P.User "u"]) with P.max_tokens=Some 0});
+    p "body max_tokens neg" (body {(req [P.User "u"]) with P.max_tokens=Some (-1)});
+    p "body temp zero two" (body {(req [P.User "u"]) with P.temperature=Some 0.; top_p=Some 2.});
+    p "body temp nan" (body {(req [P.User "u"]) with P.temperature=Some nan});
+    p "body penalties" (body {(req [P.User "u"]) with P.frequency_penalty=Some (-2.); presence_penalty=Some 2.});
+    p "body stop empty list" (body {(req [P.User "u"]) with P.stop=Some []});
+    p "body stop empty str dup" (body {(req [P.User "u"]) with P.stop=Some [""; "x"; "x"]});
+    p "body seed zero neg max" (body {(req [P.User "u"]) with P.seed=Some 0}^" || "^body {(req [P.User "u"]) with P.seed=Some (-1)}^" || "^body {(req [P.User "u"]) with P.seed=Some max_int});
+    p "body stream_usage false" (body {(req [P.User "u"]) with P.stream_usage=false});
+    p "body store false openai" (body {(req [P.User "u"]) with P.store=Some false});
+    p "body store true openai" (body {(req [P.User "u"]) with P.store=Some true});
+    p "body parallel false tools" (body {(req [P.User "u"]) with P.tools=[tool "f"]; parallel_tool_calls=Some false});
+    p "body choice required no tools" (body {(req [P.User "u"]) with P.tool_choice=Some P.Required});
+    p "body choice none tools" (body {(req [P.User "u"]) with P.tools=[tool "f"]; tool_choice=Some P.None_choice});
+    p "body choice function missing tool" (body {(req [P.User "u"]) with P.tools=[tool "f"]; tool_choice=Some (P.Function "ghost")});
+    p "body dup system" (body (req [P.System "a"; P.System "b"; P.User "u"]));
+    p "body system update first" (body (req [P.System_update "upd"; P.System "s"; P.User "u"]));
+    p "body empty msgs" (body (req []));
+    p "body only update" (body (req [P.System_update "upd"]));
+    p "body metadata empty" (body {(req [P.User "u"]) with P.metadata=Some []});
+    p "body user empty groq" (body {(req [P.User "u"]) with P.groq=true; user=Some ""});
+    p "body reasoning effort levels" (body {(req [P.User "u"]) with P.reasoning_effort=Some "none"}^" || "^body {(req [P.User "u"]) with P.reasoning_effort=Some "xhigh"});
+    p "body model empty" (body (req ~model:"" [P.User "u"]));
+    p "body tool async native" (body {(req [P.User "u"]) with P.tools=[P.make_tool ~name:"f" ~description:"d" ~input_schema:(obj []) ~async_:true ~native:(obj [("openai",obj [("type",str "web_search")])]) ()]});
+    (* classify *)
+    p "classify status zero" (err (P.classify ~message:"boom" ~status:0 ()));
+    p "classify status 999" (err (P.classify ~message:"boom" ~status:999 ()));
+    p "classify status neg" (err (P.classify ~message:"boom" ~status:(-1) ()));
+    p "classify empty message" (err (P.classify ~message:"" ()));
+    p "classify empty code" (err (P.classify ~message:"boom" ~code:"" ()));
+    p "classify headers dup case" (err (P.classify ~message:"boom" ~status:500 ~url:"http://x" ~headers:[("X-A","1");("x-a","2")] ()));
+    p "classify retry zero" (err (P.classify ~message:"rate limited" ~status:429 ~retry_after_ms:0 ()));
+    p "classify raw scalar" (err (P.classify ~message:"boom" ~raw_body:"42" ()));
+    p "classify raw error string" (err (P.classify ~message:"boom" ~raw_body:{|{"error":"oops"}|} ()));
+    p "with_http twice" (err (P.with_http (P.with_http (P.classify ~message:"boom" ()) ~url:"http://a" ~status:500 ~headers:[]) ~url:"http://b" ~status:503 ~headers:[("B","2")]));
+    p "framing empty" (err (P.framing_error ""));
+    p "contains_ci unicode" (b (P.contains_ci "CAF\xc3\x89" "caf")^"/"^b (P.contains_ci "abc" "ABCD"));
+    p "finish reason more" (String.concat "," (List.map (fun s->match P.map_finish_reason s with Ok r->Turn.finish_reason_to_string r|Error e->"Err:"^e.problem) ["tool_call";"function_calls";"abort";"cancelled";"stop ";"";"lengthy"]));
+    (* usage *)
+    let mu s = usage (P.map_usage (Some (match Json.parse s with Ok j->P.message_of_json j|Error _->Message.Null))) in
+    p "usage all zero" (mu {|{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}|});
+    p "usage negative" (mu {|{"prompt_tokens":-5,"completion_tokens":-2,"total_tokens":-7}|});
+    p "usage string numbers" (mu {|{"prompt_tokens":"10","completion_tokens":"5"}|});
+    p "usage dup keys" (mu {|{"prompt_tokens":10,"prompt_tokens":99,"completion_tokens":5}|});
+    p "usage float tokens" (mu {|{"prompt_tokens":10.5,"completion_tokens":5.25,"total_tokens":15.75}|});
+    p "usage only total" (mu {|{"total_tokens":42}|});
+    p "usage empty obj" (mu {|{}|});
+    p "usage cost zero neg" (mu {|{"prompt_tokens":10,"completion_tokens":5,"cost":0}|}^" || "^mu {|{"prompt_tokens":10,"completion_tokens":5,"cost":-1.5}|});
+    p "usage details null" (mu {|{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":null,"completion_tokens_details":null}|});
+    p "sum empty single" (fo (P.sum_tokens [])^"/"^fo (P.sum_tokens [Some 3.])^"/"^fo (P.sum_tokens [None; None]));
+    p "sum nan inf" (fo (P.sum_tokens [Some nan; Some 1.])^"/"^fo (P.sum_tokens [Some infinity; Some neg_infinity]));
+    (* reasoning *)
+    let rd s = match P.reasoning_delta (P.message_of_json (match Json.parse s with Ok j->j|Error _->Json.Null)) with None->"None"|Some (k,v)->k^"="^v in
+    p "rd all empty" (rd {|{"reasoning_content":"","reasoning":"","reasoning_text":""}|});
+    p "rd mistyped" (rd {|{"reasoning_content":42,"reasoning":"b"}|});
+    p "rd null first" (rd {|{"reasoning_content":null,"reasoning_text":"c"}|});
+    let rdt hide s = so (P.reasoning_detail_text (P.message_of_json (match Json.parse s with Ok j->j|Error _->Json.Null)) ~hide_summary:hide) in
+    p "rdt not array" (rdt false {|{"reasoning_details":{"type":"reasoning.text","text":"A"}}|});
+    p "rdt summary only hide" (rdt true {|{"reasoning_details":[{"type":"summary","summary":"C"}]}|});
+    p "rdt dup texts" (rdt false {|{"reasoning_details":[{"type":"reasoning.text","text":"A"},{"type":"reasoning.text","text":"A"}]}|});
+    (* parser *)
+    p "step empty choices" (step {|{"choices":[]}|});
+    p "step choices scalar" (step {|{"choices":42}|});
+    p "step delta null" (step {|{"choices":[{"delta":null,"finish_reason":"stop"}]}|});
+    p "step content array" (step {|{"choices":[{"delta":{"content":[{"type":"text","text":"hi"}]},"finish_reason":"stop"}]}|});
+    p "step content number" (step {|{"choices":[{"delta":{"content":42},"finish_reason":"stop"}]}|});
+    p "step role only" (step {|{"choices":[{"delta":{"role":"assistant"}}]}|});
+    p "step two choices" (step {|{"choices":[{"delta":{"content":"a"}},{"delta":{"content":"b"},"finish_reason":"stop"}]}|});
+    p "step finish unknown" (step {|{"choices":[{"delta":{},"finish_reason":"weird"}]}|});
+    p "step finish error" (step {|{"choices":[{"delta":{},"finish_reason":"error"}]}|});
+    p "step finish network" (step {|{"choices":[{"delta":{},"finish_reason":"network_error"}]}|});
+    p "sse text after finish" (sse "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\ndata: [DONE]\n\n");
+    p "sse error after text" (sse "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\ndata: {\"error\":{\"message\":\"boom\",\"code\":\"x\"}}\n\ndata: [DONE]\n\n");
+    p "sse usage only chunk" (sse "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}\n\ndata: [DONE]\n\n");
+    p "sse reasoning content same" (sse "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\",\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+    p "sse refusal then stop" (sse "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool index neg" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool index string" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":\"0\",\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool index float" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0.7,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool no index" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool args empty" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool args null" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":null}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool args number" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":42}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool id empty then set" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\"}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool name change" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"g\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse two tools order" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"b\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse data no space" (sse "data:{\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata:[DONE]\n\n");
+    p "sse crlf mixed" (sse "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\r\n\r\ndata: [DONE]\n\n");
+    p "sse blank only" (sse "\n\n\n");
+    p "sse comment only" (sse ": ping\n: pong\n\n");
+    p "sse done no newline" (sse "data: [DONE]");
+    p "sse empty body" (sse "");
+    p "sse garbage line" (sse "hello world\n\ndata: [DONE]\n\n");
+    p "sse require false no finish" (sse ~require:false "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n");
+    (* custom tools *)
+    let ff_tool name fmt schema = P.make_tool ~name ~description:"d" ~input_schema:schema ~freeform:fmt () in
+    let schema = obj [("type",str "object");("properties",obj [("input",obj [("type",str "string")])]);("required",Message.Array [str "input"])] in
+    p "custom grammar resolve" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Lark {grammar="start: /x/"; field=None}) schema] ["lark"])));
+    p "custom grammar wrong" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Lark {grammar="start: /x/"; field=None}) schema] ["text"])));
+    p "custom no formats" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] [])));
+    p "custom plain tool" (String.concat "," (List.map fst (P.custom_tools [tool "f"] ["text"])));
+    p "body custom plus function" (body {(req [P.User "u"]) with P.tools=[ff_tool "f" (Ai_freeform.Text None) schema; tool "g"]; freeform_formats=["text"]});
+    p "sse custom empty input" (let cs = P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] ["text"] in
+      evs (P.parse_sse ~custom_tools:cs "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"custom\":{\"name\":\"f\",\"input\":\"\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"));
+
+    (* cross-boundary extras *)
+    p "js float int boundary" (js (Message.Float 4611686018427387904.)^"/"^js (Message.Float (-4611686018427387904.)));
+    p "mj hex neg underscore" (mj "-0x10"^"/"^mj "1_0.5"^"/"^mj "0o17"^"/"^mj "0b2");
+    p "mj leading zeros float" (mj "000.500"^"/"^mj "-000");
+    p "field dup null first" (match P.field "a" (obj [("a",Message.Null);("a",Message.Int 2)]) with Some v->js v|None->"None");
+    p "nh header empty str then valid" (nh (Some [("a",obj [("header",str "")]);("b",obj [("header",str "H2")])]));
+    p "audio case x" (P.audio_format "audio/X-WAV"^"/"^P.audio_format "audio/x-MPEG");
+    p "media image data url passthrough" (tryjs (fun()->P.lower_media_part (url "image/png" "data:image/png;base64,zz") None));
+    p "media pdf b64 empty" (tryjs (fun()->P.lower_media_part (b64 "application/pdf" "") None));
+    p "luc marker native-like text" (tryjs (fun()->P.lower_user_content marker [text "<cache>"; text "b"]));
+    p "wrap crlf" (P.wrap_system_update "a\r\nb\rc");
+    p "lower asst reasoning only groq" (tryjs (fun()->P.lower_message ~groq:true (asst ~reasoning:"r" ())));
+    p "lower call native header" (tryjs (fun()->P.lower_message (asst ~calls:[{id="1";name="f";input=obj [];native=Some [("openai",obj [("header",str "H")])]}] ())));
+    p "cached user_content marker media only" (tryjs (fun()->P.lower_message_cached marker (P.User_content [med (url "image/png" "http://i")])));
+    p "detection provider url both" (P.max_tokens_field (req ~provider:"deepseek" ~base_url:"https://api.together.xyz" [])^"/"^b (P.supports_store (req ~provider:"azure" ~base_url:"https://api.openai.com" [])));
+    p "explicit model case slash" (expl (P.explicit_of_request (req ~provider:"openrouter" ~model:"Anthropic/Claude" []))^"/"^expl (P.explicit_of_request (req ~provider:"alibaba" ~model:"qwen/" [])));
+    p "split system empty first" (split [P.System ""; P.User "u"]);
+    p "abstract asst calls only" (abs (asst ~calls:[call "1" "f" (obj [])] ()));
+    p "markers writer true explicit none" (markers {(req [P.System "s"; P.User "u"]) with P.cache_marker_writer=Some true; cache_explicit=Some Ai_core.Cache_policy.No_explicit; tools=[tool "f"]});
+    p "body all numeric extremes" (body {(req [P.User "u"]) with P.max_tokens=Some max_int; temperature=Some infinity; top_p=Some neg_infinity; seed=Some min_int});
+    p "body tools choice auto" (body {(req [P.User "u"]) with P.tools=[tool "f"]; tool_choice=Some P.Auto});
+    p "body groq include true format none" (body {(req ~model:"llama" [P.User "u"]) with P.groq=true; include_reasoning=Some true});
+    p "body update merge dup user" (body (req [P.User "a"; P.System_update "u1"; P.User "b"; P.System_update "u2"]));
+    p "classify status 401 403 404" (err (P.classify ~message:"x" ~status:401 ())^" || "^err (P.classify ~message:"x" ~status:403 ())^" || "^err (P.classify ~message:"x" ~status:404 ()));
+    p "classify raw nested code int" (err (P.classify ~message:"boom" ~raw_body:{|{"error":{"code":429,"message":"m"}}|} ()));
+    p "usage cached exceeds prompt" (mu {|{"prompt_tokens":10,"completion_tokens":5,"cached_tokens":99}|});
+    p "usage reasoning exceeds output" (mu {|{"prompt_tokens":10,"completion_tokens":5,"reasoning_tokens":99,"total_tokens":15}|});
+    p "rdt empty array" (rdt false {|{"reasoning_details":[]}|});
+    p "step delta content empty finish" (step {|{"choices":[{"delta":{"content":""},"finish_reason":"stop"}]}|});
+    p "step usage and error both" (step {|{"error":{"message":"boom"},"usage":{"total_tokens":5}}|});
+    p "sse finish twice" (sse "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool args split json" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse tool same index two calls one delta" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}},{\"index\":0,\"id\":\"b\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    p "sse reasoning after text" (sse "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"late\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+    p "sse data colon in json" (sse "data: {\"choices\":[{\"delta\":{\"content\":\"a:b\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+    p "sse done twice" (sse "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\ndata: [DONE]\n\n");
+    p "sse raw error frame" (sse ~raw:true "data: {\"error\":{\"message\":\"boom\"}}\n\ndata: [DONE]\n\n");
+    p "custom regex resolve" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Regex {pattern=".*"; field=None}) schema] ["regex"])));
+    p "custom text field named" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Text (Some "input")) schema] ["text"])));
+    p "body custom choice ghost" (body {(req [P.User "u"]) with P.tools=[ff_tool "f" (Ai_freeform.Text None) schema]; freeform_formats=["text"]; tool_choice=Some (P.Function "ghost")});
+    p "sse custom name mismatch" (let cs = P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] ["text"] in
+      evs (P.parse_sse ~custom_tools:cs "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"custom\":{\"name\":\"g\",\"input\":\"hi\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"));
+   let all536 = List.rev !collected536 in
+   let slice536 a536 b536 =
+     List.filteri (fun i536 _ -> i536 >= a536 && i536 < b536) all536 in
+   check "D536 json nest dup escapes"
+     (slice536 0 8 =
+      [
+        "{\"a\":[{\"b\":[true,null]}]}"; "{\"a\":{\"x\":1,\"x\":2},\"a\":3}";
+        "\"a\\bb\\\\fc\\rd\\te\\\"f\\\\g/h\""; "\"a\127b\"";
+        "-0.0"; "10000000000000000159028911097599180468360808563945281389781327557747838772170381060813469985856815104.0";
+        "4.94066e-324"; "4611686018427387903"
+      ]);
+   check "D536 json extremes nan"
+     (slice536 8 16 =
+      [
+        "{\"\":\"v\",\" \":0}"; "{\"a\\\"b\\\\c\":\"v\"}";
+        "[1,\"s\",1.5,false,null]"; "[nan,inf,-inf]";
+        "16"; "1000";
+        "1"; "inf"
+      ]);
+   check "D536 message_of_json spellings"
+     (slice536 16 24 =
+      [
+        "nan"; "100000.0";
+        "-1e-05"; "9007199254740993";
+        "0.1"; "inf";
+        "4.94066e-324"; "-0.0"
+      ]);
+   check "D536 message_of_json overflow"
+     (slice536 24 32 =
+      [
+        "100000.0"; "5.0";
+        "123456789012345677877719597056.0"; "inf";
+        "nan"; "inf";
+        "-inf"; "{\"a\":1,\"a\":2}"
+      ]);
+   check "D536 json_of_message fields"
+     (slice536 32 40 =
+      [
+        "Some 3"; "Some -3";
+        "None/None"; "None/None";
+        "None/None"; "None";
+        "7"; "\"H\""
+      ]);
+   check "D536 field native header"
+     (slice536 40 48 =
+      [
+        "None"; "None";
+        "None"; "m4a";
+        "aac"; "flac";
+        "opus"; "WAV"
+      ]);
+   check "D536 audio formats"
+     (slice536 48 56 =
+      [
+        "m4a"; "mp4";
+        "webm;codecs=opus"; "3gpp";
+        "amr"; "";
+        "audio//wav"; "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,aGk=\"}}"
+      ]);
+   check "D536 lower media sources"
+     (slice536 56 64 =
+      [
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first"; "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first"; "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first"; "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mp4;base64,eno=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"\"}}"; "{\"type\":\"file\",\"file\":{\"filename\":\"caf\195\169.pdf\",\"file_data\":\"data:application/pdf;base64,eno=\"}}"
+      ]);
+   check "D536 lower media empties"
+     (slice536 64 72 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno=\",\"format\":\"wav\"}}"; "{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://g\"}}";
+        "Failure:OpenAI Chat does not support media type "; "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]"; "\"ab\"";
+        "[]"; "\"\""
+      ]);
+   check "D536 user content marker"
+     (slice536 72 80 =
+      [
+        "[{\"type\":\"text\",\"text\":\"a\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://j\"}}]"; "<system-update>\n&amp;\n</system-update>";
+        "<system-update>\n\"q\"\tline1\nline2\n</system-update>"; "<system-update>\n&amp;amp;amp; &amp;amp;lt;\n</system-update>";
+        "<system-update>\ncaf\195\169 &lt;\226\130\172&gt;\n</system-update>"; "{\"role\":\"system\",\"content\":\"\"}";
+        "{\"role\":\"user\",\"content\":\"\"}"; "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}"
+      ]);
+   check "D536 wrap lower empties"
+     (slice536 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"reasoning_content\":\"r\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\"}}]}"; "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}},{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"42\"}}]}"; "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[1]\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"null\"}}]}"; "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"\\\"raw\\\"\"}}]}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"\"}"; "{\"role\":\"assistant\",\"content\":\"t\",\"reasoning\":\"r\"}"
+      ]);
+   check "D536 lower assistant calls"
+     (slice536 88 96 =
+      [
+        "{\"role\":\"user\",\"content\":\"ab\"}"; "{\"role\":\"user\",\"content\":\"\"}";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a\"},{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]"; "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"s\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"; "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"c\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"; "false"
+      ]);
+   check "D536 lower groq cached"
+     (slice536 96 104 =
+      [
+        "true"; "true/false/true";
+        "max_completion_tokens"; "max_completion_tokens";
+        "max_completion_tokens"; "max_completion_tokens";
+        "max_completion_tokens"; "max_completion_tokens"
+      ]);
+   check "D536 cached markers history"
+     (slice536 104 112 =
+      [
+        "max_tokens"; "max_tokens";
+        "max_tokens"; "max_tokens";
+        "true"; "false";
+        "true"; "true"
+      ]);
+   check "D536 detection max tokens"
+     (slice536 112 120 =
+      [
+        "true"; "false";
+        "true"; "true";
+        "true"; "true";
+        "false"; "false"
+      ]);
+   check "D536 detection store strict"
+     (slice536 120 128 =
+      [
+        "targets[system,messages]cap=None"; "none";
+        "all"; "all";
+        "targets[system,messages]cap=None"; "all";
+        "/0/2"; "a/1/3"
+      ]);
+   check "D536 explicit split abstract"
+     (slice536 128 136 =
+      [
+        "/0/2"; "system:text";
+        "user:text"; "tool:tool-result";
+        "assistant:text,media"; "user:text";
+        "msg[] tool[]"; "msg[0={\"type\":\"ephemeral\"}] tool[]"
+      ]);
+   check "D536 cache markers"
+     (slice536 136 144 =
+      [
+        "msg[] tool[-,{\"type\":\"ephemeral\"}]"; "msg[0={\"type\":\"ephemeral\"},1={\"type\":\"ephemeral\"}] tool[{\"type\":\"ephemeral\"}]";
+        "msg[] tool[-]"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":-1,\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":0.0,\"top_p\":2.0,\"store\":false}";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":nan,\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"frequency_penalty\":-2.0,\"presence_penalty\":2.0,\"store\":false}"
+      ]);
+   check "D536 body numeric degenerates"
+     (slice536 144 152 =
+      [
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"stop\":[],\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"stop\":[\"\",\"x\",\"x\"],\"store\":false}";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":0,\"store\":false} || {\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-1,\"store\":false} || {\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":4611686018427387903,\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      ]);
+   check "D536 body stop seed stream"
+     (slice536 152 160 =
+      [
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "Failure:Tool choice names \"ghost\", which is not one of the request's tools";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"system\",\"content\":\"a\"},{\"role\":\"system\",\"content\":\"b\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nupd\\n</system-update>\"},{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m536\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nupd\\n</system-update>\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"metadata\":{}}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\",\"user\":\"\"}"
+      ]);
+   check "D536 body choice system"
+     (slice536 160 168 =
+      [
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"none\",\"store\":false} || {\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"xhigh\",\"store\":false}"; "{\"model\":\"\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "problem=unknown msg=boom status=Some 0 code=None body=None http=None retry=None cause=None";
+        "problem=internal msg=boom status=Some 999 code=None body=None http=None retry=None cause=None"; "problem=unknown msg=boom status=Some -1 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg= status=None code=None body=None http=None retry=None cause=None"; "problem=unknown msg=boom status=None code=Some  body=None http=None retry=None cause=None"
+      ]);
+   check "D536 body metadata groq"
+     (slice536 168 176 =
+      [
+        "problem=internal msg=boom status=Some 500 code=None body=None http=http://x/500/x-a=1,x-a=2 retry=None cause=None"; "problem=rate-limit msg=rate limited status=Some 429 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=unknown msg=boom status=None code=None body=Some 42 http=None retry=None cause=None"; "problem=unknown msg=boom status=None code=None body=Some {\"error\":\"oops\"} http=None retry=None cause=None";
+        "problem=unknown msg=boom status=Some 500 code=None body=None http=http://b/503/b=2 retry=None cause=None"; "problem=invalid-output msg= status=None code=None body=None http=None retry=None cause=None";
+        "true/false"; "unknown,unknown,unknown,unknown,unknown,unknown,unknown"
+      ]);
+   check "D536 classify status headers"
+     (slice536 176 184 =
+      [
+        "in=Some 0. out=Some 0. nonc=Some 0. cr=None cw=None rs=None tot=Some 0. cost=None src=-"; "in=Some -5. out=Some -2. nonc=Some 0. cr=None cw=None rs=None tot=Some -7. cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-"; "in=Some 99. out=Some 5. nonc=Some 99. cr=None cw=None rs=None tot=Some 104. cost=None src=-";
+        "in=Some 10.5 out=Some 5.25 nonc=Some 10.5 cr=None cw=None rs=None tot=Some 15.75 cost=None src=-"; "in=None out=None nonc=None cr=None cw=None rs=None tot=Some 42. cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-"; "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=None tot=Some 15. cost=Some 0. src=provider || in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=None tot=Some 15. cost=None src=-"
+      ]);
+   check "D536 classify raw with_http"
+     (slice536 184 192 =
+      [
+        "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=None tot=Some 15. cost=None src=-"; "None/Some 3./None";
+        "Some nan/Some -nan"; "None";
+        "reasoning=b"; "reasoning_text=c";
+        "None"; "None"
+      ]);
+   check "D536 usage degenerates"
+     (slice536 192 200 =
+      [
+        "Some AA"; "Ok[0] ";
+        "Ok[0] "; "Ok[0] ";
+        "Ok[0] "; "Ok[0] ";
+        "Ok[0] "; "Ok[2] Text_start text-0 | Text_delta text-0 a"
+      ]);
+   check "D536 usage cost sum reasoning"
+     (slice536 200 208 =
+      [
+        "Ok[0] "; "Error problem=unknown msg=Provider reported an error (finish_reason: error) status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=internal msg=Provider reported a network error (finish_reason: network_error) status=None code=None body=None http=None retry=None cause=None"; "Ok[5] Text_start text-0 | Text_delta text-0 a | Text_delta text-0 b | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Error problem=unknown msg=boom status=None code=Some x body=Some {\"error\":{\"message\":\"boom\",\"code\":\"x\"}} http=None retry=None cause=None"; "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[7] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 think | Text_start text-0 | Text_delta text-0 hi | Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None"; "Ok[4] Text_start text-0 | Text_delta text-0 no | Text_end text-0 | Finish content-filter raw=refusal usage=None"
+      ]);
+   check "D536 parser choice degenerates"
+     (slice536 208 216 =
+      [
+        "Ok[5] Tool_input_start a f | Tool_input_delta a f {} | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"; "Ok[5] Tool_input_start a f | Tool_input_delta a f {} | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None";
+        "Ok[5] Tool_input_start a f | Tool_input_delta a f {} | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"; "Ok[5] Tool_input_start a f | Tool_input_delta a f {} | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Tool_input_start a f | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"; "Ok[4] Tool_input_start a f | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Tool_input_start a f | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"; "Ok[4] Tool_input_start a f | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"
+      ]);
+   check "D536 parser finish error"
+     (slice536 216 224 =
+      [
+        "Ok[5] Tool_input_start a f | Tool_input_delta a f {} | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"; "Ok[9] Tool_input_start b g | Tool_input_delta b g {} | Tool_input_start a f | Tool_input_delta a f {} | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Tool_input_end b g | Tool_call b g {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 | Finish stop raw=stop usage=None"; "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None"; "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None"; "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None"
+      ]);
+   check "D536 sse order error usage"
+     (slice536 224 232 =
+      [
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None"; "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 | Finish stop raw=- usage=None";
+        "f"; "";
+        ""; "";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}},{\"type\":\"function\",\"function\":{\"name\":\"g\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "Ok[6] Tool_input_start a f | Tool_input_delta a f {\"input\":\" | Tool_input_delta a f \"} | Tool_input_end a f | Tool_call a f {\"input\":\"\"} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"
+      ]);
+   check "D536 sse tool index forms"
+     (slice536 232 240 =
+      [
+        "4611686018427387904.0/-4611686018427387904.0"; "-16/10.5/15/0.0";
+        "0.5/0"; "null";
+        "\"\""; "X-WAV/MPEG";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,zz\"}}"; "{\"type\":\"file\",\"file\":{\"filename\":\"document.pdf\",\"file_data\":\"data:application/pdf;base64,\"}}"
+      ]);
+   check "D536 sse tool args identity"
+     (slice536 240 248 =
+      [
+        "[{\"type\":\"text\",\"text\":\"<cache>\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b\"}]"; "<system-update>\na\r\nb\rc\n</system-update>";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"r\"}"; "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}"; "max_tokens/true";
+        "none/targets[system,messages]cap=None"; "/1/1"
+      ]);
+   check "D536 sse framing degenerates"
+     (slice536 248 256 =
+      [
+        "assistant:tool-call"; "msg[0=-,1=-] tool[-]";
+        "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":4611686018427387903,\"temperature\":inf,\"top_p\":-inf,\"seed\":-4611686018427387904,\"store\":false}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"llama\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"include_reasoning\":true}"; "{\"model\":\"m536\",\"messages\":[{\"role\":\"user\",\"content\":\"a\\n<system-update>\\nu1\\n</system-update>\"},{\"role\":\"user\",\"content\":\"b\\n<system-update>\\nu2\\n</system-update>\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=auth msg=x status=Some 401 code=None body=None http=None retry=None cause=None || problem=auth msg=x status=Some 403 code=None body=None http=None retry=None cause=None || problem=invalid-request msg=x status=Some 404 code=None body=None http=None retry=None cause=None"; "problem=unknown msg=boom status=None code=None body=Some {\"error\":{\"code\":429,\"message\":\"m\"}} http=None retry=None cause=None"
+      ]);
+   check "D536 custom tools body stream"
+     (slice536 256 264 =
+      [
+        "in=Some 10. out=Some 5. nonc=Some 0. cr=Some 99. cw=None rs=None tot=Some 15. cost=None src=-"; "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=Some 99. tot=Some 15. cost=None src=-";
+        "None"; "Ok[0] ";
+        "Error problem=unknown msg=boom status=None code=None body=Some {\"error\":{\"message\":\"boom\"},\"usage\":{\"total_tokens\":5}} http=None retry=None cause=None"; "Ok[1] Finish stop raw=stop usage=None";
+        "Ok[6] Tool_input_start a f | Tool_input_delta a f {\"x\": | Tool_input_delta a f 1} | Tool_input_end a f | Tool_call a f {\"x\":1} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"; "Ok[6] Tool_input_start a f | Tool_input_delta a f {} | Tool_input_delta a f {} | Tool_input_end a f | Tool_input_error a f raw={}{} | Finish tool-calls raw=tool_calls usage=None"
+      ]);
+   check "D536 cross boundary remainder"
+     (slice536 264 272 =
+      [
+        "Ok[7] Text_start text-0 | Text_delta text-0 hi | Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 late | Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None"; "Ok[4] Text_start text-0 | Text_delta text-0 a:b | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[1] Finish stop raw=stop usage=None"; "Error problem=unknown msg=boom status=None code=None body=Some {\"error\":{\"message\":\"boom\"}} http=None retry=None cause=None";
+        "f"; "f";
+        "Failure:Tool choice names \"ghost\", which is not one of the request's tools"; "Ok[6] Tool_input_start a g | Tool_input_delta a g {\"input\":\"hi | Tool_input_delta a g \"} | Tool_input_end a g | Tool_call a g {\"input\":\"hi\"} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"
+      ]);
+);
   print_endline "test_serve_slice_a ok"
