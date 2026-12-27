@@ -165667,4 +165667,865 @@ None, None ));
            A512.create_composer ~open_:true ~color_enabled:true ()
          in
          String.contains (List.hd (A512.render_composer ~width:42 comp)) '\027'));
+  (* D513 Provider_google_inter second deep boundary remainder
+     (self-select): D295 pinned constants/classify tags, the media
+     kind/mime/uri matrix, fold/system_input netting basics,
+     placement, message lowering signature rules, body options and
+     rejections, parser steps/deltas/terminals, usage hops,
+     continuation budget and the xAI body/replay/parser basics.
+     This face pins what D295 never asserted: direct helpers
+     (opt_field/starts_with/text_json/lower_google_tool native
+     drop), make_error defaults and classify_failure field
+     passthrough, media case sensitivity (IMAGE kind rejected,
+     TEXT/CSV rejected) with empty uri/data accepted and
+     kind/mime cross-acceptance, canonical asset bytes/unknown
+     mime/empty shapes, fold duplicate adds kept and
+     lower_system_input duplicate added_tools, place placeholder
+     with two trailing users / non-object trailing step /
+     missing type, lower_tool_result non-object JSON stringified
+     and content error propagation, reasoning empty-text and
+     empty-string signature counting as signed, held updates
+     releasing at a reasoning-only assistant with a synthetic
+     Continue, strip_harm_category case sensitivity, body system
+     empty strings, unvalidated service_tier/thinking values,
+     duplicate safety categories, zero/negative max_tokens and
+     nan/inf generation values rendered raw, hosted tool removal
+     still rejected, parser negative/string index, missing step,
+     summary/content shape filtering, function_call non-object
+     arguments not seeding the buffer, stop-twice empty, missing
+     delta fields defaulting empty, thought_signature removal on
+     missing signature, status_update usage retention, error
+     detail shapes, terminal missing interaction / non-array
+     errors / coded second error / incomplete-with-tool Length /
+     after-finish steps still processed, direct usage fractions
+     and string numbers ignored, normalize_code/failure_reason
+     hyphen-space-case handling, google_next_request ordering
+     and hop clearing, parse_sse empty/garbage/DONE all
+     incomplete-stream, continuation HTTP error shapes,
+     disconnect without token, stored owner previous id swap,
+     unstored input retention, pending-tool disconnect, and xAI
+     empty-id restore, empty filename/uri/data media, top_k
+     zero/negative and min_p nan passthrough, hosted action
+     shapes, websocket error detail shapes, unknown-index delta
+     drop, invalid JSON remapping, empty/garbage SSE Ok, and
+     continuation_body store string false chaining with duplicate
+     fields kept. codemode skipped.
+     Residuals pinned for muse ruling: empty uri and empty data
+     are accepted as present media; IMAGE kind and TEXT/CSV mime
+     are rejected case-sensitively while image kind with pdf
+     mime and video kind with csv mime pass; duplicate tool adds
+     are kept twice in fold and added_tools; a non-object
+     trailing step blocks system_input placement and synthesizes
+     Continue after it; empty-string reasoning signature counts
+     as signed and suppresses the skip sentinel; service_tier,
+     thinking_level and thinking_summaries are not validated;
+     nan/inf generation values render as raw nan/inf/-inf in
+     JSON; removing a hosted tool still rejects the request;
+     thought summary empty text emits an empty delta while
+     model_output empty text is filtered; a thought_signature
+     delta without signature clears the stored signature; steps
+     after a terminal Finish are still processed; usage string
+     numbers are ignored but the native usage keeps them;
+     xAI restore accepts empty-string id, store as string
+     false still chains, and duplicate body fields survive
+     continuation_body. *)
+  let module A513 = Provider_google_inter in
+  let js513 = Provider_openai.json_to_string in
+  let err513 e =
+    Printf.sprintf "ERR %s/%s %S code=%s route=%s body=%s" e.A513.tag
+      e.A513.problem e.A513.message
+      (Option.value e.A513.code ~default:"-")
+      (Option.value e.A513.route ~default:"-")
+      (Option.value e.A513.body ~default:"-")
+  in
+  let res513 = function Ok j -> js513 j | Error e -> err513 e in
+  let ev513 = function
+    | Turn.Text_start { id; _ } -> "TS:" ^ id
+    | Turn.Text_delta { id; text; _ } -> "TD:" ^ id ^ ":" ^ text
+    | Turn.Text_end { id; _ } -> "TE:" ^ id
+    | Turn.Reasoning_start { id; native } ->
+        "RS:" ^ id ^ ":"
+        ^ (match native with
+           | Some n -> js513 (Message.Object n)
+           | None -> "-")
+    | Turn.Reasoning_delta { id; text; _ } -> "RD:" ^ id ^ ":" ^ text
+    | Turn.Reasoning_end { id; native; _ } ->
+        "RE:" ^ id ^ ":"
+        ^ (match native with
+           | Some n -> js513 (Message.Object n)
+           | None -> "-")
+    | Turn.Tool_input_start { id; name; native; _ } ->
+        "TIS:" ^ id ^ ":" ^ name ^ ":"
+        ^ (match native with
+           | Some n -> js513 (Message.Object n)
+           | None -> "-")
+    | Turn.Tool_input_delta { id; text; _ } -> "TID:" ^ id ^ ":" ^ text
+    | Turn.Tool_input_end { id; _ } -> "TIE:" ^ id
+    | Turn.Tool_input_error { id; raw; _ } -> "TIERR:" ^ id ^ ":" ^ raw
+    | Turn.Tool_call { id; name; input; providerExecuted; native; _ } ->
+        "TC:" ^ id ^ ":" ^ name ^ ":" ^ js513 input ^ ":pe="
+        ^ (match providerExecuted with
+           | Some b -> string_of_bool b
+           | None -> "-")
+        ^ ":"
+        ^ (match native with
+           | Some n -> js513 (Message.Object n)
+           | None -> "-")
+    | Turn.Tool_result { id; name; result; _ } ->
+        "TR:" ^ id ^ ":" ^ name ^ ":" ^ js513 result
+    | Turn.Finish { finish; usage; native } ->
+        "FIN:"
+        ^ (match finish.Turn.reason with
+           | Turn.Stop -> "stop"
+           | Turn.Tool_calls -> "tool"
+           | Turn.Length -> "length"
+           | _ -> "other")
+        ^ ":raw=" ^ Option.value finish.Turn.raw ~default:"-"
+        ^ ":usage="
+        ^ (match usage with
+           | None -> "none"
+           | Some u ->
+               Printf.sprintf "in=%s out=%s ctx=%s tot=%s"
+                 (match u.Turn.inputTokens with
+                  | Some f -> string_of_float f
+                  | None -> "-")
+                 (match u.Turn.outputTokens with
+                  | Some f -> string_of_float f
+                  | None -> "-")
+                 (match u.Turn.contextTokens with
+                  | Some f -> string_of_float f
+                  | None -> "-")
+                 (match u.Turn.totalTokens with
+                  | Some f -> string_of_float f
+                  | None -> "-"))
+        ^ ":"
+        ^ (match native with
+           | Some n -> js513 (Message.Object n)
+           | None -> "-")
+    | Turn.Raw _ -> "RAW"
+    | _ -> "OTHER"
+  in
+  let evs513 = function
+    | Ok es -> String.concat "," (List.map ev513 es)
+    | Error e -> err513 e
+  in
+  let media513 kind mt ?data ?uri ?filename () : A513.media =
+    { A513.kind; media_type = mt; data; uri; filename }
+  in
+  let tool513 name =
+    A513.tool ~name ~description:(name ^ " d")
+      (Message.Object [ ("type", Message.String "object") ])
+  in
+  let req513 msgs =
+    A513.default_google_request ~provider:"google" ~model:"m1" msgs
+  in
+  let body513 r = res513 (A513.google_body r) in
+  let seq513 pls =
+    let pr = A513.create_google_parser () in
+    String.concat " ;; "
+      (List.map (fun pl -> evs513 (A513.google_step pr pl)) pls)
+  in
+  check "D513 helpers defaults classify passthrough"
+    (js513 (A513.obj (A513.opt_field "x" None [ ("a", Message.Int 1) ]))
+     = {|{"a":1}|}
+     && js513
+          (A513.obj
+             (A513.opt_field "x" (Some (Message.Int 2))
+                [ ("a", Message.Int 1) ]))
+        = {|{"a":1,"x":2}|}
+     && List.map
+          (fun (a, b) -> A513.starts_with a b)
+          [ ("", "abc"); ("abc", "abc"); ("abcd", "abc"); ("a", "") ]
+        = [ true; true; false; false ]
+     && js513 (A513.text_json "") = {|{"type":"text","text":""}|}
+     && js513
+          (A513.lower_google_tool
+             (A513.tool
+                ~native:(Message.Object [ ("h", Message.Bool true) ])
+                ~name:"n" ~description:"" (Message.Array [])))
+        = {|{"type":"function","name":"n","description":"","parameters":[]}|}
+     && (match
+           ( A513.assistant_text "hi",
+             A513.system_text "s",
+             A513.tools_update ~add:[ tool513 "a" ] ~remove:[ "b" ] )
+         with
+         | ( A513.Assistant [ A513.Text_part "hi" ],
+             A513.System
+               { text = Some "s"; add_tools = []; remove_tools = [] },
+             A513.System
+               { text = None; add_tools = [ tt ]; remove_tools = [ "b" ] } )
+           ->
+             tt.A513.name = "a"
+         | _ -> false)
+     && (let e = A513.make_error ~tag:"T" ~message:"m" () in
+         e.A513.problem = "unknown" && e.A513.status = None
+         && e.A513.code = None && e.A513.retry_after_ms = None
+         && e.A513.route = None && e.A513.body = None && e.A513.http = None
+         && e.A513.cause = None)
+     && (let e =
+           A513.classify_failure ~message:"slow down" ~status:429
+             ~code:"RATE" ~retry_after_ms:1500 ~body:"B" ()
+         in
+         e.A513.tag = "RateLimit" && e.A513.problem = "rate-limit"
+         && e.A513.status = Some 429 && e.A513.code = Some "RATE"
+         && e.A513.retry_after_ms = Some 1500 && e.A513.body = Some "B"
+         && e.A513.route = None));
+  check "D513 media case empty cross remainder"
+    (List.map
+       (fun m -> res513 (A513.google_media_content m))
+       [ media513 "image" "image/png" ~uri:"" ();
+         media513 "IMAGE" "image/png" ~data:"AA" ();
+         media513 "audio" "audio/wav" ~uri:"https://x/a.wav" ();
+         media513 "image" "application/pdf" ~data:"AA" ();
+         media513 "video" "text/csv" ~data:"AA" ();
+         media513 "audio" "application/msword" ~data:"AA" ();
+         media513 "image" "image/png" ~data:"" ();
+         media513 "document" "TEXT/CSV" ~data:"AA" ();
+         media513 "" "application/pdf" ~data:"AA" () ]
+     = [ {|{"type":"image","uri":"","mime_type":"image/png"}|};
+         "ERR InvalidRequest/invalid-request \"Google Interactions does \
+          not support image/png document input\" code=- route=- body=-";
+         {|{"type":"audio","uri":"https://x/a.wav","mime_type":"audio/wav"}|};
+         {|{"type":"image","data":"AA","mime_type":"application/pdf"}|};
+         {|{"type":"video","data":"AA","mime_type":"text/csv"}|};
+         {|{"type":"audio","data":"AA","mime_type":"application/msword"}|};
+         {|{"type":"image","data":"","mime_type":"image/png"}|};
+         "ERR InvalidRequest/invalid-request \"Google Interactions does \
+          not support TEXT/CSV document input\" code=- route=- body=-";
+         {|{"type":"document","data":"AA","mime_type":"application/pdf"}|}
+       ]);
+  check "D513 canonical asset remainder"
+    (let show (m : A513.media) =
+       Printf.sprintf "%s/%s data=%s uri=%s fn=%s" m.A513.kind
+         m.A513.media_type
+         (Option.value m.A513.data ~default:"-")
+         (Option.value m.A513.uri ~default:"-")
+         (Option.value m.A513.filename ~default:"-")
+     in
+     show
+       (A513.media_of_asset
+          (Ai_core.Media.bytes ~media_type:"image/png" "hi"))
+     = "image/image/png data=aGk= uri=- fn=-"
+     && show
+          (A513.media_of_asset
+             (Ai_core.Media.url ~media_type:"application/zip"
+                "https://x/z"))
+        = "other/application/zip data=- uri=https://x/z fn=-"
+     && A513.user_of_canonical [] = A513.User []
+     && A513.assistant_of_canonical [] = A513.Assistant []);
+  check "D513 fold lower_system_input duplicates"
+    (let names ts =
+       String.concat ","
+         (List.map (fun (t : A513.tool) -> t.A513.name ^ ":" ^ t.A513.description) ts)
+     in
+     let lsi ups before =
+       let ts, step = A513.lower_system_input ups before in
+       names ts ^ " | "
+       ^ (match step with Some j -> js513 j | None -> "none")
+     in
+     names (A513.fold_tools [ tool513 "a" ] [ tool513 "b"; tool513 "b" ] [])
+     = "a:a d,b:b d,b:b d"
+     && names
+          (A513.fold_tools [ tool513 "a"; tool513 "b" ]
+             [ { (tool513 "a") with A513.description = "new" } ]
+             [ "zzz" ])
+        = "b:b d,a:new"
+     && names (A513.fold_tools [] [] [ "a" ]) = ""
+     && lsi [ (Some "one", [], []); (Some "two", [], []) ] []
+        = {| | {"type":"system_input","content":[{"type":"text","text":"one"},{"type":"text","text":"two"}]}|}
+     && lsi [ (None, [ tool513 "x"; tool513 "x" ], []) ] []
+        = {|x:x d,x:x d | {"type":"system_input","added_tools":[{"type":"function","name":"x","description":"x d","parameters":{"type":"object"}},{"type":"function","name":"x","description":"x d","parameters":{"type":"object"}}]}|}
+     && lsi
+          [ (None, [ tool513 "x" ], []); (None, [], [ "x" ]) ]
+          [ tool513 "a" ]
+        = "a:a d | none"
+     && lsi
+          [ (None, [], [ "a" ]);
+            (None, [ { (tool513 "a") with A513.description = "v2" } ], [])
+          ]
+          [ tool513 "a"; tool513 "b" ]
+        = {|b:b d,a:v2 | {"type":"system_input","removed_tools":[{"type":"function","name":"a"}],"added_tools":[{"type":"function","name":"a","description":"v2","parameters":{"type":"object"}}]}|});
+  check "D513 place remainder shapes"
+    (let stepj t = A513.obj [ ("type", Message.String t) ] in
+     let place steps =
+       String.concat ","
+         (List.map js513 (A513.place_system_input steps (stepj "system_input")))
+     in
+     place [ stepj "function_result"; stepj "user_input"; stepj "user_input" ]
+     = {|{"type":"function_result"},{"type":"model_output","content":[{"type":"text","text":"…"}]},{"type":"system_input"},{"type":"user_input"},{"type":"user_input"}|}
+     && place [ stepj "function_result" ]
+        = {|{"type":"function_result"},{"type":"model_output","content":[{"type":"text","text":"…"}]},{"type":"system_input"},{"type":"user_input","content":[{"type":"text","text":"Continue."}]}|}
+     && place [ stepj "user_input"; Message.String "x" ]
+        = {|{"type":"user_input"},"x",{"type":"system_input"},{"type":"user_input","content":[{"type":"text","text":"Continue."}]}|}
+     && place [ A513.obj [ ("x", Message.Int 1) ]; stepj "user_input" ]
+        = {|{"x":1},{"type":"system_input"},{"type":"user_input"}|});
+  check "D513 lower_tool_result remainder"
+    (List.map
+       (fun r -> res513 (A513.lower_tool_result r))
+       [ A513.Json_result (Message.Array [ Message.Int 1 ]);
+         A513.Json_result Message.Null;
+         A513.Json_result (Message.String "s");
+         A513.Content_result [];
+         A513.Content_result
+           [ A513.Text_content "t";
+             A513.Media_content
+               (media513 "document" "image/png" ~data:"AA" ()) ];
+         A513.Error_result "" ]
+     = [ {|"[1]"|}; {|"null"|}; {|"\"s\""|}; "[]";
+         "ERR InvalidRequest/invalid-request \"Google Interactions does \
+          not support image/png document input\" code=- route=- body=-";
+         {|""|} ]);
+  check "D513 lower messages signature remainder"
+    (let lgm r =
+       match A513.lower_google_messages r with
+       | Ok (steps, ts) ->
+           String.concat "," (List.map js513 steps) ^ " | tools="
+           ^ String.concat ","
+               (List.map (fun (t : A513.tool) -> t.A513.name) ts)
+       | Error e -> err513 e
+     in
+     lgm
+       (req513
+          [ A513.Assistant
+              [ A513.Reasoning_part { text = ""; signature = Some "" };
+                A513.Tool_call_part
+                  { id = "c1"; name = "f"; input = Message.Array [];
+                    signature = None } ] ])
+     = {|{"type":"thought","signature":""},{"type":"function_call","id":"c1","name":"f","arguments":[]} | tools=|}
+     && lgm
+          (req513
+             [ A513.Assistant
+                 [ A513.Reasoning_part { text = "think"; signature = None };
+                   A513.Tool_call_part
+                     { id = "c1"; name = "f"; input = Message.Object [];
+                       signature = None };
+                   A513.Tool_call_part
+                     { id = "c2"; name = "g"; input = Message.Object [];
+                       signature = Some "real" };
+                   A513.Tool_call_part
+                     { id = "c3"; name = "h"; input = Message.Object [];
+                       signature = None } ] ])
+        = {|{"type":"thought","summary":[{"type":"text","text":"think"}]},{"type":"function_call","id":"c1","name":"f","arguments":{},"signature":"skip_thought_signature_validator"},{"type":"function_call","id":"c2","name":"g","arguments":{},"signature":"real"},{"type":"function_call","id":"c3","name":"h","arguments":{}} | tools=|});
+  check "D513 lower messages held errors remainder"
+    (let lgm r =
+       match A513.lower_google_messages r with
+       | Ok (steps, ts) ->
+           String.concat "," (List.map js513 steps) ^ " | tools="
+           ^ String.concat ","
+               (List.map
+                  (fun (t : A513.tool) ->
+                    t.A513.name ^ ":" ^ t.A513.description)
+                  ts)
+       | Error e -> err513 e
+     in
+     lgm
+       { (req513 [ A513.system_text "note"; A513.user_text "hi" ]) with
+         A513.tools = [ tool513 "a" ] }
+     = {|{"type":"user_input","content":[{"type":"text","text":"<system-update>\nnote\n</system-update>"}]},{"type":"user_input","content":[{"type":"text","text":"hi"}]} | tools=a:a d|}
+     && lgm
+          { (req513
+               [ A513.tools_update ~add:[ tool513 "b" ] ~remove:[ "a" ];
+                 A513.user_text "hi" ])
+            with
+            A513.tools = [ tool513 "a" ] }
+        = {|{"type":"user_input","content":[{"type":"text","text":"hi"}]} | tools=b:b d|}
+     && lgm
+          { (req513
+               [ A513.system_text "s1"; A513.system_text "s2";
+                 A513.Assistant
+                   [ A513.Reasoning_part { text = "r"; signature = None } ];
+                 A513.user_text "hi" ])
+            with
+            A513.system_updates = true }
+        = {|{"type":"system_input","content":[{"type":"text","text":"s1"},{"type":"text","text":"s2"}]},{"type":"user_input","content":[{"type":"text","text":"Continue."}]},{"type":"thought","summary":[{"type":"text","text":"r"}]},{"type":"user_input","content":[{"type":"text","text":"hi"}]} | tools=|}
+     && lgm (req513 [ A513.Tool []; A513.user_text "hi" ])
+        = {|{"type":"user_input","content":[{"type":"text","text":"hi"}]} | tools=|}
+     && lgm
+          (req513
+             [ A513.Assistant
+                 [ A513.Text_part "t";
+                   A513.Media_part
+                     (media513 "document" "image/png" ~data:"AA" ()) ] ])
+        = "ERR InvalidRequest/invalid-request \"Google Interactions does \
+           not support image/png document input\" code=- route=- body=-"
+     && lgm (req513 [ A513.Tool [ A513.Text_part "x" ] ])
+        = "ERR InvalidRequest/invalid-request \"google-interactions tool \
+           content only supports tool-result\" code=- route=- body=-"
+     && lgm
+          (req513
+             [ A513.Assistant
+                 [ A513.Tool_result_part
+                     { id = "c"; name = "f";
+                       result = A513.Text_result "ok";
+                       provider_executed = false; native_item = None } ] ])
+        = "ERR InvalidRequest/invalid-request \"google-interactions \
+           assistant content does not support tool-result\" code=- \
+           route=- body=-");
+  check "D513 strip harm body options passthrough"
+    (List.map A513.strip_harm_category
+       [ "harm_category_x"; "Harm_Category_X"; "X_HARM_CATEGORY_Y"; "";
+         "HARM_CATEGORY_ABC_DEF" ]
+     = [ "harm_category_x"; "harm_category_x"; "x_harm_category_y"; "";
+         "abc_def" ]
+     && body513
+          { (req513 [ A513.user_text "hi" ]) with
+            A513.system = [ "a"; ""; "b" ] }
+        = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"system_instruction":"a\n\nb","generation_config":{}}|}
+     && body513
+          { (req513 [ A513.user_text "hi" ]) with A513.system = [ "" ] }
+        = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"system_instruction":"","generation_config":{}}|}
+     && body513
+          { (req513 [ A513.user_text "hi" ]) with
+            A513.options =
+              { A513.default_google_options with
+                A513.store = Some true;
+                previous_interaction_id = Some "";
+                service_tier = Some "TURBO";
+                thinking_level = Some "extreme";
+                thinking_summaries = Some "verbose" } }
+        = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":true,"previous_interaction_id":"","service_tier":"TURBO","generation_config":{"thinking_level":"extreme","thinking_summaries":"verbose"}}|}
+     && body513
+          { (req513 [ A513.user_text "hi" ]) with
+            A513.options =
+              { A513.default_google_options with
+                A513.safety_settings =
+                  Some
+                    [ ("HARM_CATEGORY_HATE", "BLOCK_NONE");
+                      ("hate", "Off") ] } }
+        = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"safety_settings":[{"type":"hate","threshold":"block_none"},{"type":"hate","threshold":"off"}],"generation_config":{}}|});
+  check "D513 body generation extremes hosted removal"
+    (body513
+       { (req513 [ A513.user_text "hi" ]) with
+         A513.max_tokens = Some 0;
+         temperature = Some nan;
+         top_p = Some infinity;
+         seed = Some 0;
+         stop = Some [] }
+     = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{"max_output_tokens":0,"temperature":nan,"top_p":inf,"seed":0,"stop_sequences":[]}}|}
+     && body513
+          { (req513 [ A513.user_text "hi" ]) with
+            A513.max_tokens = Some (-5);
+            temperature = Some neg_infinity }
+        = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{"max_output_tokens":-5,"temperature":-inf}}|}
+     && body513
+          { (req513 [ A513.user_text "hi" ]) with
+            A513.tool_choice = Some (A513.Function "") }
+        = {|{"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{"tool_choice":{"allowed_tools":{"mode":"any","tools":[""]}}}}|}
+     && body513
+          { (req513
+               [ A513.tools_update ~add:[] ~remove:[ "h" ];
+                 A513.user_text "hi" ])
+            with
+            A513.tools =
+              [ A513.tool ~native:(Message.Object []) ~name:"h"
+                  ~description:"d" (Message.Object []) ] }
+        = "ERR InvalidRequest/invalid-request \"Google Interactions \
+           hosted tools are not supported\" code=- route=- body=-"
+     && body513
+          { (req513
+               [ A513.tools_update
+                   ~add:
+                     [ A513.tool ~native:(Message.Object []) ~name:"h"
+                         ~description:"d" (Message.Object []) ]
+                   ~remove:[];
+                 A513.tools_update ~add:[] ~remove:[ "h" ];
+                 A513.user_text "hi" ])
+            with
+            A513.system_updates = true }
+        = "ERR InvalidRequest/invalid-request \"Google Interactions \
+           hosted tools are not supported\" code=- route=- body=-"
+     && body513 (req513 [])
+        = {|{"model":"m1","input":[],"stream":true,"store":false,"generation_config":{}}|});
+  check "D513 parser index step summary shapes"
+    (seq513
+       [ {|{"event_type":"step.start","index":-2,"step":{"type":"model_output","content":[{"type":"text","text":"hi"}]}}|};
+         {|{"event_type":"step.stop","index":-2}|} ]
+     = "TS:-2,TD:-2:hi ;; TE:-2"
+     && seq513
+          [ {|{"event_type":"step.start","index":"3","step":{"type":"model_output","content":[]}}|};
+            {|{"event_type":"step.stop"}|} ]
+        = "TS:0 ;; TE:0"
+     && seq513 [ {|{"event_type":"step.start","index":0}|} ]
+        = "ERR InvalidOutput/invalid-output \"Unsupported Interactions \
+           step: \" code=- route=google-interactions body={}"
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"thought","summary":[{"type":"text","text":"a"},{"type":"image"},{"text":""},{"foo":1}]}}|} ]
+        = {|RS:0:{"google":{"interactionSignature":null}},RD:0:a,RD:0:|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":"hi"}}|} ]
+        = "TS:0"
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"text","text":""},{"type":"text"}]}}|} ]
+        = "TS:0"
+     && seq513 [ "not json" ]
+        = "ERR InvalidOutput/invalid-output \"Invalid \
+           google/interactions stream event\" code=- \
+           route=google-interactions body=not json"
+     && seq513 [ {|{"event_type":3}|} ]
+        = {|ERR InvalidOutput/invalid-output "Invalid google/interactions stream event" code=- route=google-interactions body={"event_type":3}|});
+  check "D513 parser function arguments remainder"
+    (seq513
+       [ {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f","arguments":{}}}|};
+         {|{"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta","arguments":"{\"a\":1}"}}|};
+         {|{"event_type":"step.stop","index":0}|} ]
+     = {|TIS:c1:f:{"google":{"interactionSignature":null}} ;; TID:c1:{"a":1} ;; TC:c1:f:{"a":1}:pe=-:{"google":{"interactionSignature":null}},TIE:c1|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f","arguments":"{\"a\":1}"}}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = {|TIS:c1:f:{"google":{"interactionSignature":null}} ;; TC:c1:f:{}:pe=-:{"google":{"interactionSignature":null}},TIE:c1|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f","arguments":[1]}}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = {|TIS:c1:f:{"google":{"interactionSignature":null}} ;; TC:c1:f:{}:pe=-:{"google":{"interactionSignature":null}},TIE:c1|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f"}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta"}}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = {|TIS:c1:f:{"google":{"interactionSignature":null}} ;; TID:c1: ;; TC:c1:f:{}:pe=-:{"google":{"interactionSignature":null}},TIE:c1|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f","arguments":{"a":1}}}|};
+            {|{"event_type":"step.stop","index":0}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = {|TIS:c1:f:{"google":{"interactionSignature":null}} ;; TC:c1:f:{"a":1}:pe=-:{"google":{"interactionSignature":null}},TIE:c1 ;; |});
+  check "D513 parser delta signature status usage"
+    (seq513
+       [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}|};
+         {|{"event_type":"step.delta","index":0,"delta":{"type":"text"}}|} ]
+     = "TS:0 ;; TD:0:"
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"thought"}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"text_annotation_delta"}}|} ]
+        = {|RS:0:{"google":{"interactionSignature":null}} ;; ERR InvalidOutput/invalid-output "Unsupported Interactions delta: text_annotation_delta" code=- route=google-interactions body={"type":"text_annotation_delta"}|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"thought"}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"thought_summary"}}|} ]
+        = {|RS:0:{"google":{"interactionSignature":null}} ;; RD:0:|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"thought","signature":"s0"}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature"}}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = {|RS:0:{"google":{"interactionSignature":"s0"}} ;;  ;; RE:0:{"google":{"interactionSignature":null}}|}
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"sx"}}|};
+            {|{"event_type":"step.stop","index":0}|} ]
+        = "TS:0 ;;  ;; TE:0"
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}|};
+            {|{"event_type":"step.delta","index":0,"delta":{"text":"x"}}|} ]
+        = {|TS:0 ;; ERR InvalidOutput/invalid-output "Unsupported Interactions delta: " code=- route=google-interactions body={"text":"x"}|}
+     && seq513
+          [ {|{"event_type":"interaction.status_update","usage":{"total_input_tokens":10,"total_output_tokens":5,"total_tokens":15}}|};
+            {|{"event_type":"interaction.status_update","status":"in_progress"}|};
+            {|{"event_type":"interaction.completed","interaction":{"id":"i1","status":"completed"}}|} ]
+        = {| ;;  ;; FIN:stop:raw=completed:usage=in=10. out=5. ctx=10. tot=15.:{"google":{"interactionId":"i1"}}|});
+  check "D513 parser error terminal remainder"
+    (seq513 [ {|{"event_type":"error","error":"plain boom"}|} ]
+     = {|ERR Provider/unknown "plain boom" code=- route=- body={"event_type":"error","error":"plain boom"}|}
+     && seq513
+          [ {|{"event_type":"error","error":{"message":"  ","error_type":"MALFORMED_TOOL_CALL"}}|} ]
+        = {|ERR Provider/incomplete-stream "Google Interactions stream error" code=MALFORMED_TOOL_CALL route=- body={"event_type":"error","error":{"message":"  ","error_type":"MALFORMED_TOOL_CALL"}}|}
+     && seq513 [ {|{"event_type":"error"}|} ]
+        = {|ERR Provider/unknown "Google Interactions stream error" code=- route=- body={"event_type":"error"}|}
+     && seq513 [ {|{"event_type":"interaction.completed"}|} ]
+        = {|ERR InvalidOutput/invalid-output "Unexpected terminal Interactions status: " code=- route=google-interactions body={"event_type":"interaction.completed"}|}
+     && seq513
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"failed","errors":"x"}}|} ]
+        = {|ERR Provider/unknown "Google Interactions failed" code=- route=- body={"event_type":"interaction.completed","interaction":{"status":"failed","errors":"x"}}|}
+     && seq513
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"cancelled","errors":[{"message":"first"},{"code":"NO_IMAGE","message":"second"}]}}|} ]
+        = "ERR InvalidOutput/invalid-output \"first\\nsecond\" \
+           code=NO_IMAGE route=google/interactions \
+           body={\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"cancelled\",\"errors\":[{\"message\":\"first\"},{\"code\":\"NO_IMAGE\",\"message\":\"second\"}]}}"
+     && seq513
+          [ {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f","arguments":{"a":1}}}|};
+            {|{"event_type":"interaction.completed","interaction":{"id":"i1","status":"incomplete"}}|} ]
+        = {|TIS:c1:f:{"google":{"interactionSignature":null}} ;; TC:c1:f:{"a":1}:pe=-:{"google":{"interactionSignature":null}},TIE:c1,FIN:length:raw=incomplete:usage=none:{"google":{"interactionId":"i1"}}|}
+     && seq513
+          [ {|{"event_type":"interaction.completed","interaction":{"id":"i1","status":"requires_action"}}|} ]
+        = {|FIN:tool:raw=requires_action:usage=none:{"google":{"interactionId":"i1"}}|}
+     && seq513
+          [ {|{"event_type":"interaction.completed","interaction":{"status":"completed"}}|} ]
+        = {|FIN:stop:raw=completed:usage=none:{"google":{"interactionId":null}}|}
+     && seq513
+          [ {|{"event_type":"interaction.completed","interaction":{"id":"i1","status":"completed"}}|};
+            {|{"event_type":"step.start","index":0,"step":{"type":"model_output","content":[{"type":"text","text":"late"}]}}|} ]
+        = {|FIN:stop:raw=completed:usage=none:{"google":{"interactionId":"i1"}} ;; TS:0,TD:0:late|});
+  check "D513 usage direct failure_reason normalize"
+    (let usage s =
+       match
+         A513.map_google_usage (A513.create_google_parser ())
+           (Stream.Json.parse_opt s)
+       with
+       | None -> "none"
+       | Some (u, n) ->
+           Printf.sprintf
+             "in=%s out=%s ctx=%s tot=%s nonc=%s cache=%s reas=%s \
+              native=%s"
+             (match u.Turn.inputTokens with
+              | Some f -> string_of_float f
+              | None -> "-")
+             (match u.Turn.outputTokens with
+              | Some f -> string_of_float f
+              | None -> "-")
+             (match u.Turn.contextTokens with
+              | Some f -> string_of_float f
+              | None -> "-")
+             (match u.Turn.totalTokens with
+              | Some f -> string_of_float f
+              | None -> "-")
+             (match u.Turn.nonCachedInputTokens with
+              | Some f -> string_of_float f
+              | None -> "-")
+             (match u.Turn.cacheReadInputTokens with
+              | Some f -> string_of_float f
+              | None -> "-")
+             (match u.Turn.reasoningTokens with
+              | Some f -> string_of_float f
+              | None -> "-")
+             (match n with
+              | Some x -> js513 (Message.Object x)
+              | None -> "-")
+     in
+     usage
+       {|{"total_input_tokens":10.5,"total_cached_tokens":20,"total_output_tokens":-2,"total_thought_tokens":1.5,"total_tokens":9}|}
+     = {|in=10.5 out=-0.5 ctx=10.5 tot=9. nonc=0. cache=20. reas=1.5 native={"google":{"total_input_tokens":10.5,"total_cached_tokens":20,"total_output_tokens":-2,"total_thought_tokens":1.5,"total_tokens":9}}|}
+     && usage {|{"raw_prompt_token":0,"total_input_tokens":10,"total_output_tokens":5}|}
+        = {|in=10. out=5. ctx=0. tot=- nonc=10. cache=- reas=- native={"google":{"raw_prompt_token":0,"total_input_tokens":10,"total_output_tokens":5}}|}
+     && usage {|{"total_cached_tokens":7}|}
+        = {|in=- out=- ctx=- tot=- nonc=- cache=7. reas=- native={"google":{"total_cached_tokens":7}}|}
+     && usage {|{}|}
+        = {|in=- out=- ctx=- tot=- nonc=- cache=- reas=- native={"google":{}}|}
+     && usage {|{"total_input_tokens":"10","total_output_tokens":"5"}|}
+        = {|in=- out=- ctx=- tot=- nonc=- cache=- reas=- native={"google":{"total_input_tokens":"10","total_output_tokens":"5"}}|}
+     && List.map
+          (fun c -> Option.value (A513.normalize_code c) ~default:"none")
+          [ Some " malformed-tool-call "; Some ""; None; Some "a b-c" ]
+        = [ "MALFORMED_TOOL_CALL"; ""; "none"; "A B_C" ]
+     && List.map
+          (fun (c, m) ->
+            err513 (A513.failure_reason ~route:"r" ~code:c ~message:m ~body:"B"))
+          [ (Some "malformed-tool-call", "x");
+            (Some " no_image ", "x");
+            (Some "content_blocked", "x");
+            (Some "WHATEVER", "rate limit exceeded");
+            (None, "mystery") ]
+        = [ "ERR Provider/incomplete-stream \"x\" \
+             code=MALFORMED_TOOL_CALL route=- body=B";
+            "ERR InvalidOutput/invalid-output \"x\" code=NO_IMAGE \
+             route=r body=B";
+            "ERR ContentFilter/content-policy \"x\" \
+             code=CONTENT_BLOCKED route=- body=B";
+            "ERR RateLimit/rate-limit \"rate limit exceeded\" \
+             code=WHATEVER route=- body=B";
+            "ERR Provider/unknown \"mystery\" code=- route=- body=B" ]);
+  check "D513 next_request hop parse_sse remainder"
+    (let pr = A513.create_google_parser () in
+     ignore
+       (A513.google_step pr
+          {|{"event_type":"step.start","index":2,"step":{"type":"model_output","content":[{"type":"text","text":"hi"}]}}|});
+     ignore
+       (A513.google_step pr
+          {|{"event_type":"step.start","index":1,"step":{"type":"thought","signature":"sg"}}|});
+     ignore
+       (A513.google_step pr
+          {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f","arguments":{"a":1}}}|});
+     String.concat "," (List.map ev513 (A513.google_next_request pr))
+     = {|TC:c1:f:{"a":1}:pe=-:{"google":{"interactionSignature":null}},TIE:c1,RE:1:{"google":{"interactionSignature":"sg"}},TE:2|}
+     && A513.google_next_request pr = []
+     && evs513
+          (A513.google_step pr
+             {|{"event_type":"step.delta","index":2,"delta":{"type":"text","text":"x"}}|})
+        = {|ERR InvalidOutput/invalid-output "Interactions delta without step.start" code=- route=google-interactions body={"type":"text","text":"x"}|}
+     && A513.block_id pr 5 = "2:5"
+     && List.map
+          (fun b ->
+            match A513.google_parse_sse b with
+            | Ok es -> "ok " ^ string_of_int (List.length es)
+            | Error e -> err513 e)
+          [ ""; "garbage\n\n"; "data: [DONE]\n\n" ]
+        = [ "ERR Provider/incomplete-stream \"The provider response \
+             ended unexpectedly.\" code=- route=- body=-";
+            "ERR Provider/incomplete-stream \"The provider response \
+             ended unexpectedly.\" code=- route=- body=-";
+            "ERR Provider/incomplete-stream \"The provider response \
+             ended unexpectedly.\" code=- route=- body=-" ]);
+  check "D513 continuation http stored pending remainder"
+    (let cont hops r =
+       let q = ref hops in
+       let send _ =
+         match !q with [] -> A513.Frames [] | h :: t -> q := t; h
+       in
+       match A513.google_run_continuation ~send r with
+       | Ok o ->
+           "OK bodies=" ^ String.concat " | " (List.map js513 o.A513.bodies)
+           ^ " events=" ^ String.concat "," (List.map ev513 o.A513.events)
+       | Error e -> err513 e
+     in
+     cont [ A513.Http_error (500, "oops") ] (req513 [ A513.user_text "hi" ])
+     = "ERR Provider/internal \"Google Interactions request failed\" \
+        code=- route=- body=oops"
+     && cont
+          [ A513.Http_error (400, {|{"error":{"code":"x"}}|}) ]
+          (req513 [ A513.user_text "hi" ])
+        = {|ERR InvalidRequest/invalid-request "Google Interactions request failed" code=- route=- body={"error":{"code":"x"}}|}
+     && cont
+          [ A513.Http_error (429, {|{"error":"slow"}|}) ]
+          (req513 [ A513.user_text "hi" ])
+        = {|ERR RateLimit/rate-limit "Google Interactions request failed" code=- route=- body={"error":"slow"}|}
+     && cont [ A513.Disconnect ([], "net down") ]
+          (req513 [ A513.user_text "hi" ])
+        = "ERR Provider/network \"net down\" code=- route=- body=-"
+     && cont
+          [ A513.Frames
+              [ {|{"event_type":"interaction.completed","interaction":{"id":"i1","status":"requires_continuation"}}|} ]
+          ]
+          (req513 [ A513.user_text "hi" ])
+        = "ERR InvalidOutput/invalid-output \"Google Interactions \
+           continued without a token\" code=- route=google/interactions \
+           body="
+     && cont
+          [ A513.Frames
+              [ {|{"event_type":"interaction.created","interaction":{"id":"own1"}}|};
+                {|{"event_type":"interaction.status_update","status":"in_progress","continuation_token":"tok1"}|} ];
+            A513.Frames
+              [ {|{"event_type":"interaction.completed","interaction":{"id":"own1","status":"completed"}}|} ]
+          ]
+          { (req513 [ A513.user_text "hi" ]) with
+            A513.options =
+              { A513.default_google_options with
+                A513.store = Some true;
+                previous_interaction_id = Some "prev0" } }
+        = {|OK bodies={"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":true,"previous_interaction_id":"prev0","generation_config":{}} | {"model":"m1","stream":true,"store":true,"generation_config":{},"continuation_token":"tok1","previous_interaction_id":"own1"} events=FIN:stop:raw=completed:usage=none:{"google":{"interactionId":"own1"}}|}
+     && cont
+          [ A513.Frames
+              [ {|{"event_type":"interaction.status_update","status":"in_progress","continuation_token":"tok1"}|} ];
+            A513.Frames
+              [ {|{"event_type":"interaction.completed","interaction":{"id":"i2","status":"completed"}}|} ]
+          ]
+          (req513 [ A513.user_text "hi" ])
+        = {|OK bodies={"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{}} | {"model":"m1","input":[{"type":"user_input","content":[{"type":"text","text":"hi"}]}],"stream":true,"store":false,"generation_config":{},"continuation_token":"tok1"} events=FIN:stop:raw=completed:usage=none:{"google":{"interactionId":"i2"}}|}
+     && cont
+          [ A513.Disconnect
+              ( [ {|{"event_type":"interaction.status_update","status":"in_progress","continuation_token":"tok1"}|};
+                  {|{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"c1","name":"f"}}|} ],
+                "net down" ) ]
+          (req513 [ A513.user_text "hi" ])
+        = "ERR Provider/network \"net down\" code=- route=- body=-"
+     && cont []
+          { (req513 [ A513.user_text "hi" ]) with A513.top_k = Some 3 }
+        = "ERR InvalidRequest/invalid-request \"Google Interactions does \
+           not support topK, frequencyPenalty, or presencePenalty\" \
+           code=- route=- body=-");
+  check "D513 xai remainder"
+    (List.map
+       (fun it ->
+         match A513.xai_restore_hosted_item it with
+         | Some j -> js513 j
+         | None -> "none")
+       [ A513.obj
+           [ ("type", Message.String "x_search_call");
+             ("id", Message.String "") ];
+         A513.obj
+           [ ("type", Message.String "X_SEARCH_CALL");
+             ("id", Message.String "1") ];
+         Message.String "x" ]
+     = [ {|{"type":"x_search_call","id":""}|}; "none"; "none" ]
+     && A513.xai_lower_hosted_replay [] = []
+     && List.map
+          (fun m ->
+            match A513.xai_lower_media m with
+            | Some j -> js513 j
+            | None -> "none")
+          [ media513 "image" "image/png" ~data:"AA" ();
+            media513 "video" "video/mp4" ~uri:"" ~filename:"" ();
+            media513 "video" "video/mp4" ~data:"" ();
+            media513 "video" "video/mp4" () ]
+        = [ "none";
+            {|{"type":"input_file","filename":"","file_url":""}|};
+            {|{"type":"input_file","filename":"file","file_data":"data:video/mp4;base64,"}|};
+            "none" ]
+     && (let xreq msgs = A513.default_xai_request ~model:"grok-1" msgs in
+         res513
+           (A513.xai_body
+              { (xreq [ Provider_openai.User "hi" ]) with
+                A513.top_k = Some 0; min_p = Some nan })
+         = {|{"model":"grok-1","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"stream":true,"store":false,"include":["reasoning.encrypted_content"],"top_k":0,"min_p":nan}|}
+         && res513
+              (A513.xai_body
+                 { (xreq [ Provider_openai.User "hi" ]) with
+                   A513.top_k = Some (-1) })
+            = {|{"model":"grok-1","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"stream":true,"store":false,"include":["reasoning.encrypted_content"],"top_k":-1}|})
+     && (match
+           A513.xai_hosted_tool
+             (A513.obj
+                [ ("type", Message.String "x_search_call");
+                  ("action", Message.String "q") ])
+         with
+         | Some (n, j) -> n ^ ":" ^ js513 j
+         | None -> "none")
+        = {|x_search:"q"|}
+     && (match
+           A513.xai_hosted_tool
+             (A513.obj
+                [ ("type", Message.String "image_generation_call");
+                  ("action", Message.String "q") ])
+         with
+         | Some (n, j) -> n ^ ":" ^ js513 j
+         | None -> "none")
+        = "image_generation:{}"
+     && (let xseq pls =
+           let pr = A513.create_xai_parser () in
+           String.concat " ;; "
+             (List.map (fun pl -> evs513 (A513.xai_step pr pl)) pls)
+         in
+         xseq [ {|{"error":"boom"}|} ]
+         = {|ERR Provider/unknown "xAI Responses stream error" code=- route=- body={"error":"boom"}|}
+         && xseq [ {|{"error":{"message":"boom","type":"rate_limit"}}|} ]
+            = {|ERR Provider/unknown "boom" code=rate_limit route=- body={"error":{"message":"boom","type":"rate_limit"}}|}
+         && xseq [ {|{"error":{"message":""}}|} ]
+            = {|ERR Provider/unknown "" code=- route=- body={"error":{"message":""}}|}
+         && xseq
+              [ {|{"type":"response.output_text.delta","output_index":9,"item_id":"wrong","delta":"hi"}|} ]
+            = ""
+         && xseq
+              [ {|{"type":"response.output_item.added","output_index":0,"item":{"type":"message"}}|};
+                {|{"type":"response.output_text.delta","output_index":0,"item_id":"wrong","delta":"hi"}|} ]
+            = " ;; "
+         && xseq [ "not json" ]
+            = "ERR Provider/invalid-output \"Invalid openai-responses \
+               stream event\" code=- route=- body=-")
+     && List.map
+          (fun b ->
+            match A513.xai_parse_sse b with
+            | Ok es -> "ok " ^ string_of_int (List.length es)
+            | Error e -> err513 e)
+          [ ""; "garbage\n\n" ]
+        = [ "ok 0"; "ok 0" ]
+     && List.map
+          (fun b ->
+            match
+              A513.xai_continuation_body b ~previous_response_id:"r9"
+                ~new_input:[]
+            with
+            | Some j -> js513 j
+            | None -> "none")
+          [ A513.obj
+              [ ("store", Message.String "false");
+                ("input", Message.Array []) ];
+            A513.obj
+              [ ("store", Message.Bool true);
+                ("instructions", Message.String "i");
+                ("stream", Message.Bool true);
+                ("previous_response_id", Message.String "old");
+                ("input", Message.Array []);
+                ("model", Message.String "g") ];
+            A513.obj
+              [ ("model", Message.String "a");
+                ("model", Message.String "b");
+                ("input", Message.Array []) ] ]
+        = [ {|{"store":"false","previous_response_id":"r9","input":[]}|};
+            {|{"store":true,"model":"g","previous_response_id":"r9","input":[]}|};
+            {|{"model":"a","model":"b","previous_response_id":"r9","input":[]}|}
+          ]);
   print_endline "test_serve_slice_a ok"
