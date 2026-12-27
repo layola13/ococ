@@ -475,7 +475,11 @@ let body_overlay resolved =
 
 (* Model options from settings (models.dev/config) become native
    defaults on every request; connection/auth/routing keys are
-   consumed here and never reach native. *)
+   consumed here and never reach native. provider.ts bind: flat
+   settings keys are provider options, the legacy providerOptions
+   object spreads over them, and a native object spreads over
+   both; authToken is a credential, never a provider option.
+   Model settings win over provider settings. *)
 let settings_native resolved =
   let known =
     [
@@ -483,20 +487,43 @@ let settings_native resolved =
       "headers"; "body"; "organization"; "project"; "location";
       "accountId"; "gatewayId"; "resourceName"; "region"; "model";
       "prompt"; "queryParams"; "apiVersion"; "useDeploymentBasedUrls";
-      "workspaceID";
+      "workspaceID"; "native"; "providerOptions";
     ]
   in
-  let fields = function
-    | Some (Json.Object fields) ->
-        List.filter (fun (key, _) -> not (List.mem key known)) fields
-    | _ -> []
+  let fields_of = function Some (Json.Object fields) -> fields | _ -> [] in
+  let level settings =
+    let fields = fields_of settings in
+    let flat =
+      List.filter (fun (key, _) -> not (List.mem key known)) fields
+    in
+    let spread name =
+      match List.assoc_opt name fields with
+      | Some (Json.Object inner) -> inner
+      | _ -> []
+    in
+    (* Shallow spread: a later key replaces the earlier value
+       whole, at the earlier key's position. *)
+    let dedup fields =
+      List.fold_left
+        (fun acc (key, value) ->
+          if List.mem_assoc key acc then
+            List.map
+              (fun (k, v) -> if k = key then (k, value) else (k, v))
+              acc
+          else acc @ [ (key, value) ])
+        [] fields
+    in
+    match dedup (flat @ spread "providerOptions" @ spread "native") with
+    | [] -> None
+    | fields -> Some (Json.Object fields)
   in
   match
-    fields resolved.snapshot.provider.settings
-    @ fields resolved.model.settings
+    ( level resolved.snapshot.provider.settings,
+      level resolved.model.settings )
   with
-  | [] -> None
-  | fields -> Some (Json.Object fields)
+  | Some provider, Some model -> Some (PM.merge provider model)
+  | (Some _ as native), None -> native
+  | None, native -> native
 
 let merge_body_overlay resolved route body =
   let overlay =
@@ -2158,7 +2185,13 @@ let generate_decisions_attempt env payload attempt =
           in
           match
             Decision.generate ~send model
-              ~native:(Json.find "native" payload)
+              ~native:
+                (match
+                   (settings_native resolved, Json.find "native" payload)
+                 with
+                | Some defaults, Some native -> Some (PM.merge defaults native)
+                | (Some _ as defaults), None -> defaults
+                | None, native -> native)
               ~http_body:(Json.find "httpBody" payload) ~query:[]
               (decision_model_parts payload) questions
           with
@@ -2306,7 +2339,11 @@ let generate_embedding env payload =
     Embedding.request ~model ~values
       ?dimensions:(int_field payload "dimensions")
       ?input_type:(string_field payload "inputType")
-      ?native:(Json.find "native" payload)
+      ?native:
+        (match (settings_native resolved, Json.find "native" payload) with
+        | Some defaults, Some native -> Some (PM.merge defaults native)
+        | (Some _ as defaults), None -> defaults
+        | None, native -> native)
       ?http_body:(Json.find "httpBody" payload) ()
   in
   let send url headers body =
