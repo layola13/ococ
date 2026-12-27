@@ -1075,6 +1075,16 @@ CAMLprim value ocaml_duck_ascii_group(value text,
   long nd = 0;
   long fallback = -1;
   long i = 0;
+  /* Phase 266: distincts live in local arrays
+     during the scan (the probe loop read them
+     back through [Field(scratch, ...)] per token
+     per distinct); [scratch] is written once at
+     the end, layout unchanged. */
+  long d_lo[1024];
+  long d_len[1024];
+  long d_hash[1024];
+  long d_upper[1024];
+  long d_count[1024];
   while (i < n) {
     unsigned char b = p[i];
     if (b >= 128) {
@@ -1101,11 +1111,9 @@ CAMLprim value ocaml_duck_ascii_group(value text,
     long hash = duck_token_hash(p, lo, len);
     long d = -1;
     for (long k = 0; k < nd; k++) {
-      long at = 3 + 5 * k;
-      if (Long_val(Field(scratch, at + 1)) != len ||
-          Long_val(Field(scratch, at + 2)) != hash)
+      if (d_len[k] != len || d_hash[k] != hash)
         continue;
-      long dlo = Long_val(Field(scratch, at));
+      long dlo = d_lo[k];
       long j = 0;
       while (j < len) {
         unsigned char a = p[lo + j];
@@ -1126,22 +1134,27 @@ CAMLprim value ocaml_duck_ascii_group(value text,
         break;
       }
       d = nd++;
-      long at = 3 + 5 * d;
-      Field(scratch, at) = Val_long(lo);
-      Field(scratch, at + 1) = Val_long(len);
-      Field(scratch, at + 2) = Val_long(hash);
-      Field(scratch, at + 3) = Val_long(has_upper ? 1 : 0);
-      Field(scratch, at + 4) = Val_long(0);
+      d_lo[d] = lo;
+      d_len[d] = len;
+      d_hash[d] = hash;
+      d_upper[d] = has_upper ? 1 : 0;
+      d_count[d] = 0;
     }
-    long at = 3 + 5 * d;
-    Field(scratch, at + 4) =
-        Val_long(Long_val(Field(scratch, at + 4)) + 1);
+    d_count[d]++;
     Field(tok_d, nt) = Val_long(d);
     nt++;
   }
   Field(scratch, 0) = Val_long(nt);
   Field(scratch, 1) = Val_long(fallback);
   Field(scratch, 2) = Val_long(nd);
+  for (long k = 0; k < nd; k++) {
+    long at = 3 + 5 * k;
+    Field(scratch, at) = Val_long(d_lo[k]);
+    Field(scratch, at + 1) = Val_long(d_len[k]);
+    Field(scratch, at + 2) = Val_long(d_hash[k]);
+    Field(scratch, at + 3) = Val_long(d_upper[k]);
+    Field(scratch, at + 4) = Val_long(d_count[k]);
+  }
   CAMLreturn(Val_unit);
 }
 

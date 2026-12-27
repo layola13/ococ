@@ -477,6 +477,17 @@ type server = {
      one, i.e. concurrent writers are proven, so a
      lone sequential writer never pays it. *)
   mutable gc_last_batch : int;
+  (* Phase 266: wall time until which write
+     contention is considered proven (a write
+     queued behind an active leader).  The gather
+     pause arms on this too: with two sequential
+     writers the phase-252 [gc_last_batch > 1]
+     arm never fired (every batch drained one,
+     the other writer arriving during the fsync),
+     so mixed writer p50 was two fsyncs (~52ms
+     at a ~27ms fsync) and [commit_stats] max
+     batch stayed 1.  Guarded by [gc_m]. *)
+  mutable gc_contended_until : float;
   (* Phase 252: single-flight flag for the deferred
      checkpoint thread (guarded by [gc_m]). *)
   mutable gc_checkpoint_running : bool;
@@ -528,6 +539,12 @@ type server = {
   fts_helper_m : Mutex.t;
   mutable fts_helper_fd : Unix.file_descr option;
   mutable fts_helper_next_id : int;
+  (* Phase 266: a prewarmed helper was spawned but
+     not yet connected (see [fts_helper_call]'s
+     [fts_prewarm]); until this wall time the next
+     delegated op polls for its bind instead of
+     spawning a second helper. *)
+  mutable fts_helper_prewarm_until : float;
 }
 
 let daemon_idle_timeout_s () =
@@ -3748,13 +3765,41 @@ let group_write srv op args =
       else begin
         let batch = drain () in
         let batch =
-          if srv.gc_last_batch > 1 && List.length batch < 16
+          if
+            List.length batch < 16
+            && (srv.gc_last_batch > 1
+                || Unix.gettimeofday ()
+                   < srv.gc_contended_until)
           then begin
             (* gather pause: concurrent writers proven,
                collect the acked clients' next writes
-               still on the round trip (see header) *)
-            Thread.delay 0.002;
-            batch @ drain ()
+               still on the round trip (see header).
+               Phase 266: also armed by recent
+               contention (see [gc_contended_until]);
+               the pause is the operator knob
+               OPENCODE_DUCK_GC_GATHER_MS (default
+               1.5ms, 0 disables, cap 10ms) so the
+               batching/latency trade is A/B-able
+               without a rebuild.  A lone writer
+               inside the contention window pays the
+               pause once per write; the window is
+               500ms past the last queued arrival. *)
+            let gather_s =
+              match
+                Sys.getenv_opt "OPENCODE_DUCK_GC_GATHER_MS"
+              with
+              | Some raw -> (
+                  match float_of_string_opt (String.trim raw) with
+                  | Some ms when ms >= 0.0 && ms <= 10.0 ->
+                      ms /. 1000.0
+                  | _ -> 0.0015)
+              | None -> 0.0015
+            in
+            if gather_s > 0.0 then begin
+              Thread.delay gather_s;
+              batch @ drain ()
+            end
+            else batch
           end
           else batch
         in
@@ -3799,6 +3844,13 @@ let group_write srv op args =
   in
   Mutex.lock srv.gc_m;
   Queue.add own srv.gc_queue;
+  (* Phase 266: queueing behind an active leader
+     proves concurrent writers even when every
+     batch so far drained one (see
+     [gc_contended_until]). *)
+  if srv.gc_leader then
+    srv.gc_contended_until <-
+      Unix.gettimeofday () +. 0.5;
   let rec wait_or_lead () =
     match own.gc_result with
     | Some result ->
@@ -4351,6 +4403,15 @@ let dispatch srv session op args =
             with
             | Error _ as e -> write_op srv e
             | Ok (changed, name) -> (
+                (* Phase 266: spawn/connect the FTS
+                   helper before the registry commit
+                   so exec+bind overlaps the fsync;
+                   no frame is sent until the refresh
+                   below, after the ack point.  A
+                   refused/failed prewarm changes
+                   nothing (the refresh spawns as
+                   before, or falls back in-process). *)
+                ignore (!fts_helper_hook srv "fts_prewarm" []);
                 match
                   if srv.dirty then commit srv else Ok ()
                 with
@@ -5163,13 +5224,14 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               stat_commits = 0; stat_gc_writes = 0;
               stat_gc_max_batch = 0; stat_checkpoints = 0;
               stat_gc_apply_ms = 0; stat_gc_commit_ms = 0;
-              gc_last_batch = 0;
+              gc_last_batch = 0; gc_contended_until = 0.0;
               gc_checkpoint_running = false;
               stat_checkpoint_ms = 0; gc_evict_mark = 0;
               snap_m = Mutex.create (); snap_pool = [];
               mounts_m = Mutex.create (); mounts = [];
               fts_helper_m = Mutex.create ();
-              fts_helper_fd = None; fts_helper_next_id = 1 }
+              fts_helper_fd = None; fts_helper_next_id = 1;
+              fts_helper_prewarm_until = 0.0 }
           in
           srv.fts.Duck_fts.drop_doc_rows <- true;
           match reload srv with

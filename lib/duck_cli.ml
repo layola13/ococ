@@ -286,9 +286,21 @@ let fts_helper_exe () =
    died), reuses the one connection under
    [fts_helper_m]. *)
 let fts_helper_call (srv : Duck_serve.server) op args =
+  (* Phase 266: [fts_prewarm] only spawns/connects
+     the helper (no frame sent), so [fts_create]
+     can overlap the exec+bind (~4ms) with the
+     registry commit fsync instead of paying both
+     serially.  It runs while [srv.dirty] (the
+     registry row is not yet committed), so the
+     dirty refusal below does not apply; the
+     refresh frame still goes through the ordinary
+     path after the commit, and a prewarm failure
+     is indistinguishable from no prewarm. *)
+  let prewarm = op = "fts_prewarm" in
   if
     (not (fts_helper_enabled ()))
-    || srv.sealed <> None || srv.dirty
+    || srv.sealed <> None
+    || ((not prewarm) && srv.dirty)
     || D.attached_databases srv.db <> []
   then None
   else begin
@@ -305,7 +317,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
               (try Unix.close fd with Unix.Unix_error _ -> ());
               None
         in
-        let spawn () =
+        let spawn ?(wait = true) () =
           match fts_helper_exe () with
           | None -> None
           | Some exe -> (
@@ -326,6 +338,17 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                          try ignore (Unix.waitpid [] pid)
                          with Unix.Unix_error _ -> ())
                        ());
+                  if not wait then begin
+                    (* Phase 266 prewarm: the process
+                       binds while the caller commits;
+                       the next delegated op polls for
+                       the bind (see below) instead of
+                       spawning a second helper. *)
+                    srv.fts_helper_prewarm_until <-
+                      Unix.gettimeofday () +. 5.0;
+                    None
+                  end
+                  else begin
                   let deadline = Unix.gettimeofday () +. 5.0 in
                   (* Phase 263: poll from 1ms, doubling
                      to the old 20ms -- the flat 20ms
@@ -347,6 +370,7 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                         end
                   in
                   wait_connect 0.001
+                  end
               | exception Unix.Unix_error _ -> None)
         in
         let fd =
@@ -355,12 +379,42 @@ let fts_helper_call (srv : Duck_serve.server) op args =
           | None -> (
               match connect () with
               | Some fd -> Some fd
-              | None -> spawn ())
+              | None ->
+                  if prewarm then begin
+                    ignore (spawn ~wait:false ());
+                    None
+                  end
+                  else if
+                    Unix.gettimeofday ()
+                    < srv.fts_helper_prewarm_until
+                  then begin
+                    (* Phase 266: poll for the
+                       prewarmed helper's bind; only
+                       spawn if it never appears. *)
+                    let deadline =
+                      srv.fts_helper_prewarm_until
+                    in
+                    let rec poll delay =
+                      match connect () with
+                      | Some fd -> Some fd
+                      | None ->
+                          if Unix.gettimeofday () >= deadline
+                          then spawn ()
+                          else begin
+                            Unix.sleepf delay;
+                            poll (min 0.02 (delay *. 2.0))
+                          end
+                    in
+                    poll 0.001
+                  end
+                  else spawn ())
         in
         match fd with
-        | None -> None
+        | None -> if prewarm then Some (Ok []) else None
         | Some fd ->
             srv.fts_helper_fd <- Some fd;
+            if prewarm then Some (Ok [])
+            else begin
             let id = string_of_int srv.fts_helper_next_id in
             srv.fts_helper_next_id <- srv.fts_helper_next_id + 1;
             let drop () =
@@ -395,7 +449,8 @@ let fts_helper_call (srv : Duck_serve.server) op args =
                           message)
                  | _ ->
                      drop ();
-                     None)))
+                     None))
+            end)
   end
 
 let () = Duck_serve.fts_helper_hook := fts_helper_call

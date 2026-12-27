@@ -3196,7 +3196,8 @@ let add_doc_single_col idx did row col_idx =
             let token = idx.build_dtok.(d) in
             if
               token <> ""
-              && idx.cell_cache_tok.(slot) = token
+              && (idx.cell_cache_tok.(slot) == token
+                  || idx.cell_cache_tok.(slot) = token)
             then idx.cell_cache_cell.(slot)
             else begin
               let cell = posting_cell_of idx token in
