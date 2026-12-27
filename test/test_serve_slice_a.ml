@@ -234956,5 +234956,793 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap600\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m600\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f600\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D601 Provider_gemini thirtieth deep boundary
+     remainder (self-select): rotation D598 gemini
+     twenty-ninth/D599 ai_core thirtieth/D600
+     openai twenty-ninth; explore measured
+     Provider_gemini 1117 lines with twenty-nine
+     prior faces still has a full remainder
+     (180/256 values differ from D598 after
+     rotation numeric normalization, generic-
+     numeric 164/256), so Provider_gemini
+     thirtieth is taken. Pins flipped
+     spellings/shapes (601/1202 numerics, gen601
+     flips 215/215 gen574 pairs reverse):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D598 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M601 = struct
+   module G601 = Provider_gemini let js601 = Provider_openai.json_to_string let obj601 f601 = Message.Object f601
+   let str601 s601 = Message.String s601 let b601 = string_of_bool
+   let asset601 source601 media_type601 : Ai_core.Media.asset = { source = source601; media_type = media_type601 }
+   let url601 url media_type601 = asset601 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type601 let ref601 provider id media_type601 =
+   asset601 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type601 let b64_601 data media_type601 =
+   asset601 (Ai_core.Media.Base64 { data; media_type = media_type601 }) media_type601
+   let bytes601 data media_type601 = asset601 (Ai_core.Media.Bytes { data; media_type = media_type601 })
+   media_type601 let try601 f601 = try js601 (f601 ()) with Failure m601 -> "Failure: " ^ m601
+   let req601 ?(model601 = "gemini-3-pro") msgs601 =
+   G601.default_request ~provider:"google" ~model:model601 msgs601 let contents601 ?model601 msgs601 =
+   js601 (Message.Array (G601.lower_contents (req601 ?model601 msgs601))) let call601 id601 name601 ?signature601
+   ?(input601 = obj601 [ ("a", Message.Int 1) ]) () : G601.tool_call =
+   { id = id601; name = name601; input = input601; signature = signature601 }
+   let asst601 ?(text601 = "") ?text_signature601 ?reasoning601 ?reasoning_signature601 ?(tool_calls601 = []) () =
+   G601.Assistant { text = text601; text_signature = text_signature601;
+   reasoning = reasoning601; reasoning_signature = reasoning_signature601; tool_calls = tool_calls601 }
+   let mcp601 asset601 = Ai_core.Content_part.Media { asset = asset601; filename = None; native = None }
+   let tcp601 t601 = Ai_core.Content_part.Text t601 let tool601 name601 : G601.tool =
+   Provider_openai.make_tool ~name:name601 ~description:("d-" ^ name601)
+   ~input_schema:(obj601 [ ("type", str601 "object") ]) () let err601 (e601 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e601.problem e601.message
+   (match e601.status with None -> "-" | Some i601 -> string_of_int i601) (Option.value e601.code ~default:"-")
+   (Option.value e601.body ~default:"-") (Option.value e601.cause ~default:"-") let native601 = function
+   | None -> "None" | Some l601 -> String.concat "," (List.map (fun (k601, v601) -> k601 ^ "=" ^ js601 v601) l601)
+   let usage601 = function | None -> "None" | Some u601 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u601.Turn.inputTokens with
+   | None -> "-" | Some f601 -> string_of_float f601) (match u601.outputTokens with
+   | None -> "-" | Some f601 -> string_of_float f601) (match u601.nonCachedInputTokens with
+   | None -> "-" | Some f601 -> string_of_float f601) (match u601.cacheReadInputTokens with
+   | None -> "-" | Some f601 -> string_of_float f601) (match u601.reasoningTokens with
+   | None -> "-" | Some f601 -> string_of_float f601) (match u601.totalTokens with
+   | None -> "-" | Some f601 -> string_of_float f601) (match u601.cost_usd with
+   | None -> "-" | Some f601 -> string_of_float f601) (Option.value u601.cost_source ~default:"-")
+   let norm_id601 id601 = if String.length id601 > 5 && String.sub id601 0 5 = "tool_" then "tool_GEN" else id601
+   let ev601 = function | Turn.Text_start t601 -> "Text_start " ^ t601.id | Turn.Text_delta t601 ->
+   "Text_delta " ^ t601.id ^ " " ^ t601.text ^ " native=" ^ native601 t601.native
+   | Turn.Text_end t601 -> "Text_end " ^ t601.id ^ " native=" ^ native601 t601.native
+   | Turn.Reasoning_start t601 -> "Reasoning_start " ^ t601.id | Turn.Reasoning_delta t601 ->
+   "Reasoning_delta " ^ t601.id ^ " " ^ t601.text ^ " native=" ^ native601 t601.native | Turn.Reasoning_end t601 ->
+   "Reasoning_end " ^ t601.id ^ " native=" ^ native601 t601.native | Turn.Tool_call t601 ->
+   "Tool_call " ^ norm_id601 t601.id ^ " " ^ t601.name ^ " " ^ js601 t601.input
+   ^ " native=" ^ native601 t601.native | Turn.Finish t601 ->
+   "Finish " ^ Turn.finish_reason_to_string t601.finish.reason
+   ^ " raw=" ^ Option.value t601.finish.raw ~default:"-" ^ " usage=" ^ usage601 t601.usage
+   ^ " native=" ^ native601 t601.native | Turn.Raw r601 -> "Raw " ^ js601 r601 | _ -> "Other" let evs601 = function
+   | Error e601 -> "Error " ^ err601 e601 | Ok es601 -> Printf.sprintf "Ok[%d] %s" (List.length es601)
+   (String.concat " | " (List.map ev601 es601))
+   let step1_601 payload601 = evs601 (G601.step (G601.create_parser ()) payload601) let seq601 payloads601 =
+   let parser601 = G601.create_parser () in
+   let steps601 = List.map (fun p601 -> evs601 (G601.step parser601 p601)) payloads601 in
+   String.concat " ;; " steps601 ^ " ;; finish: " ^ evs601 (Ok (G601.finish_events parser601))
+   let seqnr601 items601 = let parser601 = G601.create_parser () in let steps601 = List.map (fun item601 ->
+   match item601 with | `S s601 -> evs601 (G601.step parser601 s601)
+   | `N -> "next:" ^ evs601 (Ok (G601.next_request parser601))) items601 in String.concat " ;; " steps601
+   ^ " ;; finish: " ^ evs601 (Ok (G601.finish_events parser601)) let cand601 parts601 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts601 let gen601 r601 =
+   js601 (Option.value (G601.generation_config r601) ~default:Message.Null)
+   let body601 r601 = js601 (G601.body r601) let contains601 needle601 hay601 =
+   let n601 = String.length needle601 and h601 = String.length hay601 in let rec go601 i601 = i601 + n601 <= h601
+   && (String.sub hay601 i601 n601 = needle601 || go601 (i601 + 1)) in go601 0 let collected601 = ref []
+   let p601 _label601 value601 = let buf601 = Buffer.create (String.length value601) in String.iter (function
+   | '\n' -> Buffer.add_string buf601 "\\n" | '\t' -> Buffer.add_string buf601 "\\t"
+   | '\r' -> Buffer.add_string buf601 "\\r" | c601 -> Buffer.add_char buf601 c601) value601;
+   collected601 := Buffer.contents buf601 :: !collected601
+   let () =
+   (* A path consts (8) *)
+   p601 "path slash" (G601.path "m601:x"); p601 "path paren" (G601.path "m601{y}");
+   p601 "path star" (G601.path "m601@x"); p601 "path dquote" (G601.path "m601~q");
+   p601 "path models nested" (G601.path "models/m601/");
+   p601 "consts base sentinel min" (G601.default_base_url ^ "@" ^ string_of_int (G601.min_thinking_budget - 601)
+   ^ "@" ^ G601.skip_thought_signature_validator);
+   p601 "native keys order" (String.concat "|" G601.native_keys);
+   p601 "lower starts edges" (G601.lower "601GeMiNi" ^ " " ^ b601 (G601.starts_with "gemini" "gemini-601")
+   ^ " " ^ b601 (G601.starts_with "g" "") ^ " " ^ b601 (G601.starts_with "g" "g601"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p601 ("routes " ^ m) (b601 (G601.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-601x"; "gemini-2.5-pro601x"; "gemini-2.5_flash-601"; "gemini-2.5@601";
+   "gemini-2.5#601"; "gemini-2.5$601"; "gemini-2.5*601"; "gemini-2.5!601";
+   "gemini-2.5.6010"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash601"; "gemini-601-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r601" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p601 ("omits " ^ m) (b601 (G601.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-601-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-601-flash"; "gemma-5"; "gemini-1202-pro"; " gemini-601";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash601"; "gemini-live-3-flash-601" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p601 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G601.fit_thinking_budget b m)))
+   [ (1202, Some 563); (601, Some 1145); (601, Some 573); (601, Some 563);
+   (16384, None); (16383, None); (-601, Some 1202); (4, Some 601);
+   (601, Some (-601)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p601 "escape quotes" (G601.escape_system_update_text "'601'&");
+   p601 "escape double amp" (G601.escape_system_update_text "&lt;601&gt;");
+   p601 "wrap space only" (String.escaped (G601.wrap_system_update "\t"));
+   p601 "wrap crlf" (String.escaped (G601.wrap_system_update "a601\tb601\t"));
+   p601 "text part sig empty" (js601 (G601.text_part ~signature:"\n" "v601"));
+   p601 "text part empty sig" (js601 (G601.text_part ~signature:"" "x601"));
+   p601 "lower tool schema string" (js601 (G601.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj601 [ ("n601", Message.Int 601) ]) ())));
+   p601 "lower tool schema null" (js601 (G601.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p601 "lower tool schema float" (js601 (G601.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-6.01)) ())));
+   p601 "tool config required" (js601 (G601.lower_tool_config (G601.Function "")));
+   p601 "tool config none" (js601 (G601.lower_tool_config G601.None_choice));
+   p601 "tool config function spaces" (js601 (G601.lower_tool_config G601.Required));
+   p601 "escape unicode lt" (G601.escape_system_update_text "601>\240\159\152\128");
+   p601 "wrap nested tags" (G601.wrap_system_update "</system-update>601<system-update>");
+   p601 "lower tool desc empty" (js601 (G601.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d601" ~input_schema:(obj601 [ ("type", str601 "601") ]) ())));
+   p601 "lower content part text" (js601 (G601.lower_content_part (tcp601 "x601")));
+   (* F media part (16) *)
+   p601 "media video Gs mixed" (try601 (fun () -> G601.media_part (url601 "gs://b601/v601.mov" "video/quicktime")));
+   p601 "media image https url" (try601 (fun () -> G601.media_part (url601 "https://h601/i601.png#601" "image/png")));
+   p601 "media pdf http url" (try601 (fun () -> G601.media_part (url601 "http://h601/a601.flac" "audio/flac")));
+   p601 "media data uri video" (try601 (fun () -> G601.media_part (url601 "data:video/mp4;base64,AA601" "video/mp4")));
+   p601 "media ref google video" (try601 (fun () -> G601.media_part (ref601 "google" "files/601" "video/mp4")));
+   p601 "media bytes wav" (try601 (fun () -> G601.media_part (bytes601 "GIF601" "image/gif")));
+   p601 "media b64 pdf" (try601 (fun () -> G601.media_part (b64_601 "BB601" "application/pdf")));
+   p601 "media url audio mp3" (try601 (fun () -> G601.media_part (url601 "gs://b601/a601.ogg" "audio/ogg")));
+   p601 "media type svg" (try601 (fun () -> G601.media_part (b64_601 "AA601" "image/svg+xml")));
+   p601 "media type empty" (try601 (fun () -> G601.media_part (b64_601 "" "image/png")));
+   p601 "media type slash only" (try601 (fun () -> G601.media_part (b64_601 "AA601" "image/")));
+   p601 "media bytes empty video" (try601 (fun () -> G601.media_part (bytes601 "x601" "audio/wav")));
+   p601 "media ref other provider" (try601 (fun () -> G601.media_part (ref601 "openai" "file-601" "image/png")));
+   p601 "media gs pdf url" (try601 (fun () -> G601.media_part (url601 "gs://b601/d601.txt" "text/plain")));
+   p601 "media b64 webp" (try601 (fun () -> G601.media_part (b64_601 "AA601" "image/webp")));
+   p601 "media video gs query" (try601 (fun () -> G601.media_part (url601 "gs://b601/v601.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p601 "contents system only" (contents601 [ G601.System "s601"; G601.User "u601"; G601.System "t601" ]);
+   p601 "contents user assistant" (contents601 [ G601.User "u601"; asst601 ~text601:"a601" () ]);
+   p601 "contents reasoning sig" (contents601 [ asst601 ~reasoning601:"r601" ~reasoning_signature601:"rs601" () ]);
+   p601 "contents text sig reasoning sig" (contents601 [ asst601 ~text601:"t601" ~text_signature601:"ts601" () ]);
+   p601 "contents user content media only" (contents601
+   [ G601.User_content [ tcp601 "x601"; mcp601 (b64_601 "AA601" "image/png") ] ]);
+   p601 "contents assistant content text only" ((try contents601 [ G601.Assistant_content [ tcp601 "a601"; mcp601 (b64_601 "AA601" "image/png") ] ] with Failure m601 -> "Failure: " ^ m601));
+   p601 "contents result then assistant" (contents601
+   [ G601.User "u601"; G601.Tool_result { id = "c601"; name = "f"; content = "r601" } ]);
+   p601 "contents system user system user" (contents601
+   [ asst601 ~text601:"a601" (); G601.System "s601"; G601.User "u601" ]);
+   p601 "contents reasoning sig only empty" (contents601 [ asst601 ~text601:"" ~reasoning601:"" () ]);
+   p601 "contents empty assistant" (contents601 [ asst601 () ]);
+   p601 "contents user spaces" (contents601 [ G601.User "   " ]);
+   p601 "contents system tab merge" (contents601 [ G601.System "\t601\r" ]);
+   p601 "contents two results diff" (contents601
+   [ G601.Tool_result { id = "c1"; name = "f"; content = "r601" };
+   G601.Tool_result { id = "c2"; name = "g601"; content = "s601" } ]);
+   p601 "contents user content empty" (contents601 [ G601.User_content [ tcp601 "" ] ]);
+   p601 "contents assistant content empty" (contents601 [ G601.Assistant_content [ tcp601 "" ] ]);
+   p601 "contents live3 call keep" (contents601 ~model601:"gemini-3-flash"
+   [ asst601 ~tool_calls601:[ call601 "id601" "f" () ] () ]);
+   p601 "contents gemini2 call omit" (contents601 ~model601:"gemini-2.5-flash"
+   [ asst601 ~tool_calls601:[ call601 "id601" "f" () ] () ]);
+   p601 "contents user emoji" (contents601 [ G601.User "\240\159\152\128601 <x>" ]);
+   p601 "contents system tags" (contents601 [ G601.System " 601 " ]);
+   p601 "contents assistant text spaces" (contents601 [ asst601 ~text601:"\t601\n" () ]);
+   (* H calls results tool content (24) *)
+   p601 "calls four unsigned" (contents601 [ asst601 ~tool_calls601:
+   [ call601 "c1" "a" (); call601 "c2" "b" (); call601 "c3" "c" (); call601 "c4" "d" () ] () ]);
+   p601 "calls signed first only" (contents601 [ asst601 ~tool_calls601:
+   [ call601 "c1" "a" ~signature601:"s601" (); call601 "c2" "b" (); call601 "c3" "c" () ] () ]);
+   p601 "calls signed last only" (contents601 [ asst601 ~tool_calls601:
+   [ call601 "c1" "a" ~signature601:"" (); call601 "c2" "b" ~signature601:"s601" () ] () ]);
+   p601 "call input string" (contents601 [ asst601 ~tool_calls601:[ call601 "c601" "f" ~input601:(str601 "") () ] () ]);
+   p601 "call input int" (contents601 [ asst601 ~tool_calls601:[ call601 "c601" "f" ~input601:(Message.Float 6.01) () ] () ]);
+   p601 "call input bool" (contents601 [ asst601 ~tool_calls601:[ call601 "c601" "f" ~input601:(Message.Bool false) () ] () ]);
+   p601 "call input nested array" (contents601 [ asst601 ~tool_calls601:[ call601 "c601" "f"
+   ~input601:(obj601 [ ("x601", Message.Array [ Message.Int 1202 ]) ]) () ] () ]);
+   p601 "result spaces content" (contents601 [ G601.Tool_result { id = "c601"; name = "f"; content = "" } ]);
+   p601 "result json like" (contents601 [ G601.Tool_result { id = "c601"; name = "f"; content = "[601]" } ]);
+   p601 "results same id diff name" (contents601
+   [ G601.Tool_result { id = "c601"; name = "f"; content = "r601" };
+   G601.Tool_result { id = "c601"; name = "f"; content = "s601" } ]);
+   p601 "tool content media only modern" (contents601 [ G601.Tool_result_content { id = "c601"; name = "f";
+   content = [ tcp601 ""; mcp601 (b64_601 "AA601" "image/png") ] } ]);
+   p601 "tool content legacy text only" (contents601 ~model601:"gemini-2.5-pro"
+   [ G601.Tool_result_content { id = "c601"; name = "f"; content = [ mcp601 (b64_601 "AA601" "image/png"); tcp601 "a601" ] } ]);
+   p601 "pending flush by user" ((try contents601 [ G601.Tool_result_content { id = "c601"; name = "f";
+   content = [ mcp601 (url601 "gs://b601/v601.mov" "video/quicktime") ] }; G601.User "next601" ] with Failure m601 -> "Failure: " ^ m601));
+   p601 "pending flush by result" (contents601 [ G601.Tool_result_content { id = "c601"; name = "f";
+   content = [ mcp601 (b64_601 "AA601" "image/png") ] };
+   G601.Tool_result { id = "c2"; name = "g"; content = "r601" } ]);
+   p601 "result omit gemini2" (contents601 ~model601:"gemini-2-flash"
+   [ G601.Tool_result { id = "c601"; name = "f"; content = "r601" } ]);
+   p601 "result keep gemini3" (contents601 ~model601:"gemini-3-pro"
+   [ G601.Tool_result { id = "c601"; name = "f"; content = "r601" } ]);
+   p601 "call name unicode" (contents601 [ asst601 ~tool_calls601:[ call601 "c601" "f601.g" () ] () ]);
+   p601 "call id spaces" (contents601 [ asst601 ~tool_calls601:[ call601 "" "f601" () ] () ]);
+   p601 "result name empty" (contents601 [ G601.Tool_result { id = ""; name = "f601"; content = "r601" } ]);
+   p601 "tool content three texts" (contents601 [ G601.Tool_result_content { id = "c601"; name = "f";
+   content = [ tcp601 "a601"; tcp601 "b601"; tcp601 "c601" ] } ]);
+   p601 "tool content media text media" (contents601 [ G601.Tool_result_content { id = "c601"; name = "f";
+   content = [ mcp601 (b64_601 "AA601" "image/png"); tcp601 "post601"; mcp601 (b64_601 "BB601" "image/jpeg") ] } ]);
+   p601 "tool content legacy bytes text" ((try contents601 ~model601:"gemini-2.5-flash"
+   [ G601.Tool_result_content { id = "c601"; name = "f"; content =
+   [ mcp601 (bytes601 "x601" "audio/wav"); tcp601 "tail601" ] } ] with Failure m601 -> "Failure: " ^ m601));
+   p601 "tool content modern ref inline" ((try contents601 [ G601.Tool_result_content { id = "c601"; name = "f";
+   content = [ tcp601 "cap601"; mcp601 (ref601 "google" "files/601" "image/png") ] } ] with Failure m601 -> "Failure: " ^ m601));
+   p601 "calls text reasoning calls" (contents601 [ asst601 ~text601:"t601" ~reasoning601:"r601"
+   ~tool_calls601:[ call601 "c1" "a" ~signature601:"s601" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req601 [ G601.User "hi601" ] in
+   p601 "gen temp zero" (gen601 { req0 with temperature = Some 2.601 });
+   p601 "gen temp negative" (gen601 { req0 with temperature = Some 0. });
+   p601 "gen top p one" (gen601 { req0 with top_p = Some 0.601 });
+   p601 "gen top k zero" (gen601 { req0 with top_k = Some 601 });
+   p601 "gen seed negative" (gen601 { req0 with seed = Some 1202 });
+   p601 "gen max zero" (gen601 { req0 with max_tokens = Some (-601) });
+   p601 "gen penalties zero" (gen601 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p601 "gen stop empty list" (gen601 { req0 with stop = Some [] });
+   p601 "gen stop one empty" (gen601 { req0 with stop = Some [ "601" ] });
+   p601 "gen budget zero" (gen601 { req0 with options = { G601.default_options with thinking_config =
+   Some { G601.thinking_budget = Some 601; include_thoughts = Some true; thinking_level = None } } });
+   p601 "gen budget negative" (gen601 { req0 with options = { G601.default_options with thinking_config =
+   Some { G601.thinking_budget = Some 1202; include_thoughts = None; thinking_level = Some "high" } } });
+   p601 "gen include false" (gen601 { req0 with options = { G601.default_options with thinking_config =
+   Some { G601.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium601" } } });
+   p601 "gen level high" (gen601 { req0 with options = { G601.default_options with thinking_config =
+   Some { G601.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH601" } } });
+   p601 "gen level High caps" (gen601 { req0 with options = { G601.default_options with thinking_config =
+   Some { G601.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p601 "gen level empty" (gen601 { req0 with options = { G601.default_options with thinking_config =
+   Some { G601.thinking_budget = None; include_thoughts = None; thinking_level = Some "601" } } });
+   p601 "body cached spaces" (body601 { req0 with options = { G601.default_options with cached_content = Some "" } });
+   p601 "body tier flex" (body601 { req0 with options = { G601.default_options with service_tier = Some "standard601" } });
+   p601 "body tier unknown" (body601 { req0 with options = { G601.default_options with service_tier = Some "" } });
+   p601 "body labels empty key val" (body601 { req0 with options = { G601.default_options with
+   labels = [ ("k601", "v601"); ("k601", "w601") ] } });
+   p601 "body safety array" (body601 { req0 with options = { G601.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 601 ]) } });
+   p601 "body safety null" (body601 { req0 with options = { G601.default_options with
+   safety_settings = Some (str601 "601") } });
+   p601 "body safety int" (body601 { req0 with options = { G601.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p601 "body system one empty" (body601 { req0 with system = [ "s601" ] });
+   p601 "body tools two" (body601 { req0 with tools = [ tool601 "f601" ] });
+   p601 "body choice required no tools" (body601 { req0 with tool_choice = Some G601.Required });
+   p601 "body choice auto tools" (body601 { req0 with tools = [ tool601 "f601"; tool601 "g601" ]; tool_choice = Some G601.None_choice });
+   p601 "body model legacy" (body601 (req601 ~model601:"gemini-601" [ G601.User "hi601" ]));
+   p601 "gen all fields" (gen601 { req0 with max_tokens = Some 601; temperature = Some 6.01;
+   top_p = Some (-0.601); top_k = Some 1202; seed = Some (-1202); stop = Some [ ""; "x601" ] });
+   (* J error of event (16) *)
+   let eoe s = err601 (G601.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p601 "err code 400 plain" (eoe {|{"error":{"message":"ia601","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p601 "err code 401" (eoe {|{"error":{"message":"ua601","code":401,"status":"PERMISSION_DENIED"}}|});
+   p601 "err code 403 plain" (eoe {|{"error":{"message":"pd601","code":403,"status":"PERMISSION_DENIED601"}}|});
+   p601 "err code 429 plain" (eoe {|{"error":{"message":"rl601","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p601 "err code 500 plain" (eoe {|{"error":{"message":"int601","code":501}}|});
+   p601 "err code 502" (eoe {|{"error":{"message":"bg601","code":503}}|});
+   p601 "err code 503 no status" (eoe {|{"error":{"message":"de601","code":504,"status":"UNAVAILABLE"}}|});
+   p601 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc601","code":404}}|});
+   p601 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p601 "err code string numeric" (eoe {|{"error":{"message":"m601","code":"400"}}|});
+   p601 "err code float" (eoe {|{"error":{"message":"m601","code":429.9}}|});
+   p601 "err null fields" (eoe {|{"error":true}|});
+   p601 "err empty object" (eoe {|{"error":null}|});
+   p601 "err details message" (eoe {|{"error":{"message":"m601","code":400,"details":{"x":601}}}|});
+   p601 "err status lowercase" (eoe {|{"error":{"message":"m601","code":400,"status":""}}|});
+   p601 "err top level string" (eoe {|601|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G601.map_finish_reason r tc) in
+   p601 "fin stop no tools" (fin (Some "STOP") true);
+   p601 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p601 "fin safety no tools" (fin (Some "SAFETY") false);
+   p601 "fin recitation" (fin (Some "RECITATION601") false);
+   p601 "fin blocklist" (fin (Some "blocklist") true);
+   p601 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p601 "fin spii" (fin (Some "SPII601") true);
+   p601 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p601 "fin image other" (fin (Some "IMAGE_OTHER601") false);
+   p601 "fin other" (fin (Some "") false);
+   p601 "fin unspecified no tools" (fin None true);
+   p601 "terminal stop" (match G601.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p601 "terminal max tokens" (match G601.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p601 "terminal other" (match G601.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p601 "terminal none" (match G601.terminal_finish_reason (Some "601") with None -> "none" | Some s -> s);
+   p601 "filtered recitation" (b601 (G601.content_filtered (Some "RECITATION")));
+   p601 "filtered blocklist" (b601 (G601.content_filtered (Some "PROHIBITED_CONTENT")));
+   p601 "filtered spii" (b601 (G601.content_filtered (Some "STOP")));
+   p601 "filtered none" (b601 (G601.content_filtered None));
+   p601 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G601.error_finish_reasons)
+   (List.length G601.recoverable_finish_reasons) (List.length G601.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage601 (G601.map_usage (Stream.Json.parse_opt s)) in
+   p601 "usage prompt only" (mu {|{"promptTokenCount":601}|});
+   p601 "usage candidates only" (mu {|{"candidatesTokenCount":601}|});
+   p601 "usage total only" (mu {|{"totalTokenCount":601}|});
+   p601 "usage thoughts only" (mu {|{"thoughtsTokenCount":601}|});
+   p601 "usage cached only" (mu {|{"cachedContentTokenCount":601}|});
+   p601 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1202}|});
+   p601 "usage negative prompt" (mu {|{"promptTokenCount":-1202,"candidatesTokenCount":-601}|});
+   p601 "usage float counts" (mu {|{"promptTokenCount":601.5,"candidatesTokenCount":1202.5}|});
+   p601 "usage cost string" (mu {|{"cost":"601","promptTokenCount":601}|});
+   p601 "usage empty object" (mu {|{}|});
+   p601 "usage null json" (mu {|{"trafficType":"601","promptTokenCount":1202}|});
+   p601 "usage extra fields" (mu {|{"promptTokenCount":601,"candidatesTokenCount":601,"totalTokenCount":601,"cachedContentTokenCount":1202,"thoughtsTokenCount":1202,"toolUsePromptTokenCount":601,"cost":6.01}|});
+   let cont ss = usage601 (G601.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p601 "continued empty" (cont []);
+   p601 "continued single" (cont [ {|{"candidatesTokenCount":601,"cost":1.601}|} ]);
+   p601 "continued three cost" (cont
+   [ {|{"promptTokenCount":601,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1202,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":601,"candidatesTokenCount":7}|} ]);
+   p601 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1202,"cachedContentTokenCount":601,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":601,"candidatesTokenCount":2}|} ]);
+   p601 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1202,"totalTokenCount":601}|}; {|{"thoughtsTokenCount":601,"totalTokenCount":1202}|} ]);
+   p601 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":601,"cost":2.601}|}; {|{"promptTokenCount":1202,"cost":0.601}|} ]);
+   p601 "sum tokens empty" (match G601.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p601 "sum tokens single neg" (match G601.sum_tokens [ Some (-601.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p601 "step text finish same" (seq601
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi601"}]}}]}|} ]);
+   p601 "step call finish same" (seq601
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c601","name":"f","args":{"x":601}}},{"text":"post601"}]}}]}|} ]);
+   p601 "step reasoning only frame" (step1_601 (cand601 {|{"text":"t601","thoughtSignature":"ts601"}|}));
+   p601 "step two calls same frame" (step1_601 (cand601
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":601}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p601 "step thought sig only part" (step1_601 (cand601 {|{"text":"t601","thought":false,"thoughtSignature":"sig601"}|}));
+   p601 "step text empty no thought" (seq601 [ cand601 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p601 "step call args string" (step1_601 (cand601 {|{"functionCall":{"id":"c601","name":"f","args":601}}|}));
+   p601 "step call args int" (step1_601 (cand601 {|{"functionCall":{"id":"c601","name":"f","args":true}}|}));
+   p601 "step call args null" (step1_601 (cand601 {|{"functionCall":{"id":"c601","name":"f","args":"x601"}}|}));
+   p601 "step call args array" (step1_601 (cand601 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p601 "step call id numeric" (step1_601 (cand601 {|{"functionCall":{"id":"c601","args":{}}}|}));
+   p601 "step call name numeric" (step1_601 (cand601 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p601 "step executable code part" (step1_601 (cand601 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK601","output":"601"}}|}));
+   p601 "step inline missing mime" (step1_601 (cand601 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p601 "step inline missing data" (step1_601 (cand601 {|{"inlineData":{"mimeType":601,"data":"AA601"}}|}));
+   p601 "step file data part" (step1_601 (cand601 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b601/v601.mov"}}|}));
+   p601 "step candidate index" (step1_601
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p601 "step finish numeric" (seq601 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p601 "step usage only frame" (seq601 [ {|{"usageMetadata":{"promptTokenCount":601}}|} ]);
+   p601 "step feedback other" (seq601 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p601 "step error code string" (step1_601 {|{"error":{"message":"m601","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p601 "step candidates empty" (seq601 [ {|{"candidates":[]}|} ]);
+   p601 "step candidates null" (seq601 [ {|{"candidates":null}|} ]);
+   p601 "step top array" (step1_601 {|{}|});
+   p601 "step top number" (step1_601 {|"x601"|});
+   p601 "step role MODEL caps" (step1_601 {|{"candidates":[{"content":{"role":"MODEL601","parts":[{"text":"hi601"}]}}]}|});
+   p601 "step text thought false" (step1_601 (cand601 {|{"text":"hi601","thought":false}|}));
+   p601 "step text thought string" (step1_601 (cand601 {|{"functionCall":{"id":"c601","name":"f","args":{}},"thoughtSignature":"cs601"},{"text":"hi601"}|}));
+   (* N seq finish next sse (16) *)
+   p601 "seq text then error" (seq601 [ cand601 {|{"text":"hi601"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p601 "seq call finish max" (seq601 [ cand601 {|{"functionCall":{"id":"c601","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p601 "seq next before any" (seqnr601 [ `S {|{"text":"hi601"}|}; `N ]);
+   p601 "seq next after finish" (seqnr601 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p601 "sse crlf" (evs601 (G601.parse_sse ("data: " ^ cand601 {|{"text":"hi601"}|} ^ "\n")));
+   p601 "sse multiline data" (evs601 (G601.parse_sse ("id: 601\ndata: " ^ cand601 {|{"text":"hi601"}|} ^ "\n\n")));
+   p601 "sse done marker" (evs601 (G601.parse_sse "data: [DONE]\n\n"));
+   p601 "sse empty body" (evs601 (G601.parse_sse ""));
+   p601 "sse include raw error" (evs601 (G601.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m601\",\"code\":500}}\n\n"));
+   p601 "seq two finishes" (seq601 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p601 "seq feedback then finish" (seq601 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p601 "seq usage twice finish" (seq601
+   [ {|{"usageMetadata":{"promptTokenCount":1202,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":601,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p601 "sse custom route valid" (evs601 (G601.parse_sse ~route:"google/generate601"
+   ("data: " ^ cand601 {|{"text":"hi601"}|} ^ "\n\n")));
+   p601 "sse custom metadata key" (evs601 (G601.parse_sse ~metadata_key:"google601"
+   ("data: " ^ cand601 {|{"text":"hi601"}|} ^ "\n\n")));
+   p601 "seq reasoning call sig" (seq601 [ cand601 {|{"functionCall":{"id":"c601","name":"f","args":{}},"thoughtSignature":"cs601"}|};
+   cand601 {|{"text":"r601","thought":true,"thoughtSignature":"rs601"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p601 "finish events empty parser" (evs601 (Ok (G601.next_request (G601.create_parser ()))))
+   end in
+   let all601 = List.rev !M601.collected601 in
+   let slice601 a601 b601 =
+     List.filteri (fun i601 _ -> i601 >= a601 && i601 < b601) all601
+   in
+   check "D601 1 path consts"
+     (slice601 0 8 =
+      [
+        "/models/m601:x:streamGenerateContent?alt=sse";
+        "/models/m601{y}:streamGenerateContent?alt=sse";
+        "/models/m601@x:streamGenerateContent?alt=sse";
+        "/models/m601~q:streamGenerateContent?alt=sse";
+        "/models/models/m601/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-89@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "601gemini true false true" ])
+   ;
+   check "D601 2 legacy suffix punct"
+     (slice601 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D601 3 legacy version caps"
+     (slice601 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D601 4 omits majors"
+     (slice601 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D601 5 omits live gemma"
+     (slice601 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D601 6 fit escape wrap"
+     (slice601 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-601";
+        "4" ])
+   ;
+   check "D601 7 escape tool schema"
+     (slice601 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'601'&amp;";
+        "&amp;lt;601&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na601\\tb601\\t\\n</system-update>" ])
+   ;
+   check "D601 8 tool config media"
+     (slice601 56 64 =
+      [
+        "{\"text\":\"v601\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x601\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n601\":601}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-6.01}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D601 9 media ref bytes"
+     (slice601 64 72 =
+      [
+        "601&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;601&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d601\",\"parametersJsonSchema\":{\"type\":\"601\"}}";
+        "{\"text\":\"x601\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b601/v601.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D601 10 media types gs"
+     (slice601 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/601\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNjAx\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB601\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA601\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA601\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDYwMQ==\"}}" ])
+   ;
+   check "D601 11 contents system sig"
+     (slice601 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA601\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b601/v601.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns601\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u601\"},{\"text\":\"<system-update>\\nt601\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u601\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a601\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r601\",\"thought\":true,\"thoughtSignature\":\"rs601\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t601\",\"thoughtSignature\":\"ts601\"}]}]" ])
+   ;
+   check "D601 12 contents empty lists"
+     (slice601 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x601\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA601\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a601\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA601\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u601\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r601\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a601\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns601\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u601\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t601\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D601 13 contents omit emoji"
+     (slice601 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r601\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g601\",\"response\":{\"name\":\"g601\",\"content\":\"s601\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id601\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128601 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 601 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t601\\n\"}]}]" ])
+   ;
+   check "D601 14 calls signed inputs"
+     (slice601 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s601\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s601\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c601\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c601\",\"name\":\"f\",\"args\":6.01},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c601\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c601\",\"name\":\"f\",\"args\":{\"x601\":[1202]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D601 15 call inputs results"
+     (slice601 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[601]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r601\"}}},{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s601\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA601\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a601\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA601\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b601/v601.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next601\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA601\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r601\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r601\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r601\"}}}]}]" ])
+   ;
+   check "D601 16 tool content pending"
+     (slice601 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c601\",\"name\":\"f601.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f601\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f601\",\"response\":{\"name\":\"f601\",\"content\":\"r601\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a601\\nb601\\nc601\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post601\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA601\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB601\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail601\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDYwMQ==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c601\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap601\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/601\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r601\",\"thought\":true},{\"text\":\"t601\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s601\"}]}]" ])
+   ;
+   check "D601 17 result omit keep"
+     (slice601 128 136 =
+      [
+        "{\"temperature\":2.601}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.601}";
+        "{\"topK\":601}";
+        "{\"seed\":1202}";
+        "{\"maxOutputTokens\":-601}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D601 18 tool content order"
+     (slice601 136 144 =
+      [
+        "{\"stopSequences\":[\"601\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":601,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1202,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium601\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH601\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"601\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}]}" ])
+   ;
+   check "D601 19 gen temp top seed"
+     (slice601 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"serviceTier\":\"standard601\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"labels\":{\"k601\":\"v601\",\"k601\":\"w601\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"safetySettings\":[601]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"safetySettings\":\"601\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s601\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f601\",\"description\":\"d-f601\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D601 20 gen budget level body"
+     (slice601 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f601\",\"description\":\"d-f601\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g601\",\"description\":\"d-g601\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi601\"}]}]}";
+        "{\"maxOutputTokens\":601,\"temperature\":6.01,\"topP\":-0.601,\"topK\":1202,\"seed\":-1202,\"stopSequences\":[\"\",\"x601\"]}";
+        "problem=invalid-request message=ia601 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia601\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua601 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua601\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd601 status=403 code=PERMISSION_DENIED601 body={\"error\":{\"message\":\"pd601\",\"code\":403,\"status\":\"PERMISSION_DENIED601\"}} cause=-";
+        "problem=rate-limit message=rl601 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl601\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D601 21 body tier labels safety"
+     (slice601 160 168 =
+      [
+        "problem=internal message=int601 status=501 code=- body={\"error\":{\"message\":\"int601\",\"code\":501}} cause=-";
+        "problem=internal message=bg601 status=503 code=- body={\"error\":{\"message\":\"bg601\",\"code\":503}} cause=-";
+        "problem=internal message=de601 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de601\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc601 status=404 code=- body={\"error\":{\"message\":\"cc601\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m601 status=- code=400 body={\"error\":{\"message\":\"m601\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m601 status=429 code=- body={\"error\":{\"message\":\"m601\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D601 22 body system tools choice"
+     (slice601 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m601 status=400 code=- body={\"error\":{\"message\":\"m601\",\"code\":400,\"details\":{\"x\":601}}} cause=-";
+        "problem=invalid-request message=m601 status=400 code= body={\"error\":{\"message\":\"m601\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=601 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D601 23 error codes status"
+     (slice601 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D601 24 error fields top"
+     (slice601 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "601";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D601 25 finish mapping terminal"
+     (slice601 192 200 =
+      [
+        "in=601. out=- noncached=601. cached=- reasoning=- total=601. cost=- src=-";
+        "in=- out=601. noncached=- cached=- reasoning=- total=601. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=601. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=601. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=601. reasoning=- total=- cost=- src=-";
+        "in=1202. out=- noncached=1202. cached=- reasoning=- total=1202. cost=- src=-";
+        "in=-1202. out=-601. noncached=-1202. cached=- reasoning=- total=-1803. cost=- src=-";
+        "in=601.5 out=1202.5 noncached=601.5 cached=- reasoning=- total=1804. cost=- src=-" ])
+   ;
+   check "D601 26 filtered usage single"
+     (slice601 200 208 =
+      [
+        "in=601. out=- noncached=601. cached=- reasoning=- total=601. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1202. out=- noncached=1202. cached=- reasoning=- total=1202. cost=- src=-";
+        "in=1202. out=1803. noncached=0. cached=1202. reasoning=1202. total=601. cost=6.01 src=provider";
+        "None";
+        "in=- out=601. noncached=- cached=- reasoning=- total=601. cost=1.601 src=provider";
+        "in=601. out=18. noncached=601. cached=- reasoning=- total=619. cost=- src=-";
+        "in=1202. out=3. noncached=601. cached=601. reasoning=- total=1205. cost=- src=-" ])
+   ;
+   check "D601 27 usage combos continued"
+     (slice601 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1803. total=- cost=- src=-";
+        "in=601. out=- noncached=601. cached=- reasoning=- total=601. cost=3.202 src=provider";
+        "none";
+        "-601.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi601 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c601 f {\"x\":601} native=None | Text_start text-0 | Text_delta text-0 post601 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t601 native=google={\"thoughtSignature\":\"ts601\"}";
+        "Ok[2] Tool_call c1 f {\"y\":601} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D601 28 continued sum parser"
+     (slice601 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t601 native=google={\"thoughtSignature\":\"sig601\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c601 f 601 native=None";
+        "Ok[1] Tool_call c601 f true native=None";
+        "Ok[1] Tool_call c601 f \"x601\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D601 29 parser calls args"
+     (slice601 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":601,\"data\":\"AA601\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=601. out=- noncached=601. cached=- reasoning=- total=601. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D601 30 parser parts candidates"
+     (slice601 232 240 =
+      [
+        "Error problem=rate-limit message=m601 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m601\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi601 native=None";
+        "Ok[3] Tool_call c601 f {} native=google={\"thoughtSignature\":\"cs601\"} | Text_start text-0 | Text_delta text-0 hi601 native=None" ])
+   ;
+   check "D601 31 seq next sse"
+     (slice601 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi601 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c601 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi601 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D601 32 sse seq text finish"
+     (slice601 248 256 =
+      [
+        "Error problem=internal message=m601 status=500 code=- body={\"error\":{\"message\":\"m601\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=601. out=1. noncached=601. cached=- reasoning=- total=602. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi601 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi601 native=None";
+        "Ok[1] Tool_call c601 f {} native=google={\"thoughtSignature\":\"cs601\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r601 native=google={\"thoughtSignature\":\"rs601\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs601\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
