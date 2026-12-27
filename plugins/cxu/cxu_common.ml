@@ -9374,6 +9374,1116 @@ let kiro_chat_request body group =
             [ ("tools", Json.Array tools);
               ("tool_choice", Json.String "auto") ]))
 
+let xp_supported inbound target =
+  List.mem inbound [ "openai"; "anthropic"; "openai-response" ]
+  && List.mem target
+       [ "openai"; "anthropic"; "openai-response"; "gemini";
+         "mistral" ]
+
+(* ---- cross-protocol translation (buffered) ----
+   Fixed-wire CLIs (agy/grok chat, claude anthropic,
+   codex/muse responses) against a group of another
+   protocol: original cxu canonicalizes in its gateway.
+   Here chat is the canonical form; the upstream call is
+   forced non-streaming and a requested stream is
+   synthesized from the buffered reply (correct events,
+   no incremental tokens). Anthropic->chat keeps its
+   existing streaming translator above. Text and tool
+   calls convert; provider-specific extras (images,
+   thinking signatures, hosted tools) are dropped rather
+   than forwarded in a wire format upstream would reject. *)
+
+let xp_obj fields =
+  Json.Object
+    (List.filter_map
+       (fun (name, value) ->
+         match value with
+         | Some value -> Some (name, value)
+         | None -> None)
+       fields)
+
+let xp_str value = Some (Json.String value)
+let xp_arr values = Some (Json.Array values)
+
+let xp_text_of_content = function
+  | Some (Json.String text) -> text
+  | Some (Json.Array parts) ->
+      parts
+      |> List.filter_map (fun part ->
+             match get_string "type" part with
+             | Some ("text" | "input_text" | "output_text") ->
+                 get_string "text" part
+             | _ -> None)
+      |> String.concat ""
+  | _ -> ""
+
+let xp_chat_messages chat =
+  match get "messages" chat with
+  | Some (Json.Array messages) -> messages
+  | _ -> []
+
+let xp_chat_tools chat =
+  match get "tools" chat with
+  | Some (Json.Array tools) ->
+      List.filter_map
+        (fun tool ->
+          let fn =
+            Option.value (get "function" tool) ~default:tool
+          in
+          match get_string "name" fn with
+          | Some name ->
+              Some
+                ( name,
+                  get_string "description" fn,
+                  Option.value (get "parameters" fn)
+                    ~default:
+                      (Json.Object
+                         [ ("type", Json.String "object");
+                           ( "properties",
+                             Json.Object [] ) ]) )
+          | None -> None)
+        tools
+  | _ -> []
+
+let xp_tool_names_of_chat chat =
+  List.map (fun (name, _, _) -> name) (xp_chat_tools chat)
+
+(* responses request -> chat request *)
+let xp_responses_to_chat record model =
+  let messages = ref [] in
+  let push message = messages := message :: !messages in
+  (match get_string "instructions" record with
+   | Some text when text <> "" ->
+       push
+         (Json.Object
+            [ ("role", Json.String "system");
+              ("content", Json.String text) ])
+   | _ -> ());
+  let push_message role content =
+    push
+      (Json.Object
+         [ ("role", Json.String role);
+           ("content", Json.String content) ])
+  in
+  (match get "input" record with
+   | Some (Json.String text) -> push_message "user" text
+   | Some (Json.Array items) ->
+       List.iter
+         (fun item ->
+           match get_string "type" item with
+           | Some "function_call" ->
+               push
+                 (Json.Object
+                    [ ("role", Json.String "assistant");
+                      ("content", Json.Null);
+                      ( "tool_calls",
+                        Json.Array
+                          [ Json.Object
+                              [ ( "id",
+                                  Json.String
+                                    (get_string_default
+                                       "call_id" "call_0" item) );
+                                ( "type",
+                                  Json.String "function" );
+                                ( "function",
+                                  Json.Object
+                                    [ ( "name",
+                                        Json.String
+                                          (get_string_default
+                                             "name" "tool" item) );
+                                      ( "arguments",
+                                        Json.String
+                                          (get_string_default
+                                             "arguments" "{}"
+                                             item) ) ] ) ] ] ) ])
+           | Some "function_call_output" ->
+               push
+                 (Json.Object
+                    [ ("role", Json.String "tool");
+                      ( "tool_call_id",
+                        Json.String
+                          (get_string_default "call_id" "call_0"
+                             item) );
+                      ( "content",
+                        Json.String
+                          (xp_text_of_content
+                             (match get "output" item with
+                              | Some (Json.String _ as value) ->
+                                  Some value
+                              | other -> other)) ) ])
+           | _ -> (
+               match get_string "role" item with
+               | Some role ->
+                   push_message role
+                     (xp_text_of_content (get "content" item))
+               | None -> ()))
+         items
+   | _ -> ());
+  let tools =
+    match get "tools" record with
+    | Some (Json.Array tools) ->
+        List.filter_map
+          (fun tool ->
+            match get_string "name" tool with
+            | Some name ->
+                Some
+                  (Json.Object
+                     [ ("type", Json.String "function");
+                       ( "function",
+                         xp_obj
+                           [ ("name", xp_str name);
+                             ( "description",
+                               match
+                                 get_string "description" tool
+                               with
+                               | Some text -> xp_str text
+                               | None -> None );
+                             ( "parameters",
+                               Some
+                                 (Option.value
+                                    (get "parameters" tool)
+                                    ~default:
+                                      (Json.Object
+                                         [ ( "type",
+                                             Json.String
+                                               "object" );
+                                           ( "properties",
+                                             Json.Object [] ) ]))
+                             ) ] ) ])
+            | None -> None)
+          tools
+    | _ -> []
+  in
+  xp_obj
+    [ ("model", xp_str model);
+      ("messages", xp_arr (List.rev !messages));
+      ("tools", if tools = [] then None else xp_arr tools);
+      ( "tool_choice",
+        match get "tool_choice" record with
+        | Some (Json.String _ as value) -> Some value
+        | Some choice -> (
+            match get_string "name" choice with
+            | Some name ->
+                Some
+                  (Json.Object
+                     [ ("type", Json.String "function");
+                       ( "function",
+                         Json.Object
+                           [ ("name", Json.String name) ] ) ])
+            | None -> None)
+        | None -> None );
+      ( "max_tokens",
+        match get "max_output_tokens" record with
+        | Some _ as value -> value
+        | None -> get "max_tokens" record );
+      ("temperature", get "temperature" record);
+      ("top_p", get "top_p" record);
+      ("stream", Some (Json.Bool false)) ]
+
+(* chat request -> target request body *)
+let xp_chat_to_anthropic chat model =
+  let system = ref [] in
+  let messages = ref [] in
+  let push role blocks =
+    messages :=
+      Json.Object
+        [ ("role", Json.String role);
+          ("content", Json.Array blocks) ]
+      :: !messages
+  in
+  let text_block text =
+    Json.Object
+      [ ("type", Json.String "text");
+        ("text", Json.String text) ]
+  in
+  List.iter
+    (fun message ->
+      let role = get_string_default "role" "user" message in
+      let text = xp_text_of_content (get "content" message) in
+      match role with
+      | "system" | "developer" ->
+          if text <> "" then system := text :: !system
+      | "tool" ->
+          push "user"
+            [ Json.Object
+                [ ("type", Json.String "tool_result");
+                  ( "tool_use_id",
+                    Json.String
+                      (get_string_default "tool_call_id" "call_0"
+                         message) );
+                  ("content", Json.String text) ] ]
+      | "assistant" ->
+          let blocks =
+            (if text = "" then [] else [ text_block text ])
+            @ (match get "tool_calls" message with
+               | Some (Json.Array calls) ->
+                   List.map
+                     (fun call ->
+                       let fn =
+                         Option.value (get "function" call)
+                           ~default:Json.Null
+                       in
+                       Json.Object
+                         [ ("type", Json.String "tool_use");
+                           ( "id",
+                             Json.String
+                               (get_string_default "id" "call_0"
+                                  call) );
+                           ( "name",
+                             Json.String
+                               (get_string_default "name" "tool"
+                                  fn) );
+                           ( "input",
+                             a2c_parse_arguments
+                               (Option.value
+                                  (get_string "arguments" fn)
+                                  ~default:"{}") ) ])
+                     calls
+               | _ -> [])
+          in
+          push "assistant"
+            (if blocks = [] then [ text_block "" ] else blocks)
+      | _ -> push "user" [ text_block text ])
+    (xp_chat_messages chat);
+  let tools =
+    List.map
+      (fun (name, description, parameters) ->
+        xp_obj
+          [ ("name", xp_str name);
+            ( "description",
+              match description with
+              | Some text -> xp_str text
+              | None -> None );
+            ("input_schema", Some parameters) ])
+      (xp_chat_tools chat)
+  in
+  let max_tokens =
+    match get "max_tokens" chat with
+    | Some _ as value -> value
+    | None -> (
+        match get "max_completion_tokens" chat with
+        | Some _ as value -> value
+        | None -> Some (num_int 8192))
+  in
+  xp_obj
+    [ ("model", xp_str model);
+      ( "system",
+        match List.rev !system with
+        | [] -> None
+        | parts -> xp_str (String.concat "\n\n" parts) );
+      ("messages", xp_arr (List.rev !messages));
+      ("tools", if tools = [] then None else xp_arr tools);
+      ( "tool_choice",
+        match get "tool_choice" chat with
+        | Some (Json.String "required") ->
+            Some
+              (Json.Object [ ("type", Json.String "any") ])
+        | Some (Json.String "none") ->
+            Some
+              (Json.Object [ ("type", Json.String "none") ])
+        | Some (Json.String _) ->
+            Some
+              (Json.Object [ ("type", Json.String "auto") ])
+        | Some choice -> (
+            match get "function" choice with
+            | Some fn -> (
+                match get_string "name" fn with
+                | Some name ->
+                    Some
+                      (Json.Object
+                         [ ("type", Json.String "tool");
+                           ("name", Json.String name) ])
+                | None -> None)
+            | None -> None)
+        | None -> None );
+      ("max_tokens", max_tokens);
+      ("temperature", get "temperature" chat);
+      ("top_p", get "top_p" chat);
+      ("stop_sequences", get "stop" chat);
+      ("stream", Some (Json.Bool false)) ]
+
+let xp_chat_to_responses chat model =
+  let instructions = ref [] in
+  let input = ref [] in
+  let push item = input := item :: !input in
+  List.iter
+    (fun message ->
+      let role = get_string_default "role" "user" message in
+      let text = xp_text_of_content (get "content" message) in
+      match role with
+      | "system" | "developer" ->
+          if text <> "" then
+            instructions := text :: !instructions
+      | "tool" ->
+          push
+            (Json.Object
+               [ ("type", Json.String "function_call_output");
+                 ( "call_id",
+                   Json.String
+                     (get_string_default "tool_call_id" "call_0"
+                        message) );
+                 ("output", Json.String text) ])
+      | "assistant" ->
+          if text <> "" then
+            push
+              (Json.Object
+                 [ ("type", Json.String "message");
+                   ("role", Json.String "assistant");
+                   ( "content",
+                     Json.Array
+                       [ Json.Object
+                           [ ( "type",
+                               Json.String "output_text" );
+                             ("text", Json.String text) ] ] ) ]);
+          (match get "tool_calls" message with
+           | Some (Json.Array calls) ->
+               List.iter
+                 (fun call ->
+                   let fn =
+                     Option.value (get "function" call)
+                       ~default:Json.Null
+                   in
+                   push
+                     (Json.Object
+                        [ ("type", Json.String "function_call");
+                          ( "call_id",
+                            Json.String
+                              (get_string_default "id" "call_0"
+                                 call) );
+                          ( "name",
+                            Json.String
+                              (get_string_default "name" "tool"
+                                 fn) );
+                          ( "arguments",
+                            Json.String
+                              (get_string_default "arguments"
+                                 "{}" fn) ) ]))
+                 calls
+           | _ -> ())
+      | _ ->
+          push
+            (Json.Object
+               [ ("type", Json.String "message");
+                 ("role", Json.String role);
+                 ( "content",
+                   Json.Array
+                     [ Json.Object
+                         [ ("type", Json.String "input_text");
+                           ("text", Json.String text) ] ] ) ]))
+    (xp_chat_messages chat);
+  let tools =
+    List.map
+      (fun (name, description, parameters) ->
+        xp_obj
+          [ ("type", xp_str "function");
+            ("name", xp_str name);
+            ( "description",
+              match description with
+              | Some text -> xp_str text
+              | None -> None );
+            ("parameters", Some parameters) ])
+      (xp_chat_tools chat)
+  in
+  xp_obj
+    [ ("model", xp_str model);
+      ( "instructions",
+        match List.rev !instructions with
+        | [] -> None
+        | parts -> xp_str (String.concat "\n\n" parts) );
+      ("input", xp_arr (List.rev !input));
+      ("tools", if tools = [] then None else xp_arr tools);
+      ( "tool_choice",
+        match get "tool_choice" chat with
+        | Some (Json.String _ as value) -> Some value
+        | Some choice -> (
+            match get "function" choice with
+            | Some fn -> (
+                match get_string "name" fn with
+                | Some name ->
+                    Some
+                      (Json.Object
+                         [ ("type", Json.String "function");
+                           ("name", Json.String name) ])
+                | None -> None)
+            | None -> None)
+        | None -> None );
+      ( "max_output_tokens",
+        match get "max_tokens" chat with
+        | Some _ as value -> value
+        | None -> get "max_completion_tokens" chat );
+      ("temperature", get "temperature" chat);
+      ("top_p", get "top_p" chat);
+      ("store", Some (Json.Bool false));
+      ("stream", Some (Json.Bool false)) ]
+
+let xp_chat_to_gemini chat _model =
+  let system = ref [] in
+  let contents = ref [] in
+  let tool_names_by_id = ref [] in
+  let push role parts =
+    contents :=
+      Json.Object
+        [ ("role", Json.String role);
+          ("parts", Json.Array parts) ]
+      :: !contents
+  in
+  List.iter
+    (fun message ->
+      let role = get_string_default "role" "user" message in
+      let text = xp_text_of_content (get "content" message) in
+      match role with
+      | "system" | "developer" ->
+          if text <> "" then system := text :: !system
+      | "tool" ->
+          let call_id =
+            get_string_default "tool_call_id" "call_0" message
+          in
+          let name =
+            Option.value
+              (List.assoc_opt call_id !tool_names_by_id)
+              ~default:"tool"
+          in
+          push "user"
+            [ Json.Object
+                [ ( "functionResponse",
+                    Json.Object
+                      [ ("name", Json.String name);
+                        ( "response",
+                          Json.Object
+                            [ ( "result",
+                                Json.String text ) ] ) ] ) ] ]
+      | "assistant" ->
+          let parts =
+            (if text = "" then []
+             else
+               [ Json.Object [ ("text", Json.String text) ] ])
+            @ (match get "tool_calls" message with
+               | Some (Json.Array calls) ->
+                   List.map
+                     (fun call ->
+                       let fn =
+                         Option.value (get "function" call)
+                           ~default:Json.Null
+                       in
+                       let name =
+                         get_string_default "name" "tool" fn
+                       in
+                       tool_names_by_id :=
+                         ( get_string_default "id" "call_0" call,
+                           name )
+                         :: !tool_names_by_id;
+                       Json.Object
+                         [ ( "functionCall",
+                             Json.Object
+                               [ ("name", Json.String name);
+                                 ( "args",
+                                   a2c_parse_arguments
+                                     (Option.value
+                                        (get_string "arguments"
+                                           fn)
+                                        ~default:"{}") ) ] ) ])
+                     calls
+               | _ -> [])
+          in
+          push "model"
+            (if parts = [] then
+               [ Json.Object [ ("text", Json.String "") ] ]
+             else parts)
+      | _ ->
+          push "user"
+            [ Json.Object [ ("text", Json.String text) ] ])
+    (xp_chat_messages chat);
+  let tools =
+    match xp_chat_tools chat with
+    | [] -> []
+    | tools ->
+        [ Json.Object
+            [ ( "functionDeclarations",
+                Json.Array
+                  (List.map
+                     (fun (name, description, parameters) ->
+                       xp_obj
+                         [ ("name", xp_str name);
+                           ( "description",
+                             match description with
+                             | Some text -> xp_str text
+                             | None -> None );
+                           ("parameters", Some parameters) ])
+                     tools) ) ] ]
+  in
+  let generation =
+    xp_obj
+      [ ( "maxOutputTokens",
+          match get "max_tokens" chat with
+          | Some _ as value -> value
+          | None -> get "max_completion_tokens" chat );
+        ("temperature", get "temperature" chat);
+        ("topP", get "top_p" chat) ]
+  in
+  xp_obj
+    [ ( "systemInstruction",
+        match List.rev !system with
+        | [] -> None
+        | parts ->
+            Some
+              (Json.Object
+                 [ ( "parts",
+                     Json.Array
+                       [ Json.Object
+                           [ ( "text",
+                               Json.String
+                                 (String.concat "\n\n" parts) )
+                           ] ] ) ]) );
+      ("contents", xp_arr (List.rev !contents));
+      ("tools", if tools = [] then None else xp_arr tools);
+      ( "generationConfig",
+        if generation = Json.Object [] then None
+        else Some generation ) ]
+
+(* inbound body -> chat canonical; None when unparseable *)
+let xp_inbound_to_chat ~inbound ~body ~model =
+  match Json.parse body with
+  | Ok (Json.Object _ as record) -> (
+      match inbound with
+      | "openai" -> Some record
+      | "openai-response" ->
+          Some (xp_responses_to_chat record model)
+      | "anthropic" -> (
+          match a2c_translate_request body model with
+          | Some (chat_body, _, _) -> (
+              match Json.parse chat_body with
+              | Ok (Json.Object _ as chat) -> Some chat
+              | _ -> None)
+          | None -> None)
+      | _ -> None)
+  | _ -> None
+
+let xp_chat_to_target ~target ~chat ~model =
+  match target with
+  | "anthropic" -> xp_chat_to_anthropic chat model
+  | "openai-response" -> xp_chat_to_responses chat model
+  | "gemini" -> xp_chat_to_gemini chat model
+  | _ ->
+      chat
+      |> set_field "model" (Json.String model)
+      |> set_field "stream" (Json.Bool false)
+
+(* target response JSON -> chat response JSON *)
+let xp_target_to_chat ~target ~raw ~model =
+  match Json.parse raw with
+  | Ok (Json.Object _ as record) -> (
+      let usage prompt completion =
+        Json.Object
+          [ ("prompt_tokens", num_int prompt);
+            ("completion_tokens", num_int completion);
+            ("total_tokens", num_int (prompt + completion)) ]
+      in
+      let int_field name json =
+        Option.value (get_int name json) ~default:0
+      in
+      let chat_response text tool_calls finish usage_json =
+        Json.Object
+          [ ("id", Json.String ("chatcmpl-" ^ a2c_uuid ()));
+            ("object", Json.String "chat.completion");
+            ("created", num_int 0);
+            ("model", Json.String model);
+            ( "choices",
+              Json.Array
+                [ Json.Object
+                    [ ("index", num_int 0);
+                      ( "message",
+                        xp_obj
+                          [ ("role", xp_str "assistant");
+                            ( "content",
+                              if text = "" && tool_calls <> []
+                              then Some Json.Null
+                              else xp_str text );
+                            ( "tool_calls",
+                              if tool_calls = [] then None
+                              else xp_arr tool_calls ) ] );
+                      ("finish_reason", Json.String finish) ] ] );
+            ("usage", usage_json) ]
+      in
+      let tool_call id name arguments =
+        Json.Object
+          [ ("id", Json.String id);
+            ("type", Json.String "function");
+            ( "function",
+              Json.Object
+                [ ("name", Json.String name);
+                  ("arguments", Json.String arguments) ] ) ]
+      in
+      match target with
+      | "openai" | "mistral" -> Some record
+      | "anthropic" ->
+          let blocks =
+            match get "content" record with
+            | Some (Json.Array blocks) -> blocks
+            | _ -> []
+          in
+          let text =
+            blocks
+            |> List.filter_map (fun block ->
+                   if get_string "type" block = Some "text" then
+                     get_string "text" block
+                   else None)
+            |> String.concat ""
+          in
+          let tool_calls =
+            blocks
+            |> List.filter_map (fun block ->
+                   if get_string "type" block = Some "tool_use"
+                   then
+                     Some
+                       (tool_call
+                          (get_string_default "id" "call_0" block)
+                          (get_string_default "name" "tool" block)
+                          (Json.to_string
+                             (Option.value (get "input" block)
+                                ~default:(Json.Object []))))
+                   else None)
+          in
+          let finish =
+            match get_string "stop_reason" record with
+            | Some "tool_use" -> "tool_calls"
+            | Some "max_tokens" -> "length"
+            | _ -> "stop"
+          in
+          let usage_json =
+            match get "usage" record with
+            | Some usage_json ->
+                usage
+                  (int_field "input_tokens" usage_json)
+                  (int_field "output_tokens" usage_json)
+            | None -> usage 0 0
+          in
+          Some
+            (chat_response text tool_calls finish usage_json)
+      | "openai-response" ->
+          let items =
+            match get "output" record with
+            | Some (Json.Array items) -> items
+            | _ -> []
+          in
+          let text =
+            items
+            |> List.concat_map (fun item ->
+                   match get "content" item with
+                   | Some (Json.Array parts) ->
+                       List.filter_map
+                         (fun part ->
+                           if
+                             get_string "type" part
+                             = Some "output_text"
+                           then get_string "text" part
+                           else None)
+                         parts
+                   | _ -> [])
+            |> String.concat ""
+          in
+          let tool_calls =
+            items
+            |> List.filter_map (fun item ->
+                   if
+                     get_string "type" item
+                     = Some "function_call"
+                   then
+                     Some
+                       (tool_call
+                          (get_string_default "call_id" "call_0"
+                             item)
+                          (get_string_default "name" "tool" item)
+                          (get_string_default "arguments" "{}"
+                             item))
+                   else None)
+          in
+          let usage_json =
+            match get "usage" record with
+            | Some usage_json ->
+                usage
+                  (int_field "input_tokens" usage_json)
+                  (int_field "output_tokens" usage_json)
+            | None -> usage 0 0
+          in
+          Some
+            (chat_response text tool_calls
+               (if tool_calls = [] then "stop" else "tool_calls")
+               usage_json)
+      | "gemini" ->
+          let candidate =
+            match get "candidates" record with
+            | Some (Json.Array (first :: _)) -> first
+            | _ -> Json.Null
+          in
+          let parts =
+            match get "content" candidate with
+            | Some content -> (
+                match get "parts" content with
+                | Some (Json.Array parts) -> parts
+                | _ -> [])
+            | None -> []
+          in
+          let text =
+            parts
+            |> List.filter_map (fun part ->
+                   get_string "text" part)
+            |> String.concat ""
+          in
+          let tool_calls =
+            parts
+            |> List.filter_map (fun part ->
+                   match get "functionCall" part with
+                   | Some call ->
+                       Some
+                         (tool_call
+                            ("call_" ^ a2c_uuid ())
+                            (get_string_default "name" "tool"
+                               call)
+                            (Json.to_string
+                               (Option.value (get "args" call)
+                                  ~default:(Json.Object []))))
+                   | None -> None)
+          in
+          let usage_json =
+            match get "usageMetadata" record with
+            | Some usage_json ->
+                usage
+                  (int_field "promptTokenCount" usage_json)
+                  (int_field "candidatesTokenCount" usage_json)
+            | None -> usage 0 0
+          in
+          Some
+            (chat_response text tool_calls
+               (if tool_calls = [] then "stop" else "tool_calls")
+               usage_json)
+      | _ -> None)
+  | _ -> None
+
+(* chat response -> inbound response JSON *)
+let xp_chat_to_inbound ~inbound ~chat ~model ~tool_names =
+  match inbound with
+  | "openai" -> Some (Json.to_string chat)
+  | "anthropic" ->
+      a2c_translate_response (Json.to_string chat) model
+        tool_names
+  | "openai-response" ->
+      let choice =
+        match get "choices" chat with
+        | Some (Json.Array (first :: _)) -> first
+        | _ -> Json.Null
+      in
+      let message =
+        Option.value (get "message" choice) ~default:Json.Null
+      in
+      let text = xp_text_of_content (get "content" message) in
+      let tool_calls =
+        match get "tool_calls" message with
+        | Some (Json.Array calls) -> calls
+        | _ -> []
+      in
+      let output =
+        (if text = "" && tool_calls <> [] then []
+         else
+           [ Json.Object
+               [ ("type", Json.String "message");
+                 ("id", Json.String ("msg_" ^ a2c_uuid ()));
+                 ("role", Json.String "assistant");
+                 ("status", Json.String "completed");
+                 ( "content",
+                   Json.Array
+                     [ Json.Object
+                         [ ("type", Json.String "output_text");
+                           ("text", Json.String text);
+                           ("annotations", Json.Array []) ] ] ) ] ])
+        @ List.map
+            (fun call ->
+              let fn =
+                Option.value (get "function" call)
+                  ~default:Json.Null
+              in
+              Json.Object
+                [ ("type", Json.String "function_call");
+                  ("id", Json.String ("fc_" ^ a2c_uuid ()));
+                  ( "call_id",
+                    Json.String
+                      (get_string_default "id" "call_0" call) );
+                  ( "name",
+                    Json.String
+                      (get_string_default "name" "tool" fn) );
+                  ( "arguments",
+                    Json.String
+                      (get_string_default "arguments" "{}" fn) );
+                  ("status", Json.String "completed") ])
+            tool_calls
+      in
+      let usage_json =
+        match get "usage" chat with
+        | Some usage_json ->
+            Json.Object
+              [ ( "input_tokens",
+                  num_int
+                    (Option.value
+                       (get_int "prompt_tokens" usage_json)
+                       ~default:0) );
+                ( "output_tokens",
+                  num_int
+                    (Option.value
+                       (get_int "completion_tokens" usage_json)
+                       ~default:0) );
+                ( "total_tokens",
+                  num_int
+                    (Option.value
+                       (get_int "total_tokens" usage_json)
+                       ~default:0) ) ]
+        | None -> Json.Object []
+      in
+      Some
+        (Json.to_string
+           (Json.Object
+              [ ("id", Json.String ("resp_" ^ a2c_uuid ()));
+                ("object", Json.String "response");
+                ("created_at", num_int 0);
+                ("status", Json.String "completed");
+                ("model", Json.String model);
+                ("output", Json.Array output);
+                ("usage", usage_json) ]))
+  | _ -> None
+
+(* synthesized SSE for a buffered inbound response *)
+let xp_synthesize_sse ~inbound ~body ~model =
+  match Json.parse body with
+  | Ok (Json.Object _ as record) -> (
+      let event name json =
+        "event: " ^ name ^ "\ndata: " ^ Json.to_string json
+        ^ "\n\n"
+      in
+      match inbound with
+      | "openai" ->
+          let choice =
+            match get "choices" record with
+            | Some (Json.Array (first :: _)) -> first
+            | _ -> Json.Null
+          in
+          let message =
+            Option.value (get "message" choice)
+              ~default:Json.Null
+          in
+          let text = xp_text_of_content (get "content" message) in
+          let tool_calls =
+            match get "tool_calls" message with
+            | Some (Json.Array calls) -> calls
+            | _ -> []
+          in
+          let chunk delta finish =
+            "data: "
+            ^ Json.to_string
+                (Json.Object
+                   [ ( "id",
+                       Json.String
+                         (get_string_default "id" "chatcmpl-xp"
+                            record) );
+                     ( "object",
+                       Json.String "chat.completion.chunk" );
+                     ("created", num_int 0);
+                     ("model", Json.String model);
+                     ( "choices",
+                       Json.Array
+                         [ Json.Object
+                             [ ("index", num_int 0);
+                               ("delta", delta);
+                               ( "finish_reason",
+                                 match finish with
+                                 | Some reason ->
+                                     Json.String reason
+                                 | None -> Json.Null ) ] ] ) ])
+            ^ "\n\n"
+          in
+          chunk
+            (xp_obj
+               [ ("role", xp_str "assistant");
+                 ( "content",
+                   if text = "" then None else xp_str text );
+                 ( "tool_calls",
+                   if tool_calls = [] then None
+                   else
+                     xp_arr
+                       (List.mapi
+                          (fun index call ->
+                            set_field "index" (num_int index)
+                              call)
+                          tool_calls) ) ])
+            None
+          ^ chunk (Json.Object [])
+              (Some
+                 (get_string_default "finish_reason" "stop"
+                    choice))
+          ^ "data: [DONE]\n\n"
+      | "openai-response" ->
+          let output =
+            match get "output" record with
+            | Some (Json.Array items) -> items
+            | _ -> []
+          in
+          let created =
+            event "response.created"
+              (Json.Object
+                 [ ("type", Json.String "response.created");
+                   ( "response",
+                     set_field "status"
+                       (Json.String "in_progress")
+                       (set_field "output" (Json.Array [])
+                          record) ) ])
+          in
+          let item_events =
+            output
+            |> List.mapi (fun index item ->
+                   let added =
+                     event "response.output_item.added"
+                       (Json.Object
+                          [ ( "type",
+                              Json.String
+                                "response.output_item.added" );
+                            ("output_index", num_int index);
+                            ("item", item) ])
+                   in
+                   let delta =
+                     match get_string "type" item with
+                     | Some "message" ->
+                         let text =
+                           match get "content" item with
+                           | Some (Json.Array parts) ->
+                               parts
+                               |> List.filter_map (fun part ->
+                                      get_string "text" part)
+                               |> String.concat ""
+                           | _ -> ""
+                         in
+                         event "response.output_text.delta"
+                           (Json.Object
+                              [ ( "type",
+                                  Json.String
+                                    "response.output_text.delta" );
+                                ("output_index", num_int index);
+                                ("content_index", num_int 0);
+                                ("delta", Json.String text) ])
+                     | Some "function_call" ->
+                         event
+                           "response.function_call_arguments.delta"
+                           (Json.Object
+                              [ ( "type",
+                                  Json.String
+                                    "response.function_call_arguments.delta" );
+                                ("output_index", num_int index);
+                                ( "delta",
+                                  Json.String
+                                    (get_string_default
+                                       "arguments" "{}" item) ) ])
+                     | _ -> ""
+                   in
+                   let done_ =
+                     event "response.output_item.done"
+                       (Json.Object
+                          [ ( "type",
+                              Json.String
+                                "response.output_item.done" );
+                            ("output_index", num_int index);
+                            ("item", item) ])
+                   in
+                   added ^ delta ^ done_)
+            |> String.concat ""
+          in
+          created ^ item_events
+          ^ event "response.completed"
+              (Json.Object
+                 [ ("type", Json.String "response.completed");
+                   ("response", record) ])
+      | "anthropic" ->
+          let blocks =
+            match get "content" record with
+            | Some (Json.Array blocks) -> blocks
+            | _ -> []
+          in
+          let start =
+            event "message_start"
+              (Json.Object
+                 [ ("type", Json.String "message_start");
+                   ( "message",
+                     set_field "content" (Json.Array [])
+                       (set_field "stop_reason" Json.Null record) )
+                 ])
+          in
+          let block_events =
+            blocks
+            |> List.mapi (fun index block ->
+                   let block_type =
+                     get_string_default "type" "text" block
+                   in
+                   let start_block =
+                     if block_type = "tool_use" then
+                       set_field "input" (Json.Object []) block
+                     else
+                       Json.Object
+                         [ ("type", Json.String "text");
+                           ("text", Json.String "") ]
+                   in
+                   let delta =
+                     if block_type = "tool_use" then
+                       Json.Object
+                         [ ("type", Json.String "input_json_delta");
+                           ( "partial_json",
+                             Json.String
+                               (Json.to_string
+                                  (Option.value
+                                     (get "input" block)
+                                     ~default:(Json.Object []))) )
+                         ]
+                     else
+                       Json.Object
+                         [ ("type", Json.String "text_delta");
+                           ( "text",
+                             Json.String
+                               (get_string_default "text" ""
+                                  block) ) ]
+                   in
+                   event "content_block_start"
+                     (Json.Object
+                        [ ( "type",
+                            Json.String "content_block_start" );
+                          ("index", num_int index);
+                          ("content_block", start_block) ])
+                   ^ event "content_block_delta"
+                       (Json.Object
+                          [ ( "type",
+                              Json.String "content_block_delta" );
+                            ("index", num_int index);
+                            ("delta", delta) ])
+                   ^ event "content_block_stop"
+                       (Json.Object
+                          [ ( "type",
+                              Json.String "content_block_stop" );
+                            ("index", num_int index) ]))
+            |> String.concat ""
+          in
+          start ^ block_events
+          ^ event "message_delta"
+              (Json.Object
+                 [ ("type", Json.String "message_delta");
+                   ( "delta",
+                     Json.Object
+                       [ ( "stop_reason",
+                           Json.String
+                             (get_string_default "stop_reason"
+                                "end_turn" record) ) ] );
+                   ( "usage",
+                     Option.value (get "usage" record)
+                       ~default:(Json.Object []) ) ])
+          ^ event "message_stop"
+              (Json.Object
+                 [ ("type", Json.String "message_stop") ])
+      | _ -> body)
+  | _ -> body
+
+
 let handle_kiro_adapter sock ~headers ~body ~provider_name
     ~group_name ~group ~token =
   let target =
@@ -10755,6 +11865,30 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           | Some override -> override = ""
                           | None -> true
                         in
+                        (* buffered cross-protocol translation
+                           for every other fixed-wire pair
+                           (chat/anthropic/responses inbound to
+                           chat/anthropic/responses/gemini
+                           target); anthropic->chat keeps the
+                           streaming translator above *)
+                        let xproto =
+                          external_route
+                          && (not anthropic_to_chat)
+                          && (not is_image_route)
+                          && (not is_compact_route)
+                          && target_protocol <> inbound
+                          && not
+                               (inbound = "openai"
+                               && target_protocol = "mistral")
+                          && xp_supported inbound target_protocol
+                          &&
+                          match
+                            get_string "endpointPathOverride"
+                              group
+                          with
+                          | Some override -> override = ""
+                          | None -> true
+                        in
                         (* advanced mapping target re-checked
                            against every gate the source passed *)
                         let target_gate =
@@ -10803,6 +11937,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         if
                           advanced_used && not is_image_route
                           && not anthropic_to_chat
+                          && not xproto
                           && target_protocol <> inbound
                         then
                           reply 400
@@ -10819,6 +11954,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         else if
                           (not is_image_route)
                           && not anthropic_to_chat
+                          && not xproto
                           && get_string_default
                                "responseProtocolMode" "fixed" group
                              = "model_auto"
@@ -10835,6 +11971,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                         else if
                           (not is_image_route)
                           && not anthropic_to_chat
+                          && not xproto
                           && target_protocol <> inbound
                           (* mistral speaks the chat-completions
                              wire format; same for its SDK *)
@@ -10890,7 +12027,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                            "deepkeyAsyncVideos"
                                            supported
                                       || List.mem inbound supported)
-                               else if anthropic_to_chat then
+                               else if anthropic_to_chat || xproto then
                                  (* translating: the catalog
                                     must support the target
                                     protocol, not the inbound
@@ -10909,8 +12046,8 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   "cxu: model %s does not support \
                                    group protocol %s"
                                   upstream_model
-                                  (if anthropic_to_chat then
-                                     target_protocol
+                                  (if anthropic_to_chat || xproto
+                                   then target_protocol
                                    else inbound)))
                         else begin
                           let body =
@@ -11092,6 +12229,80 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                     translated_body
                                 | None -> body )
                             else (url, body)
+                          in
+                          (* buffered cross-protocol: inbound
+                             -> chat canonical -> target wire,
+                             stream forced off upstream; the
+                             reply is translated back (and a
+                             requested stream synthesized) in
+                             try_keys below. Unparseable bodies
+                             keep the original url/body and the
+                             upstream error surfaces verbatim. *)
+                          let xp_chat =
+                            if xproto then
+                              xp_inbound_to_chat ~inbound ~body
+                                ~model:upstream_model
+                            else None
+                          in
+                          let xp_stream_requested =
+                            match Json.parse body with
+                            | Ok record ->
+                                get_bool "stream" record
+                                = Some true
+                            | Error _ -> false
+                          in
+                          let xp_tool_names =
+                            match xp_chat with
+                            | Some chat ->
+                                xp_tool_names_of_chat chat
+                            | None -> []
+                          in
+                          let url, body =
+                            match xp_chat with
+                            | Some chat ->
+                                let target_path =
+                                  match target_protocol with
+                                  | "anthropic" -> "/messages"
+                                  | "openai-response" ->
+                                      "/responses"
+                                  | _ -> "/chat/completions"
+                                in
+                                let url =
+                                  if target_protocol = "gemini"
+                                  then
+                                    let base =
+                                      let base =
+                                        strip_trailing_slash
+                                          (String.trim base)
+                                      in
+                                      if
+                                        Filename.check_suffix
+                                          base "/openai"
+                                      then
+                                        String.sub base 0
+                                          (String.length base - 7)
+                                      else base
+                                    in
+                                    join_relay_endpoint base
+                                      ("/v1beta/models/"
+                                      ^ uri_encode_component
+                                          upstream_model
+                                      ^ ":generateContent")
+                                  else
+                                    base
+                                    ^ (if
+                                         Filename.check_suffix
+                                           base "/v1"
+                                       then target_path
+                                       else "/v1" ^ target_path)
+                                in
+                                ( url,
+                                  Json.to_string
+                                    (xp_chat_to_target
+                                       ~target:target_protocol
+                                       ~chat
+                                       ~model:upstream_model) )
+                            | None -> (url, body)
                           in
                           let pass_headers =
                             inbound_pass_headers headers
@@ -11490,6 +12701,102 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                      ) ->
                                                      out_status
                                                  | _ -> status);
+                                            (match usage_of_body raw with
+                                             | Some usage ->
+                                                 log_usage :=
+                                                   Some usage;
+                                                 log_cost :=
+                                                   record_usage
+                                                     provider group
+                                                     upstream_model
+                                                     usage
+                                             | None -> ())
+                                          end
+                                          else if
+                                            xproto
+                                            && xp_chat <> None
+                                            && status >= 200
+                                            && status < 300
+                                          then begin
+                                            (* cross-protocol
+                                               success: buffer the
+                                               target reply,
+                                               translate back to
+                                               the inbound wire;
+                                               a requested stream
+                                               is synthesized SSE.
+                                               Errors fall through
+                                               untouched below. *)
+                                            let raw =
+                                              buffer_upstream_body up
+                                            in
+                                            close_upstream up;
+                                            let translated =
+                                              match
+                                                xp_target_to_chat
+                                                  ~target:
+                                                    target_protocol
+                                                  ~raw
+                                                  ~model:
+                                                    upstream_model
+                                              with
+                                              | Some chat ->
+                                                  xp_chat_to_inbound
+                                                    ~inbound ~chat
+                                                    ~model:
+                                                      upstream_model
+                                                    ~tool_names:
+                                                      xp_tool_names
+                                              | None -> None
+                                            in
+                                            let out_body, content_type =
+                                              match translated with
+                                              | Some body
+                                                when
+                                                  xp_stream_requested
+                                                ->
+                                                  ( xp_synthesize_sse
+                                                      ~inbound ~body
+                                                      ~model:
+                                                        upstream_model,
+                                                    "text/event-stream; charset=utf-8" )
+                                              | Some body ->
+                                                  ( body,
+                                                    "application/json" )
+                                              | None ->
+                                                  ( raw,
+                                                    "application/json" )
+                                            in
+                                            let out_headers =
+                                              List.filter
+                                                (fun (name, _) ->
+                                                  String.lowercase_ascii
+                                                    name
+                                                  <> "content-type")
+                                                out_headers
+                                            in
+                                            let header_text =
+                                              String.concat ""
+                                                (List.map
+                                                   (fun (name, value) ->
+                                                     name ^ ": " ^ value
+                                                     ^ "\r\n")
+                                                   out_headers)
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%sContent-Type: \
+                                                  %s\r\nContent-Length: \
+                                                  %d\r\nConnection: \
+                                                  close\r\n\r\n%s"
+                                                 mapped_status
+                                                 header_text
+                                                 content_type
+                                                 (String.length
+                                                    out_body)
+                                                 out_body);
+                                            log_status := Some status;
                                             (match usage_of_body raw with
                                              | Some usage ->
                                                  log_usage :=
@@ -12018,7 +13325,56 @@ let handle_connection sock =
              let headers =
                parse_headers (List.map String.trim header_lines)
              in
-             if path = "/cxu-replay" then begin
+             if path = "/muse-code/models" && meth = "GET" then begin
+               (* Meta Muse CLI resolves model metadata from
+                  the fixed catalog URL <origin>/muse-code/models
+                  (the --base-url path prefix is NOT included),
+                  original index.ts. Serve the union of all
+                  enabled text-group models so relay models
+                  validate; routing still happens per group at
+                  the relay-gateway /v1/responses URL. The
+                  gateway binds 127.0.0.1 only, which is the
+                  original's loopback-only trust model. *)
+               let ids =
+                 try
+                   let store = load_store () in
+                   providers_of store
+                   |> List.filter (fun provider ->
+                          not (provider_trashed provider))
+                   |> List.concat_map (fun provider ->
+                          groups_of provider
+                          |> List.filter (fun group ->
+                                 group_enabled group
+                                 && not (group_is_image group))
+                          |> List.concat_map sync_models)
+                   |> List.map (fun model ->
+                          fst
+                            (split_context_variant
+                               (String.trim model)))
+                   |> List.filter (fun id -> id <> "")
+                   |> dedup_strings
+                   |> List.sort String.compare
+                 with Failure _ -> []
+               in
+               send_json sock 200
+                 (Json.to_string
+                    (Json.Object
+                       [ ("object", Json.String "list");
+                         ( "data",
+                           Json.Array
+                             (List.map
+                                (fun id ->
+                                  Json.Object
+                                    [ ("id", Json.String id);
+                                      ( "object",
+                                        Json.String "model" );
+                                      ("created", num_int 0);
+                                      ( "owned_by",
+                                        Json.String "codex-ultra" )
+                                    ])
+                                ids) ) ]))
+             end
+             else if path = "/cxu-replay" then begin
                (* health is authenticated like every other
                   route when a gateway token exists *)
                let authorized =
@@ -12201,13 +13557,13 @@ let relay_clients =
       rc_note = "env CODEBUDDY_BASE_URL/CODEBUDDY_API_KEY (original flavor env)" };
     { rc_id = "agy"; rc_label = "Antigravity (agy)"; rc_icon = "🚀";
       rc_kind = `Env;
-      rc_note = "env AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL" };
+      rc_note = "env AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL/MODELS + launcher/alias (gateway auth, no Google login)" };
     { rc_id = "pi"; rc_label = "pi"; rc_icon = "π";
       rc_kind = `Pi;
       rc_note = "writes ~/.pi/agent/models.json providers.cxu-relay" };
     { rc_id = "meta"; rc_label = "Meta Muse"; rc_icon = "∞";
       rc_kind = `Env;
-      rc_note = "env META_API_KEY; muse takes --base-url (no persistent base-url config in original)" };
+      rc_note = "env META_API_KEY + muse --provider meta --model --base-url <gw>/v1 launcher/alias; gateway serves /muse-code/models catalog" };
     { rc_id = "grok"; rc_label = "Grok"; rc_icon = "𝕏";
       rc_kind = `Env;
       rc_note = "env GROK_CLI_CHAT_PROXY_BASE_URL/GROK_XAI_API_BASE_URL/XAI_API_KEY" };
@@ -12609,47 +13965,161 @@ let mask_token token =
 let shell_quote text =
   "'" ^ String.concat "'\\''" (String.split_on_char '\'' text) ^ "'"
 
-let relay_env_lines client ~base ~token ~model ~protocol =
-  let export name value = "export " ^ name ^ "=" ^ shell_quote value in
+
+(* ---- relay launch spec (all 14 CLIs) ----
+   Original cxu spawns each CLI itself with gateway env +
+   model args (threadTuiLaunch.ts prepareTuiCommand +
+   threadTui.ts buildThreadTuiCommand), so no CLI ever
+   reaches its own login/eligibility flow: the loopback
+   gateway resolves the real upstream credential
+   server-side. Our export has no spawn, so [on] writes
+   the same env/config plus an executable launcher and a
+   shell alias; a new shell's bare CLI is the launcher.
+   Key values are the cxu gateway token (original:
+   "loopback"/placeholder, its gateway being loopback-
+   trust); upstream keys never leave the gateway. *)
+
+let relay_base_models ~model ~models =
+  (if model = "" then models else model :: models)
+  |> List.map (fun id -> fst (split_context_variant (String.trim id)))
+  |> List.filter (fun id -> id <> "")
+  |> dedup_strings
+
+let relay_launch_model ~model ~models =
+  match relay_base_models ~model ~models with
+  | first :: _ -> first
+  | [] -> ""
+
+let relay_bin client =
   match client.rc_id with
+  | "meta" -> "muse"
+  | "kiro" -> "kiro-cli"
+  | id -> id
+
+let relay_export_dir () =
+  Filename.concat (config_dir ()) "cxu-export"
+
+let relay_wrapper_path client =
+  Filename.concat (relay_export_dir ())
+    (client.rc_id ^ "-launch"
+    ^ if Sys.os_type = "Win32" then ".cmd" else "")
+
+(* claude env (buildClaudeTuiEnv): model slots mapped onto
+   real relay models so the /model picker never sends
+   Anthropic ids the relay does not serve; bedrock/vertex/
+   foundry resets keep a stale shell env from rerouting *)
+let claude_env_pairs ~base ~token ~model ~models =
+  let slots =
+    (if model = "" then models else model :: models)
+    |> List.map String.trim
+    |> List.filter (fun id -> id <> "")
+    |> dedup_strings
+  in
+  let nth index fallback =
+    match List.nth_opt slots index with
+    | Some value -> value
+    | None -> fallback
+  in
+  [ ("ANTHROPIC_BASE_URL", base);
+    ("ANTHROPIC_API_KEY", token);
+    ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "1") ]
+  @ (match slots with
+     | [] -> []
+     | primary :: _ ->
+         [ ("ANTHROPIC_MODEL", primary);
+           ("ANTHROPIC_DEFAULT_OPUS_MODEL", nth 0 primary);
+           ("ANTHROPIC_DEFAULT_SONNET_MODEL", nth 1 primary);
+           ("ANTHROPIC_DEFAULT_HAIKU_MODEL", nth 2 primary);
+           ("ANTHROPIC_SMALL_FAST_MODEL", nth 2 primary) ])
+
+(* (unsets, env pairs) the launcher applies, per CLI,
+   mirroring prepareTuiCommand's env for that backend *)
+let relay_launch_env client ~path ~base ~token ~model ~models
+    ~protocol =
+  let launch = relay_launch_model ~model ~models in
+  match client.rc_id with
+  | "codex" ->
+      ( [ "OPENAI_BASE_URL" ],
+        [ ("CODEX_HOME", Filename.dirname path);
+          ("CODEX_UI_RELAY_GATEWAY_TOKEN", token) ] )
+  | "claude" ->
+      ( [ "ANTHROPIC_AUTH_TOKEN"; "CLAUDE_CODE_USE_BEDROCK";
+          "CLAUDE_CODE_USE_VERTEX"; "CLAUDE_CODE_USE_FOUNDRY";
+          "CLAUDE_CODE_EFFORT_LEVEL" ],
+        ("CLAUDE_CONFIG_DIR", Filename.dirname path)
+        :: claude_env_pairs ~base ~token ~model ~models )
   | "codebuddy" ->
-      [ export "CODEBUDDY_BASE_URL" base;
-        export "CODEBUDDY_API_KEY" token ]
-      @ (if model = "" then [] else [ "# model: " ^ model ])
+      (* codebuddy appends /v2 to this base; gateway
+         accepts v1 and v2 (codeCliFlavors.ts) *)
+      ( [],
+        [ ("CODEBUDDY_BASE_URL", base);
+          ("CODEBUDDY_API_KEY", token) ] )
   | "agy" ->
-      [ export "AGY_LLM_GATEWAY_URL" (base ^ "/v1");
-        export "AGY_LLM_GATEWAY_API_KEY" token;
-        export "AGY_LLM_GATEWAY_WIRE_PROTOCOL" "openai" ]
-  | "meta" ->
-      [ export "META_API_KEY" token;
-        "# muse has no persistent base-url config; run:";
-        "#   muse --base-url " ^ base
-        ^ (if model = "" then "" else " --model " ^ model) ]
+      (* spawn-time conflict clearing, original
+         terminalPty: a stale CLOUD_CODE_URL /
+         GOOGLE_GEMINI_BASE_URL pulls agy back into the
+         Google login path *)
+      ( [ "CLOUD_CODE_URL"; "GOOGLE_GEMINI_BASE_URL" ],
+        [ ("AGY_LLM_GATEWAY_URL", base ^ "/v1");
+          ("AGY_LLM_GATEWAY_API_KEY", token);
+          ("AGY_LLM_GATEWAY_WIRE_PROTOCOL", "openai") ]
+        @ (match relay_base_models ~model ~models with
+           | [] -> []
+           | base_models ->
+               [ ( "AGY_LLM_GATEWAY_MODELS",
+                   String.concat "," base_models ) ]) )
+  | "pi" ->
+      ( [],
+        [ ("PI_HARDWARE_CURSOR", "1");
+          ("PI_LAUNCH_BASE_URL", base ^ "/v1");
+          ("PI_LAUNCH_API_KEY", token);
+          ( "PI_LAUNCH_API",
+            if protocol = "openai-response" then
+              "openai-responses"
+            else "openai-completions" );
+          ( "PI_LAUNCH_MODEL",
+            String.concat ","
+              (relay_base_models ~model ~models) ) ] )
+  | "meta" -> ([], [ ("META_API_KEY", token) ])
   | "grok" ->
-      [ export "GROK_CLI_CHAT_PROXY_BASE_URL" (base ^ "/v1");
-        export "GROK_XAI_API_BASE_URL" (base ^ "/v1");
-        export "XAI_API_KEY" token ]
+      ( [],
+        [ ("GROK_CLI_CHAT_PROXY_BASE_URL", base ^ "/v1");
+          ("GROK_XAI_API_BASE_URL", base ^ "/v1");
+          ("XAI_API_KEY", token) ] )
   | "mini" ->
-      [ export "MINI_BASE_URL" (base ^ "/v1");
-        export "MINI_API_KEY" token ]
-      @ (if model = "" then [] else [ "# model: " ^ model ])
+      ( [],
+        [ ("MINI_BASE_URL", base ^ "/v1");
+          ("MINI_API_KEY", token) ]
+        @ (if launch = "" then []
+           else [ ("MINI_MODEL", launch) ]) )
+  | "cline" ->
+      ( [],
+        [ ( "CLINE_DATA_DIR",
+            Filename.dirname (Filename.dirname path) ) ] )
+  | "command-code" ->
+      ( [],
+        [ ("CXU_COMMAND_CODE_RELAY_KEY", token);
+          ("COMMAND_CODE_API_KEY", "cxu-local-byok");
+          ("CMD_LOCAL_ONLY", "1") ] )
   | "copilot" ->
       let wire, typ, url =
         match protocol with
         | "anthropic" -> ("completions", "anthropic", base)
-        | "openai-response" -> ("responses", "openai", base ^ "/v1")
+        | "openai-response" ->
+            ("responses", "openai", base ^ "/v1")
         | _ -> ("completions", "openai", base ^ "/v1")
       in
-      [ export "COPILOT_PROVIDER_BASE_URL" url;
-        export "COPILOT_PROVIDER_TYPE" typ;
-        export "COPILOT_PROVIDER_API_KEY" token;
-        export "COPILOT_PROVIDER_WIRE_API" wire ]
+      ( [],
+        [ ("COPILOT_PROVIDER_BASE_URL", url);
+          ("COPILOT_PROVIDER_TYPE", typ);
+          ("COPILOT_PROVIDER_API_KEY", token);
+          ("COPILOT_PROVIDER_WIRE_API", wire) ] )
+  | "kilo" -> ([], [ ("KILO_CONFIG", path) ])
   | "kiro" ->
-      [ export "KIRO_KAS_ENDPOINT" (base ^ "/kiro");
-        export "KIRO_KAS_CONTROL_PLANE_ENDPOINT"
-          (base ^ "/kiro");
-        export "KIRO_API_KEY" token ]
-      @ (if model = "" then [] else [ "# model: " ^ model ])
+      ( [ "KIRO_KAS_REGION" ],
+        [ ("KIRO_KAS_ENDPOINT", base ^ "/kiro");
+          ("KIRO_KAS_CONTROL_PLANE_ENDPOINT", base ^ "/kiro");
+          ("KIRO_API_KEY", token) ] )
   | "auggie" ->
       let session_auth =
         Json.to_string
@@ -12662,45 +14132,169 @@ let relay_env_lines client ~base ~token ~model ~protocol =
                      Json.String "profile";
                      Json.String "offline_access" ] ) ])
       in
-      [ export "AUGMENT_API_URL" (base ^ "/auggie");
-        export "AUGMENT_API_TOKEN" token;
-        export "AUGMENT_SESSION_AUTH" session_auth;
-        export "AUGMENT_INDEXING_MODE" "complete" ]
-      @ (if model = "" then [] else [ "# model: " ^ model ])
+      ( [],
+        [ ("AUGMENT_API_URL", base ^ "/auggie");
+          ("AUGMENT_API_TOKEN", token);
+          ("AUGMENT_SESSION_AUTH", session_auth);
+          ("AUGMENT_INDEXING_MODE", "complete") ] )
   | "generic-anthropic" ->
-      [ export "ANTHROPIC_BASE_URL" base;
-        export "ANTHROPIC_API_KEY" token ]
-      @ (if model = "" then []
-         else [ export "ANTHROPIC_MODEL" model ])
+      ( [],
+        [ ("ANTHROPIC_BASE_URL", base);
+          ("ANTHROPIC_API_KEY", token) ]
+        @ (if model = "" then []
+           else [ ("ANTHROPIC_MODEL", model) ]) )
   | _ ->
-      [ export "OPENAI_BASE_URL" (base ^ "/v1");
-        export "OPENAI_API_KEY" token ]
-      @ (if model = "" then [] else [ export "OPENAI_MODEL" model ])
+      ( [],
+        [ ("OPENAI_BASE_URL", base ^ "/v1");
+          ("OPENAI_API_KEY", token) ]
+        @ (if model = "" then []
+           else [ ("OPENAI_MODEL", model) ]) )
+
+(* default args (buildThreadTuiCommand per backend),
+   extra args only when the user passed none, guard flags
+   that suppress defaults, and subcommands that must not
+   get model flags injected before them *)
+let relay_launch_args client ~base ~model ~models ~provider_id
+    ~group_id =
+  let launch = relay_launch_model ~model ~models in
+  let model_args flag =
+    if launch = "" then [] else [ flag; launch ]
+  in
+  match client.rc_id with
+  | "codex" ->
+      ( model_args "-m"
+        @ [ "-c";
+            "model_provider='cxu-" ^ provider_id ^ "-"
+            ^ group_id ^ "'";
+            "-c"; "check_for_update_on_startup=false" ],
+        [],
+        [ "-m"; "--model" ],
+        [ "resume"; "exec"; "login"; "logout"; "mcp";
+          "apply"; "cloud"; "features"; "help" ] )
+  | "claude" | "codebuddy" ->
+      ( model_args "--model", [], [ "--model" ],
+        [ "mcp"; "update"; "doctor"; "install"; "help" ] )
+  | "agy" -> (model_args "--model", [], [ "--model" ], [])
+  | "pi" ->
+      ( (if launch = "" then []
+         else [ "--model"; "cxu-relay/" ^ launch ]),
+        [], [ "--model" ],
+        [ "install"; "update"; "remove"; "list"; "help" ] )
+  | "meta" ->
+      ( [ "--provider"; "meta" ] @ model_args "--model"
+        @ [ "--base-url"; base ^ "/v1" ],
+        [], [ "--model"; "--provider"; "--base-url" ],
+        [ "resume"; "exec"; "help" ] )
+  | "grok" -> (model_args "-m", [], [ "-m"; "--model" ], [])
+  | "mini" -> ([], [], [], [])
+  | "cline" ->
+      ( [ "--provider"; "openai-compatible" ]
+        @ model_args "-m",
+        [ "--tui" ], [ "-m"; "--model"; "--provider" ],
+        [ "auth"; "help" ] )
+  | "command-code" ->
+      ( [ "--local-only"; "--skip-onboarding" ]
+        @ (if launch = "" then []
+           else [ "-m"; "cxu-relay/" ^ launch ]),
+        [], [ "-m"; "--model" ], [ "help" ] )
+  | "copilot" ->
+      ( model_args "--model", [], [ "--model" ],
+        [ "sessions"; "help" ] )
+  | "kilo" ->
+      ( (if launch = "" then []
+         else [ "--model"; "codex-relay/" ^ launch ]),
+        [], [ "--model" ],
+        [ "run"; "serve"; "auth"; "models"; "help" ] )
+  | "kiro" ->
+      ( [ "chat" ] @ model_args "--model" @ [ "--v3"; "--tui" ],
+        [], [ "--model" ],
+        [ "chat"; "login"; "logout"; "whoami"; "help" ] )
+  | "auggie" -> (model_args "--model", [], [ "--model" ], [])
+  | _ -> ([], [], [], [])
+
+let relay_launch_command_text client ~path ~base ~model ~models
+    ~provider_id ~group_id =
+  let args, _, _, _ =
+    relay_launch_args client ~base ~model ~models ~provider_id
+      ~group_id
+  in
+  let explicit =
+    relay_bin client
+    ^ String.concat ""
+        (List.map (fun arg -> " " ^ shell_quote arg) args)
+  in
+  match client.rc_kind with
+  | `Env ->
+      "source " ^ shell_quote path ^ " && " ^ explicit
+  | _ -> explicit
+
+let relay_env_lines client ~path ~base ~token ~model ~models
+    ~protocol ~provider_id ~group_id =
+  let export name value =
+    "export " ^ name ^ "=" ^ shell_quote value
+  in
+  let unsets, pairs =
+    relay_launch_env client ~path ~base ~token ~model ~models
+      ~protocol
+  in
+  let header =
+    match client.rc_id with
+    | "agy" ->
+        [ "# agy gateway mode: no Google login needed; bare agy";
+          "# without this env still goes to Google eligibility." ]
+    | "meta" ->
+        [ "# muse relay mode: no Meta login needed; the gateway";
+          "# serves /muse-code/models and /v1/responses." ]
+    | _ -> []
+  in
+  header
+  @ [ "# run: "
+      ^ relay_launch_command_text client ~path ~base ~model
+          ~models ~provider_id ~group_id;
+      "# or:  " ^ shell_quote (relay_wrapper_path client)
+      ^ "   (sets env, clears conflicts, adds model args)" ]
+  @ (match unsets with
+     | [] -> []
+     | _ -> [ "unset " ^ String.concat " " unsets ])
+  @ List.map (fun (name, value) -> export name value) pairs
+  @ (if
+       client.rc_id = "agy"
+       && relay_base_models ~model ~models = []
+     then
+       [ "# WARNING: no models fetched for this group yet;";
+         "# fetch models in /cxu-replay, then run on again" ]
+     else [])
+
+(* inbound wire each CLI speaks to the gateway; pi/kilo
+   follow the group protocol in config, copilot picks its
+   wire by group protocol *)
+let relay_client_wire client protocol =
+  match client.rc_id with
+  | "codex" | "meta" -> "openai-response"
+  | "claude" | "codebuddy" | "generic-anthropic" -> "anthropic"
+  | "copilot" -> (
+      match protocol with
+      | "anthropic" -> "anthropic"
+      | "openai-response" -> "openai-response"
+      | _ -> "openai")
+  | "pi" | "kilo" -> protocol
+  | _ -> "openai"
 
 let protocol_warning client protocol =
-  let needs =
-    match client.rc_id with
-    | "codex" -> Some ("openai-response", "codex wire_api=responses")
-    | "claude" | "codebuddy" ->
-        if protocol = "openai" then None
-        else Some ("anthropic", "anthropic messages (anthropic->chat translation covers openai groups)")
-    | "agy" | "grok" | "mini" | "cline" | "command-code"
-    | "generic-openai" ->
-        Some ("openai", "openai chat completions")
-    | "generic-anthropic" ->
-        if protocol = "openai" then None
-        else Some ("anthropic", "anthropic messages")
-    | _ -> None
-  in
-  match needs with
-  | Some (want, label)
-    when protocol <> want
-         && not (want = "openai" && protocol = "mistral") ->
-      Some
-        (Printf.sprintf
-           "WARNING: %s needs %s but group protocol is %s; gateway will refuse cross-protocol requests (400). Change the group Response protocol or pick another group."
-           client.rc_label label protocol)
-  | _ -> None
+  let wire = relay_client_wire client protocol in
+  if wire = protocol || (wire = "openai" && protocol = "mistral")
+  then None
+  else if xp_supported wire protocol then
+    Some
+      (Printf.sprintf
+         "note: %s speaks %s, group protocol is %s; gateway translates cross-protocol (buffered, no incremental streaming on translated turns)"
+         client.rc_label wire protocol)
+  else
+    Some
+      (Printf.sprintf
+         "WARNING: %s speaks %s but group protocol is %s; gateway cannot translate that pair and will refuse (400). Pick a matching group or change the group Response protocol."
+         client.rc_label wire protocol)
+
 
 (* merge into the client's own config, preserving unrelated
    fields; returns full new file content + preview snippet *)
@@ -12727,38 +14321,89 @@ let relay_client_content client ~path ~base ~token ~model ~models
         [ "# cxu relay export for " ^ client.rc_label
           ^ " (" ^ provider_id ^ "/" ^ group_id ^ ")";
           "# source this file, then run " ^ client.rc_id ]
-        @ relay_env_lines client ~base ~token ~model ~protocol
+        @ relay_env_lines client ~path ~base ~token ~model ~models
+            ~protocol ~provider_id ~group_id
       in
-      Ok (String.concat "\n" lines ^ "\n", lines)
+      (* preview snippet must not carry the gateway token *)
+      let snippet =
+        if token = "" then lines
+        else
+          List.map
+            (fun line -> replace_all line token (mask_token token))
+            lines
+      in
+      Ok (String.concat "\n" lines ^ "\n", snippet)
   | `Claude -> (
       match parse_existing () with
       | Error _ as error -> error
       | Ok config ->
+          (* buildClaudeTuiEnv + buildClaudeTuiSettingsJson:
+             model slots on relay models, provider-managed
+             flag, bedrock/vertex/foundry resets, picker
+             replaced with relay models *)
+          let pairs =
+            claude_env_pairs ~base ~token ~model ~models
+          in
           let env =
             match get "env" config with
             | Some (Json.Object _ as env) -> env
             | _ -> Json.Object []
           in
           let env =
-            env
-            |> set_field "ANTHROPIC_BASE_URL" (Json.String base)
-            |> set_field "ANTHROPIC_API_KEY" (Json.String token)
+            List.fold_left
+              (fun env (name, value) ->
+                set_field name (Json.String value) env)
+              env pairs
           in
           let env =
-            if model = "" then env
-            else set_field "ANTHROPIC_MODEL" (Json.String model) env
+            env
+            |> set_field "ANTHROPIC_AUTH_TOKEN" (Json.String "")
+            |> set_field "CLAUDE_CODE_USE_BEDROCK" (Json.String "")
+            |> set_field "CLAUDE_CODE_USE_VERTEX" (Json.String "")
+            |> set_field "CLAUDE_CODE_USE_FOUNDRY" (Json.String "")
+            |> set_field "CLAUDE_CODE_EFFORT_LEVEL" (Json.String "")
           in
           let config = set_field "env" env config in
+          let config =
+            if model = "" then config
+            else set_field "model" (Json.String model) config
+          in
+          let picker_models =
+            (if model = "" then models else model :: models)
+            |> dedup_strings
+          in
+          let config =
+            match picker_models with
+            | [] -> config
+            | _ ->
+                set_field "modelPicker"
+                  (Json.Object
+                     [ ( "options",
+                         Json.Array
+                           (List.map
+                              (fun id ->
+                                Json.Object
+                                  [ ("model", Json.String id);
+                                    ("label", Json.String id) ])
+                              picker_models) );
+                       ( "replaceBuiltInOptions",
+                         Json.Bool true ) ])
+                  config
+          in
           Ok
             ( Json.to_string_pretty config ^ "\n",
               [ "\"env\": {";
                 "  \"ANTHROPIC_BASE_URL\": \"" ^ base ^ "\",";
-                "  \"ANTHROPIC_API_KEY\": \"" ^ mask_token token ^ "\""
+                "  \"ANTHROPIC_API_KEY\": \"" ^ mask_token token ^ "\",";
+                "  \"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST\": \"1\""
                 ^ (if model = "" then "" else ",");
               ]
               @ (if model = "" then []
-                 else [ "  \"ANTHROPIC_MODEL\": \"" ^ model ^ "\"" ])
-              @ [ "}" ] ))
+                 else
+                   [ "  \"ANTHROPIC_MODEL\": \"" ^ model ^ "\",";
+                     "  \"ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL\": relay models" ])
+              @ [ "}";
+                  "\"modelPicker\": relay models (replaceBuiltInOptions)" ] ))
   | `Pi -> (
       match parse_existing () with
       | Error _ as error -> error
@@ -13025,6 +14670,370 @@ let relay_client_content client ~path ~base ~token ~model ~models
       in
       Ok (content, preview)
 
+(* ---- launch wrapper + shell profile alias (all CLIs) ----
+   on alone only wrote config/env, so a bare CLI in a
+   fresh shell still took its own login path (user
+   screenshots: agy eligibility, muse Log in). Original
+   cxu spawns the CLI with gateway env + model args; our
+   export instead writes an executable launcher and a
+   marked alias block in the user's shell profile, so a
+   new shell's bare CLI is the launcher. off removes
+   exactly the marked block (backup kept beside the
+   profile) and the launcher; user edits outside the
+   block survive. *)
+
+let relay_profile_marker_begin client =
+  "# >>> cxu-relay-" ^ client.rc_id
+  ^ " (generated; /cxu-relay-" ^ client.rc_id
+  ^ " off removes) >>>"
+
+let relay_profile_marker_end client =
+  "# <<< cxu-relay-" ^ client.rc_id ^ " <<<"
+
+(* drop this client's marked block (begin..end inclusive);
+   text without a complete block is returned unchanged *)
+let strip_relay_profile_block client text =
+  let lines = String.split_on_char '\n' text in
+  let rec go kept = function
+    | [] -> List.rev kept
+    | line :: rest
+      when String.trim line = relay_profile_marker_begin client ->
+        let rec skip = function
+          | [] -> []
+          | line :: rest
+            when String.trim line
+                 = relay_profile_marker_end client -> rest
+          | _ :: rest -> skip rest
+        in
+        go kept (skip rest)
+    | line :: rest -> go (line :: kept) rest
+  in
+  String.concat "\n" (go [] lines)
+
+(* follow profile symlinks (dotfiles) so the atomic rename
+   in write_file never replaces the link itself *)
+let resolve_symlink path =
+  let rec go depth path =
+    if depth <= 0 then path
+    else
+      match (try Some (Unix.lstat path) with Unix.Unix_error _ -> None) with
+      | Some { Unix.st_kind = Unix.S_LNK; _ } -> (
+          match
+            (try Some (Unix.readlink path) with Unix.Unix_error _ -> None)
+          with
+          | Some target ->
+              go (depth - 1)
+                (if Filename.is_relative target then
+                   Filename.concat (Filename.dirname path) target
+                 else target)
+          | None -> path)
+      | _ -> path
+  in
+  go 10 path
+
+let relay_profile_path () =
+  if Sys.os_type = "Win32" then None
+  else
+    match home_dir () with
+    | None -> None
+    | Some home -> (
+        let shell =
+          match Sys.getenv_opt "SHELL" with
+          | Some shell -> Filename.basename (String.trim shell)
+          | None -> ""
+        in
+        match shell with
+        | "zsh" -> Some (Filename.concat home ".zshrc")
+        | "bash" -> Some (Filename.concat home ".bashrc")
+        | "sh" | "dash" | "ksh" ->
+            Some (Filename.concat home ".profile")
+        | _ -> None)
+
+let relay_wrapper_content client ~path ~base ~token ~model
+    ~models ~protocol ~provider_id ~group_id =
+  let bin = relay_bin client in
+  let args, noargs, guards, skips =
+    relay_launch_args client ~base ~model ~models ~provider_id
+      ~group_id
+  in
+  let unsets, pairs =
+    relay_launch_env client ~path ~base ~token ~model ~models
+      ~protocol
+  in
+  if Sys.os_type = "Win32" then
+    String.concat "\r\n"
+      ([ "@echo off";
+         "rem cxu-relay-" ^ client.rc_id
+         ^ " launcher (generated; /cxu-relay-" ^ client.rc_id
+         ^ " off removes)" ]
+      @ List.map (fun name -> "set \"" ^ name ^ "=\"") unsets
+      @ List.map
+          (fun (name, value) ->
+            "set \"" ^ name ^ "=" ^ value ^ "\"")
+          pairs
+      @ [ "where " ^ bin
+          ^ " >nul 2>nul || (echo cxu: " ^ bin
+          ^ " not found in PATH 1>&2 & exit /b 127)";
+          bin ^ " "
+          ^ String.concat " " args
+          ^ (if args = [] then "%*" else " %*") ])
+    ^ "\r\n"
+  else
+    let quoted_args =
+      String.concat " " (List.map shell_quote args)
+    in
+    let quoted_noargs =
+      String.concat " "
+        (List.map shell_quote (args @ noargs))
+    in
+    let guard_case =
+      match guards with
+      | [] -> []
+      | _ ->
+          [ "case \" $* \" in";
+            "  "
+            ^ String.concat "|"
+                (List.concat_map
+                   (fun flag ->
+                     [ "*\" " ^ flag ^ " \"*";
+                       "*\" " ^ flag ^ "=\"*" ])
+                   guards)
+            ^ ") exec \"$real_bin\" \"$@\" ;;";
+            "esac" ]
+    in
+    let skip_case =
+      match skips with
+      | [] -> []
+      | _ ->
+          [ "case \"${1:-}\" in";
+            "  " ^ String.concat "|" skips
+            ^ ") exec \"$real_bin\" \"$@\" ;;";
+            "esac" ]
+    in
+    String.concat "\n"
+      ([ "#!/bin/sh";
+         "# cxu-relay-" ^ client.rc_id
+         ^ " launcher (generated; /cxu-relay-" ^ client.rc_id
+         ^ " off removes)";
+         "# gateway env + model args, original cxu spawn";
+         "# semantics: no CLI login / eligibility flow." ]
+      @ (match unsets with
+         | [] -> []
+         | _ -> [ "unset " ^ String.concat " " unsets ])
+      @ List.map
+          (fun (name, value) ->
+            "export " ^ name ^ "=" ^ shell_quote value)
+          pairs
+      @ [ "real_bin=$(command -v " ^ bin ^ " 2>/dev/null || true)";
+          "if [ -z \"$real_bin\" ]; then";
+          "  echo \"cxu: " ^ bin
+          ^ " not found in PATH; install it first\" >&2";
+          "  exit 127";
+          "fi" ]
+      @ guard_case @ skip_case
+      @ [ "if [ $# -eq 0 ]; then";
+          "  exec \"$real_bin\""
+          ^ (if quoted_noargs = "" then ""
+             else " " ^ quoted_noargs);
+          "fi";
+          "exec \"$real_bin\""
+          ^ (if quoted_args = "" then ""
+             else " " ^ quoted_args)
+          ^ " \"$@\"" ])
+    ^ "\n"
+
+(* write launcher + profile alias; returns (lines, state
+   fields). Never fails the whole on: a profile problem
+   degrades to the explicit launch command. *)
+let relay_install_launch client ~path ~base ~token ~model
+    ~models ~protocol ~provider_id ~group_id ~previous =
+  let wrapper = relay_wrapper_path client in
+  let bin = relay_bin client in
+  let lines = ref [] in
+  let fields = ref [ ("wrapper", Json.String wrapper) ] in
+  (try
+     write_file ~perm:0o700 wrapper
+       (relay_wrapper_content client ~path ~base ~token ~model
+          ~models ~protocol ~provider_id ~group_id);
+     (try Unix.chmod wrapper 0o700 with Unix.Unix_error _ -> ());
+     lines :=
+       [ "launch: " ^ wrapper ^ "  (or: "
+         ^ relay_launch_command_text client ~path ~base ~model
+             ~models ~provider_id ~group_id
+         ^ ")" ]
+   with exn ->
+     lines :=
+       [ "WARNING: could not write launcher " ^ wrapper ^ ": "
+         ^ Printexc.to_string exn;
+         "launch: "
+         ^ relay_launch_command_text client ~path ~base ~model
+             ~models ~provider_id ~group_id ]);
+  (match relay_profile_path () with
+   | None ->
+       lines :=
+         !lines
+         @ [ "new shells: no POSIX profile detected (SHELL unset/fish/Windows); use the launch command above, or alias "
+             ^ bin ^ "=" ^ shell_quote wrapper ]
+   | Some profile -> (
+       try
+         let target = resolve_symlink profile in
+         let existed = Sys.file_exists target in
+         let current = if existed then read_file target else "" in
+         let had_block =
+           contains_sub current
+             (relay_profile_marker_begin client)
+         in
+         let had_any_block =
+           contains_sub current "# >>> cxu-relay-"
+         in
+         let stripped =
+           strip_relay_profile_block client current
+         in
+         let had_original =
+           if had_block then
+             match previous with
+             | Some state ->
+                 get_bool "profileHadOriginal" state = Some true
+             | None -> true
+           else existed && not had_any_block
+         in
+         (* backup the pre-on profile exactly once per cycle:
+            a re-on (or another client's block) must not back
+            up our own alias as the "original" *)
+         if existed && not had_any_block then
+           write_file ~perm:0o600 (target ^ ".cxu-bak") current;
+         let separator =
+           if stripped = "" then ""
+           else if stripped.[String.length stripped - 1] = '\n'
+           then ""
+           else "\n"
+         in
+         let block =
+           relay_profile_marker_begin client ^ "\n"
+           ^ "alias " ^ bin ^ "=" ^ shell_quote wrapper ^ "\n"
+           ^ relay_profile_marker_end client ^ "\n"
+         in
+         write_file ~perm:0o644 target (stripped ^ separator ^ block);
+         fields :=
+           !fields
+           @ [ ("profile", Json.String target);
+               ("profileHadOriginal", Json.Bool had_original) ];
+         lines :=
+           !lines
+           @ [ "new shells: " ^ bin ^ " alias installed in "
+               ^ target
+               ^ (if existed && not had_any_block then
+                    " (backup: " ^ target ^ ".cxu-bak)"
+                  else "")
+               ^ "; already-open shells: run the launch command or source "
+               ^ target ]
+       with exn ->
+         lines :=
+           !lines
+           @ [ "WARNING: could not update shell profile: "
+               ^ Printexc.to_string exn ^ "; alias " ^ bin ^ "="
+               ^ shell_quote wrapper ^ " manually" ]));
+  (!lines, !fields)
+
+(* off-side cleanup: launcher + marked profile block.
+   Runs even when state is already gone (crash leftovers),
+   deriving paths the same way on did. *)
+let relay_remove_launch client ~state =
+  let lines = ref [] in
+  let wrapper =
+    match state with
+    | Some state -> (
+        match get_string "wrapper" state with
+        | Some wrapper -> wrapper
+        | None -> relay_wrapper_path client)
+    | None -> relay_wrapper_path client
+  in
+  (if Sys.file_exists wrapper then
+     try
+       let content = read_file wrapper in
+       if
+         contains_sub content
+           ("cxu-relay-" ^ client.rc_id ^ " launcher")
+       then begin
+         Sys.remove wrapper;
+         lines := !lines @ [ "removed launcher " ^ wrapper ]
+       end
+       else
+         lines :=
+           !lines
+           @ [ "kept " ^ wrapper
+               ^ " (not the generated launcher; edited?)" ]
+     with exn ->
+       lines :=
+         !lines
+         @ [ "WARNING: could not remove launcher " ^ wrapper
+             ^ ": " ^ Printexc.to_string exn ]);
+  let profile =
+    match state with
+    | Some state -> (
+        match get_string "profile" state with
+        | Some profile -> Some profile
+        | None -> relay_profile_path ())
+    | None -> relay_profile_path ()
+  in
+  (match profile with
+   | None -> ()
+   | Some profile -> (
+       try
+         let target = resolve_symlink profile in
+         if Sys.file_exists target then begin
+           let current = read_file target in
+           if
+             contains_sub current
+               (relay_profile_marker_begin client)
+           then begin
+             let stripped =
+               strip_relay_profile_block client current
+             in
+             let backup = target ^ ".cxu-bak" in
+             let backup_exists = Sys.file_exists backup in
+             if
+               String.trim stripped = "" && not backup_exists
+             then begin
+               Sys.remove target;
+               lines :=
+                 !lines
+                 @ [ "removed generated profile " ^ target ]
+             end
+             else begin
+               write_file ~perm:0o644 target stripped;
+               lines :=
+                 !lines
+                 @ [ "removed " ^ relay_bin client
+                     ^ " alias from " ^ target
+                     ^ " (new shells run bare "
+                     ^ relay_bin client ^ " again)" ]
+             end;
+             (* backup has served its purpose once no cxu
+                block remains and the profile matches it *)
+             if backup_exists then
+               if
+                 contains_sub stripped "# >>> cxu-relay-"
+               then ()
+               else if
+                 (not (Sys.file_exists target))
+                 || read_file backup = stripped
+               then try Sys.remove backup with Sys_error _ -> ()
+               else
+                 lines :=
+                   !lines
+                   @ [ "profile backup kept: " ^ backup
+                       ^ " (profile differs from it; your edits kept)" ]
+           end
+         end
+       with exn ->
+         lines :=
+           !lines
+           @ [ "WARNING: could not clean shell profile: "
+               ^ Printexc.to_string exn ]));
+  !lines
+
+
 let relay_export_resolve store client provider_group =
   let resolved =
     match provider_group with
@@ -13144,6 +15153,20 @@ let relay_client_preview store client provider_group =
                   else " (new file)");
                client.rc_note;
              ]
+            @ [ "launch: " ^ relay_wrapper_path client
+                ^ "  (or: "
+                ^ relay_launch_command_text client ~path ~base
+                    ~model ~models
+                    ~provider_id:(provider_id provider)
+                    ~group_id:(group_id group)
+                ^ ")";
+                (match relay_profile_path () with
+                 | Some profile ->
+                     "new shells: " ^ relay_bin client
+                     ^ " alias block in " ^ profile ^ " (backup "
+                     ^ profile ^ ".cxu-bak)"
+                 | None ->
+                     "new shells: no POSIX profile detected; use the launch command") ]
             @ (match protocol_warning client protocol with
                | Some warning -> [ warning ]
                | None -> [])
@@ -13185,20 +15208,36 @@ let relay_client_on store client provider_group =
           if had_original && not already_on then
             write_file ~perm:0o600 (path ^ ".bak") (read_file path);
           write_file ~perm:0o600 path content;
+          let launch_lines, launch_fields =
+            relay_install_launch client ~path ~base ~token ~model
+              ~models ~protocol
+              ~provider_id:(provider_id provider)
+              ~group_id:(group_id group) ~previous
+          in
           save_relay_client_state client.rc_id
             (Some
                (Json.Object
-                  [ ("on", Json.Bool true);
-                    ("path", Json.String path);
-                    ("provider", Json.String (provider_id provider));
-                    ("group", Json.String (group_id group));
-                    ("model", Json.String model);
-                    ("base", Json.String base);
-                    ("port", num_int port);
-                    ("hadOriginal", Json.Bool had_original);
-                    ( "digest",
-                      Json.String (Digest.to_hex (Digest.string content)) );
-                    ("at", num_int (now_ms ())) ]));
+                  ([ ("on", Json.Bool true);
+                     ("path", Json.String path);
+                     ("provider", Json.String (provider_id provider));
+                     ("group", Json.String (group_id group));
+                     ("model", Json.String model);
+                     ("base", Json.String base);
+                     ("port", num_int port);
+                     ("hadOriginal", Json.Bool had_original);
+                     ( "digest",
+                       Json.String
+                         (Digest.to_hex (Digest.string content)) );
+                     ("at", num_int (now_ms ())) ]
+                  @ launch_fields
+                  @ [ ( "launchModel",
+                        Json.String
+                          (relay_launch_model ~model ~models) );
+                      ( "models",
+                        Json.String
+                          (String.concat ","
+                             (relay_base_models ~model ~models)) );
+                      ("protocol", Json.String protocol) ])));
           Ok
             ([
                Printf.sprintf "%s %s on: %s/%s%s" client.rc_icon
@@ -13218,11 +15257,12 @@ let relay_client_on store client provider_group =
                client.rc_note;
                "off restores the original config";
              ]
+            @ launch_lines
             @ (match protocol_warning client protocol with
                | Some warning -> [ warning ]
                | None -> [])))
 
-let relay_client_off client =
+let relay_client_off_config client =
   match relay_client_state client.rc_id with
   | None | Some (Json.Object []) ->
       Ok [ client.rc_icon ^ " " ^ client.rc_label ^ " already off" ]
@@ -13269,12 +15309,18 @@ let relay_client_off client =
                ^ " changed since on and there was no original backup; refusing to delete your edits -- remove the cxu entry manually, then run off again after deleting state file "
                ^ relay_clients_state_path ()))
 
+let relay_client_off client =
+  let state = relay_client_state client.rc_id in
+  match relay_client_off_config client with
+  | Error _ as error -> error
+  | Ok lines -> Ok (lines @ relay_remove_launch client ~state)
+
 let relay_client_status client =
   match relay_client_state client.rc_id with
   | Some state when get_bool "on" state = Some true ->
       let path = get_string_default "path" "" state in
       Ok
-        [ Printf.sprintf "%s %s on: %s/%s model %s"
+        ([ Printf.sprintf "%s %s on: %s/%s model %s"
             client.rc_icon client.rc_label
             (get_string_default "provider" "?" state)
             (get_string_default "group" "?" state)
@@ -13291,11 +15337,38 @@ let relay_client_status client =
                " backup: " ^ path ^ ".bak"
              else " no original file");
           client.rc_note ]
+        @ (let wrapper =
+             get_string_default "wrapper"
+               (relay_wrapper_path client) state
+           in
+           [ "launch: " ^ wrapper
+             ^ (if Sys.file_exists wrapper then ""
+                else " (MISSING; run on again)");
+             "models: "
+             ^ get_string_default "models" "(none fetched)" state;
+             (match get_string "profile" state with
+              | Some profile ->
+                  "new shells: " ^ relay_bin client ^ " alias in "
+                  ^ profile
+                  ^ (if
+                       Sys.file_exists profile
+                       && contains_sub (read_file profile)
+                            (relay_profile_marker_begin client)
+                     then ""
+                     else " (alias MISSING; run on again)")
+              | None ->
+                  "new shells: no profile alias; use the launch command");
+             "bare " ^ relay_bin client
+             ^ " in an already-open shell without the alias still uses its own login" ]))
   | _ ->
       Ok
-        [ client.rc_icon ^ " " ^ client.rc_label ^ " off";
-          client.rc_note;
-          "on writes the current relay into this client" ]
+        ([ client.rc_icon ^ " " ^ client.rc_label ^ " off";
+           client.rc_note;
+           "on writes the current relay into this client" ]
+        @ [ "on also installs " ^ client.rc_id
+            ^ "-launch + a shell alias so new shells' "
+            ^ relay_bin client
+            ^ " uses the gateway (no CLI login)" ])
 
 let relay_client_command store client_id action provider_group =
   match relay_client_of_id client_id with
