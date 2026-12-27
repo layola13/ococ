@@ -468,3 +468,4 @@
   S341 session/auth import empty-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
   S342 session/auth import dot-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
   S343 session/auth import parent-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
+  S344 session/auth import slash-symlink probe on seg295 carrier, all green, not numbered per Muse ruling.
