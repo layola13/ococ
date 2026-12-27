@@ -44,7 +44,7 @@ type ensure_input = {
 }
 
 type service = {
-  state : ((string * source) list ref, editor) Plugin_transform.State.t;
+  state : ((string * source) list ref, editor) Lite_stub.Plugin_transform.State.t;
   repos : string;
   ensure : ensure_input -> unit;
   publish : unit -> unit;
@@ -167,8 +167,8 @@ let make_service ~repos ~ensure ~publish ~schedule =
               Some
                 (schedule (60 * 60 * 1000) (fun () ->
                      service.polling_cancel <- None;
-                     refresh !(Plugin_transform.State.get service.state);
-                     sync_polling !(Plugin_transform.State.get service.state)))
+                     refresh !(Lite_stub.Plugin_transform.State.get service.state);
+                     sync_polling !(Lite_stub.Plugin_transform.State.get service.state)))
         end
         else begin
           match service.polling_cancel with
@@ -179,7 +179,7 @@ let make_service ~repos ~ensure ~publish ~schedule =
         end
   in
   let notify =
-    Plugin_transform.State.changes
+    Lite_stub.Plugin_transform.State.changes
       (fun sources -> infos_to_json (list_of repos !sources))
       (fun sources ->
         sync_polling !sources;
@@ -187,7 +187,7 @@ let make_service ~repos ~ensure ~publish ~schedule =
         publish ())
   in
   let state =
-    Plugin_transform.State.create ~name:"reference"
+    Lite_stub.Plugin_transform.State.create ~name:"reference"
       ~initial:(fun () -> ref [])
       ~editor:(fun sources ->
         {
@@ -217,14 +217,14 @@ let make_service ~repos ~ensure ~publish ~schedule =
 
 (* Registers a transform for the owning scope. *)
 let transform service update =
-  ignore (Plugin_transform.State.transform service.state update : unit -> unit)
+  ignore (Lite_stub.Plugin_transform.State.transform service.state update : unit -> unit)
 
 (* As [transform], returning the unregister function (scope
    close in the original). *)
 let transform_scoped service update =
-  Plugin_transform.State.transform service.state update
+  Lite_stub.Plugin_transform.State.transform service.state update
 
-let reload service = Plugin_transform.State.reload service.state
+let reload service = Lite_stub.Plugin_transform.State.reload service.state
 
 let list service =
-  list_of service.repos !(Plugin_transform.State.get service.state)
+  list_of service.repos !(Lite_stub.Plugin_transform.State.get service.state)

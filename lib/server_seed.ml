@@ -173,7 +173,7 @@ let scan_markdown_commands directory =
    placeholder, !`command` shell interpolation through the
    injected runner. *)
 let evaluate_template ~run_shell template input =
-  let args = Mcp_wiring.parse_arguments input in
+  let args = Lite_stub.Mcp_wiring.parse_arguments input in
   let length = String.length template in
   let placeholder_at index =
     if index + 1 < length && template.[index] = '$' then
@@ -323,8 +323,8 @@ let commands_with ?(plugin_commands = []) ~entries ~mcp_prompts (config : Config
   in
   let mcp_commands =
     List.map
-      (fun (prompt : Mcp.prompt) ->
-        (Mcp_wiring.prompt_command_name prompt, prompt.description))
+      (fun (prompt : Lite_stub.Mcp.prompt) ->
+        (Lite_stub.Mcp_wiring.prompt_command_name prompt, prompt.description))
       mcp_prompts
   in
   let merged =
@@ -339,7 +339,7 @@ let commands_with ?(plugin_commands = []) ~entries ~mcp_prompts (config : Config
       ((builtin_commands
         |> List.filter (fun (name, _) ->
                (name <> "goal"
-                || Plugin.builtin_enabled_of_config config "opencode.goal")
+                || Lite_stub.Plugin.builtin_enabled_of_config config "opencode.goal")
                && (name <> "automation"
                    || config.Config.automations <> Some false)))
       @ mcp_commands)
@@ -526,32 +526,32 @@ let skill_info (skill : Instructions.skill) =
 
 let skills list = List.map skill_info list
 
-(* --- mcp.list (Mcp.Server; sorted by name) --- *)
+(* --- mcp.list (Lite_stub.Mcp.Server; sorted by name) --- *)
 
 let mcp_status = function
-  | Mcp.Connected -> obj [ ("status", str "connected") ]
-  | Mcp.Pending -> obj [ ("status", str "pending") ]
-  | Mcp.Disabled -> obj [ ("status", str "disabled") ]
-  | Mcp.Failed error ->
+  | Lite_stub.Mcp.Connected -> obj [ ("status", str "connected") ]
+  | Lite_stub.Mcp.Pending -> obj [ ("status", str "pending") ]
+  | Lite_stub.Mcp.Disabled -> obj [ ("status", str "disabled") ]
+  | Lite_stub.Mcp.Failed error ->
       obj [ ("status", str "failed"); ("error", str error) ]
-  | Mcp.Needs_auth error ->
+  | Lite_stub.Mcp.Needs_auth error ->
       obj [ ("status", str "needs_auth"); ("error", str error) ]
 
 let mcp_servers statuses =
   statuses
   |> List.sort
-       (fun ((a : Mcp.server_status), _) ((b : Mcp.server_status), _) ->
+       (fun ((a : Lite_stub.Mcp.server_status), _) ((b : Lite_stub.Mcp.server_status), _) ->
          Fuzzy.locale_compare a.name b.name)
-  |> List.map (fun ((server : Mcp.server_status), integration_id) ->
+  |> List.map (fun ((server : Lite_stub.Mcp.server_status), integration_id) ->
          obj
            ([ ("name", str server.name);
               ("status", mcp_status server.status) ]
            @ opt_string "title" server.title
            @ opt_string "integrationID" integration_id))
 
-(* --- plugin.list (Plugin.Info) --- *)
+(* --- plugin.list (Lite_stub.Plugin.Info) --- *)
 
-let plugins infos = List.map Plugin.info_to_json infos
+let plugins infos = List.map Lite_stub.Plugin.info_to_json infos
 
 (* --- integration.list (Integration.Info) --- *)
 
@@ -974,8 +974,8 @@ type input = {
   project_id : string;
   channel : string;
   skills : Instructions.skill list;
-  mcp_statuses : (Mcp.server_status * string option) list;
-  plugin_infos : Plugin.info list;
+  mcp_statuses : (Lite_stub.Mcp.server_status * string option) list;
+  plugin_infos : Lite_stub.Plugin.info list;
   integrations : Auth_login.integration list;
   permission_saved : (string * string) list;
   permission_requests : Json.t list;
@@ -1010,42 +1010,6 @@ let policies_evaluation entries =
             (Option.value info.Config.policies ~default:[]
             |> List.filter_map normalize_policy))
     entries
-
-let seed_with_mcp_prompts ?plugin_commands state input mcp_prompts =
-  Server_gap.seed state "command"
-    (commands_with ?plugin_commands ~entries:input.entries ~mcp_prompts
-       input.config);
-  Server_gap.seed state "reference"
-    (references ~directory:input.directory ~home:input.home
-       ~repos:input.repos input.entries);
-  Server_gap.seed state "skill" (skills input.skills);
-  Server_gap.seed state "form" input.forms;
-  Server_gap.seed state "mcp" (mcp_servers input.mcp_statuses);
-  Server_gap.seed state "plugin" (plugins input.plugin_infos);
-  Server_gap.seed state "shell" input.shells;
-  Server_gap.seed state "pty" input.ptys;
-  state.Server_gap.project_id <- input.project_id;
-  Server_gap.seed state "worktree" (git_worktrees input.directory);
-  Server_gap.seed state "permission" input.permission_requests;
-  Server_gap.seed state "permission_saved"
-    (permission_saved ~project_id:input.project_id input.permission_saved);
-  Server_gap.seed state "integration" (integrations input.integrations);
-  Server_gap.set_policies state (policies_evaluation input.entries);
-  (* state.flags carries the whole registry for flag_enabled
-     gates (artifacts/machines/...) plus top-level automations
-     (enabled by default, config/normalize.ts); the flag.get
-     endpoint filters to the UI subset. *)
-  Server_gap.set_flags state
-    (obj
-       (List.map
-          (fun (key, flag_state) -> (key, Json.Bool flag_state.enabled))
-          (resolve_flags ~channel:input.channel input.entries)
-       @ [ ( "automations",
-             Json.Bool
-               (Option.value input.config.Config.automations
-                  ~default:true) ) ]))
-
-let seed state input = seed_with_mcp_prompts state input []
 
 (* config.get: Config.Entry array (schema/config.ts Document /
    Directory), info carrying policies and experimental verbatim. *)

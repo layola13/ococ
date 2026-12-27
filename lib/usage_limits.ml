@@ -107,7 +107,7 @@ let bool_field fields name =
   Option.bind (List.assoc_opt name fields) Json.as_bool
 
 let date_field fields name =
-  Option.bind (string_field fields name) Identity.parse_iso8601_ms
+  Option.bind (string_field fields name) Lite_stub.parse_iso8601_ms
 
 let literal_field fields name allowed =
   match string_field fields name with
