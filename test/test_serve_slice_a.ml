@@ -177652,4 +177652,694 @@ None, None ));
       && err530 (G530.classify ~message:"x" ())
          = "problem=unknown message=x status=- code=- body=- cause=-")
 );
+  (* D531 Ai_core seventh deep boundary remainder
+     (self-select): D530 suggested Ai_core seventh or
+     Provider_openai seventh; explore measured Ai_core
+     3060 lines with D484+D519+D520+D522+D525+D528 six
+     faces and 145 checks still has a full remainder, so
+     Ai_core seventh is taken. Pins what none asserted:
+     token None/order/visible-nan, tool-result content
+     string value and duplicate part/value keys and type
+     case, sanitize min pair and high-high-low and
+     overlong f490 and sibling sharing, Allow individual
+     bits and repair outside quotes, parse_partial
+     nulL/[nul]/Infinityx/trailing comma/single-quote/
+     1e999 and allow-mask literal gates, merge duplicate
+     patch keys and deep when, cost_matches not-plus-
+     condition and equals-beats-in and non-array all,
+     override sequential/scalar and factor string/negative/
+     duplicate, estimate two multipliers and scalar factor
+     and string cache prices and explicit write and media
+     token deduction and megapixel/second units, cost_facts
+     zero context and scalar body, endpoint fragment/empty
+     key/base-query render, normalize orphan/duplicate
+     results and two held systems and empty tool message
+     and content scalar items, fold same-id kinds and ghost
+     end and reasoning delta-after-end and invalid/usage,
+     auth empty header name and config placeholder and
+     explicit empty/placeholder env fallback, media kind/
+     detect/extension and data-url params and base64
+     padding/decode-head cap and make/image/inline and
+     source duplicate type and local rejection, cache
+     gateway tilde forms and select case targets and
+     system/tail marking and manual duplicate hints and
+     negative-cap breakpoints and openai ttl gates,
+     partial duplicate text, extraction duplicate native/
+     threshold and list-null/estimate-mean/forecast and
+     response string usage, compaction duplicate provider
+     and encrypted-plus-null-text and mechanism case,
+     encoding case/threshold and route empty base/stream/
+     generate. codemode skipped. Explore-first against
+     the verbatim lib copy (probe/explore.out, 263 lines).
+     Residuals pinned for muse ruling: Json.parse keeps
+     last duplicate key so tool-result/partial/compaction
+     duplicate reads see the last value; parse_partial
+     drops a truncated array element ([nul] is []) and
+     single-quoted object to {}, trailing commas pass;
+     cost_matches non-array all is ignored (true);
+     estimate string cache read/write prices fall back to
+     base price; valid_url accepts query/fragment-only
+     hosts and tab in host; apply_query appends after a
+     fragment and endpoint_render splices base query into
+     path; normalize empty tool message still synthesizes
+     missing and releases held system after it; auth
+     config placeholder is sent as Bearer placeholder
+     while explicit placeholder falls back to env; media
+     data-url mime keeps surrounding spaces, source_of_json
+     duplicate type resolves to the later ref, invalid
+     bytes base64 decodes to empty; cache gateway
+     alibaba/qwenx matches qwen, select targets are
+     case-sensitive, latest-user empty content does not
+     fall back, negative-cap breakpoints stay negative;
+     extraction duplicate native keys both survive with
+     http value appended, string usage input drops to
+     None while total uses output alone. *)
+  (let module A531 = Ai_core in
+   let module M531 = Ai_core.Media in
+   let module C531 = Ai_core.Cache_policy in
+   let js531 = Json.to_string in
+   let parse531 s531 =
+     match Json.parse s531 with Ok j531 -> j531 | Error _ -> failwith s531
+   in
+   let b531 = string_of_bool in
+   let mjs531 =
+     let rec go531 = function
+       | Message.Null -> "null"
+       | Message.Bool x531 -> string_of_bool x531
+       | Message.Int i531 -> string_of_int i531
+       | Message.Float f531 -> string_of_float f531
+       | Message.String s531 -> "\"" ^ s531 ^ "\""
+       | Message.Array xs531 ->
+           "[" ^ String.concat "," (List.map go531 xs531) ^ "]"
+       | Message.Object fs531 ->
+           "{"
+           ^ String.concat ","
+               (List.map
+                  (fun (k531, v531) -> "\"" ^ k531 ^ "\":" ^ go531 v531)
+                  fs531)
+           ^ "}"
+     in
+     go531
+   in
+   let fo531 = function
+     | None -> "None"
+     | Some f531 -> string_of_float f531
+   in
+   let hex531 s531 =
+     String.concat ""
+       (List.init (String.length s531)
+          (fun i531 -> Printf.sprintf "%02x" (Char.code s531.[i531])))
+   in
+   let collected531 = ref [] in
+   let p531 _label531 v531 = collected531 := v531 :: !collected531 in
+   let () =
+  p531 "sub none part" (fo531 (A531.subtract_tokens None (Some 3.)));
+  p531 "sub negzero" (fo531 (A531.subtract_tokens (Some (-0.)) (Some 0.)));
+  p531 "sub part none" (fo531 (A531.subtract_tokens (Some 2.5) None));
+  p531 "sum none only" (fo531 (A531.sum_tokens [None; None]));
+  p531 "sum order" (fo531 (A531.sum_tokens [Some 1e16; Some 1.; Some (-1e16)]));
+  p531 "sum empty" (fo531 (A531.sum_tokens []));
+  let usage531 o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p531 "visible r nan" (string_of_float (A531.visible_output_tokens (usage531 (Some 5.) (Some nan))));
+  p531 "visible both none" (string_of_float (A531.visible_output_tokens (usage531 None None)));
+  p531 "visible neg out" (string_of_float (A531.visible_output_tokens (usage531 (Some (-2.)) None)));
+  (* tool result *)
+  p531 "trv content string val" (js531 (A531.tool_result_value ~result_type:"content" (Json.String "x")));
+  p531 "trv json null" (b531 (A531.is_tool_result_value (parse531 {|{"type":"json","value":null,"extra":1}|})));
+  p531 "trv type case" (b531 (A531.is_tool_result_value (parse531 {|{"type":"Text","value":"x"}|})));
+  p531 "trv content dup part type" (b531 (A531.is_tool_result_value (parse531 {|{"type":"content","value":[{"type":"text","type":"bogus","text":"x"}]}|})));
+  p531 "trv content file no mime" (b531 (A531.is_tool_result_value (parse531 {|{"type":"content","value":[{"type":"file","uri":"u"}]}|})));
+  p531 "trv scalar" (b531 (A531.is_tool_result_value (Json.String "x")));
+  p531 "trv value dup" (b531 (A531.is_tool_result_value (parse531 {|{"type":"text","value":1,"value":"x"}|})));
+  (* sanitize *)
+  List.iter (fun (l,s) -> p531 ("san "^l) (hex531 (A531.sanitize_surrogates s)))
+    [("pair min","\xed\xa0\x80\xed\xb0\x80");("high high low","\xed\xa0\x80\xed\xa0\x80\xed\xb0\x80");
+     ("low mid","a\xed\xb0\x80b");("c2a9","\xc2\xa9");("e08080","\xe0\x80\x80");
+     ("f490","\xf4\x90\x80\x80");("pair then low","\xed\xa0\x80\xed\xb0\x80\xed\xb0\x80");
+     ("high trunc2","\xed\xa0");("nul","a\x00b")];
+  let clean = parse531 {|{"a":[1]}|} in
+  let dirty = Json.Object [("x", clean); ("y", Json.String "\xed\xa0\x80")] in
+  (match A531.sanitize_json dirty with
+   | Json.Object [(_, x); _] -> p531 "sanjson sibling share" (b531 (x == clean))
+   | _ -> p531 "sanjson sibling share" "shape");
+  p531 "sanjson scalar share" (let n = Json.Number "1" in b531 (A531.sanitize_json n == n));
+  p531 "sanjson arr dirty" (js531 (A531.sanitize_json (Json.Array [Json.String "\xed\xb0\x80"])));
+  (* allow/repair *)
+  p531 "allow bits" (Printf.sprintf "%d %d %d %d %d %d %d %d" A531.Allow.num A531.Allow.arr A531.Allow.obj A531.Allow.null A531.Allow.bool A531.Allow.nan A531.Allow.infinity A531.Allow.neg_infinity);
+  List.iter (fun s -> p531 ("repair "^String.escaped s) (String.escaped (A531.repair_json s)))
+    ["a\\qb"; "a\x01b"; "\"a\x7fb\""; {|"\u00AB"|}; "\"a\\"; {|"\u004"|}; "\"\\x\""; "no quotes \\u12"];
+  (* parse_partial *)
+  let pp ?allow s = try js531 (match allow with None -> A531.parse_partial s | Some a -> A531.parse_partial ~allow:a s)
+    with A531.Partial_json m -> "Partial:"^m | A531.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p531 ("pp "^String.escaped s) (pp s))
+    ["nulL"; "[nul]"; "[Infinityx]"; "[1,2,]"; "{'a':1}"; "[1e999]"; "\"a\\u0041";
+     "[\"a\",]"; {|{"a":}|}; {|{"a" 1}|}; "[[[]]"; "[NaN]"; "[-Infinity]"; "  [1]  ";
+     {|{"a":[1,2}|}; "[true,false"; "\"\""; "[]"; "{}"; "[[]]"];
+  p531 "pp Na allow nan" (pp ~allow:A531.Allow.nan "Na");
+  p531 "pp -Inf allow inf" (pp ~allow:A531.Allow.infinity "-Inf");
+  p531 "pp -Inf allow neginf" (pp ~allow:A531.Allow.neg_infinity "-Inf");
+  p531 "pp Inf allow neginf" (pp ~allow:A531.Allow.neg_infinity "Inf");
+  p531 "pp obj allow arr only" (pp ~allow:A531.Allow.arr {|{"a":1|});
+  p531 "pp arr allow obj only" (pp ~allow:A531.Allow.obj "[1,2");
+  (* merge *)
+  p531 "merge dup patch new" (js531 (A531.merge_json (parse531 {|{"a":1}|}) (parse531 {|{"b":1,"b":2}|})));
+  p531 "merge dup patch existing" (js531 (A531.merge_json (parse531 {|{"a":1}|}) (parse531 {|{"a":2,"a":3}|})));
+  p531 "merge null patch" (js531 (A531.merge_json (parse531 {|{"a":1}|}) Json.Null));
+  p531 "merge obj over arr" (js531 (A531.merge_json (parse531 {|{"a":[1]}|}) (parse531 {|{"a":{"x":1}}|})));
+  p531 "merge deep when patch" (js531 (A531.merge_json (parse531 {|{"o":{"p":{"a":1}}}|}) (parse531 {|{"o":{"p":{"when":9,"b":2}}}|})));
+  p531 "merge when scalar base" (js531 (A531.merge_json (parse531 {|{"when":1}|}) (parse531 {|{"when":2}|})));
+  (* cost_matches *)
+  let cm531 w facts531 = match A531.cost_matches (parse531 w) facts531 with None -> "None" | Some v -> b531 v in
+  p531 "cm not+cond" (cm531 {|{"not":{"x":{"equals":1}},"y":{"equals":2}}|} [("x",A531.Fact_number 9.);("y",A531.Fact_number 2.)]);
+  p531 "cm all missing any true" (cm531 {|{"all":[{"z":{"equals":1}}],"any":[{"x":{"equals":1}}]}|} [("x",A531.Fact_number 1.)]);
+  p531 "cm equals false in true" (cm531 {|{"x":{"equals":9,"in":[1,2]}}|} [("x",A531.Fact_number 1.)]);
+  p531 "cm in mixed" (cm531 {|{"x":{"in":["a",1,true]}}|} [("x",A531.Fact_bool true)]);
+  p531 "cm gte lte str" (cm531 {|{"x":{"gte":"b","lte":"b"}}|} [("x",A531.Fact_string "b")]);
+  p531 "cm gt false gte true" (cm531 {|{"x":{"gt":5,"gte":5}}|} [("x",A531.Fact_number 5.)]);
+  p531 "cm bool gt" (cm531 {|{"x":{"gt":0}}|} [("x",A531.Fact_bool true)]);
+  p531 "cm equals null" (cm531 {|{"x":{"equals":null}}|} [("x",A531.Fact_string "")]);
+  p531 "cm nested not not" (cm531 {|{"not":{"not":{"x":{"equals":1}}}}|} [("x",A531.Fact_number 1.)]);
+  p531 "cm all nonarray" (cm531 {|{"all":{"x":{"equals":1}}}|} [("x",A531.Fact_number 1.)]);
+  (* override/factor *)
+  p531 "override nonarray" (js531 (A531.cost_override (parse531 {|{"price":1,"overrides":{}}|}) []));
+  p531 "override no when" (js531 (A531.cost_override (parse531 {|{"price":1,"overrides":[{"price":2}]}|}) []));
+  p531 "override two" (js531 (A531.cost_override (parse531 {|{"price":1,"overrides":[{"when":{},"price":2},{"when":{},"extra":3}]}|}) []));
+  p531 "override scalar item" (js531 (A531.cost_override (parse531 {|{"price":1,"overrides":[5]}|}) []));
+  let cf531 f path = string_of_float (A531.cost_factor_at (parse531 f) path) in
+  p531 "cf through string" (cf531 {|{"a":"s"}|} ["a";"b"]);
+  p531 "cf negative" (cf531 {|{"a":-2}|} ["a"]);
+  p531 "cf obj first bool" (cf531 {|{"a":{"x":true,"y":3}}|} ["a"]);
+  p531 "cf dup key" (cf531 {|{"a":2,"a":3}|} ["a"]);
+  p531 "cf zero" (cf531 {|{"a":0}|} ["a"]);
+  (* estimate *)
+  let est531 cost u531 facts531 = string_of_float (A531.estimate_cost (parse531 cost) u531 facts531) in
+  let u531 = A531.empty_cost_usage in
+  p531 "est two mult" (est531 {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{},"factor":2},{"when":{},"factor":3}]}|} {u531 with input_tokens=Some 10.} []);
+  p531 "est mult missing when" (est531 {|{"text":{"input":{"price":1000000}},"multipliers":[{"factor":9}]}|} {u531 with input_tokens=Some 10.} []);
+  p531 "est mult scalar factor path" (est531 {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{},"factor":2}]}|} {u531 with input_tokens=Some 10.} []);
+  p531 "est noncached neg" (est531 {|{"text":{"input":{"price":1000000}}}|} {u531 with non_cached_input_tokens=Some (-5.); cache_read_input_tokens=Some 2.} []);
+  p531 "est reasoning over" (est531 {|{"text":{"output":{"price":1000000,"reasoning":2000000}}}|} {u531 with output_tokens=Some 3.; reasoning_tokens=Some 10.} []);
+  p531 "est read price string" (est531 {|{"text":{"input":{"price":1000000,"cache":{"read":"x"}}}}|} {u531 with input_tokens=Some 10.; cache_read_input_tokens=Some 4.} []);
+  p531 "est write price string" (est531 {|{"text":{"input":{"price":1000000,"cache":{"write":"x"}}}}|} {u531 with input_tokens=Some 10.; cache_write_input_tokens=Some 4.} []);
+  p531 "est explicit write" (est531 {|{"text":{"input":{"price":1000000,"cache":{"explicit":{"write":2000000}}}}}|} {u531 with input_tokens=Some 10.; cache_write_input_tokens=Some 4.} []);
+  p531 "est dup media meter" (est531 {|{"image":{"input":{"unit":"image","price":10}}}|} {u531 with media=[("image","input",[("images",2.)]);("image","input",[("images",9.)])]} []);
+  p531 "est media token deduct" (est531 {|{"text":{"input":{"price":1000000}},"image":{"input":{"unit":"token","price":1000000}}}|} {u531 with input_tokens=Some 10.; media=[("image","input",[("tokens",4.)])]} []);
+  p531 "est media out token deduct" (est531 {|{"text":{"output":{"price":1000000}},"audio":{"output":{"unit":"token","price":1000000}}}|} {u531 with output_tokens=Some 10.; media=[("audio","output",[("tokens",4.)])]} []);
+  p531 "est megapixel" (est531 {|{"image":{"input":{"unit":"megapixel","price":2}}}|} {u531 with media=[("image","input",[("megapixels",3.)])]} []);
+  p531 "est second" (est531 {|{"video":{"output":{"unit":"second","price":2}}}|} {u531 with media=[("video","output",[("seconds",3.)])]} []);
+  p531 "est unknown modality" (est531 {|{"hologram":{"input":{"price":5}}}|} {u531 with input_tokens=Some 10.} []);
+  p531 "est websearch mult" (est531 {|{"webSearch":{"price":1000},"multipliers":[{"when":{},"factor":{"webSearch":{"price":2}}}]}|} {u531 with web_searches=Some 3.} []);
+  (* cost_facts *)
+  let facts531 body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A531.Fact_string s->s|A531.Fact_number n->string_of_float n|A531.Fact_bool x->b531 x))
+    (A531.cost_facts ~usage:usg ~body:(parse531 body) ~date:"" ~utc_days:"" ~utc_hours:"" ?cache_ttl:ttl ())) in
+  p531 "facts ctx zero" (facts531 {|{}|} {Turn.empty_usage with contextTokens=Some 0.; inputTokens=Some 7.} None);
+  p531 "facts tier null speed" (facts531 {|{"service_tier":null,"speed":"fast"}|} Turn.empty_usage (Some ""));
+  p531 "facts scalar body" (String.concat "," (List.map fst (A531.cost_facts ~usage:Turn.empty_usage ~body:(Json.Number "1") ~date:"d" ~utc_days:"1" ~utc_hours:"2" ())));
+  (* endpoint *)
+  p531 "trim mixed" (A531.trim_base_url "http://h//");
+  p531 "encode ctrl" (A531.encode_uri_component "\x00\x7f\x80");
+  List.iter (fun s -> p531 ("valid "^s) (b531 (A531.valid_url s)))
+    ["ht_tp://h"; "http://?q"; "http://#f"; "http://h "; "a://b"; "ab://c/d e"; "http://h\t"];
+  p531 "query fragment" (A531.apply_query "http://h/p#frag" [("a",["1"])]);
+  p531 "query empty key" (A531.apply_query "http://h/p" [("",["1"])]);
+  p531 "query utf8 val" (A531.apply_query "http://h/p" [("a",["\xc3\xa9"])]);
+  p531 "query existing empty parts" (A531.apply_query "http://h/p?&&a=1&&" [("b",["2"])]);
+  p531 "render base query" (match A531.endpoint_render ~base_url:"http://h?x=1" ~path:"/p" ~query:[("a",["1"])] () with Ok s->s|Error e->e);
+  p531 "render invalid query" (match A531.endpoint_render ~base_url:"nope" ~path:"/p" ~query:[("a",["1"])] () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg531 role content : A531.history_message = { role; content } in
+  let call531 id name ns pe = A531.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res531 id name ns pe result = A531.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show531 msgs = String.concat " | " (List.map (fun (m:A531.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A531.History_text t -> "text:"^t | A531.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A531.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js531 r.result | A531.History_file j -> "file:"^js531 j) m.content)^"]") msgs) in
+  let txt531 v = parse531 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p531 "norm orphan result" (show531 (A531.normalize_tool_history [msg531 "tool" [res531 "1" "f" None false (txt531 "ok")]]));
+  p531 "norm dup results" (show531 (A531.normalize_tool_history [msg531 "assistant" [call531 "1" "f" None false];
+    msg531 "tool" [res531 "1" "f" None false (txt531 "a"); res531 "1" "f" None false (txt531 "b")]]));
+  p531 "norm held two user" (show531 (A531.normalize_tool_history [msg531 "assistant" [call531 "1" "f" None false];
+    msg531 "system" [A531.History_text "s1"]; msg531 "system" [A531.History_text "s2"]; msg531 "user" [A531.History_text "u"]]));
+  p531 "norm empty tool held" (show531 (A531.normalize_tool_history [msg531 "assistant" [call531 "1" "f" None false];
+    msg531 "system" [A531.History_text "s"]; msg531 "tool" []]));
+  p531 "norm pe+normal same id" (show531 (A531.normalize_tool_history [msg531 "assistant" [call531 "1" "pe" None true; call531 "1" "f" None false];
+    msg531 "tool" [res531 "1" "f" None false (txt531 "ok")]]));
+  p531 "norm content file+empty" (show531 (A531.normalize_tool_history [msg531 "tool" [res531 "1" "f" None false
+    (parse531 {|{"type":"content","value":[{"type":"text","text":""},{"type":"file","uri":"u","mime":"m"}]}|})]]));
+  p531 "norm json null result" (show531 (A531.normalize_tool_history [msg531 "tool" [res531 "1" "f" None false (parse531 {|{"type":"json","value":null}|})]]));
+  p531 "norm text spaces" (show531 (A531.normalize_tool_history [msg531 "tool" [res531 "1" "f" None false (txt531 "  ")]]));
+  p531 "norm content scalar item" (show531 (A531.normalize_tool_history [msg531 "tool" [res531 "1" "f" None false
+    (parse531 {|{"type":"content","value":[5,{"type":"text","text":""}]}|})]]));
+  p531 "norm error empty" (show531 (A531.normalize_tool_history [msg531 "tool" [res531 "1" "f" None false (parse531 {|{"type":"error","value":""}|})]]));
+  p531 "norm result in user msg" (show531 (A531.normalize_tool_history [msg531 "assistant" [call531 "1" "f" None false];
+    msg531 "user" [res531 "1" "f" None false (txt531 "ok")]]));
+  (* fold *)
+  let nat531 s = Some [("p", Message.String s)] in
+  let showfold531 st = String.concat "," (List.map (function
+    | A531.Fold_text t -> "T:"^t.text | A531.Fold_reasoning r -> "R:"^r.text
+    | A531.Fold_tool_call c -> "C:"^c.id | A531.Fold_tool_result r -> "Res:"^r.id
+    | A531.Fold_compaction c -> "Comp:"^c.provider) (A531.fold_content st)) in
+  let fold531 evs = let st = A531.fold_empty () in List.iter (fun e -> ignore (A531.fold_reduce st e)) evs; st in
+  p531 "fold same id kinds" (showfold531 (fold531 [Turn.Text_delta{id="1";text="t";native=None};
+    Turn.Reasoning_delta{id="1";text="r";native=None}]));
+  p531 "fold empty delta native" (let st = fold531 [Turn.Text_delta{id="1";text="";native=nat531 "s"}] in
+    showfold531 st ^ " nat=" ^ (match A531.fold_content st with [A531.Fold_text t] -> (match t.native with Some ((k,_)::_) -> k | None -> "none") | _ -> "?"));
+  p531 "fold ghost end none" (showfold531 (fold531 [Turn.Text_end{id="1";text=None;native=None}]));
+  p531 "fold end some creates" (showfold531 (fold531 [Turn.Reasoning_end{id="1";text=Some "r";native=None}]));
+  p531 "fold delta after reasoning end" (showfold531 (fold531 [Turn.Reasoning_end{id="1";text=Some "r";native=None};
+    Turn.Reasoning_delta{id="1";text="2";native=None}]));
+  p531 "fold invalid+usage" (let st = fold531 [Turn.Tool_input_error{id="1";name="f";namespace=None;raw="{"};
+    Turn.Step_finish{index=0;finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=Some {Turn.empty_usage with inputTokens=Some 1.};native=None};
+    Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] in
+    Printf.sprintf "inv=%d usage=%s events=%d" (List.length st.invalid)
+      (match st.usage with Some u531 -> fo531 u531.inputTokens | None -> "none") (List.length st.events));
+  p531 "fold compaction raw progress" (showfold531 (fold531 [Turn.Compaction{provider="p";id=None;representation=Turn.Summary None};
+    Turn.Raw (Message.Object [("x", Message.Int 1)]); Turn.Tool_progress{id="1";metadata=[]}]));
+  p531 "fold complete no finish" (b531 (A531.fold_complete (fold531 []) = None));
+  p531 "fold partial reasoning only" (match A531.partial_of_fold (fold531 [Turn.Reasoning_delta{id="1";text="r";native=None}]) with None -> "None" | Some x -> x.text);
+  (* auth *)
+  let module Au531 = A531.Auth in
+  let hdrs531 hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply531 d hs = match d.Au531.apply hs with Ok hs -> "Ok "^hdrs531 hs | Error e -> "Err "^e.source^":"^e.message in
+  p531 "auth set empty name" (hdrs531 (Au531.set_header [("a","1")] "" "v"));
+  p531 "auth get dup case" (match Au531.get_header [("X-A","1");("x-a","2")] "X-A" with Some v -> v | None -> "none");
+  p531 "auth remove absent" (hdrs531 (Au531.remove_header [("a","1")] "b"));
+  p531 "auth custom or_else" (apply531 (Au531.or_else (Au531.custom (fun _ -> Error (Au531.missing "src"))) (Au531.header "x-k" "v")) []);
+  p531 "auth and_then short" (apply531 (Au531.and_then (Au531.bearer "") (Au531.header "x-k" "v")) []);
+  p531 "auth config placeholder" (apply531 (Au531.credential_bearer (Au531.config ~env:(fun _ -> Some "<redacted>") "K")) []);
+  p531 "auth config empty" (apply531 (Au531.credential_bearer (Au531.config ~env:(fun _ -> Some "") "K")) []);
+  p531 "auth explicit empty env" (apply531 (Au531.from_authentication ~env:(fun n -> if n="K" then Some "envkey" else None)
+    (Au531.api_key ["K"]) (Some (Some ""))) []);
+  p531 "auth explicit placeholder env" (apply531 (Au531.from_authentication ~env:(fun n -> if n="K" then Some "envkey" else None)
+    (Au531.api_key ["K"]) (Some (Some "<redacted>"))) []);
+  let fmt531 = Au531.api_key ~header:"Authorization" ["K"] in
+  p531 "auth api_key case prefix" (fmt531.header ^ "|" ^ fmt531.prefix);
+  let fmt2531 = Au531.api_key ~prefix:"" ~auth_token:true ["K"] in
+  p531 "auth api_key empty prefix" (fmt2531.prefix ^ "|" ^ (match fmt2531.auth_token with Some t -> string_of_bool t | None -> "none"));
+  p531 "auth secret" (A531.Secret.to_string (A531.Secret.make "k") ^ " " ^ js531 (A531.Secret.to_json (A531.Secret.make "k")) ^ " " ^ b531 (A531.Secret.is_placeholder (A531.Secret.make "<redacted> ")));
+  p531 "auth to_ai_error" (let (t,m) = Au531.to_ai_error (Au531.missing "env") in t^":"^m);
+  (* media *)
+  p531 "kind forms" (String.concat "," (List.map M531.kind_of ["IMAGE/png; x";"application/pdf; charset=binary";"text";"video/";"audio";" application/pdf"]));
+  p531 "detect png" (match M531.detect_media_type "\x89PNG\r\n\x1a\nrest" with Some t -> t | None -> "none");
+  p531 "file type ext" (match M531.file_media_type "junk" "a.PNG" with Some t -> t | None -> "none");
+  p531 "ext unknown" (match M531.media_type_extension "application/x-zz" with Some t -> t | None -> "none");
+  p531 "ext png params" (match M531.media_type_extension "image/png; charset=x" with Some t -> t | None -> "none");
+  let asset531 a = a.M531.media_type ^ "|" ^ (match a.M531.source with M531.Bytes r -> "bytes:"^hex531 r.data | M531.Base64 r -> "b64:"^r.data | M531.Url r -> "url:"^r.url | M531.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset531 f = try asset531 (f ()) with M531.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p531 ("dataurl "^s) (tryasset531 (fun () -> M531.from_data_url s)))
+    ["data:image/png;charset=x;base64,AA=="; "data:image/png;base64=x,AA=="; "data: image/png ;base64,AA==";
+     "data:;base64,AA=="; "data:image/png;BASE64,AA,BB"; "DATA:image/png;base64,AA=="; "data:image/png;base64,"];
+  List.iter (fun s -> p531 ("isb64 "^String.escaped s) (b531 (M531.is_base64 s)))
+    ["QQ== QQ"; "QQ==\n"; "-_"; "QQ=Q"; ""; "===="; "QQ==\x0b"; "Q Q=="];
+  List.iter (fun s -> p531 ("decodehead "^String.escaped s) (hex531 (M531.base64_decode_head s)))
+    ["QQ"; "Q"; "Q!Q"; "===="; "-_"; String.make 100 'Q'];
+  p531 "make string HTTP" (tryasset531 (fun () -> M531.make (M531.String_input "HTTP://h/x.png")));
+  p531 "make string ftp" (tryasset531 (fun () -> M531.make (M531.String_input "ftp://h/x")));
+  p531 "make bytes empty" (tryasset531 (fun () -> M531.make (M531.Bytes_input "")));
+  p531 "make asset override ignored" (tryasset531 (fun () -> M531.make ~media_type:"video/mp4" (M531.Asset (M531.url ~media_type:"image/png" "http://h"))));
+  p531 "image url declared video" (tryasset531 (fun () -> M531.image (M531.Url_input "http://h/v.mp4") |> fun a -> a));
+  p531 "image declared video" (tryasset531 (fun () -> M531.image ~media_type:"video/mp4" (M531.Url_input "http://h/v")));
+  p531 "inline bytes empty" (match M531.inline (M531.bytes ~media_type:"IMAGE/PNG" "") with Some (t,d,u531) -> t^"|"^d^"|"^u531 | None -> "none");
+  p531 "inline b64 verbatim" (match M531.inline (M531.base64 "QQ == " "IMAGE/PNG") with Some (t,d,u531) -> t^"|"^d^"|"^u531 | None -> "none");
+  p531 "source url trim expires str" (match M531.source_of_json (parse531 {|{"type":"url","url":" http://h ","expiresAt":"5"}|}) with
+    Some a -> asset531 (M531.of_source a) | None -> "none");
+  p531 "source bytes bad b64" (match M531.source_of_json (parse531 {|{"type":"bytes","data":"!!!","mediaType":"image/png"}|}) with
+    Some a -> asset531 (M531.of_source a) | None -> "none");
+  p531 "source ref empty" (match M531.source_of_json (parse531 {|{"type":"ref","provider":"","id":""}|}) with
+    Some a -> asset531 (M531.of_source a) | None -> "none");
+  p531 "asset json info null" (js531 (M531.asset_to_json ~info:Json.Null (M531.url "http://h")));
+  p531 "source dup type" (match M531.source_of_json (parse531 {|{"type":"url","type":"ref","url":"http://h","provider":"p","id":"i"}|}) with
+    Some a -> asset531 (M531.of_source a) | None -> "none");
+  p531 "source expires int json" (js531 (M531.source_to_json (M531.Url {url="http://h";media_type=None;expires_at=Some 5.})));
+  p531 "local ref trim" (match M531.local_file_rejection (M531.ref_ "p" " file:///x") with Some m -> m | None -> "none");
+  p531 "local url case" (match M531.local_file_rejection (M531.url "FILE:///x") with Some _ -> "some" | None -> "none");
+  p531 "local bytes" (match M531.local_file_rejection (M531.bytes ~media_type:"text/plain" "file:///x") with Some _ -> "some" | None -> "none");
+  p531 "expires ref" (fo531 (M531.expires_at (M531.ref_ "p" "i")));
+  p531 "from tool file scheme mid" (asset531 (M531.from_tool_file ~uri:"a://b" ~mime:"image/png"));
+  p531 "from tool file data mime override" (asset531 (M531.from_tool_file ~uri:"data:image/png;base64,QQ==" ~mime:"video/mp4"));
+  (* cache *)
+  let expl531 e = match e with C531.No_explicit -> "none" | C531.Explicit_all -> "all" | C531.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p531 ("gateway "^s) (expl531 (C531.gateway_cache s)))
+    ["~~anthropic/x"; "~/anthropic/x"; "anthropic"; "alibaba/qwenx"; "qwen"; "~qwen/x"; ""];
+  let resolved531 r = Printf.sprintf "%b %b %s" r.C531.r_tools r.C531.r_system
+    (match r.C531.r_messages with None -> "none" | Some C531.Latest_user_message -> "user" | Some C531.Latest_assistant -> "asst" | Some (C531.Tail n) -> "tail"^string_of_int n) in
+  p531 "resolve msg some none" (resolved531 (C531.resolve (Some (C531.Object {tools=None;system=None;messages=Some None;ttl=None}))));
+  p531 "select case target" (resolved531 (C531.select_policy (C531.Explicit_targets {targets=["Tools";"SYSTEM"];max_breakpoints=None}) None));
+  p531 "select dup target" (resolved531 (C531.select_policy (C531.Explicit_targets {targets=["tools";"tools"];max_breakpoints=Some 0}) None));
+  let part531 kind cache : C531.part = { kind; cache } in
+  let hint531 ttl : C531.hint = { ttl } in
+  let req531 tools system messages cache explicit : C531.request = { tools; system; messages; cache; explicit } in
+  let showreq531 r = let ph (p531:C531.part) = p531.kind^(match p531.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C531.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C531.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C531.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C531.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C531.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C531.messages)^"]" in
+  let msgc531 role kinds : C531.message = { role; content=List.map (fun k -> part531 k None) kinds; marker=false } in
+  p531 "cache system 3" (showreq531 (C531.apply (req531 [] [part531 "text" None;part531 "text" None;part531 "text" None] [] None C531.Explicit_all)));
+  p531 "cache system 1" (showreq531 (C531.apply (req531 [] [part531 "text" None] [] None C531.Explicit_all)));
+  p531 "cache msg media compaction" (showreq531 (C531.apply (req531 [] [] [msgc531 "user" ["media";"compaction"]] (Some (C531.Object {tools=Some false;system=Some false;messages=Some (Some (C531.Tail 1));ttl=None})) C531.Explicit_all)));
+  p531 "cache latest user empty" (showreq531 (C531.apply (req531 [] [] [msgc531 "user" ["text"]; msgc531 "user" []] (Some (C531.Object {tools=Some false;system=Some false;messages=Some (Some C531.Latest_user_message);ttl=None})) C531.Explicit_all)));
+  p531 "cache tail 0" (showreq531 (C531.apply (req531 [] [] [msgc531 "user" ["text"]] (Some (C531.Object {tools=Some false;system=Some false;messages=Some (Some (C531.Tail 0));ttl=None})) C531.Explicit_all)));
+  p531 "cache tail neg" (showreq531 (C531.apply (req531 [] [] [msgc531 "user" ["text"]] (Some (C531.Object {tools=Some false;system=Some false;messages=Some (Some (C531.Tail (-1)));ttl=None})) C531.Explicit_all)));
+  p531 "cache tail marker skip" (showreq531 (C531.apply (req531 [] [] [{role="user";content=[part531 "text" None];marker=true}; msgc531 "user" ["text"]; msgc531 "assistant" ["text"]]
+    (Some (C531.Object {tools=Some false;system=Some false;messages=Some (Some (C531.Tail 2));ttl=None})) C531.Explicit_all)));
+  p531 "cache count hints" (string_of_int (C531.count_hints (req531 [C531.Tool{name="a";cache=Some (hint531 None)}]
+    [part531 "text" (Some (hint531 None))] [{role="user";content=[part531 "compaction" (Some (hint531 None)); part531 "text" (Some (hint531 None))];marker=false}] None C531.Explicit_all)));
+  let manual_req531 = req531 [C531.Namespace{name="ns";tools=[C531.Tool{name="a";cache=None};C531.Tool{name="b";cache=None}]}; C531.Tool{name="c";cache=None}] [] [] None C531.Explicit_all in
+  p531 "manual ns offset" (showreq531 (C531.with_manual manual_req531 {C531.tool_hints=[(2,hint531 None)];system_hints=[];message_hints=[]}));
+  p531 "manual dup hint" (let r = C531.with_manual manual_req531 {C531.tool_hints=[(0,hint531 (Some "1h"));(0,hint531 (Some "5m"))];system_hints=[];message_hints=[]} in
+    match C531.manual_of_applied r with m -> String.concat "," (List.map (fun (i,h) -> string_of_int i^":"^(match h.C531.ttl with Some t->t|None->"-")) m.tool_hints));
+  p531 "breakpoints neg cap" (let bp = C531.new_breakpoints ~cap:(-1) () in
+    Printf.sprintf "%b %d %d" (C531.take bp) bp.remaining bp.dropped);
+  p531 "cache control none no take" (let bp = C531.new_breakpoints ~cap:1 () in
+    ignore (C531.cache_control bp None); Printf.sprintf "%d %d" bp.remaining bp.dropped);
+  p531 "cache control empty ttl" (let bp = C531.new_breakpoints () in
+    match C531.cache_control bp (Some (hint531 (Some ""))) with Some j -> mjs531 j | None -> "none");
+  p531 "openai ttl no explicit" (String.concat "," (List.map fst (C531.openai_ttl_fields C531.No_explicit
+    (Some (C531.Object {tools=None;system=None;messages=None;ttl=Some "24h"})))));
+  p531 "openai ttl explicit all" (String.concat "," (List.map fst (C531.openai_ttl_fields C531.Explicit_all
+    (Some (C531.Object {tools=None;system=None;messages=None;ttl=Some "24h"})))));
+  p531 "openai ttl empty targets" (String.concat "," (List.map fst (C531.openai_ttl_fields
+    (C531.Explicit_targets {targets=[];max_breakpoints=None})
+    (Some (C531.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  (* partial *)
+  p531 "partial dup text" (match A531.partial_of_json (parse531 {|{"text":"a","text":"b","x":1}|}) with Some x -> x.text | None -> "none");
+  p531 "partial replace" (let e = {A531.reason_tag="X";message="m";partial=Some {A531.text="old"}} in
+    match (A531.with_partial e (Some {A531.text="new"})).partial with Some x -> x.text | None -> "none");
+  p531 "partial json empty" (js531 (A531.partial_to_json {A531.text=""}));
+  (* extraction *)
+  let module E531 = A531.Extraction in
+  p531 "ext body dup native http" (js531 (E531.body ~model_id:"m" ~input:"i" ~fields:[("f", parse531 {|{"type":"text"}|})]
+    ~native:[("a",Json.Number "1");("a",Json.Number "2")] ~http_body:[("a",Json.Number "3");("model",Json.String "x")] ()));
+  p531 "ext body scalar field" (js531 (E531.body ~model_id:"m" ~input:"i" ~fields:[("f", Json.Number "5")] ()));
+  p531 "ext body dup threshold" (js531 (E531.body ~model_id:"m" ~input:"i"
+    ~fields:[("f", parse531 {|{"nullThreshold":1,"nullThreshold":2,"type":"text"}|})] ()));
+  let dec531 t s = match E531.decode_answer t (parse531 s) with Ok j -> js531 j | Error () -> "Error" in
+  p531 "ext list null spans" (dec531 "list" {|{"value":null,"spans":[[0,1]],"confidence":1}|});
+  p531 "ext estimate mean bool" (dec531 "estimate" {|{"value":1,"mean":true,"median":2,"p10":0,"p90":3}|});
+  p531 "ext forecast empty" (dec531 "forecast" {|{"value":[],"steps":[]}|});
+  p531 "ext forecast step scalar" (dec531 "forecast" {|{"value":[1],"steps":[5]}|});
+  p531 "ext text guess null" (dec531 "text" {|{"value":"a","guess":null}|});
+  p531 "ext number span 3" (dec531 "number" {|{"value":1,"span":[0,1,2]}|});
+  p531 "ext unknown type" (dec531 "bogus" {|{"value":1}|});
+  let resp531 fields env = match E531.decode_response ~fields (parse531 env) with
+    | Ok r -> String.concat "," (List.map fst r.answers) ^ " usage=" ^
+        (match r.usage with Some u531 -> fo531 u531.inputTokens^"/"^fo531 u531.outputTokens^"/"^fo531 u531.totalTokens | None -> "none")
+        ^ " native=" ^ js531 r.native
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p531 "ext resp usage string" (resp531 [("f",parse531 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"a"}},"usage":{"input_tokens":"5","output_tokens":2},"model":"m","truncated":"yes","state_text":5}}|});
+  p531 "ext resp dup field" (resp531 [("f",parse531 {|{"type":"text"}|});("f",parse531 {|{"type":"number"}|})]
+    {|{"result":{"answers":{"f":{"value":"a"}}}}|});
+  p531 "ext resp unknown passthrough" (resp531 [("f",parse531 {|{"type":"bogus"}|})]
+    {|{"result":{"answers":{"f":{"anything":[1]}}}}|});
+  p531 "ext validate" (match E531.validate_fields [] with Error e -> e.tag^":"^e.message | Ok () -> "ok");
+  p531 "ext endpoint" (E531.endpoint_path "a/b");
+  (* compaction *)
+  let module Cp531 = A531.Compaction in
+  let cpj531 s = match Cp531.part_of_json (match parse531 s with Json.Object fs -> Message.Object (List.map (fun (k,v) -> (k, match v with Json.String x -> Message.String x | Json.Null -> Message.Null | Json.Number n -> Message.Float (float_of_string n) | _ -> Message.Null)) fs) | _ -> Message.Null) with
+    | Some x -> x.provider ^ "/" ^ (match x.id with Some i -> i | None -> "-") ^ "/" ^
+        (match x.representation with Turn.Encrypted e -> "enc:"^e | Turn.Summary t -> "sum:"^(match t with Some t->t|None->"null"))
+    | None -> "none" in
+  p531 "comp dup provider" (cpj531 {|{"provider":"a","provider":"b","encrypted":"e"}|});
+  p531 "comp enc+text null" (cpj531 {|{"provider":"a","encrypted":"e","text":null}|});
+  p531 "comp id numeric" (cpj531 {|{"provider":"a","id":5,"text":"t"}|});
+  p531 "comp is dup type" (b531 (Cp531.is_compaction (Message.Object [("type",Message.String "x");("type",Message.String "compaction");("provider",Message.String "a");("text",Message.String "t")])));
+  p531 "comp resp dup usage" (match Cp531.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Int 1);("usage",Message.Int 2)]) with
+    Some (_, Some u531) -> mjs531 u531 | _ -> "none");
+  p531 "comp can case" (b531 (Cp531.can_compact ~mechanism:"Trigger" Cp531.responses_api));
+  p531 "comp unsupported empty mech" (match Cp531.unsupported_compaction ~provider:"p" ~route:"r" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation);
+  p531 "comp part json summary none" (mjs531 (Cp531.part_to_json (Cp531.make ~provider:"p" (Turn.Summary None))));
+  (* encoding *)
+  let module Re531 = A531.Request_encoding in
+  p531 "enc of case" (b531 (Re531.of_string "GZIP" = None) ^ b531 (Re531.of_string " gzip" = None) ^ Re531.to_string Re531.Zstd);
+  p531 "enc threshold" (string_of_int Re531.fast_gzip_threshold);
+  p531 "enc decompress none" (match Re531.decompress Re531.None_encoding "a\x00b" with Some s -> hex531 s | None -> "none");
+  p531 "enc headers none" (let (hs, body) = Re531.headers ~encoding:Re531.None_encoding "x" in
+    String.concat "," (List.map fst hs) ^ "|" ^ body);
+  p531 "enc compress none" (b531 (Re531.compress "x" None = None));
+  (* route *)
+  let module R531 = A531.Route_adapter in
+  let proto531 : (Json.t, string, int) R531.protocol = { id="p";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else [s]);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api531 = R531.http ~name:"n" ~kind:"k" ~protocol:proto531 ~path:"/v1" in
+  let model531 = { R531.id="m"; provider="prov"; api = api531 } in
+  p531 "route compile no base" (match R531.compile (R531.request ~model:model531 ~prompt:"hi") with
+    Error e -> e.tag^":"^e.message | Ok _ -> "ok");
+  p531 "route compile empty base" (match R531.compile (R531.request ~model:{model531 with api=R531.with_base_url api531 ""} ~prompt:"") with
+    Ok pr -> pr.url ^ " " ^ js531 pr.body | Error e -> e.message);
+  p531 "route terminal raw only" (match R531.require_terminal ~route:"r" [Turn.Raw (Message.Object [] )] with
+    Error e -> e.tag^":"^e.message | Ok _ -> "ok");
+  p531 "route stream empty" (match R531.stream ~send:(fun ~url:_ ~body:_ -> "")
+      (R531.request ~model:{model531 with api=R531.with_base_url api531 "http://h"} ~prompt:"hi") with
+    Error e -> e.tag^":"^e.message | Ok _ -> "ok");
+  p531 "route generate text no finish" (match R531.generate ~send:(fun ~url:_ ~body:_ -> "hello")
+      (R531.request ~model:{model531 with api=R531.with_base_url api531 "http://h"} ~prompt:"hi") with
+    Error e -> e.tag^":"^(match e.problem with Some s->s|None->"-") | Ok _ -> "ok");
+  p531 "route generate finish" (match R531.generate ~send:(fun ~url:_ ~body:_ -> "finish")
+      (R531.request ~model:{model531 with api=R531.with_base_url api531 "http://h"} ~prompt:"hi") with
+    Ok r -> "ok content="^string_of_int (List.length r.Turn.content) | Error e -> e.message);
+   in
+   let all531 = List.rev !collected531 in
+   let slice531 a531 b531 =
+     List.filteri (fun i531 _ -> i531 >= a531 && i531 < b531) all531
+   in
+   check "D531 token none order visible"
+     (slice531 0 9 =
+      [
+        "None"; "0.";
+        "2.5"; "None";
+        "0."; "None";
+        "nan"; "0.";
+        "0." ]);
+   check "D531 tool result dup case content"
+     (slice531 9 16 =
+      [
+        "{\"type\":\"content\",\"value\":\"x\"}"; "true";
+        "false"; "false";
+        "false"; "false";
+        "true" ]);
+   check "D531 sanitize pair overlong share"
+     (slice531 16 28 =
+      [
+        "f0908080"; "efbfbdf0908080";
+        "61efbfbd62"; "c2a9";
+        "e08080"; "f4908080";
+        "f0908080efbfbd"; "eda0";
+        "610062"; "true";
+        "true"; "[\"\xef\xbf\xbd\"]" ]);
+   check "D531 allow bits repair outside"
+     (slice531 28 37 =
+      [
+        "2 4 8 16 32 64 128 256"; "a\\\\qb";
+        "a\\001b"; "\\\"a\\127b\\\"";
+        "\\\"\\\\u00AB\\\""; "\\\"a\\\\\\\\";
+        "\\\"\\\\u004\\\""; "\\\"\\\\\\\\x\\\"";
+        "no quotes \\\\u12" ]);
+   check "D531 parse partial literals trailing"
+     (slice531 37 50 =
+      [
+        "Malformed:invalid number at position 0"; "[]";
+        "[Infinity]"; "[1,2]";
+        "{}"; "[1e999]";
+        "\"aA\""; "[\"a\"]";
+        "{}"; "{}";
+        "[[[]]]"; "[NaN]";
+        "[-Infinity]" ]);
+   check "D531 parse partial allow masks"
+     (slice531 50 63 =
+      [
+        "[1]"; "{\"a\":[1,2]}";
+        "[true,false]"; "\"\"";
+        "[]"; "{}";
+        "[[]]"; "NaN";
+        "Malformed:invalid number at position 0"; "-Infinity";
+        "Malformed:invalid number at position 0"; "Partial:Expected '}' at end of object at position 6";
+        "Partial:Expected ']' at end of array at position 4" ]);
+   check "D531 merge dup when scalar"
+     (slice531 63 69 =
+      [
+        "{\"a\":1,\"b\":2}"; "{\"a\":3}";
+        "null"; "{\"a\":{\"x\":1}}";
+        "{\"o\":{\"p\":{\"a\":1,\"when\":9,\"b\":2}}}"; "{\"when\":1}" ]);
+   check "D531 cost matches not any equals"
+     (slice531 69 79 =
+      [
+        "true"; "None";
+        "false"; "true";
+        "true"; "true";
+        "false"; "false";
+        "true"; "true" ]);
+   check "D531 override factor forms"
+     (slice531 79 88 =
+      [
+        "{\"price\":1,\"overrides\":{}}"; "{\"price\":1,\"overrides\":[{\"price\":2}]}";
+        "{\"price\":2,\"overrides\":[{\"when\":{},\"price\":2},{\"when\":{},\"extra\":3}],\"when\":{},\"extra\":3}"; "{\"price\":1,\"overrides\":[5]}";
+        "1."; "-2.";
+        "1."; "3.";
+        "0." ]);
+   check "D531 estimate multipliers cache prices"
+     (slice531 88 96 =
+      [
+        "60."; "10.";
+        "20."; "2.";
+        "20."; "10.";
+        "10."; "14." ]);
+   check "D531 estimate media deduct units"
+     (slice531 96 103 =
+      [
+        "20."; "10.";
+        "10."; "6.";
+        "6."; "0.";
+        "6." ]);
+   check "D531 cost facts endpoint query"
+     (slice531 103 121 =
+      [
+        "context=0.,batch=false,date=,utcDays=,utcHours="; "serviceTier=fast,cacheTTL=,batch=false,date=,utcDays=,utcHours=";
+        "batch,date,utcDays,utcHours"; "http://h";
+        "%00%7F%80"; "false";
+        "true"; "true";
+        "false"; "true";
+        "false"; "true";
+        "http://h/p#frag?a=1"; "http://h/p?=1";
+        "http://h/p?a=%C3%A9"; "http://h/p?a=1&b=2";
+        "http://h?x=1/p&a=1"; "InvalidRequest: Invalid request URL: nope/p" ]);
+   check "D531 normalize orphan held pe"
+     (slice531 121 126 =
+      [
+        "tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]"; "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"a\"},res:1/f={\"type\":\"text\",\"value\":\"b\"}]";
+        "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}] | system:[text:s1] | system:[text:s2] | user:[text:u]"; "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}] | system:[text:s]";
+        "assistant:[call:1/pe,call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]" ]);
+   check "D531 normalize result content forms"
+     (slice531 126 132 =
+      [
+        "tool:[res:1/f={\"type\":\"content\",\"value\":[{\"type\":\"file\",\"uri\":\"u\",\"mime\":\"m\"}]}]"; "tool:[res:1/f={\"type\":\"json\",\"value\":null}]";
+        "tool:[res:1/f={\"type\":\"text\",\"value\":\"  \"}]"; "tool:[res:1/f={\"type\":\"content\",\"value\":[5]}]";
+        "tool:[res:1/f={\"type\":\"error\",\"value\":\"(no tool output)\"}]"; "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}] | user:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]" ]);
+   check "D531 fold slots invalid partial"
+     (slice531 132 141 =
+      [
+        "T:t,R:r"; "T: nat=p";
+        ""; "R:r";
+        "R:r2"; "inv=1 usage=1. events=3";
+        "Comp:p"; "true";
+        "None" ]);
+   check "D531 auth headers config placeholder"
+     (slice531 141 149 =
+      [
+        "a=1,=v"; "1";
+        "a=1"; "Ok x-k=v";
+        "Err value:Missing auth credential: value"; "Ok authorization=Bearer <redacted>";
+        "Err K:K is not set"; "Ok authorization=Bearer envkey" ]);
+   check "D531 auth api key secret"
+     (slice531 149 154 =
+      [
+        "Ok authorization=Bearer envkey"; "Authorization|Bearer ";
+        "|true"; "<redacted> \"<redacted>\" false";
+        "Authentication:Missing auth credential: env" ]);
+   check "D531 media kind detect extension"
+     (slice531 154 159 =
+      [
+        "image,other,other,video,other,other"; "image/png";
+        "image/png"; "none";
+        "png" ]);
+   check "D531 media data url params"
+     (slice531 159 166 =
+      [
+        "image/png|b64:AA=="; "Invalid:Media data URLs must contain a MIME type and base64 data";
+        " image/png |b64:AA=="; "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:AA,BB"; "image/png|b64:AA==";
+        "image/png|b64:" ]);
+   check "D531 media is base64 padding"
+     (slice531 166 174 =
+      [
+        "false"; "true";
+        "true"; "false";
+        "true"; "false";
+        "false"; "true" ]);
+   check "D531 media decode head cap"
+     (slice531 174 180 =
+      [
+        "41"; "";
+        "41"; "";
+        "fb"; "410410410410410410410410410410410410410410410410410410410410410410410410410410410410410410410410" ]);
+   check "D531 media make image inline"
+     (slice531 180 188 =
+      [
+        "application/octet-stream|url:HTTP://h/x.png"; "Invalid:Media strings must be base64, a data URL or an http(s) URL; read files with ai.file";
+        "Invalid:Media data needs a mediaType because its type cannot be detected"; "image/png|url:http://h";
+        "application/octet-stream|url:http://h/v.mp4"; "Invalid:expected an image, got video/mp4";
+        "image/png||data:image/png;base64,"; "image/png|QQ == |data:image/png;base64,QQ == " ]);
+   check "D531 media source json dup"
+     (slice531 188 194 =
+      [
+        "application/octet-stream|url:http://h"; "image/png|bytes:";
+        "application/octet-stream|ref:/"; "{\"source\":{\"type\":\"url\",\"url\":\"http://h\"},\"info\":null}";
+        "application/octet-stream|ref:p/i"; "{\"type\":\"url\",\"url\":\"http://h\",\"expiresAt\":5}" ]);
+   check "D531 media local tool file"
+     (slice531 194 200 =
+      [
+        "local files cannot be sent by reference; read them with ai.file(path)"; "some";
+        "none"; "None";
+        "image/png|url:a://b"; "video/mp4|b64:QQ==" ]);
+   check "D531 cache gateway resolve select"
+     (slice531 200 210 =
+      [
+        "none"; "none";
+        "none"; "system+messages";
+        "none"; "system+messages";
+        "none"; "true true none";
+        "false false none"; "true false none" ]);
+   check "D531 cache apply system tail"
+     (slice531 210 218 =
+      [
+        "tools[] sys[text*,text,text*] msgs[]"; "tools[] sys[text*] msgs[]";
+        "tools[] sys[] msgs[user:media*+compaction]"; "tools[] sys[] msgs[user:text,user:]";
+        "tools[] sys[] msgs[user:text]"; "tools[] sys[] msgs[user:text]";
+        "tools[] sys[] msgs[user:text,user:text*,assistant:text*]"; "3" ]);
+   check "D531 cache manual breakpoints ttl partial"
+     (slice531 218 229 =
+      [
+        "tools[ns(2),c*] sys[] msgs[]"; "0:1h";
+        "false -1 0"; "1 0";
+        "{\"type\":\"ephemeral\",\"ttl\":\"\"}"; "prompt_cache_retention";
+        ""; "prompt_cache_options";
+        "b"; "new";
+        "{\"text\":\"\"}" ]);
+   check "D531 extraction body decode"
+     (slice531 229 239 =
+      [
+        "{\"a\":2,\"a\":3,\"model\":\"m\",\"state\":\"i\",\"fields\":{\"f\":{\"type\":\"text\"}}}"; "{\"model\":\"m\",\"state\":\"i\",\"fields\":{\"f\":5}}";
+        "{\"model\":\"m\",\"state\":\"i\",\"fields\":{\"f\":{\"type\":\"text\",\"null_threshold\":2}}}"; "{\"value\":null}";
+        "{\"value\":1,\"median\":2,\"p10\":0,\"p90\":3}"; "{\"value\":[],\"steps\":[]}";
+        "Error"; "Error";
+        "Error"; "Error" ]);
+   check "D531 extraction response usage"
+     (slice531 239 244 =
+      [
+        "f usage=None/2./2. native={\"cloudflare-workers-ai\":{\"model\":\"m\"}}"; "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "f usage=none native={\"cloudflare-workers-ai\":{\"model\":\"\"}}"; "InvalidRequest:Extraction fields must not be empty";
+        "/a/b" ]);
+   check "D531 compaction dup mechanism"
+     (slice531 244 252 =
+      [
+        "b/-/enc:e"; "none";
+        "a/-/sum:t"; "false";
+        "1"; "false";
+        "Unknown compaction mechanism: "; "{\"type\":\"compaction\",\"provider\":\"p\",\"text\":null}" ]);
+   check "D531 encoding route pipeline"
+     (slice531 252 263 =
+      [
+        "truetruezstd"; "2097152";
+        "610062"; "content-type|x";
+        "true"; "InvalidRequest:prov/n needs a baseURL";
+        "/v1 {\"msgs\":1,\"tools\":0}"; "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly."; "Provider:incomplete-stream";
+        "ok content=0" ])
+);
   print_endline "test_serve_slice_a ok"
