@@ -456,6 +456,11 @@ let fts_apply_mgr mgr db op args =
                open_mark close_mark)
       | _ -> Duck_serve.other "bad fts highlight arguments")
   | "fts_stats", [ name ] -> Duck_serve.fts_stats_payload_mgr mgr db name
+  | "fts_refresh", [ name ] ->
+      (* phase 257: build/persist the index here,
+         in the helper, after the daemon saved the
+         registry row *)
+      Result.map (fun () -> []) (Duck_fts.refresh mgr db name)
   | _ -> Duck_serve.other ("unknown op: " ^ op)
 
 (* The helper process body ([duck fts-serve <db>
@@ -466,6 +471,28 @@ let fts_apply_mgr mgr db op args =
    db file. *)
 let fts_serve ~db_path ~socket_path =
   let mgr = Duck_fts.create_manager db_path in
+  mgr.Duck_fts.drop_doc_rows <- true;
+  (* Phase 257: after a build/materialize frame
+     the major heap keeps the transient peak
+     pages (max_overhead keeps auto-compaction
+     off); compact once the heap has grown well
+     past the last compacted size so burst RSS
+     tracks the live index, not the build peak.
+     Runs after the reply is written, so it
+     delays only the next frame. *)
+  let last_compact_heap = ref 0 in
+  let maybe_compact () =
+    let heap = (Gc.quick_stat ()).Gc.heap_words in
+    if
+      heap > 1_048_576
+      && heap > !last_compact_heap * 5 / 4 + 262_144
+    then begin
+      Gc.compact ();
+      ignore (D.malloc_trim ());
+      last_compact_heap :=
+        (Gc.quick_stat ()).Gc.heap_words
+    end
+  in
   let db = ref None in
   let loaded_stat = ref None in
   let stat_of () =
@@ -576,6 +603,7 @@ let fts_serve ~db_path ~socket_path =
                                    D.error_kind_to_string e.kind;
                                    e.message ]);
                           last_activity := Unix.gettimeofday ();
+                          maybe_compact ();
                           frame_loop ()
                       | Ok (Some _) -> ()
                   in

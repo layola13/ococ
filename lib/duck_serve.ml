@@ -1734,6 +1734,39 @@ let maybe_bump_fts_gc op =
           Gc.space_overhead = 20 }
   end
 
+(* Phase 257: [fts_create] split into registry
+   create and index refresh so [dispatch] can
+   save the registry (fsync, the ack durability
+   point) and then delegate the refresh build
+   to the FTS helper instead of building a large
+   index in the daemon.  [~refresh:false] returns
+   [(changed, name)]; the in-process arm below
+   keeps the old create+refresh shape for
+   transaction/batch/idem frames. *)
+let fts_create_apply srv db args ~refresh =
+  let created =
+    match args with
+    | [ name; table; column ] ->
+        Result.map
+          (fun changed -> (changed, name))
+          (Duck_fts.create db name table column)
+    | [ name; table; column; tokenizer ] ->
+        Result.map
+          (fun changed -> (changed, name))
+          (Duck_fts.create_with_tokenizer db name table
+             column tokenizer)
+    | _ -> other "bad fts_create arguments"
+  in
+  match created with
+  | Error _ as e -> e
+  | Ok (changed, name) ->
+      if changed then srv.dirty <- true;
+      if not refresh then Ok (changed, name)
+      else
+        Result.map
+          (fun () -> (changed, name))
+          (Duck_fts.refresh srv.fts db name)
+
 (* Phase 254: [db] is explicit so snapshot-generation
    reads (see [dispatch]) can run the same op code
    against a cached lazy load of the acked file state
@@ -2010,25 +2043,16 @@ let apply_op_db srv db op args =
                      | Some o -> D.Text o
                      | None -> D.Null) ])
           (D.event_sequence_get_classified db aggregate)
-  | "fts_create", [ name; table; column ] -> (
-      match Duck_fts.create db name table column with
-      | Error _ as e -> e
-      | Ok changed ->
-          if changed then srv.dirty <- true;
-          Result.map
-            (fun () -> [])
-            (Duck_fts.refresh srv.fts db name))
-  | "fts_create", [ name; table; column; tokenizer ] -> (
-      match
-        Duck_fts.create_with_tokenizer db name table column
-          tokenizer
-      with
-      | Error _ as e -> e
-      | Ok changed ->
-          if changed then srv.dirty <- true;
-          Result.map
-            (fun () -> [])
-            (Duck_fts.refresh srv.fts db name))
+  | "fts_create", ([ _; _; _ ] | [ _; _; _; _ ]) ->
+      (* in-process create+refresh (transaction /
+         batch / idem frames; the plain write path
+         delegates the refresh, see [dispatch]) *)
+      (match fts_create_apply srv db args ~refresh:true with
+       | Ok _ ->
+           if (Gc.quick_stat ()).Gc.heap_words > 1_048_576
+           then srv.compact_pending <- true;
+           Ok []
+       | Error _ as e -> e)
   | "fts_drop", [ name ] -> (
       match Duck_fts.drop db name with
       | Error _ as e -> e
@@ -3952,12 +3976,22 @@ let snapshot_read srv op args =
    sidecar cache persist is the same atomic
    temp+rename the daemon manager did, and its
    trust-stat checks guard cross-generation
-   races).  [fts_create] refresh stays in the
-   daemon (the registry row is not in the file
-   until the create ack saves), so a create on a
-   large table still builds in-process once;
-   [fts_drop] forget is daemon-local and the
-   helper re-checks definitions per query. *)
+   races).  [fts_drop] forget is daemon-local
+   and the helper re-checks definitions per
+   query.
+   Phase 257: [fts_create] on the plain write
+   path saves the registry first (the same
+   fsync-before-ack commit, just ordered before
+   the refresh instead of after it), then
+   delegates the refresh build to the helper
+   ([fts_refresh] arm); helper refusal/failure
+   falls back to the in-process refresh, and a
+   refresh error after a changed create rolls
+   the registry row back with a second commit,
+   preserving the old all-or-nothing ack.
+   Transaction/batch/idem [fts_create] still
+   builds in-process (the registry row is not
+   acked file state mid-frame). *)
 
 let is_fts_helper_op = function
   | "fts_search" | "fts_bm25" | "fts_snippet"
@@ -4067,6 +4101,56 @@ let dispatch srv session op args =
               apply_idem srv ~in_txn:false key inner inner_args
             in
             if srv.dirty then write_op srv result else result
+          with exn ->
+            ignore (reload srv);
+            raise exn)
+  | "fts_create", _ when session.txn = None ->
+      (* phase 257: registry save, then delegated
+         refresh (see the phase-256 comment above) *)
+      with_write srv.rw (fun () ->
+          try
+            match
+              fts_create_apply srv srv.db args ~refresh:false
+            with
+            | Error _ as e -> write_op srv e
+            | Ok (changed, name) -> (
+                match
+                  if srv.dirty then commit srv else Ok ()
+                with
+                | Error _ as e -> e
+                | Ok () -> (
+                    let refreshed =
+                      match
+                        !fts_helper_hook srv "fts_refresh"
+                          [ name ]
+                      with
+                      | Some (Ok _) -> Ok ()
+                      | Some (Error _ as e) -> e
+                      | None ->
+                          let r =
+                            Duck_fts.refresh srv.fts srv.db
+                              name
+                          in
+                          if
+                            (Gc.quick_stat ()).Gc.heap_words
+                            > 1_048_576
+                          then srv.compact_pending <- true;
+                          r
+                    in
+                    match refreshed with
+                    | Ok () -> Ok []
+                    | Error _ as e ->
+                        if changed then begin
+                          (* roll the registry back so a
+                             failed create acks nothing,
+                             as before phase 257 *)
+                          ignore
+                            (Duck_fts.drop srv.db name);
+                          Duck_fts.forget srv.fts name;
+                          srv.dirty <- true;
+                          ignore (commit srv)
+                        end;
+                        e))
           with exn ->
             ignore (reload srv);
             raise exn)
@@ -4849,6 +4933,7 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               fts_helper_m = Mutex.create ();
               fts_helper_fd = None; fts_helper_next_id = 1 }
           in
+          srv.fts.Duck_fts.drop_doc_rows <- true;
           match reload srv with
           | Error _ as e -> e
           | Ok () -> (

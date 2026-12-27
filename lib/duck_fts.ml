@@ -1561,11 +1561,13 @@ type doc = {
   mutable row : D.cell list;
   mutable ord : int;
   len : int;
-  (* mutable so [index_of_saved] can cons each
-     posting token onto its doc directly instead
-     of building a key -> terms hashtable over
-     every posting entry first (phase 253) *)
-  mutable terms : string list;
+  (* Phase 257: an array of interned token
+     strings (1 word per term, one canonical
+     string per token) instead of a list of per-doc
+     token string copies (3-word cons + a fresh
+     string block per term -- about 8.8MB live
+     on the 20k-doc shape). *)
+  mutable terms : string array;
 }
 
 (* Phase 253: reusable per-leaf evaluation scratch.
@@ -1594,7 +1596,7 @@ type leaf_scratch = {
   mutable s_doc_ids : int array;
   mutable s_occ : (int * int * int) list array;
   (* phrase rest-token arrays, lent by count *)
-  mutable s_rests : (int * int list) list array list;
+  mutable s_rests : (int array array * int array) list;
   mutable s_touched : int array;
 }
 
@@ -1729,20 +1731,62 @@ let lazy_dir_entries lz =
       done;
       !acc
 
+(* Phase 257 flat postings: one growable int
+   buffer per token holding every entry back
+   to back, [did; entry_len; col; npos; pos...;
+   col; npos; pos...] with only the columns
+   where the token occurs, positions ascending,
+   entries in insertion (oldest-first) order.
+   The old (key, did, (col, positions) list)
+   triple cost about 20 words per entry in
+   conses/tuples (about 35MB live on the
+   20k-doc shape); the flat buffer is the raw
+   ints alone, about 6 words per entry on that
+   shape.  The doc key is not stored per entry:
+   the sidecar never encoded it either, and
+   [docs_by_id] recovers it; orphan dids from
+   a damaged sidecar keep no key, which nothing
+   read (evaluation, persist and removal all
+   key on [did] alone).  Capacity grows by
+   doubling and is trimmed back toward [p_len]
+   when a removal or a persist leaves it more
+   than twice the live size. *)
+type posting_cell = {
+  mutable p_buf : int array;
+  mutable p_len : int;
+  mutable p_count : int;
+}
+
+let new_posting_cell () =
+  { p_buf = Array.make 16 0; p_len = 0; p_count = 0 }
+
+let posting_ensure cell extra =
+  let need = cell.p_len + extra in
+  if need > Array.length cell.p_buf then begin
+    let cap = ref (max 16 (Array.length cell.p_buf)) in
+    while !cap < need do
+      cap := !cap * 2
+    done;
+    let grown = Array.make !cap 0 in
+    Array.blit cell.p_buf 0 grown 0 cell.p_len;
+    cell.p_buf <- grown
+  end
+
+let posting_trim cell =
+  if
+    Array.length cell.p_buf > 64
+    && Array.length cell.p_buf > 2 * cell.p_len
+  then cell.p_buf <- Array.sub cell.p_buf 0 cell.p_len
+
 type index = {
   name : string;
   table : string;
   columns : string list;
   tokenizer : tokenizer;
   docs : (string, doc) Hashtbl.t;
-  (* token -> (doc key, doc id, (column index,
-     positions) list) list; only columns where
-     the token occurs.  The key is kept for the
-     sidecar shape; evaluation uses the id. *)
-  postings :
-    ( string,
-      (string * int * (int * int list) list) list ref )
-    Hashtbl.t;
+  postings : (string, posting_cell) Hashtbl.t;
+  (* canonical token strings for doc [terms] *)
+  intern : (string, string) Hashtbl.t;
   mutable next_did : int;
   (* did -> doc; [None] for removed docs and for
      orphan posting ids from a damaged sidecar
@@ -1812,10 +1856,7 @@ type index = {
    [add_doc] can join a lazy index token by token
    without materializing every posting. *)
 let postings_of_hook :
-    (index ->
-     string ->
-     (string * int * (int * int list) list) list ref option)
-    ref =
+    (index -> string -> posting_cell option) ref =
   ref (fun idx token -> Hashtbl.find_opt idx.postings token)
 
 type saved_meta = {
@@ -1862,13 +1903,19 @@ type manager = {
   saved : (string, saved_blob) Hashtbl.t;
   mutable sidecar_loaded : bool;
   mutable persisted : bool;
+  (* Phase 257: daemon/helper managers never
+     retain doc rows (winner rows fetch by
+     ordinal, the [rows_lazy] path); the
+     embedded manager keeps rows resident so
+     repeat searches pay no ordinal fetch. *)
+  mutable drop_doc_rows : bool;
   mutex : Mutex.t;
 }
 
 let create_manager db_path =
   { db_path; indexes = Hashtbl.create 4; saved = Hashtbl.create 4;
     sidecar_loaded = false; persisted = false;
-    mutex = Mutex.create () }
+    drop_doc_rows = false; mutex = Mutex.create () }
 
 let sidecar_path db_path = db_path ^ sidecar_suffix
 
@@ -1982,19 +2029,21 @@ let compact_dids idx =
       idx.docs_by_id;
     Hashtbl.iter
       (fun _ cell ->
-        cell :=
-          List.map
-            (fun (key, did, per_col) ->
-              let did =
-                if remap.(did) >= 0 then remap.(did)
-                else begin
-                  let ndid = fresh () in
-                  remap.(did) <- ndid;
-                  ndid
-                end
-              in
-              (key, did, per_col))
-            !cell)
+        let buf = cell.p_buf in
+        let at = ref 0 in
+        while !at < cell.p_len do
+          let did = buf.(!at) in
+          let did =
+            if remap.(did) >= 0 then remap.(did)
+            else begin
+              let ndid = fresh () in
+              remap.(did) <- ndid;
+              ndid
+            end
+          in
+          buf.(!at) <- did;
+          at := !at + buf.(!at + 1)
+        done)
       idx.postings;
     (* orphan ids may have pushed [next] past the
        sized array; grow once to fit *)
@@ -2051,29 +2100,69 @@ let add_doc idx key ord row col_idxs =
           Hashtbl.replace per_col col_pos (pos :: cur))
         tokens)
     col_idxs;
-  let terms =
-    Hashtbl.fold (fun token _ acc -> token :: acc) positions []
-  in
   let did = alloc_did idx in
-  List.iter
-    (fun token ->
-      let per_col = Hashtbl.find positions token in
-      let entry =
+  let terms = Array.make (Hashtbl.length positions) "" in
+  let term_i = ref 0 in
+  Hashtbl.iter
+    (fun token per_col ->
+      (* intern: doc terms share one string per
+         token with every other doc *)
+      let token =
+        match Hashtbl.find_opt idx.intern token with
+        | Some canonical -> canonical
+        | None ->
+            Hashtbl.add idx.intern token token;
+            token
+      in
+      terms.(!term_i) <- token;
+      incr term_i;
+      (* flat entry (phase 257): column order is
+         the old [Hashtbl.fold] order reversed by
+         consing, preserved so weighted-tf float
+         accumulation order is unchanged *)
+      let cols =
         Hashtbl.fold
           (fun col_pos ps acc -> (col_pos, List.rev ps) :: acc)
           per_col []
+      in
+      let size =
+        List.fold_left
+          (fun acc (_, ps) -> acc + 2 + List.length ps)
+          2 cols
       in
       let cell =
         match !postings_of_hook idx token with
         | Some cell -> cell
         | None ->
-            let cell = ref [] in
+            let cell = new_posting_cell () in
             Hashtbl.add idx.postings token cell;
             cell
       in
-      cell := (key, did, entry) :: !cell)
-    terms;
-  let doc = { key; did; row; ord; len = !total; terms } in
+      posting_ensure cell size;
+      let buf = cell.p_buf in
+      let base = cell.p_len in
+      buf.(base) <- did;
+      buf.(base + 1) <- size;
+      let at = ref (base + 2) in
+      List.iter
+        (fun (col_pos, ps) ->
+          buf.(!at) <- col_pos;
+          buf.(!at + 1) <- List.length ps;
+          at := !at + 2;
+          List.iter
+            (fun pos ->
+              buf.(!at) <- pos;
+              incr at)
+            ps)
+        cols;
+      cell.p_len <- base + size;
+      cell.p_count <- cell.p_count + 1)
+    positions;
+  let doc =
+    { key; did;
+      row = (if idx.rows_lazy then [] else row);
+      ord; len = !total; terms }
+  in
   idx.docs_by_id.(did) <- Some doc;
   Hashtbl.replace idx.docs key doc;
   idx.n_docs <- idx.n_docs + 1;
@@ -2081,14 +2170,30 @@ let add_doc idx key ord row col_idxs =
 
 let remove_doc idx doc =
   ensure_docs_hash idx;
-  List.iter
+  Array.iter
     (fun token ->
       match Hashtbl.find_opt idx.postings token with
       | None -> ()
       | Some cell ->
-          cell :=
-            List.filter (fun (_, did, _) -> did <> doc.did) !cell;
-          if !cell = [] then Hashtbl.remove idx.postings token)
+          let buf = cell.p_buf in
+          let read = ref 0 in
+          let write = ref 0 in
+          while !read < cell.p_len do
+            let entry_len = buf.(!read + 1) in
+            if buf.(!read) <> doc.did then begin
+              if !write <> !read then
+                Array.blit buf !read buf !write entry_len;
+              write := !write + entry_len
+            end
+            else cell.p_count <- cell.p_count - 1;
+            read := !read + entry_len
+          done;
+          cell.p_len <- !write;
+          if cell.p_count = 0 then begin
+            Hashtbl.remove idx.postings token;
+            Hashtbl.remove idx.intern token
+          end
+          else posting_trim cell)
     doc.terms;
   if doc.did < Array.length idx.docs_by_id then
     idx.docs_by_id.(doc.did) <- None;
@@ -2191,17 +2296,43 @@ let refresh_docs idx keyed =
    ordinals); a crafted sidecar whose fingerprint
    matches but whose docs are missing self-heals
    through the added set.  Returns
-   [(changed, row_count)]. *)
+   [(changed, row_count)].
+   Phase 257: added docs are indexed during the
+   fold instead of retaining every added row in
+   a list until the fold ends (the full-build
+   shape retained all 20k rows plus key tuples
+   on top of the growing index).  Removals are
+   still applied after the fold (materializing
+   lazy postings first, which re-derives terms
+   for added and removed docs alike).  A fold
+   error leaves partial adds in the index with a
+   stale fingerprint; [ensure_index] does not
+   note the sync, so the next call re-diffs and
+   removes anything the table does not contain
+   before serving -- the same self-heal the old
+   shape relied on for ord/row mutation during
+   a failed fold. *)
 let sync_index_streaming idx db table col_idxs =
   ensure_docs_hash idx;
   let seen_base = Hashtbl.create 64 in
   let seen_did =
-    Bytes.make (max 1 (Array.length idx.docs_by_id)) '\000'
+    ref (Bytes.make (max 1 (Array.length idx.docs_by_id)) '\000')
+  in
+  let mark_seen did =
+    if did >= Bytes.length !seen_did then begin
+      let grown =
+        Bytes.make (max (did + 1) (2 * Bytes.length !seen_did))
+          '\000'
+      in
+      Bytes.blit !seen_did 0 grown 0 (Bytes.length !seen_did);
+      seen_did := grown
+    end;
+    Bytes.set !seen_did did '\001'
   in
   let fp_buf =
     fingerprint_header table idx.columns idx.tokenizer
   in
-  let added_rows = ref [] in
+  let added = ref 0 in
   let count = ref 0 in
   match
     D.fold_rows_classified db table () (fun () row ->
@@ -2217,11 +2348,15 @@ let sync_index_streaming idx db table col_idxs =
         Buffer.add_string fp_buf key;
         (match Hashtbl.find_opt idx.docs key with
          | Some doc ->
-             if doc.did < Bytes.length seen_did then
-               Bytes.set seen_did doc.did '\001';
+             mark_seen doc.did;
              if not idx.rows_lazy then doc.row <- row;
              doc.ord <- !count
-         | None -> added_rows := (key, !count, row) :: !added_rows);
+         | None ->
+             incr added;
+             add_doc idx key !count row col_idxs;
+             (match Hashtbl.find_opt idx.docs key with
+              | Some doc -> mark_seen doc.did
+              | None -> ()));
         incr count)
   with
   | Error _ as e -> e
@@ -2230,20 +2365,16 @@ let sync_index_streaming idx db table col_idxs =
         Array.fold_left
           (fun acc -> function
             | Some doc
-              when doc.did >= Bytes.length seen_did
-                   || Bytes.get seen_did doc.did = '\000' ->
+              when doc.did >= Bytes.length !seen_did
+                   || Bytes.get !seen_did doc.did = '\000' ->
                 doc :: acc
             | _ -> acc)
           [] idx.docs_by_id
       in
       if removed <> [] then !materialize_postings_hook idx;
       List.iter (remove_doc idx) removed;
-      let added = List.rev !added_rows in
-      List.iter
-        (fun (key, ord, row) -> add_doc idx key ord row col_idxs)
-        added;
-      if added <> [] || removed <> [] then begin
-        idx.last_added <- List.length added;
+      if !added > 0 || removed <> [] then begin
+        idx.last_added <- !added;
         idx.last_removed <- List.length removed
       end;
       idx.fingerprint <-
@@ -2253,13 +2384,14 @@ let sync_index_streaming idx db table col_idxs =
         && idx.next_did > 4 * (idx.n_docs + 16)
       then !materialize_postings_hook idx;
       compact_dids idx;
-      Ok (added <> [] || removed <> [], !count)
+      Ok (!added > 0 || removed <> [], !count)
 
 let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     table columns tokenizer =
   { name; table; columns; tokenizer;
     docs = Hashtbl.create (max 16 docs_hint);
     postings = Hashtbl.create (max 16 postings_hint);
+    intern = Hashtbl.create 16;
     next_did = 0;
     docs_by_id = [||]; total_len = 0;
     fingerprint = ""; last_added = 0; last_removed = 0;
@@ -2425,26 +2557,39 @@ let encode_index_blob idx =
          directory can skip a token's entries
          without decoding them *)
       let ebuf = Buffer.create 256 in
-      put_varint ebuf (List.length !cell);
-      (* reversed: decode conses entries back into
-         cell order without a rev pass *)
-      List.iter
-        (fun (_key, did, per_col) ->
-          put_varint ebuf did;
-          put_varint ebuf (List.length per_col);
-          List.iter
-            (fun (col, positions) ->
-              put_varint ebuf col;
-              put_varint ebuf (List.length positions);
-              let prev = ref 0 in
-              List.iteri
-                (fun i pos ->
-                  put_varint ebuf
-                    (if i = 0 then pos else pos - !prev);
-                  prev := pos)
-                positions)
-            per_col)
-        (List.rev !cell);
+      put_varint ebuf cell.p_count;
+      (* flat buffer order is oldest-first, the
+         order the sidecar has always carried;
+         layout and bytes are unchanged *)
+      posting_trim cell;
+      let pbuf = cell.p_buf in
+      let at = ref 0 in
+      while !at < cell.p_len do
+        let entry_end = !at + pbuf.(!at + 1) in
+        put_varint ebuf pbuf.(!at);
+        let n_cols = ref 0 in
+        let seg = ref (!at + 2) in
+        while !seg < entry_end do
+          incr n_cols;
+          seg := !seg + 2 + pbuf.(!seg + 1)
+        done;
+        put_varint ebuf !n_cols;
+        let seg = ref (!at + 2) in
+        while !seg < entry_end do
+          let n_pos = pbuf.(!seg + 1) in
+          put_varint ebuf pbuf.(!seg);
+          put_varint ebuf n_pos;
+          let prev = ref 0 in
+          for i = 0 to n_pos - 1 do
+            let pos = pbuf.(!seg + 2 + i) in
+            put_varint ebuf
+              (if i = 0 then pos else pos - !prev);
+            prev := pos
+          done;
+          seg := !seg + 2 + n_pos
+        done;
+        at := entry_end
+      done;
           put_varint buf (Buffer.length ebuf);
           Buffer.add_buffer buf ebuf)
     tokens;
@@ -2592,7 +2737,7 @@ let decode_index_blob name blob =
           key_hashes.(!n_keys) <- Hashtbl.hash key;
           incr n_keys;
           let doc =
-            { key; did; row = []; ord; len; terms = [] }
+            { key; did; row = []; ord; len; terms = [||] }
           in
           idx.docs_by_id.(did) <- Some doc;
           idx.n_docs <- idx.n_docs + 1;
@@ -2755,7 +2900,7 @@ let decode_lazy_entries idx lz token offset =
   let stamp = lz.lz_stamp in
   let docs_by_id = idx.docs_by_id in
   let n_entries = bounded (varint ()) in
-  let entries = ref [] in
+  let cell = new_posting_cell () in
   for _ = 1 to n_entries do
     let did = varint () in
     if did >= lz.lz_slots then raise Sidecar_bad;
@@ -2763,71 +2908,55 @@ let decode_lazy_entries idx lz token offset =
     stamp.(did) <- epoch;
     let n_per_col = bounded (varint ()) in
     if n_per_col > 64 then raise Sidecar_bad;
-    (* Phase 256: the common entry shape is one
-       column with a handful of positions; the
-       one/two-position and one-column forms build
-       their lists directly instead of consing
-       reversed and paying [List.rev] per entry
-       (36k entries on the first phrase query).
+    (* Phase 257: decode straight into the flat
+       posting buffer, appending each entry.
        Validation order and [Sidecar_bad] points
-       mirror the general form exactly. *)
-    let rec read_positions n pos acc =
-      if n = 0 then List.rev acc
-      else begin
+       mirror the old list form exactly; the
+       entry length word is backpatched once
+       its segments are read. *)
+    posting_ensure cell 2;
+    let base = cell.p_len in
+    cell.p_buf.(base) <- did;
+    cell.p_len <- base + 2;
+    for _ = 1 to n_per_col do
+      let col = varint () in
+      if col >= max 1 lz.lz_ncols then raise Sidecar_bad;
+      let n_pos = bounded (varint ()) in
+      (* each position is at least one varint
+         byte: refuse before allocating *)
+      if n_pos > end_ - !pos then raise Sidecar_bad;
+      posting_ensure cell (2 + n_pos);
+      let buf = cell.p_buf in
+      let at = cell.p_len in
+      buf.(at) <- col;
+      buf.(at + 1) <- n_pos;
+      let prev = ref 0 in
+      for i = 0 to n_pos - 1 do
         let delta = varint () in
-        let pos =
-          if acc = [] then delta
+        let p =
+          if i = 0 then delta
           else begin
             if delta < 1 then raise Sidecar_bad;
-            pos + delta
+            !prev + delta
           end
         in
-        read_positions (n - 1) pos (pos :: acc)
-      end
-    in
-    let read_positions_fast n =
-      if n = 1 then [ varint () ]
-      else if n = 2 then begin
-        let first = varint () in
-        let delta = varint () in
-        if delta < 1 then raise Sidecar_bad;
-        [ first; first + delta ]
-      end
-      else read_positions n 0 []
-    in
-    let rec read_per_col n acc =
-      if n = 0 then List.rev acc
-      else begin
-        let col = varint () in
-        if col >= max 1 lz.lz_ncols then raise Sidecar_bad;
-        let n_pos = bounded (varint ()) in
-        let positions = read_positions_fast n_pos in
-        read_per_col (n - 1) ((col, positions) :: acc)
-      end
-    in
-    let read_per_col_fast n =
-      if n = 1 then begin
-        let col = varint () in
-        if col >= max 1 lz.lz_ncols then raise Sidecar_bad;
-        let n_pos = bounded (varint ()) in
-        [ (col, read_positions_fast n_pos) ]
-      end
-      else read_per_col n []
-    in
-    let per_col = read_per_col_fast n_per_col in
-    let key =
-      match docs_by_id.(did) with
-      | Some doc ->
-          (* phase 256: terms rebuild at
-             materialize time (see [terms_deferred]) *)
-          if not idx.terms_deferred then
-            doc.terms <- token :: doc.terms;
-          doc.key
-      | None -> Printf.sprintf "\000orphan%d" did
-    in
-    entries := (key, did, per_col) :: !entries
+        buf.(at + 2 + i) <- p;
+        prev := p
+      done;
+      cell.p_len <- at + 2 + n_pos
+    done;
+    cell.p_buf.(base + 1) <- cell.p_len - base;
+    cell.p_count <- cell.p_count + 1;
+    match docs_by_id.(did) with
+    | Some doc ->
+        (* phase 256: terms rebuild at
+           materialize time (see [terms_deferred]) *)
+        if not idx.terms_deferred then
+          doc.terms <- Array.append doc.terms [| token |]
+    | None -> ()
   done;
-  !entries
+  posting_trim cell;
+  cell
 
 (* Phase 256: re-derive every doc's [terms] from
    the materialized postings (the deferred-terms
@@ -2838,20 +2967,46 @@ let decode_lazy_entries idx lz token offset =
    skipped, as at decode. *)
 let rebuild_terms idx =
   if idx.terms_deferred then begin
-    Array.iter
-      (function
-        | Some doc -> doc.terms <- []
-        | None -> ())
-      idx.docs_by_id;
+    (* phase 257: two passes over postings --
+       count terms per doc, allocate exact
+       arrays, fill by cursor -- so no per-doc
+       term list is ever consed *)
+    let counts = Array.make (Array.length idx.docs_by_id) 0 in
     Hashtbl.iter
       (fun token cell ->
-        List.iter
-          (fun (_key, did, _per_col) ->
-            if did < Array.length idx.docs_by_id then
-              match idx.docs_by_id.(did) with
-              | Some doc -> doc.terms <- token :: doc.terms
-              | None -> ())
-          !cell)
+        if not (Hashtbl.mem idx.intern token) then
+          Hashtbl.add idx.intern token token;
+        let buf = cell.p_buf in
+        let at = ref 0 in
+        while !at < cell.p_len do
+          let did = buf.(!at) in
+          if did < Array.length counts then
+            (match idx.docs_by_id.(did) with
+             | Some _ -> counts.(did) <- counts.(did) + 1
+             | None -> ());
+          at := !at + buf.(!at + 1)
+        done)
+      idx.postings;
+    Array.iter
+      (function
+        | Some doc -> doc.terms <- Array.make counts.(doc.did) ""
+        | None -> ())
+      idx.docs_by_id;
+    let cursors = Array.make (Array.length idx.docs_by_id) 0 in
+    Hashtbl.iter
+      (fun token cell ->
+        let buf = cell.p_buf in
+        let at = ref 0 in
+        while !at < cell.p_len do
+          let did = buf.(!at) in
+          if did < Array.length cursors then
+            (match idx.docs_by_id.(did) with
+             | Some doc ->
+                 doc.terms.(cursors.(did)) <- token;
+                 cursors.(did) <- cursors.(did) + 1
+             | None -> ());
+          at := !at + buf.(!at + 1)
+        done)
       idx.postings;
     idx.terms_deferred <- false
   end
@@ -2871,11 +3026,10 @@ let postings_of idx token =
           | None -> None
           | Some (offset, _len) -> (
               try
-                let entries =
+                let cell =
                   decode_lazy_entries idx lz token offset
                 in
                 lazy_dir_consume lz token;
-                let cell = ref entries in
                 Hashtbl.replace idx.postings token cell;
                 Some cell
               with Sidecar_bad ->
@@ -3225,6 +3379,15 @@ let ensure_index mgr db name =
                             (Sys.file_exists
                                (sidecar_path mgr.db_path))
                         then persist mgr;
+                        if mgr.drop_doc_rows && not idx.rows_lazy
+                        then begin
+                          idx.rows_lazy <- true;
+                          Array.iter
+                            (function
+                              | Some doc -> doc.row <- []
+                              | None -> ())
+                            idx.docs_by_id
+                        end;
                         Ok (idx, table_columns)
                     | _ -> (
                         (* Phase 254: decode the sidecar
@@ -3331,6 +3494,17 @@ let ensure_index mgr db name =
                                       columns tokenizer,
                                     false )
                             in
+                            if
+                              mgr.drop_doc_rows
+                              && not idx.rows_lazy
+                            then begin
+                              idx.rows_lazy <- true;
+                              Array.iter
+                                (function
+                                  | Some doc -> doc.row <- []
+                                  | None -> ())
+                                idx.docs_by_id
+                            end;
                             (match
                                sync_index_streaming idx db
                                  table col_idxs
@@ -3510,26 +3684,34 @@ let leaf_info idx ~pooled n_docs weights need_occ
   (* hoisted out of the per-posting call: defining
      these closures per posting was most of the
      remaining allocation after scratch pooling *)
-  let rec entry_cols occs weighted kept_any = function
-    | [] -> if kept_any then weighted else nan
-    | (col, ps) :: rest ->
-        if col_kept col then
-          entry_pos occs weighted kept_any col ps rest
-        else entry_cols occs weighted kept_any rest
-  and entry_pos occs weighted kept_any col ps rest_cols =
-    match ps with
-    | [] -> entry_cols occs weighted kept_any rest_cols
-    | pos :: ps_rest ->
-        if (not initial) || pos = 0 then begin
-          if need_occ then occs := (col, pos, 1) :: !occs;
-          entry_pos occs
-            (weighted +. weight_of col)
-            true col ps_rest rest_cols
-        end
-        else entry_pos occs weighted kept_any col ps_rest rest_cols
+  (* phase 257: scan one flat entry at [base]
+     in [buf]; accumulation order (column
+     segments in entry order, positions
+     ascending) is the old list order exactly *)
+  let entry_tf buf base occs =
+    let weighted = ref 0.0 in
+    let kept_any = ref false in
+    let at = ref (base + 2) in
+    let len = base + buf.(base + 1) in
+    while !at < len do
+      let col = buf.(!at) in
+      let n_pos = buf.(!at + 1) in
+      if col_kept col then begin
+        let w = weight_of col in
+        for i = 0 to n_pos - 1 do
+          let pos = buf.(!at + 2 + i) in
+          if (not initial) || pos = 0 then begin
+            if need_occ then occs := (col, pos, 1) :: !occs;
+            weighted := !weighted +. w;
+            kept_any := true
+          end
+        done
+      end;
+      at := !at + 2 + n_pos
+    done;
+    if !kept_any then !weighted else nan
   in
   let dummy_occs = ref [] in
-  let entry_tf per_col occs = entry_cols occs 0.0 false per_col in
   let add_prefix prefix =
     let plen = String.length prefix in
     List.iter
@@ -3537,28 +3719,28 @@ let leaf_info idx ~pooled n_docs weights need_occ
         match postings_of idx token with
         | None -> ()
         | Some cell -> begin
-          let rec go = function
-            | [] -> ()
-            | (_, did, per_col) :: rest ->
-                let occs =
-                  if need_occ then ref [] else dummy_occs
-                in
-                let weighted = entry_tf per_col occs in
-                if weighted = weighted then begin
-                  if Bytes.unsafe_get present did = '\000'
-                  then begin
-                    Bytes.unsafe_set present did '\001';
-                    doc_ids.(!doc_count) <- did;
-                    incr doc_count
-                  end;
-                  tf.(did) <- tf.(did) +. weighted;
-                  if need_occ then
-                    occ_arr.(did) <-
-                      List.rev !occs @ occ_arr.(did)
-                end;
-                go rest
-          in
-          go !cell
+          let buf = cell.p_buf in
+          let at = ref 0 in
+          while !at < cell.p_len do
+            let did = buf.(!at) in
+            let occs =
+              if need_occ then ref [] else dummy_occs
+            in
+            let weighted = entry_tf buf !at occs in
+            if weighted = weighted then begin
+              if Bytes.unsafe_get present did = '\000'
+              then begin
+                Bytes.unsafe_set present did '\001';
+                doc_ids.(!doc_count) <- did;
+                incr doc_count
+              end;
+              tf.(did) <- tf.(did) +. weighted;
+              if need_occ then
+                occ_arr.(did) <-
+                  List.rev !occs @ occ_arr.(did)
+            end;
+            at := !at + buf.(!at + 1)
+          done
         end)
       (tokens_with_prefix idx prefix plen)
   in
@@ -3567,27 +3749,27 @@ let leaf_info idx ~pooled n_docs weights need_occ
        match postings_of idx token with
        | None -> ()
        | Some cell ->
-           let rec go = function
-             | [] -> ()
-             | (_, did, per_col) :: rest ->
-                 let occs =
-                   if need_occ then ref [] else dummy_occs
-                 in
-                 let weighted = entry_tf per_col occs in
-                 if weighted = weighted then begin
-                   if Bytes.unsafe_get present did = '\000'
-                   then begin
-                     Bytes.unsafe_set present did '\001';
-                     doc_ids.(!doc_count) <- did;
-                     incr doc_count
-                   end;
-                   tf.(did) <- weighted;
-                   if need_occ then
-                     occ_arr.(did) <- List.rev !occs
-                 end;
-                 go rest
-           in
-           go !cell)
+           let buf = cell.p_buf in
+           let at = ref 0 in
+           while !at < cell.p_len do
+             let did = buf.(!at) in
+             let occs =
+               if need_occ then ref [] else dummy_occs
+             in
+             let weighted = entry_tf buf !at occs in
+             if weighted = weighted then begin
+               if Bytes.unsafe_get present did = '\000'
+               then begin
+                 Bytes.unsafe_set present did '\001';
+                 doc_ids.(!doc_count) <- did;
+                 incr doc_count
+               end;
+               tf.(did) <- weighted;
+               if need_occ then
+                 occ_arr.(did) <- List.rev !occs
+             end;
+             at := !at + buf.(!at + 1)
+           done)
    | Prefix prefix -> add_prefix prefix
    | Phrase ([ only ], true) ->
        (* a one-token prefix phrase is a prefix
@@ -3600,24 +3782,28 @@ let leaf_info idx ~pooled n_docs weights need_occ
        match postings_of idx first with
        | None -> ()
        | Some first_cell ->
-           (* per rest token: did -> per-column
-              positions ([] = token absent in doc;
-              a present entry always has at least
-              one column).  Arrays are scratch-lent
-              and cleared by touched did below. *)
+           (* per rest token: did -> (posting
+              buffer, entry offset), offset [-1] =
+              token absent in doc; a present entry
+              has at least one column segment.
+              Arrays are scratch-lent and cleared
+              by touched did below. *)
            let n_rest = List.length rest in
+           let fresh_rest () =
+             (Array.make size [||], Array.make size (-1))
+           in
            let rec take_rests acc n =
              if n = 0 then List.rev acc
              else
                match scratch.s_rests with
-               | arr :: pool when Array.length arr >= size ->
+               | (bufs, _) as arr :: pool
+                 when Array.length bufs >= size ->
                    scratch.s_rests <- pool;
                    take_rests (arr :: acc) (n - 1)
                | _ :: pool ->
                    scratch.s_rests <- pool;
-                   take_rests (Array.make size [] :: acc) (n - 1)
-               | [] ->
-                   take_rests (Array.make size [] :: acc) (n - 1)
+                   take_rests (fresh_rest () :: acc) (n - 1)
+               | [] -> take_rests (fresh_rest () :: acc) (n - 1)
            in
            let rest_arrs = Array.of_list (take_rests [] n_rest) in
            if Array.length scratch.s_touched < size * n_rest
@@ -3632,7 +3818,7 @@ let leaf_info idx ~pooled n_docs weights need_occ
            in
            List.iteri
              (fun i token ->
-               let arr = rest_arrs.(i) in
+               let bufs, offs = rest_arrs.(i) in
                let is_last = i = n_rest - 1 in
                if is_last && prefix_last then begin
                  let plen = String.length token in
@@ -3641,14 +3827,44 @@ let leaf_info idx ~pooled n_docs weights need_occ
                      match postings_of idx tok with
                      | None -> ()
                      | Some cell -> begin
-                       let rec go = function
-                         | [] -> ()
-                         | (_, did, per_col) :: rest_entries ->
-                             if arr.(did) = [] then touch did;
-                             arr.(did) <- per_col @ arr.(did);
-                             go rest_entries
-                       in
-                       go !cell
+                       let buf = cell.p_buf in
+                       let at = ref 0 in
+                       while !at < cell.p_len do
+                         let did = buf.(!at) in
+                         let entry_len = buf.(!at + 1) in
+                         if entry_len > 2 then begin
+                           if offs.(did) < 0 then begin
+                             touch did;
+                             bufs.(did) <- buf;
+                             offs.(did) <- !at
+                           end
+                           else begin
+                             (* merge column segments of
+                                two prefix-matched tokens
+                                for one doc into a fresh
+                                entry buffer *)
+                             let old_buf = bufs.(did) in
+                             let old_off = offs.(did) in
+                             let old_len =
+                               old_buf.(old_off + 1)
+                             in
+                             let merged =
+                               Array.make
+                                 (old_len + entry_len - 2)
+                                 0
+                             in
+                             Array.blit old_buf old_off
+                               merged 0 old_len;
+                             Array.blit buf (!at + 2) merged
+                               old_len (entry_len - 2);
+                             merged.(1) <-
+                               old_len + entry_len - 2;
+                             bufs.(did) <- merged;
+                             offs.(did) <- 0
+                           end
+                         end;
+                         at := !at + entry_len
+                       done
                      end)
                    (tokens_with_prefix idx token plen)
                end
@@ -3656,14 +3872,17 @@ let leaf_info idx ~pooled n_docs weights need_occ
                  match postings_of idx token with
                  | None -> ()
                  | Some cell ->
-                     let rec go = function
-                       | [] -> ()
-                       | (_, did, per_col) :: rest_entries ->
-                           touch did;
-                           arr.(did) <- per_col;
-                           go rest_entries
-                     in
-                     go !cell
+                     let buf = cell.p_buf in
+                     let at = ref 0 in
+                     while !at < cell.p_len do
+                       let did = buf.(!at) in
+                       touch did;
+                       if buf.(!at + 1) > 2 then begin
+                         bufs.(did) <- buf;
+                         offs.(did) <- !at
+                       end;
+                       at := !at + buf.(!at + 1)
+                     done
                end)
              rest;
            let phrase_len = n_rest + 1 in
@@ -3672,84 +3891,96 @@ let leaf_info idx ~pooled n_docs weights need_occ
               allocated per candidate *)
            let rec rest_matches did col start j =
              j >= n_rest
-             || (per_col_mem col (start + j + 1)
-                   rest_arrs.(j).(did)
+             || (let bufs, offs = rest_arrs.(j) in
+                 per_col_mem col (start + j + 1) bufs.(did)
+                   offs.(did)
                  && rest_matches did col start (j + 1))
-           and per_col_mem col pos = function
-             | [] -> false
-             | (c, ps) :: rest ->
-                 (c = col && List.mem pos ps)
-                 || per_col_mem col pos rest
+           and per_col_mem col pos buf base =
+             let at = ref (base + 2) in
+             let len = base + buf.(base + 1) in
+             let found = ref false in
+             while (not !found) && !at < len do
+               let c = buf.(!at) in
+               let n_pos = buf.(!at + 1) in
+               if c = col then begin
+                 let i = ref 0 in
+                 while
+                   (not !found) && !i < n_pos
+                   && buf.(!at + 2 + !i) <= pos
+                 do
+                   if buf.(!at + 2 + !i) = pos then
+                     found := true;
+                   incr i
+                 done
+               end;
+               at := !at + 2 + n_pos
+             done;
+             !found
            in
-           let rec phrase_cols did occs weighted kept_any =
-             function
-             | [] -> if kept_any then weighted else nan
-             | (col, starts) :: rest_cols ->
-                 if col_kept col then
-                   phrase_starts did occs weighted kept_any
-                     col starts rest_cols
-                 else
-                   phrase_cols did occs weighted kept_any
-                     rest_cols
-           and phrase_starts did occs weighted kept_any col
-               starts rest_cols =
-             match starts with
-             | [] ->
-                 phrase_cols did occs weighted kept_any
-                   rest_cols
-             | start :: starts_rest ->
-                 if (not initial) || start = 0 then begin
-                   if rest_matches did col start 0 then begin
-                     if need_occ then
-                       occs :=
-                         (col, start, phrase_len) :: !occs;
-                     phrase_starts did occs
-                       (weighted +. weight_of col)
-                       true col starts_rest rest_cols
+           let phrase_tf did occs buf base =
+             let weighted = ref 0.0 in
+             let kept_any = ref false in
+             let at = ref (base + 2) in
+             let len = base + buf.(base + 1) in
+             while !at < len do
+               let col = buf.(!at) in
+               let n_pos = buf.(!at + 1) in
+               if col_kept col then begin
+                 let w = weight_of col in
+                 for i = 0 to n_pos - 1 do
+                   let start = buf.(!at + 2 + i) in
+                   if (not initial) || start = 0 then begin
+                     if rest_matches did col start 0 then begin
+                       if need_occ then
+                         occs :=
+                           (col, start, phrase_len) :: !occs;
+                       weighted := !weighted +. w;
+                       kept_any := true
+                     end
                    end
-                   else
-                     phrase_starts did occs weighted kept_any
-                       col starts_rest rest_cols
-                 end
-                 else
-                   phrase_starts did occs weighted kept_any
-                     col starts_rest rest_cols
+                 done
+               end;
+               at := !at + 2 + n_pos
+             done;
+             if !kept_any then !weighted else nan
            in
-           let rec go_docs = function
-             | [] -> ()
-             | (_, did, per_col) :: rest_docs ->
-                 let rec all_present j =
-                   j >= n_rest
-                   || (rest_arrs.(j).(did) <> []
-                       && all_present (j + 1))
-                 in
-                 if all_present 0 then begin
-                   let occs =
-                     if need_occ then ref [] else dummy_occs
-                   in
-                   let weighted =
-                     phrase_cols did occs 0.0 false per_col
-                   in
-                   if weighted = weighted then begin
-                     if Bytes.unsafe_get present did = '\000'
-                     then begin
-                       Bytes.unsafe_set present did '\001';
-                       doc_ids.(!doc_count) <- did;
-                       incr doc_count
-                     end;
-                     tf.(did) <- weighted;
-                     if need_occ then
-                       occ_arr.(did) <- List.rev !occs
-                   end
+           let first_buf = first_cell.p_buf in
+           let at = ref 0 in
+           while !at < first_cell.p_len do
+             let did = first_buf.(!at) in
+             let rec all_present j =
+               j >= n_rest
+               || (snd rest_arrs.(j)).(did) >= 0
+                  && all_present (j + 1)
+             in
+             if all_present 0 then begin
+               let occs =
+                 if need_occ then ref [] else dummy_occs
+               in
+               let weighted =
+                 phrase_tf did occs first_buf !at
+               in
+               if weighted = weighted then begin
+                 if Bytes.unsafe_get present did = '\000'
+                 then begin
+                   Bytes.unsafe_set present did '\001';
+                   doc_ids.(!doc_count) <- did;
+                   incr doc_count
                  end;
-                 go_docs rest_docs
-           in
-           go_docs !first_cell;
+                 tf.(did) <- weighted;
+                 if need_occ then
+                   occ_arr.(did) <- List.rev !occs
+               end
+             end;
+             at := !at + first_buf.(!at + 1)
+           done;
            (* clear and return the rest arrays *)
            for k = 0 to !touched_count - 1 do
              let did = touched.(k) in
              for j = 0 to n_rest - 1 do
-               rest_arrs.(j).(did) <- []
+               let bufs, offs = rest_arrs.(j) in
+               bufs.(did) <- [||];
+               offs.(did) <- -1
              done
            done;
            scratch.s_rests <-
