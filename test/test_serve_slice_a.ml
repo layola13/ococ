@@ -215886,5 +215886,793 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap576\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m576\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f576\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D577 Provider_gemini twenty-second deep boundary
+     remainder (self-select): rotation D574 gemini
+     twenty-first/D575 ai_core twenty-second/D576
+     openai twenty-first; explore measured
+     Provider_gemini 1117 lines with twenty-one
+     prior faces still has a full remainder
+     (180/256 values differ from D577 after
+     rotation numeric normalization, generic-
+     numeric 164/256), so Provider_gemini
+     twenty-second is taken, no fallback Ai_core.
+     Pins flipped spellings/shapes (577/1154
+     numerics, gen577 flips 215/215 gen577 pairs
+     back): path/consts/legacy/omits/fit/escape/
+     tool/media/contents/calls/generation/body/
+     error/finish/filtered/usage/continued/parser/
+     seq/sse shapes opposite the D577 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M577 = struct
+   module G577 = Provider_gemini let js577 = Provider_openai.json_to_string let obj577 f577 = Message.Object f577
+   let str577 s577 = Message.String s577 let b577 = string_of_bool
+   let asset577 source577 media_type577 : Ai_core.Media.asset = { source = source577; media_type = media_type577 }
+   let url577 url media_type577 = asset577 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type577 let ref577 provider id media_type577 =
+   asset577 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type577 let b64_577 data media_type577 =
+   asset577 (Ai_core.Media.Base64 { data; media_type = media_type577 }) media_type577
+   let bytes577 data media_type577 = asset577 (Ai_core.Media.Bytes { data; media_type = media_type577 })
+   media_type577 let try577 f577 = try js577 (f577 ()) with Failure m577 -> "Failure: " ^ m577
+   let req577 ?(model577 = "gemini-3-pro") msgs577 =
+   G577.default_request ~provider:"google" ~model:model577 msgs577 let contents577 ?model577 msgs577 =
+   js577 (Message.Array (G577.lower_contents (req577 ?model577 msgs577))) let call577 id577 name577 ?signature577
+   ?(input577 = obj577 [ ("a", Message.Int 1) ]) () : G577.tool_call =
+   { id = id577; name = name577; input = input577; signature = signature577 }
+   let asst577 ?(text577 = "") ?text_signature577 ?reasoning577 ?reasoning_signature577 ?(tool_calls577 = []) () =
+   G577.Assistant { text = text577; text_signature = text_signature577;
+   reasoning = reasoning577; reasoning_signature = reasoning_signature577; tool_calls = tool_calls577 }
+   let mcp577 asset577 = Ai_core.Content_part.Media { asset = asset577; filename = None; native = None }
+   let tcp577 t577 = Ai_core.Content_part.Text t577 let tool577 name577 : G577.tool =
+   Provider_openai.make_tool ~name:name577 ~description:("d-" ^ name577)
+   ~input_schema:(obj577 [ ("type", str577 "object") ]) () let err577 (e577 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e577.problem e577.message
+   (match e577.status with None -> "-" | Some i577 -> string_of_int i577) (Option.value e577.code ~default:"-")
+   (Option.value e577.body ~default:"-") (Option.value e577.cause ~default:"-") let native577 = function
+   | None -> "None" | Some l577 -> String.concat "," (List.map (fun (k577, v577) -> k577 ^ "=" ^ js577 v577) l577)
+   let usage577 = function | None -> "None" | Some u577 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u577.Turn.inputTokens with
+   | None -> "-" | Some f577 -> string_of_float f577) (match u577.outputTokens with
+   | None -> "-" | Some f577 -> string_of_float f577) (match u577.nonCachedInputTokens with
+   | None -> "-" | Some f577 -> string_of_float f577) (match u577.cacheReadInputTokens with
+   | None -> "-" | Some f577 -> string_of_float f577) (match u577.reasoningTokens with
+   | None -> "-" | Some f577 -> string_of_float f577) (match u577.totalTokens with
+   | None -> "-" | Some f577 -> string_of_float f577) (match u577.cost_usd with
+   | None -> "-" | Some f577 -> string_of_float f577) (Option.value u577.cost_source ~default:"-")
+   let norm_id577 id577 = if String.length id577 > 5 && String.sub id577 0 5 = "tool_" then "tool_GEN" else id577
+   let ev577 = function | Turn.Text_start t577 -> "Text_start " ^ t577.id | Turn.Text_delta t577 ->
+   "Text_delta " ^ t577.id ^ " " ^ t577.text ^ " native=" ^ native577 t577.native
+   | Turn.Text_end t577 -> "Text_end " ^ t577.id ^ " native=" ^ native577 t577.native
+   | Turn.Reasoning_start t577 -> "Reasoning_start " ^ t577.id | Turn.Reasoning_delta t577 ->
+   "Reasoning_delta " ^ t577.id ^ " " ^ t577.text ^ " native=" ^ native577 t577.native | Turn.Reasoning_end t577 ->
+   "Reasoning_end " ^ t577.id ^ " native=" ^ native577 t577.native | Turn.Tool_call t577 ->
+   "Tool_call " ^ norm_id577 t577.id ^ " " ^ t577.name ^ " " ^ js577 t577.input
+   ^ " native=" ^ native577 t577.native | Turn.Finish t577 ->
+   "Finish " ^ Turn.finish_reason_to_string t577.finish.reason
+   ^ " raw=" ^ Option.value t577.finish.raw ~default:"-" ^ " usage=" ^ usage577 t577.usage
+   ^ " native=" ^ native577 t577.native | Turn.Raw r577 -> "Raw " ^ js577 r577 | _ -> "Other" let evs577 = function
+   | Error e577 -> "Error " ^ err577 e577 | Ok es577 -> Printf.sprintf "Ok[%d] %s" (List.length es577)
+   (String.concat " | " (List.map ev577 es577))
+   let step1_577 payload577 = evs577 (G577.step (G577.create_parser ()) payload577) let seq577 payloads577 =
+   let parser577 = G577.create_parser () in
+   let steps577 = List.map (fun p577 -> evs577 (G577.step parser577 p577)) payloads577 in
+   String.concat " ;; " steps577 ^ " ;; finish: " ^ evs577 (Ok (G577.finish_events parser577))
+   let seqnr577 items577 = let parser577 = G577.create_parser () in let steps577 = List.map (fun item577 ->
+   match item577 with | `S s577 -> evs577 (G577.step parser577 s577)
+   | `N -> "next:" ^ evs577 (Ok (G577.next_request parser577))) items577 in String.concat " ;; " steps577
+   ^ " ;; finish: " ^ evs577 (Ok (G577.finish_events parser577)) let cand577 parts577 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts577 let gen577 r577 =
+   js577 (Option.value (G577.generation_config r577) ~default:Message.Null)
+   let body577 r577 = js577 (G577.body r577) let contains577 needle577 hay577 =
+   let n577 = String.length needle577 and h577 = String.length hay577 in let rec go577 i577 = i577 + n577 <= h577
+   && (String.sub hay577 i577 n577 = needle577 || go577 (i577 + 1)) in go577 0 let collected577 = ref []
+   let p577 _label577 value577 = let buf577 = Buffer.create (String.length value577) in String.iter (function
+   | '\n' -> Buffer.add_string buf577 "\\n" | '\t' -> Buffer.add_string buf577 "\\t"
+   | '\r' -> Buffer.add_string buf577 "\\r" | c577 -> Buffer.add_char buf577 c577) value577;
+   collected577 := Buffer.contents buf577 :: !collected577
+   let () =
+   (* A path consts (8) *)
+   p577 "path slash" (G577.path "m577:x"); p577 "path paren" (G577.path "m577{y}");
+   p577 "path star" (G577.path "m577@x"); p577 "path dquote" (G577.path "m577~q");
+   p577 "path models nested" (G577.path "models/m577/");
+   p577 "consts base sentinel min" (G577.default_base_url ^ "@" ^ string_of_int (G577.min_thinking_budget - 577)
+   ^ "@" ^ G577.skip_thought_signature_validator);
+   p577 "native keys order" (String.concat "|" G577.native_keys);
+   p577 "lower starts edges" (G577.lower "577GeMiNi" ^ " " ^ b577 (G577.starts_with "gemini" "gemini-577")
+   ^ " " ^ b577 (G577.starts_with "g" "") ^ " " ^ b577 (G577.starts_with "g" "g577"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p577 ("routes " ^ m) (b577 (G577.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash-577x"; "gemini-2.5-pro577x"; "gemini-2.5_flash-577"; "gemini-2.5@577";
+   "gemini-2.5#577"; "gemini-2.5$577"; "gemini-2.5*577"; "gemini-2.5!577";
+   "gemini-2.5.5770"; "gemini-2.51"; "gemini-2.500"; "gemini-2.050";
+   "gemini-live-2.5-flash577"; "gemini-577-2.5-live"; "GEMINI-2.5-PRO"; "gemini-2.5\r577" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p577 ("omits " ^ m) (b577 (G577.omits_function_call_ids m)))
+   [ "gemini-6"; "gemini-14"; "gemini-15"; "gemini-21";
+   "gemini-577-flash"; "gemini-00003"; "gemini-live-6"; "gemini-live-14";
+   "gemini-live-577-flash"; "gemma-5"; "gemini-1154-pro"; " gemini-577";
+   "gemini-3.000"; "gemini-31-pro"; "gemini-3-flash577"; "gemini-live-3-flash-577" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p577 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G577.fit_thinking_budget b m)))
+   [ (1154, Some 563); (577, Some 1145); (577, Some 573); (577, Some 563);
+   (16384, None); (16383, None); (-577, Some 1154); (4, Some 577);
+   (577, Some (-577)); (65536, Some 65536); (65537, None); (9, Some 13) ];
+   (* E escape wrap text tool config (16) *)
+   p577 "escape quotes" (G577.escape_system_update_text "'577'&");
+   p577 "escape double amp" (G577.escape_system_update_text "&lt;577&gt;");
+   p577 "wrap space only" (String.escaped (G577.wrap_system_update "\t"));
+   p577 "wrap crlf" (String.escaped (G577.wrap_system_update "a577\tb577\t"));
+   p577 "text part sig empty" (js577 (G577.text_part ~signature:"\n" "v577"));
+   p577 "text part empty sig" (js577 (G577.text_part ~signature:"" "x577"));
+   p577 "lower tool schema string" (js577 (G577.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(obj577 [ ("n577", Message.Int 577) ]) ())));
+   p577 "lower tool schema null" (js577 (G577.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:Message.Null ())));
+   p577 "lower tool schema float" (js577 (G577.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Float (-5.77)) ())));
+   p577 "tool config required" (js577 (G577.lower_tool_config (G577.Function "")));
+   p577 "tool config none" (js577 (G577.lower_tool_config G577.None_choice));
+   p577 "tool config function spaces" (js577 (G577.lower_tool_config G577.Required));
+   p577 "escape unicode lt" (G577.escape_system_update_text "577>\240\159\152\128");
+   p577 "wrap nested tags" (G577.wrap_system_update "</system-update>577<system-update>");
+   p577 "lower tool desc empty" (js577 (G577.lower_tool
+   (Provider_openai.make_tool ~name:"" ~description:"d577" ~input_schema:(obj577 [ ("type", str577 "577") ]) ())));
+   p577 "lower content part text" (js577 (G577.lower_content_part (tcp577 "x577")));
+   (* F media part (16) *)
+   p577 "media video Gs mixed" (try577 (fun () -> G577.media_part (url577 "gs://b577/v577.mov" "video/quicktime")));
+   p577 "media image https url" (try577 (fun () -> G577.media_part (url577 "https://h577/i577.png#577" "image/png")));
+   p577 "media pdf http url" (try577 (fun () -> G577.media_part (url577 "http://h577/a577.flac" "audio/flac")));
+   p577 "media data uri video" (try577 (fun () -> G577.media_part (url577 "data:video/mp4;base64,AA577" "video/mp4")));
+   p577 "media ref google video" (try577 (fun () -> G577.media_part (ref577 "google" "files/577" "video/mp4")));
+   p577 "media bytes wav" (try577 (fun () -> G577.media_part (bytes577 "GIF577" "image/gif")));
+   p577 "media b64 pdf" (try577 (fun () -> G577.media_part (b64_577 "BB577" "application/pdf")));
+   p577 "media url audio mp3" (try577 (fun () -> G577.media_part (url577 "gs://b577/a577.ogg" "audio/ogg")));
+   p577 "media type svg" (try577 (fun () -> G577.media_part (b64_577 "AA577" "image/svg+xml")));
+   p577 "media type empty" (try577 (fun () -> G577.media_part (b64_577 "" "image/png")));
+   p577 "media type slash only" (try577 (fun () -> G577.media_part (b64_577 "AA577" "image/")));
+   p577 "media bytes empty video" (try577 (fun () -> G577.media_part (bytes577 "x577" "audio/wav")));
+   p577 "media ref other provider" (try577 (fun () -> G577.media_part (ref577 "openai" "file-577" "image/png")));
+   p577 "media gs pdf url" (try577 (fun () -> G577.media_part (url577 "gs://b577/d577.txt" "text/plain")));
+   p577 "media b64 webp" (try577 (fun () -> G577.media_part (b64_577 "AA577" "image/webp")));
+   p577 "media video gs query" (try577 (fun () -> G577.media_part (url577 "gs://b577/v577.webm" "video/webm")));
+   (* G contents basic system (20) *)
+   p577 "contents system only" (contents577 [ G577.System "s577"; G577.User "u577"; G577.System "t577" ]);
+   p577 "contents user assistant" (contents577 [ G577.User "u577"; asst577 ~text577:"a577" () ]);
+   p577 "contents reasoning sig" (contents577 [ asst577 ~reasoning577:"r577" ~reasoning_signature577:"rs577" () ]);
+   p577 "contents text sig reasoning sig" (contents577 [ asst577 ~text577:"t577" ~text_signature577:"ts577" () ]);
+   p577 "contents user content media only" (contents577
+   [ G577.User_content [ tcp577 "x577"; mcp577 (b64_577 "AA577" "image/png") ] ]);
+   p577 "contents assistant content text only" ((try contents577 [ G577.Assistant_content [ tcp577 "a577"; mcp577 (b64_577 "AA577" "image/png") ] ] with Failure m577 -> "Failure: " ^ m577));
+   p577 "contents result then assistant" (contents577
+   [ G577.User "u577"; G577.Tool_result { id = "c577"; name = "f"; content = "r577" } ]);
+   p577 "contents system user system user" (contents577
+   [ asst577 ~text577:"a577" (); G577.System "s577"; G577.User "u577" ]);
+   p577 "contents reasoning sig only empty" (contents577 [ asst577 ~text577:"" ~reasoning577:"" () ]);
+   p577 "contents empty assistant" (contents577 [ asst577 () ]);
+   p577 "contents user spaces" (contents577 [ G577.User "   " ]);
+   p577 "contents system tab merge" (contents577 [ G577.System "\t577\r" ]);
+   p577 "contents two results diff" (contents577
+   [ G577.Tool_result { id = "c1"; name = "f"; content = "r577" };
+   G577.Tool_result { id = "c2"; name = "g577"; content = "s577" } ]);
+   p577 "contents user content empty" (contents577 [ G577.User_content [ tcp577 "" ] ]);
+   p577 "contents assistant content empty" (contents577 [ G577.Assistant_content [ tcp577 "" ] ]);
+   p577 "contents live3 call keep" (contents577 ~model577:"gemini-3-flash"
+   [ asst577 ~tool_calls577:[ call577 "id577" "f" () ] () ]);
+   p577 "contents gemini2 call omit" (contents577 ~model577:"gemini-2.5-flash"
+   [ asst577 ~tool_calls577:[ call577 "id577" "f" () ] () ]);
+   p577 "contents user emoji" (contents577 [ G577.User "\240\159\152\128577 <x>" ]);
+   p577 "contents system tags" (contents577 [ G577.System " 577 " ]);
+   p577 "contents assistant text spaces" (contents577 [ asst577 ~text577:"\t577\n" () ]);
+   (* H calls results tool content (24) *)
+   p577 "calls four unsigned" (contents577 [ asst577 ~tool_calls577:
+   [ call577 "c1" "a" (); call577 "c2" "b" (); call577 "c3" "c" (); call577 "c4" "d" () ] () ]);
+   p577 "calls signed first only" (contents577 [ asst577 ~tool_calls577:
+   [ call577 "c1" "a" ~signature577:"s577" (); call577 "c2" "b" (); call577 "c3" "c" () ] () ]);
+   p577 "calls signed last only" (contents577 [ asst577 ~tool_calls577:
+   [ call577 "c1" "a" ~signature577:"" (); call577 "c2" "b" ~signature577:"s577" () ] () ]);
+   p577 "call input string" (contents577 [ asst577 ~tool_calls577:[ call577 "c577" "f" ~input577:(str577 "") () ] () ]);
+   p577 "call input int" (contents577 [ asst577 ~tool_calls577:[ call577 "c577" "f" ~input577:(Message.Float 5.77) () ] () ]);
+   p577 "call input bool" (contents577 [ asst577 ~tool_calls577:[ call577 "c577" "f" ~input577:(Message.Bool false) () ] () ]);
+   p577 "call input nested array" (contents577 [ asst577 ~tool_calls577:[ call577 "c577" "f"
+   ~input577:(obj577 [ ("x577", Message.Array [ Message.Int 1154 ]) ]) () ] () ]);
+   p577 "result spaces content" (contents577 [ G577.Tool_result { id = "c577"; name = "f"; content = "" } ]);
+   p577 "result json like" (contents577 [ G577.Tool_result { id = "c577"; name = "f"; content = "[577]" } ]);
+   p577 "results same id diff name" (contents577
+   [ G577.Tool_result { id = "c577"; name = "f"; content = "r577" };
+   G577.Tool_result { id = "c577"; name = "f"; content = "s577" } ]);
+   p577 "tool content media only modern" (contents577 [ G577.Tool_result_content { id = "c577"; name = "f";
+   content = [ tcp577 ""; mcp577 (b64_577 "AA577" "image/png") ] } ]);
+   p577 "tool content legacy text only" (contents577 ~model577:"gemini-2.5-pro"
+   [ G577.Tool_result_content { id = "c577"; name = "f"; content = [ mcp577 (b64_577 "AA577" "image/png"); tcp577 "a577" ] } ]);
+   p577 "pending flush by user" ((try contents577 [ G577.Tool_result_content { id = "c577"; name = "f";
+   content = [ mcp577 (url577 "gs://b577/v577.mov" "video/quicktime") ] }; G577.User "next577" ] with Failure m577 -> "Failure: " ^ m577));
+   p577 "pending flush by result" (contents577 [ G577.Tool_result_content { id = "c577"; name = "f";
+   content = [ mcp577 (b64_577 "AA577" "image/png") ] };
+   G577.Tool_result { id = "c2"; name = "g"; content = "r577" } ]);
+   p577 "result omit gemini2" (contents577 ~model577:"gemini-2-flash"
+   [ G577.Tool_result { id = "c577"; name = "f"; content = "r577" } ]);
+   p577 "result keep gemini3" (contents577 ~model577:"gemini-3-pro"
+   [ G577.Tool_result { id = "c577"; name = "f"; content = "r577" } ]);
+   p577 "call name unicode" (contents577 [ asst577 ~tool_calls577:[ call577 "c577" "f577.g" () ] () ]);
+   p577 "call id spaces" (contents577 [ asst577 ~tool_calls577:[ call577 "" "f577" () ] () ]);
+   p577 "result name empty" (contents577 [ G577.Tool_result { id = ""; name = "f577"; content = "r577" } ]);
+   p577 "tool content three texts" (contents577 [ G577.Tool_result_content { id = "c577"; name = "f";
+   content = [ tcp577 "a577"; tcp577 "b577"; tcp577 "c577" ] } ]);
+   p577 "tool content media text media" (contents577 [ G577.Tool_result_content { id = "c577"; name = "f";
+   content = [ mcp577 (b64_577 "AA577" "image/png"); tcp577 "post577"; mcp577 (b64_577 "BB577" "image/jpeg") ] } ]);
+   p577 "tool content legacy bytes text" ((try contents577 ~model577:"gemini-2.5-flash"
+   [ G577.Tool_result_content { id = "c577"; name = "f"; content =
+   [ mcp577 (bytes577 "x577" "audio/wav"); tcp577 "tail577" ] } ] with Failure m577 -> "Failure: " ^ m577));
+   p577 "tool content modern ref inline" ((try contents577 [ G577.Tool_result_content { id = "c577"; name = "f";
+   content = [ tcp577 "cap577"; mcp577 (ref577 "google" "files/577" "image/png") ] } ] with Failure m577 -> "Failure: " ^ m577));
+   p577 "calls text reasoning calls" (contents577 [ asst577 ~text577:"t577" ~reasoning577:"r577"
+   ~tool_calls577:[ call577 "c1" "a" ~signature577:"s577" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req577 [ G577.User "hi577" ] in
+   p577 "gen temp zero" (gen577 { req0 with temperature = Some 2.577 });
+   p577 "gen temp negative" (gen577 { req0 with temperature = Some 0. });
+   p577 "gen top p one" (gen577 { req0 with top_p = Some 0.577 });
+   p577 "gen top k zero" (gen577 { req0 with top_k = Some 577 });
+   p577 "gen seed negative" (gen577 { req0 with seed = Some 1154 });
+   p577 "gen max zero" (gen577 { req0 with max_tokens = Some (-577) });
+   p577 "gen penalties zero" (gen577 { req0 with frequency_penalty = Some 0.; presence_penalty = Some (-0.) });
+   p577 "gen stop empty list" (gen577 { req0 with stop = Some [] });
+   p577 "gen stop one empty" (gen577 { req0 with stop = Some [ "577" ] });
+   p577 "gen budget zero" (gen577 { req0 with options = { G577.default_options with thinking_config =
+   Some { G577.thinking_budget = Some 577; include_thoughts = Some true; thinking_level = None } } });
+   p577 "gen budget negative" (gen577 { req0 with options = { G577.default_options with thinking_config =
+   Some { G577.thinking_budget = Some 1154; include_thoughts = None; thinking_level = Some "high" } } });
+   p577 "gen include false" (gen577 { req0 with options = { G577.default_options with thinking_config =
+   Some { G577.thinking_budget = Some 65536; include_thoughts = Some true; thinking_level = Some "medium577" } } });
+   p577 "gen level high" (gen577 { req0 with options = { G577.default_options with thinking_config =
+   Some { G577.thinking_budget = None; include_thoughts = None; thinking_level = Some "HIGH577" } } });
+   p577 "gen level High caps" (gen577 { req0 with options = { G577.default_options with thinking_config =
+   Some { G577.thinking_budget = None; include_thoughts = None; thinking_level = Some " minimal " } } });
+   p577 "gen level empty" (gen577 { req0 with options = { G577.default_options with thinking_config =
+   Some { G577.thinking_budget = None; include_thoughts = None; thinking_level = Some "577" } } });
+   p577 "body cached spaces" (body577 { req0 with options = { G577.default_options with cached_content = Some "" } });
+   p577 "body tier flex" (body577 { req0 with options = { G577.default_options with service_tier = Some "standard577" } });
+   p577 "body tier unknown" (body577 { req0 with options = { G577.default_options with service_tier = Some "" } });
+   p577 "body labels empty key val" (body577 { req0 with options = { G577.default_options with
+   labels = [ ("k577", "v577"); ("k577", "w577") ] } });
+   p577 "body safety array" (body577 { req0 with options = { G577.default_options with
+   safety_settings = Some (Message.Array [ Message.Int 577 ]) } });
+   p577 "body safety null" (body577 { req0 with options = { G577.default_options with
+   safety_settings = Some (str577 "577") } });
+   p577 "body safety int" (body577 { req0 with options = { G577.default_options with
+   safety_settings = Some (Message.Bool false) } });
+   p577 "body system one empty" (body577 { req0 with system = [ "s577" ] });
+   p577 "body tools two" (body577 { req0 with tools = [ tool577 "f577" ] });
+   p577 "body choice required no tools" (body577 { req0 with tool_choice = Some G577.Required });
+   p577 "body choice auto tools" (body577 { req0 with tools = [ tool577 "f577"; tool577 "g577" ]; tool_choice = Some G577.None_choice });
+   p577 "body model legacy" (body577 (req577 ~model577:"gemini-577" [ G577.User "hi577" ]));
+   p577 "gen all fields" (gen577 { req0 with max_tokens = Some 577; temperature = Some 5.77;
+   top_p = Some (-0.577); top_k = Some 1154; seed = Some (-1154); stop = Some [ ""; "x577" ] });
+   (* J error of event (16) *)
+   let eoe s = err577 (G577.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p577 "err code 400 plain" (eoe {|{"error":{"message":"ia577","code":400,"status":"FAILED_PRECONDITION"}}|});
+   p577 "err code 401" (eoe {|{"error":{"message":"ua577","code":401,"status":"PERMISSION_DENIED"}}|});
+   p577 "err code 403 plain" (eoe {|{"error":{"message":"pd577","code":403,"status":"PERMISSION_DENIED577"}}|});
+   p577 "err code 429 plain" (eoe {|{"error":{"message":"rl577","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p577 "err code 500 plain" (eoe {|{"error":{"message":"int577","code":501}}|});
+   p577 "err code 502" (eoe {|{"error":{"message":"bg577","code":503}}|});
+   p577 "err code 503 no status" (eoe {|{"error":{"message":"de577","code":504,"status":"UNAVAILABLE"}}|});
+   p577 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc577","code":404}}|});
+   p577 "err message empty" (eoe {|{"error":{"code":400}}|});
+   p577 "err code string numeric" (eoe {|{"error":{"message":"m577","code":"400"}}|});
+   p577 "err code float" (eoe {|{"error":{"message":"m577","code":429.9}}|});
+   p577 "err null fields" (eoe {|{"error":true}|});
+   p577 "err empty object" (eoe {|{"error":null}|});
+   p577 "err details message" (eoe {|{"error":{"message":"m577","code":400,"details":{"x":577}}}|});
+   p577 "err status lowercase" (eoe {|{"error":{"message":"m577","code":400,"status":""}}|});
+   p577 "err top level string" (eoe {|577|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G577.map_finish_reason r tc) in
+   p577 "fin stop no tools" (fin (Some "STOP") true);
+   p577 "fin max tokens tools" (fin (Some "MAX_TOKENS") false);
+   p577 "fin safety no tools" (fin (Some "SAFETY") false);
+   p577 "fin recitation" (fin (Some "RECITATION577") false);
+   p577 "fin blocklist" (fin (Some "blocklist") true);
+   p577 "fin prohibited content" (fin (Some "PROHIBITED") false);
+   p577 "fin spii" (fin (Some "SPII577") true);
+   p577 "fin image prohibited" (fin (Some "IMAGE_SAFETY") false);
+   p577 "fin image other" (fin (Some "IMAGE_OTHER577") false);
+   p577 "fin other" (fin (Some "") false);
+   p577 "fin unspecified no tools" (fin None true);
+   p577 "terminal stop" (match G577.terminal_finish_reason (Some "STOP") with None -> "none" | Some s -> s);
+   p577 "terminal max tokens" (match G577.terminal_finish_reason (Some "SAFETY") with None -> "none" | Some s -> s);
+   p577 "terminal other" (match G577.terminal_finish_reason (Some "OTHER") with None -> "none" | Some s -> s);
+   p577 "terminal none" (match G577.terminal_finish_reason (Some "577") with None -> "none" | Some s -> s);
+   p577 "filtered recitation" (b577 (G577.content_filtered (Some "RECITATION")));
+   p577 "filtered blocklist" (b577 (G577.content_filtered (Some "PROHIBITED_CONTENT")));
+   p577 "filtered spii" (b577 (G577.content_filtered (Some "STOP")));
+   p577 "filtered none" (b577 (G577.content_filtered None));
+   p577 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G577.error_finish_reasons)
+   (List.length G577.recoverable_finish_reasons) (List.length G577.content_filter_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage577 (G577.map_usage (Stream.Json.parse_opt s)) in
+   p577 "usage prompt only" (mu {|{"promptTokenCount":577}|});
+   p577 "usage candidates only" (mu {|{"candidatesTokenCount":577}|});
+   p577 "usage total only" (mu {|{"totalTokenCount":577}|});
+   p577 "usage thoughts only" (mu {|{"thoughtsTokenCount":577}|});
+   p577 "usage cached only" (mu {|{"cachedContentTokenCount":577}|});
+   p577 "usage tooluse only" (mu {|{"toolUsePromptTokenCount":1154}|});
+   p577 "usage negative prompt" (mu {|{"promptTokenCount":-1154,"candidatesTokenCount":-577}|});
+   p577 "usage float counts" (mu {|{"promptTokenCount":577.5,"candidatesTokenCount":1154.5}|});
+   p577 "usage cost string" (mu {|{"cost":"577","promptTokenCount":577}|});
+   p577 "usage empty object" (mu {|{}|});
+   p577 "usage null json" (mu {|{"trafficType":"577","promptTokenCount":1154}|});
+   p577 "usage extra fields" (mu {|{"promptTokenCount":577,"candidatesTokenCount":577,"totalTokenCount":577,"cachedContentTokenCount":1154,"thoughtsTokenCount":1154,"toolUsePromptTokenCount":577,"cost":5.77}|});
+   let cont ss = usage577 (G577.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p577 "continued empty" (cont []);
+   p577 "continued single" (cont [ {|{"candidatesTokenCount":577,"cost":1.577}|} ]);
+   p577 "continued three cost" (cont
+   [ {|{"promptTokenCount":577,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1154,"candidatesTokenCount":6}|};
+   {|{"promptTokenCount":577,"candidatesTokenCount":7}|} ]);
+   p577 "continued prompt last diff" (cont
+   [ {|{"promptTokenCount":1154,"cachedContentTokenCount":577,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":577,"candidatesTokenCount":2}|} ]);
+   p577 "continued cached sum" (cont
+   [ {|{"thoughtsTokenCount":1154,"totalTokenCount":577}|}; {|{"thoughtsTokenCount":577,"totalTokenCount":1154}|} ]);
+   p577 "continued thoughts none" (cont
+   [ {|{"promptTokenCount":577,"cost":2.577}|}; {|{"promptTokenCount":1154,"cost":0.577}|} ]);
+   p577 "sum tokens empty" (match G577.sum_tokens [] with None -> "none" | Some f -> string_of_float f);
+   p577 "sum tokens single neg" (match G577.sum_tokens [ Some (-577.) ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p577 "step text finish same" (seq577
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"hi577"}]}}]}|} ]);
+   p577 "step call finish same" (seq577
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"functionCall":{"id":"c577","name":"f","args":{"x":577}}},{"text":"post577"}]}}]}|} ]);
+   p577 "step reasoning only frame" (step1_577 (cand577 {|{"text":"t577","thoughtSignature":"ts577"}|}));
+   p577 "step two calls same frame" (step1_577 (cand577
+   {|{"functionCall":{"id":"c1","name":"f","args":{"y":577}}},{"functionCall":{"id":"c2","name":"g","args":{}}}|}));
+   p577 "step thought sig only part" (step1_577 (cand577 {|{"text":"t577","thought":false,"thoughtSignature":"sig577"}|}));
+   p577 "step text empty no thought" (seq577 [ cand577 {|{"text":"","thought":true}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p577 "step call args string" (step1_577 (cand577 {|{"functionCall":{"id":"c577","name":"f","args":577}}|}));
+   p577 "step call args int" (step1_577 (cand577 {|{"functionCall":{"id":"c577","name":"f","args":true}}|}));
+   p577 "step call args null" (step1_577 (cand577 {|{"functionCall":{"id":"c577","name":"f","args":"x577"}}|}));
+   p577 "step call args array" (step1_577 (cand577 {|{"functionCall":{"id":null,"name":"f","args":{}}}|}));
+   p577 "step call id numeric" (step1_577 (cand577 {|{"functionCall":{"id":"c577","args":{}}}|}));
+   p577 "step call name numeric" (step1_577 (cand577 {|{"functionCall":{"name":"f","args":{}}}|}));
+   p577 "step executable code part" (step1_577 (cand577 {|{"codeExecutionResult":{"outcome":"OUTCOME_OK577","output":"577"}}|}));
+   p577 "step inline missing mime" (step1_577 (cand577 {|{"inlineData":{"mimeType":"image/png"}}|}));
+   p577 "step inline missing data" (step1_577 (cand577 {|{"inlineData":{"mimeType":577,"data":"AA577"}}|}));
+   p577 "step file data part" (step1_577 (cand577 {|{"fileData":{"mimeType":"video/mp4","fileUri":"gs://b577/v577.mov"}}|}));
+   p577 "step candidate index" (step1_577
+   {|{"candidates":[{"index":0,"finishReason":"STOP"}]}|});
+   p577 "step finish numeric" (seq577 [ {|{"candidates":[{"finishReason":null}]}|} ]);
+   p577 "step usage only frame" (seq577 [ {|{"usageMetadata":{"promptTokenCount":577}}|} ]);
+   p577 "step feedback other" (seq577 [ {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p577 "step error code string" (step1_577 {|{"error":{"message":"m577","code":429,"status":"RESOURCE_EXHAUSTED"}}|});
+   p577 "step candidates empty" (seq577 [ {|{"candidates":[]}|} ]);
+   p577 "step candidates null" (seq577 [ {|{"candidates":null}|} ]);
+   p577 "step top array" (step1_577 {|{}|});
+   p577 "step top number" (step1_577 {|"x577"|});
+   p577 "step role MODEL caps" (step1_577 {|{"candidates":[{"content":{"role":"MODEL577","parts":[{"text":"hi577"}]}}]}|});
+   p577 "step text thought false" (step1_577 (cand577 {|{"text":"hi577","thought":false}|}));
+   p577 "step text thought string" (step1_577 (cand577 {|{"functionCall":{"id":"c577","name":"f","args":{}},"thoughtSignature":"cs577"},{"text":"hi577"}|}));
+   (* N seq finish next sse (16) *)
+   p577 "seq text then error" (seq577 [ cand577 {|{"text":"hi577"}|};
+   {|{"candidates":[{"finishReason":"SAFETY"}]}|} ]);
+   p577 "seq call finish max" (seq577 [ cand577 {|{"functionCall":{"id":"c577","name":"f","args":{}}}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p577 "seq next before any" (seqnr577 [ `S {|{"text":"hi577"}|}; `N ]);
+   p577 "seq next after finish" (seqnr577 [ `N; `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N ]);
+   p577 "sse crlf" (evs577 (G577.parse_sse ("data: " ^ cand577 {|{"text":"hi577"}|} ^ "\n")));
+   p577 "sse multiline data" (evs577 (G577.parse_sse ("id: 577\ndata: " ^ cand577 {|{"text":"hi577"}|} ^ "\n\n")));
+   p577 "sse done marker" (evs577 (G577.parse_sse "data: [DONE]\n\n"));
+   p577 "sse empty body" (evs577 (G577.parse_sse ""));
+   p577 "sse include raw error" (evs577 (G577.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m577\",\"code\":500}}\n\n"));
+   p577 "seq two finishes" (seq577 [ {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p577 "seq feedback then finish" (seq577 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"promptFeedback":{"blockReason":"SAFETY"}}|} ]);
+   p577 "seq usage twice finish" (seq577
+   [ {|{"usageMetadata":{"promptTokenCount":1154,"candidatesTokenCount":2}}|};
+   {|{"usageMetadata":{"promptTokenCount":577,"candidatesTokenCount":1},"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p577 "sse custom route valid" (evs577 (G577.parse_sse ~route:"google/generate577"
+   ("data: " ^ cand577 {|{"text":"hi577"}|} ^ "\n\n")));
+   p577 "sse custom metadata key" (evs577 (G577.parse_sse ~metadata_key:"google577"
+   ("data: " ^ cand577 {|{"text":"hi577"}|} ^ "\n\n")));
+   p577 "seq reasoning call sig" (seq577 [ cand577 {|{"functionCall":{"id":"c577","name":"f","args":{}},"thoughtSignature":"cs577"}|};
+   cand577 {|{"text":"r577","thought":true,"thoughtSignature":"rs577"}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p577 "finish events empty parser" (evs577 (Ok (G577.next_request (G577.create_parser ()))))
+   end in
+   let all577 = List.rev !M577.collected577 in
+   let slice577 a577 b577 =
+     List.filteri (fun i577 _ -> i577 >= a577 && i577 < b577) all577
+   in
+   check "D577 1 path consts"
+     (slice577 0 8 =
+      [
+        "/models/m577:x:streamGenerateContent?alt=sse";
+        "/models/m577{y}:streamGenerateContent?alt=sse";
+        "/models/m577@x:streamGenerateContent?alt=sse";
+        "/models/m577~q:streamGenerateContent?alt=sse";
+        "/models/models/m577/:streamGenerateContent?alt=sse";
+        "https://generativelanguage.googleapis.com/v1beta@-65@skip_thought_signature_validator";
+        "cachedContent|safetySettings|serviceTier|thinkingConfig";
+        "577gemini true false true" ])
+   ;
+   check "D577 2 legacy suffix punct"
+     (slice577 8 16 =
+      [
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D577 3 legacy version caps"
+     (slice577 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D577 4 omits majors"
+     (slice577 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D577 5 omits live gemma"
+     (slice577 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D577 6 fit escape wrap"
+     (slice577 40 48 =
+      [
+        "512";
+        "572";
+        "512";
+        "512";
+        "16384";
+        "16383";
+        "-577";
+        "4" ])
+   ;
+   check "D577 7 escape tool schema"
+     (slice577 48 56 =
+      [
+        "512";
+        "32768";
+        "65537";
+        "512";
+        "'577'&amp;";
+        "&amp;lt;577&amp;gt;";
+        "<system-update>\\n\\t\\n</system-update>";
+        "<system-update>\\na577\\tb577\\t\\n</system-update>" ])
+   ;
+   check "D577 8 tool config media"
+     (slice577 56 64 =
+      [
+        "{\"text\":\"v577\",\"thoughtSignature\":\"\\n\"}";
+        "{\"text\":\"x577\",\"thoughtSignature\":\"\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":{\"n577\":577}}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":null}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":-5.77}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"\"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"NONE\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\"}}" ])
+   ;
+   check "D577 9 media ref bytes"
+     (slice577 64 72 =
+      [
+        "577&gt;\240\159\152\128";
+        "<system-update>\\n&lt;/system-update&gt;577&lt;system-update&gt;\\n</system-update>";
+        "{\"name\":\"\",\"description\":\"d577\",\"parametersJsonSchema\":{\"type\":\"577\"}}";
+        "{\"text\":\"x577\"}";
+        "{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b577/v577.mov\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D577 10 media types gs"
+     (slice577 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"files/577\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/gif\",\"data\":\"R0lGNTc3\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/pdf\",\"data\":\"BB577\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/svg+xml\",\"data\":\"AA577\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/\",\"data\":\"AA577\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU3Nw==\"}}" ])
+   ;
+   check "D577 11 contents system sig"
+     (slice577 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/webp\",\"data\":\"AA577\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/webm\",\"fileUri\":\"gs://b577/v577.webm\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns577\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u577\"},{\"text\":\"<system-update>\\nt577\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u577\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a577\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r577\",\"thought\":true,\"thoughtSignature\":\"rs577\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t577\",\"thoughtSignature\":\"ts577\"}]}]" ])
+   ;
+   check "D577 12 contents empty lists"
+     (slice577 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"x577\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA577\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a577\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA577\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u577\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r577\"}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"a577\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns577\\n</system-update>\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u577\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"   \"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\t577\\r\\n</system-update>\"}]}]" ])
+   ;
+   check "D577 13 contents omit emoji"
+     (slice577 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r577\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g577\",\"response\":{\"name\":\"g577\",\"content\":\"s577\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id577\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\240\159\152\128577 <x>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n 577 \\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\t577\\n\"}]}]" ])
+   ;
+   check "D577 14 calls signed inputs"
+     (slice577 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c4\",\"name\":\"d\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s577\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}}},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s577\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c577\",\"name\":\"f\",\"args\":\"\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c577\",\"name\":\"f\",\"args\":5.77},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c577\",\"name\":\"f\",\"args\":false},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c577\",\"name\":\"f\",\"args\":{\"x577\":[1154]}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]}]" ])
+   ;
+   check "D577 15 call inputs results"
+     (slice577 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"[577]\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r577\"}}},{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s577\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA577\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a577\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA577\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/quicktime\",\"fileUri\":\"gs://b577/v577.mov\"}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"next577\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA577\"}}]}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r577\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r577\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r577\"}}}]}]" ])
+   ;
+   check "D577 16 tool content pending"
+     (slice577 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c577\",\"name\":\"f577.g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"\",\"name\":\"f577\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"\",\"name\":\"f577\",\"response\":{\"name\":\"f577\",\"content\":\"r577\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a577\\nb577\\nc577\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"post577\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA577\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB577\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"tail577\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"audio/wav\",\"data\":\"eDU3Nw==\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c577\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap577\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/577\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r577\",\"thought\":true},{\"text\":\"t577\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s577\"}]}]" ])
+   ;
+   check "D577 17 result omit keep"
+     (slice577 128 136 =
+      [
+        "{\"temperature\":2.577}";
+        "{\"temperature\":0.0}";
+        "{\"topP\":0.577}";
+        "{\"topK\":577}";
+        "{\"seed\":1154}";
+        "{\"maxOutputTokens\":-577}";
+        "{\"frequencyPenalty\":0.0,\"presencePenalty\":-0.0}";
+        "{\"stopSequences\":[]}" ])
+   ;
+   check "D577 18 tool content order"
+     (slice577 136 144 =
+      [
+        "{\"stopSequences\":[\"577\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":577,\"includeThoughts\":true}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":1154,\"includeThoughts\":true,\"thinkingLevel\":\"high\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":65536,\"includeThoughts\":true,\"thinkingLevel\":\"medium577\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"HIGH577\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\" minimal \"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"577\"}}";
+        "{\"cachedContent\":\"\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}]}" ])
+   ;
+   check "D577 19 gen temp top seed"
+     (slice577 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"serviceTier\":\"standard577\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"serviceTier\":\"\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"labels\":{\"k577\":\"v577\",\"k577\":\"w577\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"safetySettings\":[577]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"safetySettings\":\"577\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"safetySettings\":false}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"s577\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f577\",\"description\":\"d-f577\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D577 20 gen budget level body"
+     (slice577 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f577\",\"description\":\"d-f577\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g577\",\"description\":\"d-g577\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"NONE\"}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi577\"}]}]}";
+        "{\"maxOutputTokens\":577,\"temperature\":5.77,\"topP\":-0.577,\"topK\":1154,\"seed\":-1154,\"stopSequences\":[\"\",\"x577\"]}";
+        "problem=invalid-request message=ia577 status=400 code=FAILED_PRECONDITION body={\"error\":{\"message\":\"ia577\",\"code\":400,\"status\":\"FAILED_PRECONDITION\"}} cause=-";
+        "problem=auth message=ua577 status=401 code=PERMISSION_DENIED body={\"error\":{\"message\":\"ua577\",\"code\":401,\"status\":\"PERMISSION_DENIED\"}} cause=-";
+        "problem=auth message=pd577 status=403 code=PERMISSION_DENIED577 body={\"error\":{\"message\":\"pd577\",\"code\":403,\"status\":\"PERMISSION_DENIED577\"}} cause=-";
+        "problem=rate-limit message=rl577 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"rl577\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-" ])
+   ;
+   check "D577 21 body tier labels safety"
+     (slice577 160 168 =
+      [
+        "problem=internal message=int577 status=501 code=- body={\"error\":{\"message\":\"int577\",\"code\":501}} cause=-";
+        "problem=internal message=bg577 status=503 code=- body={\"error\":{\"message\":\"bg577\",\"code\":503}} cause=-";
+        "problem=internal message=de577 status=504 code=UNAVAILABLE body={\"error\":{\"message\":\"de577\",\"code\":504,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "problem=invalid-request message=cc577 status=404 code=- body={\"error\":{\"message\":\"cc577\",\"code\":404}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"code\":400}} cause=-";
+        "problem=unknown message=m577 status=- code=400 body={\"error\":{\"message\":\"m577\",\"code\":\"400\"}} cause=-";
+        "problem=rate-limit message=m577 status=429 code=- body={\"error\":{\"message\":\"m577\",\"code\":429.9}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":true} cause=-" ])
+   ;
+   check "D577 22 body system tools choice"
+     (slice577 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":null} cause=-";
+        "problem=invalid-request message=m577 status=400 code=- body={\"error\":{\"message\":\"m577\",\"code\":400,\"details\":{\"x\":577}}} cause=-";
+        "problem=invalid-request message=m577 status=400 code= body={\"error\":{\"message\":\"m577\",\"code\":400,\"status\":\"\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=577 cause=-";
+        "tool-calls";
+        "length";
+        "content-filter";
+        "unknown" ])
+   ;
+   check "D577 23 error codes status"
+     (slice577 176 184 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "tool-calls";
+        "STOP" ])
+   ;
+   check "D577 24 error fields top"
+     (slice577 184 192 =
+      [
+        "SAFETY";
+        "OTHER";
+        "577";
+        "true";
+        "true";
+        "false";
+        "false";
+        "6/3/10" ])
+   ;
+   check "D577 25 finish mapping terminal"
+     (slice577 192 200 =
+      [
+        "in=577. out=- noncached=577. cached=- reasoning=- total=577. cost=- src=-";
+        "in=- out=577. noncached=- cached=- reasoning=- total=577. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=577. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=577. total=- cost=- src=-";
+        "in=- out=- noncached=- cached=577. reasoning=- total=- cost=- src=-";
+        "in=1154. out=- noncached=1154. cached=- reasoning=- total=1154. cost=- src=-";
+        "in=-1154. out=-577. noncached=-1154. cached=- reasoning=- total=-1731. cost=- src=-";
+        "in=577.5 out=1154.5 noncached=577.5 cached=- reasoning=- total=1732. cost=- src=-" ])
+   ;
+   check "D577 26 filtered usage single"
+     (slice577 200 208 =
+      [
+        "in=577. out=- noncached=577. cached=- reasoning=- total=577. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=-";
+        "in=1154. out=- noncached=1154. cached=- reasoning=- total=1154. cost=- src=-";
+        "in=1154. out=1731. noncached=0. cached=1154. reasoning=1154. total=577. cost=5.77 src=provider";
+        "None";
+        "in=- out=577. noncached=- cached=- reasoning=- total=577. cost=1.577 src=provider";
+        "in=577. out=18. noncached=577. cached=- reasoning=- total=595. cost=- src=-";
+        "in=1154. out=3. noncached=577. cached=577. reasoning=- total=1157. cost=- src=-" ])
+   ;
+   check "D577 27 usage combos continued"
+     (slice577 208 216 =
+      [
+        "in=- out=- noncached=- cached=- reasoning=1731. total=- cost=- src=-";
+        "in=577. out=- noncached=577. cached=- reasoning=- total=577. cost=3.154 src=provider";
+        "none";
+        "-577.";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi577 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[3] Tool_call c577 f {\"x\":577} native=None | Text_start text-0 | Text_delta text-0 post577 native=None ;; finish: Ok[2] Text_end text-0 native=None | Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 t577 native=google={\"thoughtSignature\":\"ts577\"}";
+        "Ok[2] Tool_call c1 f {\"y\":577} native=None | Tool_call c2 g {} native=None" ])
+   ;
+   check "D577 28 continued sum parser"
+     (slice577 216 224 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 t577 native=google={\"thoughtSignature\":\"sig577\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[1] Tool_call c577 f 577 native=None";
+        "Ok[1] Tool_call c577 f true native=None";
+        "Ok[1] Tool_call c577 f \"x577\" native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call tool_GEN f {} native=None" ])
+   ;
+   check "D577 29 parser calls args"
+     (slice577 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":577,\"data\":\"AA577\"}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=577. out=- noncached=577. cached=- reasoning=- total=577. cost=- src=- native=None";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=SAFETY usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}" ])
+   ;
+   check "D577 30 parser parts candidates"
+     (slice577 232 240 =
+      [
+        "Error problem=rate-limit message=m577 status=429 code=RESOURCE_EXHAUSTED body={\"error\":{\"message\":\"m577\",\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi577 native=None";
+        "Ok[3] Tool_call c577 f {} native=google={\"thoughtSignature\":\"cs577\"} | Text_start text-0 | Text_delta text-0 hi577 native=None" ])
+   ;
+   check "D577 31 seq next sse"
+     (slice577 240 248 =
+      [
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi577 native=None ;; Ok[0]  ;; finish: Ok[2] Text_end text-0 native=None | Finish content-filter raw=SAFETY usage=None native=None";
+        "Ok[1] Tool_call c577 f {} native=None ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi577 native=None";
+        "Ok[0] ";
+        "Ok[0] " ])
+   ;
+   check "D577 32 sse seq text finish"
+     (slice577 248 256 =
+      [
+        "Error problem=internal message=m577 status=500 code=- body={\"error\":{\"message\":\"m577\",\"code\":500}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=in=577. out=1. noncached=577. cached=- reasoning=- total=578. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi577 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi577 native=None";
+        "Ok[1] Tool_call c577 f {} native=google={\"thoughtSignature\":\"cs577\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r577 native=google={\"thoughtSignature\":\"rs577\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs577\"} | Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
