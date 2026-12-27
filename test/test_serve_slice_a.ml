@@ -175199,4 +175199,914 @@ None, None ));
       && native527 (G527.native_signature (G527.create_parser ()) None)
          = "None")
 );
+  (* D528 Ai_core sixth deep boundary remainder (self-select):
+     D527 suggested Ai_core sixth; 3060-line Ai_core has
+     D484+D519+D520+D522+D525 with 114 checks. Pins what none
+     asserted: token inf/nan arithmetic, tool result
+     empty/duplicate type and empty content, sanitize
+     overlong/truncated/lone/bad-continuation/max-pair/f5
+     and key collision, Allow bits, repair unicode escapes,
+     parse_partial trailing junk/duplicate-key/non-string
+     key/truncated literals/allow-zero, merge when forms,
+     cost_matches any/all/scalar conditions, cost_factor
+     paths, estimate multiplier/character/reasoning-zero/
+     cache-ttl/explicit-read/minute/websearch, cost_facts
+     tier/speed, endpoint trim/encode/valid/query/render,
+     normalize provider-executed/held/unknown-role/duplicate
+     call, fold delta-after-end/ghost/kinds/finish-twice,
+     auth header case/config/placeholder/api_key/composition,
+     media detect/data-url/tool-file/padding/decode-cap/
+     image-none/inline/source/local, cache system/budget/
+     namespaces/message/tail/manual/openai-ttl, partial,
+     extraction body/decode/response, compaction, encoding,
+     route compile/terminal/stream. codemode skipped.
+     Explore-first (probe/explore.out, 197 lines).
+     Residuals pinned for muse ruling: inf-inf is -nan and
+     nan survives the clamp; sanitize passes overlong,
+     truncated, lone and bad-continuation bytes through
+     byte-identical, truncated low surrogate left raw;
+     repair leaves short/invalid unicode escapes as-is;
+     parse_partial ignores trailing junk, duplicate keys
+     keep first position with last value, non-string key
+     drops object to {}, truex/nullx parse as true/null;
+     cost_matches any-missing is None, any-empty false,
+     all-empty true, scalar/unknown conditions false;
+     cost_factor stops at a number mid-path; estimate
+     character counts input side only, unmatched cache ttl
+     falls back to first write price; valid_url accepts
+     digit-led scheme; apply_query empty values delete the
+     key, duplicate new key keeps last; normalize leaves a
+     provider-executed result pending (missing synthesized)
+     and unknown role does not flush pending; fold delta
+     after final end appends, second finish replaces first;
+     auth set_header lowercases/moves last, get first-wins;
+     image accepts any undeclared url/ref; cache budget
+     tools>system>messages, empty trailing namespace blocks
+     last-tool marking, count_hints ignores hinted
+     compaction; extraction keeps both null_threshold keys,
+     string mean passes estimate gate; route compile does
+     no slash repair, raw may trail finish, second finish
+     errors. *)
+  (let module A528 = Ai_core in
+   let module M528 = Ai_core.Media in
+   let module C528 = Ai_core.Cache_policy in
+   let js528 = Json.to_string in
+   let parse528 s528 =
+     match Json.parse s528 with Ok j528 -> j528 | Error _ -> failwith s528
+   in
+   let b528 = string_of_bool in
+   let fo528 = function None -> "None" | Some f528 -> string_of_float f528 in
+   let hex528 s528 =
+     String.concat ""
+       (List.init (String.length s528)
+          (fun i528 -> Printf.sprintf "%02x" (Char.code s528.[i528])))
+   in
+   check "D528 token inf nan negative"
+     (fo528 (A528.subtract_tokens (Some infinity) (Some infinity)) = "-nan"
+      && fo528 (A528.subtract_tokens (Some nan) (Some 1.)) = "nan"
+      && fo528 (A528.subtract_tokens (Some 5.) (Some (-3.))) = "8."
+      && fo528 (A528.sum_tokens [ Some infinity; Some neg_infinity ])
+         = "-nan"
+      && fo528 (A528.sum_tokens [ Some (-0.); Some (-0.) ]) = "0."
+      && A528.visible_output_tokens
+           { Turn.empty_usage with
+             outputTokens = Some 3.; reasoningTokens = Some 5. }
+         = 0.
+      && string_of_float
+           (A528.visible_output_tokens
+              { Turn.empty_usage with outputTokens = Some nan })
+         = "nan");
+   check "D528 tool result empty dup content"
+     (js528 (A528.tool_result_value ~result_type:"" (Json.String "x"))
+      = {|{"type":"","value":"x"}|}
+      && A528.is_tool_result_value
+           (parse528 {|{"type":"text","type":"json","value":1}|})
+      && A528.is_tool_result_value
+           (parse528 {|{"type":"content","value":[]}|})
+      && A528.is_tool_result_value
+           (parse528
+              {|{"type":"content","value":[{"type":"file","uri":"u","mime":"m","x":1}]}|})
+      && not
+           (A528.is_tool_result_value
+              (parse528
+                 {|{"type":"content","value":[{"type":"text","text":1}]}|}))
+      && not
+           (A528.is_tool_result_value
+              (parse528 {|{"type":"error","value":1}|})));
+   check "D528 sanitize byte forms"
+     (List.map
+        (fun s528 -> hex528 (A528.sanitize_surrogates s528))
+        [ "\xc0\x80"; "a\xe2\x82"; "\x80\x80"; "\xf0\x9f\x98\x80";
+          "\xed\xa0\x80x"; "\xed\xb0\x80\xed\xa0\x80"; "\xc2\x20";
+          "\xe2\x20\x20"; "\xed\xaf\xbf\xed\xbf\xbf";
+          "\xed\xa0\x80\xed\xb0"; "\xf5\x88\x98\xa0"; "" ]
+      = [ "c080"; "61e282"; "8080"; "f09f9880"; "efbfbd78";
+          "efbfbdefbfbd"; "c220"; "e22020"; "f48fbfbf"; "efbfbdedb0";
+          "f58898a0"; "" ]);
+   check "D528 sanitize json share key collision"
+     (let clean528 = parse528 {|{"a":[1,"x"]}|} in
+      A528.sanitize_json clean528 == clean528
+      && js528
+           (A528.sanitize_json
+              (Json.Object
+                 [ ("\xed\xa0\x80", Json.Number "1");
+                   ("\xef\xbf\xbd", Json.Number "2") ]))
+         = "{\"\xef\xbf\xbd\":1,\"\xef\xbf\xbd\":2}");
+   check "D528 allow bits repair escapes"
+     (A528.Allow.str = 1 && A528.Allow.all = 511 && A528.Allow.atom = 499
+      && A528.Allow.collection = 12 && A528.Allow.special = 496
+      && List.map A528.repair_json
+           [ {|"a\ub"|}; {|"a\uzzzz"|}; "\"a\\"; {|"a\"b\q"|}; "a\x01b";
+             {|"\u0041"|}; {|"a\/b"|}; "\"\x1f\x7f\"" ]
+         = [ {|"a\ub"|}; {|"a\uzzzz"|}; "\"a\\\\"; {|"a\"b\\q"|};
+             "a\x01b"; {|"\u0041"|}; {|"a\/b"|}; "\"\\u001f\x7f\"" ]);
+   let pp528 ?allow s528 =
+     try
+       js528
+         (match allow with
+          | None -> A528.parse_partial s528
+          | Some a528 -> A528.parse_partial ~allow:a528 s528)
+     with
+     | A528.Partial_json m528 -> "Partial:" ^ m528
+     | A528.Malformed_json m528 -> "Malformed:" ^ m528
+     | Failure m528 -> "Failure:" ^ m528
+   in
+   check "D528 parse partial junk dup literals"
+     (List.map pp528
+        [ "[1,2]junk"; {|{"a":1,"a":2}|}; {|{"a":1,"b":2,"a":3}|};
+          "{1:2}"; "[1e]"; "[-]"; "-Inf"; "nul"; "tru"; {|"abc\u12|};
+          {|"abc\|}; "[truex]"; "[nullx]"; "[[1,2],[3";
+          {|{"a":{"b":1}|}; "1e+"; ".5"; "+1"; "01"; "-0" ]
+      = [ "[1,2]"; {|{"a":2}|}; {|{"a":3,"b":2}|}; "{}"; "[1]"; "[]";
+          "-Infinity"; "null"; "true"; {|"abc"|}; {|"abc"|}; "[true]";
+          "[null]"; "[[1,2],[3]]"; {|{"a":{"b":1}}|}; "1";
+          "Malformed:invalid number at position 0";
+          "Malformed:invalid number at position 0";
+          "Malformed:invalid number at position 0"; "-0" ]);
+   check "D528 parse partial allow zero"
+     (pp528 ~allow:0 "nul" = "Malformed:invalid number at position 0"
+      && pp528 ~allow:0 "tru" = "Malformed:invalid number at position 0"
+      && pp528 ~allow:0 {|"abc|}
+         = "Partial:Unterminated string literal at position 4"
+      && pp528 ~allow:0 "[1,2"
+         = "Partial:Expected ']' at end of array at position 4"
+      && pp528 ~allow:0 "[12"
+         = "Partial:Expected ']' at end of array at position 3");
+   check "D528 merge when dup scalar"
+     (js528
+        (A528.merge_json (parse528 {|{"a":1}|})
+           (parse528 {|{"when":{"x":1},"a":2}|}))
+      = {|{"a":2,"when":{"x":1}}|}
+      && js528
+           (A528.merge_json
+              (parse528 {|{"o":{"when":1,"a":1}}|})
+              (parse528 {|{"o":{"when":2,"b":2}}|}))
+         = {|{"o":{"when":1,"a":1,"b":2}}|}
+      && js528
+           (A528.merge_json (parse528 {|{"a":[1]}|})
+              (parse528 {|{"a":[2,3]}|}))
+         = {|{"a":[2,3]}|}
+      && js528
+           (A528.merge_json (parse528 {|{"a":1,"a":9}|})
+              (parse528 {|{"b":2}|}))
+         = {|{"a":9,"b":2}|}
+      && js528 (A528.merge_json (parse528 {|{"a":1}|}) (Json.Number "5"))
+         = "5");
+   let cm528 w528 facts528 =
+     match A528.cost_matches (parse528 w528) facts528 with
+     | None -> "None"
+     | Some v528 -> b528 v528
+   in
+   check "D528 cost matches any all scalar"
+     (cm528 {|{"any":[{"x":{"equals":1}},{"y":{"equals":2}}]}|}
+        [ ("x", A528.Fact_number 1.) ]
+      = "None"
+      && cm528 {|{"any":[]}|} [] = "false"
+      && cm528 {|{"all":[]}|} [] = "true"
+      && cm528 {|{"not":{"x":{"equals":1}}}|} [] = "None"
+      && cm528 {|{"x":{"equals":true}}|} [ ("x", A528.Fact_bool true) ]
+         = "true"
+      && cm528 {|{"x":{"in":[]}}|} [ ("x", A528.Fact_number 1.) ] = "false"
+      && cm528 {|{"x":{"gt":"b"}}|} [ ("x", A528.Fact_string "c") ] = "true"
+      && cm528 {|{"x":{"gt":1}}|} [ ("x", A528.Fact_string "c") ] = "false"
+      && cm528 {|{"x":5}|} [ ("x", A528.Fact_number 5.) ] = "false"
+      && cm528 {|{"x":{"ne":5}}|} [ ("x", A528.Fact_number 5.) ] = "false"
+      && cm528 {|{"x":{"equals":1.5}}|} [ ("x", A528.Fact_number 1.5) ]
+         = "true"
+      && cm528 "5" [] = "true"
+      && cm528 {|{"x":{"equals":1},"x":{"equals":2}}|}
+           [ ("x", A528.Fact_number 1.) ]
+         = "false");
+   check "D528 cost factor paths"
+     (let cf528 f528 path528 =
+        string_of_float (A528.cost_factor_at (parse528 f528) path528)
+      in
+      cf528 {|{"a":2}|} [ "a"; "b"; "c" ] = "2."
+      && cf528 {|{"a":{"x":"s","y":3}}|} [ "a" ] = "1."
+      && cf528 "7" [] = "7." && cf528 {|{"x":3}|} [] = "3."
+      && cf528 {|{"a":1}|} [ "b" ] = "1." && cf528 "true" [] = "1.");
+   let est528 cost528 usage528 facts528 =
+     string_of_float (A528.estimate_cost (parse528 cost528) usage528 facts528)
+   in
+   let u528 = A528.empty_cost_usage in
+   check "D528 estimate multiplier character reasoning"
+     (est528
+        {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}}}]}|}
+        { u528 with input_tokens = Some 10. }
+        [ ("x", A528.Fact_number 1.) ]
+      = "10."
+      && est528 {|{"text":{"output":{"unit":"character","price":1000000}}}|}
+           { u528 with input_characters = Some 10. } []
+         = "0."
+      && est528 {|{"text":{"input":{"unit":"character","price":1000000}}}|}
+           { u528 with input_characters = Some 10. } []
+         = "10."
+      && est528 {|{"text":{"output":{"price":1000000,"reasoning":0}}}|}
+           { u528 with output_tokens = Some 10.; reasoning_tokens = Some 4. }
+           []
+         = "6.");
+   check "D528 estimate cache media websearch"
+     (est528 {|{"text":{"input":{"price":1000000,"cache":{"write":{}}}}}|}
+        { u528 with
+          input_tokens = Some 10.; cache_write_input_tokens = Some 4. }
+        []
+      = "6."
+      && est528
+           {|{"text":{"input":{"price":1000000,"cache":{"write":{"1h":2000000,"5m":3000000}}}}}|}
+           { u528 with
+             input_tokens = Some 10.; cache_write_input_tokens = Some 4. }
+           [ ("cacheTTL", A528.Fact_string "9h") ]
+         = "14."
+      && est528
+           {|{"text":{"input":{"price":1000000,"cache":{"explicit":{"read":500000}}}}}|}
+           { u528 with
+             input_tokens = Some 10.; cache_read_input_tokens = Some 4. }
+           []
+         = "8."
+      && est528 {|{"audio":{"input":{"unit":"minute","price":60}}}|}
+           { u528 with media = [ ("audio", "input", [ ("seconds", 90.) ]) ] }
+           []
+         = "90."
+      && est528
+           {|{"webSearch":{"price":1000,"overrides":[{"when":{"x":{"equals":1}},"price":2000}]}}|}
+           { u528 with web_searches = Some 2. }
+           [ ("x", A528.Fact_number 1.) ]
+         = "4."
+      && est528 {|{"image":{"input":{"unit":"pixel","price":5}}}|}
+           { u528 with media = [ ("image", "input", [ ("tokens", 10.) ]) ] }
+           []
+         = "0.");
+   check "D528 cost facts tier speed empty"
+     (let facts528 body528 usage528 ttl528 =
+        String.concat ","
+          (List.map
+             (fun (k528, v528) ->
+               k528 ^ "="
+               ^ (match v528 with
+                  | A528.Fact_string s528 -> s528
+                  | A528.Fact_number n528 -> string_of_float n528
+                  | A528.Fact_bool x528 -> b528 x528))
+             (A528.cost_facts ~usage:usage528 ~body:(parse528 body528)
+                ~date:"2026-01-01" ~utc_days:"1" ~utc_hours:"2"
+                ?cache_ttl:ttl528 ()))
+      in
+      facts528 {|{"service_tier":5,"speed":"fast"}|} Turn.empty_usage None
+      = "serviceTier=fast,batch=false,date=2026-01-01,utcDays=1,utcHours=2"
+      && facts528 {|{"speed":"Fast"}|} Turn.empty_usage None
+         = "batch=false,date=2026-01-01,utcDays=1,utcHours=2"
+      && facts528 "{}"
+           { Turn.empty_usage with inputTokens = Some 7. }
+           (Some "")
+         = "context=7.,cacheTTL=,batch=false,date=2026-01-01,utcDays=1,utcHours=2"
+      && facts528 {|{"service_tier":""}|} Turn.empty_usage None
+         = "serviceTier=,batch=false,date=2026-01-01,utcDays=1,utcHours=2");
+   check "D528 endpoint trim encode valid"
+     (A528.trim_base_url "///" = ""
+      && A528.encode_uri_component "-_.!~*'()" = "-_.!~*'()"
+      && A528.encode_uri_component "\xc3\xa9/?&=%+"
+         = "%C3%A9%2F%3F%26%3D%25%2B"
+      && List.map A528.valid_url
+           [ "1http://x"; "http://a b"; "http://"; "http:///x";
+             "a+b-c.d://h"; "http://h:80/p?q=1"; "://h"; "http:/h" ]
+         = [ true; false; false; false; true; true; false; false ]);
+   check "D528 apply query render forms"
+     (A528.apply_query "http://h/p?a=1&b=2" [ ("a", []) ]
+      = "http://h/p?b=2"
+      && A528.apply_query "http://h/p?a=1&b=2&a=3" [ ("a", [ "9"; "8" ]) ]
+         = "http://h/p?a=9&a=8&b=2"
+      && A528.apply_query "http://h/p" [ ("a", [ "1" ]); ("a", [ "2" ]) ]
+         = "http://h/p?a=2"
+      && A528.apply_query "http://h/p?flag&b=2" [ ("c", [ "3" ]) ]
+         = "http://h/p?flag=&b=2&c=3"
+      && A528.apply_query "http://h/p?a%20b=1" [ ("a b", [ "2" ]) ]
+         = "http://h/p?a%20b=2"
+      && (match
+            A528.endpoint_render ~base_url:"http://h/" ~path:"p" ()
+          with
+          | Ok s528 -> s528
+          | Error e528 -> e528)
+         = "http://hp"
+      && (match A528.endpoint_render ~path:"/p" () with
+          | Ok s528 -> s528
+          | Error e528 -> e528)
+         = "InvalidRequest: Invalid request URL: /p");
+   let msg528 role528 content528 : A528.history_message =
+     { role = role528; content = content528 }
+   in
+   let call528 id528 name528 ns528 pe528 =
+     A528.History_tool_call
+       { id = id528; name = name528; namespace = ns528;
+         provider_executed = pe528 }
+   in
+   let res528 id528 name528 ns528 pe528 result528 =
+     A528.History_tool_result
+       { id = id528; name = name528; namespace = ns528;
+         provider_executed = pe528; result = result528 }
+   in
+   let show528 msgs528 =
+     String.concat " | "
+       (List.map
+          (fun (m528 : A528.history_message) ->
+            m528.role ^ ":["
+            ^ String.concat ","
+                (List.map
+                   (function
+                     | A528.History_text t528 -> "text:" ^ t528
+                     | A528.History_tool_call c528 ->
+                         "call:" ^ c528.id ^ "/" ^ c528.name
+                     | A528.History_tool_result r528 ->
+                         "res:" ^ r528.id ^ "/" ^ r528.name ^ "="
+                         ^ js528 r528.result
+                     | A528.History_file j528 -> "file:" ^ js528 j528)
+                   m528.content)
+            ^ "]")
+          msgs528)
+   in
+   check "D528 normalize provider executed rename"
+     (show528
+        (A528.normalize_tool_history
+           [ msg528 "assistant" [ call528 "1" "f" None true ] ])
+      = "assistant:[call:1/f]"
+      && show528
+           (A528.normalize_tool_history
+              [ msg528 "assistant" [ call528 "1" "f" (Some "ns") false ];
+                msg528 "tool"
+                  [ res528 "1" "g" None false
+                      (parse528 {|{"type":"text","value":"ok"}|}) ] ])
+         = "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}]"
+      && show528
+           (A528.normalize_tool_history
+              [ msg528 "assistant" [ call528 "1" "f" None false ];
+                msg528 "tool"
+                  [ res528 "1" "f" None true
+                      (parse528 {|{"type":"text","value":""}|}) ] ])
+         = "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"\"}] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}]");
+   check "D528 normalize held unknown dup content"
+     (show528
+        (A528.normalize_tool_history
+           [ msg528 "assistant" [ call528 "1" "f" None false ];
+             msg528 "system" [ A528.History_text "s" ];
+             msg528 "tool"
+               [ res528 "1" "f" None false
+                   (parse528 {|{"type":"text","value":"ok"}|}) ] ])
+      = "assistant:[call:1/f] | tool:[res:1/f={\"type\":\"text\",\"value\":\"ok\"}] | system:[text:s]"
+      && show528
+           (A528.normalize_tool_history
+              [ msg528 "assistant" [ call528 "1" "f" None false ];
+                msg528 "developer" [ A528.History_text "d" ] ])
+         = "assistant:[call:1/f] | developer:[text:d] | tool:[res:1/f={\"type\":\"error\",\"value\":\"Tool result missing\"}]"
+      && show528 (A528.normalize_tool_history [ msg528 "tool" [] ]) = ""
+      && show528
+           (A528.normalize_tool_history
+              [ msg528 "assistant"
+                  [ call528 "1" "f" None false; call528 "2" "g" None false;
+                    call528 "1" "h" None false ] ])
+         = "assistant:[call:1/f,call:2/g,call:1/h] | tool:[res:2/g={\"type\":\"error\",\"value\":\"Tool result missing\"},res:1/h={\"type\":\"error\",\"value\":\"Tool result missing\"}]"
+      && show528
+           (A528.normalize_tool_history
+              [ msg528 "tool"
+                  [ res528 "9" "f" None false
+                      (parse528
+                         {|{"type":"content","value":[{"type":"text","text":""},{"type":"text","text":"hi"}]}|})
+                  ] ])
+         = "tool:[res:9/f={\"type\":\"content\",\"value\":[{\"type\":\"text\",\"text\":\"hi\"}]}]");
+   let fin528 = { Turn.reason = Turn.Stop; detail = None; raw = None } in
+   let fold528 evs528 = List.fold_left A528.fold_reduce (A528.fold_empty ()) evs528 in
+   check "D528 fold delta end ghost kinds"
+     (A528.fold_text
+        (fold528
+           [ Turn.Text_delta { id = "t"; text = "a"; native = None };
+             Turn.Text_end { id = "t"; text = Some "final"; native = None };
+             Turn.Text_delta { id = "t"; text = "b"; native = None } ])
+      = "finalb"
+      && (let st528 =
+            fold528
+              [ Turn.Text_end { id = "ghost"; text = None; native = None } ]
+          in
+          List.length (A528.fold_content st528) = 0
+          && A528.fold_text st528 = "")
+      && (let st528 =
+            fold528
+              [ Turn.Text_start
+                  { id = "x"; native = Some [ ("k", Message.String "1") ] };
+                Turn.Reasoning_delta { id = "x"; text = "r"; native = None };
+                Turn.Text_delta { id = "x"; text = "t"; native = None } ]
+          in
+          A528.fold_text st528 = "t" && A528.fold_reasoning st528 = "r"));
+   check "D528 fold finish twice invalid partial"
+     ((let u1528 = { Turn.empty_usage with inputTokens = Some 1. } in
+       let st528 =
+         fold528
+           [ Turn.Step_finish
+               { index = 0; finish = fin528; usage = Some u1528;
+                 native = None };
+             Turn.Finish { finish = fin528; usage = None; native = None };
+             Turn.Finish
+               { finish = { fin528 with raw = Some "second" };
+                 usage = None; native = None } ]
+       in
+       match A528.fold_complete st528 with
+       | None -> "None"
+       | Some r528 ->
+           (match r528.finish.raw with Some s528 -> s528 | None -> "-")
+           ^ ":"
+           ^ (match r528.usage with
+              | Some uu528 -> fo528 uu528.inputTokens
+              | None -> "None")
+           ^ ":" ^ string_of_int (List.length r528.events))
+      = "second:1.:3"
+      && (let st528 =
+            fold528
+              [ Turn.Tool_input_error
+                  { id = "1"; name = "f"; namespace = None; raw = "raw" };
+                Turn.Compaction
+                  { provider = "p"; id = None;
+                    representation = Turn.Summary None } ]
+          in
+          List.length st528.invalid = 1
+          && List.length (A528.fold_content st528) = 1)
+      && A528.partial_of_fold (fold528 []) = None);
+   let hs528 l528 =
+     String.concat "," (List.map (fun (k528, v528) -> k528 ^ "=" ^ v528) l528)
+   in
+   let apply528 d528 h528 =
+     match d528.A528.Auth.apply h528 with
+     | Ok l528 -> hs528 l528
+     | Error e528 -> "Error:" ^ e528.message
+   in
+   check "D528 auth header case config placeholder"
+     (hs528
+        (A528.Auth.set_header
+           [ ("X-A", "1"); ("x-a", "2"); ("B", "3") ] "X-A" "9")
+      = "B=3,x-a=9"
+      && A528.Auth.get_header [ ("X-A", "1"); ("x-a", "2") ] "x-a"
+         = Some "1"
+      && apply528
+           (A528.Auth.credential_bearer
+              (A528.Auth.config ~env:(fun _ -> Some "") "K"))
+           []
+         = "Error:K is not set"
+      && apply528
+           (A528.Auth.credential_bearer
+              (A528.Auth.optional (Some (A528.Secret.make "<redacted>"))))
+           []
+         = "Error:The API key is the \"<redacted>\" placeholder a printed key leaves"
+      && js528 (A528.Secret.to_json (A528.Secret.make "k"))
+         = "\"<redacted>\"");
+   check "D528 auth api key composition"
+     ((let f528 = A528.Auth.api_key ~header:"Authorization" [ "K" ] in
+       f528.header ^ "|" ^ f528.prefix)
+      = "Authorization|Bearer "
+      && (let f528 =
+            A528.Auth.api_key ~header:"x-key" ~prefix:"P " [ "K" ]
+          in
+          f528.header ^ "|" ^ f528.prefix)
+         = "x-key|P "
+      && apply528 (A528.Auth.bearer (A528.Secret.make "")) []
+         = "Error:Missing auth credential: value"
+      && apply528
+           (A528.Auth.or_else (A528.Auth.bearer (A528.Secret.make ""))
+              (A528.Auth.header "x-k" (A528.Secret.make "")))
+           []
+         = "Error:Missing auth credential: value"
+      && apply528
+           (A528.Auth.and_then
+              (A528.Auth.header "x-a" (A528.Secret.make "1"))
+              (A528.Auth.header "X-A" (A528.Secret.make "2")))
+           []
+         = "x-a=2");
+   let asset528 a528 =
+     a528.M528.media_type ^ "|"
+     ^ (match a528.M528.source with
+        | M528.Bytes r528 -> "bytes:" ^ r528.data ^ ":" ^ r528.media_type
+        | M528.Base64 r528 -> "b64:" ^ r528.data ^ ":" ^ r528.media_type
+        | M528.Url r528 -> "url:" ^ r528.url
+        | M528.Ref r528 -> "ref:" ^ r528.provider ^ "/" ^ r528.id)
+   in
+   let try528 f528 =
+     try asset528 (f528 ()) with M528.Invalid m528 -> "Invalid:" ^ m528
+   in
+   check "D528 media detect dataurl toolfile"
+     (try528 (fun () -> M528.bytes "\x89PNG\r\n\x1a\nrest")
+      = "image/png|bytes:\x89PNG\r\n\x1a\nrest:image/png"
+      && try528
+           (fun () ->
+             M528.from_data_url "data:image/png;base64;charset=utf-8,QUJD")
+         = "image/png|b64:QUJD:image/png"
+      && try528
+           (fun () ->
+             M528.from_tool_file ~uri:"data:image/png;base64,QUJD"
+               ~mime:"image/gif")
+         = "image/gif|b64:QUJD:image/gif"
+      && b528 (M528.is_base64 "=") ^ b528 (M528.is_base64 "==")
+         ^ b528 (M528.is_base64 "===")
+         = "truetruefalse"
+      && String.length (M528.base64_decode_head (String.make 100 'A'))
+         = 48);
+   check "D528 media make image inline source local"
+     (try528 (fun () -> M528.make (M528.String_input "HTTP://x/y"))
+      = "application/octet-stream|url:HTTP://x/y"
+      && try528 (fun () -> M528.image (M528.Url_input "http://x/y.bin"))
+         = "application/octet-stream|url:http://x/y.bin"
+      && try528 (fun () -> M528.image (M528.Asset (M528.ref_ "p" "i")))
+         = "application/octet-stream|ref:p/i"
+      && (match M528.inline (M528.bytes ~media_type:"IMAGE/PNG" "") with
+          | Some (t528, d528, u528) -> t528 ^ "|" ^ d528 ^ "|" ^ u528
+          | None -> "None")
+         = "image/png||data:image/png;base64,"
+      && (match
+            M528.source_of_json
+              (parse528 {|{"type":"url","url":"  http://x  ","expiresAt":"5"}|})
+          with
+          | Some (M528.Url r528) -> r528.url ^ "|" ^ fo528 r528.expires_at
+          | _ -> "other")
+         = "http://x|None"
+      && js528
+           (M528.asset_to_json ~info:(Json.String "i")
+              (M528.base64 "QQ==" "image/png"))
+         = {|{"source":{"type":"base64","data":"QQ==","mediaType":"image/png"},"info":"i"}|}
+      && M528.local_file_rejection (M528.ref_ "p" "  FILE:///etc/passwd")
+         = Some
+             "local files cannot be sent by reference; read them with ai.file(path)"
+      && M528.kind_of "image" = "other");
+   let part528 kind528 : C528.part = { kind = kind528; cache = None } in
+   let hinted528 kind528 ttl528 : C528.part =
+     { kind = kind528; cache = Some { C528.ttl = ttl528 } }
+   in
+   let req528 ?(tools = []) ?(system = []) ?(messages = []) ?cache
+       explicit528 : C528.request =
+     { tools; system; messages; cache; explicit = explicit528 }
+   in
+   let show_req528 (r528 : C528.request) =
+     let hp528 (pt528 : C528.part) =
+       pt528.kind
+       ^ (match pt528.cache with
+          | None -> ""
+          | Some h528 ->
+              "@" ^ (match h528.ttl with Some t528 -> t528 | None -> "-"))
+     in
+     let rec ht528 = function
+       | C528.Tool t528 ->
+           t528.name ^ (match t528.cache with None -> "" | Some _ -> "@")
+       | C528.Namespace ns528 ->
+           ns528.name ^ "["
+           ^ String.concat "," (List.map ht528 ns528.tools)
+           ^ "]"
+     in
+     "tools[" ^ String.concat "," (List.map ht528 r528.tools) ^ "] sys["
+     ^ String.concat "," (List.map hp528 r528.system)
+     ^ "] msgs["
+     ^ String.concat ";"
+         (List.map
+            (fun (m528 : C528.message) ->
+              m528.role ^ ":"
+              ^ String.concat "," (List.map hp528 m528.content))
+            r528.messages)
+     ^ "]"
+   in
+   check "D528 cache system budget namespaces"
+     (show_req528
+        (C528.apply (req528 ~system:[ part528 "text" ] C528.Explicit_all))
+      = "tools[] sys[text@-] msgs[]"
+      && show_req528
+           (C528.apply
+              (req528
+                 ~system:[ part528 "a"; part528 "b"; part528 "c" ]
+                 C528.Explicit_all))
+         = "tools[] sys[a@-,b,c@-] msgs[]"
+      && show_req528
+           (C528.apply
+              (req528
+                 ~tools:[ C528.Tool { name = "t"; cache = None } ]
+                 ~system:[ part528 "a"; part528 "b" ]
+                 ~messages:
+                   [ { C528.role = "user"; content = [ part528 "text" ];
+                       marker = false } ]
+                 (C528.Explicit_targets
+                    { targets = [ "tools"; "system"; "messages" ];
+                      max_breakpoints = Some 2 })))
+         = "tools[t@] sys[a@-,b] msgs[user:text]"
+      && show_req528
+           (C528.apply
+              (req528
+                 ~tools:
+                   [ C528.Tool { name = "t"; cache = None };
+                     C528.Namespace { name = "ns"; tools = [] } ]
+                 C528.Explicit_all))
+         = "tools[t,ns[]] sys[] msgs[]"
+      && show_req528
+           (C528.apply
+              (req528
+                 ~tools:
+                   [ C528.Namespace
+                       { name = "a";
+                         tools =
+                           [ C528.Namespace
+                               { name = "b";
+                                 tools =
+                                   [ C528.Tool { name = "t"; cache = None } ]
+                               } ] } ]
+                 C528.Explicit_all))
+         = "tools[a[b[t@]]] sys[] msgs[]");
+   check "D528 cache message tail latest manual"
+     (show_req528
+        (C528.apply
+           (req528
+              ~messages:
+                [ { C528.role = "user";
+                    content =
+                      [ part528 "text"; part528 "image"; part528 "text" ];
+                    marker = false } ]
+              C528.Explicit_all))
+      = "tools[] sys[] msgs[user:text,image,text@-]"
+      && show_req528
+           (C528.apply
+              (req528
+                 ~messages:
+                   [ { C528.role = "user";
+                       content = [ part528 "compaction" ]; marker = false } ]
+                 C528.Explicit_all))
+         = "tools[] sys[] msgs[user:compaction]"
+      && show_req528
+           (C528.apply
+              (req528
+                 ~messages:
+                   [ { C528.role = "user"; content = [ part528 "text" ];
+                       marker = false };
+                     { C528.role = "user"; content = [ part528 "text" ];
+                       marker = true };
+                     { C528.role = "user"; content = [ part528 "text" ];
+                       marker = false } ]
+                 ~cache:
+                   (C528.Object
+                      { tools = Some false; system = Some false;
+                        messages = Some (Some (C528.Tail 2)); ttl = None })
+                 C528.Explicit_all))
+         = "tools[] sys[] msgs[user:text@-;user:text;user:text@-]"
+      && show_req528
+           (C528.apply
+              (req528
+                 ~messages:
+                   [ { C528.role = "system"; content = [ part528 "text" ];
+                       marker = false } ]
+                 ~cache:
+                   (C528.Object
+                      { tools = Some false; system = Some false;
+                        messages = Some (Some C528.Latest_user_message);
+                        ttl = None })
+                 C528.Explicit_all))
+         = "tools[] sys[] msgs[system:text]"
+      && show_req528
+           (C528.with_manual
+              (req528
+                 ~tools:
+                   [ C528.Namespace
+                       { name = "ns";
+                         tools =
+                           [ C528.Tool { name = "a"; cache = None };
+                             C528.Tool { name = "b"; cache = None } ] };
+                     C528.Tool { name = "c"; cache = None } ]
+                 C528.Explicit_all)
+              { C528.empty_manual with
+                tool_hints = [ (2, { C528.ttl = None }) ] })
+         = "tools[ns[a,b],c@] sys[] msgs[]"
+      && (let r528 =
+            C528.apply
+              (req528
+                 ~tools:[ C528.Tool { name = "t"; cache = None } ]
+                 ~system:[ part528 "s" ]
+                 ~messages:
+                   [ { C528.role = "user"; content = [ part528 "text" ];
+                       marker = false } ]
+                 C528.Explicit_all)
+          in
+          let m528 = C528.manual_of_applied r528 in
+          List.length m528.tool_hints = 1
+          && List.length m528.system_hints = 1
+          && List.length m528.message_hints = 1)
+      && C528.count_hints
+           (req528
+              ~messages:
+                [ { C528.role = "user";
+                    content = [ hinted528 "compaction" None ];
+                    marker = false } ]
+              C528.Explicit_all)
+         = 0);
+   check "D528 cache openai ttl partial"
+     (List.map fst
+        (C528.openai_ttl_fields C528.No_explicit
+           (Some
+              (C528.Object
+                 { tools = None; system = None; messages = None;
+                   ttl = Some "24h" })))
+      = [ "prompt_cache_retention" ]
+      && (match
+            C528.openai_ttl_fields C528.No_explicit
+              (Some
+                 (C528.Object
+                    { tools = None; system = None; messages = None;
+                      ttl = Some "1h" }))
+          with
+          | [ (k528, Message.Object [ (_, Message.String v528) ]) ] ->
+              k528 ^ "=" ^ v528
+          | _ -> "other")
+         = "prompt_cache_options=1h"
+      && (let err528 : A528.ai_error =
+            { reason_tag = "x"; message = "m";
+              partial = Some { A528.text = "old" } }
+          in
+          match
+            (A528.with_partial err528 (Some { A528.text = "new" })).partial
+          with
+          | Some pt528 -> pt528.text
+          | None -> "None")
+         = "new"
+      && (match
+            A528.partial_of_json (parse528 {|{"text":"a","text":"b","x":1}|})
+          with
+          | Some pt528 -> pt528.text
+          | None -> "None")
+         = "b");
+   let module E528 = A528.Extraction in
+   check "D528 extraction body decode shapes"
+     (js528
+        (E528.body ~model_id:"m" ~input:"i"
+           ~fields:
+             [ ( "f",
+                 parse528
+                   {|{"type":"text","nullThreshold":0.5,"null_threshold":0.9}|}
+               ) ]
+           ~native:[ ("a", Json.Number "1"); ("b", Json.Number "2") ]
+           ~http_body:[ ("a", Json.Number "3") ] ())
+      = {|{"b":2,"a":3,"model":"m","state":"i","fields":{"f":{"type":"text","null_threshold":0.9,"null_threshold":0.5}}}|}
+      && (let dec528 t528 s528 =
+            match E528.decode_answer t528 (parse528 s528) with
+            | Ok j528 -> js528 j528
+            | Error () -> "Error"
+          in
+          dec528 "text" {|{"value":"x","guess":null}|} = "Error"
+          && dec528 "text" {|{"value":"x","span":[0,1,2]}|} = "Error"
+          && dec528 "list"
+               {|{"value":["a"],"spans":[[0,1]],"confidence":0.5}|}
+             = {|{"value":["a"],"spans":[[0,1]],"confidence":0.5}|}
+          && dec528 "estimate"
+               {|{"value":1,"median":2,"p10":0,"p90":3,"mean":"x","quantiles":[1,"d"]}|}
+             = {|{"value":1,"mean":"x","median":2,"p10":0,"p90":3,"quantiles":[1,"d"]}|}
+          && dec528 "forecast" {|{"value":[],"steps":[]}|}
+             = {|{"value":[],"steps":[]}|}
+          && dec528 "number" {|{"value":"5"}|} = "Error"));
+   check "D528 extraction response shapes"
+     (let resp528 fields528 env528 =
+        match E528.decode_response ~fields:fields528 (parse528 env528) with
+        | Ok r528 ->
+            String.concat "," (List.map fst r528.answers)
+            ^ "|"
+            ^ (match r528.usage with
+               | Some uu528 -> fo528 uu528.totalTokens
+               | None -> "None")
+            ^ "|" ^ js528 r528.native
+        | Error e528 -> "Error:" ^ e528.message
+      in
+      resp528
+        [ ("f", parse528 {|{"type":"text"}|}) ]
+        {|{"result":{"answers":{"f":{"value":"x"}},"usage":{"input_tokens":"5","output_tokens":2},"model":"m","truncated":"yes","state_text":"s"}}|}
+      = {|f|2.|{"cloudflare-workers-ai":{"model":"m","stateText":"s"}}|}
+      && resp528
+           [ ("f", parse528 {|{"type":"weird"}|}) ]
+           {|{"result":{"answers":{"f":{"any":1},"extra":{"value":"y"}}}}|}
+         = {|f|None|{"cloudflare-workers-ai":{"model":""}}|}
+      && resp528 [ ("f", parse528 {|{"type":"text"}|}) ] {|{"result":{}}|}
+         = "Error:Cloudflare Run returned no answer for f");
+   let module K528 = A528.Compaction in
+   check "D528 compaction encoding shapes"
+     ((let partj528 s528 =
+         match
+           K528.part_of_json
+             (match Json.parse s528 with
+              | Ok (Json.Object f528) ->
+                  Message.Object
+                    (List.map
+                       (fun (k528, v528) ->
+                         ( k528,
+                           match v528 with
+                           | Json.String x528 -> Message.String x528
+                           | _ -> Message.Null ))
+                       f528)
+              | _ -> Message.Null)
+         with
+         | Some pt528 ->
+             pt528.provider ^ "/"
+             ^ (match pt528.id with Some i528 -> i528 | None -> "-")
+         | None -> "None"
+       in
+       partj528 {|{"provider":"p","encrypted":"e","text":"t"}|} = "None"
+       && partj528 {|{"provider":"p","id":5,"text":null}|} = "p/-")
+      && not (K528.can_compact ~mechanism:"Trigger" K528.responses_api)
+      && (match
+            K528.unsupported_compaction ~provider:"p" ~route:"r"
+              ~mechanism:"" ()
+          with
+          | Ok u528 -> u528.operation
+          | Error e528 -> "Error:" ^ e528)
+         = "Error:Unknown compaction mechanism: "
+      && A528.Request_encoding.of_string "GZIP" = None
+      && A528.Request_encoding.fast_gzip_threshold = 2097152
+      && A528.Request_encoding.decompress
+           A528.Request_encoding.None_encoding "abc"
+         = Some "abc"
+      && (let h528, body528 = A528.Request_encoding.headers "abc" in
+          String.concat "," (List.map fst h528) ^ "|" ^ body528)
+         = "content-type|abc");
+   let module RA528 = A528.Route_adapter in
+   let proto528 : (string, string, int) RA528.protocol =
+     { id = "p";
+       body_from =
+         (fun msgs528 tools528 ->
+           string_of_int (List.length msgs528)
+           ^ ":" ^ string_of_int (List.length tools528));
+       body_json = (fun s528 -> Json.String s528);
+       frame = (fun s528 -> [ s528 ]);
+       initial = (fun () -> 0);
+       step =
+         (fun st528 _ ->
+           ( st528 + 1,
+             [ Turn.Finish
+                 { finish = fin528; usage = None; native = None } ] )) }
+   in
+   let api528 =
+     RA528.http ~name:"api" ~kind:"k" ~protocol:proto528 ~path:"/v1"
+   in
+   let model528 = { RA528.id = "m"; provider = "prov"; api = api528 } in
+   check "D528 route request compile shapes"
+     ((let r528 = RA528.request ~model:model528 ~prompt:"hi" in
+       r528.model.id ^ ":" ^ string_of_int (List.length r528.messages))
+      = "m:1"
+      && (match
+            RA528.compile
+              { RA528.model =
+                  { model528 with
+                    api = RA528.with_base_url api528 "http://h" };
+                messages = []; tools = [] }
+          with
+          | Ok pr528 -> pr528.url ^ "|" ^ pr528.body
+          | Error e528 -> e528.message)
+         = "http://h/v1|0:0"
+      && (match
+             RA528.compile
+               { RA528.model = model528; messages = []; tools = [] }
+           with
+           | Ok _ -> "Ok"
+           | Error e528 -> e528.tag ^ ":" ^ e528.message)
+         = "InvalidRequest:prov/api needs a baseURL");
+   check "D528 route terminal stream shapes"
+     (let raw528 = Turn.Raw Message.Null in
+      let fin_ev528 =
+        Turn.Finish { finish = fin528; usage = None; native = None }
+      in
+      (match RA528.require_terminal ~route:"r" [ fin_ev528; raw528 ] with
+       | Ok l528 -> "Ok" ^ string_of_int (List.length l528)
+       | Error e528 -> e528.message)
+      = "Ok2"
+      && (match
+             RA528.require_terminal ~route:"r" [ fin_ev528; fin_ev528 ]
+           with
+           | Ok _ -> "Ok"
+           | Error e528 -> e528.tag ^ ":" ^ e528.message)
+         = "InvalidOutput:Provider emitted finish after the terminal event"
+      && (match RA528.require_terminal ~route:"r" [] with
+          | Ok _ -> "Ok"
+          | Error e528 -> e528.tag ^ ":" ^ e528.message)
+         = "Provider:The provider response ended unexpectedly."
+      && (match
+             RA528.stream ~send:(fun ~url ~body -> url ^ body)
+               (RA528.request
+                  ~model:
+                    { model528 with
+                      api = RA528.with_base_url api528 "http://h" }
+                  ~prompt:"hi")
+           with
+           | Ok l528 -> "Ok" ^ string_of_int (List.length l528)
+           | Error e528 -> e528.message)
+         = "Ok1")
+);
   print_endline "test_serve_slice_a ok"
