@@ -266598,5 +266598,795 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap640\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m640\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f640\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D641 Provider_gemini forty-third deep
+     boundary remainder (self-select): rotation
+     D638 gemini forty-second/D639 ai_core
+     forty-third/D640 openai forty-third; muse
+     booked D639 and continued D640, D640
+     delivered sent101878.
+     explore measured Provider_gemini 1117 lines
+     with forty-two prior faces still has a
+     full remainder (180/256 values differ from
+     D638 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     forty-third is taken. Pins flipped
+     spellings/shapes (641/1282 numerics, gen641
+     flips 215/215 gen574 pairs forward a->b,
+     opposite D638 direction, same as D635):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D638 spellings.
+     codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: see report.md. *)
+  (let module M641 = struct
+   module G641 = Provider_gemini let js641 = Provider_openai.json_to_string let obj641 f641 = Message.Object f641
+   let str641 s641 = Message.String s641 let b641 = string_of_bool
+   let asset641 source641 media_type641 : Ai_core.Media.asset = { source = source641; media_type = media_type641 }
+   let url641 url media_type641 = asset641 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type641 let ref641 provider id media_type641 =
+   asset641 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type641 let b64_641 data media_type641 =
+   asset641 (Ai_core.Media.Base64 { data; media_type = media_type641 }) media_type641
+   let bytes641 data media_type641 = asset641 (Ai_core.Media.Bytes { data; media_type = media_type641 })
+   media_type641 let try641 f641 = try js641 (f641 ()) with Failure m641 -> "Failure: " ^ m641
+   let req641 ?(model641 = "gemini-3-pro") msgs641 =
+   G641.default_request ~provider:"google" ~model:model641 msgs641 let contents641 ?model641 msgs641 =
+   js641 (Message.Array (G641.lower_contents (req641 ?model641 msgs641))) let call641 id641 name641 ?signature641
+   ?(input641 = obj641 [ ("a", Message.Int 1) ]) () : G641.tool_call =
+   { id = id641; name = name641; input = input641; signature = signature641 }
+   let asst641 ?(text641 = "") ?text_signature641 ?reasoning641 ?reasoning_signature641 ?(tool_calls641 = []) () =
+   G641.Assistant { text = text641; text_signature = text_signature641;
+   reasoning = reasoning641; reasoning_signature = reasoning_signature641; tool_calls = tool_calls641 }
+   let mcp641 asset641 = Ai_core.Content_part.Media { asset = asset641; filename = None; native = None }
+   let tcp641 t641 = Ai_core.Content_part.Text t641 let tool641 name641 : G641.tool =
+   Provider_openai.make_tool ~name:name641 ~description:("d-" ^ name641)
+   ~input_schema:(obj641 [ ("type", str641 "object") ]) () let err641 (e641 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e641.problem e641.message
+   (match e641.status with None -> "-" | Some i641 -> string_of_int i641) (Option.value e641.code ~default:"-")
+   (Option.value e641.body ~default:"-") (Option.value e641.cause ~default:"-") let native641 = function
+   | None -> "None" | Some l641 -> String.concat "," (List.map (fun (k641, v641) -> k641 ^ "=" ^ js641 v641) l641)
+   let usage641 = function | None -> "None" | Some u641 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u641.Turn.inputTokens with
+   | None -> "-" | Some f641 -> string_of_float f641) (match u641.outputTokens with
+   | None -> "-" | Some f641 -> string_of_float f641) (match u641.nonCachedInputTokens with
+   | None -> "-" | Some f641 -> string_of_float f641) (match u641.cacheReadInputTokens with
+   | None -> "-" | Some f641 -> string_of_float f641) (match u641.reasoningTokens with
+   | None -> "-" | Some f641 -> string_of_float f641) (match u641.totalTokens with
+   | None -> "-" | Some f641 -> string_of_float f641) (match u641.cost_usd with
+   | None -> "-" | Some f641 -> string_of_float f641) (Option.value u641.cost_source ~default:"-")
+   let norm_id641 id641 = if String.length id641 > 5 && String.sub id641 0 5 = "tool_" then "tool_GEN" else id641
+   let ev641 = function | Turn.Text_start t641 -> "Text_start " ^ t641.id | Turn.Text_delta t641 ->
+   "Text_delta " ^ t641.id ^ " " ^ t641.text ^ " native=" ^ native641 t641.native
+   | Turn.Text_end t641 -> "Text_end " ^ t641.id ^ " native=" ^ native641 t641.native
+   | Turn.Reasoning_start t641 -> "Reasoning_start " ^ t641.id | Turn.Reasoning_delta t641 ->
+   "Reasoning_delta " ^ t641.id ^ " " ^ t641.text ^ " native=" ^ native641 t641.native | Turn.Reasoning_end t641 ->
+   "Reasoning_end " ^ t641.id ^ " native=" ^ native641 t641.native | Turn.Tool_call t641 ->
+   "Tool_call " ^ norm_id641 t641.id ^ " " ^ t641.name ^ " " ^ js641 t641.input
+   ^ " native=" ^ native641 t641.native | Turn.Finish t641 ->
+   "Finish " ^ Turn.finish_reason_to_string t641.finish.reason
+   ^ " raw=" ^ Option.value t641.finish.raw ~default:"-" ^ " usage=" ^ usage641 t641.usage
+   ^ " native=" ^ native641 t641.native | Turn.Raw r641 -> "Raw " ^ js641 r641 | _ -> "Other" let evs641 = function
+   | Error e641 -> "Error " ^ err641 e641 | Ok es641 -> Printf.sprintf "Ok[%d] %s" (List.length es641)
+   (String.concat " | " (List.map ev641 es641))
+   let step1_641 payload641 = evs641 (G641.step (G641.create_parser ()) payload641) let seq641 payloads641 =
+   let parser641 = G641.create_parser () in
+   let steps641 = List.map (fun p641 -> evs641 (G641.step parser641 p641)) payloads641 in
+   String.concat " ;; " steps641 ^ " ;; finish: " ^ evs641 (Ok (G641.finish_events parser641))
+   let seqnr641 items641 = let parser641 = G641.create_parser () in let steps641 = List.map (fun item641 ->
+   match item641 with | `S s641 -> evs641 (G641.step parser641 s641)
+   | `N -> "next:" ^ evs641 (Ok (G641.next_request parser641))) items641 in String.concat " ;; " steps641
+   ^ " ;; finish: " ^ evs641 (Ok (G641.finish_events parser641)) let cand641 parts641 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts641 let gen641 r641 =
+   js641 (Option.value (G641.generation_config r641) ~default:Message.Null)
+   let body641 r641 = js641 (G641.body r641) let contains641 needle641 hay641 =
+   let n641 = String.length needle641 and h641 = String.length hay641 in let rec go641 i641 = i641 + n641 <= h641
+   && (String.sub hay641 i641 n641 = needle641 || go641 (i641 + 1)) in go641 0 let collected641 = ref []
+   let p641 _label641 value641 = let buf641 = Buffer.create (String.length value641) in String.iter (function
+   | '\n' -> Buffer.add_string buf641 "\\n" | '\t' -> Buffer.add_string buf641 "\\t"
+   | '\r' -> Buffer.add_string buf641 "\\r" | c641 -> Buffer.add_char buf641 c641) value641;
+   collected641 := Buffer.contents buf641 :: !collected641
+   let () =
+   (* A path consts (8) *)
+   p641 "path slash" (G641.path "m641;x"); p641 "path paren" (G641.path "m641(y)");
+   p641 "path star" (G641.path "m641&x"); p641 "path dquote" (G641.path "m641%q");
+   p641 "path models nested" (G641.path "models//m641");
+   p641 "consts base sentinel min" (G641.skip_thought_signature_validator ^ "|" ^ string_of_int (G641.min_thinking_budget + 1282)
+   ^ "|" ^ G641.default_base_url);
+   p641 "native keys order" (String.concat ";" (List.rev G641.native_keys));
+   p641 "lower starts edges" (G641.lower "GeMiNi641" ^ " " ^ b641 (G641.starts_with "gemini-641" "gemini")
+   ^ " " ^ b641 (G641.starts_with "" "") ^ " " ^ b641 (G641.starts_with "g641" "g641x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p641 ("routes " ^ m) (b641 (G641.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.641"; "gemini-2.5-pro-641x"; "gemini-2.5-flash_641"; "gemini-2.5;641";
+   "gemini-2.5,641"; "gemini-2.5(641)"; "gemini-2.5[641]"; "gemini-2.5<641>";
+   "gemini-2.5.6411"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash641"; "gemini-live641-2.5"; "Gemini-2.5-Pro641"; "gemini-2.5\t641" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p641 ("omits " ^ m) (b641 (G641.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-641x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-641-pro"; "gemma-6"; "gemini-1282"; "gemini-641 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro641"; "gemini-live-3-pro-641" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p641 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G641.fit_thinking_budget b m)))
+   [ (1282, Some 641); (641, Some 1282); (641, Some 576); (641, Some 566);
+   (32768, None); (32767, None); (-641, Some 641); (5, Some 641);
+   (641, Some (-1282)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p641 "escape quotes" (G641.escape_system_update_text "\"641\"&<>");
+   p641 "escape double amp" (G641.escape_system_update_text "&quot;641&quot;");
+   p641 "wrap space only" (String.escaped (G641.wrap_system_update " \t "));
+   p641 "wrap crlf" (String.escaped (G641.wrap_system_update "\ra641\nb641"));
+   p641 "text part sig empty" (js641 (G641.text_part ~signature:" " "v641 "));
+   p641 "text part empty sig" (js641 (G641.text_part ~signature:"s641" ""));
+   p641 "lower tool schema string" (js641 (G641.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str641 "641" ]) ())));
+   p641 "lower tool schema null" (js641 (G641.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p641 "lower tool schema float" (js641 (G641.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str641 "641") ())));
+   p641 "tool config required" (js641 (G641.lower_tool_config (G641.Function "f641 ")));
+   p641 "tool config none" (js641 (G641.lower_tool_config G641.Auto));
+   p641 "tool config function spaces" (js641 (G641.lower_tool_config (G641.Function " f641")));
+   p641 "escape unicode lt" (G641.escape_system_update_text "\240\159\152\128&641");
+   p641 "wrap nested tags" (G641.wrap_system_update "<<641>>");
+   p641 "lower tool desc empty" (js641 (G641.lower_tool
+   (Provider_openai.make_tool ~name:"f641" ~description:"" ~input_schema:(obj641 [ ("type", str641 "string641") ]) ())));
+   p641 "lower content part text" (js641 (G641.lower_content_part (tcp641 " ")));
+   (* F media part (16) *)
+   p641 "media video Gs mixed" (try641 (fun () -> G641.media_part (url641 "gs://b641/v641.avi" "video/x-msvideo")));
+   p641 "media image https url" (try641 (fun () -> G641.media_part (url641 "https://h641/i641.gif?x=641" "image/gif")));
+   p641 "media pdf http url" (try641 (fun () -> G641.media_part (url641 "http://h641/a641.wav" "audio/wav")));
+   p641 "media data uri video" (try641 (fun () -> G641.media_part (url641 "data:audio/mpeg;base64,AA641" "audio/mpeg")));
+   p641 "media ref google video" (try641 (fun () -> G641.media_part (ref641 "google" "files/641" "image/png")));
+   p641 "media bytes wav" (try641 (fun () -> G641.media_part (bytes641 "\137PNG641" "image/png")));
+   p641 "media b64 pdf" (try641 (fun () -> G641.media_part (b64_641 "AA641" "application/json")));
+   p641 "media url audio mp3" (try641 (fun () -> G641.media_part (url641 "gs://b641/a641.mp3" "audio/mpeg")));
+   p641 "media type svg" (try641 (fun () -> G641.media_part (b64_641 "AA641" "image/bmp")));
+   p641 "media type empty" (try641 (fun () -> G641.media_part (b64_641 "====" "image/png")));
+   p641 "media type slash only" (try641 (fun () -> G641.media_part (b64_641 "AA641" "/png")));
+   p641 "media bytes empty video" (try641 (fun () -> G641.media_part (bytes641 "" "audio/ogg")));
+   p641 "media ref other provider" (try641 (fun () -> G641.media_part (ref641 "anthropic" "file-641" "application/pdf")));
+   p641 "media gs pdf url" (try641 (fun () -> G641.media_part (url641 "gs://b641/d641.csv" "text/csv")));
+   p641 "media b64 webp" (try641 (fun () -> G641.media_part (b64_641 "AA641" "image/x-icon")));
+   p641 "media video gs query" (try641 (fun () -> G641.media_part (url641 "gs://b641/v641.mp4?x=641#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p641 "contents system only" (contents641 [ G641.System "s641"; G641.System "t641"; G641.System "u641" ]);
+   p641 "contents user assistant" (contents641 [ G641.User "u641"; G641.User "v641" ]);
+   p641 "contents reasoning sig" (contents641 [ asst641 ~reasoning641:"r641" () ]);
+   p641 "contents text sig reasoning sig" (contents641 [ asst641 ~text641:"t641" ~reasoning641:"r641" () ]);
+   p641 "contents user content media only" (contents641
+   [ G641.User_content [ mcp641 (b64_641 "AA641" "image/png"); tcp641 "x641" ] ]);
+   p641 "contents assistant content text only" ((try contents641 [ G641.Assistant_content [ mcp641 (b64_641 "AA641" "image/png") ] ] with Failure m641 -> "Failure: " ^ m641));
+   p641 "contents result then assistant" (contents641
+   [ G641.Tool_result { id = "c641"; name = "f"; content = "r641" }; asst641 ~text641:"a641" () ]);
+   p641 "contents system user system user" (contents641
+   [ G641.System "s641"; asst641 ~text641:"a641" (); G641.System "t641" ]);
+   p641 "contents reasoning sig only empty" (contents641 [ asst641 ~text_signature641:"ts641" ~reasoning_signature641:"rs641" () ]);
+   p641 "contents empty assistant" (contents641 [ G641.User "" ]);
+   p641 "contents user spaces" (contents641 [ G641.System "" ]);
+   p641 "contents system tab merge" (contents641 [ G641.User "\r641\t" ]);
+   p641 "contents two results diff" (contents641
+   [ G641.Tool_result { id = "c1"; name = "f"; content = "r641" };
+   G641.Tool_result { id = "c2"; name = "f"; content = "s641" } ]);
+   p641 "contents user content empty" (contents641 [ G641.User_content [] ]);
+   p641 "contents assistant content empty" (contents641 [ G641.Assistant_content [] ]);
+   p641 "contents live3 call keep" (contents641 ~model641:"gemini-4-pro"
+   [ asst641 ~tool_calls641:[ call641 "id641" "f" () ] () ]);
+   p641 "contents gemini2 call omit" (contents641 ~model641:"gemini-2-flash"
+   [ asst641 ~tool_calls641:[ call641 "id641" "f" () ] () ]);
+   p641 "contents user emoji" (contents641 [ G641.System "\240\159\152\128641 & \"q\"" ]);
+   p641 "contents system tags" (contents641 [ G641.User " 641 " ]);
+   p641 "contents assistant text spaces" (contents641 [ asst641 ~reasoning641:"\n641\t" () ]);
+   (* H calls results tool content (24) *)
+   p641 "calls four unsigned" (contents641 [ asst641 ~tool_calls641:
+   [ call641 "c1" "a" ~signature641:"s1" (); call641 "c2" "b" ~signature641:"s2" () ] () ]);
+   p641 "calls signed first only" (contents641 [ asst641 ~tool_calls641:
+   [ call641 "c1" "a" (); call641 "c2" "b" (); call641 "c3" "c" ~signature641:"s641" () ] () ]);
+   p641 "calls signed last only" (contents641 [ asst641 ~tool_calls641:
+   [ call641 "c1" "a" ~signature641:" " (); call641 "c2" "b" ~signature641:"\t" () ] () ]);
+   p641 "call input string" (contents641 [ asst641 ~tool_calls641:[ call641 "c641" "f" ~input641:(str641 "641") () ] () ]);
+   p641 "call input int" (contents641 [ asst641 ~tool_calls641:[ call641 "c641" "f" ~input641:(Message.Int 641) () ] () ]);
+   p641 "call input bool" (contents641 [ asst641 ~tool_calls641:[ call641 "c641" "f" ~input641:(Message.Bool true) () ] () ]);
+   p641 "call input nested array" (contents641 [ asst641 ~tool_calls641:[ call641 "c641" "f"
+   ~input641:(Message.Array [ Message.Int 641; str641 "x641" ]) () ] () ]);
+   p641 "result spaces content" (contents641 [ G641.Tool_result { id = "c641"; name = "f"; content = " " } ]);
+   p641 "result json like" (contents641 [ G641.Tool_result { id = "c641"; name = "f"; content = "{\"x\":641}" } ]);
+   p641 "results same id diff name" (contents641
+   [ G641.Tool_result { id = "c641"; name = "f"; content = "r641" };
+   G641.Tool_result { id = "c641"; name = "g"; content = "r641" } ]);
+   p641 "tool content media only modern" (contents641 [ G641.Tool_result_content { id = "c641"; name = "f";
+   content = [ mcp641 (b64_641 "AA641" "image/png") ] } ]);
+   p641 "tool content legacy text only" (contents641 ~model641:"gemini-2.5-pro"
+   [ G641.Tool_result_content { id = "c641"; name = "f"; content = [ tcp641 "a641"; mcp641 (b64_641 "AA641" "image/png") ] } ]);
+   p641 "pending flush by user" ((try contents641 [ G641.Tool_result_content { id = "c641"; name = "f";
+   content = [ mcp641 (url641 "gs://b641/v641.mp4" "video/mp4") ] }; asst641 ~text641:"next641" () ] with Failure m641 -> "Failure: " ^ m641));
+   p641 "pending flush by result" (contents641 [ G641.Tool_result_content { id = "c641"; name = "f";
+   content = [ mcp641 (b64_641 "AA641" "image/png") ] };
+   G641.User "u641" ]);
+   p641 "result omit gemini2" (contents641 ~model641:"gemini-2.5-flash"
+   [ G641.Tool_result { id = "c641"; name = "f"; content = "r641" } ]);
+   p641 "result keep gemini3" (contents641 ~model641:"gemini-4-pro"
+   [ G641.Tool_result { id = "c641"; name = "f"; content = "r641" } ]);
+   p641 "call name unicode" (contents641 [ asst641 ~tool_calls641:[ call641 "c641" "f641/g" () ] () ]);
+   p641 "call id spaces" (contents641 [ asst641 ~tool_calls641:[ call641 " c641 " "f641" () ] () ]);
+   p641 "result name empty" (contents641 [ G641.Tool_result { id = "c641"; name = ""; content = "r641" } ]);
+   p641 "tool content three texts" (contents641 [ G641.Tool_result_content { id = "c641"; name = "f";
+   content = [ mcp641 (b64_641 "AA641" "image/png"); mcp641 (b64_641 "BB641" "image/jpeg") ] } ]);
+   p641 "tool content media text media" (contents641 [ G641.Tool_result_content { id = "c641"; name = "f";
+   content = [ tcp641 "pre641"; mcp641 (b64_641 "AA641" "image/png") ] } ]);
+   p641 "tool content legacy bytes text" ((try contents641 ~model641:"gemini-2.5-flash"
+   [ G641.Tool_result_content { id = "c641"; name = "f"; content =
+   [ tcp641 "head641"; mcp641 (url641 "gs://b641/a641.mp3" "audio/mpeg") ] } ] with Failure m641 -> "Failure: " ^ m641));
+   p641 "tool content modern ref inline" ((try contents641 [ G641.Tool_result_content { id = "c641"; name = "f";
+   content = [ mcp641 (ref641 "google" "files/641" "image/png"); tcp641 "cap641" ] } ] with Failure m641 -> "Failure: " ^ m641));
+   p641 "calls text reasoning calls" (contents641 [ asst641 ~text641:"t641"
+   ~tool_calls641:[ call641 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req641 [ G641.User "hi641" ] in
+   p641 "gen temp zero" (gen641 { req0 with temperature = Some 0.641 });
+   p641 "gen temp negative" (gen641 { req0 with temperature = Some (-1.) });
+   p641 "gen top p one" (gen641 { req0 with top_p = Some 1. });
+   p641 "gen top k zero" (gen641 { req0 with top_k = Some 0 });
+   p641 "gen seed negative" (gen641 { req0 with seed = Some (-641) });
+   p641 "gen max zero" (gen641 { req0 with max_tokens = Some 0 });
+   p641 "gen penalties zero" (gen641 { req0 with frequency_penalty = Some (-0.641); presence_penalty = Some 0.641 });
+   p641 "gen stop empty list" (gen641 { req0 with stop = Some [ ""; "" ] });
+   p641 "gen stop one empty" (gen641 { req0 with stop = Some [ "a641"; "a641"; "b641" ] });
+   p641 "gen budget zero" (gen641 { req0 with options = { G641.default_options with thinking_config =
+   Some { G641.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p641 "gen budget negative" (gen641 { req0 with options = { G641.default_options with thinking_config =
+   Some { G641.thinking_budget = Some (-641); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p641 "gen include false" (gen641 { req0 with options = { G641.default_options with thinking_config =
+   Some { G641.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p641 "gen level high" (gen641 { req0 with options = { G641.default_options with thinking_config =
+   Some { G641.thinking_budget = None; include_thoughts = None; thinking_level = Some "low641" } } });
+   p641 "gen level High caps" (gen641 { req0 with options = { G641.default_options with thinking_config =
+   Some { G641.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p641 "gen level empty" (gen641 { req0 with options = { G641.default_options with thinking_config =
+   Some { G641.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p641 "body cached spaces" (body641 { req0 with options = { G641.default_options with cached_content = Some "cachedContents/abc641" } });
+   p641 "body tier flex" (body641 { req0 with options = { G641.default_options with service_tier = Some "flex641" } });
+   p641 "body tier unknown" (body641 { req0 with options = { G641.default_options with service_tier = Some "priority" } });
+   p641 "body labels empty key val" (body641 { req0 with options = { G641.default_options with
+   labels = [ ("", "v641"); ("k641", "") ] } });
+   p641 "body safety array" (body641 { req0 with options = { G641.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p641 "body safety null" (body641 { req0 with options = { G641.default_options with
+   safety_settings = Some Message.Null } });
+   p641 "body safety int" (body641 { req0 with options = { G641.default_options with
+   safety_settings = Some (Message.Int 641) } });
+   p641 "body system one empty" (body641 { req0 with system = [ ""; "" ] });
+   p641 "body tools two" (body641 { req0 with tools = [ tool641 "f641"; tool641 "g641" ] });
+   p641 "body choice required no tools" (body641 { req0 with tool_choice = Some G641.Auto });
+   p641 "body choice auto tools" (body641 { req0 with tools = [ tool641 "f641" ]; tool_choice = Some (G641.Function "f641") });
+   p641 "body model legacy" (body641 (req641 ~model641:"gemini-2.0-flash" [ G641.User "hi641" ]));
+   p641 "gen all fields" (gen641 { req0 with max_tokens = Some 1282; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 641; stop = Some [ "x641" ] });
+   (* J error of event (16) *)
+   let eoe s = err641 (G641.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p641 "err code 400 plain" (eoe {|{"error":{"message":"ia641","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p641 "err code 401" (eoe {|{"error":{"message":"ua641","code":401,"status":"UNAUTHENTICATED"}}|});
+   p641 "err code 403 plain" (eoe {|{"error":{"message":"pd641","code":403}}|});
+   p641 "err code 429 plain" (eoe {|{"error":{"message":"rl641","code":429}}|});
+   p641 "err code 500 plain" (eoe {|{"error":{"message":"int641","code":500}}|});
+   p641 "err code 502" (eoe {|{"error":{"message":"bg641","code":502}}|});
+   p641 "err code 503 no status" (eoe {|{"error":{"message":"de641","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p641 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc641","code":499}}|});
+   p641 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p641 "err code string numeric" (eoe {|{"error":{"message":"m641","code":"429"}}|});
+   p641 "err code float" (eoe {|{"error":{"message":"m641","code":400.5}}|});
+   p641 "err null fields" (eoe {|{"error":[]}|});
+   p641 "err empty object" (eoe {|{"error":641}|});
+   p641 "err details message" (eoe {|{"error":{"message":"m641","code":400,"details":[{"x":641}]}}|});
+   p641 "err status lowercase" (eoe {|{"error":{"message":"m641","code":400,"status":"invalid_argument"}}|});
+   p641 "err top level string" (eoe {|"e641"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G641.map_finish_reason r tc) in
+   p641 "fin stop no tools" (fin (Some "STOP") false);
+   p641 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p641 "fin safety no tools" (fin (Some "SAFETY") true);
+   p641 "fin recitation" (fin (Some "RECITATION") false);
+   p641 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p641 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p641 "fin spii" (fin (Some "SPII") false);
+   p641 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p641 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p641 "fin other" (fin (Some "OTHER") false);
+   p641 "fin unspecified no tools" (fin None false);
+   p641 "terminal stop" (match G641.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p641 "terminal max tokens" (match G641.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p641 "terminal other" (match G641.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p641 "terminal none" (match G641.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p641 "filtered recitation" (b641 (G641.content_filtered (Some "IMAGE_SAFETY")));
+   p641 "filtered blocklist" (b641 (G641.content_filtered (Some "SPII")));
+   p641 "filtered spii" (b641 (G641.content_filtered (Some "BLOCKLIST")));
+   p641 "filtered none" (b641 (G641.content_filtered (Some "MAX_TOKENS")));
+   p641 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G641.content_filter_reasons)
+   (List.length G641.error_finish_reasons) (List.length G641.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage641 (G641.map_usage (Stream.Json.parse_opt s)) in
+   p641 "usage prompt only" (mu {|{"promptTokenCount":1282,"candidatesTokenCount":641}|});
+   p641 "usage candidates only" (mu {|{"candidatesTokenCount":1282,"thoughtsTokenCount":641}|});
+   p641 "usage total only" (mu {|{"totalTokenCount":1282,"promptTokenCount":641}|});
+   p641 "usage thoughts only" (mu {|{"promptTokenCount":641,"cachedContentTokenCount":1282,"thoughtsTokenCount":641}|});
+   p641 "usage cached only" (mu {|{"toolUsePromptTokenCount":641,"thoughtsTokenCount":641,"candidatesTokenCount":641}|});
+   p641 "usage tooluse only" (mu {|{"promptTokenCount":-641,"candidatesTokenCount":641}|});
+   p641 "usage negative prompt" (mu {|{"totalTokenCount":641.9,"promptTokenCount":1282.5}|});
+   p641 "usage float counts" (mu {|{"promptTokenCount":641,"cost":641}|});
+   p641 "usage cost string" (mu {|{"trafficType":"ON_DEMAND641","promptTokenCount":641}|});
+   p641 "usage empty object" (mu {|null|});
+   p641 "usage null json" (mu {|{"promptTokenCount":641,"candidatesTokenCount":641,"totalTokenCount":1282,"cachedContentTokenCount":641,"thoughtsTokenCount":641,"toolUsePromptTokenCount":641,"cost":0.641}|});
+   p641 "usage extra fields" (mu {|{"candidatesTokenCount":641,"totalTokenCount":641}|});
+   let cont ss = usage641 (G641.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p641 "continued empty" (cont [ {|{"candidatesTokenCount":641,"cost":1.641}|} ]);
+   p641 "continued single" (cont [ {|{"promptTokenCount":641,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1282,"candidatesTokenCount":6}|}; {|{"promptTokenCount":641,"candidatesTokenCount":7}|} ]);
+   p641 "continued three cost" (cont
+   [ {|{"promptTokenCount":641,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p641 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":641,"totalTokenCount":1282}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":641}|} ]);
+   p641 "continued cached sum" (cont
+   [ {|{"promptTokenCount":641,"cost":0.641}|}; {|{"promptTokenCount":1282,"cost":0.444}|} ]);
+   p641 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":641}|}; {|{"candidatesTokenCount":1282}|} ]);
+   p641 "sum tokens empty" (match G641.sum_tokens [ Some 1282.; Some (-641.) ] with None -> "none" | Some f -> string_of_float f);
+   p641 "sum tokens single neg" (match G641.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p641 "step text finish same" (seq641
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi641","thought":true}]}}]}|} ]);
+   p641 "step call finish same" (seq641
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre641"},{"functionCall":{"id":"c641","name":"f","args":{"x":641}}}]}}]}|} ]);
+   p641 "step reasoning only frame" (step1_641 (cand641 {|{"thoughtSignature":"ts641"}|}));
+   p641 "step two calls same frame" (step1_641 (cand641
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":641}}}|}));
+   p641 "step thought sig only part" (step1_641 (cand641 {|{"text":"t641","thought":true,"thoughtSignature":"sig641"}|}));
+   p641 "step text empty no thought" (seq641 [ cand641 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p641 "step call args string" (step1_641 (cand641 {|{"functionCall":{"id":"c641","name":"f","args":"641"}}|}));
+   p641 "step call args int" (step1_641 (cand641 {|{"functionCall":{"id":"c641","name":"f","args":[641]}}|}));
+   p641 "step call args null" (step1_641 (cand641 {|{"functionCall":{"id":"c641","name":"f","args":null}}|}));
+   p641 "step call args array" (step1_641 (cand641 {|{"functionCall":{"id":641,"name":"f","args":{}}}|}));
+   p641 "step call id numeric" (step1_641 (cand641 {|{"functionCall":{"id":"c641","name":641,"args":{}}}|}));
+   p641 "step call name numeric" (step1_641 (cand641 {|{"functionCall":{"id":"c641","name":"f"}}|}));
+   p641 "step executable code part" (step1_641 (cand641 {|{"executableCode":{"language":"PYTHON","code":"x=641"}}|}));
+   p641 "step inline missing mime" (step1_641 (cand641 {|{"inlineData":{"data":"AA641"}}|}));
+   p641 "step inline missing data" (step1_641 (cand641 {|{"inlineData":{"mimeType":"image/png","data":641}}|}));
+   p641 "step file data part" (step1_641 (cand641 {|{"fileData":{"fileUri":"gs://b641/v641.mp4"}}|}));
+   p641 "step candidate index" (step1_641
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p641 "step finish numeric" (seq641 [ {|{"candidates":[{"finishReason":641}]}|} ]);
+   p641 "step usage only frame" (seq641 [ {|{"usageMetadata":"u641"}|} ]);
+   p641 "step feedback other" (seq641 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p641 "step error code string" (step1_641 {|{"error":{"message":"m641","code":503,"status":"UNAVAILABLE"}}|});
+   p641 "step candidates empty" (seq641 [ {|{"candidates":[{}]}|} ]);
+   p641 "step candidates null" (seq641 [ {|{"candidates":[641]}|} ]);
+   p641 "step top array" (step1_641 {|[]|});
+   p641 "step top number" (step1_641 {|641|});
+   p641 "step role MODEL caps" (step1_641 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi641"}]}}]}|});
+   p641 "step text thought false" (step1_641 (cand641 {|{"text":"hi641","thought":"true"}|}));
+   p641 "step text thought string" (step1_641 (cand641 {|{"text":"hi641"},{"functionCall":{"id":"c641","name":"f","args":{}},"thoughtSignature":"cs641"}|}));
+   (* N seq finish next sse (16) *)
+   p641 "seq text then error" (seq641 [ cand641 {|{"text":"hi641","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p641 "seq call finish max" (seq641 [ cand641 {|{"functionCall":{"id":"c641","name":"f","args":{}}}|};
+   {|{"error":{"message":"m641","code":500}}|} ]);
+   p641 "seq next before any" (seqnr641 [ `N; `S {|{"text":"hi641"}|}; `N ]);
+   p641 "seq next after finish" (seqnr641 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late641"}|} ]);
+   p641 "sse crlf" (evs641 (G641.parse_sse ("data: " ^ cand641 {|{"text":"hi641"}|} ^ "\r\n\r\n")));
+   p641 "sse multiline data" (evs641 (G641.parse_sse ("event: message641\ndata: " ^ cand641 {|{"text":"hi641"}|} ^ "\n\n")));
+   p641 "sse done marker" (evs641 (G641.parse_sse "data: [DONE] \n\n"));
+   p641 "sse empty body" (evs641 (G641.parse_sse ": only641\n\n"));
+   p641 "sse include raw error" (evs641 (G641.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m641\",\"code\":503}}\n\n"));
+   p641 "seq two finishes" (seq641 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p641 "seq feedback then finish" (seq641 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p641 "seq usage twice finish" (seq641
+   [ {|{"usageMetadata":{"promptTokenCount":641,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1282,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p641 "sse custom route valid" (evs641 (G641.parse_sse ~route:"vertex/generate641"
+   ("data: " ^ cand641 {|{"text":"hi641"}|} ^ "\n\n")));
+   p641 "sse custom metadata key" (evs641 (G641.parse_sse ~metadata_key:"vertex641"
+   ("data: " ^ cand641 {|{"text":"hi641"}|} ^ "\n\n")));
+   p641 "seq reasoning call sig" (seq641 [ cand641 {|{"text":"r641","thought":true,"thoughtSignature":"rs641"}|};
+   cand641 {|{"functionCall":{"id":"c641","name":"f","args":{}},"thoughtSignature":"cs641"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p641 "finish events empty parser" (evs641 (Ok (G641.finish_events (G641.create_parser ()))))
+   end in
+   let all641 = List.rev !M641.collected641 in
+   let slice641 a641 b641 =
+     List.filteri (fun i641 _ -> i641 >= a641 && i641 < b641) all641
+   in
+   check "D641 1 path consts"
+     (slice641 0 8 =
+      [
+        "/models/m641;x:streamGenerateContent?alt=sse";
+        "/models/m641(y):streamGenerateContent?alt=sse";
+        "/models/m641&x:streamGenerateContent?alt=sse";
+        "/models/m641%q:streamGenerateContent?alt=sse";
+        "/models/models//m641:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1794|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini641 false true true" ])
+   ;
+   check "D641 2 legacy suffix punct"
+     (slice641 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D641 3 legacy version caps"
+     (slice641 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D641 4 omits majors"
+     (slice641 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D641 5 omits live gemma"
+     (slice641 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D641 6 fit escape wrap"
+     (slice641 40 48 =
+      [
+        "512";
+        "641";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-641";
+        "5" ])
+   ;
+   check "D641 7 escape tool schema"
+     (slice641 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"641\"&amp;&lt;&gt;";
+        "&amp;quot;641&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra641\\nb641\\n</system-update>" ])
+   ;
+   check "D641 8 tool config media"
+     (slice641 56 64 =
+      [
+        "{\"text\":\"v641 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s641\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"641\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"641\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f641 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f641\"]}}" ])
+   ;
+   check "D641 9 media ref bytes"
+     (slice641 64 72 =
+      [
+        "\240\159\152\128&amp;641";
+        "<system-update>\\n&lt;&lt;641&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f641\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string641\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b641/v641.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D641 10 media types gs"
+     (slice641 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/641\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzY0MQ==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA641\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA641\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA641\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D641 11 contents system sig"
+     (slice641 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA641\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b641/v641.mp4?x=641#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns641\\n</system-update>\"},{\"text\":\"<system-update>\\nt641\\n</system-update>\"},{\"text\":\"<system-update>\\nu641\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u641\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v641\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r641\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r641\",\"thought\":true},{\"text\":\"t641\"}]}]" ])
+   ;
+   check "D641 12 contents empty lists"
+     (slice641 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA641\"}},{\"text\":\"x641\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA641\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r641\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a641\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns641\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a641\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt641\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r641\\t\"}]}]" ])
+   ;
+   check "D641 13 contents omit emoji"
+     (slice641 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r641\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s641\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id641\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128641 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 641 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n641\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D641 14 calls signed inputs"
+     (slice641 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s641\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c641\",\"name\":\"f\",\"args\":\"641\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c641\",\"name\":\"f\",\"args\":641},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c641\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c641\",\"name\":\"f\",\"args\":[641,\"x641\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D641 15 call inputs results"
+     (slice641 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":641}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r641\"}}},{\"functionResponse\":{\"id\":\"c641\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r641\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA641\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a641\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA641\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b641/v641.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next641\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA641\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u641\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r641\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r641\"}}}]}]" ])
+   ;
+   check "D641 16 tool content pending"
+     (slice641 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c641\",\"name\":\"f641/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c641 \",\"name\":\"f641\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r641\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA641\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB641\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre641\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA641\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c641\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap641\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/641\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t641\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D641 17 result omit keep"
+     (slice641 128 136 =
+      [
+        "{\"temperature\":0.641}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-641}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.641,\"presencePenalty\":0.641}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D641 18 tool content order"
+     (slice641 136 144 =
+      [
+        "{\"stopSequences\":[\"a641\",\"a641\",\"b641\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-641,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low641\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc641\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}]}" ])
+   ;
+   check "D641 19 gen temp top seed"
+     (slice641 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"serviceTier\":\"flex641\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"labels\":{\"\":\"v641\",\"k641\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"safetySettings\":641}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f641\",\"description\":\"d-f641\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g641\",\"description\":\"d-g641\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D641 20 gen budget level body"
+     (slice641 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f641\",\"description\":\"d-f641\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f641\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi641\"}]}]}";
+        "{\"maxOutputTokens\":1282,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":641,\"stopSequences\":[\"x641\"]}";
+        "problem=invalid-request message=ia641 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia641\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua641 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua641\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd641 status=403 code=- body={\"error\":{\"message\":\"pd641\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl641 status=429 code=- body={\"error\":{\"message\":\"rl641\",\"code\":429}} cause=-" ])
+   ;
+   check "D641 21 body tier labels safety"
+     (slice641 160 168 =
+      [
+        "problem=internal message=int641 status=500 code=- body={\"error\":{\"message\":\"int641\",\"code\":500}} cause=-";
+        "problem=internal message=bg641 status=502 code=- body={\"error\":{\"message\":\"bg641\",\"code\":502}} cause=-";
+        "problem=internal message=de641 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de641\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc641 status=499 code=- body={\"error\":{\"message\":\"cc641\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m641 status=- code=429 body={\"error\":{\"message\":\"m641\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m641 status=400 code=- body={\"error\":{\"message\":\"m641\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D641 22 body system tools choice"
+     (slice641 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":641} cause=-";
+        "problem=invalid-request message=m641 status=400 code=- body={\"error\":{\"message\":\"m641\",\"code\":400,\"details\":[{\"x\":641}]}} cause=-";
+        "problem=invalid-request message=m641 status=400 code=invalid_argument body={\"error\":{\"message\":\"m641\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e641\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D641 23 error codes status"
+     (slice641 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D641 24 error fields top"
+     (slice641 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D641 25 finish mapping terminal"
+     (slice641 192 200 =
+      [
+        "in=1282. out=641. noncached=1282. cached=- reasoning=- total=1923. cost=- src=-";
+        "in=- out=1923. noncached=- cached=- reasoning=641. total=1923. cost=- src=-";
+        "in=641. out=- noncached=641. cached=- reasoning=- total=1282. cost=- src=-";
+        "in=641. out=- noncached=0. cached=1282. reasoning=641. total=641. cost=- src=-";
+        "in=641. out=1282. noncached=641. cached=- reasoning=641. total=1923. cost=- src=-";
+        "in=-641. out=641. noncached=-641. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1282.5 out=- noncached=1282.5 cached=- reasoning=- total=641.9 cost=- src=-";
+        "in=641. out=- noncached=641. cached=- reasoning=- total=641. cost=641. src=provider" ])
+   ;
+   check "D641 26 filtered usage single"
+     (slice641 200 208 =
+      [
+        "in=641. out=- noncached=641. cached=- reasoning=- total=641. cost=- src=-";
+        "None";
+        "in=1282. out=1282. noncached=641. cached=641. reasoning=641. total=1282. cost=0.641 src=provider";
+        "in=- out=641. noncached=- cached=- reasoning=- total=641. cost=- src=-";
+        "in=- out=641. noncached=- cached=- reasoning=- total=641. cost=1.641 src=provider";
+        "in=641. out=18. noncached=641. cached=- reasoning=- total=659. cost=- src=-";
+        "in=641. out=3. noncached=541. cached=100. reasoning=- total=644. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=691. total=- cost=- src=-" ])
+   ;
+   check "D641 27 usage combos continued"
+     (slice641 208 216 =
+      [
+        "in=641. out=- noncached=641. cached=- reasoning=- total=641. cost=1.085 src=provider";
+        "in=- out=1923. noncached=- cached=- reasoning=- total=1923. cost=- src=-";
+        "641.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi641 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre641 native=None | Text_end text-0 native=None | Tool_call c641 f {\"x\":641} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":641} native=None" ])
+   ;
+   check "D641 28 continued sum parser"
+     (slice641 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t641 native=google={\"thoughtSignature\":\"sig641\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c641 f \"641\" native=None";
+        "Ok[1] Tool_call c641 f [641] native=None";
+        "Ok[1] Tool_call c641 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c641 f {} native=None" ])
+   ;
+   check "D641 29 parser calls args"
+     (slice641 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA641\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":641}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D641 30 parser parts candidates"
+     (slice641 232 240 =
+      [
+        "Error problem=internal message=m641 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m641\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi641 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi641 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi641 native=None | Text_end text-0 native=None | Tool_call c641 f {} native=google={\"thoughtSignature\":\"cs641\"}" ])
+   ;
+   check "D641 31 seq next sse"
+     (slice641 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi641 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c641 f {} native=None ;; Error problem=internal message=m641 status=500 code=- body={\"error\":{\"message\":\"m641\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi641 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi641 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D641 32 sse seq text finish"
+     (slice641 248 256 =
+      [
+        "Error problem=internal message=m641 status=503 code=- body={\"error\":{\"message\":\"m641\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1282. out=2. noncached=1282. cached=- reasoning=- total=1284. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi641 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi641 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r641 native=google={\"thoughtSignature\":\"rs641\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs641\"} | Tool_call c641 f {} native=google={\"thoughtSignature\":\"cs641\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
