@@ -267,6 +267,7 @@ class H(http.server.BaseHTTPRequestHandler):
             adv_probe='advisor-probe' in raw.decode('utf-8','ignore')
             adv_err_block={'type':'advisor_tool_result','tool_use_id':'srvtoolu_18','content':{'type':'advisor_tool_result_error','error_code':'overloaded'}}
             adv_err_probe='advisor-error-probe' in raw.decode('utf-8','ignore')
+            mem_probe='memory-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 evs=[('message_start',{'type':'message_start','message':{'id':'msg_a','model':'ant-model','usage':{'input_tokens':30,'output_tokens':0}}}),
                  ('content_block_delta',{'type':'content_block_delta','index':0,'delta':{'type':'thinking_delta','thinking':'ant think'}}),
@@ -288,6 +289,10 @@ class H(http.server.BaseHTTPRequestHandler):
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':ts_block}))
                 if adv_probe:
                     evs.insert(5,('content_block_start',{'type':'content_block_start','index':3,'content_block':adv_block}))
+                if mem_probe:
+                    evs[4]=('content_block_start',{'type':'content_block_start','index':2,'content_block':{'type':'tool_use','id':'toolu_mem1','name':'memory','input':{}}})
+                    evs[5]=('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'{"command":"view","path":"/memor'}})
+                    evs.insert(6,('content_block_delta',{'type':'content_block_delta','index':2,'delta':{'type':'input_json_delta','partial_json':'ies"}'}}))
                 if st_probe:
                     evs[5:5]=[('content_block_start',{'type':'content_block_start','index':3,'content_block':{'type':'server_tool_use','id':'srvtoolu_1','name':'web_search','input':{}}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'{"query":"ocaml docs","options":{"limit":3,'}}),('content_block_delta',{'type':'content_block_delta','index':3,'delta':{'type':'input_json_delta','partial_json':'"safe":true}}'}}),('content_block_stop',{'type':'content_block_stop','index':3})]
                 body=(''.join('event: '+k+'\ndata: '+json.dumps(e)+'\n\n' for k,e in evs)).encode()
@@ -306,6 +311,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if ts_err_probe: content.insert(2,ts_err_block)
                 if adv_probe: content.insert(2,adv_block)
                 if adv_err_probe: content.insert(2,adv_err_block)
+                if mem_probe: content[2]={'type':'tool_use','id':'toolu_mem1','name':'memory','input':{'command':'view','path':'/memories'}}
                 body=json.dumps({'id':'msg_a','type':'message','role':'assistant','model':'ant-model','content':content,'stop_reason':'tool_use','usage':{'input_tokens':30,'output_tokens':8,'cache_read_input_tokens':5,'cache_creation_input_tokens':1}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/xpgem'):
@@ -375,13 +381,14 @@ class H(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/a2cchat'):
             req=json.loads(raw or b'{}')
             open(%S,'w').write(json.dumps({'path':self.path,'req':req}))
+            mem_probe='memory-result-probe' in raw.decode('utf-8','ignore')
             if req.get('stream'):
                 chunks=[
                  {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning_content':'think '},'finish_reason':None}]},
                  {'model':'chat-model','choices':[{'index':0,'delta':{'reasoning':'more','content':'Hel'},'finish_reason':None}]},
                  {'model':'chat-model','choices':[{'index':0,'delta':{'content':'lo'},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':'read','arguments':'{"path":'}}]},'finish_reason':None}]},
-                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':'"y.txt"}'}}]},'finish_reason':'tool_calls'}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'id':'call_9','type':'function','function':{'name':('memory' if mem_probe else 'read'),'arguments':('{"command":"create","path":"/memories/notes.txt","file_' if mem_probe else '{"path":')}}]},'finish_reason':None}]},
+                 {'model':'chat-model','choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':('text":"remember this"}' if mem_probe else '"y.txt"}')}}]},'finish_reason':'tool_calls'}]},
                  {'model':'chat-model','choices':[],'usage':{'prompt_tokens':50,'completion_tokens':7,'prompt_tokens_details':{'cached_tokens':11,'cache_write_tokens':3}}}]
                 body=(''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n').encode()
                 self.send_response(200)
@@ -391,7 +398,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 for i in range(0,len(body),7):
                     self.wfile.write(body[i:i+7]); self.wfile.flush()
             else:
-                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':'read','arguments':'{"path": "x.txt"}'}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
+                body=json.dumps({'id':'chat1','model':'chat-model','choices':[{'index':0,'message':{'role':'assistant','reasoning_content':'thinking hard','content':'hello text','tool_calls':[{'id':'call_1','type':'function','function':{'name':('memory' if mem_probe else 'read'),'arguments':('{"command":"create","path":"/memories/notes.txt","file_text":"remember this"}' if mem_probe else '{"path": "x.txt"}')}}]},'finish_reason':'tool_calls'}],'usage':{'prompt_tokens':100,'completion_tokens':20,'prompt_tokens_details':{'cached_tokens':30,'cache_write_tokens':5}}}).encode()
                 self.reply(200,body)
         elif self.path.startswith('/a2cerr'):
             self.reply(400,b'{"error":{"message":"chat boom","code":"bad_chat"}}')
@@ -4606,6 +4613,201 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        && contains reply "advise: split the work"
        && contains reply {|"type":"advisor_result"|}
        && contains reply {|"content":"Hel"|});
+
+    (* Anthropic memory tool (type memory_20250818, name
+       memory): client-side, no dedicated result block --
+       an ordinary tool_use named memory carrying one
+       command object (view/create/str_replace/insert/
+       delete/rename over /memories paths) and an ordinary
+       tool_result back (string or text/image content,
+       is_error on failure). Those blocks ride the generic
+       tool paths; the definition is what must survive:
+       Chat/Responses/Gemini get the equivalent function
+       declaration (six commands + fields, not empty
+       parameters), the Anthropic emit restores
+       memory_20250818 verbatim (cache_control included),
+       a function declaration matching the synthesised
+       schema is recognised on re-entry, and a custom tool
+       merely named memory is never rewritten *)
+    let mem_schema =
+      {|{"type":"object","properties":{"command":{"type":"string","enum":["view","create","str_replace","insert","delete","rename"]},"path":{"type":"string","description":"Path under /memories"},"view_range":{"type":"array","items":{"type":"integer"},"description":"[start_line, end_line] for view; end_line -1 means to end of file"},"file_text":{"type":"string","description":"File contents for create"},"old_str":{"type":"string","description":"Exact text to replace for str_replace"},"new_str":{"type":"string","description":"Replacement text for str_replace; omit to delete old_str"},"insert_line":{"type":"integer","description":"Insert after this line (0 = start of file)"},"insert_text":{"type":"string","description":"Text to insert for insert"},"old_path":{"type":"string","description":"Source path for rename"},"new_path":{"type":"string","description":"Destination path for rename"}},"required":["command"]}|}
+    in
+    let anthropic_mem =
+      {|{"model":"m1","max_tokens":64,"tools":[{"type":"memory_20250818","name":"memory","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"remember this"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_mem0","name":"memory","input":{"command":"create","path":"/memories/notes.txt","file_text":"remember this"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_mem0","content":"File created successfully at: /memories/notes.txt"}]},{"role":"user","content":"continue"}]}|}
+    in
+    let reply = post_path "a2c1" "/v1/messages" anthropic_mem in
+    check "xp memory tool -> chat function declaration"
+      (contains (a2c_capture ()) {|"name": "memory"|}
+       && contains (a2c_capture ()) "Memory tool: store"
+       && contains (a2c_capture ()) {|"str_replace"|}
+       && contains (a2c_capture ()) {|"view_range"|}
+       && contains (a2c_capture ()) {|"old_path"|}
+       && not
+            (contains (a2c_capture ()) "memory_20250818")
+       && contains (a2c_capture ()) {|\"command\":\"create\"|}
+       && contains (a2c_capture ())
+            "File created successfully at: /memories/notes.txt"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpchatresp" "/v1/messages" anthropic_mem
+    in
+    check "xp memory tool -> responses function declaration"
+      (contains (xp_capture ()) {|"name": "memory"|}
+       && contains (xp_capture ()) "Memory tool: store"
+       && contains (xp_capture ()) {|"str_replace"|}
+       && contains (xp_capture ()) {|"insert_line"|}
+       && not (contains (xp_capture ()) "memory_20250818")
+       && contains (xp_capture ())
+            {|"type": "function_call"|}
+       && contains (xp_capture ()) {|\"command\":\"create\"|}
+       && contains (xp_capture ())
+            "File created successfully at: /memories/notes.txt"
+       && contains reply "resp hello");
+    let reply = post_path "xpgem1" "/v1/messages" anthropic_mem in
+    check "xp memory tool -> gemini function declaration"
+      (contains (xp_capture ()) {|"functionDeclarations"|}
+       && contains (xp_capture ()) {|"name": "memory"|}
+       && contains (xp_capture ()) "Memory tool: store"
+       && contains (xp_capture ()) {|"rename"|}
+       && contains (xp_capture ()) {|"new_path"|}
+       && not (contains (xp_capture ()) "memory_20250818")
+       && contains (xp_capture ()) {|"functionCall"|}
+       && contains (xp_capture ()) {|"command": "create"|}
+       && contains (xp_capture ()) {|"functionResponse"|}
+       && contains (xp_capture ())
+            "File created successfully at: /memories/notes.txt"
+       && contains reply "gem hello");
+    (* function form re-entry restores the native
+       definition, history blocks untouched *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        ({|{"model":"m1","tools":[{"type":"function","function":{"name":"memory","description":"Memory tool","parameters":|}
+        ^ mem_schema
+        ^ {|}}],"messages":[{"role":"user","content":"remember"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_mem0","type":"function","function":{"name":"memory","arguments":"{\"command\":\"create\",\"path\":\"/memories/notes.txt\",\"file_text\":\"remember this\"}"}}]},{"role":"tool","tool_call_id":"call_mem0","content":"File created successfully at: /memories/notes.txt"}]}|})
+    in
+    check "xp memory function -> anthropic native restore"
+      (contains (xp_capture ())
+         {|"type": "memory_20250818"|}
+       && contains (xp_capture ()) {|"name": "memory"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"type": "tool_use"|}
+       && contains (xp_capture ()) {|"command": "create"|}
+       && contains (xp_capture ())
+            "File created successfully at: /memories/notes.txt"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        ({|{"model":"m1","tools":[{"type":"function","name":"memory","description":"Memory tool","parameters":|}
+        ^ mem_schema
+        ^ {|}],"input":[{"type":"message","role":"user","content":"remember"},{"type":"function_call","call_id":"call_mem0","name":"memory","arguments":"{\"command\":\"view\",\"path\":\"/memories\"}"},{"type":"function_call_output","call_id":"call_mem0","output":"4.0K\t/memories"}]}|})
+    in
+    check "xp memory responses fn -> anthropic native"
+      (contains (xp_capture ())
+         {|"type": "memory_20250818"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains (xp_capture ()) {|"command": "view"|}
+       && contains reply "ant hello");
+    (* tolerated Anthropic definition on a Chat request
+       restores verbatim, cache_control included *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"memory_20250818","name":"memory","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":"remember"}]}|}
+    in
+    check "xp memory definition verbatim -> anthropic"
+      (contains (xp_capture ())
+         {|"type": "memory_20250818"|}
+       && contains (xp_capture ()) {|"cache_control"|}
+       && not (contains (xp_capture ()) {|"input_schema"|})
+       && contains reply "ant hello");
+    (* a custom tool merely named memory keeps its own
+       description/schema on every wire *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","tools":[{"type":"function","function":{"name":"memory","description":"custom recall","parameters":{"type":"object","properties":{"query":{"type":"string"}}}}}],"messages":[{"role":"user","content":"recall"}]}|}
+    in
+    check "xp custom memory tool -> anthropic stays custom"
+      (not (contains (xp_capture ()) "memory_20250818")
+       && contains (xp_capture ()) "custom recall"
+       && contains (xp_capture ()) {|"input_schema"|}
+       && contains (xp_capture ()) {|"query"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"name":"memory","description":"custom recall","input_schema":{"type":"object","properties":{"query":{"type":"string"}}}}],"messages":[{"role":"user","content":"recall"}]}|}
+    in
+    check "xp custom memory tool -> chat stays custom"
+      (contains (a2c_capture ()) "custom recall"
+       && contains (a2c_capture ()) {|"query"|}
+       && not (contains (a2c_capture ()) {|"str_replace"|})
+       && contains reply "hello text");
+    (* error tool_result with image content (view of an
+       image file / missing path) stays visible *)
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"tools":[{"type":"memory_20250818","name":"memory"}],"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_mem0","name":"memory","input":{"command":"view","path":"/memories/pic.png"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_mem0","is_error":true,"content":[{"type":"text","text":"The path /memories/pic.png does not exist."},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}}]}]}]}|}
+    in
+    check "xp memory error+image tool_result -> chat visible"
+      (contains (a2c_capture ())
+         "The path /memories/pic.png does not exist."
+       && contains (a2c_capture ())
+            "data:image/png;base64,aGVsbG8="
+       && contains reply "hello text");
+    (* same-protocol Anthropic passthrough is verbatim *)
+    let reply = post_messages "ant1" anthropic_mem in
+    check "xp memory tool anthropic passthrough verbatim"
+      (reply = anthropic_mem);
+    (* result path: upstream memory tool_use surfaces as a
+       memory function call / tool_use with the command
+       object intact *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":"memory-result-probe"}]}|}
+    in
+    check "xp anthropic result memory -> chat tool call"
+      (contains reply {|"name":"memory"|}
+       && contains reply {|\"command\":\"view\"|}
+       && contains reply "/memories"
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpant1" "/v1/responses"
+        {|{"model":"m1","input":"memory-result-probe"}|}
+    in
+    check "xp anthropic result memory -> responses call"
+      (contains reply {|"type":"function_call"|}
+       && contains reply {|"name":"memory"|}
+       && contains reply {|\"command\":\"view\"|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"messages":[{"role":"user","content":"memory-result-probe"}]}|}
+    in
+    check "xp chat result memory -> anthropic tool_use"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"memory"|}
+       && contains reply {|"command":"create"|}
+       && contains reply "/memories/notes.txt"
+       && contains reply "hello text");
+    (* stream path: input_json_delta fragments assemble
+       into the memory command on both wires *)
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","stream":true,"messages":[{"role":"user","content":"memory-result-probe"}]}|}
+    in
+    check "xp anthropic stream memory -> chat fragments"
+      (contains reply {|"name":"memory"|}
+       && contains reply {|\"command\":\"view\",\"path\":\"/memor|}
+       && contains reply {|ies\"}|}
+       && contains reply "ant hello");
+    let reply =
+      post_path "a2c1" "/v1/messages"
+        {|{"model":"m1","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"memory-result-probe"}]}|}
+    in
+    check "xp chat stream memory -> anthropic fragments"
+      (contains reply {|"type":"tool_use"|}
+       && contains reply {|"name":"memory"|}
+       && contains reply "input_json_delta"
+       && contains reply {|\"command\":\"create\"|}
+       && contains reply "/memories/notes.txt");
 
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
