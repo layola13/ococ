@@ -194918,5 +194918,819 @@ None, None ));
         "ok parts=0" ])
    )
   ;
+  (* D552 Provider_openai thirteenth deep boundary
+     remainder (self-select): D551 suggested
+     Provider_openai thirteenth or Provider_gemini
+     fourteenth; explore measured Provider_openai
+     2004 lines with D489+D516+D521+D523+D526+D529+
+     D532+D536+D539+D542+D546+D549 twelve faces and
+     352 checks still has a full remainder, so
+     Provider_openai thirteenth is taken. Pins new
+     spellings/shapes none asserted: consts rotated
+     and 552:Model@552/x body, json float 6.25/
+     -0.125/9.52e14/1.52e17/123552.25/1e-323/
+     2.52e-307/-5.52e307 shapes, message_of_json
+     000552.500/-0.552e2/552e+2/552_552_552/.552e3/
+     552.e-2/552E/552E+/0o552/552__000 spellings,
+     json_of_message -0.0/5.52e5/5.52e8/5.52e-8/pi/
+     neg-nan/max-float shapes, opt_field zz552 and
+     int_field mm552 string, native header bool/
+     h552-v/HEADER/nested-obj/empty/null-first/
+     array shapes, audio mp4a.552/x-m4a552/vnd552/
+     AUDIO-MP3/mp3/flac-rate/wave-codecs/space
+     shapes, media avif552/tiff552/mp4552-url/
+     quicktime552/ref-flac552/ref-text552/zip552/
+     json552-url/mp3552/wav552, lower_user_content
+     only552/media-marker/space-x/double-empty/
+     jpeg-bytes/before552/g552-h552/ttl-marker,
+     wrap 552/quote-entity/lt-tag/tab-newline
+     system/padded user/newline update/groq-empty/
+     media-only/e552-f552-g552/custom-system,
+     assistant space/reasoning-only/groq-text/
+     bool-call/nested-obj/int-null calls/custom
+     empty-input/int-input/array-input/other552
+     parts, tool-result 552-empty/empty-id/x-y-media-
+     cap/gif552/assistant-text/media-text/full
+     compaction q552/effort-none, cached empty-
+     system/none-user/assistant/only552/calls/
+     tool-content/none-system/marker-single/none-
+     media/none-update, has_tool_history classes,
+     contains_sub 552/c5/abcd edges, detection
+     deepseek552/moonshot552/zai552/qwen-552/
+     alibaba552/azure552 and moonshot-ai/bigmodel-
+     paas urls, explicit o552-mini/digitalocean552/
+     gemini-552/llama-552/qwen552-max/qwq-plus552/
+     glm-4.552 and openrouter-v1/do-v1 urls, split
+     and abstract shapes, cache markers/placement/
+     body writer switches, body max0/temp2.552/
+     top-p1.552/seed-neg552/effort-xhigh552/store-
+     false/parallel-true/metadata-empty/tier-flex552/
+     verbosity-high552/stream-usage-false, tools
+     and choice shapes, system-update merges,
+     classify 552-status/500/RATE-LIMIT/quota429/
+     invalid_api_key552/model_not_found552/retry0/
+     context_length_exceeded552, with_http 200/
+     zero-status, contains_ci Hello552 edges,
+     finish Stop/LENGTH/toolCalls/contentFilter/
+     functionCall/eos/endTurn/maxTokens/refusal552,
+     sum cancel/1e16-plus-1, usage null/cache-hit552/
+     100-552-999/reasoning999/str-bool/cost552-neg,
+     reasoning empty/null/both/content and detail
+     summary/text/null/empty-obj, step empty-length/
+     reasoning-x-y/null-content/refusal-empty/error-
+     empty-552/error-string/array552/choices-null/
+     choices-empty-obj/usage100-200-250/length-usage/
+     refusal/STOP552/raw-length/reasoning-r552/tool
+     c552/args-x552/split-552-v552/dup-index2/
+     args-array552/id-no-name/refusal-tool, SSE
+     double-space/data-b552/comment-retry/blank/
+     DONE-no-newline/require-off-DONE/event-message/
+     CR-only, custom grammar552/text-grammar/mixed/
+     body-grammar/two-ff/empty-input, tail
+     openrouter-example/empty-obj/DONE-late552/
+     cost5.52/stop552/ogg-opus552/cap552-media/
+     parallel-true-auto. *)
+  (let module P552 = Provider_openai in
+  let js552 = P552.json_to_string in
+  let obj552 f552 = Message.Object f552 in
+  let str552 s552 = Message.String s552 in
+  let so552 = function None -> "None" | Some s552 -> "Some " ^ s552 in
+  let fo552 = function
+    | None -> "None" | Some f552 -> "Some " ^ string_of_float f552 in
+  let io552 = function
+    | None -> "None" | Some i552 -> "Some " ^ string_of_int i552 in
+  let b552 = string_of_bool in
+  let req552 ?(provider552 = "openai") ?(base_url552 = "")
+      ?(model552 = "m552") msgs552 =
+    { (P552.default_request ~provider:provider552 ~model:model552 msgs552)
+      with P552.base_url = base_url552 } in
+  let err552 (e552 : P552.error) =
+    Printf.sprintf
+      "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+      e552.problem e552.message (io552 e552.status) (so552 e552.code)
+      (so552 e552.body)
+      (match e552.http with
+       | None -> "None"
+       | Some h552 ->
+           h552.Provider_error.url ^ "/" ^ string_of_int h552.status ^ "/"
+           ^ String.concat ","
+               (List.map (fun (k552, v552) -> k552 ^ "=" ^ v552) h552.headers))
+      (io552 e552.retry_after_ms) (so552 e552.cause) in
+  let usage552 = function
+    | None -> "None"
+    | Some (u552 : Turn.usage) ->
+        Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+          (fo552 u552.inputTokens) (fo552 u552.outputTokens)
+          (fo552 u552.nonCachedInputTokens) (fo552 u552.cacheReadInputTokens)
+          (fo552 u552.cacheWriteInputTokens) (fo552 u552.reasoningTokens)
+          (fo552 u552.totalTokens) (fo552 u552.cost_usd)
+          (match u552.cost_source with None -> "-" | Some s552 -> s552) in
+  let ev552 = function
+    | Turn.Text_start t552 -> "Text_start " ^ t552.id
+    | Turn.Text_delta t552 -> "Text_delta " ^ t552.id ^ " " ^ t552.text
+    | Turn.Text_end t552 -> "Text_end " ^ t552.id
+    | Turn.Reasoning_start t552 -> "Reasoning_start " ^ t552.id
+    | Turn.Reasoning_delta t552 ->
+        "Reasoning_delta " ^ t552.id ^ " " ^ t552.text
+    | Turn.Reasoning_end t552 -> "Reasoning_end " ^ t552.id
+    | Turn.Tool_input_start t552 -> "Tool_input_start " ^ t552.id ^ " " ^ t552.name
+    | Turn.Tool_input_delta t552 ->
+        "Tool_input_delta " ^ t552.id ^ " " ^ t552.name ^ " " ^ t552.text
+    | Turn.Tool_input_end t552 -> "Tool_input_end " ^ t552.id ^ " " ^ t552.name
+    | Turn.Tool_input_error t552 ->
+        "Tool_input_error " ^ t552.id ^ " " ^ t552.name ^ " raw=" ^ t552.raw
+    | Turn.Tool_call t552 ->
+        "Tool_call " ^ t552.id ^ " " ^ t552.name ^ " " ^ js552 t552.input
+        ^ " pe=" ^ (match t552.providerExecuted with
+                    | None -> "-" | Some x552 -> b552 x552)
+        ^ " nat=" ^ (match t552.native with
+                     | None -> "-" | Some ns552 -> js552 (obj552 ns552))
+    | Turn.Finish t552 ->
+        "Finish " ^ Turn.finish_reason_to_string t552.finish.Turn.reason
+        ^ " raw=" ^ Option.value t552.finish.Turn.raw ~default:"-"
+        ^ " usage=" ^ usage552 t552.usage
+    | Turn.Raw r552 -> "Raw " ^ js552 r552
+    | _ -> "Other" in
+  let evs552 = function
+    | Ok es552 ->
+        "Ok[" ^ string_of_int (List.length es552) ^ "] "
+        ^ String.concat " | " (List.map ev552 es552)
+    | Error e552 -> "Error " ^ err552 e552 in
+  let seq552 ?(require552 = true) ?(raw552 = false) payloads552 =
+    let parser552 =
+      P552.create_parser ~require_finish_reason:require552
+        ~include_raw:raw552 () in
+    let steps552 =
+      List.map (fun p552 -> evs552 (P552.step parser552 p552)) payloads552 in
+    String.concat " ;; " steps552
+    ^ " ;; finish: " ^ evs552 (P552.finish_events parser552) in
+  let sse552 ?(require552 = true) ?(raw552 = false) body552 =
+    evs552
+      (P552.parse_sse ~require_finish_reason:require552 ~include_raw:raw552
+         body552) in
+  let expl552 = function
+    | Ai_core.Cache_policy.No_explicit -> "none"
+    | Ai_core.Cache_policy.Explicit_all -> "all"
+    | Ai_core.Cache_policy.Explicit_targets t552 ->
+        "targets[" ^ String.concat "," t552.targets ^ "]cap="
+        ^ io552 t552.max_breakpoints in
+  let asset552 source552 mt552 : Ai_core.Media.asset =
+    { source = source552; media_type = mt552 } in
+  let bytes552 mt552 data552 =
+    asset552 (Ai_core.Media.Bytes { data = data552; media_type = mt552 }) mt552 in
+  let b64_552 mt552 data552 =
+    asset552 (Ai_core.Media.Base64 { data = data552; media_type = mt552 }) mt552 in
+  let url552 mt552 u552 =
+    asset552
+      (Ai_core.Media.Url { url = u552; media_type = Some mt552; expires_at = None })
+      mt552 in
+  let ref552 mt552 =
+    asset552
+      (Ai_core.Media.Ref { provider = "p"; id = "i"; media_type = Some mt552 })
+      mt552 in
+  let try552 f552 = try js552 (f552 ()) with Failure m552 -> "Failure:" ^ m552 in
+  let text552 t552 = Ai_core.Content_part.Text t552 in
+  let med552 ?filename552 a552 =
+    Ai_core.Content_part.Media { asset = a552; filename = filename552; native = None } in
+  let marker552 = Some (obj552 [ ("type", str552 "ephemeral") ]) in
+  let asst552 ?(text552 = "") ?reasoning552 ?(parts552 = []) ?(calls552 = []) () =
+    P552.Assistant
+      { text = text552; reasoning = reasoning552; reasoning_parts = parts552;
+        tool_calls = calls552 } in
+  let call552 id552 name552 input552 : P552.tool_call =
+    { id = id552; name = name552; input = input552; native = None } in
+  let tool552 name552 =
+    P552.make_tool ~name:name552 ~description:"d" ~input_schema:(obj552 []) () in
+  let body552 r552 = try552 (fun () -> P552.body r552) in
+  let schema552 =
+    obj552
+      [ ("type", str552 "object");
+        ("properties", obj552 [ ("input", obj552 [ ("type", str552 "string") ]) ]);
+        ("required", Message.Array [ str552 "input" ]) ] in
+  let ff552 name552 =
+    P552.make_tool ~name:name552 ~description:"d" ~input_schema:schema552
+      ~freeform:(Ai_freeform.Text None) () in
+  let show_expl552 r552 = expl552 (P552.explicit_of_request r552) in
+  let fr552 r552 =
+    match P552.map_finish_reason r552 with
+    | Ok f552 -> Turn.finish_reason_to_string f552
+    | Error e552 -> "Error:" ^ e552.problem ^ ":" ^ e552.message in
+   let collected552 = ref [] in
+   let p552 _label552 value552 = collected552 := value552 :: !collected552 in
+  p552 "consts rev" (P552.adapter ^ "|" ^ P552.path ^ "|" ^ P552.default_base_url);
+  p552 "body empty model slash" (body552 (req552 ~model552:"552:Model@552/x" []));
+  p552 "js float 0" (js552 (Message.Float (6.25)));
+  p552 "js float 1" (js552 (Message.Float (-0.125)));
+  p552 "js float 2" (js552 (Message.Float (9.52e14)));
+  p552 "js float 3" (js552 (Message.Float (1.52e17)));
+  p552 "js float 4" (js552 (Message.Float (123552.25)));
+  p552 "js float 5" (js552 (Message.Float (1e-323)));
+  p552 "js float 6" (js552 (Message.Float (2.52e-307)));
+  p552 "js float 7" (js552 (Message.Float (-5.52e307)));
+  p552 "mj '00'" (js552 (P552.message_of_json (Json.Number "000552.500")));
+  p552 "mj '-00'" (js552 (P552.message_of_json (Json.Number "-0.552e2")));
+  p552 "mj '+2'" (js552 (P552.message_of_json (Json.Number "552e+2")));
+  p552 "mj '007'" (js552 (P552.message_of_json (Json.Number "552_552_552")));
+  p552 "mj '2.'" (js552 (P552.message_of_json (Json.Number ".552e3")));
+  p552 "mj '.25'" (js552 (P552.message_of_json (Json.Number "552.e-2")));
+  p552 "mj '2e'" (js552 (P552.message_of_json (Json.Number "552E")));
+  p552 "mj '2e-'" (js552 (P552.message_of_json (Json.Number "552E+")));
+  p552 "mj '0x1f'" (js552 (P552.message_of_json (Json.Number "0o552")));
+  p552 "mj '2_000'" (js552 (P552.message_of_json (Json.Number "552__000")));
+  p552 "jom 0.2" (Json.to_string (P552.json_of_message (Message.Float (-0.))));
+  p552 "jom 2e6" (Json.to_string (P552.json_of_message (Message.Float (5.52e5))));
+  p552 "jom 2e7" (Json.to_string (P552.json_of_message (Message.Float (5.52e8))));
+  p552 "jom -2e-7" (Json.to_string (P552.json_of_message (Message.Float (5.52e-8))));
+  p552 "jom 5.491234567890123" (Json.to_string (P552.json_of_message (Message.Float (3.141592653589793))));
+  p552 "jom nan" (Json.to_string (P552.json_of_message (Message.Float (-. nan))));
+  p552 "jom infinity" (Json.to_string (P552.json_of_message (Message.Float (1.7976931348623157e308))));
+  p552 "jom neg_infinity" (Json.to_string (P552.json_of_message (Message.Float (-1.7976931348623157e308))));
+  p552 "field shape" (js552 (obj552 (P552.opt_field "zz552" (Some (Message.Array [])) [("yy552", Message.Bool true)])));
+  p552 "field shape" (io552 (P552.int_field "mm552" (obj552 [("mm552", str552 "552")])));
+  p552 "native header" ((match P552.native_header None with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "native header" ((match P552.native_header (Some []) with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "native header" ((match P552.native_header (Some [("a", obj552 [("header", Message.Bool true)]); ("b", obj552 [("header", str552 "h552 v")])]) with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "native header" ((match P552.native_header (Some [("a", obj552 [("HEADER", str552 "cap552")])]) with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "native header" ((match P552.native_header (Some [("a", obj552 [("inner552", obj552 [("header", str552 "nested552")])])]) with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "native header" ((match P552.native_header (Some [("k552", obj552 [("header", str552 "")])]) with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "native header" ((match P552.native_header (Some [("a", obj552 [("header", Message.Null); ("header", str552 "second552")])]) with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "native header" ((match P552.native_header (Some [("a", Message.Array [str552 "header"])]) with None -> "None" | Some j552 -> Json.to_string j552));
+  p552 "audio audio/aac552" (P552.audio_format "audio/mp4a.552");
+  p552 "audio audio/x-aac552" (P552.audio_format "audio/x-m4a552");
+  p552 "audio audio/xx-aac552" (P552.audio_format "audio/vnd552");
+  p552 "audio audio/X-AAC552" (P552.audio_format "AUDIO/MP3");
+  p552 "audio aac" (P552.audio_format "mp3");
+  p552 "audio x-flac" (P552.audio_format "audio/flac;rate=552");
+  p552 "audio audio/vnd.wave;codecs=552" (P552.audio_format "audio/wave; codecs=552");
+  p552 "audio audio/" (P552.audio_format "audio/ ");
+  p552 "audio /" (P552.audio_format "//");
+  p552 "audio " (P552.audio_format " ");
+  p552 "media" (try552 (fun () -> P552.lower_media_part (bytes552 "image/avif552" "zz552") None));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (b64_552 "image/tiff552" "SUkq") (Some "x552.tiff")));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (url552 "video/mp4552" "http://v552") None));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (bytes552 "video/quicktime552" "zz552") None));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (ref552 "audio/flac552") None));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (ref552 "text/plain552") (Some "n552.txt")));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (bytes552 "application/zip552" "PK552") None));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (url552 "application/json552" "http://j552") None));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (bytes552 "audio/mp3552" "zz552") (Some "a552.mp3")));
+  p552 "media" (try552 (fun () -> P552.lower_media_part (b64_552 "audio/wav552" "UklGRg==") None));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content None [text552 "only552"]));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content marker552 [med552 (bytes552 "image/png" "zz")]));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content None [text552 " "; text552 "x552"]));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content marker552 [text552 ""; text552 ""]));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content None [med552 (bytes552 "image/jpeg" "zz")]));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content None [text552 "before552"; med552 (url552 "image/png" "http://i")]));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content marker552 [text552 "g552"; text552 "h552"]));
+  p552 "luc" (try552 (fun () -> P552.lower_user_content (Some (obj552 [("type", str552 "ttl552")])) [text552 "b552"]));
+  p552 "wrap lower" (P552.wrap_system_update "552");
+  p552 "wrap lower" (P552.wrap_system_update "'552' \"q\"");
+  p552 "wrap lower" (P552.wrap_system_update "&lt;tag552&gt;");
+  p552 "wrap lower" (try552 (fun () -> P552.lower_message (P552.System "\t552\n")));
+  p552 "wrap lower" (try552 (fun () -> P552.lower_message (P552.User "  u552  ")));
+  p552 "wrap lower" (try552 (fun () -> P552.lower_message (P552.System_update "\n")));
+  p552 "wrap lower" (try552 (fun () -> P552.lower_message ~groq:true (P552.System_update "")));
+  p552 "wrap lower" (try552 (fun () -> P552.lower_message (P552.User_content [med552 (url552 "image/png" "http://i")])));
+  p552 "wrap lower" (try552 (fun () -> P552.lower_message (P552.User_content [text552 "e552"; text552 "f552"; text552 "g552"])));
+  p552 "wrap lower" (try552 (fun () -> P552.lower_message ~custom:(P552.custom_tools [ff552 "f552"] ["text"]) (P552.System "s552")));
+  p552 "assistant" (try552 (fun () -> P552.lower_message (asst552 ~text552:" " ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message (asst552 ~reasoning552:"r552" ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message ~groq:true (asst552 ~text552:"t552" ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message (asst552 ~calls552:[call552 "552" "f552" (Message.Bool true)] ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message (asst552 ~text552:"t" ~calls552:[call552 "1" "f" (obj552 [("n552", Message.Array [Message.Int 552])])] ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message (asst552 ~calls552:[call552 "1" "f" (Message.Int (-552)); call552 "22" "g" Message.Null] ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message ~custom:(P552.custom_tools [ff552 "f552"] ["text"]) (asst552 ~calls552:[call552 "1" "f" (obj552 [("input", str552 "")])] ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message ~custom:(P552.custom_tools [ff552 "f552"] ["text"]) (asst552 ~calls552:[call552 "1" "f" (obj552 [("input", Message.Int 552)])] ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message ~custom:(P552.custom_tools [ff552 "f552"] ["text"]) (asst552 ~calls552:[call552 "1" "g" (obj552 [("input", Message.Array [])])] ())));
+  p552 "assistant" (try552 (fun () -> P552.lower_message (asst552 ~parts552:[("only552", Some [("other552", obj552 [])])] ())));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Tool_result {id="552"; content=""})));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Tool_result {id=""; content="r552"})));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Tool_result_content {id="1"; content=[text552 "x552"; text552 "y552"; med552 (url552 "image/png" "http://i"); text552 "cap"]})));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Tool_result_content {id="1"; content=[med552 (bytes552 "image/gif552" "zz")]})));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Assistant_content [text552 "ac552"])));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Assistant_content [med552 (url552 "image/png" "http://i"); text552 "a552"])));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Assistant_compaction {provider="q552"; id=Some "i552"; encrypted=Some "e552"; text=Some "t552"})));
+  p552 "toolcontent" (try552 (fun () -> P552.lower_message (P552.Effort_update None)));
+  p552 "cached" (try552 (fun () -> P552.lower_message_cached marker552 (P552.System "")));
+  p552 "cached" (try552 (fun () -> P552.lower_message_cached None (P552.User "u552")));
+  p552 "cached" (try552 (fun () -> P552.lower_message_cached marker552 (asst552 ~text552:"t552" ())));
+  p552 "cached" (try552 (fun () -> P552.lower_message_cached marker552 (P552.User_content [text552 "only552"])));
+  p552 "cached" (try552 (fun () -> P552.lower_message_cached marker552 (asst552 ~calls552:[call552 "1" "f" (obj552 [])] ())));
+  p552 "cached" (try552 (fun () -> P552.lower_message_cached marker552 (P552.Tool_result_content {id="1"; content=[text552 "r552"]})));
+  p552 "cached" (js552 (Message.Array (P552.lower_messages_cached None (P552.System "s552"))));
+  p552 "cached" (js552 (Message.Array (P552.lower_messages_cached marker552 (P552.Tool_result_content {id="1"; content=[text552 "a552"]}))));
+  p552 "cached" (js552 (Message.Array (P552.lower_messages_cached None (P552.User_content [med552 (url552 "image/png" "http://i")]))));
+  p552 "cached" (try552 (fun () -> P552.lower_message_cached None (P552.System_update "")));
+  p552 "has tool" (b552 (P552.has_tool_history [P552.System "s"; P552.User "u"; asst552 ~text552:"a" ()]));
+  p552 "has tool" (b552 (P552.has_tool_history [P552.Tool_result_content {id="1"; content=[text552 "r"]}]));
+  p552 "has tool" (b552 (P552.has_tool_history [asst552 ~text552:"a552" ()]));
+  p552 "has tool" (b552 (P552.has_tool_history [P552.User_content [text552 "u552"]]));
+  p552 "has tool" (b552 (P552.has_tool_history [P552.Effort_update None]));
+  p552 "has tool" (b552 (P552.has_tool_history [P552.Assistant_content [text552 "a"]]));
+  p552 "contains" (b552 (P552.contains_sub "552" "552"));
+  p552 "contains" (b552 (P552.contains_sub "abc552" "c5"));
+  p552 "contains" (b552 (P552.contains_sub "abc" "abcd"));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"openai" ~base_url552:"" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"openai" ~base_url552:"" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"openai" ~base_url552:"" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"deepseek552" ~base_url552:"" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"deepseek552" ~base_url552:"" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"deepseek552" ~base_url552:"" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"moonshot552" ~base_url552:"" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"moonshot552" ~base_url552:"" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"moonshot552" ~base_url552:"" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"zai552" ~base_url552:"" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"zai552" ~base_url552:"" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"zai552" ~base_url552:"" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"qwen552" ~base_url552:"" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"qwen552" ~base_url552:"" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"qwen552" ~base_url552:"" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"alibaba552" ~base_url552:"" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"alibaba552" ~base_url552:"" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"alibaba552" ~base_url552:"" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"azure552" ~base_url552:"" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"azure552" ~base_url552:"" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"azure552" ~base_url552:"" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"x" ~base_url552:"https://api.moonshot.ai/v1" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"x" ~base_url552:"https://api.moonshot.ai/v1" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"x" ~base_url552:"https://api.moonshot.ai/v1" [])));
+  p552 "detect" (P552.max_tokens_field (req552 ~provider552:"x" ~base_url552:"https://open.bigmodel.cn/api/paas/v4" []) ^ "/" ^ b552 (P552.supports_store (req552 ~provider552:"x" ~base_url552:"https://open.bigmodel.cn/api/paas/v4" [])) ^ "/" ^ b552 (P552.supports_strict_mode (req552 ~provider552:"x" ~base_url552:"https://open.bigmodel.cn/api/paas/v4" [])));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"openai" ~base_url552:"" ~model552:"o552-mini" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"digitalocean552" ~base_url552:"" ~model552:"claude552" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"openrouter" ~base_url552:"" ~model552:"google/gemini-552" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"openrouter" ~base_url552:"" ~model552:"meta/llama-552" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"alibaba" ~base_url552:"" ~model552:"qwen552-max" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"alibaba" ~base_url552:"" ~model552:"qwq-plus552" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"alibaba" ~base_url552:"" ~model552:"glm-4.552" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"x" ~base_url552:"https://openrouter.ai/api/v1" ~model552:"x-ai/grok552" []));
+  p552 "explicit" (show_expl552 (req552 ~provider552:"x" ~base_url552:"https://inference.do-ai.run/v1" ~model552:"gpt552" []));
+  p552 "split" ((let (s552,o552,r552)=P552.split_system [P552.User "u552"] in String.concat "+" s552 ^ "@" ^ string_of_int o552 ^ "/" ^ string_of_int (List.length r552)));
+  p552 "split" ((let (s552,o552,r552)=P552.split_system [P552.System "a552"; P552.System "b552"; P552.User "u"] in String.concat "+" s552 ^ "@" ^ string_of_int o552 ^ "/" ^ string_of_int (List.length r552)));
+  p552 "split" ((let (s552,o552,r552)=P552.split_system [P552.User "u"; P552.System_update "x552"; P552.System_update "y552"] in String.concat "+" s552 ^ "@" ^ string_of_int o552 ^ "/" ^ string_of_int (List.length r552)));
+  p552 "split" ((let (s552,o552,r552)=P552.split_system [P552.User "u"; P552.System ""; P552.System "c552"] in String.concat "+" s552 ^ "@" ^ string_of_int o552 ^ "/" ^ string_of_int (List.length r552)));
+  p552 "abstract" ((let a552=P552.abstract_message (asst552 ~text552:"a552" ()) in a552.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt552 -> pt552.Ai_core.Cache_policy.kind) a552.content)));
+  p552 "abstract" ((let a552=P552.abstract_message (P552.Effort_update (Some "high552")) in a552.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt552 -> pt552.Ai_core.Cache_policy.kind) a552.content)));
+  p552 "abstract" ((let a552=P552.abstract_message (P552.User_content [med552 (url552 "image/png" "http://i")]) in a552.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt552 -> pt552.Ai_core.Cache_policy.kind) a552.content)));
+  p552 "abstract" ((let a552=P552.abstract_message (P552.Tool_result_content {id="1"; content=[text552 "a552"]}) in a552.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt552 -> pt552.Ai_core.Cache_policy.kind) a552.content)));
+  p552 "abstract" ((let a552=P552.abstract_message (P552.Assistant_compaction {provider="p552"; id=None; encrypted=None; text=None}) in a552.Ai_core.Cache_policy.role ^ ":" ^ String.concat "," (List.map (fun pt552 -> pt552.Ai_core.Cache_policy.kind) a552.content)));
+  p552 "cache" ((let (mm552,tm552)=P552.cache_markers (req552 [P552.System "s552"; P552.User "u"]) in string_of_int (List.length mm552) ^ "/" ^ string_of_int (List.length tm552)));
+  p552 "cache" ((let (mm552,tm552)=P552.cache_markers { (req552 ~provider552:"openrouter" [P552.System "s"; P552.User "u"]) with P552.tools=[tool552 "f552"; tool552 "g552"] } in String.concat "," (List.map (fun (i552,m552)->string_of_int i552 ^ "=" ^ (match m552 with None->"-"|Some v552->js552 v552)) mm552) ^ " tools:" ^ String.concat "," (List.map (function None->"-"|Some v552->js552 v552) tm552)));
+  p552 "cache" ((let p552=P552.cache_placement { (req552 ~provider552:"digitalocean" [P552.System "s"; P552.User "u"]) with P552.tools=[tool552 "f552"] } in string_of_int (List.length p552.system_hints) ^ "/" ^ string_of_int (List.length p552.message_hints) ^ "/" ^ string_of_int (List.length p552.tool_hints)));
+  p552 "cache" (body552 { (req552 ~provider552:"openrouter" [P552.System "s"; P552.User "u"]) with P552.tools=[tool552 "f552"] });
+  p552 "cache" (body552 { (req552 [P552.System "s"; P552.User "u"]) with P552.cache=None; cache_marker_writer=Some true });
+  p552 "cache" (body552 { (req552 [P552.System "s"; P552.User "u"]) with P552.cache=Some Ai_core.Cache_policy.Auto; cache_marker_writer=None });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.max_tokens=Some 0 });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.temperature=Some 2.552 });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.top_p=Some 1.552; frequency_penalty=Some (-2.552); presence_penalty=Some 2.552 });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.seed=Some (-552); stop=Some ["a552"; ""] });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.reasoning_effort=Some "xhigh552" });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.store=Some false });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.parallel_tool_calls=Some true });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.metadata=Some []; safety_identifier=Some ""; prompt_cache_key=Some ""; service_tier=Some "flex552"; verbosity=Some "high552" });
+  p552 "body opts" (body552 { (req552 [P552.User "u"]) with P552.stream_usage=false });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tools=[tool552 "f552"; tool552 "g552"] });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tools=[tool552 "f552"]; tool_choice=Some P552.Auto });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tools=[tool552 "f552"]; tool_choice=Some P552.Required });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tools=[tool552 "f552"; tool552 "g552"]; tool_choice=Some P552.None_choice });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tools=[tool552 "f552"]; tool_choice=Some (P552.Function "f552") });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tool_choice=Some P552.Required });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tool_choice=Some (P552.Function "x552") });
+  p552 "body tools" (body552 { (req552 [P552.User "u"]) with P552.tools=[P552.make_tool ~name:"f552" ~description:"d552" ~input_schema:(Message.Array []) ()] });
+  p552 "body tools" (body552 { (req552 ~provider552:"groq" [P552.User "u"]) with P552.groq=true; tools=[tool552 "f552"]; tool_choice=Some P552.Required });
+  p552 "body msgs" (body552 (req552 [P552.User "u552"; asst552 ~text552:"a552" (); P552.User "v552"]));
+  p552 "body msgs" (body552 (req552 [P552.System_update "x552"; P552.User "u"]));
+  p552 "body msgs" (body552 (req552 [P552.System_update "only552"]));
+  p552 "body msgs" (body552 (req552 [P552.System "s552"; P552.System "s2552"; P552.User "u"]));
+  p552 "body msgs" (body552 { (req552 [P552.User "u"]) with P552.groq=true; reasoning_format=Some "parsed552"; include_reasoning=Some true; user=Some "" });
+  p552 "body msgs" (body552 { (req552 ~model552:"openai/gpt-oss-552" [P552.User "u"]) with P552.groq=false });
+  p552 "body msgs" (body552 { (req552 [asst552 ~calls552:[call552 "1" "f552" (obj552 [])] ()]) with P552.groq=true });
+  p552 "body msgs" (body552 (req552 [P552.User "u552"; P552.Tool_result {id="1"; content="r552"}]));
+  p552 "classify" (err552 (P552.classify ~message:"552 unknown" ()));
+  p552 "classify" (err552 (P552.classify ~message:"server error 552" ~status:500 ()));
+  p552 "classify" (err552 (P552.classify ~message:"RATE LIMIT 552" ()));
+  p552 "classify" (err552 (P552.classify ~message:"quota exceeded552" ~status:429 ()));
+  p552 "classify" (err552 (P552.classify ~message:"m" ~status:401 ~code:"invalid_api_key552" ()));
+  p552 "classify" (err552 (P552.classify ~message:"m" ~status:404 ~code:"model_not_found552" ()));
+  p552 "classify" (err552 (P552.classify ~message:"m" ~status:503 ~retry_after_ms:0 ()));
+  p552 "classify" (err552 (P552.classify ~message:"m" ~status:429 ~headers:[("retry-after","0")] ~url:"https://api.openai.com/v1" ()));
+  p552 "classify" (err552 (P552.classify ~message:"context_length_exceeded552" ~status:400 ()));
+  p552 "http ci" (err552 (P552.with_http (P552.classify ~message:"m552" ()) ~url:"https://b552" ~status:200 ~headers:[("A552","1")]));
+  p552 "http ci" (err552 (P552.with_http (P552.classify ~message:"m552b" ~status:552 ()) ~url:"" ~status:0 ~headers:[]));
+  p552 "http ci" (b552 (P552.contains_ci "Hello552" "ELL"));
+  p552 "http ci" (b552 (P552.contains_ci "Hello552" "hello552!"));
+  p552 "http ci" (b552 (P552.contains_ci "a552" "A552"));
+  p552 "http ci" (b552 (P552.contains_ci "" ""));
+  p552 "finish stop" (fr552 "Stop");
+  p552 "finish length" (fr552 "LENGTH");
+  p552 "finish tool_calls" (fr552 "toolCalls");
+  p552 "finish content_filter" (fr552 "contentFilter");
+  p552 "finish function_call" (fr552 "functionCall");
+  p552 "finish eos" (fr552 "eos");
+  p552 "finish end_turn" (fr552 "endTurn");
+  p552 "finish max_tokens" (fr552 "maxTokens");
+  p552 "finish refusal" (fr552 "refusal552");
+  p552 "usage" (fo552 (P552.sum_tokens [Some (-5.52); Some 5.52]));
+  p552 "usage" (fo552 (P552.sum_tokens [Some 1e16; Some 1.]));
+  p552 "usage" (usage552 (P552.map_usage (Some Message.Null)));
+  p552 "usage" (usage552 (P552.map_usage (Some (obj552 [("prompt_cache_hit_tokens",Message.Int 552)]))));
+  p552 "usage" (usage552 (P552.map_usage (Some (obj552 [("prompt_tokens",Message.Int 100);("completion_tokens",Message.Int 552);("total_tokens",Message.Int 999)]))));
+  p552 "usage" (usage552 (P552.map_usage (Some (obj552 [("prompt_tokens",Message.Int 552);("prompt_cache_hit_tokens",Message.Int 552)]))));
+  p552 "usage" (usage552 (P552.map_usage (Some (obj552 [("completion_tokens",Message.Int 552);("completion_tokens_details",obj552 [("reasoning_tokens",Message.Int 999)])]))));
+  p552 "usage" (usage552 (P552.map_usage (Some (obj552 [("prompt_tokens",str552 "552");("completion_tokens",Message.Bool true)]))));
+  p552 "usage" (usage552 (P552.map_usage (Some (obj552 [("cost",Message.Int 552);("total_tokens",Message.Int (-552))]))));
+  p552 "reasoning" ((match P552.reasoning_delta (obj552 [("reasoning_content",str552 "")]) with None->"None"|Some (k552,t552)->k552^"="^t552));
+  p552 "reasoning" ((match P552.reasoning_delta (obj552 [("reasoning",Message.Null)]) with None->"None"|Some (k552,t552)->k552^"="^t552));
+  p552 "reasoning" ((match P552.reasoning_delta (obj552 [("reasoning",str552 "r552");("reasoning_content",str552 "rc552")]) with None->"None"|Some (k552,t552)->k552^"="^t552));
+  p552 "reasoning" ((match P552.reasoning_delta (obj552 [("content",str552 "c552")]) with None->"None"|Some (k552,t552)->k552^"="^t552));
+  p552 "reasoning" (so552 (P552.reasoning_detail_text (obj552 [("reasoning_details",Message.Array [obj552 [("type",str552 "reasoning.summary");("summary",str552 "S552")]])]) ~hide_summary:false));
+  p552 "reasoning" (so552 (P552.reasoning_detail_text (obj552 [("reasoning_details",Message.Array [obj552 [("type",str552 "text");("text",str552 "T552")]])]) ~hide_summary:true));
+  p552 "reasoning" (so552 (P552.reasoning_detail_text (obj552 [("reasoning_details",Message.Null)]) ~hide_summary:false));
+  p552 "reasoning" (so552 (P552.reasoning_detail_text (obj552 [("reasoning_details",Message.Array [obj552 []])]) ~hide_summary:false));
+  p552 "step" (seq552 ["{\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p552 "step" (seq552 ["{\"choices\":[{\"delta\":{\"reasoning_content\":\"x552\"}}]}"; "{\"choices\":[{\"delta\":{\"content\":\"y552\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p552 "step" (seq552 ["{\"choices\":[{\"delta\":{\"content\":null},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p552 "step" (seq552 ["{\"choices\":[{\"delta\":{\"refusal\":\"\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p552 "step" (seq552 ["{\"error\":{\"message\":\"\",\"code\":552}}"]);
+  p552 "step" (seq552 ["{\"error\":\"e552\"}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p552 "step" (seq552 ["[552]"]);
+  p552 "step" (seq552 ["{\"choices\":null}"; "{\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p552 "step" (seq552 ["{\"choices\":[{}]}"; "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p552 "step usage" (seq552 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":200,\"total_tokens\":250}}"; "[DONE]"]);
+  p552 "step usage" (seq552 ["{\"choices\":[{\"delta\":{\"content\":\"a552\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":552}}"; "[DONE]"]);
+  p552 "step usage" (seq552 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"refusal\"}]}"; "[DONE]"]);
+  p552 "step usage" (seq552 ["{\"choices\":[{\"delta\":{},\"finish_reason\":\"STOP552\"}]}"; "[DONE]"]);
+  p552 "step usage" (seq552 ~raw552:true ["{\"choices\":[{\"delta\":{\"content\":\"a552\"},\"finish_reason\":\"length\"}]}"; "[DONE]"]);
+  p552 "step usage" (seq552 ["{\"choices\":[{\"delta\":{\"reasoning\":\"r552\"},\"finish_reason\":\"stop\"}]}"; "[DONE]"]);
+  p552 "step tools" (seq552 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c552\",\"function\":{\"name\":\"f552\",\"arguments\":\"{\\\"x\\\":552}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p552 "step tools" (seq552 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c552\",\"function\":{\"name\":\"f552\",\"arguments\":\"{\\\"552\\\":\"}}]}}]}"; "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"v552\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p552 "step tools" (seq552 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"c552\",\"function\":{\"name\":\"g552\",\"arguments\":\"{}\"}},{\"index\":2,\"id\":\"c2552\",\"function\":{\"name\":\"f552\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p552 "step tools" (seq552 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c552\",\"function\":{\"name\":\"f552\",\"arguments\":\"[552]\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p552 "step tools" (seq552 ["{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c552\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p552 "step tools" (seq552 ["{\"choices\":[{\"delta\":{\"refusal\":\"no552\",\"tool_calls\":[{\"index\":0,\"id\":\"c552\",\"function\":{\"name\":\"f552\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}"; "[DONE]"]);
+  p552 "sse" (sse552 "data:  {\"choices\":[{\"delta\":{\"content\":\"a552\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p552 "sse" (sse552 "data: {\"choices\":[{\"delta\":{\"content\":\"b552\"},\"finish_reason\":\"stop\"}]}\n\ndata:[DONE]\n\n");
+  p552 "sse" (sse552 ":552\nretry: 552\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p552 "sse" (sse552 "\n\n\n");
+  p552 "sse" (sse552 "data: [DONE]");
+  p552 "sse" (sse552 ~require552:false "data: [DONE]\n\n");
+  p552 "sse" (sse552 "event: message\ndata: {\"choices\":[{\"delta\":{\"content\":\"e552\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p552 "sse" (sse552 "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":\"stop\"}]}\r\rdata: [DONE]\r\r");
+  p552 "custom" (String.concat "," (List.map fst (P552.custom_tools [ff552 "g552"] ["grammar552"])));
+  p552 "custom" (String.concat "," (List.map fst (P552.custom_tools [ff552 "f552"] ["text"; "grammar552"])));
+  p552 "custom" (String.concat "," (List.map fst (P552.custom_tools [ff552 "g552"; tool552 "f552"] ["text"])));
+  p552 "custom" (body552 { (req552 [P552.User "u"]) with P552.tools=[ff552 "f552"]; freeform_formats=["grammar552"] });
+  p552 "custom" (body552 { (req552 [P552.User "u"]) with P552.tools=[ff552 "f552"; ff552 "g552"]; freeform_formats=["text"] });
+  p552 "custom" (body552 { (req552 [P552.User "u"; asst552 ~calls552:[call552 "c1" "f552" (obj552 [("input",str552 "")])] ()]) with P552.tools=[ff552 "f552"]; freeform_formats=["text"] });
+  p552 "tail" (body552 (req552 ~provider552:"openrouter" ~base_url552:"https://example.com" ~model552:"m552" [P552.User "u"]));
+  p552 "tail" (js552 (obj552 []));
+  p552 "tail" (seq552 ["[DONE]"; "{\"choices\":[{\"delta\":{\"content\":\"late552\"},\"finish_reason\":\"stop\"}]}"]);
+  p552 "tail" (usage552 (P552.map_usage (Some (obj552 [("cost",Message.Float 5.52)]))));
+  p552 "tail" (fr552 "stop552");
+  p552 "tail" (P552.audio_format "audio/ogg; codecs=opus552");
+  p552 "tail" (try552 (fun () -> P552.lower_message (P552.User_content [text552 "cap552"; med552 (url552 "image/png" "http://i")])));
+  p552 "tail" (body552 { (req552 [P552.User "u"]) with P552.tools=[tool552 "f552"]; parallel_tool_calls=Some true; tool_choice=Some P552.Auto })
+
+;
+   let all552 = List.rev !collected552 in
+   let slice552 a552 b552 =
+     List.filteri (fun i552 _ -> i552 >= a552 && i552 < b552) all552
+   in
+   check "D552 1 consts rev"
+     (slice552 0 8 =
+      [
+        "openai-chat|/chat/completions|https://api.openai.com/v1";
+        "{\"model\":\"552:Model@552/x\",\"messages\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "6.25";
+        "-0.125";
+        "952000000000000.0";
+        "152000000000000000.0";
+        "123552";
+        "9.88131e-324" ]);
+   check "D552 2 js float 6"
+     (slice552 8 16 =
+      [
+        "2.52e-307";
+        "-55200000000000001324546823777612271237045931635138022962201950719307702084428150605910438668956131954866677395034939620780878700535511616587303144899070335275363806188158342321707056576563728138236367945293756036246855917705358375649798103917775856883764648176120893840684601672322921037931195197841326735360.0";
+        "552.5";
+        "-55.2";
+        "55200.0";
+        "552552552";
+        "552.0";
+        "5.52" ]);
+   check "D552 3 mj '2e'"
+     (slice552 16 24 =
+      [
+        "0.0";
+        "0.0";
+        "362";
+        "552000";
+        "-0";
+        "552000";
+        "5.52e+08";
+        "5.52e-08" ]);
+   check "D552 4 jom 5.491234567890123"
+     (slice552 24 32 =
+      [
+        "3.14159";
+        "-nan";
+        "1.79769e+308";
+        "-1.79769e+308";
+        "{\"yy552\":true,\"zz552\":[]}";
+        "None";
+        "None";
+        "None" ]);
+   check "D552 5 native header"
+     (slice552 32 40 =
+      [
+        "\"h552 v\"";
+        "None";
+        "None";
+        "\"\"";
+        "None";
+        "None";
+        "mp4a.552";
+        "m4a552" ]);
+   check "D552 6 audio audio/xx-aac552"
+     (slice552 40 48 =
+      [
+        "vnd552";
+        "MP3";
+        "mp3";
+        "flac;rate=552";
+        "wave; codecs=552";
+        " ";
+        "//";
+        " " ]);
+   check "D552 7 media"
+     (slice552 48 56 =
+      [
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/avif552;base64,eno1NTI=\"}}";
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/tiff552;base64,SUkq\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v552\"}}";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/quicktime552;base64,eno1NTI=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); url sources            must be materialized first";
+        "Failure:OpenAI Chat does not support media type text/plain552";
+        "Failure:OpenAI Chat does not support media type application/zip552";
+        "Failure:OpenAI Chat does not support media type application/json552" ]);
+   check "D552 8 media"
+     (slice552 56 64 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno1NTI=\",\"format\":\"mp3552\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"UklGRg==\",\"format\":\"wav552\"}}";
+        "\"only552\"";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,eno=\"}}]";
+        "\" x552\"";
+        "[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"\"}]";
+        "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,eno=\"}}]";
+        "[{\"type\":\"text\",\"text\":\"before552\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]" ]);
+   check "D552 9 luc"
+     (slice552 64 72 =
+      [
+        "[{\"type\":\"text\",\"text\":\"g552\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"h552\"}]";
+        "[{\"type\":\"text\",\"text\":\"b552\",\"cache_control\":{\"type\":\"ttl552\"}}]";
+        "<system-update>\n552\n</system-update>";
+        "<system-update>\n'552' \"q\"\n</system-update>";
+        "<system-update>\n&amp;lt;tag552&amp;gt;\n</system-update>";
+        "{\"role\":\"system\",\"content\":\"\\t552\\n\"}";
+        "{\"role\":\"user\",\"content\":\"  u552  \"}";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n\\n</system-update>\"}" ]);
+   check "D552 10 wrap lower"
+     (slice552 72 80 =
+      [
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"role\":\"user\",\"content\":\"e552f552g552\"}";
+        "{\"role\":\"system\",\"content\":\"s552\"}";
+        "{\"role\":\"assistant\",\"content\":\" \"}";
+        "{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"r552\"}";
+        "{\"role\":\"assistant\",\"content\":\"t552\"}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"552\",\"type\":\"function\",\"function\":{\"name\":\"f552\",\"arguments\":\"true\"}}]}" ]);
+   check "D552 11 assistant"
+     (slice552 80 88 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"t\",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"n552\\\":[552]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"-552\"}},{\"id\":\"22\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"null\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":\\\"\\\"}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"input\\\":552}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"g\",\"arguments\":\"{\\\"input\\\":[]}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"552\",\"content\":\"\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"r552\"}" ]);
+   check "D552 12 toolcontent"
+     (slice552 88 96 =
+      [
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"x552\\ny552\\ncap\"}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"\"}";
+        "{\"role\":\"assistant\",\"content\":\"ac552\"}";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat does not support effort updates";
+        "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":\"u552\"}" ]);
+   check "D552 13 cached"
+     (slice552 96 104 =
+      [
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"t552\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"only552\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}";
+        "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"r552\",\"cache_control\":{\"type\":\"ephemeral\"}}]}";
+        "[{\"role\":\"system\",\"content\":\"s552\"}]";
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a552\",\"cache_control\":{\"type\":\"ephemeral\"}}]}]";
+        "[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"user\",\"content\":\"<system-update>\\n\\n</system-update>\"}" ]);
+   check "D552 14 has tool"
+     (slice552 104 112 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "true" ]);
+   check "D552 15 contains"
+     (slice552 112 120 =
+      [
+        "false";
+        "max_completion_tokens/true/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true";
+        "max_completion_tokens/false/true" ]);
+   check "D552 16 detect"
+     (slice552 120 128 =
+      [
+        "max_tokens/false/false";
+        "max_tokens/false/true";
+        "none";
+        "none";
+        "none";
+        "none";
+        "targets[system,messages]cap=None";
+        "none" ]);
+   check "D552 17 explicit"
+     (slice552 128 136 =
+      [
+        "none";
+        "none";
+        "all";
+        "@0/1";
+        "a552+b552@2/1";
+        "@0/3";
+        "@0/3";
+        "assistant:text" ]);
+   check "D552 18 abstract"
+     (slice552 136 144 =
+      [
+        "system:effort";
+        "user:media";
+        "tool:tool-result";
+        "assistant:compaction";
+        "0/0";
+        " tools:-,-";
+        "1/1/1";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}" ]);
+   check "D552 19 cache"
+     (slice552 144 152 =
+      [
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":0,\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"temperature\":2.552,\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"top_p\":1.552,\"frequency_penalty\":-2.552,\"presence_penalty\":2.552,\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"seed\":-552,\"stop\":[\"a552\",\"\"],\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"xhigh552\",\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ]);
+   check "D552 20 body opts"
+     (slice552 152 160 =
+      [
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_key\":\"\",\"verbosity\":\"high552\",\"service_tier\":\"flex552\",\"metadata\":{},\"safety_identifier\":\"\"}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"g552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"f552\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ]);
+   check "D552 21 body tools"
+     (slice552 160 168 =
+      [
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "Failure:Tool choice names \"x552\", which is not one of the request's tools";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d552\",\"parameters\":[],\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{}}}],\"tool_choice\":\"required\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u552\"},{\"role\":\"assistant\",\"content\":\"a552\"},{\"role\":\"user\",\"content\":\"v552\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nx552\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"<system-update>\\nonly552\\n</system-update>\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"system\",\"content\":\"s552\"},{\"role\":\"system\",\"content\":\"s2552\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ]);
+   check "D552 22 body msgs"
+     (slice552 168 176 =
+      [
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed552\",\"include_reasoning\":true,\"user\":\"\"}";
+        "{\"model\":\"openai/gpt-oss-552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f552\",\"arguments\":\"{}\"}}]}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u552\"},{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"r552\"}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "problem=unknown msg=552 unknown status=None code=None body=None http=None retry=None cause=None";
+        "problem=internal msg=server error 552 status=Some 500 code=None body=None http=None retry=None cause=None";
+        "problem=rate-limit msg=RATE LIMIT 552 status=None code=None body=None http=None retry=None cause=None";
+        "problem=quota msg=quota exceeded552 status=Some 429 code=None body=None http=None retry=None cause=None" ]);
+   check "D552 23 classify"
+     (slice552 176 184 =
+      [
+        "problem=auth msg=m status=Some 401 code=Some invalid_api_key552 body=None http=None retry=None cause=None";
+        "problem=invalid-request msg=m status=Some 404 code=Some model_not_found552 body=None http=None retry=None cause=None";
+        "problem=internal msg=m status=Some 503 code=None body=None http=None retry=Some 0 cause=None";
+        "problem=rate-limit msg=m status=Some 429 code=None body=None http=https://api.openai.com/v1/429/retry-after=0 retry=None cause=None";
+        "problem=context-overflow msg=context_length_exceeded552 status=Some 400 code=None body=None http=None retry=None cause=None";
+        "problem=unknown msg=m552 status=Some 200 code=None body=None http=https://b552/200/a552=1 retry=None cause=None";
+        "problem=internal msg=m552b status=Some 552 code=None body=None http=/0/ retry=None cause=None";
+        "true" ]);
+   check "D552 24 http ci"
+     (slice552 184 192 =
+      [
+        "false";
+        "true";
+        "true";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown" ]);
+   check "D552 25 finish eos"
+     (slice552 192 200 =
+      [
+        "unknown";
+        "unknown";
+        "unknown";
+        "unknown";
+        "Some 0.";
+        "Some 1e+16";
+        "None";
+        "in=None out=None nonc=None cr=Some 552. cw=None rs=None tot=None cost=None src=-" ]);
+   check "D552 26 usage"
+     (slice552 200 208 =
+      [
+        "in=Some 100. out=Some 552. nonc=Some 100. cr=None cw=None rs=None tot=Some 999. cost=None src=-";
+        "in=Some 552. out=None nonc=Some 0. cr=Some 552. cw=None rs=None tot=Some 552. cost=None src=-";
+        "in=None out=Some 552. nonc=None cr=None cw=None rs=Some 999. tot=Some 552. cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=None src=-";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=Some -552. cost=Some 552. src=provider";
+        "None";
+        "None";
+        "reasoning_content=rc552" ]);
+   check "D552 27 reasoning"
+     (slice552 208 216 =
+      [
+        "None";
+        "Some S552";
+        "None";
+        "None";
+        "None";
+        "Ok[0]  ;; Ok[1] Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 x552 ;; Ok[2] Text_start text-0 | Text_delta text-0 y552 ;; Ok[3] Reasoning_end reasoning-0 | Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None" ]);
+   check "D552 28 step"
+     (slice552 216 224 =
+      [
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Error problem=internal msg= status=Some 552 code=None body=Some {\"error\":{\"message\":\"\",\"code\":552}} http=None retry=None cause=None ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=invalid-output msg=Invalid openai-chat stream event status=None code=None body=Some {\"error\":\"e552\"} http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; finish: Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[0]  ;; Ok[2] Text_start text-0 | Text_delta text-0 a ;; Ok[2] Text_end text-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[0]  ;; Ok[1] Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[0]  ;; Ok[1] Finish stop raw=stop usage=in=Some 100. out=Some 200. nonc=Some 100. cr=None cw=None rs=None tot=Some 250. cost=None src=- ;; finish: Ok[1] Finish stop raw=stop usage=in=Some 100. out=Some 200. nonc=Some 100. cr=None cw=None rs=None tot=Some 250. cost=None src=-";
+        "Ok[2] Text_start text-0 | Text_delta text-0 a552 ;; Ok[2] Text_end text-0 | Finish length raw=length usage=in=Some 552. out=None nonc=Some 552. cr=None cw=None rs=None tot=Some 552. cost=None src=- ;; finish: Ok[1] Finish length raw=length usage=in=Some 552. out=None nonc=Some 552. cr=None cw=None rs=None tot=Some 552. cost=None src=-" ]);
+   check "D552 29 step usage"
+     (slice552 224 232 =
+      [
+        "Ok[0]  ;; Ok[1] Finish unknown raw=refusal usage=None ;; finish: Ok[1] Finish unknown raw=refusal usage=None";
+        "Ok[0]  ;; Ok[1] Finish unknown raw=STOP552 usage=None ;; finish: Ok[1] Finish unknown raw=STOP552 usage=None";
+        "Ok[3] Raw {\"choices\":[{\"delta\":{\"content\":\"a552\"},\"finish_reason\":\"length\"}]} | Text_start text-0 | Text_delta text-0 a552 ;; Ok[3] Raw \"[DONE]\" | Text_end text-0 | Finish length raw=length usage=None ;; finish: Ok[1] Finish length raw=length usage=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r552 ;; Ok[2] Reasoning_end reasoning-0 | Finish stop raw=stop usage=None ;; finish: Ok[1] Finish stop raw=stop usage=None";
+        "Ok[2] Tool_input_start c552 f552 | Tool_input_delta c552 f552 {\"x\":552} ;; Ok[3] Tool_input_end c552 f552 | Tool_call c552 f552 {\"x\":552} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[2] Tool_input_start c552 f552 | Tool_input_delta c552 f552 {\"552\": ;; Ok[1] Tool_input_delta c552 f552 \"v552\"} ;; Ok[3] Tool_input_end c552 f552 | Tool_call c552 f552 {\"552\":\"v552\"} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[3] Tool_input_start c552 g552 | Tool_input_delta c552 g552 {} | Tool_input_delta c552 g552 {} ;; Ok[3] Tool_input_end c552 g552 | Tool_input_error c552 g552 raw={}{} | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[2] Tool_input_start c552 f552 | Tool_input_delta c552 f552 [552] ;; Ok[3] Tool_input_end c552 f552 | Tool_call c552 f552 [552] pe=- nat=- | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None" ]);
+   check "D552 30 step tools"
+     (slice552 232 240 =
+      [
+        "Ok[0]  ;; Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None ;; finish: Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 no552 | Tool_input_start c552 f552 | Tool_input_delta c552 f552 {} ;; Ok[4] Tool_input_end c552 f552 | Tool_call c552 f552 {} pe=- nat=- | Text_end text-0 | Finish tool-calls raw=tool_calls usage=None ;; finish: Ok[1] Finish tool-calls raw=tool_calls usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a552 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 b552 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None";
+        "Ok[1] Finish stop raw=- usage=None" ]);
+   check "D552 31 sse"
+     (slice552 240 248 =
+      [
+        "Ok[4] Text_start text-0 | Text_delta text-0 e552 | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 a | Text_end text-0 | Finish stop raw=stop usage=None";
+        "";
+        "f552";
+        "g552";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"}},\"required\":[\"input\"]},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f552\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}},{\"type\":\"custom\",\"custom\":{\"name\":\"g552\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"custom\",\"custom\":{\"name\":\"f552\",\"input\":\"\"}}]}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f552\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}" ]);
+   check "D552 32 tail"
+     (slice552 248 256 =
+      [
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}";
+        "{}";
+        "Error problem=incomplete-stream msg=OpenAI Chat stream ended without finish_reason status=None code=None body=None http=None retry=None cause=None ;; Ok[2] Text_start text-0 | Text_delta text-0 late552 ;; finish: Ok[2] Text_end text-0 | Finish stop raw=stop usage=None";
+        "in=None out=None nonc=None cr=None cw=None rs=None tot=None cost=Some 5.52 src=provider";
+        "unknown";
+        "ogg; codecs=opus552";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap552\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
+        "{\"model\":\"m552\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f552\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
