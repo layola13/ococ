@@ -159753,5 +159753,537 @@ None, None ));
       && A504.json_of_string "1+2" = Error "bad number at 3"
       && A504.json_of_string "1e" = Error "bad number at 2"
       && A504.json_of_string "{\"a\" 1}" = Error "expected : at 5"))
+
+  (* D505 Session_store deep boundary remainder (self-select):
+     second remainder after D480 (defaults/create/inheritance,
+     list order/filters/search, title_matches basics, messages,
+     update/archive, owner cache, remove cycles, backend
+     list/metadata/load_uncached, LRU evict/refill/draft and
+     save-failure basics). This face pins what D480 never
+     asserted: matches/fingerprint/uppercase_cp direct edges,
+     create empty-id and self-parent, delete alias, append
+     replace-in-place, with_lock exception safety, backend
+     merge fetch_limit/cached-wins/search-hiding/duplicate
+     rows, byte-cap and zero/negative-cap eviction, the
+     now-terminating cap-1 failing-save pass, refill merge
+     dedup, backend-gone evicted shell, put same/different
+     object persisted flags, LRU touch semantics, owner
+     cache precedence, root-only backend remove, dirty
+     save-on-evict success and set_backend replacement.
+     codemode skipped. Explore-first against the verbatim
+     12-module closure. Residuals pinned as-is for muse
+     ruling: fingerprint fields join on a bare | so title
+     a|b with agent c collides with title a and agent b|c,
+     model variant is invisible to the fingerprint, and cost
+     prints with %g (nan included); empty session id is
+     accepted and then satisfies a child parentID of "",
+     while a self-parent create fails Not_found because the
+     parent does not exist yet; a cached title mutation
+     hides the backend row from search (the cached copy is
+     filtered, the backend copy dropped by id); duplicate
+     backend rows duplicate in list output; list fetch asks
+     the backend for limit+cached rows and max_int for
+     children; zero/negative caps still keep the protected
+     session resident; get on an evicted shell whose backend
+     row vanished returns None yet the shell stays cached
+     and get_metadata still returns it; remove calls
+     backend.remove once for the root only, so descendants
+     resurrect in list if that delete is not recursive;
+     append of a duplicate message id replaces in place,
+     keeping position; message type filter is case-sensitive. *)
+  (let module S505 = Session_store in
+   let ids505 l = List.map Session.id l in
+   let mk505 id ?parentID ?title ?(upd = 0L) ?arch () =
+     Session.create ?parentID ?title ~time_updated:upd
+       ?time_archived:arch
+       ~location:{ Session.directory = "/d"; workspaceID = None }
+       id
+   in
+   let err505 = function
+     | Error (S505.Not_found id) -> Some id
+     | Ok _ -> None
+   in
+   let cnt505 st id =
+     match S505.cached st id with
+     | Some s -> Session.count s
+     | None -> -1
+   in
+   let table505 entries =
+     let t = Hashtbl.create 8 in
+     List.iter
+       (fun s -> Hashtbl.replace t (Session.id s) s)
+       entries;
+     t
+   in
+   let hist505 id =
+     let s = mk505 id () in
+     Session.add_user s "hist";
+     s
+   in
+   let backend505 table ?(save = fun _ -> true) ?listf ?owner () :
+       S505.backend =
+     let meta s =
+       Session.create ?parentID:s.Session.parentID
+         ?title:s.Session.title
+         ~time_updated:s.Session.time_updated
+         ~location:s.Session.location (Session.id s)
+     in
+     { load =
+         (fun id ->
+           Option.map
+             (fun s -> { s with Session.history_cache = None })
+             (Hashtbl.find_opt table id));
+       load_metadata =
+         (fun id -> Option.map meta (Hashtbl.find_opt table id));
+       list =
+         (match listf with
+          | Some f -> f
+          | None ->
+              fun ~order:_ ~parent:_ ~search:_ ~directory:_
+                  ~project_id:_ ~subpath:_ ~archived:_ ~limit ->
+                Hashtbl.fold
+                  (fun _ s acc -> meta s :: acc)
+                  table []
+                |> S505.take limit);
+       save;
+       remove = (fun id -> Hashtbl.remove table id);
+       message_owner =
+         (match owner with Some f -> f | None -> fun _ -> None) }
+   in
+   check "D505 matches direct edges"
+     (let s = mk505 "a" ~title:"Hello" () in
+      let m ?(parent = S505.All) ?search ?directory ?project_id
+          ?subpath ?archived session =
+        S505.matches ~parent ~search ~directory ~project_id
+          ~subpath ~archived session
+      in
+      m ~search:"" (mk505 "u" ())
+      && not (m ~search:"x" (mk505 "u" ()))
+      && not (m ~directory:"/d/" s)
+      && m ~directory:"/d" s
+      && not (m ~subpath:"" s)
+      && not (m ~parent:(S505.Parent "") s)
+      && not (m ~parent:S505.Root (mk505 "c" ~parentID:"" ()))
+      && m ~parent:(S505.Parent "") (mk505 "c" ~parentID:"" ())
+      && m ~archived:false s
+      && not (m ~archived:true s));
+   check "D505 fingerprint collision variant cost"
+     (let f1 = mk505 "f" ~title:"a|b" () in
+      f1.Session.agent <- Some "c";
+      let f2 = mk505 "f" ~title:"a" () in
+      f2.Session.agent <- Some "b|c";
+      S505.fingerprint f1 = "0|0|a|b|c||0|"
+      && S505.fingerprint f1 = S505.fingerprint f2
+      && (let f3 = mk505 "f" () in
+          f3.Session.model <-
+            Some
+              { Message.id = "i"; providerID = "p";
+                variant = Some "v1" };
+          let f4 = mk505 "f" () in
+          f4.Session.model <-
+            Some
+              { Message.id = "i"; providerID = "p";
+                variant = Some "v2" };
+          S505.fingerprint f3 = S505.fingerprint f4
+          && S505.fingerprint f3 = "0|0|||i/p|0|")
+      && (let f5 = mk505 "f" ~arch:5L () in
+          S505.fingerprint f5 = "0|0||||0|5")
+      && (let f6 = mk505 "f" () in
+          f6.Session.cost <- Float.nan;
+          S505.fingerprint f6 = "0|0||||nan|"));
+   check "D505 uppercase_cp range boundaries"
+     (S505.uppercase_cp 0xF7 = [ 0xF7 ]
+      && S505.uppercase_cp 0xE0 = [ 0xC0 ]
+      && S505.uppercase_cp 0xFE = [ 0xDE ]
+      && S505.uppercase_cp 0xFF = [ 0x178 ]
+      && S505.uppercase_cp 0x100 = [ 0x100 ]
+      && S505.uppercase_cp 0x101 = [ 0x100 ]
+      && S505.uppercase_cp 0x130 = [ 0x130 ]
+      && S505.uppercase_cp 0x138 = [ 0x138 ]
+      && S505.uppercase_cp 0x13A = [ 0x139 ]
+      && S505.uppercase_cp 0x149 = [ 0x149 ]
+      && S505.uppercase_cp 0x178 = [ 0x178 ]
+      && S505.uppercase_cp 0x3CB = [ 0x3AB ]
+      && S505.uppercase_cp 0x3CC = [ 0x3CC ]
+      && S505.uppercase_cp 0x44F = [ 0x42F ]
+      && S505.uppercase_cp 0x450 = [ 0x400 ]
+      && S505.uppercase_cp 0x460 = [ 0x460 ]
+      && S505.uppercase_cp 0xFF5A = [ 0xFF3A ]
+      && S505.uppercase_cp 0xFF21 = [ 0xFF21 ]);
+   check "D505 title_matches invalid utf8 backtrack"
+     (S505.title_matches "\xff" "\xff"
+      && S505.title_matches "_" "\xff"
+      && S505.title_matches "__" "\xff\xfe"
+      && not (S505.title_matches "_" "\xff\xfe")
+      && not (S505.title_matches "_" "\xc0\xaf")
+      && S505.title_matches "%a%a%a%b" "aaaaaaaaaaab"
+      && not (S505.title_matches "%a%a%a%b" "aaaaaaaaaaa"));
+   check "D505 create empty id self parent"
+     (let st = S505.create_store () in
+      err505 (S505.create st ~id:"kid" ~parentID:"" ()) = Some ""
+      && (match S505.create st ~id:"" () with
+          | Ok s -> Session.id s = ""
+          | Error _ -> false)
+      && (match S505.create st ~id:"kid" ~parentID:"" () with
+          | Ok s -> s.Session.parentID = Some ""
+          | Error _ -> false)
+      && err505 (S505.create st ~id:"self" ~parentID:"self" ())
+         = Some "self"
+      && S505.get st "self" = None);
+   check "D505 delete alias update edges"
+     (let st = S505.create_store () in
+      ignore (S505.create st ~id:"m" ());
+      err505 (S505.delete st "ghost") = Some "ghost"
+      && (match
+            S505.update st "m" ~title:"" ~archived:false ()
+          with
+          | Ok s ->
+              s.Session.title = Some ""
+              && s.Session.time_archived = None
+              && s.Session.time_updated > 0L
+          | Error _ -> false)
+      && (ignore (S505.archive st "m");
+          let first =
+            match S505.get st "m" with
+            | Some s -> s.Session.time_archived
+            | None -> None
+          in
+          ignore (S505.update st "m" ~title:"T2" ());
+          first <> None
+          && (match S505.get st "m" with
+              | Some s -> s.Session.time_archived = first
+              | None -> false))
+      && S505.delete st "m" = Ok ()
+      && S505.cached_count st = 0);
+   check "D505 append replace dup type case"
+     (let st = S505.create_store () in
+      ignore (S505.create st ~id:"m" ());
+      ignore
+        (S505.append_message st "m" (Message.user ~id:"u1" "one"));
+      ignore
+        (S505.append_message st "m" (Message.user ~id:"u2" "two"));
+      ignore
+        (S505.append_message st "m"
+           (Message.user ~id:"u1" "one-v2"));
+      (match S505.messages st "m" ~order:S505.Asc () with
+       | Ok l ->
+           List.map Message.id l = [ "u1"; "u2" ]
+           && List.map Message.text_of l = [ "one-v2"; "two" ]
+       | Error _ -> false)
+      && (match S505.messages st "m" ~type_:"User" () with
+          | Ok l -> l = []
+          | Error _ -> false)
+      && (match S505.messages st "m" ~type_:"" () with
+          | Ok l -> l = []
+          | Error _ -> false));
+   check "D505 with_lock exception unlocks"
+     (let st = S505.create_store () in
+      (try
+         ignore (S505.with_lock st (fun () -> failwith "boom"));
+         false
+       with Failure _ -> true)
+      && S505.cached_count st = 0
+      && S505.with_lock st (fun () -> 42) = 42);
+   check "D505 backend merge fetch cached wins search hides"
+     (let table =
+        table505
+          [ mk505 "b1" ~upd:30L ~title:"Backend" ();
+            mk505 "b2" ~upd:40L ~title:"Backend2" ();
+            mk505 "b3" ~upd:50L ~title:"Other" () ]
+      in
+      let seen_limit = ref (-1) in
+      let listf =
+        Some
+          (fun ~order:_ ~parent:_ ~search:_ ~directory:_
+               ~project_id:_ ~subpath:_ ~archived:_ ~limit ->
+            seen_limit := limit;
+            [ mk505 "b3" ~upd:50L ~title:"Other" ();
+              mk505 "b2" ~upd:40L ~title:"Backend2" ();
+              mk505 "b1" ~upd:30L ~title:"Backend" () ])
+      in
+      let st = S505.create_store () in
+      S505.set_backend st (backend505 table ?listf ());
+      ignore (S505.put st (mk505 "b2" ~upd:99L ~title:"CachedWins" ()));
+      ignore (S505.put st (mk505 "c1" ~upd:10L ~title:"Cached" ()));
+      let l = S505.list st ~limit:2 () in
+      !seen_limit = 4
+      && ids505 l = [ "b2"; "b3" ]
+      && List.map
+           (fun s -> Option.value s.Session.title ~default:"-")
+           l
+         = [ "CachedWins"; "Other" ]
+      && ids505 (S505.list st ~search:"Backend" ~limit:10 ())
+         = [ "b1" ]
+      && !seen_limit = 12
+      && ids505 (S505.list st ~limit:max_int ())
+         = [ "b2"; "b3"; "b1"; "c1" ]
+      && !seen_limit = max_int
+      && (ignore (S505.children st "b1");
+          !seen_limit = max_int));
+   check "D505 backend duplicate rows refilter resort"
+     (let table = table505 [ hist505 "x1"; hist505 "x2" ] in
+      let listf =
+        Some
+          (fun ~order:_ ~parent:_ ~search:_ ~directory:_
+               ~project_id:_ ~subpath:_ ~archived:_ ~limit:_ ->
+            [ mk505 "x1" ~upd:10L ~title:"One" ();
+              mk505 "x1" ~upd:10L ~title:"One" ();
+              mk505 "x2" ~upd:20L ~title:"Two" ();
+              mk505 "zz" ~upd:99L ~title:"Nope" () ])
+      in
+      let st = S505.create_store () in
+      S505.set_backend st (backend505 table ?listf ());
+      ids505 (S505.list st ~search:"One" ~limit:10 ())
+      = [ "x1"; "x1" ]
+      && ids505 (S505.list st ~limit:10 ())
+         = [ "zz"; "x2"; "x1"; "x1" ]
+      && S505.cached_count st = 0);
+   check "D505 byte cap eviction"
+     (let big id =
+        let s = mk505 id () in
+        Session.add_user s (String.make 2000 'x');
+        s
+      in
+      let st = S505.create_store () in
+      S505.set_backend st
+        (backend505 (table505 [ big "e1"; big "e2" ]) ());
+      S505.set_cache_limits st ~max_hydrated:100
+        ~max_hydrated_bytes:1;
+      ignore (S505.get st "e1");
+      S505.hydrated_count st = 1
+      && cnt505 st "e1" = 1
+      && S505.hydrated_bytes st > 1
+      && (ignore (S505.get st "e2");
+          S505.hydrated_count st = 1
+          && cnt505 st "e1" = 0
+          && cnt505 st "e2" = 1));
+   check "D505 zero negative caps protect"
+     (let st = S505.create_store () in
+      S505.set_backend st
+        (backend505 (table505 [ hist505 "e1"; hist505 "e2" ]) ());
+      S505.set_cache_limits st ~max_hydrated:0
+        ~max_hydrated_bytes:max_int;
+      ignore (S505.get st "e1");
+      ignore (S505.get st "e2");
+      S505.hydrated_count st = 1
+      && cnt505 st "e1" = 0
+      && cnt505 st "e2" = 1
+      && (let st2 = S505.create_store () in
+          S505.set_backend st2
+            (backend505 (table505 [ hist505 "e1"; hist505 "e2" ])
+               ());
+          S505.set_cache_limits st2 ~max_hydrated:(-1)
+            ~max_hydrated_bytes:(-5);
+          ignore (S505.get st2 "e1");
+          ignore (S505.get st2 "e2");
+          S505.hydrated_count st2 = 1
+          && cnt505 st2 "e1" = 0
+          && cnt505 st2 "e2" = 1));
+   check "D505 cap1 failing save terminates resident"
+     (let st = S505.create_store () in
+      S505.set_backend st
+        (backend505 (table505 [ hist505 "e1"; hist505 "e2" ])
+           ~save:(fun _ -> false) ());
+      S505.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      (match S505.get st "e1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      ignore (S505.get st "e2");
+      S505.hydrated_count st = 2
+      && cnt505 st "e1" = 1
+      && cnt505 st "e2" = 1);
+   check "D505 refill merge appended dedup"
+     (let orig = mk505 "r1" () in
+      Session.add_user ~id:"m1" orig "first";
+      Session.add_user ~id:"m2" orig "second";
+      let table = table505 [ orig; hist505 "o1" ] in
+      let st = S505.create_store () in
+      S505.set_backend st (backend505 table ());
+      S505.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      ignore (S505.get st "r1");
+      ignore (S505.get st "o1");
+      cnt505 st "r1" = 0
+      && (match S505.cached st "r1" with
+          | Some s ->
+              ignore
+                (Session.add_message s
+                   (Message.user ~id:"m2" "dup-of-loaded"));
+              ignore
+                (Session.add_message s
+                   (Message.user ~id:"m4" "new"));
+              true
+          | None -> false)
+      && (match S505.get st "r1" with
+          | Some s ->
+              List.map Message.id (Session.history s)
+              = [ "m1"; "m2"; "m4" ]
+          | None -> false));
+   check "D505 evicted backend gone shell remains"
+     (let table = table505 [ hist505 "r1"; hist505 "o1" ] in
+      let st = S505.create_store () in
+      S505.set_backend st (backend505 table ());
+      S505.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      ignore (S505.get st "r1");
+      ignore (S505.get st "o1");
+      cnt505 st "r1" = 0
+      && (Hashtbl.remove table "r1";
+          S505.get st "r1" = None
+          && S505.is_cached st "r1"
+          && S505.get_metadata st "r1" <> None
+          && S505.load_uncached st "r1" = None
+          && S505.is_cached st "r1"));
+   check "D505 put same different persisted forget bytes"
+     (let st = S505.create_store () in
+      S505.set_backend st
+        (backend505 (table505 [ hist505 "p1"; hist505 "p2" ]) ());
+      S505.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      let p1 =
+        match S505.get st "p1" with
+        | Some s -> s
+        | None -> mk505 "x" ()
+      in
+      ignore (S505.put st p1);
+      ignore (S505.get st "p2");
+      cnt505 st "p1" = 0
+      && (let bytes_before = S505.hydrated_bytes st in
+          S505.forget st "p1";
+          S505.hydrated_bytes st = bytes_before
+          && not (S505.is_cached st "p1"))
+      && (let st2 = S505.create_store () in
+          S505.set_backend st2
+            (backend505 (table505 [ hist505 "p1"; hist505 "p2" ])
+               ());
+          S505.set_cache_limits st2 ~max_hydrated:1
+            ~max_hydrated_bytes:max_int;
+          ignore (S505.get st2 "p1");
+          let replacement = hist505 "p1" in
+          ignore (S505.put st2 replacement);
+          ignore (S505.get st2 "p2");
+          Session.count replacement = 1
+          && S505.hydrated_count st2 = 2
+          && (S505.mark_persisted st2 "ghost";
+              S505.cached_count st2 = 2)));
+   check "D505 lru touch semantics"
+     (let fresh () =
+        let st = S505.create_store () in
+        S505.set_backend st
+          (backend505
+             (table505 [ hist505 "a1"; hist505 "a2"; hist505 "a3" ])
+             ());
+        S505.set_cache_limits st ~max_hydrated:2
+          ~max_hydrated_bytes:max_int;
+        ignore (S505.get st "a1");
+        ignore (S505.get st "a2");
+        st
+      in
+      let st = fresh () in
+      ignore (S505.get_metadata st "a1");
+      ignore (S505.list st ());
+      ignore (S505.get st "a3");
+      cnt505 st "a1" = 0
+      && cnt505 st "a2" = 1
+      && (let st2 = fresh () in
+          ignore (S505.cached st2 "a1");
+          ignore (S505.get st2 "a3");
+          cnt505 st2 "a1" = 1 && cnt505 st2 "a2" = 0)
+      && (let st3 = fresh () in
+          ignore (S505.load_uncached st3 "a1");
+          ignore (S505.get st3 "a3");
+          cnt505 st3 "a1" = 1 && cnt505 st3 "a2" = 0));
+   check "D505 owner cache precedence"
+     (let st = S505.create_store () in
+      S505.set_backend st
+        (backend505 (table505 [])
+           ~owner:
+             (fun _ ->
+               Some ("backend", Message.user ~id:"bm" "x"))
+           ());
+      ignore (S505.create st ~id:"s1" ());
+      ignore
+        (S505.append_message st "s1"
+           (Message.user ~id:"shared" "one"));
+      (match S505.find_message_owner st "shared" with
+       | Some (sid, _) -> sid = "s1"
+       | None -> false)
+      && (match S505.find_message_owner st "other" with
+          | Some (sid, _) -> sid = "backend"
+          | None -> false));
+   check "D505 remove unloaded root only backend"
+     (let table =
+        table505
+          [ mk505 "root" (); mk505 "kid" ~parentID:"root" ();
+            mk505 "grand" ~parentID:"kid" () ]
+      in
+      let removes = ref [] in
+      let backend =
+        { (backend505 table ()) with
+          S505.remove =
+            (fun id ->
+              removes := id :: !removes;
+              Hashtbl.remove table id) }
+      in
+      let st = S505.create_store () in
+      S505.set_backend st backend;
+      let result = S505.remove st "root" in
+      result = Ok ()
+      && !removes = [ "root" ]
+      && S505.cached_count st = 0
+      && List.sort compare (ids505 (S505.list st ()))
+         = [ "grand"; "kid" ]);
+   check "D505 dirty save success mark evicted"
+     (let saves = ref [] in
+      let st = S505.create_store () in
+      S505.set_backend st
+        (backend505 (table505 [ hist505 "d1"; hist505 "d2" ])
+           ~save:
+             (fun s ->
+               saves := Session.id s :: !saves;
+               true)
+           ());
+      S505.set_cache_limits st ~max_hydrated:1
+        ~max_hydrated_bytes:max_int;
+      (match S505.get st "d1" with
+       | Some s -> s.Session.title <- Some "dirty"
+       | None -> ());
+      ignore (S505.get st "d2");
+      !saves = [ "d1" ]
+      && cnt505 st "d1" = 0
+      && (let st2 = S505.create_store () in
+          S505.set_backend st2
+            (backend505 (table505 [ hist505 "e1"; hist505 "e2" ])
+               ());
+          S505.set_cache_limits st2 ~max_hydrated:1
+            ~max_hydrated_bytes:max_int;
+          ignore (S505.get st2 "e1");
+          ignore (S505.get st2 "e2");
+          cnt505 st2 "e1" = 0
+          && (match S505.get_metadata st2 "e1" with
+              | Some s -> Session.count s = 0
+              | None -> false)
+          && cnt505 st2 "e1" = 0
+          && (match S505.create st2 ~id:"e1" ~title:"New" () with
+              | Ok s ->
+                  Session.count s = 1 && s.Session.title = None
+              | Error _ -> false)));
+   check "D505 set backend replace children order"
+     (let st = S505.create_store () in
+      S505.set_backend st (backend505 (table505 [ hist505 "b1" ]) ());
+      S505.get st "b1" <> None
+      && (S505.set_backend st
+            (backend505 (table505 [ hist505 "b2" ]) ());
+          S505.get st "b2" <> None
+          && S505.is_cached st "b1"
+          && ids505 (S505.list st ()) = [ "b2"; "b1" ])
+      && (let stk = S505.create_store () in
+          List.iter
+            (fun s -> ignore (S505.put stk s))
+            [ mk505 "p" (); mk505 "k1" ~parentID:"p" ~upd:10L ();
+              mk505 "k2" ~parentID:"p" ~upd:30L ();
+              mk505 "k3" ~parentID:"p" ~upd:20L () ];
+          ids505 (S505.children stk "p") = [ "k2"; "k3"; "k1" ])))
 ;
   print_endline "test_serve_slice_a ok"
