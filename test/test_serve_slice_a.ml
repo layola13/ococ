@@ -178342,4 +178342,597 @@ None, None ));
         "Provider:The provider response ended unexpectedly."; "Provider:incomplete-stream";
         "ok content=0" ])
 );
+  (* D532 Provider_openai seventh deep boundary remainder
+     (self-select): D531 suggested Provider_openai seventh or
+     Provider_gemini seventh; explore measured Provider_openai
+     2004 lines with D489+D516+D521+D523+D526+D529 six faces
+     and 158 checks still has a full remainder, so
+     Provider_openai seventh is taken. Pins what none asserted:
+     json float 1e21/precision/small and min_int and unicode
+     control keys, message_of_json 007/-0/1./.5/1e/binary and
+     int64 overflow and underflow and padded spellings,
+     json_of_message %g forms, field duplicate first-wins and
+     huge-float int truncation, native_header empty/object/
+     scalar entries and duplicate header key, audio_format
+     vnd.wave/x-mpeg/slash forms and parameter passthrough,
+     lower_media video url/bytes/ref and pdf empty filename
+     and parameter essence and text/octet failures and svg,
+     lower_user_content marker after media and empty first
+     text, wrap entity double-escape and nested tags, groq
+     empty reasoning and reasoning_parts ignored, empty tool
+     id, assistant_content/compaction/effort rejection text,
+     cached system-update/tool-content markers with hoist,
+     has_tool_history effort/compaction, contains_sub empty,
+     detection together/zai/cloudflare and lookalike urls and
+     untrimmed provider, store azure forms and lookalikes,
+     strict moonshot-cn/together/alibaba/cohere urls, explicit
+     digitalocean/openrouter/alibaba-qwen forms, split_system
+     update-first and abstract part kinds, cache writer
+     forced on/off and budget placement and manual hint
+     offset, body empty-name tool choice and duplicate tools
+     and empty options and metadata duplicate keys and groq
+     format/include combos and system-update merge after
+     hoisted media and user_content array and double update
+     and ttl fields, classify retry/cause and header case
+     folding and code fallback, with_http overwrite,
+     framing_error, contains_ci empty, usage cached/write/
+     reasoning fallback chains with zero wins and output
+     adjustment and non-cached clamp and cost/copilot,
+     reasoning delta priority and detail types/hide/filter,
+     parser scalar/array/number payloads and non-object error
+     frames and error code forms and usage precedence and
+     refusal on length/content-filter and pending tool gates
+     and huge/duplicate index and malformed/scalar arguments
+     and include_raw and SSE event/comment/multiline framing,
+     custom_tools resolve/native-block/duplicate and custom
+     body/choice/call/stream. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out, 231
+     lines). Residuals pinned for muse ruling: json %g loses
+     float precision (123456789.123456789 prints 1.23457e+08)
+     and message_of_json accepts binary/007/1./.5 spellings,
+     int64-max becomes float, padded numbers become 0.0;
+     int_field huge float truncates to 0; audio_format keeps
+     parameters (vnd.wave;x=1, ogg;codecs=opus); pdf empty
+     filename and parameter essence pass into data url;
+     reasoning_parts are silently ignored on the wire;
+     detection matches lookalike hosts (api.together.evil.com,
+     api.openai.com.evil.com, inference.do-ai.run.evil) while
+     untrimmed provider ids miss; explicit openrouter
+     openai/gpt yields no explicit and alibaba-cn qwen yields
+     none; cache writer forced on with no explicit still
+     places no markers; body emits empty-name tools, duplicate
+     tools, empty options and duplicate metadata keys;
+     scalar/array/number stream payloads are silently Ok
+     with no events; duplicate tool index with a different id
+     merges into the first call and errors as malformed;
+     scalar JSON arguments 42 become a tool call. *)
+  (let collected532 = ref [] in
+   let p _label532 v532 = collected532 := v532 :: !collected532 in
+  let module P = Provider_openai in
+  let js = P.json_to_string in
+  let obj f = Message.Object f in
+  let str s = Message.String s in
+  let so = function None -> "None" | Some s -> "Some " ^ s in
+  let fo = function None -> "None" | Some f -> "Some " ^ string_of_float f in
+  let io = function None -> "None" | Some i -> "Some " ^ string_of_int i in
+  let b = string_of_bool in
+  let req ?(provider="openai") ?(base_url="") ?(model="m532") msgs =
+    { (P.default_request ~provider ~model msgs) with P.base_url } in
+  let err (e:P.error) = Printf.sprintf "problem=%s msg=%s status=%s code=%s body=%s http=%s retry=%s cause=%s"
+    e.problem e.message (io e.status) (so e.code) (so e.body)
+    (match e.http with None->"None"|Some h->h.Provider_error.url^"/"^string_of_int h.status^"/"^String.concat "," (List.map (fun (k,v)->k^"="^v) h.headers))
+    (io e.retry_after_ms) (so e.cause) in
+  let ev = function
+    | Turn.Text_start t -> "Text_start "^t.id
+    | Turn.Text_delta t -> "Text_delta "^t.id^" "^t.text
+    | Turn.Text_end t -> "Text_end "^t.id
+    | Turn.Reasoning_start t -> "Reasoning_start "^t.id
+    | Turn.Reasoning_delta t -> "Reasoning_delta "^t.id^" "^t.text
+    | Turn.Reasoning_end t -> "Reasoning_end "^t.id
+    | Turn.Tool_input_start t -> "Tool_input_start "^t.id^" "^t.name
+    | Turn.Tool_input_delta t -> "Tool_input_delta "^t.id^" "^t.name^" "^t.text
+    | Turn.Tool_input_end t -> "Tool_input_end "^t.id^" "^t.name
+    | Turn.Tool_input_error t -> "Tool_input_error "^t.id^" "^t.name^" raw="^t.raw
+    | Turn.Tool_call t -> "Tool_call "^t.id^" "^t.name^" "^js t.input
+      ^" pe="^(match t.providerExecuted with None->"-"|Some x->b x)
+      ^" nat="^(match t.native with None->"-"|Some ns->js (obj ns))
+    | Turn.Finish t -> "Finish "^Turn.finish_reason_to_string t.finish.Turn.reason
+      ^" raw="^Option.value t.finish.Turn.raw ~default:"-"
+      ^" usage="^(match t.usage with None->"None"|Some u->(match u.Turn.totalTokens with Some f->string_of_float f|None->"u-"))
+    | Turn.Raw r -> "Raw "^js r
+    | _ -> "Other" in
+  let evs = function Ok es -> "Ok["^string_of_int (List.length es)^"] "^String.concat " | " (List.map ev es)
+    | Error e -> "Error "^err e in
+  let step payload = evs (P.step (P.create_parser ()) payload) in
+  let sse ?(require=true) ?(raw=false) body = evs (P.parse_sse ~require_finish_reason:require ~include_raw:raw body) in
+  let usage u = match u with None->"None" | Some (u:Turn.usage) ->
+    Printf.sprintf "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+      (fo u.inputTokens)(fo u.outputTokens)(fo u.nonCachedInputTokens)(fo u.cacheReadInputTokens)
+      (fo u.cacheWriteInputTokens)(fo u.reasoningTokens)(fo u.totalTokens)(fo u.cost_usd)
+      (match u.cost_source with None->"-"|Some s->s) in
+  let expl = function Ai_core.Cache_policy.No_explicit->"none"|Ai_core.Cache_policy.Explicit_all->"all"
+    |Ai_core.Cache_policy.Explicit_targets t->"targets["^String.concat "," t.targets^"]cap="^io t.max_breakpoints in
+  let asset source mt : Ai_core.Media.asset = { source; media_type=mt } in
+  let bytes mt data = asset (Ai_core.Media.Bytes {data; media_type=mt}) mt in
+  let url mt u = asset (Ai_core.Media.Url {url=u; media_type=Some mt; expires_at=None}) mt in
+  let refa mt = asset (Ai_core.Media.Ref {provider="p"; id="i"; media_type=Some mt}) mt in
+  let tryjs f = try js (f ()) with Failure m -> "Failure:"^m in
+  let text t = Ai_core.Content_part.Text t in
+  let med ?filename a = Ai_core.Content_part.Media {asset=a; filename; native=None} in
+  let marker = Some (obj [("type",str "ephemeral")]) in
+  let asst ?(text="") ?reasoning ?(calls=[]) () =
+    P.Assistant {text; reasoning; reasoning_parts=[]; tool_calls=calls} in
+  let call id name input : P.tool_call = {id; name; input; native=None} in
+  let tool name = P.make_tool ~name ~description:"d" ~input_schema:(obj []) () in
+  let body r = tryjs (fun () -> P.body r) in
+  (* json *)
+  p "js 1e21" (js (Message.Float 1e21));
+  p "js 123456789.123456789" (js (Message.Float 123456789.123456789));
+  p "js 2.5e-10" (js (Message.Float 2.5e-10));
+  p "js min_int" (js (Message.Int min_int));
+  p "js nested empty" (js (obj [("a",Message.Array []);("b",obj [])]));
+  p "js unicode key" (js (obj [("\xc3\xa9\x01\x1f",str "\xe2\x82\xac")]));
+  p "js float 9007199254740993" (js (Message.Float 9007199254740993.));
+  let mj n = js (P.message_of_json (Json.Number n)) in
+  List.iter (fun n -> p ("mj "^n) (mj n))
+    ["007";"-0";"1.";".5";"1e";"0b101";"9223372036854775807";"9223372036854775808";
+     "-9223372036854775808";"1e-999";"0.30000000000000004";"  1  ";"1 "];
+  p "jom 1e21" (Json.to_string (P.json_of_message (Message.Float 1e21)));
+  p "jom 0.00001" (Json.to_string (P.json_of_message (Message.Float 0.00001)));
+  p "jom min_int" (Json.to_string (P.json_of_message (Message.Int min_int)));
+  p "field dup" (match P.field "a" (obj [("a",Message.Int 1);("a",Message.Int 2)]) with Some v->js v|None->"None");
+  p "float_field int" (fo (P.float_field "n" (obj [("n",Message.Int (-3))])));
+  p "int_field huge float" (io (P.int_field "n" (obj [("n",Message.Float 1e30)])));
+  p "int_field neg huge" (io (P.int_field "n" (obj [("n",Message.Float (-1e30))])));
+  p "string_field empty" (so (P.string_field "s" (obj [("s",str "")])));
+  let nh e = match P.native_header e with None->"None"|Some j->Json.to_string j in
+  p "nh empty header" (nh (Some [("a",obj [("header",str "")])]));
+  p "nh header obj then str" (nh (Some [("a",obj [("header",obj [])]);("b",obj [("header",str "H2")])]));
+  p "nh scalar entry" (nh (Some [("a",str "x");("b",obj [("header",str "H3")])]));
+  p "nh dup header key" (nh (Some [("a",obj [("header",str "first");("header",str "second")])]));
+  (* audio/media *)
+  List.iter (fun m -> p ("audio "^m) (P.audio_format m))
+    ["audio/vnd.wave";"audio/wave";"x-mpeg";"/mpeg";"audio/";"mpeg";"audio/x-wave";"audio/vnd.wave;x=1";"audio/mp3";"audio/ogg;codecs=opus"];
+  p "media video url" (tryjs (fun()->P.lower_media_part (url "video/mp4" "http://v") None));
+  p "media video bytes" (tryjs (fun()->P.lower_media_part (bytes "video/mp4" "zz") None));
+  p "media video ref" (tryjs (fun()->P.lower_media_part (refa "video/mp4") None));
+  p "media image filename ignored" (tryjs (fun()->P.lower_media_part (url "image/png" "http://i") (Some "x.png")));
+  p "media pdf empty filename" (tryjs (fun()->P.lower_media_part (bytes "application/pdf" "zz") (Some "")));
+  p "media pdf params" (tryjs (fun()->P.lower_media_part (bytes "application/pdf;name=x" "zz") None));
+  p "media audio params" (tryjs (fun()->P.lower_media_part (bytes "audio/mpeg;codecs=x" "zz") (Some "a.mp3")));
+  p "media text plain" (tryjs (fun()->P.lower_media_part (bytes "text/plain" "zz") None));
+  p "media octet" (tryjs (fun()->P.lower_media_part (bytes "application/octet-stream" "zz") None));
+  p "media image svg+xml" (tryjs (fun()->P.lower_media_part (url "image/svg+xml" "http://s") None));
+  p "media audio empty data" (tryjs (fun()->P.lower_media_part (bytes "audio/wav" "") None));
+  (* user content / wrap *)
+  p "luc marker media then text" (tryjs (fun()->P.lower_user_content marker [med (url "image/png" "http://i"); text "t1"; text "t2"]));
+  p "luc marker text media text" (tryjs (fun()->P.lower_user_content marker [text "a"; med (url "image/png" "http://i"); text "b"]));
+  p "luc no marker media only" (tryjs (fun()->P.lower_user_content None [med (url "image/png" "http://i")]));
+  p "luc marker empty text first" (tryjs (fun()->P.lower_user_content marker [text ""; text "b"]));
+  p "wrap amp entity" (P.wrap_system_update "a &amp; b &lt;x&gt;");
+  p "wrap nested" (P.wrap_system_update "<system-update>inner</system-update>");
+  p "wrap empty" (P.wrap_system_update "");
+  (* lower message *)
+  p "lower asst groq reasoning empty" (tryjs (fun()->P.lower_message ~groq:true (asst ~text:"t" ~reasoning:"" ())));
+  p "lower asst groq no reasoning calls" (tryjs (fun()->P.lower_message ~groq:true (asst ~calls:[call "1" "f" (obj [])] ())));
+  p "lower asst reasoning_parts ignored" (tryjs (fun()->P.lower_message (P.Assistant {text="t"; reasoning=None; reasoning_parts=[("rp",None)]; tool_calls=[]})));
+  p "lower tool empty id" (tryjs (fun()->P.lower_message (P.Tool_result {id=""; content="c"})));
+  p "lower assistant_content empty" (tryjs (fun()->P.lower_message (P.Assistant_content [])));
+  p "lower assistant_content media fail" (tryjs (fun()->P.lower_message (P.Assistant_content [text "a"; med (url "image/png" "http://i")])));
+  p "lower compaction fail" (tryjs (fun()->P.lower_message (P.Assistant_compaction {provider="p"; id=None; encrypted=Some "e"; text=None})));
+  p "lower effort some fail" (tryjs (fun()->P.lower_message (P.Effort_update (Some "high"))));
+  p "lower effort none fail" (tryjs (fun()->P.lower_message (P.Effort_update None)));
+  p "text_content empty marker" (tryjs (fun()->P.text_content "" marker));
+  p "cached system_update marker" (tryjs (fun()->P.lower_message_cached marker (P.System_update "u<&>")));
+  p "cached tool_content marker media" (js (Message.Array (P.lower_messages_cached marker (P.Tool_result_content {id="1"; content=[text "a"; med (url "image/png" "http://i"); text "b"]}))));
+  p "cached tool_content marker no text media" (js (Message.Array (P.lower_messages_cached marker (P.Tool_result_content {id="1"; content=[med (url "image/png" "http://i")]}))));
+  p "cached asst empty marker calls" (tryjs (fun()->P.lower_message_cached marker (asst ~calls:[call "1" "f" (obj [])] ())));
+  p "has_tool effort/compaction" (b (P.has_tool_history [P.Effort_update None; P.Assistant_compaction {provider="p";id=None;encrypted=None;text=Some "s"}]));
+  p "contains empty hay" (b (P.contains_sub "" "x")^"/"^b (P.contains_sub "" ""));
+  (* detection *)
+  List.iter (fun (pr,u) -> p ("mtf "^pr^" "^u) (P.max_tokens_field (req ~provider:pr ~base_url:u [])))
+    [("together","");("togetherai","");("zai-coding-plan","");("cloudflare-workers-ai","");
+     ("x","https://api.together.evil.com");("x","https://api.z.ai.evil.com");
+     ("x","https://evilapi.z.ai");("deepseek ","");("DEEPSEEK","");("x","https://API.DEEPSEEK.COM")];
+  List.iter (fun (pr,u) -> p ("store "^pr^" "^u) (b (P.supports_store (req ~provider:pr ~base_url:u []))))
+    [("azure","");("x","https://foo.openai.azure.com");("x","https://openai.azure.com");
+     ("x","https://foo.cognitiveservices.azure.com.evil");("x","https://foo.services.ai.azure.com");
+     ("openai ","");("x","https://api.openai.com.evil.com")];
+  List.iter (fun (pr,u) -> p ("strict "^pr^" "^u) (b (P.supports_strict_mode (req ~provider:pr ~base_url:u []))))
+    [("moonshotai-cn","");("together","");("alibaba","");("x","https://dashscope.aliyuncs.com");
+     ("x","https://maas.aliyuncs.com.evil");("x","https://api.moonshot.cn");("cohere","");("x","https://api.cohere.ai.evil")];
+  List.iter (fun (pr,u,m) -> p ("explicit "^pr^" "^u^" "^m) (expl (P.explicit_of_request (req ~provider:pr ~base_url:u ~model:m []))))
+    [("digitalocean","","m");("x","https://inference.do-ai.run.evil","m");("x","https://evil-inference.do-ai.run","m");
+     ("openrouter","","anthropic/claude");("openrouter","","openai/gpt");("x","https://openrouter.ai.evil","m");
+     ("alibaba","","qwen");("alibaba","","qwe");("alibaba","","QWEN-max");("alibaba",""," qwen-max");
+     ("alibaba-cn","","qwen-max");("x","https://dashscope.aliyuncs.com","qwen-max")];
+  (* split/abstract *)
+  let split msgs = let s,i,r = P.split_system msgs in String.concat "," s^"/"^string_of_int i^"/"^string_of_int (List.length r) in
+  p "split update first" (split [P.System_update "u"; P.System "s"]);
+  p "split two system then user" (split [P.System "a"; P.System ""; P.User "u"; P.System "late"]);
+  p "split empty" (split []);
+  let abs m = let a = P.abstract_message m in a.Ai_core.Cache_policy.role^":"^String.concat "," (List.map (fun (pt:Ai_core.Cache_policy.part)->pt.kind) a.content) in
+  p "abstract asst reasoning empty text calls" (abs (asst ~reasoning:"r" ~calls:[call "1" "f" (obj [])] ()));
+  p "abstract asst empty" (abs (asst ()));
+  p "abstract user_content empty" (abs (P.User_content []));
+  p "abstract user_content media text" (abs (P.User_content [med (url "image/png" "http://i"); text "t"]));
+  p "abstract effort" (abs (P.Effort_update (Some "high")));
+  p "abstract compaction" (abs (P.Assistant_compaction {provider="p";id=None;encrypted=None;text=None}));
+  p "abstract tool_content" (abs (P.Tool_result_content {id="1"; content=[text "a"]}));
+  (* cache markers *)
+  let markers r = let mm,tm = P.cache_markers r in
+    "msg["^String.concat "," (List.map (fun (i,m)->string_of_int i^"="^(match m with None->"-"|Some v->js v)) mm)
+    ^"] tool["^String.concat "," (List.map (function None->"-"|Some v->js v) tm)^"]" in
+  p "markers writer false explicit" (markers {(req ~provider:"digitalocean" [P.System "s"; P.User "u"]) with P.cache_marker_writer=Some false; tools=[tool "f"]});
+  p "markers writer true no explicit" (markers {(req [P.System "s"; P.User "u"]) with P.cache_marker_writer=Some true; tools=[tool "f"]});
+  p "markers many users budget" (markers {(req ~provider:"digitalocean" (List.init 8 (fun i->P.User ("u"^string_of_int i)))) with P.tools=List.init 3 (fun i->tool ("f"^string_of_int i))});
+  p "markers asst reasoning" (markers (req ~provider:"digitalocean" [P.User "u"; asst ~text:"t" ~reasoning:"r" (); P.User "u2"]));
+  p "markers user_content media first" (markers (req ~provider:"digitalocean" [P.User_content [med (url "image/png" "http://i"); text "t"]]));
+  p "markers manual hint offset" (let manual = {Ai_core.Cache_policy.empty_manual with message_hints=[((2,0),{Ai_core.Cache_policy.ttl=None})]} in
+    markers {(req ~provider:"digitalocean" [P.System "s"; P.User "u"; P.User "u2"]) with P.cache_manual=manual});
+  p "markers manual hint in system" (let manual = {Ai_core.Cache_policy.empty_manual with message_hints=[((0,0),{Ai_core.Cache_policy.ttl=None})]} in
+    markers {(req ~provider:"digitalocean" [P.System "s"; P.User "u"]) with P.cache_manual=manual});
+  p "placement manual" (let manual = {Ai_core.Cache_policy.empty_manual with message_hints=[((2,0),{Ai_core.Cache_policy.ttl=Some "1h"})]; tool_hints=[(0,{Ai_core.Cache_policy.ttl=None})]} in
+    let pl = P.cache_placement {(req ~provider:"digitalocean" [P.System "s"; P.User "u"; P.User "u2"]) with P.cache_manual=manual; tools=[tool "f"]} in
+    "sys="^string_of_int (List.length pl.system_hints)^" msg="^String.concat "," (List.map (fun ((i,pt),h)->string_of_int i^"."^string_of_int pt^":"^so h.Ai_core.Cache_policy.ttl) pl.message_hints)^" tool="^string_of_int (List.length pl.tool_hints));
+  (* body *)
+  p "body tool_choice empty name tool" (body {(req [P.User "u"]) with P.tools=[tool ""]; tool_choice=Some (P.Function "")});
+  p "body tool_choice auto no tools" (body {(req [P.User "u"]) with P.tool_choice=Some P.Auto});
+  p "body duplicate tools" (body {(req [P.User "u"]) with P.tools=[tool "f"; tool "f"]});
+  p "body strict groq" (body {(req [P.User "u"]) with P.tools=[tool "f"]; groq=true});
+  p "body empty opts" (body {(req [P.User "u"]) with P.prompt_cache_key=Some ""; verbosity=Some ""; service_tier=Some ""; safety_identifier=Some ""; reasoning_effort=Some ""});
+  p "body parallel no tools" (body {(req [P.User "u"]) with P.parallel_tool_calls=Some true});
+  p "body metadata empty key dup" (body {(req [P.User "u"]) with P.metadata=Some [("","1");("a","2");("a","3")]});
+  p "body groq format some include" (body {(req ~model:"gpt-oss-120b" [P.User "u"]) with P.groq=true; reasoning_format=Some "raw"; include_reasoning=Some true; user=Some "u1"});
+  p "body groq gptoss include false" (body {(req ~model:"openai/gpt-oss-20b" [P.User "u"]) with P.groq=true; include_reasoning=Some false});
+  p "body groq non-oss include false" (body {(req ~model:"llama" [P.User "u"]) with P.groq=true; include_reasoning=Some false});
+  p "body update after tool hoist" (body (req [P.Tool_result_content {id="1"; content=[text "a"; med (url "image/png" "http://i")]}; P.System_update "upd"]));
+  p "body update after user_content array" (body (req [P.User_content [text "a"; med (url "image/png" "http://i")]; P.System_update "upd"]));
+  p "body two updates after user" (body (req [P.User "u"; P.System_update "one"; P.System_update "two"]));
+  p "body update after system" (body (req [P.System "s"; P.System_update "upd"; P.User "u"]));
+  p "body update after assistant_content" (body (req [P.Assistant_content [text "a"]; P.System_update "upd"]));
+  p "body ttl 24h no explicit" (body {(req [P.User "u"]) with P.cache=Some (Ai_core.Cache_policy.Object {tools=None;system=None;messages=None;ttl=Some "24h"})});
+  p "body ttl 1h explicit" (body {(req ~provider:"digitalocean" [P.User "u"]) with P.cache=Some (Ai_core.Cache_policy.Object {tools=None;system=None;messages=None;ttl=Some "1h"})});
+  p "body max field together url" (body {(req ~provider:"x" ~base_url:"https://api.together.xyz" [P.User "u"]) with P.max_tokens=Some 5});
+  p "body store azure explicit true" (body {(req ~provider:"azure" [P.User "u"]) with P.store=Some true});
+  (* classify/with_http *)
+  p "classify retry cause" (err (P.classify ~message:"rate limited" ~status:429 ~retry_after_ms:1500 ~cause:"c1" ()));
+  p "classify headers case" (err (P.classify ~message:"boom" ~status:500 ~url:"http://x" ~headers:[("X-Should-Retry","false");("Content-Type","application/json")] ()));
+  p "classify code fallback" (err (P.classify ~message:"boom" ~code:"my_code" ()));
+  p "classify raw code" (err (P.classify ~message:"boom" ~code:"fallback" ~raw_body:{|{"error":{"code":"raw_code","message":"m"}}|} ()));
+  p "with_http overwrite" (err (P.with_http (P.classify ~message:"boom" ~status:500 ~url:"http://a" ~headers:[("A","1")] ()) ~url:"http://b" ~status:503 ~headers:[("B","2")]));
+  p "with_http no status" (err (P.with_http (P.classify ~message:"boom" ()) ~url:"http://b" ~status:503 ~headers:[]));
+  p "framing_error" (err (P.framing_error "bad frame"));
+  p "contains_ci empty" (b (P.contains_ci "" "x")^"/"^b (P.contains_ci "abc" "")^"/"^b (P.contains_ci "AbC" "bC"));
+  (* usage *)
+  let mu s = usage (P.map_usage (Some (match Json.parse s with Ok j->P.message_of_json j|Error _->Message.Null))) in
+  p "usage cached details zero wins" (mu {|{"prompt_tokens":100,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":0},"prompt_cache_hit_tokens":40,"cached_tokens":30}|});
+  p "usage cached hit fallback" (mu {|{"prompt_tokens":100,"completion_tokens":10,"prompt_tokens_details":{},"prompt_cache_hit_tokens":40,"cached_tokens":30}|});
+  p "usage cached top fallback" (mu {|{"prompt_tokens":100,"completion_tokens":10,"cached_tokens":30,"cache_read_input_tokens":20}|});
+  p "usage cache_read fallback" (mu {|{"prompt_tokens":100,"completion_tokens":10,"cache_read_input_tokens":20}|});
+  p "usage write details zero" (mu {|{"prompt_tokens":100,"completion_tokens":10,"prompt_tokens_details":{"cache_write_tokens":0},"cache_created_input_tokens":25}|});
+  p "usage write created fallback" (mu {|{"prompt_tokens":100,"completion_tokens":10,"cache_created_input_tokens":25}|});
+  p "usage reasoning details zero" (mu {|{"prompt_tokens":10,"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":0},"reasoning_tokens":3,"total_tokens":15}|});
+  p "usage output adjust exact" (mu {|{"prompt_tokens":10,"completion_tokens":5,"reasoning_tokens":3,"total_tokens":18}|});
+  p "usage output no adjust" (mu {|{"prompt_tokens":10,"completion_tokens":5,"reasoning_tokens":3,"total_tokens":15}|});
+  p "usage total fallback" (mu {|{"prompt_tokens":10,"completion_tokens":5}|});
+  p "usage noncached clamp" (mu {|{"prompt_tokens":10,"completion_tokens":5,"cached_tokens":8,"cache_created_input_tokens":8}|});
+  p "usage cost and copilot" (mu {|{"prompt_tokens":10,"completion_tokens":5,"cost":1.5,"copilot_usage":{"total_nano_aiu":2000000000}}|});
+  p "usage copilot only" (mu {|{"prompt_tokens":10,"completion_tokens":5,"copilot_usage":{"total_nano_aiu":500000000}}|});
+  p "usage details scalar" (mu {|{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":7,"prompt_cache_hit_tokens":4}|});
+  p "usage null" (usage (P.map_usage (Some Message.Null)));
+  p "usage none" (usage (P.map_usage None));
+  p "sum order" (fo (P.sum_tokens [Some 1e16; Some 1.; Some (-1e16)]));
+  (* reasoning *)
+  let rd s = match P.reasoning_delta (P.message_of_json (match Json.parse s with Ok j->j|Error _->Json.Null)) with None->"None"|Some (k,v)->k^"="^v in
+  p "rd priority" (rd {|{"reasoning_content":"a","reasoning":"b","reasoning_text":"c"}|});
+  p "rd empty first" (rd {|{"reasoning_content":"","reasoning":"b"}|});
+  p "rd text only" (rd {|{"reasoning_text":"c"}|});
+  let rdt hide s = so (P.reasoning_detail_text (P.message_of_json (match Json.parse s with Ok j->j|Error _->Json.Null)) ~hide_summary:hide) in
+  p "rdt types" (rdt false {|{"reasoning_details":[{"type":"reasoning.text","text":"A"},{"type":"reasoning.summary","summary":"B"},{"type":"summary","summary":"C"},{"type":"other","text":"D"}]}|});
+  p "rdt hide" (rdt true {|{"reasoning_details":[{"type":"reasoning.text","text":"A"},{"type":"summary","summary":"C"}]}|});
+  p "rdt empty filtered" (rdt false {|{"reasoning_details":[{"type":"reasoning.text","text":""},{"type":"reasoning.text","text":"B"}]}|});
+  p "rdt scalar items" (rdt false {|{"reasoning_details":[1,"x",{"type":"reasoning.text"}]}|});
+  (* parser *)
+  p "step scalar payload" (step {|"hello"|});
+  p "step array payload" (step {|[1,2]|});
+  p "step number payload" (step {|42|});
+  p "step invalid json" (step {|{oops|});
+  p "step error string" (step {|{"error":"oops"}|});
+  p "step error number" (step {|{"error":500}|});
+  p "step error array" (step {|{"error":[]}|});
+  p "step error bool" (step {|{"error":true}|});
+  p "step error msg nonstring" (step {|{"error":{"message":42,"code":"x"}}|});
+  p "step error code neg" (step {|{"error":{"message":"m","code":-5}}|});
+  p "step error code float trunc" (step {|{"error":{"message":"m","code":429.9}}|});
+  p "step choices null usage" (step {|{"choices":null,"usage":{"total_tokens":7}}|});
+  p "step delta array" (step {|{"choices":[{"delta":[],"finish_reason":"stop"}]}|});
+  p "step content empty refusal empty" (step {|{"choices":[{"delta":{"content":"","refusal":""}}]}|});
+  p "step native finish empty" (sse "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"native_finish_reason\":\"\"}]}\n\ndata: [DONE]\n\n");
+  p "step usage choice vs top" (sse "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"usage\":{\"total_tokens\":3}}],\"usage\":{\"total_tokens\":9}}\n\ndata: [DONE]\n\n");
+  p "step usage null top choice" (sse "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"usage\":{\"total_tokens\":3}}],\"usage\":null}\n\ndata: [DONE]\n\n");
+  p "sse refusal length" (sse "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p "sse refusal content_filter" (sse "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n");
+  p "sse pending missing name require false" (sse ~require:false "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n");
+  p "sse pending missing name stop" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p "sse length drops pending" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n");
+  p "sse content_filter drops pending" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n");
+  p "sse tool huge index" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1000000,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+  p "sse dup index diff id" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{\\\"x\\\":1}\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"b\",\"function\":{\"name\":\"g\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+  p "sse malformed args" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{oops\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+  p "sse args scalar json" (sse "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"42\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+  p "sse include raw" (sse ~raw:true "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p "sse event id retry lines" (sse "event: message\nid: 1\nretry: 100\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p "sse comment lines" (sse ": keepalive\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n: ping\ndata: [DONE]\n\n");
+  p "sse multiline data" (sse "data: {\"choices\":[{\"delta\":\ndata: {\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+  p "sse no trailing blank" (sse "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]");
+  p "sse done extra spaces" (sse "data:  [DONE]  \n\n");
+  p "finish reason table" (String.concat "," (List.map (fun s->match P.map_finish_reason s with Ok r->Turn.finish_reason_to_string r|Error e->"Err:"^e.problem) ["end";"sensitive";"function_call";"model_context_window_exceeded";"error";"network_error";"STOP";" stop";""]));
+  (* custom tools *)
+  let ff_tool name fmt schema = P.make_tool ~name ~description:"d" ~input_schema:schema ~freeform:fmt () in
+  let schema = obj [("type",str "object");("properties",obj [("input",obj [("type",str "string")])]);("required",Message.Array [str "input"])] in
+  p "custom text resolve" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] ["text"])));
+  p "custom text wrong format" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] ["lark"])));
+  p "custom native blocked" (String.concat "," (List.map fst (P.custom_tools [P.make_tool ~name:"f" ~description:"d" ~input_schema:schema ~native:(obj []) ~freeform:(Ai_freeform.Text None) ()] ["text"])));
+  p "custom dup names" (String.concat "," (List.map fst (P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema; ff_tool "f" (Ai_freeform.Text None) schema] ["text"])));
+  p "body custom tool" (body {(req [P.User "u"]) with P.tools=[ff_tool "f" (Ai_freeform.Text None) schema]; freeform_formats=["text"]});
+  p "body custom tool choice" (body {(req [P.User "u"]) with P.tools=[ff_tool "f" (Ai_freeform.Text None) schema]; freeform_formats=["text"]; tool_choice=Some (P.Function "f")});
+  p "lower custom call" (let cs = P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] ["text"] in
+    tryjs (fun()->P.lower_message ~custom:cs (asst ~calls:[call "1" "f" (obj [("input",str "hello")])] ())));
+  p "lower custom call scalar input" (let cs = P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] ["text"] in
+    tryjs (fun()->P.lower_message ~custom:cs (asst ~calls:[call "1" "f" (str "hello")] ())));
+  p "sse custom stream" (let cs = P.custom_tools [ff_tool "f" (Ai_freeform.Text None) schema] ["text"] in
+    evs (P.parse_sse ~custom_tools:cs "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"custom\":{\"name\":\"f\",\"input\":\"hel\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"custom\":{\"input\":\"lo\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"));
+   let all532 = List.rev !collected532 in
+   let slice532 a532 b532 =
+     List.filteri (fun i532 _ -> i532 >= a532 && i532 < b532) all532 in
+   check "D532 json float spellings"
+     (slice532 0 8 =
+      [
+        "1000000000000000000000.0"; "1.23457e+08";
+        "2.5e-10"; "-4611686018427387904";
+        "{\"a\":[],\"b\":{}}"; "{\"\195\169\\u0001\\u001f\":\"\226\130\172\"}";
+        "9007199254740992.0"; "7"
+      ]);
+   check "D532 json int unicode nested"
+     (slice532 8 16 =
+      [
+        "0"; "1.0";
+        "0.5"; "0.0";
+        "5"; "9223372036854775808.0";
+        "9223372036854775808.0"; "-9223372036854775808.0"
+      ]);
+   check "D532 message_of_json forms"
+     (slice532 16 24 =
+      [
+        "0.0"; "0.3";
+        "0.0"; "0.0";
+        "1e+21"; "1e-05";
+        "-4611686018427387904"; "1"
+      ]);
+   check "D532 message_of_json overflow"
+     (slice532 24 32 =
+      [
+        "Some -3."; "Some 0";
+        "Some 0"; "Some ";
+        "\"\""; "\"H2\"";
+        "\"H3\""; "\"first\""
+      ]);
+   check "D532 json_of_message field helpers"
+     (slice532 32 40 =
+      [
+        "wav"; "wav";
+        "mp3"; "mp3";
+        ""; "mp3";
+        "wav"; "vnd.wave;x=1"
+      ]);
+   check "D532 native header scan"
+     (slice532 40 48 =
+      [
+        "mp3"; "ogg;codecs=opus";
+        "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v\"}}"; "{\"type\":\"video_url\",\"video_url\":{\"url\":\"data:video/mp4;base64,eno=\"}}";
+        "Failure:OpenAI Chat requires inline media (bytes or base64); ref                  sources must be materialized first"; "{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}";
+        "{\"type\":\"file\",\"file\":{\"filename\":\"\",\"file_data\":\"data:application/pdf;base64,eno=\"}}"; "{\"type\":\"file\",\"file\":{\"filename\":\"document.pdf\",\"file_data\":\"data:application/pdf;name=x;base64,eno=\"}}"
+      ]);
+   check "D532 audio format forms"
+     (slice532 48 56 =
+      [
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"eno=\",\"format\":\"mp3\"}}"; "Failure:OpenAI Chat does not support media type text/plain";
+        "Failure:OpenAI Chat does not support media type application/octet-stream"; "{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://s\"}}";
+        "{\"type\":\"input_audio\",\"input_audio\":{\"data\":\"\",\"format\":\"wav\"}}"; "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"t1\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"t2\"}]";
+        "[{\"type\":\"text\",\"text\":\"a\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"b\"}]"; "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]"
+      ]);
+   check "D532 lower media video"
+     (slice532 56 64 =
+      [
+        "[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b\"}]"; "<system-update>\na &amp;amp; b &amp;lt;x&amp;gt;\n</system-update>";
+        "<system-update>\n&lt;system-update&gt;inner&lt;/system-update&gt;\n</system-update>"; "<system-update>\n\n</system-update>";
+        "{\"role\":\"assistant\",\"content\":\"t\",\"reasoning\":\"\"}"; "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}";
+        "{\"role\":\"assistant\",\"content\":\"t\"}"; "{\"role\":\"tool\",\"tool_call_id\":\"\",\"content\":\"c\"}"
+      ]);
+   check "D532 lower media pdf audio failures"
+     (slice532 64 71 =
+      [
+        "{\"role\":\"assistant\",\"content\":\"\"}"; "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now";
+        "Failure:OpenAI Chat assistant messages only support text, reasoning, and tool-call content for now"; "Failure:OpenAI Chat does not support effort updates";
+        "Failure:OpenAI Chat does not support effort updates"; "[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}]";
+        "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<system-update>\\nu&lt;&amp;&gt;\\n</system-update>\",\"cache_control\":{\"type\":\"ephemeral\"}}]}"
+      ]);
+   check "D532 user content marker"
+     (slice532 71 78 =
+      [
+        "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"a\\nb\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]"; "[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}]";
+        "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}"; "false";
+        "false/true"; "max_completion_tokens";
+        "max_tokens"
+      ]);
+   check "D532 wrap entities lower groq"
+     (slice532 78 85 =
+      [
+        "max_tokens"; "max_tokens";
+        "max_tokens"; "max_tokens";
+        "max_tokens"; "max_completion_tokens";
+        "max_tokens"
+      ]);
+   check "D532 lower rejects cached"
+     (slice532 85 92 =
+      [
+        "max_tokens"; "true";
+        "true"; "false";
+        "true"; "true";
+        "false"
+      ]);
+   check "D532 has_tool contains detection max"
+     (slice532 92 99 =
+      [
+        "true"; "false";
+        "false"; "false";
+        "false"; "false";
+        "false"
+      ]);
+   check "D532 supports store"
+     (slice532 99 106 =
+      [
+        "false"; "false";
+        "all"; "all";
+        "all"; "all";
+        "none"
+      ]);
+   check "D532 supports strict"
+     (slice532 106 113 =
+      [
+        "none"; "targets[system,messages]cap=None";
+        "none"; "targets[system,messages]cap=None";
+        "none"; "none";
+        "none"
+      ]);
+   check "D532 explicit derivation"
+     (slice532 113 120 =
+      [
+        "/0/2"; "a,/2/2";
+        "/0/0"; "assistant:reasoning,tool-call";
+        "assistant:"; "user:";
+        "user:media,text"
+      ]);
+   check "D532 split abstract"
+     (slice532 120 127 =
+      [
+        "system:effort"; "assistant:compaction";
+        "tool:tool-result"; "msg[] tool[-]";
+        "msg[0=-,1=-] tool[-]"; "msg[0=-,1=-,2=-,3=-,4=-,5=-,6=-,7={\"type\":\"ephemeral\"}] tool[-,-,{\"type\":\"ephemeral\"}]";
+        "msg[0=-,1=-,2={\"type\":\"ephemeral\"}] tool[]"
+      ]);
+   check "D532 cache markers writer"
+     (slice532 127 134 =
+      [
+        "msg[0={\"type\":\"ephemeral\"}] tool[]"; "msg[0={\"type\":\"ephemeral\"},1=-,2={\"type\":\"ephemeral\"}] tool[]";
+        "msg[0={\"type\":\"ephemeral\"},1={\"type\":\"ephemeral\"}] tool[]"; "sys=1 msg=2.0:Some 1h tool=1";
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"
+      ]);
+   check "D532 cache markers budget manual"
+     (slice532 134 141 =
+      [
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f\",\"description\":\"d\",\"parameters\":{}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"parsed\"}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"reasoning_effort\":\"\",\"store\":false,\"prompt_cache_key\":\"\",\"verbosity\":\"\",\"service_tier\":\"\",\"safety_identifier\":\"\"}";
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"metadata\":{\"\":\"1\",\"a\":\"2\",\"a\":\"3\"}}";
+        "{\"model\":\"gpt-oss-120b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"reasoning_format\":\"raw\",\"include_reasoning\":true,\"user\":\"u1\"}"; "{\"model\":\"openai/gpt-oss-20b\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"include_reasoning\":false}";
+        "{\"model\":\"llama\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"include_reasoning\":false}"
+      ]);
+   check "D532 placement body choice"
+     (slice532 141 148 =
+      [
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"a\"},{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"<system-update>\\nupd\\n</system-update>\"}]}],\"tools\":[],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"<system-update>\\nupd\\n</system-update>\"}]}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\\n<system-update>\\none\\n</system-update>\\n<system-update>\\ntwo\\n</system-update>\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"<system-update>\\nupd\\n</system-update>\"},{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"assistant\",\"content\":\"a\"},{\"role\":\"user\",\"content\":\"<system-update>\\nupd\\n</system-update>\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"prompt_cache_retention\":\"24h\"}";
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"u\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}]}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+      ]);
+   check "D532 body empty metadata"
+     (slice532 148 155 =
+      [
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":5}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":true}";
+        "problem=rate-limit msg=rate limited status=Some 429 code=None body=None http=None retry=Some 1500 cause=Some c1"; "problem=internal msg=boom status=Some 500 code=None body=None http=http://x/500/x-should-retry=false,content-type=application/json retry=None cause=None";
+        "problem=unknown msg=boom status=None code=Some my_code body=None http=None retry=None cause=None"; "problem=unknown msg=boom status=None code=Some raw_code body=Some {\"error\":{\"code\":\"raw_code\",\"message\":\"m\"}} http=None retry=None cause=None";
+        "problem=internal msg=boom status=Some 500 code=None body=None http=http://b/503/b=2 retry=None cause=None"
+      ]);
+   check "D532 body groq merge hoist"
+     (slice532 155 162 =
+      [
+        "problem=unknown msg=boom status=Some 503 code=None body=None http=http://b/503/ retry=None cause=None"; "problem=invalid-output msg=bad frame status=None code=None body=None http=None retry=None cause=None";
+        "false/true/true"; "in=Some 100. out=Some 10. nonc=Some 100. cr=Some 0. cw=None rs=None tot=Some 110. cost=None src=-";
+        "in=Some 100. out=Some 10. nonc=Some 60. cr=Some 40. cw=None rs=None tot=Some 110. cost=None src=-"; "in=Some 100. out=Some 10. nonc=Some 70. cr=Some 30. cw=None rs=None tot=Some 110. cost=None src=-";
+        "in=Some 100. out=Some 10. nonc=Some 80. cr=Some 20. cw=None rs=None tot=Some 110. cost=None src=-"
+      ]);
+   check "D532 body merge ttl store"
+     (slice532 162 169 =
+      [
+        "in=Some 100. out=Some 10. nonc=Some 100. cr=None cw=Some 0. rs=None tot=Some 110. cost=None src=-"; "in=Some 100. out=Some 10. nonc=Some 75. cr=None cw=Some 25. rs=None tot=Some 110. cost=None src=-";
+        "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=Some 0. tot=Some 15. cost=None src=-"; "in=Some 10. out=Some 8. nonc=Some 10. cr=None cw=None rs=Some 3. tot=Some 18. cost=None src=-";
+        "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=Some 3. tot=Some 15. cost=None src=-"; "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=None tot=Some 15. cost=None src=-";
+        "in=Some 10. out=Some 5. nonc=Some 0. cr=Some 8. cw=Some 8. rs=None tot=Some 15. cost=None src=-"
+      ]);
+   check "D532 classify headers code"
+     (slice532 169 176 =
+      [
+        "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=None tot=Some 15. cost=Some 1.5 src=provider"; "in=Some 10. out=Some 5. nonc=Some 10. cr=None cw=None rs=None tot=Some 15. cost=Some 0.005 src=provider";
+        "in=Some 10. out=Some 5. nonc=Some 6. cr=Some 4. cw=None rs=None tot=Some 15. cost=None src=-"; "None";
+        "None"; "Some 0.";
+        "reasoning_content=a"
+      ]);
+   check "D532 with_http framing usage cached"
+     (slice532 176 183 =
+      [
+        "reasoning=b"; "reasoning_text=c";
+        "Some ABC"; "Some A";
+        "Some B"; "None";
+        "Ok[0] "
+      ]);
+   check "D532 usage fallback write"
+     (slice532 183 190 =
+      [
+        "Ok[0] "; "Ok[0] ";
+        "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None"; "Error problem=invalid-output msg=Invalid openai-chat stream event status=None code=None body=Some {\"error\":\"oops\"} http=None retry=None cause=None";
+        "Error problem=invalid-output msg=Invalid openai-chat stream event status=None code=None body=Some {\"error\":500} http=None retry=None cause=None"; "Error problem=invalid-output msg=Invalid openai-chat stream event status=None code=None body=Some {\"error\":[]} http=None retry=None cause=None";
+        "Error problem=invalid-output msg=Invalid openai-chat stream event status=None code=None body=Some {\"error\":true} http=None retry=None cause=None"
+      ]);
+   check "D532 usage reasoning adjust cost"
+     (slice532 190 197 =
+      [
+        "Error problem=unknown msg= status=None code=Some x body=Some {\"error\":{\"message\":42,\"code\":\"x\"}} http=None retry=None cause=None"; "Error problem=unknown msg=m status=Some -5 code=None body=Some {\"error\":{\"message\":\"m\",\"code\":-5}} http=None retry=None cause=None";
+        "Error problem=rate-limit msg=m status=Some 429 code=None body=Some {\"error\":{\"message\":\"m\",\"code\":429.9}} http=None retry=None cause=None"; "Ok[0] ";
+        "Ok[0] "; "Ok[0] ";
+        "Ok[1] Finish stop raw= usage=None"
+      ]);
+   check "D532 reasoning delta detail parser scalar"
+     (slice532 197 204 =
+      [
+        "Ok[1] Finish stop raw=stop usage=9."; "Ok[1] Finish stop raw=stop usage=3.";
+        "Ok[4] Text_start text-0 | Text_delta text-0 no | Text_end text-0 | Finish length raw=length usage=None"; "Ok[4] Text_start text-0 | Text_delta text-0 no | Text_end text-0 | Finish content-filter raw=content_filter usage=None";
+        "Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None"; "Error problem=invalid-output msg=OpenAI Chat tool call delta is missing id or name status=None code=None body=None http=None retry=None cause=None";
+        "Ok[3] Tool_input_start a f | Tool_input_delta a f {} | Finish length raw=length usage=None"
+      ]);
+   check "D532 parser error usage refusal"
+     (slice532 204 211 =
+      [
+        "Ok[1] Finish content-filter raw=content_filter usage=None"; "Ok[5] Tool_input_start a f | Tool_input_delta a f {} | Tool_input_end a f | Tool_call a f {} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None";
+        "Ok[6] Tool_input_start a f | Tool_input_delta a f {\"x\":1} | Tool_input_delta a f {} | Tool_input_end a f | Tool_input_error a f raw={\"x\":1}{} | Finish tool-calls raw=tool_calls usage=None"; "Ok[5] Tool_input_start a f | Tool_input_delta a f {oops | Tool_input_end a f | Tool_input_error a f raw={oops | Finish tool-calls raw=tool_calls usage=None";
+        "Ok[5] Tool_input_start a f | Tool_input_delta a f 42 | Tool_input_end a f | Tool_call a f 42 pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"; "Ok[6] Raw {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]} | Text_start text-0 | Text_delta text-0 hi | Raw \"[DONE]\" | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 | Finish stop raw=stop usage=None"
+      ]);
+   check "D532 parser pending tool sse"
+     (slice532 211 218 =
+      [
+        "Ok[1] Finish stop raw=stop usage=None"; "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 | Finish stop raw=stop usage=None";
+        "Ok[1] Finish stop raw=stop usage=None"; "Error problem=unknown msg=Invalid openai-chat stream event status=None code=None body=None http=None retry=None cause=None";
+        "stop,content-filter,tool-calls,length,Err:unknown,Err:internal,unknown,unknown,unknown"; "f";
+        ""
+      ]);
+   check "D532 custom tools body stream"
+     (slice532 218 225 =
+      [
+        ""; "f,f";
+        "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}"; "{\"model\":\"m532\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"custom\",\"custom\":{\"name\":\"f\",\"description\":\"d\",\"format\":{\"type\":\"text\"}}}],\"tool_choice\":{\"type\":\"custom\",\"custom\":{\"name\":\"f\"}},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false}";
+        "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"custom\",\"custom\":{\"name\":\"f\",\"input\":\"hello\"}}]}"; "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"1\",\"type\":\"custom\",\"custom\":{\"name\":\"f\",\"input\":\"\\\"hello\\\"\"}}]}";
+        "Ok[7] Tool_input_start a f | Tool_input_delta a f {\"input\":\"hel | Tool_input_delta a f lo | Tool_input_delta a f \"} | Tool_input_end a f | Tool_call a f {\"input\":\"hello\"} pe=- nat=- | Finish tool-calls raw=tool_calls usage=None"
+      ])
+  );
   print_endline "test_serve_slice_a ok"
