@@ -158887,4 +158887,415 @@ None, None ));
                 I502.Embedded_source (mk502 "emb" None None);
                 I502.Directory_source (root502 ^ "/nope") ])
          = [ "flat"; "one"; "emb" ]));
+  (* D503 Session_search deep boundary remainder (self-select):
+     second remainder after D277 (layout/fold/SQL heads/state JSON
+     basics/budget/conditions/summary/terms/snippet/extract
+     basics). This face pins the source view and trigger bodies
+     verbatim, state JSON decode edges, budget/time/dir/condition
+     edges, summary row edges, codepoint/normalize offset
+     algebra, term ordering, stem suffix order, snippet window
+     priority, FTS-syntax/plain-query/trim edges and indexed-text
+     extraction edges. The ensure/build/search DB integration
+     layer is not repeated (test_tools2 covers it; its closure
+     pulls the whole Sqlite_store). codemode skipped.
+     Residuals pinned as-is for muse ruling: state_of_json
+     accepts version 0/2 and 1.0, silently drops non-string
+     after/error, and a duplicate version key decodes as the
+     last value (9); codepoints accepts overlong and surrogate
+     sequences and a stray continuation byte swallows the next
+     byte (a,0x80,b decodes the pair as quote); every codepoint
+     >= 0xc0 is a letter-or-number (combining marks, multiply
+     sign, emoji); normalize keeps fullwidth and ligature bytes
+     and duplicates offsets for ß expansion; snippet terms sort
+     by byte length, equal lengths in reverse input order;
+     stem suffix order cuts kindness/happiness by s (not ness)
+     and station to sta but leaves nation whole; snippet
+     centers on the first listed term that matches anywhere,
+     exact matches of any term beating stem matches, window is
+     origin-120..origin+120 bytes; has_fts_syntax misses
+     newline-separated AND and paren/colon/NEAR/dash/caret
+     syntax, while plain_or_query keeps duplicates, keeps
+     title:foo/-foo/foo* verbatim inside quotes and does not
+     split on CR; trim_query leaves NBSP/VT/FF; normalize_dir
+     keeps UNC double slash, bare C: and doubled inner slashes;
+     summary keeps whitespace title and empty parentID but an
+     extra column rejects the row; extract caps by bytes,
+     splitting a UTF-8 sequence at the cap. *)
+  (let module A503 = Session_search in
+   let has503 hay needle =
+     let rec go i =
+       i + String.length needle <= String.length hay
+       && (String.sub hay i (String.length needle) = needle || go (i + 1))
+     in
+     go 0
+   in
+   let st503 =
+     { A503.version = 1; layout = A503.Compact; status = `Building;
+       phase = `Titles; after = None; processed = 0; total = 0;
+       skipped = 0; error = None }
+   in
+   let soj503 s =
+     A503.state_of_json (Result.get_ok (Json.parse s))
+   in
+   check "D503 source view shape"
+     (String.length A503.source_view = 3151
+      && has503 A503.source_view "CREATE VIEW session_search_source AS"
+      && has503 A503.source_view "substr(title, 1, 65536) AS title"
+      && has503 A503.source_view
+           "WHERE m.type IN ('user', 'assistant', 'compaction')"
+      && has503 A503.source_view "json_type(m.data) = 'object'"
+      && has503 A503.source_view
+           "coalesce(title, summary, user_text, assistant_text) IS NOT NULL"
+      && has503 A503.source_view "group_concat(t, char(10) || char(10))"
+      && String.length (A503.fold_column "summary") = 425
+      && String.length (A503.fold_column "user_text") = 429
+      && A503.columns = "title, summary, user_text, assistant_text"
+      && A503.tokenizer = "tokenize='porter unicode61 remove_diacritics 2'"
+      && A503.indexed_types = "'user', 'assistant', 'compaction'"
+      && A503.index_unavailable = "Session search index is unavailable.");
+   check "D503 remove reindex sql"
+     (A503.remove_sql A503.Compact "NEW.id"
+      = "DELETE FROM session_search WHERE rowid = (SELECT id FROM \
+         session_search_document WHERE source_id = NEW.id); DELETE \
+         FROM session_search_document WHERE source_id = NEW.id;"
+      && A503.reindex_sql A503.Text "NEW.id" "NEW.session_id"
+         = "DELETE FROM session_search_document WHERE source_id = \
+            NEW.id; INSERT INTO session_search_document (source_id, \
+            session_id, title, summary, user_text, assistant_text) \
+            SELECT source_id, session_id, title, summary, user_text, \
+            assistant_text FROM session_search_source WHERE source_id \
+            = NEW.id;"
+      && has503
+           (A503.reindex_sql A503.Compact "NEW.id" "NEW.session_id")
+           "INSERT INTO session_search_document (source_id, session_id) \
+            VALUES (NEW.id, NEW.session_id);"
+      && A503.parent_finished "NEW"
+         = "EXISTS (SELECT 1 FROM session_message AS m WHERE \
+            m.id = NEW.message_id AND m.type = 'assistant' AND \
+            json_valid(m.data) AND json_extract(m.data, \
+            '$.time.completed') IS NOT NULL)"
+      && A503.document_sql A503.Text
+         = "CREATE TABLE session_search_document (id INTEGER PRIMARY \
+            KEY, source_id TEXT NOT NULL UNIQUE, session_id TEXT NOT \
+            NULL, title, summary, user_text, assistant_text)"
+      && A503.fts_sql "probe_x" A503.Text
+         = "CREATE VIRTUAL TABLE probe_x USING fts5(title, summary, \
+            user_text, assistant_text, \
+            content='session_search_document', content_rowid='id', \
+            tokenize='porter unicode61 remove_diacritics 2')");
+   check "D503 trigger bodies"
+     (List.map fst (A503.source_triggers A503.Compact)
+      = [ "session_search_message_insert";
+          "session_search_message_update";
+          "session_search_message_delete"; "session_search_part_insert";
+          "session_search_part_update"; "session_search_part_delete";
+          "session_search_session_insert";
+          "session_search_session_update";
+          "session_search_session_delete" ]
+      && has503
+           (List.assoc "session_search_message_update"
+              (A503.source_triggers A503.Text))
+           "AFTER UPDATE OF type, data ON session_message WHEN \
+            (NEW.type IN ('user', 'assistant', 'compaction')"
+      && has503
+           (List.assoc "session_search_part_delete"
+              (A503.source_triggers A503.Text))
+           "EXISTS (SELECT 1 FROM session_v2 AS s WHERE \
+            s.id = OLD.session_id)"
+      && has503
+           (List.assoc "session_search_session_update"
+              (A503.source_triggers A503.Compact))
+           "WHEN NEW.title IS NOT OLD.title"
+      && List.assoc "session_search_document_delete"
+           (A503.layout_triggers A503.Text)
+         = "AFTER DELETE ON session_search_document BEGIN INSERT INTO \
+            session_search (session_search, rowid, title, summary, \
+            user_text, assistant_text) VALUES ('delete', OLD.id, \
+            OLD.title, OLD.summary, OLD.user_text, \
+            OLD.assistant_text); END"
+      && A503.expected_objects A503.Text
+         = A503.expected_objects A503.Compact
+           @ [ "session_search_document_insert";
+               "session_search_document_delete" ]);
+   check "D503 state json encode edges"
+     (Json.to_string (A503.state_to_json st503)
+      = "{\"version\":1,\"layout\":\"compact\",\"status\":\"building\",\
+         \"phase\":\"titles\",\"processed\":0,\"total\":0,\"skipped\":0}"
+      && Json.to_string
+           (A503.state_to_json
+              { st503 with status = `Done; phase = `Messages;
+                after = Some ""; error = Some "" })
+         = "{\"version\":1,\"layout\":\"compact\",\"status\":\"done\",\
+            \"phase\":\"messages\",\"after\":\"\",\"processed\":0,\
+            \"total\":0,\"skipped\":0,\"error\":\"\"}");
+   check "D503 state json decode edges"
+     ((match
+         soj503
+           "{\"version\":1.0,\"layout\":\"text\",\"status\":\"done\",\
+            \"phase\":\"titles\",\"processed\":1,\"total\":2,\"skipped\":0}"
+       with
+       | Some s -> s.A503.version = 1 && s.A503.processed = 1
+       | None -> false)
+      && soj503
+           "{\"version\":1.5,\"layout\":\"text\",\"status\":\"done\",\
+            \"phase\":\"titles\",\"processed\":1,\"total\":2,\"skipped\":0}"
+         = None
+      && (match
+            soj503
+              "{\"version\":2,\"layout\":\"text\",\"status\":\"done\",\
+               \"phase\":\"titles\",\"processed\":1,\"total\":2,\
+               \"skipped\":0}"
+          with
+          | Some s -> s.A503.version = 2 && A503.current (`State (Some s)) = None
+          | None -> false)
+      && (match
+            soj503
+              "{\"version\":1,\"layout\":\"text\",\"status\":\"done\",\
+               \"phase\":\"titles\",\"after\":42,\"processed\":1,\
+               \"total\":2,\"skipped\":0,\"error\":true}"
+          with
+          | Some s -> s.A503.after = None && s.A503.error = None
+          | None -> false)
+      && (match
+            soj503
+              "{\"version\":1,\"version\":9,\"layout\":\"text\",\
+               \"status\":\"done\",\"phase\":\"titles\",\"processed\":1,\
+               \"total\":2,\"skipped\":0}"
+          with
+          | Some s -> s.A503.version = 9
+          | None -> false)
+      && soj503
+           "{\"version\":1,\"layout\":\"TEXT\",\"status\":\"done\",\
+            \"phase\":\"titles\",\"processed\":1,\"total\":2,\"skipped\":0}"
+         = None
+      && soj503
+           "{\"version\":1,\"layout\":\"text\",\"status\":\"done\",\
+            \"phase\":\"titles\",\"processed\":1.9,\"total\":2,\
+            \"skipped\":0}"
+         = None
+      && soj503
+           "{\"version\":1,\"layout\":\"text\",\"status\":\"done\",\
+            \"phase\":\"titles\",\"processed\":1,\"total\":2}"
+         = None
+      && soj503 "null" = None && soj503 "42" = None
+      && A503.current (`State (Some { st503 with version = 0 })) = None
+      && A503.layout_of_name " compact" = None
+      && A503.layout_of_name "compact " = None);
+   check "D503 budget time edges"
+     (List.length
+        (A503.budget
+           [ ("a", "s", true, 524288); ("b", "s", true, 524288);
+             ("c", "s", true, 0) ])
+      = 3
+      && List.length
+           (A503.budget
+              [ ("a", "s", true, -1048576); ("b", "s", true, 1048576);
+                ("c", "s", true, 1) ])
+         = 3
+      && A503.format_time 59999L = "1970-01-01 00:00"
+      && A503.format_time 86399999L = "1970-01-01 23:59"
+      && A503.format_time 951782400000L = "2000-02-29 00:00"
+      && A503.format_time (-1L) = "1970-01-01 00:00"
+      && A503.format_time (-60000L) = "1969-12-31 23:59"
+      && A503.format_time 253402300799999L = "9999-12-31 23:59");
+   check "D503 normalize dir edges"
+     (A503.normalize_dir "\\\\server\\share\\" = "//server/share"
+      && A503.normalize_dir "C:" = "C:"
+      && A503.normalize_dir "c:\\" = "c:"
+      && A503.normalize_dir "relative/path/" = "relative/path"
+      && A503.normalize_dir "./" = "."
+      && A503.normalize_dir "a\\\\b" = "a//b"
+      && A503.normalize_dir "///" = "/"
+      && A503.normalize_dir "/a b/c " = "/a b/c"
+      && A503.escape_like "" = "" && A503.escape_like "%_\\" = "\\%\\_\\\\"
+      && A503.escape_like "\\%" = "\\\\\\%");
+   check "D503 condition edges"
+     (A503.session_conditions ~prefix:"" ~project_id:"p" ~subagents:true ()
+      = [ "project_id = CAST(x'70' AS TEXT)" ]
+      && A503.session_conditions ~prefix:"x." ~session_id:""
+           ~subagents:false ()
+         = [ "x.id = CAST(x'' AS TEXT)"; "x.parent_id IS NULL" ]
+      && A503.session_conditions ~prefix:"" ~directory:"  "
+           ~subagents:true ()
+         = [ "(directory = CAST(x'2f' AS TEXT) OR directory LIKE \
+              CAST(x'2f25' AS TEXT) ESCAPE '\\')" ]
+      && has503
+           (List.hd
+              (A503.session_conditions ~prefix:"" ~directory:"/a_b"
+                 ~subagents:true ()))
+           "2f615c5f622f25");
+   check "D503 summary row edges"
+     ((match
+         A503.summary_of_row
+           [ Some "s"; Some "  "; Some "/d"; Some "0"; Some "0"; Some "" ]
+       with
+       | Some j ->
+           Json.to_string j
+           = "{\"sessionID\":\"s\",\"title\":\"  \",\"directory\":\"/d\",\
+              \"created\":\"1970-01-01 00:00\",\"updated\":\"1970-01-01 \
+              00:00\",\"parentID\":\"\"}"
+       | None -> false)
+      && (match
+            A503.summary_of_row
+              [ Some ""; Some "T"; Some ""; Some "-86400000";
+                Some "1.5"; None ]
+          with
+          | Some j ->
+              has503 (Json.to_string j) "\"created\":\"1969-12-31 00:00\""
+              && has503 (Json.to_string j)
+                   "\"updated\":\"1970-01-01 00:00\""
+          | None -> false)
+      && A503.summary_of_row
+           [ Some "s"; Some "T"; Some "/d"; Some "0"; Some "0"; Some "p";
+             Some "extra" ]
+         = None
+      && A503.summary_of_row
+           [ Some "s"; Some "T"; None; Some "0"; Some "0"; None ]
+         = None);
+   check "D503 codepoints edges"
+     (A503.codepoints "abc" = [ (0, 1, 0x61); (1, 1, 0x62); (2, 1, 0x63) ]
+      && A503.codepoints "\xc3\xa9x" = [ (0, 2, 0xe9); (2, 1, 0x78) ]
+      && A503.codepoints "\xff\xfe" = [ (0, 1, 0xff); (1, 1, 0xfe) ]
+      && A503.codepoints "\xe2\x82" = [ (0, 1, 0xe2); (1, 1, 0x82) ]
+      && A503.codepoints "\xed\xa0\x80" = [ (0, 3, 0xd800) ]
+      && A503.codepoints "a\x80b" = [ (0, 1, 0x61); (1, 2, 0x22) ]
+      && A503.codepoints "\xc0\xaf" = [ (0, 2, 0x2f) ]
+      && A503.codepoints "\xf0\x9f\x98\x80" = [ (0, 4, 0x1f600) ]);
+   check "D503 letter strip edges"
+     (A503.is_letter_or_number 0x30 && A503.is_letter_or_number 0x39
+      && not (A503.is_letter_or_number 0x3a)
+      && not (A503.is_letter_or_number 0xbf)
+      && A503.is_letter_or_number 0xd7
+      && A503.is_letter_or_number 0x300
+      && A503.is_letter_or_number 0x1f600
+      && A503.strip_diacritic 0xc6 = Some 'a'
+      && A503.strip_diacritic 0xd0 = None
+      && A503.strip_diacritic 0xd8 = None
+      && A503.strip_diacritic 0xfe = None
+      && A503.strip_diacritic 0x300 = None
+      && A503.strip_diacritic 0xf1 = Some 'n');
+   check "D503 normalize offsets"
+     (A503.normalize_with_offsets "Café" = ("cafe", [| 0; 1; 2; 3 |])
+      && A503.normalize_with_offsets "Æsop"
+         = ("aesop", [| 0; 1; 2; 3; 4 |])
+      && A503.normalize_with_offsets "a^b`c" = ("abc", [| 0; 2; 4 |])
+      && A503.normalize_with_offsets "e\xcc\x81x" = ("ex", [| 0; 3 |])
+      && A503.normalize_with_offsets "straße"
+         = ("strasse", [| 0; 1; 2; 3; 4; 5; 6 |])
+      && fst (A503.normalize_with_offsets "\xef\xac\x80") = "\xef\xac\x80"
+      && A503.normalize_text "naïve façade" = "naive facade"
+      && A503.normalize_text "Œuvre" = "oeuvre");
+   check "D503 term ordering"
+     (A503.parse_snippet_terms "NEAR(foo bar)" = [ "near"; "bar"; "foo" ]
+      && A503.parse_snippet_terms "\"exact phrase\""
+         = [ "phrase"; "exact" ]
+      && A503.parse_snippet_terms "a an the" = [ "the"; "an"; "a" ]
+      && A503.parse_snippet_terms "don't stop" = [ "stop"; "don"; "t" ]
+      && A503.parse_snippet_terms "AND OR NOT and or not" = []
+      && A503.parse_snippet_terms "aaa bbb ccc" = [ "ccc"; "bbb"; "aaa" ]
+      && A503.parse_snippet_terms "123abc abc123"
+         = [ "abc123"; "123abc" ]
+      && A503.parse_snippet_terms "café CAFÉ" = [ "cafe" ]);
+   check "D503 stem suffix order"
+     (A503.stem_prefix "classes" = "clas"
+      && A503.stem_prefix "walked" = "walk"
+      && A503.stem_prefix "bigger" = "big"
+      && A503.stem_prefix "biggest" = "big"
+      && A503.stem_prefix "station" = "sta"
+      && A503.stem_prefix "development" = "develop"
+      && A503.stem_prefix "kindness" = "kindnes"
+      && A503.stem_prefix "happiness" = "happines"
+      && A503.stem_prefix "tries" = "tri"
+      && A503.stem_prefix "boss" = "bos"
+      && A503.stem_prefix "falling" = "fal"
+      && A503.stem_prefix "called" = "cal"
+      && A503.stem_prefix "teacher" = "teach"
+      && A503.stem_prefix "movement" = "move"
+      && A503.stem_prefix "gas" = "gas" && A503.stem_prefix "ies" = "ies");
+   check "D503 snippet priority window"
+     (let long503 =
+        String.make 200 'a' ^ " alpha " ^ String.make 200 'b'
+        ^ " beta " ^ String.make 50 'c'
+      in
+      String.length (A503.make_snippet long503 [ "beta"; "alpha" ]) = 178
+      && String.length (A503.make_snippet long503 [ "alpha"; "beta" ])
+         = 246
+      && String.sub (A503.make_snippet long503 [ "beta"; "alpha" ]) 0 4
+         = "…b"
+      && A503.make_snippet "a\r\nb" [ "b" ] = "a b"
+      && A503.make_snippet "   " [ "x" ] = ""
+      && A503.make_snippet "hello world" [] = "hello world"
+      && A503.make_snippet "hello world" [ "" ] = "hello world");
+   check "D503 fts syntax edges"
+     (A503.has_fts_syntax "a AND" && A503.has_fts_syntax "AND"
+      && not (A503.has_fts_syntax "a (b)")
+      && not (A503.has_fts_syntax "title:foo")
+      && not (A503.has_fts_syntax "NEAR(a b)")
+      && not (A503.has_fts_syntax "-foo")
+      && not (A503.has_fts_syntax "^foo")
+      && not (A503.has_fts_syntax "a\nAND\nb")
+      && A503.has_fts_syntax "a\tNOT\tb"
+      && not (A503.has_fts_syntax ""));
+   check "D503 plain query edges"
+     (A503.plain_or_query "cats cats" = Some "\"cats\" OR \"cats\""
+      && A503.plain_or_query "a\"b c" = Some "\"ab\" OR \"c\""
+      && A503.plain_or_query "foo-bar baz"
+         = Some "\"foo-bar\" OR \"baz\""
+      && A503.plain_or_query "title:foo" = Some "\"title:foo\""
+      && A503.plain_or_query "-foo bar" = Some "\"-foo\" OR \"bar\""
+      && A503.plain_or_query "foo*" = Some "\"foo*\""
+      && A503.plain_or_query "cats OR dogs"
+         = Some "\"cats\" OR \"OR\" OR \"dogs\""
+      && A503.plain_or_query "a\rb" = Some "\"a\rb\""
+      && A503.plain_or_query "!!!" = None);
+   check "D503 trim query edges"
+     (A503.trim_query "\t\n\r hi \r\n\t" = "hi"
+      && A503.trim_query "" = "" && A503.trim_query "   " = ""
+      && A503.trim_query "\xc2\xa0hi\xc2\xa0" = "\xc2\xa0hi\xc2\xa0"
+      && A503.trim_query "hi\x0b" = "hi\x0b"
+      && A503.trim_query "\x0chi" = "\x0chi");
+   check "D503 extract edges"
+     (A503.extract_indexed_text "user" "{\"text\":\"\"}" = ""
+      && A503.extract_indexed_text "user" "{\"text\":null}" = ""
+      && A503.extract_indexed_text "user" "[]" = ""
+      && A503.extract_indexed_text "USER" "{\"text\":\"hi\"}" = ""
+      && A503.extract_indexed_text "compaction"
+           "{\"status\":\"completed\"}"
+         = ""
+      && A503.extract_indexed_text "compaction"
+           "{\"status\":\"Completed\",\"summary\":\"s\"}"
+         = ""
+      && A503.extract_indexed_text "assistant" "{\"content\":\"hi\"}" = ""
+      && A503.extract_indexed_text "assistant"
+           "{\"content\":[{\"type\":\"Text\",\"text\":\"hi\"}]}"
+         = ""
+      && A503.extract_indexed_text "assistant"
+           "{\"content\":[42,null,{\"type\":\"text\",\"text\":\"b\"}]}"
+         = "b"
+      && A503.extract_indexed_text "" "{\"text\":\"hi\"}" = "");
+   check "D503 extract cap bytes"
+     (String.length
+        (A503.extract_indexed_text "user"
+           ("{\"text\":\"" ^ String.make 65536 'x' ^ "\"}"))
+      = 65536
+      && String.length
+           (A503.extract_indexed_text "assistant"
+              ("{\"content\":[{\"type\":\"text\",\"text\":\""
+               ^ String.make 40000 'a'
+               ^ "\"},{\"type\":\"text\",\"text\":\""
+               ^ String.make 40000 'b' ^ "\"}]}"))
+         = 65536
+      && (let s503 =
+            A503.extract_indexed_text "user"
+              ("{\"text\":\"" ^ String.make 65535 'x' ^ "\xc3\xa9\"}")
+          in
+          String.length s503 = 65536 && s503.[65535] = '\xc3'));
+   check "D503 fold replace edges"
+     (A503.fold_text "ßß" = "ssss" && A503.fold_text "ÆæŒœ" = "AEaeOEoe"
+      && A503.fold_text "đĐðÐłŁøØħĦıŋŊþÞ" = "dDdDlLoOhHinNthTH"
+      && A503.fold_text "\xef\xac\x80" = "\xef\xac\x80"
+      && A503.replace_all "aaa" "aa" "b" = "ba"
+      && A503.replace_all "aaaaa" "aa" "bb" = "bbbba"
+      && A503.replace_all "" "a" "b" = ""
+      && A503.replace_all "aaa" "a" "aa" = "aaaaaa"));
   print_endline "test_serve_slice_a ok"
