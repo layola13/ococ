@@ -3070,11 +3070,11 @@ let session_permission_create ctx request params =
                  deny wins over the attachment grant. *)
               let browser_denied =
                 request.Permission.action = "browser"
-                && Lite_stub.browser_denial
+                && Browser_connection.denial
                      (rules
                      @ List.filter
                          (fun rule ->
-                           not (Lite_stub.is_browser_grant_rule rule))
+                           not (Browser_connection.is_grant_rule rule))
                          (Permission.rules_of_json
                             session.Session.permissions))
                      request.Permission.resources
@@ -3092,7 +3092,7 @@ let session_permission_create ctx request params =
                       (Permission.from_rules
                          [
                            rules;
-                           Lite_stub.browser_access_deny_rules;
+                           Browser_connection.access_deny_rules;
                            Permission.rules_of_json
                              session.Session.permissions;
                          ])

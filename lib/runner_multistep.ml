@@ -207,23 +207,15 @@ let tui_queue t ~session_id text =
     ~delivery:Session_runner.Queue text
 
 (* ACP surface: outcome maps to stopReason; finish/error detail
-   refines length/refusal/cancelled (acp.ml stop_reason, inlined
-   for lite: the ACP server itself is cut). *)
+   refines length/refusal/cancelled exactly as Acp.stop_reason. *)
 let acp_stop_reason outcome ?finish ?error () =
-  let interrupted =
+  let terminal =
     match outcome with
-    | Session_runner.Interrupted | Session_runner.Declined -> true
-    | Session_runner.Succeeded | Session_runner.No_work
-    | Session_runner.Failed _ | Session_runner.Busy ->
-        false
+    | Session_runner.Succeeded | Session_runner.No_work -> Acp.Succeeded
+    | Session_runner.Interrupted | Session_runner.Declined -> Acp.Interrupted
+    | Session_runner.Failed _ | Session_runner.Busy -> Acp.Failed
   in
-  if interrupted || error = Some "aborted" then "cancelled"
-  else if finish = Some "length" then "max_tokens"
-  else if
-    finish = Some "content-filter"
-    || error = Some "provider.content-filter"
-  then "refusal"
-  else "end_turn"
+  Acp.stop_reason ~terminal ?finish ?error ()
 
 let acp_prompt t ~session_id text =
   match prompt t ~session_id text with
