@@ -7479,6 +7479,12 @@ type a2c_part =
      has no audio spelling, so that emit degrades to a
      visible placeholder instead of dropping it silently *)
   | A2c_audio of string * Json.t option
+  (* video: data URI (video/mp4, ...) or URL, cache_control.
+     Chat spells it video_url {url}, Gemini inlineData /
+     fileData; Responses and Anthropic Messages have no
+     video spelling, so those emits degrade to a visible
+     placeholder instead of dropping it silently *)
+  | A2c_video of string * Json.t option
   (* document/PDF: url or data URI, filename, cache_control,
      context, citations enabled (Anthropic document fields;
      context rides other wires as a text block before the
@@ -7563,6 +7569,7 @@ let a2c_content_text parts =
          | A2c_text (text, _) -> text
          | A2c_image _ -> "[Image attached]"
          | A2c_audio _ -> "[Audio attached]"
+         | A2c_video _ -> "[Video attached]"
          | A2c_document _ -> "[Document attached]")
        parts)
 
@@ -7777,6 +7784,77 @@ let a2c_input_audio_block url =
       [ ("type", Json.String "text");
         ("text", Json.String ("[Audio attached: " ^ url ^ "]")) ]
 
+(* video blocks: Chat {type:video_url, video_url:{url}},
+   some clients {type:input_video, input_video:{data,format}}
+   or type video with a source url/data + media_type *)
+let a2c_video_of_json item cache =
+  let nested =
+    match get "input_video" item with
+    | Some _ as value -> value
+    | None -> get "video" item
+  in
+  let field name =
+    match nested with
+    | Some nested -> (
+        match get_string name nested with
+        | Some _ as value -> value
+        | None -> get_string name item)
+    | None -> get_string name item
+  in
+  let url =
+    match field "data" with
+    | Some data when data <> "" ->
+        if String.length data > 5 && String.sub data 0 5 = "data:"
+        then Some data
+        else
+          let format =
+            match field "format" with
+            | Some format when format <> "" -> format
+            | _ -> "mp4"
+          in
+          Some ("data:video/" ^ format ^ ";base64," ^ data)
+    | _ -> (
+        match get "video_url" item with
+        | Some (Json.String url) -> Some url
+        | Some nested -> get_string "url" nested
+        | None -> (
+            match get "source" item with
+            | Some source -> (
+                match get_string "url" source with
+                | Some _ as value -> value
+                | None -> (
+                    match get_string "data" source with
+                    | Some data when data <> "" ->
+                        let media =
+                          match get_string "media_type" source with
+                          | Some _ as value -> value
+                          | None -> get_string "mime_type" source
+                        in
+                        Some
+                          ("data:"
+                          ^ Option.value media ~default:"video/mp4"
+                          ^ ";base64," ^ data)
+                    | _ -> None))
+            | None -> get_string "url" item))
+  in
+  match url with
+  | Some url when url <> "" -> Some (A2c_video (url, cache))
+  | _ -> None
+
+(* Chat wire video block for a canonical video part *)
+let a2c_video_url_block url =
+  Json.Object
+    [ ("type", Json.String "video_url");
+      ("video_url", Json.Object [ ("url", Json.String url) ]) ]
+
+(* wires without a video spelling carry a visible
+   placeholder; a plain URL rides along, a data URI does
+   not dump its base64 into the text *)
+let a2c_video_placeholder url =
+  if String.length url > 5 && String.sub url 0 5 = "data:" then
+    "[Video attached]"
+  else "[Video attached: " ^ url ^ "]"
+
 (* Chat wire file block for a canonical document *)
 let a2c_chat_file_block url filename =
   Json.Object
@@ -7846,6 +7924,11 @@ let a2c_parse_content value =
               then a2c_audio_of_json item cache
               else if
                 List.mem kind
+                  [ Some "video_url"; Some "input_video";
+                    Some "video" ]
+              then a2c_video_of_json item cache
+              else if
+                List.mem kind
                   [ Some "document"; Some "file";
                     Some "input_file" ]
               then a2c_document_of_json item cache
@@ -7907,6 +7990,8 @@ let a2c_parse_content value =
                         not an image with a wrong mime *)
                      if contains_sub url "data:audio/" then
                        Some (A2c_audio (url, cache))
+                     else if contains_sub url "data:video/" then
+                       Some (A2c_video (url, cache))
                      else if
                        String.length url > 5
                        && String.sub url 0 5 = "data:"
@@ -8190,7 +8275,10 @@ let a2c_translate_request body model =
                    | Some url when url <> "" ->
                        parts := A2c_image (url, cache) :: !parts
                    | _ -> ())
-              | Some ("document" | "input_audio" | "audio") ->
+              | Some
+                  ( "document" | "input_audio" | "audio"
+                  | "audio_url" | "video_url" | "input_video"
+                  | "video" ) ->
                   let parsed =
                     a2c_parse_content (Some (Json.Array [ part ]))
                   in
@@ -8348,6 +8436,8 @@ let a2c_translate_request body model =
                            ])
                   | A2c_audio (url, _) ->
                       Some (a2c_input_audio_block url)
+                  | A2c_video (url, _) ->
+                      Some (a2c_video_url_block url)
                   | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
                   | A2c_text _ -> None)
@@ -8364,7 +8454,7 @@ let a2c_translate_request body model =
             let has_image =
               List.exists
                 (function
-                  | A2c_image _ | A2c_audio _ | A2c_document _ ->
+                  | A2c_image _ | A2c_audio _ | A2c_video _ | A2c_document _ ->
                       true
                   | A2c_text _ -> false)
                 message.a2c_parts
@@ -8392,6 +8482,8 @@ let a2c_translate_request body model =
                              ]
                        | A2c_audio (url, _) ->
                            a2c_input_audio_block url
+                       | A2c_video (url, _) ->
+                           a2c_video_url_block url
                        | A2c_document (url, filename, _, _, _) ->
                            a2c_chat_file_block url filename)
                      message.a2c_parts)
@@ -9303,7 +9395,8 @@ let xp_parse_anthropic record model =
                | _ -> ())
           | Some
               ( "image" | "image_url" | "document"
-              | "input_audio" | "audio" ) ->
+              | "input_audio" | "audio" | "audio_url"
+              | "video_url" | "input_video" | "video" ) ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
               in
@@ -9591,6 +9684,8 @@ let xp_emit_chat req =
                              [ ("url", Json.String url) ] ) ])
               | A2c_audio (url, _) ->
                   Some (a2c_input_audio_block url)
+              | A2c_video (url, _) ->
+                  Some (a2c_video_url_block url)
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
               | A2c_text _ -> None)
@@ -9607,7 +9702,7 @@ let xp_emit_chat req =
         let has_image =
           List.exists
             (function
-              | A2c_image _ | A2c_audio _ | A2c_document _ -> true
+              | A2c_image _ | A2c_audio _ | A2c_video _ | A2c_document _ -> true
               | A2c_text _ -> false)
             message.a2c_parts
         in
@@ -9628,6 +9723,8 @@ let xp_emit_chat req =
                                [ ("url", Json.String url) ] ) ]
                    | A2c_audio (url, _) ->
                        a2c_input_audio_block url
+                   | A2c_video (url, _) ->
+                       a2c_video_url_block url
                    | A2c_document (url, filename, _, _, _) ->
                        a2c_chat_file_block url filename)
                  message.a2c_parts)
@@ -9757,6 +9854,13 @@ let xp_emit_responses req =
                          ("detail", Json.String "high") ])
               | A2c_audio (url, _) ->
                   Some (a2c_input_audio_block url)
+              | A2c_video (url, _) ->
+                  Some
+                    (Json.Object
+                       [ ("type", Json.String "input_text");
+                         ( "text",
+                           Json.String
+                             (a2c_video_placeholder url) ) ])
               | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
               | A2c_text _ -> None)
@@ -9813,6 +9917,13 @@ let xp_emit_responses req =
                                  ("image_url", Json.String url) ]
                          | A2c_audio (url, _) ->
                              a2c_input_audio_block url
+                         | A2c_video (url, _) ->
+                             Json.Object
+                               [ ("type", Json.String text_type);
+                                 ( "text",
+                                   Json.String
+                                     (a2c_video_placeholder url) )
+                               ]
                          | A2c_document (url, filename, _, _, _) ->
                              xp_responses_file_block url filename)
                        message.a2c_parts) ) ]
@@ -9988,7 +10099,7 @@ let xp_emit_anthropic req =
                     Some
                       (xp_anthropic_document_block url filename
                          cache context citations)
-                | A2c_audio _ | A2c_text _ -> None)
+                | A2c_audio _ | A2c_video _ | A2c_text _ -> None)
               message.a2c_parts
           in
           if images = [] then
@@ -10030,6 +10141,12 @@ let xp_emit_anthropic req =
                   Json.Object
                     [ ("type", Json.String "text");
                       ("text", Json.String "[Audio attached]") ]
+              | A2c_video (url, _) ->
+                  Json.Object
+                    [ ("type", Json.String "text");
+                      ( "text",
+                        Json.String (a2c_video_placeholder url) )
+                    ]
               | A2c_document
                   (url, filename, cache, context, citations) ->
                   xp_anthropic_document_block url filename cache
@@ -10157,6 +10274,13 @@ let xp_gemini_audio_part url =
      else "audio/wav")
     "[Audio attached]" url
 
+let xp_gemini_video_part url =
+  xp_gemini_media_part
+    (if contains_sub url ".mov" then "video/quicktime"
+     else if contains_sub url ".webm" then "video/webm"
+     else "video/mp4")
+    "[Video attached]" url
+
 let xp_gemini_document_part url =
   xp_gemini_media_part "application/pdf" "[Document attached]"
     url
@@ -10223,6 +10347,8 @@ let xp_emit_gemini req =
                   Some (xp_gemini_image_part url)
               | A2c_audio (url, _) ->
                   Some (xp_gemini_audio_part url)
+              | A2c_video (url, _) ->
+                  Some (xp_gemini_video_part url)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
               | A2c_text _ -> None)
@@ -10246,6 +10372,8 @@ let xp_emit_gemini req =
                   Some (xp_gemini_image_part url)
               | A2c_audio (url, _) ->
                   Some (xp_gemini_audio_part url)
+              | A2c_video (url, _) ->
+                  Some (xp_gemini_video_part url)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url))
             message.a2c_parts

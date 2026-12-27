@@ -1706,6 +1706,56 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (contains (a2c_capture ()) {|"type": "input_audio"|}
        && contains (a2c_capture ()) {|"data": "UklGRg=="|}
        && contains reply "hello text");
+    (* video_url survives cross-protocol emit: chat ->
+       gemini fileData, responses input_video -> chat
+       video_url data URI, chat -> anthropic / responses
+       visible placeholder (no video spelling), tool-result
+       video -> chat follow-up *)
+    let reply =
+      post_path "xpgem1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"watch"},{"type":"video_url","video_url":{"url":"https://example.test/clip.mp4"}}]}]}|}
+    in
+    check "xp chat video_url -> gemini fileData"
+      (contains (xp_capture ()) {|"mimeType": "video/mp4"|}
+       && contains (xp_capture ())
+            {|"fileUri": "https://example.test/clip.mp4"|}
+       && contains reply "gem hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","input":[{"role":"user","content":[{"type":"input_text","text":"watch"},{"type":"input_video","input_video":{"data":"AAAA","format":"mp4"}}]}]}|}
+    in
+    check "xp responses input_video -> chat video_url"
+      (contains (a2c_capture ()) {|"type": "video_url"|}
+       && contains (a2c_capture ())
+            "data:video/mp4;base64,AAAA"
+       && contains reply "hello text");
+    let reply =
+      post_path "xpant1" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"watch"},{"type":"video_url","video_url":{"url":"https://example.test/clip.mp4"}}]}]}|}
+    in
+    check "xp chat video_url -> anthropic placeholder"
+      (contains (xp_capture ())
+         "[Video attached: https://example.test/clip.mp4]"
+       && not (contains (xp_capture ()) "video_url")
+       && contains reply "ant hello");
+    let reply =
+      post_path "xpchatresp" "/v1/chat/completions"
+        {|{"model":"m1","messages":[{"role":"user","content":[{"type":"text","text":"watch"},{"type":"video_url","video_url":{"url":"https://example.test/clip.mp4"}}]}]}|}
+    in
+    check "xp chat video_url -> responses placeholder"
+      (contains (xp_capture ())
+         "[Video attached: https://example.test/clip.mp4]"
+       && not (contains (xp_capture ()) "video_url")
+       && contains reply "resp hello");
+    let reply =
+      post_path "a2c1" "/v1/responses"
+        {|{"model":"m1","input":[{"type":"function_call","call_id":"call_vid","name":"rec","arguments":"{}"},{"type":"function_call_output","call_id":"call_vid","output":[{"type":"input_text","text":"clip"},{"type":"video_url","video_url":{"url":"https://example.test/clip.mp4"}}]}]}|}
+    in
+    check "xp tool video -> chat follow-up user"
+      (contains (a2c_capture ()) {|"type": "video_url"|}
+       && contains (a2c_capture ())
+            "https://example.test/clip.mp4"
+       && contains reply "hello text");
     (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");
