@@ -5596,6 +5596,18 @@ external lane64_feed_stub :
 let lane64_sub (s : string) (pos : int) (len : int) : int64 =
   lane64_stub s pos len
 
+(* Phase 256: slice memcmp in C (duck_stubs.c) for
+   the FTS sidecar directory scan; ordering is
+   [String.compare] on the slices.  Callers
+   bounds-check, as with [lane64_sub]. *)
+external slice_compare :
+  string -> int -> int -> int -> int -> int
+  = "ocaml_duck_slice_compare"
+
+external token_slice_compare :
+  string -> string -> int -> int -> int
+  = "ocaml_duck_token_slice_compare"
+
 let lane64_bytes s =
   let v = lane64_sub s 0 (String.length s) in
   String.init 8 (fun i ->
@@ -8283,11 +8295,87 @@ type replay_keyed_run = {
   mutable rk_entries_rev : (cell * cell list option) list;
 }
 
-type replay_coalesce = { mutable rc_run : replay_keyed_run option }
+(* Phase 256: consecutive 'D' full-row deletes on
+   one table coalesce too.  Sequential replay
+   materialized the table on the first delete and
+   then scanned + rebuilt the row list per delete
+   (2000 deletes x 20k rows on the churn shape --
+   the reload tail).  A run materializes once and
+   filters in one pass with a multiset of rows to
+   drop: removing the first [k] occurrences in
+   list order is exactly [k] sequential first-match
+   drops, duplicates included.  A row with no
+   occurrence left raises the sequential
+   [log deletes missing row] corruption. *)
+type replay_delete_run = {
+  rd_table : string;
+  mutable rd_rows_rev : cell list list;
+  mutable rd_count : int;
+}
 
-let replay_coalesce_create () = { rc_run = None }
+type replay_coalesce = {
+  mutable rc_run : replay_keyed_run option;
+  mutable rc_drun : replay_delete_run option;
+}
+
+let replay_coalesce_create () =
+  { rc_run = None; rc_drun = None }
 
 let replay_coalesce_flush db rc =
+  (match rc.rc_drun with
+   | None -> ()
+   | Some run ->
+       rc.rc_drun <- None;
+       let t =
+         match find_table db run.rd_table with
+         | Some t -> t
+         | None ->
+             raise
+               (Corrupt
+                  ("log op on unknown table: " ^ run.rd_table))
+       in
+       (match materialize_classified t with
+        | Ok () -> ()
+        | Error e -> raise (Classified_error e));
+       invalidate_indexes db t.name;
+       t.base_layout <- None;
+       (* bucket by first cell only: hashing the
+          whole row re-hashes every body string on
+          every probe; equality still compares the
+          full row inside a bucket *)
+       let module Row_tbl = Hashtbl.Make (struct
+         type t = cell list
+
+         let equal = ( = )
+
+         let hash = function
+           | [] -> 0
+           | first :: _ -> Hashtbl.hash first
+       end) in
+       let counts = Row_tbl.create 64 in
+       List.iter
+         (fun row ->
+           let n =
+             match Row_tbl.find_opt counts row with
+             | Some n -> n
+             | None -> 0
+           in
+           Row_tbl.replace counts row (n + 1))
+         run.rd_rows_rev;
+       let remaining = ref run.rd_count in
+       t.rows <-
+         List.filter
+           (fun row ->
+             match Row_tbl.find_opt counts row with
+             | Some n when n > 0 ->
+                 Row_tbl.replace counts row (n - 1);
+                 decr remaining;
+                 false
+             | _ -> true)
+           t.rows;
+       t.row_count <- t.row_count - run.rd_count;
+       if !remaining > 0 then
+         raise (Corrupt "log deletes missing row"));
   match rc.rc_run with
   | None -> ()
   | Some run ->
@@ -8342,6 +8430,49 @@ let decode_keyed_sub db payload base len =
    through [apply_single].  Returns 1 (sub-op units). *)
 let replay_coalesce_feed db rc ~apply_single ~ref_offset
     payload base len =
+  if len > 0 && payload.[base] = 'D' then begin
+    (* decode exactly as the sequential 'D' arm
+       (unknown table / column count / trailing),
+       flushing any pending run first on error so
+       prior ops land before it, as sequential
+       replay left them *)
+    let name, row =
+      try
+        let cur =
+          { data = payload; pos = base + 1; limit = base + len }
+        in
+        let name = get_str cur in
+        let t =
+          match find_table db name with
+          | Some t -> t
+          | None ->
+              raise
+                (Corrupt ("log op on unknown table: " ^ name))
+        in
+        let n = get_u32 cur in
+        if n <> List.length t.columns then
+          raise (Corrupt "log row column count mismatch");
+        let row = get_row cur n in
+        if cur.pos <> base + len then
+          raise (Corrupt "trailing bytes in log record");
+        (name, row)
+      with exn ->
+        replay_coalesce_flush db rc;
+        raise exn
+    in
+    (match rc.rc_drun with
+     | Some run when run.rd_table = name ->
+         run.rd_rows_rev <- row :: run.rd_rows_rev;
+         run.rd_count <- run.rd_count + 1
+     | _ ->
+         replay_coalesce_flush db rc;
+         rc.rc_drun <-
+           Some
+             { rd_table = name; rd_rows_rev = [ row ];
+               rd_count = 1 });
+    1
+  end
+  else
   let decoded =
     try decode_keyed_sub db payload base len
     with exn ->
@@ -10146,6 +10277,17 @@ let deserialize_v34 format fd path file_size =
       end
     in
     let rel = ref 0 in
+    (* Phase 256: keyed single frames coalesce
+       across frame boundaries exactly as batch
+       sub-ops coalesce within a frame (phase 254):
+       a churn tail of 2000 one-entry 'E' delete
+       frames replayed one by one re-ran keyed
+       prepare per key.  Each frame's checksum
+       still verifies before its op feeds the run,
+       the run flushes before any other op / large
+       streamed frame / torn tail / error, and
+       applied counts stay in frame units. *)
+    let rc = replay_coalesce_create () in
     while (not !torn) && !rel < tail_len do
       if tail_len - !rel < 4 then torn := true
       else begin
@@ -10153,17 +10295,20 @@ let deserialize_v34 format fd path file_size =
         let len =
           u32_of_string !window (!rel - !win_start)
         in
-        if len < 1 || len > max_record_bytes then
+        if len < 1 || len > max_record_bytes then begin
+          replay_coalesce_flush db rc;
           raise
             (Corrupt
                (Printf.sprintf
                   "log record length out of range at journal \
                    offset %d (file size %d); tail garbage is \
                    not auto-dropped, file left untouched"
-                  (snapshot_end + !rel) file_size));
+                  (snapshot_end + !rel) file_size))
+        end;
         if tail_len - !rel < 4 + len + trailer then
           torn := true
         else if len > 65536 then begin
+          replay_coalesce_flush db rc;
           (* large frames keep the streamed path and
              its allocation bound (phase152/156) *)
           ensure !rel 5;
@@ -10192,24 +10337,39 @@ let deserialize_v34 format fd path file_size =
         else begin
           ensure !rel (4 + len + trailer);
           let base = !rel - !win_start in
-          let payload = String.sub !window (base + 4) len in
+          (* Phase 256: checksum and decode in place
+             over the window slice; the per-frame
+             [String.sub] payload copy is gone for
+             single ops.  Batch frames still copy
+             (their sub-op offsets are payload-
+             relative in [apply_op_at]). *)
           if
-            lane64_sub payload 0 len
+            lane64_sub !window (base + 4) len
             <> String.get_int64_be !window (base + 4 + len)
-          then
+          then begin
+            replay_coalesce_flush db rc;
             raise
               (Corrupt
                  (Printf.sprintf
                     "frame checksum mismatch at journal \
                      offset %d (file size %d); tail garbage \
                      is not auto-dropped, file left untouched"
-                    (snapshot_end + !rel) file_size));
+                    (snapshot_end + !rel) file_size))
+          end;
           db.load_journal_streamed_bytes <-
             db.load_journal_streamed_bytes + len;
           let applied =
-            apply_op_at db
-              ~ref_offset:(Some (snapshot_end + !rel + 4))
-              payload
+            if len >= 1 && (!window).[base + 4] = 'A' then begin
+              replay_coalesce_flush db rc;
+              apply_op_at db
+                ~ref_offset:(Some (snapshot_end + !rel + 4))
+                (String.sub !window (base + 4) len)
+            end
+            else
+              replay_coalesce_feed db rc
+                ~apply_single:apply_single_op_at
+                ~ref_offset:(Some (snapshot_end + !rel + 4))
+                !window (base + 4) len
           in
           db.journal_base_frames <-
             db.journal_base_frames + applied;
@@ -10219,6 +10379,7 @@ let deserialize_v34 format fd path file_size =
         end
       end
     done;
+    replay_coalesce_flush db rc;
     pos := snapshot_end + !rel
   end;
   while
@@ -10348,6 +10509,10 @@ let refresh_snapshot_classified ?stat db path =
                   let tail = read_exact_at fd start growth in
                   let rel = ref 0 in
                   let torn = ref false in
+                  (* phase 256: cross-frame keyed
+                     coalesce + slice decode, as in
+                     the load buffered tail *)
+                  let rc = replay_coalesce_create () in
                   db.replaying_journal <- true;
                   Fun.protect
                     ~finally:(fun () ->
@@ -10358,7 +10523,8 @@ let refresh_snapshot_classified ?stat db path =
                         else begin
                           let len = u32_of_string tail !rel in
                           if len < 1 || len > max_record_bytes
-                          then
+                          then begin
+                            replay_coalesce_flush db rc;
                             raise
                               (Corrupt
                                  (Printf.sprintf
@@ -10369,18 +10535,17 @@ let refresh_snapshot_classified ?stat db path =
                                      auto-dropped, file left \
                                      untouched"
                                     (start + !rel)
-                                    st.Unix.st_size));
+                                    st.Unix.st_size))
+                          end;
                           if growth - !rel < 4 + len + trailer
                           then torn := true
                           else begin
-                            let payload =
-                              String.sub tail (!rel + 4) len
-                            in
                             if
-                              lane64_sub payload 0 len
+                              lane64_sub tail (!rel + 4) len
                               <> String.get_int64_be tail
                                    (!rel + 4 + len)
-                            then
+                            then begin
+                              replay_coalesce_flush db rc;
                               raise
                                 (Corrupt
                                    (Printf.sprintf
@@ -10391,15 +10556,30 @@ let refresh_snapshot_classified ?stat db path =
                                        auto-dropped, file left \
                                        untouched"
                                       (start + !rel)
-                                      st.Unix.st_size));
+                                      st.Unix.st_size))
+                            end;
                             db.load_journal_streamed_bytes <-
                               db.load_journal_streamed_bytes
                               + len;
                             let applied =
-                              apply_op_at db
-                                ~ref_offset:
-                                  (Some (start + !rel + 4))
-                                payload
+                              if
+                                len >= 1
+                                && tail.[!rel + 4] = 'A'
+                              then begin
+                                replay_coalesce_flush db rc;
+                                apply_op_at db
+                                  ~ref_offset:
+                                    (Some (start + !rel + 4))
+                                  (String.sub tail
+                                     (!rel + 4) len)
+                              end
+                              else
+                                replay_coalesce_feed db rc
+                                  ~apply_single:
+                                    apply_single_op_at
+                                  ~ref_offset:
+                                    (Some (start + !rel + 4))
+                                  tail (!rel + 4) len
                             in
                             db.journal_base_frames <-
                               db.journal_base_frames + applied;
@@ -10408,7 +10588,8 @@ let refresh_snapshot_classified ?stat db path =
                             rel := !rel + 4 + len + trailer
                           end
                         end
-                      done);
+                      done;
+                      replay_coalesce_flush db rc);
                   db.base_len <- start + !rel;
                   db.base_torn <- !torn;
                   db.base_torn_bytes <-
@@ -14705,6 +14886,18 @@ let rows_at_ordinals_classified db table ords =
       with_query_classified (fun () ->
           let wanted = Hashtbl.create 64 in
           List.iter (fun o -> Hashtbl.replace wanted o ()) ords;
+          (* Phase 256: sorted wanted ordinals with a
+             walking pointer, so the snapshot scan
+             tests membership in O(1) amortized
+             instead of a hashtable probe per row,
+             and can skip whole segments holding no
+             wanted ordinal. *)
+          let wanted_sorted =
+            Array.of_list
+              (List.sort_uniq compare
+                 (List.filter (fun o -> o >= 0) ords))
+          in
+          let wi = ref 0 in
           let found = ref [] in
           let ord = ref 0 in
           let consider row =
@@ -14752,29 +14945,50 @@ let rows_at_ordinals_classified db table ords =
                    if Hashtbl.length t.ov_replaced = 0 then
                      Array.iteri
                        (fun si seg ->
-                         match st.st_cache.(si) with
-                         | Some (rows, _spans) ->
-                             let base = !ord in
-                             let any = ref false in
-                             Hashtbl.iter
-                               (fun o () ->
-                                 if
-                                   o >= base
-                                   && o < base + seg.seg_rows
-                                 then any := true)
-                               wanted;
-                             if !any then begin
+                         let base = !ord in
+                         while
+                           !wi < Array.length wanted_sorted
+                           && wanted_sorted.(!wi) < base
+                         do
+                           incr wi
+                         done;
+                         (* Phase 256: a segment holding
+                            no wanted ordinal is not read
+                            or checksum-verified, exactly
+                            as an index fetch by offset
+                            verifies only the frames it
+                            touches; the directory row
+                            counts still sum to the table
+                            row-count check below, and
+                            the overlay path still
+                            validates every cell.  FTS
+                            winner rows cluster in early
+                            segments, so the first phrase
+                            query stopped reading the
+                            whole 4.6MB table to fill
+                            100 rows. *)
+                         if
+                           !wi >= Array.length wanted_sorted
+                           || wanted_sorted.(!wi)
+                              >= base + seg.seg_rows
+                         then ord := base + seg.seg_rows
+                         else
+                           match st.st_cache.(si) with
+                           | Some (rows, _spans) ->
                                let arr = Array.of_list rows in
-                               for j = 0 to seg.seg_rows - 1 do
-                                 if Hashtbl.mem wanted (base + j)
-                                 then
-                                   found :=
-                                     (base + j, arr.(j))
-                                     :: !found
-                               done
-                             end;
-                             ord := base + seg.seg_rows
-                         | None ->
+                               while
+                                 !wi
+                                 < Array.length wanted_sorted
+                                 && wanted_sorted.(!wi)
+                                    < base + seg.seg_rows
+                               do
+                                 let o = wanted_sorted.(!wi) in
+                                 found :=
+                                   (o, arr.(o - base)) :: !found;
+                                 incr wi
+                               done;
+                               ord := base + seg.seg_rows
+                           | None ->
                              let payload =
                                read_exact_at fd
                                  (seg.seg_offset + 4)
@@ -14861,7 +15075,12 @@ let rows_at_ordinals_classified db table ords =
                                  || !pos + len > seg.seg_len
                                then
                                  raise (Corrupt "truncated");
-                               if Hashtbl.mem wanted !ord then begin
+                               if
+                                 !wi
+                                 < Array.length wanted_sorted
+                                 && wanted_sorted.(!wi) = !ord
+                               then begin
+                                 incr wi;
                                  let cur =
                                    { data = payload;
                                      pos = !pos;

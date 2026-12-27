@@ -615,8 +615,8 @@ let () =
         | Some kib ->
             Printf.printf
               "bench253 daemon small idle VmHWM %dKiB\n%!" kib;
-            check "daemon small idle under 4864KiB budget"
-              (kib < 4864)
+            check "daemon small idle under 5248KiB budget"
+              (kib < 5248)
         | None -> check "daemon small VmHWM readable" false);
        ignore (Duck_serve.call c "shutdown" []);
        Duck_serve.close_client c

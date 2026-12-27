@@ -885,3 +885,50 @@ CAMLprim value ocaml_duck_md5_final(value v) {
   CAMLreturn(Val_none);
 #endif
 }
+
+/* Phase 256: memcmp over two slices of one string,
+   for the FTS sidecar directory sortedness check
+   (20k token slices on the bench shape; the OCaml
+   char loop paid a closure step per byte).
+   Returns negative/zero/positive exactly as
+   [String.compare] on the two slices: memcmp over
+   the common prefix, then the length order.
+   Callers bounds-check offsets/lengths first, as
+   with the lane64 stub.  Portable C99. */
+CAMLprim value ocaml_duck_slice_compare(value buf, value off1,
+                                        value len1, value off2,
+                                        value len2) {
+  CAMLparam5(buf, off1, len1, off2, len2);
+  const unsigned char *p = (const unsigned char *)Bytes_val(buf);
+  long n1 = Long_val(len1);
+  long n2 = Long_val(len2);
+  long m = n1 < n2 ? n1 : n2;
+  int c = m > 0 ? memcmp(p + Long_val(off1), p + Long_val(off2),
+                         (size_t)m)
+                : 0;
+  long r = c != 0 ? (c < 0 ? -1 : 1)
+                  : (n1 < n2 ? -1 : (n1 > n2 ? 1 : 0));
+  CAMLreturn(Val_long(r));
+}
+
+/* Phase 256: memcmp of a whole string against a
+   slice of another (FTS directory binary search:
+   query token vs blob slice).  Same ordering as
+   [String.compare token slice]. */
+CAMLprim value ocaml_duck_token_slice_compare(value token,
+                                              value buf,
+                                              value off,
+                                              value len) {
+  CAMLparam4(token, buf, off, len);
+  const unsigned char *t =
+      (const unsigned char *)Bytes_val(token);
+  const unsigned char *p =
+      (const unsigned char *)Bytes_val(buf) + Long_val(off);
+  long n1 = caml_string_length(token);
+  long n2 = Long_val(len);
+  long m = n1 < n2 ? n1 : n2;
+  int c = m > 0 ? memcmp(t, p, (size_t)m) : 0;
+  long r = c != 0 ? (c < 0 ? -1 : 1)
+                  : (n1 < n2 ? -1 : (n1 > n2 ? 1 : 0));
+  CAMLreturn(Val_long(r));
+}

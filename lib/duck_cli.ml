@@ -246,6 +246,350 @@ let reindex path name =
                 report.D.reindex_rows;
               0))
 
+let fts_helper_enabled () =
+  Sys.getenv_opt "OPENCODE_DUCK_FTS_HELPER" <> Some "off"
+
+let fts_helper_socket db_path = db_path ^ ".fts.sock"
+
+let fts_helper_idle_s () =
+  match Sys.getenv_opt "OPENCODE_DUCK_FTS_HELPER_IDLE_MS" with
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some ms when ms > 0 -> Some (float_of_int ms /. 1000.0)
+      | Some 0 -> None
+      | _ -> Some 10.0)
+  | None -> Some 10.0
+
+(* One FTS op against an explicit manager/db: the
+   helper's apply, mirroring the [apply_op_db]
+   FTS arms and their error shapes exactly. *)
+let fts_helper_exe () =
+  let exists p = try Sys.file_exists p with _ -> false in
+  match Sys.getenv_opt "OPENCODE_DUCK_FTS_HELPER_EXE" with
+  | Some exe when exe <> "" && exists exe -> Some exe
+  | _ ->
+      let self = Sys.executable_name in
+      let dir = Filename.dirname self in
+      let candidates =
+        [ Filename.concat dir "duck";
+          Filename.concat dir "duck_main.exe";
+          Filename.concat
+            (Filename.concat (Filename.dirname dir) "bin")
+            "duck_main.exe";
+          self ]
+      in
+      List.find_opt exists candidates
+
+(* [Some result] when the helper served the op,
+   [None] to fall back in-process.  Spawns the
+   helper on first use (or after it idle-exited /
+   died), reuses the one connection under
+   [fts_helper_m]. *)
+let fts_helper_call (srv : Duck_serve.server) op args =
+  if
+    (not (fts_helper_enabled ()))
+    || srv.sealed <> None || srv.dirty
+    || D.attached_databases srv.db <> []
+  then None
+  else begin
+    Mutex.lock srv.fts_helper_m;
+    Fun.protect
+      ~finally:(fun () -> Mutex.unlock srv.fts_helper_m)
+      (fun () ->
+        let sock = fts_helper_socket srv.db_path in
+        let connect () =
+          let fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+          match Unix.connect fd (Unix.ADDR_UNIX sock) with
+          | () -> Some fd
+          | exception Unix.Unix_error _ ->
+              (try Unix.close fd with Unix.Unix_error _ -> ());
+              None
+        in
+        let spawn () =
+          match fts_helper_exe () with
+          | None -> None
+          | Some exe -> (
+              let env =
+                Array.append (Unix.environment ())
+                  [| "OPENCODE_DUCK_FTS_HELPER=off" |]
+              in
+              match
+                Unix.create_process_env exe
+                  [| exe; "fts-serve"; srv.db_path; sock |]
+                  env Unix.stdin Unix.stdout Unix.stderr
+              with
+              | pid ->
+                  (* reap the helper whenever it exits *)
+                  ignore
+                    (Thread.create
+                       (fun () ->
+                         try ignore (Unix.waitpid [] pid)
+                         with Unix.Unix_error _ -> ())
+                       ());
+                  let deadline = Unix.gettimeofday () +. 5.0 in
+                  let rec wait_connect () =
+                    match connect () with
+                    | Some fd -> Some fd
+                    | None ->
+                        if Unix.gettimeofday () >= deadline then
+                          None
+                        else begin
+                          Unix.sleepf 0.02;
+                          wait_connect ()
+                        end
+                  in
+                  wait_connect ()
+              | exception Unix.Unix_error _ -> None)
+        in
+        let fd =
+          match srv.fts_helper_fd with
+          | Some fd -> Some fd
+          | None -> (
+              match connect () with
+              | Some fd -> Some fd
+              | None -> spawn ())
+        in
+        match fd with
+        | None -> None
+        | Some fd ->
+            srv.fts_helper_fd <- Some fd;
+            let id = string_of_int srv.fts_helper_next_id in
+            srv.fts_helper_next_id <- srv.fts_helper_next_id + 1;
+            let drop () =
+              srv.fts_helper_fd <- None;
+              try Unix.close fd with Unix.Unix_error _ -> ()
+            in
+            (match
+               (try Ok (Duck_serve.write_frame fd (id :: op :: args))
+                with Unix.Unix_error _ -> Error ())
+             with
+             | Error () ->
+                 drop ();
+                 None
+             | Ok () -> (
+                 match Duck_serve.read_frame fd with
+                 | Ok (Some (rid :: "ok" :: payload))
+                   when rid = id ->
+                     Some (Ok payload)
+                 | Ok
+                     (Some (rid :: "err" :: kind :: message :: _))
+                   when rid = id ->
+                     Some
+                       (Duck_serve.err
+                          (match kind with
+                           | "corrupt" -> D.Corrupt_file
+                           | "incomplete-tail" ->
+                               D.Incomplete_tail
+                           | "lock-timeout" -> D.Lock_timeout
+                           | "io" -> D.Io_error
+                           | "unsupported" -> D.Unsupported_file
+                           | _ -> D.Other_error)
+                          message)
+                 | _ ->
+                     drop ();
+                     None)))
+  end
+
+let () = Duck_serve.fts_helper_hook := fts_helper_call
+
+(* Phase 256: FTS helper process body, in the CLI
+   module rather than Duck_serve so its text pages
+   stay cold in the daemon (idle VmHWM budget);
+   see Duck_serve.fts_helper_call for the
+   delegation semantics. *)
+let fts_apply_mgr mgr db op args =
+  Duck_serve.maybe_bump_fts_gc op;
+  match (op, args) with
+  | "ping", [] -> Ok [ "pong" ]
+  | "fts_list", [] ->
+      Result.map
+        (fun defs ->
+          string_of_int (List.length defs)
+          :: List.concat_map (fun (n, t, c) -> [ n; t; c ]) defs)
+        (Duck_fts.defs db)
+  | "fts_search", [ name; query ] ->
+      Duck_serve.fts_payload_mgr mgr db name query 1000 false []
+  | "fts_search", [ name; query; limit ] -> (
+      match int_of_string_opt limit with
+      | Some limit -> Duck_serve.fts_payload_mgr mgr db name query limit false []
+      | None -> Duck_serve.other ("bad fts limit: " ^ limit))
+  | "fts_search", [ name; query; limit; weights ] -> (
+      match
+        (int_of_string_opt limit, Duck_serve.fts_weights_of_string weights)
+      with
+      | Some limit, Ok weights ->
+          Duck_serve.fts_payload_mgr mgr db name query limit false weights
+      | None, _ -> Duck_serve.other ("bad fts limit: " ^ limit)
+      | _, (Error _ as e) -> e)
+  | "fts_bm25", [ name; query ] ->
+      Duck_serve.fts_payload_mgr mgr db name query 1000 true []
+  | "fts_bm25", [ name; query; limit ] -> (
+      match int_of_string_opt limit with
+      | Some limit -> Duck_serve.fts_payload_mgr mgr db name query limit true []
+      | None -> Duck_serve.other ("bad fts limit: " ^ limit))
+  | "fts_bm25", [ name; query; limit; weights ] -> (
+      match
+        (int_of_string_opt limit, Duck_serve.fts_weights_of_string weights)
+      with
+      | Some limit, Ok weights ->
+          Duck_serve.fts_payload_mgr mgr db name query limit true weights
+      | None, _ -> Duck_serve.other ("bad fts limit: " ^ limit)
+      | _, (Error _ as e) -> e)
+  | "fts_snippet",
+    [ name; query; limit; col; open_mark; close_mark; ellipsis;
+      tokens ] -> (
+      match
+        ( int_of_string_opt limit, int_of_string_opt col,
+          int_of_string_opt tokens )
+      with
+      | Some limit, Some col, Some tokens ->
+          Duck_serve.fts_text_payload
+            (Duck_fts.snippet mgr db name query limit col
+               open_mark close_mark ellipsis tokens)
+      | _ -> Duck_serve.other "bad fts snippet arguments")
+  | "fts_highlight", [ name; query; limit; col; open_mark; close_mark ]
+    -> (
+      match (int_of_string_opt limit, int_of_string_opt col) with
+      | Some limit, Some col ->
+          Duck_serve.fts_text_payload
+            (Duck_fts.highlight mgr db name query limit col
+               open_mark close_mark)
+      | _ -> Duck_serve.other "bad fts highlight arguments")
+  | "fts_stats", [ name ] -> Duck_serve.fts_stats_payload_mgr mgr db name
+  | _ -> Duck_serve.other ("unknown op: " ^ op)
+
+(* The helper process body ([duck fts-serve <db>
+   <socket>]): one connection at a time, frames
+   in the daemon protocol, reload on stat move,
+   idle exit returning the index pages to the OS.
+   Never takes the daemon lock, never writes the
+   db file. *)
+let fts_serve ~db_path ~socket_path =
+  let mgr = Duck_fts.create_manager db_path in
+  let db = ref None in
+  let loaded_stat = ref None in
+  let stat_of () =
+    match Unix.stat db_path with
+    | st ->
+        Some
+          ( st.Unix.st_ino, st.Unix.st_size, st.Unix.st_mtime,
+            st.Unix.st_ctime )
+    | exception Unix.Unix_error _ -> None
+  in
+  let current_db () =
+    let st = stat_of () in
+    match !db with
+    | Some db when st = !loaded_stat -> Ok db
+    | _ -> (
+        let loaded =
+          if Sys.file_exists db_path then
+            D.load_classified db_path
+          else begin
+            let fresh = D.open_db () in
+            ignore (D.kv_init fresh);
+            Ok fresh
+          end
+        in
+        match loaded with
+        | Ok fresh ->
+            db := Some fresh;
+            loaded_stat := st;
+            Ok fresh
+        | Error _ as e -> e)
+  in
+  let idle_s = fts_helper_idle_s () in
+  let last_activity = ref (Unix.gettimeofday ()) in
+  let idle_due () =
+    match idle_s with
+    | None -> false
+    | Some bound ->
+        Unix.gettimeofday () -. !last_activity >= bound
+  in
+  let wait_readable fd =
+    match idle_s with
+    | None -> true
+    | Some bound ->
+        let rec go () =
+          if idle_due () then false
+          else
+            match Unix.select [ fd ] [] [] 0.25 with
+            | [], _, _ -> go ()
+            | _ -> true
+            | exception Unix.Unix_error _ -> true
+        in
+        ignore bound;
+        go ()
+  in
+  (try Unix.unlink socket_path with Unix.Unix_error _ -> ());
+  let listen_fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  Fun.protect
+    ~finally:(fun () ->
+      (try Unix.close listen_fd with Unix.Unix_error _ -> ());
+      try Unix.unlink socket_path with Unix.Unix_error _ -> ())
+    (fun () ->
+      Unix.bind listen_fd (Unix.ADDR_UNIX socket_path);
+      Unix.listen listen_fd 16;
+      let rec accept_loop () =
+        if not (wait_readable listen_fd) then Ok ()
+        else
+          match Unix.accept listen_fd with
+          | exception Unix.Unix_error (Unix.EINTR, _, _) ->
+              accept_loop ()
+          | client_fd, _ ->
+              last_activity := Unix.gettimeofday ();
+              Fun.protect
+                ~finally:(fun () ->
+                  try Unix.close client_fd
+                  with Unix.Unix_error _ -> ())
+                (fun () ->
+                  let rec frame_loop () =
+                    if not (wait_readable client_fd) then ()
+                    else
+                      match Duck_serve.read_frame client_fd with
+                      | Ok None -> ()
+                      | Error e ->
+                          (try
+                             Duck_serve.write_frame client_fd
+                               [ "0"; "err";
+                                 D.error_kind_to_string e.kind;
+                                 e.message ]
+                           with Unix.Unix_error _ -> ())
+                      | Ok (Some (id :: op :: args)) ->
+                          last_activity := Unix.gettimeofday ();
+                          let reply =
+                            match current_db () with
+                            | Error _ as e -> e
+                            | Ok db ->
+                                try fts_apply_mgr mgr db op args
+                                with exn ->
+                                  Duck_serve.other
+                                    ("fts helper: "
+                                     ^ Printexc.to_string exn)
+                          in
+                          (match reply with
+                           | Ok payload ->
+                               Duck_serve.write_frame client_fd
+                                 (id :: "ok" :: payload)
+                           | Error e ->
+                               Duck_serve.write_frame client_fd
+                                 [ id; "err";
+                                   D.error_kind_to_string e.kind;
+                                   e.message ]);
+                          last_activity := Unix.gettimeofday ();
+                          frame_loop ()
+                      | Ok (Some _) -> ()
+                  in
+                  try frame_loop ()
+                  with Unix.Unix_error _ -> ());
+              (* no activity reset here: the idle
+                 bound runs from the last frame, so a
+                 held-open idle connection exits the
+                 helper one bound after its last op *)
+              accept_loop ()
+      in
+      accept_loop ())
+
+
 let serve db socket busy =
   match
     Duck_serve.serve ~db_path:db ~socket_path:socket
@@ -363,6 +707,15 @@ let run args =
       | "analyze", [ path; table ] -> analyze path (Some table)
       | "reindex", [ path ] -> reindex path None
       | "reindex", [ path; name ] -> reindex path (Some name)
+      | "fts-serve", [ db; socket ] -> (
+          (* phase 256: FTS helper process body,
+             spawned by the daemon (see Duck_serve) *)
+          match
+            fts_serve ~db_path:db
+              ~socket_path:socket
+          with
+          | Ok () -> 0
+          | Error e -> classified_exit e)
       | "serve", [ db; socket ] -> serve db socket 0
       | "serve", [ db; socket; "--busy-timeout-ms"; n ] -> (
           match int_of_string_opt n with

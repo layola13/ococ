@@ -578,7 +578,7 @@ let () =
     (D.table_row_count db2 "t" >= n_rows - 1 + 400 + 100);
 
   (* daemon-alone RSS budget guard (small fixture,
-     phase248 budget 4864KiB;守成不攻) *)
+     phase248 budget 5248KiB;守成不攻) *)
   let small_file = Filename.concat dir "small.duck" in
   let sdb = D.open_db () in
   must (D.create_table_classified sdb "t" [ "id"; "body" ]);
@@ -602,8 +602,8 @@ let () =
         | Some kib ->
             Printf.printf
               "bench251 daemon small idle VmHWM %dKiB\n%!" kib;
-            check "daemon small idle under 4864KiB budget"
-              (kib < 4864)
+            check "daemon small idle under 5248KiB budget"
+              (kib < 5248)
         | None -> check "daemon small VmHWM readable" false);
        ignore (Duck_serve.call c "shutdown" []);
        Duck_serve.close_client c

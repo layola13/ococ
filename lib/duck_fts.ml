@@ -1656,29 +1656,17 @@ let lazy_dir_count lz =
 (* Compare [token] with the blob slice at
    [off, off+len): negative/zero/positive as
    [String.compare token slice]. *)
+(* Phase 256: memcmp in C (Duck_db stubs); the
+   OCaml char loops paid a step per byte over the
+   20k-token directory scan at sidecar decode.
+   Ordering is [String.compare] on the slices,
+   pinned against it in the phase-256 test. *)
 let compare_token_slice raw off len token =
-  let n = String.length token in
-  let m = min len n in
-  let rec go i =
-    if i >= m then compare n len
-    else
-      let a = Char.code token.[i] in
-      let b = Char.code raw.[off + i] in
-      if a <> b then compare a b else go (i + 1)
-  in
-  go 0
+  D.token_slice_compare token raw off len
 
 (* Compare two blob slices as strings. *)
 let compare_slices raw off1 len1 off2 len2 =
-  let m = min len1 len2 in
-  let rec go i =
-    if i >= m then compare len1 len2
-    else
-      let a = Char.code raw.[off1 + i] in
-      let b = Char.code raw.[off2 + i] in
-      if a <> b then compare a b else go (i + 1)
-  in
-  go 0
+  D.slice_compare raw off1 len1 off2 len2
 
 (* Index of [token] in a sorted directory, or
    [None].  Consumed entries still occupy their
@@ -1806,6 +1794,17 @@ type index = {
      sync keep their row; the fetch condition is
      [rows_lazy && row = []]. *)
   mutable rows_lazy : bool;
+  (* Phase 256: doc [terms] are not consed during
+     lazy entry decode (36k conses on the first
+     phrase query of the 20k shape); they rebuild
+     from the materialized postings at
+     [materialize_postings] time, before any
+     [remove_doc] can need them.  Docs added by a
+     sync while deferred carry exact terms from
+     [add_doc]; the rebuild clears and re-derives
+     every doc's terms from postings, so the two
+     sources never double-count. *)
+  mutable terms_deferred : bool;
 }
 
 (* Installed where the lazy decoder lives; the
@@ -2268,7 +2267,8 @@ let empty_index ?(docs_hint = 64) ?(postings_hint = 64) name
     synced_rows = -1; scratch_pool = []; scratch_busy = false;
     cand_seen = Bytes.empty; cand_ids = [||];
     trust_stat = None; lazy_postings = None;
-    n_docs = 0; docs_lazy = false; rows_lazy = false }
+    n_docs = 0; docs_lazy = false; rows_lazy = false;
+    terms_deferred = false }
 
 (* ---- phase 254 compact sidecar encoding ----
 
@@ -2499,6 +2499,15 @@ let bc_f64 cur =
   done;
   Int64.float_of_bits !bits
 
+(* Phase 256: two-char hex per byte value, so
+   [bc_key] blits instead of indexing a digit
+   string twice per byte over 20k doc keys. *)
+let hex_pairs =
+  let hex = "0123456789abcdef" in
+  Array.init 256 (fun v ->
+      String.init 2 (fun i ->
+          hex.[if i = 0 then v lsr 4 else v land 15]))
+
 let bc_key cur =
   match bc_byte cur with
   | 0 -> bc_str cur
@@ -2506,12 +2515,10 @@ let bc_key cur =
       let raw = bc_bytes cur 16 in
       let occ = bc_varint cur in
       let occ_s = string_of_int occ in
-      let hex = "0123456789abcdef" in
       let out = Bytes.create (33 + String.length occ_s) in
       for i = 0 to 15 do
-        let v = Char.code raw.[i] in
-        Bytes.set out (2 * i) hex.[v lsr 4];
-        Bytes.set out (2 * i + 1) hex.[v land 15]
+        Bytes.blit_string hex_pairs.(Char.code raw.[i]) 0 out
+          (2 * i) 2
       done;
       Bytes.set out 32 '#';
       Bytes.blit_string occ_s 0 out 33 (String.length occ_s);
@@ -2555,8 +2562,14 @@ let decode_index_blob name blob =
       | Error _ -> raise Sidecar_bad
     in
     let n_slots = bounded (bc_varint cur) in
+    (* Phase 256: the docs map stays lazy, so its
+       hashtable starts small ([ensure_docs_hash]
+       builds it at first mutation sync); sizing it
+       for [n_slots] allocated a 20k-bucket table on
+       every embedded-first search.  Postings grow
+       by decoded token only. *)
     let idx =
-      empty_index ~docs_hint:n_slots ~postings_hint:1024 name
+      empty_index ~docs_hint:16 ~postings_hint:64 name
         table columns tokenizer
     in
     idx.docs_by_id <- Array.make (max 64 n_slots) None;
@@ -2616,6 +2629,7 @@ let decode_index_blob name blob =
     done;
     idx.docs_lazy <- true;
     idx.rows_lazy <- true;
+    idx.terms_deferred <- true;
     idx.next_did <- n_slots;
     let n_tokens = bounded (bc_varint cur) in
     (* Phase 254: directory only -- token -> entries
@@ -2749,6 +2763,14 @@ let decode_lazy_entries idx lz token offset =
     stamp.(did) <- epoch;
     let n_per_col = bounded (varint ()) in
     if n_per_col > 64 then raise Sidecar_bad;
+    (* Phase 256: the common entry shape is one
+       column with a handful of positions; the
+       one/two-position and one-column forms build
+       their lists directly instead of consing
+       reversed and paying [List.rev] per entry
+       (36k entries on the first phrase query).
+       Validation order and [Sidecar_bad] points
+       mirror the general form exactly. *)
     let rec read_positions n pos acc =
       if n = 0 then List.rev acc
       else begin
@@ -2763,27 +2785,76 @@ let decode_lazy_entries idx lz token offset =
         read_positions (n - 1) pos (pos :: acc)
       end
     in
+    let read_positions_fast n =
+      if n = 1 then [ varint () ]
+      else if n = 2 then begin
+        let first = varint () in
+        let delta = varint () in
+        if delta < 1 then raise Sidecar_bad;
+        [ first; first + delta ]
+      end
+      else read_positions n 0 []
+    in
     let rec read_per_col n acc =
       if n = 0 then List.rev acc
       else begin
         let col = varint () in
         if col >= max 1 lz.lz_ncols then raise Sidecar_bad;
         let n_pos = bounded (varint ()) in
-        let positions = read_positions n_pos 0 [] in
+        let positions = read_positions_fast n_pos in
         read_per_col (n - 1) ((col, positions) :: acc)
       end
     in
-    let per_col = read_per_col n_per_col [] in
+    let read_per_col_fast n =
+      if n = 1 then begin
+        let col = varint () in
+        if col >= max 1 lz.lz_ncols then raise Sidecar_bad;
+        let n_pos = bounded (varint ()) in
+        [ (col, read_positions_fast n_pos) ]
+      end
+      else read_per_col n []
+    in
+    let per_col = read_per_col_fast n_per_col in
     let key =
       match docs_by_id.(did) with
       | Some doc ->
-          doc.terms <- token :: doc.terms;
+          (* phase 256: terms rebuild at
+             materialize time (see [terms_deferred]) *)
+          if not idx.terms_deferred then
+            doc.terms <- token :: doc.terms;
           doc.key
       | None -> Printf.sprintf "\000orphan%d" did
     in
     entries := (key, did, per_col) :: !entries
   done;
   !entries
+
+(* Phase 256: re-derive every doc's [terms] from
+   the materialized postings (the deferred-terms
+   rebuild).  Clearing first makes docs added by a
+   sync while deferred exact too: their entries
+   are in the same postings cells.  Orphan dids
+   from a damaged sidecar have no doc and are
+   skipped, as at decode. *)
+let rebuild_terms idx =
+  if idx.terms_deferred then begin
+    Array.iter
+      (function
+        | Some doc -> doc.terms <- []
+        | None -> ())
+      idx.docs_by_id;
+    Hashtbl.iter
+      (fun token cell ->
+        List.iter
+          (fun (_key, did, _per_col) ->
+            if did < Array.length idx.docs_by_id then
+              match idx.docs_by_id.(did) with
+              | Some doc -> doc.terms <- token :: doc.terms
+              | None -> ())
+          !cell)
+      idx.postings;
+    idx.terms_deferred <- false
+  end
 
 (* Postings for [token], decoding lazily on first
    use.  A crafted blob whose entries fail to decode
@@ -2809,11 +2880,16 @@ let postings_of idx token =
                 Some cell
               with Sidecar_bad ->
                 idx.lazy_postings <- None;
+                (* terms must not stay deferred past
+                   the lazy state: rebuild from what
+                   decoded, so a later removal never
+                   trusts an empty term list *)
+                rebuild_terms idx;
                 None)))
 
 let materialize_postings idx =
   match idx.lazy_postings with
-  | None -> ()
+  | None -> rebuild_terms idx
   | Some lz ->
       let tokens =
         List.map (fun (token, _, _) -> token)
@@ -2821,7 +2897,8 @@ let materialize_postings idx =
       in
       List.iter (fun token -> ignore (postings_of idx token))
         tokens;
-      idx.lazy_postings <- None
+      idx.lazy_postings <- None;
+      rebuild_terms idx
 
 let () = materialize_postings_hook := materialize_postings
 
@@ -3388,7 +3465,11 @@ let release_scratch idx info =
         if did < Array.length scratch.s_occ then
           scratch.s_occ.(did) <- []
       done;
-      if List.length idx.scratch_pool < 8 then
+      (* phase 256: evaluations serialize on the
+     manager mutex, so two retained scratches
+     cover re-entrancy; eight retained ~8x the
+     did-sized buffers in daemon RSS for nothing *)
+  if List.length idx.scratch_pool < 2 then
         idx.scratch_pool <- scratch :: idx.scratch_pool
 
 (* [filter] is [None] (all indexed columns) or the

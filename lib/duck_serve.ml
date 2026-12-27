@@ -504,6 +504,15 @@ type server = {
      the pool list only, never a read. *)
   snap_m : Mutex.t;
   mutable snap_pool : snap_generation list;
+  (* Phase 256: FTS helper process delegation
+     (see [fts_helper_call]).  [fts_helper_m]
+     serializes helper use (one connection, the
+     manager mutex in the helper serializes sync
+     anyway); the fd/id are the live connection,
+     [None] when no helper is connected. *)
+  fts_helper_m : Mutex.t;
+  mutable fts_helper_fd : Unix.file_descr option;
+  mutable fts_helper_next_id : int;
 }
 
 let daemon_idle_timeout_s () =
@@ -1256,9 +1265,9 @@ let fts_weights_of_string spec =
     in
     go [] parts
 
-let fts_payload srv name query limit signed weights =
+let fts_payload_mgr mgr db name query limit signed weights =
   match
-    Duck_fts.search_weighted srv.fts srv.db name query limit weights
+    Duck_fts.search_weighted mgr db name query limit weights
   with
   | Error _ as e -> e
   | Ok (ncols, hits) ->
@@ -1289,8 +1298,8 @@ let fts_text_payload result =
                 :: (List.map cell_to_field row @ [ text ]))
               hits)
 
-let fts_stats_payload srv name =
-  match Duck_fts.stats srv.fts srv.db name with
+let fts_stats_payload_mgr mgr db name =
+  match Duck_fts.stats mgr db name with
   | Error _ as e -> e
   | Ok s ->
       Ok
@@ -1301,6 +1310,12 @@ let fts_stats_payload srv name =
           s.Duck_fts.source;
           (if s.Duck_fts.persisted then "1" else "0");
           Duck_fts.string_of_tokenizer s.Duck_fts.tokenizer ]
+
+let fts_payload srv name query limit signed weights =
+  fts_payload_mgr srv.fts srv.db name query limit signed weights
+
+let fts_stats_payload srv name =
+  fts_stats_payload_mgr srv.fts srv.db name
 
 (* Phase 194 keyed reads.  [row_get table nkeys
    (col cell)...] answers ["0"] when no row matches
@@ -3726,9 +3741,26 @@ let group_write srv op args =
 let is_snapshot_read_op = function
   | "kv_get" | "kv_scan" | "row_get" | "row_get_many"
   | "row_exists_many" | "lookup_many" | "list_key_hashes"
-  | "stats" | "lease_get" | "claim_get" ->
+  | "stats" | "lease_get" | "claim_get"
+  (* Phase 256: [fts_list] reads only the registry
+     table, so it is snapshot-safe as-is.  [row_list]
+     joins under a row-count gate in
+     [snapshot_read]: [select_all] materializes the
+     table inside the generation, so an unbounded
+     list would pin a whole table per pool
+     generation in daemon RSS; past the gate the
+     locked path serves it exactly as before.
+     Qualified/attached reads stay locked (the
+     attach registry lives on the live db value,
+     a snapshot load has none) and FTS search stays
+     locked (manager sync + sidecar persist are
+     keyed to the live db value; a per-generation
+     manager would race the shared sidecar). *)
+  | "fts_list" | "row_list" ->
       true
   | _ -> false
+
+let snap_row_list_max_rows = 8192
 
 let snap_pool_cap () =
   match Sys.getenv_opt "OPENCODE_DUCK_SNAP_POOL" with
@@ -3846,6 +3878,17 @@ let snapshot_read srv op args =
                    in
                    match db with
                    | None -> None
+                   | Some db
+                     when op = "row_list"
+                          && (match args with
+                              | [ table ] ->
+                                  D.table_row_count db table
+                                  > snap_row_list_max_rows
+                              | _ -> true) ->
+                       (* over the gate (or malformed
+                          args, whose error shape the
+                          locked path owns): fall back *)
+                       None
                    | Some db ->
                        let result =
                          try
@@ -3869,6 +3912,71 @@ let snapshot_read srv op args =
                             else None)))
     in
     attempt 3
+
+(* Phase 256: FTS helper process isolation.
+   Daemon FTS after writes peaked at 65-67MB
+   VmHWM (phase255 write-first shape): the index
+   sync/build materializes docs + postings in the
+   daemon, and the manager retains them, so both
+   the peak and the steady RSS carry the index
+   for the daemon's life -- against a sqlite
+   process that never builds an in-memory index.
+   Sidecar mmap would not fix that (the sidecar
+   is ~2.3MB; the peak is the decoded/built
+   index), so FTS search-class ops delegate to a
+   long-lived helper process ([duck fts-serve],
+   same binary) that owns the manager and exits
+   after an idle bound, returning its pages to
+   the OS.  The daemon's VmHWM then never carries
+   the index build; total process-tree RSS during
+   an FTS burst is daemon + helper, honestly
+   higher than in-process, and steady state after
+   the idle bound is the daemon alone.
+
+   Semantics: the helper loads the acked file
+   state and reloads when its stat moves, exactly
+   the snapshot-generation terms point reads use
+   (read-your-writes for acked writes; a search
+   racing an unacked writer sees the last acked
+   generation, WAL-like, where the locked path
+   queued behind the writer).  Delegation is
+   refused -- in-process path unchanged -- for
+   sealed mains, attached schemas (the attach
+   registry lives on the live db value), a dirty
+   (unacked) daemon state, transaction sessions
+   and batch frames (dispatch never routes those
+   here), and when OPENCODE_DUCK_FTS_HELPER=off.
+   Any helper spawn/connect/protocol failure
+   falls back to the in-process path for that
+   op; the helper never writes the db file (the
+   sidecar cache persist is the same atomic
+   temp+rename the daemon manager did, and its
+   trust-stat checks guard cross-generation
+   races).  [fts_create] refresh stays in the
+   daemon (the registry row is not in the file
+   until the create ack saves), so a create on a
+   large table still builds in-process once;
+   [fts_drop] forget is daemon-local and the
+   helper re-checks definitions per query. *)
+
+let is_fts_helper_op = function
+  | "fts_search" | "fts_bm25" | "fts_snippet"
+  | "fts_highlight" | "fts_stats" ->
+      true
+  | _ -> false
+
+(* Phase 256: delegation body lives in Duck_cli
+   (cold text pages in the daemon; idle VmHWM
+   budget) and registers here at module init.
+   [None] hook = in-process path. *)
+let fts_helper_hook :
+    (server ->
+     string ->
+     string list ->
+     (string list, D.classified_error) result option)
+    ref =
+  ref (fun _srv _op _args -> None)
+
 
 let dispatch srv session op args =
   (* Phase 255: FTS ops carry the daemon's memory
@@ -3971,6 +4079,13 @@ let dispatch srv session op args =
           with exn ->
             ignore (reload srv);
             raise exn)
+  | _ when is_fts_helper_op op -> (
+      (* phase 256: helper isolation, in-process
+         fallback (see [fts_helper_call]) *)
+      match !fts_helper_hook srv op args with
+      | Some result -> result
+      | None ->
+          with_read srv.rw (fun () -> apply_op srv op args))
   | _ when is_snapshot_read_op op -> (
       match snapshot_read srv op args with
       | Some result -> result
@@ -4730,7 +4845,9 @@ let serve ~db_path ~socket_path ~busy_timeout_ms ~max_clients
               gc_last_batch = 0;
               gc_checkpoint_running = false;
               stat_checkpoint_ms = 0; gc_evict_mark = 0;
-              snap_m = Mutex.create (); snap_pool = [] }
+              snap_m = Mutex.create (); snap_pool = [];
+              fts_helper_m = Mutex.create ();
+              fts_helper_fd = None; fts_helper_next_id = 1 }
           in
           match reload srv with
           | Error _ as e -> e
