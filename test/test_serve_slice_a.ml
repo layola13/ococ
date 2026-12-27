@@ -251555,5 +251555,792 @@ finish") reqh with
         "{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},{\"type\":\"text\",\"text\":\"cap621\"}]}";
         "{\"model\":\"m621\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f621\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"none\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":false}" ]))
   ;
+  (* D622 Provider_gemini thirty-seventh deep
+     boundary remainder (self-select): rotation
+     D619 gemini thirty-sixth/D620 ai_core
+     thirty-seventh/D621 openai thirty-sixth;
+     explore measured Provider_gemini 1117 lines
+     with thirty-six prior faces still has a
+     full remainder (180/256 values differ from
+     D619 after rotation numeric normalization,
+     generic-numeric 164/256), so Provider_gemini
+     thirty-seventh is taken. Pins flipped
+     spellings/shapes (622/1244 numerics, gen622
+     flips 215/215 gen574 pairs forward a->b):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D619 spellings.
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256
+     values). Residuals pinned as-is for muse
+     ruling: see report.md. *)
+  (let module M622 = struct
+   module G622 = Provider_gemini let js622 = Provider_openai.json_to_string let obj622 f622 = Message.Object f622
+   let str622 s622 = Message.String s622 let b622 = string_of_bool
+   let asset622 source622 media_type622 : Ai_core.Media.asset = { source = source622; media_type = media_type622 }
+   let url622 url media_type622 = asset622 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type622 let ref622 provider id media_type622 =
+   asset622 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type622 let b64_622 data media_type622 =
+   asset622 (Ai_core.Media.Base64 { data; media_type = media_type622 }) media_type622
+   let bytes622 data media_type622 = asset622 (Ai_core.Media.Bytes { data; media_type = media_type622 })
+   media_type622 let try622 f622 = try js622 (f622 ()) with Failure m622 -> "Failure: " ^ m622
+   let req622 ?(model622 = "gemini-3-pro") msgs622 =
+   G622.default_request ~provider:"google" ~model:model622 msgs622 let contents622 ?model622 msgs622 =
+   js622 (Message.Array (G622.lower_contents (req622 ?model622 msgs622))) let call622 id622 name622 ?signature622
+   ?(input622 = obj622 [ ("a", Message.Int 1) ]) () : G622.tool_call =
+   { id = id622; name = name622; input = input622; signature = signature622 }
+   let asst622 ?(text622 = "") ?text_signature622 ?reasoning622 ?reasoning_signature622 ?(tool_calls622 = []) () =
+   G622.Assistant { text = text622; text_signature = text_signature622;
+   reasoning = reasoning622; reasoning_signature = reasoning_signature622; tool_calls = tool_calls622 }
+   let mcp622 asset622 = Ai_core.Content_part.Media { asset = asset622; filename = None; native = None }
+   let tcp622 t622 = Ai_core.Content_part.Text t622 let tool622 name622 : G622.tool =
+   Provider_openai.make_tool ~name:name622 ~description:("d-" ^ name622)
+   ~input_schema:(obj622 [ ("type", str622 "object") ]) () let err622 (e622 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e622.problem e622.message
+   (match e622.status with None -> "-" | Some i622 -> string_of_int i622) (Option.value e622.code ~default:"-")
+   (Option.value e622.body ~default:"-") (Option.value e622.cause ~default:"-") let native622 = function
+   | None -> "None" | Some l622 -> String.concat "," (List.map (fun (k622, v622) -> k622 ^ "=" ^ js622 v622) l622)
+   let usage622 = function | None -> "None" | Some u622 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u622.Turn.inputTokens with
+   | None -> "-" | Some f622 -> string_of_float f622) (match u622.outputTokens with
+   | None -> "-" | Some f622 -> string_of_float f622) (match u622.nonCachedInputTokens with
+   | None -> "-" | Some f622 -> string_of_float f622) (match u622.cacheReadInputTokens with
+   | None -> "-" | Some f622 -> string_of_float f622) (match u622.reasoningTokens with
+   | None -> "-" | Some f622 -> string_of_float f622) (match u622.totalTokens with
+   | None -> "-" | Some f622 -> string_of_float f622) (match u622.cost_usd with
+   | None -> "-" | Some f622 -> string_of_float f622) (Option.value u622.cost_source ~default:"-")
+   let norm_id622 id622 = if String.length id622 > 5 && String.sub id622 0 5 = "tool_" then "tool_GEN" else id622
+   let ev622 = function | Turn.Text_start t622 -> "Text_start " ^ t622.id | Turn.Text_delta t622 ->
+   "Text_delta " ^ t622.id ^ " " ^ t622.text ^ " native=" ^ native622 t622.native
+   | Turn.Text_end t622 -> "Text_end " ^ t622.id ^ " native=" ^ native622 t622.native
+   | Turn.Reasoning_start t622 -> "Reasoning_start " ^ t622.id | Turn.Reasoning_delta t622 ->
+   "Reasoning_delta " ^ t622.id ^ " " ^ t622.text ^ " native=" ^ native622 t622.native | Turn.Reasoning_end t622 ->
+   "Reasoning_end " ^ t622.id ^ " native=" ^ native622 t622.native | Turn.Tool_call t622 ->
+   "Tool_call " ^ norm_id622 t622.id ^ " " ^ t622.name ^ " " ^ js622 t622.input
+   ^ " native=" ^ native622 t622.native | Turn.Finish t622 ->
+   "Finish " ^ Turn.finish_reason_to_string t622.finish.reason
+   ^ " raw=" ^ Option.value t622.finish.raw ~default:"-" ^ " usage=" ^ usage622 t622.usage
+   ^ " native=" ^ native622 t622.native | Turn.Raw r622 -> "Raw " ^ js622 r622 | _ -> "Other" let evs622 = function
+   | Error e622 -> "Error " ^ err622 e622 | Ok es622 -> Printf.sprintf "Ok[%d] %s" (List.length es622)
+   (String.concat " | " (List.map ev622 es622))
+   let step1_622 payload622 = evs622 (G622.step (G622.create_parser ()) payload622) let seq622 payloads622 =
+   let parser622 = G622.create_parser () in
+   let steps622 = List.map (fun p622 -> evs622 (G622.step parser622 p622)) payloads622 in
+   String.concat " ;; " steps622 ^ " ;; finish: " ^ evs622 (Ok (G622.finish_events parser622))
+   let seqnr622 items622 = let parser622 = G622.create_parser () in let steps622 = List.map (fun item622 ->
+   match item622 with | `S s622 -> evs622 (G622.step parser622 s622)
+   | `N -> "next:" ^ evs622 (Ok (G622.next_request parser622))) items622 in String.concat " ;; " steps622
+   ^ " ;; finish: " ^ evs622 (Ok (G622.finish_events parser622)) let cand622 parts622 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts622 let gen622 r622 =
+   js622 (Option.value (G622.generation_config r622) ~default:Message.Null)
+   let body622 r622 = js622 (G622.body r622) let contains622 needle622 hay622 =
+   let n622 = String.length needle622 and h622 = String.length hay622 in let rec go622 i622 = i622 + n622 <= h622
+   && (String.sub hay622 i622 n622 = needle622 || go622 (i622 + 1)) in go622 0 let collected622 = ref []
+   let p622 _label622 value622 = let buf622 = Buffer.create (String.length value622) in String.iter (function
+   | '\n' -> Buffer.add_string buf622 "\\n" | '\t' -> Buffer.add_string buf622 "\\t"
+   | '\r' -> Buffer.add_string buf622 "\\r" | c622 -> Buffer.add_char buf622 c622) value622;
+   collected622 := Buffer.contents buf622 :: !collected622
+   let () =
+   (* A path consts (8) *)
+   p622 "path slash" (G622.path "m622;x"); p622 "path paren" (G622.path "m622(y)");
+   p622 "path star" (G622.path "m622&x"); p622 "path dquote" (G622.path "m622%q");
+   p622 "path models nested" (G622.path "models//m622");
+   p622 "consts base sentinel min" (G622.skip_thought_signature_validator ^ "|" ^ string_of_int (G622.min_thinking_budget + 1244)
+   ^ "|" ^ G622.default_base_url);
+   p622 "native keys order" (String.concat ";" (List.rev G622.native_keys));
+   p622 "lower starts edges" (G622.lower "GeMiNi622" ^ " " ^ b622 (G622.starts_with "gemini-622" "gemini")
+   ^ " " ^ b622 (G622.starts_with "" "") ^ " " ^ b622 (G622.starts_with "g622" "g622x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p622 ("routes " ^ m) (b622 (G622.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.622"; "gemini-2.5-pro-622x"; "gemini-2.5-flash_622"; "gemini-2.5;622";
+   "gemini-2.5,622"; "gemini-2.5(622)"; "gemini-2.5[622]"; "gemini-2.5<622>";
+   "gemini-2.5.6221"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash622"; "gemini-live622-2.5"; "Gemini-2.5-Pro622"; "gemini-2.5\t622" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p622 ("omits " ^ m) (b622 (G622.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-622x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-622-pro"; "gemma-6"; "gemini-1244"; "gemini-622 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro622"; "gemini-live-3-pro-622" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p622 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G622.fit_thinking_budget b m)))
+   [ (1244, Some 622); (622, Some 1244); (622, Some 576); (622, Some 566);
+   (32768, None); (32767, None); (-622, Some 622); (5, Some 622);
+   (622, Some (-1244)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p622 "escape quotes" (G622.escape_system_update_text "\"622\"&<>");
+   p622 "escape double amp" (G622.escape_system_update_text "&quot;622&quot;");
+   p622 "wrap space only" (String.escaped (G622.wrap_system_update " \t "));
+   p622 "wrap crlf" (String.escaped (G622.wrap_system_update "\ra622\nb622"));
+   p622 "text part sig empty" (js622 (G622.text_part ~signature:" " "v622 "));
+   p622 "text part empty sig" (js622 (G622.text_part ~signature:"s622" ""));
+   p622 "lower tool schema string" (js622 (G622.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str622 "622" ]) ())));
+   p622 "lower tool schema null" (js622 (G622.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p622 "lower tool schema float" (js622 (G622.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str622 "622") ())));
+   p622 "tool config required" (js622 (G622.lower_tool_config (G622.Function "f622 ")));
+   p622 "tool config none" (js622 (G622.lower_tool_config G622.Auto));
+   p622 "tool config function spaces" (js622 (G622.lower_tool_config (G622.Function " f622")));
+   p622 "escape unicode lt" (G622.escape_system_update_text "\240\159\152\128&622");
+   p622 "wrap nested tags" (G622.wrap_system_update "<<622>>");
+   p622 "lower tool desc empty" (js622 (G622.lower_tool
+   (Provider_openai.make_tool ~name:"f622" ~description:"" ~input_schema:(obj622 [ ("type", str622 "string622") ]) ())));
+   p622 "lower content part text" (js622 (G622.lower_content_part (tcp622 " ")));
+   (* F media part (16) *)
+   p622 "media video Gs mixed" (try622 (fun () -> G622.media_part (url622 "gs://b622/v622.avi" "video/x-msvideo")));
+   p622 "media image https url" (try622 (fun () -> G622.media_part (url622 "https://h622/i622.gif?x=622" "image/gif")));
+   p622 "media pdf http url" (try622 (fun () -> G622.media_part (url622 "http://h622/a622.wav" "audio/wav")));
+   p622 "media data uri video" (try622 (fun () -> G622.media_part (url622 "data:audio/mpeg;base64,AA622" "audio/mpeg")));
+   p622 "media ref google video" (try622 (fun () -> G622.media_part (ref622 "google" "files/622" "image/png")));
+   p622 "media bytes wav" (try622 (fun () -> G622.media_part (bytes622 "\137PNG622" "image/png")));
+   p622 "media b64 pdf" (try622 (fun () -> G622.media_part (b64_622 "AA622" "application/json")));
+   p622 "media url audio mp3" (try622 (fun () -> G622.media_part (url622 "gs://b622/a622.mp3" "audio/mpeg")));
+   p622 "media type svg" (try622 (fun () -> G622.media_part (b64_622 "AA622" "image/bmp")));
+   p622 "media type empty" (try622 (fun () -> G622.media_part (b64_622 "====" "image/png")));
+   p622 "media type slash only" (try622 (fun () -> G622.media_part (b64_622 "AA622" "/png")));
+   p622 "media bytes empty video" (try622 (fun () -> G622.media_part (bytes622 "" "audio/ogg")));
+   p622 "media ref other provider" (try622 (fun () -> G622.media_part (ref622 "anthropic" "file-622" "application/pdf")));
+   p622 "media gs pdf url" (try622 (fun () -> G622.media_part (url622 "gs://b622/d622.csv" "text/csv")));
+   p622 "media b64 webp" (try622 (fun () -> G622.media_part (b64_622 "AA622" "image/x-icon")));
+   p622 "media video gs query" (try622 (fun () -> G622.media_part (url622 "gs://b622/v622.mp4?x=622#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p622 "contents system only" (contents622 [ G622.System "s622"; G622.System "t622"; G622.System "u622" ]);
+   p622 "contents user assistant" (contents622 [ G622.User "u622"; G622.User "v622" ]);
+   p622 "contents reasoning sig" (contents622 [ asst622 ~reasoning622:"r622" () ]);
+   p622 "contents text sig reasoning sig" (contents622 [ asst622 ~text622:"t622" ~reasoning622:"r622" () ]);
+   p622 "contents user content media only" (contents622
+   [ G622.User_content [ mcp622 (b64_622 "AA622" "image/png"); tcp622 "x622" ] ]);
+   p622 "contents assistant content text only" ((try contents622 [ G622.Assistant_content [ mcp622 (b64_622 "AA622" "image/png") ] ] with Failure m622 -> "Failure: " ^ m622));
+   p622 "contents result then assistant" (contents622
+   [ G622.Tool_result { id = "c622"; name = "f"; content = "r622" }; asst622 ~text622:"a622" () ]);
+   p622 "contents system user system user" (contents622
+   [ G622.System "s622"; asst622 ~text622:"a622" (); G622.System "t622" ]);
+   p622 "contents reasoning sig only empty" (contents622 [ asst622 ~text_signature622:"ts622" ~reasoning_signature622:"rs622" () ]);
+   p622 "contents empty assistant" (contents622 [ G622.User "" ]);
+   p622 "contents user spaces" (contents622 [ G622.System "" ]);
+   p622 "contents system tab merge" (contents622 [ G622.User "\r622\t" ]);
+   p622 "contents two results diff" (contents622
+   [ G622.Tool_result { id = "c1"; name = "f"; content = "r622" };
+   G622.Tool_result { id = "c2"; name = "f"; content = "s622" } ]);
+   p622 "contents user content empty" (contents622 [ G622.User_content [] ]);
+   p622 "contents assistant content empty" (contents622 [ G622.Assistant_content [] ]);
+   p622 "contents live3 call keep" (contents622 ~model622:"gemini-4-pro"
+   [ asst622 ~tool_calls622:[ call622 "id622" "f" () ] () ]);
+   p622 "contents gemini2 call omit" (contents622 ~model622:"gemini-2-flash"
+   [ asst622 ~tool_calls622:[ call622 "id622" "f" () ] () ]);
+   p622 "contents user emoji" (contents622 [ G622.System "\240\159\152\128622 & \"q\"" ]);
+   p622 "contents system tags" (contents622 [ G622.User " 622 " ]);
+   p622 "contents assistant text spaces" (contents622 [ asst622 ~reasoning622:"\n622\t" () ]);
+   (* H calls results tool content (24) *)
+   p622 "calls four unsigned" (contents622 [ asst622 ~tool_calls622:
+   [ call622 "c1" "a" ~signature622:"s1" (); call622 "c2" "b" ~signature622:"s2" () ] () ]);
+   p622 "calls signed first only" (contents622 [ asst622 ~tool_calls622:
+   [ call622 "c1" "a" (); call622 "c2" "b" (); call622 "c3" "c" ~signature622:"s622" () ] () ]);
+   p622 "calls signed last only" (contents622 [ asst622 ~tool_calls622:
+   [ call622 "c1" "a" ~signature622:" " (); call622 "c2" "b" ~signature622:"\t" () ] () ]);
+   p622 "call input string" (contents622 [ asst622 ~tool_calls622:[ call622 "c622" "f" ~input622:(str622 "622") () ] () ]);
+   p622 "call input int" (contents622 [ asst622 ~tool_calls622:[ call622 "c622" "f" ~input622:(Message.Int 622) () ] () ]);
+   p622 "call input bool" (contents622 [ asst622 ~tool_calls622:[ call622 "c622" "f" ~input622:(Message.Bool true) () ] () ]);
+   p622 "call input nested array" (contents622 [ asst622 ~tool_calls622:[ call622 "c622" "f"
+   ~input622:(Message.Array [ Message.Int 622; str622 "x622" ]) () ] () ]);
+   p622 "result spaces content" (contents622 [ G622.Tool_result { id = "c622"; name = "f"; content = " " } ]);
+   p622 "result json like" (contents622 [ G622.Tool_result { id = "c622"; name = "f"; content = "{\"x\":622}" } ]);
+   p622 "results same id diff name" (contents622
+   [ G622.Tool_result { id = "c622"; name = "f"; content = "r622" };
+   G622.Tool_result { id = "c622"; name = "g"; content = "r622" } ]);
+   p622 "tool content media only modern" (contents622 [ G622.Tool_result_content { id = "c622"; name = "f";
+   content = [ mcp622 (b64_622 "AA622" "image/png") ] } ]);
+   p622 "tool content legacy text only" (contents622 ~model622:"gemini-2.5-pro"
+   [ G622.Tool_result_content { id = "c622"; name = "f"; content = [ tcp622 "a622"; mcp622 (b64_622 "AA622" "image/png") ] } ]);
+   p622 "pending flush by user" ((try contents622 [ G622.Tool_result_content { id = "c622"; name = "f";
+   content = [ mcp622 (url622 "gs://b622/v622.mp4" "video/mp4") ] }; asst622 ~text622:"next622" () ] with Failure m622 -> "Failure: " ^ m622));
+   p622 "pending flush by result" (contents622 [ G622.Tool_result_content { id = "c622"; name = "f";
+   content = [ mcp622 (b64_622 "AA622" "image/png") ] };
+   G622.User "u622" ]);
+   p622 "result omit gemini2" (contents622 ~model622:"gemini-2.5-flash"
+   [ G622.Tool_result { id = "c622"; name = "f"; content = "r622" } ]);
+   p622 "result keep gemini3" (contents622 ~model622:"gemini-4-pro"
+   [ G622.Tool_result { id = "c622"; name = "f"; content = "r622" } ]);
+   p622 "call name unicode" (contents622 [ asst622 ~tool_calls622:[ call622 "c622" "f622/g" () ] () ]);
+   p622 "call id spaces" (contents622 [ asst622 ~tool_calls622:[ call622 " c622 " "f622" () ] () ]);
+   p622 "result name empty" (contents622 [ G622.Tool_result { id = "c622"; name = ""; content = "r622" } ]);
+   p622 "tool content three texts" (contents622 [ G622.Tool_result_content { id = "c622"; name = "f";
+   content = [ mcp622 (b64_622 "AA622" "image/png"); mcp622 (b64_622 "BB622" "image/jpeg") ] } ]);
+   p622 "tool content media text media" (contents622 [ G622.Tool_result_content { id = "c622"; name = "f";
+   content = [ tcp622 "pre622"; mcp622 (b64_622 "AA622" "image/png") ] } ]);
+   p622 "tool content legacy bytes text" ((try contents622 ~model622:"gemini-2.5-flash"
+   [ G622.Tool_result_content { id = "c622"; name = "f"; content =
+   [ tcp622 "head622"; mcp622 (url622 "gs://b622/a622.mp3" "audio/mpeg") ] } ] with Failure m622 -> "Failure: " ^ m622));
+   p622 "tool content modern ref inline" ((try contents622 [ G622.Tool_result_content { id = "c622"; name = "f";
+   content = [ mcp622 (ref622 "google" "files/622" "image/png"); tcp622 "cap622" ] } ] with Failure m622 -> "Failure: " ^ m622));
+   p622 "calls text reasoning calls" (contents622 [ asst622 ~text622:"t622"
+   ~tool_calls622:[ call622 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req622 [ G622.User "hi622" ] in
+   p622 "gen temp zero" (gen622 { req0 with temperature = Some 0.622 });
+   p622 "gen temp negative" (gen622 { req0 with temperature = Some (-1.) });
+   p622 "gen top p one" (gen622 { req0 with top_p = Some 1. });
+   p622 "gen top k zero" (gen622 { req0 with top_k = Some 0 });
+   p622 "gen seed negative" (gen622 { req0 with seed = Some (-622) });
+   p622 "gen max zero" (gen622 { req0 with max_tokens = Some 0 });
+   p622 "gen penalties zero" (gen622 { req0 with frequency_penalty = Some (-0.622); presence_penalty = Some 0.622 });
+   p622 "gen stop empty list" (gen622 { req0 with stop = Some [ ""; "" ] });
+   p622 "gen stop one empty" (gen622 { req0 with stop = Some [ "a622"; "a622"; "b622" ] });
+   p622 "gen budget zero" (gen622 { req0 with options = { G622.default_options with thinking_config =
+   Some { G622.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p622 "gen budget negative" (gen622 { req0 with options = { G622.default_options with thinking_config =
+   Some { G622.thinking_budget = Some (-622); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p622 "gen include false" (gen622 { req0 with options = { G622.default_options with thinking_config =
+   Some { G622.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p622 "gen level high" (gen622 { req0 with options = { G622.default_options with thinking_config =
+   Some { G622.thinking_budget = None; include_thoughts = None; thinking_level = Some "low622" } } });
+   p622 "gen level High caps" (gen622 { req0 with options = { G622.default_options with thinking_config =
+   Some { G622.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p622 "gen level empty" (gen622 { req0 with options = { G622.default_options with thinking_config =
+   Some { G622.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p622 "body cached spaces" (body622 { req0 with options = { G622.default_options with cached_content = Some "cachedContents/abc622" } });
+   p622 "body tier flex" (body622 { req0 with options = { G622.default_options with service_tier = Some "flex622" } });
+   p622 "body tier unknown" (body622 { req0 with options = { G622.default_options with service_tier = Some "priority" } });
+   p622 "body labels empty key val" (body622 { req0 with options = { G622.default_options with
+   labels = [ ("", "v622"); ("k622", "") ] } });
+   p622 "body safety array" (body622 { req0 with options = { G622.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p622 "body safety null" (body622 { req0 with options = { G622.default_options with
+   safety_settings = Some Message.Null } });
+   p622 "body safety int" (body622 { req0 with options = { G622.default_options with
+   safety_settings = Some (Message.Int 622) } });
+   p622 "body system one empty" (body622 { req0 with system = [ ""; "" ] });
+   p622 "body tools two" (body622 { req0 with tools = [ tool622 "f622"; tool622 "g622" ] });
+   p622 "body choice required no tools" (body622 { req0 with tool_choice = Some G622.Auto });
+   p622 "body choice auto tools" (body622 { req0 with tools = [ tool622 "f622" ]; tool_choice = Some (G622.Function "f622") });
+   p622 "body model legacy" (body622 (req622 ~model622:"gemini-2.0-flash" [ G622.User "hi622" ]));
+   p622 "gen all fields" (gen622 { req0 with max_tokens = Some 1244; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 622; stop = Some [ "x622" ] });
+   (* J error of event (16) *)
+   let eoe s = err622 (G622.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p622 "err code 400 plain" (eoe {|{"error":{"message":"ia622","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p622 "err code 401" (eoe {|{"error":{"message":"ua622","code":401,"status":"UNAUTHENTICATED"}}|});
+   p622 "err code 403 plain" (eoe {|{"error":{"message":"pd622","code":403}}|});
+   p622 "err code 429 plain" (eoe {|{"error":{"message":"rl622","code":429}}|});
+   p622 "err code 500 plain" (eoe {|{"error":{"message":"int622","code":500}}|});
+   p622 "err code 502" (eoe {|{"error":{"message":"bg622","code":502}}|});
+   p622 "err code 503 no status" (eoe {|{"error":{"message":"de622","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p622 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc622","code":499}}|});
+   p622 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p622 "err code string numeric" (eoe {|{"error":{"message":"m622","code":"429"}}|});
+   p622 "err code float" (eoe {|{"error":{"message":"m622","code":400.5}}|});
+   p622 "err null fields" (eoe {|{"error":[]}|});
+   p622 "err empty object" (eoe {|{"error":622}|});
+   p622 "err details message" (eoe {|{"error":{"message":"m622","code":400,"details":[{"x":622}]}}|});
+   p622 "err status lowercase" (eoe {|{"error":{"message":"m622","code":400,"status":"invalid_argument"}}|});
+   p622 "err top level string" (eoe {|"e622"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G622.map_finish_reason r tc) in
+   p622 "fin stop no tools" (fin (Some "STOP") false);
+   p622 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p622 "fin safety no tools" (fin (Some "SAFETY") true);
+   p622 "fin recitation" (fin (Some "RECITATION") false);
+   p622 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p622 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p622 "fin spii" (fin (Some "SPII") false);
+   p622 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p622 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p622 "fin other" (fin (Some "OTHER") false);
+   p622 "fin unspecified no tools" (fin None false);
+   p622 "terminal stop" (match G622.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p622 "terminal max tokens" (match G622.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p622 "terminal other" (match G622.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p622 "terminal none" (match G622.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p622 "filtered recitation" (b622 (G622.content_filtered (Some "IMAGE_SAFETY")));
+   p622 "filtered blocklist" (b622 (G622.content_filtered (Some "SPII")));
+   p622 "filtered spii" (b622 (G622.content_filtered (Some "BLOCKLIST")));
+   p622 "filtered none" (b622 (G622.content_filtered (Some "MAX_TOKENS")));
+   p622 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G622.content_filter_reasons)
+   (List.length G622.error_finish_reasons) (List.length G622.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage622 (G622.map_usage (Stream.Json.parse_opt s)) in
+   p622 "usage prompt only" (mu {|{"promptTokenCount":1244,"candidatesTokenCount":622}|});
+   p622 "usage candidates only" (mu {|{"candidatesTokenCount":1244,"thoughtsTokenCount":622}|});
+   p622 "usage total only" (mu {|{"totalTokenCount":1244,"promptTokenCount":622}|});
+   p622 "usage thoughts only" (mu {|{"promptTokenCount":622,"cachedContentTokenCount":1244,"thoughtsTokenCount":622}|});
+   p622 "usage cached only" (mu {|{"toolUsePromptTokenCount":622,"thoughtsTokenCount":622,"candidatesTokenCount":622}|});
+   p622 "usage tooluse only" (mu {|{"promptTokenCount":-622,"candidatesTokenCount":622}|});
+   p622 "usage negative prompt" (mu {|{"totalTokenCount":622.9,"promptTokenCount":1244.5}|});
+   p622 "usage float counts" (mu {|{"promptTokenCount":622,"cost":622}|});
+   p622 "usage cost string" (mu {|{"trafficType":"ON_DEMAND622","promptTokenCount":622}|});
+   p622 "usage empty object" (mu {|null|});
+   p622 "usage null json" (mu {|{"promptTokenCount":622,"candidatesTokenCount":622,"totalTokenCount":1244,"cachedContentTokenCount":622,"thoughtsTokenCount":622,"toolUsePromptTokenCount":622,"cost":0.622}|});
+   p622 "usage extra fields" (mu {|{"candidatesTokenCount":622,"totalTokenCount":622}|});
+   let cont ss = usage622 (G622.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p622 "continued empty" (cont [ {|{"candidatesTokenCount":622,"cost":1.622}|} ]);
+   p622 "continued single" (cont [ {|{"promptTokenCount":622,"candidatesTokenCount":5}|}; {|{"promptTokenCount":1244,"candidatesTokenCount":6}|}; {|{"promptTokenCount":622,"candidatesTokenCount":7}|} ]);
+   p622 "continued three cost" (cont
+   [ {|{"promptTokenCount":622,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p622 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":622,"totalTokenCount":1244}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":622}|} ]);
+   p622 "continued cached sum" (cont
+   [ {|{"promptTokenCount":622,"cost":0.622}|}; {|{"promptTokenCount":1244,"cost":0.444}|} ]);
+   p622 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":622}|}; {|{"candidatesTokenCount":1244}|} ]);
+   p622 "sum tokens empty" (match G622.sum_tokens [ Some 1244.; Some (-622.) ] with None -> "none" | Some f -> string_of_float f);
+   p622 "sum tokens single neg" (match G622.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p622 "step text finish same" (seq622
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi622","thought":true}]}}]}|} ]);
+   p622 "step call finish same" (seq622
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre622"},{"functionCall":{"id":"c622","name":"f","args":{"x":622}}}]}}]}|} ]);
+   p622 "step reasoning only frame" (step1_622 (cand622 {|{"thoughtSignature":"ts622"}|}));
+   p622 "step two calls same frame" (step1_622 (cand622
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":622}}}|}));
+   p622 "step thought sig only part" (step1_622 (cand622 {|{"text":"t622","thought":true,"thoughtSignature":"sig622"}|}));
+   p622 "step text empty no thought" (seq622 [ cand622 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p622 "step call args string" (step1_622 (cand622 {|{"functionCall":{"id":"c622","name":"f","args":"622"}}|}));
+   p622 "step call args int" (step1_622 (cand622 {|{"functionCall":{"id":"c622","name":"f","args":[622]}}|}));
+   p622 "step call args null" (step1_622 (cand622 {|{"functionCall":{"id":"c622","name":"f","args":null}}|}));
+   p622 "step call args array" (step1_622 (cand622 {|{"functionCall":{"id":622,"name":"f","args":{}}}|}));
+   p622 "step call id numeric" (step1_622 (cand622 {|{"functionCall":{"id":"c622","name":622,"args":{}}}|}));
+   p622 "step call name numeric" (step1_622 (cand622 {|{"functionCall":{"id":"c622","name":"f"}}|}));
+   p622 "step executable code part" (step1_622 (cand622 {|{"executableCode":{"language":"PYTHON","code":"x=622"}}|}));
+   p622 "step inline missing mime" (step1_622 (cand622 {|{"inlineData":{"data":"AA622"}}|}));
+   p622 "step inline missing data" (step1_622 (cand622 {|{"inlineData":{"mimeType":"image/png","data":622}}|}));
+   p622 "step file data part" (step1_622 (cand622 {|{"fileData":{"fileUri":"gs://b622/v622.mp4"}}|}));
+   p622 "step candidate index" (step1_622
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p622 "step finish numeric" (seq622 [ {|{"candidates":[{"finishReason":622}]}|} ]);
+   p622 "step usage only frame" (seq622 [ {|{"usageMetadata":"u622"}|} ]);
+   p622 "step feedback other" (seq622 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p622 "step error code string" (step1_622 {|{"error":{"message":"m622","code":503,"status":"UNAVAILABLE"}}|});
+   p622 "step candidates empty" (seq622 [ {|{"candidates":[{}]}|} ]);
+   p622 "step candidates null" (seq622 [ {|{"candidates":[622]}|} ]);
+   p622 "step top array" (step1_622 {|[]|});
+   p622 "step top number" (step1_622 {|622|});
+   p622 "step role MODEL caps" (step1_622 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi622"}]}}]}|});
+   p622 "step text thought false" (step1_622 (cand622 {|{"text":"hi622","thought":"true"}|}));
+   p622 "step text thought string" (step1_622 (cand622 {|{"text":"hi622"},{"functionCall":{"id":"c622","name":"f","args":{}},"thoughtSignature":"cs622"}|}));
+   (* N seq finish next sse (16) *)
+   p622 "seq text then error" (seq622 [ cand622 {|{"text":"hi622","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p622 "seq call finish max" (seq622 [ cand622 {|{"functionCall":{"id":"c622","name":"f","args":{}}}|};
+   {|{"error":{"message":"m622","code":500}}|} ]);
+   p622 "seq next before any" (seqnr622 [ `N; `S {|{"text":"hi622"}|}; `N ]);
+   p622 "seq next after finish" (seqnr622 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late622"}|} ]);
+   p622 "sse crlf" (evs622 (G622.parse_sse ("data: " ^ cand622 {|{"text":"hi622"}|} ^ "\r\n\r\n")));
+   p622 "sse multiline data" (evs622 (G622.parse_sse ("event: message622\ndata: " ^ cand622 {|{"text":"hi622"}|} ^ "\n\n")));
+   p622 "sse done marker" (evs622 (G622.parse_sse "data: [DONE] \n\n"));
+   p622 "sse empty body" (evs622 (G622.parse_sse ": only622\n\n"));
+   p622 "sse include raw error" (evs622 (G622.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m622\",\"code\":503}}\n\n"));
+   p622 "seq two finishes" (seq622 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p622 "seq feedback then finish" (seq622 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p622 "seq usage twice finish" (seq622
+   [ {|{"usageMetadata":{"promptTokenCount":622,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":1244,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p622 "sse custom route valid" (evs622 (G622.parse_sse ~route:"vertex/generate622"
+   ("data: " ^ cand622 {|{"text":"hi622"}|} ^ "\n\n")));
+   p622 "sse custom metadata key" (evs622 (G622.parse_sse ~metadata_key:"vertex622"
+   ("data: " ^ cand622 {|{"text":"hi622"}|} ^ "\n\n")));
+   p622 "seq reasoning call sig" (seq622 [ cand622 {|{"text":"r622","thought":true,"thoughtSignature":"rs622"}|};
+   cand622 {|{"functionCall":{"id":"c622","name":"f","args":{}},"thoughtSignature":"cs622"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p622 "finish events empty parser" (evs622 (Ok (G622.finish_events (G622.create_parser ()))))
+   end in
+   let all622 = List.rev !M622.collected622 in
+   let slice622 a622 b622 =
+     List.filteri (fun i622 _ -> i622 >= a622 && i622 < b622) all622
+   in
+   check "D622 1 path consts"
+     (slice622 0 8 =
+      [
+        "/models/m622;x:streamGenerateContent?alt=sse";
+        "/models/m622(y):streamGenerateContent?alt=sse";
+        "/models/m622&x:streamGenerateContent?alt=sse";
+        "/models/m622%q:streamGenerateContent?alt=sse";
+        "/models/models//m622:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|1756|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini622 false true true" ])
+   ;
+   check "D622 2 legacy suffix punct"
+     (slice622 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D622 3 legacy version caps"
+     (slice622 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D622 4 omits majors"
+     (slice622 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D622 5 omits live gemma"
+     (slice622 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D622 6 fit escape wrap"
+     (slice622 40 48 =
+      [
+        "512";
+        "622";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-622";
+        "5" ])
+   ;
+   check "D622 7 escape tool schema"
+     (slice622 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"622\"&amp;&lt;&gt;";
+        "&amp;quot;622&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra622\\nb622\\n</system-update>" ])
+   ;
+   check "D622 8 tool config media"
+     (slice622 56 64 =
+      [
+        "{\"text\":\"v622 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s622\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"622\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"622\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f622 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f622\"]}}" ])
+   ;
+   check "D622 9 media ref bytes"
+     (slice622 64 72 =
+      [
+        "\240\159\152\128&amp;622";
+        "<system-update>\\n&lt;&lt;622&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f622\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string622\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b622/v622.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D622 10 media types gs"
+     (slice622 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/622\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzYyMg==\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA622\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA622\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA622\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D622 11 contents system sig"
+     (slice622 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA622\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b622/v622.mp4?x=622#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns622\\n</system-update>\"},{\"text\":\"<system-update>\\nt622\\n</system-update>\"},{\"text\":\"<system-update>\\nu622\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u622\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v622\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r622\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r622\",\"thought\":true},{\"text\":\"t622\"}]}]" ])
+   ;
+   check "D622 12 contents empty lists"
+     (slice622 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA622\"}},{\"text\":\"x622\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA622\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r622\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a622\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns622\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a622\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt622\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r622\\t\"}]}]" ])
+   ;
+   check "D622 13 contents omit emoji"
+     (slice622 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r622\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s622\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id622\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\128622 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 622 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n622\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D622 14 calls signed inputs"
+     (slice622 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s622\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c622\",\"name\":\"f\",\"args\":\"622\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c622\",\"name\":\"f\",\"args\":622},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c622\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c622\",\"name\":\"f\",\"args\":[622,\"x622\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D622 15 call inputs results"
+     (slice622 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":622}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r622\"}}},{\"functionResponse\":{\"id\":\"c622\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r622\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA622\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a622\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA622\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b622/v622.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next622\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA622\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u622\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r622\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r622\"}}}]}]" ])
+   ;
+   check "D622 16 tool content pending"
+     (slice622 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c622\",\"name\":\"f622/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c622 \",\"name\":\"f622\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r622\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA622\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB622\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre622\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA622\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c622\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap622\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/622\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t622\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D622 17 result omit keep"
+     (slice622 128 136 =
+      [
+        "{\"temperature\":0.622}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-622}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-0.622,\"presencePenalty\":0.622}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D622 18 tool content order"
+     (slice622 136 144 =
+      [
+        "{\"stopSequences\":[\"a622\",\"a622\",\"b622\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-622,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low622\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc622\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}]}" ])
+   ;
+   check "D622 19 gen temp top seed"
+     (slice622 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"serviceTier\":\"flex622\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"labels\":{\"\":\"v622\",\"k622\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"safetySettings\":622}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f622\",\"description\":\"d-f622\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g622\",\"description\":\"d-g622\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D622 20 gen budget level body"
+     (slice622 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f622\",\"description\":\"d-f622\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f622\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi622\"}]}]}";
+        "{\"maxOutputTokens\":1244,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":622,\"stopSequences\":[\"x622\"]}";
+        "problem=invalid-request message=ia622 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia622\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua622 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua622\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd622 status=403 code=- body={\"error\":{\"message\":\"pd622\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl622 status=429 code=- body={\"error\":{\"message\":\"rl622\",\"code\":429}} cause=-" ])
+   ;
+   check "D622 21 body tier labels safety"
+     (slice622 160 168 =
+      [
+        "problem=internal message=int622 status=500 code=- body={\"error\":{\"message\":\"int622\",\"code\":500}} cause=-";
+        "problem=internal message=bg622 status=502 code=- body={\"error\":{\"message\":\"bg622\",\"code\":502}} cause=-";
+        "problem=internal message=de622 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de622\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc622 status=499 code=- body={\"error\":{\"message\":\"cc622\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m622 status=- code=429 body={\"error\":{\"message\":\"m622\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m622 status=400 code=- body={\"error\":{\"message\":\"m622\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D622 22 body system tools choice"
+     (slice622 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":622} cause=-";
+        "problem=invalid-request message=m622 status=400 code=- body={\"error\":{\"message\":\"m622\",\"code\":400,\"details\":[{\"x\":622}]}} cause=-";
+        "problem=invalid-request message=m622 status=400 code=invalid_argument body={\"error\":{\"message\":\"m622\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e622\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D622 23 error codes status"
+     (slice622 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D622 24 error fields top"
+     (slice622 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D622 25 finish mapping terminal"
+     (slice622 192 200 =
+      [
+        "in=1244. out=622. noncached=1244. cached=- reasoning=- total=1866. cost=- src=-";
+        "in=- out=1866. noncached=- cached=- reasoning=622. total=1866. cost=- src=-";
+        "in=622. out=- noncached=622. cached=- reasoning=- total=1244. cost=- src=-";
+        "in=622. out=- noncached=0. cached=1244. reasoning=622. total=622. cost=- src=-";
+        "in=622. out=1244. noncached=622. cached=- reasoning=622. total=1866. cost=- src=-";
+        "in=-622. out=622. noncached=-622. cached=- reasoning=- total=0. cost=- src=-";
+        "in=1244.5 out=- noncached=1244.5 cached=- reasoning=- total=622.9 cost=- src=-";
+        "in=622. out=- noncached=622. cached=- reasoning=- total=622. cost=622. src=provider" ])
+   ;
+   check "D622 26 filtered usage single"
+     (slice622 200 208 =
+      [
+        "in=622. out=- noncached=622. cached=- reasoning=- total=622. cost=- src=-";
+        "None";
+        "in=1244. out=1244. noncached=622. cached=622. reasoning=622. total=1244. cost=0.622 src=provider";
+        "in=- out=622. noncached=- cached=- reasoning=- total=622. cost=- src=-";
+        "in=- out=622. noncached=- cached=- reasoning=- total=622. cost=1.622 src=provider";
+        "in=622. out=18. noncached=622. cached=- reasoning=- total=640. cost=- src=-";
+        "in=622. out=3. noncached=522. cached=100. reasoning=- total=625. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=672. total=- cost=- src=-" ])
+   ;
+   check "D622 27 usage combos continued"
+     (slice622 208 216 =
+      [
+        "in=622. out=- noncached=622. cached=- reasoning=- total=622. cost=1.066 src=provider";
+        "in=- out=1866. noncached=- cached=- reasoning=- total=1866. cost=- src=-";
+        "622.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi622 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre622 native=None | Text_end text-0 native=None | Tool_call c622 f {\"x\":622} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":622} native=None" ])
+   ;
+   check "D622 28 continued sum parser"
+     (slice622 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t622 native=google={\"thoughtSignature\":\"sig622\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c622 f \"622\" native=None";
+        "Ok[1] Tool_call c622 f [622] native=None";
+        "Ok[1] Tool_call c622 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c622 f {} native=None" ])
+   ;
+   check "D622 29 parser calls args"
+     (slice622 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA622\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":622}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D622 30 parser parts candidates"
+     (slice622 232 240 =
+      [
+        "Error problem=internal message=m622 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m622\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi622 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi622 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi622 native=None | Text_end text-0 native=None | Tool_call c622 f {} native=google={\"thoughtSignature\":\"cs622\"}" ])
+   ;
+   check "D622 31 seq next sse"
+     (slice622 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi622 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c622 f {} native=None ;; Error problem=internal message=m622 status=500 code=- body={\"error\":{\"message\":\"m622\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi622 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi622 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D622 32 sse seq text finish"
+     (slice622 248 256 =
+      [
+        "Error problem=internal message=m622 status=503 code=- body={\"error\":{\"message\":\"m622\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=1244. out=2. noncached=1244. cached=- reasoning=- total=1246. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi622 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi622 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r622 native=google={\"thoughtSignature\":\"rs622\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs622\"} | Tool_call c622 f {} native=google={\"thoughtSignature\":\"cs622\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
 );
   print_endline "test_serve_slice_a ok"
