@@ -176109,4 +176109,923 @@ None, None ));
            | Error e528 -> e528.message)
          = "Ok1")
 );
+  (* D529 Provider_openai sixth deep boundary remainder
+     (self-select): D528 suggested Provider_openai or
+     Provider_gemini sixth; 2004-line Provider_openai has
+     D489+D516+D521+D523+D526 with 127 checks, so its sixth
+     remainder is taken. Pins what none asserted: json float
+     nan/inf/-0/huge/small spellings, duplicate and empty and
+     control keys, message_of_json hex/octal/underscore/plus/
+     space/overflow number spellings, json_of_message nan/inf,
+     field helpers on arrays and nan/inf/negative truncation,
+     native_header skipping non-string and duplicate header,
+     audio_format x- empty/no-slash/multi-slash/uppercase/
+     trailing-space, lower_media uppercase essence, pdf empty
+     filename, unknown essence with params, audio url and image
+     ref failures, lower_user_content marker on media-only and
+     empty parts, wrap quotes/already-escaped/CR, lower empty
+     reasoning, scalar/null/array call arguments, empty
+     assistant_content, tool-content empty joins, cached empty
+     assistant with marker, marker dropped for assistant_content,
+     hoisted media-only tool result, has_tool_history
+     assistant_content/compaction, contains_sub longer/overlap,
+     detection provider/url case and untrimmed provider, store
+     lookalike host, strict together/alibaba-cn, explicit
+     digitalocean/qwen case and alibaba-cn and openrouter url,
+     split_system update-first, abstract empty reasoning and
+     effort/compaction, body zero/negative max, nan/inf
+     temperature, seed zero with empty stop, duplicate metadata,
+     store unsupported, parallel false, stream_usage off, groq
+     GPT-OSS case and empty format and include false, system
+     update first/twice/after tool/after assistant/array merge,
+     ghost tool choice, classify headers-without-status and
+     status-without-headers and code fallback and raw-body code,
+     with_http duplicate headers and status zero, sum nan/inf,
+     usage scalar/empty/scalar-details/negative cached/write
+     over/total mismatch/negative cost/copilot, reasoning delta
+     empty and non-string first fields, detail missing text and
+     summary hide and non-array and concat, parser error float/
+     bool/empty code, empty choices with usage, scalar choice,
+     non-array tool_calls, refusal stop/length/empty/with tools,
+     negative/float/string tool index, id/name change first-wins,
+     DONE twice, empty SSE both require modes, stop-with-tools
+     raw, unknown-with-tools, content and usage and error after
+     finish, second choice ignored, cache_markers no-writer
+     shape, custom_tools none. codemode skipped. Explore-first
+     against the verbatim lib copy (probe/explore.out, 151
+     lines). Residuals pinned for muse ruling: json emits bare
+     nan/inf/-inf tokens and message_of_json accepts hex, octal,
+     underscore and plus spellings while 1e999 becomes inf;
+     int_field maps nan and inf to 0; audio_format is
+     case-sensitive so X-MPEG and a trailing space pass through
+     and x- alone maps to empty; a cache marker on media-only
+     or assistant_content is silently dropped; empty reasoning
+     is emitted and counts as a reasoning part; body emits
+     zero/negative max, nan/inf temperature, duplicate metadata
+     keys verbatim; supports_store matches a lookalike host
+     containing api.openai.com; scalar or empty usage still
+     yields a usage record of all None and negative cached
+     inflates non-cached above input; a second DONE emits a
+     second Finish, and content, usage overwrite and error
+     frames after the finish are all still accepted. *)
+  (let module P529 = Provider_openai in
+   let js529 = P529.json_to_string in
+   let obj529 fields529 = Message.Object fields529 in
+   let str529 s529 = Message.String s529 in
+   let so529 = function None -> "None" | Some s529 -> "Some " ^ s529 in
+   let fo529 = function
+     | None -> "None"
+     | Some f529 -> "Some " ^ string_of_float f529
+   in
+   let io529 = function
+     | None -> "None"
+     | Some i529 -> "Some " ^ string_of_int i529
+   in
+   let contains529 hay529 needle529 = P529.contains_sub hay529 needle529 in
+   let req529 ?(provider529 = "openai") ?(base_url529 = "")
+       ?(model529 = "m529") msgs529 =
+     {
+       (P529.default_request ~provider:provider529 ~model:model529 msgs529)
+       with
+       P529.base_url = base_url529;
+     }
+   in
+   let err529 (e529 : P529.error) =
+     Printf.sprintf
+       "problem=%s message=%s status=%s code=%s body=%s http=%s \
+        retry=%s cause=%s"
+       e529.problem e529.message (io529 e529.status) (so529 e529.code)
+       (so529 e529.body)
+       (match e529.http with
+        | None -> "None"
+        | Some h529 ->
+            h529.Provider_error.url ^ "/"
+            ^ string_of_int h529.status ^ "/"
+            ^ String.concat ","
+                (List.map (fun (k529, v529) -> k529 ^ "=" ^ v529) h529.headers))
+       (io529 e529.retry_after_ms) (so529 e529.cause)
+   in
+   let ev529 = function
+     | Turn.Text_start t529 -> "Text_start " ^ t529.id
+     | Turn.Text_delta t529 -> "Text_delta " ^ t529.id ^ " " ^ t529.text
+     | Turn.Text_end t529 -> "Text_end " ^ t529.id
+     | Turn.Reasoning_start t529 -> "Reasoning_start " ^ t529.id
+     | Turn.Reasoning_delta t529 ->
+         "Reasoning_delta " ^ t529.id ^ " " ^ t529.text
+     | Turn.Reasoning_end t529 -> "Reasoning_end " ^ t529.id
+     | Turn.Tool_input_start t529 ->
+         "Tool_input_start " ^ t529.id ^ " " ^ t529.name
+     | Turn.Tool_input_delta t529 ->
+         "Tool_input_delta " ^ t529.id ^ " " ^ t529.name ^ " " ^ t529.text
+     | Turn.Tool_input_end t529 ->
+         "Tool_input_end " ^ t529.id ^ " " ^ t529.name
+     | Turn.Tool_input_error t529 ->
+         "Tool_input_error " ^ t529.id ^ " " ^ t529.name ^ " raw=" ^ t529.raw
+     | Turn.Tool_call t529 ->
+         "Tool_call " ^ t529.id ^ " " ^ t529.name ^ " " ^ js529 t529.input
+     | Turn.Finish t529 ->
+         "Finish "
+         ^ Turn.finish_reason_to_string t529.finish.Turn.reason
+         ^ " raw="
+         ^ Option.value t529.finish.Turn.raw ~default:"-"
+         ^ " usage="
+         ^ (match t529.usage with
+            | None -> "None"
+            | Some u529 -> (
+                match u529.Turn.totalTokens with
+                | Some f529 -> string_of_float f529
+                | None -> "u-"))
+     | Turn.Raw r529 -> "Raw " ^ js529 r529
+   in
+   let evs529 = function
+     | Ok es529 ->
+         "Ok[" ^ string_of_int (List.length es529) ^ "] "
+         ^ String.concat " | " (List.map ev529 es529)
+     | Error e529 -> "Error " ^ err529 e529
+   in
+   let step529 payload529 = evs529 (P529.step (P529.create_parser ()) payload529) in
+   let sse529 ?(require529 = true) body529 =
+     evs529 (P529.parse_sse ~require_finish_reason:require529 body529)
+   in
+   let usage529 u529 =
+     match u529 with
+     | None -> "None"
+     | Some (u529 : Turn.usage) ->
+         Printf.sprintf
+           "in=%s out=%s nonc=%s cr=%s cw=%s rs=%s tot=%s cost=%s src=%s"
+           (fo529 u529.inputTokens) (fo529 u529.outputTokens)
+           (fo529 u529.nonCachedInputTokens)
+           (fo529 u529.cacheReadInputTokens)
+           (fo529 u529.cacheWriteInputTokens)
+           (fo529 u529.reasoningTokens) (fo529 u529.totalTokens)
+           (fo529 u529.cost_usd)
+           (match u529.cost_source with None -> "-" | Some s529 -> s529)
+   in
+   let expl529 = function
+     | Ai_core.Cache_policy.No_explicit -> "none"
+     | Ai_core.Cache_policy.Explicit_all -> "all"
+     | Ai_core.Cache_policy.Explicit_targets t529 ->
+         "targets[" ^ String.concat "," t529.targets ^ "]cap="
+         ^ io529 t529.max_breakpoints
+   in
+   let asset529 source529 media_type529 : Ai_core.Media.asset =
+     { source = source529; media_type = media_type529 }
+   in
+   let bytes529 mt529 data529 =
+     asset529 (Ai_core.Media.Bytes { data = data529; media_type = mt529 }) mt529
+   in
+   let url529 mt529 url529 =
+     asset529
+       (Ai_core.Media.Url
+          { url = url529; media_type = Some mt529; expires_at = None })
+       mt529
+   in
+   let ref529 mt529 =
+     asset529
+       (Ai_core.Media.Ref
+          { provider = "p"; id = "i"; media_type = Some mt529 })
+       mt529
+   in
+   let try529 f529 =
+     try js529 (f529 ()) with Failure m529 -> "Failure:" ^ m529
+   in
+   let text529 t529 = Ai_core.Content_part.Text t529 in
+   let med529 a529 =
+     Ai_core.Content_part.Media
+       { asset = a529; filename = None; native = None }
+   in
+   let marker529 = Some (obj529 [ ("type", str529 "ephemeral") ]) in
+   let asst529 ?(text529 = "") ?reasoning529 ?(calls529 = []) () =
+     P529.Assistant
+       {
+         text = text529;
+         reasoning = reasoning529;
+         reasoning_parts = [];
+         tool_calls = calls529;
+       }
+   in
+   let call529 id529 name529 input529 : P529.tool_call =
+     { id = id529; name = name529; input = input529; native = None }
+   in
+   let tool529 name529 =
+     P529.make_tool ~name:name529 ~description:"d"
+       ~input_schema:(obj529 []) ()
+   in
+   let body529 r529 = try529 (fun () -> P529.body r529) in
+   check "D529 json float spellings"
+     (js529 (Message.Float nan) = "nan"
+      && js529 (Message.Float infinity) = "inf"
+      && js529 (Message.Float neg_infinity) = "-inf"
+      && js529 (Message.Float (-0.)) = "-0.0"
+      && js529 (Message.Float 1e20) = "100000000000000000000.0"
+      && js529 (Message.Float 0.00001) = "1e-05"
+      && (js529
+        (obj529
+           [
+             ("a", Message.Int 1);
+             ("a", Message.Int 2);
+             ("", str529 "e");
+           ])
+      = "{\"a\":1,\"a\":2,\"\":\"e\"}"
+      && js529 (obj529 [ ("a\nb\"c", Message.Bool true) ])
+         = "{\"a\\nb\\\"c\":true}"));
+   check "D529 message_of_json number spellings"
+     (let mj529 n529 = js529 (P529.message_of_json (Json.Number n529)) in
+      mj529 "0x10" = "16" && mj529 "1_000" = "1000" && mj529 "+1" = "1"
+      && mj529 " 1" = "1.0" && mj529 "1e999" = "inf"
+      && mj529 "-0x10" = "-16" && mj529 "0o17" = "15"
+      && (Json.to_string (P529.json_of_message (Message.Float nan)) = "nan"
+      && Json.to_string (P529.json_of_message (Message.Float infinity))
+         = "inf"
+      && Json.to_string (P529.json_of_message (Message.Float (-0.))) = "-0"));
+   check "D529 field helpers degenerates"
+     (P529.string_field "0" (Message.Array [ str529 "x" ]) = None
+      && io529 (P529.int_field "n" (obj529 [ ("n", Message.Float nan) ]))
+         = "Some 0"
+      && io529
+           (P529.int_field "n" (obj529 [ ("n", Message.Float infinity) ]))
+         = "Some 0"
+      && io529 (P529.int_field "n" (obj529 [ ("n", Message.Float (-1.9)) ]))
+         = "Some -1"
+      && fo529 (P529.float_field "n" (obj529 [ ("n", Message.Bool true) ]))
+         = "None"
+      && (let nh529 entries529 =
+        match P529.native_header entries529 with
+        | None -> "None"
+        | Some j529 -> Json.to_string j529
+      in
+      nh529
+        (Some
+           [
+             ("a", obj529 [ ("header", Message.Int 3) ]);
+             ("b", obj529 [ ("header", str529 "H") ]);
+           ])
+      = "\"H\""
+      && nh529 (Some []) = "None"
+      && nh529
+           (Some
+              [
+                ( "a",
+                  obj529
+                    [
+                      ("header", str529 "first");
+                      ("header", str529 "second");
+                    ] );
+              ])
+         = "\"first\""));
+   check "D529 audio_format degenerates"
+     (P529.audio_format "audio/x-" = ""
+      && P529.audio_format "x-mpeg" = "mp3"
+      && P529.audio_format "a/b/c" = "a/b/c"
+      && P529.audio_format "audio/X-MPEG" = "X-MPEG"
+      && P529.audio_format "audio/mpeg " = "mpeg "
+      && P529.audio_format "" = ""
+      && P529.audio_format "audio/x-vnd.wave" = "wav"
+      && (try529 (fun () ->
+          P529.lower_media_part (url529 "video/mp4" "http://v") None)
+      = "{\"type\":\"video_url\",\"video_url\":{\"url\":\"http://v\"}}"
+      && try529 (fun () ->
+             P529.lower_media_part (url529 "IMAGE/PNG" "http://i") None)
+         = "{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}"
+      && try529 (fun () ->
+             P529.lower_media_part
+               (bytes529 "application/pdf" "%PDF") (Some ""))
+         = "{\"type\":\"file\",\"file\":{\"filename\":\"\",\"file_data\":\
+            \"data:application/pdf;base64,JVBERg==\"}}"));
+   check "D529 lower media failures"
+     (contains529
+        (try529 (fun () ->
+             P529.lower_media_part
+               (bytes529 "text/plain; charset=utf-8" "hi") None))
+        "does not support media type text/plain"
+      && contains529
+           (try529 (fun () ->
+                P529.lower_media_part (url529 "audio/mpeg" "http://a") None))
+           "requires inline media"
+      && contains529
+           (try529 (fun () ->
+                P529.lower_media_part (ref529 "image/png") None))
+           "ref"
+      && contains529
+           (try529 (fun () ->
+                P529.lower_media_part (ref529 "image/png") None))
+           "must be materialized first");
+   check "D529 lower user content marker"
+     (js529
+        (P529.lower_user_content marker529
+           [ med529 (url529 "image/png" "http://i") ])
+      = "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]"
+      && js529 (P529.lower_user_content marker529 []) = "[]"
+      && js529 (P529.lower_user_content None []) = "\"\""
+      && js529
+           (P529.lower_user_content marker529
+              [
+                med529 (url529 "image/png" "http://i");
+                text529 "a";
+                text529 "b";
+              ])
+         = "[{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}},\
+            {\"type\":\"text\",\"text\":\"a\",\"cache_control\":\
+            {\"type\":\"ephemeral\"}},{\"type\":\"text\",\"text\":\"b\"}]");
+   check "D529 wrap system update degenerates"
+     (P529.wrap_system_update "a\"b\\c'd"
+      = "<system-update>\na\"b\\c'd\n</system-update>"
+      && P529.wrap_system_update "&amp;&lt;"
+         = "<system-update>\n&amp;amp;&amp;lt;\n</system-update>"
+      && P529.wrap_system_update "a\rb"
+         = "<system-update>\na\rb\n</system-update>");
+   check "D529 lower assistant degenerates"
+     (js529 (P529.lower_message (asst529 ~text529:"t" ~reasoning529:"" ()))
+      = "{\"role\":\"assistant\",\"content\":\"t\",\"reasoning_content\":\"\"}"
+      && js529
+           (P529.lower_message
+              (asst529 ~calls529:[ call529 "1" "f" (str529 "raw") ] ()))
+         = "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\
+            \"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\
+            \"arguments\":\"\\\"raw\\\"\"}}]}"
+      && contains529
+           (js529
+              (P529.lower_message
+                 (asst529 ~calls529:[ call529 "1" "f" Message.Null ] ())))
+           "\"arguments\":\"null\""
+      && contains529
+           (js529
+              (P529.lower_message
+                 (asst529
+                    ~calls529:
+                      [ call529 "1" "f" (Message.Array [ Message.Int 1 ]) ]
+                    ())))
+           "\"arguments\":\"[1]\""
+      && js529 (P529.lower_message (P529.Assistant_content []))
+         = "{\"role\":\"assistant\",\"content\":\"\"}"
+      && js529 (P529.lower_message ~groq:true (asst529 ~text529:"t" ()))
+         = "{\"role\":\"assistant\",\"content\":\"t\"}");
+   check "D529 lower tool content empties"
+     (js529
+        (P529.lower_message
+           (P529.Tool_result_content
+              { id = "1"; content = [ text529 ""; text529 "x"; text529 "" ] }))
+      = "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":\"\\nx\\n\"}"
+      && (js529
+        (P529.lower_message_cached marker529
+           (asst529 ~calls529:[ call529 "1" "f" (obj529 []) ] ()))
+      = "{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\
+         \"\",\"cache_control\":{\"type\":\"ephemeral\"}}],\"tool_calls\":\
+         [{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"f\",\
+         \"arguments\":\"{}\"}}]}"
+      && js529
+           (P529.lower_message_cached marker529
+              (P529.Assistant_content [ text529 "hi" ]))
+         = "{\"role\":\"assistant\",\"content\":\"hi\"}"
+      && js529
+           (P529.lower_message_cached marker529
+              (P529.Tool_result { id = "1"; content = "c" }))
+         = "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\
+            \"text\",\"text\":\"c\",\"cache_control\":{\"type\":\
+            \"ephemeral\"}}]}"
+      && String.concat " || "
+           (List.map js529
+              (P529.lower_messages_cached marker529
+                 (P529.Tool_result_content
+                    {
+                      id = "1";
+                      content = [ med529 (url529 "image/png" "http://i") ];
+                    })))
+         = "{\"role\":\"tool\",\"tool_call_id\":\"1\",\"content\":[{\"type\":\
+            \"text\",\"text\":\"\",\"cache_control\":{\"type\":\
+            \"ephemeral\"}}]} || {\"role\":\"user\",\"content\":[{\"type\":\
+            \"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}"));
+   check "D529 history contains degenerates"
+     (not (P529.has_tool_history [ P529.Assistant_content [ text529 "x" ] ])
+      && not
+           (P529.has_tool_history
+              [
+                P529.Assistant_compaction
+                  {
+                    provider = "p";
+                    id = None;
+                    encrypted = None;
+                    text = Some "s";
+                  };
+              ])
+      && not (P529.contains_sub "ab" "abc")
+      && P529.contains_sub "aaaa" "aaa");
+   check "D529 detection case lookalike"
+     (P529.max_tokens_field (req529 ~provider529:"DeepSeek" [])
+      = "max_tokens"
+      && P529.max_tokens_field (req529 ~provider529:" deepseek" [])
+         = "max_completion_tokens"
+      && P529.max_tokens_field
+           (req529 ~provider529:"x"
+              ~base_url529:"HTTPS://API.DEEPSEEK.COM/v1" [])
+         = "max_tokens"
+      && P529.supports_store
+           (req529 ~provider529:"x"
+              ~base_url529:"https://notapi.openai.com.evil.com" [])
+      && P529.supports_store
+           (req529 ~provider529:"x"
+              ~base_url529:"https://foo.openai.azure.com" [])
+      && not (P529.supports_strict_mode (req529 ~provider529:"together" []))
+      && P529.supports_strict_mode (req529 ~provider529:"alibaba-cn" []));
+   check "D529 explicit case precedence"
+     (expl529 (P529.explicit_of_request (req529 ~provider529:"DigitalOcean" []))
+      = "all"
+      && expl529
+           (P529.explicit_of_request
+              (req529 ~provider529:"alibaba" ~model529:"QWEN3" []))
+         = "targets[system,messages]cap=None"
+      && expl529
+           (P529.explicit_of_request
+              (req529 ~provider529:"alibaba" ~model529:"qwen" []))
+         = "targets[system,messages]cap=None"
+      && expl529
+           (P529.explicit_of_request
+              (req529 ~provider529:"alibaba-cn" ~model529:"qwen3" []))
+         = "none"
+      && expl529
+           (P529.explicit_of_request
+              (req529 ~provider529:"x"
+                 ~base_url529:"https://openrouter.ai/api"
+                 ~model529:"anthropic/claude" []))
+         = "all");
+   check "D529 split abstract degenerates"
+     (let split529 msgs529 =
+        let sys529, off529, rest529 = P529.split_system msgs529 in
+        Printf.sprintf "sys=[%s] off=%d rest=%d"
+          (String.concat "," sys529) off529 (List.length rest529)
+      in
+      split529 [ P529.System_update "u"; P529.System "s" ]
+      = "sys=[] off=0 rest=2"
+      && split529
+           [
+             P529.System "a";
+             P529.System "b";
+             P529.User "u";
+             P529.System "c";
+           ]
+         = "sys=[a,b] off=2 rest=2"
+      && (let abs529 m529 =
+            let a529 = P529.abstract_message m529 in
+            a529.Ai_core.Cache_policy.role ^ ":["
+            ^ String.concat ","
+                (List.map
+                   (fun (pt529 : Ai_core.Cache_policy.part) -> pt529.kind)
+                   a529.content)
+            ^ "]"
+          in
+          abs529 (asst529 ~reasoning529:"" ()) = "assistant:[reasoning]"
+          && abs529 (P529.Effort_update None) = "system:[effort]"
+          && abs529
+               (P529.Assistant_compaction
+                  { provider = "p"; id = None; encrypted = None; text = None })
+             = "assistant:[compaction]"));
+   check "D529 body numeric degenerates"
+     (contains529
+        (body529
+           { (req529 [ P529.User "u" ]) with P529.max_tokens = Some 0 })
+        "\"max_completion_tokens\":0"
+      && contains529
+           (body529
+              { (req529 [ P529.User "u" ]) with P529.max_tokens = Some (-5) })
+           "\"max_completion_tokens\":-5"
+      && contains529
+           (body529
+              {
+                (req529 [ P529.User "u" ]) with
+                P529.temperature = Some nan;
+              })
+           "\"temperature\":nan"
+      && contains529
+           (body529
+              {
+                (req529 [ P529.User "u" ]) with
+                P529.temperature = Some infinity;
+              })
+           "\"temperature\":inf"
+      && contains529
+           (body529
+              {
+                (req529 [ P529.User "u" ]) with
+                P529.seed = Some 0;
+                stop = Some [];
+              })
+           "\"seed\":0,\"stop\":[]"
+      && (contains529
+        (body529
+           {
+             (req529 [ P529.User "u" ]) with
+             P529.metadata = Some [ ("k", "1"); ("k", "2") ];
+           })
+        "\"metadata\":{\"k\":\"1\",\"k\":\"2\"}"
+      && not
+           (contains529
+              (body529
+                 {
+                   (req529 ~provider529:"deepseek" [ P529.User "u" ]) with
+                   P529.store = Some true;
+                 })
+              "\"store\"")
+      && contains529
+           (body529
+              {
+                (req529 [ P529.User "u" ]) with
+                P529.tools = [ tool529 "f" ];
+                parallel_tool_calls = Some false;
+              })
+           "\"parallel_tool_calls\":false"
+      && not
+           (contains529
+              (body529
+                 {
+                   (req529 [ P529.User "u" ]) with
+                   P529.stream_usage = false;
+                 })
+              "stream_options")));
+   check "D529 body groq degenerates"
+     (not
+        (contains529
+           (body529
+              {
+                (req529 [ P529.User "u" ]) with
+                P529.groq = true;
+                model = "GPT-OSS-120B";
+              })
+           "reasoning_format")
+      && contains529
+           (body529
+              {
+                (req529 [ P529.User "u" ]) with
+                P529.groq = true;
+                reasoning_format = Some "";
+              })
+           "\"reasoning_format\":\"\""
+      && contains529
+           (body529
+              {
+                (req529 [ P529.User "u" ]) with
+                P529.groq = true;
+                include_reasoning = Some false;
+              })
+           "\"include_reasoning\":false");
+   check "D529 body system update positions"
+     (contains529
+        (body529 (req529 [ P529.System_update "u1"; P529.User "hi" ]))
+        "\"content\":\"<system-update>\\nu1\\n</system-update>\"},{\"role\":\
+         \"user\",\"content\":\"hi\"}"
+      && contains529
+           (body529
+              (req529
+                 [ P529.User "hi"; P529.System_update "u1"; P529.System_update "u2" ]))
+           "hi\\n<system-update>\\nu1\\n</system-update>\\n<system-update>\\nu2"
+      && contains529
+           (body529
+              (req529
+                 [
+                   P529.Tool_result { id = "1"; content = "c" };
+                   P529.System_update "u1";
+                 ]))
+           "\"tools\":[]"
+      && contains529
+           (body529
+              (req529 [ asst529 ~text529:"a" (); P529.System_update "u1" ]))
+           "{\"role\":\"user\",\"content\":\"<system-update>"
+      && contains529
+           (body529
+              (req529
+                 [
+                   P529.User_content
+                     [ text529 "hi"; med529 (url529 "image/png" "http://i") ];
+                   P529.System_update "u1";
+                 ]))
+           "{\"type\":\"text\",\"text\":\"<system-update>"
+      && contains529
+           (body529
+              (req529
+                 [ P529.User_content [ text529 "hi" ]; P529.System_update "u1" ]))
+           "hi\\n<system-update>");
+   check "D529 body ghost tool choice"
+     (body529
+        {
+          (req529 [ P529.User "u" ]) with
+          P529.tool_choice = Some (P529.Function "ghost");
+        }
+      = "Failure:Tool choice names \"ghost\", which is not one of the \
+         request's tools");
+   check "D529 classify with_http degenerates"
+     (let cl529 ?status529 ?code529 ?raw_body529 ?url529 ?headers529 () =
+        err529
+          (P529.classify ~message:"m" ?status:status529 ?code:code529
+             ?raw_body:raw_body529 ?url:url529 ?headers:headers529 ())
+      in
+      contains529 (cl529 ~headers529:[ ("X-Foo", "v") ] ()) "http=None"
+      && contains529
+           (cl529 ~status529:500 ~url529:"http://h" ())
+           "problem=internal"
+      && contains529
+           (cl529 ~status529:500 ~url529:"http://h" ())
+           "http=None"
+      && contains529 (cl529 ~code529:"mycode" ()) "code=Some mycode"
+      && contains529
+           (cl529
+              ~raw_body529:"{\"error\":{\"code\":\"rate_limit_exceeded\"}}"
+              ())
+           "problem=rate-limit"
+      && contains529
+           (err529
+              (P529.with_http (P529.framing_error "x") ~url:"u" ~status:0
+                 ~headers:[ ("X-A", "1"); ("x-a", "2") ]))
+           "status=Some 0"
+      && contains529
+           (err529
+              (P529.with_http (P529.framing_error "x") ~url:"u" ~status:0
+                 ~headers:[ ("X-A", "1"); ("x-a", "2") ]))
+           "http=u/0/x-a=1,x-a=2");
+   check "D529 sum tokens nonfinite"
+     (fo529 (P529.sum_tokens [ Some nan; Some 1. ]) = "Some nan"
+      && fo529 (P529.sum_tokens [ Some infinity; Some neg_infinity ])
+         = "Some -nan"
+      && (usage529 (P529.map_usage (Some (str529 "x")))
+      = "in=None out=None nonc=None cr=None cw=None rs=None tot=None \
+         cost=None src=-"
+      && usage529 (P529.map_usage (Some (obj529 [])))
+         = "in=None out=None nonc=None cr=None cw=None rs=None tot=None \
+            cost=None src=-"
+      && usage529
+           (P529.map_usage
+              (Some
+                 (obj529
+                    [
+                      ("prompt_tokens", Message.Int 10);
+                      ("prompt_tokens_details", str529 "x");
+                      ("cached_tokens", Message.Int 3);
+                    ])))
+         = "in=Some 10. out=None nonc=Some 7. cr=Some 3. cw=None rs=None \
+            tot=Some 10. cost=None src=-"));
+   check "D529 usage arithmetic degenerates"
+     (contains529
+        (usage529
+           (P529.map_usage
+              (Some
+                 (obj529
+                    [
+                      ("prompt_tokens", Message.Int 10);
+                      ("cached_tokens", Message.Int (-4));
+                    ]))))
+        "nonc=Some 14."
+      && contains529
+           (usage529
+              (P529.map_usage
+                 (Some
+                    (obj529
+                       [
+                         ("prompt_tokens", Message.Int 5);
+                         ("cache_created_input_tokens", Message.Int 9);
+                       ]))))
+           "nonc=Some 0."
+      && contains529
+           (usage529
+              (P529.map_usage
+                 (Some
+                    (obj529
+                       [
+                         ("prompt_tokens", Message.Int 10);
+                         ("completion_tokens", Message.Int 5);
+                         ("reasoning_tokens", Message.Int 2);
+                         ("total_tokens", Message.Int 99);
+                       ]))))
+           "out=Some 5."
+      && contains529
+           (usage529
+              (P529.map_usage
+                 (Some (obj529 [ ("cost", Message.Float (-1.5)) ]))))
+           "cost=None"
+      && contains529
+           (usage529
+              (P529.map_usage
+                 (Some
+                    (obj529
+                       [
+                         ( "copilot_usage",
+                           obj529
+                             [ ("total_nano_aiu", Message.Int 2500000000) ] );
+                       ]))))
+           "cost=Some 0.025 src=provider"
+      && contains529
+           (usage529
+              (P529.map_usage
+                 (Some (obj529 [ ("copilot_usage", Message.Int 5) ]))))
+           "cost=None");
+   check "D529 reasoning delta fallthrough"
+     (let rd529 d529 =
+        match P529.reasoning_delta d529 with
+        | None -> "None"
+        | Some (k529, v529) -> k529 ^ "=" ^ v529
+      in
+      rd529
+        (obj529
+           [ ("reasoning_content", str529 ""); ("reasoning", str529 "r2") ])
+      = "reasoning=r2"
+      && rd529
+           (obj529
+              [
+                ("reasoning_content", Message.Int 1);
+                ("reasoning_text", str529 "r3");
+              ])
+         = "reasoning_text=r3");
+   check "D529 reasoning detail degenerates"
+     (let rdt529 hide529 d529 =
+        so529 (P529.reasoning_detail_text d529 ~hide_summary:hide529)
+      in
+      rdt529 false
+        (obj529
+           [
+             ( "reasoning_details",
+               Message.Array
+                 [ obj529 [ ("type", str529 "reasoning.text") ] ] );
+           ])
+      = "None"
+      && rdt529 true
+           (obj529
+              [
+                ( "reasoning_details",
+                  Message.Array
+                    [
+                      obj529
+                        [ ("type", str529 "summary"); ("summary", str529 "S") ];
+                      obj529
+                        [
+                          ("type", str529 "reasoning.summary");
+                          ("summary", str529 "RS");
+                        ];
+                    ] );
+              ])
+         = "Some RS"
+      && rdt529 false
+           (obj529
+              [
+                ( "reasoning_details",
+                  obj529
+                    [ ("type", str529 "reasoning.text"); ("text", str529 "T") ]
+                );
+              ])
+         = "None"
+      && rdt529 false
+           (obj529
+              [
+                ( "reasoning_details",
+                  Message.Array
+                    [
+                      obj529
+                        [ ("type", str529 "reasoning.text"); ("text", str529 "a") ];
+                      obj529
+                        [ ("type", str529 "reasoning.text"); ("text", str529 "b") ];
+                    ] );
+              ])
+         = "Some ab");
+   check "D529 parser error frame codes"
+     (contains529
+        (step529 "{\"error\":{\"message\":\"boom\",\"code\":429.9}}")
+        "problem=rate-limit"
+      && contains529
+           (step529 "{\"error\":{\"message\":\"boom\",\"code\":429.9}}")
+           "status=Some 429"
+      && contains529
+           (step529 "{\"error\":{\"message\":\"boom\",\"code\":true}}")
+           "problem=unknown"
+      && contains529 (step529 "{\"error\":{}}") "message= status=None");
+   check "D529 parser choice degenerates"
+     (step529 "{\"choices\":[],\"usage\":{\"total_tokens\":7}}" = "Ok[0] "
+      && step529 "{\"choices\":[\"x\"]}" = "Ok[0] "
+      && step529
+           "{\"choices\":[{\"delta\":{\"tool_calls\":{\"id\":\"1\"}}}]}"
+         = "Ok[0] "
+      && step529
+           "{\"choices\":[{\"delta\":{\"content\":\"first\"}},{\"delta\":\
+            {\"content\":\"second\"},\"finish_reason\":\"length\"}]}"
+         = "Ok[2] Text_start text-0 | Text_delta text-0 first");
+   check "D529 parser refusal finishes"
+     (sse529
+        "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"},\
+         \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+      = "Ok[4] Text_start text-0 | Text_delta text-0 no | Text_end text-0 \
+         | Finish content-filter raw=refusal usage=None"
+      && sse529
+           "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\"},\
+            \"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"
+         = "Ok[4] Text_start text-0 | Text_delta text-0 no | Text_end \
+            text-0 | Finish length raw=length usage=None"
+      && sse529
+           "data: {\"choices\":[{\"delta\":{\"refusal\":\"\"},\
+            \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+         = "Ok[1] Finish stop raw=stop usage=None"
+      && contains529
+           (sse529
+              "data: {\"choices\":[{\"delta\":{\"refusal\":\"no\",\
+               \"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":\
+               {\"name\":\"f\",\"arguments\":\"{}\"}}]},\
+               \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+           "Finish tool-calls raw=stop");
+   check "D529 parser tool index degenerates"
+     (contains529
+        (sse529
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":-1,\
+            \"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\
+            \"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: \
+            [DONE]\n\n")
+        "Tool_call a f {}"
+      && contains529
+           (sse529
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":\
+               1.9,\"id\":\"a\",\"function\":{\"name\":\"f\",\
+               \"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n\
+               data: [DONE]\n\n")
+           "Tool_call a f {}"
+      && contains529
+           (sse529
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":\
+               \"0\",\"id\":\"a\",\"function\":{\"name\":\"f\",\
+               \"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n\
+               data: [DONE]\n\n")
+           "Tool_call a f {}");
+   check "D529 parser tool identity first wins"
+     (sse529
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+         \"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\"{\"}}]}}]}\r\n\
+         \r\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+         \"id\":\"b\",\"function\":{\"name\":\"g\",\"arguments\":\"}\"}}]},\
+         \"finish_reason\":\"tool_calls\"}]}\r\n\r\ndata: [DONE]\r\n\r\n"
+      = "Ok[6] Tool_input_start a f | Tool_input_delta a f { | \
+         Tool_input_delta a f } | Tool_input_end a f | Tool_call a f {} | \
+         Finish tool-calls raw=tool_calls usage=None");
+   check "D529 parser done twice empty"
+     (sse529
+        "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\
+         \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\ndata: [DONE]\n\n"
+      = "Ok[4] Text_start text-0 | Text_delta text-0 hi | Text_end text-0 \
+         | Finish stop raw=stop usage=None"
+      && (let pr529 = P529.create_parser () in
+          ignore
+            (P529.step pr529
+               "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}");
+          ignore (P529.step pr529 "[DONE]");
+          evs529 (P529.step pr529 "[DONE]"))
+         = "Ok[1] Finish stop raw=stop usage=None"
+      && contains529 (sse529 "") "problem=incomplete-stream"
+      && sse529 ~require529:false ""
+         = "Ok[1] Finish stop raw=- usage=None");
+   check "D529 parser finish with tools"
+     (contains529
+        (sse529
+           "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+            \"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\
+            \"{}\"}}]},\"finish_reason\":\"stop\",\
+            \"native_finish_reason\":\"STOPX\"}]}\n\ndata: [DONE]\n\n")
+        "Finish tool-calls raw=STOPX"
+      && contains529
+           (sse529
+              "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\
+               \"id\":\"a\",\"function\":{\"name\":\"f\",\"arguments\":\
+               \"{}\"}}]},\"finish_reason\":\"weird\"}]}\n\ndata: \
+               [DONE]\n\n")
+           "Finish unknown raw=weird");
+   check "D529 parser after finish accepted"
+     ((let pr529 = P529.create_parser () in
+       ignore
+         (P529.step pr529
+            "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}");
+       ignore (P529.step pr529 "[DONE]");
+       evs529
+         (P529.step pr529
+            "{\"choices\":[{\"delta\":{\"content\":\"late\"}}]}"))
+      = "Ok[2] Text_start text-0 | Text_delta text-0 late"
+      && (let pr529 = P529.create_parser () in
+          ignore
+            (P529.step pr529
+               "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\
+                \"usage\":{\"total_tokens\":3}}");
+          ignore
+            (P529.step pr529
+               "{\"choices\":[],\"usage\":{\"total_tokens\":9}}");
+          evs529 (P529.step pr529 "[DONE]"))
+         = "Ok[1] Finish stop raw=stop usage=9."
+      && contains529
+           (let pr529 = P529.create_parser () in
+            ignore
+              (P529.step pr529
+                 "{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}");
+            evs529
+              (P529.step pr529
+                 "{\"error\":{\"message\":\"late\",\"code\":500}}"))
+           "problem=internal");
+   check "D529 cache markers custom none"
+     ((let mm529, tm529 =
+         P529.cache_markers
+           {
+             (req529 [ P529.User "u" ]) with
+             P529.tools = [ tool529 "f"; tool529 "g" ];
+           }
+       in
+       List.length mm529 = 0 && List.length tm529 = 2)
+      && P529.custom_tools [ tool529 "f" ] [] = []);
+  );
   print_endline "test_serve_slice_a ok"
