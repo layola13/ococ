@@ -7514,6 +7514,19 @@ type a2c_part =
   | A2c_document of
       string * string option * Json.t option * string option
       * bool option
+  (* search result: source, title, cache_control, nested
+     text blocks (text, citations verbatim in the same
+     canonical annotation shape as A2c_text). Anthropic
+     spells it {type:search_result, source, title,
+     content:[{type:text, text, citations}]} and it also
+     nests inside tool_result content; the Anthropic emit
+     restores that structure natively, Chat/Responses
+     flatten it to text parts carrying the nested
+     citations as annotations, Gemini and plain-text wires
+     read it out as visible source/citation lines *)
+  | A2c_search_result of
+      string option * string option * Json.t option
+      * (string * Json.t list) list
 
 type a2c_tool_call = {
   a2c_id : string;
@@ -7655,10 +7668,24 @@ let a2c_gemini_citations_of candidate =
   | None -> []
 
 (* every annotation/citation on a content-part array,
-   verbatim, in part order (result parse) *)
+   verbatim, in part order (result parse); search_result
+   blocks nest their citations on the inner text blocks
+   (and tool_result nests whole blocks), so recurse into
+   those content arrays instead of dropping them *)
+let rec a2c_annotations_of_item item =
+  a2c_annotations_of item
+  @
+  match get_string "type" item with
+  | Some ("search_result" | "tool_result") -> (
+      match get "content" item with
+      | Some (Json.Array items) ->
+          List.concat_map a2c_annotations_of_item items
+      | _ -> [])
+  | _ -> []
+
 let a2c_annotations_of_parts = function
   | Some (Json.Array items) ->
-      List.concat_map a2c_annotations_of items
+      List.concat_map a2c_annotations_of_item items
   | _ -> []
 
 (* visible citation line for wires without an annotation
@@ -7763,6 +7790,199 @@ let a2c_anthropic_text_block text annotations =
     | [] -> []
     | _ -> [ ("citations", Json.Array native) ])
 
+(* search_result helpers over the canonical nested shape *)
+let a2c_search_result_citations nested =
+  List.concat_map snd nested
+
+(* visible source line for the block itself, in the same
+   spelling as a visible citation; None when the block
+   carries neither title nor source *)
+let a2c_search_result_header source title =
+  let fields =
+    (match title with
+     | Some title when title <> "" ->
+         [ ("title", Json.String title) ]
+     | _ -> [])
+    @
+    match source with
+    | Some source when source <> "" ->
+        [ ("url", Json.String source) ]
+    | _ -> []
+  in
+  match fields with
+  | [] -> None
+  | _ -> Some (a2c_annotation_citation (Json.Object fields))
+
+(* header + nested texts, citations left to the caller's
+   annotation spelling (structured emits, result text) *)
+let a2c_search_result_plain_text source title nested =
+  String.concat "\n"
+    (List.filter
+       (fun text -> text <> "")
+       ((match a2c_search_result_header source title with
+         | Some header -> [ header ]
+         | None -> [])
+       @ List.map fst nested))
+
+(* header + nested texts with the citations the caller
+   wants shown read out as visible lines (plain-text and
+   Gemini wires); [show] picks which nested citations
+   stay visible, e.g. Gemini restores its own shape as
+   citationMetadata and only shows the rest *)
+let a2c_search_result_visible_text show source title nested =
+  String.concat "\n"
+    (List.filter
+       (fun text -> text <> "")
+       ((match a2c_search_result_header source title with
+         | Some header -> [ header ]
+         | None -> [])
+       @ List.map
+           (fun (text, citations) ->
+             a2c_text_with_citations text (show citations))
+           nested))
+
+(* Anthropic wire search_result block: source/title and
+   the nested text blocks restore natively, nested
+   citations verbatim in each text block citations array
+   (the key appears only when citations are present) *)
+let a2c_anthropic_search_result_block source title cache
+    nested =
+  Json.Object
+    ([ ("type", Json.String "search_result") ]
+    @ (match source with
+       | Some source -> [ ("source", Json.String source) ]
+       | None -> [])
+    @ (match title with
+       | Some title -> [ ("title", Json.String title) ]
+       | None -> [])
+    @ [ ( "content",
+          Json.Array
+            (List.map
+               (fun (text, citations) ->
+                 Json.Object
+                   ([ ("type", Json.String "text");
+                      ("text", Json.String text) ]
+                   @
+                   match citations with
+                   | [] -> []
+                   | _ ->
+                       [ ("citations", Json.Array citations) ]))
+               nested) ) ]
+    @
+    match cache with
+    | Some cache -> [ ("cache_control", cache) ]
+    | None -> [])
+
+(* (text, annotations) parts a structured wire carries a
+   search_result as: the source header first, then each
+   nested text block with its own citations, so the
+   per-block citation association survives the flatten *)
+let a2c_search_result_text_parts source title nested =
+  (match a2c_search_result_header source title with
+   | Some header -> [ (header, []) ]
+   | None -> [])
+  @ nested
+
+(* Responses wire blocks for a canonical search_result,
+   mirroring the A2c_text annotations rule: output_text
+   always carries the key, input_text only when present *)
+let a2c_search_result_responses_blocks text_type source title
+    nested =
+  let parts = a2c_search_result_text_parts source title nested in
+  let parts = if parts = [] then [ ("", []) ] else parts in
+  List.map
+    (fun (text, annotations) ->
+      Json.Object
+        ([ ("type", Json.String text_type);
+           ("text", Json.String text) ]
+        @
+        if text_type = "output_text" || annotations <> [] then
+          [ ("annotations", Json.Array annotations) ]
+        else []))
+    parts
+
+(* parse an Anthropic search_result block (also nested in
+   tool_result content, and tolerated on Chat/Responses
+   parts): source/title verbatim, nested text blocks with
+   their citations in canonical annotation shape. A
+   citations array on the block itself (non-spec) rides
+   an extra empty nested block rather than vanishing. *)
+let a2c_search_result_of_json item cache =
+  let source =
+    match get_string "source" item with
+    | Some _ as value -> value
+    | None -> (
+        match get "source" item with
+        | Some source -> get_string "url" source
+        | None -> None)
+  in
+  let title = get_string "title" item in
+  let nested =
+    match get "content" item with
+    | Some (Json.String text) -> [ (text, []) ]
+    | Some (Json.Array items) ->
+        List.filter_map
+          (fun block ->
+            match block with
+            | Json.String text -> Some (text, [])
+            | Json.Object _ ->
+                let text =
+                  match get_string "text" block with
+                  | Some _ as value -> value
+                  | None -> (
+                      match get_string "output_text" block with
+                      | Some _ as value -> value
+                      | None -> get_string "input_text" block)
+                in
+                let citations = a2c_annotations_of block in
+                (match text with
+                 | Some text -> Some (text, citations)
+                 | None ->
+                     if citations = [] then None
+                     else Some ("", citations))
+            | _ -> None)
+          items
+    | _ -> []
+  in
+  let nested =
+    match a2c_annotations_of item with
+    | [] -> nested
+    | citations -> nested @ [ ("", citations) ]
+  in
+  if source = None && title = None && nested = [] then None
+  else Some (A2c_search_result (source, title, cache, nested))
+
+(* wires without a search_result spelling (Chat /
+   Responses) carry it expanded: source header plus each
+   nested text block as its own A2c_text with its
+   citations as annotations, cache_control on the last *)
+let a2c_expand_search_results messages =
+  List.map
+    (fun message ->
+      { message with
+        a2c_parts =
+          List.concat_map
+            (function
+              | A2c_search_result (source, title, cache, nested) ->
+                  let parts =
+                    a2c_search_result_text_parts source title
+                      nested
+                  in
+                  let parts =
+                    if parts = [] then [ ("", []) ] else parts
+                  in
+                  let last = List.length parts - 1 in
+                  List.mapi
+                    (fun index (text, annotations) ->
+                      A2c_text
+                        ( text,
+                          (if index = last then cache else None),
+                          annotations ))
+                    parts
+              | part -> [ part ])
+            message.a2c_parts })
+    messages
+
 let a2c_content_text parts =
   String.concat "\n"
     (List.map
@@ -7773,16 +7993,37 @@ let a2c_content_text parts =
          | A2c_image _ -> "[Image attached]"
          | A2c_audio _ -> "[Audio attached]"
          | A2c_video _ -> "[Video attached]"
-         | A2c_document _ -> "[Document attached]")
+         | A2c_document _ -> "[Document attached]"
+         | A2c_search_result (source, title, _, nested) ->
+             a2c_search_result_visible_text
+               (fun citations -> citations)
+               source title nested)
        parts)
 
-let a2c_content_value_text = function
+(* result/stream text of a content value; a search_result
+   part contributes its header + nested texts (its nested
+   citations ride annotations separately), a tool_result
+   part its inner content *)
+let rec a2c_content_value_text = function
   | Some (Json.String text) -> text
   | Some (Json.Array items) ->
       String.concat ""
         (List.map
            (fun item ->
-             Option.value (get_string "text" item) ~default:"")
+             match get_string "type" item with
+             | Some "search_result" -> (
+                 match a2c_search_result_of_json item None with
+                 | Some
+                     (A2c_search_result
+                        (source, title, _, nested)) ->
+                     a2c_search_result_plain_text source title
+                       nested
+                 | _ -> "")
+             | Some "tool_result" ->
+                 a2c_content_value_text (get "content" item)
+             | _ ->
+                 Option.value (get_string "text" item)
+                   ~default:"")
            items)
   | _ -> ""
 
@@ -8142,6 +8383,8 @@ let a2c_parse_content value =
                   [ Some "video_url"; Some "input_video";
                     Some "video" ]
               then a2c_video_of_json item cache
+              else if kind = Some "search_result" then
+                a2c_search_result_of_json item cache
               else if
                 List.mem kind
                   [ Some "document"; Some "file";
@@ -8498,7 +8741,7 @@ let a2c_translate_request body model =
               | Some
                   ( "document" | "input_audio" | "audio"
                   | "audio_url" | "video_url" | "input_video"
-                  | "video" | "refusal" ) ->
+                  | "video" | "refusal" | "search_result" ) ->
                   let parsed =
                     a2c_parse_content (Some (Json.Array [ part ]))
                   in
@@ -8568,8 +8811,9 @@ let a2c_translate_request body model =
         else messages
       in
       let messages =
-        a2c_expand_document_context
-          (a2c_repair_tool_pairs messages)
+        a2c_expand_search_results
+          (a2c_expand_document_context
+             (a2c_repair_tool_pairs messages))
       in
       let tools =
         match get "tools" record with
@@ -8660,7 +8904,7 @@ let a2c_translate_request body model =
                       Some (a2c_video_url_block url)
                   | A2c_document (url, filename, _, _, _) ->
                       Some (a2c_chat_file_block url filename)
-                  | A2c_text _ | A2c_refusal _ -> None)
+                  | A2c_text _ | A2c_refusal _ | A2c_search_result _ -> None)
                 message.a2c_parts
             in
             if media <> [] then
@@ -8679,7 +8923,8 @@ let a2c_translate_request body model =
                   | A2c_refusal _ ->
                       message.a2c_role = "assistant"
                   | A2c_text (_, _, annotations) ->
-                      annotations <> [])
+                      annotations <> []
+                  | A2c_search_result _ -> true)
                 message.a2c_parts
             in
             let content =
@@ -8707,7 +8952,14 @@ let a2c_translate_request body model =
                        | A2c_video (url, _) ->
                            a2c_video_url_block url
                        | A2c_document (url, filename, _, _, _) ->
-                           a2c_chat_file_block url filename)
+                           a2c_chat_file_block url filename
+                       | A2c_search_result
+                           (source, title, cache, nested) ->
+                           a2c_chat_text_block
+                             (a2c_search_result_plain_text source
+                                title nested)
+                             cache
+                             (a2c_search_result_citations nested))
                      message.a2c_parts)
               else
                 match message.a2c_parts with
@@ -9668,7 +9920,7 @@ let xp_parse_anthropic record model =
               ( "image" | "image_url" | "document"
               | "input_audio" | "audio" | "audio_url"
               | "video_url" | "input_video" | "video"
-              | "refusal" ) ->
+              | "refusal" | "search_result" ) ->
               let parsed =
                 a2c_parse_content (Some (Json.Array [ part ]))
               in
@@ -9917,7 +10169,9 @@ let xp_unique_tools tools =
 let xp_emit_chat req =
   let req =
     { req with
-      xp_messages = a2c_expand_document_context req.xp_messages }
+      xp_messages =
+        a2c_expand_search_results
+          (a2c_expand_document_context req.xp_messages) }
   in
   let messages = ref [] in
   (match req.xp_instructions with
@@ -9960,7 +10214,7 @@ let xp_emit_chat req =
                   Some (a2c_video_url_block url)
               | A2c_document (url, filename, _, _, _) ->
                   Some (a2c_chat_file_block url filename)
-              | A2c_text _ | A2c_refusal _ -> None)
+              | A2c_text _ | A2c_refusal _ | A2c_search_result _ -> None)
             message.a2c_parts
         in
         if media <> [] then
@@ -9977,7 +10231,8 @@ let xp_emit_chat req =
               | A2c_image _ | A2c_audio _ | A2c_video _ | A2c_document _ -> true
               | A2c_refusal _ -> message.a2c_role = "assistant"
               | A2c_text (_, _, annotations) ->
-                  annotations <> [])
+                  annotations <> []
+              | A2c_search_result _ -> true)
             message.a2c_parts
         in
         let content =
@@ -10003,7 +10258,13 @@ let xp_emit_chat req =
                    | A2c_video (url, _) ->
                        a2c_video_url_block url
                    | A2c_document (url, filename, _, _, _) ->
-                       a2c_chat_file_block url filename)
+                       a2c_chat_file_block url filename
+                   | A2c_search_result (source, title, _, nested) ->
+                       a2c_chat_text_block
+                         (a2c_search_result_plain_text source title
+                            nested)
+                         None
+                         (a2c_search_result_citations nested))
                  message.a2c_parts)
           else
             Json.String (a2c_content_text message.a2c_parts)
@@ -10114,7 +10375,9 @@ let xp_responses_file_block url filename =
 let xp_emit_responses req =
   let req =
     { req with
-      xp_messages = a2c_expand_document_context req.xp_messages }
+      xp_messages =
+        a2c_expand_search_results
+          (a2c_expand_document_context req.xp_messages) }
   in
   let input = ref [] in
   List.iter
@@ -10140,11 +10403,58 @@ let xp_emit_responses req =
                              (a2c_video_placeholder url) ) ])
               | A2c_document (url, filename, _, _, _) ->
                   Some (xp_responses_file_block url filename)
-              | A2c_text _ | A2c_refusal _ -> None)
+              | A2c_text _ | A2c_refusal _ | A2c_search_result _ -> None)
+            message.a2c_parts
+        in
+        let annotated =
+          List.exists
+            (function
+              | A2c_text (_, _, annotations) ->
+                  annotations <> []
+              | A2c_search_result (_, _, _, nested) ->
+                  a2c_search_result_citations nested <> []
+              | _ -> false)
             message.a2c_parts
         in
         let output =
-          if images = [] then
+          if annotated then
+            Json.Array
+              (List.concat_map
+                 (function
+                   | A2c_text (text, _, annotations) ->
+                       [ Json.Object
+                           ([ ("type", Json.String "input_text");
+                              ("text", Json.String text) ]
+                           @
+                           match annotations with
+                           | [] -> []
+                           | _ ->
+                               [ ( "annotations",
+                                   Json.Array annotations ) ]) ]
+                   | A2c_refusal (text, _) ->
+                       [ Json.Object
+                           [ ("type", Json.String "input_text");
+                             ("text", Json.String text) ] ]
+                   | A2c_search_result (source, title, _, nested) ->
+                       a2c_search_result_responses_blocks
+                         "input_text" source title nested
+                   | A2c_image (url, _) ->
+                       [ Json.Object
+                           [ ("type", Json.String "input_image");
+                             ("image_url", Json.String url);
+                             ("detail", Json.String "high") ] ]
+                   | A2c_audio (url, _) ->
+                       [ a2c_input_audio_block url ]
+                   | A2c_video (url, _) ->
+                       [ Json.Object
+                           [ ("type", Json.String "input_text");
+                             ( "text",
+                               Json.String
+                                 (a2c_video_placeholder url) ) ] ]
+                   | A2c_document (url, filename, _, _, _) ->
+                       [ xp_responses_file_block url filename ])
+                 message.a2c_parts)
+          else if images = [] then
             Json.String (a2c_content_text message.a2c_parts)
           else
             Json.Array
@@ -10217,7 +10527,28 @@ let xp_emit_responses req =
                                      (a2c_video_placeholder url) )
                                ]
                          | A2c_document (url, filename, _, _, _) ->
-                             xp_responses_file_block url filename)
+                             xp_responses_file_block url filename
+                         | A2c_search_result
+                             (source, title, _, nested) ->
+                             Json.Object
+                               ([ ("type", Json.String text_type);
+                                  ( "text",
+                                    Json.String
+                                      (a2c_search_result_plain_text
+                                         source title nested) ) ]
+                               @
+                               match
+                                 a2c_search_result_citations nested
+                               with
+                               | [] ->
+                                   if text_type = "output_text"
+                                   then
+                                     [ ( "annotations",
+                                         Json.Array [] ) ]
+                                   else []
+                               | annotations ->
+                                   [ ( "annotations",
+                                       Json.Array annotations ) ]))
                        message.a2c_parts) ) ]
             :: !input
         end;
@@ -10388,6 +10719,7 @@ let xp_emit_anthropic req =
               (function
                 | A2c_text (_, _, annotations) ->
                     annotations <> []
+                | A2c_search_result _ -> true
                 | _ -> false)
               message.a2c_parts
           in
@@ -10419,7 +10751,11 @@ let xp_emit_anthropic req =
                        (url, filename, cache, context, citations)
                      ->
                        xp_anthropic_document_block url filename
-                         cache context citations)
+                         cache context citations
+                   | A2c_search_result
+                       (source, title, cache, nested) ->
+                       a2c_anthropic_search_result_block source
+                         title cache nested)
                  message.a2c_parts)
           else
             let images =
@@ -10433,7 +10769,7 @@ let xp_emit_anthropic req =
                         (xp_anthropic_document_block url filename
                            cache context citations)
                   | A2c_audio _ | A2c_video _ | A2c_text _
-                  | A2c_refusal _ -> None)
+                  | A2c_refusal _ | A2c_search_result _ -> None)
                 message.a2c_parts
             in
             if images = [] then
@@ -10486,7 +10822,10 @@ let xp_emit_anthropic req =
               | A2c_document
                   (url, filename, cache, context, citations) ->
                   xp_anthropic_document_block url filename cache
-                    context citations)
+                    context citations
+              | A2c_search_result (source, title, cache, nested) ->
+                  a2c_anthropic_search_result_block source title
+                    cache nested)
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -10694,7 +11033,7 @@ let xp_emit_gemini req =
                   Some (xp_gemini_video_part url)
               | A2c_document (url, _, _, _, _) ->
                   Some (xp_gemini_document_part url)
-              | A2c_text _ | A2c_refusal _ -> None)
+              | A2c_text _ | A2c_refusal _ | A2c_search_result _ -> None)
             message.a2c_parts
         in
         (* tool-result citations stay visible inside the
@@ -10714,6 +11053,10 @@ let xp_emit_gemini req =
             (function
               | A2c_text (_, _, annotations) ->
                   fst (a2c_partition_gemini_citations annotations)
+              | A2c_search_result (_, _, _, nested) ->
+                  fst
+                    (a2c_partition_gemini_citations
+                       (a2c_search_result_citations nested))
               | _ -> [])
             message.a2c_parts
         in
@@ -10743,7 +11086,20 @@ let xp_emit_gemini req =
               | A2c_video (url, _) ->
                   Some (xp_gemini_video_part url)
               | A2c_document (url, _, _, _, _) ->
-                  Some (xp_gemini_document_part url))
+                  Some (xp_gemini_document_part url)
+              | A2c_search_result (source, title, _, nested) ->
+                  let text =
+                    a2c_search_result_visible_text
+                      (fun citations ->
+                        snd
+                          (a2c_partition_gemini_citations
+                             citations))
+                      source title nested
+                  in
+                  if text = "" then None
+                  else
+                    Some
+                      (Json.Object [ ("text", Json.String text) ]))
             message.a2c_parts
           @ List.map
               (fun call ->
@@ -10968,11 +11324,26 @@ let xp_result_of_responses record fallback tool_names =
                 | Some (Json.Array parts) ->
                     List.iter
                       (fun part ->
-                        match get_string "text" part with
-                        | Some t -> Buffer.add_string text t
-                        | None -> ())
+                        if
+                          get_string "type" part
+                          = Some "search_result"
+                        then
+                          Buffer.add_string text
+                            (a2c_content_value_text
+                               (Some (Json.Array [ part ])))
+                        else
+                          match get_string "text" part with
+                          | Some t -> Buffer.add_string text t
+                          | None -> ())
                       parts
                 | _ -> ())
+           | Some "search_result" ->
+               annotations :=
+                 !annotations
+                 @ a2c_annotations_of_item item;
+               Buffer.add_string text
+                 (a2c_content_value_text
+                    (Some (Json.Array [ item ])))
            | Some "reasoning" ->
                (match get "summary" item with
                 | Some (Json.Array parts) ->
@@ -11064,6 +11435,10 @@ let xp_result_of_anthropic record fallback tool_names =
                (match get_string "text" block with
                 | Some t -> Buffer.add_string text t
                 | None -> ())
+           | Some "search_result" ->
+               Buffer.add_string text
+                 (a2c_content_value_text
+                    (Some (Json.Array [ block ])))
            | Some "thinking" ->
                (match get_string "thinking" block with
                 | Some t -> Buffer.add_string reasoning t
@@ -11456,6 +11831,40 @@ let xp_events_of_chunk target record tool_names next_tool =
               Option.value (get "item" record) ~default:Json.Null
             in
             match get_string "type" item with
+            | Some "search_result" ->
+                (match
+                   a2c_content_value_text
+                     (Some (Json.Array [ item ]))
+                 with
+                 | "" -> []
+                 | text -> [ Xp_text text ])
+                @
+                (match a2c_annotations_of_item item with
+                 | [] -> []
+                 | annotations -> [ Xp_annotations annotations ])
+            | Some "message" ->
+                let parts =
+                  match get "content" item with
+                  | Some (Json.Array parts) ->
+                      List.filter
+                        (fun part ->
+                          get_string "type" part
+                          = Some "search_result")
+                        parts
+                  | _ -> []
+                in
+                (match
+                   a2c_content_value_text (Some (Json.Array parts))
+                 with
+                 | "" -> []
+                 | text -> [ Xp_text text ])
+                @
+                (match
+                   a2c_annotations_of_parts
+                     (Some (Json.Array parts))
+                 with
+                 | [] -> []
+                 | annotations -> [ Xp_annotations annotations ])
             | Some ("function_call" | "custom_tool_call") ->
                 let index =
                   int_of_float
@@ -11513,6 +11922,17 @@ let xp_events_of_chunk target record tool_names next_tool =
                 match a2c_annotations_of block with
                 | [] -> []
                 | annotations -> [ Xp_annotations annotations ])
+            | Some "search_result" ->
+                (match
+                   a2c_content_value_text
+                     (Some (Json.Array [ block ]))
+                 with
+                 | "" -> []
+                 | text -> [ Xp_text text ])
+                @
+                (match a2c_annotations_of_item block with
+                 | [] -> []
+                 | annotations -> [ Xp_annotations annotations ])
             | _ -> [])
         | Some "content_block_delta" -> (
             let delta =
